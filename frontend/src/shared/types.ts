@@ -1,21 +1,80 @@
-export type StationType = 'ps' | 'billiard';
-export type PaymentMethod = 'cash' | 'card' | 'transfer';
+export type StationType = 'ps' | 'billiard' | 'vr' | 'other';
+export type PayMethod = 'cash' | 'card';
+export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed';
+export type Role = 'owner' | 'admin' | 'operator';
+export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
+
+export type Permission =
+  | 'session.start'
+  | 'session.close'
+  | 'session.void'
+  | 'bar.sell'
+  | 'bar.manage'
+  | 'stations.manage'
+  | 'shift.open'
+  | 'shift.close'
+  | 'shift.confirm'
+  | 'reports.view'
+  | 'expenses.manage'
+  | 'debts.manage'
+  | 'discount.apply'
+  | 'staff.manage'
+  | 'settings.manage'
+  | 'audit.view';
 
 export interface User {
   id: number;
   username: string;
   fullName: string;
-  role: 'admin' | 'operator';
+  role: Role;
+  permissions: Permission[];
+  discountLimitPct: number;
+  writeoffLimit: number | null;
 }
 
 export interface ActiveSession {
   id: number;
+  stationId: number;
+  stationName?: string;
+  stationType?: StationType;
   startedAt: string;
   hourlyRate: number;
   playersCount: number | null;
   rateKind: 'standard' | 'group';
   openedBy: string | null;
+  mode: SessionMode;
+  plannedMinutes: number | null;
+  fixedAmount: number | null;
+  packageName: string | null;
+  pausedAt: string | null;
+  pausedSeconds: number;
+  customerId: number | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  customerDiscountPct: number;
+  note: string;
+  minutes: number;
+  timeAmount: number;
   barAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  debtAmount: number;
+  remainingToPay: number;
+  remainingSeconds: number | null;
+  timeUp: boolean;
+}
+
+export interface BarSale {
+  id: number;
+  createdAt: string;
+  total: number;
+  createdBy: number;
+  items: Array<{ name: string; qty: number; unitPrice?: number; amount: number }>;
+}
+
+export interface SessionDetail extends ActiveSession {
+  barSales: BarSale[];
+  serverNow: string;
 }
 
 export interface Station {
@@ -27,6 +86,8 @@ export interface Station {
   groupRate: number | null;
   isActive: boolean;
   sortOrder: number;
+  icon: string;
+  idleSince: string | null;
   activeSession: ActiveSession | null;
 }
 
@@ -42,83 +103,322 @@ export interface SessionRow {
   minutes: number | null;
   amount: number | null;
   amountFinal: number | null;
-  paymentMethod: PaymentMethod | null;
+  barAmount: number;
+  discountAmount: number;
+  discountReason: string;
+  totalDue: number | null;
+  debtAmount: number;
+  paymentMethod: MethodLabel | null;
   note: string;
   playersCount: number | null;
   rateKind: 'standard' | 'group';
+  mode: SessionMode;
+  plannedMinutes: number | null;
+  pausedSeconds: number;
+  customerName: string | null;
+  openedBy: string | null;
   closedBy: string | null;
+  shiftId: number | null;
 }
-
-export type ProductCategory = 'drink' | 'snack' | 'other';
 
 export interface Product {
   id: number;
   name: string;
   price: number;
-  category: ProductCategory;
+  category: string;
   isActive: boolean;
   sortOrder: number;
+  costPrice: number;
+  stockQty: number;
+  lowStockThreshold: number;
+  unit: 'pcs' | 'l' | 'kg' | 'portion';
+  trackStock: boolean;
+  barcode: string;
+  isPinned: boolean;
+  lowStock: boolean;
+  outOfStock: boolean;
 }
 
 export interface SaleRow {
   id: number;
   createdAt: string;
   total: number;
-  paymentMethod: PaymentMethod | null;
+  paymentMethod: MethodLabel | null;
   sessionId: number | null;
   stationName: string | null;
+  customerName: string | null;
   note: string;
   createdBy: string;
+  createdById: number;
+  editable: boolean;
   items: Array<{ name: string; qty: number; amount: number }>;
 }
 
-export interface RangeReport {
-  from: string;
-  to: string;
-  days: Array<{
-    day: string;
-    sessionsCount: number;
-    totalMinutes: number;
+export interface Summary {
+  serverNow: string;
+  club: { name: string; openTime: string; closeTime: string };
+  stations: { total: number; busy: number; timeUp: number; paused: number };
+  timeUpSessions: Array<{ sessionId: number; stationId: number; stationName: string }>;
+  shift: null | {
+    id: number;
+    openedAt: string;
+    openedBy: string | null;
     revenue: number;
-    barRevenue: number;
-    totalRevenue: number;
-  }>;
-  sessionsCount: number;
-  totalMinutes: number;
-  revenue: number;
-  barRevenue: number;
-  totalRevenue: number;
-  topProducts: Array<{ name: string; qty: number; revenue: number }>;
-  byStation: Array<{
-    stationId: number;
-    name: string;
-    type: StationType;
-    sessionsCount: number;
-    totalMinutes: number;
-    revenue: number;
-  }>;
+    expectedCash: number;
+    cashIn: number;
+    cardIn: number;
+    expenses: number;
+  };
+  today: null | { revenue: number; expenses: number; netProfit: number; sessionsCount: number };
+  debts: { total: number; customers: number };
+  lowStock: number;
 }
 
-export interface DailyReport {
-  date: string;
+export interface Channel {
+  sessions: number;
+  bar: number;
+  debtRepayments: number;
+  refunds: number;
+  totalIn: number;
+  expenses: number;
+  net: number;
+}
+
+export interface ShiftSummary {
+  id: number;
+  status: 'open' | 'closed' | 'confirmed';
+  openedAt: string | null;
+  openedBy: string | null;
+  closedAt: string | null;
+  closedBy: string | null;
+  confirmedAt: string | null;
+  confirmedBy: string | null;
+  note: string;
+  cashStart: number;
+  cashActual: number | null;
+  discrepancy: number | null;
+  revenue: number;
+  timeRevenue: number;
+  barRevenue: number;
+  discounts: number;
   sessionsCount: number;
   totalMinutes: number;
-  revenue: number;
-  barSalesCount: number;
-  barRevenue: number;
-  totalRevenue: number;
-  topProducts: Array<{ name: string; qty: number; revenue: number }>;
-  byStation: Array<{
-    stationId: number;
-    name: string;
-    type: StationType;
+  cash: Channel;
+  card: Channel;
+  expenses: number;
+  withdrawals: number;
+  deposits: number;
+  movements: Array<{ id: number; kind: 'withdrawal' | 'deposit'; amount: number; comment: string; createdAt: string; user: string | null }>;
+  debtsIssued: number;
+  expectedCash: number;
+  activeSessions: number;
+}
+
+export interface ShiftListRow {
+  id: number;
+  status: 'open' | 'closed' | 'confirmed';
+  openedAt: string | null;
+  closedAt: string | null;
+  openedBy: string | null;
+  closedBy: string | null;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+  cashStart: number;
+  sessionsCount: number;
+  totalMinutes: number;
+  cashExpected: number;
+  cardExpected: number;
+  cashActual: number | null;
+  discrepancy: number | null;
+  revenue: number | null;
+  expenses: number | null;
+  note: string;
+}
+
+export interface Report {
+  label: string;
+  from: string;
+  to: string;
+  shiftId: number | null;
+  kpi: {
+    revenue: number;
+    grossRevenue: number;
+    netProfit: number;
+    profitabilityPct: number;
+    cashNet: number;
+    cardNet: number;
     sessionsCount: number;
     totalMinutes: number;
+    avgCheck: number;
+    avgSessionMinutes: number;
+    occupancyPct: number;
+    barMarginPct: number;
+  };
+  cash: Channel;
+  card: Channel;
+  debts: {
+    issued: number;
+    issuedFromSessions: number;
+    issuedFromBar: number;
+    issuedManual: number;
+    repaid: number;
+    repaidCash: number;
+    repaidCard: number;
+    writtenOff: number;
+    outstandingTotal: number;
+    outstandingCustomers: number;
+  };
+  directions: {
+    byType: Array<{ type: StationType; sessionsCount: number; totalMinutes: number; revenue: number }>;
+    timeRevenue: number;
+    barRevenue: number;
+    barSalesCount: number;
+    cogs: number;
+    barMargin: number;
+    discounts: number;
+    expenses: number;
     revenue: number;
-  }>;
-  byPayment: Array<{
-    method: PaymentMethod;
-    sessionsCount: number;
-    revenue: number;
-  }>;
+    netProfit: number;
+  };
+  expensesByCategory: Array<{ category: string; total: number; count: number }>;
+  byStation: Array<{ stationId: number; name: string; type: StationType; sessionsCount: number; totalMinutes: number; revenue: number }>;
+  byHour: Array<{ hour: number; revenue: number; sessions: number }>;
+  days: Array<{ day: string; sessionsCount: number; totalMinutes: number; revenue: number; barRevenue: number; discounts: number; totalRevenue: number }>;
+  topProducts: Array<{ name: string; qty: number; revenue: number; cogs: number }>;
+  discountReasons: Array<{ reason: string; count: number; total: number }>;
+  byEmployee: Array<{ userId: number; name: string; sessions: number; sales: number; revenue: number; discounts: number; shortage: number; avgCheck: number }>;
+  compare: null | { revenue: number; netProfit: number; revenueDeltaPct: number | null };
+}
+
+export interface DetailRow {
+  id: number;
+  at: string;
+  amount: number;
+  title: string;
+  subtitle: string;
+}
+
+export interface Customer {
+  id: number;
+  name: string;
+  phone: string;
+  note: string;
+  defaultDiscountPct: number;
+  isActive: boolean;
+  createdAt: string;
+  debt: number;
+  visits?: number;
+  lastVisit?: string | null;
+}
+
+export interface Debtor {
+  customerId: number;
+  name: string;
+  phone: string;
+  amount: number;
+  paid: number;
+  writtenOff: number;
+  remaining: number;
+  debtsCount: number;
+  oldestAt: string | null;
+  lastAt: string;
+  dueDate: string | null;
+  createdBy: string | null;
+}
+
+export interface DebtHistory {
+  customer: { id: number; name: string; phone: string };
+  total: number;
+  paid: number;
+  writtenOff: number;
+  remaining: number;
+  oldestActiveAt: string | null;
+  dueDate: string | null;
+  events: Array<{ type: 'debt' | 'payment' | 'writeoff'; at: string; amount: number; title: string; user: string | null; debtId: number; paymentId?: number; method?: string }>;
+}
+
+export interface Expense {
+  id: number;
+  amount: number;
+  category: ExpenseCategory;
+  paymentMethod: PayMethod;
+  comment: string;
+  createdAt: string;
+  shiftId: number | null;
+  createdBy: string | null;
+}
+export type ExpenseCategory = 'purchase' | 'salary' | 'rent' | 'utilities' | 'other';
+
+export interface StaffUser {
+  id: number;
+  username: string;
+  fullName: string;
+  role: Role;
+  isActive: boolean;
+  telegramId: string | null;
+  permissions: Permission[];
+  customized: boolean;
+  discountLimitPct: number;
+  writeoffLimit: number | null;
+  lastSeenAt: string | null;
+  createdAt: string;
+  onShift: boolean;
+}
+
+export interface BusinessSettings {
+  name: string;
+  phone: string;
+  address: string;
+  openTime: string;
+  closeTime: string;
+  allowNegativeStock: boolean;
+  telegramChatId: string;
+  telegramBotConfigured?: boolean;
+  timezone?: string;
+}
+
+export interface RatePlan {
+  id: number;
+  name: string;
+  stationType: StationType | null;
+  stationId: number | null;
+  startsAt: string;
+  endsAt: string;
+  daysMask: number;
+  hourlyRate: number;
+  priority: number;
+  isActive: boolean;
+}
+
+export interface Package {
+  id: number;
+  name: string;
+  stationType: StationType | null;
+  kind: 'duration' | 'until';
+  minutes: number | null;
+  untilTime: string | null;
+  price: number;
+  availableFrom: string | null;
+  availableTo: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  availableNow: boolean;
+}
+
+export interface AuditRow {
+  id: number;
+  createdAt: string;
+  action: string;
+  entity: string;
+  entityId: number | null;
+  oldValue: unknown;
+  newValue: unknown;
+  note: string;
+  user: string | null;
+}
+
+/** Часть расчёта с клиентом: оплата частями + остаток в долг */
+export interface Settlement {
+  payments: Array<{ method: PayMethod; amount: number }>;
+  debt?: { customerId?: number; customerName?: string; phone?: string; dueDate?: string; reason?: string };
 }

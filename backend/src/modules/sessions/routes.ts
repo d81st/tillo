@@ -237,6 +237,9 @@ sessionsRouter.get(
     res.json({
       minutes: view.minutes,
       amount: view.timeAmount,
+      mode: view.mode,
+      plannedMinutes: view.plannedMinutes,
+      packageName: view.packageName,
       barAmount,
       barItems: barSales.flatMap((s) => s.items),
       barSales,

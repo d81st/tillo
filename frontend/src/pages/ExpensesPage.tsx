@@ -1,0 +1,127 @@
+import { useState } from 'react';
+import { api } from '../shared/api';
+import { useAuth } from '../shared/auth';
+import { usePolling } from '../shared/hooks';
+import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '../shared/format';
+import { Icon } from '../shared/icons';
+import { usePageRefresh, useSummary } from '../shared/summary';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
+import type { Expense, ExpenseCategory } from '../shared/types';
+import ExpenseSheet from '../components/ExpenseSheet';
+
+interface Resp {
+  rows: Expense[];
+  total: number;
+  cash: number;
+  card: number;
+  byCategory: Array<{ category: ExpenseCategory; total: number }>;
+}
+
+type Preset = 'today' | '7d' | 'month' | 'custom';
+
+/** Расходы: владелец смотрит период, а не смену */
+export default function ExpensesPage() {
+  const { can } = useAuth();
+  const confirm = useConfirm();
+  const { run } = useAction();
+  const { refresh: refreshSummary } = useSummary();
+  const [preset, setPreset] = useState<Preset>('month');
+  const [range, setRange] = useState({ from: isoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), to: todayISO() });
+  const [cat, setCat] = useState<string>('');
+  const [adding, setAdding] = useState(false);
+
+  const pick = (p: Preset) => {
+    setPreset(p);
+    const t = todayISO();
+    if (p === 'today') setRange({ from: t, to: t });
+    if (p === '7d') setRange({ from: addDays(t, -6), to: t });
+    if (p === 'month') setRange({ from: isoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), to: t });
+  };
+
+  const data = usePolling(() => api<Resp>(`/api/expenses?from=${range.from}&to=${range.to}${cat ? `&category=${cat}` : ''}`), 0, [range.from, range.to, cat]);
+  const reload = async () => {
+    await Promise.all([data.refresh(), refreshSummary()]);
+  };
+  usePageRefresh(reload);
+  const d = data.data;
+  const max = Math.max(...(d?.byCategory.map((c) => c.total) ?? [1]), 1);
+
+  return (
+    <div>
+      <Toolbar updatedAt={data.updatedAt} onRefresh={reload}>
+        {can('expenses.manage') && (
+          <Button tone="primary" size="sm" icon="plus" onClick={() => setAdding(true)}>
+            Расход
+          </Button>
+        )}
+      </Toolbar>
+      <Chips options={[{ value: 'today', label: 'Сегодня' }, { value: '7d', label: '7 дней' }, { value: 'month', label: 'Этот месяц' }, { value: 'custom', label: 'Период' }]} value={preset} onChange={pick} />
+      {preset === 'custom' && (
+        <div className="period-panel">
+          <Field label="С"><input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange({ ...range, from: e.target.value })} /></Field>
+          <Field label="По"><input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })} /></Field>
+        </div>
+      )}
+
+      {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
+      {data.loading && !d ? (
+        <div className="mt"><Skeleton card lines={4} /></div>
+      ) : d ? (
+        <>
+          <div className="grid-2 mt">
+            <div className="kpi kpi-out"><span className="kpi-label"><Icon name="wallet" size={16} />Итого за период</span><span className="kpi-value">{formatUZS(d.total)}</span></div>
+            <div className="kpi"><span className="kpi-label">Наличными / картой</span><span className="kpi-value" style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className="kpi-sub money-card">карта {formatUZS(d.card)}</span></div>
+          </div>
+          {d.byCategory.length > 0 && (
+            <div className="card mt">
+              <div className="card-title">По категориям</div>
+              <div className="bars">
+                {d.byCategory.map((c) => (
+                  <button type="button" key={c.category} className="bar-row" onClick={() => setCat(cat === c.category ? '' : c.category)} style={{ textAlign: 'left' }}>
+                    <span>{EXPENSE_LABELS[c.category] ?? c.category}{cat === c.category ? ' ✓' : ''}</span>
+                    <span className="bar-track"><span className="bar-fill" style={{ display: 'block', width: `${(c.total / max) * 100}%`, background: 'var(--out)' }} /></span>
+                    <b className="num">{formatUZS(c.total)}</b>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="list mt">
+            {d.rows.length === 0 ? (
+              <EmptyState icon="wallet" title="Расходов за период нет" text={can('expenses.manage') ? 'Запишите закупку, зарплату или аренду кнопкой «+ Расход».' : undefined} />
+            ) : (
+              d.rows.map((e) => (
+                <div className="item" key={e.id}>
+                  <div className="item-main">
+                    <div className="item-title">{e.comment || EXPENSE_LABELS[e.category]}</div>
+                    <div className="item-sub">{formatDateTime(e.createdAt)} · {e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</div>
+                  </div>
+                  <div className="item-side">
+                    <b className="num money-out">−{formatUZS(e.amount)}</b>
+                    <div className="row" style={{ gap: 4 }}>
+                      <Badge>{EXPENSE_LABELS[e.category]}</Badge>
+                      <Badge tone={e.paymentMethod === 'card' ? 'info' : 'neutral'}>{e.paymentMethod === 'cash' ? 'нал' : 'карта'}</Badge>
+                    </div>
+                  </div>
+                  {can('expenses.manage') && (
+                    <IconButton
+                      icon="trash"
+                      label="Удалить расход"
+                      onClick={async () => {
+                        const c = await confirm({ title: 'Удалить расход?', message: `${formatUZS(e.amount)} — ${e.comment || EXPENSE_LABELS[e.category]}`, confirmText: 'Удалить', danger: true });
+                        if (!c.ok) return;
+                        const r = await run(() => api(`/api/expenses/${e.id}`, { method: 'DELETE' }), { success: 'Расход удалён' });
+                        if (r) reload();
+                      }}
+                    />
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      ) : null}
+      {adding && <ExpenseSheet onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />}
+    </div>
+  );
+}

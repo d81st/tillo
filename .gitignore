@@ -3,3 +3,5 @@ dist/
 .env
 *.log
 backend/public/
+tsconfig.tsbuildinfo
+frontend/public/*.png

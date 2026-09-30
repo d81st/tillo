@@ -1,274 +1,200 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { formatUZS, PAYMENT_LABELS } from '../shared/format';
-import type { PaymentMethod, Product, SaleRow, Station } from '../shared/types';
-
-const CATEGORY_LABELS: Record<string, string> = {
-  drink: '🥤 Напитки',
-  snack: '🍫 Снеки',
-  other: '📦 Прочее',
-};
+import { usePolling } from '../shared/hooks';
+import { formatTime, formatUZS, methodLabel } from '../shared/format';
+import { Icon } from '../shared/icons';
+import { usePageRefresh, useSummary } from '../shared/summary';
+import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
+import type { Product, SaleRow, Station } from '../shared/types';
+import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from '../components/ProductBrowser';
+import CheckoutSheet from '../components/CheckoutSheet';
+import { ProductSheet, StockSheet } from '../components/ProductSheets';
 
 export default function BarPage() {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
-  const [products, setProducts] = useState<Product[]>([]);
-  const [stations, setStations] = useState<Station[]>([]);
-  const [sales, setSales] = useState<SaleRow[]>([]);
-  const [cart, setCart] = useState<Record<number, number>>({});
-  const [checkout, setCheckout] = useState<'pay' | 'station' | null>(null);
-  const [error, setError] = useState('');
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { user, can } = useAuth();
+  const { refresh: refreshSummary } = useSummary();
+  const confirm = useConfirm();
+  const { run } = useAction();
+  const products = usePolling(() => api<Product[]>('/api/products'), 30000);
+  const sales = usePolling(() => api<SaleRow[]>('/api/sales'), 30000);
+  const stations = usePolling(() => api<Station[]>('/api/stations'), 30000);
+  const [cart, setCart] = useState<Cart>({});
+  const [checkout, setCheckout] = useState(false);
+  const [editing, setEditing] = useState<Product | 'new' | null>(null);
+  const [stock, setStock] = useState<Product | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const [p, st, s] = await Promise.all([
-        api<Product[]>('/api/products'),
-        api<Station[]>('/api/stations'),
-        api<SaleRow[]>('/api/sales'),
-      ]);
-      setProducts(p.filter((x) => x.isActive));
-      setStations(st);
-      setSales(s);
-      setError('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка загрузки');
-    }
-  }, []);
+  const reloadAll = async () => {
+    await Promise.all([products.refresh(), sales.refresh(), stations.refresh(), refreshSummary()]);
+  };
+  usePageRefresh(reloadAll);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const list = products.data ?? [];
+  const sellable = list.filter((p) => p.isActive);
+  const seller = can('bar.sell');
+  const manager = can('bar.manage');
+  const count = cartLines(cart, list).reduce((s, l) => s + l.qty, 0);
+  const categories = [...new Set(list.map((p) => p.category))];
 
-  const cartItems = useMemo(
-    () =>
-      Object.entries(cart)
-        .map(([id, qty]) => ({ product: products.find((p) => p.id === Number(id))!, qty }))
-        .filter((x) => x.product),
-    [cart, products],
-  );
-  const cartTotal = cartItems.reduce((s, x) => s + x.product.price * x.qty, 0);
-  const busyStations = stations.filter((s) => s.activeSession);
-
-  function add(id: number) {
-    setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + 1 }));
-    setMsg('');
-  }
-  function sub(id: number) {
-    setCart((c) => {
-      const n = (c[id] ?? 0) - 1;
-      const next = { ...c };
-      if (n <= 0) delete next[id];
-      else next[id] = n;
-      return next;
-    });
-  }
-
-  async function submit(body: Record<string, unknown>) {
-    setError('');
-    setBusy(true);
-    try {
-      await api('/api/sales', {
-        method: 'POST',
-        body: { items: cartItems.map((x) => ({ productId: x.product.id, qty: x.qty })), ...body },
-      });
-      setCart({});
-      setCheckout(null);
-      setMsg('✓ Продажа записана');
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeSale(s: SaleRow) {
-    if (!window.confirm(`Удалить продажу на ${formatUZS(s.total)}?`)) return;
-    try {
-      await api(`/api/sales/${s.id}`, { method: 'DELETE' });
-      await load();
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Ошибка');
-    }
-  }
-
-  const grouped = ['drink', 'snack', 'other'].map((cat) => ({
-    cat,
-    items: products.filter((p) => p.category === cat),
-  }));
+  const canDeleteSale = (s: SaleRow) =>
+    s.editable && (can('session.void') || (seller && s.createdById === user?.id && Date.now() - new Date(s.createdAt).getTime() <= 5 * 60 * 1000));
 
   return (
-    <div className="bar-page">
-      <h1>Бар</h1>
-      {error && <div className="error-text" style={{ marginBottom: 10 }}>{error}</div>}
-      {msg && <div className="muted" style={{ marginBottom: 10 }}>{msg}</div>}
+    <div style={{ paddingBottom: count ? 70 : 0 }}>
+      <Toolbar updatedAt={products.updatedAt} onRefresh={reloadAll}>
+        {manager && (
+          <Button tone="primary" size="sm" icon="plus" onClick={() => setEditing('new')}>
+            Товар
+          </Button>
+        )}
+      </Toolbar>
+      {products.error && <ErrorState message={products.error} onRetry={products.refresh} />}
 
-      {isAdmin && (
-        <div className="card" style={{ marginBottom: 14 }}>
-          <div className="muted">
-            Продажи оформляет работник за стойкой. Здесь ты видишь, что и на сколько продано.
-          </div>
-          <div style={{ marginTop: 10 }}>
-            <Link to="/settings" className="btn btn-primary" style={{ textDecoration: 'none' }}>
-              Управлять товарами
-            </Link>
-          </div>
-        </div>
-      )}
-
-      {isAdmin ? null : products.length === 0 ? (
-        <div className="muted">Товаров пока нет — админ добавляет их в «Настройках».</div>
+      {products.loading && !products.data ? (
+        <Skeleton lines={6} />
+      ) : list.length === 0 ? (
+        <EmptyState
+          icon="box"
+          title="Товаров нет"
+          text={manager ? 'Добавьте первый товар — он появится в продаже и на пульте.' : 'Попросите администратора добавить товары.'}
+          action={manager ? <Button tone="primary" icon="plus" onClick={() => setEditing('new')}>Добавить товар</Button> : undefined}
+        />
       ) : (
-        grouped.map(
-          ({ cat, items }) =>
-            items.length > 0 && (
-              <div key={cat}>
-                <h2>{CATEGORY_LABELS[cat]}</h2>
-                <div className="product-grid">
-                  {items.map((p) => (
-                    <button key={p.id} className="product-tile" onClick={() => add(p.id)}>
-                      <span className="product-name">{p.name}</span>
-                      <span className="product-price">{formatUZS(p.price)}</span>
-                      {cart[p.id] ? <span className="product-badge">{cart[p.id]}</span> : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ),
-        )
+        <ProductBrowser
+          products={manager ? list : sellable}
+          cart={seller ? cart : undefined}
+          lowFilter
+          onPick={(p) => {
+            if (seller && p.isActive) {
+              if (p.trackStock && p.stockQty - (cart[p.id] ?? 0) <= 0) return;
+              setCart((c) => addToCart(c, p));
+            } else if (manager) setEditing(p);
+          }}
+          renderExtra={
+            manager
+              ? (p) => (
+                  <Menu
+                    label={p.name}
+                    items={[
+                      { label: 'Редактировать', icon: 'edit', onClick: () => setEditing(p) },
+                      { label: 'Склад: приход / списание', icon: 'box', onClick: () => setStock(p) },
+                      {
+                        label: p.isActive ? 'Скрыть из продажи' : 'Удалить',
+                        icon: 'trash',
+                        danger: true,
+                        onClick: async () => {
+                          const c = await confirm({ title: `Удалить «${p.name}»?`, message: 'Если товар уже продавался, он будет скрыт, история сохранится.', confirmText: 'Удалить', danger: true });
+                          if (!c.ok) return;
+                          const r = await run(() => api(`/api/products/${p.id}`, { method: 'DELETE' }), { success: 'Товар удалён' });
+                          if (r) products.refresh();
+                        },
+                      },
+                    ]}
+                  />
+                )
+              : undefined
+          }
+        />
       )}
 
-      <h2>Продажи за сегодня</h2>
-      <div className="card" style={{ padding: 0, overflowX: 'auto', marginBottom: 90 }}>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Время</th>
-              <th>Товары</th>
-              <th>Сумма</th>
-              <th>Оплата</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {sales.map((s) => (
-              <tr key={s.id}>
-                <td>
-                  {new Date(s.createdAt).toLocaleTimeString('ru-RU', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </td>
-                <td className="muted">
-                  {s.items.map((i) => `${i.name}×${i.qty}`).join(', ')}
-                </td>
-                <td>{formatUZS(s.total)}</td>
-                <td className="muted">
-                  {s.paymentMethod
-                    ? PAYMENT_LABELS[s.paymentMethod]
-                    : `⏳ на ${s.stationName ?? 'точке'}`}
-                </td>
-                <td>
-                  <button className="btn btn-ghost" onClick={() => removeSale(s)}>
-                    🗑️
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {sales.length === 0 && (
-              <tr>
-                <td colSpan={5} className="muted">
-                  Продаж пока нет
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <div className="section-title">
+        <Icon name="receipt" size={20} /> Продажи за сегодня
       </div>
-
-      {!isAdmin && cartItems.length > 0 && (
-        <div className="cart-bar">
-          <div className="cart-items">
-            {cartItems.map((x) => (
-              <div key={x.product.id} className="cart-row">
-                <span>{x.product.name}</span>
-                <div className="cart-qty">
-                  <button onClick={() => sub(x.product.id)}>−</button>
-                  <b>{x.qty}</b>
-                  <button onClick={() => add(x.product.id)}>+</button>
+      {sales.loading && !sales.data ? (
+        <Skeleton lines={3} />
+      ) : (sales.data ?? []).length === 0 ? (
+        <EmptyState icon="receipt" title="Продаж пока нет" text={seller ? 'Нажмите на товар, чтобы добавить его в корзину.' : undefined} />
+      ) : (
+        <div className="list">
+          {(sales.data ?? []).map((s) => (
+            <div className="item" key={s.id}>
+              <div className="item-main">
+                <div className="item-title">{s.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</div>
+                <div className="item-sub">
+                  {formatTime(s.createdAt)} · {s.createdBy}
+                  {s.customerName ? ` · ${s.customerName}` : ''}
                 </div>
-                <span>{formatUZS(x.product.price * x.qty)}</span>
               </div>
-            ))}
-          </div>
-          <div className="cart-total">
-            Итого: <b>{formatUZS(cartTotal)}</b>
-          </div>
-          <div className="btn-row">
-            <button className="btn btn-start" onClick={() => setCheckout('pay')}>
-              Продать
-            </button>
-            <button
-              className="btn btn-primary"
-              onClick={() => setCheckout('station')}
-              disabled={busyStations.length === 0}
-            >
-              На точку
-            </button>
-            <button className="btn btn-secondary" onClick={() => setCart({})}>
-              Очистить
-            </button>
-          </div>
-        </div>
-      )}
-
-      {checkout === 'pay' && (
-        <div className="modal-backdrop" onClick={() => setCheckout(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Оплата — {formatUZS(cartTotal)}</h3>
-            {(['cash', 'card', 'transfer'] as PaymentMethod[]).map((m) => (
-              <button
-                key={m}
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => submit({ paymentMethod: m })}
-              >
-                {PAYMENT_LABELS[m]}
-              </button>
-            ))}
-            <button className="btn btn-secondary" onClick={() => setCheckout(null)} disabled={busy}>
-              Назад
-            </button>
-          </div>
-        </div>
-      )}
-
-      {checkout === 'station' && (
-        <div className="modal-backdrop" onClick={() => setCheckout(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>На какую точку? — {formatUZS(cartTotal)}</h3>
-            <div className="muted" style={{ fontSize: 13 }}>
-              Товары добавятся к сессии, клиент заплатит одной суммой при закрытии
+              <div className="item-side">
+                <b className="num">{formatUZS(s.total)}</b>
+                {s.paymentMethod ? (
+                  <Badge tone={s.paymentMethod === 'debt' ? 'warning' : s.paymentMethod === 'card' ? 'info' : 'success'}>
+                    {s.sessionId ? `${s.stationName ?? 'стол'} · ` : ''}
+                    {methodLabel(s.paymentMethod)}
+                  </Badge>
+                ) : (
+                  <Badge tone="accent" icon="clock">на {s.stationName ?? 'столе'}</Badge>
+                )}
+              </div>
+              {canDeleteSale(s) && (
+                <IconButton
+                  icon="trash"
+                  label="Удалить продажу"
+                  onClick={async () => {
+                    const c = await confirm({
+                      title: `Удалить продажу на ${formatUZS(s.total)}?`,
+                      message: 'Товар вернётся на склад, оплата будет аннулирована.',
+                      confirmText: 'Удалить',
+                      danger: true,
+                      reason: can('session.void') ? { label: 'Причина', required: true } : undefined,
+                    });
+                    if (!c.ok) return;
+                    const r = await run(() => api(`/api/sales/${s.id}`, { method: 'DELETE', body: { reason: c.reason } }), { success: 'Продажа удалена' });
+                    if (r) reloadAll();
+                  }}
+                />
+              )}
             </div>
-            {busyStations.map((s) => (
-              <button
-                key={s.id}
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => submit({ sessionId: s.activeSession!.id })}
-              >
-                {s.name}
-              </button>
-            ))}
-            <button className="btn btn-secondary" onClick={() => setCheckout(null)} disabled={busy}>
-              Назад
-            </button>
-          </div>
+          ))}
         </div>
+      )}
+
+      {seller && count > 0 && (
+        <div className="cart-bar">
+          <Button tone="primary" onClick={() => setCheckout(true)}>
+            <span>Корзина · {count} шт</span>
+            <b>{formatUZS(cartTotal(cart, list))}</b>
+          </Button>
+        </div>
+      )}
+
+      {checkout && (
+        <CheckoutSheet
+          cart={cart}
+          products={list}
+          stations={stations.data ?? []}
+          onCart={(c) => {
+            setCart(c);
+            if (!Object.keys(c).length) setCheckout(false);
+          }}
+          onClose={() => setCheckout(false)}
+          onDone={() => {
+            setCheckout(false);
+            setCart({});
+            reloadAll();
+          }}
+        />
+      )}
+      {editing && (
+        <ProductSheet
+          product={editing === 'new' ? null : editing}
+          categories={categories}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null);
+            reloadAll();
+          }}
+        />
+      )}
+      {stock && (
+        <StockSheet
+          product={stock}
+          onClose={() => setStock(null)}
+          onDone={() => {
+            setStock(null);
+            reloadAll();
+          }}
+        />
       )}
     </div>
   );

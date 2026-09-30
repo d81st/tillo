@@ -1,0 +1,272 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../shared/api';
+import { useAuth } from '../shared/auth';
+import { formatDuration, formatUZS } from '../shared/format';
+import { setServerNow } from '../shared/hooks';
+import { Icon } from '../shared/icons';
+import { Button, Chips, ErrorState, Field, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, useAction, useFormError } from '../shared/ui';
+import type { BarSale } from '../shared/types';
+import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from './PaymentPicker';
+
+interface Preview {
+  minutes: number;
+  plannedMinutes: number | null;
+  packageName: string | null;
+  amount: number;
+  barAmount: number;
+  barSales: BarSale[];
+  totalAmount: number;
+  paidAmount: number;
+  debtAmount: number;
+  customerId: number | null;
+  customerName: string | null;
+  customerDiscountPct: number;
+  serverNow: string;
+}
+
+type DiscountMode = 'none' | 'p10' | 'p20' | 'free' | 'custom';
+
+/** Та же формула, что на сервере: процент от (время + бар), вверх до 100 сум */
+function discountFromPercent(base: number, pct: number) {
+  if (pct <= 0) return 0;
+  return Math.min(base, Math.ceil((base * pct) / 100 / 100) * 100);
+}
+
+/**
+ * Диалог оплаты при завершении: сумма, скидка с обязательной причиной,
+ * наличные / карта / долг / смешанно и «Итого к оплате». Сессия не закрывается молча.
+ */
+export default function PaymentSheet({
+  sessionId,
+  stationName,
+  onClose,
+  onDone,
+}: {
+  sessionId: number;
+  stationName: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { user, can } = useAuth();
+  const { run, pending } = useAction();
+  const form = useFormError();
+  const [p, setP] = useState<Preview | null>(null);
+  const [loadErr, setLoadErr] = useState('');
+  const [choice, setChoice] = useState<PaymentChoice>(initialChoice());
+  const [dMode, setDMode] = useState<DiscountMode>('none');
+  const [dPercent, setDPercent] = useState(0);
+  const [dAmount, setDAmount] = useState<number | null>(null);
+  const [dReason, setDReason] = useState('');
+  const [override, setOverride] = useState<number | null>(null);
+  const [showOverride, setShowOverride] = useState(false);
+  const [refundMethod, setRefundMethod] = useState<'cash' | 'card'>('cash');
+  const [note, setNote] = useState('');
+
+  const isManager = user?.role === 'owner' || user?.role === 'admin';
+
+  useEffect(() => {
+    api<Preview>(`/api/sessions/${sessionId}/preview`)
+      .then((d) => {
+        setServerNow(d.serverNow);
+        setP(d);
+        if (d.customerId) {
+          setChoice((c) => ({ ...c, customer: { customerId: d.customerId!, customerName: d.customerName ?? '', phone: '' } }));
+        } else if (d.customerName) {
+          setChoice((c) => ({ ...c, customer: { customerName: d.customerName ?? '', phone: '' } }));
+        }
+        // Скидка клиента по умолчанию — подставляется автоматически
+        if (d.customerDiscountPct > 0 && can('discount.apply')) {
+          setDMode('custom');
+          setDPercent(d.customerDiscountPct);
+          setDReason('Скидка клиента');
+        }
+      })
+      .catch((e) => setLoadErr(e instanceof Error ? e.message : 'Ошибка'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  const calc = useMemo(() => {
+    if (!p) return null;
+    const time = override ?? p.amount;
+    const base = time + p.barAmount;
+    let discount = 0;
+    if (dMode === 'p10') discount = discountFromPercent(base, 10);
+    else if (dMode === 'p20') discount = discountFromPercent(base, 20);
+    else if (dMode === 'free') discount = base;
+    else if (dMode === 'custom') discount = dPercent > 0 ? discountFromPercent(base, dPercent) : Math.min(base, dAmount ?? 0);
+    const total = Math.max(0, base - discount);
+    const toPay = total - p.paidAmount - p.debtAmount;
+    return { time, base, discount, total, toPay };
+  }, [p, override, dMode, dPercent, dAmount]);
+
+  if (loadErr) {
+    return (
+      <Sheet title={`Оплата — ${stationName}`} onClose={onClose}>
+        <ErrorState message={loadErr} />
+      </Sheet>
+    );
+  }
+  if (!p || !calc) {
+    return (
+      <Sheet title={`Оплата — ${stationName}`} onClose={onClose}>
+        <Skeleton lines={6} />
+      </Sheet>
+    );
+  }
+
+  const discountPct = calc.base > 0 ? (calc.discount / calc.base) * 100 : 0;
+  const discountErr =
+    calc.discount > 0 && dReason.trim().length < 2
+      ? 'Укажите причину скидки'
+      : calc.discount > 0 && discountPct > (user?.discountLimitPct ?? 0) + 1e-9
+        ? `Ваш лимит скидки — ${user?.discountLimitPct ?? 0}%`
+        : null;
+  const payErr = calc.toPay > 0 ? choiceError(choice, calc.toPay, can('debts.manage')) : null;
+  const refund = calc.toPay < 0 ? -calc.toPay : 0;
+
+  async function submit() {
+    if (!p || !calc) return;
+    form.clear();
+    const { settlement, payRest } = calc.toPay > 0 ? buildSettlement(choice, calc.toPay) : { settlement: { payments: [] }, payRest: undefined };
+    const body = {
+      settlement,
+      payRest,
+      billAt: p.serverNow,
+      amountFinal: override ?? undefined,
+      discount:
+        calc.discount > 0
+          ? { ...(dMode === 'custom' && dPercent === 0 ? { amount: calc.discount } : { percent: dMode === 'p10' ? 10 : dMode === 'p20' ? 20 : dMode === 'free' ? 100 : dPercent }), reason: dReason.trim() }
+          : undefined,
+      refundMethod,
+      note: note.trim(),
+    };
+    const r = await run(() => api<{ totalAmount: number }>(`/api/sessions/${sessionId}/close`, { method: 'POST', body }), {
+      success: `${stationName}: сессия закрыта`,
+      onError: form.handle,
+    });
+    if (r) onDone();
+  }
+
+  const debt = calc.toPay > 0 ? debtPart(choice, calc.toPay) : 0;
+  const primaryText =
+    calc.toPay <= 0 ? (refund > 0 ? `Завершить · вернуть ${formatUZS(refund)}` : 'Завершить') : debt === calc.toPay ? `В долг ${formatUZS(debt)}` : `Принять ${formatUZS(calc.toPay)}`;
+
+  return (
+    <Sheet
+      title={`Оплата — ${stationName}`}
+      onClose={onClose}
+      locked={pending}
+      footer={
+        <SheetActions onCancel={onClose} primaryText={primaryText} tone="danger" onPrimary={submit} loading={pending} disabled={!!discountErr || !!payErr} />
+      }
+    >
+      <div className="lines">
+        <div className="line">
+          <span className="line-label">
+            Время · {formatDuration(p.minutes)}
+            {p.plannedMinutes ? <small>{p.packageName ?? `куплено ${formatDuration(p.plannedMinutes)}`}{p.minutes > p.plannedMinutes ? ' + перерасход' : ''}</small> : null}
+          </span>
+          <span className="line-value">{formatUZS(calc.time)}</span>
+        </div>
+        {p.barSales.map((s) => (
+          <div className="line sub" key={s.id}>
+            <span className="line-label">{s.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</span>
+            <span className="line-value">{formatUZS(s.total)}</span>
+          </div>
+        ))}
+        <div className="line">
+          <span className="line-label">Снеки</span>
+          <span className="line-value">{formatUZS(p.barAmount)}</span>
+        </div>
+        {calc.discount > 0 && (
+          <div className="line">
+            <span className="line-label">
+              <Icon name="tag" size={16} /> Скидка
+            </span>
+            <span className="line-value money-out">−{formatUZS(calc.discount)}</span>
+          </div>
+        )}
+        {p.paidAmount !== 0 && (
+          <div className="line">
+            <span className="line-label">Предоплата</span>
+            <span className="line-value money-in">−{formatUZS(p.paidAmount)}</span>
+          </div>
+        )}
+        {p.debtAmount > 0 && (
+          <div className="line">
+            <span className="line-label">Уже в долг</span>
+            <span className="line-value money-debt">−{formatUZS(p.debtAmount)}</span>
+          </div>
+        )}
+      </div>
+      <div className="total-due">
+        <span className="total-due-label">{refund > 0 ? 'Вернуть клиенту' : 'Итого к оплате'}</span>
+        <span className="total-due-value">{formatUZS(refund > 0 ? refund : Math.max(0, calc.toPay))}</span>
+      </div>
+
+      {can('discount.apply') && (
+        <div className="card card-tight stack">
+          <Field label="Скидка" error={form.of('discount', 'discountReason')}>
+            <Chips
+              options={[
+                { value: 'none', label: 'Нет' },
+                { value: 'p10', label: '−10%' },
+                { value: 'p20', label: '−20%' },
+                { value: 'free', label: 'Бесплатно' },
+                { value: 'custom', label: 'Своя' },
+              ]}
+              value={dMode}
+              onChange={(v) => {
+                setDMode(v as DiscountMode);
+                if (v !== 'custom') setDPercent(0);
+              }}
+            />
+          </Field>
+          {dMode === 'custom' && (
+            <div className="form-row">
+              <Field label="Процент">
+                <input type="number" inputMode="numeric" min={0} max={100} value={dPercent || ''} placeholder="%" onChange={(e) => { setDPercent(Math.min(100, Number(e.target.value) || 0)); setDAmount(null); }} />
+              </Field>
+              <Field label="или сумма">
+                <MoneyInput value={dAmount} onChange={(v) => { setDAmount(v); setDPercent(0); }} />
+              </Field>
+            </div>
+          )}
+          {dMode !== 'none' && (
+            <Field label="Причина *" error={discountErr ?? undefined} hint={`Ваш лимит скидки — ${user?.discountLimitPct ?? 0}%`}>
+              <input type="text" value={dReason} maxLength={200} placeholder="Постоянный клиент, компенсация…" onChange={(e) => setDReason(e.target.value)} />
+            </Field>
+          )}
+        </div>
+      )}
+
+      {calc.toPay > 0 ? (
+        <PaymentPicker total={calc.toPay} value={choice} onChange={setChoice} canDebt={can('debts.manage')} />
+      ) : refund > 0 ? (
+        <Field label="Вернуть">
+          <Segmented block value={refundMethod} onChange={setRefundMethod} options={[{ value: 'cash', label: 'Наличными' }, { value: 'card', label: 'На карту' }]} />
+        </Field>
+      ) : null}
+      {payErr && <div className="field-msg">{payErr}</div>}
+      {form.of('payments', 'debt', 'customerName', 'phone') && <div className="field-msg">{form.of('payments', 'debt', 'customerName', 'phone')}</div>}
+
+      {isManager && (
+        <div>
+          {!showOverride ? (
+            <Button tone="ghost" size="sm" icon="edit" onClick={() => setShowOverride(true)}>
+              Изменить сумму за время
+            </Button>
+          ) : (
+            <Field label="Сумма за время (вместо счётчика)" hint={`По счётчику: ${formatUZS(p.amount)}. Изменение попадёт в аудит.`} error={form.of('amountFinal')}>
+              <MoneyInput value={override} onChange={setOverride} placeholder={String(p.amount)} />
+            </Field>
+          )}
+        </div>
+      )}
+
+      <Field label="Заметка">
+        <input type="text" value={note} maxLength={500} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
+      </Field>
+    </Sheet>
+  );
+}

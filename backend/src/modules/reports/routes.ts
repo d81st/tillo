@@ -95,6 +95,9 @@ export async function buildSummary(canSeeMoney: boolean) {
       timeUp: busy.filter((s) => s.activeSession?.timeUp).length,
       paused: busy.filter((s) => s.activeSession?.pausedAt).length,
     },
+    timeUpSessions: busy
+      .filter((s) => s.activeSession?.timeUp)
+      .map((s) => ({ sessionId: s.activeSession!.id, stationId: s.id, stationName: s.name })),
     shift: shift
       ? {
           id: shift.id,

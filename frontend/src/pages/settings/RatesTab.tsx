@@ -1,0 +1,199 @@
+import { useState } from 'react';
+import { api } from '../../shared/api';
+import { useAuth } from '../../shared/auth';
+import { usePolling } from '../../shared/hooks';
+import { formatDuration, formatUZS, TYPE_LABELS } from '../../shared/format';
+import { Icon } from '../../shared/icons';
+import { Badge, Button, EmptyState, Field, Menu, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
+import type { Package, RatePlan, StationType } from '../../shared/types';
+
+const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+type TypeOpt = 'all' | StationType;
+const typeOptions = [{ value: 'all' as TypeOpt, label: 'Все' }, ...(Object.keys(TYPE_LABELS) as StationType[]).map((t) => ({ value: t as TypeOpt, label: TYPE_LABELS[t] }))];
+
+function daysLabel(mask: number) {
+  if (mask === 127) return 'каждый день';
+  if (mask === 96) return 'выходные';
+  if (mask === 31) return 'будни';
+  return DAYS.filter((_, i) => mask & (1 << i)).join(', ');
+}
+
+function PlanSheet({ plan, onClose, onDone }: { plan: RatePlan | null; onClose: () => void; onDone: () => void }) {
+  const { run, pending } = useAction();
+  const form = useFormError();
+  const [name, setName] = useState(plan?.name ?? 'Ночной');
+  const [type, setType] = useState<TypeOpt>(plan?.stationType ?? 'all');
+  const [startsAt, setStartsAt] = useState(plan?.startsAt ?? '22:00');
+  const [endsAt, setEndsAt] = useState(plan?.endsAt ?? '08:00');
+  const [mask, setMask] = useState(plan?.daysMask ?? 127);
+  const [rate, setRate] = useState<number | null>(plan?.hourlyRate ?? null);
+  const [priority, setPriority] = useState(String(plan?.priority ?? 0));
+  const [active, setActive] = useState(plan?.isActive ?? true);
+  async function submit() {
+    form.clear();
+    const body = { name: name.trim(), stationType: type === 'all' ? null : type, stationId: null, startsAt, endsAt, daysMask: mask, hourlyRate: rate ?? 0, priority: Number(priority) || 0, isActive: active };
+    const r = await run(() => api(plan ? `/api/settings/rate-plans/${plan.id}` : '/api/settings/rate-plans', { method: plan ? 'PUT' : 'POST', body }), { success: 'Тариф сохранён', onError: form.handle });
+    if (r) onDone();
+  }
+  return (
+    <Sheet title={plan ? 'Тарифный план' : 'Новый тарифный план'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={plan ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || rate === null || mask === 0} />}>
+      <Field label="Название *" error={form.of('name')}>
+        <input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Для точек">
+        <Segmented block value={type} onChange={setType} options={typeOptions} />
+      </Field>
+      <div className="form-row">
+        <Field label="С" error={form.of('startsAt')}><input type="time" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
+        <Field label="До" error={form.of('endsAt')} hint={endsAt <= startsAt ? 'через полночь' : undefined}><input type="time" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
+      </div>
+      <Field label="Дни недели" error={form.of('daysMask')} hint="День недели — по времени старта сессии">
+        <div className="days">
+          {DAYS.map((d, i) => (
+            <button key={d} type="button" className={`day ${mask & (1 << i) ? 'is-active' : ''}`} onClick={() => setMask(mask ^ (1 << i))}>{d}</button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}><MoneyInput value={rate} onChange={setRate} /></Field>
+      <Field label="Приоритет" hint="Если окна пересекаются — выигрывает больший"><input type="number" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} /></Field>
+      <Switch checked={active} onChange={setActive} label="Действует" />
+      <div className="muted" style={{ fontSize: 13 }}>Тариф фиксируется в сессии на момент старта. Групповой тариф точки важнее плана.</div>
+    </Sheet>
+  );
+}
+
+function PackageSheet({ pkg, onClose, onDone }: { pkg: Package | null; onClose: () => void; onDone: () => void }) {
+  const { run, pending } = useAction();
+  const form = useFormError();
+  const [name, setName] = useState(pkg?.name ?? '');
+  const [type, setType] = useState<TypeOpt>(pkg?.stationType ?? 'all');
+  const [kind, setKind] = useState<'duration' | 'until'>(pkg?.kind ?? 'duration');
+  const [minutes, setMinutes] = useState(String(pkg?.minutes ?? 180));
+  const [untilTime, setUntilTime] = useState(pkg?.untilTime ?? '08:00');
+  const [price, setPrice] = useState<number | null>(pkg?.price ?? null);
+  const [windowOn, setWindowOn] = useState(!!pkg?.availableFrom);
+  const [from, setFrom] = useState(pkg?.availableFrom ?? '22:00');
+  const [to, setTo] = useState(pkg?.availableTo ?? '02:00');
+  const [active, setActive] = useState(pkg?.isActive ?? true);
+  async function submit() {
+    form.clear();
+    const body = {
+      name: name.trim(),
+      stationType: type === 'all' ? null : type,
+      kind,
+      minutes: kind === 'duration' ? Number(minutes) || null : null,
+      untilTime: kind === 'until' ? untilTime : null,
+      price: price ?? 0,
+      availableFrom: windowOn ? from : null,
+      availableTo: windowOn ? to : null,
+      isActive: active,
+      sortOrder: pkg?.sortOrder ?? 0,
+    };
+    const r = await run(() => api(pkg ? `/api/settings/packages/${pkg.id}` : '/api/settings/packages', { method: pkg ? 'PUT' : 'POST', body }), { success: 'Пакет сохранён', onError: form.handle });
+    if (r) onDone();
+  }
+  return (
+    <Sheet title={pkg ? 'Пакет' : 'Новый пакет'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={pkg ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || price === null} />}>
+      <Field label="Название *" error={form.of('name')}><input type="text" value={name} maxLength={60} placeholder="Ночь 22:00–08:00" onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label="Для точек"><Segmented block value={type} onChange={setType} options={typeOptions} /></Field>
+      <Field label="Длительность">
+        <Segmented block value={kind} onChange={setKind} options={[{ value: 'duration', label: 'Фиксированная' }, { value: 'until', label: 'До времени' }]} />
+      </Field>
+      {kind === 'duration' ? (
+        <Field label="Минут *" error={form.of('minutes')}><input type="number" inputMode="numeric" min={5} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></Field>
+      ) : (
+        <Field label="До *" error={form.of('untilTime')} hint="Таймер идёт до этого времени"><input type="time" value={untilTime} onChange={(e) => setUntilTime(e.target.value)} /></Field>
+      )}
+      <Field label="Цена *" error={form.of('price')}><MoneyInput value={price} onChange={setPrice} /></Field>
+      <Switch checked={windowOn} onChange={setWindowOn} label="Продаётся только в определённые часы" />
+      {windowOn && (
+        <div className="form-row">
+          <Field label="С"><input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="До"><input type="time" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        </div>
+      )}
+      <Switch checked={active} onChange={setActive} label="Активен" />
+    </Sheet>
+  );
+}
+
+export default function RatesTab() {
+  const { can } = useAuth();
+  const confirm = useConfirm();
+  const { run } = useAction();
+  const plans = usePolling(() => api<RatePlan[]>('/api/settings/rate-plans'), 0);
+  const pkgs = usePolling(() => api<Package[]>('/api/settings/packages'), 0);
+  const [planEdit, setPlanEdit] = useState<RatePlan | 'new' | null>(null);
+  const [pkgEdit, setPkgEdit] = useState<Package | 'new' | null>(null);
+  const manage = can('stations.manage');
+
+  const del = async (what: string, url: string, reload: () => void) => {
+    const c = await confirm({ title: `Удалить ${what}?`, message: 'Если он уже использовался в сессиях, он будет выключен.', confirmText: 'Удалить', danger: true });
+    if (!c.ok) return;
+    const r = await run(() => api(url, { method: 'DELETE' }), { success: 'Удалено' });
+    if (r) reload();
+  };
+
+  return (
+    <div className="stack">
+      <div className="section-title" style={{ marginTop: 0 }}>
+        <Icon name="clock" size={20} /> Тарифы по времени суток
+        <span className="spacer" />
+        {manage && <Button tone="secondary" size="sm" icon="plus" onClick={() => setPlanEdit('new')}>План</Button>}
+      </div>
+      {plans.loading && !plans.data ? (
+        <Skeleton lines={3} />
+      ) : (plans.data ?? []).length === 0 ? (
+        <EmptyState icon="clock" title="Тарифных планов нет" text="Например, «Ночной» 22:00–08:00 или «Выходные» — тариф подставится автоматически при старте." />
+      ) : (
+        <div className="list">
+          {(plans.data ?? []).map((p) => (
+            <div className="item" key={p.id} style={{ opacity: p.isActive ? 1 : 0.55 }}>
+              <div className="item-main">
+                <div className="item-title">{p.name}</div>
+                <div className="item-sub">{p.startsAt}–{p.endsAt} · {daysLabel(p.daysMask)} · {p.stationType ? TYPE_LABELS[p.stationType] : 'все точки'}</div>
+              </div>
+              <div className="item-side">
+                <b className="num">{formatUZS(p.hourlyRate)}/ч</b>
+                {!p.isActive && <Badge>выключен</Badge>}
+              </div>
+              {manage && <Menu label={p.name} items={[{ label: 'Изменить', icon: 'edit', onClick: () => setPlanEdit(p) }, { label: 'Удалить', icon: 'trash', danger: true, onClick: () => del('тарифный план', `/api/settings/rate-plans/${p.id}`, plans.refresh) }]} />}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="section-title">
+        <Icon name="gift" size={20} /> Пакеты
+        <span className="spacer" />
+        {manage && <Button tone="secondary" size="sm" icon="plus" onClick={() => setPkgEdit('new')}>Пакет</Button>}
+      </div>
+      {pkgs.loading && !pkgs.data ? (
+        <Skeleton lines={3} />
+      ) : (pkgs.data ?? []).length === 0 ? (
+        <EmptyState icon="gift" title="Пакетов нет" text="«1 час», «3 часа», «Ночь до 08:00» — фиксированная цена, таймер идёт от пакета." />
+      ) : (
+        <div className="list">
+          {(pkgs.data ?? []).map((p) => (
+            <div className="item" key={p.id} style={{ opacity: p.isActive ? 1 : 0.55 }}>
+              <div className="item-main">
+                <div className="item-title">{p.name}</div>
+                <div className="item-sub">
+                  {p.kind === 'until' ? `до ${p.untilTime}` : formatDuration(p.minutes ?? 0)} · {p.stationType ? TYPE_LABELS[p.stationType] : 'все точки'}
+                  {p.availableFrom ? ` · продаётся ${p.availableFrom}–${p.availableTo}` : ''}
+                </div>
+              </div>
+              <div className="item-side">
+                <b className="num">{formatUZS(p.price)}</b>
+                {!p.isActive && <Badge>выключен</Badge>}
+              </div>
+              {manage && <Menu label={p.name} items={[{ label: 'Изменить', icon: 'edit', onClick: () => setPkgEdit(p) }, { label: 'Удалить', icon: 'trash', danger: true, onClick: () => del('пакет', `/api/settings/packages/${p.id}`, pkgs.refresh) }]} />}
+            </div>
+          ))}
+        </div>
+      )}
+      {planEdit && <PlanSheet plan={planEdit === 'new' ? null : planEdit} onClose={() => setPlanEdit(null)} onDone={() => { setPlanEdit(null); plans.refresh(); }} />}
+      {pkgEdit && <PackageSheet pkg={pkgEdit === 'new' ? null : pkgEdit} onClose={() => setPkgEdit(null)} onDone={() => { setPkgEdit(null); pkgs.refresh(); }} />}
+    </div>
+  );
+}

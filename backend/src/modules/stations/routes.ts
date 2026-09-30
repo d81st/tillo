@@ -31,7 +31,7 @@ const stationSchema = z
 /** Точки с живым состоянием: активная сессия, бар, предоплата, простой */
 export async function listStations() {
   const { rows } = await query(
-    `SELECT s.id, s.name, s.type, s.hourly_rate, s.group_enabled, s.group_rate,
+    `SELECT s.id, s.name, s.type, s.hourly_rate AS st_hourly_rate, s.group_enabled, s.group_rate,
             s.is_active, s.sort_order, s.icon,
             ${SESSION_COLS.replace(/se\./g, 'a.').replace('a.id,', 'a.id AS sid,')},
             COALESCE(NULLIF(u.full_name, ''), u.username) AS opened_by_name,
@@ -65,7 +65,7 @@ export async function listStations() {
     id: r.id,
     name: r.name,
     type: r.type,
-    hourlyRate: r.hourly_rate,
+    hourlyRate: r.st_hourly_rate,
     groupEnabled: r.group_enabled,
     groupRate: r.group_rate,
     isActive: r.is_active,

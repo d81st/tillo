@@ -1,75 +1,59 @@
 import { formatUZS } from '../shared/format';
 
-interface Props {
-  days: Array<{ day: string; revenue: number }>;
-}
-
-/** Столбчатый график выручки по дням (SVG, без библиотек) */
-export default function RevenueChart({ days }: Props) {
-  const max = Math.max(...days.map((d) => d.revenue), 1);
-  const barW = 26;
-  const gap = 8;
-  const chartH = 160;
-  const labelH = 22;
-  const width = days.length * (barW + gap) + gap;
-  const height = chartH + labelH;
-
-  function short(v: number): string {
-    if (v >= 1_000_000) return (v / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'М';
-    if (v >= 1_000) return Math.round(v / 1_000) + 'к';
-    return String(v);
-  }
-
+/** Столбчатый график выручки по дням (SVG, без библиотек); подписи — числа месяца */
+export default function RevenueChart({ days }: { days: Array<{ day: string; totalRevenue: number }> }) {
+  const max = Math.max(...days.map((d) => d.totalRevenue), 1);
+  const barW = days.length > 20 ? 16 : 26;
+  const gap = 6;
+  const chartH = 150;
+  const labelH = 20;
+  const width = Math.max(days.length * (barW + gap) + gap, 280);
+  const short = (v: number) => (v >= 1_000_000 ? (v / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'М' : v >= 1000 ? Math.round(v / 1000) + 'к' : String(v));
   return (
     <div className="chart-scroll">
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label="Выручка по дням"
-      >
+      <svg width={width} height={chartH + labelH} viewBox={`0 0 ${width} ${chartH + labelH}`} role="img" aria-label="Выручка по дням">
         {days.map((d, i) => {
-          const h = Math.round((d.revenue / max) * (chartH - 34));
+          const h = Math.round((Math.max(d.totalRevenue, 0) / max) * (chartH - 26));
           const x = gap + i * (barW + gap);
-          const y = chartH - h;
-          const dayNum = d.day.slice(8, 10);
-          const isZero = d.revenue === 0;
+          const zero = d.totalRevenue <= 0;
           return (
             <g key={d.day}>
-              <title>{`${d.day}: ${formatUZS(d.revenue)}`}</title>
-              <rect
-                x={x}
-                y={isZero ? chartH - 2 : y}
-                width={barW}
-                height={isZero ? 2 : h}
-                rx={4}
-                fill={isZero ? '#2a2f3a' : '#4f8cff'}
-              />
-              {!isZero && (
-                <text
-                  x={x + barW / 2}
-                  y={y - 6}
-                  textAnchor="middle"
-                  fontSize="10"
-                  fill="#8a92a3"
-                >
-                  {short(d.revenue)}
+              <title>{`${d.day}: ${formatUZS(d.totalRevenue)}`}</title>
+              <rect x={x} y={zero ? chartH - 2 : chartH - h} width={barW} height={zero ? 2 : h} rx={4} fill={zero ? 'var(--surface-3)' : 'var(--accent)'} />
+              {!zero && barW >= 20 && (
+                <text x={x + barW / 2} y={chartH - h - 5} textAnchor="middle" fontSize="10" fill="var(--muted)">
+                  {short(d.totalRevenue)}
                 </text>
               )}
-              <text
-                x={x + barW / 2}
-                y={chartH + 15}
-                textAnchor="middle"
-                fontSize="10"
-                fill="#8a92a3"
-              >
-                {dayNum}
+              <text x={x + barW / 2} y={chartH + 14} textAnchor="middle" fontSize="10" fill="var(--muted)">
+                {d.day.slice(8, 10)}
               </text>
             </g>
           );
         })}
       </svg>
+    </div>
+  );
+}
+
+/** Загрузка по часам: какие часы самые прибыльные */
+export function HourHeat({ hours }: { hours: Array<{ hour: number; revenue: number; sessions: number }> }) {
+  const max = Math.max(...hours.map((h) => h.revenue), 1);
+  return (
+    <div className="heat">
+      {hours.map((h) => {
+        const k = h.revenue / max;
+        return (
+          <div
+            key={h.hour}
+            className="heat-cell"
+            title={`${String(h.hour).padStart(2, '0')}:00 — ${formatUZS(h.revenue)}, ${h.sessions} сесс.`}
+            style={{ background: h.revenue > 0 ? `rgba(79, 140, 255, ${0.15 + k * 0.85})` : undefined, color: k > 0.55 ? '#fff' : undefined }}
+          >
+            {h.hour}
+          </div>
+        );
+      })}
     </div>
   );
 }
