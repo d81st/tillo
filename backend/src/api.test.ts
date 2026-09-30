@@ -1,0 +1,272 @@
+/**
+ * Интеграционные тесты API на живой PostgreSQL.
+ * Нужна отдельная (одноразовая!) база: TEST_DATABASE_URL=postgresql://... npm test
+ * Без TEST_DATABASE_URL тесты пропускаются.
+ */
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+
+describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () => {
+  let server: Server;
+  let base = '';
+  let pool: import('pg').Pool;
+  let owner = '';
+  let operator = '';
+  let productIds: number[] = [];
+
+  async function api(method: string, path: string, body?: unknown, token = operator) {
+    const res = await fetch(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, data: data as any };
+  }
+  async function ok(method: string, path: string, body?: unknown, token = operator) {
+    const r = await api(method, path, body, token);
+    assert.ok(r.status < 300, `${method} ${path} → ${r.status} ${JSON.stringify(r.data)}`);
+    return r.data;
+  }
+  /** Сдвинуть старт сессии в прошлое, чтобы «наиграть» минуты */
+  async function age(sessionId: number, minutes: number) {
+    // +5 секунд запаса: иначе миллисекунды до закрытия дают ещё одну «начатую» минуту
+    await pool.query(`UPDATE sessions SET started_at = now() - ($1 || ' minutes')::interval + interval '5 seconds' WHERE id = $2`, [String(minutes), sessionId]);
+  }
+
+  before(async () => {
+    process.env.DATABASE_URL = TEST_DB;
+    process.env.DATABASE_SSL = 'false';
+    process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123';
+    process.env.AUTO_MIGRATE = 'false';
+    const db = await import('./db/pool.js');
+    pool = db.pool;
+    const { runMigrations } = await import('./db/migrate.js');
+    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await runMigrations(pool, () => {});
+    const bcrypt = (await import('bcryptjs')).default;
+    const hash = await bcrypt.hash('secret1', 4);
+    await pool.query(
+      `INSERT INTO users (username, password_hash, full_name, role, discount_limit_pct) VALUES
+       ('owner', $1, 'Владелец', 'owner', 100), ('op', $1, 'Кассир', 'operator', 0)`,
+      [hash],
+    );
+    await pool.query(
+      `INSERT INTO stations (name, type, hourly_rate, sort_order) VALUES
+       ('PS 1', 'ps', 30000, 1), ('PS 2', 'ps', 30000, 2), ('Бильярд 1', 'billiard', 40000, 3)`,
+    );
+    const p = await pool.query<{ id: number }>(
+      `INSERT INTO products (name, price, cost_price, track_stock, stock_qty) VALUES
+       ('Cola', 10000, 6000, TRUE, 10), ('Chips', 8000, 5000, TRUE, 1), ('Water', 5000, 2000, FALSE, 0)
+       RETURNING id`,
+    );
+    productIds = p.rows.map((r) => r.id);
+
+    const { createApp } = await import('./app.js');
+    server = createApp().listen(0);
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+    const login = async (u: string) =>
+      (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: 'secret1' }) })).json()).token;
+    owner = await login('owner');
+    operator = await login('op');
+  });
+
+  after(async () => {
+    server?.close();
+    await pool?.end();
+  });
+
+  test('без открытой смены старт запрещён (NO_SHIFT)', async () => {
+    const r = await api('POST', '/sessions/start', { stationId: 1 });
+    assert.equal(r.status, 409);
+    assert.equal(r.data.code, 'NO_SHIFT');
+    await ok('POST', '/shifts/open', { cashStart: 100000 });
+  });
+
+  test('регресс: одна продажа из 3 позиций — сумма бара равна sales.total, а не утроена', async () => {
+    const s = await ok('POST', '/sessions/start', { stationId: 1 });
+    const sale = await ok('POST', '/sales', {
+      sessionId: s.id,
+      items: [
+        { productId: productIds[0], qty: 1 },
+        { productId: productIds[1], qty: 1 },
+        { productId: productIds[2], qty: 1 },
+      ],
+    });
+    assert.equal(sale.total, 23000);
+
+    const preview = await ok('GET', `/sessions/${s.id}/preview`);
+    assert.equal(preview.barAmount, 23000);
+    assert.equal(preview.barItems.length, 3);
+    assert.equal(preview.totalAmount, preview.amount + 23000);
+
+    const stations = await ok('GET', '/stations');
+    const st = stations.find((x: any) => x.id === 1);
+    assert.equal(st.activeSession.barAmount, 23000);
+
+    await age(s.id, 60);
+    const closed = await ok('POST', `/sessions/${s.id}/close`, {
+      settlement: { payments: [{ method: 'cash', amount: 30000 + 23000 }] },
+    });
+    assert.equal(closed.barAmount, 23000);
+    assert.equal(closed.amount, 30000);
+    assert.equal(closed.totalAmount, 53000);
+    assert.equal(closed.paymentMethod, 'cash');
+  });
+
+  test('склад: продажа списывает остаток, ноль не продаётся', async () => {
+    const r = await api('POST', '/sales', { items: [{ productId: productIds[1], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 8000 }] } });
+    assert.equal(r.status, 409);
+    assert.equal(r.data.code, 'OUT_OF_STOCK');
+    const { rows } = await pool.query('SELECT stock_qty FROM products WHERE id = $1', [productIds[0]]);
+    assert.equal(rows[0].stock_qty, 9);
+  });
+
+  test('скидка: без права — 403; с правом — нужна причина и учитывается лимит', async () => {
+    const s = await ok('POST', '/sessions/start', { stationId: 2 });
+    await age(s.id, 60);
+    const noPerm = await api('POST', `/sessions/${s.id}/close`, {
+      settlement: { payments: [{ method: 'cash', amount: 27000 }] },
+      discount: { percent: 10, reason: 'Постоянный' },
+    });
+    assert.equal(noPerm.status, 403);
+    const noReason = await api('POST', `/sessions/${s.id}/close`, { settlement: { payments: [] }, discount: { percent: 10, reason: '' } }, owner);
+    assert.equal(noReason.status, 400);
+    assert.equal(noReason.data.field, 'discountReason');
+    // смешанная оплата + остаток в долг
+    const closed = await ok(
+      'POST',
+      `/sessions/${s.id}/close`,
+      {
+        settlement: { payments: [{ method: 'cash', amount: 10000 }, { method: 'card', amount: 10000 }], debt: { customerName: 'Равшан', phone: '+998 91 234 45 55' } },
+        discount: { percent: 10, reason: 'Постоянный клиент' },
+      },
+      owner,
+    );
+    assert.equal(closed.discount, 3000);
+    assert.equal(closed.totalAmount, 27000);
+    assert.equal(closed.debtAmount, 7000);
+    assert.equal(closed.paymentMethod, 'mixed');
+  });
+
+  test('оплата не сходится с суммой — ошибка, ничего не записано', async () => {
+    const s = await ok('POST', '/sessions/start', { stationId: 2 });
+    await age(s.id, 30);
+    const r = await api('POST', `/sessions/${s.id}/close`, { settlement: { payments: [{ method: 'cash', amount: 1000 }] } });
+    assert.equal(r.status, 400);
+    assert.equal(r.data.code, 'UNDERPAID');
+    const still = await pool.query(`SELECT status FROM sessions WHERE id = $1`, [s.id]);
+    assert.equal(still.rows[0].status, 'active');
+    await ok('POST', `/sessions/${s.id}/cancel`, {}, owner);
+  });
+
+  test('режим «по сумме» с предоплатой, пауза и продление', async () => {
+    const q = await ok('POST', '/sessions/quote', { stationId: 2, mode: 'amount', amount: 15000 });
+    assert.equal(q.plannedMinutes, 30);
+    const s = await ok('POST', '/sessions/start', {
+      stationId: 2,
+      mode: 'amount',
+      amount: 15000,
+      prepay: { payments: [{ method: 'card', amount: 15000 }] },
+    });
+    assert.equal(s.plannedMinutes, 30);
+    assert.equal(s.paidAmount, 15000);
+    await ok('POST', `/sessions/${s.id}/pause`);
+    await ok('POST', `/sessions/${s.id}/resume`);
+    const ext = await ok('POST', `/sessions/${s.id}/extend`, { minutes: 30 });
+    assert.equal(ext.plannedMinutes, 60);
+    assert.equal(ext.fixedAmount, 30000);
+    // 40 минут игры, из них 10 на паузе → 30 оплачиваемых, но куплено 60 минут за 30 000
+    await pool.query(`UPDATE sessions SET started_at = now() - interval '40 minutes' + interval '5 seconds', paused_seconds = 600 WHERE id = $1`, [s.id]);
+    const pv = await ok('GET', `/sessions/${s.id}/preview`);
+    assert.equal(pv.minutes, 30);
+    assert.equal(pv.amount, 30000);
+    assert.equal(pv.remainingToPay, 15000);
+    const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'cash', billAt: pv.serverNow });
+    assert.equal(closed.prepaid, 15000);
+    assert.equal(closed.paidNow, 15000);
+    assert.equal(closed.paymentMethod, 'mixed');
+  });
+
+  test('перенос на занятую точку запрещён, на свободную — вместе с баром', async () => {
+    const a = await ok('POST', '/sessions/start', { stationId: 1 });
+    const b = await ok('POST', '/sessions/start', { stationId: 2 });
+    const busy = await api('POST', `/sessions/${a.id}/move`, { stationId: 2 });
+    assert.equal(busy.status, 409);
+    await ok('POST', '/sales', { sessionId: a.id, items: [{ productId: productIds[2], qty: 2 }] });
+    const moved = await ok('POST', `/sessions/${a.id}/move`, { stationId: 3 });
+    assert.equal(moved.stationId, 3);
+    assert.equal(moved.barAmount, 10000);
+    const pv = await ok('GET', `/sessions/${a.id}/preview`);
+    assert.equal(pv.barAmount, 10000);
+    await ok('POST', `/sessions/${a.id}/close`, { settlement: { payments: [{ method: 'cash', amount: pv.remainingToPay }] } });
+    await ok('POST', `/sessions/${b.id}/cancel`);
+  });
+
+  test('долг: оплата частями по старшим долгам и списание', async () => {
+    const debtors = await ok('GET', '/debts/debtors', undefined, owner);
+    const rav = debtors.rows.find((d: any) => d.name === 'Равшан');
+    assert.equal(rav.remaining, 7000);
+    const over = await api('POST', `/debts/customers/${rav.customerId}/pay`, { amount: 8000, method: 'cash' }, owner);
+    assert.equal(over.status, 400);
+    const paid = await ok('POST', `/debts/customers/${rav.customerId}/pay`, { amount: 5000, method: 'cash' }, owner);
+    assert.equal(paid.remaining, 2000);
+    const wo = await ok('POST', `/debts/customers/${rav.customerId}/writeoff`, { reason: 'Уехал' }, owner);
+    assert.equal(wo.writtenOff, 2000);
+    const hist = await ok('GET', `/debts/customers/${rav.customerId}`, undefined, owner);
+    assert.equal(hist.remaining, 0);
+    assert.equal(hist.events.length, 3);
+  });
+
+  test('отчёт: каналы сходятся с выручкой, долгами и расходами', async () => {
+    await ok('POST', '/expenses', { amount: 4000, category: 'purchase', paymentMethod: 'cash', comment: 'Вода' }, owner);
+    await ok('POST', '/shifts/cash-movements', { kind: 'withdrawal', amount: 20000, comment: 'Инкассация' }, owner);
+    const rep = await ok('GET', '/reports?shift=current', undefined, owner);
+    const k = rep.kpi;
+    // Выручка = оплаты сессий и бара (наличные + карта) + новые долги из сессий и бара
+    const paidForSales = rep.cash.sessions + rep.cash.bar + rep.card.sessions + rep.card.bar + rep.cash.refunds + rep.card.refunds;
+    assert.equal(k.revenue, paidForSales + rep.debts.issuedFromSessions + rep.debts.issuedFromBar);
+    // Чистые наличные = наличные поступления − наличные расходы
+    assert.equal(k.cashNet, rep.cash.totalIn - rep.cash.expenses);
+    assert.equal(rep.cash.expenses, 4000);
+    assert.equal(rep.debts.repaidCash, 5000);
+
+    const sum = await ok('GET', '/summary');
+    assert.equal(sum.shift.revenue, k.revenue);
+    const shift = await ok('GET', '/shifts/current');
+    assert.equal(shift.shift.expectedCash, 100000 + rep.cash.totalIn - 4000 - 20000);
+  });
+
+  test('права: кассир не видит отчёты и не управляет сотрудниками', async () => {
+    assert.equal((await api('GET', '/reports')).status, 403);
+    assert.equal((await api('GET', '/users')).status, 403);
+    assert.equal((await api('POST', '/products', { name: 'X', price: 1 })).status, 403);
+  });
+
+  test('сотрудники: нельзя снять с себя staff.manage и понизить последнего владельца', async () => {
+    const list = await ok('GET', '/users', undefined, owner);
+    const me = list.users.find((u: any) => u.username === 'owner');
+    const r = await api('PUT', `/users/${me.id}`, { fullName: 'Владелец', role: 'admin', permissions: [] }, owner);
+    assert.equal(r.status, 400);
+    const opUser = list.users.find((u: any) => u.username === 'op');
+    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close']);
+  });
+
+  test('смена не закрывается при активной сессии; закрытие считает расхождение', async () => {
+    const s = await ok('POST', '/sessions/start', { stationId: 1 });
+    const blocked = await api('POST', '/shifts/close', { cashActual: 0 });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.data.code, 'ACTIVE_SESSIONS');
+    await ok('POST', `/sessions/${s.id}/cancel`);
+    const cur = await ok('GET', '/shifts/current');
+    const closed = await ok('POST', '/shifts/close', { cashActual: cur.shift.expectedCash - 1000 });
+    assert.equal(closed.status, 'closed');
+    assert.equal(closed.discrepancy, -1000);
+    const confirmed = await ok('POST', `/shifts/${closed.id}/confirm`, {}, owner);
+    assert.equal(confirmed.status, 'confirmed');
+  });
+});

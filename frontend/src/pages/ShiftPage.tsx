@@ -1,0 +1,336 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api } from '../shared/api';
+import { useAuth } from '../shared/auth';
+import { usePolling } from '../shared/hooks';
+import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS } from '../shared/format';
+import { Icon } from '../shared/icons';
+import { usePageRefresh, useSummary } from '../shared/summary';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  Money,
+  MoneyInput,
+  Segmented,
+  Sheet,
+  SheetActions,
+  Skeleton,
+  Toolbar,
+  useAction,
+  useFormError,
+} from '../shared/ui';
+import type { Expense, ShiftListRow, ShiftSummary } from '../shared/types';
+import OpenShiftSheet from '../components/OpenShiftSheet';
+import ExpenseSheet from '../components/ExpenseSheet';
+
+function Diff({ value }: { value: number | null }) {
+  if (value === null) return <span className="muted">—</span>;
+  if (value === 0) return <Badge tone="success" icon="check">сходится</Badge>;
+  return value < 0 ? <Badge tone="danger">недостача {formatUZS(-value)}</Badge> : <Badge tone="warning">излишек {formatUZS(value)}</Badge>;
+}
+
+/** Движение наличных в кассе смены — из чего складывается ожидаемая сумма */
+function CashBlock({ s }: { s: ShiftSummary }) {
+  return (
+    <div className="card card-accent-in">
+      <div className="card-title">
+        <Icon name="cash" size={20} /> Наличные в кассе
+      </div>
+      <div className="lines">
+        <div className="line"><span className="line-label">На начало смены</span><span className="line-value">{formatUZS(s.cashStart)}</span></div>
+        <div className="line sub"><span className="line-label">+ Сессии (время и бар на столе)</span><span className="line-value money-in">{formatUZS(s.cash.sessions)}</span></div>
+        <div className="line sub"><span className="line-label">+ Бар (отдельные продажи)</span><span className="line-value money-in">{formatUZS(s.cash.bar)}</span></div>
+        <div className="line sub"><span className="line-label">+ Погашения долгов</span><span className="line-value money-in">{formatUZS(s.cash.debtRepayments)}</span></div>
+        {s.cash.refunds !== 0 && <div className="line sub"><span className="line-label">− Возвраты клиентам</span><span className="line-value money-out">{formatUZS(s.cash.refunds)}</span></div>}
+        <div className="line sub"><span className="line-label">− Расходы наличными</span><span className="line-value"><Money value={-s.cash.expenses} tone="out" /></span></div>
+        {s.withdrawals > 0 && <div className="line sub"><span className="line-label">− Инкассация</span><span className="line-value"><Money value={-s.withdrawals} tone="out" /></span></div>}
+        {s.deposits > 0 && <div className="line sub"><span className="line-label">+ Внесение</span><span className="line-value money-in">{formatUZS(s.deposits)}</span></div>}
+        <div className="line total"><span className="line-label">Должно быть в кассе</span><span className="line-value">{formatUZS(s.expectedCash)}</span></div>
+      </div>
+    </div>
+  );
+}
+
+function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () => void; onDone: () => void }) {
+  const { run, pending } = useAction();
+  const form = useFormError();
+  const navigate = useNavigate();
+  const [cash, setCash] = useState<number | null>(null);
+  const [note, setNote] = useState('');
+  const diff = cash === null ? null : cash - s.expectedCash;
+  const blocked = s.activeSessions > 0;
+  async function submit() {
+    const r = await run(() => api('/api/shifts/close', { method: 'POST', body: { cashActual: cash ?? 0, note: note.trim() } }), {
+      success: 'Смена сдана',
+      onError: form.handle,
+    });
+    if (r) onDone();
+  }
+  return (
+    <Sheet
+      title="Закрыть смену"
+      onClose={onClose}
+      locked={pending}
+      footer={<SheetActions onCancel={onClose} primaryText="Сдать смену" tone="danger" onPrimary={submit} loading={pending} disabled={blocked || cash === null} />}
+    >
+      {blocked && (
+        <div className="notice notice-danger">
+          <Icon name="alert" size={20} />
+          <span className="grow">Идут активные сессии: {s.activeSessions}. Закройте их перед сдачей смены.</span>
+          <Button tone="secondary" size="sm" onClick={() => navigate('/stations')}>К столам</Button>
+        </div>
+      )}
+      <div className="lines">
+        <div className="line"><span className="line-label">Выручка смены</span><span className="line-value">{formatUZS(s.revenue)}</span></div>
+        <div className="line"><span className="line-label">Карта / терминал</span><span className="line-value money-card">{formatUZS(s.card.totalIn)}</span></div>
+        <div className="line"><span className="line-label">Выдано в долг</span><span className="line-value money-debt">{formatUZS(s.debtsIssued)}</span></div>
+        <div className="line total"><span className="line-label">Наличных должно быть</span><span className="line-value">{formatUZS(s.expectedCash)}</span></div>
+      </div>
+      <Field label="Наличные по факту * — пересчитайте кассу" error={form.of('cashActual')}>
+        <MoneyInput value={cash} onChange={setCash} />
+      </Field>
+      {diff !== null && (
+        <div className="row-between">
+          <span className="muted">Расхождение</span>
+          <Diff value={diff} />
+        </div>
+      )}
+      <Field label="Комментарий">
+        <input type="text" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Необязательно" />
+      </Field>
+    </Sheet>
+  );
+}
+
+function CashMoveSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { run, pending } = useAction();
+  const [kind, setKind] = useState<'withdrawal' | 'deposit'>('withdrawal');
+  const [amount, setAmount] = useState<number | null>(null);
+  const [comment, setComment] = useState('');
+  async function submit() {
+    const r = await run(() => api('/api/shifts/cash-movements', { method: 'POST', body: { kind, amount: amount ?? 0, comment: comment.trim() } }), {
+      success: kind === 'withdrawal' ? 'Инкассация записана' : 'Внесение записано',
+    });
+    if (r) onDone();
+  }
+  return (
+    <Sheet title="Движение наличных" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Записать" onPrimary={submit} loading={pending} disabled={!amount} />}>
+      <Segmented block value={kind} onChange={setKind} options={[{ value: 'withdrawal', label: 'Изъятие (инкассация)' }, { value: 'deposit', label: 'Внесение' }]} />
+      <Field label="Сумма *">
+        <MoneyInput value={amount} onChange={setAmount} autoFocus />
+      </Field>
+      <Field label="Комментарий">
+        <input type="text" value={comment} maxLength={200} onChange={(e) => setComment(e.target.value)} placeholder="Кто забрал / зачем" />
+      </Field>
+    </Sheet>
+  );
+}
+
+function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClose: () => void; onDone: () => void }) {
+  const { run, pending } = useAction();
+  const [cash, setCash] = useState<number | null>(row.cashActual);
+  const [note, setNote] = useState(row.note);
+  async function submit() {
+    const r = await run(() => api(`/api/shifts/${row.id}/confirm`, { method: 'POST', body: { cashActual: cash ?? undefined, note } }), { success: 'Смена подтверждена' });
+    if (r) onDone();
+  }
+  return (
+    <Sheet title={`Смена #${row.id}`} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Подтвердить" tone="success" onPrimary={submit} loading={pending} />}>
+      <dl className="kv">
+        <dt>Открыта</dt><dd>{formatDateTime(row.openedAt)} · {row.openedBy ?? '—'}</dd>
+        <dt>Закрыта</dt><dd>{formatDateTime(row.closedAt)} · {row.closedBy ?? '—'}</dd>
+        <dt>Выручка</dt><dd>{formatUZS(row.revenue)}</dd>
+        <dt>Наличных по программе</dt><dd>{formatUZS(row.cashExpected)}</dd>
+        <dt>Карта</dt><dd>{formatUZS(row.cardExpected)}</dd>
+      </dl>
+      <Field label="Наличные по факту" hint="Исправление попадёт в аудит">
+        <MoneyInput value={cash} onChange={setCash} />
+      </Field>
+      <div className="row-between"><span className="muted">Расхождение</span><Diff value={cash === null ? null : cash - row.cashExpected} /></div>
+      <Field label="Комментарий">
+        <input type="text" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+    </Sheet>
+  );
+}
+
+export default function ShiftPage() {
+  const { can, canAny } = useAuth();
+  const { refresh: refreshSummary } = useSummary();
+  const cur = usePolling(() => api<{ shift: ShiftSummary | null }>('/api/shifts/current'), 15000);
+  const s = cur.data?.shift ?? null;
+  const expenses = usePolling(() => (s ? api<{ rows: Expense[] }>(`/api/expenses?shiftId=${s.id}`) : Promise.resolve({ rows: [] as Expense[] })), 0, [s?.id, canAny('expenses.manage', 'reports.view')]);
+  const history = usePolling(() => (canAny('reports.view', 'shift.confirm') ? api<ShiftListRow[]>('/api/shifts?limit=20') : Promise.resolve([] as ShiftListRow[])), 0);
+  const [sheet, setSheet] = useState<'open' | 'close' | 'expense' | 'cash' | null>(null);
+  const [confirmRow, setConfirmRow] = useState<ShiftListRow | null>(null);
+
+  const reloadAll = async () => {
+    await Promise.all([cur.refresh(), expenses.refresh(), history.refresh(), refreshSummary()]);
+  };
+  usePageRefresh(reloadAll);
+  const done = () => {
+    setSheet(null);
+    reloadAll();
+  };
+
+  return (
+    <div>
+      <Toolbar updatedAt={cur.updatedAt} onRefresh={reloadAll}>
+        {s && can('expenses.manage') && (
+          <Button tone="secondary" size="sm" icon="plus" onClick={() => setSheet('expense')}>
+            Расход
+          </Button>
+        )}
+        {s && canAny('shift.close', 'shift.confirm') && (
+          <Button tone="secondary" size="sm" icon="cash" onClick={() => setSheet('cash')}>
+            Инкассация
+          </Button>
+        )}
+      </Toolbar>
+      {cur.error && <ErrorState message={cur.error} onRetry={cur.refresh} />}
+
+      {cur.loading && !cur.data ? (
+        <Skeleton card lines={6} />
+      ) : !s ? (
+        <div className="card">
+          <EmptyState
+            icon="shift"
+            title="Смена закрыта"
+            text="Откройте смену, чтобы стартовать сессии и продавать бар. Касса начнёт считаться с этого момента."
+            action={
+              can('shift.open') ? (
+                <Button tone="success" icon="play" onClick={() => setSheet('open')}>
+                  Открыть смену
+                </Button>
+              ) : undefined
+            }
+          />
+        </div>
+      ) : (
+        <div className="stack">
+          <div className="card">
+            <div className="row-between">
+              <div>
+                <div className="card-title" style={{ marginBottom: 2 }}>
+                  Смена #{s.id} <Badge tone="success">открыта</Badge>
+                </div>
+                <div className="muted" style={{ fontSize: 14 }}>
+                  с {formatTime(s.openedAt)} · {s.openedBy ?? '—'} · {s.sessionsCount} сесс. · {formatDuration(s.totalMinutes)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid-2 wide-4">
+            <div className="kpi kpi-in"><span className="kpi-label"><Icon name="chart" size={16} />Выручка</span><span className="kpi-value">{formatUZS(s.revenue)}</span><span className="kpi-sub">время {formatUZS(s.timeRevenue)} · бар {formatUZS(s.barRevenue)}</span></div>
+            <div className="kpi"><span className="kpi-label"><Icon name="cash" size={16} />В кассе (ожид.)</span><span className="kpi-value">{formatUZS(s.expectedCash)}</span></div>
+            <div className="kpi kpi-card"><span className="kpi-label"><Icon name="card" size={16} />Карта</span><span className="kpi-value">{formatUZS(s.card.totalIn)}</span></div>
+            <div className="kpi kpi-debt"><span className="kpi-label"><Icon name="debt" size={16} />Выдано в долг</span><span className="kpi-value">{formatUZS(s.debtsIssued)}</span></div>
+          </div>
+
+          <CashBlock s={s} />
+
+          <div className="card card-accent-card">
+            <div className="card-title"><Icon name="card" size={20} /> Карта / терминал</div>
+            <div className="lines">
+              <div className="line sub"><span className="line-label">Сессии</span><span className="line-value">{formatUZS(s.card.sessions)}</span></div>
+              <div className="line sub"><span className="line-label">Бар</span><span className="line-value">{formatUZS(s.card.bar)}</span></div>
+              <div className="line sub"><span className="line-label">Погашения долгов</span><span className="line-value">{formatUZS(s.card.debtRepayments)}</span></div>
+              <div className="line sub"><span className="line-label">Расходы картой</span><span className="line-value"><Money value={-s.card.expenses} tone="out" /></span></div>
+              <div className="line total"><span className="line-label">Баланс по карте</span><span className="line-value">{formatUZS(s.card.net)}</span></div>
+            </div>
+          </div>
+
+          {(expenses.data?.rows ?? []).length > 0 && (
+            <div className="card">
+              <div className="card-title"><Icon name="wallet" size={20} /> Расходы смены</div>
+              <div className="lines">
+                {(expenses.data?.rows ?? []).map((e) => (
+                  <div className="line" key={e.id}>
+                    <span className="line-label">
+                      <span>
+                        {e.comment || EXPENSE_LABELS[e.category]}
+                        <small style={{ display: 'block' }}>{EXPENSE_LABELS[e.category]} · {e.paymentMethod === 'cash' ? 'наличные' : 'карта'} · {formatTime(e.createdAt)}</small>
+                      </span>
+                    </span>
+                    <span className="line-value"><Money value={-e.amount} tone="out" /></span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {s.movements.length > 0 && (
+            <div className="card">
+              <div className="card-title"><Icon name="cash" size={20} /> Инкассация и внесения</div>
+              <div className="lines">
+                {s.movements.map((m) => (
+                  <div className="line" key={m.id}>
+                    <span className="line-label"><span>{m.kind === 'withdrawal' ? 'Изъятие' : 'Внесение'}{m.comment ? ` · ${m.comment}` : ''}<small style={{ display: 'block' }}>{formatTime(m.createdAt)} · {m.user}</small></span></span>
+                    <span className="line-value"><Money value={m.kind === 'withdrawal' ? -m.amount : m.amount} tone="auto" signed /></span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {can('shift.close') && (
+            <Button tone="danger" icon="stop" block size="lg" onClick={() => setSheet('close')}>
+              Закрыть смену
+            </Button>
+          )}
+        </div>
+      )}
+
+      {canAny('reports.view', 'shift.confirm') && (
+        <>
+          <div className="section-title"><Icon name="history" size={20} /> Прошлые смены</div>
+          {history.loading && !history.data ? (
+            <Skeleton lines={3} />
+          ) : (history.data ?? []).filter((r) => r.status !== 'open').length === 0 ? (
+            <EmptyState icon="history" title="Сданных смен пока нет" />
+          ) : (
+            <div className="list">
+              {(history.data ?? [])
+                .filter((r) => r.status !== 'open')
+                .map((r) => (
+                  <button key={r.id} type="button" className="item" onClick={() => can('shift.confirm') && setConfirmRow(r)}>
+                    <div className="item-main">
+                      <div className="item-title">
+                        Смена #{r.id} · {formatDateTime(r.closedAt)}
+                      </div>
+                      <div className="item-sub">
+                        {r.closedBy ?? '—'} · выручка {formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)} · {r.sessionsCount} сесс.
+                      </div>
+                    </div>
+                    <div className="item-side">
+                      <Diff value={r.discrepancy} />
+                      {r.status === 'confirmed' ? <Badge tone="success">подтверждена</Badge> : <Badge tone="warning">ждёт подтверждения</Badge>}
+                    </div>
+                  </button>
+                ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {sheet === 'open' && <OpenShiftSheet onClose={() => setSheet(null)} onDone={done} />}
+      {sheet === 'close' && s && <CloseShiftSheet s={s} onClose={() => setSheet(null)} onDone={done} />}
+      {sheet === 'expense' && <ExpenseSheet onClose={() => setSheet(null)} onDone={done} />}
+      {sheet === 'cash' && <CashMoveSheet onClose={() => setSheet(null)} onDone={done} />}
+      {confirmRow && (
+        <ConfirmShiftSheet
+          row={confirmRow}
+          onClose={() => setConfirmRow(null)}
+          onDone={() => {
+            setConfirmRow(null);
+            reloadAll();
+          }}
+        />
+      )}
+    </div>
+  );
+}

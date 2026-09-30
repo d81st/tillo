@@ -8,13 +8,19 @@ function required(name: string): string {
 
 export const config = {
   env: process.env.NODE_ENV ?? 'development',
+  isProd: (process.env.NODE_ENV ?? 'development') === 'production',
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: required('DATABASE_URL'),
   databaseSsl: (process.env.DATABASE_SSL ?? 'false') === 'true',
   jwtSecret: required('JWT_SECRET'),
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '12h',
+  /** Короткий access-токен; продлевается refresh-токеном из httpOnly-cookie */
+  accessTtl: process.env.JWT_EXPIRES_IN && process.env.JWT_EXPIRES_IN !== '12h' ? process.env.JWT_EXPIRES_IN : '15m',
+  refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS ?? 30),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
   clubTimezone: process.env.CLUB_TIMEZONE ?? 'Asia/Tashkent',
+  /** Накатывать миграции при старте сервера (удобно для бесплатного Render без preDeploy) */
+  autoMigrate: (process.env.AUTO_MIGRATE ?? 'true') === 'true',
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN ?? '',
 };
 
 if (config.jwtSecret.length < 32) {

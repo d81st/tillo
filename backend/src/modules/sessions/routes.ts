@@ -1,284 +1,710 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
-import { HttpError, asyncHandler } from '../../middleware/errors.js';
-import { authRequired } from '../../middleware/auth.js';
-import { calcAmount, calcMinutes } from './billing.js';
+import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { assertPerm, authRequired, can, isManager, requirePerm } from '../../middleware/auth.js';
+import { withTx, num, type Db } from '../../lib/db.js';
+import { audit } from '../../lib/audit.js';
+import { requireOpenShift } from '../../lib/shift.js';
+import { resolveLimit, resolveRate, type StationForRate } from '../../lib/rates.js';
+import { resolveCustomer } from '../../lib/customers.js';
+import { methodLabel, settle, settlementSchema } from '../../lib/settlement.js';
+import { normalizePhone } from '../../lib/phone.js';
+import { todayInClubTz } from '../../lib/clock.js';
 import { config } from '../../config.js';
+import {
+  calcAmount,
+  calcBarTotal,
+  calcMinutes,
+  calcTimeCharge,
+  calcTotalDue,
+  discountFromPercent,
+} from './billing.js';
+import {
+  SESSION_COLS,
+  activeSessionView,
+  sessionBarSales,
+  sessionBarTotal,
+  sessionHistoryView,
+  sessionPaid,
+  type SessionRowDb,
+} from './service.js';
 
 export const sessionsRouter = Router();
 sessionsRouter.use(authRequired);
 
-// Старт сессии на точке
+const limitSchema = z.object({
+  mode: z.enum(['unlimited', 'time', 'amount', 'package']).default('unlimited'),
+  minutes: z.number().int().optional(),
+  amount: z.number().int().optional(),
+  packageId: z.number().int().optional(),
+});
+
+const startSchema = limitSchema.extend({
+  stationId: z.number().int(),
+  playersCount: z.number().int().min(1).max(20).optional(),
+  rateKind: z.enum(['standard', 'group']).optional(),
+  customerId: z.number().int().positive().optional(),
+  customerName: z.string().trim().max(100).optional(),
+  customerPhone: z.string().max(30).optional(),
+  note: z.string().max(300).optional().default(''),
+  prepay: settlementSchema.optional(),
+});
+
+async function loadStation(db: Db, stationId: number, lock = false) {
+  const { rows } = await db.query<StationForRate & { name: string; is_active: boolean }>(
+    `SELECT id, name, type, hourly_rate, group_enabled, group_rate, is_active FROM stations WHERE id = $1 ${lock ? 'FOR UPDATE' : ''}`,
+    [stationId],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Точка не найдена');
+  if (!rows[0].is_active) throw new HttpError(400, 'Точка выключена');
+  return rows[0];
+}
+
+/** Загрузка активной сессии с данными для ответа */
+export async function loadActiveSessionView(db: Db, id: number) {
+  const { rows } = await db.query(
+    `SELECT ${SESSION_COLS}, st.name AS station_name, st.type AS station_type,
+            COALESCE(NULLIF(u.full_name, ''), u.username) AS opened_by_name,
+            pk.name AS package_name, c.name AS customer_display, c.phone AS customer_phone,
+            c.default_discount_pct AS customer_discount_pct
+     FROM sessions se
+     JOIN stations st ON st.id = se.station_id
+     LEFT JOIN users u ON u.id = se.opened_by
+     LEFT JOIN packages pk ON pk.id = se.package_id
+     LEFT JOIN customers c ON c.id = se.customer_id
+     WHERE se.id = $1 AND se.status = 'active'`,
+    [id],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Активная сессия не найдена', 'NOT_ACTIVE');
+  const row = rows[0] as SessionRowDb & Record<string, unknown>;
+  const [bar, paid] = await Promise.all([sessionBarTotal(db, id), sessionPaid(db, id)]);
+  return activeSessionView(
+    row,
+    {
+      station_name: row.station_name as string,
+      station_type: row.station_type as string,
+      opened_by_name: row.opened_by_name as string,
+      package_name: row.package_name as string | null,
+      customer_display: row.customer_display as string | null,
+      customer_phone: row.customer_phone as string | null,
+      customer_discount_pct: row.customer_discount_pct as number | null,
+      bar_total: bar,
+      paid_total: paid,
+    },
+    new Date(),
+  );
+}
+
+// Предпросчёт при выборе лимита: «2 часа = 60 000 сум, до 13:22» / «15 000 сум = 30 минут»
 sessionsRouter.post(
-  '/start',
+  '/quote',
   asyncHandler(async (req, res) => {
-    const parsed = z
-      .object({
+    const b = parseBody(
+      limitSchema.extend({
         stationId: z.number().int(),
         playersCount: z.number().int().min(1).max(20).optional(),
         rateKind: z.enum(['standard', 'group']).optional(),
-      })
-      .safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, 'Укажите точку');
-    const { stationId, playersCount, rateKind } = parsed.data;
-
-    const st = await query<{
-      id: number;
-      hourly_rate: number;
-      is_active: boolean;
-      group_enabled: boolean;
-      group_rate: number | null;
-    }>(
-      'SELECT id, hourly_rate, is_active, group_enabled, group_rate FROM stations WHERE id = $1',
-      [stationId],
+      }),
+      req.body,
     );
-    if (!st.rows[0]) throw new HttpError(404, 'Точка не найдена');
-    if (!st.rows[0].is_active) throw new HttpError(400, 'Точка выключена');
-
-    const station = st.rows[0];
-    let rate = station.hourly_rate;
-    let kind: 'standard' | 'group' = 'standard';
-
-    if (station.group_enabled) {
-      // На точках с групповым тарифом работник обязан указать число людей
-      if (!playersCount) throw new HttpError(400, 'Укажите, сколько человек');
-      kind = rateKind ?? 'standard';
-      if (kind === 'group') {
-        if (playersCount < 3) {
-          throw new HttpError(400, 'Групповой тариф — от 3 человек');
-        }
-        if (!station.group_rate) {
-          throw new HttpError(400, 'Групповой тариф не настроен для этой точки');
-        }
-        rate = station.group_rate;
-      }
-    }
-
-    try {
-      const { rows } = await query(
-        `INSERT INTO sessions (station_id, hourly_rate, opened_by, players_count, rate_kind)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, started_at`,
-        [stationId, rate, req.user!.id, playersCount ?? null, kind],
-      );
-      res.status(201).json({ id: rows[0].id, startedAt: rows[0].started_at });
-    } catch (err: unknown) {
-      // Уникальный индекс: одна активная сессия на точку
-      if ((err as { code?: string }).code === '23505') {
-        throw new HttpError(409, 'На этой точке уже идёт сессия');
-      }
-      throw err;
-    }
-  }),
-);
-
-const closeSchema = z.object({
-  paymentMethod: z.enum(['cash', 'card', 'transfer']),
-  amountFinal: z.number().int().min(0).optional(), // ручная корректировка суммы
-  note: z.string().max(500).optional().default(''),
-});
-
-// Закрытие сессии с расчётом суммы
-sessionsRouter.post(
-  '/:id/close',
-  asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) throw new HttpError(400, 'Неверный id');
-    const parsed = closeSchema.safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, 'Укажите способ оплаты');
-    const { paymentMethod, amountFinal, note } = parsed.data;
-
-    // Ручная корректировка суммы — только для админа (защита от злоупотреблений)
-    if (amountFinal !== undefined && req.user!.role !== 'admin') {
-      throw new HttpError(403, 'Изменить сумму может только администратор');
-    }
-
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const cur = await client.query(
-        `SELECT id, started_at, hourly_rate FROM sessions
-         WHERE id = $1 AND status = 'active' FOR UPDATE`,
-        [id],
-      );
-      if (!cur.rows[0]) {
-        throw new HttpError(404, 'Активная сессия не найдена');
-      }
-      const endedAt = new Date();
-      const minutes = calcMinutes(new Date(cur.rows[0].started_at), endedAt);
-      const amount = calcAmount(minutes, cur.rows[0].hourly_rate);
-      const finalAmount = amountFinal ?? amount;
-
-      await client.query(
-        `UPDATE sessions
-         SET status = 'closed', ended_at = $1, minutes = $2, amount = $3,
-             amount_final = $4, payment_method = $5, note = $6, closed_by = $7
-         WHERE id = $8`,
-        [endedAt, minutes, amount, finalAmount, paymentMethod, note, req.user!.id, id],
-      );
-      // Товары, привязанные к этой сессии, оплачиваются тем же способом
-      const bar = await client.query<{ total: string }>(
-        `UPDATE sales SET payment_method = $1
-         WHERE session_id = $2 AND payment_method IS NULL AND deleted_at IS NULL
-         RETURNING total`,
-        [paymentMethod, id],
-      );
-      const barTotal = bar.rows.reduce((s, r) => s + Number(r.total), 0);
-
-      await client.query('COMMIT');
-      res.json({
-        id,
-        minutes,
-        amount,
-        amountFinal: finalAmount,
-        barAmount: barTotal,
-        totalAmount: finalAmount + barTotal,
-        endedAt,
-      });
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-  }),
-);
-
-// Предпросмотр суммы без закрытия (для модалки "Стоп")
-sessionsRouter.get(
-  '/:id/preview',
-  asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) throw new HttpError(400, 'Неверный id');
-    const { rows } = await query(
-      `SELECT started_at, hourly_rate FROM sessions WHERE id = $1 AND status = 'active'`,
-      [id],
-    );
-    if (!rows[0]) throw new HttpError(404, 'Активная сессия не найдена');
-    const minutes = calcMinutes(new Date(rows[0].started_at), new Date());
-    const amount = calcAmount(minutes, rows[0].hourly_rate);
-
-    // Товары, висящие на этой сессии
-    const bar = await query<{ total: string; items: unknown }>(
-      `SELECT COALESCE(SUM(s.total), 0)::bigint AS total,
-              COALESCE(json_agg(json_build_object('name', si.product_name, 'qty', si.qty, 'amount', si.amount))
-                       FILTER (WHERE si.id IS NOT NULL), '[]') AS items
-       FROM sales s
-       LEFT JOIN sale_items si ON si.sale_id = s.id
-       WHERE s.session_id = $1 AND s.payment_method IS NULL AND s.deleted_at IS NULL`,
-      [id],
-    );
-    const barAmount = Number(bar.rows[0].total);
+    const station = await loadStation(pool, b.stationId);
+    const db = pool;
+    const rate = await resolveRate(db, station, b.rateKind, b.playersCount ?? (station.group_enabled ? 1 : undefined));
+    const limit = await resolveLimit(db, b, rate.rate, station.type);
+    const now = Date.now();
     res.json({
-      minutes,
-      amount,
-      barAmount,
-      barItems: bar.rows[0].items,
-      totalAmount: amount + barAmount,
+      hourlyRate: rate.rate,
+      rateKind: rate.rateKind,
+      ratePlanName: rate.ratePlanName,
+      plannedMinutes: limit.plannedMinutes,
+      fixedAmount: limit.fixedAmount,
+      packageName: limit.packageName,
+      endsAt: limit.plannedMinutes !== null ? new Date(now + limit.plannedMinutes * 60000) : null,
     });
   }),
 );
 
-// Отмена сессии (ошибочный старт)
+// Старт сессии на точке
 sessionsRouter.post(
-  '/:id/cancel',
+  '/start',
+  requirePerm('session.start'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) throw new HttpError(400, 'Неверный id');
+    const b = parseBody(startSchema, req.body, 'Укажите точку');
+    const user = req.user!;
 
-    // Работник может отменить только в первые 5 минут (исправление ошибочного старта)
-    if (req.user!.role !== 'admin') {
-      const cur = await query<{ started_at: Date }>(
-        `SELECT started_at FROM sessions WHERE id = $1 AND status = 'active'`,
+    const id = await withTx(async (client) => {
+      const shift = await requireOpenShift(client);
+      const station = await loadStation(client, b.stationId);
+      const rate = await resolveRate(client, station, b.rateKind, b.playersCount);
+      const limit = await resolveLimit(client, b, rate.rate, station.type);
+
+      // Клиент: из справочника, либо новый (если есть телефон), либо просто имя
+      let customerId: number | null = null;
+      let customerName = (b.customerName ?? '').trim();
+      if (b.customerId) {
+        customerId = await resolveCustomer(client, { customerId: b.customerId });
+      } else if (b.customerPhone && normalizePhone(b.customerPhone, 'customerPhone')) {
+        customerId = await resolveCustomer(client, { customerName, phone: b.customerPhone });
+      }
+      if (customerId) {
+        const c = await client.query<{ name: string }>('SELECT name FROM customers WHERE id = $1', [customerId]);
+        customerName = c.rows[0]?.name ?? customerName;
+      }
+
+      let sessionId: number;
+      try {
+        const { rows } = await client.query<{ id: number }>(
+          `INSERT INTO sessions (station_id, hourly_rate, opened_by, players_count, rate_kind, shift_id,
+                                 mode, planned_minutes, fixed_amount, package_id, rate_plan_id,
+                                 customer_id, customer_name, note)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           RETURNING id`,
+          [
+            b.stationId,
+            rate.rate,
+            user.id,
+            b.playersCount ?? null,
+            rate.rateKind,
+            shift.id,
+            b.mode,
+            limit.plannedMinutes,
+            limit.fixedAmount,
+            limit.packageId,
+            rate.ratePlanId,
+            customerId,
+            customerName,
+            b.note,
+          ],
+        );
+        sessionId = rows[0].id;
+      } catch (err: unknown) {
+        if ((err as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'На этой точке уже идёт сессия', 'STATION_BUSY');
+        }
+        throw err;
+      }
+
+      // Предоплата купленного лимита: наличные / карта / в долг
+      if (b.prepay && (b.prepay.payments.length > 0 || b.prepay.debt)) {
+        if (limit.fixedAmount === null) {
+          throw new HttpError(400, 'Предоплата возможна только для сессии с лимитом', 'VALIDATION', 'prepay');
+        }
+        const r = await settle(client, {
+          due: limit.fixedAmount,
+          settlement: b.prepay,
+          source: 'session',
+          kind: 'prepaid',
+          sessionId,
+          user,
+          shiftId: shift.id,
+          debtReason: `Предоплата: ${station.name}`,
+        });
+        if (r.debtAmount > 0) {
+          await client.query(
+            `UPDATE sessions SET debt_amount = debt_amount + $1, customer_id = COALESCE(customer_id, $2) WHERE id = $3`,
+            [r.debtAmount, r.customerId, sessionId],
+          );
+        }
+      }
+      return sessionId;
+    });
+
+    res.status(201).json(await loadActiveSessionView(pool, id));
+  }),
+);
+
+// Активная сессия целиком: таймер, суммы, чеки бара
+sessionsRouter.get(
+  '/:id(\\d+)',
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const view = await loadActiveSessionView(pool, id);
+    const barSales = await sessionBarSales(pool, id);
+    res.json({ ...view, barSales, serverNow: new Date() });
+  }),
+);
+
+// Предпросмотр суммы без закрытия (для диалога оплаты)
+sessionsRouter.get(
+  '/:id(\\d+)/preview',
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const view = await loadActiveSessionView(pool, id);
+    const barSales = await sessionBarSales(pool, id);
+    // Сумма бара — по чекам, а не по позициям: одна продажа из 3 позиций не утраивается
+    const barAmount = calcBarTotal(barSales);
+    res.json({
+      minutes: view.minutes,
+      amount: view.timeAmount,
+      mode: view.mode,
+      plannedMinutes: view.plannedMinutes,
+      packageName: view.packageName,
+      barAmount,
+      barItems: barSales.flatMap((s) => s.items),
+      barSales,
+      totalAmount: view.timeAmount + barAmount,
+      paidAmount: view.paidAmount,
+      debtAmount: view.debtAmount,
+      remainingToPay: Math.max(0, view.timeAmount + barAmount - view.paidAmount - view.debtAmount),
+      customerId: view.customerId,
+      customerName: view.customerName,
+      customerDiscountPct: view.customerDiscountPct,
+      serverNow: new Date(),
+    });
+  }),
+);
+
+async function lockActive(db: Db, id: number): Promise<SessionRowDb> {
+  const { rows } = await db.query<SessionRowDb>(
+    `SELECT ${SESSION_COLS} FROM sessions se WHERE se.id = $1 AND se.status = 'active' FOR UPDATE`,
+    [id],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Активная сессия не найдена', 'NOT_ACTIVE');
+  return rows[0];
+}
+
+// Пауза: время на паузе не оплачивается
+sessionsRouter.post(
+  '/:id(\\d+)/pause',
+  requirePerm('session.start', 'session.close'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    await withTx(async (client) => {
+      const s = await lockActive(client, id);
+      if (s.paused_at) throw new HttpError(409, 'Сессия уже на паузе');
+      await client.query('UPDATE sessions SET paused_at = now() WHERE id = $1', [id]);
+    });
+    res.json(await loadActiveSessionView(pool, id));
+  }),
+);
+
+sessionsRouter.post(
+  '/:id(\\d+)/resume',
+  requirePerm('session.start', 'session.close'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    await withTx(async (client) => {
+      const s = await lockActive(client, id);
+      if (!s.paused_at) throw new HttpError(409, 'Сессия не на паузе');
+      await client.query(
+        `UPDATE sessions
+         SET paused_seconds = paused_seconds + GREATEST(0, EXTRACT(EPOCH FROM (now() - paused_at)))::int,
+             paused_at = NULL
+         WHERE id = $1`,
         [id],
       );
-      if (!cur.rows[0]) throw new HttpError(404, 'Активная сессия не найдена');
-      const ageMs = Date.now() - new Date(cur.rows[0].started_at).getTime();
-      if (ageMs > 5 * 60 * 1000) {
-        throw new HttpError(403, 'Отменить сессию старше 5 минут может только администратор');
+    });
+    res.json(await loadActiveSessionView(pool, id));
+  }),
+);
+
+// Продление лимита (+30 мин и т.п.): докупается блок по тарифу сессии
+sessionsRouter.post(
+  '/:id(\\d+)/extend',
+  requirePerm('session.start'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { minutes } = parseBody(z.object({ minutes: z.number().int().min(5).max(600) }), req.body);
+    await withTx(async (client) => {
+      const s = await lockActive(client, id);
+      if (s.mode === 'unlimited' || s.planned_minutes === null || s.fixed_amount === null) {
+        throw new HttpError(400, 'Сессия без лимита — продлевать не нужно');
       }
+      await client.query(
+        `UPDATE sessions
+         SET planned_minutes = planned_minutes + $1, fixed_amount = fixed_amount + $2,
+             time_up_notified_at = NULL
+         WHERE id = $3`,
+        [minutes, calcAmount(minutes, s.hourly_rate), id],
+      );
+    });
+    res.json(await loadActiveSessionView(pool, id));
+  }),
+);
+
+// Перенос на другую точку: вместе с привязанными продажами (они висят на сессии)
+sessionsRouter.post(
+  '/:id(\\d+)/move',
+  requirePerm('session.start'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { stationId } = parseBody(z.object({ stationId: z.number().int() }), req.body, 'Выберите точку');
+    await withTx(async (client) => {
+      const s = await lockActive(client, id);
+      if (s.station_id === stationId) throw new HttpError(400, 'Сессия уже на этой точке');
+      const target = await loadStation(client, stationId, true);
+      const busy = await client.query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [stationId]);
+      if (busy.rowCount) throw new HttpError(409, `«${target.name}» занята`, 'STATION_BUSY');
+      try {
+        await client.query('UPDATE sessions SET station_id = $1 WHERE id = $2', [stationId, id]);
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505') {
+          throw new HttpError(409, `«${target.name}» занята`, 'STATION_BUSY');
+        }
+        throw err;
+      }
+      await audit(client, req.user!.id, 'session.move', 'session', id, { stationId: s.station_id }, { stationId });
+    });
+    res.json(await loadActiveSessionView(pool, id));
+  }),
+);
+
+// Назначить клиента на ходу («Клиент — не указан» кликабелен)
+sessionsRouter.post(
+  '/:id(\\d+)/customer',
+  requirePerm('session.start', 'session.close'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(
+      z.object({
+        customerId: z.number().int().positive().optional(),
+        customerName: z.string().trim().max(100).optional(),
+        phone: z.string().max(30).optional(),
+      }),
+      req.body,
+    );
+    await withTx(async (client) => {
+      await lockActive(client, id);
+      let customerId: number | null = null;
+      let name = (b.customerName ?? '').trim();
+      if (b.customerId || (b.phone && normalizePhone(b.phone))) {
+        customerId = await resolveCustomer(client, b);
+        const c = await client.query<{ name: string }>('SELECT name FROM customers WHERE id = $1', [customerId]);
+        name = c.rows[0]?.name ?? name;
+      }
+      await client.query('UPDATE sessions SET customer_id = $1, customer_name = $2 WHERE id = $3', [customerId, name, id]);
+    });
+    res.json(await loadActiveSessionView(pool, id));
+  }),
+);
+
+const closeSchema = z.object({
+  settlement: settlementSchema.default({ payments: [] }),
+  // Совместимость со старым клиентом: один способ оплаты на всю сумму
+  paymentMethod: z.enum(['cash', 'card', 'transfer']).optional(),
+  amountFinal: z.number().int().min(0).optional(), // ручная корректировка суммы за время (админ)
+  discount: z
+    .object({
+      amount: z.number().int().min(0).optional(),
+      percent: z.number().int().min(0).max(100).optional(),
+      reason: z.string().trim().max(200).default(''),
+    })
+    .optional(),
+  refundMethod: z.enum(['cash', 'card']).default('cash'),
+  // Остаток после частей оплаты — этим способом (самый частый случай «всё наличными/картой»)
+  payRest: z.enum(['cash', 'card']).optional(),
+  // Момент, на который кассир показал счёт (serverNow из preview): минута, сменившаяся
+  // пока клиент платит, не ломает оплату. Принимается, если не старше 10 минут.
+  billAt: z.string().datetime({ offset: true }).optional(),
+  note: z.string().max(500).optional().default(''),
+});
+
+// Закрытие сессии с оплатой: сумма считается на сервере в одной транзакции
+sessionsRouter.post(
+  '/:id(\\d+)/close',
+  requirePerm('session.close'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(closeSchema, req.body, 'Укажите способ оплаты');
+    const user = req.user!;
+
+    if (b.amountFinal !== undefined && !isManager(user)) {
+      throw new HttpError(403, 'Изменить сумму может только администратор', 'FORBIDDEN', 'amountFinal');
     }
 
-    const { rowCount } = await query(
-      `UPDATE sessions
-       SET status = 'cancelled', ended_at = now(), closed_by = $1
-       WHERE id = $2 AND status = 'active'`,
-      [req.user!.id, id],
-    );
-    if (!rowCount) throw new HttpError(404, 'Активная сессия не найдена');
+    const result = await withTx(async (client) => {
+      const shift = await requireOpenShift(client);
+      const s = await lockActive(client, id);
+      let endedAt = new Date();
+      if (b.billAt) {
+        const t = new Date(b.billAt);
+        const lag = endedAt.getTime() - t.getTime();
+        if (lag >= 0 && lag <= 10 * 60 * 1000 && t.getTime() > new Date(s.started_at).getTime()) endedAt = t;
+      }
+      const pausedAt = s.paused_at ? new Date(s.paused_at) : null;
+      const minutes = calcMinutes(new Date(s.started_at), endedAt, s.paused_seconds, pausedAt);
+      const pausedTotal =
+        s.paused_seconds + (pausedAt ? Math.max(0, Math.floor((endedAt.getTime() - pausedAt.getTime()) / 1000)) : 0);
+      const timeAmount = calcTimeCharge({
+        mode: s.mode,
+        minutes,
+        hourlyRate: s.hourly_rate,
+        plannedMinutes: s.planned_minutes,
+        fixedAmount: s.fixed_amount,
+      });
+      const timeFinal = b.amountFinal ?? timeAmount;
+
+      // Бар: блокируем чеки сессии и суммируем только sales.total
+      const barSales = await client.query<{ id: number; total: string }>(
+        `SELECT id, total FROM sales
+         WHERE session_id = $1 AND payment_method IS NULL AND deleted_at IS NULL
+         FOR UPDATE`,
+        [id],
+      );
+      const barAmount = calcBarTotal(barSales.rows);
+
+      // Скидка: только с правом, в пределах лимита и с обязательной причиной
+      const base = timeFinal + barAmount;
+      let discount = 0;
+      let discountReason = '';
+      if (b.discount && ((b.discount.amount ?? 0) > 0 || (b.discount.percent ?? 0) > 0)) {
+        assertPerm(user, 'discount.apply', 'Нет права давать скидку');
+        discount = b.discount.percent ? discountFromPercent(base, b.discount.percent) : Math.min(base, b.discount.amount ?? 0);
+        discountReason = b.discount.reason.trim();
+        if (discountReason.length < 2) {
+          throw new HttpError(400, 'Укажите причину скидки', 'VALIDATION', 'discountReason');
+        }
+        const pct = base > 0 ? (discount / base) * 100 : 0;
+        if (pct > user.discountLimitPct + 1e-9) {
+          throw new HttpError(403, `Ваш лимит скидки — ${user.discountLimitPct}%`, 'DISCOUNT_LIMIT', 'discount');
+        }
+      }
+      const totalDue = calcTotalDue(timeFinal, barAmount, discount);
+
+      const alreadyPaid = await sessionPaid(client, id);
+      let debtTotal = num(s.debt_amount);
+      const remaining = totalDue - alreadyPaid - debtTotal;
+
+      // Старый клиент присылает только paymentMethod — оплачиваем им весь остаток
+      let settlement = b.settlement;
+      if (b.paymentMethod && settlement.payments.length === 0 && !settlement.debt && remaining > 0) {
+        settlement = { payments: [{ method: b.paymentMethod === 'transfer' ? 'card' : b.paymentMethod, amount: remaining }] };
+      }
+      if (b.payRest && remaining > 0) {
+        const parts = settlement.payments.reduce((sum, x) => sum + x.amount, 0);
+        if (remaining - parts > 0) {
+          settlement = { ...settlement, payments: [...settlement.payments, { method: b.payRest, amount: remaining - parts }] };
+        }
+      }
+
+      let paidNow = 0;
+      let refund = 0;
+      let customerId = s.customer_id;
+      if (remaining >= 0) {
+        const r = await settle(client, {
+          due: remaining,
+          settlement,
+          source: 'session',
+          sessionId: id,
+          user,
+          shiftId: shift.id,
+          debtReason: 'Сессия',
+          at: endedAt,
+        });
+        paidNow = r.paid;
+        debtTotal += r.debtAmount;
+        customerId = customerId ?? r.customerId;
+      } else {
+        // Внесено больше, чем к оплате (скидка после предоплаты): сначала уменьшаем долг, затем возврат
+        let excess = -remaining;
+        if (debtTotal > 0) {
+          const debts = await client.query<{ id: number; amount: string }>(
+            `SELECT id, amount FROM debts WHERE session_id = $1 AND voided_at IS NULL ORDER BY id DESC FOR UPDATE`,
+            [id],
+          );
+          for (const d of debts.rows) {
+            if (excess <= 0) break;
+            const cut = Math.min(excess, num(d.amount));
+            if (cut === num(d.amount)) await client.query('UPDATE debts SET voided_at = now() WHERE id = $1', [d.id]);
+            else await client.query('UPDATE debts SET amount = amount - $1 WHERE id = $2', [cut, d.id]);
+            excess -= cut;
+            debtTotal -= cut;
+          }
+        }
+        if (excess > 0) {
+          refund = excess;
+          await client.query(
+            `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, note)
+             VALUES ($1, $2, $3, $4, $5, 'session', 'refund', $6, 'Возврат клиенту')`,
+            [endedAt, user.id, shift.id, b.refundMethod, -excess, id],
+          );
+        }
+      }
+
+      // Итоговый способ оплаты сессии — по всем её платежам и долгу
+      const methods = await client.query<{ method: string; total: string }>(
+        `SELECT method, SUM(amount)::bigint AS total FROM payments
+         WHERE session_id = $1 AND voided_at IS NULL GROUP BY method`,
+        [id],
+      );
+      const label = methodLabel(
+        methods.rows.map((m) => ({ method: m.method === 'transfer' ? 'card' : m.method, amount: num(m.total) })),
+        debtTotal,
+      );
+
+      await client.query(
+        `UPDATE sessions
+         SET status = 'closed', ended_at = $1, minutes = $2, amount = $3, amount_final = $4,
+             payment_method = $5, note = CASE WHEN $6 = '' THEN note ELSE $6 END, closed_by = $7,
+             bar_amount = $8, total_due = $9, discount_amount = $10, discount_reason = $11,
+             debt_amount = $12, paused_seconds = $13, paused_at = NULL, customer_id = $14
+         WHERE id = $15`,
+        [
+          endedAt,
+          minutes,
+          timeAmount,
+          timeFinal,
+          label,
+          b.note,
+          user.id,
+          barAmount,
+          totalDue,
+          discount,
+          discountReason,
+          debtTotal,
+          pausedTotal,
+          customerId,
+          id,
+        ],
+      );
+      if (barSales.rows.length) {
+        await client.query(`UPDATE sales SET payment_method = $1, customer_id = COALESCE(customer_id, $2) WHERE id = ANY($3::int[])`, [
+          label,
+          customerId,
+          barSales.rows.map((r) => r.id),
+        ]);
+      }
+      if (b.amountFinal !== undefined && b.amountFinal !== timeAmount) {
+        await audit(client, user.id, 'session.amount_override', 'session', id, { amount: timeAmount }, { amount: timeFinal }, b.note);
+      }
+      if (discount > 0) {
+        await audit(client, user.id, 'session.discount', 'session', id, null, { discount, reason: discountReason });
+      }
+
+      return {
+        id,
+        minutes,
+        amount: timeAmount,
+        amountFinal: timeFinal,
+        barAmount,
+        discount,
+        discountReason,
+        totalAmount: totalDue,
+        prepaid: alreadyPaid,
+        paidNow,
+        debtAmount: debtTotal,
+        refund,
+        paymentMethod: label,
+        endedAt,
+      };
+    });
+    res.json(result);
+  }),
+);
+
+// Отмена сессии (ошибочный старт): работник — в первые 5 минут, с правом session.void — всегда
+sessionsRouter.post(
+  '/:id(\\d+)/cancel',
+  requirePerm('session.start', 'session.void'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const user = req.user!;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 200) : '';
+    await withTx(async (client) => {
+      const s = await lockActive(client, id);
+      if (!can(user, 'session.void')) {
+        const ageMs = Date.now() - new Date(s.started_at).getTime();
+        if (ageMs > 5 * 60 * 1000) {
+          throw new HttpError(403, 'Отменить сессию старше 5 минут может только администратор', 'FORBIDDEN');
+        }
+      }
+      const bar = await sessionBarTotal(client, id);
+      if (bar > 0) {
+        throw new HttpError(409, 'На сессии есть товары бара — удалите их или закройте сессию с оплатой');
+      }
+      // Предоплата возвращается клиенту: платежи и долг сессии аннулируются
+      await client.query('UPDATE payments SET voided_at = now() WHERE session_id = $1 AND voided_at IS NULL', [id]);
+      await client.query('UPDATE debts SET voided_at = now() WHERE session_id = $1 AND voided_at IS NULL', [id]);
+      await client.query(
+        `UPDATE sessions SET status = 'cancelled', ended_at = now(), closed_by = $1, paused_at = NULL,
+                note = CASE WHEN $2 = '' THEN note ELSE $2 END
+         WHERE id = $3`,
+        [user.id, reason, id],
+      );
+      await audit(client, user.id, 'session.cancel', 'session', id, null, null, reason);
+    });
     res.json({ ok: true });
   }),
 );
 
-// История сессий с фильтрами
+// История сессий: пагинация, поиск, фильтры
 sessionsRouter.get(
   '/',
   asyncHandler(async (req, res) => {
-    let from = typeof req.query.from === 'string' ? req.query.from : null;
-    let to = typeof req.query.to === 'string' ? req.query.to : null;
-    const stationId = req.query.stationId ? Number(req.query.stationId) : null;
-    const limit = Math.min(Number(req.query.limit ?? 200), 500);
+    const q = req.query;
+    let from = typeof q.from === 'string' ? q.from : null;
+    let to = typeof q.to === 'string' ? q.to : null;
+    const stationId = q.stationId ? Number(q.stationId) : null;
+    const search = typeof q.q === 'string' ? q.q.trim() : '';
+    const method = typeof q.method === 'string' ? q.method : '';
+    const status = typeof q.status === 'string' ? q.status : '';
+    const shiftId = q.shiftId ? Number(q.shiftId) : null;
+    const limit = Math.min(Math.max(Number(q.limit ?? 50) || 50, 1), 200);
+    const offset = Math.max(Number(q.offset ?? 0) || 0, 0);
 
     const conditions: string[] = [`se.status <> 'active'`];
     const params: unknown[] = [];
+    const p = (v: unknown) => {
+      params.push(v);
+      return `$${params.length}`;
+    };
 
-    // Работник видит историю только за сегодняшний день клуба
-    if (req.user!.role !== 'admin') {
+    // Без права на отчёты — только сегодняшний день клуба
+    if (!can(req.user, 'reports.view')) {
       from = null;
       to = null;
-      params.push(config.clubTimezone);
+      conditions.push(`(se.started_at AT TIME ZONE ${p(config.clubTimezone)})::date = ${p(todayInClubTz())}::date`);
+    }
+    if (from) conditions.push(`se.started_at >= ${p(from)}::timestamptz`);
+    if (to) conditions.push(`se.started_at < ${p(to)}::timestamptz`);
+    if (stationId) conditions.push(`se.station_id = ${p(stationId)}`);
+    if (shiftId) conditions.push(`se.shift_id = ${p(shiftId)}`);
+    if (status === 'closed' || status === 'cancelled') conditions.push(`se.status = ${p(status)}`);
+    if (method) {
+      if (method === 'card') conditions.push(`se.payment_method IN ('card', 'transfer')`);
+      else conditions.push(`se.payment_method = ${p(method)}`);
+    }
+    if (search) {
+      const like = p(`%${search.toLowerCase()}%`);
       conditions.push(
-        `(se.started_at AT TIME ZONE $${params.length})::date = (now() AT TIME ZONE $${params.length})::date`,
+        `(LOWER(st.name) LIKE ${like} OR LOWER(COALESCE(u2.full_name, '') || ' ' || COALESCE(u2.username, '')) LIKE ${like}
+          OR LOWER(COALESCE(u1.full_name, '') || ' ' || COALESCE(u1.username, '')) LIKE ${like}
+          OR LOWER(COALESCE(c.name, se.customer_name)) LIKE ${like} OR CAST(se.id AS TEXT) = ${p(search.replace('#', ''))})`,
       );
     }
-    if (from) {
-      params.push(from);
-      conditions.push(`se.started_at >= $${params.length}::timestamptz`);
-    }
-    if (to) {
-      params.push(to);
-      conditions.push(`se.started_at < $${params.length}::timestamptz`);
-    }
-    if (stationId) {
-      params.push(stationId);
-      conditions.push(`se.station_id = $${params.length}`);
-    }
-    params.push(limit);
-
-    const { rows } = await query(
-      `SELECT se.id, se.station_id, st.name AS station_name, st.type AS station_type,
-              se.status, se.started_at, se.ended_at, se.hourly_rate, se.minutes,
-              se.amount, se.amount_final, se.payment_method, se.note,
-              se.players_count, se.rate_kind,
-              u.username AS closed_by_username
-       FROM sessions se
+    const where = conditions.join(' AND ');
+    const baseFrom = `FROM sessions se
        JOIN stations st ON st.id = se.station_id
-       LEFT JOIN users u ON u.id = se.closed_by
-       WHERE ${conditions.join(' AND ')}
-       ORDER BY se.started_at DESC
-       LIMIT $${params.length}`,
-      params,
-    );
-    res.json(
-      rows.map((r) => ({
-        id: r.id,
-        stationId: r.station_id,
-        stationName: r.station_name,
-        stationType: r.station_type,
-        status: r.status,
-        startedAt: r.started_at,
-        endedAt: r.ended_at,
-        hourlyRate: r.hourly_rate,
-        minutes: r.minutes,
-        amount: r.amount,
-        amountFinal: r.amount_final,
-        paymentMethod: r.payment_method,
-        note: r.note,
-        playersCount: r.players_count,
-        rateKind: r.rate_kind,
-        closedBy: r.closed_by_username,
-      })),
-    );
+       LEFT JOIN users u1 ON u1.id = se.opened_by
+       LEFT JOIN users u2 ON u2.id = se.closed_by
+       LEFT JOIN customers c ON c.id = se.customer_id
+       WHERE ${where}`;
+
+    const [rows, total] = await Promise.all([
+      query(
+        `SELECT se.*, st.name AS station_name, st.type AS station_type,
+                COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by_name,
+                COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by_name,
+                c.name AS customer_display
+         ${baseFrom}
+         ORDER BY se.started_at DESC
+         LIMIT ${p(limit)} OFFSET ${p(offset)}`,
+        params,
+      ),
+      query<{ n: number; sum: string }>(
+        `SELECT COUNT(*)::int AS n,
+                COALESCE(SUM(COALESCE(se.total_due, se.amount_final)) FILTER (WHERE se.status = 'closed'), 0)::bigint AS sum
+         ${baseFrom}`,
+        params.slice(0, params.length - 2),
+      ),
+    ]);
+    res.json({
+      rows: rows.rows.map(sessionHistoryView),
+      total: total.rows[0].n,
+      sum: num(total.rows[0].sum),
+      limit,
+      offset,
+    });
   }),
 );

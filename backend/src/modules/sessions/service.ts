@@ -1,0 +1,205 @@
+import type { Db } from '../../lib/db.js';
+import { num, numOrNull } from '../../lib/db.js';
+import { billableSeconds, calcMinutes, calcTimeCharge, type SessionMode } from './billing.js';
+
+/** Колонки активной/закрытой сессии для построения ответа */
+export const SESSION_COLS = `
+  se.id, se.station_id, se.status, se.started_at, se.ended_at, se.hourly_rate, se.minutes,
+  se.amount, se.amount_final, se.payment_method, se.note, se.players_count, se.rate_kind,
+  se.opened_by, se.closed_by, se.shift_id, se.mode, se.planned_minutes, se.fixed_amount,
+  se.package_id, se.paused_at, se.paused_seconds, se.customer_id, se.customer_name,
+  se.discount_amount, se.discount_reason, se.bar_amount, se.total_due, se.debt_amount`;
+
+export interface SessionRowDb {
+  id: number;
+  station_id: number;
+  status: string;
+  started_at: Date;
+  ended_at: Date | null;
+  hourly_rate: number;
+  minutes: number | null;
+  amount: number | null;
+  amount_final: number | null;
+  payment_method: string | null;
+  note: string;
+  players_count: number | null;
+  rate_kind: 'standard' | 'group';
+  opened_by: number;
+  closed_by: number | null;
+  shift_id: number | null;
+  mode: SessionMode;
+  planned_minutes: number | null;
+  fixed_amount: number | null;
+  package_id: number | null;
+  paused_at: Date | null;
+  paused_seconds: number;
+  customer_id: number | null;
+  customer_name: string;
+  discount_amount: string;
+  discount_reason: string;
+  bar_amount: string | null;
+  total_due: string | null;
+  debt_amount: string;
+}
+
+export interface LiveNumbers {
+  minutes: number;
+  billableSeconds: number;
+  timeAmount: number;
+  remainingSeconds: number | null;
+  timeUp: boolean;
+}
+
+/** Живые цифры активной сессии на момент now — те же формулы, что при закрытии */
+export function liveNumbers(
+  row: Pick<SessionRowDb, 'started_at' | 'paused_seconds' | 'paused_at' | 'mode' | 'hourly_rate' | 'planned_minutes' | 'fixed_amount'>,
+  now: Date,
+): LiveNumbers {
+  const started = new Date(row.started_at);
+  const pausedAt = row.paused_at ? new Date(row.paused_at) : null;
+  const minutes = calcMinutes(started, now, row.paused_seconds, pausedAt);
+  const secs = billableSeconds(started, now, row.paused_seconds, pausedAt);
+  const timeAmount = calcTimeCharge({
+    mode: row.mode,
+    minutes,
+    hourlyRate: row.hourly_rate,
+    plannedMinutes: row.planned_minutes,
+    fixedAmount: row.fixed_amount,
+  });
+  const remainingSeconds = row.planned_minutes !== null ? row.planned_minutes * 60 - secs : null;
+  return {
+    minutes,
+    billableSeconds: secs,
+    timeAmount,
+    remainingSeconds,
+    timeUp: remainingSeconds !== null && remainingSeconds <= 0,
+  };
+}
+
+/** Сумма бара, висящего на сессии: только sales.total, без JOIN с позициями (иначе сумма размножается) */
+export async function sessionBarTotal(db: Db, sessionId: number): Promise<number> {
+  const { rows } = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM(total), 0)::bigint AS total
+     FROM sales
+     WHERE session_id = $1 AND payment_method IS NULL AND deleted_at IS NULL`,
+    [sessionId],
+  );
+  return num(rows[0]?.total);
+}
+
+/** Чеки бара на сессии с позициями — позиции агрегируются внутри своего чека */
+export async function sessionBarSales(db: Db, sessionId: number) {
+  const { rows } = await db.query(
+    `SELECT s.id, s.created_at, s.total, s.created_by,
+            COALESCE(json_agg(json_build_object('name', si.product_name, 'qty', si.qty,
+                     'unitPrice', si.unit_price, 'amount', si.amount) ORDER BY si.id)
+                     FILTER (WHERE si.id IS NOT NULL), '[]') AS items
+     FROM sales s
+     LEFT JOIN sale_items si ON si.sale_id = s.id
+     WHERE s.session_id = $1 AND s.payment_method IS NULL AND s.deleted_at IS NULL
+     GROUP BY s.id
+     ORDER BY s.created_at`,
+    [sessionId],
+  );
+  return rows.map((r) => ({
+    id: r.id as number,
+    createdAt: r.created_at as Date,
+    total: num(r.total),
+    createdBy: r.created_by as number,
+    items: r.items as Array<{ name: string; qty: number; unitPrice: number; amount: number }>,
+  }));
+}
+
+/** Уже внесено по сессии (предоплата минус возвраты) */
+export async function sessionPaid(db: Db, sessionId: number): Promise<number> {
+  const { rows } = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM(amount), 0)::bigint AS total FROM payments
+     WHERE session_id = $1 AND voided_at IS NULL`,
+    [sessionId],
+  );
+  return num(rows[0]?.total);
+}
+
+export interface ActiveSessionExtra {
+  station_name?: string;
+  station_type?: string;
+  opened_by_name?: string | null;
+  package_name?: string | null;
+  customer_display?: string | null;
+  customer_phone?: string | null;
+  customer_discount_pct?: number | null;
+  bar_total: number;
+  paid_total: number;
+}
+
+/** JSON активной сессии для фронта */
+export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, now: Date) {
+  const live = liveNumbers(row, now);
+  const barAmount = extra.bar_total;
+  const totalAmount = live.timeAmount + barAmount;
+  const debtAmount = num(row.debt_amount);
+  return {
+    id: row.id,
+    stationId: row.station_id,
+    stationName: extra.station_name,
+    stationType: extra.station_type,
+    startedAt: row.started_at,
+    hourlyRate: row.hourly_rate,
+    playersCount: row.players_count,
+    rateKind: row.rate_kind,
+    openedBy: extra.opened_by_name ?? null,
+    mode: row.mode,
+    plannedMinutes: row.planned_minutes,
+    fixedAmount: row.fixed_amount,
+    packageName: extra.package_name ?? null,
+    pausedAt: row.paused_at,
+    pausedSeconds: row.paused_seconds,
+    customerId: row.customer_id,
+    customerName: extra.customer_display || row.customer_name || null,
+    customerPhone: extra.customer_phone ?? null,
+    customerDiscountPct: extra.customer_discount_pct ?? 0,
+    note: row.note,
+    // Живые цифры на момент ответа (фронт дотикивает их локально теми же формулами)
+    minutes: live.minutes,
+    timeAmount: live.timeAmount,
+    barAmount,
+    totalAmount,
+    paidAmount: extra.paid_total,
+    debtAmount,
+    remainingToPay: Math.max(0, totalAmount - extra.paid_total - debtAmount),
+    remainingSeconds: live.remainingSeconds,
+    timeUp: live.timeUp,
+  };
+}
+
+export function sessionHistoryView(r: Record<string, unknown>) {
+  return {
+    id: r.id,
+    stationId: r.station_id,
+    stationName: r.station_name,
+    stationType: r.station_type,
+    status: r.status,
+    startedAt: r.started_at,
+    endedAt: r.ended_at,
+    hourlyRate: r.hourly_rate,
+    minutes: r.minutes,
+    amount: numOrNull(r.amount),
+    amountFinal: numOrNull(r.amount_final),
+    barAmount: numOrNull(r.bar_amount) ?? 0,
+    discountAmount: num(r.discount_amount),
+    discountReason: r.discount_reason,
+    totalDue: numOrNull(r.total_due) ?? numOrNull(r.amount_final),
+    debtAmount: num(r.debt_amount),
+    paymentMethod: r.payment_method,
+    note: r.note,
+    playersCount: r.players_count,
+    rateKind: r.rate_kind,
+    mode: r.mode,
+    plannedMinutes: r.planned_minutes,
+    pausedSeconds: r.paused_seconds,
+    customerName: (r.customer_display as string) || (r.customer_name as string) || null,
+    openedBy: r.opened_by_name ?? null,
+    closedBy: r.closed_by_name ?? null,
+    shiftId: r.shift_id,
+  };
+}

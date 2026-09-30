@@ -1,0 +1,124 @@
+import { useState } from 'react';
+import { api } from '../../shared/api';
+import { useAuth } from '../../shared/auth';
+import { usePolling } from '../../shared/hooks';
+import { formatUZS, TYPE_LABELS } from '../../shared/format';
+import { Icon, stationIcon } from '../../shared/icons';
+import { Badge, Button, EmptyState, Field, Menu, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
+import type { Station, StationType } from '../../shared/types';
+
+function StationSheet({ st, onClose, onDone }: { st: Station | null; onClose: () => void; onDone: () => void }) {
+  const { run, pending } = useAction();
+  const form = useFormError();
+  const [name, setName] = useState(st?.name ?? '');
+  const [type, setType] = useState<StationType>(st?.type ?? 'ps');
+  const [rate, setRate] = useState<number | null>(st?.hourlyRate ?? 15000);
+  const [groupEnabled, setGroupEnabled] = useState(st?.groupEnabled ?? false);
+  const [groupRate, setGroupRate] = useState<number | null>(st?.groupRate ?? 18000);
+  const [sortOrder, setSortOrder] = useState(String(st?.sortOrder ?? 0));
+  const [active, setActive] = useState(st?.isActive ?? true);
+  const rateChanged = !!st && (rate !== st.hourlyRate || (groupEnabled && groupRate !== st.groupRate));
+
+  async function submit() {
+    form.clear();
+    const body = { name: name.trim(), type, hourlyRate: rate ?? 0, groupEnabled, groupRate: groupEnabled ? groupRate : null, sortOrder: Number(sortOrder) || 0, isActive: active, icon: st?.icon ?? '' };
+    const r = await run(() => api(st ? `/api/stations/${st.id}` : '/api/stations', { method: st ? 'PUT' : 'POST', body }), {
+      success: st ? 'Точка сохранена' : 'Точка добавлена',
+      onError: form.handle,
+    });
+    if (r) onDone();
+  }
+
+  return (
+    <Sheet title={st ? `Точка — ${st.name}` : 'Новая точка'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={st ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || rate === null} />}>
+      <Field label="Название *" error={form.of('name')}>
+        <input type="text" value={name} maxLength={40} placeholder="PS 5 / Стол 3" onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Тип">
+        <Segmented block value={type} onChange={setType} options={(Object.keys(TYPE_LABELS) as StationType[]).map((t) => ({ value: t, label: TYPE_LABELS[t] }))} />
+      </Field>
+      <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}>
+        <MoneyInput value={rate} onChange={setRate} />
+      </Field>
+      {rateChanged && (
+        <div className="notice notice-warning">
+          <Icon name="alert" size={20} />
+          <span>Изменение затронет только новые сессии — у идущих тариф зафиксирован на старте.</span>
+        </div>
+      )}
+      <Switch checked={groupEnabled} onChange={setGroupEnabled} label="Групповой тариф" description="При старте спрашивать число человек; от 3 — отдельная цена" />
+      {groupEnabled && (
+        <Field label="Тариф при 3+ человек, сум/час" error={form.of('groupRate')}>
+          <MoneyInput value={groupRate} onChange={setGroupRate} />
+        </Field>
+      )}
+      <Field label="Порядок в сетке">
+        <input type="number" inputMode="numeric" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} />
+      </Field>
+      <Switch checked={active} onChange={setActive} label="Точка работает" description="Выключенные точки не показываются на рабочих экранах" />
+    </Sheet>
+  );
+}
+
+/** Управление точками — только здесь; на рабочих экранах карточка открывает сессию */
+export default function StationsTab() {
+  const { can } = useAuth();
+  const confirm = useConfirm();
+  const { run } = useAction();
+  const data = usePolling(() => api<Station[]>('/api/stations'), 0);
+  const [edit, setEdit] = useState<Station | 'new' | null>(null);
+  const manage = can('stations.manage');
+  return (
+    <div className="stack">
+      {manage && (
+        <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
+          Добавить точку
+        </Button>
+      )}
+      {data.loading && !data.data ? (
+        <Skeleton lines={5} />
+      ) : (data.data ?? []).length === 0 ? (
+        <EmptyState icon="grid" title="Точек нет" />
+      ) : (
+        <div className="list">
+          {(data.data ?? []).map((s) => (
+            <div className="item" key={s.id} style={{ opacity: s.isActive ? 1 : 0.6 }}>
+              <div className="st-icon"><Icon name={stationIcon(s.type)} size={24} /></div>
+              <div className="item-main">
+                <div className="item-title">{s.name}</div>
+                <div className="item-sub">
+                  {TYPE_LABELS[s.type]} · {formatUZS(s.hourlyRate)}/час{s.groupEnabled && s.groupRate ? ` · 3+: ${formatUZS(s.groupRate)}` : ''}
+                </div>
+                <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                  {s.activeSession ? <Badge tone="success">занята</Badge> : null}
+                  {!s.isActive && <Badge tone="danger">выключена</Badge>}
+                </div>
+              </div>
+              {manage && (
+                <Menu
+                  label={s.name}
+                  items={[
+                    { label: 'Изменить', icon: 'edit', onClick: () => setEdit(s) },
+                    {
+                      label: 'Удалить',
+                      icon: 'trash',
+                      danger: true,
+                      disabled: !!s.activeSession,
+                      onClick: async () => {
+                        const c = await confirm({ title: `Удалить «${s.name}»?`, message: 'Если по точке есть история, она будет выключена, а не удалена.', confirmText: 'Удалить', danger: true });
+                        if (!c.ok) return;
+                        const r = await run(() => api<{ deactivated: boolean }>(`/api/stations/${s.id}`, { method: 'DELETE' }), { success: 'Готово' });
+                        if (r) data.refresh();
+                      },
+                    },
+                  ]}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {edit && <StationSheet st={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
+    </div>
+  );
+}

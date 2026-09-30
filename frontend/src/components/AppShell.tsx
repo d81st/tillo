@@ -1,0 +1,285 @@
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../shared/auth';
+import { useNow, useOnline } from '../shared/hooks';
+import { Icon, type IconName } from '../shared/icons';
+import { formatNumber, ROLE_LABELS, initials } from '../shared/format';
+import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
+import { Sheet, useConfirm, useToast } from '../shared/ui';
+import type { Permission } from '../shared/types';
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: IconName;
+  perms?: Permission[];
+}
+
+const TABS: NavItem[] = [
+  { to: '/', label: 'Пульт', icon: 'home' },
+  { to: '/stations', label: 'Столы', icon: 'grid' },
+  { to: '/bar', label: 'Бар', icon: 'cup' },
+  { to: '/shift', label: 'Смена', icon: 'shift' },
+  { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
+];
+
+const DRAWER: NavItem[] = [
+  { to: '/history', label: 'История', icon: 'history' },
+  { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'] },
+  { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'] },
+  { to: '/customers', label: 'Клиенты', icon: 'book' },
+  { to: '/staff', label: 'Сотрудники', icon: 'users', perms: ['staff.manage'] },
+  { to: '/audit', label: 'Аудит', icon: 'shield', perms: ['audit.view'] },
+  { to: '/settings', label: 'Настройки', icon: 'settings' },
+];
+
+export const SECTION_TITLES: Record<string, string> = {
+  '/': 'Пульт',
+  '/stations': 'Столы',
+  '/bar': 'Бар',
+  '/shift': 'Смена',
+  '/reports': 'Отчёты',
+  '/history': 'История',
+  '/debtors': 'Должники',
+  '/expenses': 'Расходы',
+  '/customers': 'Клиенты',
+  '/staff': 'Сотрудники',
+  '/audit': 'Аудит',
+  '/settings': 'Настройки',
+};
+
+function short(n: number): string {
+  if (Math.abs(n) >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + ' млн';
+  if (Math.abs(n) >= 10_000) return Math.round(n / 1000) + ' тыс';
+  return formatNumber(n);
+}
+
+export default function AppShell() {
+  const { user, canAny, logout } = useAuth();
+  const { summary } = useSummary();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const online = useOnline();
+  const now = useNow(15000);
+  const [drawer, setDrawer] = useState(false);
+  const [userMenu, setUserMenu] = useState(false);
+  const runRefresh = usePageRefreshRunner();
+
+  const allowed = (i: NavItem) => !i.perms || canAny(...i.perms);
+  const title = SECTION_TITLES[location.pathname] ?? 'Game Club';
+
+  // Сигнал «время вышло» из сводки (подстраховка к локальному отсчёту на карточках)
+  useEffect(() => {
+    summary?.timeUpSessions.forEach((t) => signalTimeUp(t.sessionId, t.stationName, toast.error));
+  }, [summary, toast]);
+
+  // Заголовок вкладки браузера: «⏰ PS 3» пока есть столы с истёкшим временем
+  useEffect(() => {
+    const up = summary?.timeUpSessions ?? [];
+    document.title = up.length ? `⏰ ${up.map((u) => u.stationName).join(', ')} — Game Club` : `${title} — ${summary?.club.name ?? 'Game Club'}`;
+  }, [summary, title]);
+
+  useEffect(() => {
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, []);
+
+  useEffect(() => {
+    setDrawer(false);
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
+
+  // Pull-to-refresh: жест вниз от верха страницы
+  const pull = useRef<{ y: number; active: boolean } | null>(null);
+  const pullRef = useRef(0);
+  const [pullDy, setPullDy] = useState(0);
+  const [pulling, setPulling] = useState(false);
+  useEffect(() => {
+    const onStart = (e: TouchEvent) => {
+      if (window.scrollY > 0 || document.body.classList.contains('sheet-open')) return;
+      pull.current = { y: e.touches[0].clientY, active: true };
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!pull.current?.active) return;
+      const dy = e.touches[0].clientY - pull.current.y;
+      pullRef.current = dy > 0 ? Math.min(dy, 110) : 0;
+      setPullDy(pullRef.current);
+    };
+    const onEnd = async () => {
+      if (!pull.current?.active) return;
+      pull.current = null;
+      const dy = pullRef.current;
+      pullRef.current = 0;
+      setPullDy(0);
+      if (dy > 75) {
+        setPulling(true);
+        runRefresh().finally(() => setPulling(false));
+      }
+    };
+    window.addEventListener('touchstart', onStart, { passive: true });
+    window.addEventListener('touchmove', onMove, { passive: true });
+    window.addEventListener('touchend', onEnd);
+    return () => {
+      window.removeEventListener('touchstart', onStart);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('touchend', onEnd);
+    };
+  }, [runRefresh]);
+
+  const shift = summary?.shift ?? null;
+  const badgeFor = (to: string): { n: number; tone: string } | null => {
+    if (!summary) return null;
+    if (to === '/stations' && summary.stations.busy > 0)
+      return summary.stations.timeUp > 0 ? { n: summary.stations.timeUp, tone: 'danger' } : { n: summary.stations.busy, tone: 'accent' };
+    if (to === '/bar' && summary.lowStock > 0) return { n: summary.lowStock, tone: 'warning' };
+    if (to === '/reports' && summary.debts.customers > 0) return { n: summary.debts.customers, tone: 'warning' };
+    if (to === '/debtors' && summary.debts.customers > 0) return { n: summary.debts.customers, tone: 'warning' };
+    return null;
+  };
+
+  const clock = new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <div className="hdr-row">
+          <button type="button" className="hdr-btn" onClick={() => setDrawer(true)} aria-label="Меню">
+            <Icon name="menu" size={24} />
+          </button>
+          <div className="hdr-title">
+            <div className="hdr-section">{title}</div>
+            <div className="hdr-sub">
+              <span className="hdr-club">{summary?.club.name ?? 'Game Club'}</span>
+              <span className={`shift-pill ${shift ? 'is-open' : 'is-closed'}`} onClick={() => navigate('/shift')} role="link">
+                <span className="dot" />
+                {summary ? (shift ? 'Смена открыта' : 'Смена закрыта') : '…'}
+              </span>
+            </div>
+          </div>
+          <div className="hdr-clock">{clock}</div>
+          <button type="button" className="hdr-avatar" onClick={() => setUserMenu(true)} aria-label="Пользователь">
+            {initials(user?.fullName || user?.username || '?')}
+          </button>
+        </div>
+        <div className="hdr-kpis">
+          {summary ? (
+            <>
+              <button type="button" className={`kpi-chip ${summary.stations.timeUp ? 'is-danger' : ''}`} onClick={() => navigate('/stations')}>
+                <Icon name="grid" size={16} />
+                занято <b>{summary.stations.busy}/{summary.stations.total}</b>
+                {summary.stations.timeUp > 0 && <span className="kpi-alert">время вышло: {summary.stations.timeUp}</span>}
+              </button>
+              <button type="button" className="kpi-chip" onClick={() => navigate('/shift')}>
+                <Icon name="chart" size={16} />
+                выручка смены <b>{shift ? short(shift.revenue) : '—'}</b>
+              </button>
+              <button type="button" className="kpi-chip" onClick={() => navigate('/shift')}>
+                <Icon name="cash" size={16} />
+                в кассе <b>{shift ? short(shift.expectedCash) : '—'}</b>
+              </button>
+            </>
+          ) : (
+            <span className="kpi-chip is-ghost">загрузка сводки…</span>
+          )}
+        </div>
+        {!online && (
+          <div className="offline-bar">
+            <Icon name="wifiOff" size={16} /> Нет связи — данные могут быть устаревшими
+          </div>
+        )}
+      </header>
+
+      <div className="pull-indicator" style={{ height: pulling ? 44 : pullDy * 0.5 }} aria-hidden={!pulling && !pullDy}>
+        {(pulling || pullDy > 20) && <Icon name="refresh" size={20} className={pulling || pullDy > 75 ? 'spin' : ''} />}
+      </div>
+
+      <main className="app-main">
+        <Outlet />
+      </main>
+
+      <nav className="tabbar" aria-label="Основные разделы">
+        {TABS.filter(allowed).map((t) => {
+          const b = badgeFor(t.to);
+          return (
+            <NavLink key={t.to} to={t.to} end={t.to === '/'} className="tab">
+              <span className="tab-icon">
+                <Icon name={t.icon} size={24} />
+                {b && <span className={`tab-badge tab-badge-${b.tone}`}>{b.n}</span>}
+              </span>
+              <span className="tab-label">{t.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+
+      {drawer && (
+        <div className="drawer-backdrop" onClick={() => setDrawer(false)}>
+          <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="Меню">
+            <div className="drawer-head">
+              <div>
+                <div className="drawer-club">{summary?.club.name ?? 'Game Club'}</div>
+                <div className="drawer-user">
+                  {user?.fullName || user?.username} · {user ? ROLE_LABELS[user.role] : ''}
+                </div>
+              </div>
+              <button type="button" className="hdr-btn" onClick={() => setDrawer(false)} aria-label="Закрыть меню">
+                <Icon name="close" size={24} />
+              </button>
+            </div>
+            <nav className="drawer-nav">
+              {[...TABS, ...DRAWER].filter(allowed).map((i) => {
+                const b = badgeFor(i.to);
+                return (
+                  <NavLink key={i.to} to={i.to} end={i.to === '/'} className="drawer-link">
+                    <Icon name={i.icon} size={20} />
+                    <span>{i.label}</span>
+                    {b && <span className={`tab-badge static tab-badge-${b.tone}`}>{b.n}</span>}
+                  </NavLink>
+                );
+              })}
+            </nav>
+            <div className="drawer-foot">v2.0</div>
+          </aside>
+        </div>
+      )}
+
+      {userMenu && user && (
+        <Sheet title="Аккаунт" onClose={() => setUserMenu(false)}>
+          <div className="user-card">
+            <div className="avatar-lg">{initials(user.fullName || user.username)}</div>
+            <div>
+              <div className="user-name">{user.fullName || user.username}</div>
+              <div className="muted">
+                {user.username} · {ROLE_LABELS[user.role]}
+              </div>
+            </div>
+          </div>
+          <div className="menu-list">
+            <button type="button" className="menu-item" onClick={() => { setUserMenu(false); navigate('/settings?tab=account'); }}>
+              <Icon name="lock" size={20} />
+              <span>Сменить пароль</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item is-danger"
+              onClick={async () => {
+                setUserMenu(false);
+                const r = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });
+                if (r.ok) {
+                  await logout();
+                  navigate('/login', { replace: true });
+                }
+              }}
+            >
+              <Icon name="logout" size={20} />
+              <span>Выйти</span>
+            </button>
+          </div>
+        </Sheet>
+      )}
+    </div>
+  );
+}

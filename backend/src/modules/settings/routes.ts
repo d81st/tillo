@@ -1,0 +1,240 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { pool, query } from '../../db/pool.js';
+import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { audit } from '../../lib/audit.js';
+import { getSettings } from '../../lib/settings.js';
+import { normalizePhone } from '../../lib/phone.js';
+import { sendTelegram } from '../../lib/notifier.js';
+import { clubLocalNow, inWindow, timeToMinutes } from '../../lib/clock.js';
+import { config } from '../../config.js';
+
+export const settingsRouter = Router();
+settingsRouter.use(authRequired);
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const time = (msg: string) => z.string().regex(TIME_RE, msg);
+
+// ---------- Профиль клуба ----------
+settingsRouter.get(
+  '/business',
+  asyncHandler(async (_req, res) => {
+    res.json({ ...(await getSettings(pool)), telegramBotConfigured: !!config.telegramBotToken, timezone: config.clubTimezone });
+  }),
+);
+
+settingsRouter.put(
+  '/business',
+  requirePerm('settings.manage'),
+  asyncHandler(async (req, res) => {
+    const b = parseBody(
+      z.object({
+        name: z.string().trim().min(1, 'Укажите название клуба').max(60),
+        phone: z.string().max(30).optional().default(''),
+        address: z.string().trim().max(200).optional().default(''),
+        openTime: time('Время в формате ЧЧ:ММ'),
+        closeTime: time('Время в формате ЧЧ:ММ'),
+        allowNegativeStock: z.boolean().optional().default(false),
+        telegramChatId: z.string().trim().max(40).optional().default(''),
+      }),
+      req.body,
+    );
+    const old = await getSettings(pool);
+    const phone = normalizePhone(b.phone);
+    await query(
+      `UPDATE business_settings SET name = $1, phone = $2, address = $3, open_time = $4, close_time = $5,
+              allow_negative_stock = $6, telegram_chat_id = $7, updated_at = now()
+       WHERE id = 1`,
+      [b.name, phone, b.address, b.openTime, b.closeTime, b.allowNegativeStock, b.telegramChatId],
+    );
+    await audit(pool, req.user!.id, 'settings.update', 'business', 1, old, { ...b, phone });
+    res.json(await getSettings(pool));
+  }),
+);
+
+settingsRouter.post(
+  '/telegram/test',
+  requirePerm('settings.manage'),
+  asyncHandler(async (_req, res) => {
+    const ok = await sendTelegram('✅ Тестовое уведомление Game Club');
+    if (!ok) throw new HttpError(400, 'Не отправлено: проверьте TELEGRAM_BOT_TOKEN на сервере и chat id');
+    res.json({ ok: true });
+  }),
+);
+
+// ---------- Тарифные планы (ночной, выходного дня) ----------
+const planSchema = z.object({
+  name: z.string().trim().min(1, 'Укажите название').max(60),
+  stationType: z.enum(['ps', 'billiard', 'vr', 'other']).nullable().optional().default(null),
+  stationId: z.number().int().nullable().optional().default(null),
+  startsAt: time('Начало в формате ЧЧ:ММ'),
+  endsAt: time('Конец в формате ЧЧ:ММ'),
+  daysMask: z.number().int().min(1, 'Выберите дни недели').max(127),
+  hourlyRate: z.number().int().min(0, 'Тариф не может быть отрицательным'),
+  priority: z.number().int().optional().default(0),
+  isActive: z.boolean().optional().default(true),
+});
+
+function planView(r: Record<string, unknown>) {
+  return {
+    id: r.id,
+    name: r.name,
+    stationType: r.station_type,
+    stationId: r.station_id,
+    startsAt: String(r.starts_at).slice(0, 5),
+    endsAt: String(r.ends_at).slice(0, 5),
+    daysMask: r.days_mask,
+    hourlyRate: r.hourly_rate,
+    priority: r.priority,
+    isActive: r.is_active,
+  };
+}
+
+settingsRouter.get(
+  '/rate-plans',
+  asyncHandler(async (_req, res) => {
+    const { rows } = await query('SELECT * FROM rate_plans ORDER BY is_active DESC, priority DESC, id');
+    res.json(rows.map(planView));
+  }),
+);
+
+settingsRouter.post(
+  '/rate-plans',
+  requirePerm('stations.manage'),
+  asyncHandler(async (req, res) => {
+    const b = parseBody(planSchema, req.body);
+    const { rows } = await query<{ id: number }>(
+      `INSERT INTO rate_plans (name, station_type, station_id, starts_at, ends_at, days_mask, hourly_rate, priority, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [b.name, b.stationType, b.stationId, b.startsAt, b.endsAt, b.daysMask, b.hourlyRate, b.priority, b.isActive],
+    );
+    await audit(pool, req.user!.id, 'rate_plan.create', 'rate_plan', rows[0].id, null, b);
+    res.status(201).json({ id: rows[0].id });
+  }),
+);
+
+settingsRouter.put(
+  '/rate-plans/:id(\\d+)',
+  requirePerm('stations.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(planSchema, req.body);
+    const old = await query('SELECT * FROM rate_plans WHERE id = $1', [id]);
+    if (!old.rows[0]) throw new HttpError(404, 'Тарифный план не найден');
+    await query(
+      `UPDATE rate_plans SET name = $1, station_type = $2, station_id = $3, starts_at = $4, ends_at = $5,
+              days_mask = $6, hourly_rate = $7, priority = $8, is_active = $9 WHERE id = $10`,
+      [b.name, b.stationType, b.stationId, b.startsAt, b.endsAt, b.daysMask, b.hourlyRate, b.priority, b.isActive, id],
+    );
+    await audit(pool, req.user!.id, 'rate_plan.update', 'rate_plan', id, planView(old.rows[0]), b);
+    res.json({ ok: true });
+  }),
+);
+
+settingsRouter.delete(
+  '/rate-plans/:id(\\d+)',
+  requirePerm('stations.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const used = await query('SELECT 1 FROM sessions WHERE rate_plan_id = $1 LIMIT 1', [id]);
+    if (used.rowCount) await query('UPDATE rate_plans SET is_active = FALSE WHERE id = $1', [id]);
+    else await query('DELETE FROM rate_plans WHERE id = $1', [id]);
+    await audit(pool, req.user!.id, 'rate_plan.delete', 'rate_plan', id);
+    res.json({ ok: true, deactivated: !!used.rowCount });
+  }),
+);
+
+// ---------- Пакеты («1 час», «3 часа», «ночь 22:00–08:00») ----------
+const packageSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Укажите название').max(60),
+    stationType: z.enum(['ps', 'billiard', 'vr', 'other']).nullable().optional().default(null),
+    kind: z.enum(['duration', 'until']),
+    minutes: z.number().int().min(5).max(1440).nullable().optional().default(null),
+    untilTime: time('Время в формате ЧЧ:ММ').nullable().optional().default(null),
+    price: z.number().int().min(0, 'Цена не может быть отрицательной'),
+    availableFrom: time('Время в формате ЧЧ:ММ').nullable().optional().default(null),
+    availableTo: time('Время в формате ЧЧ:ММ').nullable().optional().default(null),
+    isActive: z.boolean().optional().default(true),
+    sortOrder: z.number().int().optional().default(0),
+  })
+  .refine((p) => (p.kind === 'duration' ? !!p.minutes : !!p.untilTime), {
+    message: 'Укажите длительность или время окончания',
+    path: ['minutes'],
+  });
+
+function packageView(r: Record<string, unknown>) {
+  const from = r.available_from ? String(r.available_from).slice(0, 5) : null;
+  const to = r.available_to ? String(r.available_to).slice(0, 5) : null;
+  return {
+    id: r.id,
+    name: r.name,
+    stationType: r.station_type,
+    kind: r.kind,
+    minutes: r.minutes,
+    untilTime: r.until_time ? String(r.until_time).slice(0, 5) : null,
+    price: r.price,
+    availableFrom: from,
+    availableTo: to,
+    isActive: r.is_active,
+    sortOrder: r.sort_order,
+    availableNow: !from || !to || inWindow(clubLocalNow().minutesOfDay, timeToMinutes(from), timeToMinutes(to)),
+  };
+}
+
+settingsRouter.get(
+  '/packages',
+  asyncHandler(async (req, res) => {
+    const onlyActive = req.query.active === '1';
+    const { rows } = await query(`SELECT * FROM packages ${onlyActive ? 'WHERE is_active' : ''} ORDER BY sort_order, price, id`);
+    res.json(rows.map(packageView));
+  }),
+);
+
+settingsRouter.post(
+  '/packages',
+  requirePerm('stations.manage'),
+  asyncHandler(async (req, res) => {
+    const b = parseBody(packageSchema, req.body);
+    const { rows } = await query<{ id: number }>(
+      `INSERT INTO packages (name, station_type, kind, minutes, until_time, price, available_from, available_to, is_active, sort_order)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      [b.name, b.stationType, b.kind, b.kind === 'duration' ? b.minutes : null, b.kind === 'until' ? b.untilTime : null,
+       b.price, b.availableFrom, b.availableTo, b.isActive, b.sortOrder],
+    );
+    await audit(pool, req.user!.id, 'package.create', 'package', rows[0].id, null, b);
+    res.status(201).json({ id: rows[0].id });
+  }),
+);
+
+settingsRouter.put(
+  '/packages/:id(\\d+)',
+  requirePerm('stations.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(packageSchema, req.body);
+    const { rowCount } = await query(
+      `UPDATE packages SET name = $1, station_type = $2, kind = $3, minutes = $4, until_time = $5, price = $6,
+              available_from = $7, available_to = $8, is_active = $9, sort_order = $10 WHERE id = $11`,
+      [b.name, b.stationType, b.kind, b.kind === 'duration' ? b.minutes : null, b.kind === 'until' ? b.untilTime : null,
+       b.price, b.availableFrom, b.availableTo, b.isActive, b.sortOrder, id],
+    );
+    if (!rowCount) throw new HttpError(404, 'Пакет не найден');
+    await audit(pool, req.user!.id, 'package.update', 'package', id, null, b);
+    res.json({ ok: true });
+  }),
+);
+
+settingsRouter.delete(
+  '/packages/:id(\\d+)',
+  requirePerm('stations.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const used = await query('SELECT 1 FROM sessions WHERE package_id = $1 LIMIT 1', [id]);
+    if (used.rowCount) await query('UPDATE packages SET is_active = FALSE WHERE id = $1', [id]);
+    else await query('DELETE FROM packages WHERE id = $1', [id]);
+    await audit(pool, req.user!.id, 'package.delete', 'package', id);
+    res.json({ ok: true, deactivated: !!used.rowCount });
+  }),
+);

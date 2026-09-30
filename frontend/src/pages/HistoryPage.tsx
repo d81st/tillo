@@ -1,139 +1,200 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
-import {
-  formatDateTime,
-  formatDuration,
-  formatUZS,
-  PAYMENT_LABELS,
-  todayLocalISO,
-} from '../shared/format';
-import type { SessionRow, Station } from '../shared/types';
 import { useAuth } from '../shared/auth';
-import ShiftCloseModal from '../components/ShiftCloseModal';
+import { useDebounced } from '../shared/hooks';
+import { addDays, formatDateTime, formatDuration, formatTime, formatUZS, methodLabel, todayISO } from '../shared/format';
+import { Icon } from '../shared/icons';
+import { usePageRefresh } from '../shared/summary';
+import { Badge, Button, EmptyState, ErrorState, Field, Segmented, Sheet, Skeleton, Toolbar } from '../shared/ui';
+import type { SessionRow, Station } from '../shared/types';
+
+const PAGE = 30;
+
+function toRange(from: string, to: string) {
+  return { from: new Date(`${from}T00:00:00`).toISOString(), to: new Date(`${addDays(to, 1)}T00:00:00`).toISOString() };
+}
 
 export default function HistoryPage() {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
-  const [date, setDate] = useState(todayLocalISO());
+  const { can } = useAuth();
+  const full = can('reports.view');
+  const [q, setQ] = useState('');
+  const [from, setFrom] = useState(todayISO());
+  const [to, setTo] = useState(todayISO());
   const [stationId, setStationId] = useState('');
+  const [method, setMethod] = useState('');
+  const [status, setStatus] = useState<'all' | 'closed' | 'cancelled'>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [stations, setStations] = useState<Station[]>([]);
   const [rows, setRows] = useState<SessionRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [sum, setSum] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [shiftModal, setShiftModal] = useState(false);
-  const [shiftMsg, setShiftMsg] = useState('');
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [detail, setDetail] = useState<SessionRow | null>(null);
+  const dq = useDebounced(q, 350);
 
   useEffect(() => {
     api<Station[]>('/api/stations').then(setStations).catch(() => {});
   }, []);
 
-  const load = useCallback(async () => {
-    try {
-      // Локальный день: от 00:00 выбранной даты до 00:00 следующего дня
-      const from = new Date(`${date}T00:00:00`);
-      const to = new Date(from.getTime() + 24 * 3600 * 1000);
-      const params = new URLSearchParams({
-        from: from.toISOString(),
-        to: to.toISOString(),
-      });
-      if (stationId) params.set('stationId', stationId);
-      setRows(await api<SessionRow[]>(`/api/sessions?${params.toString()}`));
-      setError('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка загрузки');
+  const params = (offset: number) => {
+    const p = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+    if (full) {
+      const r = toRange(from, to);
+      p.set('from', r.from);
+      p.set('to', r.to);
     }
-  }, [date, stationId]);
+    if (dq.trim()) p.set('q', dq.trim());
+    if (stationId) p.set('stationId', stationId);
+    if (method) p.set('method', method);
+    if (status !== 'all') p.set('status', status);
+    return p.toString();
+  };
+
+  const load = async (append = false) => {
+    setLoading(true);
+    try {
+      const d = await api<{ rows: SessionRow[]; total: number; sum: number }>(`/api/sessions?${params(append ? rows.length : 0)}`);
+      setRows(append ? [...rows, ...d.rows] : d.rows);
+      setTotal(d.total);
+      setSum(d.sum);
+      setError('');
+      setUpdatedAt(Date.now());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Ошибка');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dq, from, to, stationId, method, status]);
+  usePageRefresh(() => load(false));
 
-  const total = rows
-    .filter((r) => r.status === 'closed')
-    .reduce((sum, r) => sum + (r.amountFinal ?? 0), 0);
+  const activeFilters = [stationId, method, status !== 'all' ? status : ''].filter(Boolean).length;
 
   return (
     <div>
-      <h1>{isAdmin ? 'История сессий' : 'Сессии за сегодня'}</h1>
-      <div className="filters">
-        {isAdmin && (
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      <Toolbar updatedAt={updatedAt} onRefresh={() => load(false)} loading={loading}>
+        <Button tone="secondary" size="sm" icon="filter" onClick={() => setFiltersOpen(true)}>
+          Фильтры{activeFilters ? ` · ${activeFilters}` : ''}
+        </Button>
+      </Toolbar>
+      <div className="stack">
+        <div className="search">
+          <Icon name="search" size={16} />
+          <input type="search" value={q} placeholder="Стол, сотрудник, клиент или #номер" onChange={(e) => setQ(e.target.value)} />
+        </div>
+        {full && (
+          <div className="form-row">
+            <Field label="С">
+              <input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+            </Field>
+            <Field label="По">
+              <input type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
+            </Field>
+          </div>
         )}
-        <select value={stationId} onChange={(e) => setStationId(e.target.value)}>
-          <option value="">Все точки</option>
-          {stations.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-        <span className="muted">
-          Сессий: {rows.length} · Итого: <b>{formatUZS(total)}</b>
-        </span>
-        {isAdmin && (
-          <button className="btn btn-primary" onClick={() => setShiftModal(true)}>
-            💰 Сдать смену
-          </button>
+        {!full && <div className="muted" style={{ fontSize: 13 }}>Показаны сессии за сегодня</div>}
+        <div className="row-between">
+          <span className="muted">{loading && !rows.length ? 'Загрузка…' : `Сессий: ${total}`}</span>
+          {!loading || rows.length ? <b className="num">{formatUZS(sum)}</b> : null}
+        </div>
+      </div>
+
+      {error && <div className="mt"><ErrorState message={error} onRetry={() => load(false)} /></div>}
+      <div className="list mt">
+        {loading && !rows.length ? (
+          <Skeleton lines={5} />
+        ) : rows.length === 0 ? (
+          <EmptyState icon="history" title="Сессий не найдено" text="Измените период или фильтры." />
+        ) : (
+          rows.map((r) => (
+            <button key={r.id} type="button" className="item" onClick={() => setDetail(r)}>
+              <div className="item-main">
+                <div className="item-title">
+                  {r.stationName} <span className="faint">#{r.id}</span>
+                </div>
+                <div className="item-sub">
+                  {formatDateTime(r.startedAt)}–{formatTime(r.endedAt)} · {formatDuration(r.minutes ?? 0)}
+                  {r.customerName ? ` · ${r.customerName}` : ''}
+                </div>
+                <div className="item-sub">{r.closedBy ?? '—'}</div>
+              </div>
+              <div className="item-side">
+                {r.status === 'cancelled' ? (
+                  <Badge tone="danger">Отменена</Badge>
+                ) : (
+                  <>
+                    <b className="num">{formatUZS(r.totalDue)}</b>
+                    <Badge tone={r.paymentMethod === 'debt' ? 'warning' : r.paymentMethod === 'card' ? 'info' : r.paymentMethod === 'mixed' ? 'accent' : 'success'}>
+                      {methodLabel(r.paymentMethod)}
+                    </Badge>
+                  </>
+                )}
+              </div>
+            </button>
+          ))
+        )}
+        {rows.length < total && (
+          <Button tone="secondary" block loading={loading} onClick={() => load(true)}>
+            Показать ещё ({total - rows.length})
+          </Button>
         )}
       </div>
-      {shiftMsg && <div className="muted" style={{ marginBottom: 10 }}>{shiftMsg}</div>}
-      {error && <div className="error-text">{error}</div>}
-      <div className="card" style={{ padding: 0, overflowX: 'auto' }}>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Точка</th>
-              <th>Начало</th>
-              <th>Конец</th>
-              <th>Время</th>
-              <th>Чел.</th>
-              <th>Сумма</th>
-              <th>Оплата</th>
-              <th>Заметка</th>
-              {isAdmin && <th>Закрыл</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td>{r.stationName}</td>
-                <td>{formatDateTime(r.startedAt)}</td>
-                <td>{formatDateTime(r.endedAt)}</td>
-                <td>{r.minutes !== null ? formatDuration(r.minutes) : '—'}</td>
-                <td className="muted">
-                  {r.playersCount ?? '—'}
-                  {r.rateKind === 'group' ? ' 👥' : ''}
-                </td>
-                <td>
-                  {r.status === 'cancelled' ? (
-                    <span className="badge cancelled">Отменена</span>
-                  ) : (
-                    formatUZS(r.amountFinal)
-                  )}
-                </td>
-                <td>{r.paymentMethod ? PAYMENT_LABELS[r.paymentMethod] : '—'}</td>
-                <td className="muted">{r.note}</td>
-                {isAdmin && <td className="muted">{r.closedBy ?? '—'}</td>}
-              </tr>
-            ))}
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={isAdmin ? 9 : 8} className="muted">
-                  Нет сессий за выбранный день
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      {shiftModal && (
-        <ShiftCloseModal
-          onClose={() => setShiftModal(false)}
-          onDone={() => {
-            setShiftModal(false);
-            setShiftMsg('✓ Смена сдана');
-            load();
-          }}
-        />
+
+      {filtersOpen && (
+        <Sheet title="Фильтры" onClose={() => setFiltersOpen(false)} footer={
+          <div className="sheet-actions">
+            <Button tone="secondary" onClick={() => { setStationId(''); setMethod(''); setStatus('all'); }}>Сбросить</Button>
+            <Button tone="primary" onClick={() => setFiltersOpen(false)}>Готово</Button>
+          </div>
+        }>
+          <Field label="Точка">
+            <select value={stationId} onChange={(e) => setStationId(e.target.value)}>
+              <option value="">Все точки</option>
+              {stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Оплата">
+            <select value={method} onChange={(e) => setMethod(e.target.value)}>
+              <option value="">Любая</option>
+              <option value="cash">Наличные</option>
+              <option value="card">Карта</option>
+              <option value="debt">В долг</option>
+              <option value="mixed">Смешанная</option>
+            </select>
+          </Field>
+          <Field label="Статус">
+            <Segmented block value={status} onChange={setStatus} options={[{ value: 'all', label: 'Все' }, { value: 'closed', label: 'Закрытые' }, { value: 'cancelled', label: 'Отменённые' }]} />
+          </Field>
+        </Sheet>
+      )}
+
+      {detail && (
+        <Sheet title={`${detail.stationName} · сессия #${detail.id}`} onClose={() => setDetail(null)}>
+          <dl className="kv">
+            <dt>Начало</dt><dd>{formatDateTime(detail.startedAt)}</dd>
+            <dt>Конец</dt><dd>{formatDateTime(detail.endedAt)}</dd>
+            <dt>Оплачиваемое время</dt><dd>{formatDuration(detail.minutes ?? 0)}</dd>
+            {detail.pausedSeconds > 0 && (<><dt>Паузы</dt><dd>{formatDuration(Math.round(detail.pausedSeconds / 60))}</dd></>)}
+            <dt>Тариф</dt><dd>{formatUZS(detail.hourlyRate)}/час{detail.rateKind === 'group' ? ' (групповой)' : ''}</dd>
+            {detail.plannedMinutes ? (<><dt>Лимит</dt><dd>{formatDuration(detail.plannedMinutes)}</dd></>) : null}
+            <dt>Время</dt><dd>{formatUZS(detail.amountFinal)}</dd>
+            <dt>Бар</dt><dd>{formatUZS(detail.barAmount)}</dd>
+            {detail.discountAmount > 0 && (<><dt>Скидка</dt><dd className="money-out">−{formatUZS(detail.discountAmount)} · {detail.discountReason}</dd></>)}
+            <dt>Итого</dt><dd><b>{formatUZS(detail.totalDue)}</b></dd>
+            <dt>Оплата</dt><dd>{methodLabel(detail.paymentMethod)}</dd>
+            {detail.debtAmount > 0 && (<><dt>В долг</dt><dd className="money-debt">{formatUZS(detail.debtAmount)}</dd></>)}
+            <dt>Клиент</dt><dd>{detail.customerName ?? '—'}</dd>
+            <dt>Открыл</dt><dd>{detail.openedBy ?? '—'}</dd>
+            <dt>Закрыл</dt><dd>{detail.closedBy ?? '—'}</dd>
+            {detail.note && (<><dt>Заметка</dt><dd>{detail.note}</dd></>)}
+          </dl>
+        </Sheet>
       )}
     </div>
   );

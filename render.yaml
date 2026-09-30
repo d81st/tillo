@@ -1,0 +1,30 @@
+# Render Blueprint: один веб-сервис (Express раздаёт API и собранный фронт).
+# Миграции накатываются автоматически при старте сервера (AUTO_MIGRATE=true) —
+# это работает и на бесплатном плане, где preDeployCommand недоступен.
+services:
+  - type: web
+    name: gameclub
+    runtime: node
+    plan: free
+    buildCommand: bash scripts/build.sh
+    startCommand: cd backend && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATABASE_URL
+        sync: false # строка подключения Supabase (Session pooler, порт 5432)
+      - key: DATABASE_SSL
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLUB_TIMEZONE
+        value: Asia/Tashkent
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: CORS_ORIGIN
+        sync: false # адрес сервиса, например https://gameclub.onrender.com
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false # необязательно: уведомления и вход через Telegram

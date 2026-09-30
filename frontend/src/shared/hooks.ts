@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { errorMessage } from './api';
+
+/** Смещение серверного времени: таймеры тикают по часам сервера, а не телефона */
+let serverOffset = 0;
+export function setServerNow(iso: string | undefined) {
+  if (!iso) return;
+  const off = new Date(iso).getTime() - Date.now();
+  if (Number.isFinite(off)) serverOffset = off;
+}
+export function serverNow(): number {
+  return Date.now() + serverOffset;
+}
+
+/** Текущее время (по серверу), обновляется раз в intervalMs */
+export function useNow(intervalMs = 1000): number {
+  const [now, setNow] = useState(serverNow());
+  useEffect(() => {
+    const t = setInterval(() => setNow(serverNow()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return now;
+}
+
+export function useOnline(): boolean {
+  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  return online;
+}
+
+export interface Polled<T> {
+  data: T | null;
+  error: string;
+  loading: boolean;
+  updatedAt: number | null;
+  refresh: () => Promise<void>;
+  setData: (d: T) => void;
+}
+
+/**
+ * Загрузка + автоопрос. Опрос останавливается на скрытой вкладке и возобновляется
+ * при возврате и при появлении сети. intervalMs = 0 — без опроса.
+ */
+export function usePolling<T>(fetcher: () => Promise<T>, intervalMs: number, deps: unknown[] = []): Polled<T> {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
+  const seq = useRef(0);
+
+  const refresh = useCallback(async () => {
+    const my = ++seq.current;
+    try {
+      const d = await fetcherRef.current();
+      if (my !== seq.current) return;
+      setData(d);
+      setError('');
+      setUpdatedAt(Date.now());
+    } catch (err) {
+      if (my !== seq.current) return;
+      setError(errorMessage(err));
+    } finally {
+      if (my === seq.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  useEffect(() => {
+    if (!intervalMs) return;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (timer || document.visibilityState === 'hidden') return;
+      timer = setInterval(() => refresh(), intervalMs);
+    };
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') stop();
+      else {
+        refresh();
+        start();
+      }
+    };
+    const onOnline = () => {
+      refresh();
+      start();
+    };
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', stop);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', stop);
+    };
+  }, [intervalMs, refresh]);
+
+  return { data, error, loading, updatedAt, refresh, setData };
+}
+
+/** Дебаунс значения (поиск, фильтры) */
+export function useDebounced<T>(value: T, ms = 300): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+/** Состояние, сохраняемое в localStorage (удобства одного пользователя: вкладка, фильтр) */
+export function useStoredState<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? initial : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  const set = useCallback(
+    (nv: T) => {
+      setV(nv);
+      try {
+        localStorage.setItem(key, JSON.stringify(nv));
+      } catch {
+        /* нет хранилища — живём без запоминания */
+      }
+    },
+    [key],
+  );
+  return [v, set];
+}

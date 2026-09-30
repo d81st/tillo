@@ -1,15 +1,78 @@
 /**
- * Расчёт стоимости сессии.
- * Минуты округляются вверх (начатая минута оплачивается),
- * сумма округляется вверх до ближайших 100 сум.
+ * Расчёт стоимости сессии — единственное место формул (фронт повторяет их только для отображения).
+ * Минуты: начатая минута оплачивается; паузы вычитаются.
+ * Сумма округляется вверх до 100 сум.
  */
-export function calcMinutes(startedAt: Date, endedAt: Date): number {
-  const ms = endedAt.getTime() - startedAt.getTime();
+
+export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
+
+/** Оплачиваемые секунды: от старта до конца минус паузы (включая текущую) */
+export function billableSeconds(
+  startedAt: Date,
+  endedAt: Date,
+  pausedSeconds = 0,
+  pausedAt: Date | null = null,
+): number {
+  let ms = endedAt.getTime() - startedAt.getTime() - pausedSeconds * 1000;
+  if (pausedAt) ms -= Math.max(0, endedAt.getTime() - pausedAt.getTime());
+  return Math.max(0, Math.floor(ms / 1000));
+}
+
+export function calcMinutes(
+  startedAt: Date,
+  endedAt: Date,
+  pausedSeconds = 0,
+  pausedAt: Date | null = null,
+): number {
+  let ms = endedAt.getTime() - startedAt.getTime() - pausedSeconds * 1000;
+  if (pausedAt) ms -= Math.max(0, endedAt.getTime() - pausedAt.getTime());
   if (ms <= 0) return 0;
   return Math.ceil(ms / 60000);
 }
 
 export function calcAmount(minutes: number, hourlyRate: number): number {
+  if (minutes <= 0) return 0;
   const raw = (minutes * hourlyRate) / 60;
   return Math.ceil(raw / 100) * 100;
+}
+
+/** Сколько минут можно сыграть на сумму (режим «по сумме») */
+export function minutesForAmount(amount: number, hourlyRate: number): number {
+  if (hourlyRate <= 0) return 0;
+  return Math.floor((amount * 60) / hourlyRate);
+}
+
+/**
+ * Сумма за время.
+ * Без лимита — по факту. С лимитом/пакетом — купленный блок (фиксированная цена)
+ * плюс перерасход сверх лимита по тарифу сессии.
+ */
+export function calcTimeCharge(p: {
+  mode: SessionMode;
+  minutes: number;
+  hourlyRate: number;
+  plannedMinutes: number | null;
+  fixedAmount: number | null;
+}): number {
+  if (p.mode === 'unlimited' || p.plannedMinutes === null || p.fixedAmount === null) {
+    return calcAmount(p.minutes, p.hourlyRate);
+  }
+  const over = Math.max(0, p.minutes - p.plannedMinutes);
+  return p.fixedAmount + calcAmount(over, p.hourlyRate);
+}
+
+/** Сумма бара сессии — только по чекам (sales.total), позиции не участвуют: без размножения строк */
+export function calcBarTotal(sales: Array<{ total: number | string }>): number {
+  return sales.reduce((s, r) => s + Number(r.total), 0);
+}
+
+/** Итого к оплате: время + бар − скидка, не меньше нуля */
+export function calcTotalDue(timeAmount: number, barAmount: number, discount: number): number {
+  return Math.max(0, timeAmount + barAmount - discount);
+}
+
+/** Скидка процентом от (время + бар), округление вверх до 100 сум, не больше базы */
+export function discountFromPercent(base: number, percent: number): number {
+  if (percent <= 0) return 0;
+  return Math.min(base, Math.ceil((base * percent) / 100 / 100) * 100);
 }

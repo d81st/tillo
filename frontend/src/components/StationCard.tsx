@@ -1,113 +1,123 @@
-import { useState } from 'react';
+import { useEffect } from 'react';
 import { useAuth } from '../shared/auth';
-import { formatElapsed, formatUZS, liveAmount, TYPE_LABELS } from '../shared/format';
+import { liveSession } from '../shared/billing';
+import { formatClock, formatDuration, formatUZS, TYPE_LABELS } from '../shared/format';
+import { Icon, stationIcon } from '../shared/icons';
+import { signalTimeUp } from '../shared/summary';
+import { Badge, Button, useToast } from '../shared/ui';
 import type { Station } from '../shared/types';
 
 interface Props {
   station: Station;
   now: number;
-  onStart: (station: Station) => void;
-  onStop: (station: Station) => void;
-  onCancel: (station: Station) => void;
-  onBar: (station: Station) => void;
+  compact?: boolean;
+  onStart: (s: Station) => void;
+  onOpen: (s: Station) => void;
+  onClose: (s: Station) => void;
+  onExtend: (s: Station) => void;
+  onBar: (s: Station) => void;
 }
 
-export default function StationCard({ station, now, onStart, onStop, onCancel, onBar }: Props) {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
-  const [menu, setMenu] = useState(false);
-  const active = station.activeSession;
+/** Карточка точки на рабочем экране: только сессия (старт / открыть / закрыть). Управление точками — в настройках. */
+export default function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend, onBar }: Props) {
+  const { can } = useAuth();
+  const toast = useToast();
+  const a = station.activeSession;
+  const live = a ? liveSession(a, now) : null;
 
-  // Работник может отменить только первые 5 минут; админ — всегда
-  const canCancel =
-    !!active && (isAdmin || now - new Date(active.startedAt).getTime() <= 5 * 60 * 1000);
+  useEffect(() => {
+    if (a && live?.timeUp) signalTimeUp(a.id, station.name, toast.error);
+  }, [a, live?.timeUp, station.name, toast]);
 
-  if (!active) {
+  if (!a || !live) {
+    const idleMin = station.idleSince ? Math.floor((now - new Date(station.idleSince).getTime()) / 60000) : null;
     return (
-      <div className="card station-card free">
-        <div className="station-head">
-          <span className="station-name">{station.name}</span>
-          <span className={`badge ${station.type}`}>{TYPE_LABELS[station.type]}</span>
+      <div className={`st-card ${compact ? 'st-compact' : ''}`}>
+        <div className="st-head">
+          <div className="st-icon">
+            <Icon name={stationIcon(station.type)} size={24} />
+          </div>
+          <div className="grow">
+            <div className="st-name">{station.name}</div>
+            <div className="st-meta">
+              {TYPE_LABELS[station.type]} · {formatUZS(station.hourlyRate)}/час
+              {station.groupEnabled && station.groupRate ? ` · 3+ чел: ${formatUZS(station.groupRate)}` : ''}
+            </div>
+          </div>
+          <Badge tone="neutral">Свободен</Badge>
         </div>
-        <div className="station-rate">
-          {formatUZS(station.hourlyRate)}/час
-          {station.groupEnabled && station.groupRate ? (
-            <span> · 👥 3+: {formatUZS(station.groupRate)}</span>
-          ) : null}
-        </div>
-        <div className="idle-label">Свободно</div>
-        {!isAdmin && (
-          <button className="btn btn-start" onClick={() => onStart(station)}>
+        <div className="st-free-note">{idleMin !== null && idleMin >= 1 ? `Свободен ${formatDuration(idleMin)}` : 'Свободен'}</div>
+        {can('session.start') && (
+          <Button tone="success" icon="play" block onClick={() => onStart(station)}>
             Старт
-          </button>
+          </Button>
         )}
       </div>
     );
   }
 
-  const timeAmount = liveAmount(active.startedAt, active.hourlyRate, now);
-  const barAmount = active.barAmount ?? 0;
+  const state = live.paused ? 'is-paused' : live.timeUp ? 'is-up' : live.warn ? 'is-warn' : 'is-busy';
+  const limited = live.remainingSeconds !== null;
+  const timerValue = limited && !live.timeUp ? live.remainingSeconds! : limited ? -live.remainingSeconds! : live.billableSeconds;
 
   return (
-    <div className="card station-card busy">
-      <div className="station-head">
-        <span className="station-name">{station.name}</span>
-        <span className={`badge ${station.type}`}>{TYPE_LABELS[station.type]}</span>
-      </div>
-      <div className="station-meta">
-        {formatUZS(active.hourlyRate)}/час
-        {active.playersCount ? ` · 👥 ${active.playersCount} чел` : ''}
-        {active.rateKind === 'group' ? ' (групповой)' : ''}
-        {active.openedBy ? ` · ${active.openedBy}` : ''}
+    <div className={`st-card ${state} ${compact ? 'st-compact' : ''}`}>
+      <div className="st-head">
+        <div className="st-icon">
+          <Icon name={stationIcon(station.type)} size={24} />
+        </div>
+        <div className="grow">
+          <div className="st-name">{station.name}</div>
+          <div className="st-meta">
+            {formatUZS(a.hourlyRate)}/час
+            {a.playersCount ? ` · ${a.playersCount} чел` : ''}
+            {a.customerName ? ` · ${a.customerName}` : ''}
+          </div>
+        </div>
+        {live.paused ? (
+          <Badge tone="neutral" icon="pause">На паузе</Badge>
+        ) : live.timeUp ? (
+          <Badge tone="danger" icon="alert">Время вышло</Badge>
+        ) : (
+          <Badge tone="success">Занят</Badge>
+        )}
       </div>
 
-      <div className="station-body">
-        <div className="timer">{formatElapsed(active.startedAt, now)}</div>
-        <div className="amounts">
-          <div className="amount-row">
-            <span>Время</span>
-            <span>{formatUZS(timeAmount)}</span>
+      <div className="st-body" onClick={() => onOpen(station)} role="button" tabIndex={0} aria-label={`Открыть сессию ${station.name}`}>
+        <div>
+          <div className={`st-timer ${live.timeUp ? 'up' : live.warn ? 'warn' : ''}`}>
+            {live.timeUp ? '+' : ''}
+            {formatClock(timerValue)}
           </div>
-          {barAmount > 0 && (
-            <div className="amount-row">
-              <span>🥤 Бар</span>
-              <span>{formatUZS(barAmount)}</span>
-            </div>
-          )}
-          <div className="amount-row total">
-            <span>Итого</span>
-            <span>{formatUZS(timeAmount + barAmount)}</span>
+          <div className="st-timer-cap">
+            {limited ? (live.timeUp ? 'сверх лимита' : `осталось из ${formatDuration(a.plannedMinutes ?? 0)}`) : 'без лимита'}
+            {a.packageName ? ` · ${a.packageName}` : ''}
+          </div>
+        </div>
+        <div className="st-sum">
+          <div className="st-sum-total">{formatUZS(live.totalAmount)}</div>
+          <div className="st-sum-parts">
+            время {formatUZS(live.timeAmount)}
+            {a.barAmount > 0 ? ` + бар ${formatUZS(a.barAmount)}` : ''}
           </div>
         </div>
       </div>
 
-      <div className="station-actions">
-        {!isAdmin && (
-          <button className="btn btn-secondary" onClick={() => onBar(station)}>
-            + Бар
-          </button>
+      <div className="st-actions">
+        {limited && can('session.start') && (
+          <Button tone="secondary" size="sm" onClick={() => onExtend(station)}>
+            +30 мин
+          </Button>
         )}
-        <button className="btn btn-stop" onClick={() => onStop(station)}>
-          {isAdmin ? 'Закрыть' : 'Стоп'}
-        </button>
-        {canCancel && (
-          <div className="menu-wrap">
-            <button className="btn btn-ghost" onClick={() => setMenu((v) => !v)} title="Ещё">
-              ⋯
-            </button>
-            {menu && (
-              <div className="menu-pop">
-                <button
-                  onClick={() => {
-                    setMenu(false);
-                    onCancel(station);
-                  }}
-                >
-                  Отменить без оплаты
-                </button>
-              </div>
-            )}
-          </div>
+        {can('bar.sell') && (
+          <Button tone="secondary" size="sm" icon="cup" onClick={() => onBar(station)}>
+            Бар
+          </Button>
+        )}
+        {can('session.close') && (
+          <Button tone="danger" size="sm" icon="stop" onClick={() => onClose(station)}>
+            Закрыть
+          </Button>
         )}
       </div>
     </div>

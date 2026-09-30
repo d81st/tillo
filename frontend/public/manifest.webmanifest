@@ -1,13 +1,13 @@
 {
-  "name": "Game Club — учёт времени",
+  "name": "Game Club — пульт клуба",
   "short_name": "Game Club",
-  "description": "Учёт времени и выручки игрового клуба: PlayStation и бильярд",
+  "description": "Учёт времени, бара, смен и кассы игрового клуба",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0f1115",
-  "theme_color": "#171a21",
+  "background_color": "#0e1116",
+  "theme_color": "#0e1116",
   "lang": "ru",
   "icons": [
     {
