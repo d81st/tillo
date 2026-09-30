@@ -1,136 +1,161 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { query } from '../../db/pool.js';
-import { HttpError, asyncHandler } from '../../middleware/errors.js';
-import { adminOnly, authRequired } from '../../middleware/auth.js';
+import { pool, query } from '../../db/pool.js';
+import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { audit } from '../../lib/audit.js';
+import { num } from '../../lib/db.js';
+import { SESSION_COLS, activeSessionView, type SessionRowDb } from '../sessions/service.js';
 
 export const stationsRouter = Router();
 stationsRouter.use(authRequired);
 
+export const STATION_TYPES = ['ps', 'billiard', 'vr', 'other'] as const;
+
 const stationSchema = z
   .object({
-    name: z.string().min(1, 'Укажите название'),
-    type: z.enum(['ps', 'billiard']),
+    name: z.string().trim().min(1, 'Укажите название').max(40, 'Название — до 40 символов'),
+    type: z.enum(STATION_TYPES),
     hourlyRate: z.number().int().min(0, 'Тариф не может быть отрицательным'),
     groupEnabled: z.boolean().optional().default(false),
     groupRate: z.number().int().min(0).nullable().optional().default(null),
     isActive: z.boolean().optional().default(true),
     sortOrder: z.number().int().optional().default(0),
+    icon: z.string().max(20).optional().default(''),
   })
   .refine((s) => !s.groupEnabled || (s.groupRate !== null && s.groupRate > 0), {
     message: 'Для группового тарифа укажите цену при 3+ человек',
+    path: ['groupRate'],
   });
+
+/** Точки с живым состоянием: активная сессия, бар, предоплата, простой */
+export async function listStations() {
+  const { rows } = await query(
+    `SELECT s.id, s.name, s.type, s.hourly_rate, s.group_enabled, s.group_rate,
+            s.is_active, s.sort_order, s.icon,
+            ${SESSION_COLS.replace(/se\./g, 'a.').replace('a.id,', 'a.id AS sid,')},
+            COALESCE(NULLIF(u.full_name, ''), u.username) AS opened_by_name,
+            pk.name AS package_name, c.name AS customer_display, c.phone AS customer_phone,
+            c.default_discount_pct AS customer_discount_pct,
+            COALESCE(bar.total, 0) AS bar_total,
+            COALESCE(paid.total, 0) AS paid_total,
+            idle.last_end
+     FROM stations s
+     LEFT JOIN sessions a ON a.station_id = s.id AND a.status = 'active'
+     LEFT JOIN users u ON u.id = a.opened_by
+     LEFT JOIN packages pk ON pk.id = a.package_id
+     LEFT JOIN customers c ON c.id = a.customer_id
+     -- Каждый подзапрос возвращает одну строку на точку: суммы не размножаются
+     LEFT JOIN LATERAL (
+       SELECT COALESCE(SUM(total), 0)::bigint AS total
+       FROM sales
+       WHERE session_id = a.id AND payment_method IS NULL AND deleted_at IS NULL
+     ) bar ON TRUE
+     LEFT JOIN LATERAL (
+       SELECT COALESCE(SUM(amount), 0)::bigint AS total
+       FROM payments WHERE session_id = a.id AND voided_at IS NULL
+     ) paid ON TRUE
+     LEFT JOIN LATERAL (
+       SELECT MAX(ended_at) AS last_end FROM sessions WHERE station_id = s.id AND status <> 'active'
+     ) idle ON TRUE
+     ORDER BY s.sort_order, s.id`,
+  );
+  const now = new Date();
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    type: r.type,
+    hourlyRate: r.hourly_rate,
+    groupEnabled: r.group_enabled,
+    groupRate: r.group_rate,
+    isActive: r.is_active,
+    sortOrder: r.sort_order,
+    icon: r.icon,
+    idleSince: r.started_at ? null : r.last_end,
+    activeSession: r.started_at
+      ? activeSessionView(
+          { ...(r as SessionRowDb), id: r.sid, station_id: r.id },
+          {
+            station_name: r.name,
+            station_type: r.type,
+            opened_by_name: r.opened_by_name,
+            package_name: r.package_name,
+            customer_display: r.customer_display,
+            customer_phone: r.customer_phone,
+            customer_discount_pct: r.customer_discount_pct,
+            bar_total: num(r.bar_total),
+            paid_total: num(r.paid_total),
+          },
+          now,
+        )
+      : null,
+  }));
+}
 
 stationsRouter.get(
   '/',
   asyncHandler(async (_req, res) => {
-    const { rows } = await query(
-      `SELECT s.id, s.name, s.type, s.hourly_rate, s.group_enabled, s.group_rate,
-              s.is_active, s.sort_order,
-              a.id AS active_session_id, a.started_at AS active_started_at,
-              a.hourly_rate AS active_hourly_rate, a.players_count AS active_players,
-              a.rate_kind AS active_rate_kind, u.username AS active_opened_by,
-              u.full_name AS active_opened_by_name,
-              COALESCE(bar.total, 0) AS active_bar_total
-       FROM stations s
-       LEFT JOIN sessions a ON a.station_id = s.id AND a.status = 'active'
-       LEFT JOIN users u ON u.id = a.opened_by
-       LEFT JOIN LATERAL (
-         SELECT COALESCE(SUM(total), 0)::bigint AS total
-         FROM sales
-         WHERE session_id = a.id AND payment_method IS NULL AND deleted_at IS NULL
-       ) bar ON TRUE
-       ORDER BY s.sort_order, s.id`,
-    );
-    res.json(
-      rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        type: r.type,
-        hourlyRate: r.hourly_rate,
-        groupEnabled: r.group_enabled,
-        groupRate: r.group_rate,
-        isActive: r.is_active,
-        sortOrder: r.sort_order,
-        activeSession: r.active_session_id
-          ? {
-              id: r.active_session_id,
-              startedAt: r.active_started_at,
-              hourlyRate: r.active_hourly_rate,
-              playersCount: r.active_players,
-              rateKind: r.active_rate_kind,
-              openedBy: r.active_opened_by_name || r.active_opened_by,
-              barAmount: Number(r.active_bar_total),
-            }
-          : null,
-      })),
-    );
+    res.json(await listStations());
   }),
 );
 
 stationsRouter.post(
   '/',
-  adminOnly,
+  requirePerm('stations.manage'),
   asyncHandler(async (req, res) => {
-    const parsed = stationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Неверные данные');
-    }
-    const { name, type, hourlyRate, groupEnabled, groupRate, isActive, sortOrder } = parsed.data;
+    const d = parseBody(stationSchema, req.body);
     const { rows } = await query(
-      `INSERT INTO stations (name, type, hourly_rate, group_enabled, group_rate, is_active, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [name, type, hourlyRate, groupEnabled, groupEnabled ? groupRate : null, isActive, sortOrder],
+      `INSERT INTO stations (name, type, hourly_rate, group_enabled, group_rate, is_active, sort_order, icon)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [d.name, d.type, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon],
     );
+    await audit(pool, req.user!.id, 'station.create', 'station', rows[0].id, null, d);
     res.status(201).json({ id: rows[0].id });
   }),
 );
 
 stationsRouter.put(
-  '/:id',
-  adminOnly,
+  '/:id(\\d+)',
+  requirePerm('stations.manage'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) throw new HttpError(400, 'Неверный id');
-    const parsed = stationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw new HttpError(400, parsed.error.issues[0]?.message ?? 'Неверные данные');
-    }
-    const { name, type, hourlyRate, groupEnabled, groupRate, isActive, sortOrder } = parsed.data;
-    const { rowCount } = await query(
+    const id = parseId(req.params.id);
+    const d = parseBody(stationSchema, req.body);
+    const old = await query('SELECT name, type, hourly_rate, group_rate, is_active FROM stations WHERE id = $1', [id]);
+    if (!old.rows[0]) throw new HttpError(404, 'Точка не найдена');
+    await query(
       `UPDATE stations SET name = $1, type = $2, hourly_rate = $3, group_enabled = $4,
-              group_rate = $5, is_active = $6, sort_order = $7
-       WHERE id = $8`,
-      [name, type, hourlyRate, groupEnabled, groupEnabled ? groupRate : null, isActive, sortOrder, id],
+              group_rate = $5, is_active = $6, sort_order = $7, icon = $8
+       WHERE id = $9`,
+      [d.name, d.type, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon, id],
     );
-    if (!rowCount) throw new HttpError(404, 'Точка не найдена');
+    const o = old.rows[0];
+    if (o.hourly_rate !== d.hourlyRate || o.group_rate !== (d.groupEnabled ? d.groupRate : null)) {
+      // Тариф идущих сессий зафиксирован на старте — изменение затронет только новые сессии
+        await audit(pool, req.user!.id, 'station.rate_change', 'station', id, { hourlyRate: o.hourly_rate, groupRate: o.group_rate }, { hourlyRate: d.hourlyRate, groupRate: d.groupRate });
+    }
     res.json({ ok: true });
   }),
 );
 
 stationsRouter.delete(
-  '/:id',
-  adminOnly,
+  '/:id(\\d+)',
+  requirePerm('stations.manage'),
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id)) throw new HttpError(400, 'Неверный id');
-
-    const active = await query(
-      `SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`,
-      [id],
-    );
+    const id = parseId(req.params.id);
+    const active = await query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [id]);
     if (active.rowCount) throw new HttpError(400, 'Нельзя удалить точку с активной сессией');
 
-    // Если по точке есть история — не удаляем физически, а деактивируем
+    // Если по точке есть история — не удаляем физически, а выключаем
     const hasHistory = await query(`SELECT 1 FROM sessions WHERE station_id = $1 LIMIT 1`, [id]);
     if (hasHistory.rowCount) {
       await query(`UPDATE stations SET is_active = FALSE WHERE id = $1`, [id]);
+      await audit(pool, req.user!.id, 'station.deactivate', 'station', id);
       res.json({ ok: true, deactivated: true });
       return;
     }
-
     const { rowCount } = await query(`DELETE FROM stations WHERE id = $1`, [id]);
     if (!rowCount) throw new HttpError(404, 'Точка не найдена');
+    await audit(pool, req.user!.id, 'station.delete', 'station', id);
     res.json({ ok: true, deactivated: false });
   }),
 );

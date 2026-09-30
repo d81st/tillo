@@ -1,0 +1,56 @@
+/** Матрица прав: роль задаёт пресет, поправки поверх роли точечно включают/выключают права. */
+export const PERMISSIONS = [
+  'session.start',
+  'session.close',
+  'session.void',
+  'bar.sell',
+  'bar.manage',
+  'stations.manage',
+  'shift.open',
+  'shift.close',
+  'shift.confirm',
+  'reports.view',
+  'expenses.manage',
+  'debts.manage',
+  'discount.apply',
+  'staff.manage',
+  'settings.manage',
+  'audit.view',
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+export type Role = 'owner' | 'admin' | 'operator';
+
+export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
+  owner: PERMISSIONS,
+  admin: PERMISSIONS,
+  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close'],
+};
+
+export function isPermission(p: string): p is Permission {
+  return (PERMISSIONS as readonly string[]).includes(p);
+}
+
+/** Итоговые права: пресет роли + поправки. У владельца права зафиксированы — все включены. */
+export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined): Permission[] {
+  if (role === 'owner') return [...PERMISSIONS];
+  const set = new Set<Permission>(ROLE_PRESETS[role] ?? []);
+  for (const [k, v] of Object.entries(overrides ?? {})) {
+    if (!isPermission(k)) continue;
+    if (v) set.add(k);
+    else set.delete(k);
+  }
+  return PERMISSIONS.filter((p) => set.has(p));
+}
+
+/** Оставить в поправках только то, что реально отличается от пресета роли */
+export function normalizeOverrides(role: Role, wanted: Permission[]): Record<string, boolean> {
+  const preset = new Set(ROLE_PRESETS[role]);
+  const want = new Set(wanted);
+  const out: Record<string, boolean> = {};
+  for (const p of PERMISSIONS) {
+    if (preset.has(p) && !want.has(p)) out[p] = false;
+    if (!preset.has(p) && want.has(p)) out[p] = true;
+  }
+  return out;
+}

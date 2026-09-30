@@ -1,9 +1,14 @@
 import type { NextFunction, Request, Response } from 'express';
+import { ZodError } from 'zod';
 
 export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Машинный код ошибки (например NO_SHIFT) — фронт показывает нужное действие */
+    public code?: string,
+    /** Поле формы, к которому относится ошибка — фронт покажет её под полем */
+    public field?: string,
   ) {
     super(message);
   }
@@ -17,18 +22,40 @@ export function asyncHandler(
   };
 }
 
+/** Разбор тела запроса по zod-схеме с понятной ошибкой под конкретным полем */
+export function parseBody<T>(schema: { safeParse: (v: unknown) => { success: true; data: T } | { success: false; error: ZodError } }, body: unknown, fallback = 'Неверные данные'): T {
+  const r = schema.safeParse(body);
+  if (!r.success) {
+    const issue = r.error.issues[0];
+    const field = issue?.path?.length ? String(issue.path[0]) : undefined;
+    const msg = issue && !/^(Expected|Required|Invalid)/.test(issue.message) ? issue.message : fallback;
+    throw new HttpError(400, msg, 'VALIDATION', field);
+  }
+  return r.data;
+}
+
+export function parseId(v: unknown): number {
+  const id = Number(v);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Неверный id');
+  return id;
+}
+
 export function notFoundHandler(_req: Request, res: Response) {
   res.status(404).json({ error: 'Not found' });
 }
 
-export function errorHandler(
-  err: unknown,
-  _req: Request,
-  res: Response,
-  _next: NextFunction,
-) {
+export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).json({ error: err.message, code: err.code, field: err.field });
+    return;
+  }
+  const pgCode = (err as { code?: string }).code;
+  if (pgCode === '23505') {
+    res.status(409).json({ error: 'Запись уже существует или точка занята', code: 'CONFLICT' });
+    return;
+  }
+  if ((err as { type?: string }).type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Неверный JSON' });
     return;
   }
   console.error('Unhandled error:', err);

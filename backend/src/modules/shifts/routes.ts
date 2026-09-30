@@ -1,188 +1,218 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
-import { HttpError, asyncHandler } from '../../middleware/errors.js';
-import { adminOnly, authRequired } from '../../middleware/auth.js';
+import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { authRequired, can, requirePerm } from '../../middleware/auth.js';
+import { withTx, num } from '../../lib/db.js';
+import { audit } from '../../lib/audit.js';
+import { getOpenShift, requireOpenShift } from '../../lib/shift.js';
+import { shiftSummary } from './service.js';
 
 export const shiftsRouter = Router();
-// Сдача смены и просмотр смен — только админ
-shiftsRouter.use(authRequired, adminOnly);
+shiftsRouter.use(authRequired);
 
-/** Итоги несданных сессий (то, что войдёт в сдаваемую смену) */
+/** Текущая смена (или null) с живой сводкой */
 shiftsRouter.get(
-  '/pending',
+  '/current',
   asyncHandler(async (_req, res) => {
-    const totals = await query(
-      `SELECT COUNT(*)::int AS sessions_count,
-              COALESCE(SUM(minutes), 0)::int AS total_minutes,
-              COALESCE(SUM(amount_final) FILTER (WHERE payment_method = 'cash'), 0)::bigint AS cash,
-              COALESCE(SUM(amount_final) FILTER (WHERE payment_method = 'card'), 0)::bigint AS card,
-              COALESCE(SUM(amount_final) FILTER (WHERE payment_method = 'transfer'), 0)::bigint AS transfer
-       FROM sessions
-       WHERE status = 'closed' AND shift_id IS NULL`,
-    );
-    const active = await query(
-      `SELECT COUNT(*)::int AS n FROM sessions WHERE status = 'active'`,
-    );
-    // Продажи бара, ещё не вошедшие в смену (оплаченные)
-    const bar = await query(
-      `SELECT COUNT(*)::int AS sales_count,
-              COALESCE(SUM(total) FILTER (WHERE payment_method = 'cash'), 0)::bigint AS cash,
-              COALESCE(SUM(total) FILTER (WHERE payment_method = 'card'), 0)::bigint AS card,
-              COALESCE(SUM(total) FILTER (WHERE payment_method = 'transfer'), 0)::bigint AS transfer
-       FROM sales
-       WHERE shift_id IS NULL AND deleted_at IS NULL AND payment_method IS NOT NULL`,
-    );
-    const r = totals.rows[0];
-    const b = bar.rows[0];
-    res.json({
-      sessionsCount: r.sessions_count,
-      totalMinutes: r.total_minutes,
-      cashExpected: Number(r.cash) + Number(b.cash),
-      cardExpected: Number(r.card) + Number(b.card),
-      transferExpected: Number(r.transfer) + Number(b.transfer),
-      timeCash: Number(r.cash),
-      barCash: Number(b.cash),
-      barSalesCount: b.sales_count,
-      barTotal: Number(b.cash) + Number(b.card) + Number(b.transfer),
-      activeSessions: active.rows[0].n,
-    });
+    const open = await getOpenShift(pool);
+    res.json({ shift: open ? await shiftSummary(pool, open.id) : null });
   }),
 );
 
-const closeSchema = z.object({
-  cashActual: z.number().int().min(0),
-  note: z.string().max(500).optional().default(''),
-});
-
-/** Сдать смену: зафиксировать итоги, привязать сессии, посчитать расхождение */
+/** Открыть смену: работник сам, с наличными на начало */
 shiftsRouter.post(
-  '/close',
+  '/open',
+  requirePerm('shift.open'),
   asyncHandler(async (req, res) => {
-    const parsed = closeSchema.safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, 'Укажите фактические наличные');
-    const { cashActual, note } = parsed.data;
-
-    const client = await pool.connect();
+    const b = parseBody(
+      z.object({ cashStart: z.number().int().min(0, 'Сумма не может быть отрицательной'), note: z.string().max(300).optional().default('') }),
+      req.body,
+      'Укажите наличные в кассе на начало смены',
+    );
     try {
-      await client.query('BEGIN');
-      // Блокируем несданные сессии, чтобы параллельная сдача не задвоила смену
-      const pending = await client.query(
-        `SELECT id, minutes, amount_final, payment_method
-         FROM sessions
-         WHERE status = 'closed' AND shift_id IS NULL
-         FOR UPDATE`,
+      const { rows } = await query<{ id: number }>(
+        `INSERT INTO shifts (status, opened_at, opened_by, cash_start, note)
+         VALUES ('open', now(), $1, $2, $3) RETURNING id`,
+        [req.user!.id, b.cashStart, b.note],
       );
-      // Продажи бара, ещё не вошедшие в смену
-      const pendingSales = await client.query(
-        `SELECT id, total, payment_method FROM sales
-         WHERE shift_id IS NULL AND deleted_at IS NULL AND payment_method IS NOT NULL
-         FOR UPDATE`,
-      );
-
-      if (pending.rows.length === 0 && pendingSales.rows.length === 0) {
-        throw new HttpError(400, 'Нет закрытых сессий и продаж для сдачи смены');
-      }
-
-      let cash = 0;
-      let card = 0;
-      let transfer = 0;
-      let minutes = 0;
-      for (const s of pending.rows) {
-        minutes += s.minutes ?? 0;
-        const amt = Number(s.amount_final ?? 0);
-        if (s.payment_method === 'cash') cash += amt;
-        else if (s.payment_method === 'card') card += amt;
-        else if (s.payment_method === 'transfer') transfer += amt;
-      }
-      for (const s of pendingSales.rows) {
-        const amt = Number(s.total);
-        if (s.payment_method === 'cash') cash += amt;
-        else if (s.payment_method === 'card') card += amt;
-        else if (s.payment_method === 'transfer') transfer += amt;
-      }
-
-      const shift = await client.query(
-        `INSERT INTO shifts
-           (closed_by, sessions_count, total_minutes, cash_expected, card_expected,
-            transfer_expected, cash_actual, discrepancy, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         RETURNING id, closed_at`,
-        [
-          req.user!.id,
-          pending.rows.length,
-          minutes,
-          cash,
-          card,
-          transfer,
-          cashActual,
-          cashActual - cash,
-          note,
-        ],
-      );
-      const shiftId = shift.rows[0].id;
-
-      // Привязываем сданные сессии (и отменённые тоже, чтобы не висели)
-      await client.query(
-        `UPDATE sessions SET shift_id = $1 WHERE status <> 'active' AND shift_id IS NULL`,
-        [shiftId],
-      );
-      // И оплаченные продажи бара
-      await client.query(
-        `UPDATE sales SET shift_id = $1
-         WHERE shift_id IS NULL AND deleted_at IS NULL AND payment_method IS NOT NULL`,
-        [shiftId],
-      );
-
-      await client.query('COMMIT');
-      res.status(201).json({
-        id: shiftId,
-        closedAt: shift.rows[0].closed_at,
-        sessionsCount: pending.rows.length,
-        salesCount: pendingSales.rows.length,
-        cashExpected: cash,
-        cardExpected: card,
-        transferExpected: transfer,
-        cashActual,
-        discrepancy: cashActual - cash,
-      });
+      await audit(pool, req.user!.id, 'shift.open', 'shift', rows[0].id, null, { cashStart: b.cashStart });
+      res.status(201).json(await shiftSummary(pool, rows[0].id));
     } catch (err) {
-      await client.query('ROLLBACK');
+      if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Смена уже открыта', 'SHIFT_OPEN');
       throw err;
-    } finally {
-      client.release();
     }
   }),
 );
 
-/** Список смен (только админ) */
+/** Инкассация / внесение наличных в течение смены */
+shiftsRouter.post(
+  '/cash-movements',
+  requirePerm('shift.close', 'shift.confirm'),
+  asyncHandler(async (req, res) => {
+    const b = parseBody(
+      z.object({
+        kind: z.enum(['withdrawal', 'deposit']),
+        amount: z.number().int().positive('Сумма должна быть больше нуля'),
+        comment: z.string().trim().max(200).optional().default(''),
+      }),
+      req.body,
+    );
+    const shift = await requireOpenShift(pool);
+    const { rows } = await query<{ id: number }>(
+      `INSERT INTO cash_movements (shift_id, kind, amount, comment, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [shift.id, b.kind, b.amount, b.comment, req.user!.id],
+    );
+    await audit(pool, req.user!.id, `cash.${b.kind}`, 'shift', shift.id, null, { amount: b.amount }, b.comment);
+    res.status(201).json({ id: rows[0].id });
+  }),
+);
+
+/** Закрыть смену со сверкой наличных. Нельзя закрыть при активных сессиях. */
+shiftsRouter.post(
+  '/close',
+  requirePerm('shift.close'),
+  asyncHandler(async (req, res) => {
+    const b = parseBody(
+      z.object({ cashActual: z.number().int().min(0), note: z.string().max(500).optional().default('') }),
+      req.body,
+      'Укажите фактические наличные',
+    );
+    const id = await withTx(async (client) => {
+      const open = await getOpenShift(client, true);
+      if (!open) throw new HttpError(409, 'Нет открытой смены', 'NO_SHIFT');
+      const active = await client.query(
+        `SELECT se.id, st.name FROM sessions se JOIN stations st ON st.id = se.station_id
+         WHERE se.status = 'active' ORDER BY st.sort_order, st.id`,
+      );
+      if (active.rowCount) {
+        throw new HttpError(
+          409,
+          `Сначала закройте активные сессии: ${active.rows.map((r) => r.name).join(', ')}`,
+          'ACTIVE_SESSIONS',
+        );
+      }
+      const sum = await shiftSummary(client, open.id);
+      await client.query(
+        `UPDATE shifts
+         SET status = 'closed', closed_at = now(), closed_by = $1,
+             sessions_count = $2, total_minutes = $3, cash_expected = $4, card_expected = $5,
+             transfer_expected = 0, cash_actual = $6, discrepancy = $7, revenue = $8, expenses_total = $9,
+             note = CASE WHEN $10 = '' THEN note ELSE $10 END
+         WHERE id = $11`,
+        [
+          req.user!.id,
+          sum.sessionsCount,
+          sum.totalMinutes,
+          sum.expectedCash,
+          sum.card.totalIn - sum.card.expenses,
+          b.cashActual,
+          b.cashActual - sum.expectedCash,
+          sum.revenue,
+          sum.expenses,
+          b.note,
+          open.id,
+        ],
+      );
+      await audit(client, req.user!.id, 'shift.close', 'shift', open.id, null, {
+        expectedCash: sum.expectedCash,
+        cashActual: b.cashActual,
+      });
+      return open.id;
+    });
+    res.json(await shiftSummary(pool, id));
+  }),
+);
+
+/** Подтверждение смены админом; правка факта наличных пишется в аудит */
+shiftsRouter.post(
+  '/:id(\\d+)/confirm',
+  requirePerm('shift.confirm'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(
+      z.object({ cashActual: z.number().int().min(0).optional(), note: z.string().max(500).optional() }),
+      req.body,
+    );
+    await withTx(async (client) => {
+      const cur = await client.query(
+        `SELECT status, cash_actual, cash_expected, note FROM shifts WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      const s = cur.rows[0];
+      if (!s) throw new HttpError(404, 'Смена не найдена');
+      if (s.status === 'open') throw new HttpError(409, 'Смена ещё открыта');
+      const cashActual = b.cashActual ?? (s.cash_actual === null ? null : num(s.cash_actual));
+      await client.query(
+        `UPDATE shifts SET status = 'confirmed', confirmed_at = now(), confirmed_by = $1,
+                cash_actual = $2, discrepancy = CASE WHEN $2::bigint IS NULL THEN discrepancy ELSE $2::bigint - cash_expected END,
+                note = COALESCE($3, note)
+         WHERE id = $4`,
+        [req.user!.id, cashActual, b.note ?? null, id],
+      );
+      await audit(client, req.user!.id, 'shift.confirm', 'shift', id,
+        { cashActual: s.cash_actual === null ? null : num(s.cash_actual), note: s.note },
+        { cashActual, note: b.note ?? s.note });
+    });
+    res.json(await shiftSummary(pool, id));
+  }),
+);
+
+/** Список смен */
 shiftsRouter.get(
   '/',
-  adminOnly,
-  asyncHandler(async (_req, res) => {
+  requirePerm('reports.view', 'shift.confirm'),
+  asyncHandler(async (req, res) => {
+    const limit = Math.min(Number(req.query.limit ?? 30) || 30, 100);
+    const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
     const { rows } = await query(
-      `SELECT sh.id, sh.closed_at, u.username AS closed_by, u.full_name AS closed_by_name,
-              sh.sessions_count, sh.total_minutes, sh.cash_expected, sh.card_expected,
-              sh.transfer_expected, sh.cash_actual, sh.discrepancy, sh.note
+      `SELECT sh.id, sh.status, sh.opened_at, sh.closed_at, sh.cash_start, sh.sessions_count, sh.total_minutes,
+              sh.cash_expected, sh.card_expected, sh.transfer_expected, sh.cash_actual, sh.discrepancy,
+              sh.revenue, sh.expenses_total, sh.note, sh.confirmed_at,
+              COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by,
+              COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by,
+              COALESCE(NULLIF(u3.full_name, ''), u3.username) AS confirmed_by
        FROM shifts sh
-       JOIN users u ON u.id = sh.closed_by
-       ORDER BY sh.closed_at DESC
-       LIMIT 100`,
+       LEFT JOIN users u1 ON u1.id = sh.opened_by
+       LEFT JOIN users u2 ON u2.id = sh.closed_by
+       LEFT JOIN users u3 ON u3.id = sh.confirmed_by
+       ORDER BY COALESCE(sh.closed_at, sh.opened_at) DESC NULLS LAST, sh.id DESC
+       LIMIT $1 OFFSET $2`,
+      [limit, offset],
     );
     res.json(
       rows.map((r) => ({
         id: r.id,
+        status: r.status,
+        openedAt: r.opened_at,
         closedAt: r.closed_at,
-        closedBy: r.closed_by_name || r.closed_by,
+        openedBy: r.opened_by,
+        closedBy: r.closed_by,
+        confirmedBy: r.confirmed_by,
+        confirmedAt: r.confirmed_at,
+        cashStart: num(r.cash_start),
         sessionsCount: r.sessions_count,
         totalMinutes: r.total_minutes,
-        cashExpected: Number(r.cash_expected),
-        cardExpected: Number(r.card_expected),
-        transferExpected: Number(r.transfer_expected),
-        cashActual: r.cash_actual === null ? null : Number(r.cash_actual),
-        discrepancy: r.discrepancy === null ? null : Number(r.discrepancy),
+        cashExpected: num(r.cash_expected),
+        cardExpected: num(r.card_expected) + num(r.transfer_expected),
+        cashActual: r.cash_actual === null ? null : num(r.cash_actual),
+        discrepancy: r.discrepancy === null ? null : num(r.discrepancy),
+        revenue: r.revenue === null ? null : num(r.revenue),
+        expenses: r.expenses_total === null ? null : num(r.expenses_total),
         note: r.note,
       })),
     );
+  }),
+);
+
+shiftsRouter.get(
+  '/:id(\\d+)',
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const open = await getOpenShift(pool);
+    if (!(open?.id === id || can(req.user, 'reports.view') || can(req.user, 'shift.confirm'))) {
+      throw new HttpError(403, 'Недостаточно прав', 'FORBIDDEN');
+    }
+    res.json(await shiftSummary(pool, id));
   }),
 );
