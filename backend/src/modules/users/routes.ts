@@ -82,7 +82,7 @@ const createSchema = baseSchema.extend({
     .min(3, 'Логин — минимум 3 символа')
     .max(30)
     .regex(/^[a-zA-Z0-9_.-]+$/, 'Логин — только латиница, цифры и _ . -'),
-  password: z.string().min(6, 'Пароль — минимум 6 символов'),
+  password: z.string().min(8, 'Пароль — минимум 8 символов'),
 });
 
 /** Кто кого может назначать: владельца и админов — только владелец */
@@ -190,7 +190,7 @@ usersRouter.post(
   '/:id(\\d+)/password',
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
-    const b = parseBody(z.object({ newPassword: z.string().min(6, 'Пароль — минимум 6 символов') }), req.body);
+    const b = parseBody(z.object({ newPassword: z.string().min(8, 'Пароль — минимум 8 символов') }), req.body);
     const target = await query('SELECT role FROM users WHERE id = $1', [id]);
     if (!target.rows[0]) throw new HttpError(404, 'Пользователь не найден');
     if (target.rows[0].role === 'owner' && req.user!.role !== 'owner') {

@@ -97,7 +97,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       onClose={onClose}
       locked={pending}
       wide
-      footer={<SheetActions onCancel={onClose} primaryText={u ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!fullName.trim() || (!u && (username.trim().length < 3 || password.length < 6))} />}
+      footer={<SheetActions onCancel={onClose} primaryText={u ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!fullName.trim() || (!u && (username.trim().length < 3 || password.length < 8))} />}
     >
       <Field label="Имя *" hint="Нужно, чтобы в отчётах и аудите было видно, кто работал" error={form.of('fullName')}>
         <input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
@@ -107,7 +107,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           <Field label="Логин *" error={form.of('username')}>
             <input type="text" value={username} autoCapitalize="none" autoCorrect="off" placeholder="alisher" onChange={(e) => setUsername(e.target.value)} />
           </Field>
-          <Field label="Пароль *" error={form.of('password')} hint="мин. 6 символов">
+          <Field label="Пароль *" error={form.of('password')} hint="мин. 8 символов">
             <input type="text" value={password} autoCapitalize="none" autoCorrect="off" onChange={(e) => setPassword(e.target.value)} />
           </Field>
         </div>
@@ -177,8 +177,8 @@ function PasswordSheet({ u, onClose }: { u: StaffUser; onClose: () => void }) {
     if (r) onClose();
   }
   return (
-    <Sheet title={`Новый пароль — ${u.fullName || u.username}`} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Сохранить" onPrimary={submit} loading={pending} disabled={pwd.length < 6} />}>
-      <Field label="Пароль *" hint="Минимум 6 символов. Все входы сотрудника будут сброшены." error={form.of('newPassword')}>
+    <Sheet title={`Новый пароль — ${u.fullName || u.username}`} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Сохранить" onPrimary={submit} loading={pending} disabled={pwd.length < 8} />}>
+      <Field label="Пароль *" hint="Минимум 8 символов. Все входы сотрудника будут сброшены." error={form.of('newPassword')}>
         <input type="text" value={pwd} autoCapitalize="none" autoCorrect="off" onChange={(e) => setPwd(e.target.value)} />
       </Field>
     </Sheet>

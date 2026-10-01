@@ -67,7 +67,9 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
       await pool.query('SELECT 1');
       res.json({ ok: true });
     } catch (err) {
-      res.status(503).json({ ok: false, error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
+      // Подробности — только в лог сервера: снаружи не раскрываем адрес и устройство базы
+      console.error('[health/db]', err instanceof Error ? `${err.name}: ${err.message}` : err);
+      res.status(503).json({ ok: false });
     }
   });
 
