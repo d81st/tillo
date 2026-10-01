@@ -29,13 +29,13 @@ export default function AccountTab() {
         <Field label="Текущий пароль" error={form.of('currentPassword')}>
           <input type="password" value={cur} autoComplete="current-password" onChange={(e) => setCur(e.target.value)} />
         </Field>
-        <Field label="Новый пароль" hint="Минимум 6 символов" error={form.of('newPassword')}>
+        <Field label="Новый пароль" hint="Минимум 8 символов" error={form.of('newPassword')}>
           <input type="password" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
         </Field>
         <Button
           tone="primary"
           loading={pending}
-          disabled={!cur || next.length < 6}
+          disabled={!cur || next.length < 8}
           onClick={async () => {
             form.clear();
             const r = await run(() => api('/api/auth/change-password', { method: 'POST', body: { currentPassword: cur, newPassword: next } }), { success: 'Пароль изменён', onError: form.handle });

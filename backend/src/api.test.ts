@@ -269,4 +269,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const confirmed = await ok('POST', `/shifts/${closed.id}/confirm`, {}, owner);
     assert.equal(confirmed.status, 'confirmed');
   });
+
+  test('безопасность: health/db не раскрывает детали, пароль сотрудника — минимум 8 символов', async () => {
+    const h = await (await fetch(base + '/health/db')).json();
+    assert.deepEqual(h, { ok: true });
+    const short = await api('POST', '/users', { username: 'shortpw', password: '1234567', fullName: 'Тест', role: 'operator' }, owner);
+    assert.equal(short.status, 400);
+    const self = await api('POST', '/auth/change-password', { currentPassword: 'secret1', newPassword: '1234567' }, owner);
+    assert.equal(self.status, 400);
+  });
 });

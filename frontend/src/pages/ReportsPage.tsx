@@ -111,7 +111,9 @@ function XLine({
 }
 
 function csvCell(v: unknown): string {
-  const s = String(v ?? '');
+  let s = String(v ?? '');
+  // Защита от формул в Excel: текст, начинающийся с = + - @, превращаем в обычную строку
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

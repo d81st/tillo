@@ -38,7 +38,8 @@ const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 function setRefreshCookie(res: Response, token: string | null) {
   res.cookie(REFRESH_COOKIE, token ?? '', {
     httpOnly: true,
-    secure: config.isProd,
+    // За прокси Render запрос приходит по HTTPS (trust proxy) — тогда cookie только для HTTPS
+    secure: config.isProd || res.req.secure,
     sameSite: 'lax',
     path: '/api/auth',
     maxAge: token ? config.refreshTtlDays * 86400 * 1000 : 0,
@@ -192,7 +193,7 @@ authRouter.post(
     const { currentPassword, newPassword } = parseBody(
       z.object({
         currentPassword: z.string().min(1, 'Введите текущий пароль'),
-        newPassword: z.string().min(6, 'Новый пароль — минимум 6 символов'),
+        newPassword: z.string().min(8, 'Новый пароль — минимум 8 символов'),
       }),
       req.body,
     );
