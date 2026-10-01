@@ -41,6 +41,11 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
       crossOriginEmbedderPolicy: false,
     }),
   );
+  // Приложению не нужны камера, микрофон, геолокация и т.п. — запрещаем их и для встроенного чужого кода
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()');
+    next();
+  });
   app.use(compression());
   app.use(cors({ origin: config.corsOrigin, credentials: true }));
   app.use(express.json({ limit: '200kb' }));
