@@ -107,8 +107,8 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
         },
       }),
     );
-    // SPA-fallback: все не-API GET-запросы отдают index.html
-    app.get(/^\/(?!api\/).*/, (_req, res) => {
+    // SPA-fallback: все не-API GET-запросы отдают index.html (несуществующий файл из /assets — честный 404)
+    app.get(/^\/(?!api\/|assets\/).*/, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(join(publicDir, 'index.html'));
     });

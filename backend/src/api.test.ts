@@ -277,5 +277,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(short.status, 400);
     const self = await api('POST', '/auth/change-password', { currentPassword: 'secret1', newPassword: '1234567' }, owner);
     assert.equal(self.status, 400);
+    const big = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'x'.repeat(300_000), password: 'x' }) });
+    assert.equal(big.status, 413);
   });
 });
