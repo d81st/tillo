@@ -271,7 +271,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('безопасность: health/db не раскрывает детали, пароль сотрудника — минимум 8 символов', async () => {
-    const h = await (await fetch(base + '/health/db')).json();
+    const hr = await fetch(base + '/health/db');
+    assert.match(hr.headers.get('permissions-policy') ?? '', /camera=\(\)/);
+    const h = await hr.json();
     assert.deepEqual(h, { ok: true });
     const short = await api('POST', '/users', { username: 'shortpw', password: '1234567', fullName: 'Тест', role: 'operator' }, owner);
     assert.equal(short.status, 400);
