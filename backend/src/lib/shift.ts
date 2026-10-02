@@ -15,9 +15,17 @@ export async function getOpenShift(db: Db, lock = false): Promise<OpenShift | nu
   return rows[0] ?? null;
 }
 
-/** Денежные операции возможны только при открытой смене — касса должна сходиться */
-export async function requireOpenShift(db: Db): Promise<OpenShift> {
-  const s = await getOpenShift(db);
-  if (!s) throw new HttpError(409, 'Смена не открыта. Сначала откройте смену.', 'NO_SHIFT');
-  return s;
+/**
+ * Денежные операции возможны только при открытой смене — касса должна сходиться.
+ * Если модуль «Смены и касса» выключен, смена не нужна: операции записываются без неё (id = null).
+ */
+export async function requireOpenShift(db: Db): Promise<{ id: number | null }> {
+  const { rows } = await db.query<{ shifts_on: boolean | null; id: number | null }>(
+    `SELECT (SELECT 'shifts' = ANY(modules) FROM business_settings WHERE club_id = app_club_id()) AS shifts_on,
+            (SELECT id FROM shifts WHERE status = 'open' LIMIT 1) AS id`,
+  );
+  const r = rows[0];
+  if (r?.shifts_on === false) return { id: null };
+  if (!r?.id) throw new HttpError(409, 'Смена не открыта. Сначала откройте смену.', 'NO_SHIFT');
+  return { id: r.id };
 }

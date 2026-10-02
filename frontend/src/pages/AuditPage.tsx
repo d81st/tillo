@@ -48,6 +48,8 @@ const ACTIONS: Record<string, string> = {
   'package.delete': 'Удаление пакета',
   'customer.update': 'Изменение клиента',
   'customer.trust_change': 'Статус или лимит клиента',
+  'settings.modules': 'Модули клуба',
+  'settings.onboarding': 'Первая настройка клуба',
   'platform.club_create': 'Клуб зарегистрирован',
   'platform.club_rename': 'Клуб переименован администратором системы',
   'platform.club_block': 'Клуб заблокирован',

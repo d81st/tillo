@@ -5,15 +5,16 @@ import BusinessTab from './settings/BusinessTab';
 import StationsTab from './settings/StationsTab';
 import RatesTab from './settings/RatesTab';
 import AccountTab from './settings/AccountTab';
+import ModulesTab from './settings/ModulesTab';
 
-type Tab = 'business' | 'stations' | 'rates' | 'account';
+type Tab = 'business' | 'modules' | 'stations' | 'rates' | 'account';
 
 export default function SettingsPage() {
-  const { canAny } = useAuth();
+  const { canAny, hasModule } = useAuth();
   const [params, setParams] = useSearchParams();
   const tabs: Array<{ value: Tab; label: string }> = [
-    ...(canAny('settings.manage', 'reports.view') ? [{ value: 'business' as Tab, label: 'Клуб' }] : []),
-    ...(canAny('stations.manage') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
+    ...(canAny('settings.manage', 'reports.view') ? [{ value: 'business' as Tab, label: 'Клуб' }, { value: 'modules' as Tab, label: 'Модули' }] : []),
+    ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
     { value: 'account', label: 'Аккаунт' },
   ];
   const requested = params.get('tab') as Tab | null;
@@ -22,6 +23,7 @@ export default function SettingsPage() {
     <div className="stack">
       {tabs.length > 1 && <Segmented block value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
       {tab === 'business' && <BusinessTab />}
+      {tab === 'modules' && <ModulesTab />}
       {tab === 'stations' && <StationsTab />}
       {tab === 'rates' && <RatesTab />}
       {tab === 'account' && <AccountTab />}

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useAuth } from './shared/auth';
 import { PageRefreshProvider, SummaryProvider } from './shared/summary';
 import { EmptyState } from './shared/ui';
-import type { Permission } from './shared/types';
+import type { ModuleKey, Permission } from './shared/types';
 import AppShell from './components/AppShell';
 import LoginPage from './pages/LoginPage';
 import PultPage from './pages/PultPage';
@@ -20,10 +20,26 @@ import AuditPage from './pages/AuditPage';
 import SettingsPage from './pages/SettingsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import PlatformPage from './pages/PlatformPage';
+import OnboardingPage from './pages/OnboardingPage';
 
 function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }) {
   const { canAny } = useAuth();
   if (!canAny(...perms)) return <EmptyState icon="lock" title="Нет доступа" text="Попросите владельца выдать право на этот раздел." />;
+  return <>{children}</>;
+}
+
+/** Раздел выключенного модуля: объясняем, где включить */
+function ModuleGuard({ module, children }: { module: ModuleKey; children: ReactNode }) {
+  const { hasModule, can } = useAuth();
+  if (!hasModule(module)) {
+    return (
+      <EmptyState
+        icon="lock"
+        title="Модуль выключен"
+        text={can('settings.manage') ? 'Включите его в Настройки → Модули.' : 'Его может включить владелец в настройках клуба.'}
+      />
+    );
+  }
   return <>{children}</>;
 }
 
@@ -51,6 +67,8 @@ export default function App() {
   if (user.mustChangePassword) return <ChangePasswordPage />;
   // Администратор системы видит только регистрацию клубов
   if (user.role === 'superadmin') return <PlatformPage />;
+  // Новый клуб: владелец сначала выбирает название и модули
+  if (user.role === 'owner' && !user.onboardingDone) return <OnboardingPage />;
 
   return (
     <SummaryProvider>
@@ -58,13 +76,13 @@ export default function App() {
         <Routes>
           <Route element={<AppShell />}>
             <Route path="/" element={<PultPage />} />
-            <Route path="/stations" element={<StationsPage />} />
-            <Route path="/bar" element={<BarPage />} />
-            <Route path="/shift" element={<ShiftPage />} />
+            <Route path="/stations" element={<ModuleGuard module="stations"><StationsPage /></ModuleGuard>} />
+            <Route path="/bar" element={<ModuleGuard module="bar"><BarPage /></ModuleGuard>} />
+            <Route path="/shift" element={<ModuleGuard module="shifts"><ShiftPage /></ModuleGuard>} />
             <Route path="/reports" element={<Guard perms={['reports.view']}><ReportsPage /></Guard>} />
-            <Route path="/history" element={<HistoryPage />} />
+            <Route path="/history" element={<ModuleGuard module="stations"><HistoryPage /></ModuleGuard>} />
             <Route path="/debtors" element={<Guard perms={['debts.manage', 'reports.view']}><DebtorsPage /></Guard>} />
-            <Route path="/expenses" element={<Guard perms={['expenses.manage', 'reports.view']}><ExpensesPage /></Guard>} />
+            <Route path="/expenses" element={<ModuleGuard module="expenses"><Guard perms={['expenses.manage', 'reports.view']}><ExpensesPage /></Guard></ModuleGuard>} />
             <Route path="/customers" element={<CustomersPage />} />
             <Route path="/staff" element={<Guard perms={['staff.manage']}><StaffPage /></Guard>} />
             <Route path="/audit" element={<Guard perms={['audit.view']}><AuditPage /></Guard>} />

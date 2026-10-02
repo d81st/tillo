@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -13,7 +14,7 @@ import { todayInClubTz } from '../../lib/clock.js';
 import { sessionBarSales } from '../sessions/service.js';
 
 export const salesRouter = Router();
-salesRouter.use(authRequired);
+salesRouter.use(authRequired, requireModule('bar'));
 
 const createSchema = z
   .object({

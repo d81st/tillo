@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -8,7 +9,7 @@ import { num } from '../../lib/db.js';
 import { SESSION_COLS, activeSessionView, type SessionRowDb } from '../sessions/service.js';
 
 export const stationsRouter = Router();
-stationsRouter.use(authRequired);
+stationsRouter.use(authRequired, requireModule('stations'));
 
 /** Значки, из которых владелец выбирает вид точки; категорий у точек нет */
 export const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -10,7 +11,7 @@ import { clubDayRange } from '../../lib/period.js';
 import { todayInClubTz } from '../../lib/clock.js';
 
 export const expensesRouter = Router();
-expensesRouter.use(authRequired);
+expensesRouter.use(authRequired, requireModule('expenses'));
 
 export const EXPENSE_CATEGORIES = ['purchase', 'salary', 'rent', 'utilities', 'other'] as const;
 

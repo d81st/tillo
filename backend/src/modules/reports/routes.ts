@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { dueCustomersCount } from '../../lib/credit.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler } from '../../middleware/errors.js';
 import { authRequired, can, requirePerm } from '../../middleware/auth.js';
@@ -81,10 +82,11 @@ export async function buildSummary(canSeeMoney: boolean) {
   const busy = active.filter((s) => s.activeSession);
   const today = todayInClubTz();
   const range = await clubDayRange(pool, today, today);
-  const [shift, todayNums, debts] = await Promise.all([
+  const [shift, todayNums, debts, dueCount] = await Promise.all([
     open ? shiftSummary(pool, open.id) : Promise.resolve(null),
     canSeeMoney ? coreNumbers(pool, { kind: 'range', ...range }) : Promise.resolve(null),
     outstandingDebts(pool),
+    dueCustomersCount(pool),
   ]);
   return {
     serverNow: new Date(),
@@ -118,7 +120,7 @@ export async function buildSummary(canSeeMoney: boolean) {
           sessionsCount: todayNums.sessionsCount,
         }
       : null,
-    debts: { total: debts.total, customers: debts.customers },
+    debts: { total: debts.total, customers: debts.customers, dueCount },
     lowStock: lowStock.rows[0].n,
   };
 }

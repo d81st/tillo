@@ -163,3 +163,16 @@ export async function assertCanLend(db: Db, user: AuthUser, customerId: number, 
   }
   return { limit, balance: history.balance, termDays: s.debtTermDays };
 }
+
+/** Сколько клиентов пора обзвонить: срок возврата наступил или прошёл */
+export async function dueCustomersCount(db: Db): Promise<number> {
+  const s = await getSettings(db);
+  const { rows } = await db.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM (
+       SELECT x.customer_id FROM (${DEBTS_WITH_DUE}) x
+       WHERE x.remaining > 0 GROUP BY x.customer_id HAVING MIN(x.due) <= $3::date
+     ) t`,
+    [config.clubTimezone, s.debtTermDays, todayInClubTz()],
+  );
+  return rows[0]?.n ?? 0;
+}

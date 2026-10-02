@@ -6,27 +6,34 @@ import { Icon, type IconName } from '../shared/icons';
 import { formatNumber, ROLE_LABELS, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
 import { Sheet, useConfirm, useToast } from '../shared/ui';
-import type { Permission } from '../shared/types';
+import type { ModuleKey, Permission } from '../shared/types';
 
 interface NavItem {
   to: string;
   label: string;
   icon: IconName;
   perms?: Permission[];
+  module?: ModuleKey;
 }
 
 const TABS: NavItem[] = [
   { to: '/', label: 'Пульт', icon: 'home' },
-  { to: '/stations', label: 'Столы', icon: 'grid' },
-  { to: '/bar', label: 'Бар', icon: 'cup' },
-  { to: '/shift', label: 'Смена', icon: 'shift' },
+  { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
+  { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar' },
+  { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts' },
   { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
 ];
 
-const DRAWER: NavItem[] = [
-  { to: '/history', label: 'История', icon: 'history' },
+/** Если модулей мало, нижняя панель добирается разделами про долги и клиентов */
+const TAB_FILLERS: NavItem[] = [
   { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'] },
-  { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'] },
+  { to: '/customers', label: 'Клиенты', icon: 'book' },
+];
+
+const DRAWER: NavItem[] = [
+  { to: '/history', label: 'История', icon: 'history', module: 'stations' },
+  { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'] },
+  { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
   { to: '/customers', label: 'Клиенты', icon: 'book' },
   { to: '/staff', label: 'Сотрудники', icon: 'users', perms: ['staff.manage'] },
   { to: '/audit', label: 'Аудит', icon: 'shield', perms: ['audit.view'] },
@@ -55,7 +62,7 @@ function short(n: number): string {
 }
 
 export default function AppShell() {
-  const { user, canAny, logout } = useAuth();
+  const { user, canAny, logout, hasModule } = useAuth();
   const { summary } = useSummary();
   const toast = useToast();
   const confirm = useConfirm();
@@ -67,7 +74,13 @@ export default function AppShell() {
   const [userMenu, setUserMenu] = useState(false);
   const runRefresh = usePageRefreshRunner();
 
-  const allowed = (i: NavItem) => !i.perms || canAny(...i.perms);
+  const allowed = (i: NavItem) => (!i.perms || canAny(...i.perms)) && (!i.module || hasModule(i.module));
+  const baseTabs = TABS.filter(allowed);
+  const tabs = [...baseTabs];
+  for (const f of TAB_FILLERS.filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
+  const drawerItems = [...tabs, ...DRAWER.filter((d) => !tabs.some((t) => t.to === d.to))].filter(allowed);
+  const showShift = hasModule('shifts');
+  const showStations = hasModule('stations');
   const title = SECTION_TITLES[location.pathname] ?? 'Game Club';
 
   // Сигнал «время вышло» из сводки (подстраховка к локальному отсчёту на карточках)
@@ -136,6 +149,7 @@ export default function AppShell() {
       return summary.stations.timeUp > 0 ? { n: summary.stations.timeUp, tone: 'danger' } : { n: summary.stations.busy, tone: 'accent' };
     if (to === '/bar' && summary.lowStock > 0) return { n: summary.lowStock, tone: 'warning' };
     if (to === '/reports' && summary.debts.customers > 0) return { n: summary.debts.customers, tone: 'warning' };
+    if (to === '/debtors' && summary.debts.dueCount > 0) return { n: summary.debts.dueCount, tone: 'danger' };
     if (to === '/debtors' && summary.debts.customers > 0) return { n: summary.debts.customers, tone: 'warning' };
     return null;
   };
@@ -153,10 +167,12 @@ export default function AppShell() {
             <div className="hdr-section">{title}</div>
             <div className="hdr-sub">
               <span className="hdr-club">{summary?.club.name ?? 'Game Club'}</span>
-              <span className={`shift-pill ${shift ? 'is-open' : 'is-closed'}`} onClick={() => navigate('/shift')} role="link">
-                <span className="dot" />
-                {summary ? (shift ? 'Смена открыта' : 'Смена закрыта') : '…'}
-              </span>
+              {showShift && (
+                <span className={`shift-pill ${shift ? 'is-open' : 'is-closed'}`} onClick={() => navigate('/shift')} role="link">
+                  <span className="dot" />
+                  {summary ? (shift ? 'Смена открыта' : 'Смена закрыта') : '…'}
+                </span>
+              )}
             </div>
           </div>
           <div className="hdr-clock">{clock}</div>
@@ -167,19 +183,39 @@ export default function AppShell() {
         <div className="hdr-kpis">
           {summary ? (
             <>
-              <button type="button" className={`kpi-chip ${summary.stations.timeUp ? 'is-danger' : ''}`} onClick={() => navigate('/stations')}>
-                <Icon name="grid" size={16} />
-                занято <b>{summary.stations.busy}/{summary.stations.total}</b>
-                {summary.stations.timeUp > 0 && <span className="kpi-alert">время вышло: {summary.stations.timeUp}</span>}
-              </button>
-              <button type="button" className="kpi-chip" onClick={() => navigate('/shift')}>
-                <Icon name="chart" size={16} />
-                выручка смены <b>{shift ? short(shift.revenue) : '—'}</b>
-              </button>
-              <button type="button" className="kpi-chip" onClick={() => navigate('/shift')}>
-                <Icon name="cash" size={16} />
-                в кассе <b>{shift ? short(shift.expectedCash) : '—'}</b>
-              </button>
+              {showStations && (
+                <button type="button" className={`kpi-chip ${summary.stations.timeUp ? 'is-danger' : ''}`} onClick={() => navigate('/stations')}>
+                  <Icon name="grid" size={16} />
+                  занято <b>{summary.stations.busy}/{summary.stations.total}</b>
+                  {summary.stations.timeUp > 0 && <span className="kpi-alert">время вышло: {summary.stations.timeUp}</span>}
+                </button>
+              )}
+              {showShift && (
+                <>
+                  <button type="button" className="kpi-chip" onClick={() => navigate('/shift')}>
+                    <Icon name="chart" size={16} />
+                    выручка смены <b>{shift ? short(shift.revenue) : '—'}</b>
+                  </button>
+                  <button type="button" className="kpi-chip" onClick={() => navigate('/shift')}>
+                    <Icon name="cash" size={16} />
+                    в кассе <b>{shift ? short(shift.expectedCash) : '—'}</b>
+                  </button>
+                </>
+              )}
+              {canAny('debts.manage', 'reports.view') && (
+                <>
+                  <button type="button" className="kpi-chip" onClick={() => navigate('/debtors')}>
+                    <Icon name="debt" size={16} />
+                    долги <b>{short(summary.debts.total)}</b>
+                  </button>
+                  {summary.debts.dueCount > 0 && (
+                    <button type="button" className="kpi-chip is-danger" onClick={() => navigate('/debtors')}>
+                      <Icon name="phone" size={16} />
+                      позвонить <b>{summary.debts.dueCount}</b>
+                    </button>
+                  )}
+                </>
+              )}
             </>
           ) : (
             <span className="kpi-chip is-ghost">загрузка сводки…</span>
@@ -201,7 +237,7 @@ export default function AppShell() {
       </main>
 
       <nav className="tabbar" aria-label="Основные разделы">
-        {TABS.filter(allowed).map((t) => {
+        {tabs.map((t) => {
           const b = badgeFor(t.to);
           return (
             <NavLink key={t.to} to={t.to} end={t.to === '/'} className="tab">
@@ -230,7 +266,7 @@ export default function AppShell() {
               </button>
             </div>
             <nav className="drawer-nav">
-              {[...TABS, ...DRAWER].filter(allowed).map((i) => {
+              {drawerItems.map((i) => {
                 const b = badgeFor(i.to);
                 return (
                   <NavLink key={i.to} to={i.to} end={i.to === '/'} className="drawer-link">

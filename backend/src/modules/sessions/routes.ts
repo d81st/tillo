@@ -1,4 +1,5 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -31,7 +32,7 @@ import {
 } from './service.js';
 
 export const sessionsRouter = Router();
-sessionsRouter.use(authRequired);
+sessionsRouter.use(authRequired, requireModule('stations'));
 
 /** Владелец не ведёт сессии: ему доступна только аварийная остановка (закрытие с причиной) */
 function notOwner(req: Request, _res: Response, next: NextFunction) {

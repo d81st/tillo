@@ -27,14 +27,14 @@ function Kpi({ label, value, sub, icon, tone, onClick }: { label: string; value:
 
 /** Главный экран — «пульт клуба»: сводка, предупреждения, живая сетка столов, быстрый бар */
 export default function PultPage() {
-  const { can } = useAuth();
+  const { can, canAny, hasModule } = useAuth();
+  const withStations = hasModule('stations');
+  const withShifts = hasModule('shifts');
+  const withBar = hasModule('bar');
   const navigate = useNavigate();
   const { summary, refresh: refreshSummary } = useSummary();
   const [openShift, setOpenShift] = useState(false);
-  const st = usePolling(async () => {
-    const list = await api<Station[]>('/api/stations');
-    return list;
-  }, 10000);
+  const st = usePolling(async () => (withStations ? api<Station[]>('/api/stations') : ([] as Station[])), 10000, [withStations]);
   usePageRefresh(st.refresh);
 
   const stations = (st.data ?? []).filter((s) => s.isActive);
@@ -48,9 +48,11 @@ export default function PultPage() {
   const warnings: Array<{ tone: 'danger' | 'warning'; icon: IconName; text: string; to: string }> = [];
   if (sm) {
     for (const t of sm.timeUpSessions) warnings.push({ tone: 'danger', icon: 'alert', text: `Время вышло: ${t.stationName}`, to: '/stations' });
+    if (sm.debts.dueCount > 0 && canAny('debts.manage', 'reports.view'))
+      warnings.push({ tone: 'danger', icon: 'phone', text: `Пора напомнить о долге: ${sm.debts.dueCount} ${plural(sm.debts.dueCount, 'клиент', 'клиента', 'клиентов')}`, to: '/debtors' });
     if (sm.debts.customers > 0 && can('debts.manage'))
       warnings.push({ tone: 'warning', icon: 'debt', text: `${sm.debts.customers} ${plural(sm.debts.customers, 'долг', 'долга', 'долгов')} на ${formatUZS(sm.debts.total)}`, to: '/debtors' });
-    if (sm.lowStock > 0)
+    if (withBar && sm.lowStock > 0)
       warnings.push({ tone: 'warning', icon: 'box', text: `${sm.lowStock} ${plural(sm.lowStock, 'товар', 'товара', 'товаров')} на исходе`, to: '/bar' });
   }
 
@@ -58,7 +60,7 @@ export default function PultPage() {
     <div>
       <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), refreshSummary()]); }} />
 
-      {sm && !shift && (
+      {sm && withShifts && !shift && (
         <div className="alert-list" style={{ marginTop: 0, marginBottom: 12 }}>
           <div className="alert-tile info">
             <Icon name="shift" size={24} />
@@ -75,11 +77,22 @@ export default function PultPage() {
       )}
 
       <div className="grid-2 wide-4">
-        {showMoney ? (
+        {!withStations ? (
+          <>
+            <Kpi icon="debt" label="Долги клиентов" value={sm ? formatUZS(sm.debts.total) : null} sub={sm ? `${sm.debts.customers} ${plural(sm.debts.customers, 'должник', 'должника', 'должников')}` : undefined} tone="out" onClick={() => navigate('/debtors')} />
+            <Kpi icon="phone" label="Позвонить сегодня" value={sm ? `${sm.debts.dueCount}` : null} sub="срок возврата наступил" tone={sm?.debts.dueCount ? 'out' : undefined} onClick={() => navigate('/debtors')} />
+            {showMoney && <Kpi icon="chart" label="Выручка сегодня" value={today ? formatUZS(today.revenue) : null} tone="in" onClick={() => navigate('/reports')} />}
+            {showMoney && withShifts && <Kpi icon="cash" label="Наличные в кассе" value={sm ? formatUZS(shift?.expectedCash ?? 0) : null} onClick={() => navigate('/shift')} />}
+          </>
+        ) : showMoney ? (
           <>
             <Kpi icon="chart" label="Выручка сегодня" value={today ? formatUZS(today.revenue) : null} sub={shift ? `смена: ${formatUZS(shift.revenue)}` : undefined} tone="in" onClick={() => navigate('/reports')} />
             <Kpi icon="grid" label="Активные сессии" value={sm ? `${sm.stations.busy}` : null} sub={sm ? `из ${sm.stations.total} точек` : undefined} onClick={() => navigate('/stations')} tone={sm?.stations.timeUp ? 'out' : undefined} />
-            <Kpi icon="wallet" label="Расходы сегодня" value={today ? formatUZS(today.expenses) : null} tone="out" onClick={() => navigate('/expenses')} />
+            {hasModule('expenses') ? (
+              <Kpi icon="wallet" label="Расходы сегодня" value={today ? formatUZS(today.expenses) : null} tone="out" onClick={() => navigate('/expenses')} />
+            ) : (
+              <Kpi icon="debt" label="Долги клиентов" value={sm ? formatUZS(sm.debts.total) : null} tone="out" onClick={() => navigate('/debtors')} />
+            )}
             <Kpi icon="check" label="Чистая прибыль" value={today ? formatUZS(today.netProfit) : null} sub="сегодня" onClick={() => navigate('/reports')} />
           </>
         ) : (
@@ -104,6 +117,8 @@ export default function PultPage() {
         </div>
       )}
 
+      {withStations && (
+        <>
       <div className="section-title">
         <Icon name="grid" size={20} /> Столы
         <span className="muted" style={{ fontWeight: 500 }}>
@@ -124,7 +139,21 @@ export default function PultPage() {
         <StationBoard stations={ordered} allStations={st.data ?? []} reload={st.refresh} compact />
       )}
 
-      {can('bar.sell') && <QuickPos stations={st.data ?? []} onSold={st.refresh} />}
+        </>
+      )}
+
+      {!withStations && canAny('debts.manage') && (
+        <div className="row wrap mt" style={{ gap: 8 }}>
+          <Button tone="primary" icon="debt" onClick={() => navigate('/debtors')}>
+            Должники
+          </Button>
+          <Button tone="secondary" icon="book" onClick={() => navigate('/customers')}>
+            Клиенты
+          </Button>
+        </div>
+      )}
+
+      {withBar && can('bar.sell') && <QuickPos stations={st.data ?? []} onSold={st.refresh} />}
 
       {openShift && (
         <OpenShiftSheet
