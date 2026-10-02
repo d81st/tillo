@@ -55,6 +55,7 @@ const PATHS: Record<string, string> = {
   gift: 'M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8H8a2 2 0 1 1 0-4c3 0 4 4 4 4zM12 8h4a2 2 0 1 0 0-4c-3 0-4 4-4 4z',
   phone: 'M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z',
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
   inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7z',

@@ -4,6 +4,7 @@ import type { AuthUser } from '../middleware/auth.js';
 import { can } from '../middleware/auth.js';
 import type { Db } from './db.js';
 import { customerRefSchema, resolveCustomer } from './customers.js';
+import { assertCanLend, defaultDueDate } from './credit.js';
 
 /**
  * Расчёт с клиентом: одна или несколько частей оплаты (наличные/карта) + остаток в долг.
@@ -17,6 +18,8 @@ export const paymentPartSchema = z.object({
 export const debtInputSchema = customerRefSchema.extend({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   reason: z.string().max(200).optional(),
+  /** Причина, если администратор превышает лимит или пишет долг клиенту из стоп-листа */
+  overrideReason: z.string().max(200).optional(),
 });
 
 export const settlementSchema = z.object({
@@ -79,6 +82,7 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
       throw new HttpError(403, 'Нет права оформлять долг', 'FORBIDDEN', 'debt');
     }
     customerId = await resolveCustomer(db, a.settlement.debt);
+    const credit = await assertCanLend(db, a.user, customerId!, debtAmount, a.settlement.debt.overrideReason);
     const { rows } = await db.query<{ id: number }>(
       `INSERT INTO debts (customer_id, amount, reason, due_date, source, session_id, sale_id, shift_id, created_by, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
@@ -86,7 +90,7 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
         customerId,
         debtAmount,
         a.settlement.debt.reason?.trim() || a.debtReason,
-        a.settlement.debt.dueDate ?? null,
+        a.settlement.debt.dueDate ?? defaultDueDate(credit.termDays),
         a.source,
         a.sessionId ?? null,
         a.saleId ?? null,

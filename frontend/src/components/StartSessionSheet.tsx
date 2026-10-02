@@ -275,7 +275,7 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
           </div>
           {prepay && (
             <div className="mt">
-              <PaymentPicker total={quote.fixedAmount} value={payChoice} onChange={setPayChoice} canDebt={can('debts.manage')} allowMixed={false} />
+              <PaymentPicker total={quote.fixedAmount} value={payChoice} onChange={setPayChoice} canDebt={can('debts.manage')} allowMixed={false} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />
               {prepayErr && <div className="field-msg mt">{prepayErr}</div>}
             </div>
           )}

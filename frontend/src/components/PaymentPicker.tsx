@@ -11,6 +11,8 @@ export interface PaymentChoice {
   card: number | null;
   customer: CustomerValue;
   dueDate: string;
+  /** Причина, если администратор превышает лимит клиента или пишет долг из стоп-листа */
+  overrideReason: string;
 }
 
 export const initialChoice = (customer?: CustomerValue): PaymentChoice => ({
@@ -19,6 +21,7 @@ export const initialChoice = (customer?: CustomerValue): PaymentChoice => ({
   card: null,
   customer: customer ?? { ...emptyCustomer },
   dueDate: '',
+  overrideReason: '',
 });
 
 /** Сколько уйдёт в долг при текущем выборе */
@@ -49,6 +52,7 @@ export function buildSettlement(c: PaymentChoice, total: number): { settlement: 
     customerName: c.customer.customerId ? undefined : c.customer.customerName.trim(),
     phone: c.customer.customerId ? undefined : c.customer.phone || undefined,
     dueDate: c.dueDate || undefined,
+    overrideReason: c.overrideReason.trim() || undefined,
   };
   if (c.mode === 'cash' || c.mode === 'card') return { settlement: { payments: [] }, payRest: c.mode };
   if (c.mode === 'debt') return { settlement: { payments: [], debt } };
@@ -72,12 +76,18 @@ export default function PaymentPicker({
   onChange,
   canDebt,
   allowMixed = true,
+  overrideError,
+  debtError,
 }: {
   total: number;
   value: PaymentChoice;
   onChange: (v: PaymentChoice) => void;
   canDebt: boolean;
   allowMixed?: boolean;
+  /** Ошибка сервера про лимит/стоп-лист для администратора — показать поле причины */
+  overrideError?: string;
+  /** Отказ в долге (лимит, стоп-лист) — показать рядом с должником */
+  debtError?: string;
 }) {
   const debt = debtPart(value, total);
   const modes: Array<{ value: PayMode; label: string; disabled?: boolean }> = [
@@ -119,7 +129,7 @@ export default function PaymentPicker({
           <Field label="Срок возврата">
             <Chips
               options={[
-                { value: '', label: 'Без срока' },
+                { value: '', label: 'Срок клуба' },
                 { value: todayISO(), label: 'Сегодня' },
                 { value: addDays(todayISO(), 7), label: '+7 дней' },
                 { value: addDays(todayISO(), 30), label: '+30 дней' },
@@ -128,6 +138,21 @@ export default function PaymentPicker({
               onChange={(dueDate) => onChange({ ...value, dueDate })}
             />
           </Field>
+          {(value.customer.trustStatus === 'stop' || value.customer.trustStatus === 'watch') && (
+            <div className={`notice ${value.customer.trustStatus === 'stop' ? 'notice-danger' : 'notice-warning'}`}>
+              <span>
+                {value.customer.trustStatus === 'stop'
+                  ? 'Клиент в стоп-листе: в долг — только администратор и с причиной.'
+                  : 'Клиент под наблюдением: долг записывает только администратор.'}
+              </span>
+            </div>
+          )}
+          {debtError && <div className="field-msg">{debtError}</div>}
+          {(overrideError || value.overrideReason) && (
+            <Field label="Причина, чтобы всё равно записать долг *" error={overrideError}>
+              <input type="text" value={value.overrideReason} maxLength={200} placeholder="Вернёт в пятницу, ручается брат…" onChange={(e) => onChange({ ...value, overrideReason: e.target.value })} />
+            </Field>
+          )}
         </>
       )}
     </div>

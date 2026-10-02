@@ -6,6 +6,9 @@ import { assertPerm, authRequired, requirePerm } from '../../middleware/auth.js'
 import { audit } from '../../lib/audit.js';
 import { num } from '../../lib/db.js';
 import { normalizePhone } from '../../lib/phone.js';
+import { creditHistory, effectiveLimit, TRUST_STATUSES, type TrustStatus } from '../../lib/credit.js';
+import { getSettings } from '../../lib/settings.js';
+import { isManager } from '../../middleware/auth.js';
 
 export const customersRouter = Router();
 customersRouter.use(authRequired);
@@ -30,6 +33,10 @@ function view(r: Record<string, unknown>) {
     isActive: r.is_active,
     createdAt: r.created_at,
     debt: Math.max(0, num(r.remaining)),
+    trustStatus: r.trust_status,
+    personalLimit: r.credit_limit === null || r.credit_limit === undefined ? null : num(r.credit_limit),
+    guarantorId: r.guarantor_id ?? null,
+    consentAt: r.consent_at ?? null,
     visits: r.visits === undefined ? undefined : Number(r.visits),
     lastVisit: r.last_visit ?? null,
   };
@@ -76,6 +83,10 @@ customersRouter.get(
       [id],
     );
     if (!rows[0]) throw new HttpError(404, 'Клиент не найден');
+    const [credit, settings] = await Promise.all([creditHistory(pool, id), getSettings(pool)]);
+    const guarantor = rows[0].guarantor_id
+      ? (await query('SELECT id, name, phone, trust_status FROM customers WHERE id = $1', [rows[0].guarantor_id])).rows[0]
+      : null;
     const sessions = await query(
       `SELECT se.id, se.started_at, se.ended_at, se.minutes, COALESCE(se.total_due, se.amount_final) AS total,
               se.payment_method, st.name AS station_name
@@ -86,6 +97,9 @@ customersRouter.get(
     );
     res.json({
       ...view(rows[0]),
+      limit: effectiveLimit(settings, rows[0] as { trust_status: TrustStatus; credit_limit: string | null }),
+      credit,
+      guarantor: guarantor ? { id: guarantor.id, name: guarantor.name, phone: guarantor.phone, trustStatus: guarantor.trust_status } : null,
       sessions: sessions.rows.map((s) => ({
         id: s.id,
         startedAt: s.started_at,
@@ -104,7 +118,24 @@ const customerSchema = z.object({
   phone: z.string().max(30).optional().default(''),
   note: z.string().max(300).optional().default(''),
   defaultDiscountPct: z.number().int().min(0).max(100).optional().default(0),
+  /** Поручитель — клиент этого же клуба (его история видна в карточке) */
+  guarantorId: z.number().int().positive().nullable().optional(),
+  /** Клиент согласен на хранение его данных */
+  consent: z.boolean().optional(),
 });
+
+const trustSchema = z.object({
+  trustStatus: z.enum(TRUST_STATUSES as [TrustStatus, ...TrustStatus[]]).optional(),
+  personalLimit: z.number().int().min(0).nullable().optional(),
+  statusReason: z.string().trim().max(200).optional().default(''),
+});
+
+async function checkGuarantor(guarantorId: number | null | undefined, selfId: number | null) {
+  if (!guarantorId) return;
+  if (guarantorId === selfId) throw new HttpError(400, 'Клиент не может быть поручителем сам себе', 'VALIDATION', 'guarantorId');
+  const g = await query('SELECT id FROM customers WHERE id = $1', [guarantorId]);
+  if (!g.rows[0]) throw new HttpError(400, 'Поручитель не найден среди клиентов клуба', 'VALIDATION', 'guarantorId');
+}
 
 customersRouter.post(
   '/',
@@ -117,9 +148,11 @@ customersRouter.post(
       const dup = await query('SELECT id, name FROM customers WHERE phone = $1', [phone]);
       if (dup.rows[0]) throw new HttpError(409, `Телефон уже у клиента «${dup.rows[0].name}»`, 'DUPLICATE', 'phone');
     }
+    await checkGuarantor(b.guarantorId, null);
     const { rows } = await query<{ id: number }>(
-      `INSERT INTO customers (name, phone, note, default_discount_pct) VALUES ($1, $2, $3, $4) RETURNING id`,
-      [b.name, phone, b.note, b.defaultDiscountPct],
+      `INSERT INTO customers (name, phone, note, default_discount_pct, guarantor_id, consent_at, consent_by)
+       VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END, CASE WHEN $6 THEN $7::int END) RETURNING id`,
+      [b.name, phone, b.note, b.defaultDiscountPct, b.guarantorId ?? null, !!b.consent, req.user!.id],
     );
     res.status(201).json({ id: rows[0].id });
   }),
@@ -130,9 +163,23 @@ customersRouter.put(
   requirePerm('debts.manage', 'settings.manage', 'session.start'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
-    const b = parseBody(customerSchema.extend({ isActive: z.boolean().optional().default(true) }), req.body);
-    const old = await query('SELECT name, phone, default_discount_pct, is_active FROM customers WHERE id = $1', [id]);
+    const b = parseBody(customerSchema.merge(trustSchema).extend({ isActive: z.boolean().optional().default(true) }), req.body);
+    const old = await query(
+      'SELECT name, phone, default_discount_pct, is_active, trust_status, credit_limit, guarantor_id, consent_at FROM customers WHERE id = $1',
+      [id],
+    );
     if (!old.rows[0]) throw new HttpError(404, 'Клиент не найден');
+    const o = old.rows[0];
+    const statusChanged = b.trustStatus !== undefined && b.trustStatus !== o.trust_status;
+    const limitChanged = b.personalLimit !== undefined && (b.personalLimit === null ? o.credit_limit !== null : num(o.credit_limit) !== b.personalLimit || o.credit_limit === null);
+    // Доверие клиенту решает только администратор или владелец — с причиной, в аудит
+    if ((statusChanged || limitChanged) && !isManager(req.user)) {
+      throw new HttpError(403, 'Статус и лимит клиента меняет только администратор или владелец', 'FORBIDDEN', 'trustStatus');
+    }
+    if (statusChanged && b.statusReason.length < 3) {
+      throw new HttpError(400, 'Укажите причину смены статуса', 'VALIDATION', 'statusReason');
+    }
+    await checkGuarantor(b.guarantorId, id);
     if (b.defaultDiscountPct !== old.rows[0].default_discount_pct) {
       assertPerm(req.user, 'discount.apply', 'Нет права назначать скидку');
     }
@@ -142,10 +189,38 @@ customersRouter.put(
       if (dup.rows[0]) throw new HttpError(409, `Телефон уже у клиента «${dup.rows[0].name}»`, 'DUPLICATE', 'phone');
     }
     await query(
-      `UPDATE customers SET name = $1, phone = $2, note = $3, default_discount_pct = $4, is_active = $5 WHERE id = $6`,
-      [b.name, phone, b.note, b.defaultDiscountPct, b.isActive, id],
+      `UPDATE customers SET name = $1, phone = $2, note = $3, default_discount_pct = $4, is_active = $5,
+              trust_status = $6, credit_limit = $7, guarantor_id = $8,
+              consent_at = CASE WHEN $9::boolean IS NULL THEN consent_at WHEN $9 THEN COALESCE(consent_at, now()) END,
+              consent_by = CASE WHEN $9::boolean IS NULL THEN consent_by WHEN $9 THEN COALESCE(consent_by, $10::int) END
+       WHERE id = $11`,
+      [
+        b.name,
+        phone,
+        b.note,
+        b.defaultDiscountPct,
+        b.isActive,
+        b.trustStatus ?? o.trust_status,
+        b.personalLimit === undefined ? o.credit_limit : b.personalLimit,
+        b.guarantorId === undefined ? o.guarantor_id : b.guarantorId,
+        b.consent === undefined ? null : b.consent,
+        req.user!.id,
+        id,
+      ],
     );
-    await audit(pool, req.user!.id, 'customer.update', 'customer', id, old.rows[0], { ...b, phone });
+    if (statusChanged || limitChanged) {
+      await audit(
+        pool,
+        req.user!.id,
+        'customer.trust_change',
+        'customer',
+        id,
+        { trustStatus: o.trust_status, personalLimit: o.credit_limit === null ? null : num(o.credit_limit) },
+        { trustStatus: b.trustStatus ?? o.trust_status, personalLimit: b.personalLimit === undefined ? o.credit_limit : b.personalLimit },
+        b.statusReason,
+      );
+    }
+    await audit(pool, req.user!.id, 'customer.update', 'customer', id, o, { ...b, phone });
     res.json({ ok: true });
   }),
 );

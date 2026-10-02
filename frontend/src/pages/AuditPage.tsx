@@ -24,6 +24,9 @@ const ACTIONS: Record<string, string> = {
   'debt.create': 'Новый долг',
   'debt.writeoff': 'Списание долга',
   'debt.payment_void': 'Отмена оплаты долга',
+  'debt.correct': 'Исправление долга',
+  'debt.limit_override': 'Долг сверх лимита / из стоп-листа',
+  'debt.reminder': 'Напоминание о долге',
   'staff.create': 'Новый сотрудник',
   'staff.permissions': 'Изменение прав',
   'staff.password_reset': 'Сброс пароля',
@@ -44,6 +47,12 @@ const ACTIONS: Record<string, string> = {
   'package.update': 'Изменение пакета',
   'package.delete': 'Удаление пакета',
   'customer.update': 'Изменение клиента',
+  'customer.trust_change': 'Статус или лимит клиента',
+  'platform.club_create': 'Клуб зарегистрирован',
+  'platform.club_rename': 'Клуб переименован администратором системы',
+  'platform.club_block': 'Клуб заблокирован',
+  'platform.club_unblock': 'Клуб разблокирован',
+  'platform.owner_password_reset': 'Пароль владельца сброшен администратором системы',
 };
 
 const PAGE = 50;

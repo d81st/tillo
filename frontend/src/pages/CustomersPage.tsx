@@ -2,37 +2,61 @@ import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useDebounced, usePolling } from '../shared/hooks';
-import { formatDate, formatDateTime, formatPhone, formatUZS, maskPhone, methodLabel } from '../shared/format';
+import { formatDate, formatDateTime, formatPhone, formatUZS, maskPhone, methodLabel, TRUST_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useFormError } from '../shared/ui';
-import type { Customer } from '../shared/types';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useFormError } from '../shared/ui';
+import type { CreditHistory, Customer, CustomerRef, TrustStatus } from '../shared/types';
+import CustomerPicker, { emptyCustomer, type CustomerValue } from '../components/CustomerPicker';
+import { CreditSummary, TrustBadge } from '../components/Credit';
 
 interface Detail extends Customer {
+  limit: number;
+  credit: CreditHistory;
+  guarantor: CustomerRef | null;
   sessions: Array<{ id: number; startedAt: string; minutes: number; total: number; paymentMethod: string; stationName: string }>;
 }
 
 function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | null; onClose: () => void; onDone: () => void }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { run, pending } = useAction();
   const form = useFormError();
+  const manager = user?.role === 'owner' || user?.role === 'admin';
   const [name, setName] = useState(customer?.name ?? '');
   const [phone, setPhone] = useState(customer?.phone ? maskPhone(customer.phone) : '');
   const [note, setNote] = useState(customer?.note ?? '');
   const [discount, setDiscount] = useState(String(customer?.defaultDiscountPct ?? 0));
   const [active, setActive] = useState(customer?.isActive ?? true);
+  const [status, setStatus] = useState<TrustStatus>(customer?.trustStatus ?? 'normal');
+  const [statusReason, setStatusReason] = useState('');
+  const [limit, setLimit] = useState<number | null>(customer?.personalLimit ?? null);
+  const [consent, setConsent] = useState(!!customer?.consentAt);
+  const [guarantor, setGuarantor] = useState<CustomerValue>({ ...emptyCustomer });
   const [detail, setDetail] = useState<Detail | null>(null);
 
   usePolling(async () => {
     if (!customer) return null;
     const d = await api<Detail>(`/api/customers/${customer.id}`);
     setDetail(d);
+    if (d.guarantor) setGuarantor({ customerId: d.guarantor.id, customerName: d.guarantor.name, phone: d.guarantor.phone, trustStatus: d.guarantor.trustStatus });
     return d;
   }, 0, [customer?.id]);
 
+  const statusChanged = !!customer && status !== customer.trustStatus;
+  const hasHistory = (detail?.credit.debtsCount ?? 0) > 0;
+
   async function submit() {
     form.clear();
-    const body = { name: name.trim(), phone, note: note.trim(), defaultDiscountPct: Number(discount) || 0, isActive: active };
+    const body = {
+      name: name.trim(),
+      phone,
+      note: note.trim(),
+      defaultDiscountPct: Number(discount) || 0,
+      isActive: active,
+      guarantorId: guarantor.customerId ?? null,
+      consent,
+      ...(customer && manager ? { trustStatus: status, personalLimit: limit, statusReason: statusReason.trim() } : {}),
+    };
     const r = await run(() => api(customer ? `/api/customers/${customer.id}` : '/api/customers', { method: customer ? 'PUT' : 'POST', body }), {
       success: customer ? 'Клиент сохранён' : 'Клиент добавлен',
       onError: form.handle,
@@ -40,23 +64,71 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
     if (r) onDone();
   }
   return (
-    <Sheet title={customer ? customer.name : 'Новый клиент'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={customer ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim()} />}>
+    <Sheet
+      title={customer ? customer.name : 'Новый клиент'}
+      onClose={onClose}
+      locked={pending}
+      footer={<SheetActions onCancel={onClose} primaryText={customer ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || (statusChanged && statusReason.trim().length < 3)} />}
+    >
+      {detail && <CreditSummary credit={detail.credit} limit={detail.limit} status={detail.trustStatus} />}
       <Field label="Имя *" error={form.of('name')}>
         <input type="text" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Телефон" error={form.of('phone')}>
         <input type="tel" inputMode="tel" placeholder="+998 XX XXX XX XX" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} />
       </Field>
+      {customer && (
+        <div className="card card-tight stack">
+          <b>Доверие</b>
+          <Field label="Статус" hint={manager ? undefined : 'Меняет администратор или владелец'} error={form.of('trustStatus')}>
+            <Chips
+              options={(['reliable', 'normal', 'watch', 'stop'] as TrustStatus[]).map((t) => ({ value: t, label: TRUST_LABELS[t], tone: t === 'stop' ? 'danger' : t === 'watch' ? 'warning' : undefined }))}
+              value={status}
+              onChange={(v) => manager && setStatus(v)}
+            />
+          </Field>
+          {statusChanged && (
+            <Field label="Причина смены статуса *" error={form.of('statusReason')}>
+              <input type="text" value={statusReason} maxLength={200} placeholder="Вернул всё вовремя / третий раз просрочил" onChange={(e) => setStatusReason(e.target.value)} />
+            </Field>
+          )}
+          <Field label="Личный лимит долга" hint={`Пусто — лимит по статусу${detail ? ` (сейчас ${formatUZS(detail.limit)})` : ''}`} error={form.of('personalLimit')}>
+            <MoneyInput value={limit} onChange={setLimit} disabled={!manager} placeholder="по статусу" />
+          </Field>
+        </div>
+      )}
+      <CustomerPicker
+        value={guarantor}
+        onChange={(g) => setGuarantor(g.customerId === customer?.id ? { ...emptyCustomer } : g)}
+        label="Поручитель"
+        existingOnly
+        showPhone={false}
+        error={form.of('guarantorId')}
+      />
+      {detail?.guarantor && (
+        <div className="muted" style={{ fontSize: 13 }}>
+          Поручитель — клиент клуба: его статус «{TRUST_LABELS[detail.guarantor.trustStatus]}».
+        </div>
+      )}
       <Field label="Скидка по умолчанию, %" hint={can('discount.apply') ? 'Подставится при оплате сессии этого клиента' : 'Назначает сотрудник с правом скидок'} error={form.of('defaultDiscountPct')}>
         <input type="number" inputMode="numeric" min={0} max={100} value={discount} disabled={!can('discount.apply')} onChange={(e) => setDiscount(e.target.value)} />
       </Field>
       <Field label="Заметка">
         <input type="text" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
       </Field>
-      {customer && <Switch checked={active} onChange={setActive} label="Активен" description="Отключённые клиенты не показываются в поиске" />}
+      <Switch checked={consent} onChange={setConsent} label="Согласие на хранение данных" description="Клиент согласен, что клуб хранит его имя, телефон и историю долгов" />
+      {customer && (
+        <Switch
+          checked={active}
+          onChange={setActive}
+          disabled={hasHistory}
+          label="Активен"
+          description={hasHistory ? 'Клиента с историей долгов нельзя скрыть из базы' : 'Отключённые клиенты не показываются в поиске'}
+        />
+      )}
+      {form.of('isActive') && <div className="field-msg">{form.of('isActive')}</div>}
       {detail && (
         <>
-          {detail.debt > 0 && <div className="notice notice-warning"><Icon name="debt" size={20} /><span>Долг: <b>{formatUZS(detail.debt)}</b></span></div>}
           <b>Последние визиты</b>
           {detail.sessions.length === 0 ? (
             <div className="muted">Визитов пока нет</div>
@@ -112,6 +184,7 @@ export default function CustomersPage() {
                 </div>
               </div>
               <div className="item-side">
+                {c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
                 {c.debt > 0 && <Badge tone="warning">долг {formatUZS(c.debt)}</Badge>}
                 {c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
               </div>

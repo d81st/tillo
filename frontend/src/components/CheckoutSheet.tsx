@@ -103,7 +103,7 @@ export default function CheckoutSheet({
         </div>
       </Field>
 
-      {dest === 'kassa' && <PaymentPicker total={total} value={choice} onChange={setChoice} canDebt={can('debts.manage')} />}
+      {dest === 'kassa' && <PaymentPicker total={total} value={choice} onChange={setChoice} canDebt={can('debts.manage')} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />}
       {payErr && <div className="field-msg">{payErr}</div>}
     </Sheet>
   );

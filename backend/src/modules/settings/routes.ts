@@ -35,6 +35,11 @@ settingsRouter.put(
         openTime: time('Время в формате ЧЧ:ММ'),
         closeTime: time('Время в формате ЧЧ:ММ'),
         allowNegativeStock: z.boolean().optional().default(false),
+        // Долги: лимиты по умолчанию, срок возврата, быстрые причины
+        creditLimitNormal: z.number().int().min(0).optional(),
+        creditLimitReliable: z.number().int().min(0).optional(),
+        debtTermDays: z.number().int().min(1, 'Срок — от 1 дня').max(365).optional(),
+        debtReasons: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
       }),
       req.body,
     );
@@ -42,9 +47,25 @@ settingsRouter.put(
     const phone = normalizePhone(b.phone);
     await query(
       `UPDATE business_settings SET name = $1, phone = $2, address = $3, open_time = $4, close_time = $5,
-              allow_negative_stock = $6, updated_at = now()
+              allow_negative_stock = $6,
+              credit_limit_normal = COALESCE($7, credit_limit_normal),
+              credit_limit_reliable = COALESCE($8, credit_limit_reliable),
+              debt_term_days = COALESCE($9, debt_term_days),
+              debt_reasons = COALESCE($10, debt_reasons),
+              updated_at = now()
        WHERE club_id = app_club_id()`,
-      [b.name, phone, b.address, b.openTime, b.closeTime, b.allowNegativeStock],
+      [
+        b.name,
+        phone,
+        b.address,
+        b.openTime,
+        b.closeTime,
+        b.allowNegativeStock,
+        b.creditLimitNormal ?? null,
+        b.creditLimitReliable ?? null,
+        b.debtTermDays ?? null,
+        b.debtReasons ? [...new Set(b.debtReasons)] : null,
+      ],
     );
     // Название клуба видно и в списке клубов у администратора системы
     await query('UPDATE clubs SET name = $1 WHERE id = app_club_id()', [b.name]);

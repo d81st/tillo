@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { assertPerm, authRequired, can, isManager, requirePerm } from '../../middleware/auth.js';
-import { withTx, num, type Db } from '../../lib/db.js';
+import { withTx, num, setReason, type Db } from '../../lib/db.js';
 import { audit } from '../../lib/audit.js';
 import { requireOpenShift } from '../../lib/shift.js';
 import { resolveLimit, resolveRate, type StationForRate } from '../../lib/rates.js';
@@ -523,6 +523,7 @@ sessionsRouter.post(
             `SELECT id, amount FROM debts WHERE session_id = $1 AND voided_at IS NULL ORDER BY id DESC FOR UPDATE`,
             [id],
           );
+          await setReason(client, `Пересчёт сессии #${id}: скидка после предоплаты`);
           for (const d of debts.rows) {
             if (excess <= 0) break;
             const cut = Math.min(excess, num(d.amount));
@@ -638,6 +639,7 @@ sessionsRouter.post(
         throw new HttpError(409, 'На сессии есть товары бара — удалите их или закройте сессию с оплатой');
       }
       // Предоплата возвращается клиенту: платежи и долг сессии аннулируются
+      await setReason(client, `Сессия #${id} отменена${reason ? `: ${reason}` : ''}`);
       await client.query('UPDATE payments SET voided_at = now() WHERE session_id = $1 AND voided_at IS NULL', [id]);
       await client.query('UPDATE debts SET voided_at = now() WHERE session_id = $1 AND voided_at IS NULL', [id]);
       await client.query(

@@ -315,6 +315,32 @@ export interface DetailRow {
   subtitle: string;
 }
 
+/** Статус доверия клиента: решает администратор, система подсказывает по истории */
+export type TrustStatus = 'reliable' | 'normal' | 'watch' | 'stop';
+
+export interface CreditHistory {
+  debtsCount: number;
+  totalBorrowed: number;
+  closedCount: number;
+  onTimeCount: number;
+  writtenOffCount: number;
+  onTimeRate: number | null;
+  avgDaysToRepay: number | null;
+  maxOverdueDays: number;
+  currentOverdueDays: number;
+  balance: number;
+  nextDueDate: string | null;
+  suggestedStatus: TrustStatus;
+  suggestion: string;
+}
+
+export interface CustomerRef {
+  id: number;
+  name: string;
+  phone: string;
+  trustStatus: TrustStatus;
+}
+
 export interface Customer {
   id: number;
   name: string;
@@ -324,6 +350,11 @@ export interface Customer {
   isActive: boolean;
   createdAt: string;
   debt: number;
+  trustStatus: TrustStatus;
+  /** Личный лимит; null — лимит по статусу из настроек клуба */
+  personalLimit: number | null;
+  guarantorId: number | null;
+  consentAt: string | null;
   visits?: number;
   lastVisit?: string | null;
 }
@@ -344,14 +375,43 @@ export interface Debtor {
 }
 
 export interface DebtHistory {
-  customer: { id: number; name: string; phone: string };
+  customer: CustomerRef & { personalLimit: number | null; consentAt: string | null; guarantor: CustomerRef | null };
+  limit: number;
+  credit: CreditHistory;
   total: number;
   paid: number;
   writtenOff: number;
   remaining: number;
   oldestActiveAt: string | null;
   dueDate: string | null;
-  events: Array<{ type: 'debt' | 'payment' | 'writeoff'; at: string; amount: number; title: string; user: string | null; debtId: number; paymentId?: number; method?: string }>;
+  events: Array<{
+    id: number;
+    type: 'debt' | 'payment' | 'writeoff' | 'correction';
+    at: string;
+    /** Плюс — долг вырос, минус — уменьшился */
+    amount: number;
+    /** Остаток после этой записи */
+    balance: number;
+    title: string;
+    user: string | null;
+    debtId: number;
+    paymentId?: number;
+    method?: string;
+    canVoid: boolean;
+    debtRemaining?: number;
+  }>;
+}
+
+export interface CallRow {
+  customerId: number;
+  name: string;
+  phone: string;
+  trustStatus: TrustStatus;
+  balance: number;
+  dueDate: string;
+  overdueDays: number;
+  lastPaymentAt: string | null;
+  lastReminderAt: string | null;
 }
 
 export interface Expense {
@@ -388,6 +448,10 @@ export interface BusinessSettings {
   openTime: string;
   closeTime: string;
   allowNegativeStock: boolean;
+  creditLimitNormal: number;
+  creditLimitReliable: number;
+  debtTermDays: number;
+  debtReasons: string[];
   timezone?: string;
 }
 
@@ -434,5 +498,5 @@ export interface AuditRow {
 /** Часть расчёта с клиентом: оплата частями + остаток в долг */
 export interface Settlement {
   payments: Array<{ method: PayMethod; amount: number }>;
-  debt?: { customerId?: number; customerName?: string; phone?: string; dueDate?: string; reason?: string };
+  debt?: { customerId?: number; customerName?: string; phone?: string; dueDate?: string; reason?: string; overrideReason?: string };
 }

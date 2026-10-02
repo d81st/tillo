@@ -4,7 +4,8 @@ import { useDebounced } from '../shared/hooks';
 import { formatPhone, formatUZS, maskPhone } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { Field, IconButton } from '../shared/ui';
-import type { Customer } from '../shared/types';
+import type { Customer, TrustStatus } from '../shared/types';
+import { TrustBadge } from './Credit';
 
 export interface CustomerValue {
   customerId?: number;
@@ -12,6 +13,7 @@ export interface CustomerValue {
   phone: string;
   discountPct?: number;
   debt?: number;
+  trustStatus?: TrustStatus;
 }
 
 export const emptyCustomer: CustomerValue = { customerName: '', phone: '' };
@@ -27,6 +29,7 @@ export default function CustomerPicker({
   required,
   error,
   showPhone = true,
+  existingOnly = false,
 }: {
   value: CustomerValue;
   onChange: (v: CustomerValue) => void;
@@ -34,6 +37,8 @@ export default function CustomerPicker({
   required?: boolean;
   error?: string;
   showPhone?: boolean;
+  /** Только клиент из справочника (например, поручитель) — нового по имени не создаём */
+  existingOnly?: boolean;
 }) {
   const [query, setQuery] = useState(value.customerName);
   const [results, setResults] = useState<Customer[]>([]);
@@ -66,6 +71,11 @@ export default function CustomerPicker({
               {value.discountPct ? ` · скидка ${value.discountPct}%` : ''}
               {value.debt ? ` · долг ${formatUZS(value.debt)}` : ''}
             </div>
+            {value.trustStatus && value.trustStatus !== 'normal' && (
+              <div style={{ marginTop: 6 }}>
+                <TrustBadge status={value.trustStatus} />
+              </div>
+            )}
           </div>
           <IconButton
             icon="close"
@@ -95,7 +105,7 @@ export default function CustomerPicker({
             onChange={(e) => {
               setQuery(e.target.value);
               setOpen(true);
-              onChange({ ...value, customerId: undefined, customerName: e.target.value });
+              if (!existingOnly) onChange({ ...value, customerId: undefined, customerName: e.target.value });
             }}
           />
         </div>
@@ -110,7 +120,7 @@ export default function CustomerPicker({
               onClick={() => {
                 setOpen(false);
                 setQuery(c.name);
-                onChange({ customerId: c.id, customerName: c.name, phone: c.phone, discountPct: c.defaultDiscountPct, debt: c.debt });
+                onChange({ customerId: c.id, customerName: c.name, phone: c.phone, discountPct: c.defaultDiscountPct, debt: c.debt, trustStatus: c.trustStatus });
               }}
             >
               <div className="avatar">{c.name.slice(0, 1).toUpperCase()}</div>
@@ -118,12 +128,13 @@ export default function CustomerPicker({
                 <div className="item-title">{c.name}</div>
                 <div className="item-sub">{c.phone ? formatPhone(c.phone) : 'без телефона'}</div>
               </div>
+              {c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
               {c.debt > 0 && <span className="badge badge-warning">долг {formatUZS(c.debt)}</span>}
             </button>
           ))}
         </div>
       )}
-      {showPhone && value.customerName.trim().length > 0 && (
+      {showPhone && !existingOnly && value.customerName.trim().length > 0 && (
         <Field label="Телефон" hint="Новый клиент попадёт в справочник">
           <input
             type="tel"

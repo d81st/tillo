@@ -4,7 +4,7 @@ import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, can, requirePerm } from '../../middleware/auth.js';
 import { config } from '../../config.js';
-import { withTx, num } from '../../lib/db.js';
+import { withTx, num, setReason } from '../../lib/db.js';
 import { requireOpenShift } from '../../lib/shift.js';
 import { settle, settlementSchema } from '../../lib/settlement.js';
 import { getSettings } from '../../lib/settings.js';
@@ -260,6 +260,7 @@ salesRouter.delete(
           [it.product_id, it.qty, id, it.unit_cost, user.id],
         );
       }
+      await setReason(client, `Чек #${id} удалён${reason ? `: ${reason}` : ''}`);
       await client.query('UPDATE payments SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
       await client.query('UPDATE debts SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
       await audit(client, user.id, 'sale.delete', 'sale', id, { total: num(s.total) }, null, reason);

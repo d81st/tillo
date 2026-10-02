@@ -7,12 +7,20 @@ export interface BusinessSettings {
   openTime: string;
   closeTime: string;
   allowNegativeStock: boolean;
+  /** Лимит долга «Обычного» клиента и «Надёжного» (если у клиента нет личного) */
+  creditLimitNormal: number;
+  creditLimitReliable: number;
+  /** Срок возврата по умолчанию, дней */
+  debtTermDays: number;
+  /** Быстрые причины долга */
+  debtReasons: string[];
 }
 
 export async function getSettings(db: Db): Promise<BusinessSettings> {
   const { rows } = await db.query(
     `SELECT name, phone, address, to_char(open_time, 'HH24:MI') AS open_time,
-            to_char(close_time, 'HH24:MI') AS close_time, allow_negative_stock
+            to_char(close_time, 'HH24:MI') AS close_time, allow_negative_stock,
+            credit_limit_normal, credit_limit_reliable, debt_term_days, debt_reasons
      FROM business_settings WHERE club_id = app_club_id()`,
   );
   const r = rows[0] ?? {};
@@ -23,5 +31,9 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
     openTime: r.open_time ?? '10:00',
     closeTime: r.close_time ?? '02:00',
     allowNegativeStock: !!r.allow_negative_stock,
+    creditLimitNormal: Number(r.credit_limit_normal ?? 50000),
+    creditLimitReliable: Number(r.credit_limit_reliable ?? 200000),
+    debtTermDays: Number(r.debt_term_days ?? 14),
+    debtReasons: r.debt_reasons ?? ['Игра', 'Бар', 'Другое'],
   };
 }

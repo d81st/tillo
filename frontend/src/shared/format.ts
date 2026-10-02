@@ -1,4 +1,4 @@
-import type { ExpenseCategory, MethodLabel, Role } from './types';
+import type { ExpenseCategory, MethodLabel, Role, TrustStatus } from './types';
 
 const nf = new Intl.NumberFormat('ru-RU');
 
@@ -154,6 +154,20 @@ export function methodLabel(m: MethodLabel | string | null | undefined): string 
 export function zoneLabel(zone: string | null | undefined): string {
   return zone?.trim() || 'Без зоны';
 }
+
+export const TRUST_LABELS: Record<TrustStatus, string> = {
+  reliable: 'Надёжный',
+  normal: 'Обычный',
+  watch: 'Под наблюдением',
+  stop: 'Стоп-лист',
+};
+
+export const TRUST_TONES: Record<TrustStatus, 'success' | 'neutral' | 'warning' | 'danger'> = {
+  reliable: 'success',
+  normal: 'neutral',
+  watch: 'warning',
+  stop: 'danger',
+};
 
 export const ROLE_LABELS: Record<Role, string> = {
   superadmin: 'Администратор системы',

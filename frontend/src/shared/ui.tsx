@@ -434,12 +434,14 @@ export function MoneyInput({
   placeholder = '0',
   autoFocus,
   id,
+  disabled,
 }: {
   value: number | null;
   onChange: (v: number | null) => void;
   placeholder?: string;
   autoFocus?: boolean;
   id?: string;
+  disabled?: boolean;
 }) {
   return (
     <div className="money-input">
@@ -451,6 +453,7 @@ export function MoneyInput({
         value={value === null ? '' : formatNumber(value)}
         placeholder={placeholder}
         autoFocus={autoFocus}
+        disabled={disabled}
         onChange={(e) => {
           const v = parseMoney(e.target.value);
           onChange(v === null ? null : Math.min(v, 999_999_999));
