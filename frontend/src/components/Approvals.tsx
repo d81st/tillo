@@ -66,25 +66,21 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
             </div>
             <div className="lines">
               {list.map((r) => (
-                <div className="line" key={r.paymentId} style={{ alignItems: 'flex-start' }}>
-                  <button type="button" className="line-label" style={{ textAlign: 'left' }} onClick={() => onHistory(r.customerId)}>
-                    <span>
+                <div className="appr-row" key={r.paymentId}>
+                  <div className="appr-top">
+                    <button type="button" className="appr-name" onClick={() => onHistory(r.customerId)}>
                       {r.customerName}
-                      <small style={{ display: 'block' }}>
-                        {formatTime(r.at)} · {r.method === 'cash' ? 'наличные' : 'карта'} · принял {r.receivedBy ?? '—'}
-                      </small>
-                      {r.status === 'disputed' && (
-                        <small style={{ display: 'block' }} className="money-out">
-                          Не сходится: {r.note}
-                        </small>
-                      )}
-                    </span>
-                  </button>
-                  <span className="line-value" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-                    <b className="num">{formatUZS(r.amount)}</b>
+                    </button>
+                    <b className="num nowrap">{formatUZS(r.amount)}</b>
+                  </div>
+                  <div className="appr-meta">
+                    {formatTime(r.at)} · {r.method === 'cash' ? 'наличные' : 'карта'} · принял {r.receivedBy ?? '—'}
+                  </div>
+                  {r.status === 'disputed' && <div className="appr-meta money-out">Не сходится: {r.note}</div>}
+                  <div className="appr-actions">
                     <ReviewBadge status={r.status} />
                     {canApprove && (
-                      <span className="row" style={{ gap: 6 }}>
+                      <span className="appr-buttons">
                         <Button
                           tone="ghost"
                           size="sm"
@@ -109,7 +105,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
                         </Button>
                       </span>
                     )}
-                  </span>
+                  </div>
                 </div>
               ))}
             </div>

@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
-import { Segmented } from '../shared/ui';
+import { Chips } from '../shared/ui';
 import BusinessTab from './settings/BusinessTab';
 import StationsTab from './settings/StationsTab';
 import RatesTab from './settings/RatesTab';
@@ -21,7 +21,7 @@ export default function SettingsPage() {
   const tab: Tab = tabs.find((t) => t.value === requested)?.value ?? tabs[0].value;
   return (
     <div className="stack">
-      {tabs.length > 1 && <Segmented block value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
+      {tabs.length > 1 && <Chips value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
       {tab === 'business' && <BusinessTab />}
       {tab === 'modules' && <ModulesTab />}
       {tab === 'stations' && <StationsTab />}

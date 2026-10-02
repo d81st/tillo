@@ -118,7 +118,8 @@ export function addDays(iso: string, days: number): string {
 export function formatPhone(p: string | null | undefined): string {
   const d = (p ?? '').replace(/\D/g, '');
   if (d.length === 12 && d.startsWith('998')) {
-    return `+998 ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8, 10)} ${d.slice(10, 12)}`;
+    // Неразрывные пробелы: номер не переносится на середине
+    return `+998\u00a0${d.slice(3, 5)}\u00a0${d.slice(5, 8)}\u00a0${d.slice(8, 10)}\u00a0${d.slice(10, 12)}`;
   }
   return p ?? '';
 }

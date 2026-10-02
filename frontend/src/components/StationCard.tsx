@@ -42,7 +42,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           <div className="grow">
             <div className="st-name">{station.name}</div>
             <div className="st-meta">
-              {station.zone ? `${station.zone} · ` : ''}{formatUZS(station.hourlyRate)}/час
+              {station.zone ? `${station.zone} · ` : ''}<span className="nowrap">{formatUZS(station.hourlyRate)}/час</span>
               {station.groupEnabled && station.groupRate ? ` · 3+ чел: ${formatUZS(station.groupRate)}` : ''}
             </div>
           </div>
@@ -71,7 +71,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
         <div className="grow">
           <div className="st-name">{station.name}</div>
           <div className="st-meta">
-            {formatUZS(a.hourlyRate)}/час
+            <span className="nowrap">{formatUZS(a.hourlyRate)}/час</span>
             {a.playersCount ? ` · ${a.playersCount} чел` : ''}
             {a.customerName ? ` · ${a.customerName}` : ''}
           </div>
