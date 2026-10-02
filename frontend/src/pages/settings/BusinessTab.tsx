@@ -4,15 +4,14 @@ import { useAuth } from '../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { useSummary } from '../../shared/summary';
-import { Button, Field, Skeleton, Switch, useAction, useToast } from '../../shared/ui';
+import { Field, Skeleton, Switch, useToast } from '../../shared/ui';
 import type { BusinessSettings } from '../../shared/types';
 
-/** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа и напоминания о смене. Автосохранение. */
+/** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа. Автосохранение. */
 export default function BusinessTab() {
   const { can } = useAuth();
   const toast = useToast();
   const { refresh } = useSummary();
-  const { run, pending } = useAction();
   const [s, setS] = useState<BusinessSettings | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [err, setErr] = useState<{ field?: string; message: string } | null>(null);
@@ -40,7 +39,6 @@ export default function BusinessTab() {
             openTime: s.openTime,
             closeTime: s.closeTime,
             allowNegativeStock: s.allowNegativeStock,
-            telegramChatId: s.telegramChatId,
           },
         });
         dirty.current = false;
@@ -92,17 +90,9 @@ export default function BusinessTab() {
         </Field>
       </div>
       <div className="muted" style={{ fontSize: 13 }}>
-        Часы работы нужны для напоминания «клуб закрылся, а смена не сдана» и ночных тарифов. Часовой пояс: {s.timezone ?? 'Asia/Tashkent'}.
+        Часы работы нужны для ночных тарифов. Часовой пояс: {s.timezone ?? 'Asia/Tashkent'}.
       </div>
       <Switch checked={s.allowNegativeStock} disabled={!editable} onChange={(v) => set({ allowNegativeStock: v })} label="Разрешить отрицательный остаток" description="Продавать товар, даже если на складе 0" />
-      <Field label="Telegram chat id для уведомлений" hint={s.telegramBotConfigured ? '«Время вышло», «смена не сдана», «товар закончился»' : 'Сначала задайте TELEGRAM_BOT_TOKEN на сервере'}>
-        <input type="text" value={s.telegramChatId} disabled={!editable} placeholder="-1001234567890" onChange={(e) => set({ telegramChatId: e.target.value.trim() })} />
-      </Field>
-      {editable && s.telegramBotConfigured && s.telegramChatId && (
-        <Button tone="secondary" icon="send" loading={pending} onClick={() => run(() => api('/api/settings/telegram/test', { method: 'POST' }), { success: 'Тестовое сообщение отправлено' })}>
-          Проверить уведомление
-        </Button>
-      )}
     </div>
   );
 }

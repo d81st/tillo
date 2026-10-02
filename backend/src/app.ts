@@ -33,7 +33,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
       contentSecurityPolicy: {
         useDefaults: true,
         directives: {
-          'script-src': ["'self'", 'https://telegram.org'],
+          'script-src': ["'self'"],
           'img-src': ["'self'", 'data:'],
           'connect-src': ["'self'"],
         },

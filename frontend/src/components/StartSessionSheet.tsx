@@ -49,9 +49,9 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
 
   useEffect(() => {
     api<Package[]>('/api/settings/packages?active=1')
-      .then((ps) => setPackages(ps.filter((p) => !p.stationType || p.stationType === station.type)))
+      .then((ps) => setPackages(ps.filter((p) => !p.zone || p.zone === station.zone)))
       .catch(() => setPackages([]));
-  }, [station.type]);
+  }, [station.zone]);
 
   const quoteKey = useDebounced(JSON.stringify({ mode, minutes, amount, packageId, rateKind, players }), 250);
   useEffect(() => {

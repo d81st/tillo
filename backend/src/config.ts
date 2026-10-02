@@ -20,7 +20,6 @@ export const config = {
   clubTimezone: process.env.CLUB_TIMEZONE ?? 'Asia/Tashkent',
   /** Накатывать миграции при старте сервера (удобно для бесплатного Render без preDeploy) */
   autoMigrate: (process.env.AUTO_MIGRATE ?? 'true') === 'true',
-  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN ?? '',
 };
 
 if (config.jwtSecret.length < 32) {

@@ -597,6 +597,7 @@ button.line:active { background: var(--surface-2); }
 .st-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .st-actions .btn { flex: 1 1 auto; min-width: max-content; }
 .st-free-note { font-size: 13px; color: var(--muted); }
+.st-long { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--debt); }
 .st-compact .st-timer { font-size: 22px; }
 
 /* Экран активной сессии */

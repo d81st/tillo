@@ -10,7 +10,6 @@ import { settle, settlementSchema } from '../../lib/settlement.js';
 import { getSettings } from '../../lib/settings.js';
 import { audit } from '../../lib/audit.js';
 import { todayInClubTz } from '../../lib/clock.js';
-import { notifyLowStock } from '../../lib/notifier.js';
 import { sessionBarSales } from '../sessions/service.js';
 
 export const salesRouter = Router();
@@ -85,7 +84,6 @@ salesRouter.post(
       );
       const saleId = sale.rows[0].id;
 
-      const lowStockIds: number[] = [];
       for (const l of lines) {
         await client.query(
           `INSERT INTO sale_items (sale_id, product_id, product_name, unit_price, qty, amount, unit_cost)
@@ -99,9 +97,6 @@ salesRouter.post(
              VALUES ($1, $2, 'sale', $3, $4, $5)`,
             [l.p.id, -l.qty, saleId, l.p.cost_price, user.id],
           );
-          const after = l.p.stock_qty - l.qty;
-          if (after <= l.p.low_stock_threshold && l.p.stock_qty > l.p.low_stock_threshold) lowStockIds.push(l.p.id);
-          else if (after <= 0 && l.p.stock_qty > 0) lowStockIds.push(l.p.id);
         }
       }
 
@@ -129,10 +124,9 @@ salesRouter.post(
           saleId,
         ]);
       }
-      return { id: saleId, total, createdAt: sale.rows[0].created_at, paymentMethod, debtAmount, lowStockIds };
+      return { id: saleId, total, createdAt: sale.rows[0].created_at, paymentMethod, debtAmount };
     });
 
-    if (out.lowStockIds.length) notifyLowStock(out.lowStockIds).catch(() => {});
     res.status(201).json({ id: out.id, total: out.total, createdAt: out.createdAt, paymentMethod: out.paymentMethod, debtAmount: out.debtAmount });
   }),
 );

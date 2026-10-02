@@ -1,4 +1,4 @@
-import type { ExpenseCategory, MethodLabel, Role, StationType } from './types';
+import type { ExpenseCategory, MethodLabel, Role } from './types';
 
 const nf = new Intl.NumberFormat('ru-RU');
 
@@ -20,22 +20,39 @@ export function formatNumber(n: number): string {
 }
 
 /** Минуты → «1 ч 20 мин» / «45 мин» */
+/**
+ * Минуты → «45 мин», «3 ч 20 мин», «2 д 4 ч», «1 нед 3 д».
+ * Показываем две старшие единицы: для долгих сессий минуты уже не важны.
+ */
 export function formatDuration(totalMinutes: number | null | undefined): string {
-  if (!totalMinutes) return '0 мин';
-  const h = Math.floor(totalMinutes / 60);
-  const m = totalMinutes % 60;
-  if (h === 0) return `${m} мин`;
-  if (m === 0) return `${h} ч`;
-  return `${h} ч ${m} мин`;
+  if (!totalMinutes || totalMinutes < 0) return '0 мин';
+  const m = Math.floor(totalMinutes);
+  const weeks = Math.floor(m / 10080);
+  const days = Math.floor((m % 10080) / 1440);
+  const hours = Math.floor((m % 1440) / 60);
+  const mins = m % 60;
+  const parts: Array<[number, string]> = [
+    [weeks, 'нед'],
+    [days, 'д'],
+    [hours, 'ч'],
+    [mins, 'мин'],
+  ];
+  const first = parts.findIndex(([v]) => v > 0);
+  return parts
+    .slice(first, first + 2)
+    .filter(([v]) => v > 0)
+    .map(([v, u]) => `${v} ${u}`)
+    .join(' ');
 }
 
-/** Секунды → ЧЧ:ММ:СС */
+/** Секунды → ЧЧ:ММ:СС; от суток — «2 д 03:15:20» */
 export function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(Math.abs(totalSeconds)));
-  const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+  const days = Math.floor(s / 86400);
+  const hh = String(Math.floor((s % 86400) / 3600)).padStart(2, '0');
   const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
-  return `${hh}:${mm}:${ss}`;
+  return `${days > 0 ? `${days} д ` : ''}${hh}:${mm}:${ss}`;
 }
 
 export function formatTime(iso: string | Date | null | undefined): string {
@@ -133,14 +150,10 @@ export function methodLabel(m: MethodLabel | string | null | undefined): string 
   return m ? (METHOD_LABELS[m] ?? m) : '—';
 }
 
-export const TYPE_LABELS: Record<StationType, string> = {
-  ps: 'PlayStation',
-  billiard: 'Бильярд',
-  vr: 'VR',
-  other: 'Другое',
-};
-
-export const TYPE_SHORT: Record<StationType, string> = { ps: 'PS', billiard: 'Бильярд', vr: 'VR', other: 'Другое' };
+/** Подпись зоны точки; у точки без зоны — «Без зоны» */
+export function zoneLabel(zone: string | null | undefined): string {
+  return zone?.trim() || 'Без зоны';
+}
 
 export const ROLE_LABELS: Record<Role, string> = {
   owner: 'Владелец',

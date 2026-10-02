@@ -201,7 +201,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
     outstanding,
     debtsIssued,
     writeoffs,
-    byType,
+    byZone,
     byStation,
     expByCat,
     byHourSessions,
@@ -228,17 +228,17 @@ export async function buildReport(db: Db, f: ReportFilter) {
       [f.from, f.to],
     ),
     db.query(
-      `SELECT st.type, COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
+      `SELECT st.zone, COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
               COALESCE(SUM(se.amount_final), 0)::bigint AS revenue
        FROM sessions se JOIN stations st ON st.id = se.station_id
-       WHERE ${w.sessions} GROUP BY st.type ORDER BY revenue DESC`,
+       WHERE ${w.sessions} GROUP BY st.zone ORDER BY revenue DESC`,
       p2,
     ),
     db.query(
-      `SELECT st.id, st.name, st.type, COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
+      `SELECT st.id, st.name, st.zone, COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
               COALESCE(SUM(se.amount_final), 0)::bigint AS revenue
        FROM sessions se JOIN stations st ON st.id = se.station_id
-       WHERE ${w.sessions} GROUP BY st.id, st.name, st.type ORDER BY revenue DESC`,
+       WHERE ${w.sessions} GROUP BY st.id, st.name, st.zone ORDER BY revenue DESC`,
       p2,
     ),
     db.query(
@@ -411,7 +411,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
       outstandingCustomers: outstanding.customers,
     },
     directions: {
-      byType: byType.rows.map((r) => ({ type: r.type, sessionsCount: r.n, totalMinutes: r.minutes, revenue: num(r.revenue) })),
+      byZone: byZone.rows.map((r) => ({ zone: r.zone as string, sessionsCount: r.n, totalMinutes: r.minutes, revenue: num(r.revenue) })),
       timeRevenue: core.timeRevenue,
       barRevenue: core.barRevenue,
       barSalesCount: core.barSalesCount,
@@ -426,7 +426,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
     byStation: byStation.rows.map((r) => ({
       stationId: r.id,
       name: r.name,
-      type: r.type,
+      zone: r.zone,
       sessionsCount: r.n,
       totalMinutes: r.minutes,
       revenue: num(r.revenue),
@@ -442,7 +442,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
 }
 
 /** Детализация строки отчёта: операции, из которых состоит сумма */
-export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts: { method?: string; source?: string; category?: string; type?: string }) {
+export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts: { method?: string; source?: string; category?: string; zone?: string }) {
   const w = where(f);
   const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
   const params = [...p2];
@@ -526,7 +526,7 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
     }
     case 'sessions': {
       const conds = [w.sessions];
-      if (opts.type) conds.push(`st.type = ${add(opts.type)}`);
+      if (opts.zone !== undefined) conds.push(`st.zone = ${add(opts.zone)}`);
       const { rows } = await db.query(
         `SELECT se.id, se.ended_at, se.amount_final, se.minutes, se.discount_amount, se.discount_reason, st.name AS station_name,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name

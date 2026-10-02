@@ -7,7 +7,6 @@ import { query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired, loadAuthUser, signToken, type AuthUser } from '../../middleware/auth.js';
 import { config } from '../../config.js';
-import { verifyTelegramInitData } from '../../lib/telegramAuth.js';
 
 export const authRouter = Router();
 
@@ -119,28 +118,6 @@ authRouter.post(
     await completeLogin(res, user.id);
   }),
 );
-
-// Вход через Telegram Web App (дополнительный способ; логин/пароль остаётся)
-authRouter.post(
-  '/telegram',
-  loginLimiter,
-  asyncHandler(async (req, res) => {
-    const { initData } = parseBody(z.object({ initData: z.string().min(1) }), req.body);
-    const tgId = verifyTelegramInitData(initData, config.telegramBotToken);
-    if (!tgId) throw new HttpError(401, 'Не удалось подтвердить вход через Telegram', 'BAD_TELEGRAM');
-    const { rows } = await query<{ id: number; is_active: boolean }>(
-      'SELECT id, is_active FROM users WHERE telegram_id = $1',
-      [tgId],
-    );
-    if (!rows[0]) throw new HttpError(401, `Telegram ID ${tgId} не привязан к сотруднику`, 'TELEGRAM_UNKNOWN');
-    if (!rows[0].is_active) throw new HttpError(403, 'Аккаунт заблокирован', 'BLOCKED');
-    await completeLogin(res, rows[0].id);
-  }),
-);
-
-authRouter.get('/config', (_req, res) => {
-  res.json({ telegramLogin: !!config.telegramBotToken });
-});
 
 // Обновление access-токена по refresh-cookie (с ротацией)
 authRouter.post(

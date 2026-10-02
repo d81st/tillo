@@ -2,16 +2,17 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
-import { formatUZS, TYPE_LABELS } from '../../shared/format';
-import { Icon, stationIcon } from '../../shared/icons';
+import { formatUZS } from '../../shared/format';
+import { Icon, STATION_ICONS, stationIcon } from '../../shared/icons';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
-import type { Station, StationType } from '../../shared/types';
+import type { Station, StationIcon } from '../../shared/types';
 
-function StationSheet({ st, onClose, onDone }: { st: Station | null; onClose: () => void; onDone: () => void }) {
+function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const form = useFormError();
   const [name, setName] = useState(st?.name ?? '');
-  const [type, setType] = useState<StationType>(st?.type ?? 'ps');
+  const [zone, setZone] = useState(st?.zone ?? '');
+  const [icon, setIcon] = useState<StationIcon>(st ? stationIcon(st.icon) as StationIcon : 'station');
   const [rate, setRate] = useState<number | null>(st?.hourlyRate ?? 15000);
   const [groupEnabled, setGroupEnabled] = useState(st?.groupEnabled ?? false);
   const [groupRate, setGroupRate] = useState<number | null>(st?.groupRate ?? 18000);
@@ -21,7 +22,7 @@ function StationSheet({ st, onClose, onDone }: { st: Station | null; onClose: ()
 
   async function submit() {
     form.clear();
-    const body = { name: name.trim(), type, hourlyRate: rate ?? 0, groupEnabled, groupRate: groupEnabled ? groupRate : null, sortOrder: Number(sortOrder) || 0, isActive: active, icon: st?.icon ?? '' };
+    const body = { name: name.trim(), zone: zone.trim(), hourlyRate: rate ?? 0, groupEnabled, groupRate: groupEnabled ? groupRate : null, sortOrder: Number(sortOrder) || 0, isActive: active, icon };
     const r = await run(() => api(st ? `/api/stations/${st.id}` : '/api/stations', { method: st ? 'PUT' : 'POST', body }), {
       success: st ? 'Точка сохранена' : 'Точка добавлена',
       onError: form.handle,
@@ -34,8 +35,21 @@ function StationSheet({ st, onClose, onDone }: { st: Station | null; onClose: ()
       <Field label="Название *" error={form.of('name')}>
         <input type="text" value={name} maxLength={40} placeholder="PS 5 / Стол 3" onChange={(e) => setName(e.target.value)} />
       </Field>
-      <Field label="Тип">
-        <Segmented block value={type} onChange={setType} options={(Object.keys(TYPE_LABELS) as StationType[]).map((t) => ({ value: t, label: TYPE_LABELS[t] }))} />
+      <Field label="Зона" hint="Необязательно. Точки одной зоны группируются на экране «Столы», например «VIP» или «Зал 1»" error={form.of('zone')}>
+        <input type="text" value={zone} maxLength={30} list="station-zones" placeholder="Без зоны" onChange={(e) => setZone(e.target.value)} />
+      </Field>
+      <datalist id="station-zones">
+        {zones.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+      <Field label="Значок">
+        <Segmented
+          block
+          value={icon}
+          onChange={setIcon}
+          options={STATION_ICONS.map((i) => ({ value: i, label: <Icon name={i} size={20} /> }))}
+        />
       </Field>
       <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}>
         <MoneyInput value={rate} onChange={setRate} />
@@ -67,6 +81,7 @@ export default function StationsTab() {
   const { run } = useAction();
   const data = usePolling(() => api<Station[]>('/api/stations'), 0);
   const [edit, setEdit] = useState<Station | 'new' | null>(null);
+  const zones = [...new Set((data.data ?? []).map((x) => x.zone).filter(Boolean))];
   const manage = can('stations.manage');
   return (
     <div className="stack">
@@ -83,11 +98,11 @@ export default function StationsTab() {
         <div className="list">
           {(data.data ?? []).map((s) => (
             <div className="item" key={s.id} style={{ opacity: s.isActive ? 1 : 0.6 }}>
-              <div className="st-icon"><Icon name={stationIcon(s.type)} size={24} /></div>
+              <div className="st-icon"><Icon name={stationIcon(s.icon)} size={24} /></div>
               <div className="item-main">
                 <div className="item-title">{s.name}</div>
                 <div className="item-sub">
-                  {TYPE_LABELS[s.type]} · {formatUZS(s.hourlyRate)}/час{s.groupEnabled && s.groupRate ? ` · 3+: ${formatUZS(s.groupRate)}` : ''}
+                  {s.zone ? `${s.zone} · ` : ''}{formatUZS(s.hourlyRate)}/час{s.groupEnabled && s.groupRate ? ` · 3+: ${formatUZS(s.groupRate)}` : ''}
                 </div>
                 <div className="row" style={{ gap: 6, marginTop: 4 }}>
                   {s.activeSession ? <Badge tone="success">занята</Badge> : null}
@@ -118,7 +133,7 @@ export default function StationsTab() {
           ))}
         </div>
       )}
-      {edit && <StationSheet st={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
+      {edit && <StationSheet st={edit === 'new' ? null : edit} zones={zones} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
     </div>
   );
 }

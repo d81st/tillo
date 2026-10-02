@@ -14,21 +14,22 @@ async function main() {
     ['admin', passwordHash, 'Владелец'],
   );
 
-  const stations: Array<[string, string, number, number]> = [
-    ['PS 1', 'ps', 15000, 1],
-    ['PS 2', 'ps', 15000, 2],
-    ['PS 3', 'ps', 15000, 3],
-    ['PS 4', 'ps', 15000, 4],
-    ['Бильярд 1', 'billiard', 40000, 5],
-    ['Бильярд 2', 'billiard', 40000, 6],
+  const stations: Array<[string, string, string, number, number]> = [
+    ['PS 1', 'PlayStation', 'gamepad', 15000, 1],
+    ['PS 2', 'PlayStation', 'gamepad', 15000, 2],
+    ['PS 3', 'PlayStation', 'gamepad', 15000, 3],
+    ['PS 4', 'PlayStation', 'gamepad', 15000, 4],
+    ['Бильярд 1', 'Бильярд', 'billiard', 40000, 5],
+    ['Бильярд 2', 'Бильярд', 'billiard', 40000, 6],
   ];
 
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM stations');
   if (rows[0].n === 0) {
-    for (const [name, type, rate, order] of stations) {
-      await pool.query(`INSERT INTO stations (name, type, hourly_rate, sort_order) VALUES ($1, $2, $3, $4)`, [
+    for (const [name, zone, icon, rate, order] of stations) {
+      await pool.query(`INSERT INTO stations (name, zone, icon, hourly_rate, sort_order) VALUES ($1, $2, $3, $4, $5)`, [
         name,
-        type,
+        zone,
+        icon,
         rate,
         order,
       ]);

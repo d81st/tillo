@@ -2,7 +2,6 @@ import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
 import { createApp } from './app.js';
-import { startNotifier, stopNotifier } from './lib/notifier.js';
 
 async function main() {
   if (config.autoMigrate) {
@@ -18,7 +17,6 @@ async function main() {
   const server = app.listen(config.port, () => {
     console.log(`Backend listening on http://localhost:${config.port}`);
   });
-  startNotifier();
 
   // Корректная остановка: дожидаемся текущих запросов и закрываем пул соединений
   let stopping = false;
@@ -26,7 +24,6 @@ async function main() {
     if (stopping) return;
     stopping = true;
     console.log(`${signal} received, shutting down…`);
-    stopNotifier();
     server.close(() => {
       pool.end().finally(() => process.exit(0));
     });

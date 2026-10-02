@@ -29,7 +29,6 @@ function view(r: Record<string, unknown>, openShiftBy: number | null) {
     fullName: r.full_name,
     role,
     isActive: r.is_active,
-    telegramId: r.telegram_id === null ? null : String(r.telegram_id),
     permissions: effectivePermissions(role, overrides),
     customized: role !== 'owner' && Object.keys(overrides).length > 0,
     discountLimitPct: role === 'owner' ? 100 : r.discount_limit_pct,
@@ -45,7 +44,7 @@ usersRouter.get(
   asyncHandler(async (_req, res) => {
     const [users, shift] = await Promise.all([
       query(
-        `SELECT id, username, full_name, role, is_active, telegram_id, permissions, discount_limit_pct,
+        `SELECT id, username, full_name, role, is_active, permissions, discount_limit_pct,
                 writeoff_limit, last_seen_at, created_at
          FROM users ORDER BY is_active DESC, CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, full_name, username`,
       ),
@@ -59,20 +58,12 @@ usersRouter.get(
   }),
 );
 
-const telegramIdSchema = z
-  .string()
-  .trim()
-  .regex(/^\d{5,15}$/, 'Telegram ID — только цифры')
-  .optional()
-  .or(z.literal(''));
-
 const baseSchema = z.object({
   fullName: z.string().trim().min(1, 'Укажите имя — иначе в отчётах будет анонимный ID').max(100),
   role: z.enum(ROLES),
   permissions: z.array(z.enum(PERMISSIONS)).optional(),
   discountLimitPct: z.number().int().min(0).max(100).optional().default(0),
   writeoffLimit: z.number().int().min(0).optional().default(0),
-  telegramId: telegramIdSchema,
 });
 
 const createSchema = baseSchema.extend({
@@ -92,11 +83,6 @@ function assertCanAssignRole(actor: AuthUser, role: Role) {
   }
 }
 
-async function assertTelegramFree(telegramId: string, exceptId: number | null) {
-  const dup = await query('SELECT id FROM users WHERE telegram_id = $1 AND ($2::int IS NULL OR id <> $2)', [telegramId, exceptId]);
-  if (dup.rowCount) throw new HttpError(409, 'Этот Telegram ID уже у другого сотрудника', 'DUPLICATE', 'telegramId');
-}
-
 usersRouter.post(
   '/',
   asyncHandler(async (req, res) => {
@@ -105,14 +91,13 @@ usersRouter.post(
     assertCanAssignRole(actor, b.role);
     const exists = await query('SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)', [b.username]);
     if (exists.rowCount) throw new HttpError(409, 'Такой логин уже занят', 'DUPLICATE', 'username');
-    if (b.telegramId) await assertTelegramFree(b.telegramId, null);
 
     const overrides = b.role === 'owner' ? {} : normalizeOverrides(b.role, (b.permissions ?? ROLE_PRESETS[b.role]) as Permission[]);
     const hash = await bcrypt.hash(b.password, 10);
     const { rows } = await query<{ id: number }>(
-      `INSERT INTO users (username, password_hash, full_name, role, permissions, discount_limit_pct, writeoff_limit, telegram_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [b.username, hash, b.fullName, b.role, JSON.stringify(overrides), b.discountLimitPct, b.writeoffLimit, b.telegramId || null],
+      `INSERT INTO users (username, password_hash, full_name, role, permissions, discount_limit_pct, writeoff_limit)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [b.username, hash, b.fullName, b.role, JSON.stringify(overrides), b.discountLimitPct, b.writeoffLimit],
     );
     await audit(pool, actor.id, 'staff.create', 'user', rows[0].id, null, {
       username: b.username,
@@ -131,7 +116,7 @@ usersRouter.put(
     const actor = req.user!;
     await withTx(async (client) => {
       const cur = await client.query(
-        `SELECT id, role, full_name, permissions, discount_limit_pct, writeoff_limit, telegram_id, is_active
+        `SELECT id, role, full_name, permissions, discount_limit_pct, writeoff_limit, is_active
          FROM users WHERE id = $1 FOR UPDATE`,
         [id],
       );
@@ -152,17 +137,10 @@ usersRouter.put(
       if (id === actor.id && !newPerms.includes('staff.manage')) {
         throw new HttpError(400, 'Нельзя снять с себя право «Сотрудники»', 'SELF_LOCKOUT', 'permissions');
       }
-      // Telegram ID неизменяем: задать можно, только если он пуст (сменить — через «Сбросить»)
-      let telegramId = u.telegram_id === null ? null : String(u.telegram_id);
-      if (b.telegramId && b.telegramId !== telegramId) {
-        if (telegramId !== null) throw new HttpError(400, 'Telegram ID нельзя изменить — сбросьте и пригласите заново', 'IMMUTABLE', 'telegramId');
-        await assertTelegramFree(b.telegramId, id);
-        telegramId = b.telegramId;
-      }
       await client.query(
-        `UPDATE users SET full_name = $1, role = $2, permissions = $3, discount_limit_pct = $4, writeoff_limit = $5, telegram_id = $6
-         WHERE id = $7`,
-        [b.fullName, b.role, JSON.stringify(overrides), b.discountLimitPct, b.writeoffLimit, telegramId, id],
+        `UPDATE users SET full_name = $1, role = $2, permissions = $3, discount_limit_pct = $4, writeoff_limit = $5
+         WHERE id = $6`,
+        [b.fullName, b.role, JSON.stringify(overrides), b.discountLimitPct, b.writeoffLimit, id],
       );
       const oldPerms = effectivePermissions(u.role, u.permissions);
       if (
@@ -227,16 +205,3 @@ usersRouter.post(
   }),
 );
 
-// Сброс Telegram ID — для переприглашения
-usersRouter.post(
-  '/:id(\\d+)/telegram/reset',
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const cur = await query('SELECT telegram_id, role FROM users WHERE id = $1', [id]);
-    if (!cur.rows[0]) throw new HttpError(404, 'Пользователь не найден');
-    if (cur.rows[0].role === 'owner' && req.user!.role !== 'owner') throw new HttpError(403, 'Недостаточно прав', 'FORBIDDEN');
-    await query('UPDATE users SET telegram_id = NULL WHERE id = $1', [id]);
-    await audit(pool, req.user!.id, 'staff.telegram_reset', 'user', id, { telegramId: cur.rows[0].telegram_id }, null);
-    res.json({ ok: true });
-  }),
-);

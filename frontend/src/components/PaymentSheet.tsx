@@ -61,8 +61,12 @@ export default function PaymentSheet({
   const [showOverride, setShowOverride] = useState(false);
   const [refundMethod, setRefundMethod] = useState<'cash' | 'card'>('cash');
   const [note, setNote] = useState('');
+  const [emergencyReason, setEmergencyReason] = useState('');
 
   const isManager = user?.role === 'owner' || user?.role === 'admin';
+  // Владелец закрывает сессию только как аварийную остановку — с обязательной причиной
+  const emergency = user?.role === 'owner';
+  const title = `${emergency ? 'Аварийная остановка' : 'Оплата'} — ${stationName}`;
 
   useEffect(() => {
     api<Preview>(`/api/sessions/${sessionId}/preview`)
@@ -101,14 +105,14 @@ export default function PaymentSheet({
 
   if (loadErr) {
     return (
-      <Sheet title={`Оплата — ${stationName}`} onClose={onClose}>
+      <Sheet title={title} onClose={onClose}>
         <ErrorState message={loadErr} />
       </Sheet>
     );
   }
   if (!p || !calc) {
     return (
-      <Sheet title={`Оплата — ${stationName}`} onClose={onClose}>
+      <Sheet title={title} onClose={onClose}>
         <Skeleton lines={6} />
       </Sheet>
     );
@@ -139,6 +143,7 @@ export default function PaymentSheet({
           : undefined,
       refundMethod,
       note: note.trim(),
+      emergencyReason: emergency ? emergencyReason.trim() : undefined,
     };
     const r = await run(() => api<{ totalAmount: number }>(`/api/sessions/${sessionId}/close`, { method: 'POST', body }), {
       success: `${stationName}: сессия закрыта`,
@@ -153,13 +158,18 @@ export default function PaymentSheet({
 
   return (
     <Sheet
-      title={`Оплата — ${stationName}`}
+      title={title}
       onClose={onClose}
       locked={pending}
       footer={
-        <SheetActions onCancel={onClose} primaryText={primaryText} tone="danger" onPrimary={submit} loading={pending} disabled={!!discountErr || !!payErr} />
+        <SheetActions onCancel={onClose} primaryText={primaryText} tone="danger" onPrimary={submit} loading={pending} disabled={!!discountErr || !!payErr || (emergency && emergencyReason.trim().length < 3)} />
       }
     >
+      {emergency && (
+        <Field label="Причина остановки *" hint="Попадёт в аудит и в заметку сессии. Время до остановки оплачивается как обычно." error={form.of('emergencyReason')}>
+          <input type="text" value={emergencyReason} maxLength={300} placeholder="Драка, поломка, закрытие клуба…" onChange={(e) => setEmergencyReason(e.target.value)} />
+        </Field>
+      )}
       <div className="lines">
         <div className="line">
           <span className="line-label">

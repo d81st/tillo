@@ -1,11 +1,13 @@
 import { useEffect } from 'react';
 import { useAuth } from '../shared/auth';
 import { liveSession } from '../shared/billing';
-import { formatClock, formatDuration, formatUZS, TYPE_LABELS } from '../shared/format';
+import { formatClock, formatDuration, formatUZS } from '../shared/format';
 import { Icon, stationIcon } from '../shared/icons';
 import { signalTimeUp } from '../shared/summary';
 import { Badge, Button, useToast } from '../shared/ui';
 import type { Station } from '../shared/types';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface Props {
   station: Station;
@@ -20,7 +22,7 @@ interface Props {
 
 /** Карточка точки на рабочем экране: только сессия (старт / открыть / закрыть). Управление точками — в настройках. */
 export default function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend, onBar }: Props) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const toast = useToast();
   const a = station.activeSession;
   const live = a ? liveSession(a, now) : null;
@@ -35,12 +37,12 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
       <div className={`st-card ${compact ? 'st-compact' : ''}`}>
         <div className="st-head">
           <div className="st-icon">
-            <Icon name={stationIcon(station.type)} size={24} />
+            <Icon name={stationIcon(station.icon)} size={24} />
           </div>
           <div className="grow">
             <div className="st-name">{station.name}</div>
             <div className="st-meta">
-              {TYPE_LABELS[station.type]} · {formatUZS(station.hourlyRate)}/час
+              {station.zone ? `${station.zone} · ` : ''}{formatUZS(station.hourlyRate)}/час
               {station.groupEnabled && station.groupRate ? ` · 3+ чел: ${formatUZS(station.groupRate)}` : ''}
             </div>
           </div>
@@ -64,7 +66,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
     <div className={`st-card ${state} ${compact ? 'st-compact' : ''}`}>
       <div className="st-head">
         <div className="st-icon">
-          <Icon name={stationIcon(station.type)} size={24} />
+          <Icon name={stationIcon(station.icon)} size={24} />
         </div>
         <div className="grow">
           <div className="st-name">{station.name}</div>
@@ -103,6 +105,12 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
         </div>
       </div>
 
+      {now - new Date(a.startedAt).getTime() > DAY_MS && (
+        <div className="st-long">
+          <Icon name="alert" size={16} /> Занята больше суток — проверьте, не забыли ли закрыть
+        </div>
+      )}
+
       <div className="st-actions">
         {limited && can('session.start') && (
           <Button tone="secondary" size="sm" onClick={() => onExtend(station)}>
@@ -115,8 +123,8 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           </Button>
         )}
         {can('session.close') && (
-          <Button tone="danger" size="sm" icon="stop" onClick={() => onClose(station)}>
-            Закрыть
+          <Button tone="danger" size="sm" icon={user?.role === 'owner' ? 'alert' : 'stop'} onClick={() => onClose(station)}>
+            {user?.role === 'owner' ? 'Аварийно' : 'Закрыть'}
           </Button>
         )}
       </div>
