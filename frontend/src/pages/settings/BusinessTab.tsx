@@ -17,6 +17,8 @@ export default function BusinessTab() {
   const [err, setErr] = useState<{ field?: string; message: string } | null>(null);
   const dirty = useRef(false);
   const [reasonsText, setReasonsText] = useState('');
+  // Срок набирается как текст: поле можно очистить и ввести любое число (на телефоне цифры стирают по одной)
+  const [termText, setTermText] = useState('');
   const editable = can('settings.manage');
   const { hasModule } = useAuth();
 
@@ -25,6 +27,7 @@ export default function BusinessTab() {
       .then((d) => {
         setS({ ...d, phone: d.phone ? maskPhone(d.phone) : '' });
         setReasonsText(d.debtReasons.join(', '));
+        setTermText(String(d.debtTermDays));
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : 'Ошибка'));
   }, [toast]);
@@ -115,7 +118,21 @@ export default function BusinessTab() {
         </Field>
       </div>
       <Field label="Срок возврата по умолчанию, дней" error={fieldErr('debtTermDays')}>
-        <input type="number" inputMode="numeric" min={1} max={365} value={s.debtTermDays} disabled={!editable} onChange={(e) => set({ debtTermDays: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} />
+        <input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={365}
+          value={termText}
+          disabled={!editable}
+          onChange={(e) => {
+            setTermText(e.target.value);
+            const n = Number(e.target.value);
+            // Сохраняем только настоящее значение 1–365; пока поле пустое — ждём ввода
+            if (Number.isInteger(n) && n >= 1 && n <= 365) set({ debtTermDays: n });
+          }}
+          onBlur={() => setTermText(String(s.debtTermDays))}
+        />
       </Field>
       <Field label="Быстрые причины долга" hint="Через запятую — кнопки в окне «Записать долг»" error={fieldErr('debtReasons')}>
         <input
