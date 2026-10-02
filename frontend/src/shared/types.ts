@@ -180,7 +180,6 @@ export interface SaleRow {
 }
 
 export interface Summary {
-  serverNow: string;
   club: { name: string; openTime: string; closeTime: string };
   stations: { total: number; busy: number; timeUp: number; paused: number };
   timeUpSessions: Array<{ sessionId: number; stationId: number; stationName: string }>;

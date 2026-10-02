@@ -24,7 +24,7 @@ const TIME_CHIPS = [30, 60, 120, 180];
 const AMOUNT_CHIPS = [10000, 15000, 20000, 30000, 50000];
 
 export default function StartSessionSheet({ station, onClose, onDone }: { station: Station; onClose: () => void; onDone: () => void }) {
-  const { can } = useAuth();
+  const { can, hasModule } = useAuth();
   const { summary } = useSummary();
   const navigate = useNavigate();
   const { run, pending } = useAction();
@@ -45,7 +45,8 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteErr, setQuoteErr] = useState('');
 
-  const shiftOpen = !!summary?.shift;
+  // Без модуля смен время запускается без смены (как и на сервере)
+  const shiftOpen = !hasModule('shifts') || !!summary?.shift;
 
   useEffect(() => {
     api<Package[]>('/api/settings/packages?active=1')

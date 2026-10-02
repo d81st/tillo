@@ -2,6 +2,8 @@
  * API-клиент: access-токен + автообновление по refresh-cookie,
  * единая обработка 401 (на логин), 409 (конфликт → событие для перезагрузки данных), офлайн.
  */
+import { setServerNow } from './clock';
+
 const TOKEN_KEY = 'gameclub_token';
 
 let accessToken: string | null = null;
@@ -15,8 +17,23 @@ export function getToken(): string | null {
   return accessToken;
 }
 
+/**
+ * Последний ответ на каждый GET: ETag + тело. Повторный запрос идёт с If-None-Match,
+ * и если данные не изменились, сервер отвечает 304 без тела — берём тело отсюда.
+ * Только в памяти вкладки; при выходе очищается.
+ */
+const MAX_ETAG_ENTRIES = 100;
+const etagCache = new Map<string, { etag: string; body: string }>();
+
+function rememberEtag(path: string, etag: string, body: string) {
+  etagCache.delete(path);
+  etagCache.set(path, { etag, body });
+  if (etagCache.size > MAX_ETAG_ENTRIES) etagCache.delete(etagCache.keys().next().value!);
+}
+
 export function setToken(token: string | null) {
   accessToken = token;
+  if (!token) etagCache.clear();
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
@@ -73,12 +90,20 @@ async function doFetch(path: string, method: string, body: unknown): Promise<Res
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  return fetch(path, {
+  const cached = method === 'GET' ? etagCache.get(path) : undefined;
+  if (cached) {
+    headers['If-None-Match'] = cached.etag;
+    // Иначе браузер сам добавит Cache-Control: no-cache, и сервер всегда ответит полностью
+    headers['Cache-Control'] = 'max-age=0';
+  }
+  const res = await fetch(path, {
     method,
     headers,
     credentials: 'same-origin',
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  setServerNow(res.headers.get('X-Server-Now'));
+  return res;
 }
 
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -103,7 +128,22 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     }
   }
 
-  const data = await res.json().catch(() => ({}));
+  // Данные не изменились — тело из прошлого ответа (разбираем заново: у каждого вызова свой объект)
+  const cached = method === 'GET' ? etagCache.get(path) : undefined;
+  if (res.status === 304 && cached) return JSON.parse(cached.body) as T;
+
+  const text = await res.text().catch(() => '');
+  let data: unknown = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = {};
+  }
+  if (method === 'GET') {
+    const etag = res.headers.get('ETag');
+    if (res.ok && etag && text) rememberEtag(path, etag, text);
+    else etagCache.delete(path);
+  }
   if (!res.ok) {
     const d = data as { error?: string; code?: string; field?: string };
     if (res.status === 409) apiEvents.dispatchEvent(new CustomEvent('conflict', { detail: d.code }));

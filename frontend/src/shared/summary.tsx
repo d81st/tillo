@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { api } from './api';
-import { setServerNow, usePolling } from './hooks';
+import { useAuth } from './auth';
+import { usePolling } from './hooks';
 import type { Summary } from './types';
 
 interface SummaryState {
@@ -11,13 +12,14 @@ interface SummaryState {
 
 const SummaryContext = createContext<SummaryState | null>(null);
 
-/** Сводка клуба для шапки и бейджей: опрос раз в 10 секунд (пауза на скрытой вкладке) */
+/**
+ * Сводка клуба для шапки и бейджей. С точками — раз в 10 секунд: «время вышло» должно
+ * прозвучать сразу. Без точек срочного нет — раз в 30 секунд. После своих действий
+ * сводка обновляется сразу, на скрытой вкладке опрос на паузе.
+ */
 export function SummaryProvider({ children }: { children: ReactNode }) {
-  const polled = usePolling(async () => {
-    const s = await api<Summary>('/api/summary');
-    setServerNow(s.serverNow);
-    return s;
-  }, 10000);
+  const { hasModule } = useAuth();
+  const polled = usePolling(() => api<Summary>('/api/summary'), hasModule('stations') ? 10000 : 30000);
   return (
     <SummaryContext.Provider value={{ summary: polled.data, refresh: polled.refresh, updatedAt: polled.updatedAt }}>
       {children}
