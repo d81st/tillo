@@ -96,6 +96,8 @@ export function Icon({
   );
 }
 
-export function stationIcon(type: string): IconName {
-  return type === 'billiard' ? 'billiard' : type === 'vr' ? 'vr' : type === 'ps' ? 'gamepad' : 'station';
+export const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
+
+export function stationIcon(icon: string | null | undefined): IconName {
+  return (STATION_ICONS as readonly string[]).includes(icon ?? '') ? (icon as IconName) : 'station';
 }

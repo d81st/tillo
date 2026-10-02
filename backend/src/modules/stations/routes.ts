@@ -10,18 +10,19 @@ import { SESSION_COLS, activeSessionView, type SessionRowDb } from '../sessions/
 export const stationsRouter = Router();
 stationsRouter.use(authRequired);
 
-export const STATION_TYPES = ['ps', 'billiard', 'vr', 'other'] as const;
+/** Значки, из которых владелец выбирает вид точки; категорий у точек нет */
+export const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
 
 const stationSchema = z
   .object({
     name: z.string().trim().min(1, 'Укажите название').max(40, 'Название — до 40 символов'),
-    type: z.enum(STATION_TYPES),
+    zone: z.string().trim().max(30, 'Зона — до 30 символов').optional().default(''),
     hourlyRate: z.number().int().min(0, 'Тариф не может быть отрицательным'),
     groupEnabled: z.boolean().optional().default(false),
     groupRate: z.number().int().min(0).nullable().optional().default(null),
     isActive: z.boolean().optional().default(true),
     sortOrder: z.number().int().optional().default(0),
-    icon: z.string().max(20).optional().default(''),
+    icon: z.enum(STATION_ICONS).optional().default('station'),
   })
   .refine((s) => !s.groupEnabled || (s.groupRate !== null && s.groupRate > 0), {
     message: 'Для группового тарифа укажите цену при 3+ человек',
@@ -31,7 +32,7 @@ const stationSchema = z
 /** Точки с живым состоянием: активная сессия, бар, предоплата, простой */
 export async function listStations() {
   const { rows } = await query(
-    `SELECT s.id, s.name, s.type, s.hourly_rate AS st_hourly_rate, s.group_enabled, s.group_rate,
+    `SELECT s.id, s.name, s.zone, s.hourly_rate AS st_hourly_rate, s.group_enabled, s.group_rate,
             s.is_active, s.sort_order, s.icon,
             ${SESSION_COLS.replace(/se\./g, 'a.').replace('a.id,', 'a.id AS sid,')},
             COALESCE(NULLIF(u.full_name, ''), u.username) AS opened_by_name,
@@ -64,20 +65,20 @@ export async function listStations() {
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
-    type: r.type,
+    zone: r.zone,
     hourlyRate: r.st_hourly_rate,
     groupEnabled: r.group_enabled,
     groupRate: r.group_rate,
     isActive: r.is_active,
     sortOrder: r.sort_order,
-    icon: r.icon,
+    icon: r.icon || 'station',
     idleSince: r.started_at ? null : r.last_end,
     activeSession: r.started_at
       ? activeSessionView(
           { ...(r as SessionRowDb), id: r.sid, station_id: r.id },
           {
             station_name: r.name,
-            station_type: r.type,
+            station_zone: r.zone,
             opened_by_name: r.opened_by_name,
             package_name: r.package_name,
             customer_display: r.customer_display,
@@ -105,9 +106,9 @@ stationsRouter.post(
   asyncHandler(async (req, res) => {
     const d = parseBody(stationSchema, req.body);
     const { rows } = await query(
-      `INSERT INTO stations (name, type, hourly_rate, group_enabled, group_rate, is_active, sort_order, icon)
+      `INSERT INTO stations (name, zone, hourly_rate, group_enabled, group_rate, is_active, sort_order, icon)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [d.name, d.type, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon],
+      [d.name, d.zone, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon],
     );
     await audit(pool, req.user!.id, 'station.create', 'station', rows[0].id, null, d);
     res.status(201).json({ id: rows[0].id });
@@ -120,13 +121,13 @@ stationsRouter.put(
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
     const d = parseBody(stationSchema, req.body);
-    const old = await query('SELECT name, type, hourly_rate, group_rate, is_active FROM stations WHERE id = $1', [id]);
+    const old = await query('SELECT name, zone, hourly_rate, group_rate, is_active FROM stations WHERE id = $1', [id]);
     if (!old.rows[0]) throw new HttpError(404, 'Точка не найдена');
     await query(
-      `UPDATE stations SET name = $1, type = $2, hourly_rate = $3, group_enabled = $4,
+      `UPDATE stations SET name = $1, zone = $2, hourly_rate = $3, group_enabled = $4,
               group_rate = $5, is_active = $6, sort_order = $7, icon = $8
        WHERE id = $9`,
-      [d.name, d.type, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon, id],
+      [d.name, d.zone, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon, id],
     );
     const o = old.rows[0];
     if (o.hourly_rate !== d.hourlyRate || o.group_rate !== (d.groupEnabled ? d.groupRate : null)) {

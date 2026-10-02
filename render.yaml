@@ -26,5 +26,3 @@ services:
         value: "true"
       - key: CORS_ORIGIN
         sync: false # адрес сервиса, например https://gameclub.onrender.com
-      - key: TELEGRAM_BOT_TOKEN
-        sync: false # необязательно: уведомления и вход через Telegram

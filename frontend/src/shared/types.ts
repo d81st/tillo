@@ -1,4 +1,5 @@
-export type StationType = 'ps' | 'billiard' | 'vr' | 'other';
+/** Значок точки — выбирает владелец; категорий у точек нет */
+export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
 export type PayMethod = 'cash' | 'card';
 export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed';
 export type Role = 'owner' | 'admin' | 'operator';
@@ -36,7 +37,7 @@ export interface ActiveSession {
   id: number;
   stationId: number;
   stationName?: string;
-  stationType?: StationType;
+  stationZone?: string;
   startedAt: string;
   hourlyRate: number;
   playersCount: number | null;
@@ -80,13 +81,14 @@ export interface SessionDetail extends ActiveSession {
 export interface Station {
   id: number;
   name: string;
-  type: StationType;
+  /** Необязательная зона, которую владелец пишет сам: «VIP», «Зал 1» */
+  zone: string;
   hourlyRate: number;
   groupEnabled: boolean;
   groupRate: number | null;
   isActive: boolean;
   sortOrder: number;
-  icon: string;
+  icon: StationIcon;
   idleSince: string | null;
   activeSession: ActiveSession | null;
 }
@@ -95,7 +97,7 @@ export interface SessionRow {
   id: number;
   stationId: number;
   stationName: string;
-  stationType: StationType;
+  stationZone: string;
   status: 'closed' | 'cancelled';
   startedAt: string;
   endedAt: string | null;
@@ -269,7 +271,7 @@ export interface Report {
     outstandingCustomers: number;
   };
   directions: {
-    byType: Array<{ type: StationType; sessionsCount: number; totalMinutes: number; revenue: number }>;
+    byZone: Array<{ zone: string; sessionsCount: number; totalMinutes: number; revenue: number }>;
     timeRevenue: number;
     barRevenue: number;
     barSalesCount: number;
@@ -281,7 +283,7 @@ export interface Report {
     netProfit: number;
   };
   expensesByCategory: Array<{ category: string; total: number; count: number }>;
-  byStation: Array<{ stationId: number; name: string; type: StationType; sessionsCount: number; totalMinutes: number; revenue: number }>;
+  byStation: Array<{ stationId: number; name: string; zone: string; sessionsCount: number; totalMinutes: number; revenue: number }>;
   byHour: Array<{ hour: number; revenue: number; sessions: number }>;
   days: Array<{ day: string; sessionsCount: number; totalMinutes: number; revenue: number; barRevenue: number; discounts: number; totalRevenue: number }>;
   topProducts: Array<{ name: string; qty: number; revenue: number; cogs: number }>;
@@ -355,7 +357,6 @@ export interface StaffUser {
   fullName: string;
   role: Role;
   isActive: boolean;
-  telegramId: string | null;
   permissions: Permission[];
   customized: boolean;
   discountLimitPct: number;
@@ -372,15 +373,13 @@ export interface BusinessSettings {
   openTime: string;
   closeTime: string;
   allowNegativeStock: boolean;
-  telegramChatId: string;
-  telegramBotConfigured?: boolean;
   timezone?: string;
 }
 
 export interface RatePlan {
   id: number;
   name: string;
-  stationType: StationType | null;
+  zone: string | null;
   stationId: number | null;
   startsAt: string;
   endsAt: string;
@@ -393,7 +392,7 @@ export interface RatePlan {
 export interface Package {
   id: number;
   name: string;
-  stationType: StationType | null;
+  zone: string | null;
   kind: 'duration' | 'until';
   minutes: number | null;
   untilTime: string | null;

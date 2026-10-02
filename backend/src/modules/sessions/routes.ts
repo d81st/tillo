@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -33,6 +33,15 @@ import {
 export const sessionsRouter = Router();
 sessionsRouter.use(authRequired);
 
+/** Владелец не ведёт сессии: ему доступна только аварийная остановка (закрытие с причиной) */
+function notOwner(req: Request, _res: Response, next: NextFunction) {
+  if (req.user?.role === 'owner') {
+    next(new HttpError(403, 'Владелец только аварийно останавливает точку — остальное делают сотрудники смены', 'OWNER_EMERGENCY_ONLY'));
+    return;
+  }
+  next();
+}
+
 const limitSchema = z.object({
   mode: z.enum(['unlimited', 'time', 'amount', 'package']).default('unlimited'),
   minutes: z.number().int().optional(),
@@ -53,7 +62,7 @@ const startSchema = limitSchema.extend({
 
 async function loadStation(db: Db, stationId: number, lock = false) {
   const { rows } = await db.query<StationForRate & { name: string; is_active: boolean }>(
-    `SELECT id, name, type, hourly_rate, group_enabled, group_rate, is_active FROM stations WHERE id = $1 ${lock ? 'FOR UPDATE' : ''}`,
+    `SELECT id, name, zone, hourly_rate, group_enabled, group_rate, is_active FROM stations WHERE id = $1 ${lock ? 'FOR UPDATE' : ''}`,
     [stationId],
   );
   if (!rows[0]) throw new HttpError(404, 'Точка не найдена');
@@ -64,7 +73,7 @@ async function loadStation(db: Db, stationId: number, lock = false) {
 /** Загрузка активной сессии с данными для ответа */
 export async function loadActiveSessionView(db: Db, id: number) {
   const { rows } = await db.query(
-    `SELECT ${SESSION_COLS}, st.name AS station_name, st.type AS station_type,
+    `SELECT ${SESSION_COLS}, st.name AS station_name, st.zone AS station_zone,
             COALESCE(NULLIF(u.full_name, ''), u.username) AS opened_by_name,
             pk.name AS package_name, c.name AS customer_display, c.phone AS customer_phone,
             c.default_discount_pct AS customer_discount_pct
@@ -83,7 +92,7 @@ export async function loadActiveSessionView(db: Db, id: number) {
     row,
     {
       station_name: row.station_name as string,
-      station_type: row.station_type as string,
+      station_zone: row.station_zone as string,
       opened_by_name: row.opened_by_name as string,
       package_name: row.package_name as string | null,
       customer_display: row.customer_display as string | null,
@@ -111,7 +120,7 @@ sessionsRouter.post(
     const station = await loadStation(pool, b.stationId);
     const db = pool;
     const rate = await resolveRate(db, station, b.rateKind, b.playersCount ?? (station.group_enabled ? 1 : undefined));
-    const limit = await resolveLimit(db, b, rate.rate, station.type);
+    const limit = await resolveLimit(db, b, rate.rate, station.zone);
     const now = Date.now();
     res.json({
       hourlyRate: rate.rate,
@@ -137,7 +146,7 @@ sessionsRouter.post(
       const shift = await requireOpenShift(client);
       const station = await loadStation(client, b.stationId);
       const rate = await resolveRate(client, station, b.rateKind, b.playersCount);
-      const limit = await resolveLimit(client, b, rate.rate, station.type);
+      const limit = await resolveLimit(client, b, rate.rate, station.zone);
 
       // Клиент: из справочника, либо новый (если есть телефон), либо просто имя
       let customerId: number | null = null;
@@ -267,6 +276,7 @@ async function lockActive(db: Db, id: number): Promise<SessionRowDb> {
 // Пауза: время на паузе не оплачивается
 sessionsRouter.post(
   '/:id(\\d+)/pause',
+  notOwner,
   requirePerm('session.start', 'session.close'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
@@ -281,6 +291,7 @@ sessionsRouter.post(
 
 sessionsRouter.post(
   '/:id(\\d+)/resume',
+  notOwner,
   requirePerm('session.start', 'session.close'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
@@ -302,6 +313,7 @@ sessionsRouter.post(
 // Продление лимита (+30 мин и т.п.): докупается блок по тарифу сессии
 sessionsRouter.post(
   '/:id(\\d+)/extend',
+  notOwner,
   requirePerm('session.start'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
@@ -313,8 +325,7 @@ sessionsRouter.post(
       }
       await client.query(
         `UPDATE sessions
-         SET planned_minutes = planned_minutes + $1, fixed_amount = fixed_amount + $2,
-             time_up_notified_at = NULL
+         SET planned_minutes = planned_minutes + $1, fixed_amount = fixed_amount + $2
          WHERE id = $3`,
         [minutes, calcAmount(minutes, s.hourly_rate), id],
       );
@@ -326,6 +337,7 @@ sessionsRouter.post(
 // Перенос на другую точку: вместе с привязанными продажами (они висят на сессии)
 sessionsRouter.post(
   '/:id(\\d+)/move',
+  notOwner,
   requirePerm('session.start'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
@@ -353,6 +365,7 @@ sessionsRouter.post(
 // Назначить клиента на ходу («Клиент — не указан» кликабелен)
 sessionsRouter.post(
   '/:id(\\d+)/customer',
+  notOwner,
   requirePerm('session.start', 'session.close'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
@@ -398,6 +411,8 @@ const closeSchema = z.object({
   // пока клиент платит, не ломает оплату. Принимается, если не старше 10 минут.
   billAt: z.string().datetime({ offset: true }).optional(),
   note: z.string().max(500).optional().default(''),
+  // Аварийная остановка владельцем: причина обязательна, попадает в аудит
+  emergencyReason: z.string().trim().max(300).optional(),
 });
 
 // Закрытие сессии с оплатой: сумма считается на сервере в одной транзакции
@@ -412,6 +427,11 @@ sessionsRouter.post(
     if (b.amountFinal !== undefined && !isManager(user)) {
       throw new HttpError(403, 'Изменить сумму может только администратор', 'FORBIDDEN', 'amountFinal');
     }
+    const emergency = user.role === 'owner';
+    if (emergency && (b.emergencyReason ?? '').length < 3) {
+      throw new HttpError(400, 'Укажите причину аварийной остановки', 'VALIDATION', 'emergencyReason');
+    }
+    if (emergency && !b.note) b.note = `Аварийная остановка: ${b.emergencyReason}`;
 
     const result = await withTx(async (client) => {
       const shift = await requireOpenShift(client);
@@ -571,6 +591,9 @@ sessionsRouter.post(
       if (discount > 0) {
         await audit(client, user.id, 'session.discount', 'session', id, null, { discount, reason: discountReason });
       }
+      if (emergency) {
+        await audit(client, user.id, 'session.emergency_stop', 'session', id, null, { minutes, totalDue }, b.emergencyReason);
+      }
 
       return {
         id,
@@ -596,6 +619,7 @@ sessionsRouter.post(
 // Отмена сессии (ошибочный старт): работник — в первые 5 минут, с правом session.void — всегда
 sessionsRouter.post(
   '/:id(\\d+)/cancel',
+  notOwner,
   requirePerm('session.start', 'session.void'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
@@ -683,7 +707,7 @@ sessionsRouter.get(
 
     const [rows, total] = await Promise.all([
       query(
-        `SELECT se.*, st.name AS station_name, st.type AS station_type,
+        `SELECT se.*, st.name AS station_name, st.zone AS station_zone,
                 COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by_name,
                 COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by_name,
                 c.name AS customer_display

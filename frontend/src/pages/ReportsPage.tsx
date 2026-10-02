@@ -10,7 +10,7 @@ import {
   formatUZS,
   isoDate,
   todayISO,
-  TYPE_LABELS,
+  zoneLabel,
 } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
@@ -138,8 +138,8 @@ function exportCsv(r: Report) {
     ['День', 'Сессий', 'Минут', 'Время', 'Бар', 'Скидки', 'Итого'],
     ...r.days.map((d) => [d.day, d.sessionsCount, d.totalMinutes, d.revenue, d.barRevenue, d.discounts, d.totalRevenue]),
     [],
-    ['Точка', 'Тип', 'Сессий', 'Минут', 'Выручка'],
-    ...r.byStation.map((s) => [s.name, TYPE_LABELS[s.type], s.sessionsCount, s.totalMinutes, s.revenue]),
+    ['Точка', 'Зона', 'Сессий', 'Минут', 'Выручка'],
+    ...r.byStation.map((s) => [s.name, s.zone, s.sessionsCount, s.totalMinutes, s.revenue]),
     [],
     ['Сотрудник', 'Сессий', 'Продаж', 'Выручка', 'Средний чек', 'Скидки', 'Недостача'],
     ...r.byEmployee.map((e) => [e.name, e.sessions, e.sales, e.revenue, e.avgCheck, e.discounts, e.shortage]),
@@ -301,8 +301,8 @@ export default function ReportsPage() {
           <div className="card">
             <div className="card-title"><Icon name="grid" size={20} /> Выручка по направлениям <Badge>{r.kpi.sessionsCount} сесс.</Badge></div>
             <div className="lines">
-              {r.directions.byType.map((t) => (
-                <XLine key={t.type} icon={t.type === 'billiard' ? 'billiard' : t.type === 'ps' ? 'gamepad' : 'station'} label={`${TYPE_LABELS[t.type]} — ${t.sessionsCount} сесс.`} value={t.revenue} query={query} details={`kind=sessions&type=${t.type}`} />
+              {r.directions.byZone.map((t) => (
+                <XLine key={t.zone} icon="station" label={`${r.directions.byZone.length > 1 || t.zone ? zoneLabel(t.zone) : 'Точки'} — ${t.sessionsCount} сесс.`} value={t.revenue} query={query} details={`kind=sessions&zone=${encodeURIComponent(t.zone)}`} />
               ))}
               <XLine icon="cup" label={`Бар — ${r.directions.barSalesCount} чеков`} value={r.directions.barRevenue} query={query} details="kind=bar" />
               <div className="line sub"><span className="line-label">Себестоимость (COGS)</span><span className="line-value"><Money value={-r.directions.cogs} tone="out" /></span></div>

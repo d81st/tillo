@@ -22,7 +22,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 export type Role = 'owner' | 'admin' | 'operator';
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
-  owner: PERMISSIONS,
+  // Владелец не запускает время на точках — только аварийно останавливает занятую точку
+  owner: PERMISSIONS.filter((p) => p !== 'session.start'),
   admin: PERMISSIONS,
   operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close'],
 };
@@ -31,9 +32,9 @@ export function isPermission(p: string): p is Permission {
   return (PERMISSIONS as readonly string[]).includes(p);
 }
 
-/** Итоговые права: пресет роли + поправки. У владельца права зафиксированы — все включены. */
+/** Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются. */
 export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined): Permission[] {
-  if (role === 'owner') return [...PERMISSIONS];
+  if (role === 'owner') return [...ROLE_PRESETS.owner];
   const set = new Set<Permission>(ROLE_PRESETS[role] ?? []);
   for (const [k, v] of Object.entries(overrides ?? {})) {
     if (!isPermission(k)) continue;

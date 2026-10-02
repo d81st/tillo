@@ -2,14 +2,27 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
-import { formatDuration, formatUZS, TYPE_LABELS } from '../../shared/format';
+import { formatDuration, formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
-import type { Package, RatePlan, StationType } from '../../shared/types';
+import type { Package, RatePlan, Station } from '../../shared/types';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-type TypeOpt = 'all' | StationType;
-const typeOptions = [{ value: 'all' as TypeOpt, label: 'Все' }, ...(Object.keys(TYPE_LABELS) as StationType[]).map((t) => ({ value: t as TypeOpt, label: TYPE_LABELS[t] }))];
+
+/** Выбор зоны для тарифа или пакета: «Все точки» или одна из зон, заданных у точек */
+function ZoneSelect({ zones, value, onChange }: { zones: string[]; value: string; onChange: (v: string) => void }) {
+  const options = value && !zones.includes(value) ? [...zones, value] : zones;
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Все точки</option>
+      {options.map((z) => (
+        <option key={z} value={z}>
+          Зона «{z}»
+        </option>
+      ))}
+    </select>
+  );
+}
 
 function daysLabel(mask: number) {
   if (mask === 127) return 'каждый день';
@@ -18,11 +31,11 @@ function daysLabel(mask: number) {
   return DAYS.filter((_, i) => mask & (1 << i)).join(', ');
 }
 
-function PlanSheet({ plan, onClose, onDone }: { plan: RatePlan | null; onClose: () => void; onDone: () => void }) {
+function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const form = useFormError();
   const [name, setName] = useState(plan?.name ?? 'Ночной');
-  const [type, setType] = useState<TypeOpt>(plan?.stationType ?? 'all');
+  const [zone, setZone] = useState(plan?.zone ?? '');
   const [startsAt, setStartsAt] = useState(plan?.startsAt ?? '22:00');
   const [endsAt, setEndsAt] = useState(plan?.endsAt ?? '08:00');
   const [mask, setMask] = useState(plan?.daysMask ?? 127);
@@ -31,7 +44,7 @@ function PlanSheet({ plan, onClose, onDone }: { plan: RatePlan | null; onClose: 
   const [active, setActive] = useState(plan?.isActive ?? true);
   async function submit() {
     form.clear();
-    const body = { name: name.trim(), stationType: type === 'all' ? null : type, stationId: null, startsAt, endsAt, daysMask: mask, hourlyRate: rate ?? 0, priority: Number(priority) || 0, isActive: active };
+    const body = { name: name.trim(), zone: zone || null, stationId: null, startsAt, endsAt, daysMask: mask, hourlyRate: rate ?? 0, priority: Number(priority) || 0, isActive: active };
     const r = await run(() => api(plan ? `/api/settings/rate-plans/${plan.id}` : '/api/settings/rate-plans', { method: plan ? 'PUT' : 'POST', body }), { success: 'Тариф сохранён', onError: form.handle });
     if (r) onDone();
   }
@@ -41,7 +54,7 @@ function PlanSheet({ plan, onClose, onDone }: { plan: RatePlan | null; onClose: 
         <input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Для точек">
-        <Segmented block value={type} onChange={setType} options={typeOptions} />
+        <ZoneSelect zones={zones} value={zone} onChange={setZone} />
       </Field>
       <div className="form-row">
         <Field label="С" error={form.of('startsAt')}><input type="time" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
@@ -62,11 +75,11 @@ function PlanSheet({ plan, onClose, onDone }: { plan: RatePlan | null; onClose: 
   );
 }
 
-function PackageSheet({ pkg, onClose, onDone }: { pkg: Package | null; onClose: () => void; onDone: () => void }) {
+function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const form = useFormError();
   const [name, setName] = useState(pkg?.name ?? '');
-  const [type, setType] = useState<TypeOpt>(pkg?.stationType ?? 'all');
+  const [zone, setZone] = useState(pkg?.zone ?? '');
   const [kind, setKind] = useState<'duration' | 'until'>(pkg?.kind ?? 'duration');
   const [minutes, setMinutes] = useState(String(pkg?.minutes ?? 180));
   const [untilTime, setUntilTime] = useState(pkg?.untilTime ?? '08:00');
@@ -79,7 +92,7 @@ function PackageSheet({ pkg, onClose, onDone }: { pkg: Package | null; onClose: 
     form.clear();
     const body = {
       name: name.trim(),
-      stationType: type === 'all' ? null : type,
+      zone: zone || null,
       kind,
       minutes: kind === 'duration' ? Number(minutes) || null : null,
       untilTime: kind === 'until' ? untilTime : null,
@@ -95,7 +108,7 @@ function PackageSheet({ pkg, onClose, onDone }: { pkg: Package | null; onClose: 
   return (
     <Sheet title={pkg ? 'Пакет' : 'Новый пакет'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={pkg ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || price === null} />}>
       <Field label="Название *" error={form.of('name')}><input type="text" value={name} maxLength={60} placeholder="Ночь 22:00–08:00" onChange={(e) => setName(e.target.value)} /></Field>
-      <Field label="Для точек"><Segmented block value={type} onChange={setType} options={typeOptions} /></Field>
+      <Field label="Для точек"><ZoneSelect zones={zones} value={zone} onChange={setZone} /></Field>
       <Field label="Длительность">
         <Segmented block value={kind} onChange={setKind} options={[{ value: 'duration', label: 'Фиксированная' }, { value: 'until', label: 'До времени' }]} />
       </Field>
@@ -123,6 +136,8 @@ export default function RatesTab() {
   const { run } = useAction();
   const plans = usePolling(() => api<RatePlan[]>('/api/settings/rate-plans'), 0);
   const pkgs = usePolling(() => api<Package[]>('/api/settings/packages'), 0);
+  const stations = usePolling(() => api<Station[]>('/api/stations'), 0);
+  const zones = [...new Set((stations.data ?? []).map((x) => x.zone).filter(Boolean))];
   const [planEdit, setPlanEdit] = useState<RatePlan | 'new' | null>(null);
   const [pkgEdit, setPkgEdit] = useState<Package | 'new' | null>(null);
   const manage = can('stations.manage');
@@ -151,7 +166,7 @@ export default function RatesTab() {
             <div className="item" key={p.id} style={{ opacity: p.isActive ? 1 : 0.55 }}>
               <div className="item-main">
                 <div className="item-title">{p.name}</div>
-                <div className="item-sub">{p.startsAt}–{p.endsAt} · {daysLabel(p.daysMask)} · {p.stationType ? TYPE_LABELS[p.stationType] : 'все точки'}</div>
+                <div className="item-sub">{p.startsAt}–{p.endsAt} · {daysLabel(p.daysMask)} · {p.zone ? `зона «${p.zone}»` : 'все точки'}</div>
               </div>
               <div className="item-side">
                 <b className="num">{formatUZS(p.hourlyRate)}/ч</b>
@@ -179,7 +194,7 @@ export default function RatesTab() {
               <div className="item-main">
                 <div className="item-title">{p.name}</div>
                 <div className="item-sub">
-                  {p.kind === 'until' ? `до ${p.untilTime}` : formatDuration(p.minutes ?? 0)} · {p.stationType ? TYPE_LABELS[p.stationType] : 'все точки'}
+                  {p.kind === 'until' ? `до ${p.untilTime}` : formatDuration(p.minutes ?? 0)} · {p.zone ? `зона «${p.zone}»` : 'все точки'}
                   {p.availableFrom ? ` · продаётся ${p.availableFrom}–${p.availableTo}` : ''}
                 </div>
               </div>
@@ -192,8 +207,8 @@ export default function RatesTab() {
           ))}
         </div>
       )}
-      {planEdit && <PlanSheet plan={planEdit === 'new' ? null : planEdit} onClose={() => setPlanEdit(null)} onDone={() => { setPlanEdit(null); plans.refresh(); }} />}
-      {pkgEdit && <PackageSheet pkg={pkgEdit === 'new' ? null : pkgEdit} onClose={() => setPkgEdit(null)} onDone={() => { setPkgEdit(null); pkgs.refresh(); }} />}
+      {planEdit && <PlanSheet plan={planEdit === 'new' ? null : planEdit} zones={zones} onClose={() => setPlanEdit(null)} onDone={() => { setPlanEdit(null); plans.refresh(); }} />}
+      {pkgEdit && <PackageSheet pkg={pkgEdit === 'new' ? null : pkgEdit} zones={zones} onClose={() => setPkgEdit(null)} onDone={() => { setPkgEdit(null); pkgs.refresh(); }} />}
     </div>
   );
 }

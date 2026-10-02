@@ -3,30 +3,32 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling, useStoredState } from '../shared/hooks';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Button, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
-import type { Station, StationType } from '../shared/types';
+import { Button, Chips, EmptyState, ErrorState, SkeletonGrid, Toolbar } from '../shared/ui';
+import type { Station } from '../shared/types';
 import StationBoard from '../components/StationBoard';
-import { TYPE_SHORT } from '../shared/format';
+import { zoneLabel } from '../shared/format';
 
-type Seg = 'all' | StationType;
+/** 'all' или название зоны (пустая строка — точки без зоны) */
+type Seg = string;
+const ALL = '\u0000all';
 
-/** Столы: одна сетка с переключателем типа точки (вместо дублирующих разделов) */
+/** Столы: одна сетка с переключателем зон, которые владелец задаёт сам */
 export default function StationsPage() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const { refresh: refreshSummary } = useSummary();
-  const [seg, setSeg] = useStoredState<Seg>('gc.stations.seg', 'all');
+  const [seg, setSeg] = useStoredState<Seg>('gc.stations.zone', ALL);
   const st = usePolling(() => api<Station[]>('/api/stations'), 10000);
   usePageRefresh(st.refresh);
 
   const stations = (st.data ?? []).filter((s) => s.isActive);
-  const types = [...new Set(stations.map((s) => s.type))];
-  const count = (t: Seg) => {
-    const xs = t === 'all' ? stations : stations.filter((s) => s.type === t);
+  const zones = [...new Set(stations.map((s) => s.zone))];
+  const count = (z: Seg) => {
+    const xs = z === ALL ? stations : stations.filter((s) => s.zone === z);
     return `${xs.filter((s) => s.activeSession).length}/${xs.length}`;
   };
-  const current: Seg = seg !== 'all' && !types.includes(seg) ? 'all' : seg;
-  const shown = current === 'all' ? stations : stations.filter((s) => s.type === current);
+  const current: Seg = seg !== ALL && !zones.includes(seg) ? ALL : seg;
+  const shown = current === ALL ? stations : stations.filter((s) => s.zone === current);
 
   return (
     <div>
@@ -37,16 +39,15 @@ export default function StationsPage() {
           </Button>
         )}
       </Toolbar>
-      {types.length > 1 && (
+      {zones.length > 1 && (
         <div className="mb">
-          <Segmented
-            block
+          <Chips
             value={current}
             onChange={setSeg}
-            options={[
-              { value: 'all' as Seg, label: 'Все', count: undefined },
-              ...types.map((t) => ({ value: t as Seg, label: TYPE_SHORT[t] })),
-            ].map((o) => ({ ...o, label: `${o.label} · ${count(o.value)}` }))}
+            options={[{ value: ALL, label: 'Все' }, ...zones.map((z) => ({ value: z, label: zoneLabel(z) }))].map((o) => ({
+              ...o,
+              label: `${o.label} · ${count(o.value)}`,
+            }))}
           />
         </div>
       )}

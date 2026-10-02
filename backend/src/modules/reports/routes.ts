@@ -62,7 +62,7 @@ reportsRouter.get(
     const { filter } = await resolveFilter(req);
     const kind = String(req.query.kind ?? '');
     const pick = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : undefined);
-    res.json(await reportDetails(pool, filter, kind, { method: pick('method'), source: pick('source'), category: pick('category'), type: pick('type') }));
+    res.json(await reportDetails(pool, filter, kind, { method: pick('method'), source: pick('source'), category: pick('category'), zone: pick('zone') }));
   }),
 );
 

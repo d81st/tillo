@@ -65,7 +65,6 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
   const [perms, setPerms] = useState<Permission[]>(u?.permissions ?? presets.operator);
   const [discountLimit, setDiscountLimit] = useState(String(u?.discountLimitPct ?? 0));
   const [writeoff, setWriteoff] = useState<number | null>(u?.writeoffLimit ?? 0);
-  const [telegramId, setTelegramId] = useState(u?.telegramId ?? '');
 
   const isOwner = role === 'owner';
   const preset = presets[role] ?? [];
@@ -81,7 +80,6 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       permissions: isOwner ? undefined : perms,
       discountLimitPct: Number(discountLimit) || 0,
       writeoffLimit: writeoff ?? 0,
-      telegramId: telegramId.trim(),
       ...(u ? {} : { username: username.trim(), password }),
     };
     const r = await run(() => api(u ? `/api/users/${u.id}` : '/api/users', { method: u ? 'PUT' : 'POST', body }), {
@@ -112,9 +110,6 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           </Field>
         </div>
       )}
-      <Field label="Telegram ID" hint={u?.telegramId ? 'Изменить нельзя — сбросьте в меню «⋯» и пригласите заново' : 'Для входа через Telegram. ID можно узнать у @userinfobot'} error={form.of('telegramId')}>
-        <input type="text" inputMode="numeric" value={telegramId} readOnly={!!u?.telegramId} placeholder="123456789" onChange={(e) => setTelegramId(e.target.value.replace(/\D/g, ''))} />
-      </Field>
       <Field label="Роль *" error={form.of('role')}>
         <select
           value={role}
@@ -218,7 +213,7 @@ export default function StaffPage() {
                   <div className="item-title">{u.fullName || u.username}</div>
                   <div className="item-sub">
                     {u.username}
-                    {u.telegramId ? ` · TG ${u.telegramId}` : ''} · ID {u.id}
+                    {' '}· ID {u.id}
                   </div>
                   <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
                     <Badge tone={u.role === 'owner' ? 'accent' : u.role === 'admin' ? 'info' : 'neutral'}>{ROLE_LABELS[u.role]}</Badge>
@@ -238,20 +233,6 @@ export default function StaffPage() {
                     items={[
                       { label: 'Изменить права', icon: 'edit', onClick: () => setEdit(u) },
                       { label: 'Новый пароль', icon: 'lock', onClick: () => setPwdFor(u) },
-                      ...(u.telegramId
-                        ? [
-                            {
-                              label: 'Сбросить Telegram ID',
-                              icon: 'undo' as const,
-                              onClick: async () => {
-                                const c = await confirm({ title: 'Сбросить Telegram ID?', message: 'Вход через Telegram перестанет работать до повторной привязки.', confirmText: 'Сбросить', danger: true });
-                                if (!c.ok) return;
-                                const r = await run(() => api(`/api/users/${u.id}/telegram/reset`, { method: 'POST' }), { success: 'Telegram ID сброшен' });
-                                if (r) data.refresh();
-                              },
-                            },
-                          ]
-                        : []),
                       {
                         label: u.isActive ? 'Отключить' : 'Включить',
                         icon: u.isActive ? 'lock' : 'check',

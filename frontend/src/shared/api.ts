@@ -81,7 +81,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
   }
 
-  const isAuthCall = path.startsWith('/api/auth/login') || path.startsWith('/api/auth/telegram') || path.startsWith('/api/auth/refresh');
+  const isAuthCall = path.startsWith('/api/auth/login') || path.startsWith('/api/auth/refresh');
   if (res.status === 401 && !isAuthCall) {
     // Access-токен истёк — пробуем обновить и повторить запрос один раз
     if (await refreshToken()) {

@@ -122,7 +122,7 @@ export async function sessionPaid(db: Db, sessionId: number): Promise<number> {
 
 export interface ActiveSessionExtra {
   station_name?: string;
-  station_type?: string;
+  station_zone?: string;
   opened_by_name?: string | null;
   package_name?: string | null;
   customer_display?: string | null;
@@ -142,7 +142,7 @@ export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, 
     id: row.id,
     stationId: row.station_id,
     stationName: extra.station_name,
-    stationType: extra.station_type,
+    stationZone: extra.station_zone,
     startedAt: row.started_at,
     hourlyRate: row.hourly_rate,
     playersCount: row.players_count,
@@ -177,7 +177,7 @@ export function sessionHistoryView(r: Record<string, unknown>) {
     id: r.id,
     stationId: r.station_id,
     stationName: r.station_name,
-    stationType: r.station_type,
+    stationZone: r.station_zone,
     status: r.status,
     startedAt: r.started_at,
     endedAt: r.ended_at,

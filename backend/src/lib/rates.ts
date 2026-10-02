@@ -5,7 +5,7 @@ import type { Db } from './db.js';
 
 export interface StationForRate {
   id: number;
-  type: string;
+  zone: string;
   hourly_rate: number;
   group_enabled: boolean;
   group_rate: number | null;
@@ -14,7 +14,7 @@ export interface StationForRate {
 export interface RatePlanRow {
   id: number;
   name: string;
-  station_type: string | null;
+  zone: string | null;
   station_id: number | null;
   starts_at: string;
   ends_at: string;
@@ -23,12 +23,12 @@ export interface RatePlanRow {
   priority: number;
 }
 
-/** Выбор тарифного плана на момент старта; конкретная точка важнее типа, затем приоритет */
+/** Выбор тарифного плана на момент старта; конкретная точка важнее зоны, затем приоритет */
 export function pickRatePlan(plans: RatePlanRow[], station: StationForRate, at: Date = new Date()): RatePlanRow | null {
   const { minutesOfDay, dow } = clubLocalNow(at);
   const fits = plans.filter(
     (p) =>
-      (p.station_id === station.id || (p.station_id === null && (p.station_type === null || p.station_type === station.type))) &&
+      (p.station_id === station.id || (p.station_id === null && (!p.zone || p.zone === station.zone))) &&
       (p.days_mask & (1 << dow)) !== 0 &&
       inWindow(minutesOfDay, timeToMinutes(p.starts_at), timeToMinutes(p.ends_at)),
   );
@@ -61,7 +61,7 @@ export async function resolveRate(
     }
   }
   const { rows } = await db.query<RatePlanRow>(
-    `SELECT id, name, station_type, station_id, starts_at::text, ends_at::text, days_mask, hourly_rate, priority
+    `SELECT id, name, zone, station_id, starts_at::text, ends_at::text, days_mask, hourly_rate, priority
      FROM rate_plans WHERE is_active`,
   );
   const plan = pickRatePlan(rows, station);
@@ -84,7 +84,7 @@ export interface LimitResult {
 }
 
 /** Лимит сессии: сколько минут куплено и за какую цену */
-export async function resolveLimit(db: Db, input: LimitInput, rate: number, stationType: string): Promise<LimitResult> {
+export async function resolveLimit(db: Db, input: LimitInput, rate: number, stationZone: string): Promise<LimitResult> {
   switch (input.mode) {
     case 'unlimited':
       return { plannedMinutes: null, fixedAmount: null, packageId: null, packageName: null };
@@ -106,14 +106,14 @@ export async function resolveLimit(db: Db, input: LimitInput, rate: number, stat
     case 'package': {
       if (!input.packageId) throw new HttpError(400, 'Выберите пакет', 'VALIDATION', 'packageId');
       const { rows } = await db.query(
-        `SELECT id, name, station_type, kind, minutes, until_time::text, price,
+        `SELECT id, name, zone, kind, minutes, until_time::text, price,
                 available_from::text, available_to::text, is_active
          FROM packages WHERE id = $1`,
         [input.packageId],
       );
       const p = rows[0];
       if (!p || !p.is_active) throw new HttpError(400, 'Пакет не найден', 'VALIDATION', 'packageId');
-      if (p.station_type && p.station_type !== stationType) {
+      if (p.zone && p.zone !== stationZone) {
         throw new HttpError(400, 'Пакет не подходит для этой точки', 'VALIDATION', 'packageId');
       }
       if (p.available_from && p.available_to) {

@@ -1,25 +1,18 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, errorMessage } from '../shared/api';
+import { errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
 import { Button, Field, IconButton } from '../shared/ui';
 
 export default function LoginPage() {
-  const { login, loginTelegram } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tg, setTg] = useState(false);
-
-  useEffect(() => {
-    api<{ telegramLogin: boolean }>('/api/auth/config')
-      .then((c) => setTg(c.telegramLogin && !!window.Telegram?.WebApp?.initData))
-      .catch(() => {});
-  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -56,27 +49,6 @@ export default function LoginPage() {
         <Button tone="primary" type="submit" size="lg" loading={busy} disabled={!username.trim() || !password.trim()}>
           Войти
         </Button>
-        {tg && (
-          <Button
-            tone="secondary"
-            icon="send"
-            disabled={busy}
-            onClick={async () => {
-              setError('');
-              setBusy(true);
-              try {
-                await loginTelegram(window.Telegram!.WebApp!.initData!);
-                navigate('/', { replace: true });
-              } catch (err) {
-                setError(errorMessage(err));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Войти через Telegram
-          </Button>
-        )}
       </form>
     </div>
   );

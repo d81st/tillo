@@ -81,14 +81,16 @@ export default function SessionSheet({
   const canRemoveSale = (createdBy: number, createdAt: string) =>
     can('session.void') || (can('bar.sell') && createdBy === user?.id && Date.now() - new Date(createdAt).getTime() <= 5 * 60 * 1000);
 
+  // Владелец не ведёт сессии: на экране только аварийная остановка
+  const isOwner = user?.role === 'owner';
   const menu: MenuItem[] = [];
-  if (limited && can('session.start')) {
+  if (limited && can('session.start') && !isOwner) {
     menu.push({ label: 'Продлить на 30 минут', icon: 'plus', onClick: () => act('extend', { minutes: 30 }, 'Продлено на 30 минут') });
     menu.push({ label: 'Продлить на 1 час', icon: 'plus', onClick: () => act('extend', { minutes: 60 }, 'Продлено на 1 час') });
   }
-  if (can('session.start')) menu.push({ label: 'Перенести на другую точку', icon: 'move', onClick: () => setMoving(true) });
+  if (can('session.start') && !isOwner) menu.push({ label: 'Перенести на другую точку', icon: 'move', onClick: () => setMoving(true) });
   const young = Date.now() - new Date(s.startedAt).getTime() <= 5 * 60 * 1000;
-  if (can('session.void') || (can('session.start') && young)) {
+  if (!isOwner && (can('session.void') || (can('session.start') && young))) {
     menu.push({
       label: 'Отменить без оплаты',
       icon: 'trash',
@@ -118,16 +120,18 @@ export default function SessionSheet({
           <>
             <span>{s.stationName}</span>
             <span className="muted" style={{ fontWeight: 500 }}>#{s.id}</span>
-            <span style={{ marginLeft: 'auto' }}>
-              <Menu items={menu} label="Действия с сессией" />
-            </span>
+            {menu.length > 0 && (
+              <span style={{ marginLeft: 'auto' }}>
+                <Menu items={menu} label="Действия с сессией" />
+              </span>
+            )}
           </>
         }
         onClose={onClose}
         locked={pending}
         footer={
           <div className="sheet-actions">
-            {can('session.start') || can('session.close') ? (
+            {!isOwner && (can('session.start') || can('session.close')) ? (
               <Button
                 tone="warning"
                 icon={s.pausedAt ? 'play' : 'pause'}
@@ -138,8 +142,8 @@ export default function SessionSheet({
               </Button>
             ) : null}
             {can('session.close') && (
-              <Button tone="danger" icon="stop" onClick={() => onFinish(s)} disabled={pending}>
-                Завершить
+              <Button tone="danger" icon={isOwner ? 'alert' : 'stop'} onClick={() => onFinish(s)} disabled={pending}>
+                {isOwner ? 'Аварийная остановка' : 'Завершить'}
               </Button>
             )}
           </div>
@@ -177,7 +181,7 @@ export default function SessionSheet({
               {formatUZS(s.hourlyRate)}/час{s.playersCount ? ` · ${s.playersCount} чел` : ''}
             </div>
           </div>
-          <button type="button" className="tile" onClick={() => setAssign(true)} disabled={!can('session.start') && !can('session.close')}>
+          <button type="button" className="tile" onClick={() => setAssign(true)} disabled={isOwner || (!can('session.start') && !can('session.close'))}>
             <div className="tile-label">Клиент</div>
             <div className="tile-value">
               {s.customerName ? s.customerName : <span className="muted">не указан — назначить</span>}

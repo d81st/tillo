@@ -15,6 +15,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   let base = '';
   let pool: import('pg').Pool;
   let owner = '';
+  let admin = '';
   let operator = '';
   let productIds: number[] = [];
 
@@ -52,12 +53,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const hash = await bcrypt.hash('secret1', 4);
     await pool.query(
       `INSERT INTO users (username, password_hash, full_name, role, discount_limit_pct) VALUES
-       ('owner', $1, 'Владелец', 'owner', 100), ('op', $1, 'Кассир', 'operator', 0)`,
+       ('owner', $1, 'Владелец', 'owner', 100), ('adm', $1, 'Админ', 'admin', 100), ('op', $1, 'Кассир', 'operator', 0)`,
       [hash],
     );
     await pool.query(
-      `INSERT INTO stations (name, type, hourly_rate, sort_order) VALUES
-       ('PS 1', 'ps', 30000, 1), ('PS 2', 'ps', 30000, 2), ('Бильярд 1', 'billiard', 40000, 3)`,
+      `INSERT INTO stations (name, zone, hourly_rate, sort_order) VALUES
+       ('PS 1', 'PS', 30000, 1), ('PS 2', 'PS', 30000, 2), ('Бильярд 1', 'Бильярд', 40000, 3)`,
     );
     const p = await pool.query<{ id: number }>(
       `INSERT INTO products (name, price, cost_price, track_stock, stock_qty) VALUES
@@ -72,6 +73,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const login = async (u: string) =>
       (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: 'secret1' }) })).json()).token;
     owner = await login('owner');
+    admin = await login('adm');
     operator = await login('op');
   });
 
@@ -134,7 +136,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       discount: { percent: 10, reason: 'Постоянный' },
     });
     assert.equal(noPerm.status, 403);
-    const noReason = await api('POST', `/sessions/${s.id}/close`, { settlement: { payments: [] }, discount: { percent: 10, reason: '' } }, owner);
+    const noReason = await api('POST', `/sessions/${s.id}/close`, { settlement: { payments: [] }, discount: { percent: 10, reason: '' } }, admin);
     assert.equal(noReason.status, 400);
     assert.equal(noReason.data.field, 'discountReason');
     // смешанная оплата + остаток в долг
@@ -145,7 +147,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
         settlement: { payments: [{ method: 'cash', amount: 10000 }, { method: 'card', amount: 10000 }], debt: { customerName: 'Равшан', phone: '+998 91 234 45 55' } },
         discount: { percent: 10, reason: 'Постоянный клиент' },
       },
-      owner,
+      admin,
     );
     assert.equal(closed.discount, 3000);
     assert.equal(closed.totalAmount, 27000);
@@ -161,7 +163,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(r.data.code, 'UNDERPAID');
     const still = await pool.query(`SELECT status FROM sessions WHERE id = $1`, [s.id]);
     assert.equal(still.rows[0].status, 'active');
-    await ok('POST', `/sessions/${s.id}/cancel`, {}, owner);
+    await ok('POST', `/sessions/${s.id}/cancel`, {}, admin);
   });
 
   test('режим «по сумме» с предоплатой, пауза и продление', async () => {
@@ -281,5 +283,21 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(self.status, 400);
     const big = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'x'.repeat(300_000), password: 'x' }) });
     assert.equal(big.status, 413);
+  });
+  test('владелец не запускает время и не ведёт сессии — только аварийная остановка с причиной', async () => {
+    const start = await api('POST', '/sessions/start', { stationId: 3 }, owner);
+    assert.equal(start.status, 403);
+    await ok('POST', '/shifts/open', { cashStart: 0 });
+    const s = await ok('POST', '/sessions/start', { stationId: 3 });
+    await age(s.id, 30);
+    assert.equal((await api('POST', `/sessions/${s.id}/pause`, {}, owner)).data.code, 'OWNER_EMERGENCY_ONLY');
+    assert.equal((await api('POST', `/sessions/${s.id}/cancel`, { reason: 'тест' }, owner)).data.code, 'OWNER_EMERGENCY_ONLY');
+    const noReason = await api('POST', `/sessions/${s.id}/close`, { payRest: 'cash' }, owner);
+    assert.equal(noReason.status, 400);
+    assert.equal(noReason.data.field, 'emergencyReason');
+    const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'cash', emergencyReason: 'Поломка приставки' }, owner);
+    assert.equal(closed.totalAmount, 20000);
+    const a = await pool.query(`SELECT note FROM audit_log WHERE action = 'session.emergency_stop' AND entity_id = $1`, [s.id]);
+    assert.equal(a.rows[0]?.note, 'Поломка приставки');
   });
 });
