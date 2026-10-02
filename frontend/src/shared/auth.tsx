@@ -7,6 +7,8 @@ interface AuthState {
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Перечитать пользователя (например, после смены временного пароля) */
+  reloadUser: () => Promise<void>;
   can: (perm: Permission) => boolean;
   canAny: (...perms: Permission[]) => boolean;
 }
@@ -49,6 +51,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
   }, []);
 
+  const reloadUser = useCallback(async () => {
+    setUser(await api<User>('/api/auth/me'));
+  }, []);
+
   const logout = useCallback(async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     // Кэш данных офлайн-режима не должен пережить выход из аккаунта
@@ -61,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canAny = useCallback((...perms: Permission[]) => perms.some((p) => !!user?.permissions.includes(p)), [user]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, can, canAny }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, loading, login, logout, reloadUser, can, canAny }}>{children}</AuthContext.Provider>
   );
 }
 

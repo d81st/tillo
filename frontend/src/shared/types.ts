@@ -2,7 +2,7 @@
 export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
 export type PayMethod = 'cash' | 'card';
 export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed';
-export type Role = 'owner' | 'admin' | 'operator';
+export type Role = 'superadmin' | 'owner' | 'admin' | 'operator';
 export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
 export type Permission =
@@ -31,6 +31,21 @@ export interface User {
   permissions: Permission[];
   discountLimitPct: number;
   writeoffLimit: number | null;
+  /** У администратора системы клуба нет */
+  clubId: number | null;
+  clubName: string | null;
+  /** Временный пароль: до смены приложение показывает только экран смены пароля */
+  mustChangePassword: boolean;
+}
+
+export interface PlatformClub {
+  id: number;
+  name: string;
+  status: 'active' | 'blocked';
+  createdAt: string;
+  blockedAt: string | null;
+  staffCount: number;
+  owner: { id: number; username: string; fullName: string; lastSeenAt: string | null; mustChangePassword: boolean } | null;
 }
 
 export interface ActiveSession {

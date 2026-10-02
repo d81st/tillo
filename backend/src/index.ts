@@ -2,6 +2,7 @@ import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
 import { createApp } from './app.js';
+import { ensureSuperadmin, isolationEnforced } from './lib/isolation.js';
 
 async function main() {
   if (config.autoMigrate) {
@@ -11,6 +12,11 @@ async function main() {
       // Не роняем процесс: /api/health должен отвечать, а ошибка видна в логах и /api/health/db
       console.error('Auto-migration failed:', err instanceof Error ? err.message : err);
     }
+  }
+
+  await ensureSuperadmin().catch((err) => console.error('Superadmin bootstrap failed:', err instanceof Error ? err.message : err));
+  if (!(await isolationEnforced())) {
+    console.warn('ВНИМАНИЕ: роль базы данных обходит RLS (или проверка не удалась) — изоляция клубов не гарантирована, регистрация новых клубов в production отключена.');
   }
 
   const app = createApp({ logRequests: true });

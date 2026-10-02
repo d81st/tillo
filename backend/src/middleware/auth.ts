@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { HttpError } from './errors.js';
-import { query } from '../db/pool.js';
+import { asSystem, query } from '../db/pool.js';
 import { effectivePermissions, type Permission, type Role } from '../lib/permissions.js';
 
 export interface AuthUser {
@@ -13,6 +13,12 @@ export interface AuthUser {
   permissions: Permission[];
   discountLimitPct: number;
   writeoffLimit: number;
+  /** Клуб сотрудника; у суперадмина — null */
+  clubId: number | null;
+  clubName: string | null;
+  clubBlocked: boolean;
+  /** Временный пароль: до смены доступны только /auth/me, /auth/change-password, /auth/logout */
+  mustChangePassword: boolean;
 }
 
 declare global {
@@ -39,13 +45,23 @@ interface UserRow {
   permissions: Record<string, boolean> | null;
   discount_limit_pct: number;
   writeoff_limit: string;
+  club_id: number | null;
+  club_name: string | null;
+  club_status: string | null;
+  must_change_password: boolean;
+  last_seen_at: Date | null;
 }
 
+/** Пользователь по id из токена — в системном режиме: клуб ещё не известен */
 export async function loadAuthUser(id: number): Promise<AuthUser | null> {
-  const { rows } = await query<UserRow>(
-    `SELECT id, username, full_name, role, is_active, permissions, discount_limit_pct, writeoff_limit
-     FROM users WHERE id = $1`,
-    [id],
+  const { rows } = await asSystem(() =>
+    query<UserRow>(
+      `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
+              u.club_id, c.name AS club_name, c.status AS club_status, u.must_change_password, u.last_seen_at
+       FROM users u LEFT JOIN clubs c ON c.id = u.club_id
+       WHERE u.id = $1`,
+      [id],
+    ),
   );
   const r = rows[0];
   if (!r || !r.is_active) return null;
@@ -57,8 +73,16 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     permissions: effectivePermissions(r.role, r.permissions),
     discountLimitPct: r.role === 'owner' ? 100 : r.discount_limit_pct,
     writeoffLimit: r.role === 'owner' ? Number.MAX_SAFE_INTEGER : Number(r.writeoff_limit),
-  };
+    clubId: r.club_id,
+    clubName: r.club_name,
+    clubBlocked: r.club_status === 'blocked',
+    mustChangePassword: r.must_change_password,
+    lastSeenAt: r.last_seen_at,
+  } as AuthUser;
 }
+
+/** Пока пароль временный, открыты только эти адреса */
+const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/change-password', '/api/auth/logout'];
 
 export function authRequired(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? '';
@@ -82,16 +106,38 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
         next(new HttpError(401, 'Аккаунт не найден или заблокирован', 'AUTH_REQUIRED'));
         return;
       }
+      if (user.clubBlocked) {
+        next(new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED'));
+        return;
+      }
+      const path = req.originalUrl.split('?')[0];
+      if (user.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.includes(path)) {
+        next(new HttpError(403, 'Сначала смените временный пароль', 'PASSWORD_CHANGE_REQUIRED'));
+        return;
+      }
+      // Суперадмин работает только с регистрацией клубов — данные клубов ему недоступны
+      if (user.role === 'superadmin' && !path.startsWith('/api/auth/') && !path.startsWith('/api/platform/')) {
+        next(new HttpError(403, 'Администратор системы не имеет доступа к данным клубов', 'PLATFORM_ONLY'));
+        return;
+      }
       req.user = user;
-      // «Последняя активность» — не чаще раза в минуту, без ожидания
-      query(
-        `UPDATE users SET last_seen_at = now()
-         WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < now() - interval '1 minute')`,
-        [id],
-      ).catch(() => {});
+      // «Последняя активность» — не чаще раза в минуту
+      const seen = (user as AuthUser & { lastSeenAt: Date | null }).lastSeenAt;
+      if (!seen || Date.now() - new Date(seen).getTime() > 60_000) {
+        asSystem(() => query('UPDATE users SET last_seen_at = now() WHERE id = $1', [id])).catch(() => {});
+      }
       next();
     })
     .catch(next);
+}
+
+/** Только для суперадмина: регистрация клубов */
+export function superadminOnly(req: Request, _res: Response, next: NextFunction) {
+  if (req.user?.role !== 'superadmin') {
+    next(new HttpError(403, 'Только для администратора системы', 'FORBIDDEN'));
+    return;
+  }
+  next();
 }
 
 export function can(user: AuthUser | undefined, perm: Permission): boolean {

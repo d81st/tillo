@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { pool, query } from '../../db/pool.js';
+import { asSystem, pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm, type AuthUser } from '../../middleware/auth.js';
 import { audit } from '../../lib/audit.js';
@@ -78,7 +78,11 @@ const createSchema = baseSchema.extend({
 
 /** Кто кого может назначать: владельца и админов — только владелец */
 function assertCanAssignRole(actor: AuthUser, role: Role) {
-  if ((role === 'owner' || role === 'admin') && actor.role !== 'owner') {
+  // Владелец в клубе один — его назначает администратор системы при регистрации клуба
+  if (role === 'owner') {
+    throw new HttpError(400, 'Владелец в клубе один — назначить ещё одного нельзя', 'ONE_OWNER', 'role');
+  }
+  if (role === 'admin' && actor.role !== 'owner') {
     throw new HttpError(403, 'Назначать администраторов и владельцев может только владелец', 'FORBIDDEN', 'role');
   }
 }
@@ -89,7 +93,8 @@ usersRouter.post(
     const b = parseBody(createSchema, req.body);
     const actor = req.user!;
     assertCanAssignRole(actor, b.role);
-    const exists = await query('SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)', [b.username]);
+    // Логин уникален во всей системе — проверяем по всем клубам, не раскрывая чужих данных
+    const exists = await asSystem(() => query('SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)', [b.username]));
     if (exists.rowCount) throw new HttpError(409, 'Такой логин уже занят', 'DUPLICATE', 'username');
 
     const overrides = b.role === 'owner' ? {} : normalizeOverrides(b.role, (b.permissions ?? ROLE_PRESETS[b.role]) as Permission[]);

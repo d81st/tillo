@@ -18,6 +18,8 @@ import CustomersPage from './pages/CustomersPage';
 import StaffPage from './pages/StaffPage';
 import AuditPage from './pages/AuditPage';
 import SettingsPage from './pages/SettingsPage';
+import ChangePasswordPage from './pages/ChangePasswordPage';
+import PlatformPage from './pages/PlatformPage';
 
 function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }) {
   const { canAny } = useAuth();
@@ -44,6 +46,11 @@ export default function App() {
       </Routes>
     );
   }
+
+  // Временный пароль: сначала свой пароль, потом всё остальное
+  if (user.mustChangePassword) return <ChangePasswordPage />;
+  // Администратор системы видит только регистрацию клубов
+  if (user.role === 'superadmin') return <PlatformPage />;
 
   return (
     <SummaryProvider>

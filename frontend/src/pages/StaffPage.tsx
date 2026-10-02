@@ -119,11 +119,11 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
             setPerms(presets[r] ?? []);
             if (r !== 'operator' && Number(discountLimit) === 0) setDiscountLimit('100');
           }}
-          disabled={u?.role === 'owner' && !iAmOwner}
+          disabled={u?.role === 'owner'}
         >
           <option value="operator">Кассир (OPERATOR_STAFF)</option>
           {(iAmOwner || role === 'admin') && <option value="admin">Администратор</option>}
-          {(iAmOwner || role === 'owner') && <option value="owner">Владелец (BUSINESS_OWNER)</option>}
+          {role === 'owner' && <option value="owner">Владелец (BUSINESS_OWNER)</option>}
         </select>
       </Field>
 

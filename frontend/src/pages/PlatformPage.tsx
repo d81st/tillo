@@ -1,0 +1,218 @@
+import { useState } from 'react';
+import { api } from '../shared/api';
+import { useAuth } from '../shared/auth';
+import { formatAgo, formatDateTime } from '../shared/format';
+import { usePolling } from '../shared/hooks';
+import { Icon } from '../shared/icons';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, useAction, useConfirm, useFormError, useToast } from '../shared/ui';
+import type { PlatformClub } from '../shared/types';
+import AccountTab from './settings/AccountTab';
+
+interface Credentials {
+  title: string;
+  clubName: string;
+  username: string;
+  tempPassword: string;
+}
+
+/** Логин и временный пароль показываются один раз: в базе хранится только хэш */
+function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void }) {
+  const toast = useToast();
+  const text = `Клуб: ${c.clubName}\nСайт: ${window.location.origin}\nЛогин: ${c.username}\nВременный пароль: ${c.tempPassword}\nПри первом входе система попросит придумать свой пароль.`;
+  return (
+    <Sheet title={c.title} onClose={onClose} footer={<SheetActions onCancel={onClose} cancelText="Готово" primaryText="Скопировать" onPrimary={async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast.success('Скопировано');
+      } catch {
+        toast.error('Не удалось скопировать — перепишите вручную');
+      }
+    }} />}>
+      <div className="notice notice-warning">
+        <Icon name="alert" size={20} />
+        <span>Пароль показывается один раз. Передайте его владельцу лично — при первом входе он придумает свой.</span>
+      </div>
+      <div className="lines">
+        <div className="line"><span className="line-label">Клуб</span><span className="line-value">{c.clubName}</span></div>
+        <div className="line"><span className="line-label">Логин</span><span className="line-value"><b>{c.username}</b></span></div>
+        <div className="line"><span className="line-label">Временный пароль</span><span className="line-value num"><b>{c.tempPassword}</b></span></div>
+      </div>
+    </Sheet>
+  );
+}
+
+function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub | null; onClose: () => void; onCreated: (c: Credentials) => void; onSaved: () => void }) {
+  const { run, pending } = useAction();
+  const form = useFormError();
+  const [name, setName] = useState(club?.name ?? '');
+  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
+
+  async function submit() {
+    form.clear();
+    if (club) {
+      const r = await run(() => api(`/api/platform/clubs/${club.id}`, { method: 'PUT', body: { name: name.trim() } }), { success: 'Название сохранено', onError: form.handle });
+      if (r) onSaved();
+      return;
+    }
+    const r = await run(
+      () => api<{ id: number; owner: { username: string; tempPassword: string } }>('/api/platform/clubs', { method: 'POST', body: { name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim() } }),
+      { success: 'Клуб зарегистрирован', onError: form.handle },
+    );
+    if (r) onCreated({ title: 'Клуб зарегистрирован', clubName: name.trim(), username: r.owner.username, tempPassword: r.owner.tempPassword });
+  }
+
+  const valid = name.trim() && (club || (username.trim().length >= 3 && fullName.trim()));
+  return (
+    <Sheet title={club ? `Клуб — ${club.name}` : 'Новый клуб'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={club ? 'Сохранить' : 'Зарегистрировать'} onPrimary={submit} loading={pending} disabled={!valid} />}>
+      <Field label="Название клуба *" error={form.of('name')}>
+        <input type="text" value={name} maxLength={60} placeholder="Game Club Чиланзар" onChange={(e) => setName(e.target.value)} />
+      </Field>
+      {!club && (
+        <>
+          <Field label="Логин владельца *" hint="Латиница, цифры и _ . - ; уникален во всей системе" error={form.of('ownerUsername')}>
+            <input type="text" value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" placeholder="chilanzar" onChange={(e) => setUsername(e.target.value)} />
+          </Field>
+          <Field label="Имя владельца *" error={form.of('ownerFullName')}>
+            <input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
+          </Field>
+          <div className="muted" style={{ fontSize: 13 }}>Система создаст временный пароль. Данные клуба — клиенты, долги, деньги — администратору системы не видны.</div>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/** Администратор системы: только регистрация клубов и доступ их владельцев */
+export default function PlatformPage() {
+  const { user } = useAuth();
+  const confirm = useConfirm();
+  const { run } = useAction();
+  const data = usePolling(() => api<PlatformClub[]>('/api/platform/clubs'), 0);
+  const [edit, setEdit] = useState<PlatformClub | 'new' | null>(null);
+  const [creds, setCreds] = useState<Credentials | null>(null);
+  const [account, setAccount] = useState(false);
+  const clubs = data.data ?? [];
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <div className="hdr-row">
+          <div className="hdr-title">
+            <div className="hdr-section">Клубы</div>
+            <div className="hdr-sub"><span className="hdr-club">Администрирование · {user?.username}</span></div>
+          </div>
+          <button type="button" className="hdr-avatar" onClick={() => setAccount(true)} aria-label="Аккаунт">
+            <Icon name="user" size={20} />
+          </button>
+        </div>
+      </header>
+      <main className="app-main">
+        <div className="stack">
+          <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
+            Зарегистрировать клуб
+          </Button>
+          {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
+          {data.loading && !data.data ? (
+            <Skeleton lines={5} />
+          ) : clubs.length === 0 ? (
+            <EmptyState icon="grid" title="Клубов нет" text="Зарегистрируйте первый клуб — система выдаст временный пароль владельцу." />
+          ) : (
+            <div className="list">
+              {clubs.map((c) => (
+                <div className="item" key={c.id} style={{ opacity: c.status === 'blocked' ? 0.7 : 1 }}>
+                  <div className="item-main">
+                    <div className="item-title">{c.name}</div>
+                    <div className="item-sub">
+                      {c.owner ? `${c.owner.fullName} · ${c.owner.username}` : 'без владельца'} · сотрудников: {c.staffCount}
+                    </div>
+                    <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+                      {c.status === 'blocked' ? <Badge tone="danger">заблокирован</Badge> : <Badge tone="success">работает</Badge>}
+                      {c.owner?.mustChangePassword && <Badge tone="warning">ждёт смены пароля</Badge>}
+                    </div>
+                    <div className="item-sub" style={{ marginTop: 4 }}>
+                      с {formatDateTime(c.createdAt)}
+                      {c.owner?.lastSeenAt ? ` · владелец заходил ${formatAgo(Date.now() - new Date(c.owner.lastSeenAt).getTime())}` : ' · владелец ещё не входил'}
+                    </div>
+                  </div>
+                  <Menu
+                    label={c.name}
+                    items={[
+                      { label: 'Переименовать', icon: 'edit', onClick: () => setEdit(c) },
+                      {
+                        label: 'Сбросить пароль владельца',
+                        icon: 'lock',
+                        disabled: !c.owner,
+                        onClick: async () => {
+                          const ok = await confirm({
+                            title: `Сбросить пароль владельца «${c.name}»?`,
+                            message: 'Текущий пароль перестанет работать, владельца выкинет из всех устройств. Запись о сбросе появится в журнале клуба.',
+                            confirmText: 'Сбросить',
+                            danger: true,
+                          });
+                          if (!ok.ok) return;
+                          const r = await run(() => api<{ owner: { username: string; tempPassword: string } }>(`/api/platform/clubs/${c.id}/reset-owner-password`, { method: 'POST' }));
+                          if (r) {
+                            setCreds({ title: 'Новый временный пароль', clubName: c.name, username: r.owner.username, tempPassword: r.owner.tempPassword });
+                            data.refresh();
+                          }
+                        },
+                      },
+                      c.status === 'blocked'
+                        ? {
+                            label: 'Разблокировать',
+                            icon: 'check',
+                            onClick: async () => {
+                              const r = await run(() => api(`/api/platform/clubs/${c.id}/unblock`, { method: 'POST' }), { success: 'Клуб разблокирован' });
+                              if (r) data.refresh();
+                            },
+                          }
+                        : {
+                            label: 'Заблокировать',
+                            icon: 'lock',
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await confirm({
+                                title: `Заблокировать «${c.name}»?`,
+                                message: 'Сотрудники клуба сразу потеряют доступ. Данные сохранятся — после разблокировки всё будет как раньше.',
+                                confirmText: 'Заблокировать',
+                                danger: true,
+                                reason: { label: 'Причина', placeholder: 'Не оплачено' },
+                              });
+                              if (!ok.ok) return;
+                              const r = await run(() => api(`/api/platform/clubs/${c.id}/block`, { method: 'POST', body: { reason: ok.reason } }), { success: 'Клуб заблокирован' });
+                              if (r) data.refresh();
+                            },
+                          },
+                    ]}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </main>
+      {edit && (
+        <ClubSheet
+          club={edit === 'new' ? null : edit}
+          onClose={() => setEdit(null)}
+          onSaved={() => {
+            setEdit(null);
+            data.refresh();
+          }}
+          onCreated={(c) => {
+            setEdit(null);
+            setCreds(c);
+            data.refresh();
+          }}
+        />
+      )}
+      {creds && <CredentialsSheet c={creds} onClose={() => setCreds(null)} />}
+      {account && (
+        <Sheet title="Аккаунт" onClose={() => setAccount(false)}>
+          <AccountTab />
+        </Sheet>
+      )}
+    </div>
+  );
+}

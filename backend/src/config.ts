@@ -20,6 +20,9 @@ export const config = {
   clubTimezone: process.env.CLUB_TIMEZONE ?? 'Asia/Tashkent',
   /** Накатывать миграции при старте сервера (удобно для бесплатного Render без preDeploy) */
   autoMigrate: (process.env.AUTO_MIGRATE ?? 'true') === 'true',
+  /** Администратор системы (регистрирует клубы): создаётся при старте, если его ещё нет */
+  superadminUsername: (process.env.SUPERADMIN_USERNAME ?? '').trim(),
+  superadminPassword: process.env.SUPERADMIN_PASSWORD ?? '',
 };
 
 if (config.jwtSecret.length < 32) {
