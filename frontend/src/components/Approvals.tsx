@@ -18,13 +18,15 @@ export function ReviewBadge({ status }: { status: ReviewStatus }) {
  * Сгруппировано по дням: сверху итог наличными и картой, чтобы сравнить с фактом.
  */
 export default function Approvals({ onHistory }: { onHistory: (customerId: number) => void }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { refresh: refreshSummary } = useSummary();
   const confirm = useConfirm();
   const { run, pending } = useAction();
   const data = usePolling(() => api<{ rows: ApprovalRow[] }>('/api/debts/approvals'), 30000);
   usePageRefresh(data.refresh);
   const canApprove = can('debts.approve');
+  // «Четыре глаза»: своё погашение утверждает другой человек
+  const mine = (r: ApprovalRow) => r.receivedById === user?.id;
   const reload = () => {
     data.refresh();
     refreshSummary();
@@ -54,6 +56,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
       {[...days.entries()].map(([day, list]) => {
         const cash = list.filter((r) => r.method === 'cash').reduce((a, r) => a + r.amount, 0);
         const card = list.filter((r) => r.method === 'card').reduce((a, r) => a + r.amount, 0);
+        const approvable = list.filter((r) => !mine(r));
         return (
           <div className="card stack" key={day}>
             <div className="row-between">
@@ -79,7 +82,8 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
                   {r.status === 'disputed' && <div className="appr-meta money-out">Не сходится: {r.note}</div>}
                   <div className="appr-actions">
                     <ReviewBadge status={r.status} />
-                    {canApprove && (
+                    {canApprove && mine(r) && <span className="appr-meta">принимали вы — утверждает другой</span>}
+                    {canApprove && !mine(r) && (
                       <span className="appr-buttons">
                         <Button
                           tone="ghost"
@@ -109,7 +113,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
                 </div>
               ))}
             </div>
-            {canApprove && list.length > 1 && (
+            {canApprove && approvable.length > 1 && (
               <Button
                 tone="primary"
                 icon="check"
@@ -117,10 +121,10 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
                 onClick={async () => {
                   const c = await confirm({
                     title: `Утвердить всё за ${day}?`,
-                    message: `${list.length} погашений: наличными ${formatUZS(cash)}, картой ${formatUZS(card)}. Подтверждаете, что деньги на месте?`,
+                    message: `${approvable.length} погашений на ${formatUZS(approvable.reduce((a, x) => a + x.amount, 0))}. Подтверждаете, что деньги на месте?`,
                     confirmText: 'Утвердить всё',
                   });
-                  if (c.ok) await approve(list.map((x) => x.paymentId), `${list.length} погаш. на ${formatUZS(cash + card)}`);
+                  if (c.ok) await approve(approvable.map((x) => x.paymentId), `${approvable.length} погаш. на ${formatUZS(approvable.reduce((a, x) => a + x.amount, 0))}`);
                 }}
               >
                 Утвердить всё за день

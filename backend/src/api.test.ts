@@ -252,6 +252,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/summary', undefined, owner)).debts.unapprovedCount, 1);
     // Администратор утверждать не может, владелец — может
     assert.equal((await api('POST', '/debts/approvals/approve', { paymentIds: [pay.paymentId] }, admin)).status, 403);
+    // Даже с правом утверждать своё погашение не утвердить и не оспорить — «четыре глаза»
+    await pool.query(`UPDATE users SET permissions = '{"debts.approve": true}' WHERE username = 'adm'`);
+    assert.equal((await api('POST', '/debts/approvals/approve', { paymentIds: [pay.paymentId] }, admin)).data.code, 'OWN_PAYMENT');
+    assert.equal((await api('POST', `/debts/approvals/${pay.paymentId}/dispute`, { note: 'проверка' }, admin)).data.code, 'OWN_PAYMENT');
+    await pool.query(`UPDATE users SET permissions = '{}' WHERE username = 'adm'`);
     const list = await ok('GET', '/debts/approvals', undefined, owner);
     assert.deepEqual(list.rows.map((r: any) => r.paymentId), [pay.paymentId]);
     assert.equal(list.rows[0].receivedBy, 'Админ');
@@ -298,6 +303,21 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(r.status, 400);
     const opUser = list.users.find((u: any) => u.username === 'op');
     assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close']);
+
+    // Администратор не выдаёт больше, чем есть у него, и не меняет администраторов (в том числе себя)
+    const admUser = list.users.find((u: any) => u.username === 'adm');
+    assert.equal((await api('PUT', `/users/${admUser.id}`, { fullName: 'Админ', role: 'admin', writeoffLimit: 99_000_000 }, admin)).status, 403);
+    assert.equal((await api('POST', `/users/${admUser.id}/password`, { newPassword: 'other-pass-1' }, owner)).status, 200);
+    admin = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'adm', password: 'other-pass-1' }) })).json()).token;
+    const grant = await api('POST', '/users', { username: 'opx', password: 'opx-password', fullName: 'Кассир X', role: 'operator', permissions: ['session.start', 'debts.approve'] }, admin);
+    assert.equal(grant.status, 403);
+    assert.equal(grant.data.field, 'permissions');
+    const big = await api('PUT', `/users/${opUser.id}`, { fullName: 'Кассир', role: 'operator', permissions: opUser.permissions, writeoffLimit: 99_000_000 }, admin);
+    assert.equal(big.data.field, 'writeoffLimit');
+    const ownerUser = list.users.find((u: any) => u.username === 'owner');
+    assert.equal((await api('POST', `/users/${ownerUser.id}/password`, { newPassword: 'hacked-pass-1' }, admin)).status, 403);
+    // Кассиром администратор управляет как прежде
+    await ok('PUT', `/users/${opUser.id}`, { fullName: 'Кассир', role: 'operator', permissions: opUser.permissions }, admin);
   });
 
   test('смена не закрывается при активной сессии; закрытие считает расхождение', async () => {
@@ -310,8 +330,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const closed = await ok('POST', '/shifts/close', { cashActual: cur.shift.expectedCash - 1000 });
     assert.equal(closed.status, 'closed');
     assert.equal(closed.discrepancy, -1000);
+    // Свою смену не принять: кассиру с правом приёма — отказ; принимает другой человек
+    await pool.query(`UPDATE users SET permissions = '{"shift.confirm": true}' WHERE username = 'op'`);
+    assert.equal((await api('POST', `/shifts/${closed.id}/confirm`, {})).data.code, 'OWN_SHIFT');
+    await pool.query(`UPDATE users SET permissions = '{}' WHERE username = 'op'`);
     const confirmed = await ok('POST', `/shifts/${closed.id}/confirm`, {}, owner);
     assert.equal(confirmed.status, 'confirmed');
+    // Принятая смена окончательна
+    assert.equal((await api('POST', `/shifts/${closed.id}/confirm`, { cashActual: 0 }, owner)).data.code, 'SHIFT_CONFIRMED');
   });
 
   test('безопасность: health/db не раскрывает детали, пароль сотрудника — минимум 8 символов', async () => {
@@ -325,6 +351,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(self.status, 400);
     const big = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'x'.repeat(300_000), password: 'x' }) });
     assert.equal(big.status, 413);
+    // Неверная дата в фильтре — 400, а не ошибка сервера
+    assert.equal((await api('GET', '/sessions?from=abc', undefined, owner)).status, 400);
   });
   test('владелец не запускает время и не ведёт сессии — только аварийная остановка с причиной', async () => {
     const start = await api('POST', '/sessions/start', { stationId: 3 }, owner);
@@ -361,6 +389,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const cust = await ok('POST', '/customers', { name: 'Лимитов', phone: '+998 90 111 22 33', consent: true }, owner);
 
     // Лимит: кассир — до лимита, дальше нельзя; администратор — только с причиной (в аудит)
+    // Срок возврата: настоящая дата, не в прошлом; кассир — не дальше срока клуба
+    assert.equal((await api('POST', '/debts', { customerId: cust.id, amount: 1000, dueDate: '2026-13-45' }, opd)).data.field, 'dueDate');
+    assert.equal((await api('POST', '/debts', { customerId: cust.id, amount: 1000, dueDate: '2000-01-01' }, opd)).data.field, 'dueDate');
+    assert.equal((await api('POST', '/debts', { customerId: cust.id, amount: 1000, dueDate: '2099-01-01' }, opd)).data.code, 'DUE_TOO_LONG');
     const d1 = await ok('POST', '/debts', { customerId: cust.id, amount: 20000, reason: 'Игра' }, opd);
     const due = (await pool.query(`SELECT due_date::text AS d, (current_date + 7)::text AS expected FROM debts WHERE id = $1`, [d1.id])).rows[0];
     assert.equal(due.d, due.expected);
@@ -396,6 +428,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', `/debts/${d1.id}/correct`, { amount: 5000, reason: 'Ошиблись в сумме' }, opd)).status, 403);
     const fixed = await ok('POST', `/debts/${d1.id}/correct`, { amount: 5000, reason: 'Ошиблись в сумме' }, admin);
     assert.equal(fixed.remaining, 15000);
+    // Старый долг уменьшается не больше лимита списаний — иначе «исправление» обходило бы лимит
+    await pool.query(`ALTER TABLE debts DISABLE TRIGGER debts_guard`);
+    await pool.query(`UPDATE debts SET created_at = created_at - interval '3 days' WHERE id = $1`, [d1.id]);
+    await pool.query(`ALTER TABLE debts ENABLE TRIGGER debts_guard`);
+    await pool.query(`UPDATE users SET writeoff_limit = 1000 WHERE username = 'adm'`);
+    const overLimit = await api('POST', `/debts/${d1.id}/correct`, { amount: 5000, reason: 'Ошиблись в сумме' }, admin);
+    assert.equal(overLimit.data.code, 'WRITEOFF_LIMIT');
+    await pool.query(`UPDATE users SET writeoff_limit = 100000 WHERE username = 'adm'`);
     const hist = await ok('GET', `/debts/customers/${cust.id}`, undefined, admin);
     const corr = hist.events.find((e: any) => e.type === 'correction');
     assert.equal(corr.amount, -5000);

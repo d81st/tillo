@@ -67,7 +67,7 @@ export default function PultPage() {
     <div>
       <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), refreshSummary()]); }} />
 
-      {sm && withShifts && !shift && (
+      {sm && withShifts && !shift && can('shift.open') && (
         <div className="alert-list" style={{ marginTop: 0, marginBottom: 12 }}>
           <div className="alert-tile info">
             <Icon name="shift" size={24} />

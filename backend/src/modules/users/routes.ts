@@ -87,6 +87,34 @@ function assertCanAssignRole(actor: AuthUser, role: Role) {
   }
 }
 
+/** Администраторов и владельца меняет только владелец; администратор управляет кассирами */
+function assertCanManageUser(actor: AuthUser, targetRole: Role) {
+  if ((targetRole === 'owner' || targetRole === 'admin') && actor.role !== 'owner') {
+    throw new HttpError(403, targetRole === 'owner' ? 'Владельца меняет только владелец' : 'Администраторов меняет только владелец', 'FORBIDDEN');
+  }
+}
+
+/**
+ * Нельзя выдать больше, чем есть у самого: права, лимит скидки, лимит списаний.
+ * Иначе администратор обошёл бы ограничения, которые ему поставил владелец.
+ */
+function assertWithinOwnRights(
+  actor: AuthUser,
+  next: { perms: Permission[]; discount: number; writeoff: number },
+  prev: { perms: Permission[]; discount: number; writeoff: number } = { perms: [], discount: 0, writeoff: 0 },
+) {
+  if (actor.role === 'owner') return;
+  if (next.perms.some((p) => !prev.perms.includes(p) && !actor.permissions.includes(p))) {
+    throw new HttpError(403, 'Нельзя выдать право, которого нет у вас самого', 'FORBIDDEN', 'permissions');
+  }
+  if (next.discount > prev.discount && next.discount > actor.discountLimitPct) {
+    throw new HttpError(403, `Лимит скидки — не больше вашего (${actor.discountLimitPct}%)`, 'FORBIDDEN', 'discountLimitPct');
+  }
+  if (next.writeoff > prev.writeoff && next.writeoff > actor.writeoffLimit) {
+    throw new HttpError(403, 'Лимит списания — не больше вашего', 'FORBIDDEN', 'writeoffLimit');
+  }
+}
+
 usersRouter.post(
   '/',
   asyncHandler(async (req, res) => {
@@ -98,6 +126,7 @@ usersRouter.post(
     if (exists.rowCount) throw new HttpError(409, 'Такой логин уже занят', 'DUPLICATE', 'username');
 
     const overrides = b.role === 'owner' ? {} : normalizeOverrides(b.role, (b.permissions ?? ROLE_PRESETS[b.role]) as Permission[]);
+    assertWithinOwnRights(actor, { perms: effectivePermissions(b.role, overrides), discount: b.discountLimitPct, writeoff: b.writeoffLimit });
     const hash = await bcrypt.hash(b.password, 10);
     const { rows } = await query<{ id: number }>(
       `INSERT INTO users (username, password_hash, full_name, role, permissions, discount_limit_pct, writeoff_limit)
@@ -127,9 +156,7 @@ usersRouter.put(
       );
       const u = cur.rows[0];
       if (!u) throw new HttpError(404, 'Сотрудник не найден');
-      if (u.role === 'owner' && actor.role !== 'owner') {
-        throw new HttpError(403, 'Владельца может изменить только владелец', 'FORBIDDEN');
-      }
+      assertCanManageUser(actor, u.role);
       if (b.role !== u.role) assertCanAssignRole(actor, b.role);
       // Нельзя оставить клуб без владельца
       if (u.role === 'owner' && b.role !== 'owner') {
@@ -138,6 +165,11 @@ usersRouter.put(
       }
       const overrides = b.role === 'owner' ? {} : normalizeOverrides(b.role, (b.permissions ?? effectivePermissions(u.role, u.permissions)) as Permission[]);
       const newPerms = effectivePermissions(b.role, overrides);
+      assertWithinOwnRights(
+        actor,
+        { perms: newPerms, discount: b.discountLimitPct, writeoff: b.writeoffLimit },
+        { perms: effectivePermissions(u.role, u.permissions), discount: u.discount_limit_pct, writeoff: Number(u.writeoff_limit) },
+      );
       // Нельзя снять с себя право управлять сотрудниками
       if (id === actor.id && !newPerms.includes('staff.manage')) {
         throw new HttpError(400, 'Нельзя снять с себя право «Сотрудники»', 'SELF_LOCKOUT', 'permissions');
@@ -176,9 +208,7 @@ usersRouter.post(
     const b = parseBody(z.object({ newPassword: z.string().min(8, 'Пароль — минимум 8 символов') }), req.body);
     const target = await query('SELECT role FROM users WHERE id = $1', [id]);
     if (!target.rows[0]) throw new HttpError(404, 'Пользователь не найден');
-    if (target.rows[0].role === 'owner' && req.user!.role !== 'owner') {
-      throw new HttpError(403, 'Пароль владельца меняет только владелец', 'FORBIDDEN');
-    }
+    if (id !== req.user!.id) assertCanManageUser(req.user!, target.rows[0].role);
     const hash = await bcrypt.hash(b.newPassword, 10);
     await query('UPDATE users SET password_hash = $1, failed_logins = 0, locked_until = NULL WHERE id = $2', [hash, id]);
     await query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
@@ -196,8 +226,8 @@ usersRouter.post(
     const b = parseBody(z.object({ isActive: z.boolean() }), req.body);
     const target = await query('SELECT role FROM users WHERE id = $1', [id]);
     if (!target.rows[0]) throw new HttpError(404, 'Пользователь не найден');
+    assertCanManageUser(req.user!, target.rows[0].role);
     if (target.rows[0].role === 'owner') {
-      if (req.user!.role !== 'owner') throw new HttpError(403, 'Владельца может отключить только владелец', 'FORBIDDEN');
       if (!b.isActive) {
         const owners = await query(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'owner' AND is_active`);
         if (owners.rows[0].n <= 1) throw new HttpError(400, 'Нельзя отключить последнего владельца', 'LAST_OWNER');

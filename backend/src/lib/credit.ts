@@ -37,6 +37,32 @@ export function defaultDueDate(termDays: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function addDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Срок возврата долга: настоящая дата и не в прошлом. Кассир ставит не дальше срока клуба
+ * (иначе долг надолго пропадает из «Позвонить»), администратор и владелец — до года.
+ */
+export function resolveDueDate(user: AuthUser, termDays: number, requested?: string): string {
+  if (!requested) return defaultDueDate(termDays);
+  const d = new Date(`${requested}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== requested) {
+    throw new HttpError(400, 'Неверная дата возврата', 'VALIDATION', 'dueDate');
+  }
+  const today = todayInClubTz();
+  if (requested < today) throw new HttpError(400, 'Срок возврата не может быть в прошлом', 'VALIDATION', 'dueDate');
+  if (isManager(user)) {
+    if (requested > addDays(today, 365)) throw new HttpError(400, 'Срок возврата — не дальше года', 'VALIDATION', 'dueDate');
+  } else if (requested > defaultDueDate(termDays)) {
+    throw new HttpError(403, `Срок дольше ${termDays} дн. ставит администратор`, 'DUE_TOO_LONG', 'dueDate');
+  }
+  return requested;
+}
+
 export function effectiveLimit(s: BusinessSettings, c: { trust_status: TrustStatus; credit_limit: string | number | null }): number {
   if (c.credit_limit !== null && c.credit_limit !== undefined) return num(c.credit_limit);
   return c.trust_status === 'reliable' ? s.creditLimitReliable : s.creditLimitNormal;

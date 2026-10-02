@@ -137,12 +137,18 @@ shiftsRouter.post(
     );
     await withTx(async (client) => {
       const cur = await client.query(
-        `SELECT status, cash_actual, cash_expected, note FROM shifts WHERE id = $1 FOR UPDATE`,
+        `SELECT status, cash_actual, cash_expected, note, opened_by, closed_by FROM shifts WHERE id = $1 FOR UPDATE`,
         [id],
       );
       const s = cur.rows[0];
       if (!s) throw new HttpError(404, 'Смена не найдена');
       if (s.status === 'open') throw new HttpError(409, 'Смена ещё открыта');
+      // Принятая смена окончательна: её деньги уже сверены
+      if (s.status === 'confirmed') throw new HttpError(409, 'Смена уже принята', 'SHIFT_CONFIRMED');
+      // «Четыре глаза»: свою смену принимает другой человек
+      if (s.opened_by === req.user!.id || s.closed_by === req.user!.id) {
+        throw new HttpError(403, 'Свою смену принимает другой человек', 'OWN_SHIFT');
+      }
       const cashActual = b.cashActual ?? (s.cash_actual === null ? null : num(s.cash_actual));
       await client.query(
         `UPDATE shifts SET status = 'confirmed', confirmed_at = now(), confirmed_by = $1,
@@ -169,7 +175,7 @@ shiftsRouter.get(
     const { rows } = await query(
       `SELECT sh.id, sh.status, sh.opened_at, sh.closed_at, sh.cash_start, sh.sessions_count, sh.total_minutes,
               sh.cash_expected, sh.card_expected, sh.transfer_expected, sh.cash_actual, sh.discrepancy,
-              sh.revenue, sh.expenses_total, sh.note, sh.confirmed_at,
+              sh.revenue, sh.expenses_total, sh.note, sh.confirmed_at, sh.opened_by AS opened_by_id, sh.closed_by AS closed_by_id,
               COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by,
               COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by,
               COALESCE(NULLIF(u3.full_name, ''), u3.username) AS confirmed_by
@@ -189,6 +195,8 @@ shiftsRouter.get(
         closedAt: r.closed_at,
         openedBy: r.opened_by,
         closedBy: r.closed_by,
+        openedById: r.opened_by_id,
+        closedById: r.closed_by_id,
         confirmedBy: r.confirmed_by,
         confirmedAt: r.confirmed_at,
         cashStart: num(r.cash_start),

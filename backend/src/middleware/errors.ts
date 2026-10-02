@@ -65,6 +65,11 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(400).json({ error: (err as Error).message, code: 'FORBIDDEN_CHANGE' });
     return;
   }
+  // Неверная дата или число в параметрах запроса — ошибка запроса, а не сервера
+  if (pgCode === '22007' || pgCode === '22008' || pgCode === '22P02' || pgCode === '22003') {
+    res.status(400).json({ error: 'Неверный формат данных в запросе', code: 'VALIDATION' });
+    return;
+  }
   if ((err as { type?: string }).type === 'entity.parse.failed') {
     res.status(400).json({ error: 'Неверный JSON' });
     return;
