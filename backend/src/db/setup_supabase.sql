@@ -923,10 +923,6 @@ BEGIN
 END $$;
 CREATE INDEX IF NOT EXISTS idx_payments_review ON payments (club_id, review_status) WHERE review_status IS NOT NULL;
 
--- Погашения, принятые до появления утверждения, считаются утверждёнными
-UPDATE payments SET review_status = 'approved', reviewed_at = created_at, review_note = 'до введения утверждения'
-WHERE source = 'debt' AND review_status IS NULL;
-
 -- Каждое новое погашение долга ждёт утверждения — это решает база, а не программа
 CREATE OR REPLACE FUNCTION payments_review_default() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -977,6 +973,11 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+
+-- Погашения, принятые до появления утверждения, считаются утверждёнными
+-- (после замены защиты выше — старая версия не разрешала менять эти поля)
+UPDATE payments SET review_status = 'approved', reviewed_at = created_at, review_note = 'до введения утверждения'
+WHERE source = 'debt' AND review_status IS NULL AND voided_at IS NULL;
 
 $mig$;
 INSERT INTO _migrations (name) VALUES ('009_repayment_approval.sql');
