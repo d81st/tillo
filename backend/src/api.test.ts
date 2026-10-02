@@ -536,6 +536,29 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/debts/approvals/approve', { paymentIds: [a3.paymentId] }, own3);
     assert.equal((await ok('GET', '/debts/approvals', undefined, own3)).rows.length, 0);
 
+    // Опрос без лишнего трафика: данные не изменились — 304 без тела; изменились — снова 200.
+    // Сводка клуба без точек, смен и бара их не считает; время сервера — в заголовке, не в теле
+    const get = (path: string, etag?: string) =>
+      // Как клиент: fetch с If-None-Match сам добавил бы Cache-Control: no-cache, и Express ответил бы целиком
+      fetch(base + path, { headers: { Authorization: `Bearer ${own3}`, ...(etag ? { 'If-None-Match': etag, 'Cache-Control': 'max-age=0' } : {}) } });
+    const p1 = await get('/summary');
+    const sumEtag = p1.headers.get('etag')!;
+    assert.ok(sumEtag);
+    assert.equal(p1.headers.get('cache-control'), 'no-store');
+    assert.ok(p1.headers.get('x-server-now'));
+    const body1 = await p1.json();
+    assert.equal(body1.serverNow, undefined);
+    assert.deepEqual(body1.stations, { total: 0, busy: 0, timeUp: 0, paused: 0 });
+    assert.equal(body1.shift, null);
+    const p2 = await get('/summary', sumEtag);
+    assert.equal(p2.status, 304);
+    assert.equal(await p2.text(), '');
+    assert.ok(p2.headers.get('x-server-now'));
+    await ok('POST', `/debts/customers/${d3.customerId}/pay`, { amount: 1000, method: 'card' }, op3);
+    const p3 = await get('/summary', sumEtag);
+    assert.equal(p3.status, 200);
+    assert.equal((await p3.json()).debts.unapprovedTotal, 1000);
+
     // Блокировка клуба: вход и уже выданные токены перестают работать; разблокировка возвращает доступ
     await ok('POST', `/platform/clubs/${created.id}/block`, { reason: 'Не оплачено' }, root.token);
     assert.equal((await loginAs('own2', 'own2-password')).data.code, 'CLUB_BLOCKED');

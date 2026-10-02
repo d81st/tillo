@@ -48,8 +48,18 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
     next();
   });
   app.use(compression());
-  app.use(cors({ origin: config.corsOrigin, credentials: true }));
+  app.use(cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now'] }));
   app.use(express.json({ limit: '200kb' }));
+
+  // Ответы API: браузер их не хранит (данные клуба не остаются на диске устройства),
+  // а повторный опрос с If-None-Match получает 304 без тела, если данные не изменились
+  // (ETag Express считает по телу ответа). Время сервера — в заголовке, а не в теле,
+  // чтобы тело не менялось на каждом запросе.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Server-Now', new Date().toISOString());
+    next();
+  });
 
   if (opts.logRequests) {
     app.use('/api', (req, res, next) => {
@@ -88,7 +98,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
     '/api/summary',
     authRequired,
     asyncHandler(async (req, res) => {
-      res.json(await buildSummary(can(req.user, 'reports.view')));
+      res.json(await buildSummary(can(req.user, 'reports.view'), req.user!.modules));
     }),
   );
   app.use('/api/users', usersRouter);

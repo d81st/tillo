@@ -10,6 +10,7 @@ import { todayInClubTz } from '../../lib/clock.js';
 import { buildReport, coreNumbers, outstandingDebts, reportDetails, type ReportFilter } from './service.js';
 import { loadShift, shiftFilter, shiftSummary } from '../shifts/service.js';
 import { listStations } from '../stations/routes.js';
+import type { ModuleKey } from '../../lib/modules.js';
 
 export const reportsRouter = Router();
 reportsRouter.use(authRequired);
@@ -71,12 +72,21 @@ reportsRouter.get(
  * Сводка для шапки и пульта: занятость, смена, выручка смены, наличные в кассе,
  * сегодняшние KPI, долги, товары на исходе. Одни и те же формулы, что в отчётах.
  */
-export async function buildSummary(canSeeMoney: boolean) {
+/**
+ * Сводка для шапки и пульта. Считаем только включённые модули: клубу «только долги»
+ * не нужны ни точки, ни смена, ни склад — и база их не трогает.
+ * Серверного времени в теле нет (оно в заголовке X-Server-Now): тело не меняется,
+ * пока не изменились данные, — и опрос получает короткий ответ 304.
+ */
+export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[]) {
+  const on = (m: ModuleKey) => modules.includes(m);
   const [stations, open, settings, lowStock] = await Promise.all([
-    listStations(),
-    getOpenShift(pool),
+    on('stations') ? listStations() : Promise.resolve([] as Awaited<ReturnType<typeof listStations>>),
+    on('shifts') ? getOpenShift(pool) : Promise.resolve(null),
     getSettings(pool),
-    query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM products WHERE is_active AND track_stock AND stock_qty <= low_stock_threshold`),
+    on('bar')
+      ? query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM products WHERE is_active AND track_stock AND stock_qty <= low_stock_threshold`)
+      : Promise.resolve({ rows: [{ n: 0 }] }),
   ]);
   const active = stations.filter((s) => s.isActive);
   const busy = active.filter((s) => s.activeSession);
@@ -93,7 +103,6 @@ export async function buildSummary(canSeeMoney: boolean) {
     ),
   ]);
   return {
-    serverNow: new Date(),
     club: { name: settings.name, openTime: settings.openTime, closeTime: settings.closeTime },
     stations: {
       total: active.length,
@@ -139,6 +148,6 @@ export async function buildSummary(canSeeMoney: boolean) {
 reportsRouter.get(
   '/today',
   asyncHandler(async (req, res) => {
-    res.json(await buildSummary(can(req.user, 'reports.view')));
+    res.json(await buildSummary(can(req.user, 'reports.view'), req.user!.modules));
   }),
 );
