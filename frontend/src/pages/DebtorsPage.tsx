@@ -9,6 +9,8 @@ import { Badge, Button, Chips, EmptyState, ErrorState, Field, Menu, Money, Money
 import type { BusinessSettings, CallRow, CreditHistory, DebtHistory, Debtor, TrustStatus } from '../shared/types';
 import { CreditSummary, TrustBadge } from '../components/Credit';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from '../components/CustomerPicker';
+import Approvals, { ReviewBadge } from '../components/Approvals';
+import { useSearchParams } from 'react-router-dom';
 
 interface DebtorsResp {
   kpi: { activeTotal: number; debtorsCount: number; avgDebt: number };
@@ -198,6 +200,13 @@ function HistorySheet({ customerId, onClose, onChanged }: { customerId: number; 
                     <Icon name={EVENT_ICON[e.type] ?? 'debt'} size={16} />
                     <span>
                       {e.title}
+                      {e.review && (
+                        <span style={{ display: 'block', marginTop: 4 }}>
+                          <ReviewBadge status={e.review.status} />
+                          {e.review.status === 'disputed' && e.review.note ? <small className="money-out"> {e.review.note}</small> : null}
+                          {e.review.status === 'approved' && e.review.by ? <small> · {e.review.by}</small> : null}
+                        </span>
+                      )}
                       <small style={{ display: 'block' }}>
                         {formatDateTime(e.at)}
                         {e.user ? ` · ${e.user}` : ''} · остаток {formatUZS(e.balance)}
@@ -340,7 +349,13 @@ export default function DebtorsPage() {
   const confirm = useConfirm();
   const { run } = useAction();
   const { refresh: refreshSummary } = useSummary();
-  const [tab, setTab] = useState<'calls' | 'active' | 'closed'>('active');
+  type Tab = 'approve' | 'calls' | 'active' | 'closed';
+  const [params, setParams] = useSearchParams();
+  const canApprove = can('debts.approve');
+  const tab: Tab = (['approve', 'calls', 'active', 'closed'] as Tab[]).includes(params.get('tab') as Tab) && (params.get('tab') !== 'approve' || canApprove) ? (params.get('tab') as Tab) : 'active';
+  const setTab = (t: Tab) => setParams({ tab: t }, { replace: true });
+  const { summary } = useSummary();
+  const unapproved = summary?.debts.unapprovedCount ?? 0;
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('amount');
   const dq = useDebounced(q, 300);
@@ -377,8 +392,13 @@ export default function DebtorsPage() {
       )}
 
       <div className="stack mt">
-        <Segmented block value={tab} onChange={setTab} options={[{ value: 'calls', label: 'Позвонить' }, { value: 'active', label: 'Активные' }, { value: 'closed', label: 'Закрытые' }]} />
-        {tab !== 'calls' && <div className="form-row">
+        <Chips value={tab} onChange={setTab} options={[
+          ...(canApprove ? [{ value: 'approve' as Tab, label: unapproved ? `Утвердить · ${unapproved}` : 'Утвердить' }] : []),
+          { value: 'calls' as Tab, label: 'Позвонить' },
+          { value: 'active' as Tab, label: 'Активные' },
+          { value: 'closed' as Tab, label: 'Закрытые' },
+        ]} />
+        {(tab === 'active' || tab === 'closed') && <div className="form-row">
           <div className="search">
             <Icon name="search" size={16} />
             <input type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)} />
@@ -392,17 +412,22 @@ export default function DebtorsPage() {
         </div>}
       </div>
 
+      {tab === 'approve' && (
+        <div className="mt">
+          <Approvals onHistory={setHistory} />
+        </div>
+      )}
       {tab === 'calls' && (
         <div className="mt">
           <CallsList onHistory={setHistory} onPay={(r) => setPaying({ customerId: r.customerId, name: r.name, phone: r.phone, remaining: r.balance })} />
         </div>
       )}
-      {tab !== 'calls' && data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
-      {tab !== 'calls' && <div className="list mt">
+      {(tab === 'active' || tab === 'closed') && data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
+      {(tab === 'active' || tab === 'closed') && <div className="list mt">
         {data.loading && !data.data ? (
           <Skeleton lines={5} />
         ) : (data.data?.rows ?? []).length === 0 ? (
-          <EmptyState icon="check" title={tab === 'active' ? 'Активных должников нет' : 'Закрытых долгов нет'} text={tab === 'active' && manage ? 'Долг можно оформить при оплате сессии или кнопкой «+ Долг».' : undefined} />
+          <EmptyState icon="check" title={tab === 'active' ? 'Активных должников нет' : 'Закрытых долгов нет'} text={tab === 'active' && manage ? 'Запишите долг кнопкой «+ Долг».' : undefined} />
         ) : (
           (data.data?.rows ?? []).map((d) => {
             const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
@@ -448,6 +473,7 @@ export default function DebtorsPage() {
                 <div className="row wrap mt" style={{ gap: 6 }}>
                   <span className="muted" style={{ fontSize: 13 }}>Оплачено: {formatUZS(d.paid)} ({pct}%)</span>
                   {d.remaining > 0 ? (d.paid > 0 ? <Badge tone="warning">Частично</Badge> : <Badge tone="danger">Не оплачен</Badge>) : <Badge tone="success">Закрыт</Badge>}
+                  {d.paid > 0 && (d.unapproved > 0 ? <Badge tone="warning" icon="clock">не утверждено: {d.unapproved}</Badge> : <Badge tone="success" icon="check">утверждено</Badge>)}
                   {d.remaining > 0 && d.oldestAt && <Badge tone={overdue ? 'danger' : 'neutral'} icon="clock">висит {formatAgeDays(d.oldestAt)}</Badge>}
                   {overdue && <Badge tone="danger">просрочен</Badge>}
                 </div>

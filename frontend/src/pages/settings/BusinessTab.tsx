@@ -18,6 +18,7 @@ export default function BusinessTab() {
   const dirty = useRef(false);
   const [reasonsText, setReasonsText] = useState('');
   const editable = can('settings.manage');
+  const { hasModule } = useAuth();
 
   useEffect(() => {
     api<BusinessSettings>('/api/settings/business')
@@ -89,7 +90,7 @@ export default function BusinessTab() {
       <Field label="Адрес">
         <input type="text" value={s.address} maxLength={200} disabled={!editable} onChange={(e) => set({ address: e.target.value })} />
       </Field>
-      <div className="form-row">
+      {hasModule('stations') && <><div className="form-row">
         <Field label="Начало работы">
           <input type="time" value={s.openTime} disabled={!editable} onChange={(e) => set({ openTime: e.target.value })} />
         </Field>
@@ -99,8 +100,8 @@ export default function BusinessTab() {
       </div>
       <div className="muted" style={{ fontSize: 13 }}>
         Часы работы нужны для ночных тарифов. Часовой пояс: {s.timezone ?? 'Asia/Tashkent'}.
-      </div>
-      <Switch checked={s.allowNegativeStock} disabled={!editable} onChange={(v) => set({ allowNegativeStock: v })} label="Разрешить отрицательный остаток" description="Продавать товар, даже если на складе 0" />
+      </div></>}
+      {hasModule('bar') && <Switch checked={s.allowNegativeStock} disabled={!editable} onChange={(v) => set({ allowNegativeStock: v })} label="Разрешить отрицательный остаток" description="Продавать товар, даже если на складе 0" />}
 
       <div className="card-title" style={{ marginTop: 8 }}>
         <Icon name="debt" size={20} /> Долги

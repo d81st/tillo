@@ -82,11 +82,15 @@ export async function buildSummary(canSeeMoney: boolean) {
   const busy = active.filter((s) => s.activeSession);
   const today = todayInClubTz();
   const range = await clubDayRange(pool, today, today);
-  const [shift, todayNums, debts, dueCount] = await Promise.all([
+  const [shift, todayNums, debts, dueCount, review] = await Promise.all([
     open ? shiftSummary(pool, open.id) : Promise.resolve(null),
     canSeeMoney ? coreNumbers(pool, { kind: 'range', ...range }) : Promise.resolve(null),
     outstandingDebts(pool),
     dueCustomersCount(pool),
+    query<{ n: number; total: string }>(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount), 0)::bigint AS total FROM payments
+       WHERE source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')`,
+    ),
   ]);
   return {
     serverNow: new Date(),
@@ -120,7 +124,14 @@ export async function buildSummary(canSeeMoney: boolean) {
           sessionsCount: todayNums.sessionsCount,
         }
       : null,
-    debts: { total: debts.total, customers: debts.customers, dueCount },
+    debts: {
+      total: debts.total,
+      customers: debts.customers,
+      dueCount,
+      // Погашения, которые ждут утверждения владельцем
+      unapprovedCount: review.rows[0].n,
+      unapprovedTotal: Number(review.rows[0].total),
+    },
     lowStock: lowStock.rows[0].n,
   };
 }

@@ -6,7 +6,7 @@ import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useConfirm, useFormError } from '../shared/ui';
-import type { Permission, Role, StaffUser } from '../shared/types';
+import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
 
 interface Resp {
   users: StaffUser[];
@@ -15,47 +15,49 @@ interface Resp {
 }
 
 /** Права сгруппированы по областям, у каждого — описание последствий */
-const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: string; desc: string }> }> = [
+/** modules — право имеет смысл, только если включён хотя бы один из модулей */
+const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: string; desc: string; modules?: ModuleKey[] }> }> = [
   {
-    title: 'Смена и сессии',
+    title: 'Смены и сессии',
     items: [
-      { perm: 'session.start', label: 'Старт сессий', desc: 'Запуск времени на точках, продление, пауза, перенос' },
-      { perm: 'session.close', label: 'Закрытие и приём оплаты', desc: 'Завершать сессии и принимать деньги' },
-      { perm: 'shift.open', label: 'Открытие смены', desc: 'Начинать смену с наличными на начало' },
-      { perm: 'shift.close', label: 'Сдача смены', desc: 'Закрывать смену со сверкой кассы, инкассация' },
-      { perm: 'shift.confirm', label: 'Подтверждение смен', desc: 'Проверять и исправлять сданные смены' },
-      { perm: 'session.void', label: 'Отмена операций', desc: 'Отменять сессии и продажи в любое время — может аннулировать выручку' },
+      { perm: 'session.start', label: 'Старт сессий', desc: 'Запуск времени на точках, продление, пауза, перенос', modules: ['stations'] },
+      { perm: 'session.close', label: 'Закрытие и приём оплаты', desc: 'Завершать сессии и принимать деньги', modules: ['stations'] },
+      { perm: 'shift.open', label: 'Открытие смены', desc: 'Начинать смену с наличными на начало', modules: ['shifts'] },
+      { perm: 'shift.close', label: 'Сдача смены', desc: 'Закрывать смену со сверкой кассы, инкассация', modules: ['shifts'] },
+      { perm: 'shift.confirm', label: 'Подтверждение смен', desc: 'Проверять и исправлять сданные смены', modules: ['shifts'] },
     ],
   },
   {
     title: 'Бар',
     items: [
-      { perm: 'bar.sell', label: 'Продажа бара', desc: 'Продавать товары в кассу и на столы' },
-      { perm: 'bar.manage', label: 'Товары и склад', desc: 'Цены, себестоимость, приход и списание' },
+      { perm: 'bar.sell', label: 'Продажа бара', desc: 'Продавать товары в кассу и на столы', modules: ['bar'] },
+      { perm: 'bar.manage', label: 'Товары и склад', desc: 'Цены, себестоимость, приход и списание', modules: ['bar'] },
     ],
   },
   {
     title: 'Деньги',
     items: [
-      { perm: 'discount.apply', label: 'Скидки', desc: 'Давать скидку в пределах лимита' },
-      { perm: 'debts.manage', label: 'Долги', desc: 'Оформлять, принимать оплату и списывать долги' },
-      { perm: 'expenses.manage', label: 'Расходы', desc: 'Записывать и удалять расходы' },
+      { perm: 'session.void', label: 'Отмена операций', desc: 'Отменять сессии, продажи и ошибочные оплаты долгов — может аннулировать выручку' },
+      { perm: 'discount.apply', label: 'Скидки', desc: 'Давать скидку в пределах лимита', modules: ['stations', 'bar'] },
+      { perm: 'debts.manage', label: 'Долги', desc: 'Записывать долги, принимать их оплату, списывать' },
+      { perm: 'debts.approve', label: 'Утверждение погашений', desc: 'Сверять кассу и утверждать принятые оплаты долгов (обычно — только владелец)' },
+      { perm: 'expenses.manage', label: 'Расходы', desc: 'Записывать и удалять расходы', modules: ['expenses'] },
     ],
   },
   { title: 'Отчёты', items: [{ perm: 'reports.view', label: 'Отчёты', desc: 'Выручка, прибыль, кассы за любой период' }] },
   {
     title: 'Администрирование',
     items: [
-      { perm: 'stations.manage', label: 'Точки и тарифы', desc: 'Добавлять точки, менять цены и тарифы' },
+      { perm: 'stations.manage', label: 'Точки и тарифы', desc: 'Добавлять точки, менять цены и тарифы', modules: ['stations'] },
       { perm: 'staff.manage', label: 'Сотрудники', desc: 'Добавлять сотрудников и менять их права' },
-      { perm: 'settings.manage', label: 'Настройки бизнеса', desc: 'Название, часы работы, уведомления' },
+      { perm: 'settings.manage', label: 'Настройки клуба', desc: 'Название, лимиты и сроки долгов, модули' },
       { perm: 'audit.view', label: 'Аудит', desc: 'Журнал всех изменений' },
     ],
   },
 ];
 
 function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; presets: Resp['presets']; onClose: () => void; onDone: () => void }) {
-  const { user: me } = useAuth();
+  const { user: me, hasModule } = useAuth();
   const { run, pending } = useAction();
   const form = useFormError();
   const [username, setUsername] = useState('');
@@ -139,7 +141,9 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
             {customized ? <Badge tone="warning">изменено относительно роли</Badge> : <Badge>как у роли</Badge>}
           </div>
           {form.of('permissions') && <div className="field-msg">{form.of('permissions')}</div>}
-          {GROUPS.map((g) => (
+          {GROUPS.map((g) => ({ ...g, items: g.items.filter((it) => !it.modules || it.modules.some(hasModule)) }))
+            .filter((g) => g.items.length > 0)
+            .map((g) => (
             <div className="perm-group" key={g.title}>
               <div className="perm-group-title">{g.title}</div>
               {g.items.map((it) => (

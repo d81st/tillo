@@ -51,7 +51,9 @@ debtsRouter.get(
               MIN(x.created_at) FILTER (WHERE x.remaining > 0) AS oldest_at,
               MAX(x.created_at) AS last_at,
               MIN(x.due_date) FILTER (WHERE x.remaining > 0) AS due_date,
-              (ARRAY_AGG(COALESCE(NULLIF(u.full_name, ''), u.username) ORDER BY x.created_at DESC))[1] AS created_by
+              (ARRAY_AGG(COALESCE(NULLIF(u.full_name, ''), u.username) ORDER BY x.created_at DESC))[1] AS created_by,
+              (SELECT COUNT(*)::int FROM payments p JOIN debts d2 ON d2.id = p.debt_id
+                WHERE d2.customer_id = c.id AND p.voided_at IS NULL AND p.review_status IN ('pending', 'disputed')) AS unapproved
        FROM (${DEBT_ROWS}) x
        JOIN customers c ON c.id = x.customer_id
        LEFT JOIN users u ON u.id = x.created_by
@@ -76,6 +78,7 @@ debtsRouter.get(
       lastAt: r.last_at,
       dueDate: r.due_date,
       createdBy: r.created_by,
+      unapproved: r.unapproved,
     }));
     res.json({
       kpi: {
@@ -106,7 +109,9 @@ debtsRouter.get(
       `SELECT l.id, l.kind, l.amount, l.reason, l.method, l.debt_id, l.payment_id, l.created_at,
               COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name,
               d.source, d.session_id, d.sale_id, st.name AS station_name,
-              p.voided_at AS payment_voided_at, sh.status AS payment_shift_status
+              p.voided_at AS payment_voided_at, sh.status AS payment_shift_status,
+              p.review_status, p.review_note, p.reviewed_at,
+              COALESCE(NULLIF(rv.full_name, ''), rv.username) AS reviewed_by_name
        FROM debt_ledger l
        LEFT JOIN users u ON u.id = l.created_by
        LEFT JOIN debts d ON d.id = l.debt_id
@@ -114,6 +119,7 @@ debtsRouter.get(
        LEFT JOIN stations st ON st.id = se.station_id
        LEFT JOIN payments p ON p.id = l.payment_id
        LEFT JOIN shifts sh ON sh.id = p.shift_id
+       LEFT JOIN users rv ON rv.id = p.reviewed_by
        WHERE l.customer_id = $1
        ORDER BY l.created_at, l.id`,
       [id],
@@ -145,8 +151,13 @@ debtsRouter.get(
         debtId: l.debt_id,
         paymentId: l.payment_id ?? undefined,
         method: l.method ?? undefined,
-        // Отменить можно только действующую оплату из ещё не сданной смены
-        canVoid: l.kind === 'payment' && !l.payment_voided_at && (!l.payment_shift_status || l.payment_shift_status === 'open'),
+        // Отменить можно только действующую, ещё не утверждённую оплату из несданной смены
+        canVoid:
+          l.kind === 'payment' && !l.payment_voided_at && l.review_status !== 'approved' && (!l.payment_shift_status || l.payment_shift_status === 'open'),
+        review:
+          l.kind === 'payment' && !l.payment_voided_at && l.review_status
+            ? { status: l.review_status, note: l.review_note, at: l.reviewed_at, by: l.reviewed_by_name }
+            : undefined,
         debtRemaining: l.kind === 'charge' ? (remainingByDebt.get(l.debt_id) ?? 0) : undefined,
       };
     });
@@ -399,6 +410,96 @@ debtsRouter.post(
       await setReason(client, reason ? `Оплата отменена: ${reason}` : 'Оплата отменена');
       await client.query('UPDATE payments SET voided_at = now() WHERE id = $1', [id]);
       await audit(client, req.user!.id, 'debt.payment_void', 'payment', id, { amount: num(cur.rows[0].amount), method: cur.rows[0].method }, null, reason);
+    });
+    res.json({ ok: true });
+  }),
+);
+
+// ---------- Утверждение погашений владельцем («четыре глаза») ----------
+// Кассир принял оплату долга — владелец сверяет кассу и карту и утверждает. Утверждённое окончательно.
+debtsRouter.get(
+  '/approvals',
+  requirePerm('debts.approve', 'reports.view'),
+  asyncHandler(async (req, res) => {
+    const status = req.query.status === 'approved' ? 'approved' : 'open';
+    const { rows } = await query(
+      `SELECT p.id, p.created_at, p.amount, p.method, p.shift_id, p.review_status, p.review_note, p.reviewed_at,
+              c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone,
+              COALESCE(NULLIF(u.full_name, ''), u.username) AS received_by,
+              COALESCE(NULLIF(rv.full_name, ''), rv.username) AS reviewed_by
+       FROM payments p
+       JOIN debts d ON d.id = p.debt_id
+       JOIN customers c ON c.id = d.customer_id
+       LEFT JOIN users u ON u.id = p.created_by
+       LEFT JOIN users rv ON rv.id = p.reviewed_by
+       WHERE p.source = 'debt' AND p.voided_at IS NULL
+         AND ${status === 'open' ? `p.review_status IN ('pending', 'disputed')` : `p.review_status = 'approved' AND p.reviewed_at > now() - interval '30 days'`}
+       ORDER BY p.created_at ${status === 'open' ? 'ASC' : 'DESC'}
+       LIMIT 500`,
+    );
+    res.json({
+      rows: rows.map((r) => ({
+        paymentId: r.id,
+        at: r.created_at,
+        amount: num(r.amount),
+        method: r.method,
+        shiftId: r.shift_id,
+        status: r.review_status,
+        note: r.review_note,
+        reviewedAt: r.reviewed_at,
+        reviewedBy: r.reviewed_by,
+        customerId: r.customer_id,
+        customerName: r.customer_name,
+        customerPhone: r.customer_phone,
+        receivedBy: r.received_by,
+      })),
+    });
+  }),
+);
+
+debtsRouter.post(
+  '/approvals/approve',
+  requirePerm('debts.approve'),
+  asyncHandler(async (req, res) => {
+    const { paymentIds } = parseBody(z.object({ paymentIds: z.array(z.number().int().positive()).min(1).max(500) }), req.body);
+    const out = await withTx(async (client) => {
+      const { rows } = await client.query<{ id: number; amount: string; method: string }>(
+        `UPDATE payments SET review_status = 'approved', reviewed_by = $1, reviewed_at = now()
+         WHERE id = ANY($2::int[]) AND source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')
+         RETURNING id, amount, method`,
+        [req.user!.id, paymentIds],
+      );
+      const total = rows.reduce((a, r) => a + num(r.amount), 0);
+      const cash = rows.filter((r) => r.method === 'cash').reduce((a, r) => a + num(r.amount), 0);
+      if (rows.length) {
+        await audit(client, req.user!.id, 'debt.payment_approve', 'payment', rows.length === 1 ? rows[0].id : null, null, {
+          count: rows.length,
+          total,
+          cash,
+          card: total - cash,
+          paymentIds: rows.map((r) => r.id),
+        });
+      }
+      return { approved: rows.length, total };
+    });
+    res.json(out);
+  }),
+);
+
+debtsRouter.post(
+  '/approvals/:id(\\d+)/dispute',
+  requirePerm('debts.approve'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { note } = parseBody(z.object({ note: z.string().trim().min(3, 'Опишите, что не сходится').max(300) }), req.body);
+    await withTx(async (client) => {
+      const r = await client.query(
+        `UPDATE payments SET review_status = 'disputed', reviewed_by = $1, reviewed_at = now(), review_note = $2
+         WHERE id = $3 AND source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')`,
+        [req.user!.id, note, id],
+      );
+      if (!r.rowCount) throw new HttpError(404, 'Погашение не найдено или уже утверждено');
+      await audit(client, req.user!.id, 'debt.payment_dispute', 'payment', id, null, null, note);
     });
     res.json({ ok: true });
   }),
