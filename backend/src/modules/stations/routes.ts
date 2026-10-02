@@ -124,6 +124,10 @@ stationsRouter.put(
     const d = parseBody(stationSchema, req.body);
     const old = await query('SELECT name, zone, hourly_rate, group_rate, is_active FROM stations WHERE id = $1', [id]);
     if (!old.rows[0]) throw new HttpError(404, 'Точка не найдена');
+    if (old.rows[0].is_active && !d.isActive) {
+      const active = await query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [id]);
+      if (active.rowCount) throw new HttpError(400, 'Нельзя выключить точку с активной сессией — сначала закройте её', 'ACTIVE_SESSIONS', 'isActive');
+    }
     await query(
       `UPDATE stations SET name = $1, zone = $2, hourly_rate = $3, group_enabled = $4,
               group_rate = $5, is_active = $6, sort_order = $7, icon = $8

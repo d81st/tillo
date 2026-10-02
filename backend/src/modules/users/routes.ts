@@ -203,6 +203,11 @@ usersRouter.post(
         if (owners.rows[0].n <= 1) throw new HttpError(400, 'Нельзя отключить последнего владельца', 'LAST_OWNER');
       }
     }
+    if (!b.isActive) {
+      // Иначе смена осталась бы открытой на человека, который уже не может войти
+      const shift = await query(`SELECT 1 FROM shifts WHERE status = 'open' AND opened_by = $1`, [id]);
+      if (shift.rowCount) throw new HttpError(400, 'У сотрудника открыта смена — сначала сдайте её', 'SHIFT_OPEN');
+    }
     await query('UPDATE users SET is_active = $1 WHERE id = $2', [b.isActive, id]);
     if (!b.isActive) await query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
     await audit(pool, req.user!.id, b.isActive ? 'staff.activate' : 'staff.deactivate', 'user', id);

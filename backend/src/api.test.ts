@@ -329,8 +329,19 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('владелец не запускает время и не ведёт сессии — только аварийная остановка с причиной', async () => {
     const start = await api('POST', '/sessions/start', { stationId: 3 }, owner);
     assert.equal(start.status, 403);
+    // Смену открывает и сдаёт кассир, бар продаёт кассир — владелец только проверяет
+    assert.equal((await api('POST', '/shifts/open', { cashStart: 0 }, owner)).status, 403);
     await ok('POST', '/shifts/open', { cashStart: 0 });
+    assert.equal((await api('POST', '/shifts/close', { cashActual: 0 }, owner)).status, 403);
+    assert.equal((await api('POST', '/sales', { items: [{ productId: productIds[2], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 5000 }] } }, owner)).status, 403);
+    // Сотрудника с открытой сменой не отключить — смена осталась бы ничьей
+    const opId = (await pool.query(`SELECT id FROM users WHERE username = 'op'`)).rows[0].id;
+    assert.equal((await api('POST', `/users/${opId}/active`, { isActive: false }, owner)).data.code, 'SHIFT_OPEN');
     const s = await ok('POST', '/sessions/start', { stationId: 3 });
+    // Точку с идущей сессией не выключить
+    const st3 = (await ok('GET', '/stations', undefined, admin)).find((x: any) => x.id === 3);
+    const off = await api('PUT', '/stations/3', { name: st3.name, zone: st3.zone, hourlyRate: st3.hourlyRate, groupEnabled: false, isActive: false, sortOrder: st3.sortOrder, icon: st3.icon }, admin);
+    assert.equal(off.data.code, 'ACTIVE_SESSIONS');
     await age(s.id, 30);
     assert.equal((await api('POST', `/sessions/${s.id}/pause`, {}, owner)).data.code, 'OWNER_EMERGENCY_ONLY');
     assert.equal((await api('POST', `/sessions/${s.id}/cancel`, { reason: 'тест' }, owner)).data.code, 'OWNER_EMERGENCY_ONLY');
