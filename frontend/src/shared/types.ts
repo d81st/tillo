@@ -36,7 +36,14 @@ export interface User {
   clubName: string | null;
   /** Временный пароль: до смены приложение показывает только экран смены пароля */
   mustChangePassword: boolean;
+  /** Включённые модули клуба */
+  modules: ModuleKey[];
+  /** Владелец уже прошёл окно первого входа */
+  onboardingDone: boolean;
 }
+
+/** Модули по выбору владельца; клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда */
+export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses';
 
 export interface PlatformClub {
   id: number;
@@ -187,7 +194,7 @@ export interface Summary {
     expenses: number;
   };
   today: null | { revenue: number; expenses: number; netProfit: number; sessionsCount: number };
-  debts: { total: number; customers: number };
+  debts: { total: number; customers: number; dueCount: number };
   lowStock: number;
 }
 

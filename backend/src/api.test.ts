@@ -441,6 +441,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/auth/change-password', { currentPassword: created.owner.tempPassword, newPassword: 'own2-password' }, first.token);
     const own2 = (await loginAs('own2', 'own2-password')).data.token;
 
+    // Новый клуб начинает без модулей: окно первого входа, владелец выбирает сам
+    const me2 = await ok('GET', '/auth/me', undefined, own2);
+    assert.equal(me2.onboardingDone, false);
+    assert.deepEqual(me2.modules, []);
+    assert.equal((await api('GET', '/stations', undefined, own2)).data.code, 'MODULE_OFF');
+    await ok('POST', '/settings/onboarding', { name: 'Клуб 2', modules: ['stations', 'shifts'] }, own2);
+    const me2b = await ok('GET', '/auth/me', undefined, own2);
+    assert.equal(me2b.onboardingDone, true);
+    assert.deepEqual(me2b.modules, ['stations', 'shifts']);
+    assert.equal((await api('GET', '/products', undefined, own2)).data.code, 'MODULE_OFF');
+
     // Пустой клуб: ни точек, ни клиентов, ни сотрудников, ни аудита первого клуба
     assert.equal((await ok('GET', '/stations', undefined, own2)).length, 0);
     assert.equal((await ok('GET', '/customers', undefined, own2)).length, 0);
@@ -448,7 +459,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const staff = await ok('GET', '/users', undefined, own2);
     assert.deepEqual(staff.users.map((u: any) => u.username), ['own2']);
     const audit2 = await ok('GET', '/audit', undefined, own2);
-    assert.ok(audit2.rows.length > 0 && audit2.rows.every((e: any) => String(e.action).startsWith('platform.')));
+    assert.ok(audit2.rows.length > 0 && audit2.rows.every((e: any) => String(e.action).startsWith('platform.') || String(e.action).startsWith('settings.')));
     const biz = await ok('GET', '/settings/business', undefined, own2);
     assert.equal(biz.name, 'Клуб 2');
 
@@ -470,6 +481,24 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const s2 = await ok('POST', '/sessions/start', { stationId: st2.id }, op2);
     assert.equal((await pool.query(`SELECT club_id FROM sessions WHERE id = $1`, [s2.id])).rows[0].club_id, created.id);
     assert.ok(!(await ok('GET', '/stations')).some((x: any) => x.id === st2.id));
+    // Модуль с незакрытой работой выключить нельзя
+    assert.equal((await api('PUT', '/settings/modules', { modules: ['shifts'] }, own2)).data.code, 'MODULE_BUSY');
+
+    // Клуб «только долги»: без точек, бара и смен — долг принимается и оплачивается без смены
+    const c3 = await ok('POST', '/platform/clubs', { name: 'Клуб 3', ownerUsername: 'own3debts', ownerFullName: 'Третий' }, root.token);
+    const t3 = (await loginAs('own3debts', c3.owner.tempPassword)).data.token;
+    await ok('POST', '/auth/change-password', { currentPassword: c3.owner.tempPassword, newPassword: 'own3-password' }, t3);
+    const own3 = (await loginAs('own3debts', 'own3-password')).data.token;
+    await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: [] }, own3);
+    for (const path of ['/stations', '/shifts/current', '/products', '/expenses']) {
+      assert.equal((await api('GET', path, undefined, own3)).data.code, 'MODULE_OFF', path);
+    }
+    const d3 = await ok('POST', '/debts', { customerName: 'Сардор', phone: '+998 93 555 66 77', amount: 15000, reason: 'Игра' }, own3);
+    const paid3 = await ok('POST', `/debts/customers/${d3.customerId}/pay`, { amount: 5000, method: 'cash' }, own3);
+    assert.equal(paid3.remaining, 10000);
+    assert.equal((await pool.query(`SELECT shift_id FROM payments WHERE debt_id = $1`, [d3.id])).rows[0].shift_id, null);
+    const sum3 = await ok('GET', '/summary', undefined, own3);
+    assert.equal(sum3.debts.total, 10000);
 
     // Блокировка клуба: вход и уже выданные токены перестают работать; разблокировка возвращает доступ
     await ok('POST', `/platform/clubs/${created.id}/block`, { reason: 'Не оплачено' }, root.token);

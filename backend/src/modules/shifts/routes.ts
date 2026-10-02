@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -9,7 +10,7 @@ import { getOpenShift, requireOpenShift } from '../../lib/shift.js';
 import { shiftSummary } from './service.js';
 
 export const shiftsRouter = Router();
-shiftsRouter.use(authRequired);
+shiftsRouter.use(authRequired, requireModule('shifts'));
 
 /** Текущая смена (или null) с живой сводкой */
 shiftsRouter.get(

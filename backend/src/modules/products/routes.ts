@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -7,7 +8,7 @@ import { withTx } from '../../lib/db.js';
 import { audit } from '../../lib/audit.js';
 
 export const productsRouter = Router();
-productsRouter.use(authRequired);
+productsRouter.use(authRequired, requireModule('bar'));
 
 export const UNITS = ['pcs', 'l', 'kg', 'portion'] as const;
 

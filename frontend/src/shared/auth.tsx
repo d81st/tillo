@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, apiEvents, getToken, refreshToken, setToken } from './api';
-import type { Permission, User } from './types';
+import type { ModuleKey, Permission, User } from './types';
 
 interface AuthState {
   user: User | null;
@@ -10,6 +10,8 @@ interface AuthState {
   /** Перечитать пользователя (например, после смены временного пароля) */
   reloadUser: () => Promise<void>;
   can: (perm: Permission) => boolean;
+  /** Модуль клуба включён */
+  hasModule: (m: ModuleKey) => boolean;
   canAny: (...perms: Permission[]) => boolean;
 }
 
@@ -64,10 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const can = useCallback((perm: Permission) => !!user?.permissions.includes(perm), [user]);
+  const hasModule = useCallback((m: ModuleKey) => !!user?.modules.includes(m), [user]);
   const canAny = useCallback((...perms: Permission[]) => perms.some((p) => !!user?.permissions.includes(p)), [user]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, reloadUser, can, canAny }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, loading, login, logout, reloadUser, can, canAny, hasModule }}>{children}</AuthContext.Provider>
   );
 }
 

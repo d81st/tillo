@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { MODULES, requireModule, type ModuleKey } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -11,6 +12,8 @@ import { config } from '../../config.js';
 
 export const settingsRouter = Router();
 settingsRouter.use(authRequired);
+// Тарифы и пакеты — часть модуля «Точки»
+settingsRouter.use(['/rate-plans', '/packages'], requireModule('stations'));
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const time = (msg: string) => z.string().regex(TIME_RE, msg);
@@ -247,5 +250,55 @@ settingsRouter.delete(
     else await query('DELETE FROM packages WHERE id = $1', [id]);
     await audit(pool, req.user!.id, 'package.delete', 'package', id);
     res.json({ ok: true, deactivated: !!used.rowCount });
+  }),
+);
+
+// ---------- Модули клуба ----------
+const modulesSchema = z.array(z.enum(MODULES)).max(MODULES.length);
+
+/** Выключить модуль можно, только если по нему ничего не «висит» */
+async function assertCanDisable(next: ModuleKey[]) {
+  if (!next.includes('stations')) {
+    const s = await query('SELECT 1 FROM sessions WHERE status = $1 LIMIT 1', ['active']);
+    if (s.rowCount) throw new HttpError(409, 'Сначала закройте активные сессии — потом выключайте «Точки»', 'MODULE_BUSY', 'modules');
+  }
+  if (!next.includes('shifts')) {
+    const s = await query(`SELECT 1 FROM shifts WHERE status = 'open' LIMIT 1`);
+    if (s.rowCount) throw new HttpError(409, 'Сначала закройте смену — потом выключайте «Смены и касса»', 'MODULE_BUSY', 'modules');
+  }
+}
+
+settingsRouter.put(
+  '/modules',
+  requirePerm('settings.manage'),
+  asyncHandler(async (req, res) => {
+    const { modules } = parseBody(z.object({ modules: modulesSchema }), req.body);
+    const next = [...new Set(modules)];
+    await assertCanDisable(next);
+    const old = req.user!.modules;
+    await query('UPDATE business_settings SET modules = $1, updated_at = now() WHERE club_id = app_club_id()', [next]);
+    await audit(pool, req.user!.id, 'settings.modules', 'business', req.user!.clubId, { modules: old }, { modules: next });
+    res.json({ modules: next });
+  }),
+);
+
+// Окно первого входа владельца: название клуба и модули
+settingsRouter.post(
+  '/onboarding',
+  asyncHandler(async (req, res) => {
+    if (req.user!.role !== 'owner') throw new HttpError(403, 'Первую настройку клуба делает владелец', 'FORBIDDEN');
+    const b = parseBody(
+      z.object({ name: z.string().trim().min(1, 'Укажите название клуба').max(60), modules: modulesSchema }),
+      req.body,
+    );
+    const next = [...new Set(b.modules)];
+    await assertCanDisable(next);
+    await query(
+      'UPDATE business_settings SET name = $1, modules = $2, onboarding_done = TRUE, updated_at = now() WHERE club_id = app_club_id()',
+      [b.name, next],
+    );
+    await query('UPDATE clubs SET name = $1 WHERE id = app_club_id()', [b.name]);
+    await audit(pool, req.user!.id, 'settings.onboarding', 'business', req.user!.clubId, null, { name: b.name, modules: next });
+    res.json({ ok: true });
   }),
 );

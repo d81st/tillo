@@ -879,6 +879,29 @@ $mig$;
 INSERT INTO _migrations (name) VALUES ('007_debt_ledger.sql');
 END IF; END $bundle$;
 
+-- ==================== 008_modules.sql ====================
+DO $bundle$ BEGIN IF NOT EXISTS (SELECT 1 FROM _migrations WHERE name = '008_modules.sql') THEN
+EXECUTE $mig$
+-- 008: модули клуба.
+-- Всегда включены: клиенты и долги, сотрудники, настройки, аудит, отчёты.
+-- По выбору владельца: stations (точки и сессии), bar (бар и склад), shifts (смены и касса), expenses (расходы).
+-- Выключенный модуль пропадает из меню и не выполняется сервером; его данные сохраняются.
+
+ALTER TABLE business_settings ADD COLUMN IF NOT EXISTS modules TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE business_settings ADD COLUMN IF NOT EXISTS onboarding_done BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Клубы, которые уже работают, сохраняют всё как было и не видят окна первого входа
+UPDATE business_settings
+SET modules = ARRAY['stations', 'bar', 'shifts', 'expenses'], onboarding_done = TRUE
+WHERE NOT onboarding_done;
+
+ALTER TABLE business_settings ADD CONSTRAINT business_settings_modules_check
+  CHECK (modules <@ ARRAY['stations', 'bar', 'shifts', 'expenses']::text[]);
+
+$mig$;
+INSERT INTO _migrations (name) VALUES ('008_modules.sql');
+END IF; END $bundle$;
+
 -- Владелец по умолчанию: admin / admin123 — сразу смените пароль
 INSERT INTO users (username, password_hash, full_name, role, discount_limit_pct)
 VALUES ('admin', '$2a$10$a3yJUSwJGY0D3k6AVs.Gv.TNWoq.NJgRNqE3C5hvF6lv/SwfXYK/.', 'Владелец', 'owner', 100)

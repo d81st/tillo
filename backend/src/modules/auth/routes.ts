@@ -67,6 +67,8 @@ function userPayload(u: AuthUser) {
     clubId: u.clubId,
     clubName: u.clubName,
     mustChangePassword: u.mustChangePassword,
+    modules: u.modules,
+    onboardingDone: u.onboardingDone,
   };
 }
 

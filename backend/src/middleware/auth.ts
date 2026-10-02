@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { HttpError } from './errors.js';
 import { asSystem, query } from '../db/pool.js';
 import { effectivePermissions, type Permission, type Role } from '../lib/permissions.js';
+import type { ModuleKey } from '../lib/modules.js';
 
 export interface AuthUser {
   id: number;
@@ -19,6 +20,10 @@ export interface AuthUser {
   clubBlocked: boolean;
   /** Временный пароль: до смены доступны только /auth/me, /auth/change-password, /auth/logout */
   mustChangePassword: boolean;
+  /** Включённые модули клуба (у суперадмина — пусто) */
+  modules: ModuleKey[];
+  /** Владелец уже прошёл окно первого входа */
+  onboardingDone: boolean;
 }
 
 declare global {
@@ -50,6 +55,8 @@ interface UserRow {
   club_status: string | null;
   must_change_password: boolean;
   last_seen_at: Date | null;
+  modules: ModuleKey[] | null;
+  onboarding_done: boolean | null;
 }
 
 /** Пользователь по id из токена — в системном режиме: клуб ещё не известен */
@@ -57,8 +64,10 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
   const { rows } = await asSystem(() =>
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
-              u.club_id, c.name AS club_name, c.status AS club_status, u.must_change_password, u.last_seen_at
+              u.club_id, c.name AS club_name, c.status AS club_status, u.must_change_password, u.last_seen_at,
+              bs.modules, bs.onboarding_done
        FROM users u LEFT JOIN clubs c ON c.id = u.club_id
+       LEFT JOIN business_settings bs ON bs.club_id = u.club_id
        WHERE u.id = $1`,
       [id],
     ),
@@ -77,6 +86,8 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     clubName: r.club_name,
     clubBlocked: r.club_status === 'blocked',
     mustChangePassword: r.must_change_password,
+    modules: r.modules ?? [],
+    onboardingDone: r.onboarding_done ?? true,
     lastSeenAt: r.last_seen_at,
   } as AuthUser;
 }
