@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
+import { withClubContext } from '../db/pool.js';
 
 export class HttpError extends Error {
   constructor(
@@ -14,11 +15,16 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * Обработчик маршрута. Для вошедшего пользователя все запросы к базе идут в контексте его клуба:
+ * база (RLS) отдаёт и меняет только строки этого клуба.
+ */
 export function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>,
 ) {
   return (req: Request, res: Response, next: NextFunction) => {
-    fn(req, res, next).catch(next);
+    const run = () => fn(req, res, next);
+    (req.user ? withClubContext(req.user.clubId, run) : run()).catch(next);
   };
 }
 

@@ -39,6 +39,15 @@ export class ApiError extends Error {
 /** События API: 'conflict' (данные устарели), 'unauthorized' (нужен вход), 'refreshed' (новый пользователь/права) */
 export const apiEvents = new EventTarget();
 
+let logoutReason: string | null = null;
+
+/** Почему пользователя выкинуло из приложения (один раз — для экрана входа) */
+export function takeLogoutReason(): string | null {
+  const r = logoutReason;
+  logoutReason = null;
+  return r;
+}
+
 let refreshing: Promise<boolean> | null = null;
 
 /** Обновить access-токен по httpOnly refresh-cookie (один запрос на всех) */
@@ -98,6 +107,12 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   if (!res.ok) {
     const d = data as { error?: string; code?: string; field?: string };
     if (res.status === 409) apiEvents.dispatchEvent(new CustomEvent('conflict', { detail: d.code }));
+    // Клуб заблокирован администратором системы — выходим и показываем причину на экране входа
+    if (res.status === 403 && d.code === 'CLUB_BLOCKED') {
+      logoutReason = d.error ?? 'Клуб заблокирован';
+      setToken(null);
+      apiEvents.dispatchEvent(new Event('unauthorized'));
+    }
     throw new ApiError(res.status, d.error ?? 'Ошибка запроса', d.code, d.field);
   }
   return data as T;

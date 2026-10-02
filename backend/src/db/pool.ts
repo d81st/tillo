@@ -1,19 +1,138 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import { config } from '../config.js';
 
-export const pool = new pg.Pool({
+/**
+ * Контекст клуба для запросов к базе.
+ *
+ * Изоляцию клубов держит сама база (RLS, миграция 006): роль приложения видит только строки,
+ * у которых club_id совпадает с настройкой соединения app.club_id. Эту настройку ставит только
+ * сервер — из проверенного токена входа (withClubContext) — и никогда не берёт из запроса.
+ * Системный режим (asSystem: app.bypass = on) включается явно и точечно: вход, обновление
+ * токена, действия суперадмина. Вне контекста соединение не видит ни одного клуба.
+ */
+type DbMode = { clubId: number | null; bypass: boolean };
+
+interface DbContext extends DbMode {
+  client: pg.PoolClient | null;
+  released: boolean;
+}
+
+const storage = new AsyncLocalStorage<DbContext>();
+const NO_CLUB: DbMode = { clubId: null, bypass: false };
+
+class ContextPool extends pg.Pool {
+  /** Запрос идёт в соединение текущего контекста; вне контекста — «без клуба» */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  query(...args: any[]): any {
+    const ctx = storage.getStore();
+    if (ctx?.client && !ctx.released) return (ctx.client.query as (...a: unknown[]) => unknown)(...args);
+    const mode = ctx ?? NO_CLUB;
+    return checkout(mode).then(async (client) => {
+      try {
+        return await (client.query as (...a: unknown[]) => Promise<unknown>)(...args);
+      } finally {
+        client.release();
+      }
+    });
+  }
+
+  /** withTx внутри запроса берёт то же соединение (release у него ничего не делает) */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  connect(...args: any[]): any {
+    if (args.length) throw new Error('pool.connect(callback) не поддерживается');
+    const ctx = storage.getStore();
+    if (ctx?.client && !ctx.released) return Promise.resolve(borrowed(ctx.client));
+    return checkout(ctx ?? NO_CLUB);
+  }
+
+  /** Закрывает и системный пул: остановка сервера, скрипты, тесты */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  end(...args: any[]): any {
+    if (args.length) throw new Error('pool.end(callback) не поддерживается');
+    return Promise.all([(pg.Pool.prototype.end as () => Promise<void>).call(this), systemPool.end()]).then(() => undefined);
+  }
+}
+
+const poolOptions = {
   connectionString: config.databaseUrl,
   ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
-  max: 10,
-});
+  // Лучше понятная ошибка, чем вечное ожидание свободного соединения
+  connectionTimeoutMillis: 15_000,
+};
 
-pool.on('error', (err) => {
-  console.error('Unexpected PG pool error', err);
-});
+/** Рабочие запросы клубов */
+export const pool = new ContextPool({ ...poolOptions, max: 8 });
+
+/**
+ * Системный режим — отдельный маленький пул: его соединения всегда в режиме bypass
+ * (не переключаются туда-обратно), а вложенный asSystem внутри запроса клуба
+ * не ждёт соединения из того же пула, что держит сам запрос.
+ */
+const systemPool = new pg.Pool({ ...poolOptions, max: 3 });
+
+for (const p of [pool, systemPool]) {
+  p.on('error', (err) => {
+    console.error('Unexpected PG pool error', err);
+  });
+}
+
+/** Какой клуб и режим сейчас выставлены на соединении — чтобы не повторять set_config */
+const prepared = new WeakMap<pg.PoolClient, string>();
+
+async function checkout(mode: DbMode): Promise<pg.PoolClient> {
+  const client = mode.bypass ? await systemPool.connect() : await (pg.Pool.prototype.connect as () => Promise<pg.PoolClient>).call(pool);
+  const key = `${mode.clubId ?? ''}|${mode.bypass ? 'on' : 'off'}`;
+  if (prepared.get(client) !== key) {
+    try {
+      await client.query(`SELECT set_config('app.club_id', $1, false), set_config('app.bypass', $2, false)`, [
+        mode.clubId === null ? '' : String(mode.clubId),
+        mode.bypass ? 'on' : 'off',
+      ]);
+      prepared.set(client, key);
+    } catch (err) {
+      client.release(err instanceof Error ? err : true);
+      throw err;
+    }
+  }
+  return client;
+}
+
+/** Обёртка над соединением контекста: release не возвращает его в пул раньше времени */
+function borrowed(client: pg.PoolClient): pg.PoolClient {
+  return new Proxy(client, {
+    get(target, prop) {
+      if (prop === 'release') return () => {};
+      const v = Reflect.get(target, prop, target);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
+}
+
+async function runIn<T>(mode: DbMode, fn: () => Promise<T>): Promise<T> {
+  const client = await checkout(mode);
+  const ctx: DbContext = { ...mode, client, released: false };
+  try {
+    return await storage.run(ctx, fn);
+  } finally {
+    ctx.released = true;
+    client.release();
+  }
+}
+
+/** Выполнить fn от имени клуба: все запросы видят только его данные */
+export function withClubContext<T>(clubId: number | null, fn: () => Promise<T>): Promise<T> {
+  return runIn({ clubId, bypass: false }, fn);
+}
+
+/** Системный режим — только для входа, токенов и действий суперадмина */
+export function asSystem<T>(fn: () => Promise<T>): Promise<T> {
+  return runIn({ clubId: null, bypass: true }, fn);
+}
 
 export async function query<T extends pg.QueryResultRow = pg.QueryResultRow>(
   text: string,
   params?: unknown[],
 ): Promise<pg.QueryResult<T>> {
-  return pool.query<T>(text, params as any[]);
+  return pool.query(text, params) as Promise<pg.QueryResult<T>>;
 }

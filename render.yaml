@@ -26,3 +26,7 @@ services:
         value: "true"
       - key: CORS_ORIGIN
         sync: false # адрес сервиса, например https://gameclub.onrender.com
+      - key: SUPERADMIN_USERNAME
+        sync: false # администратор системы: регистрирует клубы
+      - key: SUPERADMIN_PASSWORD
+        sync: false

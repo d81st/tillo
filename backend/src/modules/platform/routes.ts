@@ -1,0 +1,179 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { randomInt } from 'node:crypto';
+import { z } from 'zod';
+import { asSystem, query } from '../../db/pool.js';
+import { withTx, type Db } from '../../lib/db.js';
+import { isolationEnforced } from '../../lib/isolation.js';
+import { config } from '../../config.js';
+import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { authRequired, superadminOnly } from '../../middleware/auth.js';
+
+/**
+ * Администратор системы: регистрирует клубы, блокирует их и сбрасывает пароль владельца.
+ * Видит только сведения о клубе (название, владелец, статус, число сотрудников) —
+ * ни клиентов, ни денег, ни отчётов. Каждое его действие пишется в аудит клуба.
+ */
+export const platformRouter = Router();
+platformRouter.use(authRequired, superadminOnly);
+
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/** Временный пароль вида «k7mpq-x3vta»: владелец обязан сменить его при первом входе */
+export function tempPassword(): string {
+  const part = () => Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+  return `${part()}-${part()}`;
+}
+
+/** Запись в аудит конкретного клуба (в системном режиме клуб соединения не задан) */
+async function clubAudit(db: Db, clubId: number, userId: number, action: string, newValue: unknown, note = '') {
+  await db.query(
+    `INSERT INTO audit_log (club_id, user_id, action, entity, entity_id, new_value, note)
+     VALUES ($1, $2, $3, 'club', $1, $4, $5)`,
+    [clubId, userId, action, newValue === null ? null : JSON.stringify(newValue), note],
+  );
+}
+
+const usernameSchema = z
+  .string()
+  .trim()
+  .min(3, 'Логин — минимум 3 символа')
+  .max(30)
+  .regex(/^[a-zA-Z0-9_.-]+$/, 'Логин — только латиница, цифры и _ . -');
+
+platformRouter.get(
+  '/clubs',
+  asyncHandler(async (_req, res) => {
+    const { rows } = await asSystem(() =>
+      query(
+        `SELECT c.id, c.name, c.status, c.created_at, c.blocked_at,
+                o.id AS owner_id, o.username AS owner_username, o.full_name AS owner_name,
+                o.last_seen_at AS owner_last_seen, o.must_change_password AS owner_must_change,
+                (SELECT COUNT(*)::int FROM users u WHERE u.club_id = c.id AND u.is_active) AS staff_count
+         FROM clubs c
+         LEFT JOIN users o ON o.club_id = c.id AND o.role = 'owner'
+         ORDER BY c.id`,
+      ),
+    );
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        status: r.status,
+        createdAt: r.created_at,
+        blockedAt: r.blocked_at,
+        staffCount: r.staff_count,
+        owner: r.owner_id
+          ? { id: r.owner_id, username: r.owner_username, fullName: r.owner_name, lastSeenAt: r.owner_last_seen, mustChangePassword: r.owner_must_change }
+          : null,
+      })),
+    );
+  }),
+);
+
+platformRouter.post(
+  '/clubs',
+  asyncHandler(async (req, res) => {
+    const b = parseBody(
+      z.object({
+        name: z.string().trim().min(1, 'Укажите название клуба').max(60),
+        ownerUsername: usernameSchema,
+        ownerFullName: z.string().trim().min(1, 'Укажите имя владельца').max(100),
+      }),
+      req.body,
+    );
+    // Без изоляции на уровне базы второй клуб видел бы данные первого — не регистрируем
+    if (config.isProd && !(await isolationEnforced())) {
+      throw new HttpError(503, 'Роль базы данных обходит изоляцию клубов — регистрация новых клубов отключена', 'ISOLATION_OFF');
+    }
+    const password = tempPassword();
+    const hash = await bcrypt.hash(password, 10);
+    const club = await asSystem(() =>
+      withTx(async (client) => {
+        const dup = await client.query('SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)', [b.ownerUsername]);
+        if (dup.rowCount) throw new HttpError(409, 'Такой логин уже занят', 'DUPLICATE', 'ownerUsername');
+        const c = await client.query<{ id: number }>('INSERT INTO clubs (name) VALUES ($1) RETURNING id', [b.name]);
+        const clubId = c.rows[0].id;
+        await client.query('INSERT INTO business_settings (id, club_id, name) VALUES ($1, $1, $2)', [clubId, b.name]);
+        const o = await client.query<{ id: number }>(
+          `INSERT INTO users (club_id, username, password_hash, full_name, role, discount_limit_pct, must_change_password)
+           VALUES ($1, $2, $3, $4, 'owner', 100, TRUE) RETURNING id`,
+          [clubId, b.ownerUsername, hash, b.ownerFullName],
+        );
+        await clubAudit(client, clubId, req.user!.id, 'platform.club_create', { name: b.name, owner: b.ownerUsername });
+        return { id: clubId, ownerId: o.rows[0].id };
+      }),
+    );
+    // Временный пароль показывается один раз — в базе хранится только хэш
+    res.status(201).json({ id: club.id, owner: { id: club.ownerId, username: b.ownerUsername, tempPassword: password } });
+  }),
+);
+
+platformRouter.put(
+  '/clubs/:id(\\d+)',
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(z.object({ name: z.string().trim().min(1, 'Укажите название клуба').max(60) }), req.body);
+    await asSystem(() =>
+      withTx(async (client) => {
+        const r = await client.query('UPDATE clubs SET name = $1 WHERE id = $2', [b.name, id]);
+        if (!r.rowCount) throw new HttpError(404, 'Клуб не найден');
+        await client.query('UPDATE business_settings SET name = $1, updated_at = now() WHERE club_id = $2', [b.name, id]);
+        await clubAudit(client, id, req.user!.id, 'platform.club_rename', { name: b.name });
+      }),
+    );
+    res.json({ ok: true });
+  }),
+);
+
+for (const [path, status] of [
+  ['block', 'blocked'],
+  ['unblock', 'active'],
+] as const) {
+  platformRouter.post(
+    `/clubs/:id(\\d+)/${path}`,
+    asyncHandler(async (req, res) => {
+      const id = parseId(req.params.id);
+      const { reason } = parseBody(z.object({ reason: z.string().trim().max(300).optional().default('') }), req.body ?? {});
+      await asSystem(() =>
+        withTx(async (client) => {
+          const r = await client.query(
+            `UPDATE clubs SET status = $1, blocked_at = CASE WHEN $1 = 'blocked' THEN now() ELSE NULL END WHERE id = $2`,
+            [status, id],
+          );
+          if (!r.rowCount) throw new HttpError(404, 'Клуб не найден');
+          // Заблокированный клуб выходит отовсюду: refresh-токены сотрудников отзываются
+          if (status === 'blocked') {
+            await client.query('UPDATE refresh_tokens SET revoked_at = now() WHERE club_id = $1 AND revoked_at IS NULL', [id]);
+          }
+          await clubAudit(client, id, req.user!.id, status === 'blocked' ? 'platform.club_block' : 'platform.club_unblock', null, reason);
+        }),
+      );
+      res.json({ ok: true });
+    }),
+  );
+}
+
+platformRouter.post(
+  '/clubs/:id(\\d+)/reset-owner-password',
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const password = tempPassword();
+    const hash = await bcrypt.hash(password, 10);
+    const owner = await asSystem(() =>
+      withTx(async (client) => {
+        const o = await client.query<{ id: number; username: string }>(
+          `UPDATE users SET password_hash = $1, must_change_password = TRUE, failed_logins = 0, locked_until = NULL
+           WHERE club_id = $2 AND role = 'owner' RETURNING id, username`,
+          [hash, id],
+        );
+        if (!o.rows[0]) throw new HttpError(404, 'У клуба нет владельца');
+        await client.query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [o.rows[0].id]);
+        // Запись видна владельцу в журнале клуба: сброс не может пройти незаметно
+        await clubAudit(client, id, req.user!.id, 'platform.owner_password_reset', { owner: o.rows[0].username });
+        return o.rows[0];
+      }),
+    );
+    res.json({ owner: { id: owner.id, username: owner.username, tempPassword: password } });
+  }),
+);

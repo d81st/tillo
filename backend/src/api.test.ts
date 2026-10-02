@@ -13,7 +13,10 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
 describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () => {
   let server: Server;
   let base = '';
+  /** Суперпользователь: подготовка данных и проверки напрямую в базе */
   let pool: import('pg').Pool;
+  /** Пул приложения (роль gameclub_app) */
+  let appPool: import('pg').Pool;
   let owner = '';
   let admin = '';
   let operator = '';
@@ -40,29 +43,45 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   }
 
   before(async () => {
-    process.env.DATABASE_URL = TEST_DB;
+    // Схему готовит суперпользователь, а приложение ходит в базу ролью без привилегий — как в Supabase:
+    // только так RLS действительно применяется и тесты проверяют изоляцию клубов
+    const pg = (await import('pg')).default;
+    pool = new pg.Pool({ connectionString: TEST_DB });
+    await pool.query(`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN CREATE ROLE gameclub_app LOGIN; END IF;
+    END $$`);
+    await pool.query(`ALTER ROLE gameclub_app LOGIN PASSWORD 'gameclub_app_test'`);
+    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT USAGE ON SCHEMA public TO gameclub_app;');
+    const { runMigrations } = await import('./db/migrate.js');
+    await runMigrations(pool, () => {});
+    const appUrl = new URL(TEST_DB!);
+    appUrl.username = 'gameclub_app';
+    appUrl.password = 'gameclub_app_test';
+
+    process.env.DATABASE_URL = appUrl.toString();
     process.env.DATABASE_SSL = 'false';
     process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123';
     process.env.AUTO_MIGRATE = 'false';
+    process.env.SUPERADMIN_USERNAME = 'root';
+    process.env.SUPERADMIN_PASSWORD = 'root-password-1';
     const db = await import('./db/pool.js');
-    pool = db.pool;
-    const { runMigrations } = await import('./db/migrate.js');
-    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    await runMigrations(pool, () => {});
+    appPool = db.pool;
+    await (await import('./lib/isolation.js')).ensureSuperadmin(() => {});
+
     const bcrypt = (await import('bcryptjs')).default;
     const hash = await bcrypt.hash('secret1', 4);
     await pool.query(
-      `INSERT INTO users (username, password_hash, full_name, role, discount_limit_pct) VALUES
-       ('owner', $1, 'Владелец', 'owner', 100), ('adm', $1, 'Админ', 'admin', 100), ('op', $1, 'Кассир', 'operator', 0)`,
+      `INSERT INTO users (club_id, username, password_hash, full_name, role, discount_limit_pct) VALUES
+       (1, 'owner', $1, 'Владелец', 'owner', 100), (1, 'adm', $1, 'Админ', 'admin', 100), (1, 'op', $1, 'Кассир', 'operator', 0)`,
       [hash],
     );
     await pool.query(
-      `INSERT INTO stations (name, zone, hourly_rate, sort_order) VALUES
-       ('PS 1', 'PS', 30000, 1), ('PS 2', 'PS', 30000, 2), ('Бильярд 1', 'Бильярд', 40000, 3)`,
+      `INSERT INTO stations (club_id, name, zone, hourly_rate, sort_order) VALUES
+       (1, 'PS 1', 'PS', 30000, 1), (1, 'PS 2', 'PS', 30000, 2), (1, 'Бильярд 1', 'Бильярд', 40000, 3)`,
     );
     const p = await pool.query<{ id: number }>(
-      `INSERT INTO products (name, price, cost_price, track_stock, stock_qty) VALUES
-       ('Cola', 10000, 6000, TRUE, 10), ('Chips', 8000, 5000, TRUE, 1), ('Water', 5000, 2000, FALSE, 0)
+      `INSERT INTO products (club_id, name, price, cost_price, track_stock, stock_qty) VALUES
+       (1, 'Cola', 10000, 6000, TRUE, 10), (1, 'Chips', 8000, 5000, TRUE, 1), (1, 'Water', 5000, 2000, FALSE, 0)
        RETURNING id`,
     );
     productIds = p.rows.map((r) => r.id);
@@ -79,6 +98,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   after(async () => {
     server?.close();
+    await appPool?.end();
     await pool?.end();
   });
 
@@ -299,5 +319,82 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(closed.totalAmount, 20000);
     const a = await pool.query(`SELECT note FROM audit_log WHERE action = 'session.emergency_stop' AND entity_id = $1`, [s.id]);
     assert.equal(a.rows[0]?.note, 'Поломка приставки');
+  });
+  test('много клубов: суперадмин регистрирует клуб, но не видит данных; клубы не видят друг друга', async () => {
+    const loginAs = async (username: string, password: string) => {
+      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      return { status: r.status, data: (await r.json()) as any };
+    };
+    const root = (await loginAs('root', 'root-password-1')).data;
+    assert.equal(root.user.role, 'superadmin');
+    assert.equal(root.user.clubId, null);
+    // Данные клубов суперадмину закрыты
+    assert.equal((await api('GET', '/stations', undefined, root.token)).data.code, 'PLATFORM_ONLY');
+    assert.equal((await api('GET', '/customers', undefined, root.token)).data.code, 'PLATFORM_ONLY');
+    // А платформа закрыта владельцу клуба
+    assert.equal((await api('GET', '/platform/clubs', undefined, owner)).status, 403);
+
+    // Логин уникален во всей системе
+    const dupLogin = await api('POST', '/platform/clubs', { name: 'Клуб 2', ownerUsername: 'ADM', ownerFullName: 'Х' }, root.token);
+    assert.equal(dupLogin.status, 409);
+    const created = await ok('POST', '/platform/clubs', { name: 'Клуб 2', ownerUsername: 'own2', ownerFullName: 'Второй владелец' }, root.token);
+    assert.match(created.owner.tempPassword, /^[a-z2-9]{5}-[a-z2-9]{5}$/);
+    const clubs = await ok('GET', '/platform/clubs', undefined, root.token);
+    assert.equal(clubs.length, 2);
+    assert.equal(clubs[1].owner.username, 'own2');
+    assert.equal(clubs[1].owner.mustChangePassword, true);
+    assert.equal(Object.keys(clubs[1]).includes('revenue'), false);
+
+    // Временный пароль: до смены — только смена пароля
+    const first = (await loginAs('own2', created.owner.tempPassword)).data;
+    assert.equal(first.user.mustChangePassword, true);
+    assert.equal((await api('GET', '/stations', undefined, first.token)).data.code, 'PASSWORD_CHANGE_REQUIRED');
+    await ok('POST', '/auth/change-password', { currentPassword: created.owner.tempPassword, newPassword: 'own2-password' }, first.token);
+    const own2 = (await loginAs('own2', 'own2-password')).data.token;
+
+    // Пустой клуб: ни точек, ни клиентов, ни сотрудников, ни аудита первого клуба
+    assert.equal((await ok('GET', '/stations', undefined, own2)).length, 0);
+    assert.equal((await ok('GET', '/customers', undefined, own2)).length, 0);
+    assert.equal((await ok('GET', '/debts/debtors', undefined, own2)).rows.length, 0);
+    const staff = await ok('GET', '/users', undefined, own2);
+    assert.deepEqual(staff.users.map((u: any) => u.username), ['own2']);
+    const audit2 = await ok('GET', '/audit', undefined, own2);
+    assert.ok(audit2.rows.length > 0 && audit2.rows.every((e: any) => String(e.action).startsWith('platform.')));
+    const biz = await ok('GET', '/settings/business', undefined, own2);
+    assert.equal(biz.name, 'Клуб 2');
+
+    // Чужие записи по номеру недоступны — ни прочитать, ни изменить
+    const club1Customer = (await pool.query(`SELECT id FROM customers WHERE club_id = 1 LIMIT 1`)).rows[0].id;
+    assert.equal((await api('GET', `/customers/${club1Customer}`, undefined, own2)).status, 404);
+    assert.equal((await api('GET', `/debts/customers/${club1Customer}`, undefined, own2)).status, 404);
+    const hijack = await api('PUT', '/stations/1', { name: 'Взлом', hourlyRate: 1 }, own2);
+    assert.equal(hijack.status, 404);
+    assert.equal((await pool.query(`SELECT name FROM stations WHERE id = 1`)).rows[0].name, 'PS 1');
+
+    // Свои данные второго клуба живут отдельно: своя точка, своя смена параллельно со сменой клуба 1
+    await ok('POST', '/users', { username: 'op2', password: 'op2-password', fullName: 'Кассир 2', role: 'operator' }, own2);
+    assert.equal((await api('POST', '/users', { username: 'own3', password: 'own3-password', fullName: 'Х', role: 'owner' }, own2)).data.code, 'ONE_OWNER');
+    const st2 = await ok('POST', '/stations', { name: 'Стол А', hourlyRate: 20000 }, own2);
+    const op2 = (await loginAs('op2', 'op2-password')).data.token;
+    await ok('POST', '/shifts/open', { cashStart: 0 }, op2);
+    assert.equal((await api('POST', '/sessions/start', { stationId: 1 }, op2)).status, 404);
+    const s2 = await ok('POST', '/sessions/start', { stationId: st2.id }, op2);
+    assert.equal((await pool.query(`SELECT club_id FROM sessions WHERE id = $1`, [s2.id])).rows[0].club_id, created.id);
+    assert.ok(!(await ok('GET', '/stations')).some((x: any) => x.id === st2.id));
+
+    // Блокировка клуба: вход и уже выданные токены перестают работать; разблокировка возвращает доступ
+    await ok('POST', `/platform/clubs/${created.id}/block`, { reason: 'Не оплачено' }, root.token);
+    assert.equal((await loginAs('own2', 'own2-password')).data.code, 'CLUB_BLOCKED');
+    assert.equal((await api('GET', '/stations', undefined, op2)).data.code, 'CLUB_BLOCKED');
+    assert.equal((await api('GET', '/stations')).status, 200);
+    await ok('POST', `/platform/clubs/${created.id}/unblock`, {}, root.token);
+
+    // Сброс пароля владельца: новый временный пароль и запись в журнале клуба
+    const reset = await ok('POST', `/platform/clubs/${created.id}/reset-owner-password`, {}, root.token);
+    assert.equal((await loginAs('own2', 'own2-password')).status, 401);
+    const again = (await loginAs('own2', reset.owner.tempPassword)).data;
+    assert.equal(again.user.mustChangePassword, true);
+    const log = await pool.query(`SELECT club_id FROM audit_log WHERE action = 'platform.owner_password_reset'`);
+    assert.deepEqual(log.rows.map((r) => r.club_id), [created.id]);
   });
 });

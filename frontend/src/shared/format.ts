@@ -156,6 +156,7 @@ export function zoneLabel(zone: string | null | undefined): string {
 }
 
 export const ROLE_LABELS: Record<Role, string> = {
+  superadmin: 'Администратор системы',
   owner: 'Владелец',
   admin: 'Администратор',
   operator: 'Кассир',

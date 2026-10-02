@@ -43,10 +43,12 @@ settingsRouter.put(
     await query(
       `UPDATE business_settings SET name = $1, phone = $2, address = $3, open_time = $4, close_time = $5,
               allow_negative_stock = $6, updated_at = now()
-       WHERE id = 1`,
+       WHERE club_id = app_club_id()`,
       [b.name, phone, b.address, b.openTime, b.closeTime, b.allowNegativeStock],
     );
-    await audit(pool, req.user!.id, 'settings.update', 'business', 1, old, { ...b, phone });
+    // Название клуба видно и в списке клубов у администратора системы
+    await query('UPDATE clubs SET name = $1 WHERE id = app_club_id()', [b.name]);
+    await audit(pool, req.user!.id, 'settings.update', 'business', req.user!.clubId, old, { ...b, phone });
     res.json(await getSettings(pool));
   }),
 );

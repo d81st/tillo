@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { errorMessage } from '../shared/api';
+import { errorMessage, takeLogoutReason } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
 import { Button, Field, IconButton } from '../shared/ui';
@@ -11,7 +11,7 @@ export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => takeLogoutReason() ?? '');
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(e: FormEvent) {

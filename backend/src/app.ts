@@ -20,6 +20,7 @@ import { customersRouter } from './modules/customers/routes.js';
 import { debtsRouter } from './modules/debts/routes.js';
 import { settingsRouter } from './modules/settings/routes.js';
 import { auditRouter } from './modules/audit/routes.js';
+import { platformRouter } from './modules/platform/routes.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can } from './middleware/auth.js';
 
@@ -79,6 +80,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/platform', platformRouter);
   app.use('/api/stations', stationsRouter);
   app.use('/api/sessions', sessionsRouter);
   app.use('/api/reports', reportsRouter);
