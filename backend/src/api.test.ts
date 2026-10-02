@@ -320,6 +320,95 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const a = await pool.query(`SELECT note FROM audit_log WHERE action = 'session.emergency_stop' AND entity_id = $1`, [s.id]);
     assert.equal(a.rows[0]?.note, 'Поломка приставки');
   });
+  test('долги: журнал неизменяем, балансы сходятся, лимиты, стоп-лист, исправление, «кому позвонить»', async () => {
+    // Кассир с правом на долги
+    await ok('POST', '/users', { username: 'opd', password: 'opd-password', fullName: 'Кассир Д', role: 'operator', permissions: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'debts.manage'] }, owner);
+    const opd = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opd', password: 'opd-password' }) })).json()).token;
+    await pool.query(`UPDATE business_settings SET credit_limit_normal = 30000, debt_term_days = 7 WHERE club_id = 1`);
+    const cust = await ok('POST', '/customers', { name: 'Лимитов', phone: '+998 90 111 22 33', consent: true }, owner);
+
+    // Лимит: кассир — до лимита, дальше нельзя; администратор — только с причиной (в аудит)
+    const d1 = await ok('POST', '/debts', { customerId: cust.id, amount: 20000, reason: 'Игра' }, opd);
+    const due = (await pool.query(`SELECT due_date::text AS d, (current_date + 7)::text AS expected FROM debts WHERE id = $1`, [d1.id])).rows[0];
+    assert.equal(due.d, due.expected);
+    const over = await api('POST', '/debts', { customerId: cust.id, amount: 15000 }, opd);
+    assert.equal(over.status, 403);
+    assert.equal(over.data.code, 'DEBT_LIMIT');
+    const needReason = await api('POST', '/debts', { customerId: cust.id, amount: 15000 }, admin);
+    assert.equal(needReason.data.field, 'overrideReason');
+    await ok('POST', '/debts', { customerId: cust.id, amount: 15000, overrideReason: 'Постоянный клиент, вернёт в пятницу' }, admin);
+    const ov = await pool.query(`SELECT note FROM audit_log WHERE action = 'debt.limit_override' AND entity_id = $1`, [cust.id]);
+    assert.equal(ov.rows[0]?.note, 'Постоянный клиент, вернёт в пятницу');
+
+    // Статус меняет только администратор и с причиной; стоп-лист закрывает долг кассиру
+    const custBody = { name: 'Лимитов', phone: '+998 90 111 22 33' };
+    assert.equal((await api('PUT', `/customers/${cust.id}`, { ...custBody, trustStatus: 'stop', statusReason: 'Не платит' }, opd)).status, 403);
+    assert.equal((await api('PUT', `/customers/${cust.id}`, { ...custBody, trustStatus: 'stop' }, admin)).data.field, 'statusReason');
+    await ok('PUT', `/customers/${cust.id}`, { ...custBody, trustStatus: 'stop', statusReason: 'Не платит' }, admin);
+    assert.equal((await api('POST', '/debts', { customerId: cust.id, amount: 1000 }, opd)).data.code, 'DEBT_STOP_LIST');
+
+    // Клиента с историей долгов нельзя скрыть — ни через API, ни напрямую в базе
+    const hide = await api('PUT', `/customers/${cust.id}`, { ...custBody, isActive: false }, owner);
+    assert.equal(hide.status, 400);
+    await assert.rejects(pool.query(`DELETE FROM customers WHERE id = $1`, [cust.id]));
+
+    // Журнал нельзя изменить или удалить даже владельцу базы; долги и платежи не удаляются
+    await assert.rejects(pool.query(`UPDATE debt_ledger SET amount = 1 WHERE customer_id = $1`, [cust.id]), /Журнал долгов/);
+    await assert.rejects(pool.query(`DELETE FROM debt_ledger WHERE customer_id = $1`, [cust.id]), /Журнал долгов/);
+    await assert.rejects(pool.query(`DELETE FROM debts WHERE id = $1`, [d1.id]), /нельзя удалить/);
+    await assert.rejects(pool.query(`UPDATE debts SET amount = amount + 1 WHERE id = $1`, [d1.id]), /новой записью/);
+    await assert.rejects(pool.query(`DELETE FROM payments WHERE debt_id IS NOT NULL`), /нельзя удалить/);
+
+    // Исправление ошибки — встречной записью с причиной; кассиру нельзя
+    assert.equal((await api('POST', `/debts/${d1.id}/correct`, { amount: 5000, reason: 'Ошиблись в сумме' }, opd)).status, 403);
+    const fixed = await ok('POST', `/debts/${d1.id}/correct`, { amount: 5000, reason: 'Ошиблись в сумме' }, admin);
+    assert.equal(fixed.remaining, 15000);
+    const hist = await ok('GET', `/debts/customers/${cust.id}`, undefined, admin);
+    const corr = hist.events.find((e: any) => e.type === 'correction');
+    assert.equal(corr.amount, -5000);
+    assert.equal(corr.title, 'Ошиблись в сумме');
+    assert.equal(corr.user, 'Админ');
+    assert.equal(hist.remaining, 30000);
+    assert.equal(hist.events.at(-1).balance, 30000);
+    assert.equal(hist.customer.trustStatus, 'stop');
+    assert.ok(hist.customer.consentAt);
+
+    // Оплата и её отмена тоже попадают в журнал
+    await ok('POST', `/debts/customers/${cust.id}/pay`, { amount: 10000, method: 'cash' }, admin);
+    const h2 = await ok('GET', `/debts/customers/${cust.id}`, undefined, admin);
+    const pay = h2.events.find((e: any) => e.type === 'payment');
+    await ok('POST', `/debts/payments/${pay.paymentId}/void`, { reason: 'Не та сумма' }, admin);
+    const h3 = await ok('GET', `/debts/customers/${cust.id}`, undefined, admin);
+    assert.equal(h3.remaining, 30000);
+    assert.ok(h3.events.some((e: any) => e.type === 'correction' && e.title === 'Оплата отменена: Не та сумма'));
+    assert.equal(h3.events.find((e: any) => e.paymentId === pay.paymentId && e.type === 'payment').canVoid, false);
+
+    // Баланс по журналу совпадает с расчётом по долгам и оплатам — для всех клиентов
+    const mismatch = await pool.query(`
+      SELECT c.id FROM customers c
+      LEFT JOIN (SELECT customer_id, SUM(amount) AS s FROM debt_ledger GROUP BY customer_id) l ON l.customer_id = c.id
+      LEFT JOIN (SELECT d.customer_id, SUM(d.amount - d.written_off - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.debt_id = d.id AND p.voided_at IS NULL), 0)) AS s
+                 FROM debts d WHERE d.voided_at IS NULL GROUP BY d.customer_id) x ON x.customer_id = c.id
+      WHERE COALESCE(l.s, 0) <> COALESCE(x.s, 0)`);
+    assert.deepEqual(mismatch.rows, []);
+
+    // «Кому позвонить»: срок прошёл — клиент в списке; отметка о напоминании
+    await pool.query(`UPDATE debts SET due_date = current_date - 3 WHERE id = $1`, [d1.id]);
+    const calls = await ok('GET', '/debts/calls', undefined, opd);
+    const row = calls.rows.find((r: any) => r.customerId === cust.id);
+    assert.equal(row.overdueDays, 3);
+    assert.equal(row.balance, 30000);
+    await ok('POST', `/debts/customers/${cust.id}/reminded`, { channel: 'sms' }, opd);
+    const calls2 = await ok('GET', '/debts/calls', undefined, opd);
+    assert.ok(calls2.rows.find((r: any) => r.customerId === cust.id).lastReminderAt);
+
+    // Кредитная история и подсказка статуса
+    const card = await ok('GET', `/customers/${cust.id}`, undefined, admin);
+    assert.equal(card.credit.currentOverdueDays, 3);
+    assert.equal(card.credit.suggestedStatus, 'watch');
+    assert.equal(card.limit, 30000);
+  });
+
   test('много клубов: суперадмин регистрирует клуб, но не видит данных; клубы не видят друг друга', async () => {
     const loginAs = async (username: string, password: string) => {
       const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });

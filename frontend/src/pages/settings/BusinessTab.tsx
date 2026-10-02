@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { useSummary } from '../../shared/summary';
-import { Field, Skeleton, Switch, useToast } from '../../shared/ui';
+import { Field, MoneyInput, Skeleton, Switch, useToast } from '../../shared/ui';
 import type { BusinessSettings } from '../../shared/types';
 
 /** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа. Автосохранение. */
@@ -16,11 +16,15 @@ export default function BusinessTab() {
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [err, setErr] = useState<{ field?: string; message: string } | null>(null);
   const dirty = useRef(false);
+  const [reasonsText, setReasonsText] = useState('');
   const editable = can('settings.manage');
 
   useEffect(() => {
     api<BusinessSettings>('/api/settings/business')
-      .then((d) => setS({ ...d, phone: d.phone ? maskPhone(d.phone) : '' }))
+      .then((d) => {
+        setS({ ...d, phone: d.phone ? maskPhone(d.phone) : '' });
+        setReasonsText(d.debtReasons.join(', '));
+      })
       .catch((e) => toast.error(e instanceof Error ? e.message : 'Ошибка'));
   }, [toast]);
 
@@ -39,6 +43,10 @@ export default function BusinessTab() {
             openTime: s.openTime,
             closeTime: s.closeTime,
             allowNegativeStock: s.allowNegativeStock,
+            creditLimitNormal: s.creditLimitNormal,
+            creditLimitReliable: s.creditLimitReliable,
+            debtTermDays: s.debtTermDays,
+            debtReasons: s.debtReasons.map((r) => r.trim()).filter(Boolean),
           },
         });
         dirty.current = false;
@@ -93,6 +101,36 @@ export default function BusinessTab() {
         Часы работы нужны для ночных тарифов. Часовой пояс: {s.timezone ?? 'Asia/Tashkent'}.
       </div>
       <Switch checked={s.allowNegativeStock} disabled={!editable} onChange={(v) => set({ allowNegativeStock: v })} label="Разрешить отрицательный остаток" description="Продавать товар, даже если на складе 0" />
+
+      <div className="card-title" style={{ marginTop: 8 }}>
+        <Icon name="debt" size={20} /> Долги
+      </div>
+      <div className="form-row">
+        <Field label="Лимит «Обычного»" hint="Сколько можно быть должным" error={fieldErr('creditLimitNormal')}>
+          <MoneyInput value={s.creditLimitNormal} disabled={!editable} onChange={(v) => set({ creditLimitNormal: v ?? 0 })} />
+        </Field>
+        <Field label="Лимит «Надёжного»" error={fieldErr('creditLimitReliable')}>
+          <MoneyInput value={s.creditLimitReliable} disabled={!editable} onChange={(v) => set({ creditLimitReliable: v ?? 0 })} />
+        </Field>
+      </div>
+      <Field label="Срок возврата по умолчанию, дней" error={fieldErr('debtTermDays')}>
+        <input type="number" inputMode="numeric" min={1} max={365} value={s.debtTermDays} disabled={!editable} onChange={(e) => set({ debtTermDays: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })} />
+      </Field>
+      <Field label="Быстрые причины долга" hint="Через запятую — кнопки в окне «Записать долг»" error={fieldErr('debtReasons')}>
+        <input
+          type="text"
+          value={reasonsText}
+          disabled={!editable}
+          placeholder="Игра, Бар, Другое"
+          onChange={(e) => {
+            setReasonsText(e.target.value);
+            set({ debtReasons: e.target.value.split(',').map((r) => r.trim()).filter(Boolean).slice(0, 12) });
+          }}
+        />
+      </Field>
+      <div className="muted" style={{ fontSize: 13 }}>
+        У клиента может быть личный лимит — он важнее. «Под наблюдением» долг записывает только администратор, «Стоп-лист» — только с причиной.
+      </div>
     </div>
   );
 }

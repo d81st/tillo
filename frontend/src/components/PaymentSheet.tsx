@@ -251,7 +251,7 @@ export default function PaymentSheet({
       )}
 
       {calc.toPay > 0 ? (
-        <PaymentPicker total={calc.toPay} value={choice} onChange={setChoice} canDebt={can('debts.manage')} />
+        <PaymentPicker total={calc.toPay} value={choice} onChange={setChoice} canDebt={can('debts.manage')} overrideError={form.of('overrideReason')} />
       ) : refund > 0 ? (
         <Field label="Вернуть">
           <Segmented block value={refundMethod} onChange={setRefundMethod} options={[{ value: 'cash', label: 'Наличными' }, { value: 'card', label: 'На карту' }]} />

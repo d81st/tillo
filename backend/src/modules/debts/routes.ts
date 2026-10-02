@@ -2,11 +2,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { authRequired, isManager, requirePerm } from '../../middleware/auth.js';
 import { audit } from '../../lib/audit.js';
-import { withTx, num } from '../../lib/db.js';
+import { withTx, num, setReason } from '../../lib/db.js';
 import { getOpenShift, requireOpenShift } from '../../lib/shift.js';
 import { customerRefSchema, resolveCustomer } from '../../lib/customers.js';
+import { assertCanLend, creditHistory, defaultDueDate, effectiveLimit, type TrustStatus } from '../../lib/credit.js';
+import { getSettings } from '../../lib/settings.js';
+import { todayInClubTz } from '../../lib/clock.js';
+import { config } from '../../config.js';
 import { outstandingDebts } from '../reports/service.js';
 
 export const debtsRouter = Router();
@@ -84,82 +88,179 @@ debtsRouter.get(
   }),
 );
 
-// История долга клиента: начисления, погашения, списания
+// Кредитная история клиента: журнал движений с остатком после каждого, цифры и подсказка статуса
 debtsRouter.get(
   '/customers/:id(\\d+)',
   requirePerm('debts.manage', 'reports.view'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
-    const c = await query('SELECT id, name, phone FROM customers WHERE id = $1', [id]);
-    if (!c.rows[0]) throw new HttpError(404, 'Клиент не найден');
-    const debts = await query(
-      `SELECT x.*, COALESCE(NULLIF(u.full_name, ''), u.username) AS created_by_name, st.name AS station_name
-       FROM (${DEBT_ROWS}) x
-       LEFT JOIN users u ON u.id = x.created_by
-       LEFT JOIN sessions se ON se.id = x.session_id
+    const c = await query(
+      `SELECT c.id, c.name, c.phone, c.trust_status, c.credit_limit, c.consent_at,
+              g.id AS g_id, g.name AS g_name, g.phone AS g_phone, g.trust_status AS g_status
+       FROM customers c LEFT JOIN customers g ON g.id = c.guarantor_id WHERE c.id = $1`,
+      [id],
+    );
+    const cust = c.rows[0];
+    if (!cust) throw new HttpError(404, 'Клиент не найден');
+    const ledger = await query(
+      `SELECT l.id, l.kind, l.amount, l.reason, l.method, l.debt_id, l.payment_id, l.created_at,
+              COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name,
+              d.source, d.session_id, d.sale_id, st.name AS station_name,
+              p.voided_at AS payment_voided_at, sh.status AS payment_shift_status
+       FROM debt_ledger l
+       LEFT JOIN users u ON u.id = l.created_by
+       LEFT JOIN debts d ON d.id = l.debt_id
+       LEFT JOIN sessions se ON se.id = d.session_id
        LEFT JOIN stations st ON st.id = se.station_id
-       WHERE x.customer_id = $1 ORDER BY x.created_at`,
+       LEFT JOIN payments p ON p.id = l.payment_id
+       LEFT JOIN shifts sh ON sh.id = p.shift_id
+       WHERE l.customer_id = $1
+       ORDER BY l.created_at, l.id`,
       [id],
     );
-    const pays = await query(
-      `SELECT p.id, p.created_at, p.amount, p.method, p.debt_id, p.note,
-              COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
-       FROM payments p JOIN debts d ON d.id = p.debt_id
-       LEFT JOIN users u ON u.id = p.created_by
-       WHERE d.customer_id = $1 AND p.voided_at IS NULL AND d.voided_at IS NULL
-       ORDER BY p.created_at`,
-      [id],
-    );
-    const events: Array<{ type: string; at: Date; amount: number; title: string; user: string | null; debtId: number; paymentId?: number; method?: string }> = [];
-    for (const d of debts.rows) {
-      events.push({
-        type: 'debt',
-        at: d.created_at,
-        amount: num(d.amount),
-        title:
-          d.reason ||
-          (d.source === 'session' ? `Сессия #${d.session_id}${d.station_name ? ` · ${d.station_name}` : ''}` : d.source === 'sale' ? `Бар, чек #${d.sale_id}` : 'Долг'),
-        user: d.created_by_name,
-        debtId: d.id,
-      });
-      if (num(d.written_off) > 0) {
-        events.push({
-          type: 'writeoff',
-          at: d.written_off_at,
-          amount: -num(d.written_off),
-          title: `Списано: ${d.written_off_reason}`,
-          user: null,
-          debtId: d.id,
-        });
-      }
-    }
-    for (const p of pays.rows) {
-      events.push({
-        type: 'payment',
-        at: p.created_at,
-        amount: -num(p.amount),
-        title: p.method === 'cash' ? 'Оплата наличными' : 'Оплата картой',
-        user: p.user_name,
-        debtId: p.debt_id,
-        paymentId: p.id,
-        method: p.method,
-      });
-    }
-    events.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
-    const total = debts.rows.reduce((s, d) => s + num(d.amount), 0);
-    const paid = debts.rows.reduce((s, d) => s + num(d.paid), 0);
-    const writtenOff = debts.rows.reduce((s, d) => s + num(d.written_off), 0);
+    const debts = await query(`SELECT x.id, x.remaining, x.created_at, x.due_date FROM (${DEBT_ROWS}) x WHERE x.customer_id = $1 ORDER BY x.created_at, x.id`, [id]);
+    const remainingByDebt = new Map(debts.rows.map((d) => [d.id as number, num(d.remaining)]));
+    const [credit, settings] = await Promise.all([creditHistory(pool, id), getSettings(pool)]);
+    let balance = 0;
+    const events = ledger.rows.map((l) => {
+      balance += num(l.amount);
+      const type = l.kind === 'charge' ? 'debt' : l.kind;
+      const title =
+        l.kind === 'charge'
+          ? l.reason ||
+            (l.source === 'session' ? `Сессия #${l.session_id}${l.station_name ? ` · ${l.station_name}` : ''}` : l.source === 'sale' ? `Бар, чек #${l.sale_id}` : 'Долг')
+          : l.kind === 'payment'
+            ? l.method === 'card' ? 'Оплата картой' : 'Оплата наличными'
+            : l.kind === 'writeoff'
+              ? `Списано: ${l.reason}`
+              : l.reason || 'Исправление';
+      return {
+        id: Number(l.id),
+        type,
+        at: l.created_at,
+        amount: num(l.amount),
+        balance,
+        title,
+        user: l.user_name,
+        debtId: l.debt_id,
+        paymentId: l.payment_id ?? undefined,
+        method: l.method ?? undefined,
+        // Отменить можно только действующую оплату из ещё не сданной смены
+        canVoid: l.kind === 'payment' && !l.payment_voided_at && (!l.payment_shift_status || l.payment_shift_status === 'open'),
+        debtRemaining: l.kind === 'charge' ? (remainingByDebt.get(l.debt_id) ?? 0) : undefined,
+      };
+    });
     const oldestActive = debts.rows.find((d) => num(d.remaining) > 0);
     res.json({
-      customer: c.rows[0],
-      total,
-      paid,
-      writtenOff,
-      remaining: Math.max(0, total - paid - writtenOff),
+      customer: {
+        id: cust.id,
+        name: cust.name,
+        phone: cust.phone,
+        trustStatus: cust.trust_status,
+        personalLimit: cust.credit_limit === null ? null : num(cust.credit_limit),
+        consentAt: cust.consent_at,
+        guarantor: cust.g_id ? { id: cust.g_id, name: cust.g_name, phone: cust.g_phone, trustStatus: cust.g_status } : null,
+      },
+      limit: effectiveLimit(settings, cust as { trust_status: TrustStatus; credit_limit: string | null }),
+      credit,
+      total: ledger.rows.filter((l) => l.kind === 'charge').reduce((a, l) => a + num(l.amount), 0),
+      paid: -ledger.rows.filter((l) => l.kind === 'payment').reduce((a, l) => a + num(l.amount), 0),
+      writtenOff: -ledger.rows.filter((l) => l.kind === 'writeoff').reduce((a, l) => a + num(l.amount), 0),
+      remaining: Math.max(0, credit.balance),
       oldestActiveAt: oldestActive?.created_at ?? null,
-      dueDate: oldestActive?.due_date ?? null,
+      dueDate: credit.nextDueDate,
       events,
     });
+  }),
+);
+
+// Кому позвонить: срок возврата наступил или прошёл (у долга без срока — дата долга + срок клуба)
+debtsRouter.get(
+  '/calls',
+  requirePerm('debts.manage', 'reports.view'),
+  asyncHandler(async (_req, res) => {
+    const s = await getSettings(pool);
+    const { rows } = await query(
+      `SELECT c.id, c.name, c.phone, c.trust_status,
+              SUM(GREATEST(x.remaining, 0))::bigint AS balance,
+              MIN(x.due) AS due,
+              MAX($3::date - x.due)::int AS overdue_days,
+              (SELECT MAX(p.created_at) FROM payments p JOIN debts d2 ON d2.id = p.debt_id
+                WHERE d2.customer_id = c.id AND p.voided_at IS NULL) AS last_payment_at,
+              (SELECT MAX(a.created_at) FROM audit_log a
+                WHERE a.action = 'debt.reminder' AND a.entity = 'customer' AND a.entity_id = c.id) AS last_reminder_at
+       FROM (
+         SELECT d.id, d.customer_id, COALESCE(d.due_date, (d.created_at AT TIME ZONE $1)::date + $2::int) AS due,
+                d.amount - d.written_off - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.debt_id = d.id AND p.voided_at IS NULL), 0) AS remaining
+         FROM debts d WHERE d.voided_at IS NULL
+       ) x
+       JOIN customers c ON c.id = x.customer_id
+       WHERE x.remaining > 0
+       GROUP BY c.id
+       HAVING MIN(x.due) FILTER (WHERE x.remaining > 0) <= $3::date
+       ORDER BY overdue_days DESC, balance DESC
+       LIMIT 300`,
+      [config.clubTimezone, s.debtTermDays, todayInClubTz()],
+    );
+    res.json({
+      clubName: s.name,
+      rows: rows.map((r) => ({
+        customerId: r.id,
+        name: r.name,
+        phone: r.phone,
+        trustStatus: r.trust_status,
+        balance: num(r.balance),
+        dueDate: r.due instanceof Date ? r.due.toISOString().slice(0, 10) : String(r.due).slice(0, 10),
+        overdueDays: Math.max(0, r.overdue_days ?? 0),
+        lastPaymentAt: r.last_payment_at,
+        lastReminderAt: r.last_reminder_at,
+      })),
+    });
+  }),
+);
+
+// Отметка «напомнили» (звонок или SMS): видно в списке, когда напоминали в последний раз
+debtsRouter.post(
+  '/customers/:id(\\d+)/reminded',
+  requirePerm('debts.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { channel } = parseBody(z.object({ channel: z.enum(['call', 'sms', 'other']).default('call') }), req.body ?? {});
+    const c = await query('SELECT id FROM customers WHERE id = $1', [id]);
+    if (!c.rows[0]) throw new HttpError(404, 'Клиент не найден');
+    await audit(pool, req.user!.id, 'debt.reminder', 'customer', id, null, { channel });
+    res.json({ ok: true });
+  }),
+);
+
+// Исправление ошибочного долга: только уменьшение, с причиной; в журнале — встречная запись
+debtsRouter.post(
+  '/:id(\\d+)/correct',
+  requirePerm('debts.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!isManager(req.user)) throw new HttpError(403, 'Исправлять долг может только администратор или владелец', 'FORBIDDEN');
+    const b = parseBody(
+      z.object({
+        amount: z.number().int().positive('Сумма должна быть больше нуля'),
+        reason: z.string().trim().min(3, 'Укажите причину исправления').max(200),
+      }),
+      req.body,
+    );
+    const out = await withTx(async (client) => {
+      const cur = await client.query(`SELECT x.* FROM (${DEBT_ROWS}) x WHERE x.id = $1`, [id]);
+      const d = cur.rows[0];
+      if (!d) throw new HttpError(404, 'Долг не найден');
+      await client.query('SELECT id FROM debts WHERE id = $1 FOR UPDATE', [id]);
+      const remaining = num(d.remaining);
+      if (b.amount > remaining) throw new HttpError(400, `Можно уменьшить не больше остатка (${remaining})`, 'VALIDATION', 'amount');
+      await setReason(client, b.reason);
+      if (b.amount === num(d.amount)) await client.query('UPDATE debts SET voided_at = now() WHERE id = $1', [id]);
+      else await client.query('UPDATE debts SET amount = amount - $1 WHERE id = $2', [b.amount, id]);
+      await audit(client, req.user!.id, 'debt.correct', 'debt', id, { amount: num(d.amount), remaining }, { cut: b.amount }, b.reason);
+      return { remaining: remaining - b.amount };
+    });
+    res.json(out);
   }),
 );
 
@@ -173,16 +274,18 @@ debtsRouter.post(
         amount: z.number().int().positive('Сумма должна быть больше нуля'),
         reason: z.string().trim().max(200).optional().default(''),
         dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        overrideReason: z.string().max(200).optional(),
       }),
       req.body,
     );
     const out = await withTx(async (client) => {
-      const customerId = await resolveCustomer(client, b);
+      const customerId = (await resolveCustomer(client, b))!;
+      const credit = await assertCanLend(client, req.user!, customerId, b.amount, b.overrideReason);
       const shift = await getOpenShift(client);
       const { rows } = await client.query<{ id: number }>(
         `INSERT INTO debts (customer_id, amount, reason, due_date, source, shift_id, created_by)
          VALUES ($1, $2, $3, $4, 'manual', $5, $6) RETURNING id`,
-        [customerId, b.amount, b.reason, b.dueDate ?? null, shift?.id ?? null, req.user!.id],
+        [customerId, b.amount, b.reason, b.dueDate ?? defaultDueDate(credit.termDays), shift?.id ?? null, req.user!.id],
       );
       await audit(client, req.user!.id, 'debt.create', 'debt', rows[0].id, null, { customerId, amount: b.amount, reason: b.reason });
       return { id: rows[0].id, customerId };
@@ -293,6 +396,7 @@ debtsRouter.post(
       if (cur.rows[0].shift_status && cur.rows[0].shift_status !== 'open') {
         throw new HttpError(400, 'Платёж уже вошёл в сданную смену');
       }
+      await setReason(client, reason ? `Оплата отменена: ${reason}` : 'Оплата отменена');
       await client.query('UPDATE payments SET voided_at = now() WHERE id = $1', [id]);
       await audit(client, req.user!.id, 'debt.payment_void', 'payment', id, { amount: num(cur.rows[0].amount), method: cur.rows[0].method }, null, reason);
     });

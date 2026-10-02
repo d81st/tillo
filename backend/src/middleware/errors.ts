@@ -24,7 +24,7 @@ export function asyncHandler(
 ) {
   return (req: Request, res: Response, next: NextFunction) => {
     const run = () => fn(req, res, next);
-    (req.user ? withClubContext(req.user.clubId, run) : run()).catch(next);
+    (req.user ? withClubContext(req.user.clubId, run, req.user.id) : run()).catch(next);
   };
 }
 
@@ -58,6 +58,11 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   const pgCode = (err as { code?: string }).code;
   if (pgCode === '23505') {
     res.status(409).json({ error: 'Запись уже существует или точка занята', code: 'CONFLICT' });
+    return;
+  }
+  // Запрет из триггеров базы (журнал долгов, неудаляемые клиенты) — понятное сообщение пользователю
+  if (pgCode === 'P0001') {
+    res.status(400).json({ error: (err as Error).message, code: 'FORBIDDEN_CHANGE' });
     return;
   }
   if ((err as { type?: string }).type === 'entity.parse.failed') {
