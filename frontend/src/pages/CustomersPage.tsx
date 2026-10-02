@@ -9,6 +9,7 @@ import { Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, Sheet,
 import type { CreditHistory, Customer, CustomerRef, TrustStatus } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from '../components/CustomerPicker';
 import { CreditSummary, TrustBadge } from '../components/Credit';
+import { intRange, phone as phoneRule, required } from '../shared/validate';
 
 interface Detail extends Customer {
   limit: number;
@@ -21,7 +22,6 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
   const { can, user, hasModule } = useAuth();
   const withSessions = hasModule('stations');
   const { run, pending } = useAction();
-  const form = useFormError();
   const manager = user?.role === 'owner' || user?.role === 'admin';
   const [name, setName] = useState(customer?.name ?? '');
   const [phone, setPhone] = useState(customer?.phone ? maskPhone(customer.phone) : '');
@@ -45,9 +45,16 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
 
   const statusChanged = !!customer && status !== customer.trustStatus;
   const hasHistory = (detail?.credit.debtsCount ?? 0) > 0;
+  const form = useFormError([
+    ['name', required(name, 'Укажите имя клиента')],
+    ['phone', phoneRule(phone)],
+    ['defaultDiscountPct', withSessions && intRange(discount, 0, 100, 'Скидка — целое число от 0 до 100', { optional: true })],
+    ['statusReason', statusChanged && statusReason.trim().length < 3 && 'Укажите причину смены статуса — минимум 3 символа'],
+    ['guarantorId', !!customer && guarantor.customerId === customer.id && 'Клиент не может быть поручителем сам себе'],
+  ]);
 
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const body = {
       name: name.trim(),
       phone,
@@ -69,7 +76,7 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
       title={customer ? customer.name : 'Новый клиент'}
       onClose={onClose}
       locked={pending}
-      footer={<SheetActions onCancel={onClose} primaryText={customer ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || (statusChanged && statusReason.trim().length < 3)} />}
+      footer={<SheetActions onCancel={onClose} primaryText={customer ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
       {detail && <CreditSummary credit={detail.credit} limit={detail.limit} status={detail.trustStatus} />}
       <Field label="Имя *" error={form.of('name')}>

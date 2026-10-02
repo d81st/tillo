@@ -11,6 +11,7 @@ import { CreditSummary, TrustBadge } from '../components/Credit';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from '../components/CustomerPicker';
 import Approvals, { ReviewBadge } from '../components/Approvals';
 import { useSearchParams } from 'react-router-dom';
+import { money, phone } from '../shared/validate';
 
 interface DebtorsResp {
   kpi: { activeTotal: number; debtorsCount: number; avgDebt: number };
@@ -19,7 +20,7 @@ interface DebtorsResp {
 
 function NewDebtSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
+  const { user } = useAuth();
   const settings = usePolling(() => api<BusinessSettings>('/api/settings/business'), 0);
   const [customer, setCustomer] = useState<CustomerValue>({ ...emptyCustomer });
   const [amount, setAmount] = useState<number | null>(null);
@@ -34,8 +35,16 @@ function NewDebtSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
   const term = settings.data?.debtTermDays ?? 14;
   const c = card.data;
   const over = c && amount ? c.credit.balance + amount > c.limit : false;
+  const manager = user?.role === 'owner' || user?.role === 'admin';
+  const form = useFormError([
+    ['customerName', !customer.customerId && customer.customerName.trim().length < 2 && 'Выберите клиента или впишите имя — минимум 2 буквы'],
+    ['phone', !customer.customerId && phone(customer.phone)],
+    ['amount', money(amount, 'Укажите сумму долга')],
+    ['dueDate', due && due < todayISO() && 'Срок возврата не может быть в прошлом'],
+    ['dueDate', due && !manager && due > addDays(todayISO(), term) && `Срок дольше ${term} дн. ставит администратор`],
+  ]);
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const r = await run(
       () =>
         api('/api/debts', {
@@ -55,8 +64,8 @@ function NewDebtSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
     if (r) onDone();
   }
   return (
-    <Sheet title="Записать долг" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Записать" onPrimary={submit} loading={pending} disabled={!amount || (!customer.customerId && customer.customerName.trim().length < 2)} />}>
-      <CustomerPicker value={customer} onChange={setCustomer} required error={form.of('customerName', 'customerId', 'phone')} />
+    <Sheet title="Записать долг" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Записать" onPrimary={submit} loading={pending} />}>
+      <CustomerPicker value={customer} onChange={setCustomer} required error={form.of('customerName', 'customerId')} phoneError={form.of('phone')} />
       {c && (
         <div className={`notice ${c.trustStatus === 'stop' || over ? 'notice-danger' : c.trustStatus === 'watch' ? 'notice-warning' : 'notice-info'}`}>
           <TrustBadge status={c.trustStatus} />
@@ -74,7 +83,7 @@ function NewDebtSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
         <Chips options={(settings.data?.debtReasons ?? []).map((r) => ({ value: r, label: r }))} value={reason} onChange={setReason} />
         <input type="text" value={reason} maxLength={200} placeholder="Или своими словами" onChange={(e) => setReason(e.target.value)} style={{ marginTop: 8 }} />
       </Field>
-      <Field label="Вернуть до" hint={due ? undefined : `По умолчанию — через ${term} дн. (${formatDate(addDays(todayISO(), term))})`}>
+      <Field label="Вернуть до" error={form.of('dueDate')} hint={due ? undefined : `По умолчанию — через ${term} дн. (${formatDate(addDays(todayISO(), term))})`}>
         <Chips options={[{ value: '', label: `Срок клуба · ${term} дн.` }, { value: addDays(todayISO(), 1), label: 'Завтра' }, { value: addDays(todayISO(), 7), label: '+7 дней' }, { value: addDays(todayISO(), 30), label: '+30 дней' }]} value={due} onChange={setDue} />
         <input type="date" value={due} min={todayISO()} onChange={(e) => setDue(e.target.value)} style={{ marginTop: 8 }} />
       </Field>
@@ -90,11 +99,12 @@ function NewDebtSheet({ onClose, onDone }: { onClose: () => void; onDone: () => 
 
 function PaySheet({ d, onClose, onDone }: { d: Pick<Debtor, 'customerId' | 'name' | 'phone' | 'remaining'>; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [amount, setAmount] = useState<number | null>(d.remaining);
   const [method, setMethod] = useState<'cash' | 'card'>('cash');
   const over = (amount ?? 0) > d.remaining;
+  const form = useFormError([['amount', money(amount, 'Укажите сумму оплаты')]]);
   async function submit() {
+    if (over || !form.valid()) return;
     const r = await run(() => api<{ remaining: number; closed: boolean }>(`/api/debts/customers/${d.customerId}/pay`, { method: 'POST', body: { amount: amount ?? 0, method } }), {
       success: (amount ?? 0) >= d.remaining ? 'Долг закрыт' : 'Оплата принята',
       onError: form.handle,
@@ -102,7 +112,7 @@ function PaySheet({ d, onClose, onDone }: { d: Pick<Debtor, 'customerId' | 'name
     if (r) onDone();
   }
   return (
-    <Sheet title="Оплата долга" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Принять" tone="success" onPrimary={submit} loading={pending} disabled={!amount || over} />}>
+    <Sheet title="Оплата долга" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Принять" tone="success" onPrimary={submit} loading={pending} disabled={over} />}>
       <div className="card card-tight">
         <div className="item-title">{d.name}</div>
         {d.phone && <div className="item-sub">{formatPhone(d.phone)}</div>}
@@ -242,17 +252,20 @@ function HistorySheet({ customerId, onClose, onChanged }: { customerId: number; 
 /** Исправление ошибочного долга: только уменьшение и только с причиной — в журнале встречная запись */
 function CorrectSheet({ debtId, max, title, onClose, onDone }: { debtId: number; max: number; title: string; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [amount, setAmount] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const tooMuch = (amount ?? 0) > max;
+  const form = useFormError([
+    ['amount', money(amount, 'Укажите, на сколько уменьшить долг')],
+    ['reason', reason.trim().length < 3 && 'Укажите причину исправления — минимум 3 символа'],
+  ]);
   async function submit() {
-    form.clear();
+    if (tooMuch || !form.valid()) return;
     const r = await run(() => api(`/api/debts/${debtId}/correct`, { method: 'POST', body: { amount: amount ?? 0, reason: reason.trim() } }), { success: 'Долг исправлен', onError: form.handle });
     if (r) onDone();
   }
   return (
-    <Sheet title="Исправить долг" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Исправить" onPrimary={submit} loading={pending} disabled={!amount || tooMuch || reason.trim().length < 3} />}>
+    <Sheet title="Исправить долг" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Исправить" onPrimary={submit} loading={pending} disabled={tooMuch} />}>
       <div className="muted">{title}. Старая запись останется в журнале, рядом появится исправление с вашей причиной.</div>
       <Field label="На сколько уменьшить *" hint={`Не больше остатка: ${formatUZS(max)}`} error={tooMuch ? 'Больше остатка долга' : form.of('amount')}>
         <MoneyInput value={amount} onChange={setAmount} autoFocus />

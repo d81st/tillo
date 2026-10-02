@@ -386,6 +386,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/users', { username: 'opd', password: 'opd-password', fullName: 'Кассир Д', role: 'operator', permissions: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'debts.manage'] }, owner);
     const opd = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opd', password: 'opd-password' }) })).json()).token;
     await pool.query(`UPDATE business_settings SET credit_limit_normal = 30000, debt_term_days = 7 WHERE club_id = 1`);
+    // Лимит «Надёжного» не меньше «Обычного»; срок — не больше года
+    const bs = await ok('GET', '/settings/business', undefined, owner);
+    const putBs = (patch: object) => api('PUT', '/settings/business', { name: bs.name, phone: '', address: '', openTime: bs.openTime, closeTime: bs.closeTime, ...patch }, owner);
+    assert.equal((await putBs({ creditLimitNormal: 50000, creditLimitReliable: 10000 })).data.field, 'creditLimitReliable');
+    assert.equal((await putBs({ debtTermDays: 400 })).data.field, 'debtTermDays');
     const cust = await ok('POST', '/customers', { name: 'Лимитов', phone: '+998 90 111 22 33', consent: true }, owner);
 
     // Лимит: кассир — до лимита, дальше нельзя; администратор — только с причиной (в аудит)

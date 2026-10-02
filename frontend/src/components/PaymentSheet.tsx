@@ -49,7 +49,6 @@ export default function PaymentSheet({
 }) {
   const { user, can } = useAuth();
   const { run, pending } = useAction();
-  const form = useFormError();
   const [p, setP] = useState<Preview | null>(null);
   const [loadErr, setLoadErr] = useState('');
   const [choice, setChoice] = useState<PaymentChoice>(initialChoice());
@@ -66,6 +65,7 @@ export default function PaymentSheet({
   const isManager = user?.role === 'owner' || user?.role === 'admin';
   // Владелец закрывает сессию только как аварийную остановку — с обязательной причиной
   const emergency = user?.role === 'owner';
+  const form = useFormError([['emergencyReason', emergency && emergencyReason.trim().length < 3 && 'Укажите причину остановки — минимум 3 символа']]);
   const title = `${emergency ? 'Аварийная остановка' : 'Оплата'} — ${stationName}`;
 
   useEffect(() => {
@@ -130,7 +130,7 @@ export default function PaymentSheet({
 
   async function submit() {
     if (!p || !calc) return;
-    form.clear();
+    if (!form.valid()) return;
     const { settlement, payRest } = calc.toPay > 0 ? buildSettlement(choice, calc.toPay) : { settlement: { payments: [] }, payRest: undefined };
     const body = {
       settlement,
@@ -162,7 +162,7 @@ export default function PaymentSheet({
       onClose={onClose}
       locked={pending}
       footer={
-        <SheetActions onCancel={onClose} primaryText={primaryText} tone="danger" onPrimary={submit} loading={pending} disabled={!!discountErr || !!payErr || (emergency && emergencyReason.trim().length < 3)} />
+        <SheetActions onCancel={onClose} primaryText={primaryText} tone="danger" onPrimary={submit} loading={pending} disabled={!!discountErr || !!payErr} />
       }
     >
       {emergency && (

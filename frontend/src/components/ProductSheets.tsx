@@ -3,6 +3,7 @@ import { api } from '../shared/api';
 import { formatDateTime, formatUZS, UNIT_LABELS, categoryLabel } from '../shared/format';
 import { Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, useAction, useFormError } from '../shared/ui';
 import type { Product } from '../shared/types';
+import { intRange, money, required } from '../shared/validate';
 
 interface Form {
   name: string;
@@ -21,7 +22,6 @@ interface Form {
 /** Карточка товара: название · категория · цена · себестоимость · остаток · единица */
 export function ProductSheet({ product, categories, onClose, onDone }: { product: Product | null; categories: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [f, setF] = useState<Form>(
     product
       ? {
@@ -41,9 +41,15 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
   );
   const set = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }));
   const margin = f.price && f.costPrice ? f.price - f.costPrice : null;
+  const form = useFormError([
+    ['name', required(f.name, 'Укажите название товара')],
+    ['price', money(f.price, 'Укажите цену — можно 0', 0)],
+    ['stockQty', !product && f.trackStock && intRange(f.stockQty, 0, 100000, 'Остаток — целое число от 0', { optional: true })],
+    ['lowStockThreshold', f.trackStock && intRange(f.lowStockThreshold, 0, 100000, 'Порог — целое число от 0', { optional: true })],
+  ]);
 
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const body = {
       name: f.name.trim(),
       category: f.category.trim(),
@@ -70,7 +76,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
       title={product ? 'Редактировать товар' : 'Новый товар'}
       onClose={onClose}
       locked={pending}
-      footer={<SheetActions onCancel={onClose} primaryText={product ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!f.name.trim() || f.price === null} />}
+      footer={<SheetActions onCancel={onClose} primaryText={product ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
       <Field label="Название *" error={form.of('name')}>
         <input type="text" value={f.name} maxLength={60} placeholder="Coca-Cola 0.5" onChange={(e) => set({ name: e.target.value })} />
@@ -95,7 +101,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
       </div>
       <div className="form-row">
         {!product ? (
-          <Field label="Остаток">
+          <Field label="Остаток" error={form.of('stockQty')}>
             <input type="number" inputMode="numeric" min={0} value={f.stockQty} placeholder="0" onChange={(e) => set({ stockQty: e.target.value })} disabled={!f.trackStock} />
           </Field>
         ) : (
@@ -112,7 +118,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
           </select>
         </Field>
       </div>
-      <Field label="Порог «мало на складе»">
+      <Field label="Порог «мало на складе»" error={form.of('lowStockThreshold')}>
         <input type="number" inputMode="numeric" min={0} value={f.lowStockThreshold} onChange={(e) => set({ lowStockThreshold: e.target.value })} disabled={!f.trackStock} />
       </Field>
       <Field label="Штрихкод / быстрый код">
@@ -141,7 +147,6 @@ const MOVE_LABELS: Record<string, string> = { in: 'Приход', sale: 'Про�
 /** Склад товара: приход, списание (с причиной), инвентаризация + история движений */
 export function StockSheet({ product, onClose, onDone }: { product: Product; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [kind, setKind] = useState<'in' | 'writeoff' | 'inventory'>('in');
   const [qty, setQty] = useState('');
   const [cost, setCost] = useState<number | null>(product.costPrice || null);
@@ -154,9 +159,13 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
 
   const n = Number(qty);
   const after = kind === 'in' ? product.stockQty + n : kind === 'writeoff' ? product.stockQty - n : n;
+  const form = useFormError([
+    ['qty', kind === 'inventory' ? intRange(qty, 0, 100000, 'Укажите фактический остаток — целое число от 0') : intRange(qty, 1, 100000, 'Укажите количество — целое число больше 0')],
+    ['comment', kind === 'writeoff' && comment.trim().length < 2 && 'Укажите причину списания'],
+  ]);
 
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const r = await run(
       () => api(`/api/products/${product.id}/stock`, { method: 'POST', body: { kind, qty: n, unitCost: kind === 'in' ? cost ?? undefined : undefined, comment: comment.trim() } }),
       { success: 'Остаток обновлён', onError: form.handle },
@@ -176,7 +185,6 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
           tone={kind === 'writeoff' ? 'danger' : 'primary'}
           onPrimary={submit}
           loading={pending}
-          disabled={qty === '' || (kind !== 'inventory' && n <= 0) || (kind === 'writeoff' && comment.trim().length < 2)}
         />
       }
     >

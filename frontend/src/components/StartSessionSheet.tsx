@@ -7,6 +7,7 @@ import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
 import { Button, Chips, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
+import { intRange, money } from '../shared/validate';
 import type { Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
@@ -28,7 +29,6 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
   const { summary } = useSummary();
   const navigate = useNavigate();
   const { run, pending } = useAction();
-  const form = useFormError();
 
   const [mode, setMode] = useState<SessionMode>('unlimited');
   const [minutes, setMinutes] = useState<number | null>(60);
@@ -44,6 +44,12 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
   const [packages, setPackages] = useState<Package[]>([]);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteErr, setQuoteErr] = useState('');
+
+  const form = useFormError([
+    ['minutes', mode === 'time' && intRange(minutes, 5, 1440, 'Время — от 5 минут до 24 часов')],
+    ['amount', mode === 'amount' && money(amount, 'Укажите сумму')],
+    ['packageId', mode === 'package' && !packageId && 'Выберите пакет'],
+  ]);
 
   // Без модуля смен время запускается без смены (как и на сервере)
   const shiftOpen = !hasModule('shifts') || !!summary?.shift;
@@ -95,7 +101,7 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
   }, [quote, mode]);
 
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const body = {
       stationId: station.id,
       mode,
@@ -130,7 +136,7 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
           tone="success"
           onPrimary={submit}
           loading={pending}
-          disabled={!shiftOpen || !!prepayErr || (limited && !quote) || !!quoteErr}
+          disabled={!shiftOpen || !!prepayErr || !!quoteErr || (limited && prepay && !quote)}
         />
       }
     >
@@ -208,7 +214,7 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
             }}
           />
           {customMinutes && (
-            <Field label="Минут">
+            <Field label="Минут" error={form.of('minutes')}>
               <input type="number" inputMode="numeric" min={5} max={1440} value={minutes ?? ''} onChange={(e) => setMinutes(e.target.value ? Number(e.target.value) : null)} />
             </Field>
           )}
@@ -218,7 +224,7 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
       {mode === 'amount' && (
         <>
           <Chips options={AMOUNT_CHIPS.map((a) => ({ value: a, label: formatUZS(a) }))} value={amount} onChange={setAmount} />
-          <Field label="Своя сумма">
+          <Field label="Своя сумма" error={form.of('amount')}>
             <MoneyInput value={amount} onChange={setAmount} />
           </Field>
         </>

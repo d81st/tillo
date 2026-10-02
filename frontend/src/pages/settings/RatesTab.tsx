@@ -6,6 +6,7 @@ import { formatDuration, formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Package, RatePlan, Station } from '../../shared/types';
+import { intRange, money, required, time } from '../../shared/validate';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -33,7 +34,6 @@ function daysLabel(mask: number) {
 
 function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [name, setName] = useState(plan?.name ?? 'Ночной');
   const [zone, setZone] = useState(plan?.zone ?? '');
   const [startsAt, setStartsAt] = useState(plan?.startsAt ?? '22:00');
@@ -42,14 +42,22 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
   const [rate, setRate] = useState<number | null>(plan?.hourlyRate ?? null);
   const [priority, setPriority] = useState(String(plan?.priority ?? 0));
   const [active, setActive] = useState(plan?.isActive ?? true);
+  const form = useFormError([
+    ['name', required(name, 'Укажите название тарифа')],
+    ['startsAt', time(startsAt, 'Укажите время начала')],
+    ['endsAt', time(endsAt, 'Укажите время конца') || (endsAt === startsAt && 'Начало и конец совпадают')],
+    ['daysMask', mask === 0 && 'Выберите хотя бы один день недели'],
+    ['hourlyRate', money(rate, 'Укажите тариф за час — можно 0', 0)],
+    ['priority', intRange(priority, -100, 100, 'Приоритет — целое число от −100 до 100', { optional: true })],
+  ]);
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const body = { name: name.trim(), zone: zone || null, stationId: null, startsAt, endsAt, daysMask: mask, hourlyRate: rate ?? 0, priority: Number(priority) || 0, isActive: active };
     const r = await run(() => api(plan ? `/api/settings/rate-plans/${plan.id}` : '/api/settings/rate-plans', { method: plan ? 'PUT' : 'POST', body }), { success: 'Тариф сохранён', onError: form.handle });
     if (r) onDone();
   }
   return (
-    <Sheet title={plan ? 'Тарифный план' : 'Новый тарифный план'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={plan ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || rate === null || mask === 0} />}>
+    <Sheet title={plan ? 'Тарифный план' : 'Новый тарифный план'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={plan ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}>
       <Field label="Название *" error={form.of('name')}>
         <input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
       </Field>
@@ -68,7 +76,7 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
         </div>
       </Field>
       <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}><MoneyInput value={rate} onChange={setRate} /></Field>
-      <Field label="Приоритет" hint="Если окна пересекаются — выигрывает больший"><input type="number" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} /></Field>
+      <Field label="Приоритет" hint="Если окна пересекаются — выигрывает больший" error={form.of('priority')}><input type="number" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} /></Field>
       <Switch checked={active} onChange={setActive} label="Действует" />
       <div className="muted" style={{ fontSize: 13 }}>Тариф фиксируется в сессии на момент старта. Групповой тариф точки важнее плана.</div>
     </Sheet>
@@ -77,7 +85,6 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
 
 function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [name, setName] = useState(pkg?.name ?? '');
   const [zone, setZone] = useState(pkg?.zone ?? '');
   const [kind, setKind] = useState<'duration' | 'until'>(pkg?.kind ?? 'duration');
@@ -88,8 +95,15 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
   const [from, setFrom] = useState(pkg?.availableFrom ?? '22:00');
   const [to, setTo] = useState(pkg?.availableTo ?? '02:00');
   const [active, setActive] = useState(pkg?.isActive ?? true);
+  const form = useFormError([
+    ['name', required(name, 'Укажите название пакета')],
+    ['minutes', kind === 'duration' && intRange(minutes, 5, 1440, 'Длительность — от 5 минут до 24 часов')],
+    ['untilTime', kind === 'until' && time(untilTime, 'Укажите время окончания')],
+    ['price', money(price, 'Укажите цену пакета — можно 0', 0)],
+    ['availableFrom', windowOn && (time(from, 'Укажите время') || (from === to && 'Начало и конец совпадают'))],
+  ]);
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const body = {
       name: name.trim(),
       zone: zone || null,
@@ -106,7 +120,7 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
     if (r) onDone();
   }
   return (
-    <Sheet title={pkg ? 'Пакет' : 'Новый пакет'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={pkg ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || price === null} />}>
+    <Sheet title={pkg ? 'Пакет' : 'Новый пакет'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={pkg ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}>
       <Field label="Название *" error={form.of('name')}><input type="text" value={name} maxLength={60} placeholder="Ночь 22:00–08:00" onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Для точек"><ZoneSelect zones={zones} value={zone} onChange={setZone} /></Field>
       <Field label="Длительность">
@@ -121,7 +135,7 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
       <Switch checked={windowOn} onChange={setWindowOn} label="Продаётся только в определённые часы" />
       {windowOn && (
         <div className="form-row">
-          <Field label="С"><input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="С" error={form.of('availableFrom')}><input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="До"><input type="time" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
       )}

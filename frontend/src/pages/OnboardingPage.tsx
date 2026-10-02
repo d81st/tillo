@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field } from '../shared/ui';
+import { Button, Field, useFormError } from '../shared/ui';
+import { required } from '../shared/validate';
 import type { ModuleKey } from '../shared/types';
 import ModulesPicker from '../components/ModulesPicker';
 
@@ -14,6 +15,7 @@ export default function OnboardingPage() {
   const [modules, setModules] = useState<ModuleKey[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const form = useFormError([['name', required(name, 'Укажите название клуба')]]);
 
   async function finish(e: FormEvent) {
     e.preventDefault();
@@ -32,17 +34,17 @@ export default function OnboardingPage() {
 
   return (
     <div className="login-page">
-      <form className="card login-card" style={{ maxWidth: 480 }} onSubmit={step === 1 ? (e) => { e.preventDefault(); setStep(2); } : finish}>
+      <form className="card login-card" style={{ maxWidth: 480 }} onSubmit={step === 1 ? (e) => { e.preventDefault(); if (form.valid()) setStep(2); } : finish}>
         <div className="login-brand">
           <Icon name="settings" size={28} /> Настройка клуба
         </div>
         <div className="muted" style={{ textAlign: 'center' }}>Шаг {step} из 2</div>
         {step === 1 ? (
           <>
-            <Field label="Название клуба *" hint="Видно в шапке, на чеках и в напоминаниях о долге">
+            <Field label="Название клуба *" hint="Видно в шапке, на чеках и в напоминаниях о долге" error={form.of('name')}>
               <input type="text" value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Button tone="primary" type="submit" size="lg" disabled={!name.trim()}>
+            <Button tone="primary" type="submit" size="lg">
               Дальше
             </Button>
           </>

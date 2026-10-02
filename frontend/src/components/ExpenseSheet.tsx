@@ -3,16 +3,17 @@ import { api } from '../shared/api';
 import { EXPENSE_LABELS } from '../shared/format';
 import { Chips, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
 import type { ExpenseCategory } from '../shared/types';
+import { money } from '../shared/validate';
 
 export default function ExpenseSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [amount, setAmount] = useState<number | null>(null);
   const [category, setCategory] = useState<ExpenseCategory>('purchase');
   const [method, setMethod] = useState<'cash' | 'card'>('cash');
   const [comment, setComment] = useState('');
+  const form = useFormError([['amount', money(amount, 'Укажите сумму расхода')]]);
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const r = await run(
       () => api('/api/expenses', { method: 'POST', body: { amount: amount ?? 0, category, paymentMethod: method, comment: comment.trim() } }),
       { success: 'Расход записан', onError: form.handle },
@@ -24,7 +25,7 @@ export default function ExpenseSheet({ onClose, onDone }: { onClose: () => void;
       title="Новый расход"
       onClose={onClose}
       locked={pending}
-      footer={<SheetActions onCancel={onClose} primaryText="Добавить" onPrimary={submit} loading={pending} disabled={!amount} />}
+      footer={<SheetActions onCancel={onClose} primaryText="Добавить" onPrimary={submit} loading={pending} />}
     >
       <Field label="Сумма *" error={form.of('amount')}>
         <MoneyInput value={amount} onChange={setAmount} autoFocus />

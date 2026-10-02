@@ -4,15 +4,19 @@ import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { ROLE_LABELS, initials } from '../../shared/format';
 import { Button, Field, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { password as passwordRule, required } from '../../shared/validate';
 
 export default function AccountTab() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const confirm = useConfirm();
   const { run, pending } = useAction();
-  const form = useFormError();
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
+  const form = useFormError([
+    ['currentPassword', required(cur, 'Введите текущий пароль')],
+    ['newPassword', passwordRule(next, 'Новый пароль — минимум 8 символов') || (next === cur && 'Новый пароль должен отличаться от текущего')],
+  ]);
   return (
     <div className="stack">
       <div className="card">
@@ -35,13 +39,13 @@ export default function AccountTab() {
         <Button
           tone="primary"
           loading={pending}
-          disabled={!cur || next.length < 8}
           onClick={async () => {
-            form.clear();
+            if (!form.valid()) return;
             const r = await run(() => api('/api/auth/change-password', { method: 'POST', body: { currentPassword: cur, newPassword: next } }), { success: 'Пароль изменён', onError: form.handle });
             if (r) {
               setCur('');
               setNext('');
+              form.reset();
             }
           }}
         >

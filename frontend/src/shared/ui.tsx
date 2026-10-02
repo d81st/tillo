@@ -94,8 +94,21 @@ export function useAction() {
 }
 
 /** Ошибка формы: поле из ответа сервера показывается под полем, прочее — тостом */
-export function useFormError() {
+/** Правило проверки поля: [имя поля, текст ошибки или false/пусто, если всё верно] */
+export type FieldRule = readonly [field: string, error: string | false | null | undefined | 0];
+
+/**
+ * Ошибки формы: свои проверки (rules) + ошибки сервера по полю.
+ * Свои проверки показываются после первой попытки отправить — и дальше живо, по мере исправления.
+ * Перед отправкой: `if (!form.valid()) return;` — отметит неверные поля и прокрутит к первому.
+ */
+export function useFormError(rules: readonly FieldRule[] = []) {
   const [err, setErr] = useState<{ field?: string; message: string } | null>(null);
+  const [attempted, setAttempted] = useState(false);
+  const clientErrors: Record<string, string> = {};
+  for (const [f, e] of rules) if (e && !clientErrors[f]) clientErrors[f] = e;
+  const hasErrors = Object.keys(clientErrors).length > 0;
+
   const handle = useCallback((e: unknown): boolean => {
     if (e instanceof ApiError && e.field) {
       setErr({ field: e.field, message: e.message });
@@ -104,8 +117,25 @@ export function useFormError() {
     setErr(null);
     return false;
   }, []);
-  const of = useCallback((...fields: string[]) => (err && err.field && fields.includes(err.field) ? err.message : undefined), [err]);
-  return { error: err, setError: setErr, handle, of, clear: () => setErr(null) };
+  const of = (...fields: string[]): string | undefined => {
+    if (attempted) for (const f of fields) if (clientErrors[f]) return clientErrors[f];
+    return err && err.field && fields.includes(err.field) ? err.message : undefined;
+  };
+  const valid = (): boolean => {
+    setAttempted(true);
+    setErr(null);
+    if (hasErrors) {
+      // Показать первое неверное поле (в шторке оно может быть ниже экрана)
+      setTimeout(() => document.querySelector('.field-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0);
+    }
+    return !hasErrors;
+  };
+  /** После успешной отправки и очистки полей — не показывать «заполните поле» */
+  const reset = () => {
+    setAttempted(false);
+    setErr(null);
+  };
+  return { error: err, setError: setErr, handle, of, valid, hasErrors, reset, clear: () => setErr(null) };
 }
 
 /* ============================== Button ============================== */
@@ -295,10 +325,12 @@ const ConfirmContext = createContext<ConfirmFn | null>(null);
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<(ConfirmOptions & { resolve: (v: { ok: boolean; reason: string }) => void }) | null>(null);
   const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
   const confirm = useCallback<ConfirmFn>(
     (o) =>
       new Promise((resolve) => {
         setReason('');
+        setTried(false);
         setState({ ...o, resolve });
       }),
     [],
@@ -307,7 +339,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     state?.resolve({ ok, reason: reason.trim() });
     setState(null);
   };
-  const reasonMissing = !!state?.reason?.required && reason.trim().length < 2;
+  // Причина — как на сервере: не короче 3 символов
+  const reasonMissing = !!state?.reason?.required && reason.trim().length < 3;
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
@@ -320,14 +353,13 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               onCancel={() => finish(false)}
               primaryText={state.confirmText ?? 'Подтвердить'}
               tone={state.danger ? 'danger' : 'primary'}
-              onPrimary={() => finish(true)}
-              disabled={reasonMissing}
+              onPrimary={() => (reasonMissing ? setTried(true) : finish(true))}
             />
           }
         >
           {state.message && <div className="confirm-text">{state.message}</div>}
           {state.reason && (
-            <Field label={state.reason.label}>
+            <Field label={state.reason.label} error={tried && reasonMissing ? 'Укажите причину — минимум 3 символа' : undefined}>
               <input
                 type="text"
                 value={reason}

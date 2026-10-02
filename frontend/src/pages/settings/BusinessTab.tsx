@@ -6,8 +6,23 @@ import { Icon } from '../../shared/icons';
 import { useSummary } from '../../shared/summary';
 import { Field, MoneyInput, Skeleton, Switch, useToast } from '../../shared/ui';
 import type { BusinessSettings } from '../../shared/types';
+import { intOf } from '../../shared/validate';
 
 /** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа. Автосохранение. */
+/** Проверки настроек клуба: пока есть ошибка, автосохранение ждёт, а у поля видно, что не так */
+function businessErrors(s: BusinessSettings, termText: string, reasonsText: string): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!s.name.trim()) e.name = 'Укажите название клуба';
+  if (!phoneIsValid(s.phone)) e.phone = 'Телефон — в формате +998 XX XXX XX XX';
+  const term = intOf(termText);
+  if (term === null || term < 1 || term > 365) e.debtTermDays = 'Срок — целое число от 1 до 365 дней';
+  if (s.creditLimitReliable < s.creditLimitNormal) e.creditLimitReliable = 'Лимит «Надёжного» не может быть меньше «Обычного»';
+  const reasons = reasonsText.split(',').map((r) => r.trim()).filter(Boolean);
+  if (reasons.length > 12) e.debtReasons = 'Не больше 12 причин';
+  else if (reasons.some((r) => r.length > 40)) e.debtReasons = 'Каждая причина — до 40 символов';
+  return e;
+}
+
 export default function BusinessTab() {
   const { can } = useAuth();
   const toast = useToast();
@@ -34,7 +49,7 @@ export default function BusinessTab() {
 
   useEffect(() => {
     if (!s || !dirty.current || !editable) return;
-    if (!s.name.trim() || !phoneIsValid(s.phone)) return;
+    if (Object.keys(businessErrors(s, termText, reasonsText)).length) return;
     const t = setTimeout(async () => {
       setStatus('saving');
       try {
@@ -65,7 +80,7 @@ export default function BusinessTab() {
       }
     }, 900);
     return () => clearTimeout(t);
-  }, [s, editable, toast, refresh]);
+  }, [s, editable, toast, refresh, termText, reasonsText]);
 
   if (!s) return <Skeleton card lines={6} />;
   const set = (p: Partial<BusinessSettings>) => {
@@ -74,20 +89,21 @@ export default function BusinessTab() {
     setS({ ...s, ...p });
   };
   const overnight = s.closeTime <= s.openTime;
-  const fieldErr = (f: string) => (err?.field === f ? err.message : undefined);
+  const local = businessErrors(s, termText, reasonsText);
+  const fieldErr = (f: string) => local[f] ?? (err?.field === f ? err.message : undefined);
 
   return (
     <div className="card form">
       <div className="card-title">
         <Icon name="settings" size={20} /> Бизнес
         <span className="badge" style={{ marginLeft: 'auto' }}>
-          {status === 'saving' ? 'сохранение…' : status === 'saved' ? 'сохранено' : status === 'error' ? 'ошибка' : editable ? 'автосохранение' : 'только просмотр'}
+          {!editable ? 'только просмотр' : Object.keys(local).length ? 'не сохранено — исправьте поля' : status === 'saving' ? 'сохранение…' : status === 'saved' ? 'сохранено' : status === 'error' ? 'ошибка' : 'автосохранение'}
         </span>
       </div>
-      <Field label="Название клуба *" error={!s.name.trim() ? 'Укажите название' : fieldErr('name')}>
+      <Field label="Название клуба *" error={fieldErr('name')}>
         <input type="text" value={s.name} maxLength={60} disabled={!editable} onChange={(e) => set({ name: e.target.value })} />
       </Field>
-      <Field label="Телефон" error={!phoneIsValid(s.phone) ? 'Формат: +998 XX XXX XX XX' : fieldErr('phone')}>
+      <Field label="Телефон" error={fieldErr('phone')}>
         <input type="tel" inputMode="tel" placeholder="+998 XX XXX XX XX" value={s.phone} disabled={!editable} onChange={(e) => set({ phone: maskPhone(e.target.value) })} />
       </Field>
       <Field label="Адрес">
@@ -117,7 +133,11 @@ export default function BusinessTab() {
           <MoneyInput value={s.creditLimitReliable} disabled={!editable} onChange={(v) => set({ creditLimitReliable: v ?? 0 })} />
         </Field>
       </div>
-      <Field label="Срок возврата по умолчанию, дней" error={fieldErr('debtTermDays')}>
+      <Field
+        label="Срок возврата по умолчанию, дней"
+        error={fieldErr('debtTermDays')}
+        hint="Подставляется в каждый новый долг. Кассир не может поставить срок дольше — дольше решает администратор (до года)."
+      >
         <input
           type="number"
           inputMode="numeric"
@@ -128,10 +148,10 @@ export default function BusinessTab() {
           onChange={(e) => {
             setTermText(e.target.value);
             const n = Number(e.target.value);
-            // Сохраняем только настоящее значение 1–365; пока поле пустое — ждём ввода
+            // В настройки попадает только настоящее значение 1–365; иначе у поля ошибка и сохранение ждёт
             if (Number.isInteger(n) && n >= 1 && n <= 365) set({ debtTermDays: n });
+            else setStatus('idle');
           }}
-          onBlur={() => setTermText(String(s.debtTermDays))}
         />
       </Field>
       <Field label="Быстрые причины долга" hint="Через запятую — кнопки в окне «Записать долг»" error={fieldErr('debtReasons')}>

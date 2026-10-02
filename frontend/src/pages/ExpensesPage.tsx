@@ -8,6 +8,7 @@ import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
 import type { Expense, ExpenseCategory } from '../shared/types';
 import ExpenseSheet from '../components/ExpenseSheet';
+import { period } from '../shared/validate';
 
 interface Resp {
   rows: Expense[];
@@ -58,8 +59,8 @@ export default function ExpensesPage() {
       <Chips options={[{ value: 'today', label: 'Сегодня' }, { value: '7d', label: '7 дней' }, { value: 'month', label: 'Этот месяц' }, { value: 'custom', label: 'Период' }]} value={preset} onChange={pick} />
       {preset === 'custom' && (
         <div className="period-panel">
-          <Field label="С"><input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange({ ...range, from: e.target.value })} /></Field>
-          <Field label="По"><input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })} /></Field>
+          <Field label="С"><input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange({ from: e.target.value, to: e.target.value > range.to ? e.target.value : range.to })} /></Field>
+          <Field label="По" error={period(range.from, range.to) || undefined}><input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange({ from: e.target.value < range.from ? e.target.value : range.from, to: e.target.value })} /></Field>
         </div>
       )}
 
