@@ -18,7 +18,8 @@ interface Detail extends Customer {
 }
 
 function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | null; onClose: () => void; onDone: () => void }) {
-  const { can, user } = useAuth();
+  const { can, user, hasModule } = useAuth();
+  const withSessions = hasModule('stations');
   const { run, pending } = useAction();
   const form = useFormError();
   const manager = user?.role === 'owner' || user?.role === 'admin';
@@ -110,9 +111,9 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
           Поручитель — клиент клуба: его статус «{TRUST_LABELS[detail.guarantor.trustStatus]}».
         </div>
       )}
-      <Field label="Скидка по умолчанию, %" hint={can('discount.apply') ? 'Подставится при оплате сессии этого клиента' : 'Назначает сотрудник с правом скидок'} error={form.of('defaultDiscountPct')}>
+      {withSessions && <Field label="Скидка по умолчанию, %" hint={can('discount.apply') ? 'Подставится при оплате сессии этого клиента' : 'Назначает сотрудник с правом скидок'} error={form.of('defaultDiscountPct')}>
         <input type="number" inputMode="numeric" min={0} max={100} value={discount} disabled={!can('discount.apply')} onChange={(e) => setDiscount(e.target.value)} />
-      </Field>
+      </Field>}
       <Field label="Заметка">
         <input type="text" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
       </Field>
@@ -127,7 +128,7 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
         />
       )}
       {form.of('isActive') && <div className="field-msg">{form.of('isActive')}</div>}
-      {detail && (
+      {detail && withSessions && (
         <>
           <b>Последние визиты</b>
           {detail.sessions.length === 0 ? (
@@ -149,7 +150,8 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
 }
 
 export default function CustomersPage() {
-  const { canAny } = useAuth();
+  const { canAny, hasModule } = useAuth();
+  const withSessions = hasModule('stations');
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 300);
   const data = usePolling(() => api<Customer[]>(`/api/customers?limit=200&q=${encodeURIComponent(dq)}`), 0, [dq]);
@@ -170,7 +172,7 @@ export default function CustomersPage() {
         {data.loading && !data.data ? (
           <Skeleton lines={5} />
         ) : (data.data ?? []).length === 0 ? (
-          <EmptyState icon="book" title={dq ? 'Никого не нашли' : 'Клиентов пока нет'} text="Клиенты добавляются при старте сессии или оформлении долга — так история и долги привязываются к человеку." />
+          <EmptyState icon="book" title={dq ? 'Никого не нашли' : 'Клиентов пока нет'} text="Добавьте клиента кнопкой «+ Клиент» или при записи долга — так история и долги привязываются к человеку." />
         ) : (
           (data.data ?? []).map((c) => (
             <button key={c.id} type="button" className="item" onClick={() => canEdit && setEdit(c)}>
@@ -179,14 +181,14 @@ export default function CustomersPage() {
                 <div className="item-title">{c.name}</div>
                 <div className="item-sub">
                   {c.phone ? formatPhone(c.phone) : 'без телефона'}
-                  {c.visits ? ` · визитов: ${c.visits}` : ''}
-                  {c.lastVisit ? ` · был ${formatDate(c.lastVisit)}` : ''}
+                  {withSessions && c.visits ? ` · визитов: ${c.visits}` : ''}
+                  {withSessions && c.lastVisit ? ` · был ${formatDate(c.lastVisit)}` : ''}
                 </div>
               </div>
               <div className="item-side">
                 {c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
                 {c.debt > 0 && <Badge tone="warning">долг {formatUZS(c.debt)}</Badge>}
-                {c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
+                {withSessions && c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
               </div>
             </button>
           ))

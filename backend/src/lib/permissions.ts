@@ -12,6 +12,7 @@ export const PERMISSIONS = [
   'reports.view',
   'expenses.manage',
   'debts.manage',
+  'debts.approve',
   'discount.apply',
   'staff.manage',
   'settings.manage',
@@ -24,9 +25,11 @@ export type Role = 'superadmin' | 'owner' | 'admin' | 'operator';
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными
   superadmin: [],
-  // Владелец не запускает время на точках — только аварийно останавливает занятую точку
-  owner: PERMISSIONS.filter((p) => p !== 'session.start'),
-  admin: PERMISSIONS,
+  // Владелец не делает работу кассира: не запускает время (только аварийная остановка),
+  // не записывает долги и не принимает их оплату. Он смотрит, кто что сделал, и утверждает погашения.
+  owner: PERMISSIONS.filter((p) => p !== 'session.start' && p !== 'debts.manage'),
+  // Утверждать погашения по умолчанию может только владелец (администратору можно выдать отдельно)
+  admin: PERMISSIONS.filter((p) => p !== 'debts.approve'),
   operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close'],
 };
 

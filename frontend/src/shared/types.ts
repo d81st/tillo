@@ -18,6 +18,7 @@ export type Permission =
   | 'reports.view'
   | 'expenses.manage'
   | 'debts.manage'
+  | 'debts.approve'
   | 'discount.apply'
   | 'staff.manage'
   | 'settings.manage'
@@ -194,7 +195,7 @@ export interface Summary {
     expenses: number;
   };
   today: null | { revenue: number; expenses: number; netProfit: number; sessionsCount: number };
-  debts: { total: number; customers: number; dueCount: number };
+  debts: { total: number; customers: number; dueCount: number; unapprovedCount: number; unapprovedTotal: number };
   lowStock: number;
 }
 
@@ -288,6 +289,8 @@ export interface Report {
     repaid: number;
     repaidCash: number;
     repaidCard: number;
+    repaidPending: number;
+    repaidDisputed: number;
     writtenOff: number;
     outstandingTotal: number;
     outstandingCustomers: number;
@@ -379,6 +382,26 @@ export interface Debtor {
   lastAt: string;
   dueDate: string | null;
   createdBy: string | null;
+  /** Погашений, которые ещё не утвердил владелец */
+  unapproved: number;
+}
+
+export type ReviewStatus = 'pending' | 'approved' | 'disputed';
+
+export interface ApprovalRow {
+  paymentId: number;
+  at: string;
+  amount: number;
+  method: 'cash' | 'card';
+  shiftId: number | null;
+  status: ReviewStatus;
+  note: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  customerId: number;
+  customerName: string;
+  customerPhone: string;
+  receivedBy: string | null;
 }
 
 export interface DebtHistory {
@@ -406,6 +429,7 @@ export interface DebtHistory {
     method?: string;
     canVoid: boolean;
     debtRemaining?: number;
+    review?: { status: ReviewStatus; note: string; at: string | null; by: string | null };
   }>;
 }
 

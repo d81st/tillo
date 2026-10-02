@@ -214,6 +214,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
     byEmployeeSales,
     shortages,
     stationsCount,
+    repaymentReview,
   ] = await Promise.all([
     coreNumbers(db, f),
     outstandingDebts(db),
@@ -315,6 +316,12 @@ export async function buildReport(db: Db, f: ReportFilter) {
       p2,
     ),
     db.query(`SELECT COUNT(*)::int AS n FROM stations WHERE is_active`),
+    db.query(
+      `SELECT COALESCE(SUM(p.amount) FILTER (WHERE p.review_status = 'pending'), 0)::bigint AS pending,
+              COALESCE(SUM(p.amount) FILTER (WHERE p.review_status = 'disputed'), 0)::bigint AS disputed
+       FROM payments p WHERE p.source = 'debt' AND p.voided_at IS NULL AND ${w.payments}`,
+      p2,
+    ),
   ]);
 
   const debtsBySource = { session: 0, sale: 0, manual: 0 };
@@ -406,6 +413,9 @@ export async function buildReport(db: Db, f: ReportFilter) {
       repaid: core.cash.debtRepayments + core.card.debtRepayments,
       repaidCash: core.cash.debtRepayments,
       repaidCard: core.card.debtRepayments,
+      // Погашения, которые владелец ещё не утвердил (или отметил «не сходится»)
+      repaidPending: num(repaymentReview.rows[0]?.pending),
+      repaidDisputed: num(repaymentReview.rows[0]?.disputed),
       writtenOff: num(writeoffs.rows[0].total),
       outstandingTotal: outstanding.total,
       outstandingCustomers: outstanding.customers,

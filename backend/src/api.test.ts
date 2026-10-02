@@ -233,15 +233,37 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const debtors = await ok('GET', '/debts/debtors', undefined, owner);
     const rav = debtors.rows.find((d: any) => d.name === 'Равшан');
     assert.equal(rav.remaining, 7000);
-    const over = await api('POST', `/debts/customers/${rav.customerId}/pay`, { amount: 8000, method: 'cash' }, owner);
+    // Владелец не принимает оплату долга — это работа кассира или администратора
+    assert.equal((await api('POST', `/debts/customers/${rav.customerId}/pay`, { amount: 5000, method: 'cash' }, owner)).status, 403);
+    const over = await api('POST', `/debts/customers/${rav.customerId}/pay`, { amount: 8000, method: 'cash' }, admin);
     assert.equal(over.status, 400);
-    const paid = await ok('POST', `/debts/customers/${rav.customerId}/pay`, { amount: 5000, method: 'cash' }, owner);
+    const paid = await ok('POST', `/debts/customers/${rav.customerId}/pay`, { amount: 5000, method: 'cash' }, admin);
     assert.equal(paid.remaining, 2000);
-    const wo = await ok('POST', `/debts/customers/${rav.customerId}/writeoff`, { reason: 'Уехал' }, owner);
+    await pool.query(`UPDATE users SET writeoff_limit = 100000 WHERE username = 'adm'`);
+    const wo = await ok('POST', `/debts/customers/${rav.customerId}/writeoff`, { reason: 'Уехал' }, admin);
     assert.equal(wo.writtenOff, 2000);
     const hist = await ok('GET', `/debts/customers/${rav.customerId}`, undefined, owner);
     assert.equal(hist.remaining, 0);
     assert.equal(hist.events.length, 3);
+    // Погашение ждёт утверждения владельцем; кто принял — видно
+    const pay = hist.events.find((e: any) => e.type === 'payment');
+    assert.equal(pay.review.status, 'pending');
+    assert.equal(pay.user, 'Админ');
+    assert.equal((await ok('GET', '/summary', undefined, owner)).debts.unapprovedCount, 1);
+    // Администратор утверждать не может, владелец — может
+    assert.equal((await api('POST', '/debts/approvals/approve', { paymentIds: [pay.paymentId] }, admin)).status, 403);
+    const list = await ok('GET', '/debts/approvals', undefined, owner);
+    assert.deepEqual(list.rows.map((r: any) => r.paymentId), [pay.paymentId]);
+    assert.equal(list.rows[0].receivedBy, 'Админ');
+    assert.equal((await ok('POST', '/debts/approvals/approve', { paymentIds: [pay.paymentId] }, owner)).approved, 1);
+    const h2 = await ok('GET', `/debts/customers/${rav.customerId}`, undefined, owner);
+    const pay2 = h2.events.find((e: any) => e.type === 'payment');
+    assert.equal(pay2.review.status, 'approved');
+    assert.equal(pay2.review.by, 'Владелец');
+    assert.equal(pay2.canVoid, false);
+    // Утверждённое окончательно: ни отменить через API, ни изменить в базе
+    assert.equal((await api('POST', `/debts/payments/${pay.paymentId}/void`, { reason: 'тест' }, admin)).status, 400);
+    await assert.rejects(pool.query(`UPDATE payments SET review_status = 'pending' WHERE id = $1`, [pay.paymentId]), /утверждено/);
   });
 
   test('отчёт: каналы сходятся с выручкой, долгами и расходами', async () => {
@@ -493,12 +515,26 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     for (const path of ['/stations', '/shifts/current', '/products', '/expenses']) {
       assert.equal((await api('GET', path, undefined, own3)).data.code, 'MODULE_OFF', path);
     }
-    const d3 = await ok('POST', '/debts', { customerName: 'Сардор', phone: '+998 93 555 66 77', amount: 15000, reason: 'Игра' }, own3);
-    const paid3 = await ok('POST', `/debts/customers/${d3.customerId}/pay`, { amount: 5000, method: 'cash' }, own3);
+    // Владелец сам долг не записывает — это делает кассир с правом на долги
+    assert.equal((await api('POST', '/debts', { customerName: 'Сардор', amount: 15000 }, own3)).status, 403);
+    await ok('POST', '/users', { username: 'op3debts', password: 'op3-password', fullName: 'Кассир 3', role: 'operator', permissions: ['session.close', 'debts.manage'] }, own3);
+    const op3 = (await loginAs('op3debts', 'op3-password')).data.token;
+    const d3 = await ok('POST', '/debts', { customerName: 'Сардор', phone: '+998 93 555 66 77', amount: 15000, reason: 'Игра' }, op3);
+    const paid3 = await ok('POST', `/debts/customers/${d3.customerId}/pay`, { amount: 5000, method: 'cash' }, op3);
     assert.equal(paid3.remaining, 10000);
     assert.equal((await pool.query(`SELECT shift_id FROM payments WHERE debt_id = $1`, [d3.id])).rows[0].shift_id, null);
     const sum3 = await ok('GET', '/summary', undefined, own3);
     assert.equal(sum3.debts.total, 10000);
+    assert.equal(sum3.debts.unapprovedTotal, 5000);
+    // «Не сходится» — с комментарием; потом можно утвердить
+    const a3 = (await ok('GET', '/debts/approvals', undefined, own3)).rows[0];
+    assert.equal((await api('POST', `/debts/approvals/${a3.paymentId}/dispute`, { note: '' }, own3)).data.field, 'note');
+    await ok('POST', `/debts/approvals/${a3.paymentId}/dispute`, { note: 'В кассе на 5000 меньше' }, own3);
+    const disputed = (await ok('GET', '/debts/approvals', undefined, own3)).rows[0];
+    assert.equal(disputed.status, 'disputed');
+    assert.equal(disputed.note, 'В кассе на 5000 меньше');
+    await ok('POST', '/debts/approvals/approve', { paymentIds: [a3.paymentId] }, own3);
+    assert.equal((await ok('GET', '/debts/approvals', undefined, own3)).rows.length, 0);
 
     // Блокировка клуба: вход и уже выданные токены перестают работать; разблокировка возвращает доступ
     await ok('POST', `/platform/clubs/${created.id}/block`, { reason: 'Не оплачено' }, root.token);

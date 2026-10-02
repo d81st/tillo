@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { api } from '../shared/api';
+import { useAuth } from '../shared/auth';
 import { usePolling, useStoredState } from '../shared/hooks';
 import {
   addDays,
@@ -117,33 +118,51 @@ function csvCell(v: unknown): string {
   return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-function exportCsv(r: Report) {
-  const rows: unknown[][] = [
-    ['Отчёт', r.label],
-    [],
-    ['Показатель', 'Сумма, сум'],
-    ['Выручка', r.kpi.revenue],
-    ['Чистая прибыль', r.kpi.netProfit],
-    ['Рентабельность, %', r.kpi.profitabilityPct],
-    ['Чистые наличные', r.kpi.cashNet],
-    ['Баланс по карте', r.kpi.cardNet],
-    [],
-    ['Наличные', 'Сессии', 'Бар', 'Погашения долгов', 'Возвраты', 'Итого приход', 'Расходы', 'Чистая касса'],
-    ['', r.cash.sessions, r.cash.bar, r.cash.debtRepayments, r.cash.refunds, r.cash.totalIn, r.cash.expenses, r.cash.net],
-    ['Карта', r.card.sessions, r.card.bar, r.card.debtRepayments, r.card.refunds, r.card.totalIn, r.card.expenses, r.card.net],
-    [],
-    ['Долги', 'Выдано', 'Из сессий', 'Из бара', 'Вручную', 'Погашено', 'Списано', 'Всего непогашено'],
-    ['', r.debts.issued, r.debts.issuedFromSessions, r.debts.issuedFromBar, r.debts.issuedManual, r.debts.repaid, r.debts.writtenOff, r.debts.outstandingTotal],
-    [],
-    ['День', 'Сессий', 'Минут', 'Время', 'Бар', 'Скидки', 'Итого'],
-    ...r.days.map((d) => [d.day, d.sessionsCount, d.totalMinutes, d.revenue, d.barRevenue, d.discounts, d.totalRevenue]),
-    [],
-    ['Точка', 'Зона', 'Сессий', 'Минут', 'Выручка'],
-    ...r.byStation.map((s) => [s.name, s.zone, s.sessionsCount, s.totalMinutes, s.revenue]),
-    [],
-    ['Сотрудник', 'Сессий', 'Продаж', 'Выручка', 'Средний чек', 'Скидки', 'Недостача'],
-    ...r.byEmployee.map((e) => [e.name, e.sessions, e.sales, e.revenue, e.avgCheck, e.discounts, e.shortage]),
+/** Что показывать в отчёте: только разделы включённых модулей */
+interface ReportModules {
+  st: boolean;
+  bar: boolean;
+  exp: boolean;
+  sales: boolean;
+}
+
+function exportCsv(r: Report, m: ReportModules) {
+  const rows: unknown[][] = [['Отчёт', r.label], []];
+  if (m.sales) {
+    rows.push(
+      ['Показатель', 'Сумма, сум'],
+      ['Выручка', r.kpi.revenue],
+      ['Чистая прибыль', r.kpi.netProfit],
+      ['Рентабельность, %', r.kpi.profitabilityPct],
+      ['Чистые наличные', r.kpi.cashNet],
+      ['Баланс по карте', r.kpi.cardNet],
+      [],
+      ['Наличные', 'Сессии', 'Бар', 'Погашения долгов', 'Возвраты', 'Итого приход', 'Расходы', 'Чистая касса'],
+      ['', r.cash.sessions, r.cash.bar, r.cash.debtRepayments, r.cash.refunds, r.cash.totalIn, r.cash.expenses, r.cash.net],
+      ['Карта', r.card.sessions, r.card.bar, r.card.debtRepayments, r.card.refunds, r.card.totalIn, r.card.expenses, r.card.net],
+      [],
+    );
+  }
+  const debtCols: Array<[string, number, boolean]> = [
+    ['Выдано', r.debts.issued, true],
+    ['Из сессий', r.debts.issuedFromSessions, m.st],
+    ['Из бара', r.debts.issuedFromBar, m.bar],
+    ['Погашено', r.debts.repaid, true],
+    ['Наличными', r.debts.repaidCash, true],
+    ['Картой', r.debts.repaidCard, true],
+    ['Ждёт утверждения', r.debts.repaidPending + r.debts.repaidDisputed, true],
+    ['Списано', r.debts.writtenOff, true],
+    ['Всего непогашено', r.debts.outstandingTotal, true],
   ];
+  const shown = debtCols.filter((c) => c[2]);
+  rows.push(['Долги', ...shown.map((c) => c[0])], ['', ...shown.map((c) => c[1])]);
+  if (m.sales) {
+    rows.push([], ['День', 'Сессий', 'Минут', 'Время', 'Бар', 'Скидки', 'Итого'], ...r.days.map((d) => [d.day, d.sessionsCount, d.totalMinutes, d.revenue, d.barRevenue, d.discounts, d.totalRevenue]));
+  }
+  if (m.st) rows.push([], ['Точка', 'Зона', 'Сессий', 'Минут', 'Выручка'], ...r.byStation.map((x) => [x.name, x.zone, x.sessionsCount, x.totalMinutes, x.revenue]));
+  if (m.sales) {
+    rows.push([], ['Сотрудник', 'Сессий', 'Продаж', 'Выручка', 'Средний чек', 'Скидки', 'Недостача'], ...r.byEmployee.map((e) => [e.name, e.sessions, e.sales, e.revenue, e.avgCheck, e.discounts, e.shortage]));
+  }
   const csv = '﻿' + rows.map((row) => row.map(csvCell).join(';')).join('\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
@@ -155,6 +174,13 @@ function exportCsv(r: Report) {
 
 export default function ReportsPage() {
   const { summary } = useSummary();
+  const { hasModule } = useAuth();
+  const m: ReportModules = {
+    st: hasModule('stations'),
+    bar: hasModule('bar'),
+    exp: hasModule('expenses'),
+    sales: hasModule('stations') || hasModule('bar'),
+  };
   const [preset, setPreset] = useStoredState<Preset>('gc.reports.preset', 'today');
   const [custom, setCustom] = useState({ from: addDays(todayISO(), -6), to: todayISO() });
   const effective: Preset = preset === 'shift' && summary && !summary.shift ? 'today' : preset;
@@ -169,7 +195,7 @@ export default function ReportsPage() {
         <Button tone="secondary" size="sm" icon="printer" onClick={() => window.print()} disabled={!r}>
           Печать
         </Button>
-        <Button tone="secondary" size="sm" icon="download" onClick={() => r && exportCsv(r)} disabled={!r}>
+        <Button tone="secondary" size="sm" icon="download" onClick={() => r && exportCsv(r, m)} disabled={!r}>
           CSV
         </Button>
       </Toolbar>
@@ -214,7 +240,15 @@ export default function ReportsPage() {
                 ? formatDate(r.from)
                 : `${formatDate(r.from)} — ${formatDate(new Date(new Date(r.to).getTime() - 1))}`}
           </div>
-          <div className="grid-2 wide-4">
+          {!m.sales && (
+            <div className="grid-2 wide-4">
+              <div className="kpi kpi-debt"><span className="kpi-label"><Icon name="debt" size={16} />Новые долги</span><span className="kpi-value">{formatUZS(r.debts.issued)}</span></div>
+              <div className="kpi kpi-in"><span className="kpi-label"><Icon name="check" size={16} />Погашено</span><span className="kpi-value">{formatUZS(r.debts.repaid)}</span><span className="kpi-sub">наличными {formatUZS(r.debts.repaidCash)} · картой {formatUZS(r.debts.repaidCard)}</span></div>
+              <div className="kpi"><span className="kpi-label"><Icon name="shield" size={16} />Ждёт утверждения</span><span className="kpi-value">{formatUZS(r.debts.repaidPending + r.debts.repaidDisputed)}</span></div>
+              <div className="kpi kpi-out"><span className="kpi-label"><Icon name="alert" size={16} />Непогашено всего</span><span className="kpi-value">{formatUZS(r.debts.outstandingTotal)}</span><span className="kpi-sub">{r.debts.outstandingCustomers} клиентов</span></div>
+            </div>
+          )}
+          {m.sales && <div className="grid-2 wide-4">
             <div className="kpi kpi-in">
               <span className="kpi-label"><Icon name="chart" size={16} />Выручка</span>
               <span className="kpi-value">{formatUZS(r.kpi.revenue)}</span>
@@ -244,50 +278,52 @@ export default function ReportsPage() {
               <span className="kpi-value">{formatUZS(r.kpi.cardNet)}</span>
               <span className="kpi-sub">карта приход − расходы картой</span>
             </div>
-          </div>
+          </div>}
 
-          {r.kpi.sessionsCount === 0 && r.directions.barRevenue === 0 && r.cash.totalIn === 0 && r.card.totalIn === 0 ? (
+          {r.kpi.sessionsCount === 0 && r.directions.barRevenue === 0 && r.cash.totalIn === 0 && r.card.totalIn === 0 && r.debts.issued === 0 ? (
             <div className="card">
-              <EmptyState icon="chart" title="За период операций нет" text="Выберите другой период или дождитесь первых сессий." />
+              <EmptyState icon="chart" title="За период операций нет" text="Выберите другой период." />
             </div>
           ) : null}
 
-          <div className="card card-accent-in">
+          {m.sales && <div className="card card-accent-in">
             <div className="card-title"><Icon name="cash" size={20} /> Наличные: движение по кассе <Badge tone="success">касса</Badge></div>
             <div className="lines">
-              <XLine label="Сессии (время и бар на столе)" value={r.cash.sessions} query={query} details="kind=payments&method=cash&source=session" sub />
-              <XLine label="Бар (отдельные продажи)" value={r.cash.bar} query={query} details="kind=payments&method=cash&source=sale" sub />
+              {m.st && <XLine label="Сессии (время и бар на столе)" value={r.cash.sessions} query={query} details="kind=payments&method=cash&source=session" sub />}
+              {m.bar && <XLine label="Бар (отдельные продажи)" value={r.cash.bar} query={query} details="kind=payments&method=cash&source=sale" sub />}
               <XLine label="Погашённые долги" value={r.cash.debtRepayments} query={query} details="kind=payments&method=cash&source=debt" sub />
               {r.cash.refunds !== 0 && <XLine label="Возвраты клиентам" value={r.cash.refunds} tone="out" query={query} details="kind=payments&method=cash&source=refund" sub />}
               <div className="line boxed"><span className="line-label"><b>Итого наличных приход</b></span><span className="line-value"><Money value={r.cash.totalIn} tone="in" /></span></div>
-              <XLine label="Наличные расходы" value={-r.cash.expenses} tone="out" query={query} details="kind=expenses&method=cash" />
+              {m.exp && <XLine label="Наличные расходы" value={-r.cash.expenses} tone="out" query={query} details="kind=expenses&method=cash" />}
               <div className="line total"><span className="line-label">Чистая касса</span><span className="line-value"><Money value={r.cash.net} tone="in" /></span></div>
             </div>
-          </div>
+          </div>}
 
-          <div className="card card-accent-card">
+          {m.sales && <div className="card card-accent-card">
             <div className="card-title"><Icon name="card" size={20} /> Карта / терминал <Badge tone="info">безнал</Badge></div>
             <div className="lines">
-              <XLine label="Сессии (время и бар на столе)" value={r.card.sessions} tone="card" query={query} details="kind=payments&method=card&source=session" sub />
-              <XLine label="Бар (отдельные продажи)" value={r.card.bar} tone="card" query={query} details="kind=payments&method=card&source=sale" sub />
+              {m.st && <XLine label="Сессии (время и бар на столе)" value={r.card.sessions} tone="card" query={query} details="kind=payments&method=card&source=session" sub />}
+              {m.bar && <XLine label="Бар (отдельные продажи)" value={r.card.bar} tone="card" query={query} details="kind=payments&method=card&source=sale" sub />}
               <XLine label="Погашённые долги" value={r.card.debtRepayments} tone="card" query={query} details="kind=payments&method=card&source=debt" sub />
               {r.card.refunds !== 0 && <XLine label="Возвраты на карту" value={r.card.refunds} tone="out" query={query} details="kind=payments&method=card&source=refund" sub />}
               <div className="line boxed"><span className="line-label"><b>Итого по карте</b></span><span className="line-value"><Money value={r.card.totalIn} tone="card" /></span></div>
-              <XLine label="Расходы картой" value={-r.card.expenses} tone="out" query={query} details="kind=expenses&method=card" />
+              {m.exp && <XLine label="Расходы картой" value={-r.card.expenses} tone="out" query={query} details="kind=expenses&method=card" />}
               <div className="line total"><span className="line-label">Баланс по карте</span><span className="line-value"><Money value={r.card.net} tone="card" /></span></div>
             </div>
-          </div>
+          </div>}
 
           <div className="card card-accent-debt">
             <div className="card-title"><Icon name="debt" size={20} /> Долги и погашения <Badge tone="warning">долги</Badge></div>
             <div className="lines">
               <XLine label="Новые долги" value={r.debts.issued} tone="debt" query={query} details="kind=debts" />
-              <XLine label="из сессий" value={r.debts.issuedFromSessions} tone="debt" query={query} details="kind=debts&source=session" sub />
-              <XLine label="из бара" value={r.debts.issuedFromBar} tone="debt" query={query} details="kind=debts&source=sale" sub />
-              {r.debts.issuedManual > 0 && <XLine label="вручную" value={r.debts.issuedManual} tone="debt" query={query} details="kind=debts&source=manual" sub />}
+              {m.st && <XLine label="из сессий" value={r.debts.issuedFromSessions} tone="debt" query={query} details="kind=debts&source=session" sub />}
+              {m.bar && <XLine label="из бара" value={r.debts.issuedFromBar} tone="debt" query={query} details="kind=debts&source=sale" sub />}
+              {m.sales && r.debts.issuedManual > 0 && <XLine label="вручную" value={r.debts.issuedManual} tone="debt" query={query} details="kind=debts&source=manual" sub />}
               <XLine label="Погашено старых" value={r.debts.repaid} tone="in" query={query} details="kind=payments&source=debt" />
               <div className="line sub"><span className="line-label">наличными</span><span className="line-value"><Money value={r.debts.repaidCash} /></span></div>
               <div className="line sub"><span className="line-label">картой</span><span className="line-value"><Money value={r.debts.repaidCard} tone="card" /></span></div>
+              {r.debts.repaidPending > 0 && <div className="line sub"><span className="line-label">ждёт утверждения владельцем</span><span className="line-value"><Money value={r.debts.repaidPending} tone="debt" /></span></div>}
+              {r.debts.repaidDisputed > 0 && <div className="line sub"><span className="line-label">«не сходится»</span><span className="line-value"><Money value={r.debts.repaidDisputed} tone="out" /></span></div>}
               {r.debts.writtenOff > 0 && <div className="line"><span className="line-label">Списано</span><span className="line-value"><Money value={-r.debts.writtenOff} tone="out" /></span></div>}
             </div>
             <div className="notice notice-warning mt">
@@ -298,48 +334,52 @@ export default function ReportsPage() {
             </div>
           </div>
 
-          <div className="card">
+          {m.sales && <div className="card">
             <div className="card-title"><Icon name="grid" size={20} /> Выручка по направлениям <Badge>{r.kpi.sessionsCount} сесс.</Badge></div>
             <div className="lines">
-              {r.directions.byZone.map((t) => (
+              {m.st && r.directions.byZone.map((t) => (
                 <XLine key={t.zone} icon="station" label={`${r.directions.byZone.length > 1 || t.zone ? zoneLabel(t.zone) : 'Точки'} — ${t.sessionsCount} сесс.`} value={t.revenue} query={query} details={`kind=sessions&zone=${encodeURIComponent(t.zone)}`} />
               ))}
-              <XLine icon="cup" label={`Бар — ${r.directions.barSalesCount} чеков`} value={r.directions.barRevenue} query={query} details="kind=bar" />
-              <div className="line sub"><span className="line-label">Себестоимость (COGS)</span><span className="line-value"><Money value={-r.directions.cogs} tone="out" /></span></div>
-              <div className="line sub"><span className="line-label">Чистая маржа бара</span><span className="line-value"><Money value={r.directions.barMargin} tone="in" /></span></div>
+              {m.bar && (
+                <>
+                  <XLine icon="cup" label={`Бар — ${r.directions.barSalesCount} чеков`} value={r.directions.barRevenue} query={query} details="kind=bar" />
+                  <div className="line sub"><span className="line-label">Себестоимость (COGS)</span><span className="line-value"><Money value={-r.directions.cogs} tone="out" /></span></div>
+                  <div className="line sub"><span className="line-label">Чистая маржа бара</span><span className="line-value"><Money value={r.directions.barMargin} tone="in" /></span></div>
+                </>
+              )}
               <XLine icon="tag" label="Скидки" value={-r.directions.discounts} tone="out" query={query} details="kind=discounts" />
-              <XLine icon="wallet" label="Расходы" value={-r.directions.expenses} tone="out" query={query} details="kind=expenses" />
-              {r.expensesByCategory.map((e) => (
+              {m.exp && <XLine icon="wallet" label="Расходы" value={-r.directions.expenses} tone="out" query={query} details="kind=expenses" />}
+              {m.exp && r.expensesByCategory.map((e) => (
                 <XLine key={e.category} label={EXPENSE_LABELS[e.category as ExpenseCategory] ?? e.category} value={-e.total} tone="out" query={query} details={`kind=expenses&category=${e.category}`} sub />
               ))}
               <div className="line total"><span className="line-label">Чистая прибыль</span><span className="line-value"><Money value={r.directions.netProfit} tone={r.directions.netProfit >= 0 ? 'in' : 'out'} /></span></div>
             </div>
-          </div>
+          </div>}
 
-          <div className="card">
+          {m.sales && <div className="card">
             <div className="card-title"><Icon name="timer" size={20} /> Метрики</div>
             <div className="metric-grid">
               <div className="metric"><div className="metric-label">Средний чек</div><div className="metric-value">{formatUZS(r.kpi.avgCheck)}</div></div>
-              <div className="metric"><div className="metric-label">Средняя сессия</div><div className="metric-value">{formatDuration(r.kpi.avgSessionMinutes)}</div></div>
-              <div className="metric"><div className="metric-label">Загрузка точек</div><div className="metric-value">{r.kpi.occupancyPct}%</div></div>
-              <div className="metric"><div className="metric-label">Маржа бара</div><div className="metric-value">{r.kpi.barMarginPct}%</div></div>
+              {m.st && <div className="metric"><div className="metric-label">Средняя сессия</div><div className="metric-value">{formatDuration(r.kpi.avgSessionMinutes)}</div></div>}
+              {m.st && <div className="metric"><div className="metric-label">Загрузка точек</div><div className="metric-value">{r.kpi.occupancyPct}%</div></div>}
+              {m.bar && <div className="metric"><div className="metric-label">Маржа бара</div><div className="metric-value">{r.kpi.barMarginPct}%</div></div>}
             </div>
-          </div>
+          </div>}
 
-          {r.days.length > 1 && (
+          {m.sales && r.days.length > 1 && (
             <div className="card">
               <div className="card-title"><Icon name="chart" size={20} /> Выручка по дням</div>
               <RevenueChart days={r.days} />
             </div>
           )}
 
-          <div className="card">
+          {m.sales && <div className="card">
             <div className="card-title"><Icon name="clock" size={20} /> Загрузка по часам</div>
             <HourHeat hours={r.byHour} />
             <div className="muted mt" style={{ fontSize: 12 }}>Чем ярче час — тем больше выручки (по времени закрытия).</div>
-          </div>
+          </div>}
 
-          {r.byStation.length > 0 && (
+          {m.st && r.byStation.length > 0 && (
             <div className="card">
               <div className="card-title"><Icon name="station" size={20} /> По точкам</div>
               <div className="bars">
@@ -354,7 +394,7 @@ export default function ReportsPage() {
             </div>
           )}
 
-          {r.byEmployee.length > 0 && (
+          {m.sales && r.byEmployee.length > 0 && (
             <div className="card">
               <div className="card-title"><Icon name="users" size={20} /> По сотрудникам</div>
               <div className="list">
@@ -378,7 +418,7 @@ export default function ReportsPage() {
             </div>
           )}
 
-          {r.topProducts.length > 0 && (
+          {m.bar && r.topProducts.length > 0 && (
             <div className="card">
               <div className="card-title"><Icon name="cup" size={20} /> Топ товаров</div>
               <div className="lines">
@@ -392,7 +432,7 @@ export default function ReportsPage() {
             </div>
           )}
 
-          {r.discountReasons.length > 0 && (
+          {m.sales && r.discountReasons.length > 0 && (
             <div className="card">
               <div className="card-title"><Icon name="tag" size={20} /> Причины скидок</div>
               <div className="lines">

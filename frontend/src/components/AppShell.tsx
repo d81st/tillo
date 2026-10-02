@@ -149,6 +149,7 @@ export default function AppShell() {
       return summary.stations.timeUp > 0 ? { n: summary.stations.timeUp, tone: 'danger' } : { n: summary.stations.busy, tone: 'accent' };
     if (to === '/bar' && summary.lowStock > 0) return { n: summary.lowStock, tone: 'warning' };
     if (to === '/reports' && summary.debts.customers > 0) return { n: summary.debts.customers, tone: 'warning' };
+    if (to === '/debtors' && summary.debts.unapprovedCount > 0 && canAny('debts.approve')) return { n: summary.debts.unapprovedCount, tone: 'warning' };
     if (to === '/debtors' && summary.debts.dueCount > 0) return { n: summary.debts.dueCount, tone: 'danger' };
     if (to === '/debtors' && summary.debts.customers > 0) return { n: summary.debts.customers, tone: 'warning' };
     return null;

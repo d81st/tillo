@@ -48,6 +48,13 @@ export default function PultPage() {
   const warnings: Array<{ tone: 'danger' | 'warning'; icon: IconName; text: string; to: string }> = [];
   if (sm) {
     for (const t of sm.timeUpSessions) warnings.push({ tone: 'danger', icon: 'alert', text: `Время вышло: ${t.stationName}`, to: '/stations' });
+    if (sm.debts.unapprovedCount > 0 && can('debts.approve'))
+      warnings.push({
+        tone: 'warning',
+        icon: 'shield',
+        text: `Ждут утверждения: ${sm.debts.unapprovedCount} ${plural(sm.debts.unapprovedCount, 'погашение', 'погашения', 'погашений')} на ${formatUZS(sm.debts.unapprovedTotal)}`,
+        to: '/debtors?tab=approve',
+      });
     if (sm.debts.dueCount > 0 && canAny('debts.manage', 'reports.view'))
       warnings.push({ tone: 'danger', icon: 'phone', text: `Пора напомнить о долге: ${sm.debts.dueCount} ${plural(sm.debts.dueCount, 'клиент', 'клиента', 'клиентов')}`, to: '/debtors' });
     if (sm.debts.customers > 0 && can('debts.manage'))
@@ -81,7 +88,10 @@ export default function PultPage() {
           <>
             <Kpi icon="debt" label="Долги клиентов" value={sm ? formatUZS(sm.debts.total) : null} sub={sm ? `${sm.debts.customers} ${plural(sm.debts.customers, 'должник', 'должника', 'должников')}` : undefined} tone="out" onClick={() => navigate('/debtors')} />
             <Kpi icon="phone" label="Позвонить сегодня" value={sm ? `${sm.debts.dueCount}` : null} sub="срок возврата наступил" tone={sm?.debts.dueCount ? 'out' : undefined} onClick={() => navigate('/debtors')} />
-            {showMoney && <Kpi icon="chart" label="Выручка сегодня" value={today ? formatUZS(today.revenue) : null} tone="in" onClick={() => navigate('/reports')} />}
+            {withBar && showMoney && <Kpi icon="chart" label="Выручка сегодня" value={today ? formatUZS(today.revenue) : null} tone="in" onClick={() => navigate('/reports')} />}
+            {can('debts.approve') && (
+              <Kpi icon="shield" label="Ждут утверждения" value={sm ? formatUZS(sm.debts.unapprovedTotal) : null} sub={sm ? `${sm.debts.unapprovedCount} ${plural(sm.debts.unapprovedCount, 'погашение', 'погашения', 'погашений')}` : undefined} onClick={() => navigate('/debtors?tab=approve')} />
+            )}
             {showMoney && withShifts && <Kpi icon="cash" label="Наличные в кассе" value={sm ? formatUZS(shift?.expectedCash ?? 0) : null} onClick={() => navigate('/shift')} />}
           </>
         ) : showMoney ? (

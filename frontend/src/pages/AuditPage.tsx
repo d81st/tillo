@@ -27,6 +27,8 @@ const ACTIONS: Record<string, string> = {
   'debt.correct': 'Исправление долга',
   'debt.limit_override': 'Долг сверх лимита / из стоп-листа',
   'debt.reminder': 'Напоминание о долге',
+  'debt.payment_approve': 'Погашения утверждены владельцем',
+  'debt.payment_dispute': 'Погашение: «не сходится»',
   'staff.create': 'Новый сотрудник',
   'staff.permissions': 'Изменение прав',
   'staff.password_reset': 'Сброс пароля',
