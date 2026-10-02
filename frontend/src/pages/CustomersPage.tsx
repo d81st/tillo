@@ -176,7 +176,7 @@ export default function CustomersPage() {
         ) : (
           (data.data ?? []).map((c) => (
             <button key={c.id} type="button" className="item" onClick={() => canEdit && setEdit(c)}>
-              <div className="avatar">{c.name.slice(0, 1).toUpperCase()}</div>
+              <div className="avatar hide-narrow">{c.name.slice(0, 1).toUpperCase()}</div>
               <div className="item-main">
                 <div className="item-title">{c.name}</div>
                 <div className="item-sub">

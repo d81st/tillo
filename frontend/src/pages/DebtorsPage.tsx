@@ -398,7 +398,7 @@ export default function DebtorsPage() {
           { value: 'active' as Tab, label: 'Активные' },
           { value: 'closed' as Tab, label: 'Закрытые' },
         ]} />
-        {(tab === 'active' || tab === 'closed') && <div className="form-row">
+        {(tab === 'active' || tab === 'closed') && <div className="filter-row">
           <div className="search">
             <Icon name="search" size={16} />
             <input type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)} />
@@ -435,7 +435,7 @@ export default function DebtorsPage() {
             return (
               <div className="item" key={d.customerId} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                 <div className="row">
-                  <div className="avatar">{d.name.slice(0, 1).toUpperCase()}</div>
+                  <div className="avatar hide-narrow">{d.name.slice(0, 1).toUpperCase()}</div>
                   <div className="item-main">
                     <div className="item-title">{d.name}</div>
                     {d.phone && <a className="item-sub" href={`tel:${d.phone}`}>{formatPhone(d.phone)}</a>}
