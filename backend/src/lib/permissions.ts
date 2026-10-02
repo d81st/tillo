@@ -22,12 +22,16 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number];
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator';
 
+/** Работа кассира, которую владелец не делает (принцип «четырёх глаз»: делает один, проверяет другой) */
+export const OWNER_EXCLUDED: readonly Permission[] = ['session.start', 'shift.open', 'shift.close', 'bar.sell', 'debts.manage'];
+
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными
   superadmin: [],
   // Владелец не делает работу кассира: не запускает время (только аварийная остановка),
-  // не записывает долги и не принимает их оплату. Он смотрит, кто что сделал, и утверждает погашения.
-  owner: PERMISSIONS.filter((p) => p !== 'session.start' && p !== 'debts.manage'),
+  // не открывает и не сдаёт смену, не продаёт бар, не записывает долги и не принимает их оплату.
+  // Он смотрит, кто что сделал, принимает сданные смены и утверждает погашения.
+  owner: PERMISSIONS.filter((p) => !OWNER_EXCLUDED.includes(p)),
   // Утверждать погашения по умолчанию может только владелец (администратору можно выдать отдельно)
   admin: PERMISSIONS.filter((p) => p !== 'debts.approve'),
   operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close'],
