@@ -28,6 +28,7 @@ export default function CustomerPicker({
   label = 'Клиент',
   required,
   error,
+  phoneError,
   showPhone = true,
   existingOnly = false,
 }: {
@@ -36,6 +37,8 @@ export default function CustomerPicker({
   label?: string;
   required?: boolean;
   error?: string;
+  /** Ошибка в телефоне нового клиента */
+  phoneError?: string;
   showPhone?: boolean;
   /** Только клиент из справочника (например, поручитель) — нового по имени не создаём */
   existingOnly?: boolean;
@@ -135,7 +138,7 @@ export default function CustomerPicker({
         </div>
       )}
       {showPhone && !existingOnly && value.customerName.trim().length > 0 && (
-        <Field label="Телефон" hint="Новый клиент попадёт в справочник">
+        <Field label="Телефон" hint="Новый клиент попадёт в справочник" error={phoneError}>
           <input
             type="tel"
             inputMode="tel"

@@ -41,12 +41,18 @@ settingsRouter.put(
         // Долги: лимиты по умолчанию, срок возврата, быстрые причины
         creditLimitNormal: z.number().int().min(0).optional(),
         creditLimitReliable: z.number().int().min(0).optional(),
-        debtTermDays: z.number().int().min(1, 'Срок — от 1 дня').max(365).optional(),
+        debtTermDays: z.number().int().min(1, 'Срок — от 1 дня').max(365, 'Срок — не больше 365 дней').optional(),
         debtReasons: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
       }),
       req.body,
     );
     const old = await getSettings(pool);
+    // «Надёжному» доверяют больше — его лимит не может быть меньше лимита «Обычного»
+    const normal = b.creditLimitNormal ?? old.creditLimitNormal;
+    const reliable = b.creditLimitReliable ?? old.creditLimitReliable;
+    if (reliable < normal) {
+      throw new HttpError(400, 'Лимит «Надёжного» не может быть меньше «Обычного»', 'VALIDATION', 'creditLimitReliable');
+    }
     const phone = normalizePhone(b.phone);
     await query(
       `UPDATE business_settings SET name = $1, phone = $2, address = $3, open_time = $4, close_time = $5,

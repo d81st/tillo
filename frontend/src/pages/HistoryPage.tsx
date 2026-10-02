@@ -7,6 +7,7 @@ import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, Field, Segmented, Sheet, Skeleton, Toolbar } from '../shared/ui';
 import type { SessionRow, Station } from '../shared/types';
+import { period } from '../shared/validate';
 
 const PAGE = 30;
 
@@ -91,10 +92,10 @@ export default function HistoryPage() {
         {full && (
           <div className="form-row">
             <Field label="С">
-              <input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+              <input type="date" value={from} max={to} onChange={(e) => { const v = e.target.value; if (!v) return; setFrom(v); if (v > to) setTo(v); }} />
             </Field>
-            <Field label="По">
-              <input type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
+            <Field label="По" error={period(from, to) || undefined}>
+              <input type="date" value={to} min={from} onChange={(e) => { const v = e.target.value; if (!v) return; setTo(v); if (v < from) setFrom(v); }} />
             </Field>
           </div>
         )}

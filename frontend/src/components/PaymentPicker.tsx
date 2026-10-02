@@ -41,6 +41,7 @@ export function choiceError(c: PaymentChoice, total: number, canDebt: boolean): 
   if (debt > 0) {
     if (!canDebt) return 'Нет права оформлять долг';
     if (!c.customer.customerId && c.customer.customerName.trim().length < 2) return 'Укажите клиента для долга';
+    if (c.dueDate && c.dueDate < todayISO()) return 'Срок возврата не может быть в прошлом';
   }
   return null;
 }

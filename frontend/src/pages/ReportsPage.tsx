@@ -18,6 +18,7 @@ import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Field, Money, SkeletonGrid, Toolbar } from '../shared/ui';
 import type { DetailRow, ExpenseCategory, Report } from '../shared/types';
 import RevenueChart, { HourHeat } from '../components/RevenueChart';
+import { period } from '../shared/validate';
 
 type Preset = 'shift' | 'today' | 'yesterday' | '7d' | 'month' | 'prev_month' | 'custom';
 
@@ -216,10 +217,11 @@ export default function ReportsPage() {
       {effective === 'custom' && (
         <div className="period-panel">
           <Field label="С">
-            <input type="date" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ ...custom, from: e.target.value })} />
+            {/* «С» позже «По» не бывает: вторая дата подстраивается (телефонный календарь не всегда соблюдает min/max) */}
+            <input type="date" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ from: e.target.value, to: e.target.value > custom.to ? e.target.value : custom.to })} />
           </Field>
-          <Field label="По">
-            <input type="date" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })} />
+          <Field label="По" error={period(custom.from, custom.to) || undefined}>
+            <input type="date" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ from: e.target.value < custom.from ? e.target.value : custom.from, to: e.target.value })} />
           </Field>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { money } from '../shared/validate';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
@@ -56,13 +57,14 @@ function CashBlock({ s }: { s: ShiftSummary }) {
 
 function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const navigate = useNavigate();
   const [cash, setCash] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const diff = cash === null ? null : cash - s.expectedCash;
   const blocked = s.activeSessions > 0;
+  const form = useFormError([['cashActual', money(cash, 'Пересчитайте кассу и укажите наличные по факту — можно 0', 0)]]);
   async function submit() {
+    if (!form.valid()) return;
     const r = await run(() => api('/api/shifts/close', { method: 'POST', body: { cashActual: cash ?? 0, note: note.trim() } }), {
       success: 'Смена сдана',
       onError: form.handle,
@@ -74,7 +76,7 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
       title="Закрыть смену"
       onClose={onClose}
       locked={pending}
-      footer={<SheetActions onCancel={onClose} primaryText="Сдать смену" tone="danger" onPrimary={submit} loading={pending} disabled={blocked || cash === null} />}
+      footer={<SheetActions onCancel={onClose} primaryText="Сдать смену" tone="danger" onPrimary={submit} loading={pending} disabled={blocked} />}
     >
       {blocked && (
         <div className="notice notice-danger">
@@ -110,16 +112,19 @@ function CashMoveSheet({ onClose, onDone }: { onClose: () => void; onDone: () =>
   const [kind, setKind] = useState<'withdrawal' | 'deposit'>('withdrawal');
   const [amount, setAmount] = useState<number | null>(null);
   const [comment, setComment] = useState('');
+  const form = useFormError([['amount', money(amount, 'Укажите сумму')]]);
   async function submit() {
+    if (!form.valid()) return;
     const r = await run(() => api('/api/shifts/cash-movements', { method: 'POST', body: { kind, amount: amount ?? 0, comment: comment.trim() } }), {
       success: kind === 'withdrawal' ? 'Инкассация записана' : 'Внесение записано',
+      onError: form.handle,
     });
     if (r) onDone();
   }
   return (
-    <Sheet title="Движение наличных" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Записать" onPrimary={submit} loading={pending} disabled={!amount} />}>
+    <Sheet title="Движение наличных" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Записать" onPrimary={submit} loading={pending} />}>
       <Segmented block value={kind} onChange={setKind} options={[{ value: 'withdrawal', label: 'Изъятие (инкассация)' }, { value: 'deposit', label: 'Внесение' }]} />
-      <Field label="Сумма *">
+      <Field label="Сумма *" error={form.of('amount')}>
         <MoneyInput value={amount} onChange={setAmount} autoFocus />
       </Field>
       <Field label="Комментарий">

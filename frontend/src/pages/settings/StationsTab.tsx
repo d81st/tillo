@@ -6,10 +6,10 @@ import { formatUZS } from '../../shared/format';
 import { Icon, STATION_ICONS, stationIcon } from '../../shared/icons';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Station, StationIcon } from '../../shared/types';
+import { intRange, money, required } from '../../shared/validate';
 
 function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [name, setName] = useState(st?.name ?? '');
   const [zone, setZone] = useState(st?.zone ?? '');
   const [icon, setIcon] = useState<StationIcon>(st ? stationIcon(st.icon) as StationIcon : 'station');
@@ -20,8 +20,15 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
   const [active, setActive] = useState(st?.isActive ?? true);
   const rateChanged = !!st && (rate !== st.hourlyRate || (groupEnabled && groupRate !== st.groupRate));
 
+  const form = useFormError([
+    ['name', required(name, 'Укажите название точки')],
+    ['hourlyRate', money(rate, 'Укажите тариф за час — можно 0', 0)],
+    ['groupRate', groupEnabled && money(groupRate, 'Укажите тариф для компании — можно 0', 0)],
+    ['sortOrder', intRange(sortOrder, -1000, 1000, 'Порядок — целое число', { optional: true })],
+  ]);
+
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const body = { name: name.trim(), zone: zone.trim(), hourlyRate: rate ?? 0, groupEnabled, groupRate: groupEnabled ? groupRate : null, sortOrder: Number(sortOrder) || 0, isActive: active, icon };
     const r = await run(() => api(st ? `/api/stations/${st.id}` : '/api/stations', { method: st ? 'PUT' : 'POST', body }), {
       success: st ? 'Точка сохранена' : 'Точка добавлена',
@@ -31,7 +38,7 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
   }
 
   return (
-    <Sheet title={st ? `Точка — ${st.name}` : 'Новая точка'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={st ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!name.trim() || rate === null} />}>
+    <Sheet title={st ? `Точка — ${st.name}` : 'Новая точка'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={st ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}>
       <Field label="Название *" error={form.of('name')}>
         <input type="text" value={name} maxLength={40} placeholder="PS 5 / Стол 3" onChange={(e) => setName(e.target.value)} />
       </Field>
@@ -66,7 +73,7 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
           <MoneyInput value={groupRate} onChange={setGroupRate} />
         </Field>
       )}
-      <Field label="Порядок в сетке">
+      <Field label="Порядок в сетке" error={form.of('sortOrder')}>
         <input type="number" inputMode="numeric" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} />
       </Field>
       <Switch checked={active} onChange={setActive} label="Точка работает" description="Выключенные точки не показываются на рабочих экранах" />

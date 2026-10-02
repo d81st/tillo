@@ -6,6 +6,7 @@ import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useConfirm, useFormError } from '../shared/ui';
+import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
 
 interface Resp {
@@ -59,7 +60,6 @@ const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: str
 function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; presets: Resp['presets']; onClose: () => void; onDone: () => void }) {
   const { user: me, hasModule } = useAuth();
   const { run, pending } = useAction();
-  const form = useFormError();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState(u?.fullName ?? '');
@@ -73,9 +73,15 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
   const customized = !isOwner && (perms.length !== preset.length || perms.some((p) => !preset.includes(p)));
   const iAmOwner = me?.role === 'owner';
   const toggle = (p: Permission, on: boolean) => setPerms((xs) => (on ? [...new Set([...xs, p])] : xs.filter((x) => x !== p)));
+  const form = useFormError([
+    ['fullName', required(fullName, 'Укажите имя — иначе в отчётах будет непонятно, кто работал')],
+    ['username', !u && login(username)],
+    ['password', !u && passwordRule(password)],
+    ['discountLimitPct', !isOwner && perms.includes('discount.apply') && intRange(discountLimit, 0, 100, 'Лимит скидки — целое число от 0 до 100')],
+  ]);
 
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     const body = {
       fullName: fullName.trim(),
       role,
@@ -97,7 +103,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       onClose={onClose}
       locked={pending}
       wide
-      footer={<SheetActions onCancel={onClose} primaryText={u ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} disabled={!fullName.trim() || (!u && (username.trim().length < 3 || password.length < 8))} />}
+      footer={<SheetActions onCancel={onClose} primaryText={u ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
       <Field label="Имя *" hint="Нужно, чтобы в отчётах и аудите было видно, кто работал" error={form.of('fullName')}>
         <input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
@@ -150,12 +156,12 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
                 <Switch key={it.perm} checked={perms.includes(it.perm)} onChange={(v) => toggle(it.perm, v)} label={it.label} description={it.desc} />
               ))}
               {g.title === 'Деньги' && perms.includes('discount.apply') && (
-                <Field label="Лимит скидки, %" hint="Например, «может давать скидку до 10%»">
+                <Field label="Лимит скидки, %" hint="Например, «может давать скидку до 10%»" error={form.of('discountLimitPct')}>
                   <input type="number" inputMode="numeric" min={0} max={100} value={discountLimit} onChange={(e) => setDiscountLimit(e.target.value)} />
                 </Field>
               )}
               {g.title === 'Деньги' && perms.includes('debts.manage') && (
-                <Field label="Лимит списания долга" hint="Сколько сотрудник может списать за раз">
+                <Field label="Лимит списания долга" hint="Сколько сотрудник может списать за раз" error={form.of('writeoffLimit')}>
                   <MoneyInput value={writeoff} onChange={setWriteoff} />
                 </Field>
               )}
@@ -169,14 +175,15 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
 
 function PasswordSheet({ u, onClose }: { u: StaffUser; onClose: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [pwd, setPwd] = useState('');
+  const form = useFormError([['newPassword', passwordRule(pwd)]]);
   async function submit() {
+    if (!form.valid()) return;
     const r = await run(() => api(`/api/users/${u.id}/password`, { method: 'POST', body: { newPassword: pwd } }), { success: 'Пароль изменён', onError: form.handle });
     if (r) onClose();
   }
   return (
-    <Sheet title={`Новый пароль — ${u.fullName || u.username}`} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Сохранить" onPrimary={submit} loading={pending} disabled={pwd.length < 8} />}>
+    <Sheet title={`Новый пароль — ${u.fullName || u.username}`} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Сохранить" onPrimary={submit} loading={pending} />}>
       <Field label="Пароль *" hint="Минимум 8 символов. Все входы сотрудника будут сброшены." error={form.of('newPassword')}>
         <input type="text" value={pwd} autoCapitalize="none" autoCorrect="off" onChange={(e) => setPwd(e.target.value)} />
       </Field>

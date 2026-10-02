@@ -7,6 +7,7 @@ import { Icon } from '../shared/icons';
 import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, useAction, useConfirm, useFormError, useToast } from '../shared/ui';
 import type { PlatformClub } from '../shared/types';
 import AccountTab from './settings/AccountTab';
+import { login, required } from '../shared/validate';
 
 interface Credentials {
   title: string;
@@ -43,13 +44,17 @@ function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void 
 
 function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub | null; onClose: () => void; onCreated: (c: Credentials) => void; onSaved: () => void }) {
   const { run, pending } = useAction();
-  const form = useFormError();
   const [name, setName] = useState(club?.name ?? '');
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
+  const form = useFormError([
+    ['name', required(name, 'Укажите название клуба')],
+    ['ownerUsername', !club && login(username)],
+    ['ownerFullName', !club && required(fullName, 'Укажите имя владельца')],
+  ]);
 
   async function submit() {
-    form.clear();
+    if (!form.valid()) return;
     if (club) {
       const r = await run(() => api(`/api/platform/clubs/${club.id}`, { method: 'PUT', body: { name: name.trim() } }), { success: 'Название сохранено', onError: form.handle });
       if (r) onSaved();
@@ -62,9 +67,8 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
     if (r) onCreated({ title: 'Клуб зарегистрирован', clubName: name.trim(), username: r.owner.username, tempPassword: r.owner.tempPassword });
   }
 
-  const valid = name.trim() && (club || (username.trim().length >= 3 && fullName.trim()));
   return (
-    <Sheet title={club ? `Клуб — ${club.name}` : 'Новый клуб'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={club ? 'Сохранить' : 'Зарегистрировать'} onPrimary={submit} loading={pending} disabled={!valid} />}>
+    <Sheet title={club ? `Клуб — ${club.name}` : 'Новый клуб'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={club ? 'Сохранить' : 'Зарегистрировать'} onPrimary={submit} loading={pending} />}>
       <Field label="Название клуба *" error={form.of('name')}>
         <input type="text" value={name} maxLength={60} placeholder="Game Club Чиланзар" onChange={(e) => setName(e.target.value)} />
       </Field>
