@@ -18,6 +18,8 @@ const LOCK_MINUTES = 15;
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
+  // Считаем только неудачные попытки: кассиры клуба часто входят с одного IP
+  skipSuccessfulRequests: true,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { error: 'Слишком много попыток входа. Подождите 15 минут.', code: 'RATE_LIMIT' },

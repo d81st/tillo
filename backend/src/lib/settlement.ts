@@ -4,7 +4,7 @@ import type { AuthUser } from '../middleware/auth.js';
 import { can } from '../middleware/auth.js';
 import type { Db } from './db.js';
 import { customerRefSchema, resolveCustomer } from './customers.js';
-import { assertCanLend, defaultDueDate } from './credit.js';
+import { assertCanLend, resolveDueDate } from './credit.js';
 
 /**
  * Расчёт с клиентом: одна или несколько частей оплаты (наличные/карта) + остаток в долг.
@@ -90,7 +90,7 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
         customerId,
         debtAmount,
         a.settlement.debt.reason?.trim() || a.debtReason,
-        a.settlement.debt.dueDate ?? defaultDueDate(credit.termDays),
+        resolveDueDate(a.user, credit.termDays, a.settlement.debt.dueDate),
         a.source,
         a.sessionId ?? null,
         a.saleId ?? null,

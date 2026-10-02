@@ -134,9 +134,11 @@ function printStatement(d: DebtHistory, clubName: string) {
 <h1>Выписка по долгу: ${esc(d.customer.name)}</h1>
 <div>${esc(clubName)} · ${esc(formatDateTime(new Date().toISOString()))}${d.customer.phone ? ` · ${esc(formatPhone(d.customer.phone))}` : ''}</div>
 <div style="margin-top:8px">Остаток: <b>${esc(formatUZS(d.remaining))}</b>${d.dueDate ? ` · срок возврата ${esc(formatDate(d.dueDate))}` : ''}</div>
-<table><thead><tr><th>Дата</th><th>Операция</th><th class="n">Сумма</th><th class="n">Остаток</th></tr></thead><tbody>${rows}</tbody></table>
-<script>window.onload=()=>window.print()</script>`);
+<table><thead><tr><th>Дата</th><th>Операция</th><th class="n">Сумма</th><th class="n">Остаток</th></tr></thead><tbody>${rows}</tbody></table>`);
   w.document.close();
+  // Встроенный <script> в окне выписки запрещён политикой безопасности (CSP) — печать вызываем отсюда
+  w.focus();
+  w.print();
 }
 
 function HistorySheet({ customerId, onClose, onChanged }: { customerId: number; onClose: () => void; onChanged: () => void }) {

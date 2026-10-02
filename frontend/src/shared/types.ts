@@ -245,6 +245,8 @@ export interface ShiftListRow {
   closedAt: string | null;
   openedBy: string | null;
   closedBy: string | null;
+  openedById: number | null;
+  closedById: number | null;
   confirmedBy: string | null;
   confirmedAt: string | null;
   cashStart: number;
@@ -401,6 +403,7 @@ export interface ApprovalRow {
   customerName: string;
   customerPhone: string;
   receivedBy: string | null;
+  receivedById: number | null;
 }
 
 export interface DebtHistory {

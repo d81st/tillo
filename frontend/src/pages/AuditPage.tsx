@@ -38,6 +38,8 @@ const ACTIONS: Record<string, string> = {
   'station.rate_change': 'Изменение тарифа точки',
   'station.deactivate': 'Отключение точки',
   'station.delete': 'Удаление точки',
+  'staff.delete': 'Удаление сотрудника',
+  'data.reset': 'Очистка тестовых данных',
   'product.price_change': 'Изменение цены товара',
   'stock.writeoff': 'Списание товара',
   'stock.inventory': 'Инвентаризация',

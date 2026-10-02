@@ -158,7 +158,7 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
 }
 
 export default function ShiftPage() {
-  const { can, canAny } = useAuth();
+  const { can, canAny, user } = useAuth();
   const { refresh: refreshSummary } = useSummary();
   const cur = usePolling(() => api<{ shift: ShiftSummary | null }>('/api/shifts/current'), 15000);
   const s = cur.data?.shift ?? null;
@@ -301,7 +301,15 @@ export default function ShiftPage() {
               {(history.data ?? [])
                 .filter((r) => r.status !== 'open')
                 .map((r) => (
-                  <button key={r.id} type="button" className="item" onClick={() => can('shift.confirm') && setConfirmRow(r)}>
+                  <button
+                    key={r.id}
+                    type="button"
+                    className="item"
+                    onClick={() => {
+                      // Принятая смена окончательна; свою смену принимает другой человек
+                      if (can('shift.confirm') && r.status !== 'confirmed' && r.openedById !== user?.id && r.closedById !== user?.id) setConfirmRow(r);
+                    }}
+                  >
                     <div className="item-main">
                       <div className="item-title">
                         Смена #{r.id} · {formatDateTime(r.closedAt)}

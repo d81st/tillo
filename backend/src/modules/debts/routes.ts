@@ -4,10 +4,10 @@ import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, isManager, requirePerm } from '../../middleware/auth.js';
 import { audit } from '../../lib/audit.js';
-import { withTx, num, setReason } from '../../lib/db.js';
+import { withTx, num, setReason, type Db } from '../../lib/db.js';
 import { getOpenShift, requireOpenShift } from '../../lib/shift.js';
 import { customerRefSchema, resolveCustomer } from '../../lib/customers.js';
-import { assertCanLend, creditHistory, defaultDueDate, effectiveLimit, type TrustStatus } from '../../lib/credit.js';
+import { assertCanLend, creditHistory, defaultDueDate, effectiveLimit, resolveDueDate, type TrustStatus } from '../../lib/credit.js';
 import { getSettings } from '../../lib/settings.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import { config } from '../../config.js';
@@ -265,6 +265,12 @@ debtsRouter.post(
       await client.query('SELECT id FROM debts WHERE id = $1 FOR UPDATE', [id]);
       const remaining = num(d.remaining);
       if (b.amount > remaining) throw new HttpError(400, `Можно уменьшить не больше остатка (${remaining})`, 'VALIDATION', 'amount');
+      // Ошибку в только что записанном долге (сегодня, без оплат) исправляют свободно;
+      // иначе уменьшение долга — то же списание и не больше лимита списаний сотрудника
+      const createdToday = new Date(d.created_at).toLocaleDateString('sv-SE', { timeZone: config.clubTimezone }) === todayInClubTz();
+      if (!(createdToday && num(d.paid) === 0 && num(d.written_off) === 0) && b.amount > req.user!.writeoffLimit) {
+        throw new HttpError(403, `Уменьшить долг больше вашего лимита списания (${req.user!.writeoffLimit} сум) нельзя`, 'WRITEOFF_LIMIT', 'amount');
+      }
       await setReason(client, b.reason);
       if (b.amount === num(d.amount)) await client.query('UPDATE debts SET voided_at = now() WHERE id = $1', [id]);
       else await client.query('UPDATE debts SET amount = amount - $1 WHERE id = $2', [b.amount, id]);
@@ -296,7 +302,7 @@ debtsRouter.post(
       const { rows } = await client.query<{ id: number }>(
         `INSERT INTO debts (customer_id, amount, reason, due_date, source, shift_id, created_by)
          VALUES ($1, $2, $3, $4, 'manual', $5, $6) RETURNING id`,
-        [customerId, b.amount, b.reason, b.dueDate ?? defaultDueDate(credit.termDays), shift?.id ?? null, req.user!.id],
+        [customerId, b.amount, b.reason, resolveDueDate(req.user!, credit.termDays, b.dueDate), shift?.id ?? null, req.user!.id],
       );
       await audit(client, req.user!.id, 'debt.create', 'debt', rows[0].id, null, { customerId, amount: b.amount, reason: b.reason });
       return { id: rows[0].id, customerId };
@@ -423,7 +429,7 @@ debtsRouter.get(
   asyncHandler(async (req, res) => {
     const status = req.query.status === 'approved' ? 'approved' : 'open';
     const { rows } = await query(
-      `SELECT p.id, p.created_at, p.amount, p.method, p.shift_id, p.review_status, p.review_note, p.reviewed_at,
+      `SELECT p.id, p.created_at, p.created_by, p.amount, p.method, p.shift_id, p.review_status, p.review_note, p.reviewed_at,
               c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone,
               COALESCE(NULLIF(u.full_name, ''), u.username) AS received_by,
               COALESCE(NULLIF(rv.full_name, ''), rv.username) AS reviewed_by
@@ -452,10 +458,19 @@ debtsRouter.get(
         customerName: r.customer_name,
         customerPhone: r.customer_phone,
         receivedBy: r.received_by,
+        receivedById: r.created_by,
       })),
     });
   }),
 );
+
+/** «Четыре глаза»: кто принял деньги, тот их не утверждает — проверяет другой человек */
+async function assertNotOwnPayments(db: Db, userId: number, paymentIds: number[]) {
+  const own = await db.query(`SELECT 1 FROM payments WHERE id = ANY($1::int[]) AND created_by = $2 LIMIT 1`, [paymentIds, userId]);
+  if (own.rowCount) {
+    throw new HttpError(403, 'Своё погашение утверждает другой человек — тот, кто сверяет кассу', 'OWN_PAYMENT');
+  }
+}
 
 debtsRouter.post(
   '/approvals/approve',
@@ -463,6 +478,7 @@ debtsRouter.post(
   asyncHandler(async (req, res) => {
     const { paymentIds } = parseBody(z.object({ paymentIds: z.array(z.number().int().positive()).min(1).max(500) }), req.body);
     const out = await withTx(async (client) => {
+      await assertNotOwnPayments(client, req.user!.id, paymentIds);
       const { rows } = await client.query<{ id: number; amount: string; method: string }>(
         `UPDATE payments SET review_status = 'approved', reviewed_by = $1, reviewed_at = now()
          WHERE id = ANY($2::int[]) AND source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')
@@ -493,6 +509,7 @@ debtsRouter.post(
     const id = parseId(req.params.id);
     const { note } = parseBody(z.object({ note: z.string().trim().min(3, 'Опишите, что не сходится').max(300) }), req.body);
     await withTx(async (client) => {
+      await assertNotOwnPayments(client, req.user!.id, [id]);
       const r = await client.query(
         `UPDATE payments SET review_status = 'disputed', reviewed_by = $1, reviewed_at = now(), review_note = $2
          WHERE id = $3 AND source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')`,
