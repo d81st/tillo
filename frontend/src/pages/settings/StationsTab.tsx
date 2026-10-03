@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatUZS } from '../../shared/format';
 import { Icon, STATION_ICONS, stationIcon } from '../../shared/icons';
-import { Badge, Button, EmptyState, Field, Menu, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Station, StationIcon } from '../../shared/types';
 import { intRange, money, required } from '../../shared/validate';
 
@@ -74,7 +74,7 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
         </Field>
       )}
       <Field label="Порядок в сетке" error={form.of('sortOrder')}>
-        <input type="number" inputMode="numeric" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} />
+        <NumberStepper value={sortOrder} onChange={setSortOrder} min={-1000} max={1000} label="Порядок в сетке" />
       </Field>
       <Switch checked={active} onChange={setActive} label="Точка работает" description="Выключенные точки не показываются на рабочих экранах" />
     </Sheet>

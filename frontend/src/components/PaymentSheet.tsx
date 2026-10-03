@@ -4,7 +4,7 @@ import { useAuth } from '../shared/auth';
 import { formatDuration, formatUZS } from '../shared/format';
 import { setServerNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Button, Chips, ErrorState, Field, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, useAction, useFormError } from '../shared/ui';
 import type { BarSale } from '../shared/types';
 import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from './PaymentPicker';
 
@@ -235,7 +235,7 @@ export default function PaymentSheet({
           {dMode === 'custom' && (
             <div className="form-row">
               <Field label="Процент">
-                <input type="number" inputMode="numeric" min={0} max={100} value={dPercent || ''} placeholder="%" onChange={(e) => { setDPercent(Math.min(100, Number(e.target.value) || 0)); setDAmount(null); }} />
+                <NumberStepper value={dPercent ? String(dPercent) : ''} onChange={(v) => { setDPercent(Math.min(100, Number(v) || 0)); setDAmount(null); }} min={0} max={100} step={5} suffix="%" label="Процент скидки" />
               </Field>
               <Field label="или сумма">
                 <MoneyInput value={dAmount} onChange={(v) => { setDAmount(v); setDPercent(0); }} />

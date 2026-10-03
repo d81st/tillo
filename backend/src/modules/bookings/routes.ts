@@ -11,6 +11,7 @@ import { clubDayRange } from '../../lib/period.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import { getSettings } from '../../lib/settings.js';
 import { clubTime, expireBookings } from '../../lib/bookings.js';
+import { config } from '../../config.js';
 
 /**
  * Брони точек. Записывают кассир и администратор (право bookings.manage), владелец видит все брони.
@@ -24,7 +25,7 @@ export const BOOKING_MAX_MINUTES = 720;
 
 const BOOKING_COLS = `
   b.id, b.station_id, st.name AS station_name, st.zone AS station_zone, b.customer_id, c.name AS customer_name,
-  c.phone AS customer_phone, b.starts_at, b.ends_at, b.status, b.players_count, b.note, b.session_id,
+  c.phone AS customer_phone, b.starts_at, b.ends_at, b.status, b.unlimited, b.players_count, b.note, b.session_id,
   b.created_at, COALESCE(NULLIF(u.full_name, ''), u.username) AS created_by,
   b.closed_at, COALESCE(NULLIF(cu.full_name, ''), cu.username) AS closed_by, b.cancel_reason`;
 const BOOKING_FROM = `
@@ -50,6 +51,8 @@ export function bookingView(r: Record<string, unknown>, graceMin: number) {
     startsAt: starts.toISOString(),
     endsAt: ends.toISOString(),
     minutes: Math.round((ends.getTime() - starts.getTime()) / 60_000),
+    /** «Без лимита» (VIP): стол до закрытия клуба, оплата по факту */
+    unlimited: !!r.unlimited,
     status: r.status as 'booked' | 'arrived' | 'cancelled' | 'no_show',
     /** Время брони наступило, клиента ждём */
     waiting: booked && now >= starts.getTime(),
@@ -102,7 +105,10 @@ const bookingSchema = customerRefSchema.extend({
     .number()
     .int()
     .min(BOOKING_MIN_MINUTES, `Бронь — от ${BOOKING_MIN_MINUTES} минут`)
-    .max(BOOKING_MAX_MINUTES, `Бронь — не дольше ${BOOKING_MAX_MINUTES / 60} часов`),
+    .max(BOOKING_MAX_MINUTES, `Бронь — не дольше ${BOOKING_MAX_MINUTES / 60} часов`)
+    .optional(),
+  /** Без лимита (VIP): стол держится до закрытия клуба, оплата по факту */
+  unlimited: z.boolean().optional().default(false),
   playersCount: z.number().int().min(1).max(20).nullable().optional(),
   note: z.string().trim().max(300).optional().default(''),
 });
@@ -115,7 +121,24 @@ async function checkBooking(db: Db, b: BookingBody, excludeId?: number) {
   if (!st.rows[0]) throw new HttpError(400, 'Точка не найдена', 'VALIDATION', 'stationId');
   if (!st.rows[0].is_active) throw new HttpError(400, `«${st.rows[0].name}» выключена`, 'VALIDATION', 'stationId');
   const starts = new Date(b.startsAt);
-  const ends = new Date(starts.getTime() + b.minutes * 60_000);
+  let ends: Date;
+  if (b.unlimited) {
+    // До ближайшего закрытия клуба после начала брони, но не дольше 12 часов
+    const c = await db.query<{ close_at: Date }>(
+      `SELECT CASE WHEN d.c1 > $1 THEN d.c1 ELSE d.c1 + interval '1 day' END AS close_at
+       FROM (SELECT ((($1::timestamptz AT TIME ZONE $2)::date + close_time) AT TIME ZONE $2) AS c1
+             FROM business_settings WHERE club_id = app_club_id()) d`,
+      [starts, config.clubTimezone],
+    );
+    const closeAt = c.rows[0] ? new Date(c.rows[0].close_at).getTime() : starts.getTime() + 12 * 3_600_000;
+    ends = new Date(Math.min(closeAt, starts.getTime() + 12 * 3_600_000));
+    if (ends.getTime() - starts.getTime() < BOOKING_MIN_MINUTES * 60_000) {
+      throw new HttpError(400, `До закрытия клуба меньше ${BOOKING_MIN_MINUTES} минут — выберите время раньше`, 'VALIDATION', 'startsAt');
+    }
+  } else {
+    if (!b.minutes) throw new HttpError(400, 'Укажите длительность брони', 'VALIDATION', 'minutes');
+    ends = new Date(starts.getTime() + b.minutes * 60_000);
+  }
   if (starts.getTime() < Date.now() - 5 * 60_000) throw new HttpError(400, 'Время брони уже прошло', 'VALIDATION', 'startsAt');
   if (starts.getTime() > Date.now() + s.bookingDaysAhead * 86_400_000) {
     throw new HttpError(400, `Бронировать можно не дальше чем на ${s.bookingDaysAhead} дн. вперёд`, 'VALIDATION', 'startsAt');
@@ -236,11 +259,11 @@ bookingsRouter.post(
       const customerId = (await resolveCustomer(client, b))!;
       try {
         const { rows } = await client.query<{ id: number }>(
-          `INSERT INTO bookings (station_id, customer_id, starts_at, ends_at, players_count, note, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-          [b.stationId, customerId, starts, ends, b.playersCount ?? null, b.note, req.user!.id],
+          `INSERT INTO bookings (station_id, customer_id, starts_at, ends_at, unlimited, players_count, note, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+          [b.stationId, customerId, starts, ends, b.unlimited, b.playersCount ?? null, b.note, req.user!.id],
         );
-        await audit(client, req.user!.id, 'booking.create', 'booking', rows[0].id, null, { stationId: b.stationId, customerId, startsAt: starts, minutes: b.minutes });
+        await audit(client, req.user!.id, 'booking.create', 'booking', rows[0].id, null, { stationId: b.stationId, customerId, startsAt: starts, minutes: b.minutes ?? null, unlimited: b.unlimited });
         return rows[0].id;
       } catch (err) {
         overlapError(err);
@@ -267,9 +290,9 @@ bookingsRouter.put(
       const customerId = (await resolveCustomer(client, b))!;
       try {
         await client.query(
-          `UPDATE bookings SET station_id = $1, customer_id = $2, starts_at = $3, ends_at = $4, players_count = $5, note = $6, updated_at = now()
-           WHERE id = $7`,
-          [b.stationId, customerId, starts, ends, b.playersCount ?? null, b.note, id],
+          `UPDATE bookings SET station_id = $1, customer_id = $2, starts_at = $3, ends_at = $4, unlimited = $5, players_count = $6, note = $7, updated_at = now()
+           WHERE id = $8`,
+          [b.stationId, customerId, starts, ends, b.unlimited, b.playersCount ?? null, b.note, id],
         );
       } catch (err) {
         overlapError(err);

@@ -510,6 +510,8 @@ export interface Booking {
   startsAt: string;
   endsAt: string;
   minutes: number;
+  /** «Без лимита» (VIP): стол до закрытия клуба, оплата по факту */
+  unlimited: boolean;
   status: BookingStatus;
   /** Время наступило, клиента ждём */
   waiting: boolean;

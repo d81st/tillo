@@ -696,6 +696,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Журнал
     const log = await pool.query(`SELECT action FROM audit_log WHERE entity = 'booking' ORDER BY id`);
     for (const a of ['booking.create', 'booking.arrive', 'booking.no_show', 'booking.cancel']) assert.ok(log.rows.some((r) => r.action === a), a);
+    // «Без лимита» (VIP): стол держится до закрытия клуба, старт по брони — без лимита, оплата по факту
+    const tzName = process.env.CLUB_TIMEZONE || 'Asia/Tashkent';
+    const closeBefore = (await pool.query(`SELECT close_time FROM business_settings WHERE club_id = 1`)).rows[0].close_time;
+    await pool.query(`UPDATE business_settings SET close_time = ((now() + interval '6 hours') AT TIME ZONE $1)::time WHERE club_id = 1`, [tzName]);
+    const vip = await ok('POST', '/bookings', { stationId: stB.id, customerName: 'VIP Гость', ...inMin(10), unlimited: true });
+    assert.equal(vip.unlimited, true);
+    assert.ok(vip.minutes > 300 && vip.minutes <= 360, String(vip.minutes));
+    assert.equal((await api('POST', '/bookings', { ...booking, stationId: stB.id, ...inMin(180) })).data.code, 'BOOKING_OVERLAP');
+    assert.equal((await api('POST', '/bookings', { ...booking, stationId: stB.id, ...inMin(30), minutes: undefined })).data.field, 'minutes');
+    const vipSession = await ok('POST', '/sessions/start', { stationId: stB.id, bookingId: vip.id });
+    assert.equal(vipSession.mode, 'unlimited');
+    await ok('POST', `/sessions/${vipSession.id}/cancel`);
+    await pool.query(`UPDATE business_settings SET close_time = $1 WHERE club_id = 1`, [closeBefore]);
+
     // Выключить модуль, пока есть ожидаемые брони, нельзя
     await ok('POST', '/bookings', { ...booking, ...inMin(300) });
     assert.equal((await api('PUT', '/settings/modules', { modules: mods }, owner)).data.code, 'MODULE_BUSY');

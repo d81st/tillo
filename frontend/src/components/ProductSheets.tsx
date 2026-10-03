@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { formatDateTime, formatUZS, UNIT_LABELS, categoryLabel } from '../shared/format';
-import { Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, useAction, useFormError } from '../shared/ui';
+import { Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Switch, useAction, useFormError } from '../shared/ui';
 import type { Product } from '../shared/types';
 import { intRange, money, required } from '../shared/validate';
 
@@ -102,7 +102,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
       <div className="form-row">
         {!product ? (
           <Field label="Остаток" error={form.of('stockQty')}>
-            <input type="number" inputMode="numeric" min={0} value={f.stockQty} placeholder="0" onChange={(e) => set({ stockQty: e.target.value })} disabled={!f.trackStock} />
+            <NumberStepper value={f.stockQty} onChange={(stockQty) => set({ stockQty })} min={0} max={100000} suffix={UNIT_LABELS[f.unit]} disabled={!f.trackStock} label="Остаток" />
           </Field>
         ) : (
           <Field label="Остаток" hint="Меняется приходом / инвентаризацией">
@@ -119,7 +119,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
         </Field>
       </div>
       <Field label="Порог «мало на складе»" error={form.of('lowStockThreshold')}>
-        <input type="number" inputMode="numeric" min={0} value={f.lowStockThreshold} onChange={(e) => set({ lowStockThreshold: e.target.value })} disabled={!f.trackStock} />
+        <NumberStepper value={f.lowStockThreshold} onChange={(lowStockThreshold) => set({ lowStockThreshold })} min={0} max={100000} suffix={UNIT_LABELS[f.unit]} disabled={!f.trackStock} label="Порог «мало на складе»" />
       </Field>
       <Field label="Штрихкод / быстрый код">
         <input type="text" value={f.barcode} maxLength={40} placeholder="Необязательно" onChange={(e) => set({ barcode: e.target.value })} />
@@ -194,7 +194,7 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
       </div>
       <Segmented block value={kind} onChange={setKind} options={[{ value: 'in', label: 'Приход' }, { value: 'writeoff', label: 'Списание' }, { value: 'inventory', label: 'Инвентаризация' }]} />
       <Field label={kind === 'inventory' ? 'Фактический остаток *' : 'Количество *'} error={form.of('qty')} hint={qty !== '' ? `Станет: ${after} ${UNIT_LABELS[product.unit]}` : undefined}>
-        <input type="number" inputMode="numeric" min={0} value={qty} onChange={(e) => setQty(e.target.value)} />
+        <NumberStepper value={qty} onChange={setQty} min={kind === 'inventory' ? 0 : 1} max={100000} suffix={UNIT_LABELS[product.unit]} label="Количество" />
       </Field>
       {kind === 'in' && (
         <Field label="Закупочная цена за единицу" hint="Обновит себестоимость товара">

@@ -6,7 +6,7 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
 import { intRange, money } from '../shared/validate';
 import type { Booking, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -53,12 +53,14 @@ export default function StartSessionSheet({
   const minutesToBooking = nextBooking ? Math.floor((new Date(nextBooking.startsAt).getTime() - Date.now()) / 60000) : null;
   const bookedNow = minutesToBooking !== null && minutesToBooking <= 0;
   const bookingSoon = minutesToBooking !== null && minutesToBooking > 0 && minutesToBooking <= BOOKING_HOLD_MIN;
+  /** Сколько можно поставить «по времени»: перед бронью — не дольше, чем до её начала */
+  const timeMax = bookingSoon ? Math.max(5, minutesToBooking!) : 1440;
+  const timeChips = TIME_CHIPS.filter((m) => m <= timeMax);
 
-  const [mode, setMode] = useState<SessionMode>(booking || bookingSoon ? 'time' : 'unlimited');
+  const [mode, setMode] = useState<SessionMode>(booking ? (booking.unlimited ? 'unlimited' : 'time') : bookingSoon ? 'time' : 'unlimited');
   const [minutes, setMinutes] = useState<number | null>(
     booking ? booking.minutes : bookingSoon && minutesToBooking !== null ? Math.min(60, minutesToBooking) : 60,
   );
-  const [customMinutes, setCustomMinutes] = useState(!!booking && !TIME_CHIPS.includes(booking.minutes));
   const [amount, setAmount] = useState<number | null>(15000);
   const [packageId, setPackageId] = useState<number | null>(null);
   const [players, setPlayers] = useState(2);
@@ -70,9 +72,8 @@ export default function StartSessionSheet({
   const takeBooking = (b: Booking) => {
     setByBooking(b);
     setCustomer({ customerId: b.customerId, customerName: b.customerName, phone: b.customerPhone });
-    setMode('time');
+    setMode(b.unlimited ? 'unlimited' : 'time');
     setMinutes(b.minutes);
-    setCustomMinutes(!TIME_CHIPS.includes(b.minutes));
   };
   const [note, setNote] = useState('');
   const [prepay, setPrepay] = useState(false);
@@ -196,7 +197,7 @@ export default function StartSessionSheet({
         <div className="notice notice-info">
           <Icon name="calendar" size={20} />
           <span className="grow">
-            Бронь: <b>{byBooking.customerName}</b>, {formatTime(byBooking.startsAt)}–{formatTime(byBooking.endsAt)}
+            Бронь: <b>{byBooking.customerName}</b>, {byBooking.unlimited ? `с ${formatTime(byBooking.startsAt)}, без лимита — оплата по факту` : `${formatTime(byBooking.startsAt)}–${formatTime(byBooking.endsAt)}`}
           </span>
         </div>
       )}
@@ -275,22 +276,19 @@ export default function StartSessionSheet({
 
       {mode === 'time' && (
         <>
-          <Chips
-            options={[...TIME_CHIPS.map((m) => ({ value: m, label: formatDuration(m) })), { value: -1, label: 'Своё' }]}
-            value={customMinutes ? -1 : minutes}
-            onChange={(v) => {
-              if (v === -1) setCustomMinutes(true);
-              else {
-                setCustomMinutes(false);
-                setMinutes(v);
-              }
-            }}
-          />
-          {customMinutes && (
-            <Field label="Минут" error={form.of('minutes')}>
-              <input type="number" inputMode="numeric" min={5} max={1440} value={minutes ?? ''} onChange={(e) => setMinutes(e.target.value ? Number(e.target.value) : null)} />
-            </Field>
+          {timeChips.length > 0 && (
+            <Chips options={timeChips.map((m) => ({ value: m, label: formatDuration(m) }))} value={timeChips.includes(minutes ?? 0) ? minutes : null} onChange={setMinutes} />
           )}
+          {/* Точное время — кнопками, шаг 15 минут; перед бронью — не дольше, чем до её начала */}
+          <Field label="Время" error={form.of('minutes')}>
+            <DurationStepper
+              value={minutes}
+              onChange={setMinutes}
+              min={Math.min(15, timeMax)}
+              max={timeMax}
+              step={15}
+            />
+          </Field>
         </>
       )}
 

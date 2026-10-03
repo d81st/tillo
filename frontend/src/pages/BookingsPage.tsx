@@ -10,6 +10,11 @@ import type { Booking, BookingDay, BookingStatus, Station } from '../shared/type
 import BookingSheet from '../components/BookingSheet';
 import StartSessionSheet from '../components/StartSessionSheet';
 
+/** «19:00–21:00» или «с 19:00 · без лимита» для VIP-брони */
+export function bookingRange(b: Pick<Booking, 'startsAt' | 'endsAt' | 'unlimited'>): string {
+  return b.unlimited ? `${formatTime(b.startsAt)} · без лимита` : `${formatTime(b.startsAt)}–${formatTime(b.endsAt)}`;
+}
+
 export function BookingBadge({ b }: { b: Pick<Booking, 'status' | 'waiting' | 'late'> }) {
   if (b.status === 'arrived') return <Badge tone="success" icon="check">пришёл</Badge>;
   if (b.status === 'cancelled') return <Badge>отменена</Badge>;
@@ -97,13 +102,11 @@ function BookingDetail({
     <Sheet title={`Бронь — ${b.stationName}`} onClose={onClose} locked={pending}>
       <div className="card card-tight stack">
         <div className="row-between">
-          <b style={{ fontSize: 18 }}>
-            {formatTime(b.startsAt)}–{formatTime(b.endsAt)}
-          </b>
+          <b style={{ fontSize: 18 }}>{bookingRange(b)}</b>
           <BookingBadge b={b} />
         </div>
         <div className="muted">
-          {formatDate(b.startsAt)} · {formatDuration(b.minutes)}
+          {formatDate(b.startsAt)} · {b.unlimited ? `VIP: стол держится до ${formatTime(b.endsAt)}, оплата по факту` : formatDuration(b.minutes)}
           {b.stationZone ? ` · ${b.stationZone}` : ''}
         </div>
       </div>
@@ -159,7 +162,7 @@ function BookingDetail({
               onClick={async () => {
                 const c = await confirm({
                   title: 'Отменить бронь?',
-                  message: `${b.customerName}, ${formatTime(b.startsAt)}. Отмена останется в истории клиента.`,
+                  message: `${b.customerName}, ${bookingRange(b)}. Отмена останется в истории клиента.`,
                   confirmText: 'Отменить бронь',
                   danger: true,
                   reason: { label: 'Причина *', required: true, placeholder: 'Клиент перенёс / передумал' },
@@ -286,9 +289,7 @@ export default function BookingsPage() {
                   <div className="lines">
                     {rows.map((b) => (
                       <button type="button" className="booking-row" key={b.id} onClick={() => setDetail(b)}>
-                        <span className="booking-time num">
-                          {formatTime(b.startsAt)}–{formatTime(b.endsAt)}
-                        </span>
+                        <span className="booking-time num">{bookingRange(b)}</span>
                         <span className="booking-who">
                           {b.customerName}
                           {b.note && <small>{b.note}</small>}

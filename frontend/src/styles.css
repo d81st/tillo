@@ -788,3 +788,23 @@ button.item { text-align: left; width: 100%; }
 .booking-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--card); }
 .booking-chip.is-soon { color: var(--debt); }
 .booking-chip.is-now { color: var(--out); }
+
+/* ==================== Степперы «−  значение  +» ==================== */
+.stepper { display: flex; align-items: stretch; gap: 8px; width: 100%; }
+.stepper-btn { width: var(--tap); min-height: var(--tap); flex-shrink: 0; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text); display: grid; place-items: center; }
+.stepper-btn:active:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.stepper-btn:disabled { opacity: 0.35; }
+.stepper-value { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; container-type: inline-size; }
+.stepper-value input { width: 100%; min-width: 0; text-align: center; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
+.stepper-value input:has(+ .stepper-suffix) { padding-left: 44px; padding-right: 44px; }
+/* Узкое поле (две колонки на телефоне): подпись «мин»/«%» есть в названии поля — прячем, число по центру */
+@container (max-width: 120px) {
+  .stepper-value input:has(+ .stepper-suffix) { padding-left: 6px; padding-right: 6px; }
+  .stepper-suffix { display: none; }
+}
+.form-row .stepper { gap: 6px; }
+.form-row .stepper-btn { width: 40px; }
+.stepper-suffix { position: absolute; right: 12px; color: var(--muted); font-size: 14px; pointer-events: none; }
+.stepper-duration { justify-content: center; min-height: var(--tap); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
+.stepper.is-disabled { opacity: 0.55; }
+.field-error .stepper-duration { border-color: var(--out); }

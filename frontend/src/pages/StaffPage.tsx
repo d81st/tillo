@@ -5,7 +5,7 @@ import { usePolling } from '../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useConfirm, useFormError } from '../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
 
@@ -158,7 +158,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
               ))}
               {g.title === 'Деньги' && perms.includes('discount.apply') && (
                 <Field label="Лимит скидки, %" hint="Например, «может давать скидку до 10%»" error={form.of('discountLimitPct')}>
-                  <input type="number" inputMode="numeric" min={0} max={100} value={discountLimit} onChange={(e) => setDiscountLimit(e.target.value)} />
+                  <NumberStepper value={discountLimit} onChange={setDiscountLimit} min={0} max={100} step={5} suffix="%" label="Лимит скидки" />
                 </Field>
               )}
               {g.title === 'Деньги' && perms.includes('debts.manage') && (

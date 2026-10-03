@@ -5,7 +5,7 @@ import { useDebounced, usePolling } from '../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, maskPhone, methodLabel, TRUST_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useFormError } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useFormError } from '../shared/ui';
 import type { Booking, CreditHistory, Customer, CustomerRef, TrustStatus } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from '../components/CustomerPicker';
 import { CreditSummary, TrustBadge } from '../components/Credit';
@@ -136,7 +136,7 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
         </div>
       )}
       {withSessions && <Field label="Скидка по умолчанию, %" hint={can('discount.apply') ? 'Подставится при оплате сессии этого клиента' : 'Назначает сотрудник с правом скидок'} error={form.of('defaultDiscountPct')}>
-        <input type="number" inputMode="numeric" min={0} max={100} value={discount} disabled={!can('discount.apply')} onChange={(e) => setDiscount(e.target.value)} />
+        <NumberStepper value={discount} onChange={setDiscount} min={0} max={100} step={5} suffix="%" disabled={!can('discount.apply')} label="Скидка по умолчанию" />
       </Field>}
       <Field label="Заметка">
         <input type="text" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
