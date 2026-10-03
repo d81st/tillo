@@ -64,6 +64,8 @@ BEGIN
     END IF;
     -- Брони не удаляются: отменённые и неявки остаются в истории клиента
     GRANT SELECT, INSERT, UPDATE ON bookings TO gameclub_app;
+    -- Права по умолчанию (как на Supabase) могли выдать удаление — забираем явно
+    REVOKE DELETE, TRUNCATE ON bookings FROM gameclub_app;
     GRANT USAGE, SELECT ON SEQUENCE bookings_id_seq TO gameclub_app;
   END IF;
 END $$;
