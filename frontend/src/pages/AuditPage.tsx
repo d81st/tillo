@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../shared/api';
+import { useAuth } from '../shared/auth';
 import { useDebounced, usePolling } from '../shared/hooks';
 import { formatDateTime } from '../shared/format';
 import { Icon } from '../shared/icons';
@@ -39,6 +40,11 @@ const ACTIONS: Record<string, string> = {
   'station.deactivate': 'Отключение точки',
   'station.delete': 'Удаление точки',
   'staff.delete': 'Удаление сотрудника',
+  'booking.create': 'Новая бронь',
+  'booking.update': 'Бронь изменена',
+  'booking.cancel': 'Бронь отменена',
+  'booking.arrive': 'Клиент пришёл по брони',
+  'booking.no_show': 'Клиент не пришёл по брони',
   'data.reset': 'Очистка тестовых данных',
   'product.price_change': 'Изменение цены товара',
   'stock.writeoff': 'Списание товара',
@@ -64,6 +70,7 @@ const ACTIONS: Record<string, string> = {
 const PAGE = 50;
 
 export default function AuditPage() {
+  const { hasModule } = useAuth();
   const [entity, setEntity] = useState('');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -86,6 +93,7 @@ export default function AuditPage() {
             { value: 'customer', label: 'Долги' },
             { value: 'expense', label: 'Расходы' },
             { value: 'station', label: 'Точки' },
+            ...(hasModule('bookings') ? [{ value: 'booking', label: 'Брони' }] : []),
             { value: 'product', label: 'Товары' },
           ]}
           value={entity}

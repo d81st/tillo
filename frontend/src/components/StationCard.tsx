@@ -1,13 +1,26 @@
 import { useEffect } from 'react';
 import { useAuth } from '../shared/auth';
 import { liveSession } from '../shared/billing';
-import { formatClock, formatDuration, formatUZS } from '../shared/format';
+import { formatClock, formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon, stationIcon } from '../shared/icons';
-import { signalTimeUp } from '../shared/summary';
+import { signalTimeUp, useSummary } from '../shared/summary';
 import { Badge, Button, useToast } from '../shared/ui';
-import type { Station } from '../shared/types';
+import type { Booking, Station } from '../shared/types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Ближайшая бронь точки: время, клиент; красным — если клиент уже должен быть, жёлтым — скоро */
+function BookingChip({ b, now, busy }: { b: Booking; now: number; busy: boolean }) {
+  const left = Math.floor((new Date(b.startsAt).getTime() - now) / 60000);
+  const cls = b.waiting || (busy && left <= 30) ? 'is-now' : left <= 60 ? 'is-soon' : '';
+  return (
+    <div className={`booking-chip ${cls}`}>
+      <Icon name="calendar" size={16} />
+      Бронь {formatTime(b.startsAt)} · {b.customerName}
+      {b.late ? ' — опаздывает' : b.waiting ? ' — ждём' : busy && left <= 30 ? ' — стол ещё занят' : ''}
+    </div>
+  );
+}
 
 interface Props {
   station: Station;
@@ -26,6 +39,10 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
   const toast = useToast();
   const a = station.activeSession;
   const live = a ? liveSession(a, now) : null;
+  const { summary } = useSummary();
+  const nextBooking = (summary?.bookings?.upcoming ?? [])
+    .filter((b) => b.stationId === station.id)
+    .sort((x, y) => x.startsAt.localeCompare(y.startsAt))[0];
 
   useEffect(() => {
     if (a && live?.timeUp) signalTimeUp(a.id, station.name, toast.error);
@@ -48,6 +65,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           </div>
           <Badge tone="neutral">Свободен</Badge>
         </div>
+        {nextBooking && <BookingChip b={nextBooking} now={now} busy={false} />}
         <div className="st-free-note">{idleMin !== null && idleMin >= 1 ? `Свободен ${formatDuration(idleMin)}` : 'Свободен'}</div>
         {can('session.start') && (
           <Button tone="success" icon="play" block onClick={() => onStart(station)}>
@@ -75,6 +93,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
             {a.playersCount ? ` · ${a.playersCount} чел` : ''}
             {a.customerName ? ` · ${a.customerName}` : ''}
           </div>
+          {nextBooking && <BookingChip b={nextBooking} now={now} busy />}
         </div>
         {live.paused ? (
           <Badge tone="neutral" icon="pause">На паузе</Badge>

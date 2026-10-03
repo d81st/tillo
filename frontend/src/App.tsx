@@ -12,6 +12,7 @@ import BarPage from './pages/BarPage';
 import ShiftPage from './pages/ShiftPage';
 import ReportsPage from './pages/ReportsPage';
 import HistoryPage from './pages/HistoryPage';
+import BookingsPage from './pages/BookingsPage';
 import DebtorsPage from './pages/DebtorsPage';
 import ExpensesPage from './pages/ExpensesPage';
 import CustomersPage from './pages/CustomersPage';
@@ -81,6 +82,7 @@ export default function App() {
             <Route path="/shift" element={<ModuleGuard module="shifts"><ShiftPage /></ModuleGuard>} />
             <Route path="/reports" element={<Guard perms={['reports.view']}><ReportsPage /></Guard>} />
             <Route path="/history" element={<ModuleGuard module="stations"><HistoryPage /></ModuleGuard>} />
+            <Route path="/bookings" element={<ModuleGuard module="bookings"><BookingsPage /></ModuleGuard>} />
             <Route path="/debtors" element={<Guard perms={['debts.manage', 'reports.view']}><DebtorsPage /></Guard>} />
             <Route path="/expenses" element={<ModuleGuard module="expenses"><Guard perms={['expenses.manage', 'reports.view']}><ExpensesPage /></Guard></ModuleGuard>} />
             <Route path="/customers" element={<CustomersPage />} />

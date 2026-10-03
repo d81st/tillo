@@ -1,0 +1,356 @@
+import { useState } from 'react';
+import { api } from '../shared/api';
+import { useAuth } from '../shared/auth';
+import { usePolling } from '../shared/hooks';
+import { addDays, formatDate, formatDateTime, formatDuration, formatPhone, formatTime, todayISO } from '../shared/format';
+import { Icon } from '../shared/icons';
+import { usePageRefresh, useSummary } from '../shared/summary';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, Sheet, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
+import type { Booking, BookingDay, BookingStatus, Station } from '../shared/types';
+import BookingSheet from '../components/BookingSheet';
+import StartSessionSheet from '../components/StartSessionSheet';
+
+export function BookingBadge({ b }: { b: Pick<Booking, 'status' | 'waiting' | 'late'> }) {
+  if (b.status === 'arrived') return <Badge tone="success" icon="check">пришёл</Badge>;
+  if (b.status === 'cancelled') return <Badge>отменена</Badge>;
+  if (b.status === 'no_show') return <Badge tone="danger">не пришёл</Badge>;
+  if (b.late) return <Badge tone="danger" icon="clock">опаздывает</Badge>;
+  if (b.waiting) return <Badge tone="warning" icon="clock">ждём</Badge>;
+  return <Badge tone="info" icon="calendar">ждёт</Badge>;
+}
+
+const STATUS_CLASS: Record<BookingStatus, string> = { booked: 'is-booked', arrived: 'is-arrived', cancelled: 'is-cancelled', no_show: 'is-noshow' };
+
+/** Минуты от полуночи для «ЧЧ:ММ» */
+function hm(t: string): number {
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+}
+
+/**
+ * Полоса дня точки: часы работы клуба слева направо, брони — блоками.
+ * Видно свободные окна, чтобы сразу предложить клиенту время. Только для глаз — нажимают строки броней ниже.
+ */
+function DayBar({ day, rows }: { day: BookingDay; rows: Booking[] }) {
+  // Шкала общая для всех точек дня: по всем броням дня, а не только этой точки
+  const midnight = new Date(`${day.date}T00:00:00`).getTime();
+  let open = hm(day.openTime);
+  let close = hm(day.closeTime);
+  if (close <= open) close += 24 * 60; // через полночь
+  // Брони вне часов работы тоже видны: полоса расширяется до них (по целым часам)
+  for (const b of day.rows) {
+    if (b.status === 'cancelled') continue;
+    open = Math.min(open, Math.floor((new Date(b.startsAt).getTime() - midnight) / 3_600_000) * 60);
+    close = Math.max(close, Math.ceil((new Date(b.endsAt).getTime() - midnight) / 3_600_000) * 60);
+  }
+  open = Math.max(0, open);
+  const dayStart = midnight + open * 60_000;
+  const len = (close - open) * 60_000;
+  const pos = (t: number) => Math.min(100, Math.max(0, ((t - dayStart) / len) * 100));
+  const ticks: number[] = [];
+  for (let m = Math.ceil(open / 120) * 120; m <= close; m += 120) ticks.push(m);
+  const now = Date.now();
+  return (
+    <div className="daybar" aria-hidden="true">
+      {ticks.map((m) => (
+        <span key={m} className="daybar-tick" style={{ left: `${((m - open) / (close - open)) * 100}%` }}>
+          {String(Math.floor(m / 60) % 24).padStart(2, '0')}
+        </span>
+      ))}
+      {now > dayStart && now < dayStart + len && <span className="daybar-now" style={{ left: `${pos(now)}%` }} />}
+      {rows
+        .filter((b) => b.status !== 'cancelled')
+        .map((b) => {
+          const l = pos(new Date(b.startsAt).getTime());
+          const r = pos(new Date(b.endsAt).getTime());
+          return (
+            <span
+              key={b.id}
+              className={`daybar-block ${STATUS_CLASS[b.status]} ${b.late ? 'is-late' : ''}`}
+              style={{ left: `${l}%`, width: `${Math.max(2, r - l)}%` }}
+              title={`${formatTime(b.startsAt)}–${formatTime(b.endsAt)} ${b.customerName}`}
+            />
+          );
+        })}
+    </div>
+  );
+}
+
+function BookingDetail({
+  b,
+  onClose,
+  onEdit,
+  onArrive,
+  onChanged,
+}: {
+  b: Booking;
+  onClose: () => void;
+  onEdit: () => void;
+  onArrive: () => void;
+  onChanged: () => void;
+}) {
+  const { can } = useAuth();
+  const confirm = useConfirm();
+  const { run, pending } = useAction();
+  const manage = can('bookings.manage') && b.status === 'booked';
+  return (
+    <Sheet title={`Бронь — ${b.stationName}`} onClose={onClose} locked={pending}>
+      <div className="card card-tight stack">
+        <div className="row-between">
+          <b style={{ fontSize: 18 }}>
+            {formatTime(b.startsAt)}–{formatTime(b.endsAt)}
+          </b>
+          <BookingBadge b={b} />
+        </div>
+        <div className="muted">
+          {formatDate(b.startsAt)} · {formatDuration(b.minutes)}
+          {b.stationZone ? ` · ${b.stationZone}` : ''}
+        </div>
+      </div>
+      <dl className="kv">
+        <dt>Клиент</dt>
+        <dd>{b.customerName}</dd>
+        {b.customerPhone && (
+          <>
+            <dt>Телефон</dt>
+            <dd>
+              <a href={`tel:${b.customerPhone}`}>{formatPhone(b.customerPhone)}</a>
+            </dd>
+          </>
+        )}
+        {b.note && (
+          <>
+            <dt>Комментарий</dt>
+            <dd>{b.note}</dd>
+          </>
+        )}
+        <dt>Записал</dt>
+        <dd>
+          {b.createdBy ?? '—'} · {formatDateTime(b.createdAt)}
+        </dd>
+        {b.status !== 'booked' && (
+          <>
+            <dt>{b.status === 'arrived' ? 'Посадил' : b.status === 'cancelled' ? 'Отменил' : 'Отметил'}</dt>
+            <dd>
+              {b.closedBy ?? 'автоматически'}
+              {b.closedAt ? ` · ${formatDateTime(b.closedAt)}` : ''}
+            </dd>
+          </>
+        )}
+        {b.cancelReason && (
+          <>
+            <dt>Причина</dt>
+            <dd>{b.cancelReason}</dd>
+          </>
+        )}
+      </dl>
+      {manage && (
+        <div className="stack">
+          <Button tone="success" icon="play" block onClick={onArrive}>
+            Клиент пришёл
+          </Button>
+          <div className="grid-2">
+            <Button tone="secondary" icon="edit" onClick={onEdit}>
+              Изменить
+            </Button>
+            <Button
+              tone="ghost"
+              icon="close"
+              onClick={async () => {
+                const c = await confirm({
+                  title: 'Отменить бронь?',
+                  message: `${b.customerName}, ${formatTime(b.startsAt)}. Отмена останется в истории клиента.`,
+                  confirmText: 'Отменить бронь',
+                  danger: true,
+                  reason: { label: 'Причина *', required: true, placeholder: 'Клиент перенёс / передумал' },
+                });
+                if (!c.ok) return;
+                const r = await run(() => api(`/api/bookings/${b.id}/cancel`, { method: 'POST', body: { reason: c.reason } }), { success: 'Бронь отменена' });
+                if (r) onChanged();
+              }}
+            >
+              Отменить
+            </Button>
+          </div>
+          {b.waiting && (
+            <Button
+              tone="danger"
+              block
+              onClick={async () => {
+                const c = await confirm({
+                  title: 'Клиент не пришёл?',
+                  message: 'Стол освободится, неявка запишется в историю клиента.',
+                  confirmText: 'Не пришёл',
+                  danger: true,
+                });
+                if (!c.ok) return;
+                const r = await run(() => api(`/api/bookings/${b.id}/no-show`, { method: 'POST' }), { success: 'Отмечено: не пришёл' });
+                if (r) onChanged();
+              }}
+            >
+              Не пришёл
+            </Button>
+          )}
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+export default function BookingsPage() {
+  const { can } = useAuth();
+  const { refresh: refreshSummary } = useSummary();
+  const [date, setDate] = useState(todayISO());
+  const data = usePolling(() => api<BookingDay>(`/api/bookings?date=${date}`), 30000, [date]);
+  usePageRefresh(data.refresh);
+  const [edit, setEdit] = useState<{ booking?: Booking; stationId?: number } | null>(null);
+  const [detail, setDetail] = useState<Booking | null>(null);
+  const [arrive, setArrive] = useState<{ booking: Booking; station: Station } | null>(null);
+  const { run } = useAction();
+  const manage = can('bookings.manage');
+  const d = data.data;
+
+  const reload = () => {
+    data.refresh();
+    refreshSummary();
+  };
+  const startByBooking = async (b: Booking) => {
+    const stations = await run(() => api<Station[]>('/api/stations'));
+    const st = stations?.find((s) => s.id === b.stationId);
+    if (st) {
+      setDetail(null);
+      setArrive({ booking: b, station: st });
+    }
+  };
+
+  const rowsOf = (stationId: number) => (d?.rows ?? []).filter((b) => b.stationId === stationId);
+  const active = (d?.rows ?? []).filter((b) => b.status === 'booked');
+
+  return (
+    <div>
+      <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
+        {manage && (
+          <Button tone="primary" size="sm" icon="plus" onClick={() => setEdit({})} disabled={!d}>
+            Бронь
+          </Button>
+        )}
+      </Toolbar>
+
+      <div className="stack">
+        <Chips
+          options={[
+            { value: todayISO(), label: 'Сегодня' },
+            { value: addDays(todayISO(), 1), label: 'Завтра' },
+            { value: addDays(todayISO(), 2), label: 'Послезавтра' },
+          ]}
+          value={date}
+          onChange={setDate}
+        />
+        <Field label="Дата">
+          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+        </Field>
+        {d && (
+          <div className="muted" style={{ fontSize: 13 }}>
+            {formatDate(`${d.date}T12:00:00`)} · ожидается броней: {active.length}. «Опаздывает» — через {d.graceMin} мин, «не пришёл» — через {d.noShowMin} мин от начала.
+          </div>
+        )}
+      </div>
+
+      {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
+      {!d && !data.error && <div className="mt"><Skeleton lines={5} /></div>}
+      {d && d.stations.length === 0 && <EmptyState icon="grid" title="Точек нет" text="Добавьте точки в Настройках — потом их можно бронировать." />}
+
+      {d && (
+        <div className="list mt">
+          {d.stations.map((s) => {
+            const rows = rowsOf(s.id);
+            return (
+              <div className="card stack" key={s.id}>
+                <div className="row-between">
+                  <div>
+                    <div className="item-title">{s.name}</div>
+                    {s.zone && <div className="item-sub">{s.zone}</div>}
+                  </div>
+                  {manage && (
+                    <Button tone="ghost" size="sm" icon="plus" onClick={() => setEdit({ stationId: s.id })}>
+                      Бронь
+                    </Button>
+                  )}
+                </div>
+                <DayBar day={d} rows={rows} />
+                {rows.length === 0 ? (
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    Свободна весь день
+                  </div>
+                ) : (
+                  <div className="lines">
+                    {rows.map((b) => (
+                      <button type="button" className="booking-row" key={b.id} onClick={() => setDetail(b)}>
+                        <span className="booking-time num">
+                          {formatTime(b.startsAt)}–{formatTime(b.endsAt)}
+                        </span>
+                        <span className="booking-who">
+                          {b.customerName}
+                          {b.note && <small>{b.note}</small>}
+                        </span>
+                        <BookingBadge b={b} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {detail && (
+        <BookingDetail
+          b={detail}
+          onClose={() => setDetail(null)}
+          onEdit={() => {
+            setEdit({ booking: detail });
+            setDetail(null);
+          }}
+          onArrive={() => startByBooking(detail)}
+          onChanged={() => {
+            setDetail(null);
+            reload();
+          }}
+        />
+      )}
+      {edit && d && (
+        <BookingSheet
+          booking={edit.booking}
+          stations={d.stations}
+          daysAhead={d.daysAhead}
+          defaultStationId={edit.stationId}
+          defaultDate={date}
+          onClose={() => setEdit(null)}
+          onDone={(b) => {
+            setEdit(null);
+            setDate(b.startsAt ? new Date(b.startsAt).toLocaleDateString('en-CA') : date);
+            reload();
+          }}
+        />
+      )}
+      {arrive && (
+        <StartSessionSheet
+          station={arrive.station}
+          booking={arrive.booking}
+          onClose={() => setArrive(null)}
+          onDone={() => {
+            setArrive(null);
+            reload();
+          }}
+        />
+      )}
+      {!manage && d && (
+        <div className="notice notice-info mt">
+          <Icon name="eye" size={20} />
+          <span>Брони записывают кассир и администратор — здесь видно, кто и когда записал.</span>
+        </div>
+      )}
+    </div>
+  );
+}

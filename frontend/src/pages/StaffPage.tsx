@@ -26,6 +26,7 @@ const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: str
       { perm: 'shift.open', label: 'Открытие смены', desc: 'Начинать смену с наличными на начало', modules: ['shifts'] },
       { perm: 'shift.close', label: 'Сдача смены', desc: 'Закрывать смену со сверкой кассы, инкассация', modules: ['shifts'] },
       { perm: 'shift.confirm', label: 'Подтверждение смен', desc: 'Проверять и исправлять сданные смены', modules: ['shifts'] },
+      { perm: 'bookings.manage', label: 'Брони', desc: 'Записывать, переносить и отменять брони, отмечать «пришёл» и «не пришёл»', modules: ['bookings'] },
     ],
   },
   {

@@ -769,3 +769,22 @@ button.item { text-align: left; width: 100%; }
   .card, .kpi { break-inside: avoid; border-color: #ccc; }
   .money-in, .money-out, .money-debt, .money-card, .kpi-value { color: #000 !important; }
 }
+
+/* ==================== Брони ==================== */
+/* Полоса дня точки: часы работы клуба, брони блоками, «сейчас» — вертикальная черта */
+.daybar { position: relative; height: 30px; margin-top: 14px; border-radius: 8px; background: var(--surface-2); }
+.daybar-tick { position: absolute; top: -14px; transform: translateX(-50%); font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.daybar-now { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--out); border-radius: 2px; }
+.daybar-block { position: absolute; top: 4px; bottom: 4px; border-radius: 6px; padding: 0; min-width: 6px; }
+.daybar-block.is-booked { background: var(--accent); }
+.daybar-block.is-booked.is-late { background: var(--out); }
+.daybar-block.is-arrived { background: var(--in); }
+.daybar-block.is-noshow { background: repeating-linear-gradient(45deg, var(--out-soft), var(--out-soft) 4px, transparent 4px, transparent 8px); border: 1px solid var(--out); }
+.booking-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--border); text-align: left; width: 100%; color: var(--text); }
+.booking-row:last-child { border-bottom: none; }
+.booking-time { font-weight: 700; white-space: nowrap; }
+.booking-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.booking-who small { display: block; color: var(--muted); font-size: 12px; }
+.booking-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--card); }
+.booking-chip.is-soon { color: var(--debt); }
+.booking-chip.is-now { color: var(--out); }

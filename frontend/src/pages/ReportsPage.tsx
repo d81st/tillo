@@ -314,6 +314,18 @@ export default function ReportsPage() {
             </div>
           </div>}
 
+          {r.bookings && (
+            <div className="card">
+              <div className="card-title"><Icon name="calendar" size={20} /> Брони <Badge tone="info">{r.bookings.total}</Badge></div>
+              <div className="lines">
+                <div className="line"><span className="line-label">Пришли</span><span className="line-value money-in">{r.bookings.arrived}</span></div>
+                <div className="line"><span className="line-label">Не пришли</span><span className="line-value money-out">{r.bookings.noShow}</span></div>
+                <div className="line"><span className="line-label">Отменены</span><span className="line-value">{r.bookings.cancelled}</span></div>
+                {r.bookings.booked > 0 && <div className="line"><span className="line-label">Ещё ждут</span><span className="line-value">{r.bookings.booked}</span></div>}
+              </div>
+            </div>
+          )}
+
           <div className="card card-accent-debt">
             <div className="card-title"><Icon name="debt" size={20} /> Долги и погашения <Badge tone="warning">долги</Badge></div>
             <div className="lines">

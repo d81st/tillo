@@ -13,6 +13,7 @@ export const PERMISSIONS = [
   'expenses.manage',
   'debts.manage',
   'debts.approve',
+  'bookings.manage',
   'discount.apply',
   'staff.manage',
   'settings.manage',
@@ -23,7 +24,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator';
 
 /** Работа кассира, которую владелец не делает (принцип «четырёх глаз»: делает один, проверяет другой) */
-export const OWNER_EXCLUDED: readonly Permission[] = ['session.start', 'shift.open', 'shift.close', 'bar.sell', 'debts.manage'];
+export const OWNER_EXCLUDED: readonly Permission[] = ['session.start', 'shift.open', 'shift.close', 'bar.sell', 'debts.manage', 'bookings.manage'];
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными
@@ -34,7 +35,7 @@ export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS.filter((p) => !OWNER_EXCLUDED.includes(p)),
   // Утверждать погашения по умолчанию может только владелец (администратору можно выдать отдельно)
   admin: PERMISSIONS.filter((p) => p !== 'debts.approve'),
-  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close'],
+  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage'],
 };
 
 export function isPermission(p: string): p is Permission {

@@ -13,6 +13,7 @@ import { methodLabel, settle, settlementSchema } from '../../lib/settlement.js';
 import { normalizePhone } from '../../lib/phone.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import { config } from '../../config.js';
+import { assertNoBookingConflict } from '../../lib/bookings.js';
 import {
   calcAmount,
   calcBarTotal,
@@ -24,6 +25,7 @@ import {
 import {
   SESSION_COLS,
   activeSessionView,
+  liveNumbers,
   sessionBarSales,
   sessionBarTotal,
   sessionHistoryView,
@@ -59,6 +61,8 @@ const startSchema = limitSchema.extend({
   customerPhone: z.string().max(30).optional(),
   note: z.string().max(300).optional().default(''),
   prepay: settlementSchema.optional(),
+  /** Старт по брони: клиент пришёл — бронь становится этой сессией */
+  bookingId: z.number().int().positive().optional(),
 });
 
 async function loadStation(db: Db, stationId: number, lock = false) {
@@ -149,8 +153,24 @@ sessionsRouter.post(
       const rate = await resolveRate(client, station, b.rateKind, b.playersCount);
       const limit = await resolveLimit(client, b, rate.rate, station.zone);
 
+      // Старт по брони: та же точка, бронь ещё ждёт клиента
+      let booking: { id: number; customer_id: number } | null = null;
+      if (b.bookingId) {
+        const bk = await client.query<{ id: number; station_id: number; status: string; customer_id: number }>(
+          'SELECT id, station_id, status, customer_id FROM bookings WHERE id = $1 FOR UPDATE',
+          [b.bookingId],
+        );
+        const row = bk.rows[0];
+        if (!row) throw new HttpError(404, 'Бронь не найдена', 'NOT_FOUND', 'bookingId');
+        if (row.status !== 'booked') throw new HttpError(409, 'Бронь уже закрыта', 'BOOKING_CLOSED', 'bookingId');
+        if (row.station_id !== b.stationId) throw new HttpError(400, 'Бронь на другую точку', 'VALIDATION', 'bookingId');
+        booking = row;
+      }
+      // Чужая бронь на этой точке не должна сорваться (своя — та, по которой пришли)
+      await assertNoBookingConflict(client, b.stationId, limit.plannedMinutes, { exceptBookingId: booking?.id });
+
       // Клиент: из справочника, либо новый (если есть телефон), либо просто имя
-      let customerId: number | null = null;
+      let customerId: number | null = booking?.customer_id ?? null;
       let customerName = (b.customerName ?? '').trim();
       if (b.customerId) {
         customerId = await resolveCustomer(client, { customerId: b.customerId });
@@ -193,6 +213,13 @@ sessionsRouter.post(
           throw new HttpError(409, 'На этой точке уже идёт сессия', 'STATION_BUSY');
         }
         throw err;
+      }
+      if (booking) {
+        await client.query(
+          `UPDATE bookings SET status = 'arrived', session_id = $1, closed_at = now(), closed_by = $2, updated_at = now() WHERE id = $3`,
+          [sessionId, user.id, booking.id],
+        );
+        await audit(client, user.id, 'booking.arrive', 'booking', booking.id, null, { sessionId });
       }
 
       // Предоплата купленного лимита: наличные / карта / в долг
@@ -324,6 +351,9 @@ sessionsRouter.post(
       if (s.mode === 'unlimited' || s.planned_minutes === null || s.fixed_amount === null) {
         throw new HttpError(400, 'Сессия без лимита — продлевать не нужно');
       }
+      // Продление не должно залезть на чужую бронь этой точки
+      const left = liveNumbers(s, new Date()).remainingSeconds ?? 0;
+      await assertNoBookingConflict(client, s.station_id, Math.ceil(Math.max(0, left) / 60) + minutes);
       await client.query(
         `UPDATE sessions
          SET planned_minutes = planned_minutes + $1, fixed_amount = fixed_amount + $2
@@ -349,6 +379,9 @@ sessionsRouter.post(
       const target = await loadStation(client, stationId, true);
       const busy = await client.query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [stationId]);
       if (busy.rowCount) throw new HttpError(409, `«${target.name}» занята`, 'STATION_BUSY');
+      // На новой точке может быть бронь: сессия должна закончиться до неё
+      const rem = liveNumbers(s, new Date()).remainingSeconds;
+      await assertNoBookingConflict(client, stationId, s.mode === 'unlimited' || rem === null ? null : Math.ceil(Math.max(0, rem) / 60), { field: 'stationId' });
       try {
         await client.query('UPDATE sessions SET station_id = $1 WHERE id = $2', [stationId, id]);
       } catch (err) {

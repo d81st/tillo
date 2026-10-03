@@ -31,6 +31,7 @@ const TAB_FILLERS: NavItem[] = [
 ];
 
 const DRAWER: NavItem[] = [
+  { to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings' },
   { to: '/history', label: 'История', icon: 'history', module: 'stations' },
   { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'] },
   { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
@@ -47,6 +48,7 @@ export const SECTION_TITLES: Record<string, string> = {
   '/shift': 'Смена',
   '/reports': 'Отчёты',
   '/history': 'История',
+  '/bookings': 'Брони',
   '/debtors': 'Должники',
   '/expenses': 'Расходы',
   '/customers': 'Клиенты',

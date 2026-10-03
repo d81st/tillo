@@ -43,6 +43,10 @@ settingsRouter.put(
         creditLimitReliable: z.number().int().min(0).optional(),
         debtTermDays: z.number().int().min(1, 'Срок — от 1 дня').max(365, 'Срок — не больше 365 дней').optional(),
         debtReasons: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+        // Брони
+        bookingGraceMin: z.number().int().min(0, 'От 0 минут').max(120, 'Не больше 120 минут').optional(),
+        bookingNoShowMin: z.number().int().min(5, 'От 5 минут').max(240, 'Не больше 240 минут').optional(),
+        bookingDaysAhead: z.number().int().min(1, 'От 1 дня').max(365, 'Не больше 365 дней').optional(),
       }),
       req.body,
     );
@@ -53,6 +57,9 @@ settingsRouter.put(
     if (reliable < normal) {
       throw new HttpError(400, 'Лимит «Надёжного» не может быть меньше «Обычного»', 'VALIDATION', 'creditLimitReliable');
     }
+    if ((b.bookingNoShowMin ?? old.bookingNoShowMin) <= (b.bookingGraceMin ?? old.bookingGraceMin)) {
+      throw new HttpError(400, '«Не пришёл» — позже, чем «опаздывает»', 'VALIDATION', 'bookingNoShowMin');
+    }
     const phone = normalizePhone(b.phone);
     await query(
       `UPDATE business_settings SET name = $1, phone = $2, address = $3, open_time = $4, close_time = $5,
@@ -61,6 +68,9 @@ settingsRouter.put(
               credit_limit_reliable = COALESCE($8, credit_limit_reliable),
               debt_term_days = COALESCE($9, debt_term_days),
               debt_reasons = COALESCE($10, debt_reasons),
+              booking_grace_min = COALESCE($11, booking_grace_min),
+              booking_noshow_min = COALESCE($12, booking_noshow_min),
+              booking_days_ahead = COALESCE($13, booking_days_ahead),
               updated_at = now()
        WHERE club_id = app_club_id()`,
       [
@@ -74,6 +84,9 @@ settingsRouter.put(
         b.creditLimitReliable ?? null,
         b.debtTermDays ?? null,
         b.debtReasons ? [...new Set(b.debtReasons)] : null,
+        b.bookingGraceMin ?? null,
+        b.bookingNoShowMin ?? null,
+        b.bookingDaysAhead ?? null,
       ],
     );
     // Название клуба видно и в списке клубов у администратора системы
@@ -264,6 +277,16 @@ const modulesSchema = z.array(z.enum(MODULES)).max(MODULES.length);
 
 /** Выключить модуль можно, только если по нему ничего не «висит» */
 async function assertCanDisable(next: ModuleKey[]) {
+  // Бронируют точки — без «Точек» брони не бывает
+  if (next.includes('bookings') && !next.includes('stations')) {
+    throw new HttpError(400, '«Бронирование» работает только вместе с «Точками»', 'VALIDATION', 'modules');
+  }
+  if (!next.includes('bookings')) {
+    const b = await query(`SELECT COUNT(*)::int AS n FROM bookings WHERE status = 'booked'`);
+    if (b.rows[0].n > 0) {
+      throw new HttpError(409, `Есть ожидаемые брони: ${b.rows[0].n}. Отмените их — потом выключайте «Бронирование»`, 'MODULE_BUSY', 'modules');
+    }
+  }
   if (!next.includes('stations')) {
     const s = await query('SELECT 1 FROM sessions WHERE status = $1 LIMIT 1', ['active']);
     if (s.rowCount) throw new HttpError(409, 'Сначала закройте активные сессии — потом выключайте «Точки»', 'MODULE_BUSY', 'modules');

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
-import { formatUZS, plural } from '../shared/format';
+import { formatTime, formatUZS, plural } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Button, EmptyState, ErrorState, SkeletonGrid, Toolbar } from '../shared/ui';
@@ -11,6 +11,7 @@ import type { Station } from '../shared/types';
 import StationBoard from '../components/StationBoard';
 import QuickPos from '../components/QuickPos';
 import OpenShiftSheet from '../components/OpenShiftSheet';
+import { BookingBadge } from './BookingsPage';
 
 function Kpi({ label, value, sub, icon, tone, onClick }: { label: string; value: string | null; sub?: string; icon: IconName; tone?: string; onClick?: () => void }) {
   return (
@@ -61,7 +62,14 @@ export default function PultPage() {
       warnings.push({ tone: 'warning', icon: 'debt', text: `${sm.debts.customers} ${plural(sm.debts.customers, 'долг', 'долга', 'долгов')} на ${formatUZS(sm.debts.total)}`, to: '/debtors' });
     if (withBar && sm.lowStock > 0)
       warnings.push({ tone: 'warning', icon: 'box', text: `${sm.lowStock} ${plural(sm.lowStock, 'товар', 'товара', 'товаров')} на исходе`, to: '/bar' });
+    // Брони: опоздавшие и те, к которым стол ещё не освободился
+    for (const b of sm.bookings?.upcoming ?? []) {
+      if (b.late) warnings.push({ tone: 'danger', icon: 'calendar', text: `Опаздывает по брони: ${b.customerName}, ${b.stationName} с ${formatTime(b.startsAt)}`, to: '/bookings' });
+      else if (!b.waiting && new Date(b.startsAt).getTime() - Date.now() <= 30 * 60_000 && (st.data ?? []).some((s) => s.id === b.stationId && s.activeSession))
+        warnings.push({ tone: 'warning', icon: 'calendar', text: `Бронь в ${formatTime(b.startsAt)} на ${b.stationName} (${b.customerName}), а стол ещё занят`, to: '/stations' });
+    }
   }
+  const nextBookings = (sm?.bookings?.upcoming ?? []).slice(0, 4);
 
   return (
     <div>
@@ -125,6 +133,33 @@ export default function PultPage() {
             </button>
           ))}
         </div>
+      )}
+
+      {withStations && hasModule('bookings') && (
+        <>
+          <div className="section-title">
+            <Icon name="calendar" size={20} /> Брони
+            <Button tone="ghost" size="sm" onClick={() => navigate('/bookings')} style={{ marginLeft: 'auto' }}>
+              Все брони
+            </Button>
+          </div>
+          {nextBookings.length === 0 ? (
+            <div className="muted" style={{ fontSize: 13 }}>Ближайших броней нет</div>
+          ) : (
+            <div className="card card-tight lines">
+              {nextBookings.map((b) => (
+                <button type="button" className="booking-row" key={b.id} onClick={() => navigate('/bookings')}>
+                  <span className="booking-time num">{formatTime(b.startsAt)}</span>
+                  <span className="booking-who">
+                    {b.customerName}
+                    <small>{b.stationName}</small>
+                  </span>
+                  <BookingBadge b={b} />
+                </button>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       {withStations && (

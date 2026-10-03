@@ -302,7 +302,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const r = await api('PUT', `/users/${me.id}`, { fullName: 'Владелец', role: 'admin', permissions: [] }, owner);
     assert.equal(r.status, 400);
     const opUser = list.users.find((u: any) => u.username === 'op');
-    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close']);
+    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage']);
 
     // Администратор не выдаёт больше, чем есть у него, и не меняет администраторов (в том числе себя)
     const admUser = list.users.find((u: any) => u.username === 'adm');
@@ -629,5 +629,75 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(again.user.mustChangePassword, true);
     const log = await pool.query(`SELECT club_id FROM audit_log WHERE action = 'platform.owner_password_reset'`);
     assert.deepEqual(log.rows.map((r) => r.club_id), [created.id]);
+  });
+
+  test('брони: пересечения запрещены, стол держится под бронь, «пришёл» превращает бронь в сессию, неявки', async () => {
+    // Модуль включает владелец; бронируют кассир и администратор, владелец только смотрит
+    const mods = (await ok('GET', '/auth/me', undefined, owner)).modules as string[];
+    assert.equal((await api('GET', '/bookings', undefined, owner)).data.code, 'MODULE_OFF');
+    assert.equal((await api('PUT', '/settings/modules', { modules: ['bar', 'bookings'] }, owner)).data.field, 'modules');
+    await ok('PUT', '/settings/modules', { modules: [...mods, 'bookings'] }, owner);
+    const stA = await ok('POST', '/stations', { name: 'Бронь A', zone: 'B', hourlyRate: 60000, sortOrder: 50 }, owner);
+    const stB = await ok('POST', '/stations', { name: 'Бронь B', zone: 'B', hourlyRate: 60000, sortOrder: 51 }, owner);
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+
+    const inMin = (m: number) => ({ startsAt: new Date(Date.now() + m * 60_000).toISOString() });
+    const booking = { stationId: stA.id, customerName: 'Бронь Клиент', phone: '+998 90 777 88 99', ...inMin(60), minutes: 60 };
+    assert.equal((await api('POST', '/bookings', booking, owner)).status, 403);
+    const b1 = await ok('POST', '/bookings', booking);
+    assert.equal(b1.status, 'booked');
+    assert.equal(b1.minutes, 60);
+    // Пересечение и прошлое время
+    const clash = await api('POST', '/bookings', { ...booking, ...inMin(90) });
+    assert.equal(clash.data.code, 'BOOKING_OVERLAP');
+    assert.equal((await api('POST', '/bookings', { ...booking, ...inMin(-60) })).data.field, 'startsAt');
+    assert.equal((await api('POST', '/bookings', { ...booking, ...inMin(60 * 24 * 400) })).data.field, 'startsAt');
+    assert.equal((await api('POST', '/bookings', { ...booking, minutes: 5 })).data.field, 'minutes');
+
+    // Клиент без брони: «без лимита» за 2 часа до брони — нельзя; «по времени» — только до её начала
+    assert.equal((await api('POST', '/sessions/start', { stationId: stA.id })).data.code, 'BOOKING_SOON');
+    assert.equal((await api('POST', '/sessions/start', { stationId: stA.id, mode: 'time', minutes: 90 })).data.code, 'BOOKING_SOON');
+    const walk = await ok('POST', '/sessions/start', { stationId: stA.id, mode: 'time', minutes: 30 });
+    // Продлить за начало брони нельзя
+    assert.equal((await api('POST', `/sessions/${walk.id}/extend`, { minutes: 60 })).data.code, 'BOOKING_SOON');
+    await ok('POST', `/sessions/${walk.id}/cancel`);
+
+    // Бронь началась — стол держится для клиента; «Пришёл» — старт по брони
+    const b2 = await ok('POST', '/bookings', { ...booking, stationId: stB.id, ...inMin(0), minutes: 120 });
+    assert.equal((await api('POST', '/sessions/start', { stationId: stB.id, mode: 'time', minutes: 30 })).data.code, 'BOOKED_NOW');
+    const sum = await ok('GET', '/summary', undefined, owner);
+    assert.ok(sum.bookings.upcoming.some((x: any) => x.id === b2.id && x.waiting));
+    const s2 = await ok('POST', '/sessions/start', { stationId: stB.id, mode: 'time', minutes: 120, bookingId: b2.id });
+    assert.equal(s2.customerName, 'Бронь Клиент');
+    const day = await ok('GET', '/bookings', undefined, owner);
+    assert.equal(day.rows.find((x: any) => x.id === b2.id).status, 'arrived');
+    assert.equal((await api('POST', '/sessions/start', { stationId: stB.id, bookingId: b2.id })).data.code, 'BOOKING_CLOSED');
+    await ok('POST', `/sessions/${s2.id}/cancel`);
+
+    // Точку с бронями не выключить
+    assert.equal((await api('PUT', `/stations/${stA.id}`, { name: 'Бронь A', zone: 'B', hourlyRate: 60000, groupEnabled: false, isActive: false, sortOrder: 50, icon: 'station' }, owner)).data.code, 'HAS_BOOKINGS');
+
+    // Неявка: прошло «не пришёл» минут — бронь закрывается сама, стол свободен
+    const b3 = await ok('POST', '/bookings', { ...booking, stationId: stB.id, ...inMin(5), minutes: 30 });
+    await pool.query(`UPDATE bookings SET starts_at = now() - interval '40 minutes', ends_at = now() - interval '10 minutes' WHERE id = $1`, [b3.id]);
+    const after = await ok('GET', '/bookings', undefined, owner);
+    assert.equal(after.rows.find((x: any) => x.id === b3.id).status, 'no_show');
+
+    // Отмена — с причиной; изменить закрытую бронь нельзя
+    assert.equal((await api('POST', `/bookings/${b1.id}/cancel`, { reason: 'x' })).data.field, 'reason');
+    await ok('POST', `/bookings/${b1.id}/cancel`, { reason: 'Клиент перенёс' });
+    assert.equal((await api('PUT', `/bookings/${b1.id}`, booking)).data.code, 'BOOKING_CLOSED');
+
+    // История клиента и отчёт
+    const hist = await ok('GET', `/bookings/customers/${b1.customerId}`, undefined, owner);
+    assert.deepEqual([hist.total, hist.arrived, hist.noShow, hist.cancelled], [3, 1, 1, 1]);
+    const rep = await ok('GET', '/reports', undefined, owner);
+    assert.equal(rep.bookings.total >= 2, true);
+    // Журнал
+    const log = await pool.query(`SELECT action FROM audit_log WHERE entity = 'booking' ORDER BY id`);
+    for (const a of ['booking.create', 'booking.arrive', 'booking.no_show', 'booking.cancel']) assert.ok(log.rows.some((r) => r.action === a), a);
+    // Выключить модуль, пока есть ожидаемые брони, нельзя
+    await ok('POST', '/bookings', { ...booking, ...inMin(300) });
+    assert.equal((await api('PUT', '/settings/modules', { modules: mods }, owner)).data.code, 'MODULE_BUSY');
   });
 });

@@ -13,6 +13,7 @@ export const CORE_MODULES: Array<{ label: string; description: string; icon: Ico
 
 export const OPTIONAL_MODULES: Array<{ key: ModuleKey; label: string; description: string; icon: IconName }> = [
   { key: 'stations', label: 'Точки', description: 'Столы и приставки с таймерами, тарифы, пакеты, история сессий', icon: 'grid' },
+  { key: 'bookings', label: 'Бронирование', description: 'Бронь точек на время: расписание дня, «Клиент пришёл», неявки. Работает вместе с «Точками»', icon: 'calendar' },
   { key: 'bar', label: 'Бар и склад', description: 'Продажи товаров, остатки, приход и списание', icon: 'cup' },
   { key: 'shifts', label: 'Смены и касса', description: 'Открытие и сдача смены, сверка наличных. Без модуля деньги принимаются без смены', icon: 'shift' },
   { key: 'expenses', label: 'Расходы', description: 'Закупки, зарплата, аренда — в отчётах и прибыли', icon: 'wallet' },
@@ -20,7 +21,13 @@ export const OPTIONAL_MODULES: Array<{ key: ModuleKey; label: string; descriptio
 
 /** Все модули на одном экране: постоянные — с замком, остальные — переключатели */
 export default function ModulesPicker({ value, onChange, disabled }: { value: ModuleKey[]; onChange: (v: ModuleKey[]) => void; disabled?: boolean }) {
-  const toggle = (k: ModuleKey, on: boolean) => onChange(on ? [...new Set([...value, k])] : value.filter((x) => x !== k));
+  // «Бронирование» живёт внутри «Точек»: включается вместе с ними и выключается, если точки выключить
+  const toggle = (k: ModuleKey, on: boolean) => {
+    let next = on ? [...new Set([...value, k])] : value.filter((x) => x !== k);
+    if (on && k === 'bookings' && !next.includes('stations')) next = [...next, 'stations'];
+    if (!on && k === 'stations') next = next.filter((x) => x !== 'bookings');
+    onChange(next);
+  };
   return (
     <div className="stack">
       <div className="card card-tight stack">

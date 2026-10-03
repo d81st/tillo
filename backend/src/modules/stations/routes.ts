@@ -31,6 +31,14 @@ const stationSchema = z
   });
 
 /** Точки с живым состоянием: активная сессия, бар, предоплата, простой */
+/** Точку с ожидаемыми бронями не выключить и не удалить — иначе клиенты придут к пустому месту */
+async function assertNoPendingBookings(stationId: number) {
+  const b = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM bookings WHERE station_id = $1 AND status = 'booked'`, [stationId]);
+  if (b.rows[0].n > 0) {
+    throw new HttpError(409, `На точку есть брони: ${b.rows[0].n}. Перенесите их на другую точку или отмените`, 'HAS_BOOKINGS', 'isActive');
+  }
+}
+
 export async function listStations() {
   const { rows } = await query(
     `SELECT s.id, s.name, s.zone, s.hourly_rate AS st_hourly_rate, s.group_enabled, s.group_rate,
@@ -127,6 +135,7 @@ stationsRouter.put(
     if (old.rows[0].is_active && !d.isActive) {
       const active = await query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [id]);
       if (active.rowCount) throw new HttpError(400, 'Нельзя выключить точку с активной сессией — сначала закройте её', 'ACTIVE_SESSIONS', 'isActive');
+      await assertNoPendingBookings(id);
     }
     await query(
       `UPDATE stations SET name = $1, zone = $2, hourly_rate = $3, group_enabled = $4,
@@ -150,6 +159,7 @@ stationsRouter.delete(
     const id = parseId(req.params.id);
     const active = await query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [id]);
     if (active.rowCount) throw new HttpError(400, 'Нельзя удалить точку с активной сессией');
+    await assertNoPendingBookings(id);
 
     // Если по точке есть история — не удаляем физически, а выключаем
     const hasHistory = await query(`SELECT 1 FROM sessions WHERE station_id = $1 LIMIT 1`, [id]);
