@@ -11,6 +11,7 @@ import { buildReport, coreNumbers, outstandingDebts, reportDetails, type ReportF
 import { loadShift, shiftFilter, shiftSummary } from '../shifts/service.js';
 import { listStations } from '../stations/routes.js';
 import type { ModuleKey } from '../../lib/modules.js';
+import { bookingStats, upcomingBookings } from '../bookings/routes.js';
 
 export const reportsRouter = Router();
 reportsRouter.use(authRequired);
@@ -52,7 +53,10 @@ reportsRouter.get(
         revenueDeltaPct: prev.revenue > 0 ? Math.round(((report.kpi.revenue - prev.revenue) / prev.revenue) * 1000) / 10 : null,
       };
     }
-    res.json({ label, from: filter.from, to: filter.to, shiftId: filter.kind === 'shift' ? filter.shiftId : null, ...report, compare });
+    // Брони за период — только если модуль включён
+    const mods = req.user!.modules;
+    const bookings = mods.includes('stations') && mods.includes('bookings') ? await bookingStats(pool, filter.from, filter.to) : null;
+    res.json({ label, from: filter.from, to: filter.to, shiftId: filter.kind === 'shift' ? filter.shiftId : null, ...report, compare, bookings });
   }),
 );
 
@@ -92,6 +96,8 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
   const busy = active.filter((s) => s.activeSession);
   const today = todayInClubTz();
   const range = await clubDayRange(pool, today, today);
+  // Брони ближайших часов: что скоро начнётся и кто опаздывает
+  const upcoming = on('stations') && on('bookings') ? await upcomingBookings(pool) : null;
   const [shift, todayNums, debts, dueCount, review] = await Promise.all([
     open ? shiftSummary(pool, open.id) : Promise.resolve(null),
     canSeeMoney ? coreNumbers(pool, { kind: 'range', ...range }) : Promise.resolve(null),
@@ -142,6 +148,7 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
       unapprovedTotal: Number(review.rows[0].total),
     },
     lowStock: lowStock.rows[0].n,
+    bookings: upcoming ? { upcoming, late: upcoming.filter((b) => b.late).length } : null,
   };
 }
 

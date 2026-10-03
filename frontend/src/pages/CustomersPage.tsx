@@ -6,7 +6,7 @@ import { formatDate, formatDateTime, formatPhone, formatUZS, maskPhone, methodLa
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useFormError } from '../shared/ui';
-import type { CreditHistory, Customer, CustomerRef, TrustStatus } from '../shared/types';
+import type { Booking, CreditHistory, Customer, CustomerRef, TrustStatus } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from '../components/CustomerPicker';
 import { CreditSummary, TrustBadge } from '../components/Credit';
 import { intRange, phone as phoneRule, required } from '../shared/validate';
@@ -16,6 +16,22 @@ interface Detail extends Customer {
   credit: CreditHistory;
   guarantor: CustomerRef | null;
   sessions: Array<{ id: number; startedAt: string; minutes: number; total: number; paymentMethod: string; stationName: string }>;
+}
+
+/** Брони клиента: сколько раз бронировал, приходил и не приходил — для решения о следующей брони */
+function CustomerBookings({ customerId }: { customerId: number }) {
+  const data = usePolling(() => api<{ total: number; arrived: number; noShow: number; cancelled: number; rows: Booking[] }>(`/api/bookings/customers/${customerId}`), 0, [customerId]);
+  const d = data.data;
+  if (!d || d.total === 0) return null;
+  return (
+    <div className={`notice ${d.noShow > 0 ? 'notice-warning' : 'notice-info'}`}>
+      <Icon name="calendar" size={20} />
+      <span>
+        Брони: {d.total} · пришёл {d.arrived} · не пришёл {d.noShow} · отменено {d.cancelled}
+        {d.rows[0] ? ` · последняя ${formatDateTime(d.rows[0].startsAt)}` : ''}
+      </span>
+    </div>
+  );
 }
 
 function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | null; onClose: () => void; onDone: () => void }) {
@@ -79,6 +95,7 @@ function CustomerSheet({ customer, onClose, onDone }: { customer: Customer | nul
       footer={<SheetActions onCancel={onClose} primaryText={customer ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
       {detail && <CreditSummary credit={detail.credit} limit={detail.limit} status={detail.trustStatus} />}
+      {customer && hasModule('bookings') && <CustomerBookings customerId={customer.id} />}
       <Field label="Имя *" error={form.of('name')}>
         <input type="text" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
       </Field>

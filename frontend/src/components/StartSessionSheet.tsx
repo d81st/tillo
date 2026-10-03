@@ -8,7 +8,7 @@ import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
 import { Button, Chips, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
 import { intRange, money } from '../shared/validate';
-import type { Package, SessionMode, Station } from '../shared/types';
+import type { Booking, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
 
@@ -24,20 +24,56 @@ interface Quote {
 const TIME_CHIPS = [30, 60, 120, 180];
 const AMOUNT_CHIPS = [10000, 15000, 20000, 30000, 50000];
 
-export default function StartSessionSheet({ station, onClose, onDone }: { station: Station; onClose: () => void; onDone: () => void }) {
+/** Перед бронью на стол можно посадить только «по времени»: за столько минут до неё — без лимита нельзя (как на сервере) */
+const BOOKING_HOLD_MIN = 120;
+
+export default function StartSessionSheet({
+  station,
+  booking,
+  onClose,
+  onDone,
+}: {
+  station: Station;
+  /** Старт по брони: клиент пришёл */
+  booking?: Booking;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const { can, hasModule } = useAuth();
   const { summary } = useSummary();
   const navigate = useNavigate();
   const { run, pending } = useAction();
 
-  const [mode, setMode] = useState<SessionMode>('unlimited');
-  const [minutes, setMinutes] = useState<number | null>(60);
-  const [customMinutes, setCustomMinutes] = useState(false);
+  // Бронь, по которой пришёл клиент (передана сразу или выбрана кнопкой «Клиент пришёл»)
+  const [byBooking, setByBooking] = useState<Booking | null>(booking ?? null);
+  // Ближайшая чужая бронь этой точки: стол надо освободить к её началу
+  const nextBooking = (summary?.bookings?.upcoming ?? [])
+    .filter((b) => b.stationId === station.id && b.id !== byBooking?.id)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+  const minutesToBooking = nextBooking ? Math.floor((new Date(nextBooking.startsAt).getTime() - Date.now()) / 60000) : null;
+  const bookedNow = minutesToBooking !== null && minutesToBooking <= 0;
+  const bookingSoon = minutesToBooking !== null && minutesToBooking > 0 && minutesToBooking <= BOOKING_HOLD_MIN;
+
+  const [mode, setMode] = useState<SessionMode>(booking || bookingSoon ? 'time' : 'unlimited');
+  const [minutes, setMinutes] = useState<number | null>(
+    booking ? booking.minutes : bookingSoon && minutesToBooking !== null ? Math.min(60, minutesToBooking) : 60,
+  );
+  const [customMinutes, setCustomMinutes] = useState(!!booking && !TIME_CHIPS.includes(booking.minutes));
   const [amount, setAmount] = useState<number | null>(15000);
   const [packageId, setPackageId] = useState<number | null>(null);
   const [players, setPlayers] = useState(2);
   const [rateKind, setRateKind] = useState<'standard' | 'group'>('standard');
-  const [customer, setCustomer] = useState<CustomerValue>({ ...emptyCustomer });
+  const [customer, setCustomer] = useState<CustomerValue>(
+    booking ? { customerId: booking.customerId, customerName: booking.customerName, phone: booking.customerPhone } : { ...emptyCustomer },
+  );
+  /** Клиент по брони пришёл — подставить его и время брони */
+  const takeBooking = (b: Booking) => {
+    setByBooking(b);
+    setCustomer({ customerId: b.customerId, customerName: b.customerName, phone: b.customerPhone });
+    setMode('time');
+    setMinutes(b.minutes);
+    setCustomMinutes(!TIME_CHIPS.includes(b.minutes));
+  };
   const [note, setNote] = useState('');
   const [prepay, setPrepay] = useState(false);
   const [payChoice, setPayChoice] = useState<PaymentChoice>(initialChoice());
@@ -47,6 +83,9 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
 
   const form = useFormError([
     ['minutes', mode === 'time' && intRange(minutes, 5, 1440, 'Время — от 5 минут до 24 часов')],
+    ['minutes', bookedNow && `Стол забронирован с ${formatTime(nextBooking!.startsAt)} — ${nextBooking!.customerName}`],
+    ['minutes', bookingSoon && mode === 'unlimited' && `В ${formatTime(nextBooking!.startsAt)} здесь бронь — выберите «По времени»`],
+    ['minutes', bookingSoon && mode === 'time' && (minutes ?? 0) > minutesToBooking! && `До брони в ${formatTime(nextBooking!.startsAt)} — не больше ${minutesToBooking} мин`],
     ['amount', mode === 'amount' && money(amount, 'Укажите сумму')],
     ['packageId', mode === 'package' && !packageId && 'Выберите пакет'],
   ]);
@@ -115,6 +154,7 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
       customerPhone: customer.customerId ? undefined : customer.phone || undefined,
       note: note.trim(),
       prepay: limited && prepay ? buildFixedSettlement(payChoice, fixed) : undefined,
+      bookingId: byBooking?.id,
     };
     const r = await run(() => api('/api/sessions/start', { method: 'POST', body }), {
       success: `Старт: ${station.name}`,
@@ -125,7 +165,7 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
 
   return (
     <Sheet
-      title={`Старт — ${station.name}`}
+      title={`${byBooking ? 'По брони' : 'Старт'} — ${station.name}`}
       onClose={onClose}
       locked={pending}
       footer={
@@ -149,6 +189,39 @@ export default function StartSessionSheet({ station, onClose, onDone }: { statio
               Открыть смену
             </Button>
           )}
+        </div>
+      )}
+
+      {byBooking && (
+        <div className="notice notice-info">
+          <Icon name="calendar" size={20} />
+          <span className="grow">
+            Бронь: <b>{byBooking.customerName}</b>, {formatTime(byBooking.startsAt)}–{formatTime(byBooking.endsAt)}
+          </span>
+        </div>
+      )}
+      {bookedNow && nextBooking && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="notice notice-danger">
+            <Icon name="calendar" size={20} />
+            <span className="grow">
+              Стол забронирован с {formatTime(nextBooking.startsAt)}: <b>{nextBooking.customerName}</b>
+              {nextBooking.late ? ' — опаздывает' : ''}. Клиента без брони посадите за другой стол.
+            </span>
+          </div>
+          {can('bookings.manage') && (
+            <Button tone="primary" icon="check" block onClick={() => takeBooking(nextBooking)}>
+              Это {nextBooking.customerName} — клиент пришёл
+            </Button>
+          )}
+        </div>
+      )}
+      {bookingSoon && nextBooking && (
+        <div className="notice notice-warning">
+          <Icon name="calendar" size={20} />
+          <span className="grow">
+            В {formatTime(nextBooking.startsAt)} бронь — {nextBooking.customerName}. Время — не больше {minutesToBooking} мин.
+          </span>
         </div>
       )}
 

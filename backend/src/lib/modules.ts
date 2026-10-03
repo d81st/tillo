@@ -5,7 +5,7 @@ import { HttpError } from '../middleware/errors.js';
  * Модули клуба по выбору владельца. Клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда.
  * Выключенный модуль не выполняется сервером (403 MODULE_OFF) — даже если запрос отправить в обход интерфейса.
  */
-export const MODULES = ['stations', 'bar', 'shifts', 'expenses'] as const;
+export const MODULES = ['stations', 'bar', 'shifts', 'expenses', 'bookings'] as const;
 export type ModuleKey = (typeof MODULES)[number];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -13,6 +13,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   bar: 'Бар и склад',
   shifts: 'Смены и касса',
   expenses: 'Расходы',
+  bookings: 'Бронирование',
 };
 
 export function requireModule(m: ModuleKey) {

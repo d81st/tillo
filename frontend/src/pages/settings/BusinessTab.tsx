@@ -9,8 +9,14 @@ import type { BusinessSettings } from '../../shared/types';
 import { intOf } from '../../shared/validate';
 
 /** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа. Автосохранение. */
+interface BookingTexts {
+  grace: string;
+  noShow: string;
+  days: string;
+}
+
 /** Проверки настроек клуба: пока есть ошибка, автосохранение ждёт, а у поля видно, что не так */
-function businessErrors(s: BusinessSettings, termText: string, reasonsText: string): Record<string, string> {
+function businessErrors(s: BusinessSettings, termText: string, reasonsText: string, bk: BookingTexts | null): Record<string, string> {
   const e: Record<string, string> = {};
   if (!s.name.trim()) e.name = 'Укажите название клуба';
   if (!phoneIsValid(s.phone)) e.phone = 'Телефон — в формате +998 XX XXX XX XX';
@@ -20,6 +26,15 @@ function businessErrors(s: BusinessSettings, termText: string, reasonsText: stri
   const reasons = reasonsText.split(',').map((r) => r.trim()).filter(Boolean);
   if (reasons.length > 12) e.debtReasons = 'Не больше 12 причин';
   else if (reasons.some((r) => r.length > 40)) e.debtReasons = 'Каждая причина — до 40 символов';
+  if (bk) {
+    const grace = intOf(bk.grace);
+    const noShow = intOf(bk.noShow);
+    const days = intOf(bk.days);
+    if (grace === null || grace < 0 || grace > 120) e.bookingGraceMin = 'От 0 до 120 минут';
+    if (noShow === null || noShow < 5 || noShow > 240) e.bookingNoShowMin = 'От 5 до 240 минут';
+    else if (grace !== null && noShow <= grace) e.bookingNoShowMin = '«Не пришёл» — позже, чем «опаздывает»';
+    if (days === null || days < 1 || days > 365) e.bookingDaysAhead = 'От 1 до 365 дней';
+  }
   return e;
 }
 
@@ -34,8 +49,10 @@ export default function BusinessTab() {
   const [reasonsText, setReasonsText] = useState('');
   // Срок набирается как текст: поле можно очистить и ввести любое число (на телефоне цифры стирают по одной)
   const [termText, setTermText] = useState('');
+  const [bk, setBk] = useState<BookingTexts>({ grace: '', noShow: '', days: '' });
   const editable = can('settings.manage');
   const { hasModule } = useAuth();
+  const withBookings = hasModule('stations') && hasModule('bookings');
 
   useEffect(() => {
     api<BusinessSettings>('/api/settings/business')
@@ -43,13 +60,14 @@ export default function BusinessTab() {
         setS({ ...d, phone: d.phone ? maskPhone(d.phone) : '' });
         setReasonsText(d.debtReasons.join(', '));
         setTermText(String(d.debtTermDays));
+        setBk({ grace: String(d.bookingGraceMin), noShow: String(d.bookingNoShowMin), days: String(d.bookingDaysAhead) });
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : 'Ошибка'));
   }, [toast]);
 
   useEffect(() => {
     if (!s || !dirty.current || !editable) return;
-    if (Object.keys(businessErrors(s, termText, reasonsText)).length) return;
+    if (Object.keys(businessErrors(s, termText, reasonsText, withBookings ? bk : null)).length) return;
     const t = setTimeout(async () => {
       setStatus('saving');
       try {
@@ -66,6 +84,7 @@ export default function BusinessTab() {
             creditLimitReliable: s.creditLimitReliable,
             debtTermDays: s.debtTermDays,
             debtReasons: s.debtReasons.map((r) => r.trim()).filter(Boolean),
+            ...(withBookings ? { bookingGraceMin: s.bookingGraceMin, bookingNoShowMin: s.bookingNoShowMin, bookingDaysAhead: s.bookingDaysAhead } : {}),
           },
         });
         dirty.current = false;
@@ -80,7 +99,7 @@ export default function BusinessTab() {
       }
     }, 900);
     return () => clearTimeout(t);
-  }, [s, editable, toast, refresh, termText, reasonsText]);
+  }, [s, editable, toast, refresh, termText, reasonsText, bk, withBookings]);
 
   if (!s) return <Skeleton card lines={6} />;
   const set = (p: Partial<BusinessSettings>) => {
@@ -89,7 +108,7 @@ export default function BusinessTab() {
     setS({ ...s, ...p });
   };
   const overnight = s.closeTime <= s.openTime;
-  const local = businessErrors(s, termText, reasonsText);
+  const local = businessErrors(s, termText, reasonsText, withBookings ? bk : null);
   const fieldErr = (f: string) => local[f] ?? (err?.field === f ? err.message : undefined);
 
   return (
@@ -169,6 +188,28 @@ export default function BusinessTab() {
       <div className="muted" style={{ fontSize: 13 }}>
         У клиента может быть личный лимит — он важнее. «Под наблюдением» долг записывает только администратор, «Стоп-лист» — только с причиной.
       </div>
+
+      {withBookings && (
+        <>
+          <div className="card-title" style={{ marginTop: 8 }}>
+            <Icon name="calendar" size={20} /> Брони
+          </div>
+          <div className="form-row">
+            <Field label="«Опаздывает» через, мин" hint="После начала брони" error={fieldErr('bookingGraceMin')}>
+              <input type="number" inputMode="numeric" min={0} max={120} value={bk.grace} disabled={!editable} onChange={(e) => { setBk({ ...bk, grace: e.target.value }); const n = intOf(e.target.value); if (n !== null) set({ bookingGraceMin: n }); }} />
+            </Field>
+            <Field label="«Не пришёл» через, мин" hint="Стол освобождается сам" error={fieldErr('bookingNoShowMin')}>
+              <input type="number" inputMode="numeric" min={5} max={240} value={bk.noShow} disabled={!editable} onChange={(e) => { setBk({ ...bk, noShow: e.target.value }); const n = intOf(e.target.value); if (n !== null) set({ bookingNoShowMin: n }); }} />
+            </Field>
+          </div>
+          <Field label="Бронировать вперёд, дней" error={fieldErr('bookingDaysAhead')}>
+            <input type="number" inputMode="numeric" min={1} max={365} value={bk.days} disabled={!editable} onChange={(e) => { setBk({ ...bk, days: e.target.value }); const n = intOf(e.target.value); if (n !== null) set({ bookingDaysAhead: n }); }} />
+          </Field>
+          <div className="muted" style={{ fontSize: 13 }}>
+            За 2 часа до брони клиента без брони сажают за этот стол только «по времени» — так, чтобы он освободился к началу брони.
+          </div>
+        </>
+      )}
     </div>
   );
 }

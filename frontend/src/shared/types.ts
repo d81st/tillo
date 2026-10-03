@@ -19,6 +19,7 @@ export type Permission =
   | 'expenses.manage'
   | 'debts.manage'
   | 'debts.approve'
+  | 'bookings.manage'
   | 'discount.apply'
   | 'staff.manage'
   | 'settings.manage'
@@ -44,7 +45,7 @@ export interface User {
 }
 
 /** Модули по выбору владельца; клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда */
-export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses';
+export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings';
 
 export interface PlatformClub {
   id: number;
@@ -196,6 +197,8 @@ export interface Summary {
   today: null | { revenue: number; expenses: number; netProfit: number; sessionsCount: number };
   debts: { total: number; customers: number; dueCount: number; unapprovedCount: number; unapprovedTotal: number };
   lowStock: number;
+  /** Брони ближайших часов (если модуль включён) */
+  bookings: { upcoming: Booking[]; late: number } | null;
 }
 
 export interface Channel {
@@ -316,6 +319,8 @@ export interface Report {
   discountReasons: Array<{ reason: string; count: number; total: number }>;
   byEmployee: Array<{ userId: number; name: string; sessions: number; sales: number; revenue: number; discounts: number; shortage: number; avgCheck: number }>;
   compare: null | { revenue: number; netProfit: number; revenueDeltaPct: number | null };
+  /** Брони за период (если модуль включён) */
+  bookings: BookingStats | null;
 }
 
 export interface DetailRow {
@@ -485,7 +490,58 @@ export interface BusinessSettings {
   creditLimitReliable: number;
   debtTermDays: number;
   debtReasons: string[];
+  /** Брони: «опаздывает» и «не пришёл» — минут от начала; на сколько дней вперёд */
+  bookingGraceMin: number;
+  bookingNoShowMin: number;
+  bookingDaysAhead: number;
   timezone?: string;
+}
+
+export type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'no_show';
+
+export interface Booking {
+  id: number;
+  stationId: number;
+  stationName: string;
+  stationZone: string;
+  customerId: number;
+  customerName: string;
+  customerPhone: string;
+  startsAt: string;
+  endsAt: string;
+  minutes: number;
+  status: BookingStatus;
+  /** Время наступило, клиента ждём */
+  waiting: boolean;
+  /** Опаздывает дольше допустимого */
+  late: boolean;
+  playersCount: number | null;
+  note: string;
+  sessionId: number | null;
+  createdBy: string | null;
+  createdAt: string;
+  closedBy: string | null;
+  closedAt: string | null;
+  cancelReason: string;
+}
+
+export interface BookingDay {
+  date: string;
+  openTime: string;
+  closeTime: string;
+  graceMin: number;
+  noShowMin: number;
+  daysAhead: number;
+  stations: Array<{ id: number; name: string; zone: string; icon: string; hourlyRate: number }>;
+  rows: Booking[];
+}
+
+export interface BookingStats {
+  total: number;
+  arrived: number;
+  noShow: number;
+  cancelled: number;
+  booked: number;
 }
 
 export interface RatePlan {
