@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { useSummary } from '../../shared/summary';
-import { Field, MoneyInput, Skeleton, Switch, useToast } from '../../shared/ui';
+import { Field, MoneyInput, NumberStepper, Skeleton, Switch, useToast } from '../../shared/ui';
 import type { BusinessSettings } from '../../shared/types';
 import { intOf } from '../../shared/validate';
 
@@ -157,16 +157,16 @@ export default function BusinessTab() {
         error={fieldErr('debtTermDays')}
         hint="Подставляется в каждый новый долг. Кассир не может поставить срок дольше — дольше решает администратор (до года)."
       >
-        <input
-          type="number"
-          inputMode="numeric"
+        <NumberStepper
+          value={termText}
           min={1}
           max={365}
-          value={termText}
+          suffix="дн."
+          label="Срок возврата, дней"
           disabled={!editable}
-          onChange={(e) => {
-            setTermText(e.target.value);
-            const n = Number(e.target.value);
+          onChange={(v) => {
+            setTermText(v);
+            const n = Number(v);
             // В настройки попадает только настоящее значение 1–365; иначе у поля ошибка и сохранение ждёт
             if (Number.isInteger(n) && n >= 1 && n <= 365) set({ debtTermDays: n });
             else setStatus('idle');
@@ -196,14 +196,14 @@ export default function BusinessTab() {
           </div>
           <div className="form-row">
             <Field label="«Опаздывает» через, мин" hint="После начала брони" error={fieldErr('bookingGraceMin')}>
-              <input type="number" inputMode="numeric" min={0} max={120} value={bk.grace} disabled={!editable} onChange={(e) => { setBk({ ...bk, grace: e.target.value }); const n = intOf(e.target.value); if (n !== null) set({ bookingGraceMin: n }); }} />
+              <NumberStepper value={bk.grace} min={0} max={120} step={5} suffix="мин" label="«Опаздывает» через, мин" disabled={!editable} onChange={(v) => { setBk({ ...bk, grace: v }); const n = intOf(v); if (n !== null) set({ bookingGraceMin: n }); }} />
             </Field>
             <Field label="«Не пришёл» через, мин" hint="Стол освобождается сам" error={fieldErr('bookingNoShowMin')}>
-              <input type="number" inputMode="numeric" min={5} max={240} value={bk.noShow} disabled={!editable} onChange={(e) => { setBk({ ...bk, noShow: e.target.value }); const n = intOf(e.target.value); if (n !== null) set({ bookingNoShowMin: n }); }} />
+              <NumberStepper value={bk.noShow} min={5} max={240} step={5} suffix="мин" label="«Не пришёл» через, мин" disabled={!editable} onChange={(v) => { setBk({ ...bk, noShow: v }); const n = intOf(v); if (n !== null) set({ bookingNoShowMin: n }); }} />
             </Field>
           </div>
           <Field label="Бронировать вперёд, дней" error={fieldErr('bookingDaysAhead')}>
-            <input type="number" inputMode="numeric" min={1} max={365} value={bk.days} disabled={!editable} onChange={(e) => { setBk({ ...bk, days: e.target.value }); const n = intOf(e.target.value); if (n !== null) set({ bookingDaysAhead: n }); }} />
+            <NumberStepper value={bk.days} min={1} max={365} suffix="дн." label="Бронировать вперёд, дней" disabled={!editable} onChange={(v) => { setBk({ ...bk, days: v }); const n = intOf(v); if (n !== null) set({ bookingDaysAhead: n }); }} />
           </Field>
           <div className="muted" style={{ fontSize: 13 }}>
             За 2 часа до брони клиента без брони сажают за этот стол только «по времени» — так, чтобы он освободился к началу брони.

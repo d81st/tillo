@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { api } from '../shared/api';
 import { addDays, formatDuration, todayISO } from '../shared/format';
-import { Chips, Field, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
-import { intRange, required, time as timeRule } from '../shared/validate';
+import { Chips, DurationStepper, Field, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
+import { required, time as timeRule } from '../shared/validate';
 import type { Booking, BookingDay } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 
 const DURATIONS = [60, 120, 180, 240];
+/** Значение чипа «Без лимита» */
+const VIP = -1;
 
 /** Ближайшие полчаса от текущего времени: «через сколько» бронь обычно и бывает */
 function nextHalfHour(): string {
@@ -47,7 +49,8 @@ export default function BookingSheet({
   const [stationId, setStationId] = useState<number | null>(booking?.stationId ?? defaultStationId ?? stations[0]?.id ?? null);
   const [date, setDate] = useState(booking ? localDate(booking.startsAt) : defaultDate ?? todayISO());
   const [time, setTime] = useState(booking ? localTime(booking.startsAt) : nextHalfHour());
-  const [minutes, setMinutes] = useState(String(booking?.minutes ?? 120));
+  const [unlimited, setUnlimited] = useState(booking?.unlimited ?? false);
+  const [minutes, setMinutes] = useState<number | null>(booking && !booking.unlimited ? booking.minutes : 120);
   const [customer, setCustomer] = useState<CustomerValue>(
     booking ? { customerId: booking.customerId, customerName: booking.customerName, phone: booking.customerPhone } : { ...emptyCustomer },
   );
@@ -58,7 +61,7 @@ export default function BookingSheet({
     ['stationId', !stationId && 'Выберите точку'],
     ['date', !date ? 'Укажите дату' : date < todayISO() ? 'Дата уже прошла' : date > lastDay && `Бронировать можно не дальше чем на ${daysAhead} дн. вперёд`],
     ['startsAt', timeRule(time, 'Укажите время начала') || (date === todayISO() && new Date(`${date}T${time}:00`).getTime() < Date.now() - 5 * 60_000 && 'Это время уже прошло')],
-    ['minutes', intRange(minutes, 15, 720, 'Длительность — от 15 минут до 12 часов')],
+    ['minutes', !unlimited && (minutes === null || minutes < 30 || minutes > 720) && 'Длительность — от 30 минут до 12 часов'],
     ['customerName', !customer.customerId && (required(customer.customerName, 'Выберите клиента или впишите имя') || (customer.customerName.trim().length < 2 && 'Имя — минимум 2 буквы'))],
   ]);
 
@@ -68,7 +71,8 @@ export default function BookingSheet({
     const body = {
       stationId,
       startsAt: new Date(`${date}T${time}:00`).toISOString(),
-      minutes: Number(minutes),
+      minutes: unlimited ? undefined : minutes,
+      unlimited,
       customerId: customer.customerId,
       customerName: customer.customerId ? undefined : customer.customerName.trim(),
       phone: customer.customerId ? undefined : customer.phone || undefined,
@@ -81,7 +85,7 @@ export default function BookingSheet({
     if (r) onDone(r);
   }
 
-  const durationChip = DURATIONS.includes(Number(minutes)) ? Number(minutes) : -1;
+  const durationChip = unlimited ? VIP : DURATIONS.includes(minutes ?? 0) ? minutes : null;
 
   return (
     <Sheet
@@ -116,14 +120,26 @@ export default function BookingSheet({
         value={date}
         onChange={setDate}
       />
-      <Field label="Длительность *" error={form.of('minutes')}>
+      <Field
+        label="Сколько будет играть *"
+        error={form.of('minutes')}
+        hint={unlimited ? 'Стол держится до закрытия клуба, клиент платит по факту — сколько сыграет' : 'Кнопками «−» и «+» — шаг 30 минут'}
+      >
         <Chips
-          options={[...DURATIONS.map((m) => ({ value: m, label: formatDuration(m) })), { value: -1, label: 'Своё' }]}
+          options={[...DURATIONS.map((m) => ({ value: m, label: formatDuration(m) })), { value: VIP, label: 'Без лимита (VIP)' }]}
           value={durationChip}
-          onChange={(v) => setMinutes(v === -1 ? (DURATIONS.includes(Number(minutes)) ? '' : minutes) : String(v))}
+          onChange={(v) => {
+            if (v === VIP) setUnlimited(true);
+            else {
+              setUnlimited(false);
+              setMinutes(v);
+            }
+          }}
         />
-        {durationChip === -1 && (
-          <input type="number" inputMode="numeric" min={15} max={720} placeholder="Минут" value={minutes} onChange={(e) => setMinutes(e.target.value)} style={{ marginTop: 8 }} />
+        {!unlimited && (
+          <div style={{ marginTop: 8 }}>
+            <DurationStepper value={minutes} onChange={setMinutes} min={30} max={720} step={30} />
+          </div>
         )}
       </Field>
       <CustomerPicker value={customer} onChange={setCustomer} required error={form.of('customerName', 'customerId')} phoneError={form.of('phone')} />

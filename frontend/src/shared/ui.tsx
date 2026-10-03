@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, errorMessage } from './api';
-import { formatAgo, formatNumber, parseMoney } from './format';
+import { formatAgo, formatDuration, formatNumber, parseMoney } from './format';
 import { Icon, type IconName } from './icons';
 
 /* ============================== Toast ============================== */
@@ -460,6 +460,103 @@ export function Field({
 }
 
 /** Ввод суммы с разделителями разрядов: «150 000» */
+/* ============================== Степперы ============================== */
+
+/** Шаг к ближайшему кратному: 37 → «+5» → 40, «−5» → 35 */
+function stepTo(n: number, step: number, dir: 1 | -1): number {
+  return dir > 0 ? Math.floor(n / step) * step + step : Math.ceil(n / step) * step - step;
+}
+
+/**
+ * Целое число с кнопками «−» и «+» (дни, проценты, штуки). Можно и напечатать.
+ * Значение — строкой, как в поле ввода: пока человек печатает, поле может быть пустым.
+ */
+export function NumberStepper({
+  value,
+  onChange,
+  min = 0,
+  max = 1_000_000,
+  step = 1,
+  suffix,
+  disabled,
+  label,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  /** Подпись после числа: «%», «дн.», «шт» */
+  suffix?: string;
+  disabled?: boolean;
+  /** Для экранного диктора */
+  label?: string;
+}) {
+  const n = Number(value);
+  const ok = value.trim() !== '' && Number.isFinite(n);
+  const clamp = (x: number) => Math.min(max, Math.max(min, x));
+  const set = (x: number) => onChange(String(clamp(x)));
+  // Пустое поле считаем нулём (или ближайшей границей): «+» на пустом остатке даёт 1, а не 0
+  const base = ok ? n : clamp(0);
+  return (
+    <div className={`stepper ${disabled ? 'is-disabled' : ''}`}>
+      <button type="button" className="stepper-btn" aria-label="Меньше" disabled={disabled || (ok && n <= min)} onClick={() => set(stepTo(base, step, -1))}>
+        <Icon name="minus" size={20} />
+      </button>
+      <div className="stepper-value">
+        <input
+          type="text"
+          inputMode="numeric"
+          value={value}
+          disabled={disabled}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.value.replace(min < 0 ? /[^\d-]/g : /\D/g, '').slice(0, 9))}
+        />
+        {suffix && <span className="stepper-suffix">{suffix}</span>}
+      </div>
+      <button type="button" className="stepper-btn" aria-label="Больше" disabled={disabled || (ok && n >= max)} onClick={() => set(stepTo(base, step, 1))}>
+        <Icon name="plus" size={20} />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Длительность кнопками «−» / «+» с понятной записью «2 ч 30 мин» — считать в минутах не нужно.
+ * Быстрые варианты (1 ч, 2 ч…) — чипами рядом; здесь — точная подстройка шагом step минут.
+ */
+export function DurationStepper({
+  value,
+  onChange,
+  min = 15,
+  max = 1440,
+  step = 30,
+  disabled,
+}: {
+  value: number | null;
+  onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  disabled?: boolean;
+}) {
+  const v = value ?? 0;
+  const set = (x: number) => onChange(Math.min(max, Math.max(min, x)));
+  return (
+    <div className={`stepper ${disabled ? 'is-disabled' : ''}`}>
+      <button type="button" className="stepper-btn" aria-label={`Меньше на ${step} мин`} disabled={disabled || v <= min} onClick={() => set(value === null ? min : stepTo(v, step, -1))}>
+        <Icon name="minus" size={20} />
+      </button>
+      <div className="stepper-value stepper-duration" aria-live="polite">
+        {value === null ? '—' : formatDuration(value)}
+      </div>
+      <button type="button" className="stepper-btn" aria-label={`Больше на ${step} мин`} disabled={disabled || v >= max} onClick={() => set(value === null ? min : stepTo(v, step, 1))}>
+        <Icon name="plus" size={20} />
+      </button>
+    </div>
+  );
+}
+
 export function MoneyInput({
   value,
   onChange,

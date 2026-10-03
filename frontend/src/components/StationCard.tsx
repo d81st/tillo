@@ -16,7 +16,7 @@ function BookingChip({ b, now, busy }: { b: Booking; now: number; busy: boolean 
   return (
     <div className={`booking-chip ${cls}`}>
       <Icon name="calendar" size={16} />
-      Бронь {formatTime(b.startsAt)} · {b.customerName}
+      Бронь {formatTime(b.startsAt)}{b.unlimited ? ' VIP' : ''} · {b.customerName}
       {b.late ? ' — опаздывает' : b.waiting ? ' — ждём' : busy && left <= 30 ? ' — стол ещё занят' : ''}
     </div>
   );

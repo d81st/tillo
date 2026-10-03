@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatDuration, formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Badge, Button, EmptyState, Field, Menu, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Package, RatePlan, Station } from '../../shared/types';
 import { intRange, money, required, time } from '../../shared/validate';
 
@@ -76,7 +76,7 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
         </div>
       </Field>
       <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}><MoneyInput value={rate} onChange={setRate} /></Field>
-      <Field label="Приоритет" hint="Если окна пересекаются — выигрывает больший" error={form.of('priority')}><input type="number" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} /></Field>
+      <Field label="Приоритет" hint="Если окна пересекаются — выигрывает больший" error={form.of('priority')}><NumberStepper value={priority} onChange={setPriority} min={-100} max={100} label="Приоритет" /></Field>
       <Switch checked={active} onChange={setActive} label="Действует" />
       <div className="muted" style={{ fontSize: 13 }}>Тариф фиксируется в сессии на момент старта. Групповой тариф точки важнее плана.</div>
     </Sheet>
@@ -127,7 +127,7 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
         <Segmented block value={kind} onChange={setKind} options={[{ value: 'duration', label: 'Фиксированная' }, { value: 'until', label: 'До времени' }]} />
       </Field>
       {kind === 'duration' ? (
-        <Field label="Минут *" error={form.of('minutes')}><input type="number" inputMode="numeric" min={5} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></Field>
+        <Field label="Сколько времени *" error={form.of('minutes')}><DurationStepper value={Number(minutes) || null} onChange={(v) => setMinutes(String(v))} min={15} max={1440} step={15} /></Field>
       ) : (
         <Field label="До *" error={form.of('untilTime')} hint="Таймер идёт до этого времени"><input type="time" value={untilTime} onChange={(e) => setUntilTime(e.target.value)} /></Field>
       )}
