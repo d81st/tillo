@@ -82,6 +82,8 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
   const limited = live.remainingSeconds !== null;
   const isOwner = user?.role === 'owner';
   const canPause = !isOwner && (can('session.start') || can('session.close'));
+  /** Сколько клиент ещё должен доплатить: итог минус предоплата и долг */
+  const left = Math.max(0, live.totalAmount - a.paidAmount - a.debtAmount);
   const pausedMin = a.pausedAt ? Math.max(0, Math.floor((now - new Date(a.pausedAt).getTime()) / 60000)) : 0;
   const timerValue = limited && !live.timeUp ? live.remainingSeconds! : limited ? -live.remainingSeconds! : live.billableSeconds;
 
@@ -136,6 +138,12 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
             время {formatUZS(live.timeAmount)}
             {a.barAmount > 0 ? ` + бар ${formatUZS(a.barAmount)}` : ''}
           </div>
+          {a.paidAmount > 0 && (
+            <div className="st-paid">
+              внесено {formatUZS(a.paidAmount)}
+              {left > 0 ? <> · <b>осталось {formatUZS(left)}</b></> : ' · оплачено'}
+            </div>
+          )}
         </div>
       </div>
 
