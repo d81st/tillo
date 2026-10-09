@@ -210,7 +210,7 @@ export default function StaffPage() {
         </Button>
       </Toolbar>
       {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
-      <div className="list">
+      <div className="list list-cols">
         {data.loading && !d ? (
           <Skeleton lines={5} />
         ) : !d || d.users.length === 0 ? (

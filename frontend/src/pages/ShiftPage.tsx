@@ -240,6 +240,7 @@ export default function ShiftPage() {
             <div className="kpi kpi-debt"><span className="kpi-label"><Icon name="debt" size={16} />Выдано в долг</span><span className="kpi-value">{formatUZS(s.debtsIssued)}</span></div>
           </div>
 
+          <div className="desk-pair">
           <CashBlock s={s} />
 
           <div className="card card-accent-card">
@@ -252,7 +253,9 @@ export default function ShiftPage() {
               <div className="line total"><span className="line-label">Баланс по карте</span><span className="line-value">{formatUZS(s.card.net)}</span></div>
             </div>
           </div>
+          </div>
 
+          <div className="desk-pair">
           {(expenses.data?.rows ?? []).length > 0 && (
             <div className="card">
               <div className="card-title"><Icon name="wallet" size={20} /> Расходы смены</div>
@@ -285,6 +288,7 @@ export default function ShiftPage() {
               </div>
             </div>
           )}
+          </div>
 
           {can('shift.close') && (
             <Button tone="danger" icon="stop" block size="lg" onClick={() => setSheet('close')}>

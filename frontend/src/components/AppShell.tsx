@@ -30,16 +30,66 @@ const TAB_FILLERS: NavItem[] = [
   { to: '/customers', label: 'Клиенты', icon: 'book' },
 ];
 
-const DRAWER: NavItem[] = [
-  { to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings' },
-  { to: '/history', label: 'История', icon: 'history', module: 'stations' },
-  { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'] },
-  { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
-  { to: '/customers', label: 'Клиенты', icon: 'book' },
-  { to: '/staff', label: 'Сотрудники', icon: 'users', perms: ['staff.manage'] },
-  { to: '/audit', label: 'Аудит', icon: 'shield', perms: ['audit.view'] },
-  { to: '/settings', label: 'Настройки', icon: 'settings' },
+/** Все разделы по группам: боковое меню на компьютере и выдвижное меню на телефоне */
+const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
+  {
+    title: 'Работа',
+    items: [
+      { to: '/', label: 'Пульт', icon: 'home' },
+      { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
+      { to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings' },
+      { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar' },
+      { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts' },
+      { to: '/history', label: 'История', icon: 'history', module: 'stations' },
+    ],
+  },
+  {
+    title: 'Клиенты и деньги',
+    items: [
+      { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'] },
+      { to: '/customers', label: 'Клиенты', icon: 'book' },
+      { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
+      { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
+    ],
+  },
+  {
+    title: 'Управление',
+    items: [
+      { to: '/staff', label: 'Сотрудники', icon: 'users', perms: ['staff.manage'] },
+      { to: '/audit', label: 'Аудит', icon: 'shield', perms: ['audit.view'] },
+      { to: '/settings', label: 'Настройки', icon: 'settings' },
+    ],
+  },
 ];
+
+/** Широкий экран: вместо нижних вкладок — боковое меню, его сворачивает кнопка «☰» */
+const DESKTOP_QUERY = '(min-width: 1024px)';
+const SIDE_KEY = 'gameclub_sidebar_collapsed';
+
+function NavList({ groups, badgeFor }: { groups: Array<{ title: string; items: NavItem[] }>; badgeFor: (to: string) => { n: number; tone: string } | null }) {
+  return (
+    <nav className="drawer-nav">
+      {groups.map((g) => (
+        <div className="nav-group" key={g.title}>
+          <div className="nav-group-title">{g.title}</div>
+          {g.items.map((i) => {
+            const b = badgeFor(i.to);
+            return (
+              <NavLink key={i.to} to={i.to} end={i.to === '/'} className="drawer-link" title={i.label}>
+                <span className="nav-icon">
+                  <Icon name={i.icon} size={20} />
+                  {b && <span className={`tab-badge nav-dot tab-badge-${b.tone}`}>{b.n}</span>}
+                </span>
+                <span className="nav-label">{i.label}</span>
+                {b && <span className={`tab-badge static nav-count tab-badge-${b.tone}`}>{b.n}</span>}
+              </NavLink>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+}
 
 export const SECTION_TITLES: Record<string, string> = {
   '/': 'Пульт',
@@ -73,6 +123,24 @@ export default function AppShell() {
   const online = useOnline();
   const now = useNow(15000);
   const [drawer, setDrawer] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleMenu = () => {
+    if (!window.matchMedia(DESKTOP_QUERY).matches) return setDrawer(true);
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(SIDE_KEY, c ? '0' : '1');
+      } catch {
+        /* без хранилища — просто не запоминаем */
+      }
+      return !c;
+    });
+  };
   const [userMenu, setUserMenu] = useState(false);
   const runRefresh = usePageRefreshRunner();
 
@@ -80,7 +148,7 @@ export default function AppShell() {
   const baseTabs = TABS.filter(allowed);
   const tabs = [...baseTabs];
   for (const f of TAB_FILLERS.filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
-  const drawerItems = [...tabs, ...DRAWER.filter((d) => !tabs.some((t) => t.to === d.to))].filter(allowed);
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length > 0);
   const showShift = hasModule('shifts');
   const showStations = hasModule('stations');
   const title = SECTION_TITLES[location.pathname] ?? 'Game Club';
@@ -160,10 +228,26 @@ export default function AppShell() {
   const clock = new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
   return (
-    <div className="app">
+    <div className={`app ${collapsed ? 'side-collapsed' : ''}`}>
+      <aside className="sidebar" aria-label="Разделы">
+        <div className="sidebar-brand">
+          <span className="sidebar-logo">{initials(summary?.club.name ?? 'Game Club')}</span>
+          <span className="sidebar-club">{summary?.club.name ?? 'Game Club'}</span>
+        </div>
+        <NavList groups={groups} badgeFor={badgeFor} />
+        <button type="button" className="sidebar-user" onClick={() => setUserMenu(true)} title="Аккаунт">
+          <span className="sidebar-avatar">{initials(user?.fullName || user?.username || '?')}</span>
+          <span className="sidebar-user-text">
+            <span className="sidebar-user-name">{user?.fullName || user?.username}</span>
+            <span className="sidebar-user-role">{user ? ROLE_LABELS[user.role] : ''}</span>
+          </span>
+        </button>
+      </aside>
+
+      <div className="app-body">
       <header className="app-header">
         <div className="hdr-row">
-          <button type="button" className="hdr-btn" onClick={() => setDrawer(true)} aria-label="Меню">
+          <button type="button" className="hdr-btn" onClick={toggleMenu} aria-label={collapsed ? 'Показать меню' : 'Меню'} title="Меню">
             <Icon name="menu" size={24} />
           </button>
           <div className="hdr-title">
@@ -238,6 +322,7 @@ export default function AppShell() {
       <main className="app-main">
         <Outlet />
       </main>
+      </div>
 
       <nav className="tabbar" aria-label="Основные разделы">
         {tabs.map((t) => {
@@ -268,18 +353,7 @@ export default function AppShell() {
                 <Icon name="close" size={24} />
               </button>
             </div>
-            <nav className="drawer-nav">
-              {drawerItems.map((i) => {
-                const b = badgeFor(i.to);
-                return (
-                  <NavLink key={i.to} to={i.to} end={i.to === '/'} className="drawer-link">
-                    <Icon name={i.icon} size={20} />
-                    <span>{i.label}</span>
-                    {b && <span className={`tab-badge static tab-badge-${b.tone}`}>{b.n}</span>}
-                  </NavLink>
-                );
-              })}
-            </nav>
+            <NavList groups={groups} badgeFor={badgeFor} />
             <div className="drawer-foot">v2.0</div>
           </aside>
         </div>

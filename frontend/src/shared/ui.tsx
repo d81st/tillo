@@ -199,13 +199,15 @@ export interface SheetProps {
   wide?: boolean;
   /** Пока идёт отправка — закрыть нельзя */
   locked?: boolean;
+  /** Кнопки в шапке перед крестиком (например, «ⓘ Подробнее») */
+  actions?: ReactNode;
 }
 
 /**
  * Единый диалог проекта: bottom-sheet на телефоне, центрированное окно на широком экране.
  * Закрытие: крестик, тап по фону, свайп вниз, Esc. Тело скроллится и всегда открывается с начала.
  */
-export function Sheet({ title, onClose, children, footer, wide, locked }: SheetProps) {
+export function Sheet({ title, onClose, children, footer, wide, locked, actions }: SheetProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; dy: number } | null>(null);
@@ -260,6 +262,7 @@ export function Sheet({ title, onClose, children, footer, wide, locked }: SheetP
         <div className="sheet-head" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
           <div className="sheet-grip" aria-hidden />
           <h2 className="sheet-title">{title}</h2>
+          {actions}
           <IconButton icon="close" label="Закрыть" onClick={onClose} disabled={locked} />
         </div>
         <div className="sheet-body" ref={bodyRef}>

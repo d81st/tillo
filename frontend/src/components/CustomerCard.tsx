@@ -1,0 +1,260 @@
+import { useState } from 'react';
+import { api } from '../shared/api';
+import { useAuth } from '../shared/auth';
+import { usePolling } from '../shared/hooks';
+import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../shared/format';
+import { Icon, type IconName } from '../shared/icons';
+import { Badge, ErrorState, IconButton, Sheet, Skeleton } from '../shared/ui';
+import type { Booking, BusinessSettings, Customer, CustomerDetail, DebtHistory } from '../shared/types';
+import { CreditStats, LimitBar, TrustBadge, TrustScale } from './Credit';
+import { HistorySheet, NewDebtSheet, PaySheet } from './DebtSheets';
+import CustomerEditSheet from './CustomerEditSheet';
+
+/** Брони клиента: сколько раз бронировал, приходил и не приходил */
+function CustomerBookings({ customerId }: { customerId: number }) {
+  const data = usePolling(() => api<{ total: number; arrived: number; noShow: number; cancelled: number; rows: Booking[] }>(`/api/bookings/customers/${customerId}`), 0, [customerId]);
+  const d = data.data;
+  if (!d) return <Skeleton lines={1} />;
+  if (d.total === 0) return <div className="muted">Броней не было</div>;
+  return (
+    <div className="lines">
+      <div className="line"><span className="line-label">Бронировал</span><span className="line-value">{d.total} раз</span></div>
+      <div className="line"><span className="line-label">Пришёл</span><span className="line-value money-in">{d.arrived}</span></div>
+      <div className="line"><span className="line-label">Не пришёл</span><span className={`line-value ${d.noShow > 0 ? 'money-out' : ''}`}>{d.noShow}</span></div>
+      <div className="line"><span className="line-label">Отменено</span><span className="line-value">{d.cancelled}</span></div>
+      {d.rows[0] && <div className="line"><span className="line-label">Последняя</span><span className="line-value">{formatDateTime(d.rows[0].startsAt)}</span></div>}
+    </div>
+  );
+}
+
+/** «ⓘ Подробнее»: уровень доверия по цветам, как возвращает, поручитель, брони, визиты, данные */
+function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClose: () => void }) {
+  const { hasModule } = useAuth();
+  const settings = usePolling(() => api<BusinessSettings>('/api/settings/business'), 0);
+  const s = settings.data;
+  const c = detail.credit;
+  return (
+    <Sheet title={`Подробно · ${detail.name}`} onClose={onClose}>
+      <section className="info-section">
+        <h3 className="info-title">
+          <Icon name="shield" size={20} /> Уровень доверия
+        </h3>
+        <TrustScale status={detail.trustStatus} personalLimit={detail.personalLimit} limits={s ? { normal: s.creditLimitNormal, reliable: s.creditLimitReliable } : null} />
+        {c.suggestedStatus !== detail.trustStatus && (
+          <div className="notice notice-info">
+            <Icon name="alert" size={20} />
+            <span>
+              По истории подходит «{TRUST_LABELS[c.suggestedStatus]}»: {c.suggestion.toLowerCase().replace(/\.$/, '')}. Решает администратор.
+            </span>
+          </div>
+        )}
+      </section>
+
+      <section className="info-section">
+        <h3 className="info-title">
+          <Icon name="history" size={20} /> Как возвращает долги
+        </h3>
+        <CreditStats credit={c} />
+      </section>
+
+      {detail.guarantor && (
+        <section className="info-section">
+          <h3 className="info-title">
+            <Icon name="users" size={20} /> Поручитель
+          </h3>
+          <div className="row-between">
+            <span>
+              <b>{detail.guarantor.name}</b>
+              {detail.guarantor.phone && <span className="muted"> · {formatPhone(detail.guarantor.phone)}</span>}
+            </span>
+            <TrustBadge status={detail.guarantor.trustStatus} />
+          </div>
+        </section>
+      )}
+
+      {hasModule('bookings') && (
+        <section className="info-section">
+          <h3 className="info-title">
+            <Icon name="calendar" size={20} /> Брони
+          </h3>
+          <CustomerBookings customerId={detail.id} />
+        </section>
+      )}
+
+      {hasModule('stations') && (
+        <section className="info-section">
+          <h3 className="info-title">
+            <Icon name="gamepad" size={20} /> Последние визиты
+          </h3>
+          {detail.sessions.length === 0 ? (
+            <div className="muted">Визитов пока нет</div>
+          ) : (
+            <div className="lines">
+              {detail.sessions.slice(0, 10).map((v) => (
+                <div className="line" key={v.id}>
+                  <span className="line-label">
+                    <span>
+                      {v.stationName}
+                      <small style={{ display: 'block' }}>
+                        {formatDateTime(v.startedAt)} · {methodLabel(v.paymentMethod)}
+                      </small>
+                    </span>
+                  </span>
+                  <span className="line-value">{formatUZS(v.total)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="info-section">
+        <h3 className="info-title">
+          <Icon name="user" size={20} /> Данные
+        </h3>
+        <div className="lines">
+          <div className="line"><span className="line-label">Телефон</span><span className="line-value">{detail.phone ? formatPhone(detail.phone) : '—'}</span></div>
+          <div className="line"><span className="line-label">В базе с</span><span className="line-value">{formatDate(detail.createdAt)}</span></div>
+          <div className="line">
+            <span className="line-label">Согласие на хранение данных</span>
+            <span className="line-value">{detail.consentAt ? formatDate(detail.consentAt) : 'нет'}</span>
+          </div>
+          {hasModule('stations') && detail.defaultDiscountPct > 0 && (
+            <div className="line"><span className="line-label">Скидка по умолчанию</span><span className="line-value">{detail.defaultDiscountPct}%</span></div>
+          )}
+          {detail.note && <div className="line"><span className="line-label">Заметка</span><span className="line-value" style={{ whiteSpace: 'normal', textAlign: 'right' }}>{detail.note}</span></div>}
+        </div>
+      </section>
+    </Sheet>
+  );
+}
+
+function ActionTile({ icon, label, sub, tone, onClick }: { icon: IconName; label: string; sub?: string; tone?: 'success' | 'primary'; onClick: () => void }) {
+  return (
+    <button type="button" className={`action-tile ${tone ? `action-tile-${tone}` : ''}`} onClick={onClick}>
+      <Icon name={icon} size={20} />
+      <span className="action-tile-text">
+        <span className="action-tile-label">{label}</span>
+        {sub && <span className="action-tile-sub">{sub}</span>}
+      </span>
+      <Icon name="chevronRight" size={16} className="action-tile-chev" />
+    </button>
+  );
+}
+
+/**
+ * Карточка клиента — только главное: долг сейчас, лимит, срок, уровень доверия.
+ * Остальное — отдельными окнами: «История», «ⓘ Подробнее», «Изменить», «Оплата», «Долг».
+ */
+export default function CustomerCard({ customerId, onClose, onChanged }: { customerId: number; onClose: () => void; onChanged?: () => void }) {
+  const { can, canAny } = useAuth();
+  const canDebts = canAny('debts.manage', 'reports.view');
+  const manage = can('debts.manage');
+  const canEdit = canAny('session.start', 'debts.manage', 'settings.manage');
+  const detail = usePolling(() => api<CustomerDetail>(`/api/customers/${customerId}`), 0, [customerId]);
+  const debt = usePolling(() => (canDebts ? api<DebtHistory>(`/api/debts/customers/${customerId}`) : Promise.resolve(null)), 0, [customerId, canDebts]);
+  const [open, setOpen] = useState<'info' | 'history' | 'edit' | 'pay' | 'debt' | null>(null);
+  const d = detail.data;
+  const h = debt.data;
+  const balance = d?.credit.balance ?? 0;
+  const overdue = d?.credit.currentOverdueDays ?? 0;
+
+  const changed = () => {
+    detail.refresh();
+    debt.refresh();
+    onChanged?.();
+  };
+  const closeAndRefresh = () => {
+    setOpen(null);
+    changed();
+  };
+
+  return (
+    <Sheet
+      title="Карточка клиента"
+      onClose={onClose}
+      actions={d && <IconButton icon="info" label="Подробно о клиенте" onClick={() => setOpen('info')} />}
+    >
+      {detail.error ? (
+        <ErrorState message={detail.error} onRetry={detail.refresh} />
+      ) : !d ? (
+        <Skeleton lines={6} />
+      ) : (
+        <>
+          <div className="cc-head">
+            <div className={`avatar-lg trust-ring trust-${d.trustStatus}`}>{initials(d.name)}</div>
+            <div className="cc-who">
+              <div className="cc-name">{d.name}</div>
+              {d.phone ? (
+                <a className="cc-phone" href={`tel:${d.phone}`}>
+                  <Icon name="phone" size={16} /> {formatPhone(d.phone)}
+                </a>
+              ) : (
+                <span className="muted">без телефона</span>
+              )}
+            </div>
+            <button type="button" className="cc-trust" onClick={() => setOpen('info')} aria-label="Уровень доверия — подробнее">
+              <TrustBadge status={d.trustStatus} />
+            </button>
+          </div>
+
+          <div className={`cc-debt ${balance > 0 ? (overdue > 0 ? 'is-overdue' : 'is-owing') : 'is-clear'}`}>
+            <div className="cc-debt-top">
+              <div>
+                <div className="cc-debt-label">{balance > 0 ? 'Долг сейчас' : 'Долгов нет'}</div>
+                <div className="cc-debt-value num">{formatUZS(balance)}</div>
+              </div>
+              {balance > 0 && (
+                <div className="cc-due">
+                  {overdue > 0 ? (
+                    <Badge tone="danger" icon="clock">просрочка {overdue} дн.</Badge>
+                  ) : d.credit.nextDueDate ? (
+                    <Badge tone="neutral" icon="calendar">вернуть до {formatDate(d.credit.nextDueDate)}</Badge>
+                  ) : null}
+                </div>
+              )}
+            </div>
+            <LimitBar balance={balance} limit={d.limit} />
+          </div>
+
+          {h && h.total > 0 && (
+            <div className="grid-3">
+              <div className="mini-stat">
+                <span>Брал всего</span>
+                <b className="num">{formatUZS(h.total)}</b>
+              </div>
+              <div className="mini-stat">
+                <span>Вернул</span>
+                <b className="num money-in">{formatUZS(h.paid)}</b>
+              </div>
+              <div className="mini-stat">
+                <span>Осталось</span>
+                <b className={`num ${h.remaining > 0 ? 'money-out' : 'money-in'}`}>{formatUZS(h.remaining)}</b>
+              </div>
+            </div>
+          )}
+
+          <div className="action-tiles">
+            {manage && balance > 0 && <ActionTile icon="cash" tone="success" label="Принять оплату" sub={`остаток ${formatUZS(balance)}`} onClick={() => setOpen('pay')} />}
+            {manage && <ActionTile icon="plus" label="Записать долг" sub={d.trustStatus === 'stop' ? 'стоп-лист' : `можно ещё ${formatUZS(Math.max(0, d.limit - balance))}`} onClick={() => setOpen('debt')} />}
+            {canDebts && <ActionTile icon="history" label="История долгов" sub={h ? `${h.events.length} записей` : undefined} onClick={() => setOpen('history')} />}
+            <ActionTile icon="info" label="Подробно о клиенте" sub="доверие, как возвращает, визиты" onClick={() => setOpen('info')} />
+            {canEdit && <ActionTile icon="edit" label="Изменить данные" sub="имя, телефон, уровень, лимит" onClick={() => setOpen('edit')} />}
+          </div>
+        </>
+      )}
+
+      {d && open === 'info' && <CustomerInfoSheet detail={d} onClose={() => setOpen(null)} />}
+      {open === 'history' && <HistorySheet customerId={customerId} onClose={() => setOpen(null)} onChanged={changed} />}
+      {d && open === 'edit' && <CustomerEditSheet customer={d as Customer} onClose={() => setOpen(null)} onDone={closeAndRefresh} />}
+      {d && open === 'pay' && <PaySheet d={{ customerId: d.id, name: d.name, phone: d.phone, remaining: balance }} onClose={() => setOpen(null)} onDone={closeAndRefresh} />}
+      {d && open === 'debt' && (
+        <NewDebtSheet
+          initial={{ customerId: d.id, customerName: d.name, phone: d.phone, trustStatus: d.trustStatus, debt: balance }}
+          onClose={() => setOpen(null)}
+          onDone={closeAndRefresh}
+        />
+      )}
+    </Sheet>
+  );
+}
