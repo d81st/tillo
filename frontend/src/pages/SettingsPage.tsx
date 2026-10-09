@@ -20,7 +20,7 @@ export default function SettingsPage() {
   const requested = params.get('tab') as Tab | null;
   const tab: Tab = tabs.find((t) => t.value === requested)?.value ?? tabs[0].value;
   return (
-    <div className="stack">
+    <div className="stack page-narrow">
       {tabs.length > 1 && <Chips value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
       {tab === 'business' && <BusinessTab />}
       {tab === 'modules' && <ModulesTab />}

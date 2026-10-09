@@ -375,6 +375,14 @@ export interface Customer {
   lastVisit?: string | null;
 }
 
+/** Карточка клиента: данные, лимит, кредитная история, поручитель и последние визиты */
+export interface CustomerDetail extends Customer {
+  limit: number;
+  credit: CreditHistory;
+  guarantor: CustomerRef | null;
+  sessions: Array<{ id: number; startedAt: string; minutes: number; total: number; paymentMethod: string; stationName: string }>;
+}
+
 export interface Debtor {
   customerId: number;
   name: string;

@@ -288,6 +288,7 @@ export default function ReportsPage() {
             </div>
           ) : null}
 
+          <div className="desk-pair">
           {m.sales && <div className="card card-accent-in">
             <div className="card-title"><Icon name="cash" size={20} /> Наличные: движение по кассе <Badge tone="success">касса</Badge></div>
             <div className="lines">
@@ -313,7 +314,9 @@ export default function ReportsPage() {
               <div className="line total"><span className="line-label">Баланс по карте</span><span className="line-value"><Money value={r.card.net} tone="card" /></span></div>
             </div>
           </div>}
+          </div>
 
+          <div className="desk-pair">
           {r.bookings && (
             <div className="card">
               <div className="card-title"><Icon name="calendar" size={20} /> Брони <Badge tone="info">{r.bookings.total}</Badge></div>
@@ -346,6 +349,7 @@ export default function ReportsPage() {
                 Всего непогашено по системе: <b className="money-debt">{formatUZS(r.debts.outstandingTotal)}</b> ({r.debts.outstandingCustomers} клиентов)
               </span>
             </div>
+          </div>
           </div>
 
           {m.sales && <div className="card">

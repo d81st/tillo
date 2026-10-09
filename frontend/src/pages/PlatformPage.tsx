@@ -122,7 +122,7 @@ export default function PlatformPage() {
           ) : clubs.length === 0 ? (
             <EmptyState icon="grid" title="Клубов нет" text="Зарегистрируйте первый клуб — система выдаст временный пароль владельцу." />
           ) : (
-            <div className="list">
+            <div className="list list-cols">
               {clubs.map((c) => (
                 <div className="item" key={c.id} style={{ opacity: c.status === 'blocked' ? 0.7 : 1 }}>
                   <div className="item-main">
