@@ -757,6 +757,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.match(texts()[0], /Тимур Бот/);
       assert.match(texts()[1], /Долг: <b>12\s000 сум<\/b>/);
       assert.match(texts()[1], /Вернуть до/);
+      // Стандартные напоминания: по воскресеньям в 10:00
+      const def = (await pool.query('SELECT weekly_dow, notify_hour FROM telegram_links WHERE chat_id = $1', [chat.id])).rows[0];
+      assert.deepEqual([def.weekly_dow, def.notify_hour], [7, 10]);
 
       // История
       await msg({ text: '📜 История' });
