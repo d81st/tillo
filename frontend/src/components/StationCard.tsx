@@ -128,6 +128,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           </div>
           <div className="st-timer-cap">
             {live.paused ? 'остановлено · ' : ''}
+            {a.lateMinutes > 0 ? `с опозданием ${a.lateMinutes} мин · ` : ''}
             {limited ? (live.timeUp ? 'сверх лимита' : `осталось из ${formatDuration(a.plannedMinutes ?? 0)}`) : 'без лимита'}
             {a.packageName ? ` · ${a.packageName}` : ''}
           </div>

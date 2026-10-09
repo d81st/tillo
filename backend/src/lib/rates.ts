@@ -51,6 +51,8 @@ export async function resolveRate(
   station: StationForRate,
   rateKind: 'standard' | 'group' | undefined,
   playersCount: number | undefined,
+  /** Момент начала игры (при старте с опозданием — раньше «сейчас»): по нему выбирается тарифный план */
+  at: Date = new Date(),
 ): Promise<RateChoice> {
   if (station.group_enabled) {
     if (!playersCount) throw new HttpError(400, 'Укажите, сколько человек', 'VALIDATION', 'playersCount');
@@ -64,7 +66,7 @@ export async function resolveRate(
     `SELECT id, name, zone, station_id, starts_at::text, ends_at::text, days_mask, hourly_rate, priority
      FROM rate_plans WHERE is_active`,
   );
-  const plan = pickRatePlan(rows, station);
+  const plan = pickRatePlan(rows, station, at);
   if (plan) return { rate: plan.hourly_rate, rateKind: 'standard', ratePlanId: plan.id, ratePlanName: plan.name };
   return { rate: station.hourly_rate, rateKind: 'standard', ratePlanId: null, ratePlanName: null };
 }
@@ -84,7 +86,7 @@ export interface LimitResult {
 }
 
 /** Лимит сессии: сколько минут куплено и за какую цену */
-export async function resolveLimit(db: Db, input: LimitInput, rate: number, stationZone: string): Promise<LimitResult> {
+export async function resolveLimit(db: Db, input: LimitInput, rate: number, stationZone: string, at: Date = new Date()): Promise<LimitResult> {
   switch (input.mode) {
     case 'unlimited':
       return { plannedMinutes: null, fixedAmount: null, packageId: null, packageName: null };
@@ -122,7 +124,8 @@ export async function resolveLimit(db: Db, input: LimitInput, rate: number, stat
           throw new HttpError(400, `Пакет «${p.name}» сейчас недоступен`, 'VALIDATION', 'packageId');
         }
       }
-      const planned = p.kind === 'until' ? minutesUntil(p.until_time) : Number(p.minutes);
+      // «До 08:00» — считаем от фактического начала игры, чтобы конец остался в 08:00
+      const planned = p.kind === 'until' ? minutesUntil(p.until_time, at) : Number(p.minutes);
       if (!planned || planned < 1) throw new HttpError(400, 'У пакета не задана длительность');
       return { plannedMinutes: planned, fixedAmount: p.price, packageId: p.id, packageName: p.name };
     }

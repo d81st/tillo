@@ -123,7 +123,10 @@ export default function HistoryPage() {
                   {formatDateTime(r.startedAt)}–{formatTime(r.endedAt)} · {formatDuration(r.minutes ?? 0)}
                   {r.customerName ? ` · ${r.customerName}` : ''}
                 </div>
-                <div className="item-sub">{r.closedBy ?? '—'}</div>
+                <div className="item-sub">
+                  {r.closedBy ?? '—'}
+                  {r.lateMinutes > 0 && <Badge tone="warning" icon="clock">с опозданием {r.lateMinutes} мин</Badge>}
+                </div>
               </div>
               <div className="item-side">
                 {r.status === 'cancelled' ? (
@@ -179,6 +182,7 @@ export default function HistoryPage() {
         <Sheet title={`${detail.stationName} · сессия #${detail.id}`} onClose={() => setDetail(null)}>
           <dl className="kv">
             <dt>Начало</dt><dd>{formatDateTime(detail.startedAt)}</dd>
+            {detail.lateMinutes > 0 && (<><dt>Старт с опозданием</dt><dd>{detail.lateMinutes} мин{detail.lateReason ? ` · ${detail.lateReason}` : ''}</dd></>)}
             <dt>Конец</dt><dd>{formatDateTime(detail.endedAt)}</dd>
             <dt>Оплачиваемое время</dt><dd>{formatDuration(detail.minutes ?? 0)}</dd>
             {detail.pausedSeconds > 0 && (<><dt>Паузы</dt><dd>{formatDuration(Math.round(detail.pausedSeconds / 60))}</dd></>)}

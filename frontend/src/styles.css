@@ -639,6 +639,8 @@ button.line:active { background: var(--surface-2); }
 .st-sum-parts { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .st-paid { font-size: 12px; color: var(--in); white-space: nowrap; margin-top: 2px; }
 .st-paid b { color: var(--debt); }
+.tile-late { font-size: 12px; color: var(--debt); margin-top: 2px; }
+.late-on { border-color: color-mix(in srgb, var(--debt) 45%, transparent); }
 .st-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .st-actions .btn { flex: 1 1 auto; min-width: max-content; }
 .st-free-note { font-size: 13px; color: var(--muted); }

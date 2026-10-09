@@ -8,7 +8,8 @@ export const SESSION_COLS = `
   se.amount, se.amount_final, se.payment_method, se.note, se.players_count, se.rate_kind,
   se.opened_by, se.closed_by, se.shift_id, se.mode, se.planned_minutes, se.fixed_amount,
   se.package_id, se.paused_at, se.paused_seconds, se.customer_id, se.customer_name,
-  se.discount_amount, se.discount_reason, se.bar_amount, se.total_due, se.debt_amount`;
+  se.discount_amount, se.discount_reason, se.bar_amount, se.total_due, se.debt_amount,
+  se.late_minutes, se.late_reason`;
 
 export interface SessionRowDb {
   id: number;
@@ -40,6 +41,9 @@ export interface SessionRowDb {
   bar_amount: string | null;
   total_due: string | null;
   debt_amount: string;
+  /** Старт с опозданием: на сколько минут «задним числом» и почему */
+  late_minutes: number;
+  late_reason: string;
 }
 
 export interface LiveNumbers {
@@ -159,6 +163,8 @@ export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, 
     customerPhone: extra.customer_phone ?? null,
     customerDiscountPct: extra.customer_discount_pct ?? 0,
     note: row.note,
+    lateMinutes: row.late_minutes ?? 0,
+    lateReason: row.late_reason ?? '',
     // Живые цифры на момент ответа (фронт дотикивает их локально теми же формулами)
     minutes: live.minutes,
     timeAmount: live.timeAmount,
@@ -197,6 +203,8 @@ export function sessionHistoryView(r: Record<string, unknown>) {
     mode: r.mode,
     plannedMinutes: r.planned_minutes,
     pausedSeconds: r.paused_seconds,
+    lateMinutes: Number(r.late_minutes ?? 0),
+    lateReason: (r.late_reason as string) ?? '',
     customerName: (r.customer_display as string) || (r.customer_name as string) || null,
     openedBy: r.opened_by_name ?? null,
     closedBy: r.closed_by_name ?? null,

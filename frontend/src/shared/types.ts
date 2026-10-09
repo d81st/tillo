@@ -78,6 +78,9 @@ export interface ActiveSession {
   customerPhone: string | null;
   customerDiscountPct: number;
   note: string;
+  /** Старт с опозданием: на сколько минут раньше нажатия «Старт» пошло время и почему */
+  lateMinutes: number;
+  lateReason: string;
   minutes: number;
   timeAmount: number;
   barAmount: number;
@@ -141,6 +144,8 @@ export interface SessionRow {
   mode: SessionMode;
   plannedMinutes: number | null;
   pausedSeconds: number;
+  lateMinutes: number;
+  lateReason: string;
   customerName: string | null;
   openedBy: string | null;
   closedBy: string | null;
@@ -502,6 +507,8 @@ export interface BusinessSettings {
   bookingGraceMin: number;
   bookingNoShowMin: number;
   bookingDaysAhead: number;
+  /** Старт с опозданием: не больше стольких минут; 0 — выключен */
+  lateStartMaxMin: number;
   timezone?: string;
 }
 

@@ -13,7 +13,8 @@ import { methodLabel, settle, settlementSchema } from '../../lib/settlement.js';
 import { normalizePhone } from '../../lib/phone.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import { config } from '../../config.js';
-import { assertNoBookingConflict } from '../../lib/bookings.js';
+import { assertNoBookingConflict, clubTime } from '../../lib/bookings.js';
+import { getSettings } from '../../lib/settings.js';
 import {
   calcAmount,
   calcBarTotal,
@@ -65,7 +66,54 @@ const startSchema = limitSchema.extend({
   prepayPartial: z.boolean().optional(),
   /** Старт по брони: клиент пришёл — бронь становится этой сессией */
   bookingId: z.number().int().positive().optional(),
+  /**
+   * Старт с опозданием: клиенты уже играют столько минут. Время начала считает сервер (сейчас − N),
+   * N ограничено настройкой клуба и тем, когда точка освободилась и открылась смена; причина обязательна.
+   */
+  lateMinutes: z.number().int().min(0).max(120).optional().default(0),
+  lateReason: z.string().trim().max(200).optional().default(''),
 });
+
+/**
+ * Старт с опозданием: когда на самом деле начали играть (сейчас − late минут) — только если это не задевает
+ * чужое время. Нельзя раньше, чем точка освободилась (закрытая, отменённая или перенесённая сессия — иначе
+ * одно и то же время оплатят дважды), раньше открытия смены (деньги попали бы не в ту смену)
+ * и дальше, чем разрешил клуб.
+ */
+async function lateStartAt(db: Db, stationId: number, late: number, shiftId: number | null): Promise<Date> {
+  const max = (await getSettings(db)).lateStartMaxMin;
+  if (max === 0) throw new HttpError(403, 'Старт с опозданием в клубе выключен', 'LATE_START_OFF', 'lateMinutes');
+  if (late > max) throw new HttpError(403, `Опоздание — не больше ${max} мин (так настроил клуб)`, 'LATE_TOO_LONG', 'lateMinutes');
+  const { rows } = await db.query<{ start_at: Date; busy_until: Date | null; shift_opened: Date | null }>(
+    `SELECT now() - make_interval(mins => $2) AS start_at,
+            GREATEST(
+              (SELECT MAX(ended_at) FROM sessions WHERE station_id = $1 AND status <> 'active'),
+              (SELECT MAX(created_at) FROM audit_log WHERE action = 'session.move' AND (old_value->>'stationId')::int = $1)
+            ) AS busy_until,
+            (SELECT opened_at FROM shifts WHERE id = $3) AS shift_opened`,
+    [stationId, late, shiftId],
+  );
+  const r = rows[0];
+  const startAt = new Date(r.start_at);
+  const minutesSince = (d: Date) => Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 60000));
+  if (r.busy_until && startAt < new Date(r.busy_until)) {
+    throw new HttpError(
+      409,
+      `Точка освободилась в ${clubTime(r.busy_until)} — опоздание не больше ${minutesSince(r.busy_until)} мин`,
+      'LATE_OVERLAP',
+      'lateMinutes',
+    );
+  }
+  if (r.shift_opened && startAt < new Date(r.shift_opened)) {
+    throw new HttpError(
+      409,
+      `Смена открыта в ${clubTime(r.shift_opened)} — опоздание не больше ${minutesSince(r.shift_opened)} мин`,
+      'LATE_BEFORE_SHIFT',
+      'lateMinutes',
+    );
+  }
+  return startAt;
+}
 
 async function loadStation(db: Db, stationId: number, lock = false) {
   const { rows } = await db.query<StationForRate & { name: string; is_active: boolean }>(
@@ -121,14 +169,17 @@ sessionsRouter.post(
         stationId: z.number().int(),
         playersCount: z.number().int().min(1).max(20).optional(),
         rateKind: z.enum(['standard', 'group']).optional(),
+        lateMinutes: z.number().int().min(0).max(120).optional().default(0),
       }),
       req.body,
     );
     const station = await loadStation(pool, b.stationId);
     const db = pool;
-    const rate = await resolveRate(db, station, b.rateKind, b.playersCount ?? (station.group_enabled ? 1 : undefined));
-    const limit = await resolveLimit(db, b, rate.rate, station.zone);
-    const now = Date.now();
+    // Предпросмотр: при опоздании конец и тариф — от фактического начала игры (проверки — при старте)
+    const at = new Date(Date.now() - b.lateMinutes * 60_000);
+    const rate = await resolveRate(db, station, b.rateKind, b.playersCount ?? (station.group_enabled ? 1 : undefined), at);
+    const limit = await resolveLimit(db, b, rate.rate, station.zone, at);
+    const now = at.getTime();
     res.json({
       hourlyRate: rate.rate,
       rateKind: rate.rateKind,
@@ -154,11 +205,25 @@ sessionsRouter.post(
       if (part <= 0) throw new HttpError(400, 'Укажите, сколько клиент вносит сейчас', 'VALIDATION', 'prepay');
     }
 
+    const late = b.lateMinutes;
+    if (late > 0 && b.lateReason.length < 3) {
+      throw new HttpError(400, 'Укажите, почему время включено с опозданием — минимум 3 символа', 'VALIDATION', 'lateReason');
+    }
+
     const id = await withTx(async (client) => {
       const shift = await requireOpenShift(client);
       const station = await loadStation(client, b.stationId);
-      const rate = await resolveRate(client, station, b.rateKind, b.playersCount);
-      const limit = await resolveLimit(client, b, rate.rate, station.zone);
+      const startAt = late > 0 ? await lateStartAt(client, b.stationId, late, shift.id) : null;
+      const rate = await resolveRate(client, station, b.rateKind, b.playersCount, startAt ?? undefined);
+      const limit = await resolveLimit(client, b, rate.rate, station.zone, startAt ?? undefined);
+      if (late > 0 && limit.plannedMinutes !== null && late >= limit.plannedMinutes) {
+        throw new HttpError(
+          400,
+          `Клиенты уже наиграли ${late} мин — это всё купленное время. Возьмите больше времени или «без лимита»`,
+          'VALIDATION',
+          'lateMinutes',
+        );
+      }
 
       // Старт по брони: та же точка, бронь ещё ждёт клиента
       let booking: { id: number; customer_id: number } | null = null;
@@ -174,7 +239,10 @@ sessionsRouter.post(
         booking = row;
       }
       // Чужая бронь на этой точке не должна сорваться (своя — та, по которой пришли)
-      await assertNoBookingConflict(client, b.stationId, limit.plannedMinutes, { exceptBookingId: booking?.id });
+      // При опоздании до брони остаётся только недоигранное время
+      await assertNoBookingConflict(client, b.stationId, limit.plannedMinutes === null ? null : limit.plannedMinutes - late, {
+        exceptBookingId: booking?.id,
+      });
 
       // Клиент: из справочника, либо новый (если есть телефон), либо просто имя
       let customerId: number | null = booking?.customer_id ?? null;
@@ -194,8 +262,8 @@ sessionsRouter.post(
         const { rows } = await client.query<{ id: number }>(
           `INSERT INTO sessions (station_id, hourly_rate, opened_by, players_count, rate_kind, shift_id,
                                  mode, planned_minutes, fixed_amount, package_id, rate_plan_id,
-                                 customer_id, customer_name, note)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                                 customer_id, customer_name, note, started_at, late_minutes, late_reason)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::timestamptz, now()), $16, $17)
            RETURNING id`,
           [
             b.stationId,
@@ -212,6 +280,9 @@ sessionsRouter.post(
             customerId,
             customerName,
             b.note,
+            startAt,
+            late,
+            late > 0 ? b.lateReason : '',
           ],
         );
         sessionId = rows[0].id;
@@ -220,6 +291,9 @@ sessionsRouter.post(
           throw new HttpError(409, 'На этой точке уже идёт сессия', 'STATION_BUSY');
         }
         throw err;
+      }
+      if (late > 0) {
+        await audit(client, user.id, 'session.late_start', 'session', sessionId, null, { stationId: b.stationId, lateMinutes: late, startedAt: startAt }, b.lateReason);
       }
       if (booking) {
         await client.query(
@@ -677,7 +751,7 @@ sessionsRouter.post(
     await withTx(async (client) => {
       const s = await lockActive(client, id);
       if (!can(user, 'session.void')) {
-        const ageMs = Date.now() - new Date(s.started_at).getTime();
+        const ageMs = Date.now() - new Date(s.started_at).getTime() - (s.late_minutes ?? 0) * 60_000;
         if (ageMs > 5 * 60 * 1000) {
           throw new HttpError(403, 'Отменить сессию старше 5 минут может только администратор', 'FORBIDDEN');
         }
