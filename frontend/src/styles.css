@@ -613,7 +613,15 @@ button.line:active { background: var(--surface-2); }
 .st-card.is-busy { border-color: rgba(52, 194, 111, 0.55); }
 .st-card.is-warn { border-color: var(--debt); }
 .st-card.is-up { border-color: var(--out); animation: pulse 1.4s ease-in-out infinite; }
-.st-card.is-paused { border-color: var(--border-strong); border-style: dashed; }
+.st-card.is-paused { border-color: var(--card); border-style: dashed; background: linear-gradient(0deg, var(--card-soft), var(--card-soft)), var(--surface); }
+.st-card.is-paused .st-icon { color: var(--card); background: var(--card-soft); }
+.st-card.is-paused .st-timer { color: var(--muted); }
+/* Полоса «на паузе»: сразу видно, что время стоит и с какого момента */
+.st-paused { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--card-soft); color: var(--card); font-size: 13px; font-weight: 600; }
+.st-paused .icon { animation: pause-blink 1.6s ease-in-out infinite; }
+@keyframes pause-blink { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .st-paused .icon { animation: none; } }
+.kpi-paused { color: var(--card); font-weight: 600; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 4px var(--out-soft); } }
 .st-head { display: flex; align-items: flex-start; gap: 10px; }
 .st-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--surface-2); display: grid; place-items: center; color: var(--accent); flex-shrink: 0; }

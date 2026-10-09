@@ -31,10 +31,12 @@ interface Props {
   onClose: (s: Station) => void;
   onExtend: (s: Station) => void;
   onBar: (s: Station) => void;
+  /** Пауза / продолжить прямо с карточки */
+  onPause: (s: Station) => void;
 }
 
 /** Карточка точки на рабочем экране: только сессия (старт / открыть / закрыть). Управление точками — в настройках. */
-export default function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend, onBar }: Props) {
+export default function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend, onBar, onPause }: Props) {
   const { can, user } = useAuth();
   const toast = useToast();
   const a = station.activeSession;
@@ -78,6 +80,9 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
 
   const state = live.paused ? 'is-paused' : live.timeUp ? 'is-up' : live.warn ? 'is-warn' : 'is-busy';
   const limited = live.remainingSeconds !== null;
+  const isOwner = user?.role === 'owner';
+  const canPause = !isOwner && (can('session.start') || can('session.close'));
+  const pausedMin = a.pausedAt ? Math.max(0, Math.floor((now - new Date(a.pausedAt).getTime()) / 60000)) : 0;
   const timerValue = limited && !live.timeUp ? live.remainingSeconds! : limited ? -live.remainingSeconds! : live.billableSeconds;
 
   return (
@@ -96,13 +101,22 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           {nextBooking && <BookingChip b={nextBooking} now={now} busy />}
         </div>
         {live.paused ? (
-          <Badge tone="neutral" icon="pause">На паузе</Badge>
+          <Badge tone="info" icon="pause">На паузе</Badge>
         ) : live.timeUp ? (
           <Badge tone="danger" icon="alert">Время вышло</Badge>
         ) : (
           <Badge tone="success">Занят</Badge>
         )}
       </div>
+
+      {live.paused && (
+        <div className="st-paused" role="status">
+          <Icon name="pause" size={16} />
+          <span>
+            Пауза с {formatTime(a.pausedAt!)} · {pausedMin < 1 ? 'только что' : formatDuration(pausedMin)} — время не идёт
+          </span>
+        </div>
+      )}
 
       <div className="st-body" onClick={() => onOpen(station)} role="button" tabIndex={0} aria-label={`Открыть сессию ${station.name}`}>
         <div>
@@ -111,6 +125,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
             {formatClock(timerValue)}
           </div>
           <div className="st-timer-cap">
+            {live.paused ? 'остановлено · ' : ''}
             {limited ? (live.timeUp ? 'сверх лимита' : `осталось из ${formatDuration(a.plannedMinutes ?? 0)}`) : 'без лимита'}
             {a.packageName ? ` · ${a.packageName}` : ''}
           </div>
@@ -131,6 +146,17 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
       )}
 
       <div className="st-actions">
+        {canPause && (
+          <Button
+            tone={live.paused ? 'primary' : 'secondary'}
+            size="sm"
+            icon={live.paused ? 'play' : 'pause'}
+            onClick={() => onPause(station)}
+            title={live.paused ? 'Продолжить отсчёт времени' : 'Остановить отсчёт времени'}
+          >
+            {live.paused ? 'Продолжить' : 'Пауза'}
+          </Button>
+        )}
         {limited && can('session.start') && (
           <Button tone="secondary" size="sm" onClick={() => onExtend(station)}>
             +30 мин
@@ -142,8 +168,8 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           </Button>
         )}
         {can('session.close') && (
-          <Button tone="danger" size="sm" icon={user?.role === 'owner' ? 'alert' : 'stop'} onClick={() => onClose(station)}>
-            {user?.role === 'owner' ? 'Аварийно' : 'Закрыть'}
+          <Button tone="danger" size="sm" icon={isOwner ? 'alert' : 'stop'} onClick={() => onClose(station)}>
+            {isOwner ? 'Аварийно' : 'Закрыть'}
           </Button>
         )}
       </div>

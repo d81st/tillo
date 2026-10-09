@@ -164,7 +164,7 @@ export default function SessionSheet({
           </div>
           {(live.paused || live.timeUp) && (
             <div className="big-timer-badges">
-              {live.paused && <Badge icon="pause">На паузе</Badge>}
+              {live.paused && s.pausedAt && <Badge tone="info" icon="pause">На паузе с {formatTime(s.pausedAt)} — время не идёт</Badge>}
               {live.timeUp && <Badge tone="danger" icon="alert">Время вышло</Badge>}
             </div>
           )}
