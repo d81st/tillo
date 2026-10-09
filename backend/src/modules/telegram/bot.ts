@@ -1,0 +1,373 @@
+import { asSystem, query } from '../../db/pool.js';
+import { config } from '../../config.js';
+import { normalizePhone } from '../../lib/phone.js';
+import { escapeHtml, tg } from '../../lib/telegram.js';
+import { customersByPhone, debtsByPhone, lastLedgerId, ledgerByPhone, type ClubDebt, type LedgerEvent } from './data.js';
+
+/**
+ * Бот для клиентов клуба: «Мои долги», «История», «Уведомления».
+ * Номер клиент присылает кнопкой «Поделиться номером» — Telegram подтверждает, что номер его,
+ * чужой контакт не принимаем. По номеру клиент видит только свои записи.
+ */
+
+export interface TelegramLink {
+  chat_id: string;
+  tg_user_id: string;
+  phone: string;
+  first_name: string;
+  notify_weekly: boolean;
+  weekly_dow: number;
+  notify_monthly: boolean;
+  notify_due: boolean;
+  notify_changes: boolean;
+  notify_hour: number;
+  last_weekly_on: string | null;
+  last_monthly_on: string | null;
+  last_due_on: string | null;
+  last_ledger_id: string;
+  blocked_at: Date | null;
+}
+
+const LINK_COLS = `chat_id, tg_user_id, phone, first_name, notify_weekly, weekly_dow, notify_monthly, notify_due, notify_changes,
+  notify_hour, last_weekly_on::text, last_monthly_on::text, last_due_on::text, last_ledger_id, blocked_at`;
+
+export function getLink(chatId: number | string): Promise<TelegramLink | null> {
+  return asSystem(async () => (await query<TelegramLink>(`SELECT ${LINK_COLS} FROM telegram_links WHERE chat_id = $1`, [chatId])).rows[0] ?? null);
+}
+
+export function allActiveLinks(): Promise<TelegramLink[]> {
+  return asSystem(async () => (await query<TelegramLink>(`SELECT ${LINK_COLS} FROM telegram_links WHERE blocked_at IS NULL ORDER BY chat_id`)).rows);
+}
+
+export function updateLink(chatId: number | string, fields: Record<string, unknown>): Promise<void> {
+  const keys = Object.keys(fields);
+  if (!keys.length) return Promise.resolve();
+  return asSystem(async () => {
+    await query(`UPDATE telegram_links SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE chat_id = $1`, [chatId, ...keys.map((k) => fields[k])]);
+  });
+}
+
+/* ============================== Оформление ============================== */
+
+export const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сум`;
+const isoToRu = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+const dayMonth = (d: Date) =>
+  d.toLocaleDateString('ru-RU', { timeZone: config.clubTimezone, day: '2-digit', month: '2-digit' });
+const formatPhone = (p: string) => (p.length === 13 ? `${p.slice(0, 4)} ${p.slice(4, 6)} ${p.slice(6, 9)} ${p.slice(9, 11)} ${p.slice(11)}` : p);
+
+const BTN_DEBTS = '💰 Мои долги';
+const BTN_HISTORY = '📜 История';
+const BTN_NOTIFY = '🔔 Уведомления';
+const BTN_HELP = 'ℹ️ Помощь';
+
+const MENU_KB = {
+  keyboard: [[{ text: BTN_DEBTS }, { text: BTN_HISTORY }], [{ text: BTN_NOTIFY }, { text: BTN_HELP }]],
+  resize_keyboard: true,
+  is_persistent: true,
+};
+const CONTACT_KB = {
+  keyboard: [[{ text: '📱 Поделиться номером', request_contact: true }]],
+  resize_keyboard: true,
+  one_time_keyboard: true,
+};
+
+const DOW = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const DOW_FULL = ['понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу', 'воскресенье'];
+const HOURS = [9, 10, 12, 15, 18, 20];
+
+/** Долги по клубам: остаток, срок, просрочка, сколько брал и вернул */
+export function debtsText(debts: ClubDebt[], phone: string): string {
+  if (debts.length === 0) {
+    return [
+      `По номеру ${formatPhone(phone)} записей в клубах пока нет.`,
+      'Если вы брали в долг — попросите кассира указать этот номер в вашей карточке клиента, и долг появится здесь.',
+    ].join('\n');
+  }
+  const blocks = debts.map((d) => {
+    const lines = [`🏢 <b>${escapeHtml(d.clubName)}</b>`];
+    if (d.balance > 0) {
+      lines.push(`💰 Долг: <b>${money(d.balance)}</b>`);
+      if (d.overdueDays > 0) lines.push(`⚠️ Просрочка ${d.overdueDays} дн. — срок был ${d.nextDueDate ? isoToRu(d.nextDueDate) : '—'}`);
+      else if (d.nextDueDate) lines.push(`📅 Вернуть до ${isoToRu(d.nextDueDate)}`);
+    } else {
+      lines.push('✅ Долгов нет');
+    }
+    if (d.totalBorrowed > 0) lines.push(`Брали всего ${money(d.totalBorrowed)} · вернули ${money(d.paid)}`);
+    return lines.join('\n');
+  });
+  const owing = debts.filter((d) => d.balance > 0);
+  if (owing.length > 1) blocks.push(`Итого долг: <b>${money(owing.reduce((a, d) => a + d.balance, 0))}</b>`);
+  return blocks.join('\n\n');
+}
+
+const EVENT_ICON: Record<LedgerEvent['kind'], string> = { charge: '🔴', payment: '🟢', writeoff: '⚪️', correction: '✏️' };
+
+function eventLine(e: LedgerEvent, withClub: boolean): string {
+  const sign = e.amount > 0 ? '+' : '−';
+  return `${EVENT_ICON[e.kind]} ${dayMonth(e.at)} · ${escapeHtml(e.title)}${withClub ? ` (${escapeHtml(e.clubName)})` : ''}\n      <b>${sign}${money(Math.abs(e.amount))}</b> → остаток ${money(e.balance)}`;
+}
+
+export function historyText(events: LedgerEvent[]): string {
+  if (events.length === 0) return 'Записей пока нет.';
+  const manyClubs = new Set(events.map((e) => e.clubName)).size > 1;
+  return [`📜 <b>Последние записи</b> (новые сверху)`, '', ...events.map((e) => eventLine(e, manyClubs))].join('\n');
+}
+
+/** Одна новая запись — текст мгновенного уведомления */
+export function changeText(e: LedgerEvent): string {
+  const what =
+    e.kind === 'charge'
+      ? `Записан долг <b>${money(e.amount)}</b> — ${escapeHtml(e.title)}`
+      : e.kind === 'payment'
+        ? `Принята оплата <b>${money(-e.amount)}</b> (${e.title === 'Оплата картой' ? 'картой' : 'наличными'}). Спасибо!`
+        : e.kind === 'writeoff'
+          ? `Клуб списал долг <b>${money(-e.amount)}</b>`
+          : `Исправлена запись: <b>${e.amount > 0 ? '+' : '−'}${money(Math.abs(e.amount))}</b>`;
+  return `🔔 <b>${escapeHtml(e.clubName)}</b>\n${what}\nОстаток долга: <b>${money(e.balance)}</b>`;
+}
+
+function notifyText(l: TelegramLink): string {
+  const on = (v: boolean) => (v ? 'включено' : 'выключено');
+  return [
+    '🔔 <b>Уведомления</b>',
+    'Нажмите на пункт, чтобы включить или выключить его. Напоминания о долге приходят, только если долг есть.',
+    '',
+    `• Каждую неделю, в ${DOW_FULL[l.weekly_dow - 1]} — ${on(l.notify_weekly)}`,
+    `• В последний день месяца — ${on(l.notify_monthly)}`,
+    `• За день до срока возврата — ${on(l.notify_due)}`,
+    `• Сразу при новом долге или оплате — ${on(l.notify_changes)}`,
+    `• Время напоминаний: ${l.notify_hour}:00`,
+  ].join('\n');
+}
+
+function notifyKeyboard(l: TelegramLink) {
+  const box = (v: boolean) => (v ? '✅' : '⬜️');
+  return {
+    inline_keyboard: [
+      [
+        { text: `${box(l.notify_weekly)} Каждую неделю`, callback_data: 'n:weekly' },
+        { text: `📅 ${DOW[l.weekly_dow - 1]}`, callback_data: 'n:dow' },
+      ],
+      [{ text: `${box(l.notify_monthly)} В конце месяца`, callback_data: 'n:monthly' }],
+      [{ text: `${box(l.notify_due)} За день до срока возврата`, callback_data: 'n:due' }],
+      [{ text: `${box(l.notify_changes)} При новом долге или оплате`, callback_data: 'n:changes' }],
+      [{ text: `🕙 Время: ${l.notify_hour}:00`, callback_data: 'n:hour' }],
+      [
+        { text: '↩️ Как было', callback_data: 'n:reset' },
+        { text: '🔕 Выключить всё', callback_data: 'n:off' },
+      ],
+    ],
+  };
+}
+
+const HELP_TEXT = [
+  'ℹ️ <b>Что умеет бот</b>',
+  '',
+  `${BTN_DEBTS} — сколько вы должны в каждом клубе и до какого числа вернуть`,
+  `${BTN_HISTORY} — когда брали в долг и когда платили`,
+  `${BTN_NOTIFY} — когда присылать напоминания`,
+  '',
+  'Данные берутся из кассы клуба. Если что-то не так — скажите кассиру или администратору.',
+].join('\n');
+
+/* ============================== Отправка ============================== */
+
+/** Отправить сообщение; если клиент заблокировал бота — помечаем и больше не пишем */
+export async function send(chatId: number | string, text: string, extra: Record<string, unknown> = {}): Promise<boolean> {
+  const r = await tg('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true, ...extra });
+  if (!r.ok && r.error_code === 403) await updateLink(chatId, { blocked_at: new Date() });
+  return r.ok;
+}
+
+/* ============================== Обработка ============================== */
+
+interface TgUser {
+  id: number;
+  first_name?: string;
+}
+interface TgMessage {
+  message_id: number;
+  chat: { id: number; type: string };
+  from?: TgUser;
+  text?: string;
+  contact?: { phone_number: string; user_id?: number; first_name?: string };
+}
+interface TgCallback {
+  id: string;
+  from: TgUser;
+  data?: string;
+  message?: TgMessage;
+}
+export interface TgUpdate {
+  update_id: number;
+  message?: TgMessage;
+  callback_query?: TgCallback;
+}
+
+async function welcome(chatId: number) {
+  await send(
+    chatId,
+    [
+      '👋 Здравствуйте! Это бот клуба: здесь видно ваши долги, историю оплат и приходят напоминания.',
+      '',
+      'Нажмите «📱 Поделиться номером» внизу — по номеру найдём вас в базе клуба.',
+      'Номер нужен только для этого и никому не передаётся.',
+    ].join('\n'),
+    { reply_markup: CONTACT_KB },
+  );
+}
+
+async function showDebts(chatId: number, link: TelegramLink) {
+  await send(chatId, debtsText(await debtsByPhone(link.phone), link.phone), { reply_markup: MENU_KB });
+}
+
+async function showHistory(chatId: number, link: TelegramLink) {
+  await send(chatId, historyText(await ledgerByPhone(link.phone, { limit: 15 })), { reply_markup: MENU_KB });
+}
+
+async function onContact(m: TgMessage) {
+  const c = m.contact!;
+  if (!m.from || c.user_id !== m.from.id) {
+    await send(m.chat.id, 'Пришлите, пожалуйста, свой номер — кнопкой «📱 Поделиться номером» внизу. Чужой контакт не подойдёт.', { reply_markup: CONTACT_KB });
+    return;
+  }
+  let phone: string;
+  try {
+    phone = normalizePhone(c.phone_number);
+  } catch {
+    await send(m.chat.id, 'Пока бот работает только с номерами Узбекистана (+998).', { reply_markup: { remove_keyboard: true } });
+    return;
+  }
+  const lastId = await lastLedgerId(phone);
+  await asSystem(async () => {
+    await query(
+      `INSERT INTO telegram_links (chat_id, tg_user_id, phone, first_name, last_ledger_id)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (chat_id) DO UPDATE SET tg_user_id = EXCLUDED.tg_user_id, phone = EXCLUDED.phone,
+         first_name = EXCLUDED.first_name, blocked_at = NULL,
+         last_ledger_id = CASE WHEN telegram_links.phone = EXCLUDED.phone THEN telegram_links.last_ledger_id ELSE EXCLUDED.last_ledger_id END,
+         linked_at = CASE WHEN telegram_links.phone = EXCLUDED.phone THEN telegram_links.linked_at ELSE now() END`,
+      [m.chat.id, m.from!.id, phone, (c.first_name ?? m.from!.first_name ?? '').slice(0, 100), lastId],
+    );
+  });
+  const found = await customersByPhone(phone);
+  const head = found.length
+    ? `✅ Готово! Номер ${formatPhone(phone)} привязан. Нашли вас: ${found.map((f) => `${escapeHtml(f.name)} (${escapeHtml(f.club_name)})`).join(', ')}.`
+    : `✅ Номер ${formatPhone(phone)} привязан.`;
+  await send(m.chat.id, head, { reply_markup: MENU_KB });
+  await send(m.chat.id, debtsText(await debtsByPhone(phone), phone), { reply_markup: MENU_KB });
+  if (found.length) {
+    await send(m.chat.id, 'Напоминания включены: раз в неделю, в конце месяца, за день до срока и при каждом новом долге или оплате. Изменить — «🔔 Уведомления».');
+  }
+}
+
+async function onCallback(cq: TgCallback) {
+  const chatId = cq.message?.chat.id;
+  const answer = (text?: string) => tg('answerCallbackQuery', { callback_query_id: cq.id, ...(text ? { text } : {}) });
+  if (!chatId) return answer();
+  const link = await getLink(chatId);
+  if (!link) {
+    await answer('Сначала поделитесь номером — /start');
+    return;
+  }
+  const data = cq.data ?? '';
+  if (data === 'unlink') {
+    await answer();
+    await send(chatId, 'Отвязать номер? Бот перестанет показывать долги и присылать напоминания.', {
+      reply_markup: { inline_keyboard: [[{ text: 'Да, отвязать', callback_data: 'unlink:yes' }, { text: 'Нет', callback_data: 'unlink:no' }]] },
+    });
+    return;
+  }
+  if (data === 'unlink:yes') {
+    await asSystem(async () => {
+      await query('DELETE FROM telegram_links WHERE chat_id = $1', [chatId]);
+    });
+    await answer('Номер отвязан');
+    await send(chatId, 'Номер отвязан. Чтобы снова видеть долги — нажмите /start.', { reply_markup: { remove_keyboard: true } });
+    return;
+  }
+  if (data === 'unlink:no') return answer('Хорошо, всё остаётся как было');
+  if (!data.startsWith('n:')) return answer();
+
+  const fields: Record<string, unknown> = {};
+  switch (data) {
+    case 'n:weekly':
+      fields.notify_weekly = !link.notify_weekly;
+      break;
+    case 'n:dow':
+      fields.weekly_dow = (link.weekly_dow % 7) + 1;
+      fields.notify_weekly = true;
+      break;
+    case 'n:monthly':
+      fields.notify_monthly = !link.notify_monthly;
+      break;
+    case 'n:due':
+      fields.notify_due = !link.notify_due;
+      break;
+    case 'n:changes':
+      fields.notify_changes = !link.notify_changes;
+      // Включили заново — не присылаем всё, что накопилось, пока было выключено
+      if (!link.notify_changes) fields.last_ledger_id = await lastLedgerId(link.phone);
+      break;
+    case 'n:hour':
+      fields.notify_hour = HOURS[(HOURS.indexOf(link.notify_hour) + 1) % HOURS.length] ?? 10;
+      break;
+    case 'n:reset':
+      Object.assign(fields, { notify_weekly: true, weekly_dow: 1, notify_monthly: true, notify_due: true, notify_changes: true, notify_hour: 10 });
+      if (!link.notify_changes) fields.last_ledger_id = await lastLedgerId(link.phone);
+      break;
+    case 'n:off':
+      Object.assign(fields, { notify_weekly: false, notify_monthly: false, notify_due: false, notify_changes: false });
+      break;
+    default:
+      return answer();
+  }
+  await updateLink(chatId, fields);
+  const fresh = (await getLink(chatId))!;
+  await answer('Сохранено');
+  if (cq.message) {
+    await tg('editMessageText', {
+      chat_id: chatId,
+      message_id: cq.message.message_id,
+      text: notifyText(fresh),
+      parse_mode: 'HTML',
+      reply_markup: notifyKeyboard(fresh),
+    });
+  }
+}
+
+/** Входящее обновление от Telegram (вебхук) */
+export async function handleUpdate(u: TgUpdate): Promise<void> {
+  if (u.callback_query) {
+    await onCallback(u.callback_query);
+    return;
+  }
+  const m = u.message;
+  // Только личные сообщения: в группах бот долги не показывает
+  if (!m || m.chat.type !== 'private') return;
+  if (m.contact) return onContact(m);
+
+  const text = (m.text ?? '').trim();
+  const link = await getLink(m.chat.id);
+  if (!link) return welcome(m.chat.id);
+  if (link.blocked_at) await updateLink(m.chat.id, { blocked_at: null });
+
+  const cmd = text.split(/[\s@]/)[0].toLowerCase();
+  if (cmd === '/start') {
+    await send(m.chat.id, `С возвращением${link.first_name ? `, ${escapeHtml(link.first_name)}` : ''}! Номер ${formatPhone(link.phone)}.`, { reply_markup: MENU_KB });
+    return showDebts(m.chat.id, link);
+  }
+  if (cmd === '/debts' || text === BTN_DEBTS) return showDebts(m.chat.id, link);
+  if (cmd === '/history' || text === BTN_HISTORY) return showHistory(m.chat.id, link);
+  if (cmd === '/notify' || text === BTN_NOTIFY) {
+    await send(m.chat.id, notifyText(link), { reply_markup: notifyKeyboard(link) });
+    return;
+  }
+  if (cmd === '/help' || text === BTN_HELP) {
+    await send(m.chat.id, HELP_TEXT, {
+      reply_markup: { inline_keyboard: [[{ text: `🔗 Отвязать номер ${formatPhone(link.phone)}`, callback_data: 'unlink' }]] },
+    });
+    return;
+  }
+  await send(m.chat.id, 'Выберите кнопку в меню внизу 👇', { reply_markup: MENU_KB });
+}

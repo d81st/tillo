@@ -23,6 +23,10 @@ export const config = {
   /** Администратор системы (регистрирует клубы): создаётся при старте, если его ещё нет */
   superadminUsername: (process.env.SUPERADMIN_USERNAME ?? '').trim(),
   superadminPassword: process.env.SUPERADMIN_PASSWORD ?? '',
+  /** Telegram-бот для клиентов (долги, история, напоминания). Пусто — бот выключен */
+  telegramBotToken: (process.env.TELEGRAM_BOT_TOKEN ?? '').trim(),
+  /** Внешний адрес сервера для вебхука Telegram; Render задаёт RENDER_EXTERNAL_URL сам */
+  publicUrl: (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? '').trim(),
 };
 
 if (config.jwtSecret.length < 32) {

@@ -4,11 +4,12 @@ import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
-import { Badge, ErrorState, IconButton, Sheet, Skeleton } from '../shared/ui';
+import { Badge, ErrorState, IconButton, Sheet, Skeleton, useToast } from '../shared/ui';
 import type { Booking, BusinessSettings, Customer, CustomerDetail, DebtHistory } from '../shared/types';
 import { CreditStats, LimitBar, TrustBadge, TrustScale } from './Credit';
 import { HistorySheet, NewDebtSheet, PaySheet } from './DebtSheets';
 import CustomerEditSheet from './CustomerEditSheet';
+import { botInvite, useTelegramInfo } from './TelegramBot';
 
 /** Брони клиента: сколько раз бронировал, приходил и не приходил */
 function CustomerBookings({ customerId }: { customerId: number }) {
@@ -154,6 +155,17 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
   const detail = usePolling(() => api<CustomerDetail>(`/api/customers/${customerId}`), 0, [customerId]);
   const debt = usePolling(() => (canDebts ? api<DebtHistory>(`/api/debts/customers/${customerId}`) : Promise.resolve(null)), 0, [customerId, canDebts]);
   const [open, setOpen] = useState<'info' | 'history' | 'edit' | 'pay' | 'debt' | null>(null);
+  const bot = useTelegramInfo().data;
+  const toast = useToast();
+  const copyInvite = async () => {
+    if (!bot?.link) return;
+    try {
+      await navigator.clipboard.writeText(botInvite(bot.link));
+      toast.success('Текст со ссылкой на бота скопирован — отправьте клиенту');
+    } catch {
+      toast.error('Не удалось скопировать');
+    }
+  };
   const d = detail.data;
   const h = debt.data;
   const balance = d?.credit.balance ?? 0;
@@ -240,6 +252,7 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
             {canDebts && <ActionTile icon="history" label="История долгов" sub={h ? `${h.events.length} записей` : undefined} onClick={() => setOpen('history')} />}
             <ActionTile icon="info" label="Подробно о клиенте" sub="доверие, как возвращает, визиты" onClick={() => setOpen('info')} />
             {canEdit && <ActionTile icon="edit" label="Изменить данные" sub="имя, телефон, уровень, лимит" onClick={() => setOpen('edit')} />}
+            {bot?.enabled && d.phone && <ActionTile icon="send" label="Telegram-бот для клиента" sub="скопировать приглашение: долг и напоминания в Telegram" onClick={copyInvite} />}
           </div>
         </>
       )}

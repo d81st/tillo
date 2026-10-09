@@ -876,6 +876,8 @@ button.item { text-align: left; width: 100%; }
 .trust-now { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 999px; background: var(--trust); color: #10141b; }
 .trust-what { font-size: 13px; color: var(--muted); }
 
+.tg-link { font-weight: 700; font-size: 16px; text-decoration: none; }
+
 /* Строка должника: имя и телефон открывают карточку */
 .item-open { flex: 1; min-width: 0; text-align: left; align-items: center; gap: 12px; border-radius: var(--radius-sm); }
 .item-open .item-title, .item-open .item-sub { display: block; }

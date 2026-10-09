@@ -3,6 +3,8 @@ import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
 import { createApp } from './app.js';
 import { ensureSuperadmin, isolationEnforced } from './lib/isolation.js';
+import { setupTelegram } from './lib/telegram.js';
+import { startTelegramScheduler } from './modules/telegram/notify.js';
 
 async function main() {
   if (config.autoMigrate) {
@@ -18,6 +20,10 @@ async function main() {
   if (!(await isolationEnforced())) {
     console.warn('ВНИМАНИЕ: роль базы данных обходит RLS (или проверка не удалась) — изоляция клубов не гарантирована, регистрация новых клубов в production отключена.');
   }
+
+  // Telegram-бот для клиентов: вебхук и напоминания (без TELEGRAM_BOT_TOKEN — выключен)
+  await setupTelegram().catch((err) => console.error('Telegram setup failed:', err instanceof Error ? err.message : err));
+  startTelegramScheduler();
 
   const app = createApp({ logRequests: true });
   const server = app.listen(config.port, () => {
