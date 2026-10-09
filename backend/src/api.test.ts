@@ -714,4 +714,103 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/bookings', { ...booking, ...inMin(300) });
     assert.equal((await api('PUT', '/settings/modules', { modules: mods }, owner)).data.code, 'MODULE_BUSY');
   });
+  test('telegram-бот: привязка по своему номеру, долги, история, уведомления без дублей', async () => {
+    const tgLib = await import('./lib/telegram.js');
+    const { telegramTick } = await import('./modules/telegram/notify.js');
+    const calls: Array<{ method: string; body: any }> = [];
+    let blockChat: number | null = null;
+    tgLib.setTelegramSender(async (method, body) => {
+      calls.push({ method, body });
+      if (method === 'sendMessage' && body.chat_id == blockChat) return { ok: false, error_code: 403, description: 'blocked' };
+      return { ok: true, result: {} };
+    });
+    const texts = () => calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.body.text));
+    const lastText = () => texts().at(-1) ?? '';
+    const hook = (u: object, secret = tgLib.webhookSecret()) =>
+      fetch(base + '/telegram/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret }, body: JSON.stringify({ update_id: 1, ...u }) });
+    const chat = { id: 5551, type: 'private' };
+    const from = { id: 5551, first_name: 'Тимур' };
+    const msg = (extra: object) => hook({ message: { message_id: 1, chat, from, ...extra } });
+
+    try {
+      // Клиент клуба с долгом
+      const cust = await ok('POST', '/customers', { name: 'Тимур Бот', phone: '+998 93 777 66 55', consent: true }, owner);
+      await ok('POST', '/debts', { customerId: cust.id, amount: 12000, reason: 'Бар' }, admin);
+
+      // Чужой секрет — отказ
+      assert.equal((await hook({ message: { message_id: 1, chat, from, text: '/start' } }, 'wrong')).status, 401);
+
+      // Без привязки — просим номер кнопкой
+      await msg({ text: '/start' });
+      assert.match(lastText(), /Поделиться номером/);
+      assert.equal(calls.at(-1)!.body.reply_markup.keyboard[0][0].request_contact, true);
+
+      // Чужой контакт не принимаем
+      await msg({ contact: { phone_number: '998937776655', user_id: 999 } });
+      assert.match(lastText(), /Чужой контакт/);
+      assert.equal((await pool.query('SELECT 1 FROM telegram_links WHERE chat_id = $1', [chat.id])).rowCount, 0);
+
+      // Свой номер — привязка и сразу долги
+      calls.length = 0;
+      await msg({ contact: { phone_number: '+998937776655', user_id: from.id, first_name: 'Тимур' } });
+      assert.match(texts()[0], /Готово/);
+      assert.match(texts()[0], /Тимур Бот/);
+      assert.match(texts()[1], /Долг: <b>12\s000 сум<\/b>/);
+      assert.match(texts()[1], /Вернуть до/);
+
+      // История
+      await msg({ text: '📜 История' });
+      assert.match(lastText(), /Бар/);
+      assert.match(lastText(), /\+12\s000 сум/);
+
+      // Таблица привязок не видна роли приложения вне системного режима
+      assert.equal((await appPool.query('SELECT * FROM telegram_links')).rowCount, 0);
+
+      // Настройки уведомлений: выключить «каждую неделю»
+      await msg({ text: '/notify' });
+      assert.ok(calls.at(-1)!.body.reply_markup.inline_keyboard.length >= 5);
+      await hook({ callback_query: { id: 'cb1', from, data: 'n:weekly', message: { message_id: 7, chat } } });
+      assert.equal((await pool.query('SELECT notify_weekly FROM telegram_links WHERE chat_id = $1', [chat.id])).rows[0].notify_weekly, false);
+      const edit = calls.find((c) => c.method === 'editMessageText');
+      assert.match(edit!.body.reply_markup.inline_keyboard[0][0].text, /⬜️ Каждую неделю/);
+
+      // Оплата — мгновенное уведомление, повторно не приходит
+      await ok('POST', `/debts/customers/${cust.id}/pay`, { amount: 5000, method: 'cash' }, admin);
+      calls.length = 0;
+      await telegramTick();
+      assert.ok(texts().some((t) => /Принята оплата <b>5\s000 сум<\/b>/.test(t) && /Остаток долга: <b>7\s000 сум/.test(t)), texts().join('\n---\n'));
+      calls.length = 0;
+      await telegramTick();
+      assert.ok(!texts().some((t) => /Принята оплата/.test(t)));
+
+      // Еженедельное и «завтра срок» — в свой день и час, один раз
+      const tz = process.env.CLUB_TIMEZONE || 'Asia/Tashkent';
+      await pool.query(
+        `UPDATE telegram_links SET notify_weekly = TRUE, notify_hour = 0, last_weekly_on = NULL, last_due_on = NULL,
+           weekly_dow = EXTRACT(ISODOW FROM (now() AT TIME ZONE $2))::int WHERE chat_id = $1`,
+        [chat.id, tz],
+      );
+      await pool.query(`UPDATE debts SET due_date = ((now() AT TIME ZONE $2)::date + 1) WHERE customer_id = $1`, [cust.id, tz]);
+      calls.length = 0;
+      await telegramTick();
+      assert.ok(texts().some((t) => /Напоминание о долге|Итоги месяца/.test(t)), texts().join('\n---\n'));
+      assert.ok(texts().some((t) => /Завтра срок возврата/.test(t)), texts().join('\n---\n'));
+      calls.length = 0;
+      await telegramTick();
+      assert.equal(texts().length, 0);
+
+      // Клиент заблокировал бота — помечаем и больше не пишем
+      blockChat = chat.id;
+      await ok('POST', '/debts', { customerId: cust.id, amount: 1000, reason: 'Бар' }, admin);
+      await telegramTick();
+      assert.ok((await pool.query('SELECT blocked_at FROM telegram_links WHERE chat_id = $1', [chat.id])).rows[0].blocked_at);
+      blockChat = null;
+
+      // Отвязать
+      await hook({ callback_query: { id: 'cb2', from, data: 'unlink:yes', message: { message_id: 8, chat } } });
+      assert.equal((await pool.query('SELECT 1 FROM telegram_links WHERE chat_id = $1', [chat.id])).rowCount, 0);
+    } finally {
+      tgLib.setTelegramSender(null);
+    }
+  });
 });

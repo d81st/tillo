@@ -6,6 +6,7 @@ import StationsTab from './settings/StationsTab';
 import RatesTab from './settings/RatesTab';
 import AccountTab from './settings/AccountTab';
 import ModulesTab from './settings/ModulesTab';
+import TelegramBotCard from '../components/TelegramBot';
 
 type Tab = 'business' | 'modules' | 'stations' | 'rates' | 'account';
 
@@ -22,7 +23,12 @@ export default function SettingsPage() {
   return (
     <div className="stack page-narrow">
       {tabs.length > 1 && <Chips value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
-      {tab === 'business' && <BusinessTab />}
+      {tab === 'business' && (
+        <>
+          <BusinessTab />
+          <TelegramBotCard />
+        </>
+      )}
       {tab === 'modules' && <ModulesTab />}
       {tab === 'stations' && <StationsTab />}
       {tab === 'rates' && <RatesTab />}
