@@ -56,6 +56,15 @@ export default function StationBoard({
             onOpen={(st) => st.activeSession && setOpenId(st.activeSession.id)}
             onClose={(st) => st.activeSession && setPaying({ id: st.activeSession.id, name: st.name })}
             onBar={setBarFor}
+            onPause={async (st) => {
+              const sess = st.activeSession;
+              if (!sess) return;
+              const resume = !!sess.pausedAt;
+              const r = await run(() => api(`/api/sessions/${sess.id}/${resume ? 'resume' : 'pause'}`, { method: 'POST', body: {} }), {
+                success: resume ? `${st.name}: время снова идёт` : `${st.name}: на паузе`,
+              });
+              if (r) changed();
+            }}
             onExtend={async (st) => {
               if (!st.activeSession) return;
               const r = await run(() => api(`/api/sessions/${st.activeSession!.id}/extend`, { method: 'POST', body: { minutes: 30 } }), {
