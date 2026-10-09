@@ -16,7 +16,7 @@ interface BookingTexts {
 }
 
 /** Проверки настроек клуба: пока есть ошибка, автосохранение ждёт, а у поля видно, что не так */
-function businessErrors(s: BusinessSettings, termText: string, reasonsText: string, bk: BookingTexts | null): Record<string, string> {
+function businessErrors(s: BusinessSettings, termText: string, reasonsText: string, bk: BookingTexts | null, lateText: string | null): Record<string, string> {
   const e: Record<string, string> = {};
   if (!s.name.trim()) e.name = 'Укажите название клуба';
   if (!phoneIsValid(s.phone)) e.phone = 'Телефон — в формате +998 XX XXX XX XX';
@@ -34,6 +34,10 @@ function businessErrors(s: BusinessSettings, termText: string, reasonsText: stri
     if (noShow === null || noShow < 5 || noShow > 240) e.bookingNoShowMin = 'От 5 до 240 минут';
     else if (grace !== null && noShow <= grace) e.bookingNoShowMin = '«Не пришёл» — позже, чем «опаздывает»';
     if (days === null || days < 1 || days > 365) e.bookingDaysAhead = 'От 1 до 365 дней';
+  }
+  if (lateText !== null) {
+    const late = intOf(lateText);
+    if (late === null || late < 0 || late > 120) e.lateStartMaxMin = 'От 0 до 120 минут';
   }
   return e;
 }
@@ -53,6 +57,8 @@ export default function BusinessTab() {
   const editable = can('settings.manage');
   const { hasModule } = useAuth();
   const withBookings = hasModule('stations') && hasModule('bookings');
+  const withStations = hasModule('stations');
+  const [lateText, setLateText] = useState('');
 
   useEffect(() => {
     api<BusinessSettings>('/api/settings/business')
@@ -61,13 +67,14 @@ export default function BusinessTab() {
         setReasonsText(d.debtReasons.join(', '));
         setTermText(String(d.debtTermDays));
         setBk({ grace: String(d.bookingGraceMin), noShow: String(d.bookingNoShowMin), days: String(d.bookingDaysAhead) });
+        setLateText(String(d.lateStartMaxMin));
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : 'Ошибка'));
   }, [toast]);
 
   useEffect(() => {
     if (!s || !dirty.current || !editable) return;
-    if (Object.keys(businessErrors(s, termText, reasonsText, withBookings ? bk : null)).length) return;
+    if (Object.keys(businessErrors(s, termText, reasonsText, withBookings ? bk : null, withStations ? lateText : null)).length) return;
     const t = setTimeout(async () => {
       setStatus('saving');
       try {
@@ -85,6 +92,7 @@ export default function BusinessTab() {
             debtTermDays: s.debtTermDays,
             debtReasons: s.debtReasons.map((r) => r.trim()).filter(Boolean),
             ...(withBookings ? { bookingGraceMin: s.bookingGraceMin, bookingNoShowMin: s.bookingNoShowMin, bookingDaysAhead: s.bookingDaysAhead } : {}),
+            ...(withStations ? { lateStartMaxMin: s.lateStartMaxMin } : {}),
           },
         });
         dirty.current = false;
@@ -99,7 +107,7 @@ export default function BusinessTab() {
       }
     }, 900);
     return () => clearTimeout(t);
-  }, [s, editable, toast, refresh, termText, reasonsText, bk, withBookings]);
+  }, [s, editable, toast, refresh, termText, reasonsText, bk, withBookings, lateText, withStations]);
 
   if (!s) return <Skeleton card lines={6} />;
   const set = (p: Partial<BusinessSettings>) => {
@@ -108,7 +116,7 @@ export default function BusinessTab() {
     setS({ ...s, ...p });
   };
   const overnight = s.closeTime <= s.openTime;
-  const local = businessErrors(s, termText, reasonsText, withBookings ? bk : null);
+  const local = businessErrors(s, termText, reasonsText, withBookings ? bk : null, withStations ? lateText : null);
   const fieldErr = (f: string) => local[f] ?? (err?.field === f ? err.message : undefined);
 
   return (
@@ -188,6 +196,25 @@ export default function BusinessTab() {
       <div className="muted" style={{ fontSize: 13 }}>
         У клиента может быть личный лимит — он важнее. «Под наблюдением» долг записывает только администратор, «Стоп-лист» — только с причиной.
       </div>
+
+      {withStations && (
+        <>
+          <div className="card-title" style={{ marginTop: 8 }}>
+            <Icon name="grid" size={20} /> Столы
+          </div>
+          <Field
+            label="Старт с опозданием — не больше, мин"
+            error={fieldErr('lateStartMaxMin')}
+            hint={
+              intOf(lateText) === 0
+                ? 'Выключено: время запускается только с текущего момента'
+                : 'Если кассир не включил время вовремя, он может начать отсчёт раньше — не больше этого, с причиной. Всё видно в истории и журнале.'
+            }
+          >
+            <NumberStepper value={lateText} min={0} max={120} step={5} suffix="мин" label="Старт с опозданием — не больше, мин" disabled={!editable} onChange={(v) => { setLateText(v); const n = intOf(v); if (n !== null) set({ lateStartMaxMin: n }); }} />
+          </Field>
+        </>
+      )}
 
       {withBookings && (
         <>

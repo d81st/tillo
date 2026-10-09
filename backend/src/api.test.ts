@@ -237,6 +237,71 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(closed.paymentMethod, 'mixed');
   });
 
+  test('старт с опозданием: в пределах настройки, с причиной, без наложения на прошлую сессию, перенос и смену', async () => {
+    const shiftRow = (await pool.query(`SELECT id, opened_at FROM shifts WHERE status = 'open' LIMIT 1`)).rows[0];
+    await pool.query(`UPDATE shifts SET opened_at = now() - interval '3 hours' WHERE id = $1`, [shiftRow.id]);
+    const st = await pool.query<{ id: number }>(
+      `INSERT INTO stations (club_id, name, zone, hourly_rate, sort_order) VALUES
+       (1, 'Late 1', 'PS', 60000, 50), (1, 'Late 2', 'PS', 60000, 51), (1, 'Late 3', 'PS', 60000, 52), (1, 'Late 4', 'PS', 60000, 53)
+       RETURNING id`,
+    );
+    const [s1, s2, s3, s4] = st.rows.map((r) => r.id);
+    const start = (body: object, token = operator) => api('POST', '/sessions/start', { mode: 'unlimited', ...body }, token);
+    try {
+      // Причина обязательна; не больше, чем разрешил клуб (по умолчанию 30 мин); время считает сервер
+      assert.equal((await start({ stationId: s1, lateMinutes: 20 })).data.field, 'lateReason');
+      assert.equal((await start({ stationId: s1, lateMinutes: 40, lateReason: 'Забыл включить' })).data.code, 'LATE_TOO_LONG');
+      assert.equal((await start({ stationId: s1, lateMinutes: 500, lateReason: 'Забыл включить' })).status, 400);
+      const r = await start({ stationId: s1, lateMinutes: 20, lateReason: 'Забыл включить' });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      assert.equal(r.data.lateMinutes, 20);
+      assert.equal(r.data.lateReason, 'Забыл включить');
+      const ageMin = (Date.now() - new Date(r.data.startedAt).getTime()) / 60000;
+      assert.ok(ageMin > 19.5 && ageMin < 21, String(ageMin));
+      assert.ok(r.data.minutes >= 20);
+      const log = await pool.query(`SELECT new_value, note FROM audit_log WHERE action = 'session.late_start' AND entity_id = $1`, [r.data.id]);
+      assert.equal(log.rows[0].new_value.lateMinutes, 20);
+      assert.equal(log.rows[0].note, 'Забыл включить');
+      // «Отменить в первые 5 минут» — от настоящего нажатия «Старт», а не от времени «задним числом»
+      await ok('POST', `/sessions/${r.data.id}/cancel`, { reason: 'Ошиблись столом' });
+
+      // Точка освободилась только что — назад на её прошлое время нельзя (иначе это время оплатят дважды)
+      const overlap = await start({ stationId: s1, lateMinutes: 10, lateReason: 'Забыл включить' });
+      assert.equal(overlap.data.code, 'LATE_OVERLAP');
+
+      // С лимитом: опоздание меньше купленного; до конца остаётся недоигранное
+      assert.equal((await start({ stationId: s2, mode: 'time', minutes: 15, lateMinutes: 20, lateReason: 'Не успел' })).data.field, 'lateMinutes');
+      const lim = await start({ stationId: s2, mode: 'time', minutes: 60, lateMinutes: 20, lateReason: 'Не успел' });
+      assert.equal(lim.status, 201, JSON.stringify(lim.data));
+      assert.ok(lim.data.remainingSeconds > 39 * 60 && lim.data.remainingSeconds <= 40 * 60 + 5, String(lim.data.remainingSeconds));
+      await ok('POST', `/sessions/${lim.data.id}/cancel`, {});
+
+      // Сессию перенесли с точки — её время на старой точке тоже занято
+      const moved = await ok('POST', '/sessions/start', { stationId: s3, mode: 'unlimited' });
+      await ok('POST', `/sessions/${moved.id}/move`, { stationId: s4 });
+      assert.equal((await start({ stationId: s3, lateMinutes: 10, lateReason: 'Забыл включить' })).data.code, 'LATE_OVERLAP');
+      await ok('POST', `/sessions/${moved.id}/cancel`, {});
+
+      // Не раньше открытия смены
+      await pool.query(`UPDATE shifts SET opened_at = now() - interval '5 minutes' WHERE id = $1`, [shiftRow.id]);
+      const fresh = await pool.query<{ id: number }>(`INSERT INTO stations (club_id, name, zone, hourly_rate, sort_order) VALUES (1, 'Late 5', 'PS', 60000, 54) RETURNING id`);
+      assert.equal((await start({ stationId: fresh.rows[0].id, lateMinutes: 15, lateReason: 'Забыл включить' })).data.code, 'LATE_BEFORE_SHIFT');
+
+      // Клуб может выключить; значение настройки проверяется
+      const bs = await ok('GET', '/settings/business', undefined, owner);
+      const putBs = (patch: object) => api('PUT', '/settings/business', { name: bs.name, phone: '', address: '', openTime: bs.openTime, closeTime: bs.closeTime, ...patch }, owner);
+      assert.equal((await putBs({ lateStartMaxMin: 500 })).data.field, 'lateStartMaxMin');
+      assert.equal((await putBs({ lateStartMaxMin: 0 })).status, 200);
+      assert.equal((await start({ stationId: fresh.rows[0].id, lateMinutes: 2, lateReason: 'Забыл включить' })).data.code, 'LATE_START_OFF');
+      await putBs({ lateStartMaxMin: 30 });
+      // Владелец время не запускает — и с опозданием тоже
+      assert.equal((await start({ stationId: fresh.rows[0].id, lateMinutes: 2, lateReason: 'Забыл включить' }, owner)).status, 403);
+    } finally {
+      await pool.query(`UPDATE shifts SET opened_at = $1 WHERE id = $2`, [shiftRow.opened_at, shiftRow.id]);
+      await pool.query(`UPDATE stations SET is_active = FALSE WHERE name LIKE 'Late %'`);
+    }
+  });
+
   test('перенос на занятую точку запрещён, на свободную — вместе с баром', async () => {
     const a = await ok('POST', '/sessions/start', { stationId: 1 });
     const b = await ok('POST', '/sessions/start', { stationId: 2 });

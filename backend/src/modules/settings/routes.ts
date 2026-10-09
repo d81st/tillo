@@ -47,6 +47,8 @@ settingsRouter.put(
         bookingGraceMin: z.number().int().min(0, 'От 0 минут').max(120, 'Не больше 120 минут').optional(),
         bookingNoShowMin: z.number().int().min(5, 'От 5 минут').max(240, 'Не больше 240 минут').optional(),
         bookingDaysAhead: z.number().int().min(1, 'От 1 дня').max(365, 'Не больше 365 дней').optional(),
+        // Старт с опозданием: 0 — выключен
+        lateStartMaxMin: z.number().int().min(0, 'От 0 минут').max(120, 'Не больше 120 минут').optional(),
       }),
       req.body,
     );
@@ -71,6 +73,7 @@ settingsRouter.put(
               booking_grace_min = COALESCE($11, booking_grace_min),
               booking_noshow_min = COALESCE($12, booking_noshow_min),
               booking_days_ahead = COALESCE($13, booking_days_ahead),
+              late_start_max_min = COALESCE($14, late_start_max_min),
               updated_at = now()
        WHERE club_id = app_club_id()`,
       [
@@ -87,6 +90,7 @@ settingsRouter.put(
         b.bookingGraceMin ?? null,
         b.bookingNoShowMin ?? null,
         b.bookingDaysAhead ?? null,
+        b.lateStartMaxMin ?? null,
       ],
     );
     // Название клуба видно и в списке клубов у администратора системы

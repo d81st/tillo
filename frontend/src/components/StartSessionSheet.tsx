@@ -6,9 +6,9 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, useAction, useFormError } from '../shared/ui';
 import { intRange, money } from '../shared/validate';
-import type { Booking, Package, SessionMode, Station } from '../shared/types';
+import type { Booking, BusinessSettings, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
 
@@ -23,6 +23,8 @@ interface Quote {
 
 const TIME_CHIPS = [30, 60, 120, 180];
 const AMOUNT_CHIPS = [10000, 15000, 20000, 30000, 50000];
+const LATE_CHIPS = [5, 10, 15, 20, 30];
+const LATE_REASONS = ['Забыл включить', 'Много клиентов — не успел', 'Не было света или интернета'];
 
 /** Перед бронью на стол можно посадить только «по времени»: за столько минут до неё — без лимита нельзя (как на сервере) */
 const BOOKING_HOLD_MIN = 120;
@@ -82,6 +84,17 @@ export default function StartSessionSheet({
   const [partMethod, setPartMethod] = useState<'cash' | 'card'>('cash');
   const [payChoice, setPayChoice] = useState<PaymentChoice>(initialChoice());
   const [packages, setPackages] = useState<Package[]>([]);
+  /** Старт с опозданием: клиенты уже играют N минут (не больше, чем разрешил клуб; 0 — выключено) */
+  const [lateMax, setLateMax] = useState(0);
+  const [lateOn, setLateOn] = useState(false);
+  const [lateMin, setLateMin] = useState<number | null>(10);
+  const [lateReason, setLateReason] = useState('');
+  const late = lateOn ? lateMin ?? 0 : 0;
+  useEffect(() => {
+    api<BusinessSettings>('/api/settings/business')
+      .then((s) => setLateMax(s.lateStartMaxMin ?? 0))
+      .catch(() => setLateMax(0));
+  }, []);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteErr, setQuoteErr] = useState('');
 
@@ -92,6 +105,13 @@ export default function StartSessionSheet({
     ['minutes', bookingSoon && mode === 'time' && (minutes ?? 0) > minutesToBooking! && `До брони в ${formatTime(nextBooking!.startsAt)} — не больше ${minutesToBooking} мин`],
     ['amount', mode === 'amount' && money(amount, 'Укажите сумму')],
     ['packageId', mode === 'package' && !packageId && 'Выберите пакет'],
+    ['lateMinutes', lateOn && (lateMin === null || lateMin < 1 || lateMin > lateMax) && `Опоздание — от 1 до ${lateMax} мин`],
+    [
+      'lateMinutes',
+      lateOn && mode !== 'unlimited' && quote?.plannedMinutes != null && late >= quote.plannedMinutes &&
+        `Клиенты уже наиграли всё купленное время — возьмите больше времени или «без лимита»`,
+    ],
+    ['lateReason', lateOn && lateReason.trim().length < 3 && 'Укажите причину — минимум 3 символа'],
     [
       'prepay',
       mode !== 'unlimited' &&
@@ -110,7 +130,7 @@ export default function StartSessionSheet({
       .catch(() => setPackages([]));
   }, [station.zone]);
 
-  const quoteKey = useDebounced(JSON.stringify({ mode, minutes, amount, packageId, rateKind, players }), 250);
+  const quoteKey = useDebounced(JSON.stringify({ mode, minutes, amount, packageId, rateKind, players, late }), 250);
   useEffect(() => {
     const body = {
       stationId: station.id,
@@ -120,6 +140,7 @@ export default function StartSessionSheet({
       packageId: mode === 'package' ? packageId ?? undefined : undefined,
       rateKind: station.groupEnabled ? rateKind : undefined,
       playersCount: station.groupEnabled ? players : undefined,
+      lateMinutes: late || undefined,
     };
     if ((mode === 'time' && !minutes) || (mode === 'amount' && !amount) || (mode === 'package' && !packageId)) {
       setQuote(null);
@@ -172,6 +193,8 @@ export default function StartSessionSheet({
             : undefined,
       prepayPartial: limited && prepay === 'part' ? true : undefined,
       bookingId: byBooking?.id,
+      lateMinutes: late || undefined,
+      lateReason: late ? lateReason.trim() : undefined,
     };
     const r = await run(() => api('/api/sessions/start', { method: 'POST', body }), {
       success: `Старт: ${station.name}`,
@@ -345,6 +368,31 @@ export default function StartSessionSheet({
         <div className={`notice ${quoteErr ? 'notice-danger' : 'notice-info'}`}>
           <Icon name={quoteErr ? 'alert' : 'timer'} size={20} />
           <span>{quoteErr || quoteLine}</span>
+        </div>
+      )}
+
+      {lateMax > 0 && (
+        <div className={`card card-tight stack ${lateOn ? 'late-on' : ''}`}>
+          <Switch
+            checked={lateOn}
+            onChange={setLateOn}
+            label="Клиенты уже играют"
+            description="Не включили время вовремя — отсчёт начнётся раньше, эти минуты войдут в оплату"
+          />
+          {lateOn && (
+            <>
+              <Field label="Сколько уже играют *" error={form.of('lateMinutes')} hint={`Не больше ${lateMax} мин · отсчёт с ${formatTime(new Date(Date.now() - late * 60_000).toISOString())}`}>
+                <Chips options={LATE_CHIPS.filter((m) => m <= lateMax).map((m) => ({ value: m, label: `${m} мин` }))} value={lateMin} onChange={setLateMin} />
+                <div style={{ marginTop: 8 }}>
+                  <DurationStepper value={lateMin} onChange={setLateMin} min={1} max={lateMax} step={5} />
+                </div>
+              </Field>
+              <Field label="Почему с опозданием *" error={form.of('lateReason')} hint="Видно владельцу в истории и журнале">
+                <Chips options={LATE_REASONS.map((r) => ({ value: r, label: r }))} value={lateReason} onChange={setLateReason} />
+                <input type="text" value={lateReason} maxLength={200} placeholder="Или своими словами" onChange={(e) => setLateReason(e.target.value)} style={{ marginTop: 8 }} />
+              </Field>
+            </>
+          )}
         </div>
       )}
 

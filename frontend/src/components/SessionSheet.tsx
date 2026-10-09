@@ -89,7 +89,8 @@ export default function SessionSheet({
     menu.push({ label: 'Продлить на 1 час', icon: 'plus', onClick: () => act('extend', { minutes: 60 }, 'Продлено на 1 час') });
   }
   if (can('session.start') && !isOwner) menu.push({ label: 'Перенести на другую точку', icon: 'move', onClick: () => setMoving(true) });
-  const young = Date.now() - new Date(s.startedAt).getTime() <= 5 * 60 * 1000;
+  // «Отменить в первые 5 минут» — от нажатия «Старт», а не от времени «задним числом» (как и на сервере)
+  const young = Date.now() - new Date(s.startedAt).getTime() - (s.lateMinutes ?? 0) * 60_000 <= 5 * 60 * 1000;
   if (!isOwner && (can('session.void') || (can('session.start') && young))) {
     menu.push({
       label: 'Отменить без оплаты',
@@ -170,10 +171,21 @@ export default function SessionSheet({
           )}
         </div>
 
+        {s.lateMinutes > 0 && (
+          <div className="notice notice-info">
+            <Icon name="clock" size={20} />
+            <span>
+              Время включили с опозданием: отсчёт с {formatTime(s.startedAt)}, на {s.lateMinutes} мин раньше нажатия «Старт».
+              {s.lateReason ? ` Причина: ${s.lateReason}.` : ''}
+            </span>
+          </div>
+        )}
+
         <div className="tiles">
           <div className="tile">
             <div className="tile-label">Начата</div>
             <div className="tile-value">{formatTime(s.startedAt)}{s.openedBy ? ` · ${s.openedBy}` : ''}</div>
+            {s.lateMinutes > 0 && <div className="tile-late">с опозданием {s.lateMinutes} мин</div>}
           </div>
           <div className="tile">
             <div className="tile-label">Тариф</div>
