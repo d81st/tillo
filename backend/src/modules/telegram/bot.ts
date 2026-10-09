@@ -72,6 +72,8 @@ const CONTACT_KB = {
 };
 
 const DOW = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+/** Стандартный день недельного напоминания — воскресенье (7), в 10:00 */
+const DEFAULT_WEEKLY_DOW = 7;
 const DOW_FULL = ['понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу', 'воскресенье'];
 const HOURS = [9, 10, 12, 15, 18, 20];
 
@@ -257,7 +259,7 @@ async function onContact(m: TgMessage) {
   await send(m.chat.id, head, { reply_markup: MENU_KB });
   await send(m.chat.id, debtsText(await debtsByPhone(phone), phone), { reply_markup: MENU_KB });
   if (found.length) {
-    await send(m.chat.id, 'Напоминания включены: раз в неделю, в конце месяца, за день до срока и при каждом новом долге или оплате. Изменить — «🔔 Уведомления».');
+    await send(m.chat.id, 'Напоминания включены: по воскресеньям в 10:00, в конце месяца, за день до срока и при каждом новом долге или оплате. Изменить — «🔔 Уведомления».');
   }
 }
 
@@ -313,7 +315,7 @@ async function onCallback(cq: TgCallback) {
       fields.notify_hour = HOURS[(HOURS.indexOf(link.notify_hour) + 1) % HOURS.length] ?? 10;
       break;
     case 'n:reset':
-      Object.assign(fields, { notify_weekly: true, weekly_dow: 1, notify_monthly: true, notify_due: true, notify_changes: true, notify_hour: 10 });
+      Object.assign(fields, { notify_weekly: true, weekly_dow: DEFAULT_WEEKLY_DOW, notify_monthly: true, notify_due: true, notify_changes: true, notify_hour: 10 });
       if (!link.notify_changes) fields.last_ledger_id = await lastLedgerId(link.phone);
       break;
     case 'n:off':
