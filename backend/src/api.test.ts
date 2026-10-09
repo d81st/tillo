@@ -214,6 +214,29 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(closed.paymentMethod, 'mixed');
   });
 
+  test('предоплата частью: внесли часть при старте, остаток — при закрытии', async () => {
+    const start = (prepay: object) => api('POST', '/sessions/start', { stationId: 2, mode: 'time', minutes: 60, prepay, prepayPartial: true });
+    // Часть — только деньгами, не больше стоимости и не ноль
+    assert.equal((await start({ payments: [], debt: { customerName: 'Частичный' } })).data.field, 'prepay');
+    assert.equal((await start({ payments: [{ method: 'cash', amount: 40000 }] })).data.field, 'prepay');
+    assert.equal((await start({ payments: [] })).data.field, 'prepay');
+    const r = await start({ payments: [{ method: 'cash', amount: 10000 }] });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    const s = r.data;
+    assert.equal(s.fixedAmount, 30000);
+    assert.equal(s.paidAmount, 10000);
+    assert.equal(s.remainingToPay, 20000);
+    // Без части — как раньше: вся сумма или долг
+    assert.equal((await api('POST', '/sessions/start', { stationId: 3, mode: 'time', minutes: 60, prepay: { payments: [{ method: 'cash', amount: 10000 }] } })).data.code, 'UNDERPAID');
+    await pool.query(`UPDATE sessions SET started_at = now() - interval '60 minutes' + interval '5 seconds' WHERE id = $1`, [s.id]);
+    const pv = await ok('GET', `/sessions/${s.id}/preview`);
+    assert.equal(pv.remainingToPay, 20000);
+    const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'card', billAt: pv.serverNow });
+    assert.equal(closed.prepaid, 10000);
+    assert.equal(closed.paidNow, 20000);
+    assert.equal(closed.paymentMethod, 'mixed');
+  });
+
   test('перенос на занятую точку запрещён, на свободную — вместе с баром', async () => {
     const a = await ok('POST', '/sessions/start', { stationId: 1 });
     const b = await ok('POST', '/sessions/start', { stationId: 2 });

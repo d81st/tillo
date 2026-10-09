@@ -76,7 +76,10 @@ export default function StartSessionSheet({
     setMinutes(b.minutes);
   };
   const [note, setNote] = useState('');
-  const [prepay, setPrepay] = useState(false);
+  /** Предоплата: нет / вся сумма лимита / часть (остаток — при закрытии) */
+  const [prepay, setPrepay] = useState<'no' | 'full' | 'part'>('no');
+  const [partAmount, setPartAmount] = useState<number | null>(null);
+  const [partMethod, setPartMethod] = useState<'cash' | 'card'>('cash');
   const [payChoice, setPayChoice] = useState<PaymentChoice>(initialChoice());
   const [packages, setPackages] = useState<Package[]>([]);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -89,6 +92,13 @@ export default function StartSessionSheet({
     ['minutes', bookingSoon && mode === 'time' && (minutes ?? 0) > minutesToBooking! && `До брони в ${formatTime(nextBooking!.startsAt)} — не больше ${minutesToBooking} мин`],
     ['amount', mode === 'amount' && money(amount, 'Укажите сумму')],
     ['packageId', mode === 'package' && !packageId && 'Выберите пакет'],
+    [
+      'prepay',
+      mode !== 'unlimited' &&
+        prepay === 'part' &&
+        (money(partAmount, 'Укажите, сколько клиент вносит сейчас') ||
+          (quote?.fixedAmount && (partAmount ?? 0) >= quote.fixedAmount && 'Это вся сумма — выберите «Всю сумму»')),
+    ],
   ]);
 
   // Без модуля смен время запускается без смены (как и на сервере)
@@ -131,7 +141,7 @@ export default function StartSessionSheet({
 
   const limited = mode !== 'unlimited';
   const fixed = quote?.fixedAmount ?? 0;
-  const prepayErr = limited && prepay ? choiceError(payChoice, fixed, can('debts.manage')) : null;
+  const prepayErr = limited && prepay === 'full' ? choiceError(payChoice, fixed, can('debts.manage')) : null;
 
   const quoteLine = useMemo(() => {
     if (!quote) return null;
@@ -154,7 +164,13 @@ export default function StartSessionSheet({
       customerName: customer.customerId ? undefined : customer.customerName.trim() || undefined,
       customerPhone: customer.customerId ? undefined : customer.phone || undefined,
       note: note.trim(),
-      prepay: limited && prepay ? buildFixedSettlement(payChoice, fixed) : undefined,
+      prepay:
+        limited && prepay === 'full'
+          ? buildFixedSettlement(payChoice, fixed)
+          : limited && prepay === 'part'
+            ? { payments: [{ method: partMethod, amount: partAmount ?? 0 }] }
+            : undefined,
+      prepayPartial: limited && prepay === 'part' ? true : undefined,
       bookingId: byBooking?.id,
     };
     const r = await run(() => api('/api/sessions/start', { method: 'POST', body }), {
@@ -177,7 +193,7 @@ export default function StartSessionSheet({
           tone="success"
           onPrimary={submit}
           loading={pending}
-          disabled={!shiftOpen || !!prepayErr || !!quoteErr || (limited && prepay && !quote)}
+          disabled={!shiftOpen || !!prepayErr || !!quoteErr || (limited && prepay !== 'no' && !quote)}
         />
       }
     >
@@ -340,18 +356,53 @@ export default function StartSessionSheet({
 
       {limited && quote?.fixedAmount ? (
         <div className="card card-tight">
-          <div className="row-between">
-            <b>Предоплата {formatUZS(quote.fixedAmount)}</b>
-            <Segmented
-              value={prepay ? 'yes' : 'no'}
-              onChange={(v) => setPrepay(v === 'yes')}
-              options={[
-                { value: 'no', label: 'Нет' },
-                { value: 'yes', label: 'Да' },
-              ]}
-            />
+          <div className="row-between" style={{ marginBottom: 8 }}>
+            <b>Предоплата</b>
+            <span className="muted">время стоит {formatUZS(quote.fixedAmount)}</span>
           </div>
-          {prepay && (
+          <Segmented
+            block
+            value={prepay}
+            onChange={setPrepay}
+            options={[
+              { value: 'no', label: 'Нет' },
+              { value: 'full', label: 'Всю сумму' },
+              { value: 'part', label: 'Часть' },
+            ]}
+          />
+          {prepay === 'part' && (
+            <div className="stack mt">
+              <Field
+                label="Клиент вносит сейчас *"
+                error={form.of('prepay')}
+                hint={
+                  partAmount && partAmount < quote.fixedAmount
+                    ? `Остаток ${formatUZS(quote.fixedAmount - partAmount)} — доплатит при закрытии`
+                    : 'Остаток клиент доплатит при закрытии'
+                }
+              >
+                <MoneyInput value={partAmount} onChange={setPartAmount} />
+              </Field>
+              <Chips
+                options={[0.5, 0.25]
+                  .map((k) => Math.ceil((quote.fixedAmount! * k) / 1000) * 1000)
+                  .filter((v, i, arr) => v > 0 && v < quote.fixedAmount! && arr.indexOf(v) === i)
+                  .map((v) => ({ value: v, label: formatUZS(v) }))}
+                value={partAmount}
+                onChange={setPartAmount}
+              />
+              <Segmented
+                block
+                value={partMethod}
+                onChange={setPartMethod}
+                options={[
+                  { value: 'cash', label: 'Наличные' },
+                  { value: 'card', label: 'Карта' },
+                ]}
+              />
+            </div>
+          )}
+          {prepay === 'full' && (
             <div className="mt">
               <PaymentPicker total={quote.fixedAmount} value={payChoice} onChange={setPayChoice} canDebt={can('debts.manage')} allowMixed={false} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />
               {prepayErr && <div className="field-msg mt">{prepayErr}</div>}

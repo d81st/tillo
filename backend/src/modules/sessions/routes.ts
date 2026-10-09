@@ -61,6 +61,8 @@ const startSchema = limitSchema.extend({
   customerPhone: z.string().max(30).optional(),
   note: z.string().max(300).optional().default(''),
   prepay: settlementSchema.optional(),
+  /** Предоплата частью: внесли сколько смогли (наличными или картой), остаток — при закрытии */
+  prepayPartial: z.boolean().optional(),
   /** Старт по брони: клиент пришёл — бронь становится этой сессией */
   bookingId: z.number().int().positive().optional(),
 });
@@ -146,6 +148,11 @@ sessionsRouter.post(
   asyncHandler(async (req, res) => {
     const b = parseBody(startSchema, req.body, 'Укажите точку');
     const user = req.user!;
+    if (b.prepayPartial) {
+      const part = (b.prepay?.payments ?? []).reduce((sum, x) => sum + x.amount, 0);
+      if (b.prepay?.debt) throw new HttpError(400, 'Часть предоплаты — только наличными или картой', 'VALIDATION', 'prepay');
+      if (part <= 0) throw new HttpError(400, 'Укажите, сколько клиент вносит сейчас', 'VALIDATION', 'prepay');
+    }
 
     const id = await withTx(async (client) => {
       const shift = await requireOpenShift(client);
@@ -227,8 +234,15 @@ sessionsRouter.post(
         if (limit.fixedAmount === null) {
           throw new HttpError(400, 'Предоплата возможна только для сессии с лимитом', 'VALIDATION', 'prepay');
         }
+        // Частично: принимаем ровно внесённое (без долга), остальное клиент доплатит при закрытии
+        let due = limit.fixedAmount;
+        if (b.prepayPartial) {
+          const part = b.prepay.payments.reduce((sum, x) => sum + x.amount, 0);
+          if (part > limit.fixedAmount) throw new HttpError(400, 'Предоплата больше стоимости времени', 'VALIDATION', 'prepay');
+          due = part;
+        }
         const r = await settle(client, {
-          due: limit.fixedAmount,
+          due,
           settlement: b.prepay,
           source: 'session',
           kind: 'prepaid',
