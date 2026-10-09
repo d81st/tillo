@@ -119,6 +119,8 @@ export default function DebtorsPage() {
   const [paying, setPaying] = useState<Pick<Debtor, 'customerId' | 'name' | 'phone' | 'remaining'> | null>(null);
   const [history, setHistory] = useState<number | null>(null);
   const [card, setCard] = useState<number | null>(null);
+  /** «+ Долг» прямо в карточке должника — записать ещё долг этому клиенту */
+  const [adding, setAdding] = useState<Debtor | null>(null);
   const reload = async () => {
     await Promise.all([data.refresh(), refreshSummary()]);
   };
@@ -189,7 +191,7 @@ export default function DebtorsPage() {
             const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
             const overdue = d.dueDate && d.remaining > 0 && new Date(d.dueDate) < new Date(todayISO());
             return (
-              <div className="item" key={d.customerId} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+              <div className="item debtor" key={d.customerId}>
                 <div className="row">
                   <button type="button" className="row item-open" onClick={() => setCard(d.customerId)} aria-label={`Карточка: ${d.name}`}>
                     <span className="avatar hide-narrow">{d.name.slice(0, 1).toUpperCase()}</span>
@@ -200,7 +202,7 @@ export default function DebtorsPage() {
                   </button>
                   <div className="item-side">
                     <b className={`num ${d.remaining > 0 ? 'money-out' : 'money-in'}`}>{formatUZS(d.remaining)}</b>
-                    <span className="faint" style={{ fontSize: 12 }}>всего {formatUZS(d.amount)}</span>
+                    <span className="faint" style={{ fontSize: 12 }}>из {formatUZS(d.amount)}</span>
                   </div>
                   {manage && d.remaining > 0 && (
                     <Menu
@@ -227,22 +229,30 @@ export default function DebtorsPage() {
                     />
                   )}
                 </div>
-                <div className="progress mt"><span style={{ width: `${pct}%` }} /></div>
-                <div className="row wrap mt" style={{ gap: 6 }}>
-                  <span className="muted" style={{ fontSize: 13 }}>Оплачено: {formatUZS(d.paid)} ({pct}%)</span>
+                <div className="debtor-paid">
+                  <div className="progress"><span style={{ width: `${pct}%` }} /></div>
+                  <div className="debtor-paid-text">
+                    <span>Оплачено {formatUZS(d.paid)} ({pct}%)</span>
+                    <span className="faint" title="Кто записал последний долг">{d.createdBy ?? '—'} · {formatDate(d.lastAt)}</span>
+                  </div>
+                </div>
+                <div className="row wrap" style={{ gap: 4 }}>
                   {d.remaining > 0 ? (d.paid > 0 ? <Badge tone="warning">Частично</Badge> : <Badge tone="danger">Не оплачен</Badge>) : <Badge tone="success">Закрыт</Badge>}
                   {d.paid > 0 && (d.unapproved > 0 ? <Badge tone="warning" icon="clock">не утверждено: {d.unapproved}</Badge> : <Badge tone="success" icon="check">утверждено</Badge>)}
-                  {d.remaining > 0 && d.oldestAt && <Badge tone={overdue ? 'danger' : 'neutral'} icon="clock">висит {formatAgeDays(d.oldestAt)}</Badge>}
-                  {overdue && <Badge tone="danger">просрочен</Badge>}
+                  {d.remaining > 0 && d.oldestAt && (overdue ? <Badge tone="danger" icon="clock">просрочен · {formatAgeDays(d.oldestAt)}</Badge> : <Badge tone="neutral" icon="clock">висит {formatAgeDays(d.oldestAt)}</Badge>)}
                 </div>
-                <div className="item-sub mt">Внёс: {d.createdBy ?? '—'} · {formatDate(d.lastAt)}</div>
-                <div className="item-actions">
+                <div className="debtor-actions">
                   {manage && d.remaining > 0 && (
-                    <Button tone="success" size="sm" icon="cash" onClick={() => setPaying(d)}>
-                      Принять оплату
+                    <Button tone="success" size="sm" icon="cash" onClick={() => setPaying(d)} title="Принять оплату долга">
+                      Оплата
                     </Button>
                   )}
-                  <Button tone="secondary" size="sm" icon="history" onClick={() => setHistory(d.customerId)}>
+                  {manage && tab === 'active' && (
+                    <Button tone="secondary" size="sm" icon="plus" className="keep-icon" onClick={() => setAdding(d)} title={`Записать ещё долг: ${d.name}`}>
+                      Долг
+                    </Button>
+                  )}
+                  <Button tone="secondary" size="sm" icon="history" onClick={() => setHistory(d.customerId)} title="История долгов и оплат">
                     История
                   </Button>
                 </div>
@@ -256,6 +266,16 @@ export default function DebtorsPage() {
       {paying && <PaySheet d={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); reload(); }} />}
       {history !== null && <HistorySheet customerId={history} onClose={() => setHistory(null)} onChanged={reload} />}
       {card !== null && <CustomerCard customerId={card} onClose={() => setCard(null)} onChanged={reload} />}
+      {adding && (
+        <NewDebtSheet
+          initial={{ customerId: adding.customerId, customerName: adding.name, phone: adding.phone }}
+          onClose={() => setAdding(null)}
+          onDone={() => {
+            setAdding(null);
+            reload();
+          }}
+        />
+      )}
     </div>
   );
 }
