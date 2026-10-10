@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MODULES, requireModule, type ModuleKey } from '../../lib/modules.js';
+import { MODULES, assertModuleDeps, requireModule, type ModuleKey } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
@@ -281,10 +281,8 @@ const modulesSchema = z.array(z.enum(MODULES)).max(MODULES.length);
 
 /** Выключить модуль можно, только если по нему ничего не «висит» */
 async function assertCanDisable(next: ModuleKey[]) {
-  // Бронируют точки — без «Точек» брони не бывает
-  if (next.includes('bookings') && !next.includes('stations')) {
-    throw new HttpError(400, '«Бронирование» работает только вместе с «Точками»', 'VALIDATION', 'modules');
-  }
+  // Модуль без того, что ему нужно (бронь без точек, бот без долгов), не включается
+  assertModuleDeps(next);
   if (!next.includes('bookings')) {
     const b = await query(`SELECT COUNT(*)::int AS n FROM bookings WHERE status = 'booked'`);
     if (b.rows[0].n > 0) {
@@ -298,6 +296,26 @@ async function assertCanDisable(next: ModuleKey[]) {
   if (!next.includes('shifts')) {
     const s = await query(`SELECT 1 FROM shifts WHERE status = 'open' LIMIT 1`);
     if (s.rowCount) throw new HttpError(409, 'Сначала закройте смену — потом выключайте «Смены и касса»', 'MODULE_BUSY', 'modules');
+  }
+  // Долги нельзя «спрятать», пока клиенты должны или погашения ждут утверждения — деньги пропали бы из вида
+  if (!next.includes('debts')) {
+    const d = await query<{ customers: number; total: string; pending: number }>(
+      `SELECT (SELECT COUNT(*)::int FROM (SELECT customer_id FROM debt_ledger GROUP BY customer_id HAVING SUM(amount) > 0) x) AS customers,
+              (SELECT COALESCE(SUM(b), 0) FROM (SELECT SUM(amount) AS b FROM debt_ledger GROUP BY customer_id HAVING SUM(amount) > 0) y) AS total,
+              (SELECT COUNT(*)::int FROM payments WHERE voided_at IS NULL AND review_status IN ('pending', 'disputed')) AS pending`,
+    );
+    const r = d.rows[0];
+    if (r.customers > 0) {
+      throw new HttpError(
+        409,
+        `Клиенты ещё должны: ${r.customers} чел. на ${Number(r.total).toLocaleString('ru-RU')} сум. Примите оплату или спишите долги — потом выключайте «Долги»`,
+        'MODULE_BUSY',
+        'modules',
+      );
+    }
+    if (r.pending > 0) {
+      throw new HttpError(409, `Погашения ждут решения владельца: ${r.pending}. Разберите их — потом выключайте «Долги»`, 'MODULE_BUSY', 'modules');
+    }
   }
 }
 

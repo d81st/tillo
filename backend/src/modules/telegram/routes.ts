@@ -37,7 +37,13 @@ telegramRouter.post(
 );
 
 /** Для сотрудников: подключён ли бот и как его найти — ссылку клуб даёт клиентам */
-telegramRouter.get('/info', authRequired, (_req, res) => {
+telegramRouter.get('/info', authRequired, (req, res) => {
   const username = telegramBotUsername();
-  res.json({ enabled: telegramEnabled() && !!username, username, link: username ? `https://t.me/${username}` : null });
+  res.json({
+    // Бот подключён на сервере, а у клуба включён модуль — иначе ссылку клиентам не показываем
+    enabled: telegramEnabled() && !!username && !!req.user?.modules.includes('telegram'),
+    configured: telegramEnabled() && !!username,
+    username,
+    link: username ? `https://t.me/${username}` : null,
+  });
 });

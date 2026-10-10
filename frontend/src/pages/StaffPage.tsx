@@ -41,8 +41,8 @@ const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: str
     items: [
       { perm: 'session.void', label: 'Отмена операций', desc: 'Отменять сессии, продажи и ошибочные оплаты долгов — может аннулировать выручку' },
       { perm: 'discount.apply', label: 'Скидки', desc: 'Давать скидку в пределах лимита', modules: ['stations', 'bar'] },
-      { perm: 'debts.manage', label: 'Долги', desc: 'Записывать долги, принимать их оплату, списывать' },
-      { perm: 'debts.approve', label: 'Утверждение погашений', desc: 'Сверять кассу и утверждать принятые оплаты долгов (обычно — только владелец)' },
+      { perm: 'debts.manage', label: 'Долги', desc: 'Записывать долги, принимать их оплату, списывать', modules: ['debts'] },
+      { perm: 'debts.approve', label: 'Утверждение погашений', desc: 'Сверять кассу и утверждать принятые оплаты долгов (обычно — только владелец)', modules: ['debts'] },
       { perm: 'expenses.manage', label: 'Расходы', desc: 'Записывать и удалять расходы', modules: ['expenses'] },
     ],
   },
@@ -161,7 +161,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
                   <NumberStepper value={discountLimit} onChange={setDiscountLimit} min={0} max={100} step={5} suffix="%" label="Лимит скидки" />
                 </Field>
               )}
-              {g.title === 'Деньги' && perms.includes('debts.manage') && (
+              {g.title === 'Деньги' && hasModule('debts') && perms.includes('debts.manage') && (
                 <Field label="Лимит списания долга" hint="Сколько сотрудник может списать за раз" error={form.of('writeoffLimit')}>
                   <MoneyInput value={writeoff} onChange={setWriteoff} />
                 </Field>

@@ -18,6 +18,8 @@ interface Detail extends Customer {
 export default function CustomerEditSheet({ customer, onClose, onDone }: { customer: Customer | null; onClose: () => void; onDone: () => void }) {
   const { can, user, hasModule } = useAuth();
   const withSessions = hasModule('stations');
+  // Без модуля «Долги» — ни доверия с лимитом, ни поручителя: только данные клиента
+  const withDebts = hasModule('debts');
   const { run, pending } = useAction();
   const manager = user?.role === 'owner' || user?.role === 'admin';
   const [name, setName] = useState(customer?.name ?? '');
@@ -60,7 +62,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
       isActive: active,
       guarantorId: guarantor.customerId ?? null,
       consent,
-      ...(customer && manager ? { trustStatus: status, personalLimit: limit, statusReason: statusReason.trim() } : {}),
+      ...(customer && manager && withDebts ? { trustStatus: status, personalLimit: limit, statusReason: statusReason.trim() } : {}),
     };
     const r = await run(() => api(customer ? `/api/customers/${customer.id}` : '/api/customers', { method: customer ? 'PUT' : 'POST', body }), {
       success: customer ? 'Клиент сохранён' : 'Клиент добавлен',
@@ -81,7 +83,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
       <Field label="Телефон" error={form.of('phone')}>
         <input type="tel" inputMode="tel" placeholder="+998 XX XXX XX XX" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} />
       </Field>
-      {customer && (
+      {customer && withDebts && (
         <div className="card card-tight stack">
           <b>Доверие</b>
           <Field label="Статус" hint={manager ? undefined : 'Меняет администратор или владелец'} error={form.of('trustStatus')}>
@@ -101,6 +103,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
           </Field>
         </div>
       )}
+      {withDebts && (
       <CustomerPicker
         value={guarantor}
         onChange={(g) => setGuarantor(g.customerId === customer?.id ? { ...emptyCustomer } : g)}
@@ -109,7 +112,8 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
         showPhone={false}
         error={form.of('guarantorId')}
       />
-      {detail?.guarantor && (
+      )}
+      {withDebts && detail?.guarantor && (
         <div className="muted" style={{ fontSize: 13 }}>
           Поручитель — клиент клуба: его статус «{TRUST_LABELS[detail.guarantor.trustStatus]}».
         </div>
@@ -120,7 +124,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
       <Field label="Заметка">
         <input type="text" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
       </Field>
-      <Switch checked={consent} onChange={setConsent} label="Согласие на хранение данных" description="Клиент согласен, что клуб хранит его имя, телефон и историю долгов" />
+      <Switch checked={consent} onChange={setConsent} label="Согласие на хранение данных" description={`Клиент согласен, что клуб хранит его имя, телефон и историю ${withDebts ? 'долгов' : 'визитов'}`} />
       {customer && (
         <Switch
           checked={active}

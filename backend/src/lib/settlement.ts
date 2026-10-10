@@ -78,6 +78,9 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
         'payments',
       );
     }
+    if (!a.user.modules.includes('debts')) {
+      throw new HttpError(403, 'Модуль «Долги» выключен — оплата в долг недоступна', 'MODULE_OFF', 'debt');
+    }
     if (!can(a.user, 'debts.manage')) {
       throw new HttpError(403, 'Нет права оформлять долг', 'FORBIDDEN', 'debt');
     }

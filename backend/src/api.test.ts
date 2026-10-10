@@ -621,7 +621,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Пустой клуб: ни точек, ни клиентов, ни сотрудников, ни аудита первого клуба
     assert.equal((await ok('GET', '/stations', undefined, own2)).length, 0);
     assert.equal((await ok('GET', '/customers', undefined, own2)).length, 0);
-    assert.equal((await ok('GET', '/debts/debtors', undefined, own2)).rows.length, 0);
+    // «Долги» в этом клубе не включены — сервер их не выполняет
+    assert.equal((await api('GET', '/debts/debtors', undefined, own2)).data.code, 'MODULE_OFF');
     const staff = await ok('GET', '/users', undefined, own2);
     assert.deepEqual(staff.users.map((u: any) => u.username), ['own2']);
     const audit2 = await ok('GET', '/audit', undefined, own2);
@@ -632,7 +633,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Чужие записи по номеру недоступны — ни прочитать, ни изменить
     const club1Customer = (await pool.query(`SELECT id FROM customers WHERE club_id = 1 LIMIT 1`)).rows[0].id;
     assert.equal((await api('GET', `/customers/${club1Customer}`, undefined, own2)).status, 404);
-    assert.equal((await api('GET', `/debts/customers/${club1Customer}`, undefined, own2)).status, 404);
+    assert.equal((await api('GET', `/debts/customers/${club1Customer}`, undefined, own2)).data.code, 'MODULE_OFF');
     const hijack = await api('PUT', '/stations/1', { name: 'Взлом', hourlyRate: 1 }, own2);
     assert.equal(hijack.status, 404);
     assert.equal((await pool.query(`SELECT name FROM stations WHERE id = 1`)).rows[0].name, 'PS 1');
@@ -647,6 +648,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const s2 = await ok('POST', '/sessions/start', { stationId: st2.id }, op2);
     assert.equal((await pool.query(`SELECT club_id FROM sessions WHERE id = $1`, [s2.id])).rows[0].club_id, created.id);
     assert.ok(!(await ok('GET', '/stations')).some((x: any) => x.id === st2.id));
+    // Без модуля «Долги» закрыть сессию в долг нельзя, даже запросом в обход интерфейса
+    await age(s2.id, 30);
+    assert.equal((await api('POST', `/sessions/${s2.id}/close`, { settlement: { payments: [], debt: { customerName: 'Обход' } } }, op2)).data.code, 'MODULE_OFF');
+    assert.equal((await pool.query(`SELECT count(*)::int AS n FROM debts WHERE club_id = $1`, [created.id])).rows[0].n, 0);
+    // Связанные модули: бот без долгов и бронь без точек не включаются
+    const noDebts = await api('PUT', '/settings/modules', { modules: ['stations', 'shifts', 'telegram'] }, own2);
+    assert.equal(noDebts.status, 400);
+    assert.equal(noDebts.data.field, 'modules');
+    assert.equal((await api('PUT', '/settings/modules', { modules: ['shifts', 'bookings'] }, own2)).status, 400);
     // Модуль с незакрытой работой выключить нельзя
     assert.equal((await api('PUT', '/settings/modules', { modules: ['shifts'] }, own2)).data.code, 'MODULE_BUSY');
 
@@ -655,7 +665,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const t3 = (await loginAs('own3debts', c3.owner.tempPassword)).data.token;
     await ok('POST', '/auth/change-password', { currentPassword: c3.owner.tempPassword, newPassword: 'own3-password' }, t3);
     const own3 = (await loginAs('own3debts', 'own3-password')).data.token;
-    await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: [] }, own3);
+    assert.equal((await api('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['telegram'] }, own3)).data.field, 'modules');
+    await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['debts'] }, own3);
+    // С включёнными «Долгами» чужой клиент всё равно не виден
+    assert.equal((await api('GET', `/debts/customers/${club1Customer}`, undefined, own3)).status, 404);
     for (const path of ['/stations', '/shifts/current', '/products', '/expenses']) {
       assert.equal((await api('GET', path, undefined, own3)).data.code, 'MODULE_OFF', path);
     }
@@ -679,6 +692,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(disputed.note, 'В кассе на 5000 меньше');
     await ok('POST', '/debts/approvals/approve', { paymentIds: [a3.paymentId] }, own3);
     assert.equal((await ok('GET', '/debts/approvals', undefined, own3)).rows.length, 0);
+    // Пока клиенты должны, «Долги» не выключить — иначе долги пропали бы из виду
+    assert.equal((await api('PUT', '/settings/modules', { modules: [] }, own3)).data.code, 'MODULE_BUSY');
 
     // Опрос без лишнего трафика: данные не изменились — 304 без тела; изменились — снова 200.
     // Сводка клуба без точек, смен и бара их не считает; время сервера — в заголовке, не в теле
@@ -853,6 +868,19 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await msg({ text: '📜 История' });
       assert.match(lastText(), /Бар/);
       assert.match(lastText(), /\+12\s000 сум/);
+
+      // Клуб выключил модуль «Telegram-бот» — его записи клиенту в боте не видны; включил — снова видны
+      const mods1 = (await pool.query(`SELECT modules FROM business_settings WHERE club_id = 1`)).rows[0].modules as string[];
+      await pool.query(`UPDATE business_settings SET modules = array_remove(modules, 'telegram') WHERE club_id = 1`);
+      try {
+        await msg({ text: '💰 Мои долги' });
+        assert.match(lastText(), /записей в клубах пока нет/);
+        assert.doesNotMatch(lastText(), /12\s000/);
+      } finally {
+        await pool.query(`UPDATE business_settings SET modules = $1 WHERE club_id = 1`, [mods1]);
+      }
+      await msg({ text: '💰 Мои долги' });
+      assert.match(lastText(), /Долг: <b>12\s000 сум/);
 
       // Таблица привязок не видна роли приложения вне системного режима
       assert.equal((await appPool.query('SELECT * FROM telegram_links')).rowCount, 0);

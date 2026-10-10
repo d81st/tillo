@@ -32,6 +32,7 @@ export default function PultPage() {
   const withStations = hasModule('stations');
   const withShifts = hasModule('shifts');
   const withBar = hasModule('bar');
+  const withDebts = hasModule('debts');
   const navigate = useNavigate();
   const { summary, refresh: refreshSummary } = useSummary();
   const [openShift, setOpenShift] = useState(false);
@@ -94,8 +95,12 @@ export default function PultPage() {
       <div className="grid-2 wide-4">
         {!withStations ? (
           <>
-            <Kpi icon="debt" label="Долги клиентов" value={sm ? formatUZS(sm.debts.total) : null} sub={sm ? `${sm.debts.customers} ${plural(sm.debts.customers, 'должник', 'должника', 'должников')}` : undefined} tone="out" onClick={() => navigate('/debtors')} />
-            <Kpi icon="phone" label="Позвонить сегодня" value={sm ? `${sm.debts.dueCount}` : null} sub="срок возврата наступил" tone={sm?.debts.dueCount ? 'out' : undefined} onClick={() => navigate('/debtors')} />
+            {withDebts && (
+              <>
+                <Kpi icon="debt" label="Долги клиентов" value={sm ? formatUZS(sm.debts.total) : null} sub={sm ? `${sm.debts.customers} ${plural(sm.debts.customers, 'должник', 'должника', 'должников')}` : undefined} tone="out" onClick={() => navigate('/debtors')} />
+                <Kpi icon="phone" label="Позвонить сегодня" value={sm ? `${sm.debts.dueCount}` : null} sub="срок возврата наступил" tone={sm?.debts.dueCount ? 'out' : undefined} onClick={() => navigate('/debtors')} />
+              </>
+            )}
             {withBar && showMoney && <Kpi icon="chart" label="Выручка сегодня" value={today ? formatUZS(today.revenue) : null} tone="in" onClick={() => navigate('/reports')} />}
             {can('debts.approve') && (
               <Kpi icon="shield" label="Ждут утверждения" value={sm ? formatUZS(sm.debts.unapprovedTotal) : null} sub={sm ? `${sm.debts.unapprovedCount} ${plural(sm.debts.unapprovedCount, 'погашение', 'погашения', 'погашений')}` : undefined} onClick={() => navigate('/debtors?tab=approve')} />
@@ -108,8 +113,10 @@ export default function PultPage() {
             <Kpi icon="grid" label="Активные сессии" value={sm ? `${sm.stations.busy}` : null} sub={sm ? `из ${sm.stations.total} точек` : undefined} onClick={() => navigate('/stations')} tone={sm?.stations.timeUp ? 'out' : undefined} />
             {hasModule('expenses') ? (
               <Kpi icon="wallet" label="Расходы сегодня" value={today ? formatUZS(today.expenses) : null} tone="out" onClick={() => navigate('/expenses')} />
-            ) : (
+            ) : withDebts ? (
               <Kpi icon="debt" label="Долги клиентов" value={sm ? formatUZS(sm.debts.total) : null} tone="out" onClick={() => navigate('/debtors')} />
+            ) : (
+              <Kpi icon="history" label="Сессий сегодня" value={today ? `${today.sessionsCount}` : null} onClick={() => navigate('/history')} />
             )}
             <Kpi icon="check" label="Чистая прибыль" value={today ? formatUZS(today.netProfit) : null} sub="сегодня" onClick={() => navigate('/reports')} />
           </>

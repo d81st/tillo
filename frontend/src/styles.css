@@ -987,3 +987,7 @@ button.item { text-align: left; width: 100%; }
   .stations-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .product-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+
+/* Выбор модулей: зависимый модуль и строка «работает вместе с …» */
+.module-req { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); margin: -2px 0 4px 2px; }
+.module-req.is-missing { color: var(--debt); }

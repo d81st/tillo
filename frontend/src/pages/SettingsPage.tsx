@@ -26,7 +26,7 @@ export default function SettingsPage() {
       {tab === 'business' && (
         <>
           <BusinessTab />
-          <TelegramBotCard />
+          {hasModule('telegram') && <TelegramBotCard />}
         </>
       )}
       {tab === 'modules' && <ModulesTab />}

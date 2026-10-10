@@ -1,3 +1,4 @@
+import { useAuth } from '../shared/auth';
 import { addDays, formatUZS, todayISO } from '../shared/format';
 import { Chips, Field, MoneyInput, Segmented } from '../shared/ui';
 import type { PayMethod, Settlement } from '../shared/types';
@@ -39,7 +40,7 @@ export function choiceError(c: PaymentChoice, total: number, canDebt: boolean): 
   }
   const debt = debtPart(c, total);
   if (debt > 0) {
-    if (!canDebt) return 'Нет права оформлять долг';
+    if (!canDebt) return c.mode === 'mixed' ? `Не хватает ${formatUZS(debt)} — добавьте оплату` : 'Нет права оформлять долг';
     if (!c.customer.customerId && c.customer.customerName.trim().length < 2) return 'Укажите клиента для долга';
     if (c.dueDate && c.dueDate < todayISO()) return 'Срок возврата не может быть в прошлом';
   }
@@ -91,10 +92,12 @@ export default function PaymentPicker({
   debtError?: string;
 }) {
   const debt = debtPart(value, total);
+  // Модуль «Долги» выключен — «В долг» не предлагаем вовсе (а не серой кнопкой)
+  const withDebts = useAuth().hasModule('debts');
   const modes: Array<{ value: PayMode; label: string; disabled?: boolean }> = [
     { value: 'cash', label: 'Наличные' },
     { value: 'card', label: 'Карта' },
-    { value: 'debt', label: 'В долг', disabled: !canDebt },
+    ...(withDebts ? [{ value: 'debt' as PayMode, label: 'В долг', disabled: !canDebt }] : []),
   ];
   if (allowMixed) modes.push({ value: 'mixed', label: 'Смешанно' });
 
@@ -115,7 +118,11 @@ export default function PaymentPicker({
       )}
       {value.mode === 'mixed' && (
         <div className="muted" style={{ fontSize: 14 }}>
-          {debt > 0 ? (
+          {debt > 0 && !withDebts ? (
+            <>
+              Не хватает <b className="money-out">{formatUZS(debt)}</b> — добавьте наличные или карту
+            </>
+          ) : debt > 0 ? (
             <>
               Остаток <b className="money-debt">{formatUZS(debt)}</b> уйдёт в долг
             </>

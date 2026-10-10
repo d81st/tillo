@@ -23,7 +23,7 @@ import {
   useAction,
   useFormError,
 } from '../shared/ui';
-import type { Expense, ShiftListRow, ShiftSummary } from '../shared/types';
+import type { Expense, ModuleKey, ShiftListRow, ShiftSummary } from '../shared/types';
 import OpenShiftSheet from '../components/OpenShiftSheet';
 import ExpenseSheet from '../components/ExpenseSheet';
 
@@ -33,8 +33,15 @@ function Diff({ value }: { value: number | null }) {
   return value < 0 ? <Badge tone="danger">недостача {formatUZS(-value)}</Badge> : <Badge tone="warning">излишек {formatUZS(value)}</Badge>;
 }
 
+/** Строку выключенного модуля не показываем — если только по ней уже есть деньги (старые данные) */
+function useModuleLine() {
+  const { hasModule } = useAuth();
+  return (m: ModuleKey, value: number) => hasModule(m) || value !== 0;
+}
+
 /** Движение наличных в кассе смены — из чего складывается ожидаемая сумма */
 function CashBlock({ s }: { s: ShiftSummary }) {
+  const show = useModuleLine();
   return (
     <div className="card card-accent-in">
       <div className="card-title">
@@ -42,11 +49,11 @@ function CashBlock({ s }: { s: ShiftSummary }) {
       </div>
       <div className="lines">
         <div className="line"><span className="line-label">На начало смены</span><span className="line-value">{formatUZS(s.cashStart)}</span></div>
-        <div className="line sub"><span className="line-label">+ Сессии (время и бар на столе)</span><span className="line-value money-in">{formatUZS(s.cash.sessions)}</span></div>
-        <div className="line sub"><span className="line-label">+ Бар (отдельные продажи)</span><span className="line-value money-in">{formatUZS(s.cash.bar)}</span></div>
-        <div className="line sub"><span className="line-label">+ Погашения долгов</span><span className="line-value money-in">{formatUZS(s.cash.debtRepayments)}</span></div>
+        {show('stations', s.cash.sessions) && <div className="line sub"><span className="line-label">+ Сессии (время и бар на столе)</span><span className="line-value money-in">{formatUZS(s.cash.sessions)}</span></div>}
+        {show('bar', s.cash.bar) && <div className="line sub"><span className="line-label">+ Бар (отдельные продажи)</span><span className="line-value money-in">{formatUZS(s.cash.bar)}</span></div>}
+        {show('debts', s.cash.debtRepayments) && <div className="line sub"><span className="line-label">+ Погашения долгов</span><span className="line-value money-in">{formatUZS(s.cash.debtRepayments)}</span></div>}
         {s.cash.refunds !== 0 && <div className="line sub"><span className="line-label">− Возвраты клиентам</span><span className="line-value money-out">{formatUZS(s.cash.refunds)}</span></div>}
-        <div className="line sub"><span className="line-label">− Расходы наличными</span><span className="line-value"><Money value={-s.cash.expenses} tone="out" /></span></div>
+        {show('expenses', s.cash.expenses) && <div className="line sub"><span className="line-label">− Расходы наличными</span><span className="line-value"><Money value={-s.cash.expenses} tone="out" /></span></div>}
         {s.withdrawals > 0 && <div className="line sub"><span className="line-label">− Инкассация</span><span className="line-value"><Money value={-s.withdrawals} tone="out" /></span></div>}
         {s.deposits > 0 && <div className="line sub"><span className="line-label">+ Внесение</span><span className="line-value money-in">{formatUZS(s.deposits)}</span></div>}
         <div className="line total"><span className="line-label">Должно быть в кассе</span><span className="line-value">{formatUZS(s.expectedCash)}</span></div>
@@ -163,11 +170,18 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
 }
 
 export default function ShiftPage() {
-  const { can, canAny, user } = useAuth();
+  const { can, canAny, user, hasModule } = useAuth();
+  const show = useModuleLine();
+  const withExpenses = hasModule('expenses');
   const { refresh: refreshSummary } = useSummary();
   const cur = usePolling(() => api<{ shift: ShiftSummary | null }>('/api/shifts/current'), 15000);
   const s = cur.data?.shift ?? null;
-  const expenses = usePolling(() => (s ? api<{ rows: Expense[] }>(`/api/expenses?shiftId=${s.id}`) : Promise.resolve({ rows: [] as Expense[] })), 0, [s?.id, canAny('expenses.manage', 'reports.view')]);
+  // Модуль «Расходы» выключен — расходы смены не запрашиваем (сервер ответил бы «модуль выключен»)
+  const expenses = usePolling(
+    () => (s && withExpenses ? api<{ rows: Expense[] }>(`/api/expenses?shiftId=${s.id}`) : Promise.resolve({ rows: [] as Expense[] })),
+    0,
+    [s?.id, withExpenses, canAny('expenses.manage', 'reports.view')],
+  );
   const history = usePolling(() => (canAny('reports.view', 'shift.confirm') ? api<ShiftListRow[]>('/api/shifts?limit=20') : Promise.resolve([] as ShiftListRow[])), 0);
   const [sheet, setSheet] = useState<'open' | 'close' | 'expense' | 'cash' | null>(null);
   const [confirmRow, setConfirmRow] = useState<ShiftListRow | null>(null);
@@ -184,7 +198,7 @@ export default function ShiftPage() {
   return (
     <div>
       <Toolbar updatedAt={cur.updatedAt} onRefresh={reloadAll}>
-        {s && can('expenses.manage') && (
+        {s && withExpenses && can('expenses.manage') && (
           <Button tone="secondary" size="sm" icon="plus" onClick={() => setSheet('expense')}>
             Расход
           </Button>
@@ -237,7 +251,7 @@ export default function ShiftPage() {
             <div className="kpi kpi-in"><span className="kpi-label"><Icon name="chart" size={16} />Выручка</span><span className="kpi-value">{formatUZS(s.revenue)}</span><span className="kpi-sub">время {formatUZS(s.timeRevenue)} · бар {formatUZS(s.barRevenue)}</span></div>
             <div className="kpi"><span className="kpi-label"><Icon name="cash" size={16} />В кассе (ожид.)</span><span className="kpi-value">{formatUZS(s.expectedCash)}</span></div>
             <div className="kpi kpi-card"><span className="kpi-label"><Icon name="card" size={16} />Карта</span><span className="kpi-value">{formatUZS(s.card.totalIn)}</span></div>
-            <div className="kpi kpi-debt"><span className="kpi-label"><Icon name="debt" size={16} />Выдано в долг</span><span className="kpi-value">{formatUZS(s.debtsIssued)}</span></div>
+            {show('debts', s.debtsIssued) && <div className="kpi kpi-debt"><span className="kpi-label"><Icon name="debt" size={16} />Выдано в долг</span><span className="kpi-value">{formatUZS(s.debtsIssued)}</span></div>}
           </div>
 
           <div className="desk-pair">
@@ -246,10 +260,10 @@ export default function ShiftPage() {
           <div className="card card-accent-card">
             <div className="card-title"><Icon name="card" size={20} /> Карта / терминал</div>
             <div className="lines">
-              <div className="line sub"><span className="line-label">Сессии</span><span className="line-value">{formatUZS(s.card.sessions)}</span></div>
-              <div className="line sub"><span className="line-label">Бар</span><span className="line-value">{formatUZS(s.card.bar)}</span></div>
-              <div className="line sub"><span className="line-label">Погашения долгов</span><span className="line-value">{formatUZS(s.card.debtRepayments)}</span></div>
-              <div className="line sub"><span className="line-label">Расходы картой</span><span className="line-value"><Money value={-s.card.expenses} tone="out" /></span></div>
+              {show('stations', s.card.sessions) && <div className="line sub"><span className="line-label">Сессии</span><span className="line-value">{formatUZS(s.card.sessions)}</span></div>}
+              {show('bar', s.card.bar) && <div className="line sub"><span className="line-label">Бар</span><span className="line-value">{formatUZS(s.card.bar)}</span></div>}
+              {show('debts', s.card.debtRepayments) && <div className="line sub"><span className="line-label">Погашения долгов</span><span className="line-value">{formatUZS(s.card.debtRepayments)}</span></div>}
+              {show('expenses', s.card.expenses) && <div className="line sub"><span className="line-label">Расходы картой</span><span className="line-value"><Money value={-s.card.expenses} tone="out" /></span></div>}
               <div className="line total"><span className="line-label">Баланс по карте</span><span className="line-value">{formatUZS(s.card.net)}</span></div>
             </div>
           </div>

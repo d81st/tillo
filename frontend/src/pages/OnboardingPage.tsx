@@ -12,7 +12,8 @@ export default function OnboardingPage() {
   const { user, reloadUser, logout } = useAuth();
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState(user?.clubName ?? '');
-  const [modules, setModules] = useState<ModuleKey[]>([]);
+  // Долги — основа продукта: в новом клубе включены сразу, владелец может выключить
+  const [modules, setModules] = useState<ModuleKey[]>(['debts']);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const form = useFormError([['name', required(name, 'Укажите название клуба')]]);

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, isManager, requirePerm } from '../../middleware/auth.js';
+import { requireModule } from '../../lib/modules.js';
 import { audit } from '../../lib/audit.js';
 import { withTx, num, setReason, type Db } from '../../lib/db.js';
 import { getOpenShift, requireOpenShift } from '../../lib/shift.js';
@@ -14,7 +15,7 @@ import { config } from '../../config.js';
 import { outstandingDebts } from '../reports/service.js';
 
 export const debtsRouter = Router();
-debtsRouter.use(authRequired);
+debtsRouter.use(authRequired, requireModule('debts'));
 
 /** Долги с оплатами и остатком — подзапрос по payments агрегируется до JOIN */
 const DEBT_ROWS = `

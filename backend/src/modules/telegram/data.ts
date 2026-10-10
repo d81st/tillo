@@ -45,7 +45,8 @@ export function customersByPhone(phone: string): Promise<CustomerRow[]> {
       `SELECT c.id, c.club_id, c.name, COALESCE(NULLIF(bs.name, ''), cl.name) AS club_name
        FROM customers c
        JOIN clubs cl ON cl.id = c.club_id AND cl.status = 'active'
-       LEFT JOIN business_settings bs ON bs.club_id = c.club_id
+       -- Только клубы, где владелец включил модуль «Telegram-бот для клиентов»
+       JOIN business_settings bs ON bs.club_id = c.club_id AND 'telegram' = ANY(bs.modules)
        WHERE c.phone = $1
        ORDER BY cl.id, c.id`,
       [phone],
@@ -101,7 +102,8 @@ export function ledgerByPhone(phone: string, opts: { limit: number; afterId?: nu
        FROM debt_ledger l
        JOIN customers c ON c.id = l.customer_id
        JOIN clubs cl ON cl.id = c.club_id AND cl.status = 'active'
-       LEFT JOIN business_settings bs ON bs.club_id = c.club_id
+       -- Только клубы, где владелец включил модуль «Telegram-бот для клиентов»
+       JOIN business_settings bs ON bs.club_id = c.club_id AND 'telegram' = ANY(bs.modules)
        LEFT JOIN debts d ON d.id = l.debt_id
        WHERE c.phone = $1`,
       [phone],
