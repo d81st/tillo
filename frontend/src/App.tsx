@@ -83,7 +83,7 @@ export default function App() {
             <Route path="/reports" element={<Guard perms={['reports.view']}><ReportsPage /></Guard>} />
             <Route path="/history" element={<ModuleGuard module="stations"><HistoryPage /></ModuleGuard>} />
             <Route path="/bookings" element={<ModuleGuard module="bookings"><BookingsPage /></ModuleGuard>} />
-            <Route path="/debtors" element={<Guard perms={['debts.manage', 'reports.view']}><DebtorsPage /></Guard>} />
+            <Route path="/debtors" element={<ModuleGuard module="debts"><Guard perms={['debts.manage', 'reports.view']}><DebtorsPage /></Guard></ModuleGuard>} />
             <Route path="/expenses" element={<ModuleGuard module="expenses"><Guard perms={['expenses.manage', 'reports.view']}><ExpensesPage /></Guard></ModuleGuard>} />
             <Route path="/customers" element={<CustomersPage />} />
             <Route path="/staff" element={<Guard perms={['staff.manage']}><StaffPage /></Guard>} />

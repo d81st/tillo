@@ -5,6 +5,8 @@ import { Button, useToast } from '../shared/ui';
 
 export interface TelegramInfo {
   enabled: boolean;
+  /** Бот подключён на сервере (токен есть), даже если у клуба модуль выключен */
+  configured: boolean;
   username: string | null;
   link: string | null;
 }

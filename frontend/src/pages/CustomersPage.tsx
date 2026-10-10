@@ -14,6 +14,7 @@ import CustomerEditSheet from '../components/CustomerEditSheet';
 export default function CustomersPage() {
   const { canAny, hasModule } = useAuth();
   const withSessions = hasModule('stations');
+  const withDebts = hasModule('debts');
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 300);
   const data = usePolling(() => api<Customer[]>(`/api/customers?limit=200&q=${encodeURIComponent(dq)}`), 0, [dq]);
@@ -35,7 +36,7 @@ export default function CustomersPage() {
         {data.loading && !data.data ? (
           <Skeleton lines={5} />
         ) : (data.data ?? []).length === 0 ? (
-          <EmptyState icon="book" title={dq ? 'Никого не нашли' : 'Клиентов пока нет'} text="Добавьте клиента кнопкой «+ Клиент» или при записи долга — так история и долги привязываются к человеку." />
+          <EmptyState icon="book" title={dq ? 'Никого не нашли' : 'Клиентов пока нет'} text={withDebts ? 'Добавьте клиента кнопкой «+ Клиент» или при записи долга — так история и долги привязываются к человеку.' : 'Добавьте клиента кнопкой «+ Клиент» — так визиты привязываются к человеку.'} />
         ) : (
           (data.data ?? []).map((c) => (
             <button key={c.id} type="button" className="item" onClick={() => setCard(c.id)}>
@@ -49,8 +50,8 @@ export default function CustomersPage() {
                 </div>
               </div>
               <div className="item-side">
-                {c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
-                {c.debt > 0 && <Badge tone="warning">долг {formatUZS(c.debt)}</Badge>}
+                {withDebts && c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
+                {withDebts && c.debt > 0 && <Badge tone="warning">долг {formatUZS(c.debt)}</Badge>}
                 {withSessions && c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
               </div>
             </button>

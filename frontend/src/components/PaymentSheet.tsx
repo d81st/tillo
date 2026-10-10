@@ -47,7 +47,7 @@ export default function PaymentSheet({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const { user, can } = useAuth();
+  const { user, can, hasModule } = useAuth();
   const { run, pending } = useAction();
   const [p, setP] = useState<Preview | null>(null);
   const [loadErr, setLoadErr] = useState('');
@@ -184,10 +184,12 @@ export default function PaymentSheet({
             <span className="line-value">{formatUZS(s.total)}</span>
           </div>
         ))}
-        <div className="line">
-          <span className="line-label">Снеки</span>
-          <span className="line-value">{formatUZS(p.barAmount)}</span>
-        </div>
+        {(hasModule('bar') || p.barAmount !== 0) && (
+          <div className="line">
+            <span className="line-label">Снеки</span>
+            <span className="line-value">{formatUZS(p.barAmount)}</span>
+          </div>
+        )}
         {calc.discount > 0 && (
           <div className="line">
             <span className="line-label">

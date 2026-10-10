@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { PERM_MODULE } from './modules';
 import { api, apiEvents, getToken, refreshToken, setToken } from './api';
 import type { ModuleKey, Permission, User } from './types';
 
@@ -65,9 +66,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const can = useCallback((perm: Permission) => !!user?.permissions.includes(perm), [user]);
   const hasModule = useCallback((m: ModuleKey) => !!user?.modules.includes(m), [user]);
-  const canAny = useCallback((...perms: Permission[]) => perms.some((p) => !!user?.permissions.includes(p)), [user]);
+  // Право действует, если выдано и его модуль включён — как на сервере (выключили «Долги» — «В долг» пропал везде)
+  const can = useCallback(
+    (perm: Permission) => {
+      if (!user?.permissions.includes(perm)) return false;
+      const m = PERM_MODULE[perm];
+      return !m || user.modules.includes(m);
+    },
+    [user],
+  );
+  const canAny = useCallback((...perms: Permission[]) => perms.some((p) => can(p)), [can]);
 
   return (
     <AuthContext.Provider value={{ user, loading, login, logout, reloadUser, can, canAny, hasModule }}>{children}</AuthContext.Provider>

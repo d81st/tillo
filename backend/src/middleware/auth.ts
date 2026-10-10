@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { HttpError } from './errors.js';
 import { asSystem, query } from '../db/pool.js';
 import { effectivePermissions, type Permission, type Role } from '../lib/permissions.js';
-import type { ModuleKey } from '../lib/modules.js';
+import { PERM_MODULE, type ModuleKey } from '../lib/modules.js';
 
 export interface AuthUser {
   id: number;
@@ -151,8 +151,11 @@ export function superadminOnly(req: Request, _res: Response, next: NextFunction)
   next();
 }
 
+/** Право действует, если оно выдано и его модуль включён (выключили «Долги» — «В долг» недоступен везде) */
 export function can(user: AuthUser | undefined, perm: Permission): boolean {
-  return !!user && user.permissions.includes(perm);
+  if (!user || !user.permissions.includes(perm)) return false;
+  const m = PERM_MODULE[perm];
+  return !m || user.modules.includes(m);
 }
 
 /** Требует хотя бы одно из прав */

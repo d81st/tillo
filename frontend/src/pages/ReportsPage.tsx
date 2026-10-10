@@ -125,6 +125,7 @@ interface ReportModules {
   bar: boolean;
   exp: boolean;
   sales: boolean;
+  debts: boolean;
 }
 
 function exportCsv(r: Report, m: ReportModules) {
@@ -155,8 +156,10 @@ function exportCsv(r: Report, m: ReportModules) {
     ['Списано', r.debts.writtenOff, true],
     ['Всего непогашено', r.debts.outstandingTotal, true],
   ];
-  const shown = debtCols.filter((c) => c[2]);
-  rows.push(['Долги', ...shown.map((c) => c[0])], ['', ...shown.map((c) => c[1])]);
+  if (m.debts) {
+    const shown = debtCols.filter((c) => c[2]);
+    rows.push(['Долги', ...shown.map((c) => c[0])], ['', ...shown.map((c) => c[1])]);
+  }
   if (m.sales) {
     rows.push([], ['День', 'Сессий', 'Минут', 'Время', 'Бар', 'Скидки', 'Итого'], ...r.days.map((d) => [d.day, d.sessionsCount, d.totalMinutes, d.revenue, d.barRevenue, d.discounts, d.totalRevenue]));
   }
@@ -181,6 +184,7 @@ export default function ReportsPage() {
     bar: hasModule('bar'),
     exp: hasModule('expenses'),
     sales: hasModule('stations') || hasModule('bar'),
+    debts: hasModule('debts'),
   };
   const [preset, setPreset] = useStoredState<Preset>('gc.reports.preset', 'today');
   const [custom, setCustom] = useState({ from: addDays(todayISO(), -6), to: todayISO() });
@@ -242,7 +246,7 @@ export default function ReportsPage() {
                 ? formatDate(r.from)
                 : `${formatDate(r.from)} — ${formatDate(new Date(new Date(r.to).getTime() - 1))}`}
           </div>
-          {!m.sales && (
+          {!m.sales && m.debts && (
             <div className="grid-2 wide-4">
               <div className="kpi kpi-debt"><span className="kpi-label"><Icon name="debt" size={16} />Новые долги</span><span className="kpi-value">{formatUZS(r.debts.issued)}</span></div>
               <div className="kpi kpi-in"><span className="kpi-label"><Icon name="check" size={16} />Погашено</span><span className="kpi-value">{formatUZS(r.debts.repaid)}</span><span className="kpi-sub">наличными {formatUZS(r.debts.repaidCash)} · картой {formatUZS(r.debts.repaidCard)}</span></div>
@@ -294,7 +298,7 @@ export default function ReportsPage() {
             <div className="lines">
               {m.st && <XLine label="Сессии (время и бар на столе)" value={r.cash.sessions} query={query} details="kind=payments&method=cash&source=session" sub />}
               {m.bar && <XLine label="Бар (отдельные продажи)" value={r.cash.bar} query={query} details="kind=payments&method=cash&source=sale" sub />}
-              <XLine label="Погашённые долги" value={r.cash.debtRepayments} query={query} details="kind=payments&method=cash&source=debt" sub />
+              {(m.debts || r.cash.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.cash.debtRepayments} query={query} details="kind=payments&method=cash&source=debt" sub />}
               {r.cash.refunds !== 0 && <XLine label="Возвраты клиентам" value={r.cash.refunds} tone="out" query={query} details="kind=payments&method=cash&source=refund" sub />}
               <div className="line boxed"><span className="line-label"><b>Итого наличных приход</b></span><span className="line-value"><Money value={r.cash.totalIn} tone="in" /></span></div>
               {m.exp && <XLine label="Наличные расходы" value={-r.cash.expenses} tone="out" query={query} details="kind=expenses&method=cash" />}
@@ -307,7 +311,7 @@ export default function ReportsPage() {
             <div className="lines">
               {m.st && <XLine label="Сессии (время и бар на столе)" value={r.card.sessions} tone="card" query={query} details="kind=payments&method=card&source=session" sub />}
               {m.bar && <XLine label="Бар (отдельные продажи)" value={r.card.bar} tone="card" query={query} details="kind=payments&method=card&source=sale" sub />}
-              <XLine label="Погашённые долги" value={r.card.debtRepayments} tone="card" query={query} details="kind=payments&method=card&source=debt" sub />
+              {(m.debts || r.card.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.card.debtRepayments} tone="card" query={query} details="kind=payments&method=card&source=debt" sub />}
               {r.card.refunds !== 0 && <XLine label="Возвраты на карту" value={r.card.refunds} tone="out" query={query} details="kind=payments&method=card&source=refund" sub />}
               <div className="line boxed"><span className="line-label"><b>Итого по карте</b></span><span className="line-value"><Money value={r.card.totalIn} tone="card" /></span></div>
               {m.exp && <XLine label="Расходы картой" value={-r.card.expenses} tone="out" query={query} details="kind=expenses&method=card" />}
@@ -329,7 +333,7 @@ export default function ReportsPage() {
             </div>
           )}
 
-          <div className="card card-accent-debt">
+          {m.debts && <div className="card card-accent-debt">
             <div className="card-title"><Icon name="debt" size={20} /> Долги и погашения <Badge tone="warning">долги</Badge></div>
             <div className="lines">
               <XLine label="Новые долги" value={r.debts.issued} tone="debt" query={query} details="kind=debts" />
@@ -349,7 +353,7 @@ export default function ReportsPage() {
                 Всего непогашено по системе: <b className="money-debt">{formatUZS(r.debts.outstandingTotal)}</b> ({r.debts.outstandingCustomers} клиентов)
               </span>
             </div>
-          </div>
+          </div>}
           </div>
 
           {m.sales && <div className="card">

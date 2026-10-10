@@ -37,7 +37,7 @@ interface Props {
 
 /** Карточка точки на рабочем экране: только сессия (старт / открыть / закрыть). Управление точками — в настройках. */
 export default function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend, onBar, onPause }: Props) {
-  const { can, user } = useAuth();
+  const { can, user, hasModule } = useAuth();
   const toast = useToast();
   const a = station.activeSession;
   const live = a ? liveSession(a, now) : null;
@@ -171,7 +171,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
             +30 мин
           </Button>
         )}
-        {can('bar.sell') && (
+        {hasModule('bar') && can('bar.sell') && (
           <Button tone="secondary" size="sm" icon="cup" onClick={() => onBar(station)}>
             Бар
           </Button>

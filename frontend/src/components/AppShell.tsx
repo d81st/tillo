@@ -26,7 +26,7 @@ const TABS: NavItem[] = [
 
 /** Если модулей мало, нижняя панель добирается разделами про долги и клиентов */
 const TAB_FILLERS: NavItem[] = [
-  { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'] },
+  { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts' },
   { to: '/customers', label: 'Клиенты', icon: 'book' },
 ];
 
@@ -46,7 +46,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: 'Клиенты и деньги',
     items: [
-      { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'] },
+      { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts' },
       { to: '/customers', label: 'Клиенты', icon: 'book' },
       { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
       { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
@@ -290,7 +290,7 @@ export default function AppShell() {
                   </button>
                 </>
               )}
-              {canAny('debts.manage', 'reports.view') && (
+              {hasModule('debts') && canAny('debts.manage', 'reports.view') && (
                 <>
                   <button type="button" className="kpi-chip" onClick={() => navigate('/debtors')}>
                     <Icon name="debt" size={16} />

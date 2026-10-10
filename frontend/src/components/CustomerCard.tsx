@@ -31,11 +31,14 @@ function CustomerBookings({ customerId }: { customerId: number }) {
 /** «ⓘ Подробнее»: уровень доверия по цветам, как возвращает, поручитель, брони, визиты, данные */
 function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClose: () => void }) {
   const { hasModule } = useAuth();
+  const withDebts = hasModule('debts');
   const settings = usePolling(() => api<BusinessSettings>('/api/settings/business'), 0);
   const s = settings.data;
   const c = detail.credit;
   return (
     <Sheet title={`Подробно · ${detail.name}`} onClose={onClose}>
+      {withDebts && (
+      <>
       <section className="info-section">
         <h3 className="info-title">
           <Icon name="shield" size={20} /> Уровень доверия
@@ -57,8 +60,10 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
         </h3>
         <CreditStats credit={c} />
       </section>
+      </>
+      )}
 
-      {detail.guarantor && (
+      {withDebts && detail.guarantor && (
         <section className="info-section">
           <h3 className="info-title">
             <Icon name="users" size={20} /> Поручитель
@@ -148,8 +153,10 @@ function ActionTile({ icon, label, sub, tone, onClick }: { icon: IconName; label
  * Остальное — отдельными окнами: «История», «ⓘ Подробнее», «Изменить», «Оплата», «Долг».
  */
 export default function CustomerCard({ customerId, onClose, onChanged }: { customerId: number; onClose: () => void; onChanged?: () => void }) {
-  const { can, canAny } = useAuth();
-  const canDebts = canAny('debts.manage', 'reports.view');
+  const { can, canAny, hasModule } = useAuth();
+  // Модуль «Долги» выключен — карточка без долга, лимита и доверия: имя, телефон, визиты
+  const withDebts = hasModule('debts');
+  const canDebts = withDebts && canAny('debts.manage', 'reports.view');
   const manage = can('debts.manage');
   const canEdit = canAny('session.start', 'debts.manage', 'settings.manage');
   const detail = usePolling(() => api<CustomerDetail>(`/api/customers/${customerId}`), 0, [customerId]);
@@ -194,7 +201,7 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
       ) : (
         <>
           <div className="cc-head">
-            <div className={`avatar-lg trust-ring trust-${d.trustStatus}`}>{initials(d.name)}</div>
+            <div className={`avatar-lg ${withDebts ? `trust-ring trust-${d.trustStatus}` : ''}`}>{initials(d.name)}</div>
             <div className="cc-who">
               <div className="cc-name">{d.name}</div>
               {d.phone ? (
@@ -205,11 +212,14 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
                 <span className="muted">без телефона</span>
               )}
             </div>
-            <button type="button" className="cc-trust" onClick={() => setOpen('info')} aria-label="Уровень доверия — подробнее">
-              <TrustBadge status={d.trustStatus} />
-            </button>
+            {withDebts && (
+              <button type="button" className="cc-trust" onClick={() => setOpen('info')} aria-label="Уровень доверия — подробнее">
+                <TrustBadge status={d.trustStatus} />
+              </button>
+            )}
           </div>
 
+          {withDebts && (
           <div className={`cc-debt ${balance > 0 ? (overdue > 0 ? 'is-overdue' : 'is-owing') : 'is-clear'}`}>
             <div className="cc-debt-top">
               <div>
@@ -228,6 +238,7 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
             </div>
             <LimitBar balance={balance} limit={d.limit} />
           </div>
+          )}
 
           {h && h.total > 0 && (
             <div className="grid-3">
@@ -250,8 +261,8 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
             {manage && balance > 0 && <ActionTile icon="cash" tone="success" label="Принять оплату" sub={`остаток ${formatUZS(balance)}`} onClick={() => setOpen('pay')} />}
             {manage && <ActionTile icon="plus" label="Записать долг" sub={d.trustStatus === 'stop' ? 'стоп-лист' : `можно ещё ${formatUZS(Math.max(0, d.limit - balance))}`} onClick={() => setOpen('debt')} />}
             {canDebts && <ActionTile icon="history" label="История долгов" sub={h ? `${h.events.length} записей` : undefined} onClick={() => setOpen('history')} />}
-            <ActionTile icon="info" label="Подробно о клиенте" sub="доверие, как возвращает, визиты" onClick={() => setOpen('info')} />
-            {canEdit && <ActionTile icon="edit" label="Изменить данные" sub="имя, телефон, уровень, лимит" onClick={() => setOpen('edit')} />}
+            <ActionTile icon="info" label="Подробно о клиенте" sub={withDebts ? 'доверие, как возвращает, визиты' : 'визиты, брони, данные'} onClick={() => setOpen('info')} />
+            {canEdit && <ActionTile icon="edit" label="Изменить данные" sub={withDebts ? 'имя, телефон, уровень, лимит' : 'имя, телефон, заметка'} onClick={() => setOpen('edit')} />}
             {bot?.enabled && d.phone && <ActionTile icon="send" label="Telegram-бот для клиента" sub="скопировать приглашение: долг и напоминания в Telegram" onClick={copyInvite} />}
           </div>
         </>

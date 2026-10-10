@@ -16,16 +16,19 @@ interface BookingTexts {
 }
 
 /** Проверки настроек клуба: пока есть ошибка, автосохранение ждёт, а у поля видно, что не так */
-function businessErrors(s: BusinessSettings, termText: string, reasonsText: string, bk: BookingTexts | null, lateText: string | null): Record<string, string> {
+function businessErrors(s: BusinessSettings, debt: { termText: string; reasonsText: string } | null, bk: BookingTexts | null, lateText: string | null): Record<string, string> {
   const e: Record<string, string> = {};
   if (!s.name.trim()) e.name = 'Укажите название клуба';
   if (!phoneIsValid(s.phone)) e.phone = 'Телефон — в формате +998 XX XXX XX XX';
-  const term = intOf(termText);
-  if (term === null || term < 1 || term > 365) e.debtTermDays = 'Срок — целое число от 1 до 365 дней';
-  if (s.creditLimitReliable < s.creditLimitNormal) e.creditLimitReliable = 'Лимит «Надёжного» не может быть меньше «Обычного»';
-  const reasons = reasonsText.split(',').map((r) => r.trim()).filter(Boolean);
-  if (reasons.length > 12) e.debtReasons = 'Не больше 12 причин';
-  else if (reasons.some((r) => r.length > 40)) e.debtReasons = 'Каждая причина — до 40 символов';
+  // Модуль «Долги» выключен — его поля скрыты и не проверяются
+  if (debt) {
+    const term = intOf(debt.termText);
+    if (term === null || term < 1 || term > 365) e.debtTermDays = 'Срок — целое число от 1 до 365 дней';
+    if (s.creditLimitReliable < s.creditLimitNormal) e.creditLimitReliable = 'Лимит «Надёжного» не может быть меньше «Обычного»';
+    const reasons = debt.reasonsText.split(',').map((r) => r.trim()).filter(Boolean);
+    if (reasons.length > 12) e.debtReasons = 'Не больше 12 причин';
+    else if (reasons.some((r) => r.length > 40)) e.debtReasons = 'Каждая причина — до 40 символов';
+  }
   if (bk) {
     const grace = intOf(bk.grace);
     const noShow = intOf(bk.noShow);
@@ -58,6 +61,7 @@ export default function BusinessTab() {
   const { hasModule } = useAuth();
   const withBookings = hasModule('stations') && hasModule('bookings');
   const withStations = hasModule('stations');
+  const withDebts = hasModule('debts');
   const [lateText, setLateText] = useState('');
 
   useEffect(() => {
@@ -74,7 +78,7 @@ export default function BusinessTab() {
 
   useEffect(() => {
     if (!s || !dirty.current || !editable) return;
-    if (Object.keys(businessErrors(s, termText, reasonsText, withBookings ? bk : null, withStations ? lateText : null)).length) return;
+    if (Object.keys(businessErrors(s, withDebts ? { termText, reasonsText } : null, withBookings ? bk : null, withStations ? lateText : null)).length) return;
     const t = setTimeout(async () => {
       setStatus('saving');
       try {
@@ -87,10 +91,14 @@ export default function BusinessTab() {
             openTime: s.openTime,
             closeTime: s.closeTime,
             allowNegativeStock: s.allowNegativeStock,
-            creditLimitNormal: s.creditLimitNormal,
-            creditLimitReliable: s.creditLimitReliable,
-            debtTermDays: s.debtTermDays,
-            debtReasons: s.debtReasons.map((r) => r.trim()).filter(Boolean),
+            ...(withDebts
+              ? {
+                  creditLimitNormal: s.creditLimitNormal,
+                  creditLimitReliable: s.creditLimitReliable,
+                  debtTermDays: s.debtTermDays,
+                  debtReasons: s.debtReasons.map((r) => r.trim()).filter(Boolean),
+                }
+              : {}),
             ...(withBookings ? { bookingGraceMin: s.bookingGraceMin, bookingNoShowMin: s.bookingNoShowMin, bookingDaysAhead: s.bookingDaysAhead } : {}),
             ...(withStations ? { lateStartMaxMin: s.lateStartMaxMin } : {}),
           },
@@ -107,7 +115,7 @@ export default function BusinessTab() {
       }
     }, 900);
     return () => clearTimeout(t);
-  }, [s, editable, toast, refresh, termText, reasonsText, bk, withBookings, lateText, withStations]);
+  }, [s, editable, toast, refresh, termText, reasonsText, bk, withBookings, lateText, withStations, withDebts]);
 
   if (!s) return <Skeleton card lines={6} />;
   const set = (p: Partial<BusinessSettings>) => {
@@ -116,7 +124,7 @@ export default function BusinessTab() {
     setS({ ...s, ...p });
   };
   const overnight = s.closeTime <= s.openTime;
-  const local = businessErrors(s, termText, reasonsText, withBookings ? bk : null, withStations ? lateText : null);
+  const local = businessErrors(s, withDebts ? { termText, reasonsText } : null, withBookings ? bk : null, withStations ? lateText : null);
   const fieldErr = (f: string) => local[f] ?? (err?.field === f ? err.message : undefined);
 
   return (
@@ -149,6 +157,7 @@ export default function BusinessTab() {
       </div></>}
       {hasModule('bar') && <Switch checked={s.allowNegativeStock} disabled={!editable} onChange={(v) => set({ allowNegativeStock: v })} label="Разрешить отрицательный остаток" description="Продавать товар, даже если на складе 0" />}
 
+      {withDebts && <>
       <div className="card-title" style={{ marginTop: 8 }}>
         <Icon name="debt" size={20} /> Долги
       </div>
@@ -196,6 +205,7 @@ export default function BusinessTab() {
       <div className="muted" style={{ fontSize: 13 }}>
         У клиента может быть личный лимит — он важнее. «Под наблюдением» долг записывает только администратор, «Стоп-лист» — только с причиной.
       </div>
+      </>}
 
       {withStations && (
         <>

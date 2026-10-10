@@ -24,7 +24,7 @@ export default function SessionSheet({
   onFinish: (s: SessionDetail) => void;
   onChanged: () => void;
 }) {
-  const { user, can } = useAuth();
+  const { user, can, hasModule } = useAuth();
   const confirm = useConfirm();
   const { run, pending } = useAction();
   const now = useNow(1000);
@@ -75,6 +75,8 @@ export default function SessionSheet({
   }
 
   const live = liveSession(s, now);
+  // Бар выключен — снеки не показываем, если на сессии их нет (уже добавленные не прячем)
+  const withBar = hasModule('bar') || s.barSales.length > 0;
   const limited = live.remainingSeconds !== null;
   const timer = limited ? (live.timeUp ? -live.remainingSeconds! : live.remainingSeconds!) : live.billableSeconds;
   const toPay = Math.max(0, live.totalAmount - s.paidAmount - s.debtAmount);
@@ -200,16 +202,19 @@ export default function SessionSheet({
               {s.customerPhone ? <div className="item-sub">{formatPhone(s.customerPhone)}</div> : null}
             </div>
           </button>
-          <div className="tile">
-            <div className="tile-label">Снеки</div>
-            <div className="tile-value">{formatUZS(s.barAmount)}</div>
-          </div>
+          {withBar && (
+            <div className="tile">
+              <div className="tile-label">Снеки</div>
+              <div className="tile-value">{formatUZS(s.barAmount)}</div>
+            </div>
+          )}
         </div>
 
+        {withBar && (
         <div>
           <div className="row-between" style={{ marginBottom: 6 }}>
             <b>Товары</b>
-            {can('bar.sell') && (
+            {hasModule('bar') && can('bar.sell') && (
               <Button tone="secondary" size="sm" icon="plus" onClick={() => setAddItems(true)}>
                 Добавить снек
               </Button>
@@ -250,16 +255,19 @@ export default function SessionSheet({
             </div>
           )}
         </div>
+        )}
 
         <div className="lines">
           <div className="line">
             <span className="line-label">Время · {formatDuration(live.minutes)}</span>
             <span className="line-value">{formatUZS(live.timeAmount)}</span>
           </div>
-          <div className="line">
-            <span className="line-label">Снеки</span>
-            <span className="line-value">{formatUZS(s.barAmount)}</span>
-          </div>
+          {withBar && (
+            <div className="line">
+              <span className="line-label">Снеки</span>
+              <span className="line-value">{formatUZS(s.barAmount)}</span>
+            </div>
+          )}
           {s.paidAmount !== 0 && (
             <div className="line">
               <span className="line-label">Предоплата</span>

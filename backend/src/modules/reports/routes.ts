@@ -101,12 +101,15 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
   const [shift, todayNums, debts, dueCount, review] = await Promise.all([
     open ? shiftSummary(pool, open.id) : Promise.resolve(null),
     canSeeMoney ? coreNumbers(pool, { kind: 'range', ...range }) : Promise.resolve(null),
-    outstandingDebts(pool),
-    dueCustomersCount(pool),
-    query<{ n: number; total: string }>(
-      `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount), 0)::bigint AS total FROM payments
-       WHERE source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')`,
-    ),
+    // Модуль «Долги» выключен — долги не считаем (как и другие выключенные модули)
+    on('debts') ? outstandingDebts(pool) : Promise.resolve({ total: 0, customers: 0, debts: 0 }),
+    on('debts') ? dueCustomersCount(pool) : Promise.resolve(0),
+    on('debts')
+      ? query<{ n: number; total: string }>(
+          `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount), 0)::bigint AS total FROM payments
+           WHERE source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')`,
+        )
+      : Promise.resolve({ rows: [{ n: 0, total: '0' }] }),
   ]);
   return {
     club: { name: settings.name, openTime: settings.openTime, closeTime: settings.closeTime },

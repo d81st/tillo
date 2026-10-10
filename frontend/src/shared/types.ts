@@ -45,7 +45,7 @@ export interface User {
 }
 
 /** Модули по выбору владельца; клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда */
-export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings';
+export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings' | 'debts' | 'telegram';
 
 export interface PlatformClub {
   id: number;
