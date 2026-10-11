@@ -132,7 +132,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
         >
           <option value="operator">Кассир (OPERATOR_STAFF)</option>
           {(iAmOwner || role === 'admin') && <option value="admin">Администратор</option>}
-          {role === 'owner' && <option value="owner">Владелец (BUSINESS_OWNER)</option>}
+          {role === 'owner' && <option value="owner">Владелец</option>}
         </select>
       </Field>
 

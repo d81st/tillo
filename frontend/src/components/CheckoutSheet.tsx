@@ -90,13 +90,13 @@ export default function CheckoutSheet({
           <button type="button" className={`radio-card ${dest === 'kassa' ? 'is-active' : ''}`} onClick={() => setDest('kassa')}>
             <span className="radio-dot" />
             <Icon name="cash" size={20} />
-            <span className="grow">В общую кассу — оплата сейчас</span>
+            <span className="grow radio-text">В общую кассу<small>оплата сейчас</small></span>
           </button>
           {busy.map((s) => (
             <button key={s.id} type="button" className={`radio-card ${dest === s.id ? 'is-active' : ''}`} onClick={() => setDest(s.id)}>
               <span className="radio-dot" />
               <Icon name="grid" size={20} />
-              <span className="grow">На стол «{s.name}» — оплата при закрытии</span>
+              <span className="grow radio-text">На стол «{s.name}»<small>оплата при закрытии</small></span>
             </button>
           ))}
           {busy.length === 0 && <div className="muted" style={{ fontSize: 13 }}>Занятых столов нет — только в общую кассу.</div>}

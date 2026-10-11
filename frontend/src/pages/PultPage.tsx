@@ -210,7 +210,7 @@ export default function PultPage() {
             sm ? (
               <>
                 {sm.debts.customers} {plural(sm.debts.customers, 'клиент', 'клиента', 'клиентов')}
-                {sm.debts.dueCount > 0 && <b className="delta-down"> · {sm.debts.dueCount} пора напомнить</b>}
+                {sm.debts.dueCount > 0 && <b className="delta-down"> · {sm.debts.dueCount} позвонить</b>}
               </>
             ) : undefined
           }
@@ -251,7 +251,7 @@ export default function PultPage() {
         </h2>
         <div className="dash-panel-actions">
           {mapOn && plan!.floors.length > 1 && (
-            <Chips value={floor!.id} onChange={setFloor} options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${floorCount(f.id)}` }))} />
+            <Chips scroll value={floor!.id} onChange={setFloor} options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${floorCount(f.id)}` }))} />
           )}
           {placements.length > 0 && (
             <Segmented

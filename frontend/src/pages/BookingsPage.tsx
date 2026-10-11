@@ -240,7 +240,7 @@ export default function BookingsPage() {
       </Toolbar>
 
       <div className="stack">
-        <Chips
+        <Chips scroll
           options={[
             { value: todayISO(), label: 'Сегодня' },
             { value: addDays(todayISO(), 1), label: 'Завтра' },

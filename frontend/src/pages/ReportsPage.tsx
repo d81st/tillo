@@ -205,7 +205,7 @@ export default function ReportsPage() {
         </Button>
       </Toolbar>
 
-      <Chips
+      <Chips scroll
         options={[
           ...(summary?.shift ? [{ value: 'shift' as Preset, label: 'Текущая смена' }] : []),
           { value: 'today', label: 'Сегодня' },

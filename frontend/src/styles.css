@@ -1052,6 +1052,50 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
   .page-enter, .toast, .list > .item, .stations-grid > .st-card, .btn, .card, .item, .kpi, .product, .st-card { animation: none !important; transition: none !important; }
 }
 
+/* ==================== Телефон: ничего не ломается и не кричит ====================
+   Узкий экран: короче подписи, табло-цифры и заголовки скромнее, фильтры — одной строкой с прокруткой,
+   длинные пояснения в плитках — в одну строку с многоточием. */
+.radio-text { display: flex; flex-direction: column; line-height: 1.25; }
+.radio-text small { font-size: 12px; color: var(--muted); font-weight: 500; }
+.total-due-label { white-space: nowrap; }
+@media (max-width: 720px) {
+  .chips-scroll {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: -12px;
+    padding-inline: 12px;
+    scroll-padding-inline: 12px;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 28px), transparent);
+  }
+  .chips-scroll .chip { flex-shrink: 0; }
+  .sheet .chips-scroll { margin-inline: -18px; padding-inline: 18px; }
+}
+@media (max-width: 600px) {
+  /* Заголовки: широкий шрифт только у названия раздела, и то поменьше */
+  .hdr-section { font-size: 15px; }
+  .section-title, .dash-panel-head h2, .pe-sec h3 { font-family: var(--font-body); font-size: 12.5px; font-weight: 800; letter-spacing: 0.05em; }
+  .card-title { font-size: 14.5px; }
+  /* Плитки табло: подпись обычными буквами в одну строку, пояснение — тоже в одну */
+  .kpi-label, .dash-kpis .dash-kpi-label { display: block; text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .kpi-label .icon, .dash-kpis .dash-kpi-label .icon { display: inline-block; vertical-align: -3px; margin-right: 6px; }
+  /* Пояснение — не больше двух строк */
+  .kpi-sub, .dash-kpis .dash-kpi-sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; line-height: 1.3; }
+  .kpi { padding: 12px; min-height: 0; }
+  .kpi .badge { font-size: 11px; padding: 2px 7px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+  .dash-kpis .dash-kpi { padding: 12px; }
+  .dash-kpis .dash-kpi-value { font-size: 19px; }
+  .dash-big { font-size: 24px; }
+  .st-sum-total { font-size: 18px; }
+  .total-due { padding: 12px; }
+  .total-due-value { font-size: clamp(17px, 5.2vw, 22px); }
+  .big-timer-amount { font-size: 20px; }
+  .tile-value { font-size: 14px; }
+  .sheet-title { font-size: 16px; }
+  .toast { padding: 10px 12px; font-size: 14px; }
+}
+
 /* ==================== План зала: живая карта и редактор ==================== */
 :root { --pause: #a28dff; --plan-floor: #0d131c; --plan-wall: #3d4d68; --plan-grid: rgba(110, 150, 230, 0.08); }
 .pl-box { position: relative; border-radius: var(--radius); background: var(--bg); border: 1px solid var(--border); overflow: auto; }

@@ -60,7 +60,7 @@ export default function ProductBrowser({
         <input type="search" value={q} placeholder="Поиск товара" onChange={(e) => setQ(e.target.value)} />
       </div>
       {(categories.length > 1 || (lowFilter && lowCount > 0)) && (
-        <Chips
+        <Chips scroll
           options={[
             { value: '__all', label: 'Все' },
             ...(lowFilter && lowCount > 0 ? [{ value: '__low', label: `На исходе (${lowCount})`, tone: 'warning' as const }] : []),

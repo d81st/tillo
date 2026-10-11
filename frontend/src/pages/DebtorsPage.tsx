@@ -150,7 +150,7 @@ export default function DebtorsPage() {
       )}
 
       <div className="stack mt">
-        <Chips value={tab} onChange={setTab} options={[
+        <Chips scroll value={tab} onChange={setTab} options={[
           ...(canApprove ? [{ value: 'approve' as Tab, label: unapproved ? `Утвердить · ${unapproved}` : 'Утвердить' }] : []),
           { value: 'calls' as Tab, label: 'Позвонить' },
           { value: 'active' as Tab, label: 'Активные' },
