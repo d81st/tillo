@@ -4,6 +4,16 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AuthProvider } from './shared/auth';
 import { ConfirmProvider, ToastProvider } from './shared/ui';
+// Шрифты лежат в самом приложении: быстрее, без чужих серверов и работают в офлайн-режиме
+import '@fontsource-variable/manrope/wght.css';
+import '@fontsource/unbounded/cyrillic-600.css';
+import '@fontsource/unbounded/latin-600.css';
+import '@fontsource/unbounded/cyrillic-700.css';
+import '@fontsource/unbounded/latin-700.css';
+import '@fontsource/jetbrains-mono/cyrillic-500.css';
+import '@fontsource/jetbrains-mono/latin-500.css';
+import '@fontsource/jetbrains-mono/cyrillic-700.css';
+import '@fontsource/jetbrains-mono/latin-700.css';
 import './styles.css';
 
 // Service worker для PWA (установка на главный экран, работа при обрывах связи)

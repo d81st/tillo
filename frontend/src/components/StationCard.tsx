@@ -65,7 +65,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
               {station.groupEnabled && station.groupRate ? ` · 3+ чел: ${formatUZS(station.groupRate)}` : ''}
             </div>
           </div>
-          <Badge tone="neutral">Свободен</Badge>
+          <Badge tone="success">Свободен</Badge>
         </div>
         {nextBooking && <BookingChip b={nextBooking} now={now} busy={false} />}
         <div className="st-free-note">{idleMin !== null && idleMin >= 1 ? `Свободен ${formatDuration(idleMin)}` : 'Свободен'}</div>
@@ -107,7 +107,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
         ) : live.timeUp ? (
           <Badge tone="danger" icon="alert">Время вышло</Badge>
         ) : (
-          <Badge tone="success">Занят</Badge>
+          <Badge tone="accent">Занят</Badge>
         )}
       </div>
 
