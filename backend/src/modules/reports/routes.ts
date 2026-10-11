@@ -155,6 +155,72 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
   };
 }
 
+/**
+ * «Только что» на пульте: последние события клуба за 12 часов человеческим языком —
+ * старты, оплаты, отмены, продажи бара, долги и расходы. Только по включённым модулям;
+ * расходы — тем, кто видит отчёты или ведёт расходы.
+ */
+reportsRouter.get(
+  '/activity',
+  asyncHandler(async (req, res) => {
+    const u = req.user!;
+    const on = (m: ModuleKey) => u.modules.includes(m);
+    const limit = Math.min(Math.max(Number(req.query.limit ?? 12) || 12, 1), 50);
+    const who = `COALESCE(NULLIF(u.full_name, ''), u.username)`;
+    const since = `now() - interval '12 hours'`;
+    const parts: string[] = [];
+    if (on('stations')) {
+      parts.push(`SELECT 'start' AS kind, se.started_at AS at, st.name AS place, COALESCE(NULLIF(se.customer_name, ''), c.name) AS client,
+                         se.planned_minutes AS minutes, NULL::bigint AS amount, NULL::text AS method, ${who} AS by
+                  FROM sessions se JOIN stations st ON st.id = se.station_id
+                  LEFT JOIN customers c ON c.id = se.customer_id LEFT JOIN users u ON u.id = se.opened_by
+                  WHERE se.started_at > ${since}`);
+      parts.push(`SELECT CASE WHEN se.status = 'cancelled' THEN 'cancel' ELSE 'close' END, se.ended_at, st.name,
+                         COALESCE(NULLIF(se.customer_name, ''), c.name), se.minutes, se.total_due, se.payment_method, ${who}
+                  FROM sessions se JOIN stations st ON st.id = se.station_id
+                  LEFT JOIN customers c ON c.id = se.customer_id LEFT JOIN users u ON u.id = se.closed_by
+                  WHERE se.status <> 'active' AND se.ended_at > ${since}`);
+    }
+    if (on('bar')) {
+      parts.push(`SELECT 'sale', sa.created_at, NULL, NULL,
+                         (SELECT COALESCE(SUM(si.qty), 0)::int FROM sale_items si WHERE si.sale_id = sa.id), sa.total, sa.payment_method, ${who}
+                  FROM sales sa LEFT JOIN users u ON u.id = sa.created_by
+                  WHERE sa.session_id IS NULL AND sa.deleted_at IS NULL AND sa.created_at > ${since}`);
+    }
+    if (on('debts')) {
+      parts.push(`SELECT 'repay', p.created_at, NULL, c.name, NULL, p.amount, p.method, ${who}
+                  FROM payments p JOIN debts d ON d.id = p.debt_id JOIN customers c ON c.id = d.customer_id
+                  LEFT JOIN users u ON u.id = p.created_by
+                  WHERE p.source = 'debt' AND p.voided_at IS NULL AND p.created_at > ${since}`);
+      parts.push(`SELECT 'debt', d.created_at, NULL, c.name, NULL, d.amount, NULL, ${who}
+                  FROM debts d JOIN customers c ON c.id = d.customer_id LEFT JOIN users u ON u.id = d.created_by
+                  WHERE d.source = 'manual' AND d.voided_at IS NULL AND d.created_at > ${since}`);
+    }
+    if (on('expenses') && (can(u, 'reports.view') || can(u, 'expenses.manage'))) {
+      parts.push(`SELECT 'expense', e.created_at, e.category, NULL, NULL, e.amount, e.payment_method, ${who}
+                  FROM expenses e LEFT JOIN users u ON u.id = e.created_by
+                  WHERE e.deleted_at IS NULL AND e.created_at > ${since}`);
+    }
+    if (!parts.length) {
+      res.json({ rows: [] });
+      return;
+    }
+    const { rows } = await query(`SELECT * FROM (${parts.map((x) => `(${x})`).join(' UNION ALL ')}) ev(kind, at, place, client, minutes, amount, method, by) ORDER BY at DESC LIMIT $1`, [limit]);
+    res.json({
+      rows: rows.map((r) => ({
+        kind: r.kind,
+        at: r.at,
+        place: r.place ?? null,
+        client: r.client ?? null,
+        minutes: r.minutes === null ? null : Number(r.minutes),
+        amount: r.amount === null ? null : Number(r.amount),
+        method: r.method ?? null,
+        by: r.by ?? null,
+      })),
+    });
+  }),
+);
+
 reportsRouter.get(
   '/today',
   asyncHandler(async (req, res) => {
