@@ -12,6 +12,7 @@ const ACTIONS: Record<string, string> = {
   'session.move': 'Перенос сессии',
   'session.cancel': 'Отмена сессии',
   'session.late_start': 'Старт с опозданием',
+  'plan.update': 'План зала изменён',
   'session.amount_override': 'Изменение суммы сессии',
   'session.discount': 'Скидка',
   'session.emergency_stop': 'Аварийная остановка',

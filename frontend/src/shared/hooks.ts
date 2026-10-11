@@ -144,3 +144,16 @@ export function useStoredState<T>(key: string, initial: T): [T, (v: T) => void] 
   );
   return [v, set];
 }
+
+/** Совпадает ли медиазапрос — и следит за изменением (поворот экрана, ширина окна) */
+export function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setMatch(m.matches);
+    on();
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, [query]);
+  return match;
+}

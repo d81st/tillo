@@ -63,6 +63,7 @@ const PATHS: Record<string, string> = {
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
   inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7z',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 3',
+  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
 };
 
 export type IconName = keyof typeof PATHS;
