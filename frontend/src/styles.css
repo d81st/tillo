@@ -906,6 +906,152 @@ button.item { text-align: left; width: 100%; }
 .item-open { flex: 1; min-width: 0; text-align: left; align-items: center; gap: 12px; border-radius: var(--radius-sm); }
 .item-open .item-title, .item-open .item-sub { display: block; }
 
+/* ==================== Общий стиль «диспетчерская» ====================
+   Тёмная «ночная» палитра, три шрифта с ролями: Manrope — текст, Unbounded — заголовки разделов,
+   JetBrains Mono — табло (деньги и таймеры). Карточки с тонким бликом, статусная полоска у столов,
+   мягкие появления. Всё движение отключается при «уменьшить движение» в системе. */
+:root {
+  --bg: #0a0e14;
+  --surface: #111722;
+  --surface-2: #172031;
+  --surface-3: #1e293d;
+  --border: #212b3b;
+  --border-strong: #33415a;
+  --muted: #8b97ac;
+  --faint: #58647a;
+  --radius: 16px;
+  --radius-sm: 11px;
+  --font-body: 'Manrope Variable', 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Unbounded', 'Manrope Variable', system-ui, sans-serif;
+  --font-num: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --glow: 0 8px 24px -12px;
+}
+body {
+  font-family: var(--font-body);
+  font-weight: 500;
+  -webkit-font-smoothing: antialiased;
+  /* Едва заметная сетка «чертежа» под всем приложением */
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgba(110, 150, 230, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(110, 150, 230, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-attachment: fixed;
+}
+input, select, textarea, button { font-family: inherit; }
+
+/* Заголовки: разделы — широкий Unbounded, остальное — плотный Manrope */
+.hdr-section, .drawer-club, .sidebar-club, .login-brand { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.005em; }
+.sheet-title, .empty-title { font-weight: 800; }
+.hdr-section { font-size: 17px; }
+.section-title { font-family: var(--font-display); font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin: 22px 0 10px; }
+.section-title .link { font-family: var(--font-body); text-transform: none; letter-spacing: 0; }
+.card-title { font-weight: 800; letter-spacing: 0.005em; }
+.dash-panel-head h2, .pe-sec h3 { font-family: var(--font-display); font-size: 12px; font-weight: 700; }
+.sidebar-logo, .logo-mark { font-family: var(--font-display); }
+
+/* Табло: деньги, таймеры, крупные числа */
+.kpi-value, .dash-kpi-value, .dash-big, .st-timer, .st-sum-total, .big-timer-value, .big-timer-amount, .total-due-value, .metric-value, .hdr-clock, .tl-hours, .dash-log time, .money-input input, .qty b, .product-price {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.kpi-value, .dash-kpi-value { font-weight: 700; }
+@media (max-width: 480px) { .kpi-value { font-size: 18px; } .st-timer { font-size: 26px; } }
+.st-timer { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+.st-compact .st-timer { font-size: 24px; }
+.big-timer-value { font-size: clamp(32px, 10vw, 50px); letter-spacing: -0.03em; white-space: nowrap; }
+
+/* Поверхности: тонкий блик сверху, мягкая реакция на мышь */
+.card, .item, .kpi, .product, .st-card, .dash-kpi {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.022), rgba(255, 255, 255, 0) 42%);
+  transition: border-color 0.2s, transform 0.2s var(--ease), box-shadow 0.2s, background-color 0.3s;
+}
+@media (hover: hover) {
+  button.item:hover, a.item:hover, button.kpi:hover, .product:hover:not(:disabled), .dash-kpi:hover { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.9); }
+  .st-card:hover { border-color: var(--border-strong); }
+}
+.kpi { border-radius: var(--radius); padding: 14px 16px 12px; }
+.kpi-label { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.item { border-radius: var(--radius); }
+.avatar { background: linear-gradient(135deg, rgba(79, 140, 255, 0.22), rgba(79, 140, 255, 0.08)); }
+
+/* Кнопки: плотнее, с откликом на нажатие и мягким свечением у главных */
+.btn { font-weight: 700; letter-spacing: 0.005em; transition: filter 0.15s, background 0.15s, transform 0.12s var(--ease), box-shadow 0.2s; }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn-primary { box-shadow: var(--glow) rgba(79, 140, 255, 0.9); }
+.btn-success { box-shadow: var(--glow) rgba(52, 194, 111, 0.8); }
+.btn-danger { box-shadow: var(--glow) rgba(255, 93, 93, 0.8); }
+@media (hover: hover) {
+  .btn-primary:hover:not(:disabled), .btn-success:hover:not(:disabled), .btn-danger:hover:not(:disabled), .btn-warning:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-3); }
+  .btn-ghost:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+  .chip:hover:not(.is-active), .seg:hover:not(.is-active) { color: var(--text); }
+}
+.chip, .seg { transition: background 0.2s, color 0.2s, border-color 0.2s; }
+.chip.is-active, .seg.is-active { box-shadow: var(--glow) rgba(79, 140, 255, 0.9); }
+.badge { font-weight: 700; letter-spacing: 0.01em; }
+
+/* Поля ввода: заметный фокус */
+input:focus, select:focus, textarea:focus, .money-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input, select, textarea, .money-input { transition: border-color 0.15s, box-shadow 0.15s; }
+.field-label { font-size: 11.5px; }
+
+/* Столы: цвет как на карте — свободен зелёный, игра синяя, пауза фиолетовая, время вышло красное */
+.st-card { overflow: hidden; --st-c: rgba(52, 194, 111, 0.55); }
+.st-card::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--st-c); transition: background 0.4s; }
+.st-card .st-icon { color: var(--in); background: var(--in-soft); }
+.st-card.is-busy { --st-c: var(--accent); border-color: rgba(79, 140, 255, 0.45); }
+.st-card.is-busy .st-icon { color: var(--accent); background: var(--accent-soft); }
+.st-card.is-warn { --st-c: var(--debt); }
+.st-card.is-warn .st-icon { color: var(--debt); background: var(--debt-soft); }
+.st-card.is-up { --st-c: var(--out); }
+.st-card.is-up .st-icon { color: var(--out); background: var(--out-soft); }
+.st-card.is-paused {
+  --st-c: var(--pause);
+  border-color: var(--pause);
+  background-color: var(--surface);
+  background-image: repeating-linear-gradient(135deg, rgba(162, 141, 255, 0.07) 0 10px, transparent 10px 20px);
+}
+.st-card.is-paused .st-icon { color: var(--pause); background: rgba(162, 141, 255, 0.14); }
+.st-paused { background: rgba(162, 141, 255, 0.14); color: var(--pause); }
+.kpi-paused { color: var(--pause); }
+
+/* Окна: крупнее скругление, заголовок — шрифтом разделов */
+.sheet { border-radius: 22px 22px 0 0; }
+@media (min-width: 720px) { .sheet { border-radius: 22px; } }
+.sheet-backdrop { background: rgba(3, 6, 10, 0.66); }
+
+/* Навигация: активный раздел подчёркнут полоской слева, внизу — «пилюлей» над значком */
+.drawer-link { position: relative; transition: background 0.15s, color 0.15s; }
+.drawer-link.active::before { content: ''; position: absolute; left: -10px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.tab { position: relative; transition: color 0.2s; }
+.tab.active::before { content: ''; position: absolute; top: 0; left: 50%; width: 28px; height: 3px; margin-left: -14px; border-radius: 0 0 3px 3px; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.app-header { background: rgba(10, 14, 20, 0.9); }
+.tabbar { background: rgba(17, 23, 34, 0.96); }
+
+/* Пустые состояния и вход */
+.empty-icon { background: radial-gradient(circle at 50% 35%, var(--surface-3), var(--surface-2)); border: 1px dashed var(--border-strong); color: var(--accent); }
+.login-page { background: radial-gradient(600px 400px at 50% 20%, rgba(79, 140, 255, 0.12), transparent 70%); }
+
+/* Появление раздела при переходе и тосты */
+/* Только прозрачность: сдвиг (transform) сломал бы окна и панели с position: fixed внутри раздела */
+.page-enter { animation: page-fade 0.3s var(--ease) both; }
+@keyframes page-fade { from { opacity: 0.35; } }
+@keyframes page-in { from { opacity: 0.4; transform: translateY(6px); } }
+.toast { animation: toast-in 0.3s var(--ease); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(0.98); } }
+.list > .item, .stations-grid > .st-card { animation: page-in 0.4s var(--ease) both; }
+.list > .item:nth-child(2), .stations-grid > .st-card:nth-child(2) { animation-delay: 30ms; }
+.list > .item:nth-child(3), .stations-grid > .st-card:nth-child(3) { animation-delay: 60ms; }
+.list > .item:nth-child(4), .stations-grid > .st-card:nth-child(4) { animation-delay: 90ms; }
+.list > .item:nth-child(n + 5), .stations-grid > .st-card:nth-child(n + 5) { animation-delay: 120ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .toast, .list > .item, .stations-grid > .st-card, .btn, .card, .item, .kpi, .product, .st-card { animation: none !important; transition: none !important; }
+}
+
 /* ==================== План зала: живая карта и редактор ==================== */
 :root { --pause: #a28dff; --plan-floor: #0d131c; --plan-wall: #3d4d68; --plan-grid: rgba(110, 150, 230, 0.08); }
 .pl-box { position: relative; border-radius: var(--radius); background: var(--bg); border: 1px solid var(--border); overflow: auto; }

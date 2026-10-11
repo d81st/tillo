@@ -321,7 +321,9 @@ export default function AppShell() {
       </div>
 
       <main className="app-main">
-        <Outlet />
+        <div key={location.pathname} className="page-enter">
+          <Outlet />
+        </div>
       </main>
       </div>
 
