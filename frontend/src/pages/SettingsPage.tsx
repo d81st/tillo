@@ -23,7 +23,7 @@ export default function SettingsPage() {
   const tab: Tab = tabs.find((t) => t.value === requested)?.value ?? tabs[0].value;
   return (
     <div className={`stack ${tab === 'plan' ? '' : 'page-narrow'}`}>
-      {tabs.length > 1 && <Chips value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
+      {tabs.length > 1 && <Chips scroll value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
       {tab === 'business' && (
         <>
           <BusinessTab />

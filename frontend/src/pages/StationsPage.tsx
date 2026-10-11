@@ -78,7 +78,7 @@ export default function StationsPage() {
 
       {view === 'cards' && zones.length > 1 && (
         <div className="mb">
-          <Chips
+          <Chips scroll
             value={current}
             onChange={setSeg}
             options={[{ value: ALL, label: 'Все' }, ...zones.map((z) => ({ value: z, label: zoneLabel(z) }))].map((o) => ({
@@ -91,7 +91,7 @@ export default function StationsPage() {
       {view === 'map' && hasPlan && floor && (
         <div className="pl-toolbar mb">
           {plan!.floors.length > 1 && (
-            <Chips
+            <Chips scroll
               value={floor.id}
               onChange={setFloor}
               options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${count(floorStations(f.id))}` }))}

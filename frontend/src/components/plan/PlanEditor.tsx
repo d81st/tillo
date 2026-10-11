@@ -558,7 +558,7 @@ export default function PlanEditor() {
               Касса
             </Button>
             <Button tone="secondary" size="sm" icon="plus" onClick={() => addThing('counter')}>
-              Барная стойка
+              Бар-стойка
             </Button>
             <Button tone="secondary" size="sm" icon="plus" onClick={() => addThing('stairs')}>
               Лестница

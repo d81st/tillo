@@ -56,7 +56,7 @@ export default function ExpensesPage() {
           </Button>
         )}
       </Toolbar>
-      <Chips options={[{ value: 'today', label: 'Сегодня' }, { value: '7d', label: '7 дней' }, { value: 'month', label: 'Этот месяц' }, { value: 'custom', label: 'Период' }]} value={preset} onChange={pick} />
+      <Chips scroll options={[{ value: 'today', label: 'Сегодня' }, { value: '7d', label: '7 дней' }, { value: 'month', label: 'Этот месяц' }, { value: 'custom', label: 'Период' }]} value={preset} onChange={pick} />
       {preset === 'custom' && (
         <div className="period-panel">
           <Field label="С"><input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange({ from: e.target.value, to: e.target.value > range.to ? e.target.value : range.to })} /></Field>

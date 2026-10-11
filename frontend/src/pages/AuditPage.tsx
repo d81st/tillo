@@ -85,7 +85,7 @@ export default function AuditPage() {
     <div>
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh} />
       <div className="stack">
-        <Chips
+        <Chips scroll
           options={[
             { value: '', label: 'Всё' },
             { value: 'session', label: 'Сессии' },

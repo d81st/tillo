@@ -1,15 +1,4 @@
-import {
-  createContext,
-  isValidElement,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ButtonHTMLAttributes,
-  type ReactNode,
-} from 'react';
+import { createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, errorMessage } from './api';
 import { formatAgo, formatDuration, formatNumber, parseMoney } from './format';
@@ -658,13 +647,26 @@ export function Chips<T extends string | number>({
   options,
   value,
   onChange,
+  scroll,
 }: {
   options: Array<{ value: T; label: ReactNode; tone?: 'danger' | 'warning' }>;
   value: T | null;
   onChange: (v: T) => void;
+  /** Фильтры вверху страницы: на телефоне — одной строкой с прокруткой, а не «лесенкой» в три ряда */
+  scroll?: boolean;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!scroll) return;
+    const active = ref.current?.querySelector<HTMLElement>('.chip.is-active');
+    const box = ref.current;
+    if (!active || !box || box.scrollWidth <= box.clientWidth) return;
+    // Прокручиваем, только если выбранный фильтр не виден целиком
+    const left = active.offsetLeft - box.offsetLeft;
+    if (left < box.scrollLeft || left + active.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - 12, behavior: 'smooth' });
+  }, [scroll, value]);
   return (
-    <div className="chips">
+    <div ref={ref} className={`chips ${scroll ? 'chips-scroll' : ''}`}>
       {options.map((o) => (
         <button
           key={String(o.value)}

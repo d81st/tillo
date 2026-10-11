@@ -87,7 +87,7 @@ export default function HistoryPage() {
       <div className="stack">
         <div className="search">
           <Icon name="search" size={16} />
-          <input type="search" value={q} placeholder="Стол, сотрудник, клиент или #номер" onChange={(e) => setQ(e.target.value)} />
+          <input type="search" value={q} placeholder="Стол, клиент, кассир, #номер" onChange={(e) => setQ(e.target.value)} />
         </div>
         {full && (
           <div className="form-row">
