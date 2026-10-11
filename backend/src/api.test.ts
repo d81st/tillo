@@ -817,6 +817,69 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/bookings', { ...booking, ...inMin(300) });
     assert.equal((await api('PUT', '/settings/modules', { modules: mods }, owner)).data.code, 'MODULE_BUSY');
   });
+  test('план зала: этажи, комнаты и место точек сохраняются целиком, с проверками', async () => {
+    assert.deepEqual(await ok('GET', '/plan'), { floors: [], placements: [] });
+    const floor = (key: string, extra: object = {}) => ({
+      key,
+      name: '2 этаж',
+      hint: 'PlayStation',
+      w: 24,
+      h: 16,
+      rooms: [{ id: 'r1', name: 'PS 1', type: 'ps', x: 0, y: 11, w: 8.5, h: 5 }],
+      items: [{ id: 'd1', kind: 'door', label: 'Вход', x: 23.6, y: 8, w: 0.4, h: 2 }],
+      ...extra,
+    });
+    const place = (stationId: number, floorKey: string, x = 2, y = 12) => ({ stationId, floorKey, x, y, w: 4, h: 3, rot: 2 });
+
+    // Кассир смотрит план, но не меняет его
+    assert.equal((await api('PUT', '/plan', { floors: [floor('new-a')], placements: [] })).status, 403);
+
+    const saved = await ok('PUT', '/plan', { floors: [floor('new-a')], placements: [place(1, 'new-a')] }, owner);
+    assert.equal(saved.floors.length, 1);
+    const f1 = saved.floors[0];
+    assert.deepEqual([f1.name, f1.w, f1.h, f1.rooms[0].name, f1.items[0].kind], ['2 этаж', 24, 16, 'PS 1', 'door']);
+    assert.deepEqual(saved.placements, [{ stationId: 1, floorId: f1.id, x: 2, y: 12, w: 4, h: 3, rot: 2 }]);
+    assert.deepEqual(await ok('GET', '/plan'), saved);
+    assert.equal((await pool.query('SELECT club_id FROM floors WHERE id = $1', [f1.id])).rows[0].club_id, 1);
+
+    // Проверки: за стенами этажа, несуществующий этаж, чужая точка, повтор, кривой id
+    const bad = async (body: object, field: string) => {
+      const r = await api('PUT', '/plan', body, owner);
+      assert.equal(r.status, 400, JSON.stringify(r.data));
+      assert.equal(r.data.field, field, JSON.stringify(r.data));
+    };
+    await bad({ floors: [floor('new-a', { rooms: [{ id: 'r1', name: 'Х', type: 'ps', x: 20, y: 0, w: 8, h: 4 }] })], placements: [] }, 'rooms');
+    await bad({ floors: [floor('new-a')], placements: [place(1, 'new-a', 22, 2)] }, 'placements');
+    await bad({ floors: [floor('new-a')], placements: [place(1, 'new-b')] }, 'placements');
+    await bad({ floors: [floor('new-a')], placements: [place(999999, 'new-a')] }, 'placements');
+    await bad({ floors: [floor('new-a')], placements: [place(1, 'new-a'), place(1, 'new-a', 10)] }, 'placements');
+    await bad({ floors: [floor('new-a', { items: [{ id: '<script>', kind: 'door', x: 1, y: 1, w: 1, h: 1 }] })], placements: [] }, 'floors');
+    assert.deepEqual(await ok('GET', '/plan'), saved, 'неудачное сохранение ничего не меняет');
+
+    // Старый этаж по id + новый; точка переезжает на новый этаж
+    const two = await ok(
+      'PUT',
+      '/plan',
+      { floors: [floor(String(f1.id)), floor('new-b', { name: 'Подвал', rooms: [], items: [] })], placements: [place(1, 'new-b'), place(2, String(f1.id))] },
+      owner,
+    );
+    assert.equal(two.floors[0].id, f1.id);
+    const basement = two.floors[1].id;
+    assert.deepEqual(two.placements.map((p: any) => [p.stationId, p.floorId]), [[1, basement], [2, f1.id]]);
+
+    // Удалили этаж — его точки уходят «не на план», сами точки остаются
+    const one = await ok('PUT', '/plan', { floors: [floor(String(f1.id))], placements: [place(2, String(f1.id))] }, owner);
+    assert.equal(one.floors.length, 1);
+    assert.deepEqual(one.placements.map((p: any) => p.stationId), [2]);
+    assert.equal((await pool.query('SELECT floor_id FROM stations WHERE id = 1')).rows[0].floor_id, null);
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM floors')).rows[0].n, 1);
+    assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'plan.update'`)).rowCount! >= 3);
+
+    // План больше не нужен — пустой план
+    await ok('PUT', '/plan', { floors: [], placements: [] }, owner);
+    assert.deepEqual(await ok('GET', '/plan'), { floors: [], placements: [] });
+  });
+
   test('telegram-бот: привязка по своему номеру, долги, история, уведомления без дублей', async () => {
     const tgLib = await import('./lib/telegram.js');
     const { telegramTick } = await import('./modules/telegram/notify.js');

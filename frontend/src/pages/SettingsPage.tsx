@@ -7,21 +7,22 @@ import RatesTab from './settings/RatesTab';
 import AccountTab from './settings/AccountTab';
 import ModulesTab from './settings/ModulesTab';
 import TelegramBotCard from '../components/TelegramBot';
+import PlanEditor from '../components/plan/PlanEditor';
 
-type Tab = 'business' | 'modules' | 'stations' | 'rates' | 'account';
+type Tab = 'business' | 'modules' | 'stations' | 'plan' | 'rates' | 'account';
 
 export default function SettingsPage() {
   const { canAny, hasModule } = useAuth();
   const [params, setParams] = useSearchParams();
   const tabs: Array<{ value: Tab; label: string }> = [
     ...(canAny('settings.manage', 'reports.view') ? [{ value: 'business' as Tab, label: 'Клуб' }, { value: 'modules' as Tab, label: 'Модули' }] : []),
-    ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
+    ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'plan' as Tab, label: 'План зала' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
     { value: 'account', label: 'Аккаунт' },
   ];
   const requested = params.get('tab') as Tab | null;
   const tab: Tab = tabs.find((t) => t.value === requested)?.value ?? tabs[0].value;
   return (
-    <div className="stack page-narrow">
+    <div className={`stack ${tab === 'plan' ? '' : 'page-narrow'}`}>
       {tabs.length > 1 && <Chips value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
       {tab === 'business' && (
         <>
@@ -31,6 +32,7 @@ export default function SettingsPage() {
       )}
       {tab === 'modules' && <ModulesTab />}
       {tab === 'stations' && <StationsTab />}
+      {tab === 'plan' && <PlanEditor />}
       {tab === 'rates' && <RatesTab />}
       {tab === 'account' && <AccountTab />}
     </div>

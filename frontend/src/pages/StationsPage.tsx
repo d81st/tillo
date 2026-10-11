@@ -1,65 +1,169 @@
 import { useNavigate } from 'react-router-dom';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { usePolling, useStoredState } from '../shared/hooks';
+import { useMediaQuery, usePolling, useStoredState } from '../shared/hooks';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Button, Chips, EmptyState, ErrorState, SkeletonGrid, Toolbar } from '../shared/ui';
-import type { Station } from '../shared/types';
+import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
+import type { FloorPlan, Report, Station } from '../shared/types';
 import StationBoard from '../components/StationBoard';
-import { zoneLabel } from '../shared/format';
+import type { MapMode } from '../components/plan/FloorPlanLive';
+import { addDays, todayISO, zoneLabel } from '../shared/format';
 
 /** 'all' или название зоны (пустая строка — точки без зоны) */
 type Seg = string;
 const ALL = '\u0000all';
+type View = 'auto' | 'map' | 'cards';
 
-/** Столы: одна сетка с переключателем зон, которые владелец задаёт сам */
+/**
+ * Столы: живая карта зала (на компьютере — по умолчанию, если план нарисован) или карточки.
+ * На карте этажи вместо зон; владелец может посмотреть, какие столы зарабатывают больше.
+ */
 export default function StationsPage() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const { refresh: refreshSummary } = useSummary();
+  const desktop = useMediaQuery('(min-width: 1024px)');
   const [seg, setSeg] = useStoredState<Seg>('gc.stations.zone', ALL);
+  const [viewPref, setView] = useStoredState<View>('gc.stations.view', 'auto');
+  const [floorPref, setFloor] = useStoredState<number>('gc.stations.floor', 0);
+  const [mode, setMode] = useStoredState<MapMode>('gc.stations.mapmode', 'live');
   const st = usePolling(() => api<Station[]>('/api/stations'), 10000);
-  usePageRefresh(st.refresh);
+  const planQ = usePolling(() => api<FloorPlan>('/api/plan'), 60000);
+  const canHeat = can('reports.view');
+  const heatOn = mode === 'heat' && canHeat;
+  const heatQ = usePolling(
+    () => (heatOn ? api<Report>(`/api/reports?from=${addDays(todayISO(), -6)}&to=${todayISO()}`) : Promise.resolve(null)),
+    heatOn ? 300000 : 0,
+    [heatOn],
+  );
+  usePageRefresh(async () => {
+    await Promise.all([st.refresh(), planQ.refresh()]);
+  });
 
   const stations = (st.data ?? []).filter((s) => s.isActive);
+  const plan = planQ.data;
+  const activeIds = new Set(stations.map((s) => s.id));
+  const placements = (plan?.placements ?? []).filter((p) => activeIds.has(p.stationId));
+  const hasPlan = !!plan && plan.floors.length > 0;
+  const view: 'map' | 'cards' = viewPref === 'auto' ? (desktop && placements.length > 0 ? 'map' : 'cards') : viewPref;
+
   const zones = [...new Set(stations.map((s) => s.zone))];
-  const count = (z: Seg) => {
-    const xs = z === ALL ? stations : stations.filter((s) => s.zone === z);
-    return `${xs.filter((s) => s.activeSession).length}/${xs.length}`;
-  };
+  const count = (xs: Station[]) => `${xs.filter((s) => s.activeSession).length}/${xs.length}`;
   const current: Seg = seg !== ALL && !zones.includes(seg) ? ALL : seg;
   const shown = current === ALL ? stations : stations.filter((s) => s.zone === current);
 
+  const floor = plan?.floors.find((f) => f.id === floorPref) ?? plan?.floors[0];
+  const floorStations = (fid: number) => stations.filter((s) => placements.some((p) => p.stationId === s.id && p.floorId === fid));
+  const heat = heatQ.data ? Object.fromEntries(heatQ.data.byStation.map((b) => [b.stationId, b.revenue])) : null;
+
+  const toPlanEditor = () => navigate('/settings?tab=plan');
+
   return (
     <div>
-      <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), refreshSummary()]); }}>
+      <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), planQ.refresh(), refreshSummary()]); }}>
+        <Segmented
+          value={view}
+          onChange={(v) => setView(v)}
+          options={[
+            { value: 'map', label: 'Карта' },
+            { value: 'cards', label: 'Карточки' },
+          ]}
+        />
         {can('stations.manage') && (
           <Button tone="secondary" size="sm" icon="settings" onClick={() => navigate('/settings?tab=stations')}>
             Точки
           </Button>
         )}
       </Toolbar>
-      {zones.length > 1 && (
+
+      {view === 'cards' && zones.length > 1 && (
         <div className="mb">
           <Chips
             value={current}
             onChange={setSeg}
             options={[{ value: ALL, label: 'Все' }, ...zones.map((z) => ({ value: z, label: zoneLabel(z) }))].map((o) => ({
               ...o,
-              label: `${o.label} · ${count(o.value)}`,
+              label: `${o.label} · ${count(o.value === ALL ? stations : stations.filter((s) => s.zone === o.value))}`,
             }))}
           />
         </div>
       )}
+      {view === 'map' && hasPlan && floor && (
+        <div className="pl-toolbar mb">
+          {plan!.floors.length > 1 && (
+            <Chips
+              value={floor.id}
+              onChange={setFloor}
+              options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${count(floorStations(f.id))}` }))}
+            />
+          )}
+          <span className="grow" />
+          {canHeat && (
+            <Segmented
+              value={heatOn ? 'heat' : 'live'}
+              onChange={(v) => setMode(v)}
+              options={[
+                { value: 'live', label: 'Сейчас' },
+                { value: 'heat', label: 'Выручка 7 дней' },
+              ]}
+            />
+          )}
+          {can('stations.manage') && (
+            <Button tone="ghost" size="sm" icon="edit" onClick={toPlanEditor}>
+              План
+            </Button>
+          )}
+        </div>
+      )}
+
       {st.error && <ErrorState message={st.error} onRetry={st.refresh} />}
       {st.loading && !st.data ? (
         <SkeletonGrid count={6} className="stations-grid" />
-      ) : shown.length === 0 ? (
+      ) : stations.length === 0 ? (
         <EmptyState
           icon="grid"
           title="Точек нет"
           text="Добавьте столы и приставки в настройках — здесь появится живая сетка с таймерами."
           action={can('stations.manage') ? <Button tone="primary" onClick={() => navigate('/settings?tab=stations')}>Добавить точку</Button> : undefined}
+        />
+      ) : view === 'map' && planQ.loading && !plan ? (
+        <SkeletonGrid count={2} />
+      ) : view === 'map' && (!hasPlan || !floor) ? (
+        <>
+          <EmptyState
+            icon="map"
+            title="План зала ещё не нарисован"
+            text={
+              can('stations.manage')
+                ? 'Нарисуйте этажи и комнаты и расставьте столы — тогда здесь будет живая карта клуба.'
+                : 'Владелец рисует план в настройках. Пока работайте с карточками.'
+            }
+            action={
+              can('stations.manage') ? (
+                <Button tone="primary" icon="map" onClick={toPlanEditor}>
+                  Нарисовать план
+                </Button>
+              ) : (
+                <Button tone="secondary" onClick={() => setView('cards')}>
+                  Показать карточки
+                </Button>
+              )
+            }
+          />
+        </>
+      ) : view === 'map' && floor ? (
+        <StationBoard
+          stations={stations}
+          allStations={st.data ?? []}
+          reload={st.refresh}
+          compact
+          map={{
+            floor,
+            placements: placements.filter((p) => p.floorId === floor.id),
+            placedIds: new Set(placements.map((p) => p.stationId)),
+            mode: heatOn ? 'heat' : 'live',
+            heat,
+          }}
         />
       ) : (
         <StationBoard stations={shown} allStations={st.data ?? []} reload={st.refresh} />

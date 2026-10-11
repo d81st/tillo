@@ -1,29 +1,46 @@
 import { useEffect, useState } from 'react';
 import { api, apiEvents } from '../shared/api';
 import { useNow } from '../shared/hooks';
+import { useAuth } from '../shared/auth';
 import { useSummary } from '../shared/summary';
-import { useAction } from '../shared/ui';
-import type { Station } from '../shared/types';
+import { useAction, useConfirm, useToast } from '../shared/ui';
+import type { PlanFloor, PlanPlacement, Station } from '../shared/types';
+import FloorPlanLive, { type MapMode } from './plan/FloorPlanLive';
 import AddItemsSheet from './AddItemsSheet';
 import PaymentSheet from './PaymentSheet';
 import SessionSheet from './SessionSheet';
 import StartSessionSheet from './StartSessionSheet';
 import StationCard from './StationCard';
 
-/** Сетка точек + все диалоги сессии (старт, экран сессии, оплата, бар на стол) */
+export interface BoardMap {
+  floor: PlanFloor;
+  /** Места точек этого этажа */
+  placements: PlanPlacement[];
+  /** Точки, у которых есть место на любом этаже: остальные показываем карточками под картой */
+  placedIds: Set<number>;
+  mode: MapMode;
+  heat?: Record<number, number> | null;
+}
+
+/** Сетка точек (или живая карта зала) + все диалоги сессии (старт, экран сессии, оплата, бар на стол) */
 export default function StationBoard({
   stations,
   allStations,
   reload,
   compact,
+  map,
 }: {
   stations: Station[];
   allStations: Station[];
   reload: () => Promise<void> | void;
   compact?: boolean;
+  map?: BoardMap | null;
 }) {
   const now = useNow(1000);
-  const { refresh: refreshSummary } = useSummary();
+  const { summary, refresh: refreshSummary } = useSummary();
+  const { can, user } = useAuth();
+  const confirm = useConfirm();
+  const toast = useToast();
   const { run } = useAction();
   const [starting, setStarting] = useState<Station | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
@@ -43,10 +60,47 @@ export default function StationBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const openStation = (st: Station) => {
+    if (st.activeSession) setOpenId(st.activeSession.id);
+    else if (can('session.start')) setStarting(st);
+    else toast.success(`${st.name} свободен — время запускает кассир`);
+  };
+  const moveSession = async (from: Station, to: Station) => {
+    const a = from.activeSession;
+    if (!a) return;
+    const c = await confirm({
+      title: `Перенести игру на «${to.name}»?`,
+      message: `${a.customerName || 'Клиент'} переходит с «${from.name}» на «${to.name}». Время, бар и предоплата переедут вместе с ним.`,
+      confirmText: 'Перенести',
+    });
+    if (!c.ok) return;
+    const r = await run(() => api(`/api/sessions/${a.id}/move`, { method: 'POST', body: { stationId: to.id } }), {
+      success: `Игра перенесена на «${to.name}»`,
+    });
+    if (r) changed();
+  };
+  const byId = new Map(stations.map((s) => [s.id, s]));
+  const gridStations = map ? stations.filter((s) => !map.placedIds.has(s.id)) : stations;
+
   return (
     <>
+      {map && (
+        <FloorPlanLive
+          floor={map.floor}
+          placements={map.placements}
+          stations={byId}
+          now={now}
+          bookings={summary?.bookings?.upcoming ?? []}
+          mode={map.mode}
+          heat={map.heat}
+          canMove={can('session.start') && user?.role !== 'owner'}
+          onOpen={openStation}
+          onMove={moveSession}
+        />
+      )}
+      {map && gridStations.length > 0 && <div className="section-title mt">Не на плане</div>}
       <div className="stations-grid">
-        {stations.map((s) => (
+        {gridStations.map((s) => (
           <StationCard
             key={s.id}
             station={s}
