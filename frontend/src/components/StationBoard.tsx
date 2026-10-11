@@ -29,12 +29,17 @@ export default function StationBoard({
   reload,
   compact,
   map,
+  openRequest,
+  onOpenHandled,
 }: {
   stations: Station[];
   allStations: Station[];
   reload: () => Promise<void> | void;
   compact?: boolean;
   map?: BoardMap | null;
+  /** Открыть точку снаружи (например, из ленты «Требует внимания» на пульте) */
+  openRequest?: { stationId: number; n: number } | null;
+  onOpenHandled?: () => void;
 }) {
   const now = useNow(1000);
   const { summary, refresh: refreshSummary } = useSummary();
@@ -80,6 +85,14 @@ export default function StationBoard({
     if (r) changed();
   };
   const byId = new Map(stations.map((s) => [s.id, s]));
+
+  useEffect(() => {
+    if (!openRequest) return;
+    const st = stations.find((s) => s.id === openRequest.stationId);
+    onOpenHandled?.();
+    if (st) openStation(st);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest?.n]);
   const gridStations = map ? stations.filter((s) => !map.placedIds.has(s.id)) : stations;
 
   return (

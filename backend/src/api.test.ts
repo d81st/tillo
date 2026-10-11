@@ -378,6 +378,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(shift.shift.expectedCash, 100000 + rep.cash.totalIn - 4000 - 20000);
   });
 
+  test('«только что» на пульте: последние события по модулям, новые сверху', async () => {
+    const r = await ok('GET', '/reports/activity?limit=50', undefined, owner);
+    assert.ok(r.rows.length > 0);
+    const kinds = new Set(r.rows.map((x: any) => x.kind));
+    assert.ok(kinds.has('start') && kinds.has('close'), [...kinds].join(','));
+    const times = r.rows.map((x: any) => new Date(x.at).getTime());
+    assert.deepEqual(times, [...times].sort((a, b) => b - a));
+    const start = r.rows.find((x: any) => x.kind === 'start');
+    assert.ok(start.place && start.by);
+    // Лимит соблюдается, кривой лимит не ломает запрос
+    assert.equal((await ok('GET', '/reports/activity?limit=2')).rows.length, 2);
+    assert.ok(Array.isArray((await ok('GET', '/reports/activity?limit=abc')).rows));
+  });
+
   test('права: кассир не видит отчёты и не управляет сотрудниками', async () => {
     assert.equal((await api('GET', '/reports')).status, 403);
     assert.equal((await api('GET', '/users')).status, 403);
@@ -487,7 +501,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/debts', { customerId: cust.id, amount: 1000, dueDate: '2000-01-01' }, opd)).data.field, 'dueDate');
     assert.equal((await api('POST', '/debts', { customerId: cust.id, amount: 1000, dueDate: '2099-01-01' }, opd)).data.code, 'DUE_TOO_LONG');
     const d1 = await ok('POST', '/debts', { customerId: cust.id, amount: 20000, reason: 'Игра' }, opd);
-    const due = (await pool.query(`SELECT due_date::text AS d, (current_date + 7)::text AS expected FROM debts WHERE id = $1`, [d1.id])).rows[0];
+    // Сегодня — по часам клуба, а не сервера: иначе вечером по UTC тест «уезжает» на день
+    const due = (await pool.query(`SELECT due_date::text AS d, ((now() AT TIME ZONE $2)::date + 7)::text AS expected FROM debts WHERE id = $1`, [d1.id, process.env.CLUB_TIMEZONE || 'Asia/Tashkent'])).rows[0];
     assert.equal(due.d, due.expected);
     const over = await api('POST', '/debts', { customerId: cust.id, amount: 15000 }, opd);
     assert.equal(over.status, 403);
@@ -559,7 +574,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(mismatch.rows, []);
 
     // «Кому позвонить»: срок прошёл — клиент в списке; отметка о напоминании
-    await pool.query(`UPDATE debts SET due_date = current_date - 3 WHERE id = $1`, [d1.id]);
+    await pool.query(`UPDATE debts SET due_date = (now() AT TIME ZONE $2)::date - 3 WHERE id = $1`, [d1.id, process.env.CLUB_TIMEZONE || 'Asia/Tashkent']);
     const calls = await ok('GET', '/debts/calls', undefined, opd);
     const row = calls.rows.find((r: any) => r.customerId === cust.id);
     assert.equal(row.overdueDays, 3);
@@ -692,6 +707,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(disputed.note, 'В кассе на 5000 меньше');
     await ok('POST', '/debts/approvals/approve', { paymentIds: [a3.paymentId] }, own3);
     assert.equal((await ok('GET', '/debts/approvals', undefined, own3)).rows.length, 0);
+    // «Только что» в клубе без точек: погашения и долги, без чужих событий
+    const act3 = await ok('GET', '/reports/activity', undefined, own3);
+    assert.ok(act3.rows.length > 0 && act3.rows.every((x: any) => ['repay', 'debt'].includes(x.kind)), JSON.stringify(act3.rows));
     // Пока клиенты должны, «Долги» не выключить — иначе долги пропали бы из виду
     assert.equal((await api('PUT', '/settings/modules', { modules: [] }, own3)).data.code, 'MODULE_BUSY');
 
