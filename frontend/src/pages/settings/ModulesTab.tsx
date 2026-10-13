@@ -17,6 +17,7 @@ export default function ModulesTab() {
   return (
     <div className="stack">
       <ModulesPicker value={modules} onChange={setModules} disabled={!editable} />
+      <div className="set-actions">
       <div className="muted" style={{ fontSize: 13 }}>
         Выключенный модуль пропадает из меню у всех сотрудников. Его данные остаются — после включения всё будет на месте.
       </div>
@@ -36,6 +37,7 @@ export default function ModulesTab() {
           Сохранить
         </Button>
       )}
+      </div>
     </div>
   );
 }

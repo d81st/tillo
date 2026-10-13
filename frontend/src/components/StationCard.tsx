@@ -61,8 +61,9 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           <div className="grow">
             <div className="st-name">{station.name}</div>
             <div className="st-meta">
-              {station.zone ? `${station.zone} · ` : ''}<span className="nowrap">{formatUZS(station.hourlyRate)}/час</span>
-              {station.groupEnabled && station.groupRate ? ` · 3+ чел: ${formatUZS(station.groupRate)}` : ''}
+              {station.zone && <span className="st-zone">{station.zone} · </span>}
+              <span className="nowrap">{formatUZS(station.hourlyRate)}/час</span>
+              {station.groupEnabled && station.groupRate ? <span className="nowrap"> · 3+ чел: {formatUZS(station.groupRate)}</span> : ''}
             </div>
           </div>
           <Badge tone="success">Свободен</Badge>

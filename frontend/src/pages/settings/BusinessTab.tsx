@@ -153,9 +153,10 @@ export default function BusinessTab() {
   const fieldErr = (f: string) => local[f] ?? (err?.field === f ? err.message : undefined);
 
   return (
-    <div className="card form">
+    <>
+    <section className="card form">
       <div className="card-title">
-        <Icon name="settings" size={20} /> Бизнес
+        <Icon name="settings" size={20} /> Клуб
         <span className="badge" style={{ marginLeft: 'auto' }}>
           {!editable ? 'только просмотр' : Object.keys(local).length ? 'не сохранено — исправьте поля' : status === 'saving' ? 'сохранение…' : status === 'saved' ? 'сохранено' : status === 'error' ? 'ошибка' : 'автосохранение'}
         </span>
@@ -182,8 +183,10 @@ export default function BusinessTab() {
       </div></>}
       {hasModule('bar') && <Switch checked={s.allowNegativeStock} disabled={!editable} onChange={(v) => set({ allowNegativeStock: v })} label="Разрешить отрицательный остаток" description="Продавать товар, даже если на складе 0" />}
 
-      {withDebts && <>
-      <div className="card-title" style={{ marginTop: 8 }}>
+    </section>
+
+      {withDebts && <section className="card form">
+      <div className="card-title">
         <Icon name="debt" size={20} /> Долги
       </div>
       <div className="form-row">
@@ -230,11 +233,11 @@ export default function BusinessTab() {
       <div className="muted" style={{ fontSize: 13 }}>
         У клиента может быть личный лимит — он важнее. «Под наблюдением» долг записывает только администратор, «Стоп-лист» — только с причиной.
       </div>
-      </>}
+      </section>}
 
       {withStations && (
-        <>
-          <div className="card-title" style={{ marginTop: 8 }}>
+        <section className="card form">
+          <div className="card-title">
             <Icon name="grid" size={20} /> Столы
           </div>
           <Field
@@ -248,12 +251,12 @@ export default function BusinessTab() {
           >
             <NumberStepper value={lateText} min={0} max={120} step={5} suffix="мин" label="Старт с опозданием — не больше, мин" disabled={!editable} onChange={(v) => { setLateText(v); const n = intOf(v); if (n !== null) set({ lateStartMaxMin: n }); }} />
           </Field>
-        </>
+        </section>
       )}
 
       {withShifts && (
-        <>
-          <div className="card-title" style={{ marginTop: 8 }}>
+        <section className="card form">
+          <div className="card-title">
             <Icon name="shift" size={20} /> Смена
           </div>
           <div className="form-row">
@@ -282,12 +285,12 @@ export default function BusinessTab() {
               />
             </Field>
           </div>
-        </>
+        </section>
       )}
 
       {withBookings && (
-        <>
-          <div className="card-title" style={{ marginTop: 8 }}>
+        <section className="card form">
+          <div className="card-title">
             <Icon name="calendar" size={20} /> Брони
           </div>
           <div className="form-row">
@@ -304,8 +307,8 @@ export default function BusinessTab() {
           <div className="muted" style={{ fontSize: 13 }}>
             За 2 часа до брони клиента без брони сажают за этот стол только «по времени» — так, чтобы он освободился к началу брони.
           </div>
-        </>
+        </section>
       )}
-    </div>
+    </>
   );
 }

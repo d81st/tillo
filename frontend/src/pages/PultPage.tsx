@@ -319,11 +319,12 @@ export default function PultPage() {
       <ShiftTeam shift={shift} handover={ho.data} activity={act.data?.rows ?? null} />
     </Panel>
   );
-  const activity = (
-    <Panel title="Только что" icon="history" i={4} actions={can('audit.view') ? <Button tone="ghost" size="sm" onClick={() => navigate('/audit')}>Журнал</Button> : undefined}>
+  const activityPanel = (className = '') => (
+    <Panel className={className} title="Только что" icon="history" i={4} actions={can('audit.view') ? <Button tone="ghost" size="sm" onClick={() => navigate('/audit')}>Журнал</Button> : undefined}>
       <ActivityFeed rows={act.data?.rows ?? null} />
     </Panel>
   );
+  const activity = activityPanel();
 
   const lower = (
     <div className="dash-lower">
@@ -333,7 +334,7 @@ export default function PultPage() {
         </Panel>
       )}
       {desktop && team}
-      {desktop && announcements && activity}
+      {desktop && announcements && activityPanel('dash-tall')}
       {showMoney && sells && rep.data && (
         <Panel title="Деньги сегодня" icon="cash" i={6} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/reports')}>Отчёт</Button>}>
           <MoneyToday r={rep.data} />

@@ -52,39 +52,43 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
     <div className="stack">
       <div className="card card-tight stack">
         <b>Всегда включены</b>
-        {CORE_MODULES.map((m) => (
-          <div className="row" key={m.label} style={{ gap: 10, alignItems: 'flex-start' }}>
-            <Icon name={m.icon} size={20} />
-            <div className="grow">
-              <div className="item-title">{m.label}</div>
-              <div className="item-sub">{m.description}</div>
+        <div className="mod-core">
+          {CORE_MODULES.map((m) => (
+            <div className="mod-core-item" key={m.label}>
+              <Icon name={m.icon} size={20} />
+              <div className="grow">
+                <div className="item-title">{m.label}</div>
+                <div className="item-sub">{m.description}</div>
+              </div>
+              <Icon name="lock" size={16} />
             </div>
-            <Icon name="lock" size={16} />
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
       <div className="card card-tight stack">
         <b>По вашему выбору</b>
-        {OPTIONAL_MODULES.map((m) => {
-          const req = MODULE_REQUIRES[m.key] ?? [];
-          return (
-            <div key={m.key} className={req.length ? 'module-dep' : undefined}>
-              <Switch
-                checked={value.includes(m.key)}
-                disabled={disabled}
-                onChange={(on) => void toggle(m.key, on)}
-                label={m.label}
-                description={m.description}
-              />
-              {req.length > 0 && (
-                <div className={`module-req ${req.every((r) => value.includes(r)) ? '' : 'is-missing'}`}>
-                  <Icon name="chevronRight" size={16} /> Работает вместе с {req.length > 1 ? 'модулями' : 'модулем'} {names(req)}
-                  {value.includes(m.key) ? '' : ' — включится сам'}
+        <div className="mod-grid">
+          {OPTIONAL_MODULES.map((m) => {
+            const req = MODULE_REQUIRES[m.key] ?? [];
+            const on = value.includes(m.key);
+            return (
+              <div key={m.key} className={`mod-tile ${on ? 'is-on' : ''}`}>
+                <span className="mod-ic" aria-hidden>
+                  <Icon name={m.icon} size={20} />
+                </span>
+                <div className="grow">
+                  <Switch checked={on} disabled={disabled} onChange={(v) => void toggle(m.key, v)} label={m.label} description={m.description} />
+                  {req.length > 0 && (
+                    <div className={`module-req ${req.every((r) => value.includes(r)) ? '' : 'is-missing'}`}>
+                      <Icon name="chevronRight" size={16} /> Работает вместе с {req.length > 1 ? 'модулями' : 'модулем'} {names(req)}
+                      {on ? '' : ' — включится сам'}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          );
-        })}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
