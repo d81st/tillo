@@ -1106,4 +1106,69 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       tgLib.setTelegramSender(null);
     }
   });
+  test('безопасность новых разделов: чужой клуб, права, шаблоны в поиске, роли Supabase', async () => {
+    const c2 = (await pool.query(`SELECT id FROM clubs WHERE id <> 1 ORDER BY id LIMIT 1`)).rows[0]?.id;
+    assert.ok(c2, 'нужен второй клуб');
+    const st2 = (await pool.query(`INSERT INTO stations (club_id, name, zone, hourly_rate, sort_order) VALUES ($1, 'Чужой стол', 'X', 1000, 1) RETURNING id`, [c2])).rows[0].id;
+    const fl2 = (await pool.query(`INSERT INTO floors (club_id, name, width, height) VALUES ($1, 'Чужой этаж', 10, 10) RETURNING id`, [c2])).rows[0].id;
+    const an2 = (await pool.query(`INSERT INTO announcements (club_id, text) VALUES ($1, 'Чужое объявление') RETURNING id`, [c2])).rows[0].id;
+
+    // План зала: чужую точку не поставить; номер чужого этажа не переписывает его, а создаёт свой
+    const before = await ok('GET', '/plan', undefined, owner);
+    const floor = { key: String(fl2), name: 'Мой этаж', hint: '', w: 10, h: 10, rooms: [], items: [] };
+    const alien = await api('PUT', '/plan', { floors: [floor], placements: [{ stationId: st2, floorKey: String(fl2), x: 1, y: 1, w: 2, h: 1, rot: 0 }] }, owner);
+    assert.equal(alien.status, 400);
+    const saved = await ok('PUT', '/plan', { floors: [floor], placements: [] }, owner);
+    assert.notEqual(saved.floors[0].id, fl2);
+    const f2 = (await pool.query(`SELECT name, club_id FROM floors WHERE id = $1`, [fl2])).rows[0];
+    assert.deepEqual([f2.name, f2.club_id], ['Чужой этаж', c2]);
+    assert.equal((await pool.query(`SELECT floor_id FROM stations WHERE id = $1`, [st2])).rows[0].floor_id, null);
+    await ok(
+      'PUT',
+      '/plan',
+      {
+        floors: before.floors.map((f: any) => ({ key: String(f.id), name: f.name, hint: f.hint, w: f.w, h: f.h, rooms: f.rooms, items: f.items })),
+        placements: before.placements.map((p: any) => ({ stationId: p.stationId, floorKey: String(p.floorId), x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot })),
+      },
+      owner,
+    );
+
+    // Объявление чужого клуба не видно и не снимается
+    assert.ok(!(await ok('GET', '/announcements')).rows.some((a: any) => a.id === an2));
+    assert.equal((await api('DELETE', `/announcements/${an2}`, undefined, owner)).status, 404);
+    assert.equal((await pool.query(`SELECT deleted_at FROM announcements WHERE id = $1`, [an2])).rows[0].deleted_at, null);
+
+    // «Только что»: долги клиентов (имя и сумма) — только тем, кто видит должников
+    const me = await ok('GET', '/auth/me');
+    assert.ok(!me.permissions.includes('debts.manage') && !me.permissions.includes('reports.view'), 'кассир без прав на долги');
+    const opRows = (await ok('GET', '/reports/activity?limit=50')).rows;
+    assert.ok(!opRows.some((r: any) => r.kind === 'debt' || r.kind === 'repay'), 'кассир не видит долги в ленте');
+
+    // «%» и «_» в старых поисках — обычные символы, а не «всё подряд»
+    assert.equal((await ok('GET', '/customers?q=%25', undefined, owner)).length, 0);
+    assert.equal((await ok('GET', '/customers?q=_', undefined, owner)).length, 0);
+    assert.equal((await ok('GET', '/sessions?q=%25%25', undefined, owner)).rows.length, 0);
+    assert.equal((await ok('GET', '/audit?q=%25', undefined, owner)).rows.length, 0);
+    assert.equal((await ok('GET', '/debts/debtors?q=%25', undefined, owner)).rows.length, 0);
+    // Очень длинный ввод обрезается и не ломает запрос
+    assert.ok(Array.isArray(await ok('GET', `/customers?q=${'x'.repeat(5000)}`, undefined, owner)));
+
+    // Записка и чек-лист: лишние поля и чужие типы отклоняются, а не попадают в базу
+    assert.equal((await api('POST', '/shifts/close', { cashActual: 0, checklist: 'drop table' })).status, 400);
+    assert.equal((await api('POST', '/shifts/close', { cashActual: 0, handoverNote: { $ne: 1 } })).status, 400);
+
+    // Публичные роли Supabase (если есть) не имеют доступа к таблицам — вторая стена после RLS
+    const pub = await pool.query(
+      `SELECT r.rolname, c.relname FROM pg_roles r CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE r.rolname IN ('anon', 'authenticated') AND n.nspname = 'public' AND c.relkind = 'r'
+         AND has_table_privilege(r.oid, c.oid, 'SELECT')`,
+    );
+    assert.deepEqual(pub.rows, []);
+    // Триггерные функции — с фиксированным search_path
+    const fns = await pool.query(
+      `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname IN ('debts_guard', 'payments_guard', 'customers_guard', 'debt_ledger_immutable') AND p.proconfig IS NULL`,
+    );
+    assert.deepEqual(fns.rows, []);
+  });
 });

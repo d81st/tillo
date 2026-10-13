@@ -192,7 +192,8 @@ reportsRouter.get(
                   FROM sales sa LEFT JOIN users u ON u.id = sa.created_by
                   WHERE sa.session_id IS NULL AND sa.deleted_at IS NULL AND sa.created_at > ${since}`);
     }
-    if (on('debts')) {
+    // Долги клиентов (имя и сумма) — только тем, кто и так видит должников
+    if (on('debts') && (can(u, 'debts.manage') || can(u, 'reports.view'))) {
       parts.push(`SELECT 'repay', p.created_at, NULL, c.name, NULL, p.amount, p.method, ${who}
                   FROM payments p JOIN debts d ON d.id = p.debt_id JOIN customers c ON c.id = d.customer_id
                   LEFT JOIN users u ON u.id = p.created_by

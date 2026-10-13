@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query } from '../../db/pool.js';
 import { asyncHandler } from '../../middleware/errors.js';
+import { likeContains } from '../../lib/like.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 
 export const auditRouter = Router();
@@ -22,8 +23,8 @@ auditRouter.get(
       conds.push(`a.user_id = $${params.length}`);
     }
     if (typeof req.query.q === 'string' && req.query.q.trim()) {
-      params.push(`%${req.query.q.trim().toLowerCase()}%`);
-      conds.push(`(LOWER(a.action) LIKE $${params.length} OR LOWER(a.note) LIKE $${params.length})`);
+      params.push(likeContains(req.query.q));
+      conds.push(`(LOWER(a.action) LIKE $${params.length} ESCAPE '\\' OR LOWER(a.note) LIKE $${params.length} ESCAPE '\\')`);
     }
     const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const [rows, total] = await Promise.all([
