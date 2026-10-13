@@ -15,6 +15,10 @@ import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/cyrillic-700.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './styles.css';
+import { applyTheme, getTheme } from './shared/theme';
+
+// Тема — до первой отрисовки, чтобы экран не мигал
+applyTheme(getTheme());
 
 // Service worker для PWA (установка на главный экран, работа при обрывах связи)
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

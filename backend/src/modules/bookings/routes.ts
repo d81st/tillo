@@ -221,6 +221,27 @@ bookingsRouter.get(
 );
 
 // Брони клиента — для карточки: сколько раз бронировал, приходил, не приходил
+// Сколько броней в каждый день месяца — точки на мини-календаре
+bookingsRouter.get(
+  '/month',
+  asyncHandler(async (req, res) => {
+    const month = typeof req.query.month === 'string' ? req.query.month : '';
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'Укажите месяц в формате YYYY-MM');
+    const { rows } = await query<{ d: string; booked: number; done: number }>(
+      `SELECT to_char((b.starts_at AT TIME ZONE $2)::date, 'YYYY-MM-DD') AS d,
+              COUNT(*) FILTER (WHERE b.status = 'booked')::int AS booked,
+              COUNT(*) FILTER (WHERE b.status IN ('arrived', 'no_show'))::int AS done
+       FROM bookings b
+       WHERE b.status <> 'cancelled'
+         AND b.starts_at >= ($1::date::timestamp AT TIME ZONE $2)
+         AND b.starts_at < (($1::date + interval '1 month')::timestamp AT TIME ZONE $2)
+       GROUP BY 1 ORDER BY 1`,
+      [`${month}-01`, config.clubTimezone],
+    );
+    res.json({ month, days: rows.map((r) => ({ date: r.d, booked: r.booked, done: r.done })) });
+  }),
+);
+
 bookingsRouter.get(
   '/customers/:id(\\d+)',
   asyncHandler(async (req, res) => {

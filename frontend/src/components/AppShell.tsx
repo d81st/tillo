@@ -4,7 +4,8 @@ import { useAuth } from '../shared/auth';
 import { useNow, useOnline } from '../shared/hooks';
 import GlobalSearch from './GlobalSearch';
 import { Icon, type IconName } from '../shared/icons';
-import { formatNumber, ROLE_LABELS, initials } from '../shared/format';
+import { getTheme, setTheme, type Theme } from '../shared/theme';
+import { formatNumber, formatTime, ROLE_LABELS, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
 import { Sheet, useConfirm, useToast } from '../shared/ui';
 import type { ModuleKey, Permission } from '../shared/types';
@@ -143,6 +144,7 @@ export default function AppShell() {
     });
   };
   const [userMenu, setUserMenu] = useState(false);
+  const [theme, setThemeState] = useState<Theme>(getTheme);
   const [searching, setSearching] = useState(false);
   // Ctrl+K (⌘K на Mac) — быстрый поиск из любого раздела
   useEffect(() => {
@@ -248,6 +250,34 @@ export default function AppShell() {
           <span className="sidebar-club">{summary?.club.name ?? 'Game Club'}</span>
         </div>
         <NavList groups={groups} badgeFor={badgeFor} />
+        {summary && (showStations || showShift) && (
+          <div className="sidebar-stats" aria-label="Коротко о клубе">
+            {showStations && summary.stations.total > 0 && (
+              <div className="ss-row">
+                <span className="ss-label">
+                  Зал занят
+                  <b>
+                    {summary.stations.busy}/{summary.stations.total}
+                  </b>
+                </span>
+                <span className="ss-bar" aria-hidden>
+                  <i style={{ width: `${(summary.stations.busy / summary.stations.total) * 100}%` }} />
+                </span>
+              </div>
+            )}
+            {canAny('reports.view') && summary.today && (
+              <div className="ss-label">
+                Выручка сегодня <b className="ss-in">{short(summary.today.revenue)}</b>
+              </div>
+            )}
+            {showShift && (
+              <div className="ss-label">
+                Смена
+                <b className={summary.shift ? 'ss-in' : ''}>{summary.shift ? `с ${formatTime(summary.shift.openedAt)}` : 'закрыта'}</b>
+              </div>
+            )}
+          </div>
+        )}
         <button type="button" className="sidebar-user" onClick={() => setUserMenu(true)} title="Аккаунт">
           <span className="sidebar-avatar">{initials(user?.fullName || user?.username || '?')}</span>
           <span className="sidebar-user-text">
@@ -392,6 +422,18 @@ export default function AppShell() {
             </div>
           </div>
           <div className="menu-list">
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                const t = theme === 'dark' ? 'light' : 'dark';
+                setTheme(t);
+                setThemeState(t);
+              }}
+            >
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
+              <span>{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</span>
+            </button>
             <button type="button" className="menu-item" onClick={() => { setUserMenu(false); navigate('/settings?tab=account'); }}>
               <Icon name="lock" size={20} />
               <span>Сменить пароль</span>
