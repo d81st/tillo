@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useMediaQuery, usePolling } from '../shared/hooks';
-import { addDays, formatDate, formatDateTime, formatDuration, formatPhone, formatTime, todayISO } from '../shared/format';
+import { addDays, formatDate, formatDateTime, formatDuration, formatPhone, formatTime, plural, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Sheet, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, IconButton, Sheet, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
 import type { Booking, BookingDay, BookingStatus, Station } from '../shared/types';
 import BookingSheet from '../components/BookingSheet';
 import StartSessionSheet from '../components/StartSessionSheet';
 import MiniCalendar from '../components/MiniCalendar';
+import DataTable from '../components/DataTable';
 
 /** «19:00–21:00» или «с 19:00 · без лимита» для VIP-брони */
 export function bookingRange(b: Pick<Booking, 'startsAt' | 'endsAt' | 'unlimited'>): string {
@@ -37,7 +38,7 @@ function hm(t: string): number {
  * Полоса дня точки: часы работы клуба слева направо, брони — блоками.
  * Видно свободные окна, чтобы сразу предложить клиенту время. Только для глаз — нажимают строки броней ниже.
  */
-function DayBar({ day, rows }: { day: BookingDay; rows: Booking[] }) {
+function DayBar({ day, rows, onPick, axis = true }: { day: BookingDay; rows: Booking[]; onPick?: (b: Booking) => void; axis?: boolean }) {
   // Шкала общая для всех точек дня: по всем броням дня, а не только этой точки
   const midnight = new Date(`${day.date}T00:00:00`).getTime();
   let open = hm(day.openTime);
@@ -57,8 +58,9 @@ function DayBar({ day, rows }: { day: BookingDay; rows: Booking[] }) {
   for (let m = Math.ceil(open / 120) * 120; m <= close; m += 120) ticks.push(m);
   const now = Date.now();
   return (
-    <div className="daybar" aria-hidden="true">
-      {ticks.map((m) => (
+    <div className={`daybar ${axis ? '' : 'no-axis'} ${onPick ? 'is-board' : ''}`} aria-hidden={onPick ? undefined : true}>
+      {!axis && ticks.map((m) => <span key={`l${m}`} className="daybar-line" style={{ left: `${((m - open) / (close - open)) * 100}%` }} />)}
+      {axis && ticks.map((m) => (
         <span key={m} className="daybar-tick" style={{ left: `${((m - open) / (close - open)) * 100}%` }}>
           {String(Math.floor(m / 60) % 24).padStart(2, '0')}
         </span>
@@ -69,13 +71,15 @@ function DayBar({ day, rows }: { day: BookingDay; rows: Booking[] }) {
         .map((b) => {
           const l = pos(new Date(b.startsAt).getTime());
           const r = pos(new Date(b.endsAt).getTime());
-          return (
-            <span
-              key={b.id}
-              className={`daybar-block ${STATUS_CLASS[b.status]} ${b.late ? 'is-late' : ''}`}
-              style={{ left: `${l}%`, width: `${Math.max(2, r - l)}%` }}
-              title={`${formatTime(b.startsAt)}–${formatTime(b.endsAt)} ${b.customerName}`}
-            />
+          const cls = `daybar-block ${STATUS_CLASS[b.status]} ${b.late ? 'is-late' : ''}`;
+          const style = { left: `${l}%`, width: `${Math.max(2, r - l)}%` };
+          const title = `${formatTime(b.startsAt)}–${formatTime(b.endsAt)} ${b.customerName}`;
+          return onPick ? (
+            <button key={b.id} type="button" className={cls} style={style} title={title} aria-label={`Бронь: ${title}`} onClick={() => onPick(b)}>
+              <span>{b.customerName}</span>
+            </button>
+          ) : (
+            <span key={b.id} className={cls} style={style} title={title} />
           );
         })}
     </div>
@@ -294,7 +298,68 @@ export default function BookingsPage() {
       {!d && !data.error && <div className="mt"><Skeleton lines={5} /></div>}
       {d && d.stations.length === 0 && <EmptyState icon="grid" title="Точек нет" text="Добавьте точки в Настройках — потом их можно бронировать." />}
 
-      {d && (
+      {d && desktop && d.stations.length > 0 && (
+        <>
+          <section className={`card bk-board mt ${manage ? '' : 'no-add'}`}>
+            <div className="bk-board-row bk-board-axis">
+              <span />
+              <DayBar day={d} rows={[]} />
+              {manage && <span />}
+            </div>
+            {d.stations.map((st) => (
+              <div className="bk-board-row" key={st.id}>
+                <div className="bk-board-name">
+                  <b title={st.name}>{st.name}</b>
+                  <span className="muted">
+                    {st.zone || 'без зоны'} · {rowsOf(st.id).filter((b) => b.status !== 'cancelled').length || 'нет'} {plural(rowsOf(st.id).filter((b) => b.status !== 'cancelled').length, 'бронь', 'брони', 'броней')}
+                  </span>
+                </div>
+                <DayBar day={d} rows={rowsOf(st.id)} onPick={setDetail} axis={false} />
+                {manage && <IconButton icon="plus" label={`Бронь: ${st.name}`} onClick={() => setEdit({ stationId: st.id })} />}
+              </div>
+            ))}
+            <div className="bk-legend">
+              <span><i className="is-booked" />ждём</span>
+              <span><i className="is-arrived" />пришёл</span>
+              <span><i className="is-late" />опаздывает</span>
+              <span><i className="is-noshow" />не пришёл</span>
+              <span><i className="is-now" />сейчас</span>
+            </div>
+          </section>
+          <div className="section-title">
+            <Icon name="calendar" size={20} /> Брони на {formatDate(`${d.date}T12:00:00`)}
+          </div>
+          {d.rows.length === 0 ? (
+            <EmptyState icon="calendar" title="Броней на этот день нет" text={manage ? 'Нажмите «+» в строке стола или «Бронь» вверху.' : undefined} />
+          ) : (
+            <DataTable
+              rows={[...d.rows].sort((x, y) => x.startsAt.localeCompare(y.startsAt))}
+              rowKey={(b) => b.id}
+              caption="Брони дня"
+              onOpen={setDetail}
+              rowClass={(b) => (b.status === 'cancelled' ? 'is-muted' : '')}
+              columns={[
+                { key: 't', title: 'Время', width: '170px', render: (b) => <b className="num">{bookingRange(b)}</b> },
+                { key: 's', title: 'Точка', width: '22%', render: (b) => b.stationName },
+                {
+                  key: 'c',
+                  title: 'Клиент',
+                  render: (b) => (
+                    <span className="bk-cell-who">
+                      {b.customerName}
+                      {b.note && <small>{b.note}</small>}
+                    </span>
+                  ),
+                },
+                { key: 'p', title: 'Телефон', width: '170px', render: (b) => (b.customerPhone ? formatPhone(b.customerPhone) : <span className="faint">—</span>) },
+                { key: 'st', title: 'Статус', align: 'right', width: '150px', render: (b) => <BookingBadge b={b} /> },
+              ]}
+            />
+          )}
+        </>
+      )}
+
+      {d && !desktop && (
         <div className="list mt">
           {d.stations.map((s) => {
             const rows = rowsOf(s.id);

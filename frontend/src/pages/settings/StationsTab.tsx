@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
-import { formatUZS } from '../../shared/format';
+import { formatUZS, plural } from '../../shared/format';
 import { Icon, STATION_ICONS, stationIcon } from '../../shared/icons';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Station, StationIcon } from '../../shared/types';
@@ -90,55 +90,86 @@ export default function StationsTab() {
   const [edit, setEdit] = useState<Station | 'new' | null>(null);
   const zones = [...new Set((data.data ?? []).map((x) => x.zone).filter(Boolean))];
   const manage = can('stations.manage');
+  const all = data.data ?? [];
+  // Точки по зонам: на компьютере — сетка карточек под заголовком зоны
+  const groups = [...new Set(all.map((x) => x.zone || ''))].map((z) => ({ zone: z, items: all.filter((x) => (x.zone || '') === z) }));
+  const menu = (s: Station) => (
+    <Menu
+      label={s.name}
+      items={[
+        { label: 'Изменить', icon: 'edit', onClick: () => setEdit(s) },
+        {
+          label: 'Удалить',
+          icon: 'trash',
+          danger: true,
+          disabled: !!s.activeSession,
+          onClick: async () => {
+            const c = await confirm({ title: `Удалить «${s.name}»?`, message: 'Если по точке есть история, она будет выключена, а не удалена.', confirmText: 'Удалить', danger: true });
+            if (!c.ok) return;
+            const r = await run(() => api<{ deactivated: boolean }>(`/api/stations/${s.id}`, { method: 'DELETE' }), { success: 'Готово' });
+            if (r) data.refresh();
+          },
+        },
+      ]}
+    />
+  );
   return (
     <div className="stack">
-      {manage && (
-        <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
-          Добавить точку
-        </Button>
-      )}
+      <div className="set-head">
+        <div>
+          <div className="set-title">Точки клуба</div>
+          <div className="muted set-sub">
+            {all.length} {plural(all.length, 'точка', 'точки', 'точек')}
+            {groups.filter((g) => g.zone).length > 0 && ` · ${groups.filter((g) => g.zone).length} ${plural(groups.filter((g) => g.zone).length, 'зона', 'зоны', 'зон')}`}
+          </div>
+        </div>
+        {manage && (
+          <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
+            Добавить точку
+          </Button>
+        )}
+      </div>
       {data.loading && !data.data ? (
         <Skeleton lines={5} />
-      ) : (data.data ?? []).length === 0 ? (
-        <EmptyState icon="grid" title="Точек нет" />
+      ) : all.length === 0 ? (
+        <EmptyState icon="grid" title="Точек нет" text="Добавьте столы и приставки — потом их можно расставить на плане зала." />
       ) : (
-        <div className="list">
-          {(data.data ?? []).map((s) => (
-            <div className="item" key={s.id} style={{ opacity: s.isActive ? 1 : 0.6 }}>
-              <div className="st-icon"><Icon name={stationIcon(s.icon)} size={24} /></div>
-              <div className="item-main">
-                <div className="item-title">{s.name}</div>
-                <div className="item-sub">
-                  {s.zone ? `${s.zone} · ` : ''}{formatUZS(s.hourlyRate)}/час{s.groupEnabled && s.groupRate ? ` · 3+: ${formatUZS(s.groupRate)}` : ''}
-                </div>
-                <div className="row" style={{ gap: 6, marginTop: 4 }}>
-                  {s.activeSession ? <Badge tone="success">занята</Badge> : null}
-                  {!s.isActive && <Badge tone="danger">выключена</Badge>}
-                </div>
+        groups.map((g) => (
+          <section key={g.zone} className="stg-group">
+            {groups.length > 1 && (
+              <div className="stg-zone">
+                {g.zone || 'Без зоны'} <span className="faint">{g.items.length}</span>
               </div>
-              {manage && (
-                <Menu
-                  label={s.name}
-                  items={[
-                    { label: 'Изменить', icon: 'edit', onClick: () => setEdit(s) },
-                    {
-                      label: 'Удалить',
-                      icon: 'trash',
-                      danger: true,
-                      disabled: !!s.activeSession,
-                      onClick: async () => {
-                        const c = await confirm({ title: `Удалить «${s.name}»?`, message: 'Если по точке есть история, она будет выключена, а не удалена.', confirmText: 'Удалить', danger: true });
-                        if (!c.ok) return;
-                        const r = await run(() => api<{ deactivated: boolean }>(`/api/stations/${s.id}`, { method: 'DELETE' }), { success: 'Готово' });
-                        if (r) data.refresh();
-                      },
-                    },
-                  ]}
-                />
-              )}
+            )}
+            <div className="stg">
+              {g.items.map((s) => (
+                <div className={`card stg-card ${s.isActive ? '' : 'is-off'}`} key={s.id}>
+                  <div className="stg-top">
+                    <span className="st-icon"><Icon name={stationIcon(s.icon)} size={24} /></span>
+                    <div className="stg-name">
+                      <b title={s.name}>{s.name}</b>
+                      <span className="muted">{s.zone || 'без зоны'}</span>
+                    </div>
+                    {manage && menu(s)}
+                  </div>
+                  <div className="stg-price">
+                    <span className="num">{formatUZS(s.hourlyRate)}</span>
+                    <small>в час</small>
+                  </div>
+                  <div className="stg-foot">
+                    {s.groupEnabled && s.groupRate ? <Badge tone="info">3+ чел.: {formatUZS(s.groupRate)}</Badge> : <span className="faint">один тариф</span>}
+                    {s.activeSession ? <Badge tone="success">занята</Badge> : !s.isActive ? <Badge tone="danger">выключена</Badge> : <Badge>свободна</Badge>}
+                  </div>
+                  {manage && (
+                    <Button tone="secondary" size="sm" icon="edit" block onClick={() => setEdit(s)}>
+                      Изменить
+                    </Button>
+                  )}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </section>
+        ))
       )}
       {edit && <StationSheet st={edit === 'new' ? null : edit} zones={zones} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
     </div>

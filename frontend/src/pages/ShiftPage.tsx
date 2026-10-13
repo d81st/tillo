@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { money } from '../shared/validate';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { usePolling } from '../shared/hooks';
+import { useMediaQuery, usePolling } from '../shared/hooks';
 import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
@@ -25,6 +25,7 @@ import {
 } from '../shared/ui';
 import type { Expense, Handover, ModuleKey, ShiftListRow, ShiftSummary } from '../shared/types';
 import OpenShiftSheet from '../components/OpenShiftSheet';
+import DataTable from '../components/DataTable';
 import { Checklist, HandoverNote } from '../components/ShiftHandover';
 import ExpenseSheet from '../components/ExpenseSheet';
 
@@ -211,6 +212,86 @@ export default function ShiftPage() {
     setSheet(null);
     reloadAll();
   };
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const past = (history.data ?? []).filter((r) => r.status !== 'open');
+  // Принятая смена окончательна; свою смену принимает другой человек
+  const canConfirm = (r: ShiftListRow) => can('shift.confirm') && r.status !== 'confirmed' && r.openedById !== user?.id && r.closedById !== user?.id;
+  const statusBadge = (r: ShiftListRow) => (r.status === 'confirmed' ? <Badge tone="success">подтверждена</Badge> : <Badge tone="warning">ждёт подтверждения</Badge>);
+
+  const pastShifts = (
+    <>
+      <div className="section-title"><Icon name="history" size={20} /> Прошлые смены</div>
+      {history.loading && !history.data ? (
+        <Skeleton lines={3} />
+      ) : past.length === 0 ? (
+        <EmptyState icon="history" title="Сданных смен пока нет" />
+      ) : desktop ? (
+        <DataTable
+          rows={past}
+          rowKey={(r) => r.id}
+          caption="Прошлые смены"
+          expand={(r) => (
+            <div className="sh-exp">
+              <dl className="kv">
+                <dt>Открыта</dt><dd>{formatDateTime(r.openedAt)} · {r.openedBy ?? '—'}</dd>
+                <dt>Закрыта</dt><dd>{formatDateTime(r.closedAt)} · {r.closedBy ?? '—'}</dd>
+                <dt>Наличных по программе</dt><dd>{formatUZS(r.cashExpected)}</dd>
+                <dt>Наличных по факту</dt><dd>{r.cashActual === null ? '—' : formatUZS(r.cashActual)}</dd>
+                <dt>Карта</dt><dd>{formatUZS(r.cardExpected)}</dd>
+                <dt>Сессий</dt><dd>{r.sessionsCount} · {formatDuration(r.totalMinutes)}</dd>
+                {r.confirmedBy && (<><dt>Подтвердил</dt><dd>{r.confirmedBy} · {formatDateTime(r.confirmedAt)}</dd></>)}
+                {r.note && (<><dt>Комментарий</dt><dd>{r.note}</dd></>)}
+                {r.checklist.open.length + r.checklist.close.length > 0 && (<><dt>Чек-лист</dt><dd>открытие {r.checklist.open.length} · закрытие {r.checklist.close.length} отмечено</dd></>)}
+              </dl>
+              <div className="stack">
+                {r.handoverNote && <HandoverNote note={{ shiftId: r.id, text: r.handoverNote, by: r.closedBy, closedAt: r.closedAt ?? '' }} title="Записка следующей смене" />}
+                {canConfirm(r) && (
+                  <Button tone="success" icon="check" block onClick={() => setConfirmRow(r)}>
+                    Проверить и подтвердить
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          columns={[
+            {
+              key: 'id',
+              title: 'Смена',
+              render: (r) => (
+                <span className="sh-cell">
+                  <b>#{r.id}</b>
+                  <small>{formatDateTime(r.closedAt)}</small>
+                </span>
+              ),
+            },
+            { key: 'by', title: 'Кассир', render: (r) => r.closedBy ?? '—' },
+            { key: 'rev', title: 'Выручка', align: 'right', render: (r) => <span className="num nowrap">{formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)}</span> },
+            { key: 'd', title: 'Касса', align: 'right', render: (r) => <Diff value={r.discrepancy} /> },
+            { key: 's', title: 'Статус', align: 'right', render: (r) => statusBadge(r) },
+          ]}
+        />
+      ) : (
+        <div className="list">
+          {past.map((r) => (
+            <button key={r.id} type="button" className="item" onClick={() => canConfirm(r) && setConfirmRow(r)}>
+              <div className="item-main">
+                <div className="item-title">
+                  Смена #{r.id} · {formatDateTime(r.closedAt)}
+                </div>
+                <div className="item-sub">
+                  {r.closedBy ?? '—'} · выручка {formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)} · {r.sessionsCount} сесс.
+                </div>
+              </div>
+              <div className="item-side">
+                <Diff value={r.discrepancy} />
+                {statusBadge(r)}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div>
@@ -231,14 +312,17 @@ export default function ShiftPage() {
       {cur.loading && !cur.data ? (
         <Skeleton card lines={6} />
       ) : !s ? (
-        <div className="card">
+        <div className={desktop && canAny('reports.view', 'shift.confirm') ? 'sh-closed' : ''}>
+        <div className="card sh-closed-card">
           <EmptyState
             icon="shift"
             title="Смена закрыта"
             text={
               can('shift.open')
                 ? 'Откройте смену, чтобы стартовать сессии и продавать бар. Касса начнёт считаться с этого момента.'
-                : 'Смену открывает кассир. Когда он сдаст смену, она появится в истории ниже — проверьте и примите её.'
+                : desktop
+                  ? 'Смену открывает кассир. Сданная смена появится в списке справа — откройте строку, проверьте кассу и примите её.'
+                  : 'Смену открывает кассир. Когда он сдаст смену, она появится в истории ниже — проверьте и примите её.'
             }
             action={
               can('shift.open') ? (
@@ -248,6 +332,8 @@ export default function ShiftPage() {
               ) : undefined
             }
           />
+        </div>
+        {desktop && canAny('reports.view', 'shift.confirm') && <div className="sh-closed-list">{pastShifts}</div>}
         </div>
       ) : (
         <div className="stack">
@@ -337,46 +423,7 @@ export default function ShiftPage() {
         </div>
       )}
 
-      {canAny('reports.view', 'shift.confirm') && (
-        <>
-          <div className="section-title"><Icon name="history" size={20} /> Прошлые смены</div>
-          {history.loading && !history.data ? (
-            <Skeleton lines={3} />
-          ) : (history.data ?? []).filter((r) => r.status !== 'open').length === 0 ? (
-            <EmptyState icon="history" title="Сданных смен пока нет" />
-          ) : (
-            <div className="list">
-              {(history.data ?? [])
-                .filter((r) => r.status !== 'open')
-                .map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    className="item"
-                    onClick={() => {
-                      // Принятая смена окончательна; свою смену принимает другой человек
-                      if (can('shift.confirm') && r.status !== 'confirmed' && r.openedById !== user?.id && r.closedById !== user?.id) setConfirmRow(r);
-                    }}
-                  >
-                    <div className="item-main">
-                      <div className="item-title">
-                        Смена #{r.id} · {formatDateTime(r.closedAt)}
-                      </div>
-                      <div className="item-sub">
-                        {r.closedBy ?? '—'} · выручка {formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)} · {r.sessionsCount} сесс.
-                      </div>
-                    </div>
-                    <div className="item-side">
-                      <Diff value={r.discrepancy} />
-                      {r.status === 'confirmed' ? <Badge tone="success">подтверждена</Badge> : <Badge tone="warning">ждёт подтверждения</Badge>}
-                    </div>
-                  </button>
-                ))}
-            </div>
-          )}
-        </>
-      )}
-
+      {canAny('reports.view', 'shift.confirm') && !(desktop && !s) && pastShifts}
       {sheet === 'open' && <OpenShiftSheet onClose={() => setSheet(null)} onDone={done} />}
       {sheet === 'close' && s && <CloseShiftSheet s={s} onClose={() => setSheet(null)} onDone={done} />}
       {sheet === 'expense' && <ExpenseSheet onClose={() => setSheet(null)} onDone={done} />}

@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { usePolling } from '../shared/hooks';
+import { useMediaQuery, usePolling } from '../shared/hooks';
 import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
 import type { Expense, ExpenseCategory } from '../shared/types';
 import ExpenseSheet from '../components/ExpenseSheet';
+import DataTable from '../components/DataTable';
 import { period } from '../shared/validate';
 
 interface Resp {
@@ -47,6 +48,13 @@ export default function ExpensesPage() {
   const d = data.data;
   const max = Math.max(...(d?.byCategory.map((c) => c.total) ?? [1]), 1);
 
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const del = async (e: Expense) => {
+    const c = await confirm({ title: 'Удалить расход?', message: `${formatUZS(e.amount)} — ${e.comment || EXPENSE_LABELS[e.category]}`, confirmText: 'Удалить', danger: true });
+    if (!c.ok) return;
+    const r = await run(() => api(`/api/expenses/${e.id}`, { method: 'DELETE' }), { success: 'Расход удалён' });
+    if (r) reload();
+  };
   return (
     <div>
       <Toolbar updatedAt={data.updatedAt} onRefresh={reload}>
@@ -73,8 +81,9 @@ export default function ExpensesPage() {
             <div className="kpi kpi-out"><span className="kpi-label"><Icon name="wallet" size={16} />Итого за период</span><span className="kpi-value">{formatUZS(d.total)}</span></div>
             <div className="kpi"><span className="kpi-label">Наличными / картой</span><span className="kpi-value" style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className="kpi-sub money-card">карта {formatUZS(d.card)}</span></div>
           </div>
+          <div className="exp-layout mt">
           {d.byCategory.length > 0 && (
-            <div className="card mt">
+            <div className="card exp-cats">
               <div className="card-title">По категориям</div>
               <div className="bars">
                 {d.byCategory.map((c) => (
@@ -87,9 +96,26 @@ export default function ExpensesPage() {
               </div>
             </div>
           )}
-          <div className="list mt">
+          <div className="list exp-list">
             {d.rows.length === 0 ? (
               <EmptyState icon="wallet" title="Расходов за период нет" text={can('expenses.manage') ? 'Запишите закупку, зарплату или аренду кнопкой «+ Расход».' : undefined} />
+            ) : desktop ? (
+              <DataTable
+                rows={d.rows}
+                rowKey={(e) => e.id}
+                caption="Расходы за период"
+                columns={[
+                  { key: 'd', title: 'Когда', width: '130px', render: (e) => <span className="num muted">{formatDateTime(e.createdAt)}</span> },
+                  { key: 'w', title: 'Что', render: (e) => <b>{e.comment || EXPENSE_LABELS[e.category]}</b> },
+                  { key: 'c', title: 'Категория', width: '140px', render: (e) => <Badge>{EXPENSE_LABELS[e.category]}</Badge> },
+                  { key: 'm', title: 'Оплата', width: '90px', render: (e) => <Badge tone={e.paymentMethod === 'card' ? 'info' : 'neutral'}>{e.paymentMethod === 'cash' ? 'нал' : 'карта'}</Badge> },
+                  { key: 'u', title: 'Кто', width: '16%', render: (e) => <span className="muted">{e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</span> },
+                  { key: 'a', title: 'Сумма', align: 'right', width: '140px', render: (e) => <b className="num money-out">−{formatUZS(e.amount)}</b> },
+                  ...(can('expenses.manage')
+                    ? [{ key: 'x', title: '', width: '52px', align: 'right' as const, render: (e: Expense) => <IconButton icon="trash" label="Удалить расход" onClick={() => del(e)} /> }]
+                    : []),
+                ]}
+              />
             ) : (
               d.rows.map((e) => (
                 <div className="item" key={e.id}>
@@ -105,20 +131,12 @@ export default function ExpensesPage() {
                     </div>
                   </div>
                   {can('expenses.manage') && (
-                    <IconButton
-                      icon="trash"
-                      label="Удалить расход"
-                      onClick={async () => {
-                        const c = await confirm({ title: 'Удалить расход?', message: `${formatUZS(e.amount)} — ${e.comment || EXPENSE_LABELS[e.category]}`, confirmText: 'Удалить', danger: true });
-                        if (!c.ok) return;
-                        const r = await run(() => api(`/api/expenses/${e.id}`, { method: 'DELETE' }), { success: 'Расход удалён' });
-                        if (r) reload();
-                      }}
-                    />
+                    <IconButton icon="trash" label="Удалить расход" onClick={() => del(e)} />
                   )}
                 </div>
               ))
             )}
+          </div>
           </div>
         </>
       ) : null}

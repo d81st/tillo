@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
-import { ROLE_LABELS, initials } from '../../shared/format';
-import { Button, Field, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { ROLE_LABELS, initials, plural } from '../../shared/format';
+import { Icon } from '../../shared/icons';
+import { getTheme, setTheme, type Theme } from '../../shared/theme';
+import { Button, Field, Segmented, useAction, useConfirm, useFormError } from '../../shared/ui';
 import { password as passwordRule, required } from '../../shared/validate';
 
 export default function AccountTab() {
@@ -13,12 +15,14 @@ export default function AccountTab() {
   const { run, pending } = useAction();
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
+  const [theme, setThemeState] = useState<Theme>(getTheme);
   const form = useFormError([
     ['currentPassword', required(cur, 'Введите текущий пароль')],
     ['newPassword', passwordRule(next, 'Новый пароль — минимум 8 символов') || (next === cur && 'Новый пароль должен отличаться от текущего')],
   ]);
   return (
-    <div className="stack">
+    <div className="acc-grid">
+      <div className="stack">
       <div className="card">
         <div className="user-card">
           <div className="avatar-lg">{initials(user?.fullName || user?.username || '?')}</div>
@@ -27,9 +31,58 @@ export default function AccountTab() {
             <div className="muted">{user?.username} · {user ? ROLE_LABELS[user.role] : ''}</div>
           </div>
         </div>
+        <dl className="kv acc-kv">
+          <dt>Клуб</dt>
+          <dd>{user?.clubName ?? '—'}</dd>
+          <dt>Логин</dt>
+          <dd>{user?.username}</dd>
+          <dt>Доступ</dt>
+          <dd>
+            {user?.permissions.length ?? 0} {plural(user?.permissions.length ?? 0, 'право', 'права', 'прав')} · {user?.modules.length ?? 0}{' '}
+            {plural(user?.modules.length ?? 0, 'модуль', 'модуля', 'модулей')}
+          </dd>
+        </dl>
+        <Button
+          tone="secondary"
+          icon="logout"
+          className="acc-logout"
+          onClick={async () => {
+            const c = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });
+            if (c.ok) {
+              await logout();
+              navigate('/login', { replace: true });
+            }
+          }}
+        >
+          Выйти из аккаунта
+        </Button>
       </div>
+      <div className="card stack">
+        <div className="card-title">
+          <Icon name={theme === 'dark' ? 'moon' : 'sun'} size={20} /> Оформление
+        </div>
+        <Segmented
+          block
+          value={theme}
+          onChange={(t) => {
+            setTheme(t);
+            setThemeState(t);
+          }}
+          options={[
+            { value: 'dark', label: 'Тёмная' },
+            { value: 'light', label: 'Светлая' },
+          ]}
+        />
+        <div className="muted" style={{ fontSize: 13 }}>
+          Тема запоминается на этом устройстве.
+        </div>
+      </div>
+      </div>
+      <div className="stack">
       <div className="card form">
-        <div className="card-title">Смена пароля</div>
+        <div className="card-title">
+          <Icon name="lock" size={20} /> Смена пароля
+        </div>
         <Field label="Текущий пароль" error={form.of('currentPassword')}>
           <input type="password" value={cur} autoComplete="current-password" onChange={(e) => setCur(e.target.value)} />
         </Field>
@@ -52,20 +105,7 @@ export default function AccountTab() {
           Сменить пароль
         </Button>
       </div>
-      <Button
-        tone="danger"
-        icon="logout"
-        block
-        onClick={async () => {
-          const c = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });
-          if (c.ok) {
-            await logout();
-            navigate('/login', { replace: true });
-          }
-        }}
-      >
-        Выйти из аккаунта
-      </Button>
+      </div>
     </div>
   );
 }

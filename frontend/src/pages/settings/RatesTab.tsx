@@ -164,7 +164,8 @@ export default function RatesTab() {
   };
 
   return (
-    <div className="stack">
+    <div className="rates-grid">
+      <section className="card stack">
       <div className="section-title" style={{ marginTop: 0 }}>
         <Icon name="clock" size={20} /> Тарифы по времени суток
         <span className="spacer" />
@@ -192,7 +193,9 @@ export default function RatesTab() {
         </div>
       )}
 
-      <div className="section-title">
+      </section>
+      <section className="card stack">
+      <div className="section-title" style={{ marginTop: 0 }}>
         <Icon name="gift" size={20} /> Пакеты
         <span className="spacer" />
         {manage && <Button tone="secondary" size="sm" icon="plus" onClick={() => setPkgEdit('new')}>Пакет</Button>}
@@ -221,6 +224,7 @@ export default function RatesTab() {
           ))}
         </div>
       )}
+      </section>
       {planEdit && <PlanSheet plan={planEdit === 'new' ? null : planEdit} zones={zones} onClose={() => setPlanEdit(null)} onDone={() => { setPlanEdit(null); plans.refresh(); }} />}
       {pkgEdit && <PackageSheet pkg={pkgEdit === 'new' ? null : pkgEdit} zones={zones} onClose={() => setPkgEdit(null)} onDone={() => { setPkgEdit(null); pkgs.refresh(); }} />}
     </div>

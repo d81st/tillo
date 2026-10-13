@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { useDebounced, usePolling } from '../shared/hooks';
-import { formatDateTime } from '../shared/format';
-import { Icon } from '../shared/icons';
+import { useDebounced, useMediaQuery, usePolling } from '../shared/hooks';
+import { formatDateTime, formatTime, isoDate, todayISO, addDays } from '../shared/format';
+import { Icon, type IconName } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Sheet, Skeleton, Toolbar } from '../shared/ui';
 import type { AuditRow } from '../shared/types';
+import DataTable from '../components/DataTable';
 
 const ACTIONS: Record<string, string> = {
   'session.move': 'Перенос сессии',
@@ -73,6 +74,52 @@ const ACTIONS: Record<string, string> = {
 
 const PAGE = 50;
 
+/** Раздел записи журнала: значок и цвет метки */
+const KIND: Record<string, { icon: IconName; label: string; tone: string }> = {
+  session: { icon: 'timer', label: 'Сессия', tone: 'accent' },
+  sale: { icon: 'cup', label: 'Продажа', tone: 'card' },
+  shift: { icon: 'shift', label: 'Смена', tone: 'in' },
+  user: { icon: 'users', label: 'Сотрудник', tone: 'pause' },
+  customer: { icon: 'debt', label: 'Клиент', tone: 'debt' },
+  debt: { icon: 'debt', label: 'Долг', tone: 'debt' },
+  payment: { icon: 'cash', label: 'Оплата', tone: 'in' },
+  expense: { icon: 'wallet', label: 'Расход', tone: 'out' },
+  station: { icon: 'grid', label: 'Точка', tone: 'accent' },
+  booking: { icon: 'calendar', label: 'Бронь', tone: 'card' },
+  product: { icon: 'box', label: 'Товар', tone: 'card' },
+  plan: { icon: 'map', label: 'План зала', tone: 'accent' },
+  announcement: { icon: 'bell', label: 'Объявление', tone: 'pause' },
+  business: { icon: 'settings', label: 'Настройки', tone: 'muted' },
+};
+const kindOf = (e: string) => KIND[e] ?? { icon: 'shield' as IconName, label: e, tone: 'muted' };
+
+function dayLabel(day: string): string {
+  if (day === todayISO()) return 'Сегодня';
+  if (day === addDays(todayISO(), -1)) return 'Вчера';
+  return new Date(`${day}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short' });
+}
+
+/** Было → стало: значения рядом, чтобы видно было, что изменилось */
+function Changes({ r }: { r: AuditRow }) {
+  if (r.oldValue == null && r.newValue == null) return <div className="muted">Без подробностей.</div>;
+  return (
+    <div className="au-diff">
+      {r.oldValue != null && (
+        <div>
+          <b>Было</b>
+          <pre className="json">{JSON.stringify(r.oldValue, null, 2)}</pre>
+        </div>
+      )}
+      {r.newValue != null && (
+        <div>
+          <b>Стало</b>
+          <pre className="json">{JSON.stringify(r.newValue, null, 2)}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AuditPage() {
   const { hasModule } = useAuth();
   const [entity, setEntity] = useState('');
@@ -83,10 +130,12 @@ export default function AuditPage() {
   const data = usePolling(() => api<{ rows: AuditRow[]; total: number }>(`/api/audit?limit=${limit}&entity=${entity}&q=${encodeURIComponent(dq)}`), 0, [entity, dq, limit]);
   usePageRefresh(data.refresh);
   const rows = data.data?.rows ?? [];
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const days = [...new Set(rows.map((r) => isoDate(new Date(r.createdAt))))];
   return (
     <div>
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh} />
-      <div className="stack">
+      <div className="au-filters">
         <Chips scroll
           options={[
             { value: '', label: 'Всё' },
@@ -114,6 +163,49 @@ export default function AuditPage() {
           <Skeleton lines={6} />
         ) : rows.length === 0 ? (
           <EmptyState icon="shield" title="Записей нет" />
+        ) : desktop ? (
+          days.map((day) => (
+            <section key={day} className="au-day">
+              <div className="au-day-head">{dayLabel(day)}</div>
+              <DataTable
+                rows={rows.filter((r) => isoDate(new Date(r.createdAt)) === day)}
+                rowKey={(r) => r.id}
+                caption={`Журнал за ${dayLabel(day)}`}
+                expand={(r) => <Changes r={r} />}
+                columns={[
+                  { key: 't', title: 'Время', width: '76px', render: (r) => <span className="num muted">{formatTime(r.createdAt)}</span> },
+                  {
+                    key: 'a',
+                    title: 'Действие',
+                    render: (r) => {
+                      const k = kindOf(r.entity);
+                      return (
+                        <span className="au-act">
+                          <span className={`au-ic tone-${k.tone}`} aria-hidden>
+                            <Icon name={k.icon} size={16} />
+                          </span>
+                          <b>{ACTIONS[r.action] ?? r.action}</b>
+                        </span>
+                      );
+                    },
+                  },
+                  { key: 'u', title: 'Кто', width: '18%', render: (r) => r.user ?? <span className="faint">система</span> },
+                  {
+                    key: 'o',
+                    title: 'Объект',
+                    width: '15%',
+                    render: (r) => (
+                      <span className="muted">
+                        {kindOf(r.entity).label}
+                        {r.entityId ? ` #${r.entityId}` : ''}
+                      </span>
+                    ),
+                  },
+                  { key: 'n', title: 'Причина', width: '26%', render: (r) => (r.note ? <span className="au-note">«{r.note}»</span> : <span className="faint">—</span>) },
+                ]}
+              />
+            </section>
+          ))
         ) : (
           rows.map((r) => (
             <button key={r.id} type="button" className="item" onClick={() => setOpen(r)}>
