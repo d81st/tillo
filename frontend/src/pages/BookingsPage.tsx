@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { usePolling } from '../shared/hooks';
+import { useMediaQuery, usePolling } from '../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatDuration, formatPhone, formatTime, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, Sheet, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Sheet, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
 import type { Booking, BookingDay, BookingStatus, Station } from '../shared/types';
 import BookingSheet from '../components/BookingSheet';
 import StartSessionSheet from '../components/StartSessionSheet';
+import MiniCalendar from '../components/MiniCalendar';
 
 /** «19:00–21:00» или «с 19:00 · без лимита» для VIP-брони */
 export function bookingRange(b: Pick<Booking, 'startsAt' | 'endsAt' | 'unlimited'>): string {
@@ -203,7 +204,15 @@ function BookingDetail({
 export default function BookingsPage() {
   const { can } = useAuth();
   const { refresh: refreshSummary } = useSummary();
-  const [date, setDate] = useState(todayISO());
+  const [date, setDateRaw] = useState(todayISO());
+  const [month, setMonth] = useState(todayISO().slice(0, 7));
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const [calOpen, setCalOpen] = useState(false);
+  const setDate = (v: string) => {
+    setDateRaw(v);
+    setMonth(v.slice(0, 7));
+    setCalOpen(false);
+  };
   const data = usePolling(() => api<BookingDay>(`/api/bookings?date=${date}`), 30000, [date]);
   usePageRefresh(data.refresh);
   const [edit, setEdit] = useState<{ booking?: Booking; stationId?: number } | null>(null);
@@ -213,7 +222,10 @@ export default function BookingsPage() {
   const manage = can('bookings.manage');
   const d = data.data;
 
+  // Счётчик изменений: календарь перечитывает точки после новой или отменённой брони
+  const [rev, setRev] = useState(0);
   const reload = () => {
+    setRev((r) => r + 1);
     data.refresh();
     refreshSummary();
   };
@@ -239,6 +251,15 @@ export default function BookingsPage() {
         )}
       </Toolbar>
 
+      <div className="bk-layout">
+      {desktop && (
+        <aside className="bk-side">
+          <div className="card card-tight">
+            <MiniCalendar value={date} onChange={setDate} month={month} onMonth={setMonth} rev={rev} />
+          </div>
+        </aside>
+      )}
+      <div className="bk-main">
       <div className="stack">
         <Chips scroll
           options={[
@@ -249,9 +270,19 @@ export default function BookingsPage() {
           value={date}
           onChange={setDate}
         />
-        <Field label="Дата">
-          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
-        </Field>
+        {!desktop && (
+          <button type="button" className="mcal-toggle" aria-expanded={calOpen} onClick={() => setCalOpen((o) => !o)}>
+            <Icon name="calendar" size={20} />
+            <span className="grow">{formatDate(`${date}T12:00:00`)}</span>
+            <span className="muted">{calOpen ? 'Скрыть' : 'Календарь'}</span>
+            <Icon name="chevronDown" size={16} />
+          </button>
+        )}
+        {!desktop && calOpen && (
+          <div className="card card-tight">
+            <MiniCalendar value={date} onChange={setDate} month={month} onMonth={setMonth} rev={rev} />
+          </div>
+        )}
         {d && (
           <div className="muted" style={{ fontSize: 13 }}>
             {formatDate(`${d.date}T12:00:00`)} · ожидается броней: {active.length}. «Опаздывает» — через {d.graceMin} мин, «не пришёл» — через {d.noShowMin} мин от начала.
@@ -304,6 +335,9 @@ export default function BookingsPage() {
           })}
         </div>
       )}
+
+      </div>
+      </div>
 
       {detail && (
         <BookingDetail

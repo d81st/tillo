@@ -908,6 +908,22 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', `/sessions/${vipSession.id}/cancel`);
     await pool.query(`UPDATE business_settings SET close_time = $1 WHERE club_id = 1`, [closeBefore]);
 
+    // Мини-календарь: брони по дням месяца, отменённые не считаются; месяц — строго YYYY-MM
+    const tz = process.env.CLUB_TIMEZONE || 'Asia/Tashkent';
+    const month = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+    const cal = await ok('GET', `/bookings/month?month=${month}`, undefined, owner);
+    const calTotal = cal.days.reduce((n: number, d: any) => n + d.booked + d.done, 0);
+    const dbTotal = (
+      await pool.query(
+        `SELECT COUNT(*)::int AS n FROM bookings WHERE club_id = 1 AND status <> 'cancelled' AND to_char(starts_at AT TIME ZONE $1, 'YYYY-MM') = $2`,
+        [tz, month],
+      )
+    ).rows[0].n;
+    assert.equal(calTotal, dbTotal);
+    for (const bad of ['2026-13', '2026-1', "2026-01'--", '', '2026-01-01']) {
+      assert.equal((await api('GET', `/bookings/month?month=${encodeURIComponent(bad)}`, undefined, owner)).status, 400, bad);
+    }
+
     // Выключить модуль, пока есть ожидаемые брони, нельзя
     await ok('POST', '/bookings', { ...booking, ...inMin(300) });
     assert.equal((await api('PUT', '/settings/modules', { modules: mods }, owner)).data.code, 'MODULE_BUSY');

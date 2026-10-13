@@ -199,6 +199,57 @@ function exportCsv(r: Report, m: ReportModules) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const EXPENSE_COLORS: Record<string, string> = { purchase: 'var(--card)', salary: 'var(--pause, #a28dff)', rent: 'var(--debt)', utilities: 'var(--in)', other: 'var(--muted)' };
+
+/** Короткая сумма для центра кольца: «850 тыс», «1,2 млн» */
+const compact = (n: number) =>
+  n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '').replace('.', ',')} млн` : n >= 1e4 ? `${Math.round(n / 1000)} тыс` : String(Math.round(n));
+
+/** Кольцо расходов по статьям: доля каждой статьи и сумма в центре */
+function ExpenseDonut({ rows }: { rows: Report['expensesByCategory'] }) {
+  const total = rows.reduce((s, e) => s + e.total, 0);
+  const R = 42;
+  const C = 2 * Math.PI * R;
+  let off = 0;
+  return (
+    <div className="donut-wrap">
+      <svg className="donut" viewBox="0 0 100 100" role="img" aria-label={`Расходы: ${formatUZS(total)}`}>
+        <circle cx="50" cy="50" r={R} className="donut-track" />
+        {total > 0 &&
+          rows.map((e) => {
+            const len = (e.total / total) * C;
+            const seg = (
+              <circle
+                key={e.category}
+                cx="50"
+                cy="50"
+                r={R}
+                className="donut-seg"
+                style={{ stroke: EXPENSE_COLORS[e.category] ?? 'var(--muted)' }}
+                strokeDasharray={`${Math.max(0, len - 1)} ${C}`}
+                strokeDashoffset={-off}
+              />
+            );
+            off += len;
+            return seg;
+          })}
+        <text x="50" y="50" className="donut-total">{compact(total)}</text>
+        <text x="50" y="62" className="donut-sub">расходы</text>
+      </svg>
+      <ul className="donut-legend">
+        {rows.map((e) => (
+          <li key={e.category}>
+            <i style={{ background: EXPENSE_COLORS[e.category] ?? 'var(--muted)' }} />
+            <span className="grow">{EXPENSE_LABELS[e.category as ExpenseCategory] ?? e.category}</span>
+            <b>{total ? Math.round((e.total / total) * 100) : 0}%</b>
+            <span className="muted num">{formatUZS(e.total)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function ReportsPage() {
   const { summary } = useSummary();
   const { hasModule } = useAuth();
@@ -400,6 +451,13 @@ export default function ReportsPage() {
               <div className="line total"><span className="line-label">Чистая прибыль</span><span className="line-value"><Money value={r.directions.netProfit} tone={r.directions.netProfit >= 0 ? 'in' : 'out'} /></span></div>
             </div>
           </div>}
+
+          {m.exp && r.expensesByCategory.length > 0 && (
+            <div className="card">
+              <div className="card-title"><Icon name="wallet" size={20} /> Куда ушли деньги</div>
+              <ExpenseDonut rows={r.expensesByCategory} />
+            </div>
+          )}
 
           {m.sales && <div className="card">
             <div className="card-title"><Icon name="timer" size={20} /> Метрики</div>
