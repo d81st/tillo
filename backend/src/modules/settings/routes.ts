@@ -49,6 +49,9 @@ settingsRouter.put(
         bookingDaysAhead: z.number().int().min(1, 'От 1 дня').max(365, 'Не больше 365 дней').optional(),
         // Старт с опозданием: 0 — выключен
         lateStartMaxMin: z.number().int().min(0, 'От 0 минут').max(120, 'Не больше 120 минут').optional(),
+        // Чек-листы смены: до 20 пунктов, каждый до 80 символов
+        checklistOpen: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
+        checklistClose: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
       }),
       req.body,
     );
@@ -74,6 +77,8 @@ settingsRouter.put(
               booking_noshow_min = COALESCE($12, booking_noshow_min),
               booking_days_ahead = COALESCE($13, booking_days_ahead),
               late_start_max_min = COALESCE($14, late_start_max_min),
+              checklist_open = COALESCE($15, checklist_open),
+              checklist_close = COALESCE($16, checklist_close),
               updated_at = now()
        WHERE club_id = app_club_id()`,
       [
@@ -91,6 +96,8 @@ settingsRouter.put(
         b.bookingNoShowMin ?? null,
         b.bookingDaysAhead ?? null,
         b.lateStartMaxMin ?? null,
+        b.checklistOpen ? [...new Set(b.checklistOpen)] : null,
+        b.checklistClose ? [...new Set(b.checklistClose)] : null,
       ],
     );
     // Название клуба видно и в списке клубов у администратора системы

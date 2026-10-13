@@ -464,6 +464,56 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', `/shifts/${closed.id}/confirm`, { cashActual: 0 }, owner)).data.code, 'SHIFT_CONFIRMED');
   });
 
+  test('передача смены: чек-листы из настроек, записка следующей смене, лишние пункты отбрасываются', async () => {
+    const biz = await ok('GET', '/settings/business', undefined, owner);
+    const put = (extra: object) => api('PUT', '/settings/business', { ...biz, ...extra }, owner);
+    assert.equal((await put({ checklistOpen: Array.from({ length: 21 }, (_, i) => `пункт ${i}`) })).status, 400);
+    assert.equal((await put({ checklistOpen: ['x'.repeat(81)] })).status, 400);
+    assert.equal((await api('PUT', '/settings/business', { ...biz, checklistOpen: ['a'] })).status, 403, 'кассир не меняет настройки');
+    await ok('PUT', '/settings/business', { ...biz, checklistOpen: ['Проверить джойстики', 'Пересчитать кассу'], checklistClose: ['Протереть столы'] }, owner);
+
+    const h0 = await ok('GET', '/shifts/handover');
+    assert.deepEqual(h0.checklistOpen, ['Проверить джойстики', 'Пересчитать кассу']);
+
+    const opened = await ok('POST', '/shifts/open', { cashStart: 0, checklist: ['Пересчитать кассу', 'Чужой пункт', '<b>взлом</b>'] });
+    assert.deepEqual(opened.checklist.open, ['Пересчитать кассу']);
+    assert.deepEqual((await ok('GET', '/summary')).shift.checklist, { done: 1, total: 2 }, 'пульт видит отметки чек-листа');
+    const note = 'PS 3 — сломан джойстик. <script>alert(1)</script>';
+    assert.equal((await api('POST', '/shifts/close', { cashActual: 0, handoverNote: 'я'.repeat(1001) })).status, 400);
+    const closed = await ok('POST', '/shifts/close', { cashActual: 0, handoverNote: note, checklist: ['Протереть столы', 'Протереть столы', 'Нет такого'] });
+    assert.deepEqual(closed.checklist, { open: ['Пересчитать кассу'], close: ['Протереть столы'] });
+    assert.equal(closed.handoverNote, note);
+
+    // Следующий кассир видит записку как есть (это просто текст — на экране он экранируется)
+    const h1 = await ok('GET', '/shifts/handover');
+    assert.equal(h1.note.text, note);
+    assert.equal(h1.note.shiftId, closed.id);
+    await ok('PUT', '/settings/business', { ...biz, checklistOpen: [], checklistClose: [] }, owner);
+  });
+
+  test('объявления: пишет и снимает владелец, читают все; лимиты и срок', async () => {
+    assert.equal((await api('POST', '/announcements', { text: 'Кассир не пишет' })).status, 403);
+    assert.equal((await api('POST', '/announcements', { text: '   ' }, owner)).data.field, 'text');
+    assert.equal((await api('POST', '/announcements', { text: 'я'.repeat(501) }, owner)).status, 400);
+    assert.equal((await api('POST', '/announcements', { text: 'ok', days: 31 }, owner)).status, 400);
+    const a = await ok('POST', '/announcements', { text: 'С понедельника PS 5 — 20 000/час', days: 7 }, owner);
+    assert.ok(a.expiresAt);
+    const list = await ok('GET', '/announcements');
+    assert.ok(list.rows.some((r: any) => r.id === a.id && r.text.startsWith('С понедельника')));
+    // Истёкшее не показывается
+    const old = await ok('POST', '/announcements', { text: 'Старое' }, owner);
+    await pool.query(`UPDATE announcements SET expires_at = now() - interval '1 minute' WHERE id = $1`, [old.id]);
+    assert.ok(!(await ok('GET', '/announcements')).rows.some((r: any) => r.id === old.id));
+    // Снять может только владелец; снятое пропадает, повторно — 404; в базе остаётся с отметкой
+    assert.equal((await api('DELETE', `/announcements/${a.id}`)).status, 403);
+    await ok('DELETE', `/announcements/${a.id}`, undefined, owner);
+    assert.equal((await api('DELETE', `/announcements/${a.id}`, undefined, owner)).status, 404);
+    assert.ok(!(await ok('GET', '/announcements')).rows.some((r: any) => r.id === a.id));
+    assert.ok((await pool.query('SELECT deleted_at FROM announcements WHERE id = $1', [a.id])).rows[0].deleted_at);
+    // Роль приложения не может удалить запись физически
+    await assert.rejects(appPool.query('DELETE FROM announcements WHERE id = $1', [a.id]));
+  });
+
   test('безопасность: health/db не раскрывает детали, пароль сотрудника — минимум 8 символов', async () => {
     const hr = await fetch(base + '/health/db');
     assert.match(hr.headers.get('permissions-policy') ?? '', /camera=\(\)/);

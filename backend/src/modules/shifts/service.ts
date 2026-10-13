@@ -14,6 +14,8 @@ export interface ShiftRow {
   cash_actual: string | null;
   discrepancy: string | null;
   note: string;
+  handover_note: string;
+  checklist: { open?: string[]; close?: string[] } | null;
   confirmed_at: Date | null;
   opened_by_name: string | null;
   closed_by_name: string | null;
@@ -23,7 +25,7 @@ export interface ShiftRow {
 export async function loadShift(db: Db, id: number): Promise<ShiftRow> {
   const { rows } = await db.query<ShiftRow>(
     `SELECT sh.id, sh.status, sh.opened_at, sh.opened_by, sh.closed_at, sh.closed_by, sh.cash_start,
-            sh.cash_actual, sh.discrepancy, sh.note, sh.confirmed_at,
+            sh.cash_actual, sh.discrepancy, sh.note, sh.handover_note, sh.checklist, sh.confirmed_at,
             COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by_name,
             COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by_name,
             COALESCE(NULLIF(u3.full_name, ''), u3.username) AS confirmed_by_name
@@ -84,6 +86,8 @@ export async function shiftSummary(db: Db, id: number) {
     confirmedAt: sh.confirmed_at,
     confirmedBy: sh.confirmed_by_name,
     note: sh.note,
+    handoverNote: sh.handover_note ?? '',
+    checklist: { open: sh.checklist?.open ?? [], close: sh.checklist?.close ?? [] },
     cashStart,
     cashActual: sh.cash_actual === null ? null : num(sh.cash_actual),
     discrepancy: sh.discrepancy === null ? null : num(sh.discrepancy),

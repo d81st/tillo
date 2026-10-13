@@ -198,6 +198,7 @@ export interface Summary {
     cashIn: number;
     cardIn: number;
     expenses: number;
+    checklist: { done: number; total: number };
   };
   today: null | { revenue: number; expenses: number; netProfit: number; sessionsCount: number };
   debts: { total: number; customers: number; dueCount: number; unapprovedCount: number; unapprovedTotal: number };
@@ -226,6 +227,10 @@ export interface ShiftSummary {
   confirmedAt: string | null;
   confirmedBy: string | null;
   note: string;
+  /** Записка следующей смене (пишется при сдаче) */
+  handoverNote: string;
+  /** Отмеченные пункты чек-листов открытия и закрытия */
+  checklist: { open: string[]; close: string[] };
   cashStart: number;
   cashActual: number | null;
   discrepancy: number | null;
@@ -267,6 +272,9 @@ export interface ShiftListRow {
   revenue: number | null;
   expenses: number | null;
   note: string;
+  handoverNote: string;
+  /** Отмеченные пункты чек-листов открытия и закрытия */
+  checklist: { open: string[]; close: string[] };
 }
 
 export interface Report {
@@ -509,7 +517,25 @@ export interface BusinessSettings {
   bookingDaysAhead: number;
   /** Старт с опозданием: не больше стольких минут; 0 — выключен */
   lateStartMaxMin: number;
+  /** Чек-листы открытия и закрытия смены */
+  checklistOpen: string[];
+  checklistClose: string[];
   timezone?: string;
+}
+
+/** Что нужно знать, принимая смену: записка прошлой смены и чек-листы клуба */
+export interface Handover {
+  note: { shiftId: number; text: string; by: string | null; closedAt: string } | null;
+  checklistOpen: string[];
+  checklistClose: string[];
+}
+
+export interface Announcement {
+  id: number;
+  text: string;
+  by: string | null;
+  createdAt: string;
+  expiresAt: string | null;
 }
 
 export type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'no_show';

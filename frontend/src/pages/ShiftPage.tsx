@@ -23,8 +23,9 @@ import {
   useAction,
   useFormError,
 } from '../shared/ui';
-import type { Expense, ModuleKey, ShiftListRow, ShiftSummary } from '../shared/types';
+import type { Expense, Handover, ModuleKey, ShiftListRow, ShiftSummary } from '../shared/types';
 import OpenShiftSheet from '../components/OpenShiftSheet';
+import { Checklist, HandoverNote } from '../components/ShiftHandover';
 import ExpenseSheet from '../components/ExpenseSheet';
 
 function Diff({ value }: { value: number | null }) {
@@ -67,12 +68,15 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
   const navigate = useNavigate();
   const [cash, setCash] = useState<number | null>(null);
   const [note, setNote] = useState('');
+  const [handoverNote, setHandoverNote] = useState('');
+  const [done, setDone] = useState<string[]>([]);
+  const handover = usePolling(() => api<Handover>('/api/shifts/handover'), 0);
   const diff = cash === null ? null : cash - s.expectedCash;
   const blocked = s.activeSessions > 0;
   const form = useFormError([['cashActual', money(cash, 'Пересчитайте кассу и укажите наличные по факту — можно 0', 0)]]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => api('/api/shifts/close', { method: 'POST', body: { cashActual: cash ?? 0, note: note.trim() } }), {
+    const r = await run(() => api('/api/shifts/close', { method: 'POST', body: { cashActual: cash ?? 0, note: note.trim(), handoverNote: handoverNote.trim(), checklist: done } }), {
       success: 'Смена сдана',
       onError: form.handle,
     });
@@ -107,7 +111,11 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
           <Diff value={diff} />
         </div>
       )}
-      <Field label="Комментарий">
+      <Checklist title="Перед сдачей смены" items={handover.data?.checklistClose ?? []} done={done} onChange={setDone} />
+      <Field label="Записка следующей смене" hint="Её увидит кассир, который откроет следующую смену: сломанный джойстик, кто обещал вернуться, что докупить">
+        <textarea value={handoverNote} maxLength={1000} rows={3} onChange={(e) => setHandoverNote(e.target.value)} placeholder="Например: PS 3 — джойстик заедает. Азиз вернётся в 20:00 за сдачей." />
+      </Field>
+      <Field label="Комментарий для владельца">
         <input type="text" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Необязательно" />
       </Field>
     </Sheet>
@@ -157,7 +165,14 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
         <dt>Выручка</dt><dd>{formatUZS(row.revenue)}</dd>
         <dt>Наличных по программе</dt><dd>{formatUZS(row.cashExpected)}</dd>
         <dt>Карта</dt><dd>{formatUZS(row.cardExpected)}</dd>
+        {row.checklist.open.length + row.checklist.close.length > 0 && (
+          <>
+            <dt>Чек-лист</dt>
+            <dd>открытие {row.checklist.open.length} · закрытие {row.checklist.close.length} отмечено</dd>
+          </>
+        )}
       </dl>
+      {row.handoverNote && <HandoverNote note={{ shiftId: row.id, text: row.handoverNote, by: row.closedBy, closedAt: row.closedAt ?? '' }} title="Записка следующей смене" />}
       <Field label="Наличные по факту" hint="Исправление попадёт в аудит">
         <MoneyInput value={cash} onChange={setCash} />
       </Field>
@@ -178,11 +193,13 @@ export default function ShiftPage() {
   const s = cur.data?.shift ?? null;
   // Модуль «Расходы» выключен — расходы смены не запрашиваем (сервер ответил бы «модуль выключен»)
   const expenses = usePolling(
-    () => (s && withExpenses ? api<{ rows: Expense[] }>(`/api/expenses?shiftId=${s.id}`) : Promise.resolve({ rows: [] as Expense[] })),
+    () => (s && withExpenses && canAny('expenses.manage', 'reports.view') ? api<{ rows: Expense[] }>(`/api/expenses?shiftId=${s.id}`) : Promise.resolve({ rows: [] as Expense[] })),
     0,
     [s?.id, withExpenses, canAny('expenses.manage', 'reports.view')],
   );
   const history = usePolling(() => (canAny('reports.view', 'shift.confirm') ? api<ShiftListRow[]>('/api/shifts?limit=20') : Promise.resolve([] as ShiftListRow[])), 0);
+  // Записка прошлой смены и чек-листы клуба — видны всю смену, пока она открыта
+  const handover = usePolling(() => (s ? api<Handover>('/api/shifts/handover') : Promise.resolve(null)), 0, [s?.id]);
   const [sheet, setSheet] = useState<'open' | 'close' | 'expense' | 'cash' | null>(null);
   const [confirmRow, setConfirmRow] = useState<ShiftListRow | null>(null);
 
@@ -246,6 +263,14 @@ export default function ShiftPage() {
               </div>
             </div>
           </div>
+
+          {handover.data?.note && <HandoverNote note={handover.data.note} />}
+          {(handover.data?.checklistOpen.length ?? 0) > 0 && (
+            <div className="muted checklist-sum">
+              <Icon name="check" size={16} />
+              Чек-лист открытия: отмечено {s.checklist.open.length} из {handover.data!.checklistOpen.length}
+            </div>
+          )}
 
           <div className="grid-2 wide-4">
             <div className="kpi kpi-in"><span className="kpi-label"><Icon name="chart" size={16} />Выручка</span><span className="kpi-value">{formatUZS(s.revenue)}</span><span className="kpi-sub">время {formatUZS(s.timeRevenue)} · бар {formatUZS(s.barRevenue)}</span></div>
