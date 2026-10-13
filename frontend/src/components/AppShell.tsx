@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { useNow, useOnline } from '../shared/hooks';
+import GlobalSearch from './GlobalSearch';
 import { Icon, type IconName } from '../shared/icons';
 import { formatNumber, ROLE_LABELS, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
@@ -142,6 +143,18 @@ export default function AppShell() {
     });
   };
   const [userMenu, setUserMenu] = useState(false);
+  const [searching, setSearching] = useState(false);
+  // Ctrl+K (⌘K на Mac) — быстрый поиск из любого раздела
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.key === 'л' || e.key === 'Л')) {
+        e.preventDefault();
+        setSearching(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const runRefresh = usePageRefreshRunner();
 
   const allowed = (i: NavItem) => (!i.perms || canAny(...i.perms)) && (!i.module || hasModule(i.module));
@@ -262,6 +275,10 @@ export default function AppShell() {
               )}
             </div>
           </div>
+          <button type="button" className="hdr-btn hdr-search" onClick={() => setSearching(true)} aria-label="Поиск (Ctrl+K)" title="Поиск (Ctrl+K)">
+            <Icon name="search" size={20} />
+            <span className="hdr-search-hint">Поиск<kbd>Ctrl K</kbd></span>
+          </button>
           <div className="hdr-clock">{clock}</div>
           <button type="button" className="hdr-avatar" onClick={() => setUserMenu(true)} aria-label="Пользователь">
             {initials(user?.fullName || user?.username || '?')}
@@ -320,6 +337,7 @@ export default function AppShell() {
         {(pulling || pullDy > 20) && <Icon name="refresh" size={20} className={pulling || pullDy > 75 ? 'spin' : ''} />}
       </div>
 
+      {searching && <GlobalSearch pages={groups.flatMap((g) => g.items)} onClose={() => setSearching(false)} />}
       <main className="app-main">
         <div key={location.pathname} className="page-enter">
           <Outlet />

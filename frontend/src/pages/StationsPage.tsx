@@ -1,4 +1,5 @@
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useMediaQuery, usePolling, useStoredState } from '../shared/hooks';
@@ -57,6 +58,16 @@ export default function StationsPage() {
   const heat = heatQ.data ? Object.fromEntries(heatQ.data.byStation.map((b) => [b.stationId, b.revenue])) : null;
 
   const toPlanEditor = () => navigate('/settings?tab=plan');
+  // Из быстрого поиска: /stations?open=ID — открыть окно этой точки
+  const [params, setParams] = useSearchParams();
+  const [openReq, setOpenReq] = useState<{ stationId: number; n: number } | null>(null);
+  useEffect(() => {
+    const id = Number(params.get('open'));
+    if (Number.isInteger(id) && id > 0 && st.data) {
+      setOpenReq({ stationId: id, n: Date.now() });
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams, st.data]);
 
   return (
     <div>
@@ -157,6 +168,8 @@ export default function StationsPage() {
           allStations={st.data ?? []}
           reload={st.refresh}
           compact
+          openRequest={openReq}
+          onOpenHandled={() => setOpenReq(null)}
           map={{
             floor,
             placements: placements.filter((p) => p.floorId === floor.id),
@@ -166,7 +179,7 @@ export default function StationsPage() {
           }}
         />
       ) : (
-        <StationBoard stations={shown} allStations={st.data ?? []} reload={st.refresh} />
+        <StationBoard stations={stations.some((x) => x.id === openReq?.stationId) ? stations : shown} allStations={st.data ?? []} reload={st.refresh} openRequest={openReq} onOpenHandled={() => setOpenReq(null)} />
       )}
     </div>
   );

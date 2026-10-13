@@ -31,14 +31,16 @@ export default function ProductBrowser({
   onPick,
   renderExtra,
   lowFilter,
+  initialQuery = '',
 }: {
+  initialQuery?: string;
   products: Product[];
   cart?: Cart;
   onPick: (p: Product) => void;
   renderExtra?: (p: Product) => ReactNode;
   lowFilter?: boolean;
 }) {
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialQuery);
   const [cat, setCat] = useState<string>('__all');
   const categories = useMemo(() => [...new Set(products.map((p) => p.category))].sort(), [products]);
   const lowCount = products.filter((p) => p.lowStock).length;
