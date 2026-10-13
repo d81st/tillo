@@ -14,6 +14,7 @@ import {
   zoneLabel,
 } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
+import { Sparkline } from '../components/pult/parts';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Field, Money, SkeletonGrid, Toolbar } from '../shared/ui';
 import type { DetailRow, ExpenseCategory, Report } from '../shared/types';
@@ -117,6 +118,28 @@ function csvCell(v: unknown): string {
   // Защита от формул в Excel: текст, начинающийся с = + - @, превращаем в обычную строку
   if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** Изменение к прошлому такому же периоду: зелёным рост, красным падение */
+function Delta({ pct, fallback }: { pct: number | null; fallback?: string }) {
+  if (pct === null || !Number.isFinite(pct)) return <>{fallback ?? ''}</>;
+  return (
+    <span className={pct >= 0 ? 'delta-up' : 'delta-down'}>
+      {pct >= 0 ? '↑ +' : '↓ '}
+      {pct}% <span className="faint">к прошлому периоду</span>
+    </span>
+  );
+}
+
+/** Ход выручки внутри периода: по дням, а за один день — по часам */
+function trend(r: Report): number[] {
+  if (r.days.length > 1) return r.days.map((d) => d.totalRevenue);
+  const byHour = new Map(r.byHour.map((h) => [h.hour, h.revenue]));
+  const hours = [...byHour.keys()].sort((a, b) => a - b);
+  if (hours.length < 2) return [];
+  const out: number[] = [];
+  for (let h = hours[0]; h <= hours[hours.length - 1]; h++) out.push(byHour.get(h) ?? 0);
+  return out;
 }
 
 /** Что показывать в отчёте: только разделы включённых модулей */
@@ -255,24 +278,24 @@ export default function ReportsPage() {
             </div>
           )}
           {m.sales && <div className="grid-2 wide-4">
-            <div className="kpi kpi-in">
+            <div className="kpi kpi-in kpi-spark">
               <span className="kpi-label"><Icon name="chart" size={16} />Выручка</span>
               <span className="kpi-value">{formatUZS(r.kpi.revenue)}</span>
               <span className="kpi-sub">
-                {r.compare?.revenueDeltaPct != null ? (
-                  <span className={r.compare.revenueDeltaPct >= 0 ? 'delta-up' : 'delta-down'}>
-                    {r.compare.revenueDeltaPct >= 0 ? '+' : ''}
-                    {r.compare.revenueDeltaPct}% к прошлому периоду
-                  </span>
-                ) : (
-                  'Общая выручка'
-                )}
+                <Delta pct={r.compare?.revenueDeltaPct ?? null} fallback="Общая выручка" />
               </span>
+              <Sparkline values={trend(r)} />
             </div>
             <div className={`kpi ${r.kpi.netProfit >= 0 ? 'kpi-in' : 'kpi-out'}`}>
               <span className="kpi-label"><Icon name="check" size={16} />Чистая прибыль</span>
               <span className="kpi-value">{formatUZS(r.kpi.netProfit)}</span>
-              <span className="kpi-sub"><Badge tone={r.kpi.profitabilityPct >= 0 ? 'success' : 'danger'}>{r.kpi.profitabilityPct}% рентабельность</Badge></span>
+              <span className="kpi-sub">
+                {r.compare && r.compare.netProfit !== 0 ? (
+                  <Delta pct={Math.round(((r.kpi.netProfit - r.compare.netProfit) / Math.abs(r.compare.netProfit)) * 1000) / 10} />
+                ) : (
+                  <Badge tone={r.kpi.profitabilityPct >= 0 ? 'success' : 'danger'}>{r.kpi.profitabilityPct}% рентаб.</Badge>
+                )}
+              </span>
             </div>
             <div className="kpi kpi-in">
               <span className="kpi-label"><Icon name="cash" size={16} />Чистые наличные</span>

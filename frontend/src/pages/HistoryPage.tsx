@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { useDebounced } from '../shared/hooks';
+import { useDebounced, useMediaQuery } from '../shared/hooks';
 import { addDays, formatDateTime, formatDuration, formatTime, formatUZS, methodLabel, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, Field, Segmented, Sheet, Skeleton, Toolbar } from '../shared/ui';
 import type { SessionRow, Station } from '../shared/types';
 import { period } from '../shared/validate';
+import DataTable from '../components/DataTable';
 
 const PAGE = 30;
 
@@ -15,10 +17,37 @@ function toRange(from: string, to: string) {
   return { from: new Date(`${from}T00:00:00`).toISOString(), to: new Date(`${addDays(to, 1)}T00:00:00`).toISOString() };
 }
 
+/** Подробности сессии: в окне на телефоне и в раскрытой строке таблицы на компьютере */
+function SessionDetails({ r: detail }: { r: SessionRow }) {
+  return (
+          <dl className="kv">
+      <dt>Начало</dt><dd>{formatDateTime(detail.startedAt)}</dd>
+      {detail.lateMinutes > 0 && (<><dt>Старт с опозданием</dt><dd>{detail.lateMinutes} мин{detail.lateReason ? ` · ${detail.lateReason}` : ''}</dd></>)}
+      <dt>Конец</dt><dd>{formatDateTime(detail.endedAt)}</dd>
+      <dt>Оплачиваемое время</dt><dd>{formatDuration(detail.minutes ?? 0)}</dd>
+      {detail.pausedSeconds > 0 && (<><dt>Паузы</dt><dd>{formatDuration(Math.round(detail.pausedSeconds / 60))}</dd></>)}
+      <dt>Тариф</dt><dd>{formatUZS(detail.hourlyRate)}/час{detail.rateKind === 'group' ? ' (групповой)' : ''}</dd>
+      {detail.plannedMinutes ? (<><dt>Лимит</dt><dd>{formatDuration(detail.plannedMinutes)}</dd></>) : null}
+      <dt>Время</dt><dd>{formatUZS(detail.amountFinal)}</dd>
+      <dt>Бар</dt><dd>{formatUZS(detail.barAmount)}</dd>
+      {detail.discountAmount > 0 && (<><dt>Скидка</dt><dd className="money-out">−{formatUZS(detail.discountAmount)} · {detail.discountReason}</dd></>)}
+      <dt>Итого</dt><dd><b>{formatUZS(detail.totalDue)}</b></dd>
+      <dt>Оплата</dt><dd>{methodLabel(detail.paymentMethod)}</dd>
+      {detail.debtAmount > 0 && (<><dt>В долг</dt><dd className="money-debt">{formatUZS(detail.debtAmount)}</dd></>)}
+      <dt>Клиент</dt><dd>{detail.customerName ?? '—'}</dd>
+      <dt>Открыл</dt><dd>{detail.openedBy ?? '—'}</dd>
+      <dt>Закрыл</dt><dd>{detail.closedBy ?? '—'}</dd>
+      {detail.note && (<><dt>Заметка</dt><dd>{detail.note}</dd></>)}
+    </dl>
+  );
+}
+
 export default function HistoryPage() {
   const { can } = useAuth();
   const full = can('reports.view');
-  const [q, setQ] = useState('');
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const [urlParams] = useSearchParams();
+  const [q, setQ] = useState(() => urlParams.get('q') ?? '');
   const [from, setFrom] = useState(todayISO());
   const [to, setTo] = useState(todayISO());
   const [stationId, setStationId] = useState('');
@@ -112,6 +141,60 @@ export default function HistoryPage() {
           <Skeleton lines={5} />
         ) : rows.length === 0 ? (
           <EmptyState icon="history" title="Сессий не найдено" text="Измените период или фильтры." />
+        ) : desktop ? (
+          <DataTable
+            caption="Сессии"
+            rows={rows}
+            rowKey={(r) => r.id}
+            rowClass={(r) => (r.status === 'cancelled' ? 'dt-muted' : '')}
+            columns={[
+              { key: 'id', title: '№', width: '64px', render: (r) => <span className="faint num">#{r.id}</span> },
+              { key: 'st', title: 'Стол', render: (r) => <b>{r.stationName}</b> },
+              {
+                key: 'time',
+                title: 'Время',
+                render: (r) => (
+                  <span className="num">
+                    {formatDateTime(r.startedAt)}–{formatTime(r.endedAt)}
+                  </span>
+                ),
+              },
+              { key: 'dur', title: 'Длительность', render: (r) => formatDuration(r.minutes ?? 0) },
+              { key: 'who', title: 'Клиент', render: (r) => r.customerName ?? <span className="faint">—</span> },
+              { key: 'by', title: 'Закрыл', render: (r) => r.closedBy ?? '—' },
+              {
+                key: 'sum',
+                title: 'Сумма',
+                align: 'right',
+                render: (r) => (r.status === 'cancelled' ? <Badge tone="danger">Отменена</Badge> : <b className="num">{formatUZS(r.totalDue)}</b>),
+              },
+              {
+                key: 'pay',
+                title: 'Оплата',
+                render: (r) =>
+                  r.status === 'cancelled' ? null : (
+                    <Badge tone={r.paymentMethod === 'debt' ? 'warning' : r.paymentMethod === 'card' ? 'info' : r.paymentMethod === 'mixed' ? 'accent' : 'success'}>
+                      {methodLabel(r.paymentMethod)}
+                    </Badge>
+                  ),
+              },
+            ]}
+            expand={(r) => (
+              <div className="dt-exp-grid">
+                <SessionDetails r={r} />
+                <div className="dt-exp-actions">
+                  <Button tone="secondary" size="sm" icon="filter" onClick={() => setStationId(String(r.stationId))}>
+                    Только «{r.stationName}»
+                  </Button>
+                  {r.customerName && (
+                    <Button tone="secondary" size="sm" icon="search" onClick={() => setQ(r.customerName ?? '')}>
+                      Все сессии клиента
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          />
         ) : (
           rows.map((r) => (
             <button key={r.id} type="button" className="item" onClick={() => setDetail(r)}>
@@ -180,25 +263,7 @@ export default function HistoryPage() {
 
       {detail && (
         <Sheet title={`${detail.stationName} · сессия #${detail.id}`} onClose={() => setDetail(null)}>
-          <dl className="kv">
-            <dt>Начало</dt><dd>{formatDateTime(detail.startedAt)}</dd>
-            {detail.lateMinutes > 0 && (<><dt>Старт с опозданием</dt><dd>{detail.lateMinutes} мин{detail.lateReason ? ` · ${detail.lateReason}` : ''}</dd></>)}
-            <dt>Конец</dt><dd>{formatDateTime(detail.endedAt)}</dd>
-            <dt>Оплачиваемое время</dt><dd>{formatDuration(detail.minutes ?? 0)}</dd>
-            {detail.pausedSeconds > 0 && (<><dt>Паузы</dt><dd>{formatDuration(Math.round(detail.pausedSeconds / 60))}</dd></>)}
-            <dt>Тариф</dt><dd>{formatUZS(detail.hourlyRate)}/час{detail.rateKind === 'group' ? ' (групповой)' : ''}</dd>
-            {detail.plannedMinutes ? (<><dt>Лимит</dt><dd>{formatDuration(detail.plannedMinutes)}</dd></>) : null}
-            <dt>Время</dt><dd>{formatUZS(detail.amountFinal)}</dd>
-            <dt>Бар</dt><dd>{formatUZS(detail.barAmount)}</dd>
-            {detail.discountAmount > 0 && (<><dt>Скидка</dt><dd className="money-out">−{formatUZS(detail.discountAmount)} · {detail.discountReason}</dd></>)}
-            <dt>Итого</dt><dd><b>{formatUZS(detail.totalDue)}</b></dd>
-            <dt>Оплата</dt><dd>{methodLabel(detail.paymentMethod)}</dd>
-            {detail.debtAmount > 0 && (<><dt>В долг</dt><dd className="money-debt">{formatUZS(detail.debtAmount)}</dd></>)}
-            <dt>Клиент</dt><dd>{detail.customerName ?? '—'}</dd>
-            <dt>Открыл</dt><dd>{detail.openedBy ?? '—'}</dd>
-            <dt>Закрыл</dt><dd>{detail.closedBy ?? '—'}</dd>
-            {detail.note && (<><dt>Заметка</dt><dd>{detail.note}</dd></>)}
-          </dl>
+          <SessionDetails r={detail} />
         </Sheet>
       )}
     </div>

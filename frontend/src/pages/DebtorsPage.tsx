@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { useDebounced, usePolling } from '../shared/hooks';
+import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../shared/hooks';
 import { formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Menu, Skeleton, Toolbar, useAction, useConfirm, useToast } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Menu, Segmented, Skeleton, Toolbar, useAction, useConfirm, useToast } from '../shared/ui';
 import type { CallRow, Debtor } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import Approvals from '../components/Approvals';
 import CustomerCard from '../components/CustomerCard';
 import { HistorySheet, NewDebtSheet, PaySheet } from '../components/DebtSheets';
+import DataTable from '../components/DataTable';
 import { useSearchParams } from 'react-router-dom';
 
 interface DebtorsResp {
@@ -127,6 +128,31 @@ export default function DebtorsPage() {
   usePageRefresh(reload);
   const k = data.data?.kpi;
   const manage = can('debts.manage');
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const [view, setView] = useStoredState<'cards' | 'table'>('gc.debtors.view', 'cards');
+  const asTable = desktop && view === 'table';
+  const writeOff = async (d: Debtor) => {
+    const c = await confirm({
+      title: `Списать ${formatUZS(d.remaining)}?`,
+      message: `Долг «${d.name}» уйдёт в историю и аудит. Ваш лимит списания: ${user?.writeoffLimit === null ? 'без лимита' : formatUZS(user?.writeoffLimit ?? 0)}.`,
+      confirmText: 'Списать',
+      danger: true,
+      reason: { label: 'Причина *', required: true },
+    });
+    if (!c.ok) return;
+    const r = await run(() => api(`/api/debts/customers/${d.customerId}/writeoff`, { method: 'POST', body: { reason: c.reason } }), { success: 'Долг списан' });
+    if (r) reload();
+  };
+  const statusBadges = (d: Debtor) => {
+    const overdue = d.dueDate && d.remaining > 0 && new Date(d.dueDate) < new Date(todayISO());
+    return (
+      <>
+        {d.remaining > 0 ? (d.paid > 0 ? <Badge tone="warning">Частично</Badge> : <Badge tone="danger">Не оплачен</Badge>) : <Badge tone="success">Закрыт</Badge>}
+        {d.paid > 0 && (d.unapproved > 0 ? <Badge tone="warning" icon="clock">не утверждено: {d.unapproved}</Badge> : <Badge tone="success" icon="check">утверждено</Badge>)}
+        {d.remaining > 0 && d.oldestAt && (overdue ? <Badge tone="danger" icon="clock">просрочен · {formatAgeDays(d.oldestAt)}</Badge> : <Badge tone="neutral" icon="clock">висит {formatAgeDays(d.oldestAt)}</Badge>)}
+      </>
+    );
+  };
 
   return (
     <div>
@@ -161,6 +187,16 @@ export default function DebtorsPage() {
             <Icon name="search" size={16} />
             <input type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)} />
           </div>
+          {desktop && (
+            <Segmented
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'cards', label: 'Карточки' },
+                { value: 'table', label: 'Таблица' },
+              ]}
+            />
+          )}
           <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Сортировка">
             <option value="amount">Крупные долги сверху</option>
             <option value="age">Старые сверху</option>
@@ -181,15 +217,82 @@ export default function DebtorsPage() {
         </div>
       )}
       {(tab === 'active' || tab === 'closed') && data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
-      {(tab === 'active' || tab === 'closed') && <div className="list list-cols mt">
+      {(tab === 'active' || tab === 'closed') && <div className={asTable ? 'mt' : 'list list-cols mt'}>
         {data.loading && !data.data ? (
           <Skeleton lines={5} />
         ) : (data.data?.rows ?? []).length === 0 ? (
           <EmptyState icon="check" title={tab === 'active' ? 'Активных должников нет' : 'Закрытых долгов нет'} text={tab === 'active' && manage ? 'Запишите долг кнопкой «+ Долг».' : undefined} />
+        ) : asTable ? (
+          <DataTable
+            caption="Должники"
+            rows={data.data?.rows ?? []}
+            rowKey={(d) => d.customerId}
+            onOpen={(d) => setCard(d.customerId)}
+            columns={[
+              {
+                key: 'name',
+                title: 'Клиент',
+                render: (d) => (
+                  <span className="dt-person">
+                    <span className="avatar avatar-sm">{d.name.slice(0, 1).toUpperCase()}</span>
+                    <span>
+                      <b>{d.name}</b>
+                      <br />
+                      <span className="faint num" style={{ fontSize: 12 }}>{d.phone ? formatPhone(d.phone) : 'без телефона'}</span>
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                key: 'rem',
+                title: 'Осталось',
+                align: 'right',
+                render: (d) => (
+                  <span>
+                    <b className={`num ${d.remaining > 0 ? 'money-out' : 'money-in'}`}>{formatUZS(d.remaining)}</b>
+                    <br />
+                    <span className="faint" style={{ fontSize: 12 }}>из {formatUZS(d.amount)}</span>
+                  </span>
+                ),
+              },
+              {
+                key: 'pct',
+                title: 'Оплачено',
+                width: '140px',
+                render: (d) => {
+                  const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
+                  return (
+                    <span className="dt-progress">
+                      <span className="progress"><span style={{ width: `${pct}%` }} /></span>
+                      <span className="faint num">{pct}%</span>
+                    </span>
+                  );
+                },
+              },
+              { key: 'st', title: 'Статус', render: (d) => <span className="row wrap" style={{ gap: 4 }}>{statusBadges(d)}</span> },
+              { key: 'last', title: 'Последний долг', render: (d) => <span className="faint">{d.createdBy ?? '—'} · {formatDate(d.lastAt)}</span> },
+              {
+                key: 'act',
+                title: '',
+                align: 'right',
+                render: (d) => (
+                  <span className="dt-actions">
+                    {manage && d.remaining > 0 && (
+                      <Button tone="success" size="sm" icon="cash" onClick={() => setPaying(d)} title="Принять оплату долга">
+                        Оплата
+                      </Button>
+                    )}
+                    {manage && tab === 'active' && <Button tone="secondary" size="sm" icon="plus" onClick={() => setAdding(d)} title={`Записать ещё долг: ${d.name}`} aria-label={`Записать ещё долг: ${d.name}`} />}
+                    <Button tone="secondary" size="sm" icon="history" onClick={() => setHistory(d.customerId)} title="История долгов и оплат" aria-label="История долгов и оплат" />
+                    {manage && d.remaining > 0 && <Menu label={d.name} items={[{ label: 'Списать долг', icon: 'undo', danger: true, onClick: () => writeOff(d) }]} />}
+                  </span>
+                ),
+              },
+            ]}
+          />
         ) : (
           (data.data?.rows ?? []).map((d) => {
             const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
-            const overdue = d.dueDate && d.remaining > 0 && new Date(d.dueDate) < new Date(todayISO());
             return (
               <div className="item debtor" key={d.customerId}>
                 <div className="row">
@@ -212,18 +315,7 @@ export default function DebtorsPage() {
                           label: 'Списать долг',
                           icon: 'undo',
                           danger: true,
-                          onClick: async () => {
-                            const c = await confirm({
-                              title: `Списать ${formatUZS(d.remaining)}?`,
-                              message: `Долг «${d.name}» уйдёт в историю и аудит. Ваш лимит списания: ${user?.writeoffLimit === null ? 'без лимита' : formatUZS(user?.writeoffLimit ?? 0)}.`,
-                              confirmText: 'Списать',
-                              danger: true,
-                              reason: { label: 'Причина *', required: true },
-                            });
-                            if (!c.ok) return;
-                            const r = await run(() => api(`/api/debts/customers/${d.customerId}/writeoff`, { method: 'POST', body: { reason: c.reason } }), { success: 'Долг списан' });
-                            if (r) reload();
-                          },
+                          onClick: () => writeOff(d),
                         },
                       ]}
                     />
@@ -236,11 +328,7 @@ export default function DebtorsPage() {
                     <span className="faint" title="Кто записал последний долг">{d.createdBy ?? '—'} · {formatDate(d.lastAt)}</span>
                   </div>
                 </div>
-                <div className="row wrap" style={{ gap: 4 }}>
-                  {d.remaining > 0 ? (d.paid > 0 ? <Badge tone="warning">Частично</Badge> : <Badge tone="danger">Не оплачен</Badge>) : <Badge tone="success">Закрыт</Badge>}
-                  {d.paid > 0 && (d.unapproved > 0 ? <Badge tone="warning" icon="clock">не утверждено: {d.unapproved}</Badge> : <Badge tone="success" icon="check">утверждено</Badge>)}
-                  {d.remaining > 0 && d.oldestAt && (overdue ? <Badge tone="danger" icon="clock">просрочен · {formatAgeDays(d.oldestAt)}</Badge> : <Badge tone="neutral" icon="clock">висит {formatAgeDays(d.oldestAt)}</Badge>)}
-                </div>
+                <div className="row wrap" style={{ gap: 4 }}>{statusBadges(d)}</div>
                 <div className="debtor-actions">
                   {manage && d.remaining > 0 && (
                     <Button tone="success" size="sm" icon="cash" onClick={() => setPaying(d)} title="Принять оплату долга">

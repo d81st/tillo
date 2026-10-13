@@ -392,6 +392,28 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(Array.isArray((await ok('GET', '/reports/activity?limit=abc')).rows));
   });
 
+  test('быстрый поиск: клиенты, точки, сессия по номеру, товары; ввод не превращается в шаблон', async () => {
+    const r = await ok('GET', '/search?q=PS', undefined, owner);
+    assert.ok(r.stations.some((x: any) => x.name === 'PS 1'));
+    assert.ok(r.products.length === 0 || r.products.every((x: any) => /ps/i.test(x.name)));
+    const prod = await ok('GET', '/search?q=col');
+    assert.ok(prod.products.some((x: any) => x.name === 'Cola'));
+    // «%» и «_» ищутся как обычные символы, а не «что угодно»
+    const wild = await ok('GET', '/search?q=%25%25', undefined, owner);
+    assert.deepEqual([wild.customers.length, wild.stations.length, wild.products.length], [0, 0, 0]);
+    const under = await ok('GET', '/search?q=__', undefined, owner);
+    assert.deepEqual([under.customers.length, under.stations.length], [0, 0]);
+    // Сессия по номеру
+    const sid = (await pool.query(`SELECT id FROM sessions WHERE club_id = 1 ORDER BY id DESC LIMIT 1`)).rows[0].id;
+    const byId = await ok('GET', `/search?q=%23${sid}`, undefined, owner);
+    assert.equal(byId.sessions[0]?.id, sid);
+    // Слишком короткий запрос — пусто; длинный обрезается, но не ломает запрос
+    assert.deepEqual(await ok('GET', '/search?q=a'), { customers: [], stations: [], sessions: [], products: [] });
+    assert.ok(Array.isArray((await ok('GET', `/search?q=${'я'.repeat(500)}`)).customers));
+    // Без входа — нельзя
+    assert.equal((await fetch(base + '/search?q=PS')).status, 401);
+  });
+
   test('права: кассир не видит отчёты и не управляет сотрудниками', async () => {
     assert.equal((await api('GET', '/reports')).status, 403);
     assert.equal((await api('GET', '/users')).status, 403);
@@ -710,6 +732,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // «Только что» в клубе без точек: погашения и долги, без чужих событий
     const act3 = await ok('GET', '/reports/activity', undefined, own3);
     assert.ok(act3.rows.length > 0 && act3.rows.every((x: any) => ['repay', 'debt'].includes(x.kind)), JSON.stringify(act3.rows));
+    // Поиск в клубе без точек и бара: только клиенты, и только свои
+    const s3 = await ok('GET', '/search?q=%D0%A1%D0%B0%D1%80', undefined, own3);
+    assert.deepEqual([s3.stations.length, s3.products.length, s3.sessions.length], [0, 0, 0]);
+    assert.ok(s3.customers.length >= 1 && s3.customers.every((c: any) => c.name.startsWith('Сар')), JSON.stringify(s3.customers));
+    assert.equal((await ok('GET', '/search?q=PS', undefined, own3)).stations.length, 0);
     // Пока клиенты должны, «Долги» не выключить — иначе долги пропали бы из виду
     assert.equal((await api('PUT', '/settings/modules', { modules: [] }, own3)).data.code, 'MODULE_BUSY');
 

@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
@@ -12,6 +13,7 @@ import CheckoutSheet from '../components/CheckoutSheet';
 import { ProductSheet, StockSheet } from '../components/ProductSheets';
 
 export default function BarPage() {
+  const [params] = useSearchParams();
   const { user, can } = useAuth();
   const { refresh: refreshSummary } = useSummary();
   const confirm = useConfirm();
@@ -61,6 +63,7 @@ export default function BarPage() {
         />
       ) : (
         <ProductBrowser
+          initialQuery={params.get('q') ?? ''}
           products={manager ? list : sellable}
           cart={seller ? cart : undefined}
           lowFilter
