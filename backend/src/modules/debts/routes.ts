@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { MAX_SEARCH, likeContains } from '../../lib/like.js';
 import { authRequired, isManager, requirePerm } from '../../middleware/auth.js';
 import { requireModule } from '../../lib/modules.js';
 import { audit } from '../../lib/audit.js';
@@ -37,9 +38,9 @@ debtsRouter.get(
     const params: unknown[] = [];
     let search = '';
     if (q) {
-      params.push(`%${q}%`);
-      const digits = q.replace(/\D/g, '');
-      search = `AND (LOWER(c.name) LIKE $1${digits.length >= 3 ? ` OR c.phone LIKE $2` : ''})`;
+      params.push(likeContains(q));
+      const digits = q.slice(0, MAX_SEARCH).replace(/\D/g, '');
+      search = `AND (LOWER(c.name) LIKE $1 ESCAPE '\\'${digits.length >= 3 ? ` OR c.phone LIKE $2` : ''})`;
       if (digits.length >= 3) params.push(`%${digits}%`);
     }
     const order =

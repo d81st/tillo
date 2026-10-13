@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { MAX_SEARCH, likeContains } from '../../lib/like.js';
 import { assertPerm, authRequired, requirePerm } from '../../middleware/auth.js';
 import { audit } from '../../lib/audit.js';
 import { num } from '../../lib/db.js';
@@ -51,9 +52,9 @@ customersRouter.get(
     const params: unknown[] = [];
     let where = 'c.is_active';
     if (q) {
-      params.push(`%${q.toLowerCase()}%`);
-      const digits = q.replace(/\D/g, '');
-      where += ` AND (LOWER(c.name) LIKE $1${digits.length >= 3 ? ` OR c.phone LIKE $2` : ''})`;
+      params.push(likeContains(q));
+      const digits = q.slice(0, MAX_SEARCH).replace(/\D/g, '');
+      where += ` AND (LOWER(c.name) LIKE $1 ESCAPE '\\'${digits.length >= 3 ? ` OR c.phone LIKE $2` : ''})`;
       if (digits.length >= 3) params.push(`%${digits}%`);
     }
     params.push(limit);

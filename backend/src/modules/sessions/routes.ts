@@ -3,6 +3,7 @@ import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { likeContains } from '../../lib/like.js';
 import { assertPerm, authRequired, can, isManager, requirePerm } from '../../middleware/auth.js';
 import { withTx, num, setReason, type Db } from '../../lib/db.js';
 import { audit } from '../../lib/audit.js';
@@ -814,11 +815,12 @@ sessionsRouter.get(
       else conditions.push(`se.payment_method = ${p(method)}`);
     }
     if (search) {
-      const like = p(`%${search.toLowerCase()}%`);
+      const like = p(likeContains(search));
+      const esc = `ESCAPE '\\'`;
       conditions.push(
-        `(LOWER(st.name) LIKE ${like} OR LOWER(COALESCE(u2.full_name, '') || ' ' || COALESCE(u2.username, '')) LIKE ${like}
-          OR LOWER(COALESCE(u1.full_name, '') || ' ' || COALESCE(u1.username, '')) LIKE ${like}
-          OR LOWER(COALESCE(c.name, se.customer_name)) LIKE ${like} OR CAST(se.id AS TEXT) = ${p(search.replace('#', ''))})`,
+        `(LOWER(st.name) LIKE ${like} ${esc} OR LOWER(COALESCE(u2.full_name, '') || ' ' || COALESCE(u2.username, '')) LIKE ${like} ${esc}
+          OR LOWER(COALESCE(u1.full_name, '') || ' ' || COALESCE(u1.username, '')) LIKE ${like} ${esc}
+          OR LOWER(COALESCE(c.name, se.customer_name)) LIKE ${like} ${esc} OR CAST(se.id AS TEXT) = ${p(search.replace('#', ''))})`,
       );
     }
     const where = conditions.join(' AND ');

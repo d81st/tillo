@@ -5,6 +5,7 @@ import { asyncHandler } from '../../middleware/errors.js';
 import { config } from '../../config.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import type { ModuleKey } from '../../lib/modules.js';
+import { likeEscape } from '../../lib/like.js';
 
 /**
  * Быстрый поиск из шапки (Ctrl+K): клиенты, точки, сессия по номеру, товары.
@@ -15,11 +16,6 @@ searchRouter.use(authRequired);
 
 const MAX_Q = 60;
 const PER_GROUP = 6;
-
-/** Символы шаблона LIKE из ввода — буквально, а не как «любой символ» */
-export function likeEscape(s: string): string {
-  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
-}
 
 searchRouter.get(
   '/',
