@@ -20,6 +20,9 @@ export interface BusinessSettings {
   bookingDaysAhead: number;
   /** Старт с опозданием: не больше стольких минут «задним числом»; 0 — выключен */
   lateStartMaxMin: number;
+  /** Чек-листы открытия и закрытия смены: пункты задаёт владелец */
+  checklistOpen: string[];
+  checklistClose: string[];
 }
 
 export async function getSettings(db: Db): Promise<BusinessSettings> {
@@ -27,7 +30,8 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
     `SELECT name, phone, address, to_char(open_time, 'HH24:MI') AS open_time,
             to_char(close_time, 'HH24:MI') AS close_time, allow_negative_stock,
             credit_limit_normal, credit_limit_reliable, debt_term_days, debt_reasons,
-            booking_grace_min, booking_noshow_min, booking_days_ahead, late_start_max_min
+            booking_grace_min, booking_noshow_min, booking_days_ahead, late_start_max_min,
+            checklist_open, checklist_close
      FROM business_settings WHERE club_id = app_club_id()`,
   );
   const r = rows[0] ?? {};
@@ -46,5 +50,7 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
     bookingNoShowMin: Number(r.booking_noshow_min ?? 30),
     bookingDaysAhead: Number(r.booking_days_ahead ?? 30),
     lateStartMaxMin: Number(r.late_start_max_min ?? 30),
+    checklistOpen: r.checklist_open ?? [],
+    checklistClose: r.checklist_close ?? [],
   };
 }

@@ -1426,6 +1426,45 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
   .rise, .dash-alert.is-fresh { animation: none; }
 }
 
+/* ==================== Передача смены, чек-листы, объявления ==================== */
+.handover { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--debt-soft); border: 1px solid color-mix(in srgb, var(--debt) 35%, transparent); }
+.handover-head, .team-note-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; font-weight: 700; color: var(--debt); }
+.handover-head .faint, .team-note-head .faint { margin-left: auto; font-weight: 500; font-size: 12px; }
+.handover-text, .team-note p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; color: var(--text); }
+
+.checklist { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.checklist legend { display: flex; width: 100%; align-items: baseline; gap: 8px; padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.checklist legend .faint { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
+.checklist-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; font-size: 14px; overflow-wrap: anywhere; transition: border-color 0.2s, background 0.2s; }
+.checklist-item input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.checklist-box { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--border-strong); color: transparent; transition: background 0.15s, border-color 0.15s, color 0.15s; }
+.checklist-item.is-done { border-color: color-mix(in srgb, var(--in) 40%, transparent); background: var(--in-soft); }
+.checklist-item.is-done .checklist-box { background: var(--in); border-color: var(--in); color: #06210f; }
+.checklist-item.is-done > span:last-child { color: var(--muted); text-decoration: line-through; }
+.checklist-item:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.checklist-sum { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+
+.ann { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.ann > .btn { align-self: flex-start; }
+.ann-item { padding: 10px 12px 6px; border-radius: var(--radius-sm); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.ann-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
+.ann-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.ann-meta .icon-btn { width: 36px; height: 36px; margin-right: -8px; }
+.ann-form { display: flex; flex-direction: column; gap: 8px; }
+.ann-form textarea { width: 100%; resize: vertical; }
+.ann-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.team { display: flex; flex-direction: column; gap: 10px; }
+.team-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.team-avatar { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--in-soft); color: var(--in); font-weight: 800; }
+.team-who-text { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 14px; }
+.team-who-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-who-text .muted { font-size: 12.5px; }
+.team-check { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.team-check.is-done { background: var(--in-soft); color: var(--in); }
+.team-others { font-size: 12.5px; }
+.team-note { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--debt-soft); }
+
 /* ==================== Компьютер: боковое меню вместо нижних вкладок ==================== */
 @media (min-width: 1024px) {
   :root { --side-w: 248px; --content-w: 1480px; }

@@ -132,6 +132,11 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
           cashIn: shift.cash.totalIn,
           cardIn: shift.card.totalIn,
           expenses: shift.expenses,
+          // Сколько пунктов чек-листа открытия отмечено (только из тех, что сейчас заданы)
+          checklist: {
+            done: settings.checklistOpen.filter((i) => shift.checklist.open.includes(i)).length,
+            total: settings.checklistOpen.length,
+          },
         }
       : null,
     today: todayNums

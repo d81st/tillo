@@ -8,9 +8,40 @@ import { withTx, num } from '../../lib/db.js';
 import { audit } from '../../lib/audit.js';
 import { getOpenShift, requireOpenShift } from '../../lib/shift.js';
 import { shiftSummary } from './service.js';
+import { getSettings } from '../../lib/settings.js';
+
+/** Отмеченные пункты — только из чек-листа владельца, без повторов: лишнее с клиента отбрасываем */
+function pickChecklist(done: string[], allowed: string[]): string[] {
+  return allowed.filter((item) => done.includes(item));
+}
 
 export const shiftsRouter = Router();
 shiftsRouter.use(authRequired, requireModule('shifts'));
+
+/**
+ * Что нужно знать, принимая смену: записка прошлой смены и чек-листы клуба.
+ * Записку видит любой сотрудник клуба: её и пишут для следующего кассира.
+ */
+shiftsRouter.get(
+  '/handover',
+  asyncHandler(async (_req, res) => {
+    const [last, s] = await Promise.all([
+      query<{ id: number; handover_note: string; closed_at: Date; by: string | null }>(
+        `SELECT sh.id, sh.handover_note, sh.closed_at, COALESCE(NULLIF(u.full_name, ''), u.username) AS by
+         FROM shifts sh LEFT JOIN users u ON u.id = sh.closed_by
+         WHERE sh.status IN ('closed', 'confirmed') AND sh.closed_at IS NOT NULL
+         ORDER BY sh.closed_at DESC LIMIT 1`,
+      ),
+      getSettings(pool),
+    ]);
+    const l = last.rows[0];
+    res.json({
+      note: l && l.handover_note ? { shiftId: l.id, text: l.handover_note, by: l.by, closedAt: l.closed_at } : null,
+      checklistOpen: s.checklistOpen,
+      checklistClose: s.checklistClose,
+    });
+  }),
+);
 
 /** Текущая смена (или null) с живой сводкой */
 shiftsRouter.get(
@@ -27,17 +58,22 @@ shiftsRouter.post(
   requirePerm('shift.open'),
   asyncHandler(async (req, res) => {
     const b = parseBody(
-      z.object({ cashStart: z.number().int().min(0, 'Сумма не может быть отрицательной'), note: z.string().max(300).optional().default('') }),
+      z.object({
+        cashStart: z.number().int().min(0, 'Сумма не может быть отрицательной'),
+        note: z.string().max(300).optional().default(''),
+        checklist: z.array(z.string().max(80)).max(20).optional().default([]),
+      }),
       req.body,
       'Укажите наличные в кассе на начало смены',
     );
+    const done = pickChecklist(b.checklist, (await getSettings(pool)).checklistOpen);
     try {
       const { rows } = await query<{ id: number }>(
-        `INSERT INTO shifts (status, opened_at, opened_by, cash_start, note)
-         VALUES ('open', now(), $1, $2, $3) RETURNING id`,
-        [req.user!.id, b.cashStart, b.note],
+        `INSERT INTO shifts (status, opened_at, opened_by, cash_start, note, checklist)
+         VALUES ('open', now(), $1, $2, $3, jsonb_build_object('open', $4::jsonb, 'close', '[]'::jsonb)) RETURNING id`,
+        [req.user!.id, b.cashStart, b.note, JSON.stringify(done)],
       );
-      await audit(pool, req.user!.id, 'shift.open', 'shift', rows[0].id, null, { cashStart: b.cashStart });
+      await audit(pool, req.user!.id, 'shift.open', 'shift', rows[0].id, null, { cashStart: b.cashStart, checklist: done });
       res.status(201).json(await shiftSummary(pool, rows[0].id));
     } catch (err) {
       if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Смена уже открыта', 'SHIFT_OPEN');
@@ -75,10 +111,16 @@ shiftsRouter.post(
   requirePerm('shift.close'),
   asyncHandler(async (req, res) => {
     const b = parseBody(
-      z.object({ cashActual: z.number().int().min(0), note: z.string().max(500).optional().default('') }),
+      z.object({
+        cashActual: z.number().int().min(0),
+        note: z.string().max(500).optional().default(''),
+        handoverNote: z.string().trim().max(1000, 'Записка — до 1000 символов').optional().default(''),
+        checklist: z.array(z.string().max(80)).max(20).optional().default([]),
+      }),
       req.body,
       'Укажите фактические наличные',
     );
+    const doneClose = pickChecklist(b.checklist, (await getSettings(pool)).checklistClose);
     const id = await withTx(async (client) => {
       const open = await getOpenShift(client, true);
       if (!open) throw new HttpError(409, 'Нет открытой смены', 'NO_SHIFT');
@@ -99,7 +141,9 @@ shiftsRouter.post(
          SET status = 'closed', closed_at = now(), closed_by = $1,
              sessions_count = $2, total_minutes = $3, cash_expected = $4, card_expected = $5,
              transfer_expected = 0, cash_actual = $6, discrepancy = $7, revenue = $8, expenses_total = $9,
-             note = CASE WHEN $10 = '' THEN note ELSE $10 END
+             note = CASE WHEN $10 = '' THEN note ELSE $10 END,
+             handover_note = $12,
+             checklist = jsonb_set(COALESCE(checklist, '{}'::jsonb), '{close}', $13::jsonb)
          WHERE id = $11`,
         [
           req.user!.id,
@@ -113,11 +157,15 @@ shiftsRouter.post(
           sum.expenses,
           b.note,
           open.id,
+          b.handoverNote,
+          JSON.stringify(doneClose),
         ],
       );
       await audit(client, req.user!.id, 'shift.close', 'shift', open.id, null, {
         expectedCash: sum.expectedCash,
         cashActual: b.cashActual,
+        handoverNote: b.handoverNote ? true : undefined,
+        checklist: doneClose,
       });
       return open.id;
     });
@@ -175,7 +223,7 @@ shiftsRouter.get(
     const { rows } = await query(
       `SELECT sh.id, sh.status, sh.opened_at, sh.closed_at, sh.cash_start, sh.sessions_count, sh.total_minutes,
               sh.cash_expected, sh.card_expected, sh.transfer_expected, sh.cash_actual, sh.discrepancy,
-              sh.revenue, sh.expenses_total, sh.note, sh.confirmed_at, sh.opened_by AS opened_by_id, sh.closed_by AS closed_by_id,
+              sh.revenue, sh.expenses_total, sh.note, sh.handover_note, sh.checklist, sh.confirmed_at, sh.opened_by AS opened_by_id, sh.closed_by AS closed_by_id,
               COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by,
               COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by,
               COALESCE(NULLIF(u3.full_name, ''), u3.username) AS confirmed_by
@@ -209,6 +257,8 @@ shiftsRouter.get(
         revenue: r.revenue === null ? null : num(r.revenue),
         expenses: r.expenses_total === null ? null : num(r.expenses_total),
         note: r.note,
+        handoverNote: r.handover_note,
+        checklist: { open: r.checklist?.open ?? [], close: r.checklist?.close ?? [] },
       })),
     );
   }),

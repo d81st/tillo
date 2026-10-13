@@ -16,8 +16,29 @@ interface BookingTexts {
 }
 
 /** Проверки настроек клуба: пока есть ошибка, автосохранение ждёт, а у поля видно, что не так */
-function businessErrors(s: BusinessSettings, debt: { termText: string; reasonsText: string } | null, bk: BookingTexts | null, lateText: string | null): Record<string, string> {
+/** Чек-лист набирается по пункту на строку */
+const linesOf = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean);
+const checklistError = (t: string) => {
+  const items = linesOf(t);
+  if (items.length > 20) return 'Не больше 20 пунктов';
+  if (items.some((i) => i.length > 80)) return 'Каждый пункт — до 80 символов';
+  return undefined;
+};
+
+function businessErrors(
+  s: BusinessSettings,
+  debt: { termText: string; reasonsText: string } | null,
+  bk: BookingTexts | null,
+  lateText: string | null,
+  cl: { open: string; close: string } | null,
+): Record<string, string> {
   const e: Record<string, string> = {};
+  if (cl) {
+    const o = checklistError(cl.open);
+    const c = checklistError(cl.close);
+    if (o) e.checklistOpen = o;
+    if (c) e.checklistClose = c;
+  }
   if (!s.name.trim()) e.name = 'Укажите название клуба';
   if (!phoneIsValid(s.phone)) e.phone = 'Телефон — в формате +998 XX XXX XX XX';
   // Модуль «Долги» выключен — его поля скрыты и не проверяются
@@ -63,6 +84,8 @@ export default function BusinessTab() {
   const withStations = hasModule('stations');
   const withDebts = hasModule('debts');
   const [lateText, setLateText] = useState('');
+  const withShifts = hasModule('shifts');
+  const [cl, setCl] = useState({ open: '', close: '' });
 
   useEffect(() => {
     api<BusinessSettings>('/api/settings/business')
@@ -72,13 +95,14 @@ export default function BusinessTab() {
         setTermText(String(d.debtTermDays));
         setBk({ grace: String(d.bookingGraceMin), noShow: String(d.bookingNoShowMin), days: String(d.bookingDaysAhead) });
         setLateText(String(d.lateStartMaxMin));
+        setCl({ open: d.checklistOpen.join('\n'), close: d.checklistClose.join('\n') });
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : 'Ошибка'));
   }, [toast]);
 
   useEffect(() => {
     if (!s || !dirty.current || !editable) return;
-    if (Object.keys(businessErrors(s, withDebts ? { termText, reasonsText } : null, withBookings ? bk : null, withStations ? lateText : null)).length) return;
+    if (Object.keys(businessErrors(s, withDebts ? { termText, reasonsText } : null, withBookings ? bk : null, withStations ? lateText : null, withShifts ? cl : null)).length) return;
     const t = setTimeout(async () => {
       setStatus('saving');
       try {
@@ -101,6 +125,7 @@ export default function BusinessTab() {
               : {}),
             ...(withBookings ? { bookingGraceMin: s.bookingGraceMin, bookingNoShowMin: s.bookingNoShowMin, bookingDaysAhead: s.bookingDaysAhead } : {}),
             ...(withStations ? { lateStartMaxMin: s.lateStartMaxMin } : {}),
+            ...(withShifts ? { checklistOpen: linesOf(cl.open), checklistClose: linesOf(cl.close) } : {}),
           },
         });
         dirty.current = false;
@@ -115,7 +140,7 @@ export default function BusinessTab() {
       }
     }, 900);
     return () => clearTimeout(t);
-  }, [s, editable, toast, refresh, termText, reasonsText, bk, withBookings, lateText, withStations, withDebts]);
+  }, [s, editable, toast, refresh, termText, reasonsText, bk, withBookings, lateText, withStations, withDebts, cl, withShifts]);
 
   if (!s) return <Skeleton card lines={6} />;
   const set = (p: Partial<BusinessSettings>) => {
@@ -124,7 +149,7 @@ export default function BusinessTab() {
     setS({ ...s, ...p });
   };
   const overnight = s.closeTime <= s.openTime;
-  const local = businessErrors(s, withDebts ? { termText, reasonsText } : null, withBookings ? bk : null, withStations ? lateText : null);
+  const local = businessErrors(s, withDebts ? { termText, reasonsText } : null, withBookings ? bk : null, withStations ? lateText : null, withShifts ? cl : null);
   const fieldErr = (f: string) => local[f] ?? (err?.field === f ? err.message : undefined);
 
   return (
@@ -223,6 +248,40 @@ export default function BusinessTab() {
           >
             <NumberStepper value={lateText} min={0} max={120} step={5} suffix="мин" label="Старт с опозданием — не больше, мин" disabled={!editable} onChange={(v) => { setLateText(v); const n = intOf(v); if (n !== null) set({ lateStartMaxMin: n }); }} />
           </Field>
+        </>
+      )}
+
+      {withShifts && (
+        <>
+          <div className="card-title" style={{ marginTop: 8 }}>
+            <Icon name="shift" size={20} /> Смена
+          </div>
+          <div className="form-row">
+            <Field label="Чек-лист открытия" hint="По пункту на строку, до 20" error={fieldErr('checklistOpen')}>
+              <textarea
+                rows={4}
+                value={cl.open}
+                disabled={!editable}
+                placeholder={'Включить свет и кондиционер\nПроверить джойстики\nПересчитать кассу'}
+                onChange={(e) => {
+                  setCl({ ...cl, open: e.target.value });
+                  set({});
+                }}
+              />
+            </Field>
+            <Field label="Чек-лист закрытия" hint="Кассир отмечает пункты при сдаче смены" error={fieldErr('checklistClose')}>
+              <textarea
+                rows={4}
+                value={cl.close}
+                disabled={!editable}
+                placeholder={'Выключить приставки\nУбрать зал\nЗакрыть окна'}
+                onChange={(e) => {
+                  setCl({ ...cl, close: e.target.value });
+                  set({});
+                }}
+              />
+            </Field>
+          </div>
         </>
       )}
 

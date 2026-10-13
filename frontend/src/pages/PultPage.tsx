@@ -7,13 +7,14 @@ import { addDays, formatTime, formatUZS, isoDate, plural, todayISO } from '../sh
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
-import type { Booking, FloorPlan, Report, SessionRow, Station } from '../shared/types';
+import type { Announcement, Booking, FloorPlan, Handover, Report, SessionRow, Station } from '../shared/types';
 import StationBoard from '../components/StationBoard';
 import QuickPos from '../components/QuickPos';
 import OpenShiftSheet from '../components/OpenShiftSheet';
 import { stationView } from '../components/plan/FloorPlanLive';
 import { CountUp, DashKpi, Panel, Sparkline } from '../components/pult/parts';
 import { AttentionList, buildAlerts } from '../components/pult/Attention';
+import { Announcements, ShiftTeam } from '../components/pult/Team';
 import {
   ActivityFeed,
   BarToday,
@@ -81,8 +82,11 @@ export default function PultPage() {
     60000,
     [withStations, win.from],
   );
+  const ann = usePolling(() => api<{ rows: Announcement[] }>('/api/announcements'), 120000);
+  const shiftId = sm?.shift?.id ?? null;
+  const ho = usePolling(() => (withShifts ? api<Handover>('/api/shifts/handover') : none<Handover>()), 0, [withShifts, shiftId]);
   usePageRefresh(async () => {
-    await Promise.all([st.refresh(), planQ.refresh(), rep.refresh(), act.refresh(), calls.refresh(), bk.refresh(), sess.refresh()]);
+    await Promise.all([st.refresh(), planQ.refresh(), rep.refresh(), act.refresh(), calls.refresh(), bk.refresh(), sess.refresh(), ann.refresh()]);
   });
 
   const stations = (st.data ?? []).filter((s) => s.isActive);
@@ -303,6 +307,18 @@ export default function PultPage() {
       <AttentionList items={alerts} />
     </Panel>
   );
+  const annRows = ann.data?.rows ?? null;
+  const canAnnounce = can('settings.manage');
+  const announcements = (canAnnounce || (annRows?.length ?? 0) > 0) && (
+    <Panel title="Объявления" icon="bell" i={2}>
+      <Announcements rows={annRows} canManage={canAnnounce} reload={ann.refresh} />
+    </Panel>
+  );
+  const team = withShifts && (
+    <Panel title="Смена" icon="shift" i={3} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/shift')}>Касса</Button>}>
+      <ShiftTeam shift={shift} handover={ho.data} activity={act.data?.rows ?? null} />
+    </Panel>
+  );
   const activity = (
     <Panel title="Только что" icon="history" i={4} actions={can('audit.view') ? <Button tone="ghost" size="sm" onClick={() => navigate('/audit')}>Журнал</Button> : undefined}>
       <ActivityFeed rows={act.data?.rows ?? null} />
@@ -316,6 +332,8 @@ export default function PultPage() {
           <DayTimeline stations={stations} sessions={sess.data?.rows ?? []} bookings={bk.data?.rows ?? []} window={win} now={now} />
         </Panel>
       )}
+      {desktop && team}
+      {desktop && announcements && activity}
       {showMoney && sells && rep.data && (
         <Panel title="Деньги сегодня" icon="cash" i={6} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/reports')}>Отчёт</Button>}>
           <MoneyToday r={rep.data} />
@@ -373,8 +391,9 @@ export default function PultPage() {
           <div className={`dash-stage ${withStations ? '' : 'no-board'}`}>
             {board}
             <aside className="dash-side">
+              {announcements}
               {attention}
-              {activity}
+              {!announcements && activity}
             </aside>
           </div>
           {lower}
@@ -390,7 +409,7 @@ export default function PultPage() {
             )}
             <button type="button" role="tab" aria-selected={tab === 'alerts'} className={tab === 'alerts' ? 'is-active' : ''} onClick={() => setTab('alerts')}>
               Важное
-              {alerts.length > 0 && <span className={`dash-tab-badge ${urgent ? 'is-red' : ''}`}>{alerts.length}</span>}
+              {alerts.length + (annRows?.length ?? 0) > 0 && <span className={`dash-tab-badge ${urgent ? 'is-red' : ''}`}>{alerts.length + (annRows?.length ?? 0)}</span>}
             </button>
             <button type="button" role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'is-active' : ''} onClick={() => setTab('today')}>
               Сегодня
@@ -404,7 +423,9 @@ export default function PultPage() {
           )}
           {tab === 'alerts' && (
             <div className="stack">
+              {announcements}
               {attention}
+              {team}
               {activity}
             </div>
           )}
