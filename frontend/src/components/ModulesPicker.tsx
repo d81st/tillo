@@ -52,34 +52,39 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
     <div className="stack">
       <div className="card card-tight stack">
         <b>Всегда включены</b>
-        <div className="mod-core">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-4 gap-y-2">
           {CORE_MODULES.map((m) => (
-            <div className="mod-core-item" key={m.label}>
-              <Icon name={m.icon} size={20} />
+            <div className="flex min-w-0 items-start gap-2.5 py-1.5" key={m.label}>
+              <Icon name={m.icon} size={20} className="mt-0.5 flex-none text-muted-foreground" />
               <div className="grow">
                 <div className="item-title">{m.label}</div>
                 <div className="item-sub">{m.description}</div>
               </div>
-              <Icon name="lock" size={16} />
+              <Icon name="lock" size={16} className="flex-none text-faint" />
             </div>
           ))}
         </div>
       </div>
       <div className="card card-tight stack">
         <b>По вашему выбору</b>
-        <div className="mod-grid">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-2.5 max-[420px]:grid-cols-[minmax(0,1fr)]">
           {OPTIONAL_MODULES.map((m) => {
             const req = MODULE_REQUIRES[m.key] ?? [];
             const on = value.includes(m.key);
             return (
-              <div key={m.key} className={`mod-tile ${on ? 'is-on' : ''}`}>
-                <span className="mod-ic" aria-hidden>
+              <div
+                key={m.key}
+                className={`flex min-w-0 items-start gap-3 rounded-[var(--radius-sm)] border px-[14px] py-3 transition-[border-color,background] duration-200 [&_.switch-row]:min-h-9 [&_.switch-row]:p-0 ${
+                  on ? 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[var(--accent-soft)]' : 'border-border bg-surface-2'
+                }`}
+              >
+                <span className={`grid size-9 flex-none place-items-center rounded-[10px] ${on ? 'bg-primary text-white' : 'bg-surface-3 text-muted-foreground'}`} aria-hidden>
                   <Icon name={m.icon} size={20} />
                 </span>
                 <div className="grow">
                   <Switch checked={on} disabled={disabled} onChange={(v) => void toggle(m.key, v)} label={m.label} description={m.description} />
                   {req.length > 0 && (
-                    <div className={`module-req ${req.every((r) => value.includes(r)) ? '' : 'is-missing'}`}>
+                    <div className={`module-req m-0 mt-1 ${req.every((r) => value.includes(r)) ? '' : 'is-missing'}`}>
                       <Icon name="chevronRight" size={16} /> Работает вместе с {req.length > 1 ? 'модулями' : 'модулем'} {names(req)}
                       {on ? '' : ' — включится сам'}
                     </div>
