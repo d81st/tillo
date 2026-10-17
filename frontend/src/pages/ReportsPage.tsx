@@ -213,9 +213,9 @@ function ExpenseDonut({ rows }: { rows: Report['expensesByCategory'] }) {
   const C = 2 * Math.PI * R;
   let off = 0;
   return (
-    <div className="donut-wrap">
-      <svg className="donut" viewBox="0 0 100 100" role="img" aria-label={`Расходы: ${formatUZS(total)}`}>
-        <circle cx="50" cy="50" r={R} className="donut-track" />
+    <div className="flex flex-wrap items-center gap-5 max-[420px]:justify-center">
+      <svg className="size-[148px] flex-none [transform:rotate(-90deg)]" viewBox="0 0 100 100" role="img" aria-label={`Расходы: ${formatUZS(total)}`}>
+        <circle cx="50" cy="50" r={R} className="fill-none stroke-surface-2 [stroke-width:12]" />
         {total > 0 &&
           rows.map((e) => {
             const len = (e.total / total) * C;
@@ -225,7 +225,7 @@ function ExpenseDonut({ rows }: { rows: Report['expensesByCategory'] }) {
                 cx="50"
                 cy="50"
                 r={R}
-                className="donut-seg"
+                className="fill-none [stroke-width:12] transition-[stroke-dasharray] duration-600 ease-[var(--ease,ease)]"
                 style={{ stroke: EXPENSE_COLORS[e.category] ?? 'var(--muted)' }}
                 strokeDasharray={`${Math.max(0, len - 1)} ${C}`}
                 strokeDashoffset={-off}
@@ -234,16 +234,16 @@ function ExpenseDonut({ rows }: { rows: Report['expensesByCategory'] }) {
             off += len;
             return seg;
           })}
-        <text x="50" y="50" className="donut-total">{compact(total)}</text>
-        <text x="50" y="62" className="donut-sub">расходы</text>
+        <text x="50" y="50" className="[transform:rotate(90deg)] [transform-origin:50px_50px] [text-anchor:middle] fill-foreground font-mono text-[13px] font-bold">{compact(total)}</text>
+        <text x="50" y="62" className="[transform:rotate(90deg)] [transform-origin:50px_50px] [text-anchor:middle] fill-muted-foreground text-[8px]">расходы</text>
       </svg>
-      <ul className="donut-legend">
+      <ul className="m-0 flex min-w-0 max-w-[520px] flex-[1_1_220px] list-none flex-col gap-2 p-0">
         {rows.map((e) => (
-          <li key={e.category}>
-            <i style={{ background: EXPENSE_COLORS[e.category] ?? 'var(--muted)' }} />
+          <li key={e.category} className="flex items-center gap-2 text-[14px]">
+            <i className="size-2.5 flex-none rounded-[3px]" style={{ background: EXPENSE_COLORS[e.category] ?? 'var(--muted)' }} />
             <span className="grow">{EXPENSE_LABELS[e.category as ExpenseCategory] ?? e.category}</span>
-            <b>{total ? Math.round((e.total / total) * 100) : 0}%</b>
-            <span className="muted num">{formatUZS(e.total)}</span>
+            <b className="min-w-9 text-right tabular-nums">{total ? Math.round((e.total / total) * 100) : 0}%</b>
+            <span className="muted num min-w-24 whitespace-nowrap text-right text-[13px] max-[420px]:min-w-0">{formatUZS(e.total)}</span>
           </li>
         ))}
       </ul>

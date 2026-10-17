@@ -251,29 +251,29 @@ export default function AppShell() {
         </div>
         <NavList groups={groups} badgeFor={badgeFor} />
         {summary && (showStations || showShift) && (
-          <div className="sidebar-stats" aria-label="Коротко о клубе">
+          <div className="mx-3 mb-2.5 flex flex-none flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-2 p-3 in-[.side-collapsed]:hidden [@media(max-height:760px)]:hidden" aria-label="Коротко о клубе">
             {showStations && summary.stations.total > 0 && (
-              <div className="ss-row">
-                <span className="ss-label">
+              <div className="flex flex-col gap-1.5">
+                <span className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
                   Зал занят
-                  <b>
+                  <b className="text-[13px] text-foreground tabular-nums">
                     {summary.stations.busy}/{summary.stations.total}
                   </b>
                 </span>
-                <span className="ss-bar" aria-hidden>
-                  <i style={{ width: `${(summary.stations.busy / summary.stations.total) * 100}%` }} />
+                <span className="block h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+                  <i className="block h-full rounded-[inherit] bg-[linear-gradient(90deg,var(--accent),var(--card))] transition-[width] duration-600 ease-[var(--ease,ease)]" style={{ width: `${(summary.stations.busy / summary.stations.total) * 100}%` }} />
                 </span>
               </div>
             )}
             {canAny('reports.view') && summary.today && (
-              <div className="ss-label">
-                Выручка сегодня <b className="ss-in">{short(summary.today.revenue)}</b>
+              <div className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
+                Выручка сегодня <b className="text-[13px] text-money-in tabular-nums">{short(summary.today.revenue)}</b>
               </div>
             )}
             {showShift && (
-              <div className="ss-label">
+              <div className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
                 Смена
-                <b className={summary.shift ? 'ss-in' : ''}>{summary.shift ? `с ${formatTime(summary.shift.openedAt)}` : 'закрыта'}</b>
+                <b className={`text-[13px] tabular-nums ${summary.shift ? 'text-money-in' : 'text-foreground'}`}>{summary.shift ? `с ${formatTime(summary.shift.openedAt)}` : 'закрыта'}</b>
               </div>
             )}
           </div>

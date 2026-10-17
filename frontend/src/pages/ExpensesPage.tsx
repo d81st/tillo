@@ -82,9 +82,9 @@ export default function ExpensesPage() {
             <div className="kpi kpi-out"><span className="kpi-label"><Icon name="wallet" size={16} />Итого за период</span><span className="kpi-value">{formatUZS(d.total)}</span></div>
             <div className="kpi"><span className="kpi-label">Наличными / картой</span><span className="kpi-value" style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className="kpi-sub money-card">карта {formatUZS(d.card)}</span></div>
           </div>
-          <div className="exp-layout mt">
+          <div className="mt flex flex-col gap-[14px] [&>.card]:m-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-4">
           {d.byCategory.length > 0 && (
-            <div className="card exp-cats">
+            <div className="card lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] lg:[&_.bar-row]:grid-cols-[1fr_auto] lg:[&_.bar-row]:gap-x-2.5 lg:[&_.bar-row]:gap-y-1 lg:[&_.bar-track]:col-span-full lg:[&_.bar-track]:row-start-2">
               <div className="card-title">По категориям</div>
               <div className="bars">
                 {d.byCategory.map((c) => (
@@ -97,7 +97,7 @@ export default function ExpensesPage() {
               </div>
             </div>
           )}
-          <div className="list exp-list">
+          <div className="list lg:only:col-span-full">
             {d.rows.length === 0 ? (
               <EmptyState icon="wallet" title="Расходов за период нет" text={can('expenses.manage') ? 'Запишите закупку, зарплату или аренду кнопкой «+ Расход».' : undefined} />
             ) : desktop ? (
