@@ -12,7 +12,8 @@ import StationBoard from '../components/StationBoard';
 import QuickPos from '../components/QuickPos';
 import OpenShiftSheet from '../components/OpenShiftSheet';
 import { stationView } from '../components/plan/FloorPlanLive';
-import { CountUp, DashKpi, Panel, Sparkline } from '../components/pult/parts';
+import { CountUp, DashKpi, Panel, Sparkline, legend, panelActions, panelHead, panelTitle, rise } from '../components/pult/parts';
+import { cn } from '@/lib/utils';
 import { AttentionList, buildAlerts } from '../components/pult/Attention';
 import { Announcements, ShiftTeam } from '../components/pult/Team';
 import {
@@ -37,6 +38,12 @@ const none = <T,>() => Promise.resolve(null as T | null);
  * Компьютер: всё на одном экране — табло, живой зал, что требует внимания, что только что произошло, деньги, брони, долги, бар.
  * Телефон: те же данные на трёх вкладках «Столы · Важное · Сегодня», без длинной ленты.
  */
+/** Полоска занятости в плитке «Точки» */
+const OCC = { busy: 'bg-primary', paused: 'bg-pause', up: 'bg-money-out', soon: 'bg-money-debt', free: 'bg-[rgba(52,194,111,0.45)]' } as const;
+/** Вкладка пульта на телефоне */
+const tabBtn =
+  'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[11px] text-[14px] font-bold text-muted-foreground [transition:background_0.2s,color_0.2s] aria-selected:bg-surface-3 aria-selected:text-foreground aria-selected:shadow-[inset_0_0_0_1px_var(--border-strong)]';
+
 export default function PultPage() {
   const { can, canAny, hasModule } = useAuth();
   const navigate = useNavigate();
@@ -135,7 +142,7 @@ export default function PultPage() {
 
   let ki = 0;
   const kpis = (
-    <div className="dash-kpis">
+    <div className="flex flex-wrap gap-3">
       {showMoney && sells ? (
         <DashKpi
           i={ki++}
@@ -180,9 +187,9 @@ export default function PultPage() {
           tone={counts.up ? 'out' : undefined}
           onClick={() => navigate('/stations')}
           aside={
-            <span className="dash-occ" aria-hidden="true">
+            <span className="mt-1.5 flex h-2 w-full overflow-hidden rounded-[99px] bg-surface-2" aria-hidden="true">
               {(['busy', 'paused', 'up', 'soon', 'free'] as const).map((k) => (
-                <i key={k} className={`occ-${k}`} style={{ width: `${stations.length ? (counts[k] / stations.length) * 100 : 0}%` }} />
+                <i key={k} className={cn('block h-full [transition:width_0.6s]', OCC[k])} style={{ width: `${stations.length ? (counts[k] / stations.length) * 100 : 0}%` }} />
               ))}
             </span>
           }
@@ -244,16 +251,16 @@ export default function PultPage() {
   };
 
   const board = withStations && (
-    <section className={`card dash-board rise ${mapOn ? 'is-map' : ''}`} style={{ ['--i' as string]: 2 }}>
-      <div className="dash-panel-head">
-        <h2>
+    <section className={cn('card flex min-w-0 flex-col gap-3 [&_.stations-grid]:m-0', rise)} style={{ ['--i' as string]: 2 }}>
+      <div className={panelHead}>
+        <h2 className={panelTitle}>
           <Icon name="grid" size={16} />
           Зал
-          <span className="muted dash-head-note">
+          <span className="muted text-[12px] font-semibold tracking-normal normal-case">
             {busyCount} из {stations.length} заняты
           </span>
         </h2>
-        <div className="dash-panel-actions">
+        <div className={panelActions}>
           {mapOn && plan!.floors.length > 1 && (
             <Chips scroll value={floor!.id} onChange={setFloor} options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${floorCount(f.id)}` }))} />
           )}
@@ -327,14 +334,14 @@ export default function PultPage() {
   const activity = activityPanel();
 
   const lower = (
-    <div className="dash-lower">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-flow-row-dense lg:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] lg:items-stretch lg:[&>.card]:m-0">
       {withStations && stations.length > 0 && (
-        <Panel title={withBookings ? 'Брони и игры за день' : 'Игры за день'} icon="calendar" className="dash-wide" i={5} actions={<TimelineLegend />}>
+        <Panel title={withBookings ? 'Брони и игры за день' : 'Игры за день'} icon="calendar" className="col-span-full" i={5} actions={<TimelineLegend />}>
           <DayTimeline stations={stations} sessions={sess.data?.rows ?? []} bookings={bk.data?.rows ?? []} window={win} now={now} />
         </Panel>
       )}
       {desktop && team}
-      {desktop && announcements && activityPanel('dash-tall')}
+      {desktop && announcements && activityPanel('lg:row-span-2')}
       {showMoney && sells && rep.data && (
         <Panel title="Деньги сегодня" icon="cash" i={6} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/reports')}>Отчёт</Button>}>
           <MoneyToday r={rep.data} />
@@ -346,9 +353,9 @@ export default function PultPage() {
           icon="chart"
           i={7}
           actions={
-            <span className="dash-legend">
-              <span><i className="sw-today" />сегодня</span>
-              {ydayByHour && <span><i className="sw-yday" />вчера</span>}
+            <span className={legend}>
+              <span><i className="inline-block size-3 rounded-[4px] bg-primary" />сегодня</span>
+              {ydayByHour && <span><i className="inline-block h-[3px] w-3 rounded-[2px] bg-money-debt" />вчера</span>}
             </span>
           }
         >
@@ -369,7 +376,7 @@ export default function PultPage() {
   );
 
   const shiftBanner = sm && withShifts && !shift && can('shift.open') && (
-    <div className="alert-tile info dash-shift">
+    <div className="alert-tile info m-0">
       <Icon name="shift" size={24} />
       <span className="grow">
         <b>Смена не открыта.</b> Старт сессий и продажи недоступны.
@@ -382,16 +389,21 @@ export default function PultPage() {
   const quickPos = withBar && can('bar.sell') && <QuickPos stations={st.data ?? []} onSold={st.refresh} />;
 
   return (
-    <div className="dash">
+    <div className="flex flex-col gap-3.5 [&_.toolbar]:mb-0">
       <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), rep.refresh(), act.refresh(), refreshSummary()]); }} />
       {shiftBanner}
 
       {desktop ? (
         <>
           {kpis}
-          <div className={`dash-stage ${withStations ? '' : 'no-board'}`}>
+          <div
+            className={cn(
+              'grid items-start gap-3.5',
+              withStations ? 'grid-cols-[minmax(0,1fr)_340px] lg:max-xl:grid-cols-[minmax(0,1fr)]' : 'grid-cols-[repeat(auto-fit,minmax(320px,1fr))]',
+            )}
+          >
             {board}
-            <aside className="dash-side">
+            <aside className={cn('min-w-0 flex-col gap-3.5', withStations ? 'flex lg:max-xl:grid lg:max-xl:grid-cols-2' : 'contents')}>
               {announcements}
               {attention}
               {!announcements && activity}
@@ -402,17 +414,17 @@ export default function PultPage() {
         </>
       ) : (
         <>
-          <div className="dash-tabs" role="tablist" aria-label="Пульт">
+          <div className="grid auto-cols-[1fr] grid-flow-col gap-1 rounded-[14px] border border-border bg-card p-1" role="tablist" aria-label="Пульт">
             {withStations && (
-              <button type="button" role="tab" aria-selected={tab === 'tables'} className={tab === 'tables' ? 'is-active' : ''} onClick={() => setTab('tables')}>
-                Столы <span className="dash-tab-count">{busyCount}/{stations.length}</span>
+              <button type="button" role="tab" aria-selected={tab === 'tables'} className={tabBtn} onClick={() => setTab('tables')}>
+                Столы <span className="text-[12px] text-muted-foreground tabular-nums">{busyCount}/{stations.length}</span>
               </button>
             )}
-            <button type="button" role="tab" aria-selected={tab === 'alerts'} className={tab === 'alerts' ? 'is-active' : ''} onClick={() => setTab('alerts')}>
+            <button type="button" role="tab" aria-selected={tab === 'alerts'} className={tabBtn} onClick={() => setTab('alerts')}>
               Важное
-              {alerts.length + (annRows?.length ?? 0) > 0 && <span className={`dash-tab-badge ${urgent ? 'is-red' : ''}`}>{alerts.length + (annRows?.length ?? 0)}</span>}
+              {alerts.length + (annRows?.length ?? 0) > 0 && <span className={cn('h-5 min-w-5 rounded-[99px] px-1.5 text-[11px] leading-5 font-extrabold text-[#0b0f15] in-data-[theme=light]:text-white', urgent ? 'bg-money-out' : 'bg-money-debt')}>{alerts.length + (annRows?.length ?? 0)}</span>}
             </button>
-            <button type="button" role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'is-active' : ''} onClick={() => setTab('today')}>
+            <button type="button" role="tab" aria-selected={tab === 'today'} className={tabBtn} onClick={() => setTab('today')}>
               Сегодня
             </button>
           </div>
