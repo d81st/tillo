@@ -196,10 +196,18 @@
   ```sql
   SELECT cron.schedule('gameclub-keepalive', '*/10 * * * *',
     $$ SELECT net.http_get(url := 'https://gameclub-vyo2.onrender.com/api/health', timeout_milliseconds := 30000) $$);
-  -- выключить: SELECT cron.unschedule('gameclub-keepalive');
   ```
 
   Сервис тогда работает круглосуточно: это ~744 из 750 бесплатных часов Render в месяц на рабочее пространство.
+
+  **Сейчас задача на паузе** (с 17.10.2026): сайт засыпает после 15 минут без запросов и просыпается
+  при первом заходе (~30–60 секунд). Включить или снова поставить на паузу, не удаляя задачу:
+
+  ```sql
+  SELECT cron.alter_job(job_id := (SELECT jobid FROM cron.job WHERE jobname = 'gameclub-keepalive'), active := true);   -- включить
+  SELECT cron.alter_job(job_id := (SELECT jobid FROM cron.job WHERE jobname = 'gameclub-keepalive'), active := false);  -- пауза
+  SELECT jobname, schedule, active FROM cron.job;                                                                         -- проверить
+  ```
 - Ссылка на бота и готовый текст для клиента: «Настройки → Клуб → Telegram-бот» и кнопка в карточке клиента.
 
 ## Обновление данных
