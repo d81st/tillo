@@ -14,7 +14,7 @@ import '@fontsource/jetbrains-mono/cyrillic-500.css';
 import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/cyrillic-700.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
-import './styles.css';
+import './index.css';
 import { applyTheme, getTheme } from './shared/theme';
 
 // Тема — до первой отрисовки, чтобы экран не мигал
