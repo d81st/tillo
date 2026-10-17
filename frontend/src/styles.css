@@ -1703,6 +1703,35 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
   .dash-lower > .dash-tall { grid-row: span 2; }
 }
 
+/* ==================== shadcn (Radix): состояния и меню ==================== */
+/* Переключатель: Radix Switch — кнопка с data-state */
+.switch-track { padding: 0; cursor: pointer; }
+.switch-track[data-state='checked'] { background: var(--accent); border-color: var(--accent); }
+.switch-track[data-state='checked'] .switch-thumb { transform: translateX(18px); background: #fff; }
+.switch-thumb { display: block; }
+.switch-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch-track:disabled { cursor: not-allowed; }
+/* Сегменты: Radix ToggleGroup */
+.seg[data-state='on'] { background: var(--accent); color: #fff; }
+.seg:focus-visible, .chip:focus-visible, .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Окно: фокус ставится на само окно — без рамки */
+.sheet:focus { outline: none; }
+/* Выпадающее меню «⋯» */
+.dd-content { z-index: 100; min-width: 220px; max-width: min(320px, calc(100vw - 24px)); padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow); transform-origin: var(--radix-dropdown-menu-content-transform-origin); animation: dd-in 0.14s var(--ease, ease); }
+@keyframes dd-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+.dd-label { padding: 6px 10px 4px; font-size: 12px; font-weight: 700; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-sep { height: 1px; margin: 4px 2px; background: var(--border); }
+.dd-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; outline: none; user-select: none; }
+.dd-item svg { color: var(--muted); flex: none; }
+.dd-item[data-highlighted] { background: var(--surface-2); }
+.dd-item[data-variant='destructive'], .dd-item[data-variant='destructive'] svg { color: var(--out); }
+.dd-item[data-variant='destructive'][data-highlighted] { background: var(--out-soft); }
+.dd-item[data-disabled] { opacity: 0.45; pointer-events: none; }
+@media (pointer: coarse) { .dd-item { min-height: 48px; font-size: 15px; } }
+/* Значки в уведомлениях Sonner */
+.gc-toast-ic.is-error { color: var(--out); }
+[data-sonner-toast][data-type='success'] [data-icon] { color: var(--in); }
+
 /* ==================== Компьютер: боковое меню вместо нижних вкладок ==================== */
 @media (min-width: 1024px) {
   :root { --side-w: 248px; --content-w: 1480px; }

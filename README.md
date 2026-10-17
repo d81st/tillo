@@ -276,6 +276,15 @@ health-check `/api/health`. Переменные: `DATABASE_URL`, `DATABASE_SSL=
   - `ua-restore.css` возвращает браузерные умолчания, которые меняет сброс Tailwind.
 - Цвета shadcn (`bg-background`, `text-muted-foreground`, `border-border`…) берутся из наших переменных. Для денег есть свои: `text-money-in`, `text-money-out`, `text-money-debt`, `text-money-card`.
 - Новые компоненты добавляются командой `npx shadcn@latest add <имя>` в `src/components/ui`; настройки в `frontend/components.json`, утилита `cn()` в `src/lib/utils.ts`.
+- Уже на shadcn (Radix внутри, наши классы оформления снаружи, в `src/components/ui`):
+  - кнопки и значки;
+  - переключатели и сегменты («Карта / Карточки»);
+  - окна: на телефоне шторка снизу, на компьютере по центру; фокус держится внутри окна, Esc закрывает, фокус возвращается на кнопку;
+  - окно подтверждения (`AlertDialog`): клик мимо его не закрывает;
+  - меню «⋯» (`DropdownMenu`);
+  - уведомления (Sonner).
+
+  Страницы пользуются ими через прежний набор `shared/ui.tsx`.
 
 ## Структура
 

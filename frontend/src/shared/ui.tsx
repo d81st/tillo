@@ -1,16 +1,20 @@
-import { createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { createContext, forwardRef, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { toast as sonner } from 'sonner';
+import { Button as UiButton, type ButtonProps as UiButtonProps } from '@/components/ui/button';
+import { Badge as UiBadge } from '@/components/ui/badge';
+import { Switch as UiSwitch } from '@/components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Toaster } from '@/components/ui/sonner';
 import { ApiError, errorMessage } from './api';
+import { useMediaQuery } from './hooks';
 import { formatAgo, formatDuration, formatNumber, parseMoney } from './format';
 import { Icon, type IconName } from './icons';
 
 /* ============================== Toast ============================== */
 
-interface ToastItem {
-  id: number;
-  text: string;
-  tone: 'success' | 'error' | 'info';
-}
 interface ToastApi {
   success: (text: string) => void;
   error: (text: string) => void;
@@ -18,33 +22,18 @@ interface ToastApi {
 }
 const ToastContext = createContext<ToastApi | null>(null);
 
+/** Уведомления — Sonner (shadcn): на телефоне сверху, на компьютере справа внизу. Одинаковые ошибки не дублируются. */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<ToastItem[]>([]);
-  const seq = useRef(0);
-  const push = useCallback((text: string, tone: ToastItem['tone']) => {
-    const id = ++seq.current;
-    setItems((xs) => [...xs.slice(-2), { id, text, tone }]);
-    setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), tone === 'error' ? 5000 : 2800);
-  }, []);
+  const desktop = useMediaQuery('(min-width: 1024px)');
   const api = useRef<ToastApi>({
-    success: (t) => push(t, 'success'),
-    error: (t) => push(t, 'error'),
-    info: (t) => push(t, 'info'),
+    success: (t) => sonner.success(t, { duration: 2800 }),
+    error: (t) => sonner.error(t, { id: `err:${t}`, duration: 5000 }),
+    info: (t) => sonner.info(t, { duration: 2800 }),
   }).current;
   return (
     <ToastContext.Provider value={api}>
       {children}
-      {createPortal(
-        <div className="toasts" role="status" aria-live="polite">
-          {items.map((t) => (
-            <div key={t.id} className={`toast toast-${t.tone}`}>
-              <Icon name={t.tone === 'error' ? 'alert' : t.tone === 'success' ? 'check' : 'inbox'} size={20} />
-              <span>{t.text}</span>
-            </div>
-          ))}
-        </div>,
-        document.body,
-      )}
+      <Toaster position={desktop ? 'bottom-right' : 'top-center'} offset={24} mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 10px)', left: 12, right: 12 }} />
     </ToastContext.Provider>
   );
 }
@@ -130,51 +119,49 @@ export function useFormError(rules: readonly FieldRule[] = []) {
 /* ============================== Button ============================== */
 
 type Tone = 'primary' | 'success' | 'danger' | 'warning' | 'secondary' | 'ghost';
+const TONE_VARIANT: Record<Tone, UiButtonProps['variant']> = {
+  primary: 'primary',
+  success: 'success',
+  danger: 'destructive',
+  warning: 'warning',
+  secondary: 'secondary',
+  ghost: 'ghost',
+};
 
-export function Button({
-  tone = 'secondary',
-  loading,
-  icon,
-  block,
-  size,
-  children,
-  className,
-  disabled,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  tone?: Tone;
-  loading?: boolean;
-  icon?: IconName;
-  block?: boolean;
-  size?: 'sm' | 'md' | 'lg';
-}) {
-  return (
-    <button
-      type="button"
-      className={`btn btn-${tone} ${block ? 'btn-block' : ''} ${size ? `btn-${size}` : ''} ${className ?? ''}`}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
-      {...rest}
-    >
-      {loading ? <span className="spinner" aria-hidden /> : icon ? <Icon name={icon} size={size === 'sm' ? 16 : 20} /> : null}
-      {children !== undefined && children !== null && children !== false && <span className="btn-label">{children}</span>}
-    </button>
-  );
-}
+/** Кнопка проекта поверх shadcn Button: тон, значок слева, загрузка (крутилка и блокировка) */
+export const Button = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    tone?: Tone;
+    loading?: boolean;
+    icon?: IconName;
+    block?: boolean;
+    size?: 'sm' | 'md' | 'lg';
+  }
+>(({ tone = 'secondary', loading, icon, block, size, children, disabled, ...rest }, ref) => (
+  <UiButton
+    ref={ref}
+    variant={TONE_VARIANT[tone]}
+    size={size === 'sm' || size === 'lg' ? size : 'default'}
+    block={!!block}
+    disabled={disabled || loading}
+    aria-busy={loading || undefined}
+    {...rest}
+  >
+    {loading ? <span className="spinner" aria-hidden /> : icon ? <Icon name={icon} size={size === 'sm' ? 16 : 20} /> : null}
+    {children !== undefined && children !== null && children !== false && <span className="btn-label">{children}</span>}
+  </UiButton>
+));
+Button.displayName = 'Button';
 
-export function IconButton({
-  icon,
-  label,
-  className,
-  size = 20,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 16 | 20 | 24 }) {
-  return (
-    <button type="button" className={`icon-btn ${className ?? ''}`} aria-label={label} title={label} {...rest}>
+export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 16 | 20 | 24 }>(
+  ({ icon, label, className, size = 20, ...rest }, ref) => (
+    <button ref={ref} type="button" className={`icon-btn ${className ?? ''}`} aria-label={label} title={label} {...rest}>
       <Icon name={icon} size={size} />
     </button>
-  );
-}
+  ),
+);
+IconButton.displayName = 'IconButton';
 
 /* ============================== Sheet ============================== */
 
@@ -192,9 +179,13 @@ export interface SheetProps {
   actions?: ReactNode;
 }
 
+/** Нажатие по уведомлению не должно закрывать открытое окно */
+const fromToast = (e: { detail: { originalEvent: Event } }) => !!(e.detail.originalEvent.target as Element | null)?.closest?.('[data-sonner-toaster]');
+
 /**
- * Единый диалог проекта: bottom-sheet на телефоне, центрированное окно на широком экране.
- * Закрытие: крестик, тап по фону, свайп вниз, Esc. Тело скроллится и всегда открывается с начала.
+ * Единый диалог проекта на shadcn Dialog (Radix): bottom-sheet на телефоне, окно по центру на широком экране.
+ * Закрытие: крестик, тап по фону, свайп вниз, Esc. Фокус держится внутри окна и возвращается на кнопку, которая его открыла.
+ * Клавиатура телефона сама не выскакивает: при открытии фокус встаёт на окно, а не на первое поле.
  */
 export function Sheet({ title, onClose, children, footer, wide, locked, actions }: SheetProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -204,6 +195,8 @@ export function Sheet({ title, onClose, children, footer, wide, locked, actions 
   closeRef.current = onClose;
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
+  // Окна открываются из кода, без кнопки-триггера Radix: запоминаем, где был фокус, и возвращаем его туда
+  const [returnTo] = useState(() => document.activeElement as HTMLElement | null);
 
   useLayoutEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
@@ -212,14 +205,9 @@ export function Sheet({ title, onClose, children, footer, wide, locked, actions 
   useEffect(() => {
     openSheets += 1;
     document.body.classList.add('sheet-open');
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !lockedRef.current) closeRef.current();
-    };
-    window.addEventListener('keydown', onKey);
     return () => {
       openSheets -= 1;
       if (openSheets <= 0) document.body.classList.remove('sheet-open');
-      window.removeEventListener('keydown', onKey);
     };
   }, []);
 
@@ -240,17 +228,30 @@ export function Sheet({ title, onClose, children, footer, wide, locked, actions 
     if (dy > 90 && !lockedRef.current) closeRef.current();
   };
 
-  return createPortal(
-    <div
-      className="sheet-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !locked) onClose();
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !lockedRef.current) closeRef.current();
       }}
     >
-      <div className={`sheet ${wide ? 'sheet-wide' : ''}`} ref={panelRef} role="dialog" aria-modal="true">
+      <DialogContent
+        ref={panelRef}
+        className={wide ? 'sheet-wide' : undefined}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          panelRef.current?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+        }}
+        onPointerDownOutside={(e) => fromToast(e) && e.preventDefault()}
+        onFocusOutside={(e) => fromToast(e) && e.preventDefault()}
+      >
         <div className="sheet-head" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
           <div className="sheet-grip" aria-hidden />
-          <h2 className="sheet-title">{title}</h2>
+          <DialogTitle>{title}</DialogTitle>
           {actions}
           <IconButton icon="close" label="Закрыть" onClick={onClose} disabled={locked} />
         </div>
@@ -258,9 +259,8 @@ export function Sheet({ title, onClose, children, footer, wide, locked, actions 
           {children}
         </div>
         {footer && <div className="sheet-foot">{footer}</div>}
-      </div>
-    </div>,
-    document.body,
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -315,7 +315,7 @@ type ConfirmFn = (o: ConfirmOptions) => Promise<{ ok: boolean; reason: string }>
 const ConfirmContext = createContext<ConfirmFn | null>(null);
 
 export function ConfirmProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<(ConfirmOptions & { resolve: (v: { ok: boolean; reason: string }) => void }) | null>(null);
+  const [state, setState] = useState<(ConfirmOptions & { resolve: (v: { ok: boolean; reason: string }) => void; returnTo: HTMLElement | null }) | null>(null);
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
   const confirm = useCallback<ConfirmFn>(
@@ -323,7 +323,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       new Promise((resolve) => {
         setReason('');
         setTried(false);
-        setState({ ...o, resolve });
+        setState({ ...o, resolve, returnTo: document.activeElement as HTMLElement | null });
       }),
     [],
   );
@@ -337,31 +337,47 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     <ConfirmContext.Provider value={confirm}>
       {children}
       {state && (
-        <Sheet
-          title={state.title}
-          onClose={() => finish(false)}
-          footer={
-            <SheetActions
-              onCancel={() => finish(false)}
-              primaryText={state.confirmText ?? 'Подтвердить'}
-              tone={state.danger ? 'danger' : 'primary'}
-              onPrimary={() => (reasonMissing ? setTried(true) : finish(true))}
-            />
-          }
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) finish(false);
+          }}
         >
-          {state.message && <div className="confirm-text">{state.message}</div>}
-          {state.reason && (
-            <Field label={state.reason.label} error={tried && reasonMissing ? 'Укажите причину — минимум 3 символа' : undefined}>
-              <input
-                type="text"
-                value={reason}
-                placeholder={state.reason.placeholder}
-                onChange={(e) => setReason(e.target.value)}
-                maxLength={200}
-              />
-            </Field>
-          )}
-        </Sheet>
+          <AlertDialogContent
+            {...(state.message ? {} : { 'aria-describedby': undefined })}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              if (state.returnTo?.isConnected) state.returnTo.focus({ preventScroll: true });
+            }}
+          >
+            <div className="sheet-head">
+              <div className="sheet-grip" aria-hidden />
+              <AlertDialogTitle>{state.title}</AlertDialogTitle>
+            </div>
+            <div className="sheet-body">
+              {state.message && (
+                <AlertDialogDescription asChild>
+                  <div className="confirm-text">{state.message}</div>
+                </AlertDialogDescription>
+              )}
+              {state.reason && (
+                <Field label={state.reason.label} error={tried && reasonMissing ? 'Укажите причину — минимум 3 символа' : undefined}>
+                  <input type="text" value={reason} placeholder={state.reason.placeholder} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+                </Field>
+              )}
+            </div>
+            <div className="sheet-foot">
+              <div className="sheet-actions">
+                <AlertDialogCancel asChild>
+                  <Button tone="secondary">Отмена</Button>
+                </AlertDialogCancel>
+                <Button tone={state.danger ? 'danger' : 'primary'} onClick={() => (reasonMissing ? setTried(true) : finish(true))}>
+                  {state.confirmText ?? 'Подтвердить'}
+                </Button>
+              </div>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
     </ConfirmContext.Provider>
   );
@@ -604,10 +620,7 @@ export function Switch({
         <span className="switch-label">{label}</span>
         {description && <span className="switch-desc">{description}</span>}
       </span>
-      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <span className="switch-track" aria-hidden>
-        <span className="switch-thumb" />
-      </span>
+      <UiSwitch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </label>
   );
 }
@@ -624,22 +637,20 @@ export function Segmented<T extends string>({
   block?: boolean;
 }) {
   return (
-    <div className={`segmented ${block ? 'segmented-block' : ''}`} role="tablist">
+    <ToggleGroup
+      type="single"
+      value={value}
+      // Повторное нажатие на выбранный вариант не снимает выбор
+      onValueChange={(v) => v && onChange(v as T)}
+      className={block ? 'segmented-block' : undefined}
+    >
       {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="tab"
-          aria-selected={value === o.value}
-          className={`seg ${value === o.value ? 'is-active' : ''}`}
-          disabled={o.disabled}
-          onClick={() => onChange(o.value)}
-        >
+        <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} className={value === o.value ? 'is-active' : undefined}>
           {o.label}
           {o.count !== undefined && <span className="seg-count">{o.count}</span>}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 
@@ -672,6 +683,7 @@ export function Chips<T extends string | number>({
           key={String(o.value)}
           type="button"
           className={`chip ${value === o.value ? 'is-active' : ''} ${o.tone ? `chip-${o.tone}` : ''}`}
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
         >
           {o.label}
@@ -691,38 +703,47 @@ export interface MenuItem {
   onClick: () => void;
 }
 
+/**
+ * Меню «⋯» на shadcn DropdownMenu: выпадает рядом с кнопкой, работает со стрелками и Esc.
+ * Пункт выполняется после закрытия меню — так окно, которое он откроет, получает фокус.
+ */
 export function Menu({ items, label = 'Ещё' }: { items: MenuItem[]; label?: string }) {
-  const [open, setOpen] = useState(false);
+  // Действие ждёт, пока меню закроется и фокус вернётся на «⋯»: тогда окно, которое оно откроет,
+  // после закрытия вернёт фокус на эту же кнопку
+  const pending = useRef<(() => void) | null>(null);
   const visible = items.filter(Boolean);
   if (!visible.length) return null;
   return (
-    <>
-      <IconButton icon="more" label={label} onClick={(e) => {
-        e.stopPropagation();
-        setOpen(true);
-      }} />
-      {open && (
-        <Sheet title={label} onClose={() => setOpen(false)}>
-          <div className="menu-list">
-            {visible.map((it) => (
-              <button
-                key={it.label}
-                type="button"
-                className={`menu-item ${it.danger ? 'is-danger' : ''}`}
-                disabled={it.disabled}
-                onClick={() => {
-                  setOpen(false);
-                  it.onClick();
-                }}
-              >
-                {it.icon && <Icon name={it.icon} size={20} />}
-                <span>{it.label}</span>
-              </button>
-            ))}
-          </div>
-        </Sheet>
-      )}
-    </>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <IconButton icon="more" label={label} onClick={(e) => e.stopPropagation()} />
+      </DropdownMenuTrigger>
+      {/* Клик внутри меню не должен «проваливаться» в строку или карточку под ним */}
+      <DropdownMenuContent
+        onClick={(e) => e.stopPropagation()}
+        onCloseAutoFocus={() => {
+          const run = pending.current;
+          pending.current = null;
+          if (run) setTimeout(run, 0);
+        }}
+      >
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {visible.map((it) => (
+          <DropdownMenuItem
+            key={it.label}
+            variant={it.danger ? 'destructive' : 'default'}
+            disabled={it.disabled}
+            onSelect={() => {
+              pending.current = it.onClick;
+            }}
+          >
+            {it.icon && <Icon name={it.icon} size={20} />}
+            <span>{it.label}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -730,10 +751,10 @@ export function Menu({ items, label = 'Ещё' }: { items: MenuItem[]; label?: s
 
 export function Badge({ tone = 'neutral', children, icon }: { tone?: 'neutral' | 'success' | 'danger' | 'warning' | 'info' | 'accent'; children: ReactNode; icon?: IconName }) {
   return (
-    <span className={`badge badge-${tone}`}>
+    <UiBadge variant={tone}>
       {icon && <Icon name={icon} size={16} />}
       {children}
-    </span>
+    </UiBadge>
   );
 }
 
