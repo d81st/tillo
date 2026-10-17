@@ -1,0 +1,60 @@
+/*
+ * Точка входа стилей.
+ * Tailwind и компоненты shadcn работают поверх нашего оформления «диспетчерская»:
+ * наши стили лежат в слое legacy — он сильнее сброса Tailwind (base), но уступает утилитам,
+ * поэтому новые компоненты на классах Tailwind выглядят как задумано, а старые экраны не меняются.
+ */
+@layer theme, base, legacy, components, utilities;
+
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './ua-restore.css' layer(legacy);
+@import './styles.css' layer(legacy);
+
+/* Тёмная тема — по атрибуту data-theme (его ставит shared/theme.ts), а не по системной настройке */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
+ * Наши токены → имена, которые ждут компоненты shadcn (bg-background, text-muted-foreground, border-border…).
+ * Цвета берутся из переменных styles.css, поэтому светлая тема переключается сама.
+ */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--surface-3);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--out);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--accent);
+
+  /* Деньги: приход, расход, долг, безнал — те же цвета, что во всём приложении */
+  --color-money-in: var(--in);
+  --color-money-out: var(--out);
+  --color-money-debt: var(--debt);
+  --color-money-card: var(--card);
+  --color-pause: var(--pause);
+  --color-faint: var(--faint);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border-strong: var(--border-strong);
+
+  /* inline: утилиты получают значение напрямую, поэтому имя --radius-sm не спорит с нашим токеном */
+  --radius-sm: 6px;
+  --radius-md: var(--radius-sm);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-num);
+}

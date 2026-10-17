@@ -267,6 +267,16 @@ TEST_DATABASE_URL=postgresql://…/gameclub_test npm test   # + интеграц
 `render.yaml` в корне описывает сервис: сборка `bash scripts/build.sh`, запуск `cd backend && npm start`,
 health-check `/api/health`. Переменные: `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, `CORS_ORIGIN`, по желанию `TELEGRAM_BOT_TOKEN`. На бесплатном плане сервис засыпает без запросов — первое открытие ~30–60 сек.
 
+## Интерфейс: Tailwind и shadcn
+
+- Переход на компоненты [shadcn/ui](https://ui.shadcn.com) идёт по шагам, в нашем стиле «диспетчерская» (цвета, шрифты, тёмная и светлая тема).
+- Стили подключаются в `frontend/src/index.css`:
+  - Tailwind v4 через плагин Vite;
+  - наши старые стили `styles.css` лежат в слое `legacy` — он сильнее сброса Tailwind, но уступает утилитам;
+  - `ua-restore.css` возвращает браузерные умолчания, которые меняет сброс Tailwind.
+- Цвета shadcn (`bg-background`, `text-muted-foreground`, `border-border`…) берутся из наших переменных. Для денег есть свои: `text-money-in`, `text-money-out`, `text-money-debt`, `text-money-card`.
+- Новые компоненты добавляются командой `npx shadcn@latest add <имя>` в `src/components/ui`; настройки в `frontend/components.json`, утилита `cn()` в `src/lib/utils.ts`.
+
 ## Структура
 
 ```text
