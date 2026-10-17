@@ -58,8 +58,8 @@ function DayBar({ day, rows, onPick, axis = true }: { day: BookingDay; rows: Boo
   for (let m = Math.ceil(open / 120) * 120; m <= close; m += 120) ticks.push(m);
   const now = Date.now();
   return (
-    <div className={`daybar ${axis ? '' : 'no-axis'} ${onPick ? 'is-board' : ''}`} aria-hidden={onPick ? undefined : true}>
-      {!axis && ticks.map((m) => <span key={`l${m}`} className="daybar-line" style={{ left: `${((m - open) / (close - open)) * 100}%` }} />)}
+    <div className={`daybar ${axis ? '' : 'm-0 h-[38px]'}`} aria-hidden={onPick ? undefined : true}>
+      {!axis && ticks.map((m) => <span key={`l${m}`} className="absolute inset-y-0 w-px bg-border" style={{ left: `${((m - open) / (close - open)) * 100}%` }} />)}
       {axis && ticks.map((m) => (
         <span key={m} className="daybar-tick" style={{ left: `${((m - open) / (close - open)) * 100}%` }}>
           {String(Math.floor(m / 60) % 24).padStart(2, '0')}
@@ -71,12 +71,16 @@ function DayBar({ day, rows, onPick, axis = true }: { day: BookingDay; rows: Boo
         .map((b) => {
           const l = pos(new Date(b.startsAt).getTime());
           const r = pos(new Date(b.endsAt).getTime());
-          const cls = `daybar-block ${STATUS_CLASS[b.status]} ${b.late ? 'is-late' : ''}`;
+          // На доске блок — кнопка с именем клиента
+          const board = onPick
+            ? `flex cursor-pointer items-center overflow-hidden whitespace-nowrap px-2 text-[12px] font-bold transition-[filter,transform] duration-150 hover:brightness-115 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground ${b.status === 'no_show' ? 'text-money-out' : 'text-white'}`
+            : '';
+          const cls = `daybar-block ${STATUS_CLASS[b.status]} ${b.late ? 'is-late' : ''} ${board}`;
           const style = { left: `${l}%`, width: `${Math.max(2, r - l)}%` };
           const title = `${formatTime(b.startsAt)}–${formatTime(b.endsAt)} ${b.customerName}`;
           return onPick ? (
             <button key={b.id} type="button" className={cls} style={style} title={title} aria-label={`Бронь: ${title}`} onClick={() => onPick(b)}>
-              <span>{b.customerName}</span>
+              <span className="truncate">{b.customerName}</span>
             </button>
           ) : (
             <span key={b.id} className={cls} style={style} title={title} />
@@ -244,6 +248,8 @@ export default function BookingsPage() {
 
   const rowsOf = (stationId: number) => (d?.rows ?? []).filter((b) => b.stationId === stationId);
   const active = (d?.rows ?? []).filter((b) => b.status === 'booked');
+  // Строка доски: название · шкала · «+» (если можно записывать)
+  const boardRow = `grid items-center gap-3 ${manage ? 'grid-cols-[190px_minmax(0,1fr)_44px]' : 'grid-cols-[190px_minmax(0,1fr)]'}`;
 
   return (
     <div>
@@ -255,15 +261,15 @@ export default function BookingsPage() {
         )}
       </Toolbar>
 
-      <div className="bk-layout">
+      <div className="lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-4">
       {desktop && (
-        <aside className="bk-side">
+        <aside className="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)]">
           <div className="card card-tight">
             <MiniCalendar value={date} onChange={setDate} month={month} onMonth={setMonth} rev={rev} />
           </div>
         </aside>
       )}
-      <div className="bk-main">
+      <div>
       <div className="stack">
         <Chips scroll
           options={[
@@ -300,17 +306,17 @@ export default function BookingsPage() {
 
       {d && desktop && d.stations.length > 0 && (
         <>
-          <section className={`card bk-board mt ${manage ? '' : 'no-add'}`}>
-            <div className="bk-board-row bk-board-axis">
+          <section className="card mt mb-0 flex flex-col gap-1.5 px-[14px] py-3">
+            <div className={`${boardRow} sticky top-[var(--header-h,64px)] z-2 bg-card pb-0.5 [&_.daybar]:m-0 [&_.daybar]:h-4 [&_.daybar]:bg-transparent [&_.daybar-now]:hidden [&_.daybar-tick]:top-0 [&_.daybar-tick]:text-[11px]`}>
               <span />
               <DayBar day={d} rows={[]} />
               {manage && <span />}
             </div>
             {d.stations.map((st) => (
-              <div className="bk-board-row" key={st.id}>
-                <div className="bk-board-name">
-                  <b title={st.name}>{st.name}</b>
-                  <span className="muted">
+              <div className={`${boardRow} border-t border-border pt-1.5`} key={st.id}>
+                <div className="flex min-w-0 flex-col">
+                  <b title={st.name} className="truncate text-[14px]">{st.name}</b>
+                  <span className="muted text-[12px]">
                     {st.zone || 'без зоны'} · {rowsOf(st.id).filter((b) => b.status !== 'cancelled').length || 'нет'} {plural(rowsOf(st.id).filter((b) => b.status !== 'cancelled').length, 'бронь', 'брони', 'броней')}
                   </span>
                 </div>
@@ -318,12 +324,12 @@ export default function BookingsPage() {
                 {manage && <IconButton icon="plus" label={`Бронь: ${st.name}`} onClick={() => setEdit({ stationId: st.id })} />}
               </div>
             ))}
-            <div className="bk-legend">
-              <span><i className="is-booked" />ждём</span>
-              <span><i className="is-arrived" />пришёл</span>
-              <span><i className="is-late" />опаздывает</span>
-              <span><i className="is-noshow" />не пришёл</span>
-              <span><i className="is-now" />сейчас</span>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-2 text-[12px] text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5">
+              <span><i className="size-3 rounded-[4px] bg-primary" />ждём</span>
+              <span><i className="size-3 rounded-[4px] bg-money-in" />пришёл</span>
+              <span><i className="size-3 rounded-[4px] bg-money-out" />опаздывает</span>
+              <span><i className="size-3 rounded-[4px] border border-money-out bg-[var(--out-soft)]" />не пришёл</span>
+              <span><i className="h-3.5 w-0.5 rounded-[2px] bg-money-out" />сейчас</span>
             </div>
           </section>
           <div className="section-title">
@@ -337,7 +343,7 @@ export default function BookingsPage() {
               rowKey={(b) => b.id}
               caption="Брони дня"
               onOpen={setDetail}
-              rowClass={(b) => (b.status === 'cancelled' ? 'is-muted' : '')}
+              rowClass={(b) => (b.status === 'cancelled' ? '[&>td]:opacity-55' : '')}
               columns={[
                 { key: 't', title: 'Время', width: '170px', render: (b) => <b className="num">{bookingRange(b)}</b> },
                 { key: 's', title: 'Точка', width: '22%', render: (b) => b.stationName },
@@ -345,7 +351,7 @@ export default function BookingsPage() {
                   key: 'c',
                   title: 'Клиент',
                   render: (b) => (
-                    <span className="bk-cell-who">
+                    <span className="flex min-w-0 flex-col [&_small]:truncate [&_small]:text-[12px] [&_small]:text-muted-foreground">
                       {b.customerName}
                       {b.note && <small>{b.note}</small>}
                     </span>

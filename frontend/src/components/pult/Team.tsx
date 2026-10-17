@@ -5,6 +5,7 @@ import { Icon } from '../../shared/icons';
 import { Button, Segmented, useAction, useConfirm } from '../../shared/ui';
 import type { Announcement, Handover, Summary } from '../../shared/types';
 import type { ActivityRow } from './panels';
+import { noteHead, noteMeta, noteText } from '../ShiftHandover';
 
 const DAYS: Array<{ value: '0' | '1' | '3' | '7'; label: string }> = [
   { value: '0', label: 'Всегда' },
@@ -52,18 +53,18 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
 
   if (!rows) return <div className="skeleton" style={{ height: 64 }} />;
   return (
-    <div className="ann">
+    <div className="flex flex-col items-stretch gap-2">
       {rows.length === 0 && !adding && <div className="dash-calm">{canManage ? 'Объявлений нет. Напишите сотрудникам, что важно знать.' : 'Объявлений нет.'}</div>}
       {rows.map((a) => (
-        <div key={a.id} className="ann-item">
-          <p className="ann-text">{a.text}</p>
-          <div className="ann-meta">
+        <div key={a.id} className="rounded-[var(--radius-sm)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[var(--accent-soft)] px-3 pt-2.5 pb-1.5">
+          <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[14px] leading-[1.45]">{a.text}</p>
+          <div className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
             <span>
               {a.by ?? '—'} · {formatDateTime(a.createdAt)}
               {a.expiresAt && ` · до ${formatDateTime(a.expiresAt)}`}
             </span>
             {canManage && (
-              <button type="button" className="icon-btn" aria-label="Снять объявление" disabled={pending} onClick={() => remove(a)}>
+              <button type="button" className="icon-btn -mr-2 size-9" aria-label="Снять объявление" disabled={pending} onClick={() => remove(a)}>
                 <Icon name="close" size={16} />
               </button>
             )}
@@ -72,9 +73,10 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
       ))}
       {canManage &&
         (adding ? (
-          <div className="ann-form">
+          <div className="flex flex-col gap-2">
             <textarea
               rows={3}
+              className="w-full resize-y"
               value={text}
               maxLength={500}
               autoFocus
@@ -86,9 +88,9 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
                 setError(null);
               }}
             />
-            {error && <div className="field-error">{error}</div>}
+            {error && <div className="field-msg">{error}</div>}
             <Segmented block value={days} onChange={setDays} options={DAYS} />
-            <div className="ann-actions">
+            <div className="flex justify-end gap-2">
               <Button tone="ghost" size="sm" onClick={() => setAdding(false)} disabled={pending}>
                 Отмена
               </Button>
@@ -98,7 +100,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
             </div>
           </div>
         ) : (
-          <Button tone="secondary" size="sm" icon="plus" onClick={() => setAdding(true)}>
+          <Button tone="secondary" size="sm" icon="plus" className="self-start" onClick={() => setAdding(true)}>
             Объявление
           </Button>
         ))}
@@ -110,18 +112,23 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
 export function ShiftTeam({ shift, handover, activity }: { shift: Summary['shift']; handover: Handover | null; activity: ActivityRow[] | null }) {
   const others = [...new Set((activity ?? []).map((r) => r.by).filter((b): b is string => !!b && b !== shift?.openedBy))].slice(0, 4);
   return (
-    <div className="team">
+    <div className="flex flex-col gap-2.5">
       {shift ? (
-        <div className="team-who">
-          <span className="team-avatar" aria-hidden>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-9 flex-none place-items-center rounded-full bg-[var(--in-soft)] font-extrabold text-money-in" aria-hidden>
             {(shift.openedBy ?? '?').slice(0, 1).toUpperCase()}
           </span>
-          <span className="team-who-text">
-            <b>{shift.openedBy ?? '—'}</b>
-            <span className="muted">на смене с {formatTime(shift.openedAt)}</span>
+          <span className="flex min-w-0 flex-1 flex-col text-[14px]">
+            <b className="truncate">{shift.openedBy ?? '—'}</b>
+            <span className="muted text-[12.5px]">на смене с {formatTime(shift.openedAt)}</span>
           </span>
           {shift.checklist.total > 0 && (
-            <span className={`team-check ${shift.checklist.done === shift.checklist.total ? 'is-done' : ''}`} title="Чек-лист открытия">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-[3px] text-[12.5px] font-bold tabular-nums ${
+                shift.checklist.done === shift.checklist.total ? 'bg-[var(--in-soft)] text-money-in' : 'bg-surface-2 text-muted-foreground'
+              }`}
+              title="Чек-лист открытия"
+            >
               <Icon name="check" size={16} />
               {shift.checklist.done}/{shift.checklist.total}
             </span>
@@ -131,22 +138,22 @@ export function ShiftTeam({ shift, handover, activity }: { shift: Summary['shift
         <div className="dash-calm">Смена не открыта.</div>
       )}
       {others.length > 0 && (
-        <div className="team-others muted">
+        <div className="muted text-[12.5px]">
           Ещё в работе: {others.join(', ')}
           {others.length === 4 ? '…' : ''}
         </div>
       )}
       {handover?.note && (
-        <div className="team-note">
-          <div className="team-note-head">
+        <div className="rounded-[var(--radius-sm)] bg-[var(--debt-soft)] px-3 py-2.5">
+          <div className={noteHead}>
             <Icon name="edit" size={16} />
             Записка прошлой смены
-            <span className="faint">
+            <span className={noteMeta}>
               {handover.note.by ? `${handover.note.by} · ` : ''}
               {formatDateTime(handover.note.closedAt)}
             </span>
           </div>
-          <p>{handover.note.text}</p>
+          <p className={noteText}>{handover.note.text}</p>
         </div>
       )}
     </div>

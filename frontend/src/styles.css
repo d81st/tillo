@@ -1426,45 +1426,6 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
   .rise, .dash-alert.is-fresh { animation: none; }
 }
 
-/* ==================== Передача смены, чек-листы, объявления ==================== */
-.handover { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--debt-soft); border: 1px solid color-mix(in srgb, var(--debt) 35%, transparent); }
-.handover-head, .team-note-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; font-weight: 700; color: var(--debt); }
-.handover-head .faint, .team-note-head .faint { margin-left: auto; font-weight: 500; font-size: 12px; }
-.handover-text, .team-note p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; color: var(--text); }
-
-.checklist { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.checklist legend { display: flex; width: 100%; align-items: baseline; gap: 8px; padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
-.checklist legend .faint { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
-.checklist-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; font-size: 14px; overflow-wrap: anywhere; transition: border-color 0.2s, background 0.2s; }
-.checklist-item input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-.checklist-box { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--border-strong); color: transparent; transition: background 0.15s, border-color 0.15s, color 0.15s; }
-.checklist-item.is-done { border-color: color-mix(in srgb, var(--in) 40%, transparent); background: var(--in-soft); }
-.checklist-item.is-done .checklist-box { background: var(--in); border-color: var(--in); color: #06210f; }
-.checklist-item.is-done > span:last-child { color: var(--muted); text-decoration: line-through; }
-.checklist-item:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.checklist-sum { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-
-.ann { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
-.ann > .btn { align-self: flex-start; }
-.ann-item { padding: 10px 12px 6px; border-radius: var(--radius-sm); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
-.ann-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
-.ann-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
-.ann-meta .icon-btn { width: 36px; height: 36px; margin-right: -8px; }
-.ann-form { display: flex; flex-direction: column; gap: 8px; }
-.ann-form textarea { width: 100%; resize: vertical; }
-.ann-actions { display: flex; justify-content: flex-end; gap: 8px; }
-
-.team { display: flex; flex-direction: column; gap: 10px; }
-.team-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.team-avatar { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--in-soft); color: var(--in); font-weight: 800; }
-.team-who-text { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 14px; }
-.team-who-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.team-who-text .muted { font-size: 12.5px; }
-.team-check { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.team-check.is-done { background: var(--in-soft); color: var(--in); }
-.team-others { font-size: 12.5px; }
-.team-note { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--debt-soft); }
-
 /* ==================== Мини-календарь броней ==================== */
 .mcal-dots { display: flex; gap: 3px; height: 5px; }
 .mcal-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
@@ -1473,26 +1434,6 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
 .mcal-toggle { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--tap); padding: 8px 14px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); text-align: left; font-weight: 600; }
 .mcal-toggle .muted { font-weight: 500; font-size: 13px; }
 .mcal-toggle[aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
-.bk-layout { display: block; }
-@media (min-width: 1024px) {
-  .bk-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .bk-side { position: sticky; top: calc(var(--header-h, 64px) + 12px); }
-}
-
-/* ==================== Кольцо расходов ==================== */
-.donut-wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
-.donut { width: 148px; height: 148px; flex: none; transform: rotate(-90deg); }
-.donut-track { fill: none; stroke: var(--surface-2); stroke-width: 12; }
-.donut-seg { fill: none; stroke-width: 12; transition: stroke-dasharray 0.6s var(--ease, ease); }
-.donut text { transform: rotate(90deg); transform-origin: 50px 50px; text-anchor: middle; }
-.donut-total { font-family: var(--font-num, inherit); font-size: 13px; font-weight: 700; fill: var(--text); }
-.donut-sub { font-size: 8px; fill: var(--muted); }
-.donut-legend { list-style: none; margin: 0; padding: 0; flex: 1 1 220px; max-width: 520px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.donut-legend li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.donut-legend i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
-.donut-legend b { font-variant-numeric: tabular-nums; min-width: 36px; text-align: right; }
-.donut-legend .muted { font-size: 13px; min-width: 96px; text-align: right; white-space: nowrap; }
-@media (max-width: 420px) { .donut-wrap { justify-content: center; } .donut-legend .muted { min-width: 0; } }
 
 /* ==================== Светлая тема ====================
    Включается в меню аккаунта, хранится на устройстве. Меняются только токены цвета;
@@ -1527,8 +1468,7 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
     linear-gradient(90deg, rgba(40, 70, 130, 0.035) 1px, transparent 1px);
 }
 [data-theme='light'] .btn-success, [data-theme='light'] .btn-warning,
-[data-theme='light'] .tab-badge-warning, [data-theme='light'] .dash-tab-badge,
-[data-theme='light'] .checklist-item.is-done .checklist-box { color: #fff; }
+[data-theme='light'] .tab-badge-warning, [data-theme='light'] .dash-tab-badge { color: #fff; }
 [data-theme='light'] .seg-count { background: rgba(0, 0, 0, 0.08); }
 [data-theme='light'] .dt-click:hover { background: rgba(20, 40, 80, 0.035); }
 [data-theme='light'] .drawer-backdrop, [data-theme='light'] .sheet-backdrop, [data-theme='light'] .gs-backdrop { background: rgba(15, 22, 35, 0.4); }
@@ -1542,54 +1482,6 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
 [data-theme='light'] .pl-box .pl-legend { --text: #131a25; --muted: #5a6476; --faint: #8a93a4; }
 [data-theme='light'] button.item:hover, [data-theme='light'] a.item:hover, [data-theme='light'] button.kpi:hover,
 [data-theme='light'] .product:hover:not(:disabled), [data-theme='light'] .dash-kpi:hover { box-shadow: 0 10px 22px -16px rgba(22, 34, 56, 0.45); }
-
-/* ==================== Смена и расходы: две колонки на компьютере ==================== */
-.sh-closed, .exp-layout { display: flex; flex-direction: column; gap: 14px; }
-.exp-layout > .card { margin: 0; }
-.sh-exp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 16px; align-items: start; }
-.sh-cell { display: flex; flex-direction: column; }
-.sh-cell small { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
-@media (min-width: 1024px) {
-  .sh-closed { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .sh-closed-card { position: sticky; top: calc(var(--header-h, 64px) + 12px); }
-  .sh-closed-list .section-title:first-child { margin-top: 0; }
-  .exp-layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .exp-cats { position: sticky; top: calc(var(--header-h, 64px) + 12px); }
-  .exp-cats .bar-row { grid-template-columns: 1fr auto; gap: 4px 10px; }
-  .exp-cats .bar-track { grid-column: 1 / -1; grid-row: 2; }
-  .exp-layout > .exp-list:only-child { grid-column: 1 / -1; }
-}
-
-/* ==================== Брони: доска дня на компьютере ==================== */
-.bk-board { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin-bottom: 0; }
-.bk-board-row { display: grid; grid-template-columns: 190px minmax(0, 1fr) 44px; align-items: center; gap: 12px; }
-.bk-board.no-add .bk-board-row { grid-template-columns: 190px minmax(0, 1fr); }
-.bk-board-row + .bk-board-row:not(.bk-board-axis) { border-top: 1px solid var(--border); padding-top: 6px; }
-.bk-board-axis { position: sticky; top: calc(var(--header-h, 64px)); z-index: 2; background: var(--surface); padding-bottom: 2px; }
-.bk-board-axis .daybar { height: 16px; margin: 0; background: transparent; }
-.bk-board-axis .daybar-tick { top: 0; font-size: 11px; }
-.bk-board-axis .daybar-now { display: none; }
-.bk-board-name { display: flex; flex-direction: column; min-width: 0; }
-.bk-board-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.bk-board-name .muted { font-size: 12px; }
-.bk-board-row .daybar.no-axis { margin: 0; height: 38px; }
-.daybar-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
-.daybar.is-board .daybar-block { display: flex; align-items: center; overflow: hidden; padding: 0 8px; color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: filter 0.15s, transform 0.15s; }
-.daybar.is-board .daybar-block:hover { filter: brightness(1.15); }
-.daybar.is-board .daybar-block:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
-.daybar.is-board .daybar-block span { overflow: hidden; text-overflow: ellipsis; }
-.daybar.is-board .daybar-block.is-noshow { color: var(--out); }
-.bk-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 8px; font-size: 12px; color: var(--muted); }
-.bk-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.bk-legend i { width: 12px; height: 12px; border-radius: 4px; }
-.bk-legend i.is-booked { background: var(--accent); }
-.bk-legend i.is-arrived { background: var(--in); }
-.bk-legend i.is-late { background: var(--out); }
-.bk-legend i.is-noshow { border: 1px solid var(--out); background: var(--out-soft); }
-.bk-legend i.is-now { width: 2px; height: 14px; border-radius: 2px; background: var(--out); }
-.bk-cell-who { display: flex; flex-direction: column; min-width: 0; }
-.bk-cell-who small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dt tr.is-muted td { opacity: 0.55; }
 
 /* ==================== Пульт и карточки точек: узкие места на компьютере ==================== */
 /* Узкая карточка: статус — над названием, название переносится только по словам */
@@ -1713,15 +1605,6 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
   .sidebar .drawer-nav { padding: 8px 10px; }
   .sidebar .drawer-link { min-height: 42px; }
   .sidebar .drawer-link:hover:not(.active) { background: var(--surface-2); }
-  .sidebar-stats { display: flex; flex-direction: column; gap: 8px; margin: 0 12px 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); flex-shrink: 0; }
-  .ss-row { display: flex; flex-direction: column; gap: 6px; }
-  .ss-label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--muted); }
-  .ss-label b { color: var(--text); font-variant-numeric: tabular-nums; font-size: 13px; }
-  .ss-label b.ss-in { color: var(--in); }
-  .ss-bar { display: block; height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
-  .ss-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--card)); transition: width 0.6s var(--ease, ease); }
-  .side-collapsed .sidebar-stats { display: none; }
-  @media (max-height: 760px) { .sidebar-stats { display: none; } }
   .sidebar-user { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); text-align: left; flex-shrink: 0; }
   .sidebar-user:hover { background: var(--surface-2); }
   .sidebar-user-text { display: flex; flex-direction: column; min-width: 0; }

@@ -231,7 +231,7 @@ export default function ShiftPage() {
           rowKey={(r) => r.id}
           caption="Прошлые смены"
           expand={(r) => (
-            <div className="sh-exp">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,300px)] items-start gap-4">
               <dl className="kv">
                 <dt>Открыта</dt><dd>{formatDateTime(r.openedAt)} · {r.openedBy ?? '—'}</dd>
                 <dt>Закрыта</dt><dd>{formatDateTime(r.closedAt)} · {r.closedBy ?? '—'}</dd>
@@ -258,7 +258,7 @@ export default function ShiftPage() {
               key: 'id',
               title: 'Смена',
               render: (r) => (
-                <span className="sh-cell">
+                <span className="flex flex-col [&_small]:whitespace-nowrap [&_small]:text-[12.5px] [&_small]:text-muted-foreground">
                   <b>#{r.id}</b>
                   <small>{formatDateTime(r.closedAt)}</small>
                 </span>
@@ -312,8 +312,8 @@ export default function ShiftPage() {
       {cur.loading && !cur.data ? (
         <Skeleton card lines={6} />
       ) : !s ? (
-        <div className={desktop && canAny('reports.view', 'shift.confirm') ? 'sh-closed' : ''}>
-        <div className="card sh-closed-card">
+        <div className={desktop && canAny('reports.view', 'shift.confirm') ? 'grid grid-cols-[300px_minmax(0,1fr)] items-start gap-4' : ''}>
+        <div className="card lg:sticky lg:top-[calc(var(--header-h,64px)+12px)]">
           <EmptyState
             icon="shift"
             title="Смена закрыта"
@@ -333,7 +333,7 @@ export default function ShiftPage() {
             }
           />
         </div>
-        {desktop && canAny('reports.view', 'shift.confirm') && <div className="sh-closed-list">{pastShifts}</div>}
+        {desktop && canAny('reports.view', 'shift.confirm') && <div className="[&>.section-title:first-child]:mt-0">{pastShifts}</div>}
         </div>
       ) : (
         <div className="stack">
@@ -352,7 +352,7 @@ export default function ShiftPage() {
 
           {handover.data?.note && <HandoverNote note={handover.data.note} />}
           {(handover.data?.checklistOpen.length ?? 0) > 0 && (
-            <div className="muted checklist-sum">
+            <div className="muted flex items-center gap-1.5 text-[13px]">
               <Icon name="check" size={16} />
               Чек-лист открытия: отмечено {s.checklist.open.length} из {handover.data!.checklistOpen.length}
             </div>
