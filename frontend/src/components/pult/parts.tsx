@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatNumber } from '../../shared/format';
 import { Icon, type IconName } from '../../shared/icons';
+import { cn } from '@/lib/utils';
 
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -42,6 +43,38 @@ export function CountUp({ value, suffix }: { value: number; suffix?: string }) {
   );
 }
 
+/** Появление блока пульта: подъём снизу, по очереди (--i — номер блока) */
+export const rise = 'animate-rise [animation-delay:calc(var(--i,0)*50ms)] motion-reduce:animate-none';
+/** «Всё спокойно»: серая плашка вместо пустого списка */
+export const calm = 'rounded-md bg-surface-2 p-3.5 text-[13px] text-muted-foreground';
+/** Шапка панели: заголовок слева, действия справа */
+export const panelHead = 'flex flex-wrap items-center gap-2.5';
+export const panelTitle =
+  'mr-auto flex items-center gap-2 font-heading text-[13px] font-extrabold uppercase tracking-[0.06em] max-[600px]:font-sans';
+export const panelActions = 'flex flex-wrap items-center gap-2';
+/** Подпись-легенда в шапке панели: цветной квадратик + слово */
+export const legend =
+  'inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5';
+
+const KPI_TONE = { in: 'text-money-in', out: 'text-money-out', debt: 'text-money-debt', accent: '' } as const;
+
+const kpiTile = [
+  'group/kpi relative flex min-w-0 flex-[1_1_165px] flex-col items-start gap-1 overflow-hidden rounded-lg border border-border bg-card px-4 pt-3.5 pb-3 text-left',
+  '[transition:border-color_0.2s,transform_0.2s]',
+  'hover:border-border-strong hover:[transform:translateY(-1px)] dark:hover:shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] in-data-[theme=light]:hover:shadow-[0_10px_22px_-16px_rgba(22,34,56,0.45)] active:[transform:scale(0.99)]',
+  'max-[1023px]:basis-[calc(50%-6px)] max-[600px]:p-3',
+  rise,
+].join(' ');
+const kpiLabel = [
+  'flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-[0.05em] text-muted-foreground',
+  'max-[600px]:block max-[600px]:max-w-full max-[600px]:truncate max-[600px]:text-[12.5px] max-[600px]:normal-case max-[600px]:tracking-normal',
+  'max-[600px]:[&_.icon]:mr-1.5 max-[600px]:[&_.icon]:inline-block max-[600px]:[&_.icon]:align-[-3px]',
+].join(' ');
+const kpiValue =
+  'whitespace-nowrap font-mono text-[24px] leading-[1.15] font-extrabold tracking-[-0.01em] tabular-nums max-[1023px]:text-[20px] max-[600px]:text-[19px] [&_small]:text-[14px] [&_small]:font-semibold [&_small]:text-muted-foreground';
+const kpiSub =
+  'text-[13px] text-muted-foreground group-has-[[data-spark]]/kpi:pr-[100px] max-[1023px]:group-has-[[data-spark]]/kpi:pr-0 max-[600px]:line-clamp-2 max-[600px]:max-w-full max-[600px]:leading-[1.3]';
+
 /** Плитка табло: подпись, крупное число, пояснение; вся плитка — кнопка */
 export function DashKpi({
   label,
@@ -63,13 +96,13 @@ export function DashKpi({
   i?: number;
 }) {
   return (
-    <button type="button" className={`dash-kpi rise ${tone ? `dash-kpi-${tone}` : ''}`} style={{ ['--i' as string]: i }} onClick={onClick}>
-      <span className="dash-kpi-label">
+    <button type="button" className={kpiTile} style={{ ['--i' as string]: i }} onClick={onClick}>
+      <span className={kpiLabel}>
         <Icon name={icon} size={16} />
         {label}
       </span>
-      <span className="dash-kpi-value">{children}</span>
-      {sub && <span className="dash-kpi-sub">{sub}</span>}
+      <span className={cn(kpiValue, tone && KPI_TONE[tone])}>{children}</span>
+      {sub && <span className={kpiSub}>{sub}</span>}
       {aside}
     </button>
   );
@@ -78,20 +111,20 @@ export function DashKpi({
 /** Панель дашборда: заголовок с необязательными действиями справа */
 export function Panel({ title, icon, actions, children, className = '', i = 0 }: { title: string; icon?: IconName; actions?: ReactNode; children: ReactNode; className?: string; i?: number }) {
   return (
-    <section className={`card dash-panel rise ${className}`} style={{ ['--i' as string]: i }}>
-      <div className="dash-panel-head">
-        <h2>
+    <section className={cn('card flex min-w-0 flex-col gap-3', rise, className)} style={{ ['--i' as string]: i }}>
+      <div className={panelHead}>
+        <h2 className={panelTitle}>
           {icon && <Icon name={icon} size={16} />}
           {title}
         </h2>
-        {actions && <div className="dash-panel-actions">{actions}</div>}
+        {actions && <div className={panelActions}>{actions}</div>}
       </div>
       {children}
     </section>
   );
 }
 
-/** Маленький график-линия накопленной выручки для плитки */
+/** Маленький график-линия накопленной выручки для плитки (на планшете и телефоне скрыт) */
 export function Sparkline({ values }: { values: number[] }) {
   if (values.length < 2) return null;
   let acc = 0;
@@ -101,10 +134,10 @@ export function Sparkline({ values }: { values: number[] }) {
   const line = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
   const end = xy[xy.length - 1];
   return (
-    <svg className="dash-spark" viewBox="0 0 96 36" aria-hidden="true">
-      <path className="dash-spark-area" d={`${line} L96 36 L0 36 Z`} />
-      <path className="dash-spark-line" d={line} />
-      <circle className="dash-spark-dot" cx={end[0]} cy={end[1]} r={2.6} />
+    <svg data-spark className="pointer-events-none absolute right-2.5 bottom-2.5 h-9 w-24 max-[1023px]:hidden" viewBox="0 0 96 36" aria-hidden="true">
+      <path className="fill-[rgba(79,140,255,0.16)]" d={`${line} L96 36 L0 36 Z`} />
+      <path className="fill-none stroke-primary stroke-[1.6]" d={line} />
+      <circle className="fill-primary" cx={end[0]} cy={end[1]} r={2.6} />
     </svg>
   );
 }

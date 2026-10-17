@@ -5,6 +5,7 @@ import { Icon } from '../../shared/icons';
 import { Button, Segmented, useAction, useConfirm } from '../../shared/ui';
 import type { Announcement, Handover, Summary } from '../../shared/types';
 import type { ActivityRow } from './panels';
+import { calm } from './parts';
 import { noteHead, noteMeta, noteText } from '../ShiftHandover';
 
 const DAYS: Array<{ value: '0' | '1' | '3' | '7'; label: string }> = [
@@ -54,7 +55,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
   if (!rows) return <div className="skeleton" style={{ height: 64 }} />;
   return (
     <div className="flex flex-col items-stretch gap-2">
-      {rows.length === 0 && !adding && <div className="dash-calm">{canManage ? 'Объявлений нет. Напишите сотрудникам, что важно знать.' : 'Объявлений нет.'}</div>}
+      {rows.length === 0 && !adding && <div className={calm}>{canManage ? 'Объявлений нет. Напишите сотрудникам, что важно знать.' : 'Объявлений нет.'}</div>}
       {rows.map((a) => (
         <div key={a.id} className="rounded-[var(--radius-sm)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[var(--accent-soft)] px-3 pt-2.5 pb-1.5">
           <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[14px] leading-[1.45]">{a.text}</p>
@@ -135,7 +136,7 @@ export function ShiftTeam({ shift, handover, activity }: { shift: Summary['shift
           )}
         </div>
       ) : (
-        <div className="dash-calm">Смена не открыта.</div>
+        <div className={calm}>Смена не открыта.</div>
       )}
       {others.length > 0 && (
         <div className="muted text-[12.5px]">

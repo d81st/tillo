@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import { liveSession } from '../../shared/billing';
 import { formatDuration, formatTime, formatUZS, plural } from '../../shared/format';
 import type { Station, Summary } from '../../shared/types';
+import { cn } from '@/lib/utils';
+import { calm } from './parts';
 
 export interface AlertItem {
   id: string;
@@ -24,6 +26,8 @@ interface Ctx {
 }
 
 /** Что требует внимания прямо сейчас — от срочного к спокойному */
+const TONE: Record<AlertItem['tone'], string> = { danger: 'before:bg-money-out', warning: 'before:bg-money-debt', info: 'before:bg-primary' };
+
 export function buildAlerts({ summary: sm, stations, now, can, hasModule, openStation, go, openShift }: Ctx): AlertItem[] {
   const out: AlertItem[] = [];
   if (!sm) return out;
@@ -94,14 +98,21 @@ export function AttentionList({ items }: { items: AlertItem[] }) {
   if (first) seen.current = new Set();
   const fresh = new Set(items.filter((a) => !first && !seen.current!.has(a.id)).map((a) => a.id));
   items.forEach((a) => seen.current!.add(a.id));
-  if (items.length === 0) return <div className="dash-calm">Всё спокойно — ничего не горит.</div>;
+  if (items.length === 0) return <div className={calm}>Всё спокойно — ничего не горит.</div>;
   return (
-    <ul className="dash-alerts">
+    <ul className="flex list-none flex-col gap-2">
       {items.map((a) => (
-        <li key={a.id} className={`dash-alert dash-alert-${a.tone} ${fresh.has(a.id) ? 'is-fresh' : ''}`}>
-          <div className="dash-alert-text">
-            <b>{a.title}</b>
-            {a.sub && <span>{a.sub}</span>}
+        <li
+          key={a.id}
+          className={cn(
+            'grid grid-cols-[4px_minmax(0,1fr)_auto] items-center gap-2.5 overflow-hidden rounded-md bg-surface-2 py-2.5 pr-2.5 before:self-stretch before:rounded-r-[4px] before:content-[\'\']',
+            TONE[a.tone],
+            fresh.has(a.id) && 'animate-slide-in motion-reduce:animate-none',
+          )}
+        >
+          <div className="flex min-w-0 flex-col">
+            <b className="text-[14px] leading-[1.25]">{a.title}</b>
+            {a.sub && <span className="text-[12.5px] text-muted-foreground">{a.sub}</span>}
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={a.run}>
             {a.action}

@@ -60,3 +60,22 @@
   /* Заголовки разделов (Unbounded): класс font-heading */
   --font-heading: var(--font-display);
 }
+
+/* Анимации пульта: блоки поднимаются по очереди, новые пункты «Требует внимания» въезжают справа */
+@theme {
+  --animate-rise: dash-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-slide-in: dash-slide 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes dash-rise {
+    from {
+      transform: translateY(8px);
+      opacity: 0.55;
+    }
+  }
+  @keyframes dash-slide {
+    from {
+      transform: translateX(18px);
+      opacity: 0.2;
+    }
+  }
+}
