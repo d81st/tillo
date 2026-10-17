@@ -1466,22 +1466,10 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
 .team-note { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--debt-soft); }
 
 /* ==================== Мини-календарь броней ==================== */
-.mcal { display: flex; flex-direction: column; gap: 6px; }
-.mcal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.mcal-head b { font-size: 15px; }
-.mcal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
-.mcal-wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--faint); padding: 4px 0; }
-.mcal-wd.is-weekend { color: var(--muted); }
-.mcal-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 42px; border-radius: var(--radius-sm); font-size: 14px; font-variant-numeric: tabular-nums; color: var(--text); transition: background 0.15s; }
-.mcal-day:hover { background: var(--surface-2); }
-.mcal-day.is-past { color: var(--faint); }
-.mcal-day.is-today { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.mcal-day.is-selected { background: var(--accent); color: #fff; font-weight: 700; }
-.mcal-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mcal-dots { display: flex; gap: 3px; height: 5px; }
 .mcal-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
 .mcal-dots i.is-booked { background: var(--accent); }
-.mcal-day.is-selected .mcal-dots i { background: rgba(255, 255, 255, 0.85); }
+.mcal .cal-day.is-selected .mcal-dots i { background: rgba(255, 255, 255, 0.85); }
 .mcal-toggle { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--tap); padding: 8px 14px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); text-align: left; font-weight: 600; }
 .mcal-toggle .muted { font-weight: 500; font-size: 13px; }
 .mcal-toggle[aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
@@ -1731,6 +1719,53 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
 /* Значки в уведомлениях Sonner */
 .gc-toast-ic.is-error { color: var(--out); }
 [data-sonner-toast][data-type='success'] [data-icon] { color: var(--in); }
+
+/* ==================== Календарь, выбор даты, поиск (shadcn) ==================== */
+.pop-content { z-index: 110; padding: 10px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow); transform-origin: var(--radix-popover-content-transform-origin); animation: dd-in 0.14s var(--ease, ease); }
+.pop-content:focus { outline: none; }
+.dp-trigger { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--tap); padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); color: var(--text); text-align: left; transition: border-color 0.15s, box-shadow 0.15s; }
+.dp-trigger { container-type: inline-size; }
+.dp-trigger .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dp-wd { color: var(--muted); }
+@container (max-width: 175px) { .dp-wd { display: none; } }
+.dp-trigger.is-empty { color: var(--faint); }
+.dp-trigger svg { color: var(--muted); flex: none; }
+.dp-trigger[data-state='open'], .dp-trigger:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+.dp-trigger[aria-invalid='true'], .field-error .dp-trigger { border-color: var(--out); }
+
+.cal { position: relative; user-select: none; -webkit-user-select: none; }
+.cal-months { position: relative; }
+.cal-nav { position: absolute; inset: 0 0 auto 0; height: 40px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; z-index: 1; }
+.cal-nav-btn { pointer-events: auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--muted); }
+.cal-nav-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.cal-nav-btn:disabled { opacity: 0.35; }
+.cal-nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal-caption { height: 40px; display: flex; align-items: center; justify-content: center; }
+.cal-caption-label { font-size: 15px; font-weight: 700; text-transform: capitalize; }
+.cal-grid { width: 100%; border-collapse: collapse; margin-top: 4px; }
+.cal-weekday { padding: 4px 0; font-size: 11px; font-weight: 700; color: var(--faint); text-transform: capitalize; }
+.cal-day { padding: 1px; text-align: center; }
+.cal-day-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 38px; height: 38px; border-radius: 10px; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--text); transition: background 0.15s; }
+.cal-day-btn:hover { background: var(--surface-2); }
+.cal-day-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal-day.is-today .cal-day-btn { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.cal-day.is-selected .cal-day-btn { background: var(--accent); color: #fff; font-weight: 700; }
+.cal-day.is-outside .cal-day-btn { color: var(--faint); }
+.cal-day.is-disabled .cal-day-btn { color: var(--faint); opacity: 0.45; cursor: not-allowed; }
+.cal-day.is-disabled .cal-day-btn:hover { background: transparent; }
+.cal-day.is-hidden { visibility: hidden; }
+/* Мини-календарь броней: клетки во всю ширину, точки под числом, прошедшие дни приглушены */
+.mcal .cal-grid { table-layout: fixed; }
+.mcal .cal-day-btn { width: 100%; height: 42px; }
+.mcal .cal-day.is-past:not(.is-selected) .cal-day-btn { color: var(--faint); }
+
+/* Быстрый поиск: командная палитра (cmdk) */
+.gs:focus { outline: none; }
+.gs .cmd { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.gs .cmd-list { flex: 1; min-height: 0; }
+.gs [cmdk-group-heading] { padding: 10px 10px 4px; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.gs-hit { cursor: pointer; }
+.gs-hit[data-selected='true'] { background: var(--accent-soft); color: var(--accent); }
 
 /* ==================== Компьютер: боковое меню вместо нижних вкладок ==================== */
 @media (min-width: 1024px) {

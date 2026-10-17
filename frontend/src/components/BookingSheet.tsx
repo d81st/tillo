@@ -5,6 +5,7 @@ import { Chips, DurationStepper, Field, Sheet, SheetActions, useAction, useFormE
 import { required, time as timeRule } from '../shared/validate';
 import type { Booking, BookingDay } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
+import DatePicker from './DatePicker';
 
 const DURATIONS = [60, 120, 180, 240];
 /** Значение чипа «Без лимита» */
@@ -106,7 +107,7 @@ export default function BookingSheet({
       </Field>
       <div className="form-row">
         <Field label="Дата *" error={form.of('date')}>
-          <input type="date" value={date} min={todayISO()} max={lastDay} onChange={(e) => setDate(e.target.value)} />
+          <DatePicker value={date} min={todayISO()} max={lastDay} onChange={setDate} ariaLabel="Дата брони" invalid={!!form.of('date')} />
         </Field>
         <Field label="Начало *" error={form.of('startsAt', 'time')}>
           <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />

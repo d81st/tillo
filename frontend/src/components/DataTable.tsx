@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { Icon } from '../shared/icons';
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 export interface Column<T> {
   key: string;
@@ -39,26 +40,25 @@ export default function DataTable<T>({
     else onOpen?.(row);
   };
   return (
-    <div className="dt-wrap">
-      <table className="dt">
-        {caption && <caption className="sr-only">{caption}</caption>}
-        <thead>
-          <tr>
+    <Table>
+      {caption && <TableCaption>{caption}</TableCaption>}
+      <TableHeader>
+        <TableRow>
             {columns.map((c) => (
-              <th key={c.key} style={{ width: c.width, textAlign: c.align ?? 'left' }} className={c.className}>
+              <TableHead key={c.key} style={{ width: c.width, textAlign: c.align ?? 'left' }} className={c.className}>
                 {c.title}
-              </th>
+              </TableHead>
             ))}
-            {expand && <th className="dt-chev-col" aria-label="Подробнее" />}
-          </tr>
-        </thead>
-        <tbody>
+            {expand && <TableHead className="dt-chev-col" aria-label="Подробнее" />}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
           {rows.map((row) => {
             const k = rowKey(row);
             const isOpen = open === k;
             return (
               <Fragment key={k}>
-                <tr
+                <TableRow
                   className={`${clickable ? 'dt-click' : ''} ${isOpen ? 'is-open' : ''} ${rowClass?.(row) ?? ''}`}
                   tabIndex={clickable ? 0 : undefined}
                   aria-expanded={expand ? isOpen : undefined}
@@ -76,28 +76,27 @@ export default function DataTable<T>({
                   }}
                 >
                   {columns.map((c) => (
-                    <td key={c.key} style={{ textAlign: c.align ?? 'left' }} className={c.className}>
+                    <TableCell key={c.key} style={{ textAlign: c.align ?? 'left' }} className={c.className}>
                       {c.render(row)}
-                    </td>
+                    </TableCell>
                   ))}
                   {expand && (
-                    <td className="dt-chev-col">
+                    <TableCell className="dt-chev-col">
                       <Icon name="chevronDown" size={16} />
-                    </td>
+                    </TableCell>
                   )}
-                </tr>
+                </TableRow>
                 {expand && isOpen && (
-                  <tr className="dt-exp">
-                    <td colSpan={columns.length + 1}>
+                  <TableRow className="dt-exp">
+                    <TableCell colSpan={columns.length + 1}>
                       <div className="dt-exp-body">{expand(row)}</div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 )}
               </Fragment>
             );
           })}
-        </tbody>
-      </table>
-    </div>
+      </TableBody>
+    </Table>
   );
 }

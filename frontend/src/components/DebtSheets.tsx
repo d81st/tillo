@@ -11,6 +11,7 @@ import { TrustBadge } from './Credit';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import { ReviewBadge } from './Approvals';
 import { money, phone } from '../shared/validate';
+import DatePicker from './DatePicker';
 
 /** Окна по долгам клиента: записать долг, принять оплату, журнал (история), исправление записи */
 
@@ -81,7 +82,9 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
       </Field>
       <Field label="Вернуть до" error={form.of('dueDate')} hint={due ? undefined : `По умолчанию — через ${term} дн. (${formatDate(addDays(todayISO(), term))})`}>
         <Chips options={[{ value: '', label: `Срок клуба · ${term} дн.` }, { value: addDays(todayISO(), 1), label: 'Завтра' }, { value: addDays(todayISO(), 7), label: '+7 дней' }, { value: addDays(todayISO(), 30), label: '+30 дней' }]} value={due} onChange={setDue} />
-        <input type="date" value={due} min={todayISO()} onChange={(e) => setDue(e.target.value)} style={{ marginTop: 8 }} />
+        <div style={{ marginTop: 8 }}>
+          <DatePicker value={due} min={todayISO()} onChange={setDue} placeholder="Своя дата" ariaLabel="Вернуть до" invalid={!!form.of('dueDate')} />
+        </div>
       </Field>
       {form.of('debt') && <div className="field-msg">{form.of('debt')}</div>}
       {(form.of('overrideReason') || override) && (

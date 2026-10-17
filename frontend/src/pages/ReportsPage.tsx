@@ -20,6 +20,7 @@ import { Badge, Button, Chips, EmptyState, ErrorState, Field, Money, SkeletonGri
 import type { DetailRow, ExpenseCategory, Report } from '../shared/types';
 import RevenueChart, { HourHeat } from '../components/RevenueChart';
 import { period } from '../shared/validate';
+import DatePicker from '../components/DatePicker';
 
 type Preset = 'shift' | 'today' | 'yesterday' | '7d' | 'month' | 'prev_month' | 'custom';
 
@@ -295,11 +296,11 @@ export default function ReportsPage() {
       {effective === 'custom' && (
         <div className="period-panel">
           <Field label="С">
-            {/* «С» позже «По» не бывает: вторая дата подстраивается (телефонный календарь не всегда соблюдает min/max) */}
-            <input type="date" value={custom.from} max={custom.to} onChange={(e) => e.target.value && setCustom({ from: e.target.value, to: e.target.value > custom.to ? e.target.value : custom.to })} />
+            {/* «С» позже «По» не бывает: вторая дата подстраивается */}
+            <DatePicker value={custom.from} max={custom.to} ariaLabel="Период с" onChange={(v) => setCustom({ from: v, to: v > custom.to ? v : custom.to })} />
           </Field>
           <Field label="По" error={period(custom.from, custom.to) || undefined}>
-            <input type="date" value={custom.to} min={custom.from} onChange={(e) => e.target.value && setCustom({ from: e.target.value < custom.from ? e.target.value : custom.from, to: e.target.value })} />
+            <DatePicker value={custom.to} min={custom.from} ariaLabel="Период по" onChange={(v) => setCustom({ from: v < custom.from ? v : custom.from, to: v })} />
           </Field>
         </div>
       )}
