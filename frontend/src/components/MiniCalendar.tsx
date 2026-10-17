@@ -1,21 +1,21 @@
+import { useMemo } from 'react';
+import type { DayButtonProps } from 'react-day-picker';
+import { Calendar } from '@/components/ui/calendar';
 import { usePolling } from '../shared/hooks';
 import { api } from '../shared/api';
-import { Icon } from '../shared/icons';
 import { todayISO } from '../shared/format';
+import { fromISO, toISO } from './DatePicker';
 
 interface MonthResp {
   month: string;
   days: Array<{ date: string; booked: number; done: number }>;
 }
 
-const WEEK = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
-
-const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
 /**
- * Мини-календарь месяца: точки — дни с бронями (синие — ждём, серые — прошли).
- * Месяц листается стрелками; нажатие на день открывает его брони.
+ * Мини-календарь месяца на календаре shadcn: точки под днём — брони (синие — ждём, серые — прошли).
+ * Месяц листается стрелками или PageUp/PageDown; стрелки клавиатуры ходят по дням; Enter открывает день.
  */
 export default function MiniCalendar({
   value,
@@ -31,62 +31,52 @@ export default function MiniCalendar({
   /** Меняется после правки броней — перечитать точки */
   rev?: number;
 }) {
-  const [y, m] = month.split('-').map(Number);
   const data = usePolling(() => api<MonthResp>(`/api/bookings/month?month=${month}`), 60000, [month, rev]);
-  const counts = new Map((data.data?.month === month ? data.data.days : []).map((d) => [d.date, d]));
-  const first = new Date(y, m - 1, 1);
-  const lead = (first.getDay() + 6) % 7; // понедельник — первый день недели
-  const daysIn = new Date(y, m, 0).getDate();
-  const today = todayISO();
-  const shift = (k: number) => {
-    const d = new Date(y, m - 1 + k, 1);
-    onMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-  };
-  const cells: Array<string | null> = [...Array.from({ length: lead }, () => null), ...Array.from({ length: daysIn }, (_, i) => iso(y, m - 1, i + 1))];
+  const counts = useMemo(() => new Map((data.data?.month === month ? data.data.days : []).map((d) => [d.date, d])), [data.data, month]);
 
+  // Кнопка дня с точками броней; пересоздаётся, только когда пришли новые цифры
+  const DayButton = useMemo(
+    () =>
+      function DayWithDots({ day, modifiers, className, children, ...props }: DayButtonProps) {
+        void modifiers;
+        const c = counts.get(toISO(day.date));
+        const booked = c?.booked ?? 0;
+        const n = Math.min(3, booked + (c?.done ?? 0));
+        return (
+          <button type="button" className={className} {...props}>
+            <span>{children}</span>
+            <span className="mcal-dots" aria-hidden>
+              {Array.from({ length: n }, (_, k) => (
+                <i key={k} className={k < booked ? 'is-booked' : ''} />
+              ))}
+            </span>
+          </button>
+        );
+      },
+    [counts],
+  );
+
+  const today = fromISO(todayISO());
   return (
-    <div className="mcal">
-      <div className="mcal-head">
-        <button type="button" className="icon-btn" aria-label="Предыдущий месяц" onClick={() => shift(-1)}>
-          <Icon name="chevronLeft" size={20} />
-        </button>
-        <b>
-          {MONTHS[m - 1]} {y}
-        </b>
-        <button type="button" className="icon-btn" aria-label="Следующий месяц" onClick={() => shift(1)}>
-          <Icon name="chevronRight" size={20} />
-        </button>
-      </div>
-      <div className="mcal-grid" role="grid" aria-label={`${MONTHS[m - 1]} ${y}`}>
-        {WEEK.map((w, i) => (
-          <span key={w} className={`mcal-wd ${i >= 5 ? 'is-weekend' : ''}`}>
-            {w}
-          </span>
-        ))}
-        {cells.map((d, i) => {
-          if (!d) return <span key={`e${i}`} />;
-          const c = counts.get(d);
+    <Calendar
+      className="mcal"
+      mode="single"
+      required
+      selected={fromISO(value)}
+      onSelect={(d) => d && onChange(toISO(d))}
+      month={fromISO(`${month}-01`)}
+      onMonthChange={(d) => onMonth(monthKey(d))}
+      showOutsideDays={false}
+      modifiers={{ past: { before: today } }}
+      modifiersClassNames={{ past: 'is-past' }}
+      labels={{
+        labelDayButton: (date) => {
+          const c = counts.get(toISO(date));
           const n = (c?.booked ?? 0) + (c?.done ?? 0);
-          const dots = Math.min(3, n);
-          return (
-            <button
-              key={d}
-              type="button"
-              className={`mcal-day ${d === value ? 'is-selected' : ''} ${d === today ? 'is-today' : ''} ${d < today ? 'is-past' : ''}`}
-              aria-pressed={d === value}
-              aria-label={`${Number(d.slice(8))} ${MONTHS[m - 1].toLowerCase()}${n ? `, броней: ${n}` : ''}`}
-              onClick={() => onChange(d)}
-            >
-              <span>{Number(d.slice(8))}</span>
-              <span className="mcal-dots" aria-hidden>
-                {Array.from({ length: dots }, (_, k) => (
-                  <i key={k} className={k < (c?.booked ?? 0) ? 'is-booked' : ''} />
-                ))}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
+          return `${date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long' })}${n ? `, броней: ${n}` : ''}`;
+        },
+      }}
+      components={{ DayButton }}
+    />
   );
 }

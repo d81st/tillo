@@ -10,6 +10,7 @@ import type { Expense, ExpenseCategory } from '../shared/types';
 import ExpenseSheet from '../components/ExpenseSheet';
 import DataTable from '../components/DataTable';
 import { period } from '../shared/validate';
+import DatePicker from '../components/DatePicker';
 
 interface Resp {
   rows: Expense[];
@@ -67,8 +68,8 @@ export default function ExpensesPage() {
       <Chips scroll options={[{ value: 'today', label: 'Сегодня' }, { value: '7d', label: '7 дней' }, { value: 'month', label: 'Этот месяц' }, { value: 'custom', label: 'Период' }]} value={preset} onChange={pick} />
       {preset === 'custom' && (
         <div className="period-panel">
-          <Field label="С"><input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange({ from: e.target.value, to: e.target.value > range.to ? e.target.value : range.to })} /></Field>
-          <Field label="По" error={period(range.from, range.to) || undefined}><input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange({ from: e.target.value < range.from ? e.target.value : range.from, to: e.target.value })} /></Field>
+          <Field label="С"><DatePicker value={range.from} max={range.to} ariaLabel="Период с" onChange={(v) => setRange({ from: v, to: v > range.to ? v : range.to })} /></Field>
+          <Field label="По" error={period(range.from, range.to) || undefined}><DatePicker value={range.to} min={range.from} ariaLabel="Период по" onChange={(v) => setRange({ from: v < range.from ? v : range.from, to: v })} /></Field>
         </div>
       )}
 

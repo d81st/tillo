@@ -10,6 +10,7 @@ import { Badge, Button, EmptyState, ErrorState, Field, Segmented, Sheet, Skeleto
 import type { SessionRow, Station } from '../shared/types';
 import { period } from '../shared/validate';
 import DataTable from '../components/DataTable';
+import DatePicker from '../components/DatePicker';
 
 const PAGE = 30;
 
@@ -121,10 +122,10 @@ export default function HistoryPage() {
         {full && (
           <div className="form-row">
             <Field label="С">
-              <input type="date" value={from} max={to} onChange={(e) => { const v = e.target.value; if (!v) return; setFrom(v); if (v > to) setTo(v); }} />
+              <DatePicker value={from} max={to} ariaLabel="Период с" onChange={(v) => { setFrom(v); if (v > to) setTo(v); }} />
             </Field>
             <Field label="По" error={period(from, to) || undefined}>
-              <input type="date" value={to} min={from} onChange={(e) => { const v = e.target.value; if (!v) return; setTo(v); if (v < from) setFrom(v); }} />
+              <DatePicker value={to} min={from} ariaLabel="Период по" onChange={(v) => { setTo(v); if (v < from) setFrom(v); }} />
             </Field>
           </div>
         )}
