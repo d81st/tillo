@@ -25,7 +25,7 @@ export default function SettingsPage() {
     <div className={`stack settings-page tab-${tab}`}>
       {tabs.length > 1 && <Chips scroll value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
       {tab === 'business' && (
-        <div className="biz-grid">
+        <div className="flex flex-col gap-[14px] [&>.card]:m-0 lg:block lg:columns-[2_420px] lg:gap-x-4 lg:[&>.card]:mb-4 lg:[&>.card]:break-inside-avoid">
           <BusinessTab />
           {hasModule('telegram') && <TelegramBotCard />}
         </div>

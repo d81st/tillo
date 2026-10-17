@@ -164,9 +164,9 @@ export default function RatesTab() {
   };
 
   return (
-    <div className="rates-grid">
+    <div className="flex flex-col gap-[14px] lg:grid lg:grid-cols-2 lg:items-start">
       <section className="card stack">
-      <div className="section-title" style={{ marginTop: 0 }}>
+      <div className="section-title m-0">
         <Icon name="clock" size={20} /> Тарифы по времени суток
         <span className="spacer" />
         {manage && <Button tone="secondary" size="sm" icon="plus" onClick={() => setPlanEdit('new')}>План</Button>}
@@ -195,7 +195,7 @@ export default function RatesTab() {
 
       </section>
       <section className="card stack">
-      <div className="section-title" style={{ marginTop: 0 }}>
+      <div className="section-title m-0">
         <Icon name="gift" size={20} /> Пакеты
         <span className="spacer" />
         {manage && <Button tone="secondary" size="sm" icon="plus" onClick={() => setPkgEdit('new')}>Пакет</Button>}

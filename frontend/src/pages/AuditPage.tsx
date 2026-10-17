@@ -75,6 +75,17 @@ const ACTIONS: Record<string, string> = {
 const PAGE = 50;
 
 /** Раздел записи журнала: значок и цвет метки */
+/** Цвет значка раздела: мягкий фон и насыщенный значок */
+const TONE: Record<string, string> = {
+  accent: 'bg-[var(--accent-soft)] text-primary',
+  card: 'bg-[var(--card-soft)] text-money-card',
+  in: 'bg-[var(--in-soft)] text-money-in',
+  out: 'bg-[var(--out-soft)] text-money-out',
+  debt: 'bg-[var(--debt-soft)] text-money-debt',
+  pause: 'bg-[color-mix(in_srgb,var(--pause)_16%,transparent)] text-pause',
+  muted: 'bg-surface-2 text-muted-foreground',
+};
+
 const KIND: Record<string, { icon: IconName; label: string; tone: string }> = {
   session: { icon: 'timer', label: 'Сессия', tone: 'accent' },
   sale: { icon: 'cup', label: 'Продажа', tone: 'card' },
@@ -103,17 +114,17 @@ function dayLabel(day: string): string {
 function Changes({ r }: { r: AuditRow }) {
   if (r.oldValue == null && r.newValue == null) return <div className="muted">Без подробностей.</div>;
   return (
-    <div className="au-diff">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
       {r.oldValue != null && (
         <div>
-          <b>Было</b>
-          <pre className="json">{JSON.stringify(r.oldValue, null, 2)}</pre>
+          <b className="mb-1 block text-[13px] text-muted-foreground">Было</b>
+          <pre className="json m-0 max-h-[280px] overflow-auto">{JSON.stringify(r.oldValue, null, 2)}</pre>
         </div>
       )}
       {r.newValue != null && (
         <div>
-          <b>Стало</b>
-          <pre className="json">{JSON.stringify(r.newValue, null, 2)}</pre>
+          <b className="mb-1 block text-[13px] text-muted-foreground">Стало</b>
+          <pre className="json m-0 max-h-[280px] overflow-auto">{JSON.stringify(r.newValue, null, 2)}</pre>
         </div>
       )}
     </div>
@@ -135,8 +146,9 @@ export default function AuditPage() {
   return (
     <div>
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh} />
-      <div className="au-filters">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
         <Chips scroll
+          className="lg:m-0 lg:min-w-0 lg:flex-1 lg:flex-nowrap lg:overflow-x-auto lg:py-0.5 lg:[scrollbar-width:none] lg:[mask-image:linear-gradient(90deg,#000_calc(100%-32px),transparent)] lg:[&>*]:flex-none"
           options={[
             { value: '', label: 'Всё' },
             { value: 'session', label: 'Сессии' },
@@ -152,7 +164,7 @@ export default function AuditPage() {
           value={entity}
           onChange={(v) => { setEntity(v); setLimit(PAGE); }}
         />
-        <div className="search">
+        <div className="search lg:m-0 lg:flex-[0_0_300px]">
           <Icon name="search" size={16} />
           <input type="search" value={q} placeholder="Поиск по действию или причине" onChange={(e) => setQ(e.target.value)} />
         </div>
@@ -165,8 +177,8 @@ export default function AuditPage() {
           <EmptyState icon="shield" title="Записей нет" />
         ) : desktop ? (
           days.map((day) => (
-            <section key={day} className="au-day">
-              <div className="au-day-head">{dayLabel(day)}</div>
+            <section key={day} className="mb-[14px] flex flex-col gap-2">
+              <div className="text-[12.5px] font-extrabold uppercase tracking-[0.05em] text-muted-foreground">{dayLabel(day)}</div>
               <DataTable
                 rows={rows.filter((r) => isoDate(new Date(r.createdAt)) === day)}
                 rowKey={(r) => r.id}
@@ -180,8 +192,8 @@ export default function AuditPage() {
                     render: (r) => {
                       const k = kindOf(r.entity);
                       return (
-                        <span className="au-act">
-                          <span className={`au-ic tone-${k.tone}`} aria-hidden>
+                        <span className="inline-flex min-w-0 items-center gap-2.5 [&_b]:font-bold">
+                          <span className={`grid size-7 flex-none place-items-center rounded-[8px] ${TONE[k.tone] ?? TONE.muted}`} aria-hidden>
                             <Icon name={k.icon} size={16} />
                           </span>
                           <b>{ACTIONS[r.action] ?? r.action}</b>
@@ -201,7 +213,7 @@ export default function AuditPage() {
                       </span>
                     ),
                   },
-                  { key: 'n', title: 'Причина', width: '26%', render: (r) => (r.note ? <span className="au-note">«{r.note}»</span> : <span className="faint">—</span>) },
+                  { key: 'n', title: 'Причина', width: '26%', render: (r) => (r.note ? <span className="line-clamp-2 text-[13px] text-muted-foreground">«{r.note}»</span> : <span className="faint">—</span>) },
                 ]}
               />
             </section>

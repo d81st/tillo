@@ -115,16 +115,16 @@ export default function StationsTab() {
   );
   return (
     <div className="stack">
-      <div className="set-head">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="set-title">Точки клуба</div>
-          <div className="muted set-sub">
+          <div className="font-heading text-[15px] font-bold">Точки клуба</div>
+          <div className="muted text-[13px]">
             {all.length} {plural(all.length, 'точка', 'точки', 'точек')}
             {groups.filter((g) => g.zone).length > 0 && ` · ${groups.filter((g) => g.zone).length} ${plural(groups.filter((g) => g.zone).length, 'зона', 'зоны', 'зон')}`}
           </div>
         </div>
         {manage && (
-          <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
+          <Button tone="primary" icon="plus" className="flex-none max-[599px]:w-full" onClick={() => setEdit('new')}>
             Добавить точку
           </Button>
         )}
@@ -135,28 +135,28 @@ export default function StationsTab() {
         <EmptyState icon="grid" title="Точек нет" text="Добавьте столы и приставки — потом их можно расставить на плане зала." />
       ) : (
         groups.map((g) => (
-          <section key={g.zone} className="stg-group">
+          <section key={g.zone} className="flex flex-col gap-2.5">
             {groups.length > 1 && (
-              <div className="stg-zone">
+              <div className="flex items-baseline gap-2 text-[12.5px] font-extrabold uppercase tracking-[0.05em] text-muted-foreground">
                 {g.zone || 'Без зоны'} <span className="faint">{g.items.length}</span>
               </div>
             )}
-            <div className="stg">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
               {g.items.map((s) => (
-                <div className={`card stg-card ${s.isActive ? '' : 'is-off'}`} key={s.id}>
-                  <div className="stg-top">
-                    <span className="st-icon"><Icon name={stationIcon(s.icon)} size={24} /></span>
-                    <div className="stg-name">
-                      <b title={s.name}>{s.name}</b>
-                      <span className="muted">{s.zone || 'без зоны'}</span>
+                <div className={`card m-0 flex min-w-0 flex-col gap-3 p-[14px] ${s.isActive ? '' : 'opacity-60'}`} key={s.id}>
+                  <div className="flex min-w-0 items-start gap-2.5 [&_.icon-btn]:mt-[-6px] [&_.icon-btn]:mr-[-6px]">
+                    <span className="st-icon flex-none"><Icon name={stationIcon(s.icon)} size={24} /></span>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <b title={s.name} className="line-clamp-2 text-[15px] leading-[1.3]">{s.name}</b>
+                      <span className="muted text-[12.5px]">{s.zone || 'без зоны'}</span>
                     </div>
                     {manage && menu(s)}
                   </div>
-                  <div className="stg-price">
-                    <span className="num">{formatUZS(s.hourlyRate)}</span>
-                    <small>в час</small>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="num font-mono text-[20px] font-bold">{formatUZS(s.hourlyRate)}</span>
+                    <small className="text-[13px] text-muted-foreground">в час</small>
                   </div>
-                  <div className="stg-foot">
+                  <div className="flex min-h-6 flex-wrap items-center justify-between gap-1.5 text-[12.5px]">
                     {s.groupEnabled && s.groupRate ? <Badge tone="info">3+ чел.: {formatUZS(s.groupRate)}</Badge> : <span className="faint">один тариф</span>}
                     {s.activeSession ? <Badge tone="success">занята</Badge> : !s.isActive ? <Badge tone="danger">выключена</Badge> : <Badge>свободна</Badge>}
                   </div>

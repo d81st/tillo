@@ -21,7 +21,7 @@ export default function AccountTab() {
     ['newPassword', passwordRule(next, 'Новый пароль — минимум 8 символов') || (next === cur && 'Новый пароль должен отличаться от текущего')],
   ]);
   return (
-    <div className="acc-grid">
+    <div className="flex flex-col gap-[14px] lg:grid lg:max-w-[1180px] lg:grid-cols-2 lg:items-start">
       <div className="stack">
       <div className="card">
         <div className="user-card">
@@ -31,7 +31,7 @@ export default function AccountTab() {
             <div className="muted">{user?.username} · {user ? ROLE_LABELS[user.role] : ''}</div>
           </div>
         </div>
-        <dl className="kv acc-kv">
+        <dl className="kv mt-[14px]">
           <dt>Клуб</dt>
           <dd>{user?.clubName ?? '—'}</dd>
           <dt>Логин</dt>
@@ -45,7 +45,7 @@ export default function AccountTab() {
         <Button
           tone="secondary"
           icon="logout"
-          className="acc-logout"
+          className="mt-[14px] w-full text-money-out"
           onClick={async () => {
             const c = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });
             if (c.ok) {

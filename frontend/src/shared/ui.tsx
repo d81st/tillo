@@ -659,10 +659,12 @@ export function Chips<T extends string | number>({
   value,
   onChange,
   scroll,
+  className,
 }: {
   options: Array<{ value: T; label: ReactNode; tone?: 'danger' | 'warning' }>;
   value: T | null;
   onChange: (v: T) => void;
+  className?: string;
   /** Фильтры вверху страницы: на телефоне — одной строкой с прокруткой, а не «лесенкой» в три ряда */
   scroll?: boolean;
 }) {
@@ -677,7 +679,7 @@ export function Chips<T extends string | number>({
     if (left < box.scrollLeft || left + active.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - 12, behavior: 'smooth' });
   }, [scroll, value]);
   return (
-    <div ref={ref} className={`chips ${scroll ? 'chips-scroll' : ''}`}>
+    <div ref={ref} className={`chips ${scroll ? 'chips-scroll' : ''} ${className ?? ''}`}>
       {options.map((o) => (
         <button
           key={String(o.value)}

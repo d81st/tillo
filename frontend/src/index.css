@@ -57,4 +57,6 @@
 
   --font-sans: var(--font-body);
   --font-mono: var(--font-num);
+  /* Заголовки разделов (Unbounded): класс font-heading */
+  --font-heading: var(--font-display);
 }
