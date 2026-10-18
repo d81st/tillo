@@ -3,11 +3,12 @@ import { api } from '../shared/api';
 import { useDebounced } from '../shared/hooks';
 import { formatPhone, formatUZS, maskPhone } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Field, IconButton, SearchBox, avatar, cardItem, cardList, itemMain, itemSub, itemTitle, radioCard } from '../shared/ui';
+import { Field, IconButton, SearchBox, cardItem, cardList, itemMain, itemSub, itemTitle, radioCard } from '../shared/ui';
 import type { Customer, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 import { badgeVariants } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
 export interface CustomerValue {
   customerId?: number;
@@ -124,7 +125,7 @@ export default function CustomerPicker({
                 onChange({ customerId: c.id, customerName: c.name, phone: c.phone, discountPct: c.defaultDiscountPct, debt: c.debt, trustStatus: c.trustStatus });
               }}
             >
-              <div className={avatar}>{c.name.slice(0, 1).toUpperCase()}</div>
+              <Avatar><AvatarFallback>{c.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
               <div className={itemMain}>
                 <div className={itemTitle}>{c.name}</div>
                 <div className={itemSub}>{c.phone ? formatPhone(c.phone) : 'без телефона'}</div>

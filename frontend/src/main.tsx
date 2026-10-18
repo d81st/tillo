@@ -16,6 +16,7 @@ import '@fontsource/jetbrains-mono/cyrillic-700.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './index.css';
 import { applyTheme, getTheme } from './shared/theme';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 // Тема — до первой отрисовки, чтобы экран не мигал
 applyTheme(getTheme());
@@ -30,13 +31,15 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
-      <ToastProvider>
-        <ConfirmProvider>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </ConfirmProvider>
-      </ToastProvider>
+      <TooltipProvider>
+        <ToastProvider>
+          <ConfirmProvider>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </ConfirmProvider>
+        </ToastProvider>
+      </TooltipProvider>
     </BrowserRouter>
   </React.StrictMode>,
 );

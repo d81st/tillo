@@ -5,13 +5,14 @@ import { usePolling } from '../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, avatar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Alert } from '@/components/ui/alert';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
 interface Resp {
   users: StaffUser[];
@@ -224,7 +225,7 @@ export default function StaffPage() {
             const editable = u.role !== 'owner' || me?.role === 'owner';
             return (
               <div key={u.id} {...cardItem()} style={{ opacity: u.isActive ? 1 : 0.6 }}>
-                <div className={avatar}>{initials(u.fullName || u.username)}</div>
+                <Avatar><AvatarFallback>{initials(u.fullName || u.username)}</AvatarFallback></Avatar>
                 <button type="button" className={itemMain} style={{ textAlign: 'left' }} onClick={() => editable && setEdit(u)}>
                   <div className={itemTitle}>{u.fullName || u.username}</div>
                   <div className={itemSub}>

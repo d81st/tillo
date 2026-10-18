@@ -7,10 +7,12 @@ import { Icon, type IconName } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
 import { formatNumber, formatTime, ROLE_LABELS, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
-import { Sheet, avatarLg, useConfirm, useToast } from '../shared/ui';
-import { app, appHeader, appMain, avatarSm, hdrBtn, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
+import { Sheet, useConfirm, useToast } from '../shared/ui';
+import { app, appHeader, appMain, hdrBtn, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
 import type { ModuleKey, Permission } from '../shared/types';
 import { cn } from '@/lib/utils';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface NavItem {
   to: string;
@@ -314,7 +316,7 @@ export default function AppShell() {
           onClick={() => setUserMenu(true)}
           title="Аккаунт"
         >
-          <span className={avatarSm}>{initials(user?.fullName || user?.username || '?')}</span>
+          <Avatar tone="solid" size="sm"><AvatarFallback>{initials(user?.fullName || user?.username || '?')}</AvatarFallback></Avatar>
           <span className="flex min-w-0 flex-col lg:in-[.side-collapsed]:hidden">
             <span className="truncate font-semibold">{user?.fullName || user?.username}</span>
             <span className="text-[12px] text-muted-foreground">{user ? ROLE_LABELS[user.role] : ''}</span>
@@ -326,9 +328,14 @@ export default function AppShell() {
       <header className={appHeader}>
         <div className={hdrRow}>
           {/* Значок меню прижат к той же линии, что и содержимое страницы (кнопка шире значка) */}
-          <button type="button" className={cn(hdrBtn, '-ml-2.5')} onClick={toggleMenu} aria-label={collapsed ? 'Показать меню' : 'Меню'} title="Меню">
-            <Icon name="menu" size={24} />
-          </button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button type="button" className={cn(hdrBtn, '-ml-2.5')} onClick={toggleMenu} aria-label={collapsed ? 'Показать меню' : 'Меню'}>
+                <Icon name="menu" size={24} />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{collapsed ? 'Показать меню' : 'Меню'}</TooltipContent>
+          </Tooltip>
           <div className={hdrTitle}>
             <div className={hdrSection}>{title}</div>
             <div className={hdrSub}>
@@ -357,9 +364,11 @@ export default function AppShell() {
             </span>
           </button>
           <div className="font-mono text-[14px] tracking-[-0.01em] text-muted-foreground tabular-nums max-[381px]:hidden lg:order-4 lg:hidden">{clock}</div>
-          <button type="button" className={cn(avatarSm, 'lg:hidden')} onClick={() => setUserMenu(true)} aria-label="Пользователь">
-            {initials(user?.fullName || user?.username || '?')}
-          </button>
+          <Avatar asChild tone="solid" size="sm" className="lg:hidden">
+            <button type="button" onClick={() => setUserMenu(true)} aria-label="Пользователь">
+              {initials(user?.fullName || user?.username || '?')}
+            </button>
+          </Avatar>
         </div>
         <div className="mx-auto flex max-w-[1100px] gap-2 overflow-x-auto px-4 pt-1 pb-2.5 [scrollbar-width:none] lg:order-3 lg:m-0 lg:max-w-none lg:flex-1 lg:px-0 lg:py-2.5 [&::-webkit-scrollbar]:hidden lg:[&>:first-child]:ml-auto">
           {summary ? (
@@ -473,7 +482,7 @@ export default function AppShell() {
       {userMenu && user && (
         <Sheet title="Аккаунт" onClose={() => setUserMenu(false)}>
           <div className={userCard}>
-            <div className={avatarLg}>{initials(user.fullName || user.username)}</div>
+            <Avatar tone="solid" size="lg"><AvatarFallback>{initials(user.fullName || user.username)}</AvatarFallback></Avatar>
             <div>
               <div className={userName}>{user.fullName || user.username}</div>
               <div className="text-muted-foreground">

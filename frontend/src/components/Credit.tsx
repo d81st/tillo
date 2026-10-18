@@ -1,9 +1,10 @@
 import { formatDate, formatUZS, TRUST_LABELS, TRUST_TONES } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Badge, lineLabel, lineRow, lineStack, lineValue, progressBar } from '../shared/ui';
+import { Badge, lineLabel, lineRow, lineStack, lineValue } from '../shared/ui';
 import type { CreditHistory, TrustStatus } from '../shared/types';
 import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
+import { Progress } from '@/components/ui/progress';
 
 export function TrustBadge({ status }: { status: TrustStatus }) {
   return (
@@ -27,9 +28,7 @@ export function LimitBar({ balance, limit }: { balance: number; limit: number })
           {left > 0 ? `можно ещё ${formatUZS(left)}` : 'лимит исчерпан'}
         </span>
       </div>
-      <div className={cn(progressBar, 'mt-3')}>
-        <span style={{ width: `${used}%`, background: used >= 100 ? 'var(--out)' : used >= 80 ? 'var(--debt)' : undefined }} />
-      </div>
+      <Progress value={used} className="mt-3" indicatorClassName={used >= 100 ? 'bg-money-out' : used >= 80 ? 'bg-money-debt' : undefined} />
     </div>
   );
 }

@@ -16,7 +16,6 @@ export const hdrSection = 'truncate font-heading text-[17px] leading-[1.2] font-
 export const hdrSub = 'flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground';
 export const hdrClub = 'min-w-0 truncate';
 /** Кружок с инициалами (в шапке телефона и в боковом меню) */
-export const avatarSm = 'grid size-[38px] shrink-0 place-items-center rounded-full bg-primary p-0 text-[14px] leading-none font-bold text-white';
 export const appMain =
   'mx-auto max-w-[1100px] px-4 pt-3 pb-[calc(var(--tabbar-h)+var(--safe-b)+24px)] max-[381px]:px-3 print:max-w-none print:p-0 lg:max-w-[var(--content-w)] lg:px-7 lg:pt-5 lg:pb-10';
 /** Карточка пользователя: крупный аватар, имя, логин и роль */

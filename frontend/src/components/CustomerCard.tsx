@@ -4,7 +4,7 @@ import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
-import { Badge, ErrorState, IconButton, Sheet, Skeleton, avatarLg, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast } from '../shared/ui';
+import { Badge, ErrorState, IconButton, Sheet, Skeleton, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast } from '../shared/ui';
 import type { Booking, BusinessSettings, Customer, CustomerDetail, DebtHistory } from '../shared/types';
 import { CreditStats, LimitBar, TrustBadge, TrustScale, trustVars } from './Credit';
 import { HistorySheet, NewDebtSheet, PaySheet } from './DebtSheets';
@@ -12,6 +12,7 @@ import CustomerEditSheet from './CustomerEditSheet';
 import { botInvite, useTelegramInfo } from './TelegramBot';
 import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
 /** Брони клиента: сколько раз бронировал, приходил и не приходил */
 function CustomerBookings({ customerId }: { customerId: number }) {
@@ -214,7 +215,9 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
       ) : (
         <>
           <div className="flex items-center gap-3">
-            <div className={cn(avatarLg, withDebts && ['shadow-[0_0_0_3px_var(--surface),0_0_0_5px_var(--trust)]', trustVars[d.trustStatus]])}>{initials(d.name)}</div>
+            <Avatar tone="solid" size="lg" className={cn(withDebts && ['shadow-[0_0_0_3px_var(--surface),0_0_0_5px_var(--trust)]', trustVars[d.trustStatus]])}>
+              <AvatarFallback>{initials(d.name)}</AvatarFallback>
+            </Avatar>
             <div className="min-w-0 flex-1">
               <div className="text-[18px] font-bold [overflow-wrap:anywhere]">{d.name}</div>
               {d.phone ? (

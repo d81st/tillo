@@ -9,9 +9,10 @@ import type { PlatformClub } from '../shared/types';
 import AccountTab from './settings/AccountTab';
 import { login, required } from '../shared/validate';
 import { cn } from '@/lib/utils';
-import { app, appHeader, appMain, avatarSm, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle } from '../components/shell';
+import { app, appHeader, appMain, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle } from '../components/shell';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
+import { Avatar } from '@/components/ui/avatar';
 
 interface Credentials {
   title: string;
@@ -111,9 +112,11 @@ export default function PlatformPage() {
             <div className={hdrSub}><span className={hdrClub}>Администрирование · {user?.username}</span></div>
           </div>
           {/* Аккаунт (и выход) — всегда в шапке: бокового меню у платформы нет */}
-          <button type="button" className={avatarSm} onClick={() => setAccount(true)} aria-label="Аккаунт">
-            <Icon name="user" size={20} />
-          </button>
+          <Avatar asChild tone="solid" size="sm">
+            <button type="button" onClick={() => setAccount(true)} aria-label="Аккаунт">
+              <Icon name="user" size={20} />
+            </button>
+          </Avatar>
         </div>
       </header>
       <main className={appMain}>

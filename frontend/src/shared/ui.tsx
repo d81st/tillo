@@ -16,6 +16,9 @@ import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Skeleton as SkeletonBar } from '@/components/ui/skeleton';
 import { Card } from '@/components/ui/card';
+import { Alert } from '@/components/ui/alert';
+import { Empty, EmptyContent, EmptyDescription, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Field as FieldRoot, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
@@ -169,9 +172,14 @@ export const iconBtn =
 
 export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 16 | 20 | 24 }>(
   ({ icon, label, className, size = 20, ...rest }, ref) => (
-    <button ref={ref} type="button" data-slot="icon-button" className={cn(iconBtn, className)} aria-label={label} title={label} {...rest}>
-      <Icon name={icon} size={size} />
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button ref={ref} type="button" data-slot="icon-button" className={cn(iconBtn, className)} aria-label={label} {...rest}>
+          <Icon name={icon} size={size} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   ),
 );
 IconButton.displayName = 'IconButton';
@@ -440,20 +448,21 @@ export function SkeletonGrid({ count = 4, className = 'grid grid-cols-2 gap-2.5'
 
 export function EmptyState({ icon = 'inbox', title, text, action }: { icon?: IconName; title: string; text?: ReactNode; action?: ReactNode }) {
   return (
-    <div data-slot="empty" className="flex flex-col items-center gap-2 px-4 py-9 text-center">
-      <div className="grid size-16 place-items-center rounded-full border border-dashed border-border-strong bg-[radial-gradient(circle_at_50%_35%,var(--surface-3),var(--surface-2))] text-primary">
+    <Empty>
+      <EmptyMedia>
         <Icon name={icon} size={32} />
-      </div>
-      <div className="font-extrabold">{title}</div>
-      {text && <div className="max-w-80 text-[14px] text-muted-foreground">{text}</div>}
-      {action && <div className="mt-1.5">{action}</div>}
-    </div>
+      </EmptyMedia>
+      <EmptyTitle>{title}</EmptyTitle>
+      {text && <EmptyDescription>{text}</EmptyDescription>}
+      {action && <EmptyContent>{action}</EmptyContent>}
+    </Empty>
   );
 }
 
+/** Ошибка загрузки — красная плашка shadcn Alert с кнопкой «Повторить» */
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2.5 rounded-lg bg-[var(--out-soft)] px-3.5 py-3 text-money-out">
+    <Alert variant="danger" className="mb-3 flex-wrap items-center rounded-lg px-3.5 py-3 text-[16px] text-money-out [&_.icon]:mt-0 [&_[data-slot=button]_.icon]:text-current">
       <Icon name="alert" size={24} />
       <div className="min-w-40 flex-1 text-foreground">{message}</div>
       {onRetry && (
@@ -461,7 +470,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
           Повторить
         </Button>
       )}
-    </div>
+    </Alert>
   );
 }
 
@@ -970,19 +979,12 @@ export const itemTitle =
   'font-semibold [overflow-wrap:anywhere] group-data-[variant=debtor]/item:line-clamp-2 group-data-[variant=debtor]/item:leading-[1.25]';
 export const itemSub = 'text-[13px] text-muted-foreground [overflow-wrap:anywhere] group-data-[variant=debtor]/item:whitespace-nowrap';
 export const itemSide = 'flex flex-col items-end gap-1 text-right';
-/** Кружок с буквой имени */
-export const avatar =
-  'grid size-11 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,rgba(79,140,255,0.22),rgba(79,140,255,0.08))] font-bold text-primary group-data-[variant=debtor]/item:size-[38px] group-data-[variant=debtor]/item:text-[15px]';
-/** Крупный кружок с инициалами: аккаунт, карточка клиента */
-export const avatarLg = 'grid size-[52px] shrink-0 place-items-center rounded-full bg-primary text-[18px] font-bold text-white';
 /** Три цифры в ряд: «брал · вернул · осталось» */
 export const statGrid = 'grid grid-cols-3 gap-2';
 export const miniStat =
   'flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-surface-2 px-2.5 py-2 [&>b]:text-[14px] [&>b]:[overflow-wrap:anywhere] [&>span]:text-[12px] [&>span]:text-muted-foreground';
 /** На узком телефоне декоративный кружок уступает место имени и телефону */
 export const hideNarrow = 'max-[401px]:hidden!';
-/** Полоса прогресса: внутри <span style={{ width }} /> */
-export const progressBar = 'h-1.5 overflow-hidden rounded-full bg-surface-3 [&>span]:block [&>span]:h-full [&>span]:rounded-full [&>span]:bg-money-in';
 
 /* ============================== Карточки и плитки ============================== */
 
