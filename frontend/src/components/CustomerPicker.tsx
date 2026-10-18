@@ -3,7 +3,7 @@ import { api } from '../shared/api';
 import { useDebounced } from '../shared/hooks';
 import { formatPhone, formatUZS, maskPhone } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Field, IconButton } from '../shared/ui';
+import { Field, IconButton, SearchBox } from '../shared/ui';
 import type { Customer, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 
@@ -97,9 +97,7 @@ export default function CustomerPicker({
   return (
     <div className="stack">
       <Field label={`${label}${required ? ' *' : ''}`} error={error} hint={!required ? 'Необязательно. Начните вводить имя или телефон' : undefined}>
-        <div className="search">
-          <Icon name="search" size={16} />
-          <input
+        <SearchBox
             type="text"
             value={query}
             placeholder="Имя или телефон"
@@ -109,9 +107,7 @@ export default function CustomerPicker({
               setQuery(e.target.value);
               setOpen(true);
               if (!existingOnly) onChange({ ...value, customerId: undefined, customerName: e.target.value });
-            }}
-          />
-        </div>
+            }}/>
       </Field>
       {open && results.length > 0 && (
         <div className="list">

@@ -5,12 +5,18 @@ import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
 import { setServerNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, useAction, useConfirm, type MenuItem } from '../shared/ui';
+import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, useAction, useConfirm, type MenuItem } from '../shared/ui';
 import type { SessionDetail, Station } from '../shared/types';
+import { cn } from '@/lib/utils';
 import AddItemsSheet from './AddItemsSheet';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 
 /** Экран активной сессии: крупный таймер, плитки, чек бара, «Итого к оплате», Пауза / Завершить */
+/** Плитки сводки: подпись мелкими заглавными, значение под ней */
+const tile = 'min-h-14 min-w-0 rounded-md bg-surface-2 px-3 py-2.5 text-left';
+const tileLabel = 'text-[11px] font-bold tracking-[0.05em] text-muted-foreground uppercase';
+const tileValue = 'mt-0.5 font-semibold [overflow-wrap:anywhere] max-[601px]:text-[14px]';
+
 export default function SessionSheet({
   sessionId,
   stations,
@@ -152,13 +158,20 @@ export default function SessionSheet({
           </div>
         }
       >
-        <div className="big-timer">
-          <div className={`big-timer-value ${live.timeUp ? 'up' : live.warn ? 'warn' : ''}`}>
+        <div className="rounded-lg bg-surface-2 px-3 py-[18px] text-center">
+          <div
+            className={cn(
+              'font-mono text-[clamp(32px,10vw,50px)] font-bold tracking-[-0.03em] whitespace-nowrap tabular-nums',
+              // после размера: tailwind-merge иначе выкинет leading как перебитый text-*
+              'leading-none',
+              live.timeUp ? 'text-money-out' : live.warn && 'text-money-debt',
+            )}
+          >
             {live.timeUp ? '+' : ''}
             {formatClock(timer)}
           </div>
-          <div className="big-timer-amount">{formatUZS(live.totalAmount)}</div>
-          <div className="big-timer-cap">
+          <div className="mt-2 font-mono text-[24px] font-bold tracking-[-0.01em] text-money-debt tabular-nums max-[601px]:text-[20px]">{formatUZS(live.totalAmount)}</div>
+          <div className="mt-1 text-[13px] text-muted-foreground">
             {limited
               ? live.timeUp
                 ? `Лимит ${formatDuration(s.plannedMinutes ?? 0)} исчерпан`
@@ -166,7 +179,7 @@ export default function SessionSheet({
               : `Наиграно ${formatDuration(live.minutes)}`}
           </div>
           {(live.paused || live.timeUp) && (
-            <div className="big-timer-badges">
+            <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
               {live.paused && s.pausedAt && <Badge tone="info" icon="pause">На паузе с {formatTime(s.pausedAt)} — время не идёт</Badge>}
               {live.timeUp && <Badge tone="danger" icon="alert">Время вышло</Badge>}
             </div>
@@ -183,29 +196,29 @@ export default function SessionSheet({
           </div>
         )}
 
-        <div className="tiles">
-          <div className="tile">
-            <div className="tile-label">Начата</div>
-            <div className="tile-value">{formatTime(s.startedAt)}{s.openedBy ? ` · ${s.openedBy}` : ''}</div>
-            {s.lateMinutes > 0 && <div className="tile-late">с опозданием {s.lateMinutes} мин</div>}
+        <div className="grid grid-cols-2 gap-2">
+          <div className={tile}>
+            <div className={tileLabel}>Начата</div>
+            <div className={tileValue}>{formatTime(s.startedAt)}{s.openedBy ? ` · ${s.openedBy}` : ''}</div>
+            {s.lateMinutes > 0 && <div className="mt-0.5 text-[12px] text-money-debt">с опозданием {s.lateMinutes} мин</div>}
           </div>
-          <div className="tile">
-            <div className="tile-label">Тариф</div>
-            <div className="tile-value">
+          <div className={tile}>
+            <div className={tileLabel}>Тариф</div>
+            <div className={tileValue}>
               {formatUZS(s.hourlyRate)}/час{s.playersCount ? ` · ${s.playersCount} чел` : ''}
             </div>
           </div>
-          <button type="button" className="tile" onClick={() => setAssign(true)} disabled={isOwner || (!can('session.start') && !can('session.close'))}>
-            <div className="tile-label">Клиент</div>
-            <div className="tile-value">
+          <button type="button" className={cn(tile, 'border border-dashed border-border-strong')} onClick={() => setAssign(true)} disabled={isOwner || (!can('session.start') && !can('session.close'))}>
+            <div className={tileLabel}>Клиент</div>
+            <div className={tileValue}>
               {s.customerName ? s.customerName : <span className="muted">не указан — назначить</span>}
               {s.customerPhone ? <div className="item-sub">{formatPhone(s.customerPhone)}</div> : null}
             </div>
           </button>
           {withBar && (
-            <div className="tile">
-              <div className="tile-label">Снеки</div>
-              <div className="tile-value">{formatUZS(s.barAmount)}</div>
+            <div className={tile}>
+              <div className={tileLabel}>Снеки</div>
+              <div className={tileValue}>{formatUZS(s.barAmount)}</div>
             </div>
           )}
         </div>
@@ -281,10 +294,7 @@ export default function SessionSheet({
             </div>
           )}
         </div>
-        <div className="total-due">
-          <span className="total-due-label">Итого к оплате</span>
-          <span className="total-due-value">{formatUZS(toPay)}</span>
-        </div>
+        <TotalDue label="Итого к оплате" value={formatUZS(toPay)} />
         {s.note && (
           <div className="notice notice-info">
             <Icon name="edit" size={20} />

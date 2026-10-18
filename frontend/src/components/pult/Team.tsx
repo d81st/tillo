@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { formatDateTime, formatTime } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Button, Segmented, useAction, useConfirm } from '../../shared/ui';
+import { Button, Segmented, fieldMsg, useAction, useConfirm } from '../../shared/ui';
 import type { Announcement, Handover, Summary } from '../../shared/types';
 import type { ActivityRow } from './panels';
 import { calm } from './parts';
@@ -89,7 +89,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
                 setError(null);
               }}
             />
-            {error && <div className="field-msg">{error}</div>}
+            {error && <div className={fieldMsg}>{error}</div>}
             <Segmented block value={days} onChange={setDays} options={DAYS} />
             <div className="flex justify-end gap-2">
               <Button tone="ghost" size="sm" onClick={() => setAdding(false)} disabled={pending}>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../shared/api';
 import { addDays, formatDuration, todayISO } from '../shared/format';
-import { Chips, DurationStepper, Field, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
+import { Chips, DurationStepper, Field, Sheet, SheetActions, formRow, useAction, useFormError } from '../shared/ui';
 import { required, time as timeRule } from '../shared/validate';
 import type { Booking, BookingDay } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -105,7 +105,7 @@ export default function BookingSheet({
           ))}
         </select>
       </Field>
-      <div className="form-row">
+      <div className={formRow}>
         <Field label="Дата *" error={form.of('date')}>
           <DatePicker value={date} min={todayISO()} max={lastDay} onChange={setDate} ariaLabel="Дата брони" invalid={!!form.of('date')} />
         </Field>

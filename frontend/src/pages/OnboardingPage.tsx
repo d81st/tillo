@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field, useFormError } from '../shared/ui';
+import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
 import { required } from '../shared/validate';
 import type { ModuleKey } from '../shared/types';
 import ModulesPicker from '../components/ModulesPicker';
@@ -53,7 +53,7 @@ export default function OnboardingPage() {
           <>
             <div className="muted">Выберите, чем будете пользоваться. Включить или выключить модуль можно в любой момент в Настройки → Модули — данные не пропадут.</div>
             <ModulesPicker value={modules} onChange={setModules} />
-            {error && <div className="field-msg">{error}</div>}
+            {error && <div className={fieldMsg}>{error}</div>}
             <Button tone="primary" type="submit" size="lg" loading={busy}>
               Начать работу
             </Button>

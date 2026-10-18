@@ -3,7 +3,7 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Field, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
+import { Field, Sheet, SheetActions, fieldMsg, useAction, useFormError } from '../shared/ui';
 import type { Product, Station } from '../shared/types';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
@@ -104,7 +104,7 @@ export default function CheckoutSheet({
       </Field>
 
       {dest === 'kassa' && <PaymentPicker total={total} value={choice} onChange={setChoice} canDebt={can('debts.manage')} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />}
-      {payErr && <div className="field-msg">{payErr}</div>}
+      {payErr && <div className={fieldMsg}>{payErr}</div>}
     </Sheet>
   );
 }

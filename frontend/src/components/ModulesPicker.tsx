@@ -74,7 +74,7 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
             return (
               <div
                 key={m.key}
-                className={`flex min-w-0 items-start gap-3 rounded-[var(--radius-sm)] border px-[14px] py-3 transition-[border-color,background] duration-200 ease-[ease] [&_.switch-row]:min-h-9 [&_.switch-row]:p-0 ${
+                className={`flex min-w-0 items-start gap-3 rounded-[var(--radius-sm)] border px-[14px] py-3 transition-[border-color,background] duration-200 ease-[ease] [&_[data-slot=switch-row]]:min-h-9 [&_[data-slot=switch-row]]:p-0 ${
                   on ? 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[var(--accent-soft)]' : 'border-border bg-surface-2'
                 }`}
               >

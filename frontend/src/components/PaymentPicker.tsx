@@ -1,6 +1,6 @@
 import { useAuth } from '../shared/auth';
 import { addDays, formatUZS, todayISO } from '../shared/format';
-import { Chips, Field, MoneyInput, Segmented } from '../shared/ui';
+import { Chips, Field, MoneyInput, Segmented, fieldMsg, formRow } from '../shared/ui';
 import type { PayMethod, Settlement } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 
@@ -107,7 +107,7 @@ export default function PaymentPicker({
         <Segmented block options={modes} value={value.mode} onChange={(mode) => onChange({ ...value, mode })} />
       </Field>
       {value.mode === 'mixed' && (
-        <div className="form-row">
+        <div className={formRow}>
           <Field label="Наличные">
             <MoneyInput value={value.cash} onChange={(cash) => onChange({ ...value, cash })} />
           </Field>
@@ -155,7 +155,7 @@ export default function PaymentPicker({
               </span>
             </div>
           )}
-          {debtError && <div className="field-msg">{debtError}</div>}
+          {debtError && <div className={fieldMsg}>{debtError}</div>}
           {(overrideError || value.overrideReason) && (
             <Field label="Причина, чтобы всё равно записать долг *" error={overrideError}>
               <input type="text" value={value.overrideReason} maxLength={200} placeholder="Вернёт в пятницу, ручается брат…" onChange={(e) => onChange({ ...value, overrideReason: e.target.value })} />

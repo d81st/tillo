@@ -4,7 +4,7 @@ import { useAuth } from '../shared/auth';
 import { formatDuration, formatUZS } from '../shared/format';
 import { setServerNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, useAction, useFormError } from '../shared/ui';
 import type { BarSale } from '../shared/types';
 import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from './PaymentPicker';
 
@@ -211,10 +211,7 @@ export default function PaymentSheet({
           </div>
         )}
       </div>
-      <div className="total-due">
-        <span className="total-due-label">{refund > 0 ? 'Вернуть клиенту' : 'Итого к оплате'}</span>
-        <span className="total-due-value">{formatUZS(refund > 0 ? refund : Math.max(0, calc.toPay))}</span>
-      </div>
+      <TotalDue label={refund > 0 ? 'Вернуть клиенту' : 'Итого к оплате'} value={formatUZS(refund > 0 ? refund : Math.max(0, calc.toPay))} />
 
       {can('discount.apply') && (
         <div className="card card-tight stack">
@@ -235,7 +232,7 @@ export default function PaymentSheet({
             />
           </Field>
           {dMode === 'custom' && (
-            <div className="form-row">
+            <div className={formRow}>
               <Field label="Процент">
                 <NumberStepper value={dPercent ? String(dPercent) : ''} onChange={(v) => { setDPercent(Math.min(100, Number(v) || 0)); setDAmount(null); }} min={0} max={100} step={5} suffix="%" label="Процент скидки" />
               </Field>
@@ -259,8 +256,8 @@ export default function PaymentSheet({
           <Segmented block value={refundMethod} onChange={setRefundMethod} options={[{ value: 'cash', label: 'Наличными' }, { value: 'card', label: 'На карту' }]} />
         </Field>
       ) : null}
-      {payErr && <div className="field-msg">{payErr}</div>}
-      {form.of('payments', 'debt', 'customerName', 'phone') && <div className="field-msg">{form.of('payments', 'debt', 'customerName', 'phone')}</div>}
+      {payErr && <div className={fieldMsg}>{payErr}</div>}
+      {form.of('payments', 'debt', 'customerName', 'phone') && <div className={fieldMsg}>{form.of('payments', 'debt', 'customerName', 'phone')}</div>}
 
       {isManager && (
         <div>

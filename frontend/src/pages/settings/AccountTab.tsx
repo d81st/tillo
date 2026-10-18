@@ -5,8 +5,9 @@ import { useAuth } from '../../shared/auth';
 import { ROLE_LABELS, initials, plural } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { getTheme, setTheme, type Theme } from '../../shared/theme';
-import { Button, Field, Segmented, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Button, Field, Segmented, formStack, useAction, useConfirm, useFormError } from '../../shared/ui';
 import { password as passwordRule, required } from '../../shared/validate';
+import { cn } from '@/lib/utils';
 
 export default function AccountTab() {
   const { user, logout } = useAuth();
@@ -79,7 +80,7 @@ export default function AccountTab() {
       </div>
       </div>
       <div className="stack">
-      <div className="card form">
+      <div className={cn('card', formStack)}>
         <div className="card-title">
           <Icon name="lock" size={20} /> Смена пароля
         </div>

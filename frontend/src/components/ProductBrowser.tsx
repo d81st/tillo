@@ -1,7 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { categoryLabel, formatUZS, UNIT_LABELS } from '../shared/format';
-import { Icon } from '../shared/icons';
-import { Chips } from '../shared/ui';
+import { Chips, SearchBox } from '../shared/ui';
 import type { Product } from '../shared/types';
 
 export type Cart = Record<number, number>;
@@ -57,10 +56,7 @@ export default function ProductBrowser({
 
   return (
     <div className="stack">
-      <div className="search">
-        <Icon name="search" size={16} />
-        <input type="search" value={q} placeholder="Поиск товара" onChange={(e) => setQ(e.target.value)} />
-      </div>
+      <SearchBox type="search" value={q} placeholder="Поиск товара" onChange={(e) => setQ(e.target.value)}/>
       {(categories.length > 1 || (lowFilter && lowCount > 0)) && (
         <Chips scroll
           options={[

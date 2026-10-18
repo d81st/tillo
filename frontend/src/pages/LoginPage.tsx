@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { errorMessage, takeLogoutReason } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field, IconButton, useFormError } from '../shared/ui';
+import { Button, Field, IconButton, fieldMsg, useFormError } from '../shared/ui';
 import { required } from '../shared/validate';
 
 export default function LoginPage() {
@@ -50,7 +50,7 @@ export default function LoginPage() {
             <IconButton icon={showPwd ? 'eyeOff' : 'eye'} label={showPwd ? 'Скрыть пароль' : 'Показать пароль'} onClick={() => setShowPwd((v) => !v)} />
           </div>
         </Field>
-        {error && <div className="field-msg">{error}</div>}
+        {error && <div className={fieldMsg}>{error}</div>}
         <Button tone="primary" type="submit" size="lg" loading={busy}>
           Войти
         </Button>

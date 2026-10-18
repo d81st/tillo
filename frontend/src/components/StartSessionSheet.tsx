@@ -6,11 +6,12 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, useAction, useFormError } from '../shared/ui';
 import { intRange, money } from '../shared/validate';
 import type { Booking, BusinessSettings, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
+import { cn } from '@/lib/utils';
 
 interface Quote {
   hourlyRate: number;
@@ -372,7 +373,7 @@ export default function StartSessionSheet({
       )}
 
       {lateMax > 0 && (
-        <div className={`card card-tight stack ${lateOn ? 'late-on' : ''}`}>
+        <div className={`card card-tight stack ${lateOn ? 'border-[color-mix(in_srgb,var(--debt)_45%,transparent)]' : ''}`}>
           <Switch
             checked={lateOn}
             onChange={setLateOn}
@@ -453,7 +454,7 @@ export default function StartSessionSheet({
           {prepay === 'full' && (
             <div className="mt">
               <PaymentPicker total={quote.fixedAmount} value={payChoice} onChange={setPayChoice} canDebt={can('debts.manage')} allowMixed={false} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />
-              {prepayErr && <div className="field-msg mt">{prepayErr}</div>}
+              {prepayErr && <div className={cn(fieldMsg, 'mt')}>{prepayErr}</div>}
             </div>
           )}
         </div>

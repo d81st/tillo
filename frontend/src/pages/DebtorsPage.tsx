@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../shar
 import { formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Menu, Segmented, Skeleton, Toolbar, useAction, useConfirm, useToast } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, filterRow, useAction, useConfirm, useToast } from '../shared/ui';
 import type { CallRow, Debtor } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import Approvals from '../components/Approvals';
@@ -182,11 +182,8 @@ export default function DebtorsPage() {
           { value: 'active' as Tab, label: 'Активные' },
           { value: 'closed' as Tab, label: 'Закрытые' },
         ]} />
-        {(tab === 'active' || tab === 'closed') && <div className="filter-row">
-          <div className="search">
-            <Icon name="search" size={16} />
-            <input type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)} />
-          </div>
+        {(tab === 'active' || tab === 'closed') && <div className={filterRow}>
+          <SearchBox type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
           {desktop && (
             <Segmented
               value={view}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { formatDateTime, formatUZS, UNIT_LABELS, categoryLabel } from '../shared/format';
-import { Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Switch, useAction, useFormError } from '../shared/ui';
+import { Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, useAction, useFormError } from '../shared/ui';
 import type { Product } from '../shared/types';
 import { intRange, money, required } from '../shared/validate';
 
@@ -91,7 +91,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
           ))}
         </datalist>
       </Field>
-      <div className="form-row">
+      <div className={formRow}>
         <Field label="Цена *" error={form.of('price')}>
           <MoneyInput value={f.price} onChange={(price) => set({ price })} />
         </Field>
@@ -99,7 +99,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
           <MoneyInput value={f.costPrice} onChange={(costPrice) => set({ costPrice })} />
         </Field>
       </div>
-      <div className="form-row">
+      <div className={formRow}>
         {!product ? (
           <Field label="Остаток" error={form.of('stockQty')}>
             <NumberStepper value={f.stockQty} onChange={(stockQty) => set({ stockQty })} min={0} max={100000} suffix={UNIT_LABELS[f.unit]} disabled={!f.trackStock} label="Остаток" />

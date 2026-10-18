@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling } from '../shared/hooks';
 import { formatDateTime, formatTime, isoDate, todayISO, addDays } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Button, Chips, EmptyState, ErrorState, Sheet, Skeleton, Toolbar } from '../shared/ui';
+import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar } from '../shared/ui';
 import type { AuditRow } from '../shared/types';
 import DataTable from '../components/DataTable';
 
@@ -164,10 +164,7 @@ export default function AuditPage() {
           value={entity}
           onChange={(v) => { setEntity(v); setLimit(PAGE); }}
         />
-        <div className="search lg:m-0 lg:flex-[0_0_300px]">
-          <Icon name="search" size={16} />
-          <input type="search" value={q} placeholder="Поиск по действию или причине" onChange={(e) => setQ(e.target.value)} />
-        </div>
+        <SearchBox className="lg:m-0 lg:flex-[0_0_300px]" type="search" value={q} placeholder="Поиск по действию или причине" onChange={(e) => setQ(e.target.value)}/>
       </div>
       {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
       <div className="list mt">
