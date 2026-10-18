@@ -5,13 +5,15 @@ import { useMediaQuery, usePolling } from '../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatDuration, formatPhone, formatTime, plural, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, IconButton, Sheet, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction, useConfirm, card, kvGrid, sectionTitle, notice } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, IconButton, Sheet, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction, useConfirm, kvGrid, sectionTitle } from '../shared/ui';
 import type { Booking, BookingDay, BookingStatus, Station } from '../shared/types';
 import BookingSheet from '../components/BookingSheet';
 import StartSessionSheet from '../components/StartSessionSheet';
 import MiniCalendar from '../components/MiniCalendar';
 import DataTable from '../components/DataTable';
 import { cn } from '@/lib/utils';
+import { Card } from '@/components/ui/card';
+import { Alert } from '@/components/ui/alert';
 
 /** «19:00–21:00» или «с 19:00 · без лимита» для VIP-брони */
 export function bookingRange(b: Pick<Booking, 'startsAt' | 'endsAt' | 'unlimited'>): string {
@@ -119,7 +121,7 @@ function BookingDetail({
   const manage = can('bookings.manage') && b.status === 'booked';
   return (
     <Sheet title={`Бронь — ${b.stationName}`} onClose={onClose} locked={pending}>
-      <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
+      <Card className="flex flex-col gap-2.5 px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <b style={{ fontSize: 18 }}>{bookingRange(b)}</b>
           <BookingBadge b={b} />
@@ -128,7 +130,7 @@ function BookingDetail({
           {formatDate(b.startsAt)} · {b.unlimited ? `VIP: стол держится до ${formatTime(b.endsAt)}, оплата по факту` : formatDuration(b.minutes)}
           {b.stationZone ? ` · ${b.stationZone}` : ''}
         </div>
-      </div>
+      </Card>
       <dl className={kvGrid}>
         <dt>Клиент</dt>
         <dd>{b.customerName}</dd>
@@ -274,9 +276,9 @@ export default function BookingsPage() {
       <div className="lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-4">
       {desktop && (
         <aside className="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)]">
-          <div className={cn(card, 'px-3 py-2.5')}>
+          <Card className="px-3 py-2.5">
             <MiniCalendar value={date} onChange={setDate} month={month} onMonth={setMonth} rev={rev} />
-          </div>
+          </Card>
         </aside>
       )}
       <div>
@@ -302,9 +304,9 @@ export default function BookingsPage() {
           </button>
         )}
         {!desktop && calOpen && (
-          <div className={cn(card, 'px-3 py-2.5')}>
+          <Card className="px-3 py-2.5">
             <MiniCalendar value={date} onChange={setDate} month={month} onMonth={setMonth} rev={rev} />
-          </div>
+          </Card>
         )}
         {d && (
           <div className="text-muted-foreground" style={{ fontSize: 13 }}>
@@ -319,7 +321,7 @@ export default function BookingsPage() {
 
       {d && desktop && d.stations.length > 0 && (
         <>
-          <section className={cn(card, 'mt-3 mb-0 flex flex-col gap-1.5 px-[14px] py-3')}>
+          <Card asChild className="mt-3 mb-0 flex flex-col gap-1.5 px-[14px] py-3"><section>
             <div className={`${boardRow} sticky top-[var(--header-h,64px)] z-2 bg-card pb-0.5 [&_.daybar]:m-0 [&_.daybar]:h-4 [&_.daybar]:bg-transparent [&_.daybar-now]:hidden [&_.daybar-tick]:top-0 [&_.daybar-tick]:text-[11px]`}>
               <span />
               <DayBar day={d} rows={[]} />
@@ -344,7 +346,7 @@ export default function BookingsPage() {
               <span><i className="size-3 rounded-[4px] border border-money-out bg-[var(--out-soft)]" />не пришёл</span>
               <span><i className="h-3.5 w-0.5 rounded-[2px] bg-money-out" />сейчас</span>
             </div>
-          </section>
+          </section></Card>
           <div className={sectionTitle}>
             <Icon name="calendar" size={20} /> Брони на {formatDate(`${d.date}T12:00:00`)}
           </div>
@@ -383,7 +385,7 @@ export default function BookingsPage() {
           {d.stations.map((s) => {
             const rows = rowsOf(s.id);
             return (
-              <div className={cn(card, 'flex flex-col gap-2.5')} key={s.id}>
+              <Card className="flex flex-col gap-2.5" key={s.id}>
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className={itemTitle}>{s.name}</div>
@@ -414,7 +416,7 @@ export default function BookingsPage() {
                     ))}
                   </div>
                 )}
-              </div>
+              </Card>
             );
           })}
         </div>
@@ -465,10 +467,10 @@ export default function BookingsPage() {
         />
       )}
       {!manage && d && (
-        <div className={cn(notice('info'), 'mt-3')}>
+        <Alert variant="info" className="mt-3">
           <Icon name="eye" size={20} />
           <span>Брони записывают кассир и администратор — здесь видно, кто и когда записал.</span>
-        </div>
+        </Alert>
       )}
     </div>
   );

@@ -7,6 +7,7 @@ import { Field, IconButton, SearchBox, avatar, cardItem, cardList, itemMain, ite
 import type { Customer, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 import { badgeVariants } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 
 export interface CustomerValue {
   customerId?: number;
@@ -136,7 +137,7 @@ export default function CustomerPicker({
       )}
       {showPhone && !existingOnly && value.customerName.trim().length > 0 && (
         <Field label="Телефон" hint="Новый клиент попадёт в справочник" error={phoneError}>
-          <input
+          <Input
             type="tel"
             inputMode="tel"
             placeholder="+998 XX XXX XX XX"

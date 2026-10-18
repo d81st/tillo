@@ -5,6 +5,7 @@ import type { Handover } from '../shared/types';
 import { Checklist, HandoverNote } from './ShiftHandover';
 import { Field, MoneyInput, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
 import { money } from '../shared/validate';
+import { Input } from '@/components/ui/input';
 
 export default function OpenShiftSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -34,7 +35,7 @@ export default function OpenShiftSheet({ onClose, onDone }: { onClose: () => voi
       </Field>
       <Checklist title="Перед началом смены" items={handover.data?.checklistOpen ?? []} done={done} onChange={setDone} />
       <Field label="Комментарий">
-        <input type="text" value={note} maxLength={300} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
+        <Input type="text" value={note} maxLength={300} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
       </Field>
     </Sheet>
   );

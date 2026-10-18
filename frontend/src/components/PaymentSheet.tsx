@@ -4,10 +4,12 @@ import { useAuth } from '../shared/auth';
 import { formatDuration, formatUZS } from '../shared/format';
 import { setServerNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, card } from '../shared/ui';
+import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
 import type { BarSale } from '../shared/types';
 import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { Card } from '@/components/ui/card';
 
 interface Preview {
   minutes: number;
@@ -168,7 +170,7 @@ export default function PaymentSheet({
     >
       {emergency && (
         <Field label="Причина остановки *" hint="Попадёт в аудит и в заметку сессии. Время до остановки оплачивается как обычно." error={form.of('emergencyReason')}>
-          <input type="text" value={emergencyReason} maxLength={300} placeholder="Драка, поломка, закрытие клуба…" onChange={(e) => setEmergencyReason(e.target.value)} />
+          <Input type="text" value={emergencyReason} maxLength={300} placeholder="Драка, поломка, закрытие клуба…" onChange={(e) => setEmergencyReason(e.target.value)} />
         </Field>
       )}
       <div className={lineStack}>
@@ -215,7 +217,7 @@ export default function PaymentSheet({
       <TotalDue label={refund > 0 ? 'Вернуть клиенту' : 'Итого к оплате'} value={formatUZS(refund > 0 ? refund : Math.max(0, calc.toPay))} />
 
       {can('discount.apply') && (
-        <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
+        <Card className="flex flex-col gap-2.5 px-3 py-2.5">
           <Field label="Скидка" error={form.of('discount', 'discountReason')}>
             <Chips
               options={[
@@ -244,10 +246,10 @@ export default function PaymentSheet({
           )}
           {dMode !== 'none' && (
             <Field label="Причина *" error={discountErr ?? undefined} hint={`Ваш лимит скидки — ${user?.discountLimitPct ?? 0}%`}>
-              <input type="text" value={dReason} maxLength={200} placeholder="Постоянный клиент, компенсация…" onChange={(e) => setDReason(e.target.value)} />
+              <Input type="text" value={dReason} maxLength={200} placeholder="Постоянный клиент, компенсация…" onChange={(e) => setDReason(e.target.value)} />
             </Field>
           )}
-        </div>
+        </Card>
       )}
 
       {calc.toPay > 0 ? (
@@ -275,7 +277,7 @@ export default function PaymentSheet({
       )}
 
       <Field label="Заметка">
-        <input type="text" value={note} maxLength={500} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
+        <Input type="text" value={note} maxLength={500} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
       </Field>
     </Sheet>
   );

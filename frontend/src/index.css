@@ -212,21 +212,6 @@
   input, select, textarea { font: inherit; color: inherit; }
   a { color: var(--accent); }
 
-  /* ==================== Формы ==================== */
-  /* Базовый вид полей ввода; поле с подписью, сумма, степперы и переключатель — компоненты в shared/ui.tsx */
-  input[type='text'], input[type='password'], input[type='number'], input[type='date'], input[type='time'], input[type='tel'], input[type='search'], select, textarea {
-    width: 100%;
-    min-height: var(--tap);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 10px 12px;
-    outline: none;
-  }
-  textarea { min-height: 80px; resize: vertical; }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
-  input::placeholder, textarea::placeholder { color: var(--faint); }
-
   /* ==================== Печать ==================== */
   @media print {
     :root { --bg: #fff; --surface: #fff; --surface-2: #f4f4f4; --surface-3: #eee; --text: #000; --muted: #444; --border: #ccc; }
@@ -267,9 +252,6 @@
   }
   input, select, textarea, button { font-family: inherit; }
 
-  /* Поля ввода: заметный фокус */
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  input, select, textarea { transition: border-color 0.15s, box-shadow 0.15s; }
 
   /* ==================== Светлая тема ====================
      Включается в меню аккаунта, хранится на устройстве. Меняются только токены цвета;

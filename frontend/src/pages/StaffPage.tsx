@@ -5,10 +5,13 @@ import { usePolling } from '../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, avatar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError, notice } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, avatar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
 import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Alert } from '@/components/ui/alert';
 
 interface Resp {
   users: StaffUser[];
@@ -108,20 +111,20 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       footer={<SheetActions onCancel={onClose} primaryText={u ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
       <Field label="Имя *" hint="Нужно, чтобы в отчётах и аудите было видно, кто работал" error={form.of('fullName')}>
-        <input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
+        <Input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
       </Field>
       {!u && (
         <div className={formRow}>
           <Field label="Логин *" error={form.of('username')}>
-            <input type="text" value={username} autoCapitalize="none" autoCorrect="off" placeholder="alisher" onChange={(e) => setUsername(e.target.value)} />
+            <Input type="text" value={username} autoCapitalize="none" autoCorrect="off" placeholder="alisher" onChange={(e) => setUsername(e.target.value)} />
           </Field>
           <Field label="Пароль *" error={form.of('password')} hint="мин. 8 символов">
-            <input type="text" value={password} autoCapitalize="none" autoCorrect="off" onChange={(e) => setPassword(e.target.value)} />
+            <Input type="text" value={password} autoCapitalize="none" autoCorrect="off" onChange={(e) => setPassword(e.target.value)} />
           </Field>
         </div>
       )}
       <Field label="Роль *" error={form.of('role')}>
-        <select
+        <NativeSelect
           value={role}
           onChange={(e) => {
             const r = e.target.value as Role;
@@ -134,14 +137,14 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           <option value="operator">Кассир (OPERATOR_STAFF)</option>
           {(iAmOwner || role === 'admin') && <option value="admin">Администратор</option>}
           {role === 'owner' && <option value="owner">Владелец</option>}
-        </select>
+        </NativeSelect>
       </Field>
 
       {isOwner ? (
-        <div className={notice('info')}>
+        <Alert variant="info">
           <Icon name="shield" size={20} />
           <span>Права владельца зафиксированы. Он видит всё и проверяет: отчёты, аудит, сотрудники, настройки, приём сданных смен, утверждение погашений. Работу кассира — время, смену, бар, долги — делают сотрудники; время владелец может только аварийно остановить.</span>
-        </div>
+        </Alert>
       ) : (
         <>
           <div className="flex items-center justify-between gap-2">
@@ -187,7 +190,7 @@ function PasswordSheet({ u, onClose }: { u: StaffUser; onClose: () => void }) {
   return (
     <Sheet title={`Новый пароль — ${u.fullName || u.username}`} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Сохранить" onPrimary={submit} loading={pending} />}>
       <Field label="Пароль *" hint="Минимум 8 символов. Все входы сотрудника будут сброшены." error={form.of('newPassword')}>
-        <input type="text" value={pwd} autoCapitalize="none" autoCorrect="off" onChange={(e) => setPwd(e.target.value)} />
+        <Input type="text" value={pwd} autoCapitalize="none" autoCorrect="off" onChange={(e) => setPwd(e.target.value)} />
       </Field>
     </Sheet>
   );

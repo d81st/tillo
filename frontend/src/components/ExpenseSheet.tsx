@@ -4,6 +4,7 @@ import { EXPENSE_LABELS } from '../shared/format';
 import { Chips, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../shared/ui';
 import type { ExpenseCategory } from '../shared/types';
 import { money } from '../shared/validate';
+import { Input } from '@/components/ui/input';
 
 export default function ExpenseSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -37,7 +38,7 @@ export default function ExpenseSheet({ onClose, onDone }: { onClose: () => void;
         <Segmented block value={method} onChange={setMethod} options={[{ value: 'cash', label: 'Наличными' }, { value: 'card', label: 'Картой' }]} />
       </Field>
       <Field label="Комментарий">
-        <input type="text" value={comment} maxLength={300} placeholder="Вода, 2 упаковки" onChange={(e) => setComment(e.target.value)} />
+        <Input type="text" value={comment} maxLength={300} placeholder="Вода, 2 упаковки" onChange={(e) => setComment(e.target.value)} />
       </Field>
     </Sheet>
   );

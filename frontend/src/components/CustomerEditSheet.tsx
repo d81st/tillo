@@ -3,11 +3,12 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatUZS, maskPhone, TRUST_LABELS } from '../shared/format';
-import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, useAction, useFormError, card } from '../shared/ui';
+import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, useAction, useFormError } from '../shared/ui';
 import type { CreditHistory, Customer, CustomerRef, TrustStatus } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import { intRange, phone as phoneRule, required } from '../shared/validate';
-import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { Card } from '@/components/ui/card';
 
 interface Detail extends Customer {
   limit: number;
@@ -79,13 +80,13 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
       footer={<SheetActions onCancel={onClose} primaryText={customer ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
       <Field label="Имя *" error={form.of('name')}>
-        <input type="text" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+        <Input type="text" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Телефон" error={form.of('phone')}>
-        <input type="tel" inputMode="tel" placeholder="+998 XX XXX XX XX" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} />
+        <Input type="tel" inputMode="tel" placeholder="+998 XX XXX XX XX" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} />
       </Field>
       {customer && withDebts && (
-        <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
+        <Card className="flex flex-col gap-2.5 px-3 py-2.5">
           <b>Доверие</b>
           <Field label="Статус" hint={manager ? undefined : 'Меняет администратор или владелец'} error={form.of('trustStatus')}>
             <Chips
@@ -96,13 +97,13 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
           </Field>
           {statusChanged && (
             <Field label="Причина смены статуса *" error={form.of('statusReason')}>
-              <input type="text" value={statusReason} maxLength={200} placeholder="Вернул всё вовремя / третий раз просрочил" onChange={(e) => setStatusReason(e.target.value)} />
+              <Input type="text" value={statusReason} maxLength={200} placeholder="Вернул всё вовремя / третий раз просрочил" onChange={(e) => setStatusReason(e.target.value)} />
             </Field>
           )}
           <Field label="Личный лимит долга" hint={`Пусто — лимит по статусу${detail ? ` (сейчас ${formatUZS(detail.limit)})` : ''}`} error={form.of('personalLimit')}>
             <MoneyInput value={limit} onChange={setLimit} disabled={!manager} placeholder="по статусу" />
           </Field>
-        </div>
+        </Card>
       )}
       {withDebts && (
       <CustomerPicker
@@ -123,7 +124,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
         <NumberStepper value={discount} onChange={setDiscount} min={0} max={100} step={5} suffix="%" disabled={!can('discount.apply')} label="Скидка по умолчанию" />
       </Field>}
       <Field label="Заметка">
-        <input type="text" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+        <Input type="text" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <Switch checked={consent} onChange={setConsent} label="Согласие на хранение данных" description={`Клиент согласен, что клуб хранит его имя, телефон и историю ${withDebts ? 'долгов' : 'визитов'}`} />
       {customer && (

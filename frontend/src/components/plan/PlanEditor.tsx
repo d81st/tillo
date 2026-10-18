@@ -2,11 +2,13 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerE
 import { api } from '../../shared/api';
 import { usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
-import { Button, Chips, EmptyState, ErrorState, Field, Skeleton, useAction, useConfirm, useToast, card } from '../../shared/ui';
+import { Button, Chips, EmptyState, ErrorState, Field, Skeleton, useAction, useConfirm, useToast } from '../../shared/ui';
 import type { FloorPlan, PlanItem, PlanItemKind, PlanRect, PlanRoom, RoomType, Station } from '../../shared/types';
 import { FloorBase, ITEM_LABELS, ItemShape, OuterWall, PlanDefs, ROOM_LABELS, RoomShape, StationShape } from './PlanShapes';
 import { planBox } from './FloorPlanLive';
-import { cn } from '@/lib/utils';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 
 /** Этаж в черновике: у новых этажей ключ «new-…», у сохранённых — id строкой */
 interface DraftFloor {
@@ -384,7 +386,7 @@ export default function PlanEditor() {
 
   if (!floor) {
     return (
-      <div className={card}>
+      <Card>
         {dirty && header}
         <EmptyState
           icon="map"
@@ -396,7 +398,7 @@ export default function PlanEditor() {
             </Button>
           }
         />
-      </div>
+      </Card>
     );
   }
 
@@ -426,7 +428,7 @@ export default function PlanEditor() {
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-4 max-[1101px]:grid-cols-[minmax(0,1fr)]">
-      <div className={cn(card, 'flex min-w-0 flex-col gap-3')}>
+      <Card className="flex min-w-0 flex-col gap-3">
         {header}
         <div className={planBox}>
           <svg
@@ -480,13 +482,13 @@ export default function PlanEditor() {
           Клетка — 1 метр. Тяните мышкой комнаты, столы и предметы; синий кружок в углу меняет размер. <kbd>←↑→↓</kbd> сдвигают, <kbd>R</kbd>{' '}
           поворачивает, <kbd>Delete</kbd> убирает.
         </div>
-      </div>
+      </Card>
 
-      <aside className={cn(card, 'flex flex-col gap-0 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-4')}>
+      <Card asChild className="flex flex-col gap-0 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-4"><aside>
         <section className={sec}>
           <h3 className={secTitle}>Этаж</h3>
           <Field label="Название">
-            <input
+            <Input
               type="text"
               maxLength={24}
               value={floor.name}
@@ -495,7 +497,7 @@ export default function PlanEditor() {
             />
           </Field>
           <Field label="Подпись" hint="Необязательно: «PlayStation», «Бильярд»">
-            <input type="text" maxLength={30} value={floor.hint} onChange={(e) => edit((d) => void (curFloor(d).hint = e.target.value))} />
+            <Input type="text" maxLength={30} value={floor.hint} onChange={(e) => edit((d) => void (curFloor(d).hint = e.target.value))} />
           </Field>
           <div className={row2}>
             {stepper('Ширина', floor.w, (v) => sizeFloor('w', v * 2))}
@@ -513,21 +515,21 @@ export default function PlanEditor() {
           ) : room ? (
             <>
               <Field label="Название комнаты">
-                <input type="text" maxLength={30} value={room.name} onChange={(e) => edit((d) => void (curFloor(d).rooms.find((r) => r.id === room.id)!.name = e.target.value))} />
+                <Input type="text" maxLength={30} value={room.name} onChange={(e) => edit((d) => void (curFloor(d).rooms.find((r) => r.id === room.id)!.name = e.target.value))} />
               </Field>
               <Field label="Что это">
-                <select value={room.type} onChange={(e) => edit((d) => void (curFloor(d).rooms.find((r) => r.id === room.id)!.type = e.target.value as RoomType))}>
+                <NativeSelect value={room.type} onChange={(e) => edit((d) => void (curFloor(d).rooms.find((r) => r.id === room.id)!.type = e.target.value as RoomType))}>
                   {Object.entries(ROOM_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </Field>
             </>
           ) : item ? (
             <Field label={`${ITEM_LABELS[item.kind]} · подпись`}>
-              <input type="text" maxLength={24} value={item.label} onChange={(e) => edit((d) => void (curFloor(d).items.find((r) => r.id === item.id)!.label = e.target.value))} />
+              <Input type="text" maxLength={24} value={item.label} onChange={(e) => edit((d) => void (curFloor(d).items.find((r) => r.id === item.id)!.label = e.target.value))} />
             </Field>
           ) : (
             <>
@@ -607,7 +609,7 @@ export default function PlanEditor() {
             </>
           )}
         </section>
-      </aside>
+      </aside></Card>
     </div>
   );
 }

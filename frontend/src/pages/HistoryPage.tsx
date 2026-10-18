@@ -11,6 +11,7 @@ import { period } from '../shared/validate';
 import DataTable from '../components/DataTable';
 import DatePicker from '../components/DatePicker';
 import { cn } from '@/lib/utils';
+import { NativeSelect } from '@/components/ui/native-select';
 
 const PAGE = 30;
 
@@ -239,19 +240,19 @@ export default function HistoryPage() {
           </div>
         }>
           <Field label="Точка">
-            <select value={stationId} onChange={(e) => setStationId(e.target.value)}>
+            <NativeSelect value={stationId} onChange={(e) => setStationId(e.target.value)}>
               <option value="">Все точки</option>
               {stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            </NativeSelect>
           </Field>
           <Field label="Оплата">
-            <select value={method} onChange={(e) => setMethod(e.target.value)}>
+            <NativeSelect value={method} onChange={(e) => setMethod(e.target.value)}>
               <option value="">Любая</option>
               <option value="cash">Наличные</option>
               <option value="card">Карта</option>
               <option value="debt">В долг</option>
               <option value="mixed">Смешанная</option>
-            </select>
+            </NativeSelect>
           </Field>
           <Field label="Статус">
             <Segmented block value={status} onChange={setStatus} options={[{ value: 'all', label: 'Все' }, { value: 'closed', label: 'Закрытые' }, { value: 'cancelled', label: 'Отменённые' }]} />

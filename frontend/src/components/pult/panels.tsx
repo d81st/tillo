@@ -2,8 +2,9 @@ import { Link } from 'react-router-dom';
 import { formatDuration, formatNumber, formatTime, formatUZS, plural } from '../../shared/format';
 import type { Booking, Report, SessionRow, Station, Summary } from '../../shared/types';
 import { cn } from '@/lib/utils';
-import { lineLabel, lineRow, lineStack, lineValue, skeleton } from '../../shared/ui';
+import { lineLabel, lineRow, lineStack, lineValue } from '../../shared/ui';
 import { CountUp, calm, legend } from './parts';
+import { Skeleton } from '@/components/ui/skeleton';
 
 /* ==================== «Только что» ==================== */
 
@@ -50,7 +51,7 @@ const KIND_COLOR: Partial<Record<ActivityRow['kind'], string>> = {
 };
 
 export function ActivityFeed({ rows }: { rows: ActivityRow[] | null }) {
-  if (!rows) return <div className={skeleton} style={{ height: 120 }} />;
+  if (!rows) return <Skeleton style={{ height: 120 }} />;
   if (rows.length === 0) return <div className={calm}>За последние часы событий нет.</div>;
   return (
     <ul className="flex list-none flex-col">

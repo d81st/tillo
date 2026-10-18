@@ -1,8 +1,8 @@
 import { api } from '../shared/api';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Button, useToast, card, cardTitle } from '../shared/ui';
-import { cn } from '@/lib/utils';
+import { Button, useToast } from '../shared/ui';
+import { Card, CardTitle } from '@/components/ui/card';
 
 export interface TelegramInfo {
   enabled: boolean;
@@ -36,10 +36,10 @@ export default function TelegramBotCard() {
     }
   };
   return (
-    <div className={cn(card, 'flex flex-col gap-2.5')}>
-      <div className={cardTitle} style={{ marginBottom: 0 }}>
+    <Card className="flex flex-col gap-2.5">
+      <CardTitle style={{ marginBottom: 0 }}>
         <Icon name="send" size={20} /> Telegram-бот для клиентов
-      </div>
+      </CardTitle>
       {d.enabled && d.link ? (
         <>
           <div className="text-muted-foreground" style={{ fontSize: 14 }}>
@@ -66,6 +66,6 @@ export default function TelegramBotCard() {
           Бот пока не подключён. Его подключает администратор системы: создаёт бота в @BotFather и добавляет токен в настройки сервера.
         </div>
       )}
-    </div>
+    </Card>
   );
 }

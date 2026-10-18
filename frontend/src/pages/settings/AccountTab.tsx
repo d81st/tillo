@@ -5,10 +5,12 @@ import { useAuth } from '../../shared/auth';
 import { ROLE_LABELS, initials, plural } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { getTheme, setTheme, type Theme } from '../../shared/theme';
-import { Button, Field, Segmented, avatarLg, formStack, useAction, useConfirm, useFormError, card, kvGrid, cardTitle } from '../../shared/ui';
+import { Button, Field, Segmented, avatarLg, formStack, useAction, useConfirm, useFormError, kvGrid } from '../../shared/ui';
 import { password as passwordRule, required } from '../../shared/validate';
 import { cn } from '@/lib/utils';
 import { userCard, userName } from '../../components/shell';
+import { Card, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 
 export default function AccountTab() {
   const { user, logout } = useAuth();
@@ -25,7 +27,7 @@ export default function AccountTab() {
   return (
     <div className="flex flex-col gap-[14px] lg:grid lg:max-w-[1180px] lg:grid-cols-2 lg:items-start">
       <div className="flex flex-col gap-2.5">
-      <div className={card}>
+      <Card>
         <div className={userCard}>
           <div className={avatarLg}>{initials(user?.fullName || user?.username || '?')}</div>
           <div>
@@ -58,11 +60,11 @@ export default function AccountTab() {
         >
           Выйти из аккаунта
         </Button>
-      </div>
-      <div className={cn(card, 'flex flex-col gap-2.5')}>
-        <div className={cardTitle}>
+      </Card>
+      <Card className="flex flex-col gap-2.5">
+        <CardTitle>
           <Icon name={theme === 'dark' ? 'moon' : 'sun'} size={20} /> Оформление
-        </div>
+        </CardTitle>
         <Segmented
           block
           value={theme}
@@ -78,18 +80,18 @@ export default function AccountTab() {
         <div className="text-muted-foreground" style={{ fontSize: 13 }}>
           Тема запоминается на этом устройстве.
         </div>
-      </div>
+      </Card>
       </div>
       <div className="flex flex-col gap-2.5">
-      <div className={cn(card, formStack)}>
-        <div className={cardTitle}>
+      <Card className={formStack}>
+        <CardTitle>
           <Icon name="lock" size={20} /> Смена пароля
-        </div>
+        </CardTitle>
         <Field label="Текущий пароль" error={form.of('currentPassword')}>
-          <input type="password" value={cur} autoComplete="current-password" onChange={(e) => setCur(e.target.value)} />
+          <Input type="password" value={cur} autoComplete="current-password" onChange={(e) => setCur(e.target.value)} />
         </Field>
         <Field label="Новый пароль" hint="Минимум 8 символов" error={form.of('newPassword')}>
-          <input type="password" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
+          <Input type="password" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
         </Field>
         <Button
           tone="primary"
@@ -106,7 +108,7 @@ export default function AccountTab() {
         >
           Сменить пароль
         </Button>
-      </div>
+      </Card>
       </div>
     </div>
   );

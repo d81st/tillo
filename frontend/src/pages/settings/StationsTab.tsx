@@ -4,11 +4,14 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatUZS, plural } from '../../shared/format';
 import { Icon, STATION_ICONS, stationIcon } from '../../shared/icons';
-import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError, notice, card } from '../../shared/ui';
+import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Station, StationIcon } from '../../shared/types';
 import { cn } from '@/lib/utils';
 import { stIcon } from '../../components/StationCard';
 import { intRange, money, required } from '../../shared/validate';
+import { Input } from '@/components/ui/input';
+import { Alert } from '@/components/ui/alert';
+import { Card } from '@/components/ui/card';
 
 function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -42,10 +45,10 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
   return (
     <Sheet title={st ? `Точка — ${st.name}` : 'Новая точка'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={st ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}>
       <Field label="Название *" error={form.of('name')}>
-        <input type="text" value={name} maxLength={40} placeholder="PS 5 / Стол 3" onChange={(e) => setName(e.target.value)} />
+        <Input type="text" value={name} maxLength={40} placeholder="PS 5 / Стол 3" onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Зона" hint="Необязательно. Точки одной зоны группируются на экране «Столы», например «VIP» или «Зал 1»" error={form.of('zone')}>
-        <input type="text" value={zone} maxLength={30} list="station-zones" placeholder="Без зоны" onChange={(e) => setZone(e.target.value)} />
+        <Input type="text" value={zone} maxLength={30} list="station-zones" placeholder="Без зоны" onChange={(e) => setZone(e.target.value)} />
       </Field>
       <datalist id="station-zones">
         {zones.map((z) => (
@@ -64,10 +67,10 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
         <MoneyInput value={rate} onChange={setRate} />
       </Field>
       {rateChanged && (
-        <div className={notice('warning')}>
+        <Alert variant="warning">
           <Icon name="alert" size={20} />
           <span>Изменение затронет только новые сессии — у идущих тариф зафиксирован на старте.</span>
-        </div>
+        </Alert>
       )}
       <Switch checked={groupEnabled} onChange={setGroupEnabled} label="Групповой тариф" description="При старте спрашивать число человек; от 3 — отдельная цена" />
       {groupEnabled && (
@@ -145,7 +148,7 @@ export default function StationsTab() {
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
               {g.items.map((s) => (
-                <div className={cn(card, 'm-0 flex min-w-0 flex-col gap-3 p-[14px]', !s.isActive && 'opacity-60')} key={s.id}>
+                <Card className={cn('m-0 flex min-w-0 flex-col gap-3 p-[14px]', !s.isActive && 'opacity-60')} key={s.id}>
                   <div className="flex min-w-0 items-start gap-2.5 [&_[data-slot=icon-button]]:mt-[-6px] [&_[data-slot=icon-button]]:mr-[-6px]">
                     <span className={cn(stIcon, 'flex-none bg-surface-2 text-primary')}><Icon name={stationIcon(s.icon)} size={24} /></span>
                     <div className="flex min-w-0 flex-1 flex-col">
@@ -167,7 +170,7 @@ export default function StationsTab() {
                       Изменить
                     </Button>
                   )}
-                </div>
+                </Card>
               ))}
             </div>
           </section>

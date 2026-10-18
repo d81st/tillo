@@ -1,8 +1,8 @@
 import { Icon, type IconName } from '../shared/icons';
 import { dependentsOf, MODULE_LABELS, MODULE_REQUIRES, withRequirements } from '../shared/modules';
-import { Switch, itemSub, itemTitle, useConfirm, card } from '../shared/ui';
+import { Switch, itemSub, itemTitle, useConfirm } from '../shared/ui';
 import type { ModuleKey } from '../shared/types';
-import { cn } from '@/lib/utils';
+import { Card } from '@/components/ui/card';
 
 /** Что есть в любом клубе — показываем, чтобы было видно всё приложение целиком */
 export const CORE_MODULES: Array<{ label: string; description: string; icon: IconName }> = [
@@ -51,7 +51,7 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
   };
   return (
     <div className="flex flex-col gap-2.5">
-      <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
+      <Card className="flex flex-col gap-2.5 px-3 py-2.5">
         <b>Всегда включены</b>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-4 gap-y-2">
           {CORE_MODULES.map((m) => (
@@ -65,8 +65,8 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
             </div>
           ))}
         </div>
-      </div>
-      <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
+      </Card>
+      <Card className="flex flex-col gap-2.5 px-3 py-2.5">
         <b>По вашему выбору</b>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-2.5 max-[421px]:grid-cols-[minmax(0,1fr)]">
           {OPTIONAL_MODULES.map((m) => {
@@ -95,7 +95,7 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
             );
           })}
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

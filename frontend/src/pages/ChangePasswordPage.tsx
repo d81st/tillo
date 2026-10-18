@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field, fieldMsg, useFormError, card } from '../shared/ui';
-import { cn } from '@/lib/utils';
+import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
 import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { password as passwordRule, required } from '../shared/validate';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 
 /** Первый вход с временным паролем: пока его не сменить, остальное приложение закрыто */
 export default function ChangePasswordPage() {
@@ -39,7 +40,7 @@ export default function ChangePasswordPage() {
 
   return (
     <div className={loginPage}>
-      <form className={cn(card, loginCard)} onSubmit={onSubmit}>
+      <Card asChild className={loginCard}><form onSubmit={onSubmit}>
         <div className={loginBrand}>
           <Icon name="lock" size={28} /> Новый пароль
         </div>
@@ -47,13 +48,13 @@ export default function ChangePasswordPage() {
           {user?.fullName || user?.username}, вы вошли с временным паролем. Придумайте свой — его будете знать только вы.
         </div>
         <Field label="Временный пароль" error={form.of('current')}>
-          <input type="password" value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} autoFocus />
+          <Input type="password" value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} autoFocus />
         </Field>
         <Field label="Новый пароль" hint="Минимум 8 символов" error={form.of('next')}>
-          <input type="password" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
+          <Input type="password" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} />
         </Field>
         <Field label="Повторите новый пароль" error={mismatch ? 'Пароли не совпадают' : form.of('repeat')}>
-          <input type="password" value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.target.value)} />
+          <Input type="password" value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.target.value)} />
         </Field>
         {error && <div className={fieldMsg}>{error}</div>}
         <Button tone="primary" type="submit" size="lg" loading={busy}>
@@ -62,7 +63,7 @@ export default function ChangePasswordPage() {
         <Button tone="ghost" onClick={() => logout()} disabled={busy}>
           Выйти
         </Button>
-      </form>
+      </form></Card>
     </div>
   );
 }

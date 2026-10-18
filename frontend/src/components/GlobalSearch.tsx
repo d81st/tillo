@@ -125,7 +125,7 @@ export default function GlobalSearch({ pages, onClose }: { pages: Array<{ to: st
             <Command shouldFilter={false} loop label="Поиск по клубу" className="flex min-h-0 flex-1 flex-col">
               <div className="flex items-center gap-2.5 border-b border-border px-3.5 text-muted-foreground">
                 <Icon name="search" size={20} />
-                <CommandInput className="min-h-14 min-w-0 flex-1 border-0! bg-transparent p-0 text-[17px] [box-shadow:none]!" value={q} onValueChange={setQ} maxLength={60} placeholder="Клиент, телефон, стол, #сессия, товар…" aria-label="Что найти" autoFocus />
+                <CommandInput className="min-h-14 w-full min-w-0 flex-1 rounded-md border-0 bg-transparent p-0 text-[17px] outline-none placeholder:text-faint" value={q} onValueChange={setQ} maxLength={60} placeholder="Клиент, телефон, стол, #сессия, товар…" aria-label="Что найти" autoFocus />
                 {loading && <span className={spinner} aria-hidden />}
                 <kbd className="max-[601px]:hidden">Esc</kbd>
               </div>

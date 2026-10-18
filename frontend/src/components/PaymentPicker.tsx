@@ -1,8 +1,10 @@
 import { useAuth } from '../shared/auth';
 import { addDays, formatUZS, todayISO } from '../shared/format';
-import { Chips, Field, MoneyInput, Segmented, fieldMsg, formRow, notice } from '../shared/ui';
+import { Chips, Field, MoneyInput, Segmented, fieldMsg, formRow } from '../shared/ui';
 import type { PayMethod, Settlement } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
+import { Alert } from '@/components/ui/alert';
+import { Input } from '@/components/ui/input';
 
 export type PayMode = 'cash' | 'card' | 'debt' | 'mixed';
 
@@ -147,18 +149,18 @@ export default function PaymentPicker({
             />
           </Field>
           {(value.customer.trustStatus === 'stop' || value.customer.trustStatus === 'watch') && (
-            <div className={notice(value.customer.trustStatus === 'stop' ? 'danger' : 'warning')}>
+            <Alert variant={value.customer.trustStatus === 'stop' ? 'danger' : 'warning'}>
               <span>
                 {value.customer.trustStatus === 'stop'
                   ? 'Клиент в стоп-листе: в долг — только администратор и с причиной.'
                   : 'Клиент под наблюдением: долг записывает только администратор.'}
               </span>
-            </div>
+            </Alert>
           )}
           {debtError && <div className={fieldMsg}>{debtError}</div>}
           {(overrideError || value.overrideReason) && (
             <Field label="Причина, чтобы всё равно записать долг *" error={overrideError}>
-              <input type="text" value={value.overrideReason} maxLength={200} placeholder="Вернёт в пятницу, ручается брат…" onChange={(e) => onChange({ ...value, overrideReason: e.target.value })} />
+              <Input type="text" value={value.overrideReason} maxLength={200} placeholder="Вернёт в пятницу, ручается брат…" onChange={(e) => onChange({ ...value, overrideReason: e.target.value })} />
             </Field>
           )}
         </>
