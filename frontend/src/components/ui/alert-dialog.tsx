@@ -1,6 +1,7 @@
 import * as React from 'react';
 import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
 import { cn } from '@/lib/utils';
+import { sheetOverlay, sheetPanel, sheetTitle } from './dialog';
 
 /**
  * Окно подтверждения shadcn (Radix AlertDialog): роль alertdialog, фокус на кнопках,
@@ -15,8 +16,8 @@ export const AlertDialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => (
   <AlertDialogPrimitive.Portal>
-    <AlertDialogPrimitive.Overlay className="sheet-backdrop is-alert">
-      <AlertDialogPrimitive.Content ref={ref} className={cn('sheet', className)} {...props}>
+    <AlertDialogPrimitive.Overlay data-slot="sheet-overlay" className={sheetOverlay}>
+      <AlertDialogPrimitive.Content ref={ref} data-slot="sheet" className={cn(sheetPanel, className)} {...props}>
         {children}
       </AlertDialogPrimitive.Content>
     </AlertDialogPrimitive.Overlay>
@@ -27,11 +28,11 @@ AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName;
 export const AlertDialogTitle = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Title>
->(({ className, ...props }, ref) => <AlertDialogPrimitive.Title ref={ref} className={cn('sheet-title', className)} {...props} />);
+>(({ className, ...props }, ref) => <AlertDialogPrimitive.Title ref={ref} className={cn(sheetTitle, className)} {...props} />);
 AlertDialogTitle.displayName = AlertDialogPrimitive.Title.displayName;
 
 export const AlertDialogDescription = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Description>
->(({ className, ...props }, ref) => <AlertDialogPrimitive.Description ref={ref} className={cn('confirm-text', className)} {...props} />);
+>(({ className, ...props }, ref) => <AlertDialogPrimitive.Description ref={ref} className={cn('text-muted-foreground', className)} {...props} />);
 AlertDialogDescription.displayName = AlertDialogPrimitive.Description.displayName;

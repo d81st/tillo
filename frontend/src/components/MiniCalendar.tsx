@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { DayButtonProps } from 'react-day-picker';
-import { Calendar } from '@/components/ui/calendar';
+import { Calendar, calendarClassNames } from '@/components/ui/calendar';
+import { cn } from '@/lib/utils';
 import { usePolling } from '../shared/hooks';
 import { api } from '../shared/api';
 import { todayISO } from '../shared/format';
@@ -45,9 +46,9 @@ export default function MiniCalendar({
         return (
           <button type="button" className={className} {...props}>
             <span>{children}</span>
-            <span className="mcal-dots" aria-hidden>
+            <span className="flex h-[5px] gap-[3px]" aria-hidden>
               {Array.from({ length: n }, (_, k) => (
-                <i key={k} className={k < booked ? 'is-booked' : ''} />
+                <i key={k} className={cn('size-[5px] rounded-full', k < booked ? 'bg-primary' : 'bg-faint', '[[data-selected]_&]:bg-[rgba(255,255,255,0.85)]')} />
               ))}
             </span>
           </button>
@@ -59,7 +60,11 @@ export default function MiniCalendar({
   const today = fromISO(todayISO());
   return (
     <Calendar
-      className="mcal"
+      // Клетки во всю ширину, точки под числом, прошедшие дни приглушены
+      classNames={{
+        month_grid: cn(calendarClassNames.month_grid, 'table-fixed'),
+        day_button: cn(calendarClassNames.day_button, 'h-[42px] w-full [.is-past:not([data-selected])_&]:text-faint'),
+      }}
       mode="single"
       required
       selected={fromISO(value)}

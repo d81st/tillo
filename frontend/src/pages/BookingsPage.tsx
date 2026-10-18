@@ -282,7 +282,10 @@ export default function BookingsPage() {
           onChange={setDate}
         />
         {!desktop && (
-          <button type="button" className="mcal-toggle" aria-expanded={calOpen} onClick={() => setCalOpen((o) => !o)}>
+          <button
+            type="button"
+            className="flex min-h-[var(--tap)] w-full items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2 text-left font-semibold aria-expanded:[&>svg:last-child]:[transform:rotate(180deg)] [&_.muted]:text-[13px] [&_.muted]:font-medium"
+            aria-expanded={calOpen} onClick={() => setCalOpen((o) => !o)}>
             <Icon name="calendar" size={20} />
             <span className="grow">{formatDate(`${date}T12:00:00`)}</span>
             <span className="muted">{calOpen ? 'Скрыть' : 'Календарь'}</span>

@@ -329,7 +329,7 @@ export default function PlanEditor() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!sel || /INPUT|SELECT|TEXTAREA/.test((document.activeElement?.tagName ?? '').toUpperCase())) return;
-      if (document.querySelector('.sheet-backdrop, .confirm-backdrop')) return;
+      if (document.querySelector('[data-slot=sheet-overlay]')) return;
       const mv = ({ ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] } as Record<string, [number, number]>)[e.key];
       if (mv) {
         e.preventDefault();
