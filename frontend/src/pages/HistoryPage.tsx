@@ -5,7 +5,7 @@ import { useAuth } from '../shared/auth';
 import { useDebounced, useMediaQuery } from '../shared/hooks';
 import { addDays, formatDateTime, formatDuration, formatTime, formatUZS, methodLabel, todayISO } from '../shared/format';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions } from '../shared/ui';
 import type { SessionRow, Station } from '../shared/types';
 import { period } from '../shared/validate';
 import DataTable from '../components/DataTable';
@@ -234,7 +234,7 @@ export default function HistoryPage() {
 
       {filtersOpen && (
         <Sheet title="Фильтры" onClose={() => setFiltersOpen(false)} footer={
-          <div className="sheet-actions">
+          <div className={sheetActions}>
             <Button tone="secondary" onClick={() => { setStationId(''); setMethod(''); setStatus('all'); }}>Сбросить</Button>
             <Button tone="primary" onClick={() => setFiltersOpen(false)}>Готово</Button>
           </div>
