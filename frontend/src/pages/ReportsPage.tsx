@@ -346,7 +346,7 @@ export default function ReportsPage() {
                 {r.compare && r.compare.netProfit !== 0 ? (
                   <Delta pct={Math.round(((r.kpi.netProfit - r.compare.netProfit) / Math.abs(r.compare.netProfit)) * 1000) / 10} />
                 ) : (
-                  <Badge tone={r.kpi.profitabilityPct >= 0 ? 'success' : 'danger'}>{r.kpi.profitabilityPct}% рентаб.</Badge>
+                  <Badge tone={r.kpi.profitabilityPct >= 0 ? 'success' : 'danger'} className="max-w-full whitespace-normal max-[601px]:inline-block max-[601px]:truncate max-[601px]:px-[7px] max-[601px]:py-0.5 max-[601px]:text-[11px]">{r.kpi.profitabilityPct}% рентаб.</Badge>
                 )}
               </span>
             </div>

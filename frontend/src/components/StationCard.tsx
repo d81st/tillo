@@ -43,7 +43,7 @@ const card = (state: State) =>
   );
 /** Шапка: значок, название, статус; в узкой карточке статус встаёт над названием */
 const head =
-  "flex items-start gap-2.5 @max-[291px]:grid @max-[291px]:grid-cols-[40px_minmax(0,1fr)] @max-[291px]:items-start @max-[291px]:gap-x-2.5 @max-[291px]:gap-y-1 @max-[291px]:[grid-template-areas:'icon_badge'_'icon_main'] @max-[291px]:[&>.badge]:[grid-area:badge] @max-[291px]:[&>.badge]:justify-self-start";
+  "flex items-start gap-2.5 @max-[291px]:grid @max-[291px]:grid-cols-[40px_minmax(0,1fr)] @max-[291px]:items-start @max-[291px]:gap-x-2.5 @max-[291px]:gap-y-1 @max-[291px]:[grid-template-areas:'icon_badge'_'icon_main'] @max-[291px]:[&>[data-slot=badge]]:[grid-area:badge] @max-[291px]:[&>[data-slot=badge]]:justify-self-start";
 const name = 'text-[16px] leading-[1.25] font-bold [overflow-wrap:break-word]';
 const meta = 'text-[13px] text-muted-foreground [overflow-wrap:anywhere]';
 
@@ -204,7 +204,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2 [&_.btn]:min-w-max [&_.btn]:flex-auto">
+      <div className="flex flex-wrap gap-2 [&_[data-slot=button]]:min-w-max [&_[data-slot=button]]:flex-auto">
         {canPause && (
           <Button
             tone={live.paused ? 'primary' : 'secondary'}

@@ -149,15 +149,21 @@ export const Button = forwardRef<
     aria-busy={loading || undefined}
     {...rest}
   >
-    {loading ? <span className="spinner" aria-hidden /> : icon ? <Icon name={icon} size={size === 'sm' ? 16 : 20} /> : null}
-    {children !== undefined && children !== null && children !== false && <span className="btn-label">{children}</span>}
+    {loading ? <span className={spinner} aria-hidden /> : icon ? <Icon name={icon} size={size === 'sm' ? 16 : 20} /> : null}
+    {children !== undefined && children !== null && children !== false && <span className="overflow-hidden text-ellipsis">{children}</span>}
   </UiButton>
 ));
 Button.displayName = 'Button';
 
+/** Круглая крутилка загрузки цветом текста */
+export const spinner = 'size-[18px] animate-[spin_0.7s_linear_infinite] rounded-full border-2 border-current border-r-transparent';
+/** Квадратная кнопка-значок: крестик, меню «⋯», показать пароль */
+export const iconBtn =
+  'grid size-[var(--tap)] shrink-0 place-items-center rounded-md text-muted-foreground active:bg-surface-2 active:text-foreground disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+
 export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 16 | 20 | 24 }>(
   ({ icon, label, className, size = 20, ...rest }, ref) => (
-    <button ref={ref} type="button" className={`icon-btn ${className ?? ''}`} aria-label={label} title={label} {...rest}>
+    <button ref={ref} type="button" data-slot="icon-button" className={cn(iconBtn, className)} aria-label={label} title={label} {...rest}>
       <Icon name={icon} size={size} />
     </button>
   ),
@@ -165,6 +171,13 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
 IconButton.displayName = 'IconButton';
 
 /* ============================== Sheet ============================== */
+
+/** Кнопки внизу окна: «Отмена» по размеру текста, главная забирает остальное — сумма на ней не переносится */
+export const sheetActions =
+  'flex gap-2.5 [&_[data-slot=button]]:min-w-24 [&_[data-slot=button]]:flex-[0_1_auto] [&_[data-slot=button]]:text-center [&_[data-slot=button]]:leading-[1.2] [&_[data-slot=button]]:whitespace-normal [&_[data-slot=button]:last-child]:flex-[1_1_auto]';
+/** Корзина бара: плавающая кнопка над нижними вкладками (на компьютере — у правого края рабочей области) */
+export const cartBar =
+  'fixed inset-x-3 bottom-[calc(var(--tabbar-h)+var(--safe-b)+10px)] z-25 mx-auto max-w-[700px] print:hidden! lg:right-7 lg:bottom-[calc(16px+var(--safe-b))] lg:left-[calc(var(--side-w)+28px)] [&_[data-slot=button]]:min-h-[54px] [&_[data-slot=button]]:w-full [&_[data-slot=button]]:justify-between [&_[data-slot=button]]:shadow-[var(--shadow)]';
 
 let openSheets = 0;
 
@@ -288,7 +301,7 @@ export function SheetActions({
   extra?: ReactNode;
 }) {
   return (
-    <div className="sheet-actions">
+    <div className={sheetActions}>
       <Button tone="secondary" onClick={onCancel} disabled={loading}>
         {cancelText}
       </Button>
@@ -368,7 +381,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               )}
             </div>
             <div className="sheet-foot">
-              <div className="sheet-actions">
+              <div className={sheetActions}>
                 <AlertDialogCancel asChild>
                   <Button tone="secondary">Отмена</Button>
                 </AlertDialogCancel>
@@ -692,17 +705,36 @@ export function Segmented<T extends string>({
       value={value}
       // Повторное нажатие на выбранный вариант не снимает выбор
       onValueChange={(v) => v && onChange(v as T)}
-      className={block ? 'segmented-block' : undefined}
+      // Во всю ширину: варианты в одну строку и равной ширины; не помещаются — листаются, а не переносятся «лесенкой»
+      className={
+        block
+          ? 'grid w-full auto-cols-[minmax(max-content,1fr)] grid-flow-col [&>*]:px-1.5 max-[401px]:[&>*]:px-1 max-[401px]:[&>*]:text-[13px]'
+          : undefined
+      }
     >
       {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled} className={value === o.value ? 'is-active' : undefined}>
+        <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled}>
           {o.label}
-          {o.count !== undefined && <span className="seg-count">{o.count}</span>}
+          {o.count !== undefined && (
+            <span className="rounded-full bg-[rgba(255,255,255,0.12)] px-1.5 text-[12px] opacity-80 in-data-[theme=light]:bg-[rgba(0,0,0,0.08)]">{o.count}</span>
+          )}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
   );
 }
+
+/** Фильтр-пилюля; выбранная — залита акцентом и светится */
+const chip =
+  'min-h-[38px] rounded-full border border-border bg-card px-3.5 text-[14px] font-semibold whitespace-nowrap text-muted-foreground [transition:background_0.2s,color_0.2s,border-color_0.2s] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+const chipActive = 'border-primary bg-primary text-white shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]';
+const CHIP_TONE = { warning: 'border-[rgba(242,179,61,0.4)] text-money-debt', danger: 'border-[rgba(255,93,93,0.4)] text-money-out' } as const;
+/** На телефоне — одной строкой с прокруткой до краёв экрана (в окне — до краёв окна), края тают */
+const chipsScroll = [
+  'max-[721px]:-mx-3 max-[721px]:scroll-px-3 max-[721px]:flex-nowrap max-[721px]:overflow-x-auto max-[721px]:px-3 max-[721px]:[scrollbar-width:none] max-[721px]:[&>*]:shrink-0',
+  'max-[721px]:[-webkit-mask-image:linear-gradient(90deg,transparent_0,#000_14px,#000_calc(100%_-_28px),transparent)] max-[721px]:[mask-image:linear-gradient(90deg,transparent_0,#000_14px,#000_calc(100%_-_28px),transparent)]',
+  'max-[721px]:in-[.sheet]:-mx-[18px] max-[721px]:in-[.sheet]:px-[18px]',
+];
 
 export function Chips<T extends string | number>({
   options,
@@ -721,7 +753,7 @@ export function Chips<T extends string | number>({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!scroll) return;
-    const active = ref.current?.querySelector<HTMLElement>('.chip.is-active');
+    const active = ref.current?.querySelector<HTMLElement>('[aria-pressed=true]');
     const box = ref.current;
     if (!active || !box || box.scrollWidth <= box.clientWidth) return;
     // Прокручиваем, только если выбранный фильтр не виден целиком
@@ -729,12 +761,12 @@ export function Chips<T extends string | number>({
     if (left < box.scrollLeft || left + active.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - 12, behavior: 'smooth' });
   }, [scroll, value]);
   return (
-    <div ref={ref} className={`chips ${scroll ? 'chips-scroll' : ''} ${className ?? ''}`}>
+    <div ref={ref} className={cn('flex flex-wrap gap-2 [&::-webkit-scrollbar]:hidden', scroll && chipsScroll, className)}>
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
-          className={`chip ${value === o.value ? 'is-active' : ''} ${o.tone ? `chip-${o.tone}` : ''}`}
+          className={cn(chip, value === o.value ? chipActive : ['hover:text-foreground', o.tone && CHIP_TONE[o.tone]])}
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
         >
@@ -801,9 +833,19 @@ export function Menu({ items, label = 'Ещё' }: { items: MenuItem[]; label?: s
 
 /* ============================== Разное ============================== */
 
-export function Badge({ tone = 'neutral', children, icon }: { tone?: 'neutral' | 'success' | 'danger' | 'warning' | 'info' | 'accent'; children: ReactNode; icon?: IconName }) {
+export function Badge({
+  tone = 'neutral',
+  children,
+  icon,
+  className,
+}: {
+  tone?: 'neutral' | 'success' | 'danger' | 'warning' | 'info' | 'accent';
+  children: ReactNode;
+  icon?: IconName;
+  className?: string;
+}) {
   return (
-    <UiBadge variant={tone}>
+    <UiBadge variant={tone} className={className}>
       {icon && <Icon name={icon} size={16} />}
       {children}
     </UiBadge>

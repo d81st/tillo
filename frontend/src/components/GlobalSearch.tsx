@@ -6,6 +6,7 @@ import { api } from '../shared/api';
 import { useDebounced } from '../shared/hooks';
 import { formatPhone, formatTime, formatUZS } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
+import { spinner } from '../shared/ui';
 
 interface SearchResp {
   customers: Array<{ id: number; name: string; phone: string; debt: number }>;
@@ -119,7 +120,7 @@ export default function GlobalSearch({ pages, onClose }: { pages: Array<{ to: st
               <div className="gs-input">
                 <Icon name="search" size={20} />
                 <CommandInput value={q} onValueChange={setQ} maxLength={60} placeholder="Клиент, телефон, стол, #сессия, товар…" aria-label="Что найти" autoFocus />
-                {loading && <span className="spinner" aria-hidden />}
+                {loading && <span className={spinner} aria-hidden />}
                 <kbd className="gs-esc">Esc</kbd>
               </div>
               <CommandList className="gs-list">

@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { formatDateTime, formatTime } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Button, Segmented, fieldMsg, useAction, useConfirm } from '../../shared/ui';
+import { Button, Segmented, fieldMsg, iconBtn, useAction, useConfirm } from '../../shared/ui';
 import type { Announcement, Handover, Summary } from '../../shared/types';
 import type { ActivityRow } from './panels';
 import { calm } from './parts';
 import { noteHead, noteMeta, noteText } from '../ShiftHandover';
+import { cn } from '@/lib/utils';
 
 const DAYS: Array<{ value: '0' | '1' | '3' | '7'; label: string }> = [
   { value: '0', label: 'Всегда' },
@@ -65,7 +66,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
               {a.expiresAt && ` · до ${formatDateTime(a.expiresAt)}`}
             </span>
             {canManage && (
-              <button type="button" className="icon-btn -mr-2 size-9" aria-label="Снять объявление" disabled={pending} onClick={() => remove(a)}>
+              <button type="button" data-slot="icon-button" className={cn(iconBtn, '-mr-2 size-9')} aria-label="Снять объявление" disabled={pending} onClick={() => remove(a)}>
                 <Icon name="close" size={16} />
               </button>
             )}

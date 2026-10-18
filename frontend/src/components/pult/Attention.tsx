@@ -4,6 +4,7 @@ import { formatDuration, formatTime, formatUZS, plural } from '../../shared/form
 import type { Station, Summary } from '../../shared/types';
 import { cn } from '@/lib/utils';
 import { calm } from './parts';
+import { buttonVariants } from '@/components/ui/button';
 
 export interface AlertItem {
   id: string;
@@ -114,7 +115,7 @@ export function AttentionList({ items }: { items: AlertItem[] }) {
             <b className="text-[14px] leading-[1.25]">{a.title}</b>
             {a.sub && <span className="text-[12.5px] text-muted-foreground">{a.sub}</span>}
           </div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={a.run}>
+          <button type="button" data-slot="button" className={buttonVariants({ variant: 'secondary', size: 'sm' })} onClick={a.run}>
             {a.action}
           </button>
         </li>

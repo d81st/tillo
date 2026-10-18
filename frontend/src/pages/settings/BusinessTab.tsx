@@ -8,6 +8,7 @@ import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack,
 import type { BusinessSettings } from '../../shared/types';
 import { intOf } from '../../shared/validate';
 import { cn } from '@/lib/utils';
+import { badgeVariants } from '@/components/ui/badge';
 
 /** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа. Автосохранение. */
 interface BookingTexts {
@@ -158,7 +159,7 @@ export default function BusinessTab() {
     <section className={cn('card', formStack)}>
       <div className="card-title">
         <Icon name="settings" size={20} /> Клуб
-        <span className="badge" style={{ marginLeft: 'auto' }}>
+        <span data-slot="badge" className={badgeVariants()} style={{ marginLeft: 'auto' }}>
           {!editable ? 'только просмотр' : Object.keys(local).length ? 'не сохранено — исправьте поля' : status === 'saving' ? 'сохранение…' : status === 'saved' ? 'сохранено' : status === 'error' ? 'ошибка' : 'автосохранение'}
         </span>
       </div>
