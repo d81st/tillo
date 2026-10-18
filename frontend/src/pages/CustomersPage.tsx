@@ -5,13 +5,14 @@ import { useAuth } from '../shared/auth';
 import { useDebounced, useMediaQuery, usePolling } from '../shared/hooks';
 import { formatDate, formatPhone, formatUZS } from '../shared/format';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar, avatar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle } from '../shared/ui';
 import type { Customer } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import CustomerCard from '../components/CustomerCard';
 import CustomerEditSheet from '../components/CustomerEditSheet';
 import DataTable from '../components/DataTable';
 import { cn } from '@/lib/utils';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
 export default function CustomersPage() {
   const { canAny, hasModule } = useAuth();
@@ -58,7 +59,7 @@ export default function CustomersPage() {
                 title: 'Клиент',
                 render: (c) => (
                   <span className="inline-flex min-w-0 items-center gap-2.5">
-                    <span className={cn(avatar, 'size-8 text-[13px]')}>{c.name.slice(0, 1).toUpperCase()}</span>
+                    <Avatar className="size-8 text-[13px]"><AvatarFallback>{c.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
                     <b>{c.name}</b>
                   </span>
                 ),
@@ -90,7 +91,7 @@ export default function CustomersPage() {
         ) : (
           (data.data ?? []).map((c) => (
             <button key={c.id} type="button" {...cardItem({ button: true })} onClick={() => setCard(c.id)}>
-              <div className={cn(avatar, hideNarrow)}>{c.name.slice(0, 1).toUpperCase()}</div>
+              <Avatar className={hideNarrow}><AvatarFallback>{c.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
               <div className={itemMain}>
                 <div className={itemTitle}>{c.name}</div>
                 <div className={itemSub}>

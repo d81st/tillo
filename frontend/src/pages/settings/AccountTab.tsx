@@ -5,12 +5,13 @@ import { useAuth } from '../../shared/auth';
 import { ROLE_LABELS, initials, plural } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { getTheme, setTheme, type Theme } from '../../shared/theme';
-import { Button, Field, Segmented, avatarLg, formStack, useAction, useConfirm, useFormError, kvGrid } from '../../shared/ui';
+import { Button, Field, Segmented, formStack, useAction, useConfirm, useFormError, kvGrid } from '../../shared/ui';
 import { password as passwordRule, required } from '../../shared/validate';
 import { cn } from '@/lib/utils';
 import { userCard, userName } from '../../components/shell';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
 export default function AccountTab() {
   const { user, logout } = useAuth();
@@ -29,7 +30,7 @@ export default function AccountTab() {
       <div className="flex flex-col gap-2.5">
       <Card>
         <div className={userCard}>
-          <div className={avatarLg}>{initials(user?.fullName || user?.username || '?')}</div>
+          <Avatar tone="solid" size="lg"><AvatarFallback>{initials(user?.fullName || user?.username || '?')}</AvatarFallback></Avatar>
           <div>
             <div className={userName}>{user?.fullName || user?.username}</div>
             <div className="text-muted-foreground">{user?.username} · {user ? ROLE_LABELS[user.role] : ''}</div>

@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../shar
 import { formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, avatar, cardItem, cardList, cardListCols, filterRow, hideNarrow, itemMain, itemSide, itemSub, itemTitle, progressBar, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, filterRow, hideNarrow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../shared/ui';
 import type { CallRow, Debtor } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import Approvals from '../components/Approvals';
@@ -18,6 +18,8 @@ import { buttonVariants } from '@/components/ui/button';
 import { Skeleton as SkeletonBar } from '@/components/ui/skeleton';
 import { Alert } from '@/components/ui/alert';
 import { NativeSelect } from '@/components/ui/native-select';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Progress } from '@/components/ui/progress';
 
 interface DebtorsResp {
   kpi: { activeTotal: number; debtorsCount: number; avgDebt: number };
@@ -48,7 +50,7 @@ function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPa
         return (
           <div {...cardItem()} key={r.customerId} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
             <div className="flex items-center gap-2">
-              <div className={avatar}>{r.name.slice(0, 1).toUpperCase()}</div>
+              <Avatar><AvatarFallback>{r.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
               <button type="button" className={itemMain} style={{ textAlign: 'left' }} onClick={() => onHistory(r.customerId)}>
                 <div className={itemTitle}>{r.name}</div>
                 <div className={itemSub}>{r.phone ? formatPhone(r.phone) : 'без телефона'}</div>
@@ -236,7 +238,7 @@ export default function DebtorsPage() {
                 title: 'Клиент',
                 render: (d) => (
                   <span className="inline-flex min-w-0 items-center gap-2.5">
-                    <span className={cn(avatar, 'size-8 text-[13px]')}>{d.name.slice(0, 1).toUpperCase()}</span>
+                    <Avatar className="size-8 text-[13px]"><AvatarFallback>{d.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
                     <span>
                       <b>{d.name}</b>
                       <br />
@@ -265,7 +267,7 @@ export default function DebtorsPage() {
                   const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
                   return (
                     <span className="flex items-center gap-2">
-                      <span className={cn(progressBar, 'min-w-[60px] flex-1')}><span style={{ width: `${pct}%` }} /></span>
+                      <Progress value={pct} className="min-w-[60px] flex-1" />
                       <span className="text-faint tabular-nums">{pct}%</span>
                     </span>
                   );
@@ -299,7 +301,7 @@ export default function DebtorsPage() {
               <div {...cardItem({ debtor: true })} key={d.customerId}>
                 <div className="flex items-center gap-2">
                   <button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left" onClick={() => setCard(d.customerId)} aria-label={`Карточка: ${d.name}`}>
-                    <span className={cn(avatar, hideNarrow)}>{d.name.slice(0, 1).toUpperCase()}</span>
+                    <Avatar className={hideNarrow}><AvatarFallback>{d.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
                     <span className={itemMain}>
                       <span className={itemTitle}>{d.name}</span>
                       <span className={cn(itemSub, 'block')}>{d.phone ? formatPhone(d.phone) : 'без телефона'}</span>
@@ -324,7 +326,7 @@ export default function DebtorsPage() {
                   )}
                 </div>
                 <div className="flex flex-col gap-1">
-                  <div className={progressBar}><span style={{ width: `${pct}%` }} /></div>
+                  <Progress value={pct} />
                   <div className="flex flex-wrap justify-between gap-2 text-[12px] text-muted-foreground">
                     <span>Оплачено {formatUZS(d.paid)} ({pct}%)</span>
                     <span className="text-faint" title="Кто записал последний долг">{d.createdBy ?? '—'} · {formatDate(d.lastAt)}</span>
