@@ -46,7 +46,7 @@ export default function TelegramBotCard() {
             конце месяца, за день до срока и при каждом новом долге или оплате (клиент настраивает их в боте).
           </div>
           <div className="row-between" style={{ flexWrap: 'wrap' }}>
-            <a href={d.link} target="_blank" rel="noreferrer" className="tg-link">
+            <a href={d.link} target="_blank" rel="noreferrer" className="text-[16px] font-bold no-underline">
               @{d.username}
             </a>
             <div className="row" style={{ flexWrap: 'wrap' }}>

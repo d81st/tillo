@@ -5,7 +5,7 @@ import { useAuth } from '../../shared/auth';
 import { ROLE_LABELS, initials, plural } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { getTheme, setTheme, type Theme } from '../../shared/theme';
-import { Button, Field, Segmented, formStack, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Button, Field, Segmented, avatarLg, formStack, useAction, useConfirm, useFormError } from '../../shared/ui';
 import { password as passwordRule, required } from '../../shared/validate';
 import { cn } from '@/lib/utils';
 
@@ -26,7 +26,7 @@ export default function AccountTab() {
       <div className="stack">
       <div className="card">
         <div className="user-card">
-          <div className="avatar-lg">{initials(user?.fullName || user?.username || '?')}</div>
+          <div className={avatarLg}>{initials(user?.fullName || user?.username || '?')}</div>
           <div>
             <div className="user-name">{user?.fullName || user?.username}</div>
             <div className="muted">{user?.username} · {user ? ROLE_LABELS[user.role] : ''}</div>

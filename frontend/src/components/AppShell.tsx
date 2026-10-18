@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
 import { formatNumber, formatTime, ROLE_LABELS, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
-import { Sheet, useConfirm, useToast } from '../shared/ui';
+import { Sheet, avatarLg, useConfirm, useToast } from '../shared/ui';
 import type { ModuleKey, Permission } from '../shared/types';
 
 interface NavItem {
@@ -413,7 +413,7 @@ export default function AppShell() {
       {userMenu && user && (
         <Sheet title="Аккаунт" onClose={() => setUserMenu(false)}>
           <div className="user-card">
-            <div className="avatar-lg">{initials(user.fullName || user.username)}</div>
+            <div className={avatarLg}>{initials(user.fullName || user.username)}</div>
             <div>
               <div className="user-name">{user.fullName || user.username}</div>
               <div className="muted">

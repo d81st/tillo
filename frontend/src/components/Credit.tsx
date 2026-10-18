@@ -70,6 +70,14 @@ export function CreditStats({ credit }: { credit: CreditHistory }) {
 
 const TRUST_ORDER: TrustStatus[] = ['reliable', 'normal', 'watch', 'stop'];
 
+/** Цвета уровней доверия: зелёный → серый → янтарный → красный (переменные --trust и --trust-soft для детей) */
+export const trustVars: Record<TrustStatus, string> = {
+  reliable: '[--trust:var(--in)] [--trust-soft:var(--in-soft)]',
+  normal: '[--trust:var(--muted)] [--trust-soft:rgba(139,147,165,0.12)]',
+  watch: '[--trust:var(--debt)] [--trust-soft:var(--debt-soft)]',
+  stop: '[--trust:var(--out)] [--trust-soft:var(--out-soft)]',
+};
+
 /**
  * Шкала доверия по цветам: все четыре уровня, текущий выделен.
  * Под каждым — что он значит для кассира: сколько можно в долг и кто записывает.
@@ -90,16 +98,23 @@ export function TrustScale({
     stop: 'В долг не дают. Исключение — администратор, с причиной.',
   };
   return (
-    <div className="trust-scale">
+    <div className="flex flex-col gap-1.5">
       {TRUST_ORDER.map((t) => (
-        <div key={t} className={`trust-step trust-${t} ${t === status ? 'is-current' : ''}`}>
-          <span className="trust-dot" aria-hidden />
-          <div className="trust-text">
-            <div className="trust-name">
+        <div
+          key={t}
+          className={cn(
+            'flex items-start gap-2.5 rounded-md border border-transparent px-2.5 py-2 opacity-70',
+            trustVars[t],
+            t === status && 'border-[var(--trust)] bg-[var(--trust-soft)] opacity-100',
+          )}
+        >
+          <span className="mt-1 size-3 shrink-0 rounded-full bg-[var(--trust)]" aria-hidden />
+          <div className="min-w-0">
+            <div className={cn('flex flex-wrap items-center gap-2 font-semibold', t === status && 'text-[var(--trust)]')}>
               {TRUST_LABELS[t]}
-              {t === status && <span className="trust-now">сейчас</span>}
+              {t === status && <span className="rounded-full bg-[var(--trust)] px-1.5 py-px text-[11px] font-bold tracking-[0.04em] text-[#10141b] uppercase">сейчас</span>}
             </div>
-            <div className="trust-what">{what[t]}</div>
+            <div className="text-[13px] text-muted-foreground">{what[t]}</div>
           </div>
         </div>
       ))}

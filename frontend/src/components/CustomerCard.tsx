@@ -4,9 +4,9 @@ import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
-import { Badge, ErrorState, IconButton, Sheet, Skeleton, lineLabel, lineRow, lineStack, lineValue, useToast } from '../shared/ui';
+import { Badge, ErrorState, IconButton, Sheet, Skeleton, avatarLg, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast } from '../shared/ui';
 import type { Booking, BusinessSettings, Customer, CustomerDetail, DebtHistory } from '../shared/types';
-import { CreditStats, LimitBar, TrustBadge, TrustScale } from './Credit';
+import { CreditStats, LimitBar, TrustBadge, TrustScale, trustVars } from './Credit';
 import { HistorySheet, NewDebtSheet, PaySheet } from './DebtSheets';
 import CustomerEditSheet from './CustomerEditSheet';
 import { botInvite, useTelegramInfo } from './TelegramBot';
@@ -40,8 +40,8 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
     <Sheet title={`Подробно · ${detail.name}`} onClose={onClose}>
       {withDebts && (
       <>
-      <section className="info-section">
-        <h3 className="info-title">
+      <section className={infoSection}>
+        <h3 className={infoTitle}>
           <Icon name="shield" size={20} /> Уровень доверия
         </h3>
         <TrustScale status={detail.trustStatus} personalLimit={detail.personalLimit} limits={s ? { normal: s.creditLimitNormal, reliable: s.creditLimitReliable } : null} />
@@ -55,8 +55,8 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
         )}
       </section>
 
-      <section className="info-section">
-        <h3 className="info-title">
+      <section className={infoSection}>
+        <h3 className={infoTitle}>
           <Icon name="history" size={20} /> Как возвращает долги
         </h3>
         <CreditStats credit={c} />
@@ -65,8 +65,8 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
       )}
 
       {withDebts && detail.guarantor && (
-        <section className="info-section">
-          <h3 className="info-title">
+        <section className={infoSection}>
+          <h3 className={infoTitle}>
             <Icon name="users" size={20} /> Поручитель
           </h3>
           <div className="row-between">
@@ -80,8 +80,8 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
       )}
 
       {hasModule('bookings') && (
-        <section className="info-section">
-          <h3 className="info-title">
+        <section className={infoSection}>
+          <h3 className={infoTitle}>
             <Icon name="calendar" size={20} /> Брони
           </h3>
           <CustomerBookings customerId={detail.id} />
@@ -89,8 +89,8 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
       )}
 
       {hasModule('stations') && (
-        <section className="info-section">
-          <h3 className="info-title">
+        <section className={infoSection}>
+          <h3 className={infoTitle}>
             <Icon name="gamepad" size={20} /> Последние визиты
           </h3>
           {detail.sessions.length === 0 ? (
@@ -115,8 +115,8 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
         </section>
       )}
 
-      <section className="info-section">
-        <h3 className="info-title">
+      <section className={infoSection}>
+        <h3 className={infoTitle}>
           <Icon name="user" size={20} /> Данные
         </h3>
         <div className={lineStack}>
@@ -136,15 +136,26 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
   );
 }
 
+/** Разделы «Подробно»: заголовок со значком, между разделами — линия */
+const infoSection = 'flex flex-col gap-2.5 [section+&]:border-t [section+&]:border-border [section+&]:pt-3.5';
+const infoTitle = 'flex items-center gap-2 text-[15px] font-bold [&_.icon]:text-muted-foreground';
+
 function ActionTile({ icon, label, sub, tone, onClick }: { icon: IconName; label: string; sub?: string; tone?: 'success' | 'primary'; onClick: () => void }) {
   return (
-    <button type="button" className={`action-tile ${tone ? `action-tile-${tone}` : ''}`} onClick={onClick}>
+    <button
+      type="button"
+      className={cn(
+        'flex min-h-14 w-full items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left hover:border-border-strong [&>.icon:first-child]:text-primary',
+        tone === 'success' && 'border-[color-mix(in_srgb,var(--in)_40%,transparent)] [&>.icon:first-child]:text-money-in',
+      )}
+      onClick={onClick}
+    >
       <Icon name={icon} size={20} />
-      <span className="action-tile-text">
-        <span className="action-tile-label">{label}</span>
-        {sub && <span className="action-tile-sub">{sub}</span>}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="font-semibold">{label}</span>
+        {sub && <span className="text-[12px] text-muted-foreground [overflow-wrap:anywhere]">{sub}</span>}
       </span>
-      <Icon name="chevronRight" size={16} className="action-tile-chev" />
+      <Icon name="chevronRight" size={16} className="text-faint" />
     </button>
   );
 }
@@ -201,12 +212,12 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
         <Skeleton lines={6} />
       ) : (
         <>
-          <div className="cc-head">
-            <div className={`avatar-lg ${withDebts ? `trust-ring trust-${d.trustStatus}` : ''}`}>{initials(d.name)}</div>
-            <div className="cc-who">
-              <div className="cc-name">{d.name}</div>
+          <div className="flex items-center gap-3">
+            <div className={cn(avatarLg, withDebts && ['shadow-[0_0_0_3px_var(--surface),0_0_0_5px_var(--trust)]', trustVars[d.trustStatus]])}>{initials(d.name)}</div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[18px] font-bold [overflow-wrap:anywhere]">{d.name}</div>
               {d.phone ? (
-                <a className="cc-phone" href={`tel:${d.phone}`}>
+                <a className="inline-flex min-h-8 items-center gap-1.5 text-[15px] text-primary no-underline" href={`tel:${d.phone}`}>
                   <Icon name="phone" size={16} /> {formatPhone(d.phone)}
                 </a>
               ) : (
@@ -214,21 +225,29 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
               )}
             </div>
             {withDebts && (
-              <button type="button" className="cc-trust" onClick={() => setOpen('info')} aria-label="Уровень доверия — подробнее">
+              <button type="button" className="grid min-h-11 shrink-0 place-items-center rounded-full" onClick={() => setOpen('info')} aria-label="Уровень доверия — подробнее">
                 <TrustBadge status={d.trustStatus} />
               </button>
             )}
           </div>
 
           {withDebts && (
-          <div className={`cc-debt ${balance > 0 ? (overdue > 0 ? 'is-overdue' : 'is-owing') : 'is-clear'}`}>
-            <div className="cc-debt-top">
+          <div
+            className={cn(
+              'flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-3.5 [&_.row-between]:flex-wrap',
+              balance > 0 &&
+                (overdue > 0
+                  ? 'border-[color-mix(in_srgb,var(--out)_55%,transparent)] bg-[linear-gradient(0deg,var(--out-soft),var(--out-soft))]'
+                  : 'border-[color-mix(in_srgb,var(--debt)_45%,transparent)] bg-[linear-gradient(0deg,var(--debt-soft),var(--debt-soft))]'),
+            )}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2.5">
               <div>
-                <div className="cc-debt-label">{balance > 0 ? 'Долг сейчас' : 'Долгов нет'}</div>
-                <div className="cc-debt-value num">{formatUZS(balance)}</div>
+                <div className="text-[13px] text-muted-foreground">{balance > 0 ? 'Долг сейчас' : 'Долгов нет'}</div>
+                <div className={cn('num text-[28px] leading-[1.15] font-extrabold', balance > 0 ? (overdue > 0 ? 'text-money-out' : 'text-money-debt') : 'text-money-in')}>{formatUZS(balance)}</div>
               </div>
               {balance > 0 && (
-                <div className="cc-due">
+                <div>
                   {overdue > 0 ? (
                     <Badge tone="danger" icon="clock">просрочка {overdue} дн.</Badge>
                   ) : d.credit.nextDueDate ? (
@@ -242,23 +261,23 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
           )}
 
           {h && h.total > 0 && (
-            <div className="grid-3">
-              <div className="mini-stat">
+            <div className={statGrid}>
+              <div className={miniStat}>
                 <span>Брал всего</span>
                 <b className="num">{formatUZS(h.total)}</b>
               </div>
-              <div className="mini-stat">
+              <div className={miniStat}>
                 <span>Вернул</span>
                 <b className="num text-money-in print:text-black">{formatUZS(h.paid)}</b>
               </div>
-              <div className="mini-stat">
+              <div className={miniStat}>
                 <span>Осталось</span>
                 <b className={`num ${h.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(h.remaining)}</b>
               </div>
             </div>
           )}
 
-          <div className="action-tiles">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {manage && balance > 0 && <ActionTile icon="cash" tone="success" label="Принять оплату" sub={`остаток ${formatUZS(balance)}`} onClick={() => setOpen('pay')} />}
             {manage && <ActionTile icon="plus" label="Записать долг" sub={d.trustStatus === 'stop' ? 'стоп-лист' : `можно ещё ${formatUZS(Math.max(0, d.limit - balance))}`} onClick={() => setOpen('debt')} />}
             {canDebts && <ActionTile icon="history" label="История долгов" sub={h ? `${h.events.length} записей` : undefined} onClick={() => setOpen('history')} />}
