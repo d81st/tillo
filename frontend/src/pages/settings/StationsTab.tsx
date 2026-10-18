@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatUZS, plural } from '../../shared/format';
 import { Icon, STATION_ICONS, stationIcon } from '../../shared/icons';
-import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError, notice, card } from '../../shared/ui';
 import type { Station, StationIcon } from '../../shared/types';
 import { cn } from '@/lib/utils';
 import { stIcon } from '../../components/StationCard';
@@ -64,7 +64,7 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
         <MoneyInput value={rate} onChange={setRate} />
       </Field>
       {rateChanged && (
-        <div className="notice notice-warning">
+        <div className={notice('warning')}>
           <Icon name="alert" size={20} />
           <span>Изменение затронет только новые сессии — у идущих тариф зафиксирован на старте.</span>
         </div>
@@ -116,11 +116,11 @@ export default function StationsTab() {
     />
   );
   return (
-    <div className="stack">
+    <div className="flex flex-col gap-2.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="font-heading text-[15px] font-bold">Точки клуба</div>
-          <div className="muted text-[13px]">
+          <div className="text-muted-foreground text-[13px]">
             {all.length} {plural(all.length, 'точка', 'точки', 'точек')}
             {groups.filter((g) => g.zone).length > 0 && ` · ${groups.filter((g) => g.zone).length} ${plural(groups.filter((g) => g.zone).length, 'зона', 'зоны', 'зон')}`}
           </div>
@@ -140,26 +140,26 @@ export default function StationsTab() {
           <section key={g.zone} className="flex flex-col gap-2.5">
             {groups.length > 1 && (
               <div className="flex items-baseline gap-2 text-[12.5px] font-extrabold uppercase tracking-[0.05em] text-muted-foreground">
-                {g.zone || 'Без зоны'} <span className="faint">{g.items.length}</span>
+                {g.zone || 'Без зоны'} <span className="text-faint">{g.items.length}</span>
               </div>
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
               {g.items.map((s) => (
-                <div className={`card m-0 flex min-w-0 flex-col gap-3 p-[14px] ${s.isActive ? '' : 'opacity-60'}`} key={s.id}>
+                <div className={cn(card, 'm-0 flex min-w-0 flex-col gap-3 p-[14px]', !s.isActive && 'opacity-60')} key={s.id}>
                   <div className="flex min-w-0 items-start gap-2.5 [&_[data-slot=icon-button]]:mt-[-6px] [&_[data-slot=icon-button]]:mr-[-6px]">
                     <span className={cn(stIcon, 'flex-none bg-surface-2 text-primary')}><Icon name={stationIcon(s.icon)} size={24} /></span>
                     <div className="flex min-w-0 flex-1 flex-col">
                       <b title={s.name} className="line-clamp-2 text-ellipsis text-[15px] leading-[1.3]">{s.name}</b>
-                      <span className="muted text-[12.5px]">{s.zone || 'без зоны'}</span>
+                      <span className="text-muted-foreground text-[12.5px]">{s.zone || 'без зоны'}</span>
                     </div>
                     {manage && menu(s)}
                   </div>
                   <div className="flex items-baseline gap-1.5">
-                    <span className="num font-mono text-[20px] font-bold">{formatUZS(s.hourlyRate)}</span>
+                    <span className="tabular-nums font-mono text-[20px] font-bold">{formatUZS(s.hourlyRate)}</span>
                     <small className="text-[13px] text-muted-foreground">в час</small>
                   </div>
                   <div className="flex min-h-6 flex-wrap items-center justify-between gap-1.5 text-[12.5px]">
-                    {s.groupEnabled && s.groupRate ? <Badge tone="info">3+ чел.: {formatUZS(s.groupRate)}</Badge> : <span className="faint">один тариф</span>}
+                    {s.groupEnabled && s.groupRate ? <Badge tone="info">3+ чел.: {formatUZS(s.groupRate)}</Badge> : <span className="text-faint">один тариф</span>}
                     {s.activeSession ? <Badge tone="success">занята</Badge> : !s.isActive ? <Badge tone="danger">выключена</Badge> : <Badge>свободна</Badge>}
                   </div>
                   {manage && (

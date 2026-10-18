@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { errorMessage, takeLogoutReason } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field, IconButton, fieldMsg, useFormError } from '../shared/ui';
+import { Button, Field, IconButton, fieldMsg, useFormError, card } from '../shared/ui';
+import { cn } from '@/lib/utils';
 import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { required } from '../shared/validate';
 
@@ -38,7 +39,7 @@ export default function LoginPage() {
 
   return (
     <div className={loginPage}>
-      <form className={`card ${loginCard}`} onSubmit={onSubmit}>
+      <form className={cn(card, loginCard)} onSubmit={onSubmit}>
         <div className={loginBrand}>
           <Icon name="gamepad" size={32} /> Game Club
         </div>

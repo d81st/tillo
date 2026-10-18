@@ -4,9 +4,10 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatDuration, formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError, card, sectionTitle } from '../../shared/ui';
 import type { Package, RatePlan, Station } from '../../shared/types';
 import { intRange, money, required, time } from '../../shared/validate';
+import { cn } from '@/lib/utils';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -78,7 +79,7 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
       <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}><MoneyInput value={rate} onChange={setRate} /></Field>
       <Field label="Приоритет" hint="Если окна пересекаются — выигрывает больший" error={form.of('priority')}><NumberStepper value={priority} onChange={setPriority} min={-100} max={100} label="Приоритет" /></Field>
       <Switch checked={active} onChange={setActive} label="Действует" />
-      <div className="muted" style={{ fontSize: 13 }}>Тариф фиксируется в сессии на момент старта. Групповой тариф точки важнее плана.</div>
+      <div className="text-muted-foreground" style={{ fontSize: 13 }}>Тариф фиксируется в сессии на момент старта. Групповой тариф точки важнее плана.</div>
     </Sheet>
   );
 }
@@ -165,10 +166,10 @@ export default function RatesTab() {
 
   return (
     <div className="flex flex-col gap-[14px] lg:grid lg:grid-cols-2 lg:items-start">
-      <section className="card stack">
-      <div className="section-title m-0">
+      <section className={cn(card, 'flex flex-col gap-2.5')}>
+      <div className={cn(sectionTitle, 'm-0')}>
         <Icon name="clock" size={20} /> Тарифы по времени суток
-        <span className="spacer" />
+        <span className="flex-1" />
         {manage && <Button tone="secondary" size="sm" icon="plus" onClick={() => setPlanEdit('new')}>План</Button>}
       </div>
       {plans.loading && !plans.data ? (
@@ -184,7 +185,7 @@ export default function RatesTab() {
                 <div className={itemSub}>{p.startsAt}–{p.endsAt} · {daysLabel(p.daysMask)} · {p.zone ? `зона «${p.zone}»` : 'все точки'}</div>
               </div>
               <div className={itemSide}>
-                <b className="num">{formatUZS(p.hourlyRate)}/ч</b>
+                <b className="tabular-nums">{formatUZS(p.hourlyRate)}/ч</b>
                 {!p.isActive && <Badge>выключен</Badge>}
               </div>
               {manage && <Menu label={p.name} items={[{ label: 'Изменить', icon: 'edit', onClick: () => setPlanEdit(p) }, { label: 'Удалить', icon: 'trash', danger: true, onClick: () => del('тарифный план', `/api/settings/rate-plans/${p.id}`, plans.refresh) }]} />}
@@ -194,10 +195,10 @@ export default function RatesTab() {
       )}
 
       </section>
-      <section className="card stack">
-      <div className="section-title m-0">
+      <section className={cn(card, 'flex flex-col gap-2.5')}>
+      <div className={cn(sectionTitle, 'm-0')}>
         <Icon name="gift" size={20} /> Пакеты
-        <span className="spacer" />
+        <span className="flex-1" />
         {manage && <Button tone="secondary" size="sm" icon="plus" onClick={() => setPkgEdit('new')}>Пакет</Button>}
       </div>
       {pkgs.loading && !pkgs.data ? (
@@ -216,7 +217,7 @@ export default function RatesTab() {
                 </div>
               </div>
               <div className={itemSide}>
-                <b className="num">{formatUZS(p.price)}</b>
+                <b className="tabular-nums">{formatUZS(p.price)}</b>
                 {!p.isActive && <Badge>выключен</Badge>}
               </div>
               {manage && <Menu label={p.name} items={[{ label: 'Изменить', icon: 'edit', onClick: () => setPkgEdit(p) }, { label: 'Удалить', icon: 'trash', danger: true, onClick: () => del('пакет', `/api/settings/packages/${p.id}`, pkgs.refresh) }]} />}

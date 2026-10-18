@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
+import { Button, Field, fieldMsg, useFormError, card } from '../shared/ui';
+import { cn } from '@/lib/utils';
 import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { password as passwordRule, required } from '../shared/validate';
 
@@ -38,11 +39,11 @@ export default function ChangePasswordPage() {
 
   return (
     <div className={loginPage}>
-      <form className={`card ${loginCard}`} onSubmit={onSubmit}>
+      <form className={cn(card, loginCard)} onSubmit={onSubmit}>
         <div className={loginBrand}>
           <Icon name="lock" size={28} /> Новый пароль
         </div>
-        <div className="muted" style={{ textAlign: 'center' }}>
+        <div className="text-muted-foreground" style={{ textAlign: 'center' }}>
           {user?.fullName || user?.username}, вы вошли с временным паролем. Придумайте свой — его будете знать только вы.
         </div>
         <Field label="Временный пароль" error={form.of('current')}>

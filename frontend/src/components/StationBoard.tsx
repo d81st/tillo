@@ -3,7 +3,7 @@ import { api, apiEvents } from '../shared/api';
 import { useNow } from '../shared/hooks';
 import { useAuth } from '../shared/auth';
 import { useSummary } from '../shared/summary';
-import { useAction, useConfirm, useToast } from '../shared/ui';
+import { useAction, useConfirm, useToast, sectionTitle } from '../shared/ui';
 import type { PlanFloor, PlanPlacement, Station } from '../shared/types';
 import FloorPlanLive, { type MapMode } from './plan/FloorPlanLive';
 import AddItemsSheet from './AddItemsSheet';
@@ -111,7 +111,7 @@ export default function StationBoard({
           onMove={moveSession}
         />
       )}
-      {map && gridStations.length > 0 && <div className="section-title mt">Не на плане</div>}
+      {map && gridStations.length > 0 && <div className={sectionTitle}>Не на плане</div>}
       <div className={stationsGrid}>
         {gridStations.map((s) => (
           <StationCard

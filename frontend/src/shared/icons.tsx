@@ -1,3 +1,5 @@
+import { cn } from '@/lib/utils';
+
 /** Единый набор инлайновых SVG-иконок (контур 2px, 24×24). Размеры: 16 / 20 / 24. */
 const PATHS: Record<string, string> = {
   home: 'M3 10.5 12 3l9 7.5M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5',
@@ -86,7 +88,7 @@ export function Icon({
   const isDots = name === 'more';
   return (
     <svg
-      className={`icon ${className ?? ''}`}
+      className={cn('icon block shrink-0', className)}
       width={size}
       height={size}
       viewBox="0 0 24 24"

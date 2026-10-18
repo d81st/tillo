@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { formatDuration, formatNumber, formatTime, formatUZS, plural } from '../../shared/format';
 import type { Booking, Report, SessionRow, Station, Summary } from '../../shared/types';
 import { cn } from '@/lib/utils';
-import { lineLabel, lineRow, lineStack, lineValue } from '../../shared/ui';
+import { lineLabel, lineRow, lineStack, lineValue, skeleton } from '../../shared/ui';
 import { CountUp, calm, legend } from './parts';
 
 /* ==================== «Только что» ==================== */
@@ -50,7 +50,7 @@ const KIND_COLOR: Partial<Record<ActivityRow['kind'], string>> = {
 };
 
 export function ActivityFeed({ rows }: { rows: ActivityRow[] | null }) {
-  if (!rows) return <div className="skeleton" style={{ height: 120 }} />;
+  if (!rows) return <div className={skeleton} style={{ height: 120 }} />;
   if (rows.length === 0) return <div className={calm}>За последние часы событий нет.</div>;
   return (
     <ul className="flex list-none flex-col">
@@ -225,7 +225,7 @@ export function MoneyToday({ r }: { r: Report }) {
         <span><i className={SW.cash} />Наличные <b>{formatNumber(r.cash.totalIn)}</b></span>
         <span><i className={SW.card} />Карта <b>{formatNumber(r.card.totalIn)}</b></span>
       </div>
-      <div className={cn(lineStack, 'mt')}>
+      <div className={cn(lineStack, 'mt-3')}>
         <div {...lineRow()}><span className={lineLabel}>Выручка</span><span className={lineValue}>{formatUZS(r.kpi.revenue)}</span></div>
         {r.directions.expenses > 0 && <div {...lineRow()}><span className={lineLabel}>Расходы</span><span className={cn(lineValue, 'text-money-out print:text-black')}>−{formatUZS(r.directions.expenses)}</span></div>}
         {r.directions.cogs > 0 && <div {...lineRow()}><span className={lineLabel}>Себестоимость бара</span><span className={cn(lineValue, 'text-money-out print:text-black')}>−{formatUZS(r.directions.cogs)}</span></div>}
@@ -347,7 +347,7 @@ export function BarToday({ top, lowStock }: { top: Report['topProducts']; lowSto
               <span>
                 {t.name} <small className="text-muted-foreground">· {t.qty} шт.</small>
               </span>
-              <span className="num">{formatNumber(t.revenue)}</span>
+              <span className="tabular-nums">{formatNumber(t.revenue)}</span>
               <span className="col-span-full h-1.5 overflow-hidden rounded-[99px] bg-surface-2">
                 <i
                   className="block h-full rounded-[99px] bg-[linear-gradient(90deg,rgba(79,140,255,0.5),var(--accent))] [transition:width_0.8s]"

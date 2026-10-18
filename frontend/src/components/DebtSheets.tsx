@@ -5,13 +5,14 @@ import { usePolling } from '../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useAction, useConfirm, useFormError, card, notice } from '../shared/ui';
 import type { BusinessSettings, CreditHistory, DebtHistory, Debtor, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import { ReviewBadge } from './Approvals';
 import { money, phone } from '../shared/validate';
 import DatePicker from './DatePicker';
+import { cn } from '@/lib/utils';
 
 /** Окна по долгам клиента: записать долг, принять оплату, журнал (история), исправление записи */
 
@@ -64,7 +65,7 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
     <Sheet title="Записать долг" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Записать" onPrimary={submit} loading={pending} />}>
       <CustomerPicker value={customer} onChange={setCustomer} required error={form.of('customerName', 'customerId')} phoneError={form.of('phone')} />
       {c && (
-        <div className={`notice ${c.trustStatus === 'stop' || over ? 'notice-danger' : c.trustStatus === 'watch' ? 'notice-warning' : 'notice-info'}`}>
+        <div className={notice(c.trustStatus === 'stop' || over ? 'danger' : c.trustStatus === 'watch' ? 'warning' : 'info')}>
           <TrustBadge status={c.trustStatus} />
           <span>
             Должен {formatUZS(c.credit.balance)} из лимита {formatUZS(c.limit)}
@@ -112,10 +113,10 @@ export function PaySheet({ d, onClose, onDone }: { d: Pick<Debtor, 'customerId' 
   }
   return (
     <Sheet title="Оплата долга" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Принять" tone="success" onPrimary={submit} loading={pending} disabled={over} />}>
-      <div className="card card-tight">
+      <div className={cn(card, 'px-3 py-2.5')}>
         <div className={itemTitle}>{d.name}</div>
         {d.phone && <div className={itemSub}>{formatPhone(d.phone)}</div>}
-        <div className="mt text-money-out print:text-black" style={{ fontWeight: 700 }}>Остаток: {formatUZS(d.remaining)}</div>
+        <div className="mt-3 text-money-out print:text-black" style={{ fontWeight: 700 }}>Остаток: {formatUZS(d.remaining)}</div>
       </div>
       <Field label="Сумма *" error={over ? 'Больше остатка долга' : form.of('amount')}>
         <MoneyInput value={amount} onChange={setAmount} />
@@ -173,24 +174,24 @@ export function HistorySheet({ customerId, onClose, onChanged }: { customerId: n
           <div className={statGrid}>
             <div className={miniStat}>
               <span>Брал всего</span>
-              <b className="num">{formatUZS(d.total)}</b>
+              <b className="tabular-nums">{formatUZS(d.total)}</b>
             </div>
             <div className={miniStat}>
               <span>Вернул</span>
-              <b className="num text-money-in print:text-black">{formatUZS(d.paid)}</b>
+              <b className="tabular-nums text-money-in print:text-black">{formatUZS(d.paid)}</b>
             </div>
             <div className={miniStat}>
               <span>Осталось</span>
-              <b className={`num ${d.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(d.remaining)}</b>
+              <b className={`tabular-nums ${d.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(d.remaining)}</b>
             </div>
           </div>
-          <div className="row-between">
+          <div className="flex items-center justify-between gap-2">
             <b>Все записи · {d.events.length}</b>
             <Button tone="ghost" size="sm" icon="printer" onClick={() => printStatement(d, summary?.club.name ?? '')}>
               Выписка
             </Button>
           </div>
-          <div className="muted" style={{ fontSize: 13 }}>Записи журнала не удаляются и не меняются: ошибку исправляют новой записью с причиной.</div>
+          <div className="text-muted-foreground" style={{ fontSize: 13 }}>Записи журнала не удаляются и не меняются: ошибку исправляют новой записью с причиной.</div>
           <div className={lineStack}>
             {[...d.events].reverse().map((e) => {
               const items = [];
@@ -270,7 +271,7 @@ export function CorrectSheet({ debtId, max, title, onClose, onDone }: { debtId: 
   }
   return (
     <Sheet title="Исправить долг" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Исправить" onPrimary={submit} loading={pending} disabled={tooMuch} />}>
-      <div className="muted">{title}. Старая запись останется в журнале, рядом появится исправление с вашей причиной.</div>
+      <div className="text-muted-foreground">{title}. Старая запись останется в журнале, рядом появится исправление с вашей причиной.</div>
       <Field label="На сколько уменьшить *" hint={`Не больше остатка: ${formatUZS(max)}`} error={tooMuch ? 'Больше остатка долга' : form.of('amount')}>
         <MoneyInput value={amount} onChange={setAmount} autoFocus />
       </Field>

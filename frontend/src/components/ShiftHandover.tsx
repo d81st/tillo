@@ -4,7 +4,7 @@ import type { Handover } from '../shared/types';
 
 /** Шапка записки: значок, заголовок янтарным и справа — кто и когда */
 export const noteHead = 'flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] font-bold text-money-debt';
-export const noteMeta = 'faint ml-auto text-[12px] font-medium';
+export const noteMeta = 'ml-auto text-[12px] font-medium text-faint';
 export const noteText = 'mt-1.5 mb-0 whitespace-pre-wrap [overflow-wrap:anywhere] text-[14px] leading-[1.45] text-foreground';
 
 /** Записка от прошлой смены: что важно знать, принимая кассу и зал */
@@ -32,7 +32,7 @@ export function Checklist({ items, done, onChange, title }: { items: string[]; d
     <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
       <legend className="mb-1.5 flex w-full items-baseline gap-2 p-0 text-[13px] font-bold text-muted-foreground">
         {title}
-        <span className="faint ml-auto font-medium tabular-nums">
+        <span className="text-faint ml-auto font-medium tabular-nums">
           {done.length} из {items.length}
         </span>
       </legend>

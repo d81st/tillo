@@ -1,6 +1,6 @@
 import { formatDate, formatUZS, TRUST_LABELS, TRUST_TONES } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Badge, lineLabel, lineRow, lineStack, lineValue, progressBar } from '../shared/ui';
+import { Badge, lineLabel, lineRow, lineStack, lineValue, progressBar, notice } from '../shared/ui';
 import type { CreditHistory, TrustStatus } from '../shared/types';
 import { cn } from '@/lib/utils';
 
@@ -18,15 +18,15 @@ export function LimitBar({ balance, limit }: { balance: number; limit: number })
   const left = Math.max(0, limit - balance);
   return (
     <div>
-      <div className="row-between" style={{ fontSize: 13 }}>
-        <span className="muted">
+      <div data-slot="limit-head" className="flex items-center justify-between gap-2" style={{ fontSize: 13 }}>
+        <span className="text-muted-foreground">
           Лимит {formatUZS(limit)} · занято {used}%
         </span>
         <span className={left > 0 ? 'text-money-in print:text-black' : 'text-money-out print:text-black'} style={{ fontWeight: 600 }}>
           {left > 0 ? `можно ещё ${formatUZS(left)}` : 'лимит исчерпан'}
         </span>
       </div>
-      <div className={cn(progressBar, 'mt')}>
+      <div className={cn(progressBar, 'mt-3')}>
         <span style={{ width: `${used}%`, background: used >= 100 ? 'var(--out)' : used >= 80 ? 'var(--debt)' : undefined }} />
       </div>
     </div>
@@ -119,7 +119,7 @@ export function TrustScale({
         </div>
       ))}
       {personalLimit !== null && (
-        <div className="notice notice-info">
+        <div className={notice('info')}>
           <Icon name="wallet" size={20} />
           <span>У клиента личный лимит {formatUZS(personalLimit)} — он важнее лимита по уровню.</span>
         </div>

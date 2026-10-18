@@ -5,7 +5,7 @@ import { useMediaQuery, usePolling } from '../shared/hooks';
 import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, barFill, barList, barRow, barTrack, periodPanel } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, barFill, barList, barRow, barTrack, periodPanel, kpi, kpiLabel, kpiValue, kpiSub, card, cardTitle } from '../shared/ui';
 import type { Expense, ExpenseCategory } from '../shared/types';
 import ExpenseSheet from '../components/ExpenseSheet';
 import DataTable from '../components/DataTable';
@@ -74,25 +74,25 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
+      {data.error && <div className="mt-3"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
       {data.loading && !d ? (
-        <div className="mt"><Skeleton card lines={4} /></div>
+        <div className="mt-3"><Skeleton card lines={4} /></div>
       ) : d ? (
         <>
-          <div className="grid-2 mt">
-            <div className="kpi kpi-out"><span className="kpi-label"><Icon name="wallet" size={16} />Итого за период</span><span className="kpi-value">{formatUZS(d.total)}</span></div>
-            <div className="kpi"><span className="kpi-label">Наличными / картой</span><span className="kpi-value" style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className="kpi-sub text-money-card print:text-black">карта {formatUZS(d.card)}</span></div>
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <div className={kpi('out')}><span className={kpiLabel}><Icon name="wallet" size={16} />Итого за период</span><span className={kpiValue}>{formatUZS(d.total)}</span></div>
+            <div className={kpi()}><span className={kpiLabel}>Наличными / картой</span><span className={kpiValue} style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className={cn(kpiSub, 'text-money-card print:text-black')}>карта {formatUZS(d.card)}</span></div>
           </div>
-          <div className="mt flex flex-col gap-[14px] [&>.card]:m-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-4">
+          <div className="mt-3 flex flex-col gap-[14px] [&>.card]:m-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-4">
           {d.byCategory.length > 0 && (
-            <div className="card lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] lg:[&_.bar-row]:grid-cols-[1fr_auto] lg:[&_.bar-row]:gap-x-2.5 lg:[&_.bar-row]:gap-y-1 lg:[&_.bar-track]:col-span-full lg:[&_.bar-track]:row-start-2">
-              <div className="card-title">По категориям</div>
+            <div className={cn(card, 'lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] lg:[&_.bar-row]:grid-cols-[1fr_auto] lg:[&_.bar-row]:gap-x-2.5 lg:[&_.bar-row]:gap-y-1 lg:[&_.bar-track]:col-span-full lg:[&_.bar-track]:row-start-2')}>
+              <div className={cardTitle}>По категориям</div>
               <div className={barList}>
                 {d.byCategory.map((c) => (
                   <button type="button" key={c.category} className={barRow} onClick={() => setCat(cat === c.category ? '' : c.category)} style={{ textAlign: 'left' }}>
                     <span>{EXPENSE_LABELS[c.category] ?? c.category}{cat === c.category ? ' ✓' : ''}</span>
                     <span className={barTrack}><span className={barFill} style={{ display: 'block', width: `${(c.total / max) * 100}%`, background: 'var(--out)' }} /></span>
-                    <b className="num">{formatUZS(c.total)}</b>
+                    <b className="tabular-nums">{formatUZS(c.total)}</b>
                   </button>
                 ))}
               </div>
@@ -107,12 +107,12 @@ export default function ExpensesPage() {
                 rowKey={(e) => e.id}
                 caption="Расходы за период"
                 columns={[
-                  { key: 'd', title: 'Когда', width: '130px', render: (e) => <span className="num muted">{formatDateTime(e.createdAt)}</span> },
+                  { key: 'd', title: 'Когда', width: '130px', render: (e) => <span className="text-muted-foreground tabular-nums">{formatDateTime(e.createdAt)}</span> },
                   { key: 'w', title: 'Что', render: (e) => <b>{e.comment || EXPENSE_LABELS[e.category]}</b> },
                   { key: 'c', title: 'Категория', width: '140px', render: (e) => <Badge>{EXPENSE_LABELS[e.category]}</Badge> },
                   { key: 'm', title: 'Оплата', width: '90px', render: (e) => <Badge tone={e.paymentMethod === 'card' ? 'info' : 'neutral'}>{e.paymentMethod === 'cash' ? 'нал' : 'карта'}</Badge> },
-                  { key: 'u', title: 'Кто', width: '16%', render: (e) => <span className="muted">{e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</span> },
-                  { key: 'a', title: 'Сумма', align: 'right', width: '140px', render: (e) => <b className="num text-money-out print:text-black">−{formatUZS(e.amount)}</b> },
+                  { key: 'u', title: 'Кто', width: '16%', render: (e) => <span className="text-muted-foreground">{e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</span> },
+                  { key: 'a', title: 'Сумма', align: 'right', width: '140px', render: (e) => <b className="tabular-nums text-money-out print:text-black">−{formatUZS(e.amount)}</b> },
                   ...(can('expenses.manage')
                     ? [{ key: 'x', title: '', width: '52px', align: 'right' as const, render: (e: Expense) => <IconButton icon="trash" label="Удалить расход" onClick={() => del(e)} /> }]
                     : []),
@@ -126,8 +126,8 @@ export default function ExpensesPage() {
                     <div className={itemSub}>{formatDateTime(e.createdAt)} · {e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</div>
                   </div>
                   <div className={itemSide}>
-                    <b className="num text-money-out print:text-black">−{formatUZS(e.amount)}</b>
-                    <div className="row" style={{ gap: 4 }}>
+                    <b className="tabular-nums text-money-out print:text-black">−{formatUZS(e.amount)}</b>
+                    <div className="flex items-center gap-2" style={{ gap: 4 }}>
                       <Badge>{EXPENSE_LABELS[e.category]}</Badge>
                       <Badge tone={e.paymentMethod === 'card' ? 'info' : 'neutral'}>{e.paymentMethod === 'cash' ? 'нал' : 'карта'}</Badge>
                     </div>

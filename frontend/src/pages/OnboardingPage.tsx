@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
+import { Button, Field, fieldMsg, useFormError, card } from '../shared/ui';
+import { cn } from '@/lib/utils';
 import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { required } from '../shared/validate';
 import type { ModuleKey } from '../shared/types';
@@ -36,11 +37,11 @@ export default function OnboardingPage() {
 
   return (
     <div className={loginPage}>
-      <form className={`card ${loginCard}`} style={{ maxWidth: 480 }} onSubmit={step === 1 ? (e) => { e.preventDefault(); if (form.valid()) setStep(2); } : finish}>
+      <form className={cn(card, loginCard)} style={{ maxWidth: 480 }} onSubmit={step === 1 ? (e) => { e.preventDefault(); if (form.valid()) setStep(2); } : finish}>
         <div className={loginBrand}>
           <Icon name="settings" size={28} /> Настройка клуба
         </div>
-        <div className="muted" style={{ textAlign: 'center' }}>Шаг {step} из 2</div>
+        <div className="text-muted-foreground" style={{ textAlign: 'center' }}>Шаг {step} из 2</div>
         {step === 1 ? (
           <>
             <Field label="Название клуба *" hint="Видно в шапке, на чеках и в напоминаниях о долге" error={form.of('name')}>
@@ -52,7 +53,7 @@ export default function OnboardingPage() {
           </>
         ) : (
           <>
-            <div className="muted">Выберите, чем будете пользоваться. Включить или выключить модуль можно в любой момент в Настройки → Модули — данные не пропадут.</div>
+            <div className="text-muted-foreground">Выберите, чем будете пользоваться. Включить или выключить модуль можно в любой момент в Настройки → Модули — данные не пропадут.</div>
             <ModulesPicker value={modules} onChange={setModules} />
             {error && <div className={fieldMsg}>{error}</div>}
             <Button tone="primary" type="submit" size="lg" loading={busy}>

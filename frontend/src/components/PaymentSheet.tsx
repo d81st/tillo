@@ -4,7 +4,7 @@ import { useAuth } from '../shared/auth';
 import { formatDuration, formatUZS } from '../shared/format';
 import { setServerNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, card } from '../shared/ui';
 import type { BarSale } from '../shared/types';
 import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { cn } from '@/lib/utils';
@@ -215,7 +215,7 @@ export default function PaymentSheet({
       <TotalDue label={refund > 0 ? 'Вернуть клиенту' : 'Итого к оплате'} value={formatUZS(refund > 0 ? refund : Math.max(0, calc.toPay))} />
 
       {can('discount.apply') && (
-        <div className="card card-tight stack">
+        <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
           <Field label="Скидка" error={form.of('discount', 'discountReason')}>
             <Chips
               options={[

@@ -69,7 +69,7 @@ export default function CheckoutSheet({
       <div className={lineStack}>
         {lines.map((l) => (
           <div className={cartLine} key={l.product.id}>
-            <div className="grow">
+            <div className="min-w-0 flex-1">
               <div className={itemTitle}>{l.product.name}</div>
               <div className={itemSub}>{formatUZS(l.product.price)} × {l.qty} = {formatUZS(l.product.price * l.qty)}</div>
             </div>
@@ -91,16 +91,16 @@ export default function CheckoutSheet({
           <button type="button" className={radioCard(dest === 'kassa')} onClick={() => setDest('kassa')}>
             <span className={radioDot(dest === 'kassa')} />
             <Icon name="cash" size={20} />
-            <span className={cn('grow', radioText)}>В общую кассу<small>оплата сейчас</small></span>
+            <span className={cn('min-w-0 flex-1', radioText)}>В общую кассу<small>оплата сейчас</small></span>
           </button>
           {busy.map((s) => (
             <button key={s.id} type="button" className={radioCard(dest === s.id)} onClick={() => setDest(s.id)}>
               <span className={radioDot(dest === s.id)} />
               <Icon name="grid" size={20} />
-              <span className={cn('grow', radioText)}>На стол «{s.name}»<small>оплата при закрытии</small></span>
+              <span className={cn('min-w-0 flex-1', radioText)}>На стол «{s.name}»<small>оплата при закрытии</small></span>
             </button>
           ))}
-          {busy.length === 0 && <div className="muted" style={{ fontSize: 13 }}>Занятых столов нет — только в общую кассу.</div>}
+          {busy.length === 0 && <div className="text-muted-foreground" style={{ fontSize: 13 }}>Занятых столов нет — только в общую кассу.</div>}
         </div>
       </Field>
 

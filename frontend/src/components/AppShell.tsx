@@ -476,7 +476,7 @@ export default function AppShell() {
             <div className={avatarLg}>{initials(user.fullName || user.username)}</div>
             <div>
               <div className={userName}>{user.fullName || user.username}</div>
-              <div className="muted">
+              <div className="text-muted-foreground">
                 {user.username} · {ROLE_LABELS[user.role]}
               </div>
             </div>

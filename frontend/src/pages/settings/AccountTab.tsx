@@ -5,7 +5,7 @@ import { useAuth } from '../../shared/auth';
 import { ROLE_LABELS, initials, plural } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { getTheme, setTheme, type Theme } from '../../shared/theme';
-import { Button, Field, Segmented, avatarLg, formStack, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Button, Field, Segmented, avatarLg, formStack, useAction, useConfirm, useFormError, card, kvGrid, cardTitle } from '../../shared/ui';
 import { password as passwordRule, required } from '../../shared/validate';
 import { cn } from '@/lib/utils';
 import { userCard, userName } from '../../components/shell';
@@ -24,16 +24,16 @@ export default function AccountTab() {
   ]);
   return (
     <div className="flex flex-col gap-[14px] lg:grid lg:max-w-[1180px] lg:grid-cols-2 lg:items-start">
-      <div className="stack">
-      <div className="card">
+      <div className="flex flex-col gap-2.5">
+      <div className={card}>
         <div className={userCard}>
           <div className={avatarLg}>{initials(user?.fullName || user?.username || '?')}</div>
           <div>
             <div className={userName}>{user?.fullName || user?.username}</div>
-            <div className="muted">{user?.username} · {user ? ROLE_LABELS[user.role] : ''}</div>
+            <div className="text-muted-foreground">{user?.username} · {user ? ROLE_LABELS[user.role] : ''}</div>
           </div>
         </div>
-        <dl className="kv mt-[14px]">
+        <dl className={cn(kvGrid, 'mt-[14px]')}>
           <dt>Клуб</dt>
           <dd>{user?.clubName ?? '—'}</dd>
           <dt>Логин</dt>
@@ -59,8 +59,8 @@ export default function AccountTab() {
           Выйти из аккаунта
         </Button>
       </div>
-      <div className="card stack">
-        <div className="card-title">
+      <div className={cn(card, 'flex flex-col gap-2.5')}>
+        <div className={cardTitle}>
           <Icon name={theme === 'dark' ? 'moon' : 'sun'} size={20} /> Оформление
         </div>
         <Segmented
@@ -75,14 +75,14 @@ export default function AccountTab() {
             { value: 'light', label: 'Светлая' },
           ]}
         />
-        <div className="muted" style={{ fontSize: 13 }}>
+        <div className="text-muted-foreground" style={{ fontSize: 13 }}>
           Тема запоминается на этом устройстве.
         </div>
       </div>
       </div>
-      <div className="stack">
-      <div className={cn('card', formStack)}>
-        <div className="card-title">
+      <div className="flex flex-col gap-2.5">
+      <div className={cn(card, formStack)}>
+        <div className={cardTitle}>
           <Icon name="lock" size={20} /> Смена пароля
         </div>
         <Field label="Текущий пароль" error={form.of('currentPassword')}>

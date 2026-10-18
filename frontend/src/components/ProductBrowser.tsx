@@ -55,7 +55,7 @@ export default function ProductBrowser({
   });
 
   return (
-    <div className="stack">
+    <div className="flex flex-col gap-2.5">
       <SearchBox type="search" value={q} placeholder="Поиск товара" onChange={(e) => setQ(e.target.value)}/>
       {(categories.length > 1 || (lowFilter && lowCount > 0)) && (
         <Chips scroll
@@ -69,7 +69,7 @@ export default function ProductBrowser({
         />
       )}
       {shown.length === 0 ? (
-        <div className="muted" style={{ padding: '12px 0' }}>
+        <div className="text-muted-foreground" style={{ padding: '12px 0' }}>
           Ничего не найдено
         </div>
       ) : (

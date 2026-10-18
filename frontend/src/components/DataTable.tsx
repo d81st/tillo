@@ -1,6 +1,11 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { Icon } from '../shared/icons';
+import { cn } from '@/lib/utils';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+
+/** Узкая колонка со стрелкой раскрытия; в шапке цвет как у остальных заголовков */
+const chevHead = 'w-9 text-center';
+const chevCol = 'w-9 text-center text-faint';
 
 export interface Column<T> {
   key: string;
@@ -49,7 +54,7 @@ export default function DataTable<T>({
                 {c.title}
               </TableHead>
             ))}
-            {expand && <TableHead className="dt-chev-col" aria-label="Подробнее" />}
+            {expand && <TableHead className={chevHead} aria-label="Подробнее" />}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -59,7 +64,14 @@ export default function DataTable<T>({
             return (
               <Fragment key={k}>
                 <TableRow
-                  className={`${clickable ? 'dt-click' : ''} ${isOpen ? 'is-open' : ''} ${rowClass?.(row) ?? ''}`}
+                  data-open={isOpen || undefined}
+                  className={cn(
+                    clickable &&
+                      'group/row cursor-pointer [transition:background_0.15s] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary in-data-[theme=light]:hover:bg-[rgba(20,40,80,0.035)]',
+                    clickable && !isOpen && 'dark:hover:bg-[rgba(255,255,255,0.025)]',
+                    isOpen && 'bg-[var(--accent-soft)]',
+                    rowClass?.(row),
+                  )}
                   tabIndex={clickable ? 0 : undefined}
                   aria-expanded={expand ? isOpen : undefined}
                   onClick={(e) => {
@@ -81,15 +93,15 @@ export default function DataTable<T>({
                     </TableCell>
                   ))}
                   {expand && (
-                    <TableCell className="dt-chev-col">
-                      <Icon name="chevronDown" size={16} />
+                    <TableCell className={chevCol}>
+                      <Icon name="chevronDown" size={16} className="inline-block [transition:transform_0.2s_var(--ease)] group-data-[open]/row:[transform:rotate(180deg)] group-data-[open]/row:text-primary" />
                     </TableCell>
                   )}
                 </TableRow>
                 {expand && isOpen && (
-                  <TableRow className="dt-exp">
-                    <TableCell colSpan={columns.length + 1}>
-                      <div className="dt-exp-body">{expand(row)}</div>
+                  <TableRow>
+                    <TableCell colSpan={columns.length + 1} className="bg-surface-2 p-0">
+                      <div className="animate-[page-in_0.25s_var(--ease)] px-[18px] pt-3.5 pb-4">{expand(row)}</div>
                     </TableCell>
                   </TableRow>
                 )}

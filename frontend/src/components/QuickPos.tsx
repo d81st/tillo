@@ -6,7 +6,7 @@ import { usePolling } from '../shared/hooks';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, productName, productPrice, productQty, productStock } from '../shared/ui';
+import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, productName, productPrice, productQty, productStock, sectionTitle, sectionLink } from '../shared/ui';
 import type { Product, Station } from '../shared/types';
 import CheckoutSheet from './CheckoutSheet';
 import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
@@ -24,10 +24,10 @@ export default function QuickPos({ stations, onSold }: { stations: Station[]; on
 
   return (
     <div>
-      <div className="section-title">
+      <div className={sectionTitle}>
         <Icon name="cup" size={20} /> Быстрая продажа
-        <span className="spacer" />
-        <Link className="link" to="/bar">
+        <span className="flex-1" />
+        <Link className={sectionLink} to="/bar">
           Весь бар <Icon name="arrowRight" size={16} />
         </Link>
       </div>

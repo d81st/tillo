@@ -4,7 +4,7 @@ import { useAuth } from '../shared/auth';
 import { formatAgo, formatDateTime } from '../shared/format';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast, notice } from '../shared/ui';
 import type { PlatformClub } from '../shared/types';
 import AccountTab from './settings/AccountTab';
 import { login, required } from '../shared/validate';
@@ -31,14 +31,14 @@ function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void 
         toast.error('Не удалось скопировать — перепишите вручную');
       }
     }} />}>
-      <div className="notice notice-warning">
+      <div className={notice('warning')}>
         <Icon name="alert" size={20} />
         <span>Пароль показывается один раз. Передайте его владельцу лично — при первом входе он придумает свой.</span>
       </div>
       <div className={lineStack}>
         <div {...lineRow()}><span className={lineLabel}>Клуб</span><span className={lineValue}>{c.clubName}</span></div>
         <div {...lineRow()}><span className={lineLabel}>Логин</span><span className={lineValue}><b>{c.username}</b></span></div>
-        <div {...lineRow()}><span className={lineLabel}>Временный пароль</span><span className={cn(lineValue, 'num')}><b>{c.tempPassword}</b></span></div>
+        <div {...lineRow()}><span className={lineLabel}>Временный пароль</span><span className={lineValue}><b>{c.tempPassword}</b></span></div>
       </div>
     </Sheet>
   );
@@ -82,7 +82,7 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
           <Field label="Имя владельца *" error={form.of('ownerFullName')}>
             <input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
           </Field>
-          <div className="muted" style={{ fontSize: 13 }}>Система создаст временный пароль. Данные клуба — клиенты, долги, деньги — администратору системы не видны.</div>
+          <div className="text-muted-foreground" style={{ fontSize: 13 }}>Система создаст временный пароль. Данные клуба — клиенты, долги, деньги — администратору системы не видны.</div>
         </>
       )}
     </Sheet>
@@ -115,7 +115,7 @@ export default function PlatformPage() {
         </div>
       </header>
       <main className={appMain}>
-        <div className="stack">
+        <div className="flex flex-col gap-2.5">
           <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
             Зарегистрировать клуб
           </Button>
@@ -133,7 +133,7 @@ export default function PlatformPage() {
                     <div className={itemSub}>
                       {c.owner ? `${c.owner.fullName} · ${c.owner.username}` : 'без владельца'} · сотрудников: {c.staffCount}
                     </div>
-                    <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+                    <div className="flex items-center gap-2 flex-wrap" style={{ gap: 6, marginTop: 6 }}>
                       {c.status === 'blocked' ? <Badge tone="danger">заблокирован</Badge> : <Badge tone="success">работает</Badge>}
                       {c.owner?.mustChangePassword && <Badge tone="warning">ждёт смены пароля</Badge>}
                     </div>

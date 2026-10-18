@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling } from '../shared/hooks';
 import { formatDateTime, formatTime, isoDate, todayISO, addDays } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle } from '../shared/ui';
+import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, kvGrid } from '../shared/ui';
 import type { AuditRow } from '../shared/types';
 import DataTable from '../components/DataTable';
 import { cn } from '@/lib/utils';
@@ -116,7 +116,7 @@ function dayLabel(day: string): string {
 
 /** Было → стало: значения рядом, чтобы видно было, что изменилось */
 function Changes({ r }: { r: AuditRow }) {
-  if (r.oldValue == null && r.newValue == null) return <div className="muted">Без подробностей.</div>;
+  if (r.oldValue == null && r.newValue == null) return <div className="text-muted-foreground">Без подробностей.</div>;
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
       {r.oldValue != null && (
@@ -170,8 +170,8 @@ export default function AuditPage() {
         />
         <SearchBox className="lg:m-0 lg:flex-[0_0_300px]" type="search" value={q} placeholder="Поиск по действию или причине" onChange={(e) => setQ(e.target.value)}/>
       </div>
-      {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
-      <div className={cn(cardList, 'mt')}>
+      {data.error && <div className="mt-3"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
+      <div className={cn(cardList, 'mt-3')}>
         {data.loading && !data.data ? (
           <Skeleton lines={6} />
         ) : rows.length === 0 ? (
@@ -186,7 +186,7 @@ export default function AuditPage() {
                 caption={`Журнал за ${dayLabel(day)}`}
                 expand={(r) => <Changes r={r} />}
                 columns={[
-                  { key: 't', title: 'Время', width: '76px', render: (r) => <span className="num muted">{formatTime(r.createdAt)}</span> },
+                  { key: 't', title: 'Время', width: '76px', render: (r) => <span className="text-muted-foreground tabular-nums">{formatTime(r.createdAt)}</span> },
                   {
                     key: 'a',
                     title: 'Действие',
@@ -202,19 +202,19 @@ export default function AuditPage() {
                       );
                     },
                   },
-                  { key: 'u', title: 'Кто', width: '18%', render: (r) => r.user ?? <span className="faint">система</span> },
+                  { key: 'u', title: 'Кто', width: '18%', render: (r) => r.user ?? <span className="text-faint">система</span> },
                   {
                     key: 'o',
                     title: 'Объект',
                     width: '15%',
                     render: (r) => (
-                      <span className="muted">
+                      <span className="text-muted-foreground">
                         {kindOf(r.entity).label}
                         {r.entityId ? ` #${r.entityId}` : ''}
                       </span>
                     ),
                   },
-                  { key: 'n', title: 'Причина', width: '26%', render: (r) => (r.note ? <span className="line-clamp-2 text-[13px] text-muted-foreground">«{r.note}»</span> : <span className="faint">—</span>) },
+                  { key: 'n', title: 'Причина', width: '26%', render: (r) => (r.note ? <span className="line-clamp-2 text-[13px] text-muted-foreground">«{r.note}»</span> : <span className="text-faint">—</span>) },
                 ]}
               />
             </section>
@@ -242,7 +242,7 @@ export default function AuditPage() {
       </div>
       {open && (
         <Sheet title={ACTIONS[open.action] ?? open.action} onClose={() => setOpen(null)}>
-          <dl className="kv">
+          <dl className={kvGrid}>
             <dt>Когда</dt><dd>{formatDateTime(open.createdAt)}</dd>
             <dt>Кто</dt><dd>{open.user ?? 'система'}</dd>
             <dt>Объект</dt><dd>{open.entity}{open.entityId ? ` #${open.entityId}` : ''}</dd>

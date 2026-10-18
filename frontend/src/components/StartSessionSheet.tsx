@@ -6,7 +6,7 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, radioCard, radioDot, radioList, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, radioCard, radioDot, radioList, useAction, useFormError, notice, card } from '../shared/ui';
 import { intRange, money } from '../shared/validate';
 import type { Booking, BusinessSettings, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -222,9 +222,9 @@ export default function StartSessionSheet({
       }
     >
       {!shiftOpen && (
-        <div className="notice notice-warning">
+        <div className={notice('warning')}>
           <Icon name="alert" size={20} />
-          <span className="grow">Старт невозможен: смена не открыта.</span>
+          <span className="min-w-0 flex-1">Старт невозможен: смена не открыта.</span>
           {can('shift.open') && (
             <Button tone="warning" size="sm" onClick={() => navigate('/shift')}>
               Открыть смену
@@ -234,18 +234,18 @@ export default function StartSessionSheet({
       )}
 
       {byBooking && (
-        <div className="notice notice-info">
+        <div className={notice('info')}>
           <Icon name="calendar" size={20} />
-          <span className="grow">
+          <span className="min-w-0 flex-1">
             Бронь: <b>{byBooking.customerName}</b>, {byBooking.unlimited ? `с ${formatTime(byBooking.startsAt)}, без лимита — оплата по факту` : `${formatTime(byBooking.startsAt)}–${formatTime(byBooking.endsAt)}`}
           </span>
         </div>
       )}
       {bookedNow && nextBooking && (
-        <div className="stack" style={{ gap: 8 }}>
-          <div className="notice notice-danger">
+        <div className="flex flex-col gap-2.5" style={{ gap: 8 }}>
+          <div className={notice('danger')}>
             <Icon name="calendar" size={20} />
-            <span className="grow">
+            <span className="min-w-0 flex-1">
               Стол забронирован с {formatTime(nextBooking.startsAt)}: <b>{nextBooking.customerName}</b>
               {nextBooking.late ? ' — опаздывает' : ''}. Клиента без брони посадите за другой стол.
             </span>
@@ -258,17 +258,17 @@ export default function StartSessionSheet({
         </div>
       )}
       {bookingSoon && nextBooking && (
-        <div className="notice notice-warning">
+        <div className={notice('warning')}>
           <Icon name="calendar" size={20} />
-          <span className="grow">
+          <span className="min-w-0 flex-1">
             В {formatTime(nextBooking.startsAt)} бронь — {nextBooking.customerName}. Время — не больше {minutesToBooking} мин.
           </span>
         </div>
       )}
 
-      <div className="row-between">
-        <span className="muted">Тариф точки</span>
-        <b className="num">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-muted-foreground">Тариф точки</span>
+        <b className="tabular-nums">
           {formatUZS(rateKind === 'group' ? station.groupRate : quote?.hourlyRate ?? station.hourlyRate)}/час
         </b>
       </div>
@@ -352,28 +352,28 @@ export default function StartSessionSheet({
               onClick={() => setPackageId(p.id)}
             >
               <span className={radioDot(packageId === p.id)} />
-              <span className="grow">
+              <span className="min-w-0 flex-1">
                 <span className={itemTitle}>{p.name}</span>
                 <span className={itemSub} style={{ display: 'block' }}>
                   {p.kind === 'until' ? `до ${p.untilTime}` : formatDuration(p.minutes ?? 0)}
                   {!p.availableNow && p.availableFrom ? ` · доступен ${p.availableFrom}–${p.availableTo}` : ''}
                 </span>
               </span>
-              <b className="num">{formatUZS(p.price)}</b>
+              <b className="tabular-nums">{formatUZS(p.price)}</b>
             </button>
           ))}
         </div>
       )}
 
       {(quoteLine || quoteErr) && (
-        <div className={`notice ${quoteErr ? 'notice-danger' : 'notice-info'}`}>
+        <div className={notice(quoteErr ? 'danger' : 'info')}>
           <Icon name={quoteErr ? 'alert' : 'timer'} size={20} />
           <span>{quoteErr || quoteLine}</span>
         </div>
       )}
 
       {lateMax > 0 && (
-        <div className={`card card-tight stack ${lateOn ? 'border-[color-mix(in_srgb,var(--debt)_45%,transparent)]' : ''}`}>
+        <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5', lateOn && 'border-[color-mix(in_srgb,var(--debt)_45%,transparent)]')}>
           <Switch
             checked={lateOn}
             onChange={setLateOn}
@@ -404,10 +404,10 @@ export default function StartSessionSheet({
       </Field>
 
       {limited && quote?.fixedAmount ? (
-        <div className="card card-tight">
-          <div className="row-between" style={{ marginBottom: 8 }}>
+        <div className={cn(card, 'px-3 py-2.5')}>
+          <div className="flex items-center justify-between gap-2" style={{ marginBottom: 8 }}>
             <b>Предоплата</b>
-            <span className="muted">время стоит {formatUZS(quote.fixedAmount)}</span>
+            <span className="text-muted-foreground">время стоит {formatUZS(quote.fixedAmount)}</span>
           </div>
           <Segmented
             block
@@ -420,7 +420,7 @@ export default function StartSessionSheet({
             ]}
           />
           {prepay === 'part' && (
-            <div className="stack mt">
+            <div className="flex flex-col gap-2.5 mt-3">
               <Field
                 label="Клиент вносит сейчас *"
                 error={form.of('prepay')}
@@ -452,9 +452,9 @@ export default function StartSessionSheet({
             </div>
           )}
           {prepay === 'full' && (
-            <div className="mt">
+            <div className="mt-3">
               <PaymentPicker total={quote.fixedAmount} value={payChoice} onChange={setPayChoice} canDebt={can('debts.manage')} allowMixed={false} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />
-              {prepayErr && <div className={cn(fieldMsg, 'mt')}>{prepayErr}</div>}
+              {prepayErr && <div className={cn(fieldMsg, 'mt-3')}>{prepayErr}</div>}
             </div>
           )}
         </div>

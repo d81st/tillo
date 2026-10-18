@@ -1,7 +1,8 @@
 import { Icon, type IconName } from '../shared/icons';
 import { dependentsOf, MODULE_LABELS, MODULE_REQUIRES, withRequirements } from '../shared/modules';
-import { Switch, itemSub, itemTitle, useConfirm } from '../shared/ui';
+import { Switch, itemSub, itemTitle, useConfirm, card } from '../shared/ui';
 import type { ModuleKey } from '../shared/types';
+import { cn } from '@/lib/utils';
 
 /** Что есть в любом клубе — показываем, чтобы было видно всё приложение целиком */
 export const CORE_MODULES: Array<{ label: string; description: string; icon: IconName }> = [
@@ -49,14 +50,14 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
     onChange(value.filter((x) => x !== k && !deps.includes(x)));
   };
   return (
-    <div className="stack">
-      <div className="card card-tight stack">
+    <div className="flex flex-col gap-2.5">
+      <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
         <b>Всегда включены</b>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-4 gap-y-2">
           {CORE_MODULES.map((m) => (
             <div className="flex min-w-0 items-start gap-2.5 py-1.5" key={m.label}>
               <Icon name={m.icon} size={20} className="mt-0.5 flex-none text-muted-foreground" />
-              <div className="grow">
+              <div className="min-w-0 flex-1">
                 <div className={itemTitle}>{m.label}</div>
                 <div className={itemSub}>{m.description}</div>
               </div>
@@ -65,7 +66,7 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
           ))}
         </div>
       </div>
-      <div className="card card-tight stack">
+      <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
         <b>По вашему выбору</b>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-2.5 max-[421px]:grid-cols-[minmax(0,1fr)]">
           {OPTIONAL_MODULES.map((m) => {
@@ -81,7 +82,7 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
                 <span className={`grid size-9 flex-none place-items-center rounded-[10px] ${on ? 'bg-primary text-white' : 'bg-surface-3 text-muted-foreground'}`} aria-hidden>
                   <Icon name={m.icon} size={20} />
                 </span>
-                <div className="grow">
+                <div className="min-w-0 flex-1">
                   <Switch checked={on} disabled={disabled} onChange={(v) => void toggle(m.key, v)} label={m.label} description={m.description} />
                   {req.length > 0 && (
                     <div className={`mt-1 flex items-center gap-1 text-[12px] ${req.every((r) => value.includes(r)) ? 'text-muted-foreground' : 'text-money-debt'}`}>

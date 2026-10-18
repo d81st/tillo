@@ -86,7 +86,7 @@ export default function AddItemsSheet({
         <div className={lineStack}>
           {lines.map((l) => (
             <div className={cartLine} key={l.product.id}>
-              <div className="grow">
+              <div className="min-w-0 flex-1">
                 <div className={itemTitle}>{l.product.name}</div>
                 <div className={itemSub}>{formatUZS(l.product.price)} × {l.qty}</div>
               </div>

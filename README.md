@@ -269,11 +269,12 @@ health-check `/api/health`. Переменные: `DATABASE_URL`, `DATABASE_SSL=
 
 ## Интерфейс: Tailwind и shadcn
 
-- Переход на компоненты [shadcn/ui](https://ui.shadcn.com) идёт по шагам, в нашем стиле «диспетчерская» (цвета, шрифты, тёмная и светлая тема).
+- Интерфейс на Tailwind и компонентах [shadcn/ui](https://ui.shadcn.com), в нашем стиле «диспетчерская» (цвета, шрифты, тёмная и светлая тема).
 - Стили подключаются в `frontend/src/index.css`:
   - Tailwind v4 через плагин Vite;
-  - наши старые стили `styles.css` лежат в слое `legacy` — он сильнее сброса Tailwind, но уступает утилитам;
-  - `ua-restore.css` возвращает браузерные умолчания, которые меняет сброс Tailwind.
+  - токены (цвета, радиусы, шрифты) и базовые стили (фон, поля ввода) — там же, в слое `base`;
+  - в слое `legacy` только `ua-restore.css` (возвращает браузерные умолчания, которые меняет сброс Tailwind) и стили SVG-плана зала `components/plan/plan.css`.
+- Экраны оформлены классами Tailwind. Повторяющиеся наборы классов — константы в `shared/ui.tsx` (карточки, плитки, списки, поля, бар) и `components/shell.ts` (шапка, вход).
 - Цвета shadcn (`bg-background`, `text-muted-foreground`, `border-border`…) берутся из наших переменных. Для денег есть свои: `text-money-in`, `text-money-out`, `text-money-debt`, `text-money-card`.
 - Новые компоненты добавляются командой `npx shadcn@latest add <имя>` в `src/components/ui`; настройки в `frontend/components.json`, утилита `cn()` в `src/lib/utils.ts`.
 - Уже на shadcn (Radix внутри, наши классы оформления снаружи, в `src/components/ui`):
