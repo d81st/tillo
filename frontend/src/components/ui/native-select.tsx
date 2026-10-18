@@ -10,7 +10,7 @@ import { inputBase } from './input';
  */
 export const NativeSelect = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...props }, ref) => (
   <div data-slot="native-select-wrapper" className="relative w-full has-[select:disabled]:opacity-50">
-    <select ref={ref} data-slot="native-select" className={cn(inputBase, 'cursor-pointer appearance-none pr-9 disabled:cursor-not-allowed', className)} {...props} />
+    <select ref={ref} data-slot="native-select" className={cn(inputBase, 'block cursor-pointer appearance-none pr-9 disabled:cursor-not-allowed', className)} {...props} />
     <Icon name="chevronDown" size={16} className="pointer-events-none absolute top-1/2 right-3 [transform:translateY(-50%)] text-muted-foreground" />
   </div>
 ));
