@@ -8,6 +8,7 @@ import { getTheme, setTheme, type Theme } from '../../shared/theme';
 import { Button, Field, Segmented, avatarLg, formStack, useAction, useConfirm, useFormError } from '../../shared/ui';
 import { password as passwordRule, required } from '../../shared/validate';
 import { cn } from '@/lib/utils';
+import { userCard, userName } from '../../components/shell';
 
 export default function AccountTab() {
   const { user, logout } = useAuth();
@@ -25,10 +26,10 @@ export default function AccountTab() {
     <div className="flex flex-col gap-[14px] lg:grid lg:max-w-[1180px] lg:grid-cols-2 lg:items-start">
       <div className="stack">
       <div className="card">
-        <div className="user-card">
+        <div className={userCard}>
           <div className={avatarLg}>{initials(user?.fullName || user?.username || '?')}</div>
           <div>
-            <div className="user-name">{user?.fullName || user?.username}</div>
+            <div className={userName}>{user?.fullName || user?.username}</div>
             <div className="muted">{user?.username} · {user ? ROLE_LABELS[user.role] : ''}</div>
           </div>
         </div>

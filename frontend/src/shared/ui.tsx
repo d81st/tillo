@@ -156,7 +156,7 @@ export const Button = forwardRef<
 Button.displayName = 'Button';
 
 /** Круглая крутилка загрузки цветом текста */
-export const spinner = 'size-[18px] animate-[spin_0.7s_linear_infinite] rounded-full border-2 border-current border-r-transparent';
+export const spinner = 'size-[18px] animate-spinner rounded-full border-2 border-current border-r-transparent';
 /** Квадратная кнопка-значок: крестик, меню «⋯», показать пароль */
 export const iconBtn =
   'grid size-[var(--tap)] shrink-0 place-items-center rounded-md text-muted-foreground active:bg-surface-2 active:text-foreground disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
@@ -927,7 +927,7 @@ export const lineValue = 'font-semibold whitespace-nowrap tabular-nums group-dat
 
 /** Список карточек; карточки въезжают по очереди */
 export const cardList =
-  'flex flex-col gap-2 [&>[data-slot=item]]:animate-[page-in_0.4s_var(--ease)_both] [&>[data-slot=item]:nth-child(2)]:[animation-delay:30ms] [&>[data-slot=item]:nth-child(3)]:[animation-delay:60ms] [&>[data-slot=item]:nth-child(4)]:[animation-delay:90ms] [&>[data-slot=item]:nth-child(n+5)]:[animation-delay:120ms] motion-reduce:[&>[data-slot=item]]:animate-none';
+  'flex flex-col gap-2 [&>[data-slot=item]]:animate-card-in [&>[data-slot=item]:nth-child(2)]:[animation-delay:30ms] [&>[data-slot=item]:nth-child(3)]:[animation-delay:60ms] [&>[data-slot=item]:nth-child(4)]:[animation-delay:90ms] [&>[data-slot=item]:nth-child(n+5)]:[animation-delay:120ms] motion-reduce:[&>[data-slot=item]]:animate-none';
 /** На компьютере — колонками не уже 330px и не больше трёх в ряд; должники в ряду одной высоты */
 export const cardListCols =
   'lg:grid lg:grid-cols-[repeat(auto-fill,minmax(max(330px,calc((100%_-_20px)/3)),1fr))] lg:items-start lg:has-[>[data-variant=debtor]]:items-stretch lg:[&>[data-slot=empty]]:col-span-full lg:[&>[data-slot=skeleton]]:col-span-full lg:[&>[data-variant=debtor]]:h-full';
