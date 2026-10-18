@@ -146,7 +146,7 @@ export default function StationsTab() {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
               {g.items.map((s) => (
                 <div className={`card m-0 flex min-w-0 flex-col gap-3 p-[14px] ${s.isActive ? '' : 'opacity-60'}`} key={s.id}>
-                  <div className="flex min-w-0 items-start gap-2.5 [&_.icon-btn]:mt-[-6px] [&_.icon-btn]:mr-[-6px]">
+                  <div className="flex min-w-0 items-start gap-2.5 [&_[data-slot=icon-button]]:mt-[-6px] [&_[data-slot=icon-button]]:mr-[-6px]">
                     <span className={cn(stIcon, 'flex-none bg-surface-2 text-primary')}><Icon name={stationIcon(s.icon)} size={24} /></span>
                     <div className="flex min-w-0 flex-1 flex-col">
                       <b title={s.name} className="line-clamp-2 text-ellipsis text-[15px] leading-[1.3]">{s.name}</b>

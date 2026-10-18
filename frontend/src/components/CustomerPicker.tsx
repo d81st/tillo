@@ -6,6 +6,7 @@ import { Icon } from '../shared/icons';
 import { Field, IconButton, SearchBox, avatar, cardItem, cardList, itemMain, itemSub, itemTitle } from '../shared/ui';
 import type { Customer, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
+import { badgeVariants } from '@/components/ui/badge';
 
 export interface CustomerValue {
   customerId?: number;
@@ -128,7 +129,7 @@ export default function CustomerPicker({
                 <div className={itemSub}>{c.phone ? formatPhone(c.phone) : 'без телефона'}</div>
               </div>
               {c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
-              {c.debt > 0 && <span className="badge badge-warning">долг {formatUZS(c.debt)}</span>}
+              {c.debt > 0 && <span data-slot="badge" className={badgeVariants({ variant: 'warning' })}>долг {formatUZS(c.debt)}</span>}
             </button>
           ))}
         </div>

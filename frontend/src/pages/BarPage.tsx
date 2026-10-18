@@ -6,7 +6,7 @@ import { usePolling } from '../shared/hooks';
 import { formatTime, formatUZS, methodLabel } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm } from '../shared/ui';
 import type { Product, SaleRow, Station } from '../shared/types';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from '../components/ProductBrowser';
 import CheckoutSheet from '../components/CheckoutSheet';
@@ -153,7 +153,7 @@ export default function BarPage() {
       )}
 
       {seller && count > 0 && (
-        <div className="cart-bar">
+        <div className={cartBar}>
           <Button tone="primary" onClick={() => setCheckout(true)}>
             <span>Корзина · {count} шт</span>
             <b>{formatUZS(cartTotal(cart, list))}</b>

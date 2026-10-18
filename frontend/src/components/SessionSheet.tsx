@@ -5,7 +5,7 @@ import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
 import { setServerNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, type MenuItem } from '../shared/ui';
+import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
 import type { SessionDetail, Station } from '../shared/types';
 import { cn } from '@/lib/utils';
 import AddItemsSheet from './AddItemsSheet';
@@ -139,7 +139,7 @@ export default function SessionSheet({
         onClose={onClose}
         locked={pending}
         footer={
-          <div className="sheet-actions">
+          <div className={sheetActions}>
             {!isOwner && (can('session.start') || can('session.close')) ? (
               <Button
                 tone="warning"

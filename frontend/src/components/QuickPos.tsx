@@ -6,10 +6,11 @@ import { usePolling } from '../shared/hooks';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, EmptyState, Skeleton } from '../shared/ui';
+import { Button, EmptyState, Skeleton, cartBar } from '../shared/ui';
 import type { Product, Station } from '../shared/types';
 import CheckoutSheet from './CheckoutSheet';
 import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
+import { buttonVariants } from '@/components/ui/button';
 
 /** Быстрая продажа бара с пульта: закреплённые + топ товаров */
 export default function QuickPos({ stations, onSold }: { stations: Station[]; onSold: () => void }) {
@@ -37,7 +38,7 @@ export default function QuickPos({ stations, onSold }: { stations: Station[]; on
           icon="box"
           title="Товаров пока нет"
           text="Добавьте товары в разделе «Бар» — здесь появятся самые продаваемые."
-          action={can('bar.manage') ? <Link className="btn btn-primary" to="/bar">Перейти в Бар</Link> : undefined}
+          action={can('bar.manage') ? <Link data-slot="button" className={buttonVariants({ variant: 'primary' })} to="/bar">Перейти в Бар</Link> : undefined}
         />
       ) : (
         <div className="product-grid">
@@ -58,7 +59,7 @@ export default function QuickPos({ stations, onSold }: { stations: Station[]; on
         </div>
       )}
       {count > 0 && (
-        <div className="cart-bar">
+        <div className={cartBar}>
           <Button tone="primary" onClick={() => setCheckout(true)}>
             <span>Корзина · {count} шт</span>
             <b>{formatUZS(cartTotal(cart, products))}</b>

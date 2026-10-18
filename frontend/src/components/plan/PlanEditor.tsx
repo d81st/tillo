@@ -30,7 +30,7 @@ type Sel = { type: 'room' | 'item'; id: string } | { type: 'st'; id: number } | 
 /** Разделы правой панели: заголовок мелкими заглавными, кнопки парами */
 const sec = 'flex flex-col gap-2.5';
 const secTitle = 'font-heading text-[12px] font-extrabold tracking-[0.06em] text-muted-foreground uppercase max-[601px]:font-sans';
-const row2 = 'grid grid-cols-[1fr_1fr] gap-2 [&_.btn]:min-w-0';
+const row2 = 'grid grid-cols-[1fr_1fr] gap-2 [&_[data-slot=button]]:min-w-0';
 
 const STEP = 0.5;
 const snap = (v: number) => Math.round(v / STEP) * STEP;

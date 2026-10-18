@@ -14,6 +14,7 @@ import { HistorySheet, NewDebtSheet, PaySheet } from '../components/DebtSheets';
 import DataTable from '../components/DataTable';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import { buttonVariants } from '@/components/ui/button';
 
 interface DebtorsResp {
   kpi: { activeTotal: number; debtorsCount: number; avgDebt: number };
@@ -62,13 +63,13 @@ function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPa
                 {r.lastPaymentAt ? ` · платил ${formatDate(r.lastPaymentAt)}` : ''}
               </span>
             </div>
-            <div className="mt-2.5 flex gap-2 [&_.btn]:flex-1" style={{ flexWrap: 'wrap' }}>
+            <div className="mt-2.5 flex gap-2 [&_[data-slot=button]]:flex-1" style={{ flexWrap: 'wrap' }}>
               {r.phone && (
                 <>
-                  <a className="btn btn-success btn-sm" style={{ textDecoration: 'none' }} href={`tel:${r.phone}`} onClick={() => mark(r.customerId, 'call')}>
+                  <a data-slot="button" className={buttonVariants({ variant: 'success', size: 'sm' })} style={{ textDecoration: 'none' }} href={`tel:${r.phone}`} onClick={() => mark(r.customerId, 'call')}>
                     <Icon name="phone" size={16} /> Позвонить
                   </a>
-                  <a className="btn btn-secondary btn-sm" style={{ textDecoration: 'none' }} href={`sms:${r.phone}?&body=${encodeURIComponent(text)}`} onClick={() => mark(r.customerId, 'sms')}>
+                  <a data-slot="button" className={buttonVariants({ variant: 'secondary', size: 'sm' })} style={{ textDecoration: 'none' }} href={`sms:${r.phone}?&body=${encodeURIComponent(text)}`} onClick={() => mark(r.customerId, 'sms')}>
                     <Icon name="send" size={16} /> SMS
                   </a>
                 </>
@@ -327,7 +328,7 @@ export default function DebtorsPage() {
                   </div>
                 </div>
                 <div className="row wrap" style={{ gap: 4 }}>{statusBadges(d)}</div>
-                <div className="mt-auto flex gap-1.5 pt-0.5 [&_.btn]:min-w-0 [&_.btn]:flex-[1_1_0] [&_.btn]:px-2 max-[481px]:[&_.btn:not(.keep-icon)_.icon]:hidden">
+                <div className="mt-auto flex gap-1.5 pt-0.5 [&_[data-slot=button]]:min-w-0 [&_[data-slot=button]]:flex-[1_1_0] [&_[data-slot=button]]:px-2 max-[481px]:[&_[data-slot=button]:not(.keep-icon)_.icon]:hidden">
                   {manage && d.remaining > 0 && (
                     <Button tone="success" size="sm" icon="cash" onClick={() => setPaying(d)} title="Принять оплату долга">
                       Оплата
