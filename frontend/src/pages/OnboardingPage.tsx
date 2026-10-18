@@ -3,6 +3,7 @@ import { api, errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
 import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
+import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { required } from '../shared/validate';
 import type { ModuleKey } from '../shared/types';
 import ModulesPicker from '../components/ModulesPicker';
@@ -34,9 +35,9 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="login-page">
-      <form className="card login-card" style={{ maxWidth: 480 }} onSubmit={step === 1 ? (e) => { e.preventDefault(); if (form.valid()) setStep(2); } : finish}>
-        <div className="login-brand">
+    <div className={loginPage}>
+      <form className={`card ${loginCard}`} style={{ maxWidth: 480 }} onSubmit={step === 1 ? (e) => { e.preventDefault(); if (form.valid()) setStep(2); } : finish}>
+        <div className={loginBrand}>
           <Icon name="settings" size={28} /> Настройка клуба
         </div>
         <div className="muted" style={{ textAlign: 'center' }}>Шаг {step} из 2</div>

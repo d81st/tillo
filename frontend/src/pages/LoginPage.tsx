@@ -4,6 +4,7 @@ import { errorMessage, takeLogoutReason } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
 import { Button, Field, IconButton, fieldMsg, useFormError } from '../shared/ui';
+import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { required } from '../shared/validate';
 
 export default function LoginPage() {
@@ -36,16 +37,16 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="login-page">
-      <form className="card login-card" onSubmit={onSubmit}>
-        <div className="login-brand">
+    <div className={loginPage}>
+      <form className={`card ${loginCard}`} onSubmit={onSubmit}>
+        <div className={loginBrand}>
           <Icon name="gamepad" size={32} /> Game Club
         </div>
         <Field label="Логин" error={form.of('username')}>
           <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </Field>
         <Field label="Пароль" error={form.of('password')}>
-          <div className="pwd-wrap">
+          <div className="relative [&_input]:pr-[50px] [&>[data-slot=icon-button]]:absolute [&>[data-slot=icon-button]]:top-1/2 [&>[data-slot=icon-button]]:right-0.5 [&>[data-slot=icon-button]]:[transform:translateY(-50%)]">
             <input type={showPwd ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
             <IconButton icon={showPwd ? 'eyeOff' : 'eye'} label={showPwd ? 'Скрыть пароль' : 'Показать пароль'} onClick={() => setShowPwd((v) => !v)} />
           </div>

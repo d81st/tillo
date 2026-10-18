@@ -3,7 +3,8 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Field, Sheet, SheetActions, fieldMsg, itemSub, itemTitle, lineStack, useAction, useFormError } from '../shared/ui';
+import { cn } from '@/lib/utils';
+import { Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioCard, radioDot, radioList, radioText, useAction, useFormError } from '../shared/ui';
 import type { Product, Station } from '../shared/types';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
@@ -67,12 +68,12 @@ export default function CheckoutSheet({
     >
       <div className={lineStack}>
         {lines.map((l) => (
-          <div className="cart-line" key={l.product.id}>
+          <div className={cartLine} key={l.product.id}>
             <div className="grow">
               <div className={itemTitle}>{l.product.name}</div>
               <div className={itemSub}>{formatUZS(l.product.price)} × {l.qty} = {formatUZS(l.product.price * l.qty)}</div>
             </div>
-            <div className="qty">
+            <div className={qtyBox}>
               <button type="button" onClick={() => onCart(addToCart(cart, l.product, -1))} aria-label="Меньше">
                 <Icon name="minus" size={20} />
               </button>
@@ -86,17 +87,17 @@ export default function CheckoutSheet({
       </div>
 
       <Field label="Куда *">
-        <div className="dest">
-          <button type="button" className={`radio-card ${dest === 'kassa' ? 'is-active' : ''}`} onClick={() => setDest('kassa')}>
-            <span className="radio-dot" />
+        <div className={radioList}>
+          <button type="button" className={radioCard(dest === 'kassa')} onClick={() => setDest('kassa')}>
+            <span className={radioDot(dest === 'kassa')} />
             <Icon name="cash" size={20} />
-            <span className="grow radio-text">В общую кассу<small>оплата сейчас</small></span>
+            <span className={cn('grow', radioText)}>В общую кассу<small>оплата сейчас</small></span>
           </button>
           {busy.map((s) => (
-            <button key={s.id} type="button" className={`radio-card ${dest === s.id ? 'is-active' : ''}`} onClick={() => setDest(s.id)}>
-              <span className="radio-dot" />
+            <button key={s.id} type="button" className={radioCard(dest === s.id)} onClick={() => setDest(s.id)}>
+              <span className={radioDot(dest === s.id)} />
               <Icon name="grid" size={20} />
-              <span className="grow radio-text">На стол «{s.name}»<small>оплата при закрытии</small></span>
+              <span className={cn('grow', radioText)}>На стол «{s.name}»<small>оплата при закрытии</small></span>
             </button>
           ))}
           {busy.length === 0 && <div className="muted" style={{ fontSize: 13 }}>Занятых столов нет — только в общую кассу.</div>}

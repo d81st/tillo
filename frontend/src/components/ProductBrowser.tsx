@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { categoryLabel, formatUZS, UNIT_LABELS } from '../shared/format';
-import { Chips, SearchBox } from '../shared/ui';
+import { Chips, SearchBox, productCard, productGrid, productName, productPrice, productQty, productStock } from '../shared/ui';
 import type { Product } from '../shared/types';
 
 export type Cart = Record<number, number>;
@@ -73,7 +73,7 @@ export default function ProductBrowser({
           Ничего не найдено
         </div>
       ) : (
-        <div className="product-grid">
+        <div className={productGrid}>
           {shown.map((p) => {
             const inCart = cart?.[p.id] ?? 0;
             const blocked = p.trackStock && p.stockQty - inCart <= 0 && !!cart;
@@ -81,22 +81,22 @@ export default function ProductBrowser({
               <div key={p.id} style={{ position: 'relative' }}>
                 <button
                   type="button"
-                  className={`product ${inCart ? 'is-in-cart' : ''}`}
+                  className={productCard(inCart > 0)}
                   style={{ width: '100%' }}
                   onClick={() => onPick(p)}
                   disabled={blocked && !renderExtra}
                 >
-                  <span className="product-name">{p.name}</span>
+                  <span className={productName}>{p.name}</span>
                   {p.trackStock && (
-                    <span className={`product-stock ${p.outOfStock ? 'out' : p.lowStock ? 'low' : ''}`}>
+                    <span className={productStock(p.outOfStock ? 'out' : p.lowStock ? 'low' : '')}>
                       {p.outOfStock ? 'нет в наличии' : `остаток ${p.stockQty} ${UNIT_LABELS[p.unit] ?? ''}`}
                     </span>
                   )}
-                  {!p.isActive && <span className="product-stock">скрыт</span>}
-                  <span className="product-price">{formatUZS(p.price)}</span>
-                  {inCart > 0 && <span className="product-qty">{inCart}</span>}
+                  {!p.isActive && <span className={productStock()}>скрыт</span>}
+                  <span className={productPrice}>{formatUZS(p.price)}</span>
+                  {inCart > 0 && <span className={productQty}>{inCart}</span>}
                 </button>
-                {renderExtra && <div className="product-more">{renderExtra(p)}</div>}
+                {renderExtra && <div className="absolute top-0.5 right-0.5">{renderExtra(p)}</div>}
               </div>
             );
           })}

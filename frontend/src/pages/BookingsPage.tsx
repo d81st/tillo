@@ -27,7 +27,16 @@ export function BookingBadge({ b }: { b: Pick<Booking, 'status' | 'waiting' | 'l
   return <Badge tone="info" icon="calendar">ждёт</Badge>;
 }
 
-const STATUS_CLASS: Record<BookingStatus, string> = { booked: 'is-booked', arrived: 'is-arrived', cancelled: 'is-cancelled', no_show: 'is-noshow' };
+const STATUS_CLASS: Record<BookingStatus, string> = {
+  booked: 'bg-primary',
+  arrived: 'bg-money-in',
+  cancelled: '',
+  no_show: 'border border-money-out bg-[repeating-linear-gradient(45deg,var(--out-soft),var(--out-soft)_4px,transparent_4px,transparent_8px)]',
+};
+/** Полоса дня точки; daybar, daybar-tick, daybar-now — метки для доски, где полоса служит шкалой */
+const daybar = 'daybar relative mt-3.5 h-[30px] rounded-[8px] bg-surface-2';
+const daybarTick = 'daybar-tick absolute -top-3.5 [transform:translateX(-50%)] text-[10px] text-faint tabular-nums';
+const daybarNow = 'daybar-now absolute -top-[3px] -bottom-[3px] w-0.5 rounded-[2px] bg-money-out';
 
 /** Минуты от полуночи для «ЧЧ:ММ» */
 function hm(t: string): number {
@@ -59,14 +68,14 @@ function DayBar({ day, rows, onPick, axis = true }: { day: BookingDay; rows: Boo
   for (let m = Math.ceil(open / 120) * 120; m <= close; m += 120) ticks.push(m);
   const now = Date.now();
   return (
-    <div className={`daybar ${axis ? '' : 'm-0 h-[38px]'}`} aria-hidden={onPick ? undefined : true}>
+    <div className={cn(daybar, !axis && 'm-0 h-[38px]')} aria-hidden={onPick ? undefined : true}>
       {!axis && ticks.map((m) => <span key={`l${m}`} className="absolute inset-y-0 w-px bg-border" style={{ left: `${((m - open) / (close - open)) * 100}%` }} />)}
       {axis && ticks.map((m) => (
-        <span key={m} className="daybar-tick" style={{ left: `${((m - open) / (close - open)) * 100}%` }}>
+        <span key={m} className={daybarTick} style={{ left: `${((m - open) / (close - open)) * 100}%` }}>
           {String(Math.floor(m / 60) % 24).padStart(2, '0')}
         </span>
       ))}
-      {now > dayStart && now < dayStart + len && <span className="daybar-now" style={{ left: `${pos(now)}%` }} />}
+      {now > dayStart && now < dayStart + len && <span className={daybarNow} style={{ left: `${pos(now)}%` }} />}
       {rows
         .filter((b) => b.status !== 'cancelled')
         .map((b) => {
@@ -76,7 +85,7 @@ function DayBar({ day, rows, onPick, axis = true }: { day: BookingDay; rows: Boo
           const board = onPick
             ? `flex cursor-pointer items-center overflow-hidden whitespace-nowrap px-2 text-[12px] font-bold transition-[filter,transform] duration-150 ease-[ease] hover:brightness-115 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground ${b.status === 'no_show' ? 'text-money-out' : 'text-white'}`
             : '';
-          const cls = `daybar-block ${STATUS_CLASS[b.status]} ${b.late ? 'is-late' : ''} ${board}`;
+          const cls = cn('absolute top-1 bottom-1 min-w-1.5 rounded-[6px] p-0', STATUS_CLASS[b.status], b.status === 'booked' && b.late && 'bg-money-out', board);
           const style = { left: `${l}%`, width: `${Math.max(2, r - l)}%` };
           const title = `${formatTime(b.startsAt)}–${formatTime(b.endsAt)} ${b.customerName}`;
           return onPick ? (
@@ -394,9 +403,9 @@ export default function BookingsPage() {
                 ) : (
                   <div className={lineStack}>
                     {rows.map((b) => (
-                      <button type="button" className="booking-row" key={b.id} onClick={() => setDetail(b)}>
-                        <span className="booking-time num">{bookingRange(b)}</span>
-                        <span className="booking-who">
+                      <button type="button" className="flex min-h-11 w-full items-center gap-2.5 border-b border-border py-1.5 text-left text-foreground last:border-b-0" key={b.id} onClick={() => setDetail(b)}>
+                        <span className="num font-bold whitespace-nowrap">{bookingRange(b)}</span>
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere] [&_small]:block [&_small]:text-[12px] [&_small]:text-muted-foreground">
                           {b.customerName}
                           {b.note && <small>{b.note}</small>}
                         </span>

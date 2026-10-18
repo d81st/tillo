@@ -84,7 +84,7 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
                 <div className="grow">
                   <Switch checked={on} disabled={disabled} onChange={(v) => void toggle(m.key, v)} label={m.label} description={m.description} />
                   {req.length > 0 && (
-                    <div className={`module-req m-0 mt-1 ${req.every((r) => value.includes(r)) ? '' : 'is-missing'}`}>
+                    <div className={`mt-1 flex items-center gap-1 text-[12px] ${req.every((r) => value.includes(r)) ? 'text-muted-foreground' : 'text-money-debt'}`}>
                       <Icon name="chevronRight" size={16} /> Работает вместе с {req.length > 1 ? 'модулями' : 'модулем'} {names(req)}
                       {on ? '' : ' — включится сам'}
                     </div>

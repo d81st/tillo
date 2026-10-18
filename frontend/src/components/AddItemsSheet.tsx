@@ -4,7 +4,7 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Button, EmptyState, Sheet, SheetActions, Skeleton, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction } from '../shared/ui';
+import { Button, EmptyState, Sheet, SheetActions, Skeleton, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, cartLine, qtyBox, useAction } from '../shared/ui';
 import type { Product } from '../shared/types';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
 
@@ -85,12 +85,12 @@ export default function AddItemsSheet({
       ) : (
         <div className={lineStack}>
           {lines.map((l) => (
-            <div className="cart-line" key={l.product.id}>
+            <div className={cartLine} key={l.product.id}>
               <div className="grow">
                 <div className={itemTitle}>{l.product.name}</div>
                 <div className={itemSub}>{formatUZS(l.product.price)} × {l.qty}</div>
               </div>
-              <div className="qty">
+              <div className={qtyBox}>
                 <button type="button" onClick={() => setCart((c) => addToCart(c, l.product, -1))} aria-label="Меньше">
                   <Icon name="minus" size={20} />
                 </button>

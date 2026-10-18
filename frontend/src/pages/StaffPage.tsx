@@ -152,8 +152,8 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           {GROUPS.map((g) => ({ ...g, items: g.items.filter((it) => !it.modules || it.modules.some(hasModule)) }))
             .filter((g) => g.items.length > 0)
             .map((g) => (
-            <div className="perm-group" key={g.title}>
-              <div className="perm-group-title">{g.title}</div>
+            <div className="rounded-md border border-border px-3 pt-1 pb-2" key={g.title}>
+              <div className="pt-2.5 pb-0.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">{g.title}</div>
               {g.items.map((it) => (
                 <Switch key={it.perm} checked={perms.includes(it.perm)} onChange={(v) => toggle(it.perm, v)} label={it.label} description={it.desc} />
               ))}

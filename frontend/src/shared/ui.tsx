@@ -963,6 +963,47 @@ export const hideNarrow = 'max-[401px]:hidden!';
 /** Полоса прогресса: внутри <span style={{ width }} /> */
 export const progressBar = 'h-1.5 overflow-hidden rounded-full bg-surface-3 [&>span]:block [&>span]:h-full [&>span]:rounded-full [&>span]:bg-money-in';
 
+/* ============================== Бар и выбор ============================== */
+
+/** Сетка товаров: 2 → 3 (≥560) → 5 (≥900) колонок; с боковым меню на 1024–1279 — 4, на ≥1500 — 6 */
+export const productGrid = 'grid grid-cols-2 gap-2 min-[560px]:grid-cols-3 min-[900px]:grid-cols-5 lg:max-[1280px]:grid-cols-4 min-[1500px]:grid-cols-6';
+/** Плитка товара; в корзине — синяя рамка и подложка. Нажатие без мыши подсвечивает рамку */
+export const productCard = (inCart?: boolean) =>
+  cn(
+    'relative flex min-h-[84px] min-w-0 flex-col gap-1 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] p-3 text-left',
+    '[transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:transition-none disabled:opacity-45 enabled:not-hover:active:border-primary',
+    inCart && 'border-primary bg-[linear-gradient(0deg,var(--accent-soft),var(--accent-soft))]',
+    'enabled:hover:border-border-strong enabled:hover:[transform:translateY(-1px)] dark:enabled:hover:shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] in-data-[theme=light]:enabled:hover:shadow-[0_10px_22px_-16px_rgba(22,34,56,0.45)]',
+  );
+export const productName = 'pr-[22px] leading-[1.25] font-semibold [overflow-wrap:anywhere]';
+export const productPrice = 'mt-auto font-mono font-bold tracking-[-0.01em] tabular-nums';
+export const productStock = (tone?: 'low' | 'out' | '') =>
+  cn('text-[12px] text-muted-foreground', tone === 'low' && 'text-money-debt', tone === 'out' && 'text-money-out');
+/** Сколько штук уже в корзине — кружок в углу плитки */
+export const productQty = 'absolute top-2 right-2 grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-[13px] font-bold text-white';
+/** «− 2 +» в строке корзины */
+export const qtyBox =
+  'inline-flex items-center gap-1 [&>b]:min-w-7 [&>b]:text-center [&>b]:font-mono [&>b]:tracking-[-0.01em] [&>b]:tabular-nums [&>button]:grid [&>button]:size-10 [&>button]:place-items-center [&>button]:rounded-[10px] [&>button]:bg-surface-3';
+export const cartLine = 'flex items-center gap-2.5 border-b border-border py-2 last:border-b-0';
+/** Выбор одного из вариантов карточками с кружком */
+export const radioList = 'flex flex-col gap-2';
+export const radioCard = (active?: boolean) =>
+  cn('flex min-h-[52px] w-full items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left', active && 'border-primary bg-[var(--accent-soft)]');
+export const radioDot = (active?: boolean) =>
+  cn('size-5 shrink-0 rounded-full border-2 border-border-strong', active && 'border-primary shadow-[inset_0_0_0_4px_var(--surface),inset_0_0_0_10px_var(--accent)]');
+/** Подпись варианта с пояснением в <small> */
+export const radioText = 'flex flex-col leading-[1.25] [&_small]:text-[12px] [&_small]:font-medium [&_small]:text-muted-foreground';
+
+/* ============================== Отчёты ============================== */
+
+/** «С — По» под фильтром периода */
+export const periodPanel = 'mt-2.5 grid grid-cols-[1fr_1fr] gap-2.5';
+/** Полосы-сравнения: подпись · полоса · сумма. Ширину полосы задаёт style у barFill */
+export const barList = 'flex flex-col gap-2';
+export const barRow = 'bar-row grid grid-cols-[minmax(80px,1fr)_2fr_auto] items-center gap-2.5 text-[14px]';
+export const barTrack = 'bar-track h-2.5 overflow-hidden rounded-full bg-surface-3';
+export const barFill = 'h-full rounded-full bg-primary';
+
 export function Money({ value, tone, signed }: { value: number; tone?: 'in' | 'out' | 'debt' | 'card' | 'auto'; signed?: boolean }) {
   const t = tone === 'auto' ? (value > 0 ? 'in' : value < 0 ? 'out' : undefined) : tone;
   const abs = formatNumber(Math.abs(Math.round(value)));

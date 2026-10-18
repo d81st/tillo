@@ -6,7 +6,7 @@ import { usePolling } from '../shared/hooks';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, EmptyState, Skeleton, cartBar } from '../shared/ui';
+import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, productName, productPrice, productQty, productStock } from '../shared/ui';
 import type { Product, Station } from '../shared/types';
 import CheckoutSheet from './CheckoutSheet';
 import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
@@ -41,19 +41,19 @@ export default function QuickPos({ stations, onSold }: { stations: Station[]; on
           action={can('bar.manage') ? <Link data-slot="button" className={buttonVariants({ variant: 'primary' })} to="/bar">Перейти в Бар</Link> : undefined}
         />
       ) : (
-        <div className="product-grid">
+        <div className={productGrid}>
           {products.map((p) => (
             <button
               key={p.id}
               type="button"
-              className={`product ${cart[p.id] ? 'is-in-cart' : ''}`}
+              className={productCard(!!cart[p.id])}
               disabled={!can('bar.sell') || (p.trackStock && p.stockQty - (cart[p.id] ?? 0) <= 0)}
               onClick={() => setCart((c) => addToCart(c, p))}
             >
-              <span className="product-name">{p.name}</span>
-              {p.trackStock && <span className={`product-stock ${p.outOfStock ? 'out' : p.lowStock ? 'low' : ''}`}>{p.outOfStock ? 'нет в наличии' : `остаток ${p.stockQty}`}</span>}
-              <span className="product-price">{formatUZS(p.price)}</span>
-              {cart[p.id] ? <span className="product-qty">{cart[p.id]}</span> : null}
+              <span className={productName}>{p.name}</span>
+              {p.trackStock && <span className={productStock(p.outOfStock ? 'out' : p.lowStock ? 'low' : '')}>{p.outOfStock ? 'нет в наличии' : `остаток ${p.stockQty}`}</span>}
+              <span className={productPrice}>{formatUZS(p.price)}</span>
+              {cart[p.id] ? <span className={productQty}>{cart[p.id]}</span> : null}
             </button>
           ))}
         </div>
