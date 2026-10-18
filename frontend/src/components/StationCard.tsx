@@ -37,7 +37,7 @@ const card = (state: State) =>
   cn(
     '@container relative flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-lg border border-border bg-card p-3',
     '[transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:transition-none',
-    'animate-[page-in_0.4s_var(--ease)_both] nth-2:[animation-delay:30ms] nth-3:[animation-delay:60ms] nth-4:[animation-delay:90ms] nth-[n+5]:[animation-delay:120ms] motion-reduce:animate-none',
+    'animate-card-in nth-2:[animation-delay:30ms] nth-3:[animation-delay:60ms] nth-4:[animation-delay:90ms] nth-[n+5]:[animation-delay:120ms] motion-reduce:animate-none',
     "before:absolute before:inset-x-0 before:top-0 before:h-[3px] before:bg-[var(--st-c)] before:[transition:background_0.4s] before:content-['']",
     CARD[state],
   );

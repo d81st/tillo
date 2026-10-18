@@ -8,7 +8,9 @@ import { getTheme, setTheme, type Theme } from '../shared/theme';
 import { formatNumber, formatTime, ROLE_LABELS, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
 import { Sheet, avatarLg, useConfirm, useToast } from '../shared/ui';
+import { app, appHeader, appMain, avatarSm, hdrBtn, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
 import type { ModuleKey, Permission } from '../shared/types';
+import { cn } from '@/lib/utils';
 
 interface NavItem {
   to: string;
@@ -65,25 +67,48 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
 ];
 
 /** Широкий экран: вместо нижних вкладок — боковое меню, его сворачивает кнопка «☰» */
+/** Подписи в шапке: показатели клуба пилюлями */
+const kpiChip =
+  'inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[13px] whitespace-nowrap text-muted-foreground [&_b]:text-foreground [&_b]:tabular-nums';
+const menuItem = 'flex min-h-[52px] items-center gap-3 rounded-md px-3 text-left font-medium active:bg-surface-2 disabled:opacity-45';
+
 const DESKTOP_QUERY = '(min-width: 1024px)';
 const SIDE_KEY = 'gameclub_sidebar_collapsed';
 
+/** Число на значке раздела: сколько ждёт внимания */
+const tabBadge =
+  'absolute -top-1.5 -right-3 grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-card px-[5px] text-[11px] font-bold text-white';
+const BADGE_TONE: Record<string, string> = {
+  danger: 'bg-money-out',
+  warning: 'bg-money-debt text-[#1b1300] in-data-[theme=light]:text-white',
+  accent: 'bg-primary',
+};
+/** Пункт меню: активный — подсвечен и отмечен светящейся полоской слева */
+const navLink = [
+  'relative flex min-h-12 items-center gap-3 rounded-md px-3 font-medium text-foreground no-underline [transition:background_0.15s,color_0.15s]',
+  "[&.active]:bg-[var(--accent-soft)] [&.active]:text-primary [&.active]:before:absolute [&.active]:before:top-2.5 [&.active]:before:bottom-2.5 [&.active]:before:-left-2.5 [&.active]:before:w-[3px] [&.active]:before:rounded-r-[3px] [&.active]:before:bg-primary [&.active]:before:shadow-[0_0_10px_var(--accent)] [&.active]:before:content-['']",
+  'in-data-[slot=sidebar]:min-h-[42px] in-data-[slot=sidebar]:[&:not(.active)]:hover:bg-surface-2 lg:in-[.side-collapsed]:justify-center lg:in-[.side-collapsed]:p-0',
+].join(' ');
+
 function NavList({ groups, badgeFor }: { groups: Array<{ title: string; items: NavItem[] }>; badgeFor: (to: string) => { n: number; tone: string } | null }) {
   return (
-    <nav className="drawer-nav">
+    <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2 in-data-[slot=sidebar]:px-2.5 in-data-[slot=sidebar]:py-2">
       {groups.map((g) => (
-        <div className="nav-group" key={g.title}>
-          <div className="nav-group-title">{g.title}</div>
+        <div
+          className="[&+&]:mt-1.5 lg:in-[.side-collapsed]:[&+&]:mt-1.5 lg:in-[.side-collapsed]:[&+&]:border-t lg:in-[.side-collapsed]:[&+&]:border-border lg:in-[.side-collapsed]:[&+&]:pt-1.5"
+          key={g.title}
+        >
+          <div className="px-3 pt-2.5 pb-1 text-[11px] font-bold tracking-[0.06em] text-faint uppercase lg:in-[.side-collapsed]:hidden">{g.title}</div>
           {g.items.map((i) => {
             const b = badgeFor(i.to);
             return (
-              <NavLink key={i.to} to={i.to} end={i.to === '/'} className="drawer-link" title={i.label}>
-                <span className="nav-icon">
+              <NavLink key={i.to} to={i.to} end={i.to === '/'} className={navLink} title={i.label}>
+                <span className="relative grid place-items-center">
                   <Icon name={i.icon} size={20} />
-                  {b && <span className={`tab-badge nav-dot tab-badge-${b.tone}`}>{b.n}</span>}
+                  {b && <span className={cn(tabBadge, BADGE_TONE[b.tone], 'hidden lg:in-[.side-collapsed]:absolute lg:in-[.side-collapsed]:-top-[7px] lg:in-[.side-collapsed]:-right-3 lg:in-[.side-collapsed]:grid')}>{b.n}</span>}
                 </span>
-                <span className="nav-label">{i.label}</span>
-                {b && <span className={`tab-badge static nav-count tab-badge-${b.tone}`}>{b.n}</span>}
+                <span className="min-w-0 flex-1 truncate lg:in-[.side-collapsed]:hidden">{i.label}</span>
+                {b && <span className={cn(tabBadge, BADGE_TONE[b.tone], 'static ml-auto border-0 lg:in-[.side-collapsed]:hidden')}>{b.n}</span>}
               </NavLink>
             );
           })}
@@ -243,11 +268,16 @@ export default function AppShell() {
   const clock = new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
   return (
-    <div className={`app ${collapsed ? 'side-collapsed' : ''}`}>
-      <aside className="sidebar" aria-label="Разделы">
-        <div className="sidebar-brand">
-          <span className="sidebar-logo">{initials(summary?.club.name ?? 'Game Club')}</span>
-          <span className="sidebar-club">{summary?.club.name ?? 'Game Club'}</span>
+    // side-collapsed — метка свёрнутого бокового меню: по ней прячутся подписи (lg:in-[.side-collapsed]:…)
+    <div className={cn(app, collapsed && 'side-collapsed lg:[--side-w:76px]')}>
+      <aside
+        data-slot="sidebar"
+        className="z-40 hidden w-[var(--side-w)] overflow-hidden border-r border-border bg-card [transition:width_0.18s_ease] print:hidden! lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:flex-col"
+        aria-label="Разделы"
+      >
+        <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-border px-[18px] lg:in-[.side-collapsed]:justify-center lg:in-[.side-collapsed]:px-0">
+          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[14px] font-extrabold text-white">{initials(summary?.club.name ?? 'Game Club')}</span>
+          <span className="truncate font-heading font-bold tracking-[0.005em] lg:in-[.side-collapsed]:hidden">{summary?.club.name ?? 'Game Club'}</span>
         </div>
         <NavList groups={groups} badgeFor={badgeFor} />
         {summary && (showStations || showShift) && (
@@ -278,60 +308,77 @@ export default function AppShell() {
             )}
           </div>
         )}
-        <button type="button" className="sidebar-user" onClick={() => setUserMenu(true)} title="Аккаунт">
-          <span className="sidebar-avatar">{initials(user?.fullName || user?.username || '?')}</span>
-          <span className="sidebar-user-text">
-            <span className="sidebar-user-name">{user?.fullName || user?.username}</span>
-            <span className="sidebar-user-role">{user ? ROLE_LABELS[user.role] : ''}</span>
+        <button
+          type="button"
+          className="flex shrink-0 items-center gap-2.5 border-t border-border px-4 py-3 text-left hover:bg-surface-2 lg:in-[.side-collapsed]:justify-center lg:in-[.side-collapsed]:px-0"
+          onClick={() => setUserMenu(true)}
+          title="Аккаунт"
+        >
+          <span className={avatarSm}>{initials(user?.fullName || user?.username || '?')}</span>
+          <span className="flex min-w-0 flex-col lg:in-[.side-collapsed]:hidden">
+            <span className="truncate font-semibold">{user?.fullName || user?.username}</span>
+            <span className="text-[12px] text-muted-foreground">{user ? ROLE_LABELS[user.role] : ''}</span>
           </span>
         </button>
       </aside>
 
-      <div className="app-body">
-      <header className="app-header">
-        <div className="hdr-row">
-          <button type="button" className="hdr-btn" onClick={toggleMenu} aria-label={collapsed ? 'Показать меню' : 'Меню'} title="Меню">
+      <div className="print:ml-0! lg:ml-[var(--side-w)] lg:min-w-0 lg:[transition:margin-left_0.18s_ease]">
+      <header className={appHeader}>
+        <div className={hdrRow}>
+          {/* Значок меню прижат к той же линии, что и содержимое страницы (кнопка шире значка) */}
+          <button type="button" className={cn(hdrBtn, '-ml-2.5')} onClick={toggleMenu} aria-label={collapsed ? 'Показать меню' : 'Меню'} title="Меню">
             <Icon name="menu" size={24} />
           </button>
-          <div className="hdr-title">
-            <div className="hdr-section">{title}</div>
-            <div className="hdr-sub">
-              <span className="hdr-club">{summary?.club.name ?? 'Game Club'}</span>
+          <div className={hdrTitle}>
+            <div className={hdrSection}>{title}</div>
+            <div className={hdrSub}>
+              <span className={hdrClub}>{summary?.club.name ?? 'Game Club'}</span>
               {showShift && (
-                <span className={`shift-pill ${shift ? 'is-open' : 'is-closed'}`} onClick={() => navigate('/shift')} role="link">
-                  <span className="dot" />
+                <span className={cn('inline-flex cursor-pointer items-center gap-[5px] whitespace-nowrap', shift ? 'text-money-in' : 'text-money-debt')} onClick={() => navigate('/shift')} role="link">
+                  <span className={cn('size-[7px] rounded-full', shift ? 'bg-money-in shadow-[0_0_0_3px_var(--in-soft)]' : 'bg-money-debt')} />
                   {summary ? (shift ? 'Смена открыта' : 'Смена закрыта') : '…'}
                 </span>
               )}
             </div>
           </div>
-          <button type="button" className="hdr-btn hdr-search" onClick={() => setSearching(true)} aria-label="Поиск (Ctrl+K)" title="Поиск (Ctrl+K)">
+          <button
+            type="button"
+            className={cn(
+              hdrBtn,
+              'inline-flex w-auto items-center gap-2 px-2.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground lg:h-[38px] lg:min-w-[220px] lg:justify-start lg:border lg:border-border lg:bg-card',
+            )}
+            onClick={() => setSearching(true)}
+            aria-label="Поиск (Ctrl+K)"
+            title="Поиск (Ctrl+K)"
+          >
             <Icon name="search" size={20} />
-            <span className="hdr-search-hint">Поиск<kbd>Ctrl K</kbd></span>
+            <span className="hidden items-center gap-2 text-[13px] font-semibold lg:inline-flex lg:flex-1 lg:justify-between [&_kbd]:rounded-[6px] [&_kbd]:border [&_kbd]:border-border-strong [&_kbd]:bg-surface-2 [&_kbd]:px-1.5 [&_kbd]:py-px [&_kbd]:font-mono [&_kbd]:text-[11px] [&_kbd]:text-muted-foreground">
+              Поиск<kbd>Ctrl K</kbd>
+            </span>
           </button>
-          <div className="hdr-clock">{clock}</div>
-          <button type="button" className="hdr-avatar" onClick={() => setUserMenu(true)} aria-label="Пользователь">
+          <div className="font-mono text-[14px] tracking-[-0.01em] text-muted-foreground tabular-nums max-[381px]:hidden lg:order-4 lg:hidden">{clock}</div>
+          <button type="button" className={cn(avatarSm, 'lg:hidden')} onClick={() => setUserMenu(true)} aria-label="Пользователь">
             {initials(user?.fullName || user?.username || '?')}
           </button>
         </div>
-        <div className="hdr-kpis">
+        <div className="mx-auto flex max-w-[1100px] gap-2 overflow-x-auto px-4 pt-1 pb-2.5 [scrollbar-width:none] lg:order-3 lg:m-0 lg:max-w-none lg:flex-1 lg:px-0 lg:py-2.5 [&::-webkit-scrollbar]:hidden lg:[&>:first-child]:ml-auto">
           {summary ? (
             <>
               {showStations && (
-                <button type="button" className={`kpi-chip ${summary.stations.timeUp ? 'is-danger' : ''}`} onClick={() => navigate('/stations')}>
+                <button type="button" className={cn(kpiChip, summary.stations.timeUp > 0 && 'border-money-out')} onClick={() => navigate('/stations')}>
                   <Icon name="grid" size={16} />
                   занято <b>{summary.stations.busy}/{summary.stations.total}</b>
-                  {summary.stations.timeUp > 0 && <span className="kpi-alert">время вышло: {summary.stations.timeUp}</span>}
+                  {summary.stations.timeUp > 0 && <span className="font-semibold text-money-out">время вышло: {summary.stations.timeUp}</span>}
                   {summary.stations.paused > 0 && <span className="font-semibold text-pause">пауза: {summary.stations.paused}</span>}
                 </button>
               )}
               {showShift && (
                 <>
-                  <button type="button" className="kpi-chip" onClick={() => navigate('/shift')}>
+                  <button type="button" className={kpiChip} onClick={() => navigate('/shift')}>
                     <Icon name="chart" size={16} />
                     выручка смены <b>{shift ? short(shift.revenue) : '—'}</b>
                   </button>
-                  <button type="button" className="kpi-chip" onClick={() => navigate('/shift')}>
+                  <button type="button" className={kpiChip} onClick={() => navigate('/shift')}>
                     <Icon name="cash" size={16} />
                     в кассе <b>{shift ? short(shift.expectedCash) : '—'}</b>
                   </button>
@@ -339,12 +386,12 @@ export default function AppShell() {
               )}
               {hasModule('debts') && canAny('debts.manage', 'reports.view') && (
                 <>
-                  <button type="button" className="kpi-chip" onClick={() => navigate('/debtors')}>
+                  <button type="button" className={kpiChip} onClick={() => navigate('/debtors')}>
                     <Icon name="debt" size={16} />
                     долги <b>{short(summary.debts.total)}</b>
                   </button>
                   {summary.debts.dueCount > 0 && (
-                    <button type="button" className="kpi-chip is-danger" onClick={() => navigate('/debtors')}>
+                    <button type="button" className={cn(kpiChip, 'border-money-out')} onClick={() => navigate('/debtors')}>
                       <Icon name="phone" size={16} />
                       позвонить <b>{summary.debts.dueCount}</b>
                     </button>
@@ -353,78 +400,91 @@ export default function AppShell() {
               )}
             </>
           ) : (
-            <span className="kpi-chip is-ghost">загрузка сводки…</span>
+            <span className={cn(kpiChip, 'border-dashed')}>загрузка сводки…</span>
           )}
         </div>
         {!online && (
-          <div className="offline-bar">
+          <div className="flex items-center justify-center gap-2 bg-[var(--debt-soft)] px-3 py-1.5 text-[13px] text-money-debt lg:order-5 lg:-mx-7 lg:basis-full">
             <Icon name="wifiOff" size={16} /> Нет связи — данные могут быть устаревшими
           </div>
         )}
       </header>
 
-      <div className="pull-indicator" style={{ height: pulling ? 44 : pullDy * 0.5 }} aria-hidden={!pulling && !pullDy}>
-        {(pulling || pullDy > 20) && <Icon name="refresh" size={20} className={pulling || pullDy > 75 ? 'spin' : ''} />}
+      <div className="grid place-items-center overflow-hidden text-muted-foreground [transition:height_0.15s] print:hidden!" style={{ height: pulling ? 44 : pullDy * 0.5 }} aria-hidden={!pulling && !pullDy}>
+        {(pulling || pullDy > 20) && <Icon name="refresh" size={20} className={pulling || pullDy > 75 ? 'animate-refresh' : ''} />}
       </div>
 
       {searching && <GlobalSearch pages={groups.flatMap((g) => g.items)} onClose={() => setSearching(false)} />}
-      <main className="app-main">
-        <div key={location.pathname} className="page-enter">
+      <main className={appMain}>
+        {/* Только прозрачность: сдвиг (transform) сломал бы окна и панели с position: fixed внутри раздела */}
+        <div key={location.pathname} className="animate-page motion-reduce:animate-none">
           <Outlet />
         </div>
       </main>
       </div>
 
-      <nav className="tabbar" aria-label="Основные разделы">
+      <nav
+        className="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-border bg-[rgba(17,23,34,0.96)] pb-[var(--safe-b)] backdrop-blur-[12px] print:hidden! in-data-[theme=light]:bg-[rgba(255,255,255,0.96)] lg:hidden"
+        aria-label="Основные разделы"
+      >
         {tabs.map((t) => {
           const b = badgeFor(t.to);
           return (
-            <NavLink key={t.to} to={t.to} end={t.to === '/'} className="tab">
-              <span className="tab-icon">
+            <NavLink
+              key={t.to}
+              to={t.to}
+              end={t.to === '/'}
+              className="relative flex h-[var(--tabbar-h)] max-w-[140px] min-w-0 flex-1 flex-col items-center justify-center gap-[3px] px-0.5 text-[11px] font-semibold text-muted-foreground no-underline [transition:color_0.2s] [&.active]:text-primary [&.active]:before:absolute [&.active]:before:top-0 [&.active]:before:left-1/2 [&.active]:before:-ml-3.5 [&.active]:before:h-[3px] [&.active]:before:w-7 [&.active]:before:rounded-b-[3px] [&.active]:before:bg-primary [&.active]:before:shadow-[0_0_10px_var(--accent)] [&.active]:before:content-['']"
+            >
+              <span className="relative">
                 <Icon name={t.icon} size={24} />
-                {b && <span className={`tab-badge tab-badge-${b.tone}`}>{b.n}</span>}
+                {b && <span className={cn(tabBadge, BADGE_TONE[b.tone])}>{b.n}</span>}
               </span>
-              <span className="tab-label">{t.label}</span>
+              <span className="max-w-full truncate">{t.label}</span>
             </NavLink>
           );
         })}
       </nav>
 
       {drawer && (
-        <div className="drawer-backdrop" onClick={() => setDrawer(false)}>
-          <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="Меню">
-            <div className="drawer-head">
+        <div className="fixed inset-0 z-60 animate-fade bg-[rgba(0,0,0,0.55)] in-data-[theme=light]:bg-[rgba(15,22,35,0.4)]" onClick={() => setDrawer(false)}>
+          <aside
+            className="absolute inset-y-0 left-0 flex w-[min(320px,86vw)] animate-drawer flex-col border-r border-border bg-card pt-[env(safe-area-inset-top,0px)]"
+            onClick={(e) => e.stopPropagation()}
+            aria-label="Меню"
+          >
+            <div className="flex items-start justify-between border-b border-border pt-4 pr-3 pb-3 pl-[18px]">
               <div>
-                <div className="drawer-club">{summary?.club.name ?? 'Game Club'}</div>
-                <div className="drawer-user">
+                <div className="font-heading text-[18px] font-bold tracking-[0.005em]">{summary?.club.name ?? 'Game Club'}</div>
+                <div className="mt-0.5 text-[13px] text-muted-foreground">
                   {user?.fullName || user?.username} · {user ? ROLE_LABELS[user.role] : ''}
                 </div>
               </div>
-              <button type="button" className="hdr-btn" onClick={() => setDrawer(false)} aria-label="Закрыть меню">
+              <button type="button" className={hdrBtn} onClick={() => setDrawer(false)} aria-label="Закрыть меню">
                 <Icon name="close" size={24} />
               </button>
             </div>
             <NavList groups={groups} badgeFor={badgeFor} />
-            <div className="drawer-foot">v2.0</div>
+            <div className="border-t border-border px-[18px] pt-3 pb-[calc(12px+var(--safe-b))] text-[12px] text-faint">v2.0</div>
           </aside>
         </div>
       )}
 
       {userMenu && user && (
         <Sheet title="Аккаунт" onClose={() => setUserMenu(false)}>
-          <div className="user-card">
+          <div className={userCard}>
             <div className={avatarLg}>{initials(user.fullName || user.username)}</div>
             <div>
-              <div className="user-name">{user.fullName || user.username}</div>
+              <div className={userName}>{user.fullName || user.username}</div>
               <div className="muted">
                 {user.username} · {ROLE_LABELS[user.role]}
               </div>
             </div>
           </div>
-          <div className="menu-list">
+          <div className="flex flex-col gap-1">
             <button
               type="button"
-              className="menu-item"
+              className={menuItem}
               onClick={() => {
                 const t = theme === 'dark' ? 'light' : 'dark';
                 setTheme(t);
@@ -434,13 +494,13 @@ export default function AppShell() {
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
               <span>{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</span>
             </button>
-            <button type="button" className="menu-item" onClick={() => { setUserMenu(false); navigate('/settings?tab=account'); }}>
+            <button type="button" className={menuItem} onClick={() => { setUserMenu(false); navigate('/settings?tab=account'); }}>
               <Icon name="lock" size={20} />
               <span>Сменить пароль</span>
             </button>
             <button
               type="button"
-              className="menu-item is-danger"
+              className={cn(menuItem, 'text-money-out')}
               onClick={async () => {
                 setUserMenu(false);
                 const r = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });

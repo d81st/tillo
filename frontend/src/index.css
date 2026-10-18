@@ -80,6 +80,13 @@
   --animate-search-in: toast-in 0.2s var(--ease);
   /* Скелетон загрузки: блик бежит слева направо */
   --animate-shimmer: shimmer 1.2s infinite;
+  /* Раздел при переходе проявляется; карточки списков въезжают снизу; меню выезжает слева */
+  --animate-page: page-fade 0.3s var(--ease) both;
+  --animate-card-in: page-in 0.4s var(--ease) both;
+  --animate-drawer: slide-in 0.2s ease-out;
+  /* Крутилки: загрузка в кнопке и обновление страницы */
+  --animate-spinner: spin 0.7s linear infinite;
+  --animate-refresh: spin 0.9s linear infinite;
 
   @keyframes dash-rise {
     from {
@@ -116,6 +123,27 @@
     }
     to {
       background-position: -200% 0;
+    }
+  }
+  @keyframes page-fade {
+    from {
+      opacity: 0.35;
+    }
+  }
+  @keyframes page-in {
+    from {
+      opacity: 0.4;
+      transform: translateY(6px);
+    }
+  }
+  @keyframes slide-in {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
     }
   }
   @keyframes pause-blink {

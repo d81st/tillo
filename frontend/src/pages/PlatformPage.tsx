@@ -9,6 +9,7 @@ import type { PlatformClub } from '../shared/types';
 import AccountTab from './settings/AccountTab';
 import { login, required } from '../shared/validate';
 import { cn } from '@/lib/utils';
+import { app, appHeader, appMain, avatarSm, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle } from '../components/shell';
 
 interface Credentials {
   title: string;
@@ -100,19 +101,20 @@ export default function PlatformPage() {
   const clubs = data.data ?? [];
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <div className="hdr-row">
-          <div className="hdr-title">
-            <div className="hdr-section">Клубы</div>
-            <div className="hdr-sub"><span className="hdr-club">Администрирование · {user?.username}</span></div>
+    <div className={app}>
+      <header className={appHeader}>
+        <div className={hdrRow}>
+          <div className={hdrTitle}>
+            <div className={hdrSection}>Клубы</div>
+            <div className={hdrSub}><span className={hdrClub}>Администрирование · {user?.username}</span></div>
           </div>
-          <button type="button" className="hdr-avatar" onClick={() => setAccount(true)} aria-label="Аккаунт">
+          {/* Аккаунт (и выход) — всегда в шапке: бокового меню у платформы нет */}
+          <button type="button" className={avatarSm} onClick={() => setAccount(true)} aria-label="Аккаунт">
             <Icon name="user" size={20} />
           </button>
         </div>
       </header>
-      <main className="app-main">
+      <main className={appMain}>
         <div className="stack">
           <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
             Зарегистрировать клуб
