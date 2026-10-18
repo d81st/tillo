@@ -41,13 +41,13 @@ export function Checklist({ items, done, onChange, title }: { items: string[]; d
         return (
           <label
             key={item}
-            className={`relative flex min-h-[var(--tap)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] border px-3 py-2 text-[14px] [overflow-wrap:anywhere] transition-[border-color,background] duration-200 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary ${
+            className={`relative flex min-h-[var(--tap)] cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] border px-3 py-2 text-[14px] [overflow-wrap:anywhere] transition-[border-color,background] duration-200 ease-[ease] has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary ${
               on ? 'border-[color-mix(in_srgb,var(--in)_40%,transparent)] bg-[var(--in-soft)]' : 'border-border bg-surface-2'
             }`}
           >
             <input type="checkbox" className="pointer-events-none absolute size-px opacity-0" checked={on} onChange={() => toggle(item)} />
             <span
-              className={`grid size-[22px] flex-none place-items-center rounded-[7px] border-2 transition-[background,border-color,color] duration-150 ${
+              className={`grid size-[22px] flex-none place-items-center rounded-[7px] border-2 transition-[background,border-color,color] duration-150 ease-[ease] ${
                 on ? 'border-money-in bg-money-in text-[#06210f] in-data-[theme=light]:text-white' : 'border-border-strong text-transparent'
               }`}
               aria-hidden

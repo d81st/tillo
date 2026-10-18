@@ -24,7 +24,7 @@ export default function ModulesTab() {
       {editable && (
         <Button
           tone="primary"
-          className="max-[599px]:w-full"
+          className="max-[600px]:w-full"
           loading={pending}
           disabled={!changed}
           onClick={async () => {

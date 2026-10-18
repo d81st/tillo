@@ -322,7 +322,7 @@ export default function AppShell() {
                   <Icon name="grid" size={16} />
                   занято <b>{summary.stations.busy}/{summary.stations.total}</b>
                   {summary.stations.timeUp > 0 && <span className="kpi-alert">время вышло: {summary.stations.timeUp}</span>}
-                  {summary.stations.paused > 0 && <span className="kpi-paused">пауза: {summary.stations.paused}</span>}
+                  {summary.stations.paused > 0 && <span className="font-semibold text-pause">пауза: {summary.stations.paused}</span>}
                 </button>
               )}
               {showShift && (

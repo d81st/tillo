@@ -213,7 +213,7 @@ function ExpenseDonut({ rows }: { rows: Report['expensesByCategory'] }) {
   const C = 2 * Math.PI * R;
   let off = 0;
   return (
-    <div className="flex flex-wrap items-center gap-5 max-[420px]:justify-center">
+    <div className="flex flex-wrap items-center gap-5 max-[421px]:justify-center">
       <svg className="size-[148px] flex-none [transform:rotate(-90deg)]" viewBox="0 0 100 100" role="img" aria-label={`Расходы: ${formatUZS(total)}`}>
         <circle cx="50" cy="50" r={R} className="fill-none stroke-surface-2 [stroke-width:12]" />
         {total > 0 &&
@@ -243,7 +243,7 @@ function ExpenseDonut({ rows }: { rows: Report['expensesByCategory'] }) {
             <i className="size-2.5 flex-none rounded-[3px]" style={{ background: EXPENSE_COLORS[e.category] ?? 'var(--muted)' }} />
             <span className="grow">{EXPENSE_LABELS[e.category as ExpenseCategory] ?? e.category}</span>
             <b className="min-w-9 text-right tabular-nums">{total ? Math.round((e.total / total) * 100) : 0}%</b>
-            <span className="muted num min-w-24 whitespace-nowrap text-right text-[13px] max-[420px]:min-w-0">{formatUZS(e.total)}</span>
+            <span className="muted num min-w-24 whitespace-nowrap text-right text-[13px] max-[421px]:min-w-0">{formatUZS(e.total)}</span>
           </li>
         ))}
       </ul>

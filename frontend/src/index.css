@@ -10,9 +10,15 @@
 @import 'tw-animate-css';
 @import './ua-restore.css' layer(legacy);
 @import './styles.css' layer(legacy);
+@import './components/plan/plan.css' layer(legacy);
 
 /* Тёмная тема — по атрибуту data-theme (его ставит shared/theme.ts), а не по системной настройке */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
+ * Границы экранов: max-[N]: в Tailwind — строго «уже N» (width < N), а старые правила были «до N включительно».
+ * Поэтому «≤ 600px» пишем как max-[601px]:, «≤ 1023px» — max-[1024px]:, контейнер «≤ 290px» — @max-[291px]:.
+ */
 
 /*
  * Наши токены → имена, которые ждут компоненты shadcn (bg-background, text-muted-foreground, border-border…).
@@ -61,15 +67,22 @@
   --font-heading: var(--font-display);
 }
 
-/* Анимации пульта: блоки поднимаются по очереди, новые пункты «Требует внимания» въезжают справа */
+/* Анимации пульта и карточек: блоки поднимаются по очереди, новые пункты «Требует внимания» въезжают справа */
 @theme {
   --animate-rise: dash-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   --animate-slide-in: dash-slide 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Значок паузы на карточке точки мерцает: время стоит */
+  --animate-blink: pause-blink 1.6s ease-in-out infinite;
 
   @keyframes dash-rise {
     from {
       transform: translateY(8px);
       opacity: 0.55;
+    }
+  }
+  @keyframes pause-blink {
+    50% {
+      opacity: 0.35;
     }
   }
   @keyframes dash-slide {
