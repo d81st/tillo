@@ -851,11 +851,71 @@ export function Toolbar({
   );
 }
 
+/* ============================== Списки и строки ============================== */
+
+/** Цвета денег: приход, расход, долг, безнал. При печати — чёрные */
+export const moneyTone = {
+  in: 'text-money-in print:text-black',
+  out: 'text-money-out print:text-black',
+  debt: 'text-money-debt print:text-black',
+  card: 'text-money-card print:text-black',
+} as const;
+
+/** Строки чека или отчёта: подпись слева, сумма справа, тонкая линия между строками */
+export const lineStack = 'flex flex-col';
+const LINE = {
+  base: 'group/line flex min-h-10 items-center gap-2.5 border-b border-border py-1.5 last:border-b-0',
+  sub: 'min-h-8 pl-[18px] text-[14px]',
+  total: 'mt-1 border-t border-b-0 border-t-border-strong',
+  boxed: 'mt-1.5 rounded-md border-0 bg-surface-2 px-3 py-2',
+};
+type LineVariant = 'sub' | 'total' | 'boxed';
+/** Строка: вложенная (sub), итоговая (total) или на плашке (boxed). Подпись и сумма читают вариант через data-variant */
+export const lineRow = (variant?: LineVariant, className?: string) => ({
+  'data-variant': variant,
+  className: cn(LINE.base, variant && LINE[variant], className),
+});
+export const lineLabel =
+  'flex min-w-0 flex-1 items-center gap-2 text-foreground [overflow-wrap:anywhere] [&_small]:text-[12px] [&_small]:text-muted-foreground group-data-[variant=sub]/line:text-muted-foreground group-data-[variant=total]/line:font-bold';
+export const lineValue = 'font-semibold whitespace-nowrap tabular-nums group-data-[variant=total]/line:text-[18px]';
+
+/** Список карточек; карточки въезжают по очереди */
+export const cardList =
+  'flex flex-col gap-2 [&>[data-slot=item]]:animate-[page-in_0.4s_var(--ease)_both] [&>[data-slot=item]:nth-child(2)]:[animation-delay:30ms] [&>[data-slot=item]:nth-child(3)]:[animation-delay:60ms] [&>[data-slot=item]:nth-child(4)]:[animation-delay:90ms] [&>[data-slot=item]:nth-child(n+5)]:[animation-delay:120ms] motion-reduce:[&>[data-slot=item]]:animate-none';
+/** На компьютере — колонками не уже 330px и не больше трёх в ряд; должники в ряду одной высоты */
+export const cardListCols =
+  'lg:grid lg:grid-cols-[repeat(auto-fill,minmax(max(330px,calc((100%_-_20px)/3)),1fr))] lg:items-start lg:has-[>[data-variant=debtor]]:items-stretch lg:[&>.empty]:col-span-full lg:[&>.skeleton-wrap]:col-span-full lg:[&>[data-variant=debtor]]:h-full';
+
+const ITEM = {
+  base: 'group/item flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] p-3 [transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:transition-none',
+  button:
+    'w-full text-left hover:border-border-strong hover:[transform:translateY(-1px)] dark:hover:shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] in-data-[theme=light]:hover:shadow-[0_10px_22px_-16px_rgba(22,34,56,0.45)]',
+  debtor: 'flex-col items-stretch gap-2 px-3 py-2.5',
+};
+/** Карточка в списке. button — вся карточка нажимается; debtor — компактная карточка должника */
+export const cardItem = ({ button, debtor, className }: { button?: boolean; debtor?: boolean; className?: string } = {}) => ({
+  'data-slot': 'item',
+  'data-variant': debtor ? 'debtor' : undefined,
+  className: cn(ITEM.base, button && ITEM.button, debtor && ITEM.debtor, className),
+});
+export const itemMain = 'min-w-0 flex-1';
+export const itemTitle =
+  'font-semibold [overflow-wrap:anywhere] group-data-[variant=debtor]/item:line-clamp-2 group-data-[variant=debtor]/item:leading-[1.25]';
+export const itemSub = 'text-[13px] text-muted-foreground [overflow-wrap:anywhere] group-data-[variant=debtor]/item:whitespace-nowrap';
+export const itemSide = 'flex flex-col items-end gap-1 text-right';
+/** Кружок с буквой имени */
+export const avatar =
+  'grid size-11 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,rgba(79,140,255,0.22),rgba(79,140,255,0.08))] font-bold text-primary group-data-[variant=debtor]/item:size-[38px] group-data-[variant=debtor]/item:text-[15px]';
+/** На узком телефоне декоративный кружок уступает место имени и телефону */
+export const hideNarrow = 'max-[401px]:hidden!';
+/** Полоса прогресса: внутри <span style={{ width }} /> */
+export const progressBar = 'h-1.5 overflow-hidden rounded-full bg-surface-3 [&>span]:block [&>span]:h-full [&>span]:rounded-full [&>span]:bg-money-in';
+
 export function Money({ value, tone, signed }: { value: number; tone?: 'in' | 'out' | 'debt' | 'card' | 'auto'; signed?: boolean }) {
   const t = tone === 'auto' ? (value > 0 ? 'in' : value < 0 ? 'out' : undefined) : tone;
   const abs = formatNumber(Math.abs(Math.round(value)));
   const sign = signed ? (value > 0 ? '+' : value < 0 ? '−' : '') : value < 0 ? '−' : '';
-  return <span className={`money ${t ? `money-${t}` : ''}`}>{`${sign}${abs} сум`}</span>;
+  return <span className={cn('whitespace-nowrap tabular-nums', t && moneyTone[t])}>{`${sign}${abs} сум`}</span>;
 }
 
 export { errorMessage };

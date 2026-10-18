@@ -529,45 +529,6 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .error-state { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--radius); background: var(--out-soft); color: var(--out); margin-bottom: 12px; }
 .error-state-text { flex: 1; min-width: 160px; color: var(--text); }
 
-/* ==================== Деньги ==================== */
-.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.money-in { color: var(--in); }
-.money-out { color: var(--out); }
-.money-debt { color: var(--debt); }
-.money-card { color: var(--card); }
-
-/* Строки отчёта / чека */
-.lines { display: flex; flex-direction: column; }
-.line { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.line:last-child { border-bottom: none; }
-.line-label { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; color: var(--text); }
-.line-label small { color: var(--muted); font-size: 12px; }
-.line-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.line.sub { min-height: 32px; padding-left: 18px; font-size: 14px; }
-.line.sub .line-label { color: var(--muted); }
-.line.total { border-top: 1px solid var(--border-strong); border-bottom: none; margin-top: 4px; }
-.line.total .line-label { font-weight: 700; }
-.line.total .line-value { font-size: 18px; }
-.line.boxed { background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 12px; border: none; margin-top: 6px; }
-button.line { width: 100%; text-align: left; }
-button.line:active { background: var(--surface-2); }
-/* Строка утверждения погашения: имя и сумма сверху, подробности, внизу отметка и кнопки */
-.appr-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.appr-row:last-child { border-bottom: none; }
-.appr-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.appr-name { text-align: left; font-weight: 600; color: var(--text); min-width: 0; min-height: 36px; overflow-wrap: anywhere; }
-.appr-meta { font-size: 12px; color: var(--muted); }
-.appr-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.appr-buttons { display: flex; gap: 6px; margin-left: auto; }
-.line .chev { color: var(--faint); transition: transform 0.15s; }
-.line.is-open .chev { transform: rotate(90deg); }
-.detail-list { background: var(--surface-2); border-radius: var(--radius-sm); padding: 4px 12px; margin: 4px 0 8px; }
-.detail-row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
-.detail-row:last-child { border-bottom: none; }
-.detail-main { flex: 1; min-width: 0; }
-.detail-title { overflow-wrap: anywhere; }
-.detail-sub { color: var(--muted); font-size: 12px; }
-
 /* ==================== Бар ==================== */
 .product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (min-width: 560px) { .product-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -615,22 +576,6 @@ button.line:active { background: var(--surface-2); }
 .radio-card.is-active { border-color: var(--accent); background: var(--accent-soft); }
 .radio-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border-strong); flex-shrink: 0; }
 .radio-card.is-active .radio-dot { border-color: var(--accent); box-shadow: inset 0 0 0 4px var(--surface), inset 0 0 0 10px var(--accent); }
-
-/* ==================== Списки-карточки ==================== */
-.list { display: flex; flex-direction: column; gap: 8px; }
-.item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
-button.item { text-align: left; width: 100%; }
-.item-main { flex: 1; min-width: 0; }
-.item-title { font-weight: 600; overflow-wrap: anywhere; }
-.item-sub { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-/* На узком телефоне декоративный кружок с буквой уступает место имени и телефону */
-@media (max-width: 400px) { .hide-narrow { display: none !important; } }
-.item-side { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; flex-shrink: 0; }
-.progress { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
-.progress > span { display: block; height: 100%; background: var(--in); border-radius: 999px; }
-.item-actions { display: flex; gap: 8px; margin-top: 10px; }
-.item-actions .btn { flex: 1; }
 
 /* ==================== Отчёты ==================== */
 .bars { display: flex; flex-direction: column; gap: 8px; }
@@ -693,7 +638,7 @@ button.item { text-align: left; width: 100%; }
   .print-only { display: block; }
   .app-main { padding: 0; max-width: none; }
   .card, .kpi { break-inside: avoid; border-color: #ccc; }
-  .money-in, .money-out, .money-debt, .money-card, .kpi-value { color: #000 !important; }
+  .kpi-value { color: #000 !important; }
 }
 
 /* ==================== Брони ==================== */
@@ -773,22 +718,6 @@ button.item { text-align: left; width: 100%; }
 
 .tg-link { font-weight: 700; font-size: 16px; text-decoration: none; }
 
-/* Карточка должника: компактно — имя и сумма, полоса оплаты, отметки, три действия */
-.item.debtor { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
-.item.debtor .avatar { width: 38px; height: 38px; font-size: 15px; }
-.item.debtor .item-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
-.item.debtor .item-sub { white-space: nowrap; }
-.debtor-actions { margin-top: auto; }
-.debtor-paid { display: flex; flex-direction: column; gap: 4px; }
-.debtor-paid-text { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
-.debtor-actions { display: flex; gap: 6px; padding-top: 2px; }
-.debtor-actions .btn { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; }
-@media (max-width: 480px) { .debtor-actions .btn:not(.keep-icon) .icon { display: none; } }
-
-/* Строка должника: имя и телефон открывают карточку */
-.item-open { flex: 1; min-width: 0; text-align: left; align-items: center; gap: 12px; border-radius: var(--radius-sm); }
-.item-open .item-title, .item-open .item-sub { display: block; }
-
 /* ==================== Общий стиль «диспетчерская» ====================
    Тёмная «ночная» палитра, три шрифта с ролями: Manrope — текст, Unbounded — заголовки разделов,
    JetBrains Mono — табло (деньги и таймеры). Карточки с тонким бликом, статусная полоска у столов,
@@ -843,17 +772,15 @@ input, select, textarea, button { font-family: inherit; }
 @media (max-width: 480px) { .kpi-value { font-size: 18px; } }
 
 /* Поверхности: тонкий блик сверху, мягкая реакция на мышь */
-.card, .item, .kpi, .product {
+.card, .kpi, .product {
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.022), rgba(255, 255, 255, 0) 42%);
   transition: border-color 0.2s, transform 0.2s var(--ease), box-shadow 0.2s, background-color 0.3s;
 }
 @media (hover: hover) {
-  button.item:hover, a.item:hover, button.kpi:hover, .product:hover:not(:disabled) { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.9); }
+  button.kpi:hover, .product:hover:not(:disabled) { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.9); }
 }
 .kpi { border-radius: var(--radius); padding: 14px 16px 12px; }
 .kpi-label { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
-.item { border-radius: var(--radius); }
-.avatar { background: linear-gradient(135deg, rgba(79, 140, 255, 0.22), rgba(79, 140, 255, 0.08)); }
 
 /* Кнопки: плотнее, с откликом на нажатие и мягким свечением у главных */
 .btn { font-weight: 700; letter-spacing: 0.005em; transition: filter 0.15s, background 0.15s, transform 0.12s var(--ease), box-shadow 0.2s; }
@@ -899,14 +826,9 @@ input, select, textarea { transition: border-color 0.15s, box-shadow 0.15s; }
 @keyframes page-in { from { opacity: 0.4; transform: translateY(6px); } }
 .toast { animation: toast-in 0.3s var(--ease); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(0.98); } }
-.list > .item { animation: page-in 0.4s var(--ease) both; }
-.list > .item:nth-child(2) { animation-delay: 30ms; }
-.list > .item:nth-child(3) { animation-delay: 60ms; }
-.list > .item:nth-child(4) { animation-delay: 90ms; }
-.list > .item:nth-child(n + 5) { animation-delay: 120ms; }
 
 @media (prefers-reduced-motion: reduce) {
-  .page-enter, .toast, .list > .item, .btn, .card, .item, .kpi, .product { animation: none !important; transition: none !important; }
+  .page-enter, .toast, .btn, .card, .kpi, .product { animation: none !important; transition: none !important; }
 }
 
 /* ==================== Телефон: ничего не ломается и не кричит ====================
@@ -993,9 +915,7 @@ input, select, textarea { transition: border-color 0.15s, box-shadow 0.15s; }
 .dt-exp-grid .kv dt { white-space: nowrap; }
 .dt-exp-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 .dt-person { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
-.avatar-sm { width: 32px; height: 32px; font-size: 13px; }
 .dt-progress { display: flex; align-items: center; gap: 8px; }
-.dt-progress .progress { flex: 1; min-width: 60px; }
 .dt-actions { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; white-space: nowrap; }
 .kpi-spark { position: relative; overflow: hidden; }
 .kpi-spark .kpi-sub { padding-right: 96px; }
@@ -1049,7 +969,7 @@ input, select, textarea { transition: border-color 0.15s, box-shadow 0.15s; }
 [data-theme='light'] .drawer-backdrop, [data-theme='light'] .sheet-backdrop, [data-theme='light'] .gs-backdrop { background: rgba(15, 22, 35, 0.4); }
 [data-theme='light'] .app-header { background: rgba(255, 255, 255, 0.92); }
 [data-theme='light'] .tabbar { background: rgba(255, 255, 255, 0.96); }
-[data-theme='light'] button.item:hover, [data-theme='light'] a.item:hover, [data-theme='light'] button.kpi:hover,
+[data-theme='light'] button.kpi:hover,
 [data-theme='light'] .product:hover:not(:disabled) { box-shadow: 0 10px 22px -16px rgba(22, 34, 56, 0.45); }
 
 /* ==================== shadcn (Radix): состояния и меню ==================== */
@@ -1180,13 +1100,6 @@ input, select, textarea { transition: border-color 0.15s, box-shadow 0.15s; }
   .cart-bar { bottom: calc(16px + var(--safe-b)); left: calc(var(--side-w) + 28px); right: 28px; }
   .toasts { top: auto; bottom: 20px; left: auto; right: 24px; align-items: flex-end; }
 
-  /* Списки карточек в несколько колонок */
-  /* Карточки — колонками не уже 330px и не больше трёх в ряд; одна карточка не растягивается на всю ширину */
-  .list-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(330px, calc((100% - 20px) / 3)), 1fr)); align-items: start; }
-  /* Должники в ряду — одной высоты, кнопки на одной линии */
-  .list-cols > .item.debtor { height: 100%; }
-  .list-cols:has(> .item.debtor) { align-items: stretch; }
-  .list-cols > .empty, .list-cols > .skeleton-wrap { grid-column: 1 / -1; }
   /* Формы настроек не растягиваем на весь экран — читать и заполнять удобнее */
   .page-narrow { max-width: 880px; }
 }

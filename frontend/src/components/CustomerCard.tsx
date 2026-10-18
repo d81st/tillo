@@ -4,12 +4,13 @@ import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
-import { Badge, ErrorState, IconButton, Sheet, Skeleton, useToast } from '../shared/ui';
+import { Badge, ErrorState, IconButton, Sheet, Skeleton, lineLabel, lineRow, lineStack, lineValue, useToast } from '../shared/ui';
 import type { Booking, BusinessSettings, Customer, CustomerDetail, DebtHistory } from '../shared/types';
 import { CreditStats, LimitBar, TrustBadge, TrustScale } from './Credit';
 import { HistorySheet, NewDebtSheet, PaySheet } from './DebtSheets';
 import CustomerEditSheet from './CustomerEditSheet';
 import { botInvite, useTelegramInfo } from './TelegramBot';
+import { cn } from '@/lib/utils';
 
 /** Брони клиента: сколько раз бронировал, приходил и не приходил */
 function CustomerBookings({ customerId }: { customerId: number }) {
@@ -18,12 +19,12 @@ function CustomerBookings({ customerId }: { customerId: number }) {
   if (!d) return <Skeleton lines={1} />;
   if (d.total === 0) return <div className="muted">Броней не было</div>;
   return (
-    <div className="lines">
-      <div className="line"><span className="line-label">Бронировал</span><span className="line-value">{d.total} раз</span></div>
-      <div className="line"><span className="line-label">Пришёл</span><span className="line-value money-in">{d.arrived}</span></div>
-      <div className="line"><span className="line-label">Не пришёл</span><span className={`line-value ${d.noShow > 0 ? 'money-out' : ''}`}>{d.noShow}</span></div>
-      <div className="line"><span className="line-label">Отменено</span><span className="line-value">{d.cancelled}</span></div>
-      {d.rows[0] && <div className="line"><span className="line-label">Последняя</span><span className="line-value">{formatDateTime(d.rows[0].startsAt)}</span></div>}
+    <div className={lineStack}>
+      <div {...lineRow()}><span className={lineLabel}>Бронировал</span><span className={lineValue}>{d.total} раз</span></div>
+      <div {...lineRow()}><span className={lineLabel}>Пришёл</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{d.arrived}</span></div>
+      <div {...lineRow()}><span className={lineLabel}>Не пришёл</span><span className={cn(lineValue, d.noShow > 0 ? 'text-money-out print:text-black' : '')}>{d.noShow}</span></div>
+      <div {...lineRow()}><span className={lineLabel}>Отменено</span><span className={lineValue}>{d.cancelled}</span></div>
+      {d.rows[0] && <div {...lineRow()}><span className={lineLabel}>Последняя</span><span className={lineValue}>{formatDateTime(d.rows[0].startsAt)}</span></div>}
     </div>
   );
 }
@@ -95,10 +96,10 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
           {detail.sessions.length === 0 ? (
             <div className="muted">Визитов пока нет</div>
           ) : (
-            <div className="lines">
+            <div className={lineStack}>
               {detail.sessions.slice(0, 10).map((v) => (
-                <div className="line" key={v.id}>
-                  <span className="line-label">
+                <div {...lineRow()} key={v.id}>
+                  <span className={lineLabel}>
                     <span>
                       {v.stationName}
                       <small style={{ display: 'block' }}>
@@ -106,7 +107,7 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
                       </small>
                     </span>
                   </span>
-                  <span className="line-value">{formatUZS(v.total)}</span>
+                  <span className={lineValue}>{formatUZS(v.total)}</span>
                 </div>
               ))}
             </div>
@@ -118,17 +119,17 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
         <h3 className="info-title">
           <Icon name="user" size={20} /> Данные
         </h3>
-        <div className="lines">
-          <div className="line"><span className="line-label">Телефон</span><span className="line-value">{detail.phone ? formatPhone(detail.phone) : '—'}</span></div>
-          <div className="line"><span className="line-label">В базе с</span><span className="line-value">{formatDate(detail.createdAt)}</span></div>
-          <div className="line">
-            <span className="line-label">Согласие на хранение данных</span>
-            <span className="line-value">{detail.consentAt ? formatDate(detail.consentAt) : 'нет'}</span>
+        <div className={lineStack}>
+          <div {...lineRow()}><span className={lineLabel}>Телефон</span><span className={lineValue}>{detail.phone ? formatPhone(detail.phone) : '—'}</span></div>
+          <div {...lineRow()}><span className={lineLabel}>В базе с</span><span className={lineValue}>{formatDate(detail.createdAt)}</span></div>
+          <div {...lineRow()}>
+            <span className={lineLabel}>Согласие на хранение данных</span>
+            <span className={lineValue}>{detail.consentAt ? formatDate(detail.consentAt) : 'нет'}</span>
           </div>
           {hasModule('stations') && detail.defaultDiscountPct > 0 && (
-            <div className="line"><span className="line-label">Скидка по умолчанию</span><span className="line-value">{detail.defaultDiscountPct}%</span></div>
+            <div {...lineRow()}><span className={lineLabel}>Скидка по умолчанию</span><span className={lineValue}>{detail.defaultDiscountPct}%</span></div>
           )}
-          {detail.note && <div className="line"><span className="line-label">Заметка</span><span className="line-value" style={{ whiteSpace: 'normal', textAlign: 'right' }}>{detail.note}</span></div>}
+          {detail.note && <div {...lineRow()}><span className={lineLabel}>Заметка</span><span className={lineValue} style={{ whiteSpace: 'normal', textAlign: 'right' }}>{detail.note}</span></div>}
         </div>
       </section>
     </Sheet>
@@ -248,11 +249,11 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
               </div>
               <div className="mini-stat">
                 <span>Вернул</span>
-                <b className="num money-in">{formatUZS(h.paid)}</b>
+                <b className="num text-money-in print:text-black">{formatUZS(h.paid)}</b>
               </div>
               <div className="mini-stat">
                 <span>Осталось</span>
-                <b className={`num ${h.remaining > 0 ? 'money-out' : 'money-in'}`}>{formatUZS(h.remaining)}</b>
+                <b className={`num ${h.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(h.remaining)}</b>
               </div>
             </div>
           )}

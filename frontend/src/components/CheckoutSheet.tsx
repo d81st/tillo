@@ -3,7 +3,7 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Field, Sheet, SheetActions, fieldMsg, useAction, useFormError } from '../shared/ui';
+import { Field, Sheet, SheetActions, fieldMsg, itemSub, itemTitle, lineStack, useAction, useFormError } from '../shared/ui';
 import type { Product, Station } from '../shared/types';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
@@ -65,12 +65,12 @@ export default function CheckoutSheet({
         />
       }
     >
-      <div className="lines">
+      <div className={lineStack}>
         {lines.map((l) => (
           <div className="cart-line" key={l.product.id}>
             <div className="grow">
-              <div className="item-title">{l.product.name}</div>
-              <div className="item-sub">{formatUZS(l.product.price)} × {l.qty} = {formatUZS(l.product.price * l.qty)}</div>
+              <div className={itemTitle}>{l.product.name}</div>
+              <div className={itemSub}>{formatUZS(l.product.price)} × {l.qty} = {formatUZS(l.product.price * l.qty)}</div>
             </div>
             <div className="qty">
               <button type="button" onClick={() => onCart(addToCart(cart, l.product, -1))} aria-label="Меньше">

@@ -4,10 +4,11 @@ import { useAuth } from '../shared/auth';
 import { formatAgo, formatDateTime } from '../shared/format';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, useAction, useConfirm, useFormError, useToast } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast } from '../shared/ui';
 import type { PlatformClub } from '../shared/types';
 import AccountTab from './settings/AccountTab';
 import { login, required } from '../shared/validate';
+import { cn } from '@/lib/utils';
 
 interface Credentials {
   title: string;
@@ -33,10 +34,10 @@ function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void 
         <Icon name="alert" size={20} />
         <span>Пароль показывается один раз. Передайте его владельцу лично — при первом входе он придумает свой.</span>
       </div>
-      <div className="lines">
-        <div className="line"><span className="line-label">Клуб</span><span className="line-value">{c.clubName}</span></div>
-        <div className="line"><span className="line-label">Логин</span><span className="line-value"><b>{c.username}</b></span></div>
-        <div className="line"><span className="line-label">Временный пароль</span><span className="line-value num"><b>{c.tempPassword}</b></span></div>
+      <div className={lineStack}>
+        <div {...lineRow()}><span className={lineLabel}>Клуб</span><span className={lineValue}>{c.clubName}</span></div>
+        <div {...lineRow()}><span className={lineLabel}>Логин</span><span className={lineValue}><b>{c.username}</b></span></div>
+        <div {...lineRow()}><span className={lineLabel}>Временный пароль</span><span className={cn(lineValue, 'num')}><b>{c.tempPassword}</b></span></div>
       </div>
     </Sheet>
   );
@@ -122,19 +123,19 @@ export default function PlatformPage() {
           ) : clubs.length === 0 ? (
             <EmptyState icon="grid" title="Клубов нет" text="Зарегистрируйте первый клуб — система выдаст временный пароль владельцу." />
           ) : (
-            <div className="list list-cols">
+            <div className={cn(cardList, cardListCols)}>
               {clubs.map((c) => (
-                <div className="item" key={c.id} style={{ opacity: c.status === 'blocked' ? 0.7 : 1 }}>
-                  <div className="item-main">
-                    <div className="item-title">{c.name}</div>
-                    <div className="item-sub">
+                <div {...cardItem()} key={c.id} style={{ opacity: c.status === 'blocked' ? 0.7 : 1 }}>
+                  <div className={itemMain}>
+                    <div className={itemTitle}>{c.name}</div>
+                    <div className={itemSub}>
                       {c.owner ? `${c.owner.fullName} · ${c.owner.username}` : 'без владельца'} · сотрудников: {c.staffCount}
                     </div>
                     <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
                       {c.status === 'blocked' ? <Badge tone="danger">заблокирован</Badge> : <Badge tone="success">работает</Badge>}
                       {c.owner?.mustChangePassword && <Badge tone="warning">ждёт смены пароля</Badge>}
                     </div>
-                    <div className="item-sub" style={{ marginTop: 4 }}>
+                    <div className={itemSub} style={{ marginTop: 4 }}>
                       с {formatDateTime(c.createdAt)}
                       {c.owner?.lastSeenAt ? ` · владелец заходил ${formatAgo(Date.now() - new Date(c.owner.lastSeenAt).getTime())}` : ' · владелец ещё не входил'}
                     </div>

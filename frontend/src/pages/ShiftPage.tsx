@@ -7,27 +7,13 @@ import { useMediaQuery, usePolling } from '../shared/hooks';
 import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import {
-  Badge,
-  Button,
-  EmptyState,
-  ErrorState,
-  Field,
-  Money,
-  MoneyInput,
-  Segmented,
-  Sheet,
-  SheetActions,
-  Skeleton,
-  Toolbar,
-  useAction,
-  useFormError,
-} from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
 import type { Expense, Handover, ModuleKey, ShiftListRow, ShiftSummary } from '../shared/types';
 import OpenShiftSheet from '../components/OpenShiftSheet';
 import DataTable from '../components/DataTable';
 import { Checklist, HandoverNote } from '../components/ShiftHandover';
 import ExpenseSheet from '../components/ExpenseSheet';
+import { cn } from '@/lib/utils';
 
 function Diff({ value }: { value: number | null }) {
   if (value === null) return <span className="muted">—</span>;
@@ -49,16 +35,16 @@ function CashBlock({ s }: { s: ShiftSummary }) {
       <div className="card-title">
         <Icon name="cash" size={20} /> Наличные в кассе
       </div>
-      <div className="lines">
-        <div className="line"><span className="line-label">На начало смены</span><span className="line-value">{formatUZS(s.cashStart)}</span></div>
-        {show('stations', s.cash.sessions) && <div className="line sub"><span className="line-label">+ Сессии (время и бар на столе)</span><span className="line-value money-in">{formatUZS(s.cash.sessions)}</span></div>}
-        {show('bar', s.cash.bar) && <div className="line sub"><span className="line-label">+ Бар (отдельные продажи)</span><span className="line-value money-in">{formatUZS(s.cash.bar)}</span></div>}
-        {show('debts', s.cash.debtRepayments) && <div className="line sub"><span className="line-label">+ Погашения долгов</span><span className="line-value money-in">{formatUZS(s.cash.debtRepayments)}</span></div>}
-        {s.cash.refunds !== 0 && <div className="line sub"><span className="line-label">− Возвраты клиентам</span><span className="line-value money-out">{formatUZS(s.cash.refunds)}</span></div>}
-        {show('expenses', s.cash.expenses) && <div className="line sub"><span className="line-label">− Расходы наличными</span><span className="line-value"><Money value={-s.cash.expenses} tone="out" /></span></div>}
-        {s.withdrawals > 0 && <div className="line sub"><span className="line-label">− Инкассация</span><span className="line-value"><Money value={-s.withdrawals} tone="out" /></span></div>}
-        {s.deposits > 0 && <div className="line sub"><span className="line-label">+ Внесение</span><span className="line-value money-in">{formatUZS(s.deposits)}</span></div>}
-        <div className="line total"><span className="line-label">Должно быть в кассе</span><span className="line-value">{formatUZS(s.expectedCash)}</span></div>
+      <div className={lineStack}>
+        <div {...lineRow()}><span className={lineLabel}>На начало смены</span><span className={lineValue}>{formatUZS(s.cashStart)}</span></div>
+        {show('stations', s.cash.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>+ Сессии (время и бар на столе)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.sessions)}</span></div>}
+        {show('bar', s.cash.bar) && <div {...lineRow('sub')}><span className={lineLabel}>+ Бар (отдельные продажи)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.bar)}</span></div>}
+        {show('debts', s.cash.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>+ Погашения долгов</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.debtRepayments)}</span></div>}
+        {s.cash.refunds !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>− Возвраты клиентам</span><span className={cn(lineValue, 'text-money-out print:text-black')}>{formatUZS(s.cash.refunds)}</span></div>}
+        {show('expenses', s.cash.expenses) && <div {...lineRow('sub')}><span className={lineLabel}>− Расходы наличными</span><span className={lineValue}><Money value={-s.cash.expenses} tone="out" /></span></div>}
+        {s.withdrawals > 0 && <div {...lineRow('sub')}><span className={lineLabel}>− Инкассация</span><span className={lineValue}><Money value={-s.withdrawals} tone="out" /></span></div>}
+        {s.deposits > 0 && <div {...lineRow('sub')}><span className={lineLabel}>+ Внесение</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.deposits)}</span></div>}
+        <div {...lineRow('total')}><span className={lineLabel}>Должно быть в кассе</span><span className={lineValue}>{formatUZS(s.expectedCash)}</span></div>
       </div>
     </div>
   );
@@ -97,11 +83,11 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
           <Button tone="secondary" size="sm" onClick={() => navigate('/stations')}>К столам</Button>
         </div>
       )}
-      <div className="lines">
-        <div className="line"><span className="line-label">Выручка смены</span><span className="line-value">{formatUZS(s.revenue)}</span></div>
-        <div className="line"><span className="line-label">Карта / терминал</span><span className="line-value money-card">{formatUZS(s.card.totalIn)}</span></div>
-        <div className="line"><span className="line-label">Выдано в долг</span><span className="line-value money-debt">{formatUZS(s.debtsIssued)}</span></div>
-        <div className="line total"><span className="line-label">Наличных должно быть</span><span className="line-value">{formatUZS(s.expectedCash)}</span></div>
+      <div className={lineStack}>
+        <div {...lineRow()}><span className={lineLabel}>Выручка смены</span><span className={lineValue}>{formatUZS(s.revenue)}</span></div>
+        <div {...lineRow()}><span className={lineLabel}>Карта / терминал</span><span className={cn(lineValue, 'text-money-card print:text-black')}>{formatUZS(s.card.totalIn)}</span></div>
+        <div {...lineRow()}><span className={lineLabel}>Выдано в долг</span><span className={cn(lineValue, 'text-money-debt print:text-black')}>{formatUZS(s.debtsIssued)}</span></div>
+        <div {...lineRow('total')}><span className={lineLabel}>Наличных должно быть</span><span className={lineValue}>{formatUZS(s.expectedCash)}</span></div>
       </div>
       <Field label="Наличные по факту * — пересчитайте кассу" error={form.of('cashActual')}>
         <MoneyInput value={cash} onChange={setCash} />
@@ -271,18 +257,18 @@ export default function ShiftPage() {
           ]}
         />
       ) : (
-        <div className="list">
+        <div className={cardList}>
           {past.map((r) => (
-            <button key={r.id} type="button" className="item" onClick={() => canConfirm(r) && setConfirmRow(r)}>
-              <div className="item-main">
-                <div className="item-title">
+            <button key={r.id} type="button" {...cardItem({ button: true })} onClick={() => canConfirm(r) && setConfirmRow(r)}>
+              <div className={itemMain}>
+                <div className={itemTitle}>
                   Смена #{r.id} · {formatDateTime(r.closedAt)}
                 </div>
-                <div className="item-sub">
+                <div className={itemSub}>
                   {r.closedBy ?? '—'} · выручка {formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)} · {r.sessionsCount} сесс.
                 </div>
               </div>
-              <div className="item-side">
+              <div className={itemSide}>
                 <Diff value={r.discrepancy} />
                 {statusBadge(r)}
               </div>
@@ -370,12 +356,12 @@ export default function ShiftPage() {
 
           <div className="card card-accent-card">
             <div className="card-title"><Icon name="card" size={20} /> Карта / терминал</div>
-            <div className="lines">
-              {show('stations', s.card.sessions) && <div className="line sub"><span className="line-label">Сессии</span><span className="line-value">{formatUZS(s.card.sessions)}</span></div>}
-              {show('bar', s.card.bar) && <div className="line sub"><span className="line-label">Бар</span><span className="line-value">{formatUZS(s.card.bar)}</span></div>}
-              {show('debts', s.card.debtRepayments) && <div className="line sub"><span className="line-label">Погашения долгов</span><span className="line-value">{formatUZS(s.card.debtRepayments)}</span></div>}
-              {show('expenses', s.card.expenses) && <div className="line sub"><span className="line-label">Расходы картой</span><span className="line-value"><Money value={-s.card.expenses} tone="out" /></span></div>}
-              <div className="line total"><span className="line-label">Баланс по карте</span><span className="line-value">{formatUZS(s.card.net)}</span></div>
+            <div className={lineStack}>
+              {show('stations', s.card.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>Сессии</span><span className={lineValue}>{formatUZS(s.card.sessions)}</span></div>}
+              {show('bar', s.card.bar) && <div {...lineRow('sub')}><span className={lineLabel}>Бар</span><span className={lineValue}>{formatUZS(s.card.bar)}</span></div>}
+              {show('debts', s.card.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>Погашения долгов</span><span className={lineValue}>{formatUZS(s.card.debtRepayments)}</span></div>}
+              {show('expenses', s.card.expenses) && <div {...lineRow('sub')}><span className={lineLabel}>Расходы картой</span><span className={lineValue}><Money value={-s.card.expenses} tone="out" /></span></div>}
+              <div {...lineRow('total')}><span className={lineLabel}>Баланс по карте</span><span className={lineValue}>{formatUZS(s.card.net)}</span></div>
             </div>
           </div>
           </div>
@@ -384,16 +370,16 @@ export default function ShiftPage() {
           {(expenses.data?.rows ?? []).length > 0 && (
             <div className="card">
               <div className="card-title"><Icon name="wallet" size={20} /> Расходы смены</div>
-              <div className="lines">
+              <div className={lineStack}>
                 {(expenses.data?.rows ?? []).map((e) => (
-                  <div className="line" key={e.id}>
-                    <span className="line-label">
+                  <div {...lineRow()} key={e.id}>
+                    <span className={lineLabel}>
                       <span>
                         {e.comment || EXPENSE_LABELS[e.category]}
                         <small style={{ display: 'block' }}>{EXPENSE_LABELS[e.category]} · {e.paymentMethod === 'cash' ? 'наличные' : 'карта'} · {formatTime(e.createdAt)}</small>
                       </span>
                     </span>
-                    <span className="line-value"><Money value={-e.amount} tone="out" /></span>
+                    <span className={lineValue}><Money value={-e.amount} tone="out" /></span>
                   </div>
                 ))}
               </div>
@@ -403,11 +389,11 @@ export default function ShiftPage() {
           {s.movements.length > 0 && (
             <div className="card">
               <div className="card-title"><Icon name="cash" size={20} /> Инкассация и внесения</div>
-              <div className="lines">
+              <div className={lineStack}>
                 {s.movements.map((m) => (
-                  <div className="line" key={m.id}>
-                    <span className="line-label"><span>{m.kind === 'withdrawal' ? 'Изъятие' : 'Внесение'}{m.comment ? ` · ${m.comment}` : ''}<small style={{ display: 'block' }}>{formatTime(m.createdAt)} · {m.user}</small></span></span>
-                    <span className="line-value"><Money value={m.kind === 'withdrawal' ? -m.amount : m.amount} tone="auto" signed /></span>
+                  <div {...lineRow()} key={m.id}>
+                    <span className={lineLabel}><span>{m.kind === 'withdrawal' ? 'Изъятие' : 'Внесение'}{m.comment ? ` · ${m.comment}` : ''}<small style={{ display: 'block' }}>{formatTime(m.createdAt)} · {m.user}</small></span></span>
+                    <span className={lineValue}><Money value={m.kind === 'withdrawal' ? -m.amount : m.amount} tone="auto" signed /></span>
                   </div>
                 ))}
               </div>

@@ -6,7 +6,7 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, useAction, useFormError } from '../shared/ui';
 import { intRange, money } from '../shared/validate';
 import type { Booking, BusinessSettings, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -353,8 +353,8 @@ export default function StartSessionSheet({
             >
               <span className="radio-dot" />
               <span className="grow">
-                <span className="item-title">{p.name}</span>
-                <span className="item-sub" style={{ display: 'block' }}>
+                <span className={itemTitle}>{p.name}</span>
+                <span className={itemSub} style={{ display: 'block' }}>
                   {p.kind === 'until' ? `до ${p.untilTime}` : formatDuration(p.minutes ?? 0)}
                   {!p.availableNow && p.availableFrom ? ` · доступен ${p.availableFrom}–${p.availableTo}` : ''}
                 </span>

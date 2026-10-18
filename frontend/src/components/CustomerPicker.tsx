@@ -3,7 +3,7 @@ import { api } from '../shared/api';
 import { useDebounced } from '../shared/hooks';
 import { formatPhone, formatUZS, maskPhone } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Field, IconButton, SearchBox } from '../shared/ui';
+import { Field, IconButton, SearchBox, avatar, cardItem, cardList, itemMain, itemSub, itemTitle } from '../shared/ui';
 import type { Customer, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 
@@ -68,8 +68,8 @@ export default function CustomerPicker({
         <div className="radio-card is-active">
           <Icon name="user" size={20} />
           <div className="grow">
-            <div className="item-title">{value.customerName}</div>
-            <div className="item-sub">
+            <div className={itemTitle}>{value.customerName}</div>
+            <div className={itemSub}>
               {value.phone ? formatPhone(value.phone) : 'без телефона'}
               {value.discountPct ? ` · скидка ${value.discountPct}%` : ''}
               {value.debt ? ` · долг ${formatUZS(value.debt)}` : ''}
@@ -110,22 +110,22 @@ export default function CustomerPicker({
             }}/>
       </Field>
       {open && results.length > 0 && (
-        <div className="list">
+        <div className={cardList}>
           {results.map((c) => (
             <button
               key={c.id}
               type="button"
-              className="item"
+              {...cardItem({ button: true })}
               onClick={() => {
                 setOpen(false);
                 setQuery(c.name);
                 onChange({ customerId: c.id, customerName: c.name, phone: c.phone, discountPct: c.defaultDiscountPct, debt: c.debt, trustStatus: c.trustStatus });
               }}
             >
-              <div className="avatar">{c.name.slice(0, 1).toUpperCase()}</div>
-              <div className="item-main">
-                <div className="item-title">{c.name}</div>
-                <div className="item-sub">{c.phone ? formatPhone(c.phone) : 'без телефона'}</div>
+              <div className={avatar}>{c.name.slice(0, 1).toUpperCase()}</div>
+              <div className={itemMain}>
+                <div className={itemTitle}>{c.name}</div>
+                <div className={itemSub}>{c.phone ? formatPhone(c.phone) : 'без телефона'}</div>
               </div>
               {c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
               {c.debt > 0 && <span className="badge badge-warning">долг {formatUZS(c.debt)}</span>}

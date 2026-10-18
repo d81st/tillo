@@ -4,9 +4,10 @@ import { useAuth } from '../shared/auth';
 import { formatDuration, formatUZS } from '../shared/format';
 import { setServerNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
 import type { BarSale } from '../shared/types';
 import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from './PaymentPicker';
+import { cn } from '@/lib/utils';
 
 interface Preview {
   minutes: number;
@@ -170,44 +171,44 @@ export default function PaymentSheet({
           <input type="text" value={emergencyReason} maxLength={300} placeholder="Драка, поломка, закрытие клуба…" onChange={(e) => setEmergencyReason(e.target.value)} />
         </Field>
       )}
-      <div className="lines">
-        <div className="line">
-          <span className="line-label">
+      <div className={lineStack}>
+        <div {...lineRow()}>
+          <span className={lineLabel}>
             Время · {formatDuration(p.minutes)}
             {p.plannedMinutes ? <small>{p.packageName ?? `куплено ${formatDuration(p.plannedMinutes)}`}{p.minutes > p.plannedMinutes ? ' + перерасход' : ''}</small> : null}
           </span>
-          <span className="line-value">{formatUZS(calc.time)}</span>
+          <span className={lineValue}>{formatUZS(calc.time)}</span>
         </div>
         {p.barSales.map((s) => (
-          <div className="line sub" key={s.id}>
-            <span className="line-label">{s.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</span>
-            <span className="line-value">{formatUZS(s.total)}</span>
+          <div {...lineRow('sub')} key={s.id}>
+            <span className={lineLabel}>{s.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</span>
+            <span className={lineValue}>{formatUZS(s.total)}</span>
           </div>
         ))}
         {(hasModule('bar') || p.barAmount !== 0) && (
-          <div className="line">
-            <span className="line-label">Снеки</span>
-            <span className="line-value">{formatUZS(p.barAmount)}</span>
+          <div {...lineRow()}>
+            <span className={lineLabel}>Снеки</span>
+            <span className={lineValue}>{formatUZS(p.barAmount)}</span>
           </div>
         )}
         {calc.discount > 0 && (
-          <div className="line">
-            <span className="line-label">
+          <div {...lineRow()}>
+            <span className={lineLabel}>
               <Icon name="tag" size={16} /> Скидка
             </span>
-            <span className="line-value money-out">−{formatUZS(calc.discount)}</span>
+            <span className={cn(lineValue, 'text-money-out print:text-black')}>−{formatUZS(calc.discount)}</span>
           </div>
         )}
         {p.paidAmount !== 0 && (
-          <div className="line">
-            <span className="line-label">Предоплата</span>
-            <span className="line-value money-in">−{formatUZS(p.paidAmount)}</span>
+          <div {...lineRow()}>
+            <span className={lineLabel}>Предоплата</span>
+            <span className={cn(lineValue, 'text-money-in print:text-black')}>−{formatUZS(p.paidAmount)}</span>
           </div>
         )}
         {p.debtAmount > 0 && (
-          <div className="line">
-            <span className="line-label">Уже в долг</span>
-            <span className="line-value money-debt">−{formatUZS(p.debtAmount)}</span>
+          <div {...lineRow()}>
+            <span className={lineLabel}>Уже в долг</span>
+            <span className={cn(lineValue, 'text-money-debt print:text-black')}>−{formatUZS(p.debtAmount)}</span>
           </div>
         )}
       </div>

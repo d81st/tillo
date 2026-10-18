@@ -5,12 +5,13 @@ import { useMediaQuery, usePolling } from '../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatDuration, formatPhone, formatTime, plural, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, IconButton, Sheet, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, IconButton, Sheet, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction, useConfirm } from '../shared/ui';
 import type { Booking, BookingDay, BookingStatus, Station } from '../shared/types';
 import BookingSheet from '../components/BookingSheet';
 import StartSessionSheet from '../components/StartSessionSheet';
 import MiniCalendar from '../components/MiniCalendar';
 import DataTable from '../components/DataTable';
+import { cn } from '@/lib/utils';
 
 /** «19:00–21:00» или «с 19:00 · без лимита» для VIP-брони */
 export function bookingRange(b: Pick<Booking, 'startsAt' | 'endsAt' | 'unlimited'>): string {
@@ -366,15 +367,15 @@ export default function BookingsPage() {
       )}
 
       {d && !desktop && (
-        <div className="list mt">
+        <div className={cn(cardList, 'mt')}>
           {d.stations.map((s) => {
             const rows = rowsOf(s.id);
             return (
               <div className="card stack" key={s.id}>
                 <div className="row-between">
                   <div>
-                    <div className="item-title">{s.name}</div>
-                    {s.zone && <div className="item-sub">{s.zone}</div>}
+                    <div className={itemTitle}>{s.name}</div>
+                    {s.zone && <div className={itemSub}>{s.zone}</div>}
                   </div>
                   {manage && (
                     <Button tone="ghost" size="sm" icon="plus" onClick={() => setEdit({ stationId: s.id })}>
@@ -388,7 +389,7 @@ export default function BookingsPage() {
                     Свободна весь день
                   </div>
                 ) : (
-                  <div className="lines">
+                  <div className={lineStack}>
                     {rows.map((b) => (
                       <button type="button" className="booking-row" key={b.id} onClick={() => setDetail(b)}>
                         <span className="booking-time num">{bookingRange(b)}</span>
