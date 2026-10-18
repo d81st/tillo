@@ -40,8 +40,8 @@ export default function CustomersPage() {
         {canEdit && <Button tone="primary" size="sm" icon="plus" onClick={() => setCreating(true)}>Клиент</Button>}
       </Toolbar>
       <SearchBox type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
-      {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
-      <div className={desktop ? 'mt' : cn(cardList, cardListCols, 'mt')}>
+      {data.error && <div className="mt-3"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
+      <div className={desktop ? 'mt-3' : cn(cardList, cardListCols, 'mt-3')}>
         {data.loading && !data.data ? (
           <Skeleton lines={5} />
         ) : (data.data ?? []).length === 0 ? (
@@ -57,29 +57,29 @@ export default function CustomersPage() {
                 key: 'name',
                 title: 'Клиент',
                 render: (c) => (
-                  <span className="dt-person">
+                  <span className="inline-flex min-w-0 items-center gap-2.5">
                     <span className={cn(avatar, 'size-8 text-[13px]')}>{c.name.slice(0, 1).toUpperCase()}</span>
                     <b>{c.name}</b>
                   </span>
                 ),
               },
-              { key: 'phone', title: 'Телефон', render: (c) => (c.phone ? <span className="num">{formatPhone(c.phone)}</span> : <span className="faint">—</span>) },
+              { key: 'phone', title: 'Телефон', render: (c) => (c.phone ? <span className="tabular-nums">{formatPhone(c.phone)}</span> : <span className="text-faint">—</span>) },
               ...(withSessions
                 ? [
-                    { key: 'visits', title: 'Визиты', align: 'right' as const, render: (c: Customer) => <span className="num">{c.visits || '—'}</span> },
-                    { key: 'last', title: 'Был', render: (c: Customer) => (c.lastVisit ? formatDate(c.lastVisit) : <span className="faint">—</span>) },
+                    { key: 'visits', title: 'Визиты', align: 'right' as const, render: (c: Customer) => <span className="tabular-nums">{c.visits || '—'}</span> },
+                    { key: 'last', title: 'Был', render: (c: Customer) => (c.lastVisit ? formatDate(c.lastVisit) : <span className="text-faint">—</span>) },
                   ]
                 : []),
               ...(withDebts
                 ? [
-                    { key: 'debt', title: 'Долг', align: 'right' as const, render: (c: Customer) => (c.debt > 0 ? <b className="num text-money-debt print:text-black">{formatUZS(c.debt)}</b> : <span className="faint">—</span>) },
+                    { key: 'debt', title: 'Долг', align: 'right' as const, render: (c: Customer) => (c.debt > 0 ? <b className="tabular-nums text-money-debt print:text-black">{formatUZS(c.debt)}</b> : <span className="text-faint">—</span>) },
                   ]
                 : []),
               {
                 key: 'tags',
                 title: '',
                 render: (c) => (
-                  <span className="row wrap" style={{ gap: 4 }}>
+                  <span className="flex items-center gap-2 flex-wrap" style={{ gap: 4 }}>
                     {withDebts && c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
                     {withSessions && c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
                   </span>

@@ -96,12 +96,12 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           <div className={cn(stIcon, ICON.free, '@max-[291px]:[grid-area:icon]')}>
             <Icon name={stationIcon(station.icon)} size={24} />
           </div>
-          <div className="grow @max-[291px]:[grid-area:main]">
+          <div className="min-w-0 flex-1 @max-[291px]:[grid-area:main]">
             <div className={name}>{station.name}</div>
             <div className={meta}>
               {station.zone && <span className="@max-[291px]:hidden">{station.zone} · </span>}
-              <span className="nowrap">{formatUZS(station.hourlyRate)}/час</span>
-              {station.groupEnabled && station.groupRate ? <span className="nowrap"> · 3+ чел: {formatUZS(station.groupRate)}</span> : ''}
+              <span className="whitespace-nowrap">{formatUZS(station.hourlyRate)}/час</span>
+              {station.groupEnabled && station.groupRate ? <span className="whitespace-nowrap"> · 3+ чел: {formatUZS(station.groupRate)}</span> : ''}
             </div>
           </div>
           <Badge tone="success">Свободен</Badge>
@@ -132,10 +132,10 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
         <div className={cn(stIcon, ICON[state], '@max-[291px]:[grid-area:icon]')}>
           <Icon name={stationIcon(station.icon)} size={24} />
         </div>
-        <div className="grow @max-[291px]:[grid-area:main]">
+        <div className="min-w-0 flex-1 @max-[291px]:[grid-area:main]">
           <div className={name}>{station.name}</div>
           <div className={meta}>
-            <span className="nowrap">{formatUZS(a.hourlyRate)}/час</span>
+            <span className="whitespace-nowrap">{formatUZS(a.hourlyRate)}/час</span>
             {a.playersCount ? ` · ${a.playersCount} чел` : ''}
             {a.customerName ? ` · ${a.customerName}` : ''}
           </div>

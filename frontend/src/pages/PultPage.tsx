@@ -6,7 +6,7 @@ import { useMediaQuery, useNow, usePolling, useStoredState } from '../shared/hoo
 import { addDays, formatTime, formatUZS, isoDate, plural, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
+import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar, card } from '../shared/ui';
 import type { Announcement, Booking, FloorPlan, Handover, Report, SessionRow, Station } from '../shared/types';
 import StationBoard from '../components/StationBoard';
 import { stationsGrid } from '../components/StationCard';
@@ -252,12 +252,12 @@ export default function PultPage() {
   };
 
   const board = withStations && (
-    <section className={cn('card flex min-w-0 flex-col gap-3', rise)} style={{ ['--i' as string]: 2 }}>
+    <section className={cn(card, 'flex min-w-0 flex-col gap-3', rise)} style={{ ['--i' as string]: 2 }}>
       <div className={panelHead}>
         <h2 className={panelTitle}>
           <Icon name="grid" size={16} />
           Зал
-          <span className="muted text-[12px] font-semibold tracking-normal normal-case">
+          <span className="text-muted-foreground text-[12px] font-semibold tracking-normal normal-case">
             {busyCount} из {stations.length} заняты
           </span>
         </h2>
@@ -377,9 +377,9 @@ export default function PultPage() {
   );
 
   const shiftBanner = sm && withShifts && !shift && can('shift.open') && (
-    <div className="alert-tile info m-0">
+    <div className="flex min-h-[var(--tap)] w-full items-center gap-3 rounded-lg border border-[rgba(79,140,255,0.35)] bg-[var(--accent-soft)] px-3.5 py-3 text-left text-primary">
       <Icon name="shift" size={24} />
-      <span className="grow">
+      <span className="min-w-0 flex-1 text-foreground">
         <b>Смена не открыта.</b> Старт сессий и продажи недоступны.
       </span>
       <Button tone="primary" size="sm" onClick={() => setOpenShift(true)}>
@@ -436,7 +436,7 @@ export default function PultPage() {
             </>
           )}
           {tab === 'alerts' && (
-            <div className="stack">
+            <div className="flex flex-col gap-2.5">
               {announcements}
               {attention}
               {team}
@@ -444,7 +444,7 @@ export default function PultPage() {
             </div>
           )}
           {tab === 'today' && (
-            <div className="stack">
+            <div className="flex flex-col gap-2.5">
               {kpis}
               {lower}
               {!withStations && quickPos}

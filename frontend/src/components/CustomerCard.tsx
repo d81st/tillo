@@ -4,7 +4,7 @@ import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
-import { Badge, ErrorState, IconButton, Sheet, Skeleton, avatarLg, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast } from '../shared/ui';
+import { Badge, ErrorState, IconButton, Sheet, Skeleton, avatarLg, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast, notice } from '../shared/ui';
 import type { Booking, BusinessSettings, Customer, CustomerDetail, DebtHistory } from '../shared/types';
 import { CreditStats, LimitBar, TrustBadge, TrustScale, trustVars } from './Credit';
 import { HistorySheet, NewDebtSheet, PaySheet } from './DebtSheets';
@@ -17,7 +17,7 @@ function CustomerBookings({ customerId }: { customerId: number }) {
   const data = usePolling(() => api<{ total: number; arrived: number; noShow: number; cancelled: number; rows: Booking[] }>(`/api/bookings/customers/${customerId}`), 0, [customerId]);
   const d = data.data;
   if (!d) return <Skeleton lines={1} />;
-  if (d.total === 0) return <div className="muted">Броней не было</div>;
+  if (d.total === 0) return <div className="text-muted-foreground">Броней не было</div>;
   return (
     <div className={lineStack}>
       <div {...lineRow()}><span className={lineLabel}>Бронировал</span><span className={lineValue}>{d.total} раз</span></div>
@@ -46,7 +46,7 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
         </h3>
         <TrustScale status={detail.trustStatus} personalLimit={detail.personalLimit} limits={s ? { normal: s.creditLimitNormal, reliable: s.creditLimitReliable } : null} />
         {c.suggestedStatus !== detail.trustStatus && (
-          <div className="notice notice-info">
+          <div className={notice('info')}>
             <Icon name="alert" size={20} />
             <span>
               По истории подходит «{TRUST_LABELS[c.suggestedStatus]}»: {c.suggestion.toLowerCase().replace(/\.$/, '')}. Решает администратор.
@@ -69,10 +69,10 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
           <h3 className={infoTitle}>
             <Icon name="users" size={20} /> Поручитель
           </h3>
-          <div className="row-between">
+          <div className="flex items-center justify-between gap-2">
             <span>
               <b>{detail.guarantor.name}</b>
-              {detail.guarantor.phone && <span className="muted"> · {formatPhone(detail.guarantor.phone)}</span>}
+              {detail.guarantor.phone && <span className="text-muted-foreground"> · {formatPhone(detail.guarantor.phone)}</span>}
             </span>
             <TrustBadge status={detail.guarantor.trustStatus} />
           </div>
@@ -94,7 +94,7 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
             <Icon name="gamepad" size={20} /> Последние визиты
           </h3>
           {detail.sessions.length === 0 ? (
-            <div className="muted">Визитов пока нет</div>
+            <div className="text-muted-foreground">Визитов пока нет</div>
           ) : (
             <div className={lineStack}>
               {detail.sessions.slice(0, 10).map((v) => (
@@ -221,7 +221,7 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
                   <Icon name="phone" size={16} /> {formatPhone(d.phone)}
                 </a>
               ) : (
-                <span className="muted">без телефона</span>
+                <span className="text-muted-foreground">без телефона</span>
               )}
             </div>
             {withDebts && (
@@ -234,7 +234,7 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
           {withDebts && (
           <div
             className={cn(
-              'flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-3.5 [&_.row-between]:flex-wrap',
+              'flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-3.5',
               balance > 0 &&
                 (overdue > 0
                   ? 'border-[color-mix(in_srgb,var(--out)_55%,transparent)] bg-[linear-gradient(0deg,var(--out-soft),var(--out-soft))]'
@@ -244,7 +244,7 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
             <div className="flex flex-wrap items-start justify-between gap-2.5">
               <div>
                 <div className="text-[13px] text-muted-foreground">{balance > 0 ? 'Долг сейчас' : 'Долгов нет'}</div>
-                <div className={cn('num text-[28px] leading-[1.15] font-extrabold', balance > 0 ? (overdue > 0 ? 'text-money-out' : 'text-money-debt') : 'text-money-in')}>{formatUZS(balance)}</div>
+                <div className={cn('tabular-nums text-[28px] leading-[1.15] font-extrabold', balance > 0 ? (overdue > 0 ? 'text-money-out' : 'text-money-debt') : 'text-money-in')}>{formatUZS(balance)}</div>
               </div>
               {balance > 0 && (
                 <div>
@@ -264,15 +264,15 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
             <div className={statGrid}>
               <div className={miniStat}>
                 <span>Брал всего</span>
-                <b className="num">{formatUZS(h.total)}</b>
+                <b className="tabular-nums">{formatUZS(h.total)}</b>
               </div>
               <div className={miniStat}>
                 <span>Вернул</span>
-                <b className="num text-money-in print:text-black">{formatUZS(h.paid)}</b>
+                <b className="tabular-nums text-money-in print:text-black">{formatUZS(h.paid)}</b>
               </div>
               <div className={miniStat}>
                 <span>Осталось</span>
-                <b className={`num ${h.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(h.remaining)}</b>
+                <b className={`tabular-nums ${h.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(h.remaining)}</b>
               </div>
             </div>
           )}

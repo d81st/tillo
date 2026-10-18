@@ -5,7 +5,7 @@ import { usePolling } from '../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, avatar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, avatar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError, notice } from '../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
 import { cn } from '@/lib/utils';
@@ -138,13 +138,13 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       </Field>
 
       {isOwner ? (
-        <div className="notice notice-info">
+        <div className={notice('info')}>
           <Icon name="shield" size={20} />
           <span>Права владельца зафиксированы. Он видит всё и проверяет: отчёты, аудит, сотрудники, настройки, приём сданных смен, утверждение погашений. Работу кассира — время, смену, бар, долги — делают сотрудники; время владелец может только аварийно остановить.</span>
         </div>
       ) : (
         <>
-          <div className="row-between">
+          <div className="flex items-center justify-between gap-2">
             <b>Права</b>
             {customized ? <Badge tone="warning">изменено относительно роли</Badge> : <Badge>как у роли</Badge>}
           </div>
@@ -228,7 +228,7 @@ export default function StaffPage() {
                     {u.username}
                     {' '}· ID {u.id}
                   </div>
-                  <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+                  <div className="flex items-center gap-2 flex-wrap" style={{ gap: 6, marginTop: 6 }}>
                     <Badge tone={u.role === 'owner' ? 'accent' : u.role === 'admin' ? 'info' : 'neutral'}>{ROLE_LABELS[u.role]}</Badge>
                     {u.onShift && <Badge tone="success">на смене</Badge>}
                     {!u.isActive && <Badge tone="danger">отключён</Badge>}

@@ -5,7 +5,7 @@ import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
 import { setServerNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, radioCard, radioDot, radioList, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
+import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, radioCard, radioDot, radioList, sheetActions, useAction, useConfirm, type MenuItem, notice } from '../shared/ui';
 import type { SessionDetail, Station } from '../shared/types';
 import { cn } from '@/lib/utils';
 import AddItemsSheet from './AddItemsSheet';
@@ -128,7 +128,7 @@ export default function SessionSheet({
         title={
           <>
             <span>{s.stationName}</span>
-            <span className="muted" style={{ fontWeight: 500 }}>#{s.id}</span>
+            <span className="text-muted-foreground" style={{ fontWeight: 500 }}>#{s.id}</span>
             {menu.length > 0 && (
               <span style={{ marginLeft: 'auto' }}>
                 <Menu items={menu} label="Действия с сессией" />
@@ -187,7 +187,7 @@ export default function SessionSheet({
         </div>
 
         {s.lateMinutes > 0 && (
-          <div className="notice notice-info">
+          <div className={notice('info')}>
             <Icon name="clock" size={20} />
             <span>
               Время включили с опозданием: отсчёт с {formatTime(s.startedAt)}, на {s.lateMinutes} мин раньше нажатия «Старт».
@@ -211,7 +211,7 @@ export default function SessionSheet({
           <button type="button" className={cn(tile, 'border border-dashed border-border-strong')} onClick={() => setAssign(true)} disabled={isOwner || (!can('session.start') && !can('session.close'))}>
             <div className={tileLabel}>Клиент</div>
             <div className={tileValue}>
-              {s.customerName ? s.customerName : <span className="muted">не указан — назначить</span>}
+              {s.customerName ? s.customerName : <span className="text-muted-foreground">не указан — назначить</span>}
               {s.customerPhone ? <div className={itemSub}>{formatPhone(s.customerPhone)}</div> : null}
             </div>
           </button>
@@ -225,7 +225,7 @@ export default function SessionSheet({
 
         {withBar && (
         <div>
-          <div className="row-between" style={{ marginBottom: 6 }}>
+          <div className="flex items-center justify-between gap-2" style={{ marginBottom: 6 }}>
             <b>Товары</b>
             {hasModule('bar') && can('bar.sell') && (
               <Button tone="secondary" size="sm" icon="plus" onClick={() => setAddItems(true)}>
@@ -234,7 +234,7 @@ export default function SessionSheet({
             )}
           </div>
           {s.barSales.length === 0 ? (
-            <div className="muted" style={{ fontSize: 14 }}>
+            <div className="text-muted-foreground" style={{ fontSize: 14 }}>
               Товары не добавлены
             </div>
           ) : (
@@ -296,7 +296,7 @@ export default function SessionSheet({
         </div>
         <TotalDue label="Итого к оплате" value={formatUZS(toPay)} />
         {s.note && (
-          <div className="notice notice-info">
+          <div className={notice('info')}>
             <Icon name="edit" size={20} />
             <span>{s.note}</span>
           </div>
@@ -378,19 +378,19 @@ function MoveSheet({
           {free.map((st) => (
             <button key={st.id} type="button" className={radioCard(target === st.id)} onClick={() => setTarget(st.id)}>
               <span className={radioDot(target === st.id)} />
-              <span className="grow">{st.name}</span>
-              <span className="muted num">{formatUZS(st.hourlyRate)}/час</span>
+              <span className="min-w-0 flex-1">{st.name}</span>
+              <span className="text-muted-foreground tabular-nums">{formatUZS(st.hourlyRate)}/час</span>
             </button>
           ))}
         </div>
       )}
       {t && t.hourlyRate !== session.hourlyRate && (
-        <div className="notice notice-warning">
+        <div className={notice('warning')}>
           <Icon name="alert" size={20} />
           <span>Тариф сессии сохранится: {formatUZS(session.hourlyRate)}/час (у «{t.name}» — {formatUZS(t.hourlyRate)}).</span>
         </div>
       )}
-      <div className="muted" style={{ fontSize: 14 }}>
+      <div className="text-muted-foreground" style={{ fontSize: 14 }}>
         Товары со стола переедут вместе с сессией.
       </div>
     </Sheet>

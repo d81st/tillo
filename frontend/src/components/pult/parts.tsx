@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatNumber } from '../../shared/format';
 import { Icon, type IconName } from '../../shared/icons';
+import { card } from '../../shared/ui';
 import { cn } from '@/lib/utils';
 
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -111,7 +112,7 @@ export function DashKpi({
 /** Панель дашборда: заголовок с необязательными действиями справа */
 export function Panel({ title, icon, actions, children, className = '', i = 0 }: { title: string; icon?: IconName; actions?: ReactNode; children: ReactNode; className?: string; i?: number }) {
   return (
-    <section className={cn('card flex min-w-0 flex-col gap-3', rise, className)} style={{ ['--i' as string]: i }}>
+    <section className={cn(card, 'flex min-w-0 flex-col gap-3', rise, className)} style={{ ['--i' as string]: i }}>
       <div className={panelHead}>
         <h2 className={panelTitle}>
           {icon && <Icon name={icon} size={16} />}

@@ -15,10 +15,10 @@ export default function ModulesTab() {
   const editable = can('settings.manage');
   const changed = [...modules].sort().join() !== [...(user?.modules ?? [])].sort().join();
   return (
-    <div className="stack">
+    <div className="flex flex-col gap-2.5">
       <ModulesPicker value={modules} onChange={setModules} disabled={!editable} />
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
-      <div className="muted flex-[1_1_320px] text-[13px]">
+      <div className="text-muted-foreground flex-[1_1_320px] text-[13px]">
         Выключенный модуль пропадает из меню у всех сотрудников. Его данные остаются — после включения всё будет на месте.
       </div>
       {editable && (

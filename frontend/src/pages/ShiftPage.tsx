@@ -7,7 +7,7 @@ import { useMediaQuery, usePolling } from '../shared/hooks';
 import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, card, cardTitle, notice, kvGrid, sectionTitle, kpi, kpiLabel, kpiValue, kpiSub } from '../shared/ui';
 import type { Expense, Handover, ModuleKey, ShiftListRow, ShiftSummary } from '../shared/types';
 import OpenShiftSheet from '../components/OpenShiftSheet';
 import DataTable from '../components/DataTable';
@@ -16,7 +16,7 @@ import ExpenseSheet from '../components/ExpenseSheet';
 import { cn } from '@/lib/utils';
 
 function Diff({ value }: { value: number | null }) {
-  if (value === null) return <span className="muted">—</span>;
+  if (value === null) return <span className="text-muted-foreground">—</span>;
   if (value === 0) return <Badge tone="success" icon="check">сходится</Badge>;
   return value < 0 ? <Badge tone="danger">недостача {formatUZS(-value)}</Badge> : <Badge tone="warning">излишек {formatUZS(value)}</Badge>;
 }
@@ -31,8 +31,8 @@ function useModuleLine() {
 function CashBlock({ s }: { s: ShiftSummary }) {
   const show = useModuleLine();
   return (
-    <div className="card card-accent-in">
-      <div className="card-title">
+    <div className={cn(card, 'border-l-[3px] border-l-money-in')}>
+      <div className={cardTitle}>
         <Icon name="cash" size={20} /> Наличные в кассе
       </div>
       <div className={lineStack}>
@@ -77,9 +77,9 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
       footer={<SheetActions onCancel={onClose} primaryText="Сдать смену" tone="danger" onPrimary={submit} loading={pending} disabled={blocked} />}
     >
       {blocked && (
-        <div className="notice notice-danger">
+        <div className={notice('danger')}>
           <Icon name="alert" size={20} />
-          <span className="grow">Идут активные сессии: {s.activeSessions}. Закройте их перед сдачей смены.</span>
+          <span className="min-w-0 flex-1">Идут активные сессии: {s.activeSessions}. Закройте их перед сдачей смены.</span>
           <Button tone="secondary" size="sm" onClick={() => navigate('/stations')}>К столам</Button>
         </div>
       )}
@@ -93,8 +93,8 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
         <MoneyInput value={cash} onChange={setCash} />
       </Field>
       {diff !== null && (
-        <div className="row-between">
-          <span className="muted">Расхождение</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-muted-foreground">Расхождение</span>
           <Diff value={diff} />
         </div>
       )}
@@ -146,7 +146,7 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
   }
   return (
     <Sheet title={`Смена #${row.id}`} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Подтвердить" tone="success" onPrimary={submit} loading={pending} />}>
-      <dl className="kv">
+      <dl className={kvGrid}>
         <dt>Открыта</dt><dd>{formatDateTime(row.openedAt)} · {row.openedBy ?? '—'}</dd>
         <dt>Закрыта</dt><dd>{formatDateTime(row.closedAt)} · {row.closedBy ?? '—'}</dd>
         <dt>Выручка</dt><dd>{formatUZS(row.revenue)}</dd>
@@ -163,7 +163,7 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
       <Field label="Наличные по факту" hint="Исправление попадёт в аудит">
         <MoneyInput value={cash} onChange={setCash} />
       </Field>
-      <div className="row-between"><span className="muted">Расхождение</span><Diff value={cash === null ? null : cash - row.cashExpected} /></div>
+      <div className="flex items-center justify-between gap-2"><span className="text-muted-foreground">Расхождение</span><Diff value={cash === null ? null : cash - row.cashExpected} /></div>
       <Field label="Комментарий">
         <input type="text" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </Field>
@@ -206,7 +206,7 @@ export default function ShiftPage() {
 
   const pastShifts = (
     <>
-      <div className="section-title"><Icon name="history" size={20} /> Прошлые смены</div>
+      <div className={sectionTitle}><Icon name="history" size={20} /> Прошлые смены</div>
       {history.loading && !history.data ? (
         <Skeleton lines={3} />
       ) : past.length === 0 ? (
@@ -218,7 +218,7 @@ export default function ShiftPage() {
           caption="Прошлые смены"
           expand={(r) => (
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,300px)] items-start gap-4">
-              <dl className="kv">
+              <dl className={kvGrid}>
                 <dt>Открыта</dt><dd>{formatDateTime(r.openedAt)} · {r.openedBy ?? '—'}</dd>
                 <dt>Закрыта</dt><dd>{formatDateTime(r.closedAt)} · {r.closedBy ?? '—'}</dd>
                 <dt>Наличных по программе</dt><dd>{formatUZS(r.cashExpected)}</dd>
@@ -229,7 +229,7 @@ export default function ShiftPage() {
                 {r.note && (<><dt>Комментарий</dt><dd>{r.note}</dd></>)}
                 {r.checklist.open.length + r.checklist.close.length > 0 && (<><dt>Чек-лист</dt><dd>открытие {r.checklist.open.length} · закрытие {r.checklist.close.length} отмечено</dd></>)}
               </dl>
-              <div className="stack">
+              <div className="flex flex-col gap-2.5">
                 {r.handoverNote && <HandoverNote note={{ shiftId: r.id, text: r.handoverNote, by: r.closedBy, closedAt: r.closedAt ?? '' }} title="Записка следующей смене" />}
                 {canConfirm(r) && (
                   <Button tone="success" icon="check" block onClick={() => setConfirmRow(r)}>
@@ -251,7 +251,7 @@ export default function ShiftPage() {
               ),
             },
             { key: 'by', title: 'Кассир', render: (r) => r.closedBy ?? '—' },
-            { key: 'rev', title: 'Выручка', align: 'right', render: (r) => <span className="num nowrap">{formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)}</span> },
+            { key: 'rev', title: 'Выручка', align: 'right', render: (r) => <span className="whitespace-nowrap tabular-nums">{formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)}</span> },
             { key: 'd', title: 'Касса', align: 'right', render: (r) => <Diff value={r.discrepancy} /> },
             { key: 's', title: 'Статус', align: 'right', render: (r) => statusBadge(r) },
           ]}
@@ -299,7 +299,7 @@ export default function ShiftPage() {
         <Skeleton card lines={6} />
       ) : !s ? (
         <div className={desktop && canAny('reports.view', 'shift.confirm') ? 'grid grid-cols-[300px_minmax(0,1fr)] items-start gap-4' : ''}>
-        <div className="card lg:sticky lg:top-[calc(var(--header-h,64px)+12px)]">
+        <div className={cn(card, 'lg:sticky lg:top-[calc(var(--header-h,64px)+12px)]')}>
           <EmptyState
             icon="shift"
             title="Смена закрыта"
@@ -322,14 +322,14 @@ export default function ShiftPage() {
         {desktop && canAny('reports.view', 'shift.confirm') && <div className="[&>.section-title:first-child]:mt-0">{pastShifts}</div>}
         </div>
       ) : (
-        <div className="stack">
-          <div className="card">
-            <div className="row-between">
+        <div className="flex flex-col gap-2.5">
+          <div className={card}>
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="card-title" style={{ marginBottom: 2 }}>
+                <div className={cardTitle} style={{ marginBottom: 2 }}>
                   Смена #{s.id} <Badge tone="success">открыта</Badge>
                 </div>
-                <div className="muted" style={{ fontSize: 14 }}>
+                <div className="text-muted-foreground" style={{ fontSize: 14 }}>
                   с {formatTime(s.openedAt)} · {s.openedBy ?? '—'} · {s.sessionsCount} сесс. · {formatDuration(s.totalMinutes)}
                 </div>
               </div>
@@ -338,24 +338,24 @@ export default function ShiftPage() {
 
           {handover.data?.note && <HandoverNote note={handover.data.note} />}
           {(handover.data?.checklistOpen.length ?? 0) > 0 && (
-            <div className="muted flex items-center gap-1.5 text-[13px]">
+            <div className="text-muted-foreground flex items-center gap-1.5 text-[13px]">
               <Icon name="check" size={16} />
               Чек-лист открытия: отмечено {s.checklist.open.length} из {handover.data!.checklistOpen.length}
             </div>
           )}
 
-          <div className="grid-2 wide-4">
-            <div className="kpi kpi-in"><span className="kpi-label"><Icon name="chart" size={16} />Выручка</span><span className="kpi-value">{formatUZS(s.revenue)}</span><span className="kpi-sub">время {formatUZS(s.timeRevenue)} · бар {formatUZS(s.barRevenue)}</span></div>
-            <div className="kpi"><span className="kpi-label"><Icon name="cash" size={16} />В кассе (ожид.)</span><span className="kpi-value">{formatUZS(s.expectedCash)}</span></div>
-            <div className="kpi kpi-card"><span className="kpi-label"><Icon name="card" size={16} />Карта</span><span className="kpi-value">{formatUZS(s.card.totalIn)}</span></div>
-            {show('debts', s.debtsIssued) && <div className="kpi kpi-debt"><span className="kpi-label"><Icon name="debt" size={16} />Выдано в долг</span><span className="kpi-value">{formatUZS(s.debtsIssued)}</span></div>}
+          <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
+            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={kpiSub}>время {formatUZS(s.timeRevenue)} · бар {formatUZS(s.barRevenue)}</span></div>
+            <div className={kpi()}><span className={kpiLabel}><Icon name="cash" size={16} />В кассе (ожид.)</span><span className={kpiValue}>{formatUZS(s.expectedCash)}</span></div>
+            <div className={kpi('card')}><span className={kpiLabel}><Icon name="card" size={16} />Карта</span><span className={kpiValue}>{formatUZS(s.card.totalIn)}</span></div>
+            {show('debts', s.debtsIssued) && <div className={kpi('debt')}><span className={kpiLabel}><Icon name="debt" size={16} />Выдано в долг</span><span className={kpiValue}>{formatUZS(s.debtsIssued)}</span></div>}
           </div>
 
-          <div className="desk-pair">
+          <div className="flex flex-col gap-2.5 empty:hidden min-[1200px]:grid min-[1200px]:grid-cols-[repeat(auto-fit,minmax(min(100%,420px),1fr))] min-[1200px]:items-start">
           <CashBlock s={s} />
 
-          <div className="card card-accent-card">
-            <div className="card-title"><Icon name="card" size={20} /> Карта / терминал</div>
+          <div className={cn(card, 'border-l-[3px] border-l-money-card')}>
+            <div className={cardTitle}><Icon name="card" size={20} /> Карта / терминал</div>
             <div className={lineStack}>
               {show('stations', s.card.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>Сессии</span><span className={lineValue}>{formatUZS(s.card.sessions)}</span></div>}
               {show('bar', s.card.bar) && <div {...lineRow('sub')}><span className={lineLabel}>Бар</span><span className={lineValue}>{formatUZS(s.card.bar)}</span></div>}
@@ -366,10 +366,10 @@ export default function ShiftPage() {
           </div>
           </div>
 
-          <div className="desk-pair">
+          <div className="flex flex-col gap-2.5 empty:hidden min-[1200px]:grid min-[1200px]:grid-cols-[repeat(auto-fit,minmax(min(100%,420px),1fr))] min-[1200px]:items-start">
           {(expenses.data?.rows ?? []).length > 0 && (
-            <div className="card">
-              <div className="card-title"><Icon name="wallet" size={20} /> Расходы смены</div>
+            <div className={card}>
+              <div className={cardTitle}><Icon name="wallet" size={20} /> Расходы смены</div>
               <div className={lineStack}>
                 {(expenses.data?.rows ?? []).map((e) => (
                   <div {...lineRow()} key={e.id}>
@@ -387,8 +387,8 @@ export default function ShiftPage() {
           )}
 
           {s.movements.length > 0 && (
-            <div className="card">
-              <div className="card-title"><Icon name="cash" size={20} /> Инкассация и внесения</div>
+            <div className={card}>
+              <div className={cardTitle}><Icon name="cash" size={20} /> Инкассация и внесения</div>
               <div className={lineStack}>
                 {s.movements.map((m) => (
                   <div {...lineRow()} key={m.id}>

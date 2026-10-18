@@ -1,6 +1,6 @@
 import { useAuth } from '../shared/auth';
 import { addDays, formatUZS, todayISO } from '../shared/format';
-import { Chips, Field, MoneyInput, Segmented, fieldMsg, formRow } from '../shared/ui';
+import { Chips, Field, MoneyInput, Segmented, fieldMsg, formRow, notice } from '../shared/ui';
 import type { PayMethod, Settlement } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 
@@ -102,7 +102,7 @@ export default function PaymentPicker({
   if (allowMixed) modes.push({ value: 'mixed', label: 'Смешанно' });
 
   return (
-    <div className="stack">
+    <div className="flex flex-col gap-2.5">
       <Field label="Способ оплаты *">
         <Segmented block options={modes} value={value.mode} onChange={(mode) => onChange({ ...value, mode })} />
       </Field>
@@ -117,7 +117,7 @@ export default function PaymentPicker({
         </div>
       )}
       {value.mode === 'mixed' && (
-        <div className="muted" style={{ fontSize: 14 }}>
+        <div className="text-muted-foreground" style={{ fontSize: 14 }}>
           {debt > 0 && !withDebts ? (
             <>
               Не хватает <b className="text-money-out print:text-black">{formatUZS(debt)}</b> — добавьте наличные или карту
@@ -147,7 +147,7 @@ export default function PaymentPicker({
             />
           </Field>
           {(value.customer.trustStatus === 'stop' || value.customer.trustStatus === 'watch') && (
-            <div className={`notice ${value.customer.trustStatus === 'stop' ? 'notice-danger' : 'notice-warning'}`}>
+            <div className={notice(value.customer.trustStatus === 'stop' ? 'danger' : 'warning')}>
               <span>
                 {value.customer.trustStatus === 'stop'
                   ? 'Клиент в стоп-листе: в долг — только администратор и с причиной.'

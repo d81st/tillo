@@ -89,7 +89,7 @@ export default function StationsPage() {
       </Toolbar>
 
       {view === 'cards' && zones.length > 1 && (
-        <div className="mb">
+        <div className="mb-3">
           <Chips scroll
             value={current}
             onChange={setSeg}
@@ -101,7 +101,7 @@ export default function StationsPage() {
         </div>
       )}
       {view === 'map' && hasPlan && floor && (
-        <div className="mb flex flex-wrap items-center gap-2.5">
+        <div className="mb-3 flex flex-wrap items-center gap-2.5">
           {plan!.floors.length > 1 && (
             <Chips scroll
               value={floor.id}
@@ -109,7 +109,7 @@ export default function StationsPage() {
               options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${count(floorStations(f.id))}` }))}
             />
           )}
-          <span className="grow" />
+          <span className="min-w-0 flex-1" />
           {canHeat && (
             <Segmented
               value={heatOn ? 'heat' : 'live'}

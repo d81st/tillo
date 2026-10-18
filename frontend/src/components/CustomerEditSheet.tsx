@@ -3,10 +3,11 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatUZS, maskPhone, TRUST_LABELS } from '../shared/format';
-import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, useAction, useFormError } from '../shared/ui';
+import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, useAction, useFormError, card } from '../shared/ui';
 import type { CreditHistory, Customer, CustomerRef, TrustStatus } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import { intRange, phone as phoneRule, required } from '../shared/validate';
+import { cn } from '@/lib/utils';
 
 interface Detail extends Customer {
   limit: number;
@@ -84,7 +85,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
         <input type="tel" inputMode="tel" placeholder="+998 XX XXX XX XX" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} />
       </Field>
       {customer && withDebts && (
-        <div className="card card-tight stack">
+        <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5')}>
           <b>Доверие</b>
           <Field label="Статус" hint={manager ? undefined : 'Меняет администратор или владелец'} error={form.of('trustStatus')}>
             <Chips
@@ -114,7 +115,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
       />
       )}
       {withDebts && detail?.guarantor && (
-        <div className="muted" style={{ fontSize: 13 }}>
+        <div className="text-muted-foreground" style={{ fontSize: 13 }}>
           Поручитель — клиент клуба: его статус «{TRUST_LABELS[detail.guarantor.trustStatus]}».
         </div>
       )}

@@ -68,7 +68,7 @@ export default function CustomerPicker({
       <Field label={label} error={error}>
         <div className={radioCard(true)}>
           <Icon name="user" size={20} />
-          <div className="grow">
+          <div className="min-w-0 flex-1">
             <div className={itemTitle}>{value.customerName}</div>
             <div className={itemSub}>
               {value.phone ? formatPhone(value.phone) : 'без телефона'}
@@ -96,7 +96,7 @@ export default function CustomerPicker({
   }
 
   return (
-    <div className="stack">
+    <div className="flex flex-col gap-2.5">
       <Field label={`${label}${required ? ' *' : ''}`} error={error} hint={!required ? 'Необязательно. Начните вводить имя или телефон' : undefined}>
         <SearchBox
             type="text"

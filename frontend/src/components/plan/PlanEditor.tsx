@@ -2,10 +2,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerE
 import { api } from '../../shared/api';
 import { usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
-import { Button, Chips, EmptyState, ErrorState, Field, Skeleton, useAction, useConfirm, useToast } from '../../shared/ui';
+import { Button, Chips, EmptyState, ErrorState, Field, Skeleton, useAction, useConfirm, useToast, card } from '../../shared/ui';
 import type { FloorPlan, PlanItem, PlanItemKind, PlanRect, PlanRoom, RoomType, Station } from '../../shared/types';
 import { FloorBase, ITEM_LABELS, ItemShape, OuterWall, PlanDefs, ROOM_LABELS, RoomShape, StationShape } from './PlanShapes';
 import { planBox } from './FloorPlanLive';
+import { cn } from '@/lib/utils';
 
 /** Этаж в черновике: у новых этажей ключ «new-…», у сохранённых — id строкой */
 interface DraftFloor {
@@ -370,7 +371,7 @@ export default function PlanEditor() {
       <Button tone="ghost" size="sm" icon="plus" onClick={addFloor}>
         Этаж
       </Button>
-      <span className="grow" />
+      <span className="min-w-0 flex-1" />
       {dirty && <span className="text-[13px] font-bold text-money-debt">Есть несохранённые изменения</span>}
       <Button tone="secondary" size="sm" icon="undo" disabled={!dirty || pending} onClick={revert}>
         Отменить
@@ -383,7 +384,7 @@ export default function PlanEditor() {
 
   if (!floor) {
     return (
-      <div className="card">
+      <div className={card}>
         {dirty && header}
         <EmptyState
           icon="map"
@@ -425,7 +426,7 @@ export default function PlanEditor() {
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-4 max-[1101px]:grid-cols-[minmax(0,1fr)]">
-      <div className="card flex min-w-0 flex-col gap-3">
+      <div className={cn(card, 'flex min-w-0 flex-col gap-3')}>
         {header}
         <div className={planBox}>
           <svg
@@ -481,7 +482,7 @@ export default function PlanEditor() {
         </div>
       </div>
 
-      <aside className="card flex flex-col gap-0 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-4">
+      <aside className={cn(card, 'flex flex-col gap-0 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-4')}>
         <section className={sec}>
           <h3 className={secTitle}>Этаж</h3>
           <Field label="Название">
@@ -508,7 +509,7 @@ export default function PlanEditor() {
         <section className={sec}>
           <h3 className={secTitle}>Выбрано</h3>
           {!selected ? (
-            <p className="muted text-[13px] leading-[1.5]">Нажмите на комнату, стол или предмет на плане — здесь появятся его настройки.</p>
+            <p className="text-muted-foreground text-[13px] leading-[1.5]">Нажмите на комнату, стол или предмет на плане — здесь появятся его настройки.</p>
           ) : room ? (
             <>
               <Field label="Название комнаты">
@@ -531,7 +532,7 @@ export default function PlanEditor() {
           ) : (
             <>
               <div className="text-[17px] font-extrabold">{selSt?.name ?? 'Точка'}</div>
-              <p className="muted text-[13px] leading-[1.5]">Название и цену точки меняют в «Настройки → Точки». Здесь — только её место на плане.</p>
+              <p className="text-muted-foreground text-[13px] leading-[1.5]">Название и цену точки меняют в «Настройки → Точки». Здесь — только её место на плане.</p>
             </>
           )}
           {selected && (
@@ -578,15 +579,15 @@ export default function PlanEditor() {
         <section className={sec}>
           <h3 className={secTitle}>Точки не на плане</h3>
           {unplaced.length === 0 ? (
-            <p className="muted text-[13px] leading-[1.5]">Все точки расставлены.</p>
+            <p className="text-muted-foreground text-[13px] leading-[1.5]">Все точки расставлены.</p>
           ) : (
             <>
               <div className="flex flex-col gap-1.5">
                 {unplaced.map((s) => (
-                  <button key={s.id} type="button" className="flex min-h-10 items-center gap-2.5 rounded-md border border-border bg-surface-2 px-3 text-left font-bold hover:border-primary [&_.muted]:text-[12px] [&_.muted]:font-semibold" onClick={() => place(s)}>
+                  <button key={s.id} type="button" className="flex min-h-10 items-center gap-2.5 rounded-md border border-border bg-surface-2 px-3 text-left font-bold hover:border-primary" onClick={() => place(s)}>
                     <Icon name={s.icon === 'billiard' ? 'billiard' : 'gamepad'} size={20} />
-                    <span className="grow">{s.name}</span>
-                    <span className="muted">поставить</span>
+                    <span className="min-w-0 flex-1">{s.name}</span>
+                    <span className="text-[12px] font-semibold text-muted-foreground">поставить</span>
                   </button>
                 ))}
               </div>

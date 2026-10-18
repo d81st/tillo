@@ -22,7 +22,7 @@ export default function SettingsPage() {
   const requested = params.get('tab') as Tab | null;
   const tab: Tab = tabs.find((t) => t.value === requested)?.value ?? tabs[0].value;
   return (
-    <div className={`stack settings-page tab-${tab}`}>
+    <div className={`flex flex-col gap-2.5 settings-page tab-${tab}`}>
       {tabs.length > 1 && <Chips scroll value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
       {tab === 'business' && (
         <div className="flex flex-col gap-[14px] [&>.card]:m-0 lg:block lg:columns-[2_420px] lg:gap-x-4 lg:[&>.card]:mb-4 lg:[&>.card]:break-inside-avoid">

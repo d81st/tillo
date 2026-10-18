@@ -54,14 +54,14 @@ export default function DatePicker({
           type="button"
           data-slot="date-picker"
           className={cn(
-            '@container flex min-h-[var(--tap)] w-full items-center gap-2.5 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left text-foreground [transition:border-color_0.15s,box-shadow_0.15s] [&_.grow]:truncate [&_svg]:flex-none [&_svg]:text-muted-foreground',
+            '@container flex min-h-[var(--tap)] w-full items-center gap-2.5 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left text-foreground [transition:border-color_0.15s,box-shadow_0.15s] [&_svg]:flex-none [&_svg]:text-muted-foreground',
             'focus-visible:border-primary focus-visible:shadow-[0_0_0_3px_var(--accent-soft)] focus-visible:outline-none aria-invalid:border-money-out data-[state=open]:border-primary data-[state=open]:shadow-[0_0_0_3px_var(--accent-soft)] data-[state=open]:outline-none',
             !value && 'text-faint',
           )}
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
         >
-          <span className="grow">{value ? label(value) : placeholder}</span>
+          <span className="min-w-0 flex-1 truncate">{value ? label(value) : placeholder}</span>
           <Icon name="calendar" size={20} />
         </button>
       </PopoverTrigger>

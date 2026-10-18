@@ -1,7 +1,8 @@
 import { api } from '../shared/api';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Button, useToast } from '../shared/ui';
+import { Button, useToast, card, cardTitle } from '../shared/ui';
+import { cn } from '@/lib/utils';
 
 export interface TelegramInfo {
   enabled: boolean;
@@ -35,21 +36,21 @@ export default function TelegramBotCard() {
     }
   };
   return (
-    <div className="card stack">
-      <div className="card-title" style={{ marginBottom: 0 }}>
+    <div className={cn(card, 'flex flex-col gap-2.5')}>
+      <div className={cardTitle} style={{ marginBottom: 0 }}>
         <Icon name="send" size={20} /> Telegram-бот для клиентов
       </div>
       {d.enabled && d.link ? (
         <>
-          <div className="muted" style={{ fontSize: 14 }}>
+          <div className="text-muted-foreground" style={{ fontSize: 14 }}>
             Клиент открывает бота, делится номером — и видит свой долг, срок возврата и историю оплат. Напоминания приходят сами: по воскресеньям в 10:00, в
             конце месяца, за день до срока и при каждом новом долге или оплате (клиент настраивает их в боте).
           </div>
-          <div className="row-between" style={{ flexWrap: 'wrap' }}>
+          <div className="flex items-center justify-between gap-2" style={{ flexWrap: 'wrap' }}>
             <a href={d.link} target="_blank" rel="noreferrer" className="text-[16px] font-bold no-underline">
               @{d.username}
             </a>
-            <div className="row" style={{ flexWrap: 'wrap' }}>
+            <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
               <Button tone="ghost" size="sm" icon="copy" onClick={() => copy(d.link!, 'Ссылка скопирована')}>
                 Ссылка
               </Button>
@@ -58,10 +59,10 @@ export default function TelegramBotCard() {
               </Button>
             </div>
           </div>
-          <div className="muted" style={{ fontSize: 13 }}>Клиент найдётся, только если в его карточке указан тот же номер телефона, что в Telegram.</div>
+          <div className="text-muted-foreground" style={{ fontSize: 13 }}>Клиент найдётся, только если в его карточке указан тот же номер телефона, что в Telegram.</div>
         </>
       ) : (
-        <div className="muted" style={{ fontSize: 14 }}>
+        <div className="text-muted-foreground" style={{ fontSize: 14 }}>
           Бот пока не подключён. Его подключает администратор системы: создаёт бота в @BotFather и добавляет токен в настройки сервера.
         </div>
       )}

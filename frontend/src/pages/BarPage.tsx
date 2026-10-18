@@ -6,7 +6,7 @@ import { usePolling } from '../shared/hooks';
 import { formatTime, formatUZS, methodLabel } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, sectionTitle } from '../shared/ui';
 import type { Product, SaleRow, Station } from '../shared/types';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from '../components/ProductBrowser';
 import CheckoutSheet from '../components/CheckoutSheet';
@@ -100,7 +100,7 @@ export default function BarPage() {
         />
       )}
 
-      <div className="section-title">
+      <div className={sectionTitle}>
         <Icon name="receipt" size={20} /> Продажи за сегодня
       </div>
       {sales.loading && !sales.data ? (
@@ -119,7 +119,7 @@ export default function BarPage() {
                 </div>
               </div>
               <div className={itemSide}>
-                <b className="num">{formatUZS(s.total)}</b>
+                <b className="tabular-nums">{formatUZS(s.total)}</b>
                 {s.paymentMethod ? (
                   <Badge tone={s.paymentMethod === 'debt' ? 'warning' : s.paymentMethod === 'card' ? 'info' : 'success'}>
                     {s.sessionId ? `${s.stationName ?? 'стол'} · ` : ''}

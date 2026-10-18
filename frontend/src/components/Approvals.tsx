@@ -4,8 +4,9 @@ import { formatDate, formatTime, formatUZS } from '../shared/format';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, useConfirm, notice, kpi, kpiLabel, kpiValue } from '../shared/ui';
 import type { ApprovalRow, ReviewStatus } from '../shared/types';
+import { cn } from '@/lib/utils';
 
 export function ReviewBadge({ status }: { status: ReviewStatus }) {
   if (status === 'approved') return <Badge tone="success" icon="check">утверждено</Badge>;
@@ -48,8 +49,8 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
   }
 
   return (
-    <div className="stack">
-      <div className="notice notice-info">
+    <div className="flex flex-col gap-2.5">
+      <div className={notice('info')}>
         <Icon name="shield" size={20} />
         <span>Сверьте наличные в кассе и поступления на карту с итогами дня. Утверждённое погашение окончательно — его нельзя изменить или отменить.</span>
       </div>
@@ -58,14 +59,14 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
         const card = list.filter((r) => r.method === 'card').reduce((a, r) => a + r.amount, 0);
         const approvable = list.filter((r) => !mine(r));
         return (
-          <div className="card stack" key={day}>
-            <div className="row-between">
+          <div className={cn(card, 'flex flex-col gap-2.5')} key={day}>
+            <div className="flex items-center justify-between gap-2">
               <b>{day}</b>
-              <span className="muted" style={{ fontSize: 13 }}>{list.length} погаш.</span>
+              <span className="text-muted-foreground" style={{ fontSize: 13 }}>{list.length} погаш.</span>
             </div>
-            <div className="grid-2">
-              <div className="kpi kpi-in"><span className="kpi-label"><Icon name="cash" size={16} />Наличными</span><span className="kpi-value">{formatUZS(cash)}</span></div>
-              <div className="kpi kpi-card"><span className="kpi-label"><Icon name="card" size={16} />Картой</span><span className="kpi-value">{formatUZS(card)}</span></div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className={kpi('in')}><span className={kpiLabel}><Icon name="cash" size={16} />Наличными</span><span className={kpiValue}>{formatUZS(cash)}</span></div>
+              <div className={kpi('card')}><span className={kpiLabel}><Icon name="card" size={16} />Картой</span><span className={kpiValue}>{formatUZS(card)}</span></div>
             </div>
             <div className={lineStack}>
               {list.map((r) => (
@@ -74,7 +75,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
                     <button type="button" className="min-h-9 min-w-0 text-left font-semibold text-foreground [overflow-wrap:anywhere]" onClick={() => onHistory(r.customerId)}>
                       {r.customerName}
                     </button>
-                    <b className="num nowrap">{formatUZS(r.amount)}</b>
+                    <b className="whitespace-nowrap tabular-nums">{formatUZS(r.amount)}</b>
                   </div>
                   <div className="text-[12px] text-muted-foreground">
                     {formatTime(r.at)} · {r.method === 'cash' ? 'наличные' : 'карта'} · принял {r.receivedBy ?? '—'}

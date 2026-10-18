@@ -189,9 +189,9 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
         />
       }
     >
-      <div className="row-between">
-        <span className="muted">Сейчас на складе</span>
-        <b className="num">{product.stockQty} {UNIT_LABELS[product.unit]}</b>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-muted-foreground">Сейчас на складе</span>
+        <b className="tabular-nums">{product.stockQty} {UNIT_LABELS[product.unit]}</b>
       </div>
       <Segmented block value={kind} onChange={setKind} options={[{ value: 'in', label: 'Приход' }, { value: 'writeoff', label: 'Списание' }, { value: 'inventory', label: 'Инвентаризация' }]} />
       <Field label={kind === 'inventory' ? 'Фактический остаток *' : 'Количество *'} error={form.of('qty')} hint={qty !== '' ? `Станет: ${after} ${UNIT_LABELS[product.unit]}` : undefined}>
@@ -208,7 +208,7 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
       {moves.length > 0 && (
         <div>
           <b>Движения</b>
-          <div className={cn(lineStack, 'mt')}>
+          <div className={cn(lineStack, 'mt-3')}>
             {moves.slice(0, 20).map((m) => (
               <div {...lineRow()} key={m.id}>
                 <span className={lineLabel}>

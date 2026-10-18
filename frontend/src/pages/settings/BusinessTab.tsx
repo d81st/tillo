@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { useSummary } from '../../shared/summary';
-import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack, useToast } from '../../shared/ui';
+import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack, useToast, cardTitle } from '../../shared/ui';
 import type { BusinessSettings } from '../../shared/types';
 import { intOf } from '../../shared/validate';
 import { cn } from '@/lib/utils';
@@ -157,7 +157,7 @@ export default function BusinessTab() {
   return (
     <>
     <section className={cn('card', formStack)}>
-      <div className="card-title">
+      <div className={cardTitle}>
         <Icon name="settings" size={20} /> Клуб
         <span data-slot="badge" className={badgeVariants()} style={{ marginLeft: 'auto' }}>
           {!editable ? 'только просмотр' : Object.keys(local).length ? 'не сохранено — исправьте поля' : status === 'saving' ? 'сохранение…' : status === 'saved' ? 'сохранено' : status === 'error' ? 'ошибка' : 'автосохранение'}
@@ -180,7 +180,7 @@ export default function BusinessTab() {
           <input type="time" value={s.closeTime} disabled={!editable} onChange={(e) => set({ closeTime: e.target.value })} />
         </Field>
       </div>
-      <div className="muted" style={{ fontSize: 13 }}>
+      <div className="text-muted-foreground" style={{ fontSize: 13 }}>
         Часы работы нужны для ночных тарифов. Часовой пояс: {s.timezone ?? 'Asia/Tashkent'}.
       </div></>}
       {hasModule('bar') && <Switch checked={s.allowNegativeStock} disabled={!editable} onChange={(v) => set({ allowNegativeStock: v })} label="Разрешить отрицательный остаток" description="Продавать товар, даже если на складе 0" />}
@@ -188,7 +188,7 @@ export default function BusinessTab() {
     </section>
 
       {withDebts && <section className={cn('card', formStack)}>
-      <div className="card-title">
+      <div className={cardTitle}>
         <Icon name="debt" size={20} /> Долги
       </div>
       <div className={formRow}>
@@ -232,14 +232,14 @@ export default function BusinessTab() {
           }}
         />
       </Field>
-      <div className="muted" style={{ fontSize: 13 }}>
+      <div className="text-muted-foreground" style={{ fontSize: 13 }}>
         У клиента может быть личный лимит — он важнее. «Под наблюдением» долг записывает только администратор, «Стоп-лист» — только с причиной.
       </div>
       </section>}
 
       {withStations && (
         <section className={cn('card', formStack)}>
-          <div className="card-title">
+          <div className={cardTitle}>
             <Icon name="grid" size={20} /> Столы
           </div>
           <Field
@@ -258,7 +258,7 @@ export default function BusinessTab() {
 
       {withShifts && (
         <section className={cn('card', formStack)}>
-          <div className="card-title">
+          <div className={cardTitle}>
             <Icon name="shift" size={20} /> Смена
           </div>
           <div className={formRow}>
@@ -292,7 +292,7 @@ export default function BusinessTab() {
 
       {withBookings && (
         <section className={cn('card', formStack)}>
-          <div className="card-title">
+          <div className={cardTitle}>
             <Icon name="calendar" size={20} /> Брони
           </div>
           <div className={formRow}>
@@ -306,7 +306,7 @@ export default function BusinessTab() {
           <Field label="Бронировать вперёд, дней" error={fieldErr('bookingDaysAhead')}>
             <NumberStepper value={bk.days} min={1} max={365} suffix="дн." label="Бронировать вперёд, дней" disabled={!editable} onChange={(v) => { setBk({ ...bk, days: v }); const n = intOf(v); if (n !== null) set({ bookingDaysAhead: n }); }} />
           </Field>
-          <div className="muted" style={{ fontSize: 13 }}>
+          <div className="text-muted-foreground" style={{ fontSize: 13 }}>
             За 2 часа до брони клиента без брони сажают за этот стол только «по времени» — так, чтобы он освободился к началу брони.
           </div>
         </section>

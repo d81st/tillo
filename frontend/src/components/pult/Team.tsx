@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { formatDateTime, formatTime } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Button, Segmented, fieldMsg, iconBtn, useAction, useConfirm } from '../../shared/ui';
+import { Button, Segmented, fieldMsg, iconBtn, useAction, useConfirm, skeleton } from '../../shared/ui';
 import type { Announcement, Handover, Summary } from '../../shared/types';
 import type { ActivityRow } from './panels';
 import { calm } from './parts';
@@ -53,7 +53,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
     if (r) reload();
   }
 
-  if (!rows) return <div className="skeleton" style={{ height: 64 }} />;
+  if (!rows) return <div className={skeleton} style={{ height: 64 }} />;
   return (
     <div className="flex flex-col items-stretch gap-2">
       {rows.length === 0 && !adding && <div className={calm}>{canManage ? 'Объявлений нет. Напишите сотрудникам, что важно знать.' : 'Объявлений нет.'}</div>}
@@ -122,7 +122,7 @@ export function ShiftTeam({ shift, handover, activity }: { shift: Summary['shift
           </span>
           <span className="flex min-w-0 flex-1 flex-col text-[14px]">
             <b className="truncate">{shift.openedBy ?? '—'}</b>
-            <span className="muted text-[12.5px]">на смене с {formatTime(shift.openedAt)}</span>
+            <span className="text-muted-foreground text-[12.5px]">на смене с {formatTime(shift.openedAt)}</span>
           </span>
           {shift.checklist.total > 0 && (
             <span
@@ -140,7 +140,7 @@ export function ShiftTeam({ shift, handover, activity }: { shift: Summary['shift
         <div className={calm}>Смена не открыта.</div>
       )}
       {others.length > 0 && (
-        <div className="muted text-[12.5px]">
+        <div className="text-muted-foreground text-[12.5px]">
           Ещё в работе: {others.join(', ')}
           {others.length === 4 ? '…' : ''}
         </div>
