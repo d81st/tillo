@@ -4,7 +4,7 @@ import { formatDate, formatTime, formatUZS } from '../shared/format';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, useConfirm, notice, kpi, kpiLabel, kpiValue } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, useConfirm, notice, card, kpi, kpiLabel, kpiValue } from '../shared/ui';
 import type { ApprovalRow, ReviewStatus } from '../shared/types';
 import { cn } from '@/lib/utils';
 
@@ -56,7 +56,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
       </div>
       {[...days.entries()].map(([day, list]) => {
         const cash = list.filter((r) => r.method === 'cash').reduce((a, r) => a + r.amount, 0);
-        const card = list.filter((r) => r.method === 'card').reduce((a, r) => a + r.amount, 0);
+        const cardSum = list.filter((r) => r.method === 'card').reduce((a, r) => a + r.amount, 0);
         const approvable = list.filter((r) => !mine(r));
         return (
           <div className={cn(card, 'flex flex-col gap-2.5')} key={day}>
@@ -66,7 +66,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div className={kpi('in')}><span className={kpiLabel}><Icon name="cash" size={16} />Наличными</span><span className={kpiValue}>{formatUZS(cash)}</span></div>
-              <div className={kpi('card')}><span className={kpiLabel}><Icon name="card" size={16} />Картой</span><span className={kpiValue}>{formatUZS(card)}</span></div>
+              <div className={kpi('card')}><span className={kpiLabel}><Icon name="card" size={16} />Картой</span><span className={kpiValue}>{formatUZS(cardSum)}</span></div>
             </div>
             <div className={lineStack}>
               {list.map((r) => (

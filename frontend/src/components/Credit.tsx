@@ -18,7 +18,7 @@ export function LimitBar({ balance, limit }: { balance: number; limit: number })
   const left = Math.max(0, limit - balance);
   return (
     <div>
-      <div className="flex items-center justify-between gap-2" style={{ fontSize: 13 }}>
+      <div data-slot="limit-head" className="flex items-center justify-between gap-2" style={{ fontSize: 13 }}>
         <span className="text-muted-foreground">
           Лимит {formatUZS(limit)} · занято {used}%
         </span>

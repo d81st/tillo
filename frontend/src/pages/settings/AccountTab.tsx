@@ -81,7 +81,7 @@ export default function AccountTab() {
       </div>
       </div>
       <div className="flex flex-col gap-2.5">
-      <div className={cn('card', formStack)}>
+      <div className={cn(card, formStack)}>
         <div className={cardTitle}>
           <Icon name="lock" size={20} /> Смена пароля
         </div>

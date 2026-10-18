@@ -3,7 +3,8 @@ import { Icon } from '../shared/icons';
 import { cn } from '@/lib/utils';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
-/** Узкая колонка со стрелкой раскрытия */
+/** Узкая колонка со стрелкой раскрытия; в шапке цвет как у остальных заголовков */
+const chevHead = 'w-9 text-center';
 const chevCol = 'w-9 text-center text-faint';
 
 export interface Column<T> {
@@ -53,7 +54,7 @@ export default function DataTable<T>({
                 {c.title}
               </TableHead>
             ))}
-            {expand && <TableHead className={chevCol} aria-label="Подробнее" />}
+            {expand && <TableHead className={chevHead} aria-label="Подробнее" />}
         </TableRow>
       </TableHeader>
       <TableBody>

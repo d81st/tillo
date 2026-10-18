@@ -234,7 +234,7 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
           {withDebts && (
           <div
             className={cn(
-              'flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-3.5',
+              'flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-3.5 [&_[data-slot=limit-head]]:flex-wrap',
               balance > 0 &&
                 (overdue > 0
                   ? 'border-[color-mix(in_srgb,var(--out)_55%,transparent)] bg-[linear-gradient(0deg,var(--out-soft),var(--out-soft))]'

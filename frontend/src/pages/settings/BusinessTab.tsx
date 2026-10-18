@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { useSummary } from '../../shared/summary';
-import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack, useToast, cardTitle } from '../../shared/ui';
+import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack, useToast, cardTitle, card } from '../../shared/ui';
 import type { BusinessSettings } from '../../shared/types';
 import { intOf } from '../../shared/validate';
 import { cn } from '@/lib/utils';
@@ -156,7 +156,7 @@ export default function BusinessTab() {
 
   return (
     <>
-    <section className={cn('card', formStack)}>
+    <section className={cn(card, formStack)}>
       <div className={cardTitle}>
         <Icon name="settings" size={20} /> Клуб
         <span data-slot="badge" className={badgeVariants()} style={{ marginLeft: 'auto' }}>
@@ -187,7 +187,7 @@ export default function BusinessTab() {
 
     </section>
 
-      {withDebts && <section className={cn('card', formStack)}>
+      {withDebts && <section className={cn(card, formStack)}>
       <div className={cardTitle}>
         <Icon name="debt" size={20} /> Долги
       </div>
@@ -238,7 +238,7 @@ export default function BusinessTab() {
       </section>}
 
       {withStations && (
-        <section className={cn('card', formStack)}>
+        <section className={cn(card, formStack)}>
           <div className={cardTitle}>
             <Icon name="grid" size={20} /> Столы
           </div>
@@ -257,7 +257,7 @@ export default function BusinessTab() {
       )}
 
       {withShifts && (
-        <section className={cn('card', formStack)}>
+        <section className={cn(card, formStack)}>
           <div className={cardTitle}>
             <Icon name="shift" size={20} /> Смена
           </div>
@@ -291,7 +291,7 @@ export default function BusinessTab() {
       )}
 
       {withBookings && (
-        <section className={cn('card', formStack)}>
+        <section className={cn(card, formStack)}>
           <div className={cardTitle}>
             <Icon name="calendar" size={20} /> Брони
           </div>
