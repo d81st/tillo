@@ -5,11 +5,12 @@ import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
 import { setServerNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, radioCard, radioDot, radioList, sheetActions, useAction, useConfirm, type MenuItem, notice } from '../shared/ui';
+import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, radioCard, radioDot, radioList, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
 import type { SessionDetail, Station } from '../shared/types';
 import { cn } from '@/lib/utils';
 import AddItemsSheet from './AddItemsSheet';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
+import { Alert } from '@/components/ui/alert';
 
 /** Экран активной сессии: крупный таймер, плитки, чек бара, «Итого к оплате», Пауза / Завершить */
 /** Плитки сводки: подпись мелкими заглавными, значение под ней */
@@ -187,13 +188,13 @@ export default function SessionSheet({
         </div>
 
         {s.lateMinutes > 0 && (
-          <div className={notice('info')}>
+          <Alert variant="info">
             <Icon name="clock" size={20} />
             <span>
               Время включили с опозданием: отсчёт с {formatTime(s.startedAt)}, на {s.lateMinutes} мин раньше нажатия «Старт».
               {s.lateReason ? ` Причина: ${s.lateReason}.` : ''}
             </span>
-          </div>
+          </Alert>
         )}
 
         <div className="grid grid-cols-2 gap-2">
@@ -296,10 +297,10 @@ export default function SessionSheet({
         </div>
         <TotalDue label="Итого к оплате" value={formatUZS(toPay)} />
         {s.note && (
-          <div className={notice('info')}>
+          <Alert variant="info">
             <Icon name="edit" size={20} />
             <span>{s.note}</span>
-          </div>
+          </Alert>
         )}
       </Sheet>
 
@@ -385,10 +386,10 @@ function MoveSheet({
         </div>
       )}
       {t && t.hourlyRate !== session.hourlyRate && (
-        <div className={notice('warning')}>
+        <Alert variant="warning">
           <Icon name="alert" size={20} />
           <span>Тариф сессии сохранится: {formatUZS(session.hourlyRate)}/час (у «{t.name}» — {formatUZS(t.hourlyRate)}).</span>
-        </div>
+        </Alert>
       )}
       <div className="text-muted-foreground" style={{ fontSize: 14 }}>
         Товары со стола переедут вместе с сессией.

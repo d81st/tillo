@@ -1,8 +1,9 @@
 import { formatDate, formatUZS, TRUST_LABELS, TRUST_TONES } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Badge, lineLabel, lineRow, lineStack, lineValue, progressBar, notice } from '../shared/ui';
+import { Badge, lineLabel, lineRow, lineStack, lineValue, progressBar } from '../shared/ui';
 import type { CreditHistory, TrustStatus } from '../shared/types';
 import { cn } from '@/lib/utils';
+import { Alert } from '@/components/ui/alert';
 
 export function TrustBadge({ status }: { status: TrustStatus }) {
   return (
@@ -119,10 +120,10 @@ export function TrustScale({
         </div>
       ))}
       {personalLimit !== null && (
-        <div className={notice('info')}>
+        <Alert variant="info">
           <Icon name="wallet" size={20} />
           <span>У клиента личный лимит {formatUZS(personalLimit)} — он важнее лимита по уровню.</span>
-        </div>
+        </Alert>
       )}
     </div>
   );

@@ -6,7 +6,7 @@ import { useMediaQuery, useNow, usePolling, useStoredState } from '../shared/hoo
 import { addDays, formatTime, formatUZS, isoDate, plural, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar, card } from '../shared/ui';
+import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
 import type { Announcement, Booking, FloorPlan, Handover, Report, SessionRow, Station } from '../shared/types';
 import StationBoard from '../components/StationBoard';
 import { stationsGrid } from '../components/StationCard';
@@ -29,6 +29,7 @@ import {
   type ActivityRow,
   type CallRow,
 } from '../components/pult/panels';
+import { Card } from '@/components/ui/card';
 
 type Tab = 'tables' | 'alerts' | 'today';
 type View = 'auto' | 'map' | 'cards';
@@ -252,7 +253,7 @@ export default function PultPage() {
   };
 
   const board = withStations && (
-    <section className={cn(card, 'flex min-w-0 flex-col gap-3', rise)} style={{ ['--i' as string]: 2 }}>
+    <Card asChild className={cn('flex min-w-0 flex-col gap-3', rise)}><section style={{ ['--i' as string]: 2 }}>
       <div className={panelHead}>
         <h2 className={panelTitle}>
           <Icon name="grid" size={16} />
@@ -307,7 +308,7 @@ export default function PultPage() {
           }
         />
       )}
-    </section>
+    </section></Card>
   );
 
   const attention = (
@@ -335,7 +336,7 @@ export default function PultPage() {
   const activity = activityPanel();
 
   const lower = (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-flow-row-dense lg:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] lg:items-stretch lg:[&>.card]:m-0">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-flow-row-dense lg:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] lg:items-stretch lg:[&>[data-slot=card]]:m-0">
       {withStations && stations.length > 0 && (
         <Panel title={withBookings ? 'Брони и игры за день' : 'Игры за день'} icon="calendar" className="col-span-full" i={5} actions={<TimelineLegend />}>
           <DayTimeline stations={stations} sessions={sess.data?.rows ?? []} bookings={bk.data?.rows ?? []} window={win} now={now} />

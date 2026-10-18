@@ -4,12 +4,14 @@ import { useAuth } from '../shared/auth';
 import { formatAgo, formatDateTime } from '../shared/format';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast, notice } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast } from '../shared/ui';
 import type { PlatformClub } from '../shared/types';
 import AccountTab from './settings/AccountTab';
 import { login, required } from '../shared/validate';
 import { cn } from '@/lib/utils';
 import { app, appHeader, appMain, avatarSm, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle } from '../components/shell';
+import { Alert } from '@/components/ui/alert';
+import { Input } from '@/components/ui/input';
 
 interface Credentials {
   title: string;
@@ -31,10 +33,10 @@ function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void 
         toast.error('Не удалось скопировать — перепишите вручную');
       }
     }} />}>
-      <div className={notice('warning')}>
+      <Alert variant="warning">
         <Icon name="alert" size={20} />
         <span>Пароль показывается один раз. Передайте его владельцу лично — при первом входе он придумает свой.</span>
-      </div>
+      </Alert>
       <div className={lineStack}>
         <div {...lineRow()}><span className={lineLabel}>Клуб</span><span className={lineValue}>{c.clubName}</span></div>
         <div {...lineRow()}><span className={lineLabel}>Логин</span><span className={lineValue}><b>{c.username}</b></span></div>
@@ -72,15 +74,15 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
   return (
     <Sheet title={club ? `Клуб — ${club.name}` : 'Новый клуб'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={club ? 'Сохранить' : 'Зарегистрировать'} onPrimary={submit} loading={pending} />}>
       <Field label="Название клуба *" error={form.of('name')}>
-        <input type="text" value={name} maxLength={60} placeholder="Game Club Чиланзар" onChange={(e) => setName(e.target.value)} />
+        <Input type="text" value={name} maxLength={60} placeholder="Game Club Чиланзар" onChange={(e) => setName(e.target.value)} />
       </Field>
       {!club && (
         <>
           <Field label="Логин владельца *" hint="Латиница, цифры и _ . - ; уникален во всей системе" error={form.of('ownerUsername')}>
-            <input type="text" value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" placeholder="chilanzar" onChange={(e) => setUsername(e.target.value)} />
+            <Input type="text" value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" placeholder="chilanzar" onChange={(e) => setUsername(e.target.value)} />
           </Field>
           <Field label="Имя владельца *" error={form.of('ownerFullName')}>
-            <input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
+            <Input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
           </Field>
           <div className="text-muted-foreground" style={{ fontSize: 13 }}>Система создаст временный пароль. Данные клуба — клиенты, долги, деньги — администратору системы не видны.</div>
         </>

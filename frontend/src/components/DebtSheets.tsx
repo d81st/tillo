@@ -5,14 +5,16 @@ import { usePolling } from '../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useAction, useConfirm, useFormError, card, notice } from '../shared/ui';
+import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useAction, useConfirm, useFormError } from '../shared/ui';
 import type { BusinessSettings, CreditHistory, DebtHistory, Debtor, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import { ReviewBadge } from './Approvals';
 import { money, phone } from '../shared/validate';
 import DatePicker from './DatePicker';
-import { cn } from '@/lib/utils';
+import { Alert } from '@/components/ui/alert';
+import { Input } from '@/components/ui/input';
+import { Card } from '@/components/ui/card';
 
 /** Окна по долгам клиента: записать долг, принять оплату, журнал (история), исправление записи */
 
@@ -65,21 +67,21 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
     <Sheet title="Записать долг" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Записать" onPrimary={submit} loading={pending} />}>
       <CustomerPicker value={customer} onChange={setCustomer} required error={form.of('customerName', 'customerId')} phoneError={form.of('phone')} />
       {c && (
-        <div className={notice(c.trustStatus === 'stop' || over ? 'danger' : c.trustStatus === 'watch' ? 'warning' : 'info')}>
+        <Alert variant={c.trustStatus === 'stop' || over ? 'danger' : c.trustStatus === 'watch' ? 'warning' : 'info'}>
           <TrustBadge status={c.trustStatus} />
           <span>
             Должен {formatUZS(c.credit.balance)} из лимита {formatUZS(c.limit)}
             {c.credit.currentOverdueDays > 0 ? ` · просрочка ${c.credit.currentOverdueDays} дн.` : ''}
             {over ? ' — сумма превысит лимит' : ''}
           </span>
-        </div>
+        </Alert>
       )}
       <Field label="Сумма *" error={form.of('amount')}>
         <MoneyInput value={amount} onChange={setAmount} />
       </Field>
       <Field label="За что">
         <Chips options={(settings.data?.debtReasons ?? []).map((r) => ({ value: r, label: r }))} value={reason} onChange={setReason} />
-        <input type="text" value={reason} maxLength={200} placeholder="Или своими словами" onChange={(e) => setReason(e.target.value)} style={{ marginTop: 8 }} />
+        <Input type="text" value={reason} maxLength={200} placeholder="Или своими словами" onChange={(e) => setReason(e.target.value)} style={{ marginTop: 8 }} />
       </Field>
       <Field label="Вернуть до" error={form.of('dueDate')} hint={due ? undefined : `По умолчанию — через ${term} дн. (${formatDate(addDays(todayISO(), term))})`}>
         <Chips options={[{ value: '', label: `Срок клуба · ${term} дн.` }, { value: addDays(todayISO(), 1), label: 'Завтра' }, { value: addDays(todayISO(), 7), label: '+7 дней' }, { value: addDays(todayISO(), 30), label: '+30 дней' }]} value={due} onChange={setDue} />
@@ -90,7 +92,7 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
       {form.of('debt') && <div className={fieldMsg}>{form.of('debt')}</div>}
       {(form.of('overrideReason') || override) && (
         <Field label="Причина, чтобы всё равно записать *" error={form.of('overrideReason')}>
-          <input type="text" value={override} maxLength={200} placeholder="Вернёт в пятницу, ручается брат…" onChange={(e) => setOverride(e.target.value)} />
+          <Input type="text" value={override} maxLength={200} placeholder="Вернёт в пятницу, ручается брат…" onChange={(e) => setOverride(e.target.value)} />
         </Field>
       )}
     </Sheet>
@@ -113,11 +115,11 @@ export function PaySheet({ d, onClose, onDone }: { d: Pick<Debtor, 'customerId' 
   }
   return (
     <Sheet title="Оплата долга" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Принять" tone="success" onPrimary={submit} loading={pending} disabled={over} />}>
-      <div className={cn(card, 'px-3 py-2.5')}>
+      <Card className="px-3 py-2.5">
         <div className={itemTitle}>{d.name}</div>
         {d.phone && <div className={itemSub}>{formatPhone(d.phone)}</div>}
         <div className="mt-3 text-money-out print:text-black" style={{ fontWeight: 700 }}>Остаток: {formatUZS(d.remaining)}</div>
-      </div>
+      </Card>
       <Field label="Сумма *" error={over ? 'Больше остатка долга' : form.of('amount')}>
         <MoneyInput value={amount} onChange={setAmount} />
       </Field>
@@ -277,7 +279,7 @@ export function CorrectSheet({ debtId, max, title, onClose, onDone }: { debtId: 
       </Field>
       <Chips options={[{ value: max, label: 'Весь остаток' }]} value={amount} onChange={setAmount} />
       <Field label="Причина *" error={form.of('reason')}>
-        <input type="text" value={reason} maxLength={200} placeholder="Ошиблись в сумме / записали не тому" onChange={(e) => setReason(e.target.value)} />
+        <Input type="text" value={reason} maxLength={200} placeholder="Ошиблись в сумме / записали не тому" onChange={(e) => setReason(e.target.value)} />
       </Field>
     </Sheet>
   );

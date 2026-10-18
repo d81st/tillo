@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../shar
 import { formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, avatar, cardItem, cardList, cardListCols, filterRow, hideNarrow, itemMain, itemSide, itemSub, itemTitle, progressBar, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue, notice, skeleton } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, avatar, cardItem, cardList, cardListCols, filterRow, hideNarrow, itemMain, itemSide, itemSub, itemTitle, progressBar, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../shared/ui';
 import type { CallRow, Debtor } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import Approvals from '../components/Approvals';
@@ -15,6 +15,9 @@ import DataTable from '../components/DataTable';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { buttonVariants } from '@/components/ui/button';
+import { Skeleton as SkeletonBar } from '@/components/ui/skeleton';
+import { Alert } from '@/components/ui/alert';
+import { NativeSelect } from '@/components/ui/native-select';
 
 interface DebtorsResp {
   kpi: { activeTotal: number; debtorsCount: number; avgDebt: number };
@@ -166,15 +169,15 @@ export default function DebtorsPage() {
         )}
       </Toolbar>
       <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
-        <div className={kpi('out')}><span className={kpiLabel}>Всего активного долга</span>{k ? <span className={kpiValue}>{formatUZS(k.activeTotal)}</span> : <span className={skeleton} style={{ height: 24 }} />}</div>
-        <div className={kpi()}><span className={kpiLabel}>Должников</span>{k ? <span className={kpiValue}>{k.debtorsCount}</span> : <span className={skeleton} style={{ height: 24 }} />}</div>
-        <div className={kpi('debt')}><span className={kpiLabel}>Средний долг</span>{k ? <span className={kpiValue}>{formatUZS(k.avgDebt)}</span> : <span className={skeleton} style={{ height: 24 }} />}</div>
+        <div className={kpi('out')}><span className={kpiLabel}>Всего активного долга</span>{k ? <span className={kpiValue}>{formatUZS(k.activeTotal)}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
+        <div className={kpi()}><span className={kpiLabel}>Должников</span>{k ? <span className={kpiValue}>{k.debtorsCount}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
+        <div className={kpi('debt')}><span className={kpiLabel}>Средний долг</span>{k ? <span className={kpiValue}>{formatUZS(k.avgDebt)}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
       </div>
       {k && (
-        <div className={cn(notice('warning'), 'mt-3')}>
+        <Alert variant="warning" className="mt-3">
           <Icon name="alert" size={20} />
           <span>Всего непогашено по системе: <b className="text-money-debt print:text-black">{formatUZS(k.activeTotal)}</b> ({k.debtorsCount} клиентов)</span>
-        </div>
+        </Alert>
       )}
 
       <div className="flex flex-col gap-2.5 mt-3">
@@ -196,12 +199,12 @@ export default function DebtorsPage() {
               ]}
             />
           )}
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Сортировка">
+          <NativeSelect value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Сортировка">
             <option value="amount">Крупные долги сверху</option>
             <option value="age">Старые сверху</option>
             <option value="recent">Новые сверху</option>
             <option value="name">По имени</option>
-          </select>
+          </NativeSelect>
         </div>}
       </div>
 

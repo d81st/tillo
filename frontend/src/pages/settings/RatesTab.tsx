@@ -4,10 +4,13 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatDuration, formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError, card, sectionTitle } from '../../shared/ui';
+import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError, sectionTitle } from '../../shared/ui';
 import type { Package, RatePlan, Station } from '../../shared/types';
 import { intRange, money, required, time } from '../../shared/validate';
 import { cn } from '@/lib/utils';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { Card } from '@/components/ui/card';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -15,14 +18,14 @@ const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 function ZoneSelect({ zones, value, onChange }: { zones: string[]; value: string; onChange: (v: string) => void }) {
   const options = value && !zones.includes(value) ? [...zones, value] : zones;
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Все точки</option>
       {options.map((z) => (
         <option key={z} value={z}>
           Зона «{z}»
         </option>
       ))}
-    </select>
+    </NativeSelect>
   );
 }
 
@@ -60,14 +63,14 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
   return (
     <Sheet title={plan ? 'Тарифный план' : 'Новый тарифный план'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={plan ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}>
       <Field label="Название *" error={form.of('name')}>
-        <input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+        <Input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Для точек">
         <ZoneSelect zones={zones} value={zone} onChange={setZone} />
       </Field>
       <div className={formRow}>
-        <Field label="С" error={form.of('startsAt')}><input type="time" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
-        <Field label="До" error={form.of('endsAt')} hint={endsAt <= startsAt ? 'через полночь' : undefined}><input type="time" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
+        <Field label="С" error={form.of('startsAt')}><Input type="time" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
+        <Field label="До" error={form.of('endsAt')} hint={endsAt <= startsAt ? 'через полночь' : undefined}><Input type="time" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
       </div>
       <Field label="Дни недели" error={form.of('daysMask')} hint="День недели — по времени старта сессии">
         <div className="flex flex-wrap gap-1.5">
@@ -122,7 +125,7 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
   }
   return (
     <Sheet title={pkg ? 'Пакет' : 'Новый пакет'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={pkg ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}>
-      <Field label="Название *" error={form.of('name')}><input type="text" value={name} maxLength={60} placeholder="Ночь 22:00–08:00" onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label="Название *" error={form.of('name')}><Input type="text" value={name} maxLength={60} placeholder="Ночь 22:00–08:00" onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Для точек"><ZoneSelect zones={zones} value={zone} onChange={setZone} /></Field>
       <Field label="Длительность">
         <Segmented block value={kind} onChange={setKind} options={[{ value: 'duration', label: 'Фиксированная' }, { value: 'until', label: 'До времени' }]} />
@@ -130,14 +133,14 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
       {kind === 'duration' ? (
         <Field label="Сколько времени *" error={form.of('minutes')}><DurationStepper value={Number(minutes) || null} onChange={(v) => setMinutes(String(v))} min={15} max={1440} step={15} /></Field>
       ) : (
-        <Field label="До *" error={form.of('untilTime')} hint="Таймер идёт до этого времени"><input type="time" value={untilTime} onChange={(e) => setUntilTime(e.target.value)} /></Field>
+        <Field label="До *" error={form.of('untilTime')} hint="Таймер идёт до этого времени"><Input type="time" value={untilTime} onChange={(e) => setUntilTime(e.target.value)} /></Field>
       )}
       <Field label="Цена *" error={form.of('price')}><MoneyInput value={price} onChange={setPrice} /></Field>
       <Switch checked={windowOn} onChange={setWindowOn} label="Продаётся только в определённые часы" />
       {windowOn && (
         <div className={formRow}>
-          <Field label="С" error={form.of('availableFrom')}><input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="До"><input type="time" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+          <Field label="С" error={form.of('availableFrom')}><Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="До"><Input type="time" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
       )}
       <Switch checked={active} onChange={setActive} label="Активен" />
@@ -166,7 +169,7 @@ export default function RatesTab() {
 
   return (
     <div className="flex flex-col gap-[14px] lg:grid lg:grid-cols-2 lg:items-start">
-      <section className={cn(card, 'flex flex-col gap-2.5')}>
+      <Card asChild className="flex flex-col gap-2.5"><section>
       <div className={cn(sectionTitle, 'm-0')}>
         <Icon name="clock" size={20} /> Тарифы по времени суток
         <span className="flex-1" />
@@ -194,8 +197,8 @@ export default function RatesTab() {
         </div>
       )}
 
-      </section>
-      <section className={cn(card, 'flex flex-col gap-2.5')}>
+      </section></Card>
+      <Card asChild className="flex flex-col gap-2.5"><section>
       <div className={cn(sectionTitle, 'm-0')}>
         <Icon name="gift" size={20} /> Пакеты
         <span className="flex-1" />
@@ -225,7 +228,7 @@ export default function RatesTab() {
           ))}
         </div>
       )}
-      </section>
+      </section></Card>
       {planEdit && <PlanSheet plan={planEdit === 'new' ? null : planEdit} zones={zones} onClose={() => setPlanEdit(null)} onDone={() => { setPlanEdit(null); plans.refresh(); }} />}
       {pkgEdit && <PackageSheet pkg={pkgEdit === 'new' ? null : pkgEdit} zones={zones} onClose={() => setPkgEdit(null)} onDone={() => { setPkgEdit(null); pkgs.refresh(); }} />}
     </div>

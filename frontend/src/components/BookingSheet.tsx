@@ -6,6 +6,8 @@ import { required, time as timeRule } from '../shared/validate';
 import type { Booking, BookingDay } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import DatePicker from './DatePicker';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
 
 const DURATIONS = [60, 120, 180, 240];
 /** Значение чипа «Без лимита» */
@@ -96,21 +98,21 @@ export default function BookingSheet({
       footer={<SheetActions onCancel={onClose} primaryText={booking ? 'Сохранить' : 'Забронировать'} onPrimary={submit} loading={pending} />}
     >
       <Field label="Точка *" error={form.of('stationId')}>
-        <select value={stationId ?? ''} onChange={(e) => setStationId(Number(e.target.value) || null)}>
+        <NativeSelect value={stationId ?? ''} onChange={(e) => setStationId(Number(e.target.value) || null)}>
           {stations.map((s) => (
             <option key={s.id} value={s.id}>
               {s.zone ? `${s.zone} · ` : ''}
               {s.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Field>
       <div className={formRow}>
         <Field label="Дата *" error={form.of('date')}>
           <DatePicker value={date} min={todayISO()} max={lastDay} onChange={setDate} ariaLabel="Дата брони" invalid={!!form.of('date')} />
         </Field>
         <Field label="Начало *" error={form.of('startsAt', 'time')}>
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+          <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
         </Field>
       </div>
       <Chips
@@ -145,7 +147,7 @@ export default function BookingSheet({
       </Field>
       <CustomerPicker value={customer} onChange={setCustomer} required error={form.of('customerName', 'customerId')} phoneError={form.of('phone')} />
       <Field label="Комментарий">
-        <input type="text" value={note} maxLength={300} placeholder="Например: день рождения, 6 человек" onChange={(e) => setNote(e.target.value)} />
+        <Input type="text" value={note} maxLength={300} placeholder="Например: день рождения, 6 человек" onChange={(e) => setNote(e.target.value)} />
       </Field>
     </Sheet>
   );

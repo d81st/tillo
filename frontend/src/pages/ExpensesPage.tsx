@@ -5,13 +5,14 @@ import { useMediaQuery, usePolling } from '../shared/hooks';
 import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, barFill, barList, barRow, barTrack, periodPanel, kpi, kpiLabel, kpiValue, kpiSub, card, cardTitle } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, barFill, barList, barRow, barTrack, periodPanel, kpi, kpiLabel, kpiValue, kpiSub } from '../shared/ui';
 import type { Expense, ExpenseCategory } from '../shared/types';
 import ExpenseSheet from '../components/ExpenseSheet';
 import DataTable from '../components/DataTable';
 import { period } from '../shared/validate';
 import DatePicker from '../components/DatePicker';
 import { cn } from '@/lib/utils';
+import { Card, CardTitle } from '@/components/ui/card';
 
 interface Resp {
   rows: Expense[];
@@ -83,10 +84,10 @@ export default function ExpensesPage() {
             <div className={kpi('out')}><span className={kpiLabel}><Icon name="wallet" size={16} />Итого за период</span><span className={kpiValue}>{formatUZS(d.total)}</span></div>
             <div className={kpi()}><span className={kpiLabel}>Наличными / картой</span><span className={kpiValue} style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className={cn(kpiSub, 'text-money-card print:text-black')}>карта {formatUZS(d.card)}</span></div>
           </div>
-          <div className="mt-3 flex flex-col gap-[14px] [&>.card]:m-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-4">
+          <div className="mt-3 flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-4">
           {d.byCategory.length > 0 && (
-            <div className={cn(card, 'lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] lg:[&_.bar-row]:grid-cols-[1fr_auto] lg:[&_.bar-row]:gap-x-2.5 lg:[&_.bar-row]:gap-y-1 lg:[&_.bar-track]:col-span-full lg:[&_.bar-track]:row-start-2')}>
-              <div className={cardTitle}>По категориям</div>
+            <Card className="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] lg:[&_.bar-row]:grid-cols-[1fr_auto] lg:[&_.bar-row]:gap-x-2.5 lg:[&_.bar-row]:gap-y-1 lg:[&_.bar-track]:col-span-full lg:[&_.bar-track]:row-start-2">
+              <CardTitle>По категориям</CardTitle>
               <div className={barList}>
                 {d.byCategory.map((c) => (
                   <button type="button" key={c.category} className={barRow} onClick={() => setCat(cat === c.category ? '' : c.category)} style={{ textAlign: 'left' }}>
@@ -96,7 +97,7 @@ export default function ExpensesPage() {
                   </button>
                 ))}
               </div>
-            </div>
+            </Card>
           )}
           <div className={cn(cardList, 'lg:only:col-span-full')}>
             {d.rows.length === 0 ? (

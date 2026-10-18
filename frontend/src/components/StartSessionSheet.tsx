@@ -6,12 +6,15 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, radioCard, radioDot, radioList, useAction, useFormError, notice, card } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, radioCard, radioDot, radioList, useAction, useFormError } from '../shared/ui';
 import { intRange, money } from '../shared/validate';
 import type { Booking, BusinessSettings, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { cn } from '@/lib/utils';
+import { Alert } from '@/components/ui/alert';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 
 interface Quote {
   hourlyRate: number;
@@ -222,7 +225,7 @@ export default function StartSessionSheet({
       }
     >
       {!shiftOpen && (
-        <div className={notice('warning')}>
+        <Alert variant="warning">
           <Icon name="alert" size={20} />
           <span className="min-w-0 flex-1">Старт невозможен: смена не открыта.</span>
           {can('shift.open') && (
@@ -230,26 +233,26 @@ export default function StartSessionSheet({
               Открыть смену
             </Button>
           )}
-        </div>
+        </Alert>
       )}
 
       {byBooking && (
-        <div className={notice('info')}>
+        <Alert variant="info">
           <Icon name="calendar" size={20} />
           <span className="min-w-0 flex-1">
             Бронь: <b>{byBooking.customerName}</b>, {byBooking.unlimited ? `с ${formatTime(byBooking.startsAt)}, без лимита — оплата по факту` : `${formatTime(byBooking.startsAt)}–${formatTime(byBooking.endsAt)}`}
           </span>
-        </div>
+        </Alert>
       )}
       {bookedNow && nextBooking && (
         <div className="flex flex-col gap-2.5" style={{ gap: 8 }}>
-          <div className={notice('danger')}>
+          <Alert variant="danger">
             <Icon name="calendar" size={20} />
             <span className="min-w-0 flex-1">
               Стол забронирован с {formatTime(nextBooking.startsAt)}: <b>{nextBooking.customerName}</b>
               {nextBooking.late ? ' — опаздывает' : ''}. Клиента без брони посадите за другой стол.
             </span>
-          </div>
+          </Alert>
           {can('bookings.manage') && (
             <Button tone="primary" icon="check" block onClick={() => takeBooking(nextBooking)}>
               Это {nextBooking.customerName} — клиент пришёл
@@ -258,12 +261,12 @@ export default function StartSessionSheet({
         </div>
       )}
       {bookingSoon && nextBooking && (
-        <div className={notice('warning')}>
+        <Alert variant="warning">
           <Icon name="calendar" size={20} />
           <span className="min-w-0 flex-1">
             В {formatTime(nextBooking.startsAt)} бронь — {nextBooking.customerName}. Время — не больше {minutesToBooking} мин.
           </span>
-        </div>
+        </Alert>
       )}
 
       <div className="flex items-center justify-between gap-2">
@@ -366,14 +369,14 @@ export default function StartSessionSheet({
       )}
 
       {(quoteLine || quoteErr) && (
-        <div className={notice(quoteErr ? 'danger' : 'info')}>
+        <Alert variant={quoteErr ? 'danger' : 'info'}>
           <Icon name={quoteErr ? 'alert' : 'timer'} size={20} />
           <span>{quoteErr || quoteLine}</span>
-        </div>
+        </Alert>
       )}
 
       {lateMax > 0 && (
-        <div className={cn(card, 'flex flex-col gap-2.5 px-3 py-2.5', lateOn && 'border-[color-mix(in_srgb,var(--debt)_45%,transparent)]')}>
+        <Card className={cn('flex flex-col gap-2.5 px-3 py-2.5', lateOn && 'border-[color-mix(in_srgb,var(--debt)_45%,transparent)]')}>
           <Switch
             checked={lateOn}
             onChange={setLateOn}
@@ -390,21 +393,21 @@ export default function StartSessionSheet({
               </Field>
               <Field label="Почему с опозданием *" error={form.of('lateReason')} hint="Видно владельцу в истории и журнале">
                 <Chips options={LATE_REASONS.map((r) => ({ value: r, label: r }))} value={lateReason} onChange={setLateReason} />
-                <input type="text" value={lateReason} maxLength={200} placeholder="Или своими словами" onChange={(e) => setLateReason(e.target.value)} style={{ marginTop: 8 }} />
+                <Input type="text" value={lateReason} maxLength={200} placeholder="Или своими словами" onChange={(e) => setLateReason(e.target.value)} style={{ marginTop: 8 }} />
               </Field>
             </>
           )}
-        </div>
+        </Card>
       )}
 
       <CustomerPicker value={customer} onChange={setCustomer} />
 
       <Field label="Комментарий">
-        <input type="text" value={note} maxLength={300} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
+        <Input type="text" value={note} maxLength={300} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
       </Field>
 
       {limited && quote?.fixedAmount ? (
-        <div className={cn(card, 'px-3 py-2.5')}>
+        <Card className="px-3 py-2.5">
           <div className="flex items-center justify-between gap-2" style={{ marginBottom: 8 }}>
             <b>Предоплата</b>
             <span className="text-muted-foreground">время стоит {formatUZS(quote.fixedAmount)}</span>
@@ -457,7 +460,7 @@ export default function StartSessionSheet({
               {prepayErr && <div className={cn(fieldMsg, 'mt-3')}>{prepayErr}</div>}
             </div>
           )}
-        </div>
+        </Card>
       ) : null}
     </Sheet>
   );

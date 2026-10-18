@@ -4,13 +4,14 @@ import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
-import { Badge, ErrorState, IconButton, Sheet, Skeleton, avatarLg, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast, notice } from '../shared/ui';
+import { Badge, ErrorState, IconButton, Sheet, Skeleton, avatarLg, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast } from '../shared/ui';
 import type { Booking, BusinessSettings, Customer, CustomerDetail, DebtHistory } from '../shared/types';
 import { CreditStats, LimitBar, TrustBadge, TrustScale, trustVars } from './Credit';
 import { HistorySheet, NewDebtSheet, PaySheet } from './DebtSheets';
 import CustomerEditSheet from './CustomerEditSheet';
 import { botInvite, useTelegramInfo } from './TelegramBot';
 import { cn } from '@/lib/utils';
+import { Alert } from '@/components/ui/alert';
 
 /** Брони клиента: сколько раз бронировал, приходил и не приходил */
 function CustomerBookings({ customerId }: { customerId: number }) {
@@ -46,12 +47,12 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
         </h3>
         <TrustScale status={detail.trustStatus} personalLimit={detail.personalLimit} limits={s ? { normal: s.creditLimitNormal, reliable: s.creditLimitReliable } : null} />
         {c.suggestedStatus !== detail.trustStatus && (
-          <div className={notice('info')}>
+          <Alert variant="info">
             <Icon name="alert" size={20} />
             <span>
               По истории подходит «{TRUST_LABELS[c.suggestedStatus]}»: {c.suggestion.toLowerCase().replace(/\.$/, '')}. Решает администратор.
             </span>
-          </div>
+          </Alert>
         )}
       </section>
 

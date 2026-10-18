@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { formatDateTime, formatTime } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Button, Segmented, fieldMsg, iconBtn, useAction, useConfirm, skeleton } from '../../shared/ui';
+import { Button, Segmented, fieldMsg, iconBtn, useAction, useConfirm } from '../../shared/ui';
 import type { Announcement, Handover, Summary } from '../../shared/types';
 import type { ActivityRow } from './panels';
 import { calm } from './parts';
 import { noteHead, noteMeta, noteText } from '../ShiftHandover';
 import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
 
 const DAYS: Array<{ value: '0' | '1' | '3' | '7'; label: string }> = [
   { value: '0', label: 'Всегда' },
@@ -53,7 +55,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
     if (r) reload();
   }
 
-  if (!rows) return <div className={skeleton} style={{ height: 64 }} />;
+  if (!rows) return <Skeleton style={{ height: 64 }} />;
   return (
     <div className="flex flex-col items-stretch gap-2">
       {rows.length === 0 && !adding && <div className={calm}>{canManage ? 'Объявлений нет. Напишите сотрудникам, что важно знать.' : 'Объявлений нет.'}</div>}
@@ -76,7 +78,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
       {canManage &&
         (adding ? (
           <div className="flex flex-col gap-2">
-            <textarea
+            <Textarea
               rows={3}
               className="w-full resize-y"
               value={text}

@@ -1,4 +1,4 @@
-import { createContext, forwardRef, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { cloneElement, createContext, forwardRef, isValidElement, useId, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { toast as sonner } from 'sonner';
 import { Button as UiButton, type ButtonProps as UiButtonProps } from '@/components/ui/button';
 import { Badge as UiBadge } from '@/components/ui/badge';
@@ -13,6 +13,12 @@ import { useMediaQuery } from './hooks';
 import { formatAgo, formatDuration, formatNumber, parseMoney } from './format';
 import { Icon, type IconName } from './icons';
 import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { Skeleton as SkeletonBar } from '@/components/ui/skeleton';
+import { Card } from '@/components/ui/card';
+import { Field as FieldRoot, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 
 /* ============================== Toast ============================== */
 
@@ -376,7 +382,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               )}
               {state.reason && (
                 <Field label={state.reason.label} error={tried && reasonMissing ? 'Укажите причину — минимум 3 символа' : undefined}>
-                  <input type="text" value={reason} placeholder={state.reason.placeholder} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+                  <Input type="text" value={reason} placeholder={state.reason.placeholder} onChange={(e) => setReason(e.target.value)} maxLength={200} />
                 </Field>
               )}
             </div>
@@ -405,16 +411,19 @@ export function useConfirm(): ConfirmFn {
 
 /* ============================== Состояния ============================== */
 
-/** Серая полоса-заглушка с бегущим бликом, пока данные грузятся */
-export const skeleton =
-  'h-3.5 animate-shimmer rounded-[6px] bg-[linear-gradient(90deg,var(--surface-2)_0%,var(--surface-3)_50%,var(--surface-2)_100%)] bg-[length:200%_100%]';
-
+/**
+ * Заглушка, пока данные грузятся: несколько полос shadcn Skeleton разной длины; card — внутри карточки.
+ * data-loading — чтобы списки растягивали заглушку на всю ширину ([&>[data-loading]]:col-span-full)
+ */
 export function Skeleton({ lines = 3, card: inCard }: { lines?: number; card?: boolean }) {
-  return (
-    <div data-slot="skeleton" className={inCard ? cn(card, 'flex min-h-24 flex-col gap-2.5') : 'flex flex-col gap-2.5 py-1'} aria-busy="true" aria-label="Загрузка">
-      {Array.from({ length: lines }, (_, i) => (
-        <div key={i} className={skeleton} style={{ width: `${90 - ((i * 17) % 40)}%` }} />
-      ))}
+  const bars = Array.from({ length: lines }, (_, i) => <SkeletonBar key={i} style={{ width: `${90 - ((i * 17) % 40)}%` }} />);
+  return inCard ? (
+    <Card data-loading="" className="flex min-h-24 flex-col gap-2.5" aria-busy="true" aria-label="Загрузка">
+      {bars}
+    </Card>
+  ) : (
+    <div data-loading="" className="flex flex-col gap-2.5 py-1" aria-busy="true" aria-label="Загрузка">
+      {bars}
     </div>
   );
 }
@@ -472,15 +481,18 @@ export function SearchBox({ className, type = 'search', ...props }: InputHTMLAtt
   return (
     <div className={cn('relative', className)}>
       <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 [transform:translateY(-50%)] text-faint" />
-      <input type={type} className="pl-10" {...props} />
+      <Input type={type} className="pl-10" {...props} />
     </div>
   );
 }
 
-/** Ошибка поля: красная рамка у полей внутри (включая сумму, длительность и дату) */
-const fieldError =
-  '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=money-input]]:border-money-out! [&_[data-slot=stepper-duration]]:border-money-out [&_[data-slot=date-picker]]:border-money-out';
+/** Поля, к которым подпись привязывается по id: тап по подписи ставит курсор в поле */
+const LABELABLE: unknown[] = ['input', 'select', 'textarea', Input, Textarea, NativeSelect];
 
+/**
+ * Поле формы на shadcn Field: подпись (Label), само поле, подсказка или ошибка.
+ * Одиночному полю ввода подпись привязывается через htmlFor/id; группа кнопок подписывается через aria-labelledby.
+ */
 export function Field({
   label,
   error,
@@ -494,17 +506,26 @@ export function Field({
   children: ReactNode;
   className?: string;
 }) {
-  // <label> только вокруг одиночного поля ввода: иначе тап по подписи «нажимает» первую кнопку внутри
-  const labelable =
-    isValidElement(children) &&
-    (children.type === 'input' || children.type === 'select' || children.type === 'textarea' || children.type === MoneyInput);
-  const Tag = labelable ? 'label' : 'div';
+  const uid = useId();
+  const control = isValidElement<{ id?: string }>(children) && (LABELABLE.includes(children.type) || children.type === MoneyInput) ? children : null;
+  const controlId = control ? (control.props.id ?? uid) : undefined;
+  const labelId = `${uid}-label`;
   return (
-    <Tag className={cn('flex flex-col gap-1.5', error && fieldError, className)} data-field-error={error ? '' : undefined} role={labelable ? undefined : 'group'}>
-      {label && <span className="text-[11.5px] font-bold tracking-[0.04em] text-muted-foreground uppercase">{label}</span>}
-      {children}
-      {error ? <span className={fieldMsg}>{error}</span> : hint ? <span className="text-[12px] text-faint">{hint}</span> : null}
-    </Tag>
+    <FieldRoot
+      invalid={!!error}
+      className={className}
+      data-field-error={error ? '' : undefined}
+      role={control ? undefined : 'group'}
+      aria-labelledby={!control && label ? labelId : undefined}
+    >
+      {label && (
+        <FieldLabel id={labelId} htmlFor={controlId}>
+          {label}
+        </FieldLabel>
+      )}
+      {control ? cloneElement(control, { id: controlId }) : children}
+      {error ? <FieldError>{error}</FieldError> : hint ? <FieldDescription>{hint}</FieldDescription> : null}
+    </FieldRoot>
   );
 }
 
@@ -569,7 +590,7 @@ export function NumberStepper({
         <Icon name="minus" size={20} />
       </button>
       <div className={stepperValue}>
-        <input
+        <Input
           type="text"
           className={cn('w-full min-w-0 text-center text-[17px] font-bold tabular-nums', suffix && 'px-11 @max-[121px]:px-1.5')}
           inputMode="numeric"
@@ -648,7 +669,7 @@ export function MoneyInput({
       data-slot="money-input"
       className="relative flex items-center rounded-md border border-border bg-surface-2 [transition:border-color_0.15s,box-shadow_0.15s] focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--accent-soft)]"
     >
-      <input
+      <Input
         id={id}
         type="text"
         className="border-0 bg-transparent font-mono text-[17px] font-semibold tracking-[-0.01em] tabular-nums"
@@ -930,7 +951,7 @@ export const cardList =
   'flex flex-col gap-2 [&>[data-slot=item]]:animate-card-in [&>[data-slot=item]:nth-child(2)]:[animation-delay:30ms] [&>[data-slot=item]:nth-child(3)]:[animation-delay:60ms] [&>[data-slot=item]:nth-child(4)]:[animation-delay:90ms] [&>[data-slot=item]:nth-child(n+5)]:[animation-delay:120ms] motion-reduce:[&>[data-slot=item]]:animate-none';
 /** На компьютере — колонками не уже 330px и не больше трёх в ряд; должники в ряду одной высоты */
 export const cardListCols =
-  'lg:grid lg:grid-cols-[repeat(auto-fill,minmax(max(330px,calc((100%_-_20px)/3)),1fr))] lg:items-start lg:has-[>[data-variant=debtor]]:items-stretch lg:[&>[data-slot=empty]]:col-span-full lg:[&>[data-slot=skeleton]]:col-span-full lg:[&>[data-variant=debtor]]:h-full';
+  'lg:grid lg:grid-cols-[repeat(auto-fill,minmax(max(330px,calc((100%_-_20px)/3)),1fr))] lg:items-start lg:has-[>[data-variant=debtor]]:items-stretch lg:[&>[data-slot=empty]]:col-span-full lg:[&>[data-loading]]:col-span-full lg:[&>[data-variant=debtor]]:h-full';
 
 const ITEM = {
   base: 'group/item flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] p-3 [transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:transition-none',
@@ -965,10 +986,6 @@ export const progressBar = 'h-1.5 overflow-hidden rounded-full bg-surface-3 [&>s
 
 /* ============================== Карточки и плитки ============================== */
 
-/** Карточка-блок с тонким бликом сверху; метка card — для раскладок страниц ([&>.card]) */
-export const card =
-  'card rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] p-3.5 [transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:animate-none! motion-reduce:[transition:none]! print:break-inside-avoid print:border-[#ccc]';
-export const cardTitle = 'mb-2 flex items-center gap-2 text-[15px] font-extrabold tracking-[0.005em] max-[601px]:text-[14.5px] [&_[data-slot=badge]]:ml-auto';
 /** Цифра-плитка: подпись, крупное значение табло и пояснение. Цвет значения — по тону плитки */
 export const kpi = (tone?: 'in' | 'out' | 'card' | 'debt') =>
   cn(
@@ -981,14 +998,6 @@ export const kpiLabel =
 export const kpiValue =
   'font-mono text-[22px] leading-[1.15] font-bold tracking-[-0.01em] text-(--kpi-c) tabular-nums [word-break:break-word] max-[481px]:text-[18px] print:text-black!';
 export const kpiSub = 'text-[12px] text-muted-foreground max-[601px]:line-clamp-2 max-[601px]:max-w-full max-[601px]:leading-[1.3]';
-/** Плашка-пояснение: жёлтая — предупреждение, синяя — подсказка, красная — запрет */
-export const notice = (tone: 'warning' | 'info' | 'danger') =>
-  cn(
-    'flex items-start gap-2.5 rounded-md px-3 py-2.5 text-[14px] [&_.icon]:mt-px',
-    tone === 'warning' && 'bg-[var(--debt-soft)] text-money-debt [&>span]:text-foreground',
-    tone === 'info' && 'bg-[var(--accent-soft)]',
-    tone === 'danger' && 'bg-[var(--out-soft)] [&_.icon]:text-money-out',
-  );
 /** Список «название — значение» на <dl> */
 export const kvGrid = 'grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[14px] [&_dd]:text-right [&_dd]:tabular-nums [&_dt]:text-muted-foreground';
 /** Заголовок раздела: широкий Unbounded капсом, на телефоне — плотный Manrope; метка section-title — для раскладок */

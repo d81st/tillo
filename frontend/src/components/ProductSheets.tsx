@@ -5,6 +5,8 @@ import { Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Switc
 import type { Product } from '../shared/types';
 import { intRange, money, required } from '../shared/validate';
 import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 
 interface Form {
   name: string;
@@ -80,10 +82,10 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
       footer={<SheetActions onCancel={onClose} primaryText={product ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
       <Field label="Название *" error={form.of('name')}>
-        <input type="text" value={f.name} maxLength={60} placeholder="Coca-Cola 0.5" onChange={(e) => set({ name: e.target.value })} />
+        <Input type="text" value={f.name} maxLength={60} placeholder="Coca-Cola 0.5" onChange={(e) => set({ name: e.target.value })} />
       </Field>
       <Field label="Категория" hint="Без категории — если пусто">
-        <input type="text" list="product-categories" value={f.category} maxLength={40} placeholder="Напитки" onChange={(e) => set({ category: e.target.value })} />
+        <Input type="text" list="product-categories" value={f.category} maxLength={40} placeholder="Напитки" onChange={(e) => set({ category: e.target.value })} />
         <datalist id="product-categories">
           {categories.filter(Boolean).map((c) => (
             <option key={c} value={c}>
@@ -107,23 +109,23 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
           </Field>
         ) : (
           <Field label="Остаток" hint="Меняется приходом / инвентаризацией">
-            <input type="text" value={`${product.stockQty} ${UNIT_LABELS[product.unit]}`} readOnly />
+            <Input type="text" value={`${product.stockQty} ${UNIT_LABELS[product.unit]}`} readOnly />
           </Field>
         )}
         <Field label="Единица">
-          <select value={f.unit} onChange={(e) => set({ unit: e.target.value as Product['unit'] })}>
+          <NativeSelect value={f.unit} onChange={(e) => set({ unit: e.target.value as Product['unit'] })}>
             <option value="pcs">шт</option>
             <option value="l">л</option>
             <option value="kg">кг</option>
             <option value="portion">порция</option>
-          </select>
+          </NativeSelect>
         </Field>
       </div>
       <Field label="Порог «мало на складе»" error={form.of('lowStockThreshold')}>
         <NumberStepper value={f.lowStockThreshold} onChange={(lowStockThreshold) => set({ lowStockThreshold })} min={0} max={100000} suffix={UNIT_LABELS[f.unit]} disabled={!f.trackStock} label="Порог «мало на складе»" />
       </Field>
       <Field label="Штрихкод / быстрый код">
-        <input type="text" value={f.barcode} maxLength={40} placeholder="Необязательно" onChange={(e) => set({ barcode: e.target.value })} />
+        <Input type="text" value={f.barcode} maxLength={40} placeholder="Необязательно" onChange={(e) => set({ barcode: e.target.value })} />
       </Field>
       <Switch checked={!f.trackStock} onChange={(v) => set({ trackStock: !v })} label="Не списывать остаток" description="Для услуг: аренда кия, час на приставке" />
       <Switch checked={f.isPinned} onChange={(isPinned) => set({ isPinned })} label="Закрепить в быстрой продаже" description="Всегда на пульте в «Быстрой продаже»" />
@@ -203,7 +205,7 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
         </Field>
       )}
       <Field label={kind === 'writeoff' ? 'Причина *' : 'Комментарий'} error={form.of('comment')}>
-        <input type="text" value={comment} maxLength={200} placeholder={kind === 'writeoff' ? 'Просрочка, бой…' : 'Необязательно'} onChange={(e) => setComment(e.target.value)} />
+        <Input type="text" value={comment} maxLength={200} placeholder={kind === 'writeoff' ? 'Просрочка, бой…' : 'Необязательно'} onChange={(e) => setComment(e.target.value)} />
       </Field>
       {moves.length > 0 && (
         <div>

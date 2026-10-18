@@ -4,9 +4,10 @@ import { formatDate, formatTime, formatUZS } from '../shared/format';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, useConfirm, notice, card, kpi, kpiLabel, kpiValue } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, useConfirm, kpi, kpiLabel, kpiValue } from '../shared/ui';
 import type { ApprovalRow, ReviewStatus } from '../shared/types';
-import { cn } from '@/lib/utils';
+import { Alert } from '@/components/ui/alert';
+import { Card } from '@/components/ui/card';
 
 export function ReviewBadge({ status }: { status: ReviewStatus }) {
   if (status === 'approved') return <Badge tone="success" icon="check">утверждено</Badge>;
@@ -50,16 +51,16 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
 
   return (
     <div className="flex flex-col gap-2.5">
-      <div className={notice('info')}>
+      <Alert variant="info">
         <Icon name="shield" size={20} />
         <span>Сверьте наличные в кассе и поступления на карту с итогами дня. Утверждённое погашение окончательно — его нельзя изменить или отменить.</span>
-      </div>
+      </Alert>
       {[...days.entries()].map(([day, list]) => {
         const cash = list.filter((r) => r.method === 'cash').reduce((a, r) => a + r.amount, 0);
         const cardSum = list.filter((r) => r.method === 'card').reduce((a, r) => a + r.amount, 0);
         const approvable = list.filter((r) => !mine(r));
         return (
-          <div className={cn(card, 'flex flex-col gap-2.5')} key={day}>
+          <Card className="flex flex-col gap-2.5" key={day}>
             <div className="flex items-center justify-between gap-2">
               <b>{day}</b>
               <span className="text-muted-foreground" style={{ fontSize: 13 }}>{list.length} погаш.</span>
@@ -131,7 +132,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
                 Утвердить всё за день
               </Button>
             )}
-          </div>
+          </Card>
         );
       })}
     </div>

@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { errorMessage, takeLogoutReason } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field, IconButton, fieldMsg, useFormError, card } from '../shared/ui';
-import { cn } from '@/lib/utils';
+import { Button, Field, IconButton, fieldMsg, useFormError } from '../shared/ui';
 import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { required } from '../shared/validate';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -39,16 +40,16 @@ export default function LoginPage() {
 
   return (
     <div className={loginPage}>
-      <form className={cn(card, loginCard)} onSubmit={onSubmit}>
+      <Card asChild className={loginCard}><form onSubmit={onSubmit}>
         <div className={loginBrand}>
           <Icon name="gamepad" size={32} /> Game Club
         </div>
         <Field label="Логин" error={form.of('username')}>
-          <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          <Input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </Field>
         <Field label="Пароль" error={form.of('password')}>
           <div className="relative [&_input]:pr-[50px] [&>[data-slot=icon-button]]:absolute [&>[data-slot=icon-button]]:top-1/2 [&>[data-slot=icon-button]]:right-0.5 [&>[data-slot=icon-button]]:[transform:translateY(-50%)]">
-            <input type={showPwd ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            <Input type={showPwd ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
             <IconButton icon={showPwd ? 'eyeOff' : 'eye'} label={showPwd ? 'Скрыть пароль' : 'Показать пароль'} onClick={() => setShowPwd((v) => !v)} />
           </div>
         </Field>
@@ -56,7 +57,7 @@ export default function LoginPage() {
         <Button tone="primary" type="submit" size="lg" loading={busy}>
           Войти
         </Button>
-      </form>
+      </form></Card>
     </div>
   );
 }
