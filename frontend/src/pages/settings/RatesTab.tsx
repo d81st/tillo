@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatDuration, formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, formRow, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Package, RatePlan, Station } from '../../shared/types';
 import { intRange, money, required, time } from '../../shared/validate';
 
@@ -64,7 +64,7 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
       <Field label="Для точек">
         <ZoneSelect zones={zones} value={zone} onChange={setZone} />
       </Field>
-      <div className="form-row">
+      <div className={formRow}>
         <Field label="С" error={form.of('startsAt')}><input type="time" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
         <Field label="До" error={form.of('endsAt')} hint={endsAt <= startsAt ? 'через полночь' : undefined}><input type="time" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
       </div>
@@ -134,7 +134,7 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
       <Field label="Цена *" error={form.of('price')}><MoneyInput value={price} onChange={setPrice} /></Field>
       <Switch checked={windowOn} onChange={setWindowOn} label="Продаётся только в определённые часы" />
       {windowOn && (
-        <div className="form-row">
+        <div className={formRow}>
           <Field label="С" error={form.of('availableFrom')}><input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="До"><input type="time" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>

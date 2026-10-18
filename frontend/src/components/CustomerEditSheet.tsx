@@ -3,7 +3,7 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
 import { formatUZS, maskPhone, TRUST_LABELS } from '../shared/format';
-import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, useAction, useFormError } from '../shared/ui';
+import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, useAction, useFormError } from '../shared/ui';
 import type { CreditHistory, Customer, CustomerRef, TrustStatus } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import { intRange, phone as phoneRule, required } from '../shared/validate';
@@ -134,7 +134,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
           description={hasHistory ? 'Клиента с историей долгов нельзя скрыть из базы' : 'Отключённые клиенты не показываются в поиске'}
         />
       )}
-      {form.of('isActive') && <div className="field-msg">{form.of('isActive')}</div>}
+      {form.of('isActive') && <div className={fieldMsg}>{form.of('isActive')}</div>}
     </Sheet>
   );
 }

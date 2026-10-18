@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
-import { Button, Field, useFormError } from '../shared/ui';
+import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
 import { password as passwordRule, required } from '../shared/validate';
 
 /** Первый вход с временным паролем: пока его не сменить, остальное приложение закрыто */
@@ -53,7 +53,7 @@ export default function ChangePasswordPage() {
         <Field label="Повторите новый пароль" error={mismatch ? 'Пароли не совпадают' : form.of('repeat')}>
           <input type="password" value={repeat} autoComplete="new-password" onChange={(e) => setRepeat(e.target.value)} />
         </Field>
-        {error && <div className="field-msg">{error}</div>}
+        {error && <div className={fieldMsg}>{error}</div>}
         <Button tone="primary" type="submit" size="lg" loading={busy}>
           Сохранить и войти
         </Button>

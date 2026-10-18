@@ -4,9 +4,10 @@ import { useAuth } from '../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { useSummary } from '../../shared/summary';
-import { Field, MoneyInput, NumberStepper, Skeleton, Switch, useToast } from '../../shared/ui';
+import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack, useToast } from '../../shared/ui';
 import type { BusinessSettings } from '../../shared/types';
 import { intOf } from '../../shared/validate';
+import { cn } from '@/lib/utils';
 
 /** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа. Автосохранение. */
 interface BookingTexts {
@@ -154,7 +155,7 @@ export default function BusinessTab() {
 
   return (
     <>
-    <section className="card form">
+    <section className={cn('card', formStack)}>
       <div className="card-title">
         <Icon name="settings" size={20} /> Клуб
         <span className="badge" style={{ marginLeft: 'auto' }}>
@@ -170,7 +171,7 @@ export default function BusinessTab() {
       <Field label="Адрес">
         <input type="text" value={s.address} maxLength={200} disabled={!editable} onChange={(e) => set({ address: e.target.value })} />
       </Field>
-      {hasModule('stations') && <><div className="form-row">
+      {hasModule('stations') && <><div className={formRow}>
         <Field label="Начало работы">
           <input type="time" value={s.openTime} disabled={!editable} onChange={(e) => set({ openTime: e.target.value })} />
         </Field>
@@ -185,11 +186,11 @@ export default function BusinessTab() {
 
     </section>
 
-      {withDebts && <section className="card form">
+      {withDebts && <section className={cn('card', formStack)}>
       <div className="card-title">
         <Icon name="debt" size={20} /> Долги
       </div>
-      <div className="form-row">
+      <div className={formRow}>
         <Field label="Лимит «Обычного»" hint="Сколько можно быть должным" error={fieldErr('creditLimitNormal')}>
           <MoneyInput value={s.creditLimitNormal} disabled={!editable} onChange={(v) => set({ creditLimitNormal: v ?? 0 })} />
         </Field>
@@ -236,7 +237,7 @@ export default function BusinessTab() {
       </section>}
 
       {withStations && (
-        <section className="card form">
+        <section className={cn('card', formStack)}>
           <div className="card-title">
             <Icon name="grid" size={20} /> Столы
           </div>
@@ -255,11 +256,11 @@ export default function BusinessTab() {
       )}
 
       {withShifts && (
-        <section className="card form">
+        <section className={cn('card', formStack)}>
           <div className="card-title">
             <Icon name="shift" size={20} /> Смена
           </div>
-          <div className="form-row">
+          <div className={formRow}>
             <Field label="Чек-лист открытия" hint="По пункту на строку, до 20" error={fieldErr('checklistOpen')}>
               <textarea
                 rows={4}
@@ -289,11 +290,11 @@ export default function BusinessTab() {
       )}
 
       {withBookings && (
-        <section className="card form">
+        <section className={cn('card', formStack)}>
           <div className="card-title">
             <Icon name="calendar" size={20} /> Брони
           </div>
-          <div className="form-row">
+          <div className={formRow}>
             <Field label="«Опаздывает» через, мин" hint="После начала брони" error={fieldErr('bookingGraceMin')}>
               <NumberStepper value={bk.grace} min={0} max={120} step={5} suffix="мин" label="«Опаздывает» через, мин" disabled={!editable} onChange={(v) => { setBk({ ...bk, grace: v }); const n = intOf(v); if (n !== null) set({ bookingGraceMin: n }); }} />
             </Field>

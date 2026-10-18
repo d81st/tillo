@@ -4,9 +4,8 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useDebounced, useMediaQuery, usePolling } from '../shared/hooks';
 import { formatDate, formatPhone, formatUZS } from '../shared/format';
-import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Skeleton, Toolbar } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar } from '../shared/ui';
 import type { Customer } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import CustomerCard from '../components/CustomerCard';
@@ -39,10 +38,7 @@ export default function CustomersPage() {
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
         {canEdit && <Button tone="primary" size="sm" icon="plus" onClick={() => setCreating(true)}>Клиент</Button>}
       </Toolbar>
-      <div className="search">
-        <Icon name="search" size={16} />
-        <input type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)} />
-      </div>
+      <SearchBox type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
       {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
       <div className={desktop ? 'mt' : 'list list-cols mt'}>
         {data.loading && !data.data ? (

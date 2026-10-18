@@ -4,9 +4,8 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useDebounced, useMediaQuery } from '../shared/hooks';
 import { addDays, formatDateTime, formatDuration, formatTime, formatUZS, methodLabel, todayISO } from '../shared/format';
-import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Segmented, Sheet, Skeleton, Toolbar } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Toolbar, formRow } from '../shared/ui';
 import type { SessionRow, Station } from '../shared/types';
 import { period } from '../shared/validate';
 import DataTable from '../components/DataTable';
@@ -115,12 +114,9 @@ export default function HistoryPage() {
         </Button>
       </Toolbar>
       <div className="stack">
-        <div className="search">
-          <Icon name="search" size={16} />
-          <input type="search" value={q} placeholder="Стол, клиент, кассир, #номер" onChange={(e) => setQ(e.target.value)} />
-        </div>
+        <SearchBox type="search" value={q} placeholder="Стол, клиент, кассир, #номер" onChange={(e) => setQ(e.target.value)}/>
         {full && (
-          <div className="form-row">
+          <div className={formRow}>
             <Field label="С">
               <DatePicker value={from} max={to} ariaLabel="Период с" onChange={(v) => { setFrom(v); if (v > to) setTo(v); }} />
             </Field>

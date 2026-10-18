@@ -426,11 +426,7 @@ button.kpi:active { border-color: var(--accent); }
 .seg-count { font-size: 12px; opacity: 0.8; background: rgba(255, 255, 255, 0.12); border-radius: 999px; padding: 0 6px; }
 
 /* ==================== Формы ==================== */
-.field { display: flex; flex-direction: column; gap: 6px; }
-.field-label { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-.field-hint { font-size: 12px; color: var(--faint); }
-.field-msg { font-size: 13px; color: var(--out); }
-.field-error input, .field-error select, .field-error textarea, .field-error .money-input { border-color: var(--out) !important; }
+/* Базовый вид полей ввода; поле с подписью, сумма, степперы и переключатель — компоненты в shared/ui.tsx */
 input[type='text'], input[type='password'], input[type='number'], input[type='date'], input[type='time'], input[type='tel'], input[type='search'], select, textarea {
   width: 100%;
   min-height: var(--tap);
@@ -443,30 +439,6 @@ input[type='text'], input[type='password'], input[type='number'], input[type='da
 textarea { min-height: 80px; resize: vertical; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
-.money-input { position: relative; display: flex; align-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.money-input:focus-within { border-color: var(--accent); }
-.money-input input { border: none; background: transparent; font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 600; }
-.money-suffix { padding-right: 12px; color: var(--muted); font-size: 14px; }
-.form { display: flex; flex-direction: column; gap: 14px; }
-.form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.search { position: relative; }
-.search .icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
-.search input { padding-left: 40px; }
-/* Поиск + сортировка: на телефоне друг под другом, шире — в строку */
-.filter-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-@media (min-width: 560px) { .filter-row { grid-template-columns: minmax(0, 1fr) minmax(180px, 240px); } }
-
-.switch-row { display: flex; align-items: center; gap: 12px; min-height: var(--tap); cursor: pointer; padding: 6px 0; }
-.switch-row.is-disabled { opacity: 0.55; cursor: not-allowed; }
-.switch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.switch-label { font-weight: 600; }
-.switch-desc { font-size: 13px; color: var(--muted); }
-.switch-row input { position: absolute; opacity: 0; pointer-events: none; }
-.switch-track { width: 46px; height: 28px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--border); position: relative; flex-shrink: 0; transition: background 0.15s; }
-.switch-thumb { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform 0.15s, background 0.15s; }
-.switch-row input:checked + .switch-track { background: var(--accent); border-color: var(--accent); }
-.switch-row input:checked + .switch-track .switch-thumb { transform: translateX(18px); background: #fff; }
-.switch-row input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ==================== Sheet ==================== */
 .sheet-backdrop {
@@ -596,27 +568,6 @@ button.line:active { background: var(--surface-2); }
 .detail-title { overflow-wrap: anywhere; }
 .detail-sub { color: var(--muted); font-size: 12px; }
 
-/* ==================== Столы ==================== */
-.tile-late { font-size: 12px; color: var(--debt); margin-top: 2px; }
-.late-on { border-color: color-mix(in srgb, var(--debt) 45%, transparent); }
-
-/* Экран активной сессии */
-.big-timer { text-align: center; padding: 18px 12px; background: var(--surface-2); border-radius: var(--radius); }
-.big-timer-value { font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 1px; line-height: 1; }
-.big-timer-value.up { color: var(--out); }
-.big-timer-value.warn { color: var(--debt); }
-.big-timer-amount { margin-top: 8px; font-size: 24px; font-weight: 700; color: var(--debt); font-variant-numeric: tabular-nums; }
-.big-timer-cap { margin-top: 4px; font-size: 13px; color: var(--muted); }
-.big-timer-badges { display: flex; justify-content: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.tile { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; text-align: left; min-width: 0; min-height: 56px; }
-.tile-label { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
-.tile-value { font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
-button.tile { border: 1px dashed var(--border-strong); }
-.total-due { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--accent-soft); }
-.total-due-label { font-weight: 700; }
-.total-due-value { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
 /* ==================== Бар ==================== */
 .product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (min-width: 560px) { .product-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -729,7 +680,6 @@ button.item { text-align: left; width: 100%; }
 @media (max-width: 380px) {
   .app-main { padding-left: 12px; padding-right: 12px; }
   .kpi-value { font-size: 19px; }
-  .big-timer-value { font-size: 40px; }
   .hdr-clock { display: none; }
 }
 
@@ -764,26 +714,6 @@ button.item { text-align: left; width: 100%; }
 .booking-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--card); }
 .booking-chip.is-soon { color: var(--debt); }
 .booking-chip.is-now { color: var(--out); }
-
-/* ==================== Степперы «−  значение  +» ==================== */
-.stepper { display: flex; align-items: stretch; gap: 8px; width: 100%; }
-.stepper-btn { width: var(--tap); min-height: var(--tap); flex-shrink: 0; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text); display: grid; place-items: center; }
-.stepper-btn:active:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
-.stepper-btn:disabled { opacity: 0.35; }
-.stepper-value { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; container-type: inline-size; }
-.stepper-value input { width: 100%; min-width: 0; text-align: center; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
-.stepper-value input:has(+ .stepper-suffix) { padding-left: 44px; padding-right: 44px; }
-/* Узкое поле (две колонки на телефоне): подпись «мин»/«%» есть в названии поля — прячем, число по центру */
-@container (max-width: 120px) {
-  .stepper-value input:has(+ .stepper-suffix) { padding-left: 6px; padding-right: 6px; }
-  .stepper-suffix { display: none; }
-}
-.form-row .stepper { gap: 6px; }
-.form-row .stepper-btn { width: 40px; }
-.stepper-suffix { position: absolute; right: 12px; color: var(--muted); font-size: 14px; pointer-events: none; }
-.stepper-duration { justify-content: center; min-height: var(--tap); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
-.stepper.is-disabled { opacity: 0.55; }
-.field-error .stepper-duration { border-color: var(--out); }
 
 /* ==================== Карточка клиента ==================== */
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -904,14 +834,13 @@ input, select, textarea, button { font-family: inherit; }
 .sidebar-logo, .logo-mark { font-family: var(--font-display); }
 
 /* Табло: деньги, таймеры, крупные числа */
-.kpi-value, .big-timer-value, .big-timer-amount, .total-due-value, .metric-value, .hdr-clock, .money-input input, .qty b, .product-price {
+.kpi-value, .metric-value, .hdr-clock, .qty b, .product-price {
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
 .kpi-value { font-weight: 700; }
 @media (max-width: 480px) { .kpi-value { font-size: 18px; } }
-.big-timer-value { font-size: clamp(32px, 10vw, 50px); letter-spacing: -0.03em; white-space: nowrap; }
 
 /* Поверхности: тонкий блик сверху, мягкая реакция на мышь */
 .card, .item, .kpi, .product {
@@ -943,9 +872,8 @@ input, select, textarea, button { font-family: inherit; }
 .badge { font-weight: 700; letter-spacing: 0.01em; }
 
 /* Поля ввода: заметный фокус */
-input:focus, select:focus, textarea:focus, .money-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-input, select, textarea, .money-input { transition: border-color 0.15s, box-shadow 0.15s; }
-.field-label { font-size: 11.5px; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input, select, textarea { transition: border-color 0.15s, box-shadow 0.15s; }
 
 /* Окна: крупнее скругление, заголовок — шрифтом разделов */
 .sheet { border-radius: 22px 22px 0 0; }
@@ -986,7 +914,6 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
    длинные пояснения в плитках — в одну строку с многоточием. */
 .radio-text { display: flex; flex-direction: column; line-height: 1.25; }
 .radio-text small { font-size: 12px; color: var(--muted); font-weight: 500; }
-.total-due-label { white-space: nowrap; }
 @media (max-width: 720px) {
   .chips-scroll {
     flex-wrap: nowrap;
@@ -1013,10 +940,6 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
   .kpi-sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; line-height: 1.3; }
   .kpi { padding: 12px; min-height: 0; }
   .kpi .badge { font-size: 11px; padding: 2px 7px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
-  .total-due { padding: 12px; }
-  .total-due-value { font-size: clamp(17px, 5.2vw, 22px); }
-  .big-timer-amount { font-size: 20px; }
-  .tile-value { font-size: 14px; }
   .sheet-title { font-size: 16px; }
   .toast { padding: 10px 12px; font-size: 14px; }
 }
@@ -1130,13 +1053,6 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
 [data-theme='light'] .product:hover:not(:disabled) { box-shadow: 0 10px 22px -16px rgba(22, 34, 56, 0.45); }
 
 /* ==================== shadcn (Radix): состояния и меню ==================== */
-/* Переключатель: Radix Switch — кнопка с data-state */
-.switch-track { padding: 0; cursor: pointer; }
-.switch-track[data-state='checked'] { background: var(--accent); border-color: var(--accent); }
-.switch-track[data-state='checked'] .switch-thumb { transform: translateX(18px); background: #fff; }
-.switch-thumb { display: block; }
-.switch-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.switch-track:disabled { cursor: not-allowed; }
 /* Сегменты: Radix ToggleGroup */
 .seg[data-state='on'] { background: var(--accent); color: #fff; }
 .seg:focus-visible, .chip:focus-visible, .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1169,7 +1085,7 @@ input, select, textarea, .money-input { transition: border-color 0.15s, box-shad
 .dp-trigger.is-empty { color: var(--faint); }
 .dp-trigger svg { color: var(--muted); flex: none; }
 .dp-trigger[data-state='open'], .dp-trigger:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
-.dp-trigger[aria-invalid='true'], .field-error .dp-trigger { border-color: var(--out); }
+.dp-trigger[aria-invalid='true'] { border-color: var(--out); }
 
 .cal { position: relative; user-select: none; -webkit-user-select: none; }
 .cal-months { position: relative; }

@@ -5,7 +5,7 @@ import { usePolling } from '../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, fieldMsg, formRow, useAction, useConfirm, useFormError } from '../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
 
@@ -110,7 +110,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
         <input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
       </Field>
       {!u && (
-        <div className="form-row">
+        <div className={formRow}>
           <Field label="Логин *" error={form.of('username')}>
             <input type="text" value={username} autoCapitalize="none" autoCorrect="off" placeholder="alisher" onChange={(e) => setUsername(e.target.value)} />
           </Field>
@@ -147,7 +147,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
             <b>Права</b>
             {customized ? <Badge tone="warning">изменено относительно роли</Badge> : <Badge>как у роли</Badge>}
           </div>
-          {form.of('permissions') && <div className="field-msg">{form.of('permissions')}</div>}
+          {form.of('permissions') && <div className={fieldMsg}>{form.of('permissions')}</div>}
           {GROUPS.map((g) => ({ ...g, items: g.items.filter((it) => !it.modules || it.modules.some(hasModule)) }))
             .filter((g) => g.items.length > 0)
             .map((g) => (

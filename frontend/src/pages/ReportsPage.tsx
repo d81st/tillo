@@ -16,7 +16,7 @@ import {
 import { Icon, type IconName } from '../shared/icons';
 import { Sparkline } from '../components/pult/parts';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, Money, SkeletonGrid, Toolbar } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, Money, SkeletonGrid, Toolbar, fieldMsg } from '../shared/ui';
 import type { DetailRow, ExpenseCategory, Report } from '../shared/types';
 import RevenueChart, { HourHeat } from '../components/RevenueChart';
 import { period } from '../shared/validate';
@@ -96,7 +96,7 @@ function XLine({
       </button>
       {open && (
         <div className="detail-list">
-          {err && <div className="field-msg">{err}</div>}
+          {err && <div className={fieldMsg}>{err}</div>}
           {!rows && !err && <div className="muted" style={{ padding: 8 }}>Загрузка…</div>}
           {rows?.length === 0 && <div className="muted" style={{ padding: 8 }}>Операций нет</div>}
           {rows?.map((r) => (

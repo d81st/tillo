@@ -1,4 +1,4 @@
-import { createContext, forwardRef, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { createContext, forwardRef, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { toast as sonner } from 'sonner';
 import { Button as UiButton, type ButtonProps as UiButtonProps } from '@/components/ui/button';
 import { Badge as UiBadge } from '@/components/ui/badge';
@@ -12,6 +12,7 @@ import { ApiError, errorMessage } from './api';
 import { useMediaQuery } from './hooks';
 import { formatAgo, formatDuration, formatNumber, parseMoney } from './format';
 import { Icon, type IconName } from './icons';
+import { cn } from '@/lib/utils';
 
 /* ============================== Toast ============================== */
 
@@ -104,7 +105,7 @@ export function useFormError(rules: readonly FieldRule[] = []) {
     setErr(null);
     if (hasErrors) {
       // Показать первое неверное поле (в шторке оно может быть ниже экрана)
-      setTimeout(() => document.querySelector('.field-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0);
+      setTimeout(() => document.querySelector('[data-field-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0);
     }
     return !hasErrors;
   };
@@ -440,6 +441,29 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 
 /* ============================== Формы ============================== */
 
+/** Колонка полей формы */
+export const formStack = 'flex flex-col gap-3.5';
+/** Два поля в строку. Класс form-row — только метка: внутри неё кнопки «−/+» степпера уже (in-[.form-row]:) */
+export const formRow = 'form-row grid grid-cols-2 gap-2.5';
+/** Поиск + сортировка: на телефоне друг под другом, шире — в строку */
+export const filterRow = 'grid grid-cols-[minmax(0,1fr)] gap-2.5 min-[560px]:grid-cols-[minmax(0,1fr)_minmax(180px,240px)]';
+/** Текст ошибки под полем или над кнопками */
+export const fieldMsg = 'text-[13px] text-money-out';
+
+/** Поле поиска с лупой слева; className — для обёртки, остальное уходит в <input> */
+export function SearchBox({ className, type = 'search', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div className={cn('relative', className)}>
+      <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 [transform:translateY(-50%)] text-faint" />
+      <input type={type} className="pl-10" {...props} />
+    </div>
+  );
+}
+
+/** Ошибка поля: красная рамка у полей внутри (включая сумму, длительность и дату) */
+const fieldError =
+  '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=money-input]]:border-money-out! [&_[data-slot=stepper-duration]]:border-money-out [&_.dp-trigger]:border-money-out';
+
 export function Field({
   label,
   error,
@@ -459,16 +483,32 @@ export function Field({
     (children.type === 'input' || children.type === 'select' || children.type === 'textarea' || children.type === MoneyInput);
   const Tag = labelable ? 'label' : 'div';
   return (
-    <Tag className={`field ${error ? 'field-error' : ''} ${className ?? ''}`} role={labelable ? undefined : 'group'}>
-      {label && <span className="field-label">{label}</span>}
+    <Tag className={cn('flex flex-col gap-1.5', error && fieldError, className)} data-field-error={error ? '' : undefined} role={labelable ? undefined : 'group'}>
+      {label && <span className="text-[11.5px] font-bold tracking-[0.04em] text-muted-foreground uppercase">{label}</span>}
       {children}
-      {error ? <span className="field-msg">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null}
+      {error ? <span className={fieldMsg}>{error}</span> : hint ? <span className="text-[12px] text-faint">{hint}</span> : null}
     </Tag>
   );
 }
 
 /** Ввод суммы с разделителями разрядов: «150 000» */
+/** Итог крупно на голубой плашке: «Итого к оплате · 150 000 сум» */
+export function TotalDue({ label, value }: { label: ReactNode; value: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-2.5 rounded-md bg-[var(--accent-soft)] px-3.5 py-3 max-[601px]:p-3">
+      <span className="font-bold whitespace-nowrap">{label}</span>
+      <span className="font-mono text-[22px] font-extrabold tracking-[-0.01em] whitespace-nowrap tabular-nums max-[601px]:text-[clamp(17px,5.2vw,22px)]">{value}</span>
+    </div>
+  );
+}
+
 /* ============================== Степперы ============================== */
+
+/** «−  значение  +»: в строке из двух полей (form-row) кнопки уже */
+const stepperRoot = (disabled?: boolean) => cn('flex w-full items-stretch gap-2 in-[.form-row]:gap-1.5', disabled && 'opacity-55');
+const stepperBtn =
+  'grid min-h-[var(--tap)] w-[var(--tap)] shrink-0 place-items-center rounded-md bg-surface-3 text-foreground enabled:active:bg-[var(--accent-soft)] enabled:active:text-primary disabled:opacity-35 in-[.form-row]:w-10';
+const stepperValue = '@container relative flex min-w-0 flex-1 items-center';
 
 /** Шаг к ближайшему кратному: 37 → «+5» → 40, «−5» → 35 */
 function stepTo(n: number, step: number, dir: 1 | -1): number {
@@ -507,22 +547,24 @@ export function NumberStepper({
   // Пустое поле считаем нулём (или ближайшей границей): «+» на пустом остатке даёт 1, а не 0
   const base = ok ? n : clamp(0);
   return (
-    <div className={`stepper ${disabled ? 'is-disabled' : ''}`}>
-      <button type="button" className="stepper-btn" aria-label="Меньше" disabled={disabled || (ok && n <= min)} onClick={() => set(stepTo(base, step, -1))}>
+    <div className={stepperRoot(disabled)}>
+      <button type="button" className={stepperBtn} aria-label="Меньше" disabled={disabled || (ok && n <= min)} onClick={() => set(stepTo(base, step, -1))}>
         <Icon name="minus" size={20} />
       </button>
-      <div className="stepper-value">
+      <div className={stepperValue}>
         <input
           type="text"
+          className={cn('w-full min-w-0 text-center text-[17px] font-bold tabular-nums', suffix && 'px-11 @max-[121px]:px-1.5')}
           inputMode="numeric"
           value={value}
           disabled={disabled}
           aria-label={label}
           onChange={(e) => onChange(e.target.value.replace(min < 0 ? /[^\d-]/g : /\D/g, '').slice(0, 9))}
         />
-        {suffix && <span className="stepper-suffix">{suffix}</span>}
+        {/* В узком поле (две колонки на телефоне) подпись есть в названии поля — прячем, число по центру */}
+        {suffix && <span className="pointer-events-none absolute right-3 text-[14px] text-muted-foreground @max-[121px]:hidden">{suffix}</span>}
       </div>
-      <button type="button" className="stepper-btn" aria-label="Больше" disabled={disabled || (ok && n >= max)} onClick={() => set(stepTo(base, step, 1))}>
+      <button type="button" className={stepperBtn} aria-label="Больше" disabled={disabled || (ok && n >= max)} onClick={() => set(stepTo(base, step, 1))}>
         <Icon name="plus" size={20} />
       </button>
     </div>
@@ -551,14 +593,18 @@ export function DurationStepper({
   const v = value ?? 0;
   const set = (x: number) => onChange(Math.min(max, Math.max(min, x)));
   return (
-    <div className={`stepper ${disabled ? 'is-disabled' : ''}`}>
-      <button type="button" className="stepper-btn" aria-label={`Меньше на ${step} мин`} disabled={disabled || v <= min} onClick={() => set(value === null ? min : stepTo(v, step, -1))}>
+    <div className={stepperRoot(disabled)}>
+      <button type="button" className={stepperBtn} aria-label={`Меньше на ${step} мин`} disabled={disabled || v <= min} onClick={() => set(value === null ? min : stepTo(v, step, -1))}>
         <Icon name="minus" size={20} />
       </button>
-      <div className="stepper-value stepper-duration" aria-live="polite">
+      <div
+        data-slot="stepper-duration"
+        className={cn(stepperValue, 'min-h-[var(--tap)] justify-center rounded-md border border-border bg-surface-2 text-[17px] font-bold tabular-nums')}
+        aria-live="polite"
+      >
         {value === null ? '—' : formatDuration(value)}
       </div>
-      <button type="button" className="stepper-btn" aria-label={`Больше на ${step} мин`} disabled={disabled || v >= max} onClick={() => set(value === null ? min : stepTo(v, step, 1))}>
+      <button type="button" className={stepperBtn} aria-label={`Больше на ${step} мин`} disabled={disabled || v >= max} onClick={() => set(value === null ? min : stepTo(v, step, 1))}>
         <Icon name="plus" size={20} />
       </button>
     </div>
@@ -581,10 +627,14 @@ export function MoneyInput({
   disabled?: boolean;
 }) {
   return (
-    <div className="money-input">
+    <div
+      data-slot="money-input"
+      className="relative flex items-center rounded-md border border-border bg-surface-2 [transition:border-color_0.15s,box-shadow_0.15s] focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--accent-soft)]"
+    >
       <input
         id={id}
         type="text"
+        className="border-0 bg-transparent font-mono text-[17px] font-semibold tracking-[-0.01em] tabular-nums"
         inputMode="numeric"
         autoComplete="off"
         value={value === null ? '' : formatNumber(value)}
@@ -596,7 +646,7 @@ export function MoneyInput({
           onChange(v === null ? null : Math.min(v, 999_999_999));
         }}
       />
-      <span className="money-suffix">сум</span>
+      <span className="pr-3 text-[14px] text-muted-foreground">сум</span>
     </div>
   );
 }
@@ -615,10 +665,10 @@ export function Switch({
   disabled?: boolean;
 }) {
   return (
-    <label className={`switch-row ${disabled ? 'is-disabled' : ''}`}>
-      <span className="switch-text">
-        <span className="switch-label">{label}</span>
-        {description && <span className="switch-desc">{description}</span>}
+    <label data-slot="switch-row" className={cn('flex min-h-[var(--tap)] cursor-pointer items-center gap-3 py-1.5', disabled && 'cursor-not-allowed opacity-55')}>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="font-semibold">{label}</span>
+        {description && <span className="text-[13px] text-muted-foreground">{description}</span>}
       </span>
       <UiSwitch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </label>

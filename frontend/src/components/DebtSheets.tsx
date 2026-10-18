@@ -5,7 +5,7 @@ import { usePolling } from '../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, useAction, useConfirm, useFormError } from '../shared/ui';
 import type { BusinessSettings, CreditHistory, DebtHistory, Debtor, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -86,7 +86,7 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
           <DatePicker value={due} min={todayISO()} onChange={setDue} placeholder="Своя дата" ariaLabel="Вернуть до" invalid={!!form.of('dueDate')} />
         </div>
       </Field>
-      {form.of('debt') && <div className="field-msg">{form.of('debt')}</div>}
+      {form.of('debt') && <div className={fieldMsg}>{form.of('debt')}</div>}
       {(form.of('overrideReason') || override) && (
         <Field label="Причина, чтобы всё равно записать *" error={form.of('overrideReason')}>
           <input type="text" value={override} maxLength={200} placeholder="Вернёт в пятницу, ручается брат…" onChange={(e) => setOverride(e.target.value)} />
