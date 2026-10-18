@@ -12,7 +12,7 @@ export const PopoverContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>
 >(({ className, align = 'start', sideOffset = 6, ...props }, ref) => (
   <PopoverPrimitive.Portal>
-    <PopoverPrimitive.Content ref={ref} align={align} sideOffset={sideOffset} collisionPadding={12} className={cn('pop-content', className)} {...props} />
+    <PopoverPrimitive.Content ref={ref} align={align} sideOffset={sideOffset} collisionPadding={12} className={cn('z-110 origin-[var(--radix-popover-content-transform-origin)] animate-pop-in rounded-[16px] border border-border-strong bg-card p-2.5 shadow-[var(--shadow)] focus:outline-none', className)} {...props} />
   </PopoverPrimitive.Portal>
 ));
 PopoverContent.displayName = PopoverPrimitive.Content.displayName;

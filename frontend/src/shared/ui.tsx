@@ -4,7 +4,7 @@ import { Button as UiButton, type ButtonProps as UiButtonProps } from '@/compone
 import { Badge as UiBadge } from '@/components/ui/badge';
 import { Switch as UiSwitch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle, sheetBody, sheetFoot, sheetGrip, sheetHead } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Toaster } from '@/components/ui/sonner';
@@ -251,7 +251,7 @@ export function Sheet({ title, onClose, children, footer, wide, locked, actions 
     >
       <DialogContent
         ref={panelRef}
-        className={wide ? 'sheet-wide' : undefined}
+        className={wide ? 'min-[720px]:max-w-[640px]' : undefined}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           panelRef.current?.focus({ preventScroll: true });
@@ -263,16 +263,16 @@ export function Sheet({ title, onClose, children, footer, wide, locked, actions 
         onPointerDownOutside={(e) => fromToast(e) && e.preventDefault()}
         onFocusOutside={(e) => fromToast(e) && e.preventDefault()}
       >
-        <div className="sheet-head" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-          <div className="sheet-grip" aria-hidden />
+        <div className={sheetHead} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+          <div className={sheetGrip} aria-hidden />
           <DialogTitle>{title}</DialogTitle>
           {actions}
           <IconButton icon="close" label="Закрыть" onClick={onClose} disabled={locked} />
         </div>
-        <div className="sheet-body" ref={bodyRef}>
+        <div className={sheetBody} ref={bodyRef}>
           {children}
         </div>
-        {footer && <div className="sheet-foot">{footer}</div>}
+        {footer && <div className={sheetFoot}>{footer}</div>}
       </DialogContent>
     </Dialog>
   );
@@ -364,14 +364,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               if (state.returnTo?.isConnected) state.returnTo.focus({ preventScroll: true });
             }}
           >
-            <div className="sheet-head">
-              <div className="sheet-grip" aria-hidden />
+            <div className={sheetHead}>
+              <div className={sheetGrip} aria-hidden />
               <AlertDialogTitle>{state.title}</AlertDialogTitle>
             </div>
-            <div className="sheet-body">
+            <div className={sheetBody}>
               {state.message && (
                 <AlertDialogDescription asChild>
-                  <div className="confirm-text">{state.message}</div>
+                  <div className="text-muted-foreground">{state.message}</div>
                 </AlertDialogDescription>
               )}
               {state.reason && (
@@ -380,7 +380,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 </Field>
               )}
             </div>
-            <div className="sheet-foot">
+            <div className={sheetFoot}>
               <div className={sheetActions}>
                 <AlertDialogCancel asChild>
                   <Button tone="secondary">Отмена</Button>
@@ -405,11 +405,15 @@ export function useConfirm(): ConfirmFn {
 
 /* ============================== Состояния ============================== */
 
+/** Серая полоса-заглушка с бегущим бликом, пока данные грузятся */
+export const skeleton =
+  'h-3.5 animate-shimmer rounded-[6px] bg-[linear-gradient(90deg,var(--surface-2)_0%,var(--surface-3)_50%,var(--surface-2)_100%)] bg-[length:200%_100%]';
+
 export function Skeleton({ lines = 3, card }: { lines?: number; card?: boolean }) {
   return (
-    <div className={card ? 'card skeleton-card' : 'skeleton-wrap'} aria-busy="true" aria-label="Загрузка">
+    <div data-slot="skeleton" className={card ? 'card flex min-h-24 flex-col gap-2.5' : 'flex flex-col gap-2.5 py-1'} aria-busy="true" aria-label="Загрузка">
       {Array.from({ length: lines }, (_, i) => (
-        <div key={i} className="skeleton" style={{ width: `${90 - ((i * 17) % 40)}%` }} />
+        <div key={i} className={skeleton} style={{ width: `${90 - ((i * 17) % 40)}%` }} />
       ))}
     </div>
   );
@@ -427,22 +431,22 @@ export function SkeletonGrid({ count = 4, className = 'grid-2' }: { count?: numb
 
 export function EmptyState({ icon = 'inbox', title, text, action }: { icon?: IconName; title: string; text?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="empty">
-      <div className="empty-icon">
+    <div data-slot="empty" className="flex flex-col items-center gap-2 px-4 py-9 text-center">
+      <div className="grid size-16 place-items-center rounded-full border border-dashed border-border-strong bg-[radial-gradient(circle_at_50%_35%,var(--surface-3),var(--surface-2))] text-primary">
         <Icon name={icon} size={32} />
       </div>
-      <div className="empty-title">{title}</div>
-      {text && <div className="empty-text">{text}</div>}
-      {action && <div className="empty-action">{action}</div>}
+      <div className="font-extrabold">{title}</div>
+      {text && <div className="max-w-80 text-[14px] text-muted-foreground">{text}</div>}
+      {action && <div className="mt-1.5">{action}</div>}
     </div>
   );
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="error-state">
+    <div className="mb-3 flex flex-wrap items-center gap-2.5 rounded-lg bg-[var(--out-soft)] px-3.5 py-3 text-money-out">
       <Icon name="alert" size={24} />
-      <div className="error-state-text">{message}</div>
+      <div className="min-w-40 flex-1 text-foreground">{message}</div>
       {onRetry && (
         <Button tone="secondary" size="sm" icon="refresh" onClick={onRetry}>
           Повторить
@@ -475,7 +479,7 @@ export function SearchBox({ className, type = 'search', ...props }: InputHTMLAtt
 
 /** Ошибка поля: красная рамка у полей внутри (включая сумму, длительность и дату) */
 const fieldError =
-  '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=money-input]]:border-money-out! [&_[data-slot=stepper-duration]]:border-money-out [&_.dp-trigger]:border-money-out';
+  '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=money-input]]:border-money-out! [&_[data-slot=stepper-duration]]:border-money-out [&_[data-slot=date-picker]]:border-money-out';
 
 export function Field({
   label,
@@ -733,7 +737,7 @@ const CHIP_TONE = { warning: 'border-[rgba(242,179,61,0.4)] text-money-debt', da
 const chipsScroll = [
   'max-[721px]:-mx-3 max-[721px]:scroll-px-3 max-[721px]:flex-nowrap max-[721px]:overflow-x-auto max-[721px]:px-3 max-[721px]:[scrollbar-width:none] max-[721px]:[&>*]:shrink-0',
   'max-[721px]:[-webkit-mask-image:linear-gradient(90deg,transparent_0,#000_14px,#000_calc(100%_-_28px),transparent)] max-[721px]:[mask-image:linear-gradient(90deg,transparent_0,#000_14px,#000_calc(100%_-_28px),transparent)]',
-  'max-[721px]:in-[.sheet]:-mx-[18px] max-[721px]:in-[.sheet]:px-[18px]',
+  'max-[721px]:in-data-[slot=sheet]:-mx-[18px] max-[721px]:in-data-[slot=sheet]:px-[18px]',
 ];
 
 export function Chips<T extends string | number>({
@@ -926,7 +930,7 @@ export const cardList =
   'flex flex-col gap-2 [&>[data-slot=item]]:animate-[page-in_0.4s_var(--ease)_both] [&>[data-slot=item]:nth-child(2)]:[animation-delay:30ms] [&>[data-slot=item]:nth-child(3)]:[animation-delay:60ms] [&>[data-slot=item]:nth-child(4)]:[animation-delay:90ms] [&>[data-slot=item]:nth-child(n+5)]:[animation-delay:120ms] motion-reduce:[&>[data-slot=item]]:animate-none';
 /** На компьютере — колонками не уже 330px и не больше трёх в ряд; должники в ряду одной высоты */
 export const cardListCols =
-  'lg:grid lg:grid-cols-[repeat(auto-fill,minmax(max(330px,calc((100%_-_20px)/3)),1fr))] lg:items-start lg:has-[>[data-variant=debtor]]:items-stretch lg:[&>.empty]:col-span-full lg:[&>.skeleton-wrap]:col-span-full lg:[&>[data-variant=debtor]]:h-full';
+  'lg:grid lg:grid-cols-[repeat(auto-fill,minmax(max(330px,calc((100%_-_20px)/3)),1fr))] lg:items-start lg:has-[>[data-variant=debtor]]:items-stretch lg:[&>[data-slot=empty]]:col-span-full lg:[&>[data-slot=skeleton]]:col-span-full lg:[&>[data-variant=debtor]]:h-full';
 
 const ITEM = {
   base: 'group/item flex min-w-0 items-start gap-3 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] p-3 [transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:transition-none',

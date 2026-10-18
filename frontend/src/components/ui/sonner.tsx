@@ -13,12 +13,14 @@ export function Toaster(props: ToasterProps) {
       visibleToasts={3}
       gap={8}
       icons={{
-        success: <Icon name="check" size={16} className="gc-toast-ic is-success" />,
-        error: <Icon name="alert" size={16} className="gc-toast-ic is-error" />,
-        info: <Icon name="inbox" size={16} className="gc-toast-ic" />,
+        success: <Icon name="check" size={16} />,
+        error: <Icon name="alert" size={16} className="text-money-out" />,
+        info: <Icon name="inbox" size={16} />,
       }}
       toastOptions={{
         style: { fontFamily: 'var(--font-body)', fontWeight: 500, fontSize: 15, boxShadow: 'var(--shadow)' },
+        // Галочка успеха — зелёная (цвет на обёртке значка, как задумано у Sonner)
+        classNames: { success: '[&_[data-icon]]:text-money-in' },
       }}
       style={
         {
