@@ -5,9 +5,10 @@ import { usePolling } from '../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, fieldMsg, formRow, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, avatar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
+import { cn } from '@/lib/utils';
 
 interface Resp {
   users: StaffUser[];
@@ -210,7 +211,7 @@ export default function StaffPage() {
         </Button>
       </Toolbar>
       {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
-      <div className="list list-cols">
+      <div className={cn(cardList, cardListCols)}>
         {data.loading && !d ? (
           <Skeleton lines={5} />
         ) : !d || d.users.length === 0 ? (
@@ -219,11 +220,11 @@ export default function StaffPage() {
           d.users.map((u) => {
             const editable = u.role !== 'owner' || me?.role === 'owner';
             return (
-              <div key={u.id} className="item" style={{ opacity: u.isActive ? 1 : 0.6 }}>
-                <div className="avatar">{initials(u.fullName || u.username)}</div>
-                <button type="button" className="item-main" style={{ textAlign: 'left' }} onClick={() => editable && setEdit(u)}>
-                  <div className="item-title">{u.fullName || u.username}</div>
-                  <div className="item-sub">
+              <div key={u.id} {...cardItem()} style={{ opacity: u.isActive ? 1 : 0.6 }}>
+                <div className={avatar}>{initials(u.fullName || u.username)}</div>
+                <button type="button" className={itemMain} style={{ textAlign: 'left' }} onClick={() => editable && setEdit(u)}>
+                  <div className={itemTitle}>{u.fullName || u.username}</div>
+                  <div className={itemSub}>
                     {u.username}
                     {' '}· ID {u.id}
                   </div>
@@ -235,7 +236,7 @@ export default function StaffPage() {
                     {u.permissions.includes('discount.apply') && u.role !== 'owner' && <Badge>скидка до {u.discountLimitPct}%</Badge>}
                     {u.permissions.includes('debts.manage') && u.role !== 'owner' && u.writeoffLimit ? <Badge>списание до {formatUZS(u.writeoffLimit)}</Badge> : null}
                   </div>
-                  <div className="item-sub" style={{ marginTop: 4 }}>
+                  <div className={itemSub} style={{ marginTop: 4 }}>
                     {u.lastSeenAt ? `активность ${formatAgo(Date.now() - new Date(u.lastSeenAt).getTime())}` : 'ещё не входил'}
                   </div>
                 </button>

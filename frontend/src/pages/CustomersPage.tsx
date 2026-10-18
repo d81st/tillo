@@ -5,12 +5,13 @@ import { useAuth } from '../shared/auth';
 import { useDebounced, useMediaQuery, usePolling } from '../shared/hooks';
 import { formatDate, formatPhone, formatUZS } from '../shared/format';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar, avatar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle } from '../shared/ui';
 import type { Customer } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import CustomerCard from '../components/CustomerCard';
 import CustomerEditSheet from '../components/CustomerEditSheet';
 import DataTable from '../components/DataTable';
+import { cn } from '@/lib/utils';
 
 export default function CustomersPage() {
   const { canAny, hasModule } = useAuth();
@@ -40,7 +41,7 @@ export default function CustomersPage() {
       </Toolbar>
       <SearchBox type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
       {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
-      <div className={desktop ? 'mt' : 'list list-cols mt'}>
+      <div className={desktop ? 'mt' : cn(cardList, cardListCols, 'mt')}>
         {data.loading && !data.data ? (
           <Skeleton lines={5} />
         ) : (data.data ?? []).length === 0 ? (
@@ -57,7 +58,7 @@ export default function CustomersPage() {
                 title: 'Клиент',
                 render: (c) => (
                   <span className="dt-person">
-                    <span className="avatar avatar-sm">{c.name.slice(0, 1).toUpperCase()}</span>
+                    <span className={cn(avatar, 'size-8 text-[13px]')}>{c.name.slice(0, 1).toUpperCase()}</span>
                     <b>{c.name}</b>
                   </span>
                 ),
@@ -71,7 +72,7 @@ export default function CustomersPage() {
                 : []),
               ...(withDebts
                 ? [
-                    { key: 'debt', title: 'Долг', align: 'right' as const, render: (c: Customer) => (c.debt > 0 ? <b className="num money-debt">{formatUZS(c.debt)}</b> : <span className="faint">—</span>) },
+                    { key: 'debt', title: 'Долг', align: 'right' as const, render: (c: Customer) => (c.debt > 0 ? <b className="num text-money-debt print:text-black">{formatUZS(c.debt)}</b> : <span className="faint">—</span>) },
                   ]
                 : []),
               {
@@ -88,17 +89,17 @@ export default function CustomersPage() {
           />
         ) : (
           (data.data ?? []).map((c) => (
-            <button key={c.id} type="button" className="item" onClick={() => setCard(c.id)}>
-              <div className="avatar hide-narrow">{c.name.slice(0, 1).toUpperCase()}</div>
-              <div className="item-main">
-                <div className="item-title">{c.name}</div>
-                <div className="item-sub">
+            <button key={c.id} type="button" {...cardItem({ button: true })} onClick={() => setCard(c.id)}>
+              <div className={cn(avatar, hideNarrow)}>{c.name.slice(0, 1).toUpperCase()}</div>
+              <div className={itemMain}>
+                <div className={itemTitle}>{c.name}</div>
+                <div className={itemSub}>
                   {c.phone ? formatPhone(c.phone) : 'без телефона'}
                   {withSessions && c.visits ? ` · визитов: ${c.visits}` : ''}
                   {withSessions && c.lastVisit ? ` · был ${formatDate(c.lastVisit)}` : ''}
                 </div>
               </div>
-              <div className="item-side">
+              <div className={itemSide}>
                 {withDebts && c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
                 {withDebts && c.debt > 0 && <Badge tone="warning">долг {formatUZS(c.debt)}</Badge>}
                 {withSessions && c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}

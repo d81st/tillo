@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { formatDuration, formatNumber, formatTime, formatUZS, plural } from '../../shared/format';
 import type { Booking, Report, SessionRow, Station, Summary } from '../../shared/types';
 import { cn } from '@/lib/utils';
+import { lineLabel, lineRow, lineStack, lineValue } from '../../shared/ui';
 import { CountUp, calm, legend } from './parts';
 
 /* ==================== «Только что» ==================== */
@@ -224,10 +225,10 @@ export function MoneyToday({ r }: { r: Report }) {
         <span><i className={SW.cash} />Наличные <b>{formatNumber(r.cash.totalIn)}</b></span>
         <span><i className={SW.card} />Карта <b>{formatNumber(r.card.totalIn)}</b></span>
       </div>
-      <div className="lines mt">
-        <div className="line"><span className="line-label">Выручка</span><span className="line-value">{formatUZS(r.kpi.revenue)}</span></div>
-        {r.directions.expenses > 0 && <div className="line"><span className="line-label">Расходы</span><span className="line-value money-out">−{formatUZS(r.directions.expenses)}</span></div>}
-        {r.directions.cogs > 0 && <div className="line"><span className="line-label">Себестоимость бара</span><span className="line-value money-out">−{formatUZS(r.directions.cogs)}</span></div>}
+      <div className={cn(lineStack, 'mt')}>
+        <div {...lineRow()}><span className={lineLabel}>Выручка</span><span className={lineValue}>{formatUZS(r.kpi.revenue)}</span></div>
+        {r.directions.expenses > 0 && <div {...lineRow()}><span className={lineLabel}>Расходы</span><span className={cn(lineValue, 'text-money-out print:text-black')}>−{formatUZS(r.directions.expenses)}</span></div>}
+        {r.directions.cogs > 0 && <div {...lineRow()}><span className={lineLabel}>Себестоимость бара</span><span className={cn(lineValue, 'text-money-out print:text-black')}>−{formatUZS(r.directions.cogs)}</span></div>}
       </div>
     </div>
   );

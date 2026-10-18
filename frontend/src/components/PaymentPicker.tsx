@@ -120,11 +120,11 @@ export default function PaymentPicker({
         <div className="muted" style={{ fontSize: 14 }}>
           {debt > 0 && !withDebts ? (
             <>
-              Не хватает <b className="money-out">{formatUZS(debt)}</b> — добавьте наличные или карту
+              Не хватает <b className="text-money-out print:text-black">{formatUZS(debt)}</b> — добавьте наличные или карту
             </>
           ) : debt > 0 ? (
             <>
-              Остаток <b className="money-debt">{formatUZS(debt)}</b> уйдёт в долг
+              Остаток <b className="text-money-debt print:text-black">{formatUZS(debt)}</b> уйдёт в долг
             </>
           ) : (
             'Сумма закрыта полностью'

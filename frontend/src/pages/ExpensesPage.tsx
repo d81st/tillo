@@ -5,12 +5,13 @@ import { useMediaQuery, usePolling } from '../shared/hooks';
 import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm } from '../shared/ui';
 import type { Expense, ExpenseCategory } from '../shared/types';
 import ExpenseSheet from '../components/ExpenseSheet';
 import DataTable from '../components/DataTable';
 import { period } from '../shared/validate';
 import DatePicker from '../components/DatePicker';
+import { cn } from '@/lib/utils';
 
 interface Resp {
   rows: Expense[];
@@ -80,7 +81,7 @@ export default function ExpensesPage() {
         <>
           <div className="grid-2 mt">
             <div className="kpi kpi-out"><span className="kpi-label"><Icon name="wallet" size={16} />Итого за период</span><span className="kpi-value">{formatUZS(d.total)}</span></div>
-            <div className="kpi"><span className="kpi-label">Наличными / картой</span><span className="kpi-value" style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className="kpi-sub money-card">карта {formatUZS(d.card)}</span></div>
+            <div className="kpi"><span className="kpi-label">Наличными / картой</span><span className="kpi-value" style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className="kpi-sub text-money-card print:text-black">карта {formatUZS(d.card)}</span></div>
           </div>
           <div className="mt flex flex-col gap-[14px] [&>.card]:m-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-4">
           {d.byCategory.length > 0 && (
@@ -97,7 +98,7 @@ export default function ExpensesPage() {
               </div>
             </div>
           )}
-          <div className="list lg:only:col-span-full">
+          <div className={cn(cardList, 'lg:only:col-span-full')}>
             {d.rows.length === 0 ? (
               <EmptyState icon="wallet" title="Расходов за период нет" text={can('expenses.manage') ? 'Запишите закупку, зарплату или аренду кнопкой «+ Расход».' : undefined} />
             ) : desktop ? (
@@ -111,7 +112,7 @@ export default function ExpensesPage() {
                   { key: 'c', title: 'Категория', width: '140px', render: (e) => <Badge>{EXPENSE_LABELS[e.category]}</Badge> },
                   { key: 'm', title: 'Оплата', width: '90px', render: (e) => <Badge tone={e.paymentMethod === 'card' ? 'info' : 'neutral'}>{e.paymentMethod === 'cash' ? 'нал' : 'карта'}</Badge> },
                   { key: 'u', title: 'Кто', width: '16%', render: (e) => <span className="muted">{e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</span> },
-                  { key: 'a', title: 'Сумма', align: 'right', width: '140px', render: (e) => <b className="num money-out">−{formatUZS(e.amount)}</b> },
+                  { key: 'a', title: 'Сумма', align: 'right', width: '140px', render: (e) => <b className="num text-money-out print:text-black">−{formatUZS(e.amount)}</b> },
                   ...(can('expenses.manage')
                     ? [{ key: 'x', title: '', width: '52px', align: 'right' as const, render: (e: Expense) => <IconButton icon="trash" label="Удалить расход" onClick={() => del(e)} /> }]
                     : []),
@@ -119,13 +120,13 @@ export default function ExpensesPage() {
               />
             ) : (
               d.rows.map((e) => (
-                <div className="item" key={e.id}>
-                  <div className="item-main">
-                    <div className="item-title">{e.comment || EXPENSE_LABELS[e.category]}</div>
-                    <div className="item-sub">{formatDateTime(e.createdAt)} · {e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</div>
+                <div {...cardItem()} key={e.id}>
+                  <div className={itemMain}>
+                    <div className={itemTitle}>{e.comment || EXPENSE_LABELS[e.category]}</div>
+                    <div className={itemSub}>{formatDateTime(e.createdAt)} · {e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</div>
                   </div>
-                  <div className="item-side">
-                    <b className="num money-out">−{formatUZS(e.amount)}</b>
+                  <div className={itemSide}>
+                    <b className="num text-money-out print:text-black">−{formatUZS(e.amount)}</b>
                     <div className="row" style={{ gap: 4 }}>
                       <Badge>{EXPENSE_LABELS[e.category]}</Badge>
                       <Badge tone={e.paymentMethod === 'card' ? 'info' : 'neutral'}>{e.paymentMethod === 'cash' ? 'нал' : 'карта'}</Badge>

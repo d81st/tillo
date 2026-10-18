@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../shar
 import { formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, filterRow, useAction, useConfirm, useToast } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, avatar, cardItem, cardList, cardListCols, filterRow, hideNarrow, itemMain, itemSide, itemSub, itemTitle, progressBar, useAction, useConfirm, useToast } from '../shared/ui';
 import type { CallRow, Debtor } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import Approvals from '../components/Approvals';
@@ -13,6 +13,7 @@ import CustomerCard from '../components/CustomerCard';
 import { HistorySheet, NewDebtSheet, PaySheet } from '../components/DebtSheets';
 import DataTable from '../components/DataTable';
 import { useSearchParams } from 'react-router-dom';
+import { cn } from '@/lib/utils';
 
 interface DebtorsResp {
   kpi: { activeTotal: number; debtorsCount: number; avgDebt: number };
@@ -37,19 +38,19 @@ function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPa
   const rows = data.data.rows;
   if (rows.length === 0) return <EmptyState icon="check" title="Звонить некому" text="Ни у кого не наступил срок возврата." />;
   return (
-    <div className="list list-cols">
+    <div className={cn(cardList, cardListCols)}>
       {rows.map((r) => {
         const text = reminderText(r, data.data!.clubName);
         return (
-          <div className="item" key={r.customerId} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+          <div {...cardItem()} key={r.customerId} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
             <div className="row">
-              <div className="avatar">{r.name.slice(0, 1).toUpperCase()}</div>
-              <button type="button" className="item-main" style={{ textAlign: 'left' }} onClick={() => onHistory(r.customerId)}>
-                <div className="item-title">{r.name}</div>
-                <div className="item-sub">{r.phone ? formatPhone(r.phone) : 'без телефона'}</div>
+              <div className={avatar}>{r.name.slice(0, 1).toUpperCase()}</div>
+              <button type="button" className={itemMain} style={{ textAlign: 'left' }} onClick={() => onHistory(r.customerId)}>
+                <div className={itemTitle}>{r.name}</div>
+                <div className={itemSub}>{r.phone ? formatPhone(r.phone) : 'без телефона'}</div>
               </button>
-              <div className="item-side">
-                <b className="num money-out">{formatUZS(r.balance)}</b>
+              <div className={itemSide}>
+                <b className="num text-money-out print:text-black">{formatUZS(r.balance)}</b>
                 <span className="faint" style={{ fontSize: 12 }}>срок {formatDate(r.dueDate)}</span>
               </div>
             </div>
@@ -61,7 +62,7 @@ function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPa
                 {r.lastPaymentAt ? ` · платил ${formatDate(r.lastPaymentAt)}` : ''}
               </span>
             </div>
-            <div className="item-actions" style={{ flexWrap: 'wrap' }}>
+            <div className="mt-2.5 flex gap-2 [&_.btn]:flex-1" style={{ flexWrap: 'wrap' }}>
               {r.phone && (
                 <>
                   <a className="btn btn-success btn-sm" style={{ textDecoration: 'none' }} href={`tel:${r.phone}`} onClick={() => mark(r.customerId, 'call')}>
@@ -171,7 +172,7 @@ export default function DebtorsPage() {
       {k && (
         <div className="notice notice-warning mt">
           <Icon name="alert" size={20} />
-          <span>Всего непогашено по системе: <b className="money-debt">{formatUZS(k.activeTotal)}</b> ({k.debtorsCount} клиентов)</span>
+          <span>Всего непогашено по системе: <b className="text-money-debt print:text-black">{formatUZS(k.activeTotal)}</b> ({k.debtorsCount} клиентов)</span>
         </div>
       )}
 
@@ -214,7 +215,7 @@ export default function DebtorsPage() {
         </div>
       )}
       {(tab === 'active' || tab === 'closed') && data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
-      {(tab === 'active' || tab === 'closed') && <div className={asTable ? 'mt' : 'list list-cols mt'}>
+      {(tab === 'active' || tab === 'closed') && <div className={asTable ? 'mt' : cn(cardList, cardListCols, 'mt')}>
         {data.loading && !data.data ? (
           <Skeleton lines={5} />
         ) : (data.data?.rows ?? []).length === 0 ? (
@@ -231,7 +232,7 @@ export default function DebtorsPage() {
                 title: 'Клиент',
                 render: (d) => (
                   <span className="dt-person">
-                    <span className="avatar avatar-sm">{d.name.slice(0, 1).toUpperCase()}</span>
+                    <span className={cn(avatar, 'size-8 text-[13px]')}>{d.name.slice(0, 1).toUpperCase()}</span>
                     <span>
                       <b>{d.name}</b>
                       <br />
@@ -246,7 +247,7 @@ export default function DebtorsPage() {
                 align: 'right',
                 render: (d) => (
                   <span>
-                    <b className={`num ${d.remaining > 0 ? 'money-out' : 'money-in'}`}>{formatUZS(d.remaining)}</b>
+                    <b className={`num ${d.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(d.remaining)}</b>
                     <br />
                     <span className="faint" style={{ fontSize: 12 }}>из {formatUZS(d.amount)}</span>
                   </span>
@@ -260,7 +261,7 @@ export default function DebtorsPage() {
                   const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
                   return (
                     <span className="dt-progress">
-                      <span className="progress"><span style={{ width: `${pct}%` }} /></span>
+                      <span className={cn(progressBar, 'min-w-[60px] flex-1')}><span style={{ width: `${pct}%` }} /></span>
                       <span className="faint num">{pct}%</span>
                     </span>
                   );
@@ -291,17 +292,17 @@ export default function DebtorsPage() {
           (data.data?.rows ?? []).map((d) => {
             const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
             return (
-              <div className="item debtor" key={d.customerId}>
+              <div {...cardItem({ debtor: true })} key={d.customerId}>
                 <div className="row">
-                  <button type="button" className="row item-open" onClick={() => setCard(d.customerId)} aria-label={`Карточка: ${d.name}`}>
-                    <span className="avatar hide-narrow">{d.name.slice(0, 1).toUpperCase()}</span>
-                    <span className="item-main">
-                      <span className="item-title">{d.name}</span>
-                      <span className="item-sub">{d.phone ? formatPhone(d.phone) : 'без телефона'}</span>
+                  <button type="button" className="row min-w-0 flex-1 items-center gap-3 rounded-md text-left" onClick={() => setCard(d.customerId)} aria-label={`Карточка: ${d.name}`}>
+                    <span className={cn(avatar, hideNarrow)}>{d.name.slice(0, 1).toUpperCase()}</span>
+                    <span className={itemMain}>
+                      <span className={itemTitle}>{d.name}</span>
+                      <span className={cn(itemSub, 'block')}>{d.phone ? formatPhone(d.phone) : 'без телефона'}</span>
                     </span>
                   </button>
-                  <div className="item-side">
-                    <b className={`num ${d.remaining > 0 ? 'money-out' : 'money-in'}`}>{formatUZS(d.remaining)}</b>
+                  <div className={itemSide}>
+                    <b className={`num ${d.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(d.remaining)}</b>
                     <span className="faint" style={{ fontSize: 12 }}>из {formatUZS(d.amount)}</span>
                   </div>
                   {manage && d.remaining > 0 && (
@@ -318,15 +319,15 @@ export default function DebtorsPage() {
                     />
                   )}
                 </div>
-                <div className="debtor-paid">
-                  <div className="progress"><span style={{ width: `${pct}%` }} /></div>
-                  <div className="debtor-paid-text">
+                <div className="flex flex-col gap-1">
+                  <div className={progressBar}><span style={{ width: `${pct}%` }} /></div>
+                  <div className="flex flex-wrap justify-between gap-2 text-[12px] text-muted-foreground">
                     <span>Оплачено {formatUZS(d.paid)} ({pct}%)</span>
                     <span className="faint" title="Кто записал последний долг">{d.createdBy ?? '—'} · {formatDate(d.lastAt)}</span>
                   </div>
                 </div>
                 <div className="row wrap" style={{ gap: 4 }}>{statusBadges(d)}</div>
-                <div className="debtor-actions">
+                <div className="mt-auto flex gap-1.5 pt-0.5 [&_.btn]:min-w-0 [&_.btn]:flex-[1_1_0] [&_.btn]:px-2 max-[481px]:[&_.btn:not(.keep-icon)_.icon]:hidden">
                   {manage && d.remaining > 0 && (
                     <Button tone="success" size="sm" icon="cash" onClick={() => setPaying(d)} title="Принять оплату долга">
                       Оплата

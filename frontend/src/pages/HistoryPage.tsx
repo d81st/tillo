@@ -5,11 +5,12 @@ import { useAuth } from '../shared/auth';
 import { useDebounced, useMediaQuery } from '../shared/hooks';
 import { addDays, formatDateTime, formatDuration, formatTime, formatUZS, methodLabel, todayISO } from '../shared/format';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Toolbar, formRow } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle } from '../shared/ui';
 import type { SessionRow, Station } from '../shared/types';
 import { period } from '../shared/validate';
 import DataTable from '../components/DataTable';
 import DatePicker from '../components/DatePicker';
+import { cn } from '@/lib/utils';
 
 const PAGE = 30;
 
@@ -30,10 +31,10 @@ function SessionDetails({ r: detail }: { r: SessionRow }) {
       {detail.plannedMinutes ? (<><dt>Лимит</dt><dd>{formatDuration(detail.plannedMinutes)}</dd></>) : null}
       <dt>Время</dt><dd>{formatUZS(detail.amountFinal)}</dd>
       <dt>Бар</dt><dd>{formatUZS(detail.barAmount)}</dd>
-      {detail.discountAmount > 0 && (<><dt>Скидка</dt><dd className="money-out">−{formatUZS(detail.discountAmount)} · {detail.discountReason}</dd></>)}
+      {detail.discountAmount > 0 && (<><dt>Скидка</dt><dd className="text-money-out print:text-black">−{formatUZS(detail.discountAmount)} · {detail.discountReason}</dd></>)}
       <dt>Итого</dt><dd><b>{formatUZS(detail.totalDue)}</b></dd>
       <dt>Оплата</dt><dd>{methodLabel(detail.paymentMethod)}</dd>
-      {detail.debtAmount > 0 && (<><dt>В долг</dt><dd className="money-debt">{formatUZS(detail.debtAmount)}</dd></>)}
+      {detail.debtAmount > 0 && (<><dt>В долг</dt><dd className="text-money-debt print:text-black">{formatUZS(detail.debtAmount)}</dd></>)}
       <dt>Клиент</dt><dd>{detail.customerName ?? '—'}</dd>
       <dt>Открыл</dt><dd>{detail.openedBy ?? '—'}</dd>
       <dt>Закрыл</dt><dd>{detail.closedBy ?? '—'}</dd>
@@ -133,7 +134,7 @@ export default function HistoryPage() {
       </div>
 
       {error && <div className="mt"><ErrorState message={error} onRetry={() => load(false)} /></div>}
-      <div className="list mt">
+      <div className={cn(cardList, 'mt')}>
         {loading && !rows.length ? (
           <Skeleton lines={5} />
         ) : rows.length === 0 ? (
@@ -194,21 +195,21 @@ export default function HistoryPage() {
           />
         ) : (
           rows.map((r) => (
-            <button key={r.id} type="button" className="item" onClick={() => setDetail(r)}>
-              <div className="item-main">
-                <div className="item-title">
+            <button key={r.id} type="button" {...cardItem({ button: true })} onClick={() => setDetail(r)}>
+              <div className={itemMain}>
+                <div className={itemTitle}>
                   {r.stationName} <span className="faint">#{r.id}</span>
                 </div>
-                <div className="item-sub">
+                <div className={itemSub}>
                   {formatDateTime(r.startedAt)}–{formatTime(r.endedAt)} · {formatDuration(r.minutes ?? 0)}
                   {r.customerName ? ` · ${r.customerName}` : ''}
                 </div>
-                <div className="item-sub">
+                <div className={itemSub}>
                   {r.closedBy ?? '—'}
                   {r.lateMinutes > 0 && <Badge tone="warning" icon="clock">с опозданием {r.lateMinutes} мин</Badge>}
                 </div>
               </div>
-              <div className="item-side">
+              <div className={itemSide}>
                 {r.status === 'cancelled' ? (
                   <Badge tone="danger">Отменена</Badge>
                 ) : (

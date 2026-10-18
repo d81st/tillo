@@ -5,7 +5,7 @@ import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
 import { setServerNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, useAction, useConfirm, type MenuItem } from '../shared/ui';
+import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, type MenuItem } from '../shared/ui';
 import type { SessionDetail, Station } from '../shared/types';
 import { cn } from '@/lib/utils';
 import AddItemsSheet from './AddItemsSheet';
@@ -212,7 +212,7 @@ export default function SessionSheet({
             <div className={tileLabel}>Клиент</div>
             <div className={tileValue}>
               {s.customerName ? s.customerName : <span className="muted">не указан — назначить</span>}
-              {s.customerPhone ? <div className="item-sub">{formatPhone(s.customerPhone)}</div> : null}
+              {s.customerPhone ? <div className={itemSub}>{formatPhone(s.customerPhone)}</div> : null}
             </div>
           </button>
           {withBar && (
@@ -238,16 +238,16 @@ export default function SessionSheet({
               Товары не добавлены
             </div>
           ) : (
-            <div className="lines">
+            <div className={lineStack}>
               {s.barSales.map((sale) => (
-                <div className="line" key={sale.id}>
-                  <span className="line-label">
+                <div {...lineRow()} key={sale.id}>
+                  <span className={lineLabel}>
                     <span>
                       {sale.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}
                       <small style={{ display: 'block' }}>{formatTime(sale.createdAt)}</small>
                     </span>
                   </span>
-                  <span className="line-value">{formatUZS(sale.total)}</span>
+                  <span className={lineValue}>{formatUZS(sale.total)}</span>
                   {canRemoveSale(sale.createdBy, sale.createdAt) && (
                     <IconButton
                       icon="trash"
@@ -270,27 +270,27 @@ export default function SessionSheet({
         </div>
         )}
 
-        <div className="lines">
-          <div className="line">
-            <span className="line-label">Время · {formatDuration(live.minutes)}</span>
-            <span className="line-value">{formatUZS(live.timeAmount)}</span>
+        <div className={lineStack}>
+          <div {...lineRow()}>
+            <span className={lineLabel}>Время · {formatDuration(live.minutes)}</span>
+            <span className={lineValue}>{formatUZS(live.timeAmount)}</span>
           </div>
           {withBar && (
-            <div className="line">
-              <span className="line-label">Снеки</span>
-              <span className="line-value">{formatUZS(s.barAmount)}</span>
+            <div {...lineRow()}>
+              <span className={lineLabel}>Снеки</span>
+              <span className={lineValue}>{formatUZS(s.barAmount)}</span>
             </div>
           )}
           {s.paidAmount !== 0 && (
-            <div className="line">
-              <span className="line-label">Предоплата</span>
-              <span className="line-value money-in">−{formatUZS(s.paidAmount)}</span>
+            <div {...lineRow()}>
+              <span className={lineLabel}>Предоплата</span>
+              <span className={cn(lineValue, 'text-money-in print:text-black')}>−{formatUZS(s.paidAmount)}</span>
             </div>
           )}
           {s.debtAmount > 0 && (
-            <div className="line">
-              <span className="line-label">В долг (при старте)</span>
-              <span className="line-value money-debt">−{formatUZS(s.debtAmount)}</span>
+            <div {...lineRow()}>
+              <span className={lineLabel}>В долг (при старте)</span>
+              <span className={cn(lineValue, 'text-money-debt print:text-black')}>−{formatUZS(s.debtAmount)}</span>
             </div>
           )}
         </div>

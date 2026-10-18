@@ -1,6 +1,6 @@
 import { Icon, type IconName } from '../shared/icons';
 import { dependentsOf, MODULE_LABELS, MODULE_REQUIRES, withRequirements } from '../shared/modules';
-import { Switch, useConfirm } from '../shared/ui';
+import { Switch, itemSub, itemTitle, useConfirm } from '../shared/ui';
 import type { ModuleKey } from '../shared/types';
 
 /** Что есть в любом клубе — показываем, чтобы было видно всё приложение целиком */
@@ -57,8 +57,8 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
             <div className="flex min-w-0 items-start gap-2.5 py-1.5" key={m.label}>
               <Icon name={m.icon} size={20} className="mt-0.5 flex-none text-muted-foreground" />
               <div className="grow">
-                <div className="item-title">{m.label}</div>
-                <div className="item-sub">{m.description}</div>
+                <div className={itemTitle}>{m.label}</div>
+                <div className={itemSub}>{m.description}</div>
               </div>
               <Icon name="lock" size={16} className="flex-none text-faint" />
             </div>

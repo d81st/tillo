@@ -5,7 +5,7 @@ import { usePolling } from '../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError } from '../shared/ui';
 import type { BusinessSettings, CreditHistory, DebtHistory, Debtor, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -113,9 +113,9 @@ export function PaySheet({ d, onClose, onDone }: { d: Pick<Debtor, 'customerId' 
   return (
     <Sheet title="Оплата долга" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Принять" tone="success" onPrimary={submit} loading={pending} disabled={over} />}>
       <div className="card card-tight">
-        <div className="item-title">{d.name}</div>
-        {d.phone && <div className="item-sub">{formatPhone(d.phone)}</div>}
-        <div className="mt money-out" style={{ fontWeight: 700 }}>Остаток: {formatUZS(d.remaining)}</div>
+        <div className={itemTitle}>{d.name}</div>
+        {d.phone && <div className={itemSub}>{formatPhone(d.phone)}</div>}
+        <div className="mt text-money-out print:text-black" style={{ fontWeight: 700 }}>Остаток: {formatUZS(d.remaining)}</div>
       </div>
       <Field label="Сумма *" error={over ? 'Больше остатка долга' : form.of('amount')}>
         <MoneyInput value={amount} onChange={setAmount} />
@@ -177,11 +177,11 @@ export function HistorySheet({ customerId, onClose, onChanged }: { customerId: n
             </div>
             <div className="mini-stat">
               <span>Вернул</span>
-              <b className="num money-in">{formatUZS(d.paid)}</b>
+              <b className="num text-money-in print:text-black">{formatUZS(d.paid)}</b>
             </div>
             <div className="mini-stat">
               <span>Осталось</span>
-              <b className={`num ${d.remaining > 0 ? 'money-out' : 'money-in'}`}>{formatUZS(d.remaining)}</b>
+              <b className={`num ${d.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(d.remaining)}</b>
             </div>
           </div>
           <div className="row-between">
@@ -191,7 +191,7 @@ export function HistorySheet({ customerId, onClose, onChanged }: { customerId: n
             </Button>
           </div>
           <div className="muted" style={{ fontSize: 13 }}>Записи журнала не удаляются и не меняются: ошибку исправляют новой записью с причиной.</div>
-          <div className="lines">
+          <div className={lineStack}>
             {[...d.events].reverse().map((e) => {
               const items = [];
               if (e.type === 'payment' && e.canVoid && can('session.void')) {
@@ -211,15 +211,15 @@ export function HistorySheet({ customerId, onClose, onChanged }: { customerId: n
                 items.push({ label: 'Исправить сумму', icon: 'edit' as const, onClick: () => setCorrecting({ debtId: e.debtId, max: e.debtRemaining ?? 0, title: e.title }) });
               }
               return (
-                <div className="line" key={e.id}>
-                  <span className="line-label">
+                <div {...lineRow()} key={e.id}>
+                  <span className={lineLabel}>
                     <Icon name={EVENT_ICON[e.type] ?? 'debt'} size={16} />
                     <span>
                       {e.title}
                       {e.review && (
                         <span style={{ display: 'block', marginTop: 4 }}>
                           <ReviewBadge status={e.review.status} />
-                          {e.review.status === 'disputed' && e.review.note ? <small className="money-out"> {e.review.note}</small> : null}
+                          {e.review.status === 'disputed' && e.review.note ? <small className="text-money-out print:text-black"> {e.review.note}</small> : null}
                           {e.review.status === 'approved' && e.review.by ? <small> · {e.review.by}</small> : null}
                         </span>
                       )}
@@ -229,7 +229,7 @@ export function HistorySheet({ customerId, onClose, onChanged }: { customerId: n
                       </small>
                     </span>
                   </span>
-                  <span className="line-value">
+                  <span className={lineValue}>
                     <Money value={e.amount} tone={e.amount > 0 ? 'out' : 'in'} signed />
                   </span>
                   {items.length > 0 && <Menu label="Операция" items={items} />}

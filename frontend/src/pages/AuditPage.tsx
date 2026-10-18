@@ -5,9 +5,10 @@ import { useDebounced, useMediaQuery, usePolling } from '../shared/hooks';
 import { formatDateTime, formatTime, isoDate, todayISO, addDays } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar } from '../shared/ui';
+import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle } from '../shared/ui';
 import type { AuditRow } from '../shared/types';
 import DataTable from '../components/DataTable';
+import { cn } from '@/lib/utils';
 
 const ACTIONS: Record<string, string> = {
   'session.move': 'Перенос сессии',
@@ -167,7 +168,7 @@ export default function AuditPage() {
         <SearchBox className="lg:m-0 lg:flex-[0_0_300px]" type="search" value={q} placeholder="Поиск по действию или причине" onChange={(e) => setQ(e.target.value)}/>
       </div>
       {data.error && <div className="mt"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
-      <div className="list mt">
+      <div className={cn(cardList, 'mt')}>
         {data.loading && !data.data ? (
           <Skeleton lines={6} />
         ) : rows.length === 0 ? (
@@ -217,14 +218,14 @@ export default function AuditPage() {
           ))
         ) : (
           rows.map((r) => (
-            <button key={r.id} type="button" className="item" onClick={() => setOpen(r)}>
-              <div className="item-main">
-                <div className="item-title">{ACTIONS[r.action] ?? r.action}</div>
-                <div className="item-sub">
+            <button key={r.id} type="button" {...cardItem({ button: true })} onClick={() => setOpen(r)}>
+              <div className={itemMain}>
+                <div className={itemTitle}>{ACTIONS[r.action] ?? r.action}</div>
+                <div className={itemSub}>
                   {formatDateTime(r.createdAt)} · {r.user ?? 'система'}
                   {r.entityId ? ` · ${r.entity} #${r.entityId}` : ''}
                 </div>
-                {r.note && <div className="item-sub">«{r.note}»</div>}
+                {r.note && <div className={itemSub}>«{r.note}»</div>}
               </div>
               <Icon name="chevronRight" size={20} />
             </button>

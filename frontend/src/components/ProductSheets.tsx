@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { formatDateTime, formatUZS, UNIT_LABELS, categoryLabel } from '../shared/format';
-import { Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, useAction, useFormError } from '../shared/ui';
+import { Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
 import type { Product } from '../shared/types';
 import { intRange, money, required } from '../shared/validate';
+import { cn } from '@/lib/utils';
 
 interface Form {
   name: string;
@@ -207,10 +208,10 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
       {moves.length > 0 && (
         <div>
           <b>Движения</b>
-          <div className="lines mt">
+          <div className={cn(lineStack, 'mt')}>
             {moves.slice(0, 20).map((m) => (
-              <div className="line" key={m.id}>
-                <span className="line-label">
+              <div {...lineRow()} key={m.id}>
+                <span className={lineLabel}>
                   <span>
                     {MOVE_LABELS[m.kind] ?? m.kind}
                     {m.comment ? ` · ${m.comment}` : ''}
@@ -220,7 +221,7 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
                     </small>
                   </span>
                 </span>
-                <span className={`line-value ${m.qtyDelta > 0 ? 'money-in' : m.qtyDelta < 0 ? 'money-out' : ''}`}>
+                <span className={cn(lineValue, m.qtyDelta > 0 ? 'text-money-in print:text-black' : m.qtyDelta < 0 ? 'text-money-out print:text-black' : '')}>
                   {m.qtyDelta > 0 ? '+' : ''}
                   {m.qtyDelta}
                 </span>

@@ -6,7 +6,7 @@ import { usePolling } from '../shared/hooks';
 import { formatTime, formatUZS, methodLabel } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm } from '../shared/ui';
 import type { Product, SaleRow, Station } from '../shared/types';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from '../components/ProductBrowser';
 import CheckoutSheet from '../components/CheckoutSheet';
@@ -108,17 +108,17 @@ export default function BarPage() {
       ) : (sales.data ?? []).length === 0 ? (
         <EmptyState icon="receipt" title="Продаж пока нет" text={seller ? 'Нажмите на товар, чтобы добавить его в корзину.' : undefined} />
       ) : (
-        <div className="list">
+        <div className={cardList}>
           {(sales.data ?? []).map((s) => (
-            <div className="item" key={s.id}>
-              <div className="item-main">
-                <div className="item-title">{s.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</div>
-                <div className="item-sub">
+            <div {...cardItem()} key={s.id}>
+              <div className={itemMain}>
+                <div className={itemTitle}>{s.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</div>
+                <div className={itemSub}>
                   {formatTime(s.createdAt)} · {s.createdBy}
                   {s.customerName ? ` · ${s.customerName}` : ''}
                 </div>
               </div>
-              <div className="item-side">
+              <div className={itemSide}>
                 <b className="num">{formatUZS(s.total)}</b>
                 {s.paymentMethod ? (
                   <Badge tone={s.paymentMethod === 'debt' ? 'warning' : s.paymentMethod === 'card' ? 'info' : 'success'}>

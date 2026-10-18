@@ -4,7 +4,7 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Button, EmptyState, Sheet, SheetActions, Skeleton, useAction } from '../shared/ui';
+import { Button, EmptyState, Sheet, SheetActions, Skeleton, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction } from '../shared/ui';
 import type { Product } from '../shared/types';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
 
@@ -83,12 +83,12 @@ export default function AddItemsSheet({
       ) : step === 'pick' ? (
         <ProductBrowser products={products} cart={cart} onPick={(p) => setCart((c) => addToCart(c, p))} />
       ) : (
-        <div className="lines">
+        <div className={lineStack}>
           {lines.map((l) => (
             <div className="cart-line" key={l.product.id}>
               <div className="grow">
-                <div className="item-title">{l.product.name}</div>
-                <div className="item-sub">{formatUZS(l.product.price)} × {l.qty}</div>
+                <div className={itemTitle}>{l.product.name}</div>
+                <div className={itemSub}>{formatUZS(l.product.price)} × {l.qty}</div>
               </div>
               <div className="qty">
                 <button type="button" onClick={() => setCart((c) => addToCart(c, l.product, -1))} aria-label="Меньше">
@@ -101,9 +101,9 @@ export default function AddItemsSheet({
               </div>
             </div>
           ))}
-          <div className="line total">
-            <span className="line-label">Итого</span>
-            <span className="line-value">{formatUZS(total)}</span>
+          <div {...lineRow('total')}>
+            <span className={lineLabel}>Итого</span>
+            <span className={lineValue}>{formatUZS(total)}</span>
           </div>
         </div>
       )}

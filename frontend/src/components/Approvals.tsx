@@ -4,7 +4,7 @@ import { formatDate, formatTime, formatUZS } from '../shared/format';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Skeleton, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, useConfirm } from '../shared/ui';
 import type { ApprovalRow, ReviewStatus } from '../shared/types';
 
 export function ReviewBadge({ status }: { status: ReviewStatus }) {
@@ -67,24 +67,24 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
               <div className="kpi kpi-in"><span className="kpi-label"><Icon name="cash" size={16} />Наличными</span><span className="kpi-value">{formatUZS(cash)}</span></div>
               <div className="kpi kpi-card"><span className="kpi-label"><Icon name="card" size={16} />Картой</span><span className="kpi-value">{formatUZS(card)}</span></div>
             </div>
-            <div className="lines">
+            <div className={lineStack}>
               {list.map((r) => (
-                <div className="appr-row" key={r.paymentId}>
-                  <div className="appr-top">
-                    <button type="button" className="appr-name" onClick={() => onHistory(r.customerId)}>
+                <div className="flex flex-col gap-1 border-b border-border py-2.5 last:border-b-0" key={r.paymentId}>
+                  <div className="flex items-center justify-between gap-3">
+                    <button type="button" className="min-h-9 min-w-0 text-left font-semibold text-foreground [overflow-wrap:anywhere]" onClick={() => onHistory(r.customerId)}>
                       {r.customerName}
                     </button>
                     <b className="num nowrap">{formatUZS(r.amount)}</b>
                   </div>
-                  <div className="appr-meta">
+                  <div className="text-[12px] text-muted-foreground">
                     {formatTime(r.at)} · {r.method === 'cash' ? 'наличные' : 'карта'} · принял {r.receivedBy ?? '—'}
                   </div>
-                  {r.status === 'disputed' && <div className="appr-meta money-out">Не сходится: {r.note}</div>}
-                  <div className="appr-actions">
+                  {r.status === 'disputed' && <div className="text-[12px] text-money-out print:text-black">Не сходится: {r.note}</div>}
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                     <ReviewBadge status={r.status} />
-                    {canApprove && mine(r) && <span className="appr-meta">принимали вы — утверждает другой</span>}
+                    {canApprove && mine(r) && <span className="text-[12px] text-muted-foreground">принимали вы — утверждает другой</span>}
                     {canApprove && !mine(r) && (
-                      <span className="appr-buttons">
+                      <span className="ml-auto flex gap-1.5">
                         <Button
                           tone="ghost"
                           size="sm"

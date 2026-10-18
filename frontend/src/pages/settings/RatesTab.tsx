@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatDuration, formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
-import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, formRow, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Package, RatePlan, Station } from '../../shared/types';
 import { intRange, money, required, time } from '../../shared/validate';
 
@@ -176,14 +176,14 @@ export default function RatesTab() {
       ) : (plans.data ?? []).length === 0 ? (
         <EmptyState icon="clock" title="Тарифных планов нет" text="Например, «Ночной» 22:00–08:00 или «Выходные» — тариф подставится автоматически при старте." />
       ) : (
-        <div className="list">
+        <div className={cardList}>
           {(plans.data ?? []).map((p) => (
-            <div className="item" key={p.id} style={{ opacity: p.isActive ? 1 : 0.55 }}>
-              <div className="item-main">
-                <div className="item-title">{p.name}</div>
-                <div className="item-sub">{p.startsAt}–{p.endsAt} · {daysLabel(p.daysMask)} · {p.zone ? `зона «${p.zone}»` : 'все точки'}</div>
+            <div {...cardItem()} key={p.id} style={{ opacity: p.isActive ? 1 : 0.55 }}>
+              <div className={itemMain}>
+                <div className={itemTitle}>{p.name}</div>
+                <div className={itemSub}>{p.startsAt}–{p.endsAt} · {daysLabel(p.daysMask)} · {p.zone ? `зона «${p.zone}»` : 'все точки'}</div>
               </div>
-              <div className="item-side">
+              <div className={itemSide}>
                 <b className="num">{formatUZS(p.hourlyRate)}/ч</b>
                 {!p.isActive && <Badge>выключен</Badge>}
               </div>
@@ -205,17 +205,17 @@ export default function RatesTab() {
       ) : (pkgs.data ?? []).length === 0 ? (
         <EmptyState icon="gift" title="Пакетов нет" text="«1 час», «3 часа», «Ночь до 08:00» — фиксированная цена, таймер идёт от пакета." />
       ) : (
-        <div className="list">
+        <div className={cardList}>
           {(pkgs.data ?? []).map((p) => (
-            <div className="item" key={p.id} style={{ opacity: p.isActive ? 1 : 0.55 }}>
-              <div className="item-main">
-                <div className="item-title">{p.name}</div>
-                <div className="item-sub">
+            <div {...cardItem()} key={p.id} style={{ opacity: p.isActive ? 1 : 0.55 }}>
+              <div className={itemMain}>
+                <div className={itemTitle}>{p.name}</div>
+                <div className={itemSub}>
                   {p.kind === 'until' ? `до ${p.untilTime}` : formatDuration(p.minutes ?? 0)} · {p.zone ? `зона «${p.zone}»` : 'все точки'}
                   {p.availableFrom ? ` · продаётся ${p.availableFrom}–${p.availableTo}` : ''}
                 </div>
               </div>
-              <div className="item-side">
+              <div className={itemSide}>
                 <b className="num">{formatUZS(p.price)}</b>
                 {!p.isActive && <Badge>выключен</Badge>}
               </div>

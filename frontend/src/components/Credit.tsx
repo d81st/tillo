@@ -1,7 +1,8 @@
 import { formatDate, formatUZS, TRUST_LABELS, TRUST_TONES } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Badge } from '../shared/ui';
+import { Badge, lineLabel, lineRow, lineStack, lineValue, progressBar } from '../shared/ui';
 import type { CreditHistory, TrustStatus } from '../shared/types';
+import { cn } from '@/lib/utils';
 
 export function TrustBadge({ status }: { status: TrustStatus }) {
   return (
@@ -21,11 +22,11 @@ export function LimitBar({ balance, limit }: { balance: number; limit: number })
         <span className="muted">
           Лимит {formatUZS(limit)} · занято {used}%
         </span>
-        <span className={left > 0 ? 'money-in' : 'money-out'} style={{ fontWeight: 600 }}>
+        <span className={left > 0 ? 'text-money-in print:text-black' : 'text-money-out print:text-black'} style={{ fontWeight: 600 }}>
           {left > 0 ? `можно ещё ${formatUZS(left)}` : 'лимит исчерпан'}
         </span>
       </div>
-      <div className="progress mt">
+      <div className={cn(progressBar, 'mt')}>
         <span style={{ width: `${used}%`, background: used >= 100 ? 'var(--out)' : used >= 80 ? 'var(--debt)' : undefined }} />
       </div>
     </div>
@@ -35,32 +36,32 @@ export function LimitBar({ balance, limit }: { balance: number; limit: number })
 /** Как клиент брал и возвращал: факты из журнала долгов */
 export function CreditStats({ credit }: { credit: CreditHistory }) {
   return (
-    <div className="lines">
-      <div className="line"><span className="line-label">Брал в долг</span><span className="line-value">{credit.debtsCount} раз · {formatUZS(credit.totalBorrowed)}</span></div>
-      <div className="line">
-        <span className="line-label">Вернул вовремя</span>
-        <span className="line-value">
+    <div className={lineStack}>
+      <div {...lineRow()}><span className={lineLabel}>Брал в долг</span><span className={lineValue}>{credit.debtsCount} раз · {formatUZS(credit.totalBorrowed)}</span></div>
+      <div {...lineRow()}>
+        <span className={lineLabel}>Вернул вовремя</span>
+        <span className={lineValue}>
           {credit.closedCount === 0 ? '—' : `${credit.onTimeCount} из ${credit.closedCount} (${Math.round((credit.onTimeRate ?? 0) * 100)}%)`}
         </span>
       </div>
-      <div className="line"><span className="line-label">В среднем возвращает за</span><span className="line-value">{credit.avgDaysToRepay === null ? '—' : `${credit.avgDaysToRepay} дн.`}</span></div>
-      <div className="line">
-        <span className="line-label">Самая долгая просрочка</span>
-        <span className={`line-value ${credit.maxOverdueDays > 0 ? 'money-out' : ''}`}>{credit.maxOverdueDays > 0 ? `${credit.maxOverdueDays} дн.` : 'не было'}</span>
+      <div {...lineRow()}><span className={lineLabel}>В среднем возвращает за</span><span className={lineValue}>{credit.avgDaysToRepay === null ? '—' : `${credit.avgDaysToRepay} дн.`}</span></div>
+      <div {...lineRow()}>
+        <span className={lineLabel}>Самая долгая просрочка</span>
+        <span className={cn(lineValue, credit.maxOverdueDays > 0 ? 'text-money-out print:text-black' : '')}>{credit.maxOverdueDays > 0 ? `${credit.maxOverdueDays} дн.` : 'не было'}</span>
       </div>
       {credit.writtenOffCount > 0 && (
-        <div className="line"><span className="line-label">Списанных долгов</span><span className="line-value money-out">{credit.writtenOffCount}</span></div>
+        <div {...lineRow()}><span className={lineLabel}>Списанных долгов</span><span className={cn(lineValue, 'text-money-out print:text-black')}>{credit.writtenOffCount}</span></div>
       )}
       {credit.nextDueDate && (
-        <div className="line">
-          <span className="line-label">Срок возврата</span>
-          <span className={`line-value ${credit.currentOverdueDays > 0 ? 'money-out' : ''}`}>{formatDate(credit.nextDueDate)}</span>
+        <div {...lineRow()}>
+          <span className={lineLabel}>Срок возврата</span>
+          <span className={cn(lineValue, credit.currentOverdueDays > 0 ? 'text-money-out print:text-black' : '')}>{formatDate(credit.nextDueDate)}</span>
         </div>
       )}
       {credit.currentOverdueDays > 0 && (
-        <div className="line">
-          <span className="line-label">Просрочка сейчас</span>
-          <span className="line-value money-out">{credit.currentOverdueDays} дн.</span>
+        <div {...lineRow()}>
+          <span className={lineLabel}>Просрочка сейчас</span>
+          <span className={cn(lineValue, 'text-money-out print:text-black')}>{credit.currentOverdueDays} дн.</span>
         </div>
       )}
     </div>
