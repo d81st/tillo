@@ -7,6 +7,7 @@ import { usePageRefresh, useSummary } from '../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
 import type { FloorPlan, Report, Station } from '../shared/types';
 import StationBoard from '../components/StationBoard';
+import { stationsGrid } from '../components/StationCard';
 import type { MapMode } from '../components/plan/FloorPlanLive';
 import { addDays, todayISO, zoneLabel } from '../shared/format';
 
@@ -100,7 +101,7 @@ export default function StationsPage() {
         </div>
       )}
       {view === 'map' && hasPlan && floor && (
-        <div className="pl-toolbar mb">
+        <div className="mb flex flex-wrap items-center gap-2.5">
           {plan!.floors.length > 1 && (
             <Chips scroll
               value={floor.id}
@@ -129,7 +130,7 @@ export default function StationsPage() {
 
       {st.error && <ErrorState message={st.error} onRetry={st.refresh} />}
       {st.loading && !st.data ? (
-        <SkeletonGrid count={6} className="stations-grid" />
+        <SkeletonGrid count={6} className={stationsGrid} />
       ) : stations.length === 0 ? (
         <EmptyState
           icon="grid"

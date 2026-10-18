@@ -10,7 +10,7 @@ import AddItemsSheet from './AddItemsSheet';
 import PaymentSheet from './PaymentSheet';
 import SessionSheet from './SessionSheet';
 import StartSessionSheet from './StartSessionSheet';
-import StationCard from './StationCard';
+import StationCard, { stationsGrid } from './StationCard';
 
 export interface BoardMap {
   floor: PlanFloor;
@@ -112,7 +112,7 @@ export default function StationBoard({
         />
       )}
       {map && gridStations.length > 0 && <div className="section-title mt">Не на плане</div>}
-      <div className="stations-grid">
+      <div className={stationsGrid}>
         {gridStations.map((s) => (
           <StationCard
             key={s.id}

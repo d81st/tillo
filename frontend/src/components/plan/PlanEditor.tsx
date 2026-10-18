@@ -5,6 +5,7 @@ import { Icon } from '../../shared/icons';
 import { Button, Chips, EmptyState, ErrorState, Field, Skeleton, useAction, useConfirm, useToast } from '../../shared/ui';
 import type { FloorPlan, PlanItem, PlanItemKind, PlanRect, PlanRoom, RoomType, Station } from '../../shared/types';
 import { FloorBase, ITEM_LABELS, ItemShape, OuterWall, PlanDefs, ROOM_LABELS, RoomShape, StationShape } from './PlanShapes';
+import { planBox } from './FloorPlanLive';
 
 /** Этаж в черновике: у новых этажей ключ «new-…», у сохранённых — id строкой */
 interface DraftFloor {
@@ -25,6 +26,11 @@ interface Draft {
   places: Record<number, DraftPlace>;
 }
 type Sel = { type: 'room' | 'item'; id: string } | { type: 'st'; id: number } | null;
+
+/** Разделы правой панели: заголовок мелкими заглавными, кнопки парами */
+const sec = 'flex flex-col gap-2.5';
+const secTitle = 'font-heading text-[12px] font-extrabold tracking-[0.06em] text-muted-foreground uppercase max-[601px]:font-sans';
+const row2 = 'grid grid-cols-[1fr_1fr] gap-2 [&_.btn]:min-w-0';
 
 const STEP = 0.5;
 const snap = (v: number) => Math.round(v / STEP) * STEP;
@@ -352,7 +358,7 @@ export default function PlanEditor() {
 
   const unplaced = stations.filter((s) => s.isActive && !draft.places[s.id]);
   const header = (
-    <div className="pe-head">
+    <div className="flex flex-wrap items-center gap-2">
       <Chips
         value={floor?.key ?? ''}
         onChange={(k) => {
@@ -365,7 +371,7 @@ export default function PlanEditor() {
         Этаж
       </Button>
       <span className="grow" />
-      {dirty && <span className="pe-dirty">Есть несохранённые изменения</span>}
+      {dirty && <span className="text-[13px] font-bold text-money-debt">Есть несохранённые изменения</span>}
       <Button tone="secondary" size="sm" icon="undo" disabled={!dirty || pending} onClick={revert}>
         Отменить
       </Button>
@@ -400,12 +406,15 @@ export default function PlanEditor() {
   const selSt = selType === 'st' ? stById.get((sel as { id: number }).id) : undefined;
 
   const stepper = (label: string, value: number, onStep: (d: number) => void) => (
-    <div className="pe-stepper" aria-label={label}>
+    <div
+      className="grid h-11 grid-cols-[34px_1fr_34px] items-center overflow-hidden rounded-md border border-border-strong bg-background [&>button]:grid [&>button]:h-full [&>button]:place-items-center [&>button]:text-muted-foreground [&>button:hover]:bg-surface-2 [&>button:hover]:text-foreground"
+      aria-label={label}
+    >
       <button type="button" onClick={() => onStep(-STEP)} aria-label={`${label}: меньше`}>
         <Icon name="minus" size={16} />
       </button>
-      <span>
-        <small>{label}</small>
+      <span className="flex flex-col items-center text-[13px] leading-[1.1] font-extrabold whitespace-nowrap tabular-nums">
+        <small className="text-[10px] font-bold tracking-[0.04em] text-muted-foreground uppercase">{label}</small>
         {fmtM(value)} м
       </span>
       <button type="button" onClick={() => onStep(STEP)} aria-label={`${label}: больше`}>
@@ -415,10 +424,10 @@ export default function PlanEditor() {
   );
 
   return (
-    <div className="plan-editor">
-      <div className="card pe-main">
+    <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-4 max-[1101px]:grid-cols-[minmax(0,1fr)]">
+      <div className="card flex min-w-0 flex-col gap-3">
         {header}
-        <div className="pl-box">
+        <div className={planBox}>
           <svg
             ref={svgRef}
             className="pl-svg pl-edit"
@@ -466,15 +475,15 @@ export default function PlanEditor() {
             )}
           </svg>
         </div>
-        <div className="pe-hint">
+        <div className="text-[12px] leading-[1.6] text-faint [&_kbd]:rounded-[5px] [&_kbd]:border [&_kbd]:border-border-strong [&_kbd]:px-[5px] [&_kbd]:py-px [&_kbd]:[font-family:ui-monospace,Menlo,monospace] [&_kbd]:text-[11px] [&_kbd]:text-muted-foreground">
           Клетка — 1 метр. Тяните мышкой комнаты, столы и предметы; синий кружок в углу меняет размер. <kbd>←↑→↓</kbd> сдвигают, <kbd>R</kbd>{' '}
           поворачивает, <kbd>Delete</kbd> убирает.
         </div>
       </div>
 
-      <aside className="card pe-side">
-        <section className="pe-sec">
-          <h3>Этаж</h3>
+      <aside className="card flex flex-col gap-0 [&>section+section]:mt-4 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-4">
+        <section className={sec}>
+          <h3 className={secTitle}>Этаж</h3>
           <Field label="Название">
             <input
               type="text"
@@ -487,7 +496,7 @@ export default function PlanEditor() {
           <Field label="Подпись" hint="Необязательно: «PlayStation», «Бильярд»">
             <input type="text" maxLength={30} value={floor.hint} onChange={(e) => edit((d) => void (curFloor(d).hint = e.target.value))} />
           </Field>
-          <div className="pe-row2">
+          <div className={row2}>
             {stepper('Ширина', floor.w, (v) => sizeFloor('w', v * 2))}
             {stepper('Длина', floor.h, (v) => sizeFloor('h', v * 2))}
           </div>
@@ -496,10 +505,10 @@ export default function PlanEditor() {
           </Button>
         </section>
 
-        <section className="pe-sec">
-          <h3>Выбрано</h3>
+        <section className={sec}>
+          <h3 className={secTitle}>Выбрано</h3>
           {!selected ? (
-            <p className="muted pe-note">Нажмите на комнату, стол или предмет на плане — здесь появятся его настройки.</p>
+            <p className="muted text-[13px] leading-[1.5]">Нажмите на комнату, стол или предмет на плане — здесь появятся его настройки.</p>
           ) : room ? (
             <>
               <Field label="Название комнаты">
@@ -521,17 +530,17 @@ export default function PlanEditor() {
             </Field>
           ) : (
             <>
-              <div className="pe-st-name">{selSt?.name ?? 'Точка'}</div>
-              <p className="muted pe-note">Название и цену точки меняют в «Настройки → Точки». Здесь — только её место на плане.</p>
+              <div className="text-[17px] font-extrabold">{selSt?.name ?? 'Точка'}</div>
+              <p className="muted text-[13px] leading-[1.5]">Название и цену точки меняют в «Настройки → Точки». Здесь — только её место на плане.</p>
             </>
           )}
           {selected && (
             <>
-              <div className="pe-row2">
+              <div className={row2}>
                 {stepper('Ширина', selected.w, (v) => sizeSel('w', v))}
                 {stepper('Длина', selected.h, (v) => sizeSel('h', v))}
               </div>
-              <div className="pe-row2">
+              <div className={row2}>
                 {selType !== 'room' && (
                   <Button tone="secondary" size="sm" icon="refresh" onClick={rotateSel}>
                     Повернуть
@@ -545,9 +554,9 @@ export default function PlanEditor() {
           )}
         </section>
 
-        <section className="pe-sec">
-          <h3>Добавить на план</h3>
-          <div className="pe-row2">
+        <section className={sec}>
+          <h3 className={secTitle}>Добавить на план</h3>
+          <div className={row2}>
             <Button tone="secondary" size="sm" icon="plus" onClick={() => addThing('room')}>
               Комната
             </Button>
@@ -566,15 +575,15 @@ export default function PlanEditor() {
           </div>
         </section>
 
-        <section className="pe-sec">
-          <h3>Точки не на плане</h3>
+        <section className={sec}>
+          <h3 className={secTitle}>Точки не на плане</h3>
           {unplaced.length === 0 ? (
-            <p className="muted pe-note">Все точки расставлены.</p>
+            <p className="muted text-[13px] leading-[1.5]">Все точки расставлены.</p>
           ) : (
             <>
-              <div className="pe-tray">
+              <div className="flex flex-col gap-1.5">
                 {unplaced.map((s) => (
-                  <button key={s.id} type="button" className="pe-tray-item" onClick={() => place(s)}>
+                  <button key={s.id} type="button" className="flex min-h-10 items-center gap-2.5 rounded-md border border-border bg-surface-2 px-3 text-left font-bold hover:border-primary [&_.muted]:text-[12px] [&_.muted]:font-semibold" onClick={() => place(s)}>
                     <Icon name={s.icon === 'billiard' ? 'billiard' : 'gamepad'} size={20} />
                     <span className="grow">{s.name}</span>
                     <span className="muted">поставить</span>

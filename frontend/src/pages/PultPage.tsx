@@ -9,6 +9,7 @@ import { usePageRefresh, useSummary } from '../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
 import type { Announcement, Booking, FloorPlan, Handover, Report, SessionRow, Station } from '../shared/types';
 import StationBoard from '../components/StationBoard';
+import { stationsGrid } from '../components/StationCard';
 import QuickPos from '../components/QuickPos';
 import OpenShiftSheet from '../components/OpenShiftSheet';
 import { stationView } from '../components/plan/FloorPlanLive';
@@ -251,7 +252,7 @@ export default function PultPage() {
   };
 
   const board = withStations && (
-    <section className={cn('card flex min-w-0 flex-col gap-3 [&_.stations-grid]:m-0', rise)} style={{ ['--i' as string]: 2 }}>
+    <section className={cn('card flex min-w-0 flex-col gap-3', rise)} style={{ ['--i' as string]: 2 }}>
       <div className={panelHead}>
         <h2 className={panelTitle}>
           <Icon name="grid" size={16} />
@@ -278,7 +279,7 @@ export default function PultPage() {
       </div>
       {st.error && <ErrorState message={st.error} onRetry={st.refresh} />}
       {st.loading && !st.data ? (
-        <SkeletonGrid count={4} className="stations-grid" />
+        <SkeletonGrid count={4} className={stationsGrid} />
       ) : stations.length === 0 ? (
         <EmptyState
           icon="grid"

@@ -67,14 +67,14 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
       </div>
       <div className="card card-tight stack">
         <b>По вашему выбору</b>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-2.5 max-[420px]:grid-cols-[minmax(0,1fr)]">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-2.5 max-[421px]:grid-cols-[minmax(0,1fr)]">
           {OPTIONAL_MODULES.map((m) => {
             const req = MODULE_REQUIRES[m.key] ?? [];
             const on = value.includes(m.key);
             return (
               <div
                 key={m.key}
-                className={`flex min-w-0 items-start gap-3 rounded-[var(--radius-sm)] border px-[14px] py-3 transition-[border-color,background] duration-200 [&_.switch-row]:min-h-9 [&_.switch-row]:p-0 ${
+                className={`flex min-w-0 items-start gap-3 rounded-[var(--radius-sm)] border px-[14px] py-3 transition-[border-color,background] duration-200 ease-[ease] [&_.switch-row]:min-h-9 [&_.switch-row]:p-0 ${
                   on ? 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[var(--accent-soft)]' : 'border-border bg-surface-2'
                 }`}
               >

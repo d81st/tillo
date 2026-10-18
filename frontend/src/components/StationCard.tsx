@@ -6,8 +6,46 @@ import { Icon, stationIcon } from '../shared/icons';
 import { signalTimeUp, useSummary } from '../shared/summary';
 import { Badge, Button, useToast } from '../shared/ui';
 import type { Booking, Station } from '../shared/types';
+import { cn } from '@/lib/utils';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Сетка карточек точек: колонок столько, сколько влезает (с боковым меню на 1024–1279 — две) */
+export const stationsGrid = 'grid grid-cols-[1fr] gap-2.5 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 lg:max-xl:grid-cols-2 min-[1500px]:grid-cols-4';
+/** Значок точки в квадрате; цвет карточки задаёт состояние */
+export const stIcon = 'grid size-10 flex-shrink-0 place-items-center rounded-[12px]';
+
+type State = 'free' | 'busy' | 'warn' | 'up' | 'paused';
+
+/** Цвет состояния: полоска сверху (--st-c), рамка, значок — как на карте зала. У игры и паузы рамка не меняется при наведении */
+const CARD: Record<State, string> = {
+  free: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:rgba(52,194,111,0.55)] hover:border-border-strong',
+  busy: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--accent)] border-[rgba(79,140,255,0.45)] hover:border-[rgba(79,140,255,0.45)]',
+  warn: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--debt)] border-money-debt hover:border-border-strong',
+  up: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--out)] border-money-out hover:border-border-strong',
+  paused:
+    'bg-[repeating-linear-gradient(135deg,rgba(162,141,255,0.07)_0_10px,transparent_10px_20px)] [--st-c:var(--pause)] border-dashed border-pause hover:border-pause',
+};
+const ICON: Record<State, string> = {
+  free: 'bg-[var(--in-soft)] text-money-in',
+  busy: 'bg-[var(--accent-soft)] text-primary',
+  warn: 'bg-[var(--debt-soft)] text-money-debt',
+  up: 'bg-[var(--out-soft)] text-money-out',
+  paused: 'bg-[rgba(162,141,255,0.14)] text-pause',
+};
+const card = (state: State) =>
+  cn(
+    '@container relative flex min-w-0 flex-col gap-2.5 overflow-hidden rounded-lg border border-border bg-card p-3',
+    '[transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:transition-none',
+    'animate-[page-in_0.4s_var(--ease)_both] nth-2:[animation-delay:30ms] nth-3:[animation-delay:60ms] nth-4:[animation-delay:90ms] nth-[n+5]:[animation-delay:120ms] motion-reduce:animate-none',
+    "before:absolute before:inset-x-0 before:top-0 before:h-[3px] before:bg-[var(--st-c)] before:[transition:background_0.4s] before:content-['']",
+    CARD[state],
+  );
+/** Шапка: значок, название, статус; в узкой карточке статус встаёт над названием */
+const head =
+  "flex items-start gap-2.5 @max-[291px]:grid @max-[291px]:grid-cols-[40px_minmax(0,1fr)] @max-[291px]:items-start @max-[291px]:gap-x-2.5 @max-[291px]:gap-y-1 @max-[291px]:[grid-template-areas:'icon_badge'_'icon_main'] @max-[291px]:[&>.badge]:[grid-area:badge] @max-[291px]:[&>.badge]:justify-self-start";
+const name = 'text-[16px] leading-[1.25] font-bold [overflow-wrap:break-word]';
+const meta = 'text-[13px] text-muted-foreground [overflow-wrap:anywhere]';
 
 /** Ближайшая бронь точки: время, клиент; красным — если клиент уже должен быть, жёлтым — скоро */
 function BookingChip({ b, now, busy }: { b: Booking; now: number; busy: boolean }) {
@@ -53,15 +91,15 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
   if (!a || !live) {
     const idleMin = station.idleSince ? Math.floor((now - new Date(station.idleSince).getTime()) / 60000) : null;
     return (
-      <div className={`st-card ${compact ? 'st-compact' : ''}`}>
-        <div className="st-head">
-          <div className="st-icon">
+      <div className={card('free')}>
+        <div className={head}>
+          <div className={cn(stIcon, ICON.free, '@max-[291px]:[grid-area:icon]')}>
             <Icon name={stationIcon(station.icon)} size={24} />
           </div>
-          <div className="grow">
-            <div className="st-name">{station.name}</div>
-            <div className="st-meta">
-              {station.zone && <span className="st-zone">{station.zone} · </span>}
+          <div className="grow @max-[291px]:[grid-area:main]">
+            <div className={name}>{station.name}</div>
+            <div className={meta}>
+              {station.zone && <span className="@max-[291px]:hidden">{station.zone} · </span>}
               <span className="nowrap">{formatUZS(station.hourlyRate)}/час</span>
               {station.groupEnabled && station.groupRate ? <span className="nowrap"> · 3+ чел: {formatUZS(station.groupRate)}</span> : ''}
             </div>
@@ -69,7 +107,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
           <Badge tone="success">Свободен</Badge>
         </div>
         {nextBooking && <BookingChip b={nextBooking} now={now} busy={false} />}
-        <div className="st-free-note">{idleMin !== null && idleMin >= 1 ? `Свободен ${formatDuration(idleMin)}` : 'Свободен'}</div>
+        <div className="text-[13px] text-muted-foreground">{idleMin !== null && idleMin >= 1 ? `Свободен ${formatDuration(idleMin)}` : 'Свободен'}</div>
         {can('session.start') && (
           <Button tone="success" icon="play" block onClick={() => onStart(station)}>
             Старт
@@ -79,7 +117,7 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
     );
   }
 
-  const state = live.paused ? 'is-paused' : live.timeUp ? 'is-up' : live.warn ? 'is-warn' : 'is-busy';
+  const state: State = live.paused ? 'paused' : live.timeUp ? 'up' : live.warn ? 'warn' : 'busy';
   const limited = live.remainingSeconds !== null;
   const isOwner = user?.role === 'owner';
   const canPause = !isOwner && (can('session.start') || can('session.close'));
@@ -89,14 +127,14 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
   const timerValue = limited && !live.timeUp ? live.remainingSeconds! : limited ? -live.remainingSeconds! : live.billableSeconds;
 
   return (
-    <div className={`st-card ${state} ${compact ? 'st-compact' : ''}`}>
-      <div className="st-head">
-        <div className="st-icon">
+    <div className={card(state)}>
+      <div className={head}>
+        <div className={cn(stIcon, ICON[state], '@max-[291px]:[grid-area:icon]')}>
           <Icon name={stationIcon(station.icon)} size={24} />
         </div>
-        <div className="grow">
-          <div className="st-name">{station.name}</div>
-          <div className="st-meta">
+        <div className="grow @max-[291px]:[grid-area:main]">
+          <div className={name}>{station.name}</div>
+          <div className={meta}>
             <span className="nowrap">{formatUZS(a.hourlyRate)}/час</span>
             {a.playersCount ? ` · ${a.playersCount} чел` : ''}
             {a.customerName ? ` · ${a.customerName}` : ''}
@@ -113,7 +151,10 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
       </div>
 
       {live.paused && (
-        <div className="st-paused" role="status">
+        <div
+          className="flex items-center gap-2 rounded-md bg-[rgba(162,141,255,0.14)] px-2.5 py-1.5 text-[13px] font-semibold text-pause [&_.icon]:animate-blink motion-reduce:[&_.icon]:animate-none"
+          role="status"
+        >
           <Icon name="pause" size={16} />
           <span>
             Пауза с {formatTime(a.pausedAt!)} · {pausedMin < 1 ? 'только что' : formatDuration(pausedMin)} — время не идёт
@@ -121,27 +162,35 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
         </div>
       )}
 
-      <div className="st-body" onClick={() => onOpen(station)} role="button" tabIndex={0} aria-label={`Открыть сессию ${station.name}`}>
+      <div className="flex cursor-pointer flex-wrap items-end justify-between gap-2.5" onClick={() => onOpen(station)} role="button" tabIndex={0} aria-label={`Открыть сессию ${station.name}`}>
         <div>
-          <div className={`st-timer ${live.timeUp ? 'up' : live.warn ? 'warn' : ''}`}>
+          <div
+            className={cn(
+              'font-mono font-bold tracking-[-0.02em] tabular-nums',
+              compact ? 'text-[24px]' : 'text-[30px] @max-[291px]:text-[23px]',
+              // после размера: tailwind-merge иначе выкинет leading как перебитый text-*
+              'leading-none',
+              live.paused ? 'text-muted-foreground' : live.timeUp ? 'text-money-out' : live.warn && 'text-money-debt',
+            )}
+          >
             {live.timeUp ? '+' : ''}
             {formatClock(timerValue)}
           </div>
-          <div className="st-timer-cap">
+          <div className="mt-1 text-[12px] text-muted-foreground">
             {live.paused ? 'остановлено · ' : ''}
             {a.lateMinutes > 0 ? `с опозданием ${a.lateMinutes} мин · ` : ''}
             {limited ? (live.timeUp ? 'сверх лимита' : `осталось из ${formatDuration(a.plannedMinutes ?? 0)}`) : 'без лимита'}
             {a.packageName ? ` · ${a.packageName}` : ''}
           </div>
         </div>
-        <div className="st-sum">
-          <div className="st-sum-total">{formatUZS(live.totalAmount)}</div>
-          <div className="st-sum-parts">
+        <div className="ml-auto text-right">
+          <div className="font-mono text-[20px] font-bold tracking-[-0.01em] whitespace-nowrap text-money-debt tabular-nums max-[601px]:text-[18px] @max-[291px]:text-[17px]">{formatUZS(live.totalAmount)}</div>
+          <div className="text-[12px] whitespace-nowrap text-muted-foreground @max-[291px]:whitespace-normal">
             время {formatUZS(live.timeAmount)}
             {a.barAmount > 0 ? ` + бар ${formatUZS(a.barAmount)}` : ''}
           </div>
           {a.paidAmount > 0 && (
-            <div className="st-paid">
+            <div className="mt-0.5 text-[12px] whitespace-nowrap text-money-in @max-[291px]:whitespace-normal [&_b]:text-money-debt">
               внесено {formatUZS(a.paidAmount)}
               {left > 0 ? <> · <b>осталось {formatUZS(left)}</b></> : ' · оплачено'}
             </div>
@@ -150,12 +199,12 @@ export default function StationCard({ station, now, compact, onStart, onOpen, on
       </div>
 
       {now - new Date(a.startedAt).getTime() > DAY_MS && (
-        <div className="st-long">
+        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-money-debt">
           <Icon name="alert" size={16} /> Занята больше суток — проверьте, не забыли ли закрыть
         </div>
       )}
 
-      <div className="st-actions">
+      <div className="flex flex-wrap gap-2 [&_.btn]:min-w-max [&_.btn]:flex-auto">
         {canPause && (
           <Button
             tone={live.paused ? 'primary' : 'secondary'}

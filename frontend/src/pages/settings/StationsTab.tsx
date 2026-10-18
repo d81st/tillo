@@ -6,6 +6,8 @@ import { formatUZS, plural } from '../../shared/format';
 import { Icon, STATION_ICONS, stationIcon } from '../../shared/icons';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../shared/ui';
 import type { Station, StationIcon } from '../../shared/types';
+import { cn } from '@/lib/utils';
+import { stIcon } from '../../components/StationCard';
 import { intRange, money, required } from '../../shared/validate';
 
 function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zones: string[]; onClose: () => void; onDone: () => void }) {
@@ -124,7 +126,7 @@ export default function StationsTab() {
           </div>
         </div>
         {manage && (
-          <Button tone="primary" icon="plus" className="flex-none max-[599px]:w-full" onClick={() => setEdit('new')}>
+          <Button tone="primary" icon="plus" className="flex-none max-[600px]:w-full" onClick={() => setEdit('new')}>
             Добавить точку
           </Button>
         )}
@@ -145,9 +147,9 @@ export default function StationsTab() {
               {g.items.map((s) => (
                 <div className={`card m-0 flex min-w-0 flex-col gap-3 p-[14px] ${s.isActive ? '' : 'opacity-60'}`} key={s.id}>
                   <div className="flex min-w-0 items-start gap-2.5 [&_.icon-btn]:mt-[-6px] [&_.icon-btn]:mr-[-6px]">
-                    <span className="st-icon flex-none"><Icon name={stationIcon(s.icon)} size={24} /></span>
+                    <span className={cn(stIcon, 'flex-none bg-surface-2 text-primary')}><Icon name={stationIcon(s.icon)} size={24} /></span>
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <b title={s.name} className="line-clamp-2 text-[15px] leading-[1.3]">{s.name}</b>
+                      <b title={s.name} className="line-clamp-2 text-ellipsis text-[15px] leading-[1.3]">{s.name}</b>
                       <span className="muted text-[12.5px]">{s.zone || 'без зоны'}</span>
                     </div>
                     {manage && menu(s)}

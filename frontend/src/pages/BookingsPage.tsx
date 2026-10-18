@@ -73,7 +73,7 @@ function DayBar({ day, rows, onPick, axis = true }: { day: BookingDay; rows: Boo
           const r = pos(new Date(b.endsAt).getTime());
           // На доске блок — кнопка с именем клиента
           const board = onPick
-            ? `flex cursor-pointer items-center overflow-hidden whitespace-nowrap px-2 text-[12px] font-bold transition-[filter,transform] duration-150 hover:brightness-115 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground ${b.status === 'no_show' ? 'text-money-out' : 'text-white'}`
+            ? `flex cursor-pointer items-center overflow-hidden whitespace-nowrap px-2 text-[12px] font-bold transition-[filter,transform] duration-150 ease-[ease] hover:brightness-115 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground ${b.status === 'no_show' ? 'text-money-out' : 'text-white'}`
             : '';
           const cls = `daybar-block ${STATUS_CLASS[b.status]} ${b.late ? 'is-late' : ''} ${board}`;
           const style = { left: `${l}%`, width: `${Math.max(2, r - l)}%` };
