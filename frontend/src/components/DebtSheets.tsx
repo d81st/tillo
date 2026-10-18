@@ -5,7 +5,7 @@ import { usePolling } from '../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useAction, useConfirm, useFormError } from '../shared/ui';
 import type { BusinessSettings, CreditHistory, DebtHistory, Debtor, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -170,16 +170,16 @@ export function HistorySheet({ customerId, onClose, onChanged }: { customerId: n
       ) : (
         <>
           {/* Только журнал: сводка и подробности о клиенте — в его карточке */}
-          <div className="grid-3">
-            <div className="mini-stat">
+          <div className={statGrid}>
+            <div className={miniStat}>
               <span>Брал всего</span>
               <b className="num">{formatUZS(d.total)}</b>
             </div>
-            <div className="mini-stat">
+            <div className={miniStat}>
               <span>Вернул</span>
               <b className="num text-money-in print:text-black">{formatUZS(d.paid)}</b>
             </div>
-            <div className="mini-stat">
+            <div className={miniStat}>
               <span>Осталось</span>
               <b className={`num ${d.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(d.remaining)}</b>
             </div>

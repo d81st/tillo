@@ -906,6 +906,12 @@ export const itemSide = 'flex flex-col items-end gap-1 text-right';
 /** Кружок с буквой имени */
 export const avatar =
   'grid size-11 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,rgba(79,140,255,0.22),rgba(79,140,255,0.08))] font-bold text-primary group-data-[variant=debtor]/item:size-[38px] group-data-[variant=debtor]/item:text-[15px]';
+/** Крупный кружок с инициалами: аккаунт, карточка клиента */
+export const avatarLg = 'grid size-[52px] shrink-0 place-items-center rounded-full bg-primary text-[18px] font-bold text-white';
+/** Три цифры в ряд: «брал · вернул · осталось» */
+export const statGrid = 'grid grid-cols-3 gap-2';
+export const miniStat =
+  'flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-surface-2 px-2.5 py-2 [&>b]:text-[14px] [&>b]:[overflow-wrap:anywhere] [&>span]:text-[12px] [&>span]:text-muted-foreground';
 /** На узком телефоне декоративный кружок уступает место имени и телефону */
 export const hideNarrow = 'max-[401px]:hidden!';
 /** Полоса прогресса: внутри <span style={{ width }} /> */
