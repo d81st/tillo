@@ -10,6 +10,9 @@ import type { AuditRow } from '../shared/types';
 import DataTable from '../components/DataTable';
 import { cn } from '@/lib/utils';
 
+/** Значение «было/стало» как JSON */
+const json = 'rounded-[8px] bg-surface-2 p-2 font-[family-name:ui-monospace,SFMono-Regular,Menlo,monospace] text-[12px] [word-break:break-word] whitespace-pre-wrap text-muted-foreground';
+
 const ACTIONS: Record<string, string> = {
   'session.move': 'Перенос сессии',
   'session.cancel': 'Отмена сессии',
@@ -119,13 +122,13 @@ function Changes({ r }: { r: AuditRow }) {
       {r.oldValue != null && (
         <div>
           <b className="mb-1 block text-[13px] text-muted-foreground">Было</b>
-          <pre className="json m-0 max-h-[280px] overflow-auto">{JSON.stringify(r.oldValue, null, 2)}</pre>
+          <pre className={`${json} m-0 max-h-[280px] overflow-auto`}>{JSON.stringify(r.oldValue, null, 2)}</pre>
         </div>
       )}
       {r.newValue != null && (
         <div>
           <b className="mb-1 block text-[13px] text-muted-foreground">Стало</b>
-          <pre className="json m-0 max-h-[280px] overflow-auto">{JSON.stringify(r.newValue, null, 2)}</pre>
+          <pre className={`${json} m-0 max-h-[280px] overflow-auto`}>{JSON.stringify(r.newValue, null, 2)}</pre>
         </div>
       )}
     </div>
@@ -245,8 +248,8 @@ export default function AuditPage() {
             <dt>Объект</dt><dd>{open.entity}{open.entityId ? ` #${open.entityId}` : ''}</dd>
             {open.note && (<><dt>Причина</dt><dd>{open.note}</dd></>)}
           </dl>
-          {open.oldValue != null && (<><b>Было</b><pre className="json">{JSON.stringify(open.oldValue, null, 2)}</pre></>)}
-          {open.newValue != null && (<><b>Стало</b><pre className="json">{JSON.stringify(open.newValue, null, 2)}</pre></>)}
+          {open.oldValue != null && (<><b>Было</b><pre className={json}>{JSON.stringify(open.oldValue, null, 2)}</pre></>)}
+          {open.newValue != null && (<><b>Стало</b><pre className={json}>{JSON.stringify(open.newValue, null, 2)}</pre></>)}
         </Sheet>
       )}
     </div>

@@ -154,7 +154,7 @@ export default function PultPage() {
           sub={
             delta !== null ? (
               <>
-                <b className={delta >= 0 ? 'delta-up' : 'delta-down'}>
+                <b className={delta >= 0 ? 'text-money-in' : 'text-money-out'}>
                   {delta >= 0 ? '+' : ''}
                   {delta}%
                 </b>{' '}
@@ -222,7 +222,7 @@ export default function PultPage() {
             sm ? (
               <>
                 {sm.debts.customers} {plural(sm.debts.customers, 'клиент', 'клиента', 'клиентов')}
-                {sm.debts.dueCount > 0 && <b className="delta-down"> · {sm.debts.dueCount} позвонить</b>}
+                {sm.debts.dueCount > 0 && <b className="text-money-out"> · {sm.debts.dueCount} позвонить</b>}
               </>
             ) : undefined
           }

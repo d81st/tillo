@@ -69,9 +69,9 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
         <Field label="До" error={form.of('endsAt')} hint={endsAt <= startsAt ? 'через полночь' : undefined}><input type="time" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
       </div>
       <Field label="Дни недели" error={form.of('daysMask')} hint="День недели — по времени старта сессии">
-        <div className="days">
+        <div className="flex flex-wrap gap-1.5">
           {DAYS.map((d, i) => (
-            <button key={d} type="button" className={`day ${mask & (1 << i) ? 'is-active' : ''}`} onClick={() => setMask(mask ^ (1 << i))}>{d}</button>
+            <button key={d} type="button" className={`h-10 w-[42px] rounded-[10px] border text-[13px] font-semibold ${mask & (1 << i) ? 'border-primary bg-primary text-white' : 'border-border bg-surface-2'}`} onClick={() => setMask(mask ^ (1 << i))}>{d}</button>
           ))}
         </div>
       </Field>

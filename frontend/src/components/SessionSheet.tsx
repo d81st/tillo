@@ -5,7 +5,7 @@ import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
 import { setServerNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
+import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, radioCard, radioDot, radioList, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
 import type { SessionDetail, Station } from '../shared/types';
 import { cn } from '@/lib/utils';
 import AddItemsSheet from './AddItemsSheet';
@@ -374,10 +374,10 @@ function MoveSheet({
       {free.length === 0 ? (
         <EmptyState icon="grid" title="Свободных точек нет" text="Дождитесь, пока освободится точка." />
       ) : (
-        <div className="dest">
+        <div className={radioList}>
           {free.map((st) => (
-            <button key={st.id} type="button" className={`radio-card ${target === st.id ? 'is-active' : ''}`} onClick={() => setTarget(st.id)}>
-              <span className="radio-dot" />
+            <button key={st.id} type="button" className={radioCard(target === st.id)} onClick={() => setTarget(st.id)}>
+              <span className={radioDot(target === st.id)} />
               <span className="grow">{st.name}</span>
               <span className="muted num">{formatUZS(st.hourlyRate)}/час</span>
             </button>

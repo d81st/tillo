@@ -50,9 +50,9 @@ const meta = 'text-[13px] text-muted-foreground [overflow-wrap:anywhere]';
 /** Ближайшая бронь точки: время, клиент; красным — если клиент уже должен быть, жёлтым — скоро */
 function BookingChip({ b, now, busy }: { b: Booking; now: number; busy: boolean }) {
   const left = Math.floor((new Date(b.startsAt).getTime() - now) / 60000);
-  const cls = b.waiting || (busy && left <= 30) ? 'is-now' : left <= 60 ? 'is-soon' : '';
+  const tone = b.waiting || (busy && left <= 30) ? 'text-money-out' : left <= 60 ? 'text-money-debt' : 'text-money-card';
   return (
-    <div className={`booking-chip ${cls}`}>
+    <div className={`inline-flex items-center gap-1 text-[12px] font-semibold ${tone}`}>
       <Icon name="calendar" size={16} />
       Бронь {formatTime(b.startsAt)}{b.unlimited ? ' VIP' : ''} · {b.customerName}
       {b.late ? ' — опаздывает' : b.waiting ? ' — ждём' : busy && left <= 30 ? ' — стол ещё занят' : ''}

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useAuth } from './shared/auth';
 import { PageRefreshProvider, SummaryProvider } from './shared/summary';
 import { EmptyState, spinner } from './shared/ui';
+import { loginPage } from './components/shell';
 import type { ModuleKey, Permission } from './shared/types';
 import AppShell from './components/AppShell';
 import LoginPage from './pages/LoginPage';
@@ -49,7 +50,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="login-page">
+      <div className={loginPage}>
         <span className={spinner} style={{ width: 32, height: 32 }} aria-label="Загрузка" />
       </div>
     );

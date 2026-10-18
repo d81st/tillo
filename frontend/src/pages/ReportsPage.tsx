@@ -16,7 +16,7 @@ import {
 import { Icon, type IconName } from '../shared/icons';
 import { Sparkline } from '../components/pult/parts';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, Money, SkeletonGrid, Toolbar, cardItem, cardList, fieldMsg, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, Money, SkeletonGrid, Toolbar, cardItem, cardList, fieldMsg, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, barFill, barList, barRow, barTrack, periodPanel } from '../shared/ui';
 import type { DetailRow, ExpenseCategory, Report } from '../shared/types';
 import RevenueChart, { HourHeat } from '../components/RevenueChart';
 import { period } from '../shared/validate';
@@ -122,11 +122,15 @@ function csvCell(v: unknown): string {
   return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+const metric = 'rounded-md bg-surface-2 px-3 py-2.5';
+const metricLabel = 'text-[12px] text-muted-foreground';
+const metricValue = 'font-mono text-[17px] font-bold tracking-[-0.01em] tabular-nums';
+
 /** Изменение к прошлому такому же периоду: зелёным рост, красным падение */
 function Delta({ pct, fallback }: { pct: number | null; fallback?: string }) {
   if (pct === null || !Number.isFinite(pct)) return <>{fallback ?? ''}</>;
   return (
-    <span className={pct >= 0 ? 'delta-up' : 'delta-down'}>
+    <span className={pct >= 0 ? 'text-money-in' : 'text-money-out'}>
       {pct >= 0 ? '↑ +' : '↓ '}
       {pct}% <span className="faint">к прошлому периоду</span>
     </span>
@@ -295,7 +299,7 @@ export default function ReportsPage() {
         onChange={setPreset}
       />
       {effective === 'custom' && (
-        <div className="period-panel">
+        <div className={periodPanel}>
           <Field label="С">
             {/* «С» позже «По» не бывает: вторая дата подстраивается */}
             <DatePicker value={custom.from} max={custom.to} ariaLabel="Период с" onChange={(v) => setCustom({ from: v, to: v > custom.to ? v : custom.to })} />
@@ -306,7 +310,7 @@ export default function ReportsPage() {
         </div>
       )}
 
-      <div className="print-only" style={{ margin: '8px 0 12px' }}>
+      <div className="hidden print:block" style={{ margin: '8px 0 12px' }}>
         <h2>{summary?.club.name ?? 'Game Club'} — отчёт: {r?.label}</h2>
       </div>
 
@@ -463,11 +467,11 @@ export default function ReportsPage() {
 
           {m.sales && <div className="card">
             <div className="card-title"><Icon name="timer" size={20} /> Метрики</div>
-            <div className="metric-grid">
-              <div className="metric"><div className="metric-label">Средний чек</div><div className="metric-value">{formatUZS(r.kpi.avgCheck)}</div></div>
-              {m.st && <div className="metric"><div className="metric-label">Средняя сессия</div><div className="metric-value">{formatDuration(r.kpi.avgSessionMinutes)}</div></div>}
-              {m.st && <div className="metric"><div className="metric-label">Загрузка точек</div><div className="metric-value">{r.kpi.occupancyPct}%</div></div>}
-              {m.bar && <div className="metric"><div className="metric-label">Маржа бара</div><div className="metric-value">{r.kpi.barMarginPct}%</div></div>}
+            <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
+              <div className={metric}><div className={metricLabel}>Средний чек</div><div className={metricValue}>{formatUZS(r.kpi.avgCheck)}</div></div>
+              {m.st && <div className={metric}><div className={metricLabel}>Средняя сессия</div><div className={metricValue}>{formatDuration(r.kpi.avgSessionMinutes)}</div></div>}
+              {m.st && <div className={metric}><div className={metricLabel}>Загрузка точек</div><div className={metricValue}>{r.kpi.occupancyPct}%</div></div>}
+              {m.bar && <div className={metric}><div className={metricLabel}>Маржа бара</div><div className={metricValue}>{r.kpi.barMarginPct}%</div></div>}
             </div>
           </div>}
 
@@ -487,11 +491,11 @@ export default function ReportsPage() {
           {m.st && r.byStation.length > 0 && (
             <div className="card">
               <div className="card-title"><Icon name="station" size={20} /> По точкам</div>
-              <div className="bars">
+              <div className={barList}>
                 {r.byStation.map((s) => (
-                  <div className="bar-row" key={s.stationId}>
+                  <div className={barRow} key={s.stationId}>
                     <span style={{ overflowWrap: 'anywhere' }}>{s.name}<div className="faint" style={{ fontSize: 12 }}>{s.sessionsCount} сесс. · {formatDuration(s.totalMinutes)}</div></span>
-                    <span className="bar-track"><span className="bar-fill" style={{ display: 'block', width: `${(s.revenue / Math.max(...r.byStation.map((x) => x.revenue), 1)) * 100}%` }} /></span>
+                    <span className={barTrack}><span className={barFill} style={{ display: 'block', width: `${(s.revenue / Math.max(...r.byStation.map((x) => x.revenue), 1)) * 100}%` }} /></span>
                     <b className="num">{formatUZS(s.revenue)}</b>
                   </div>
                 ))}

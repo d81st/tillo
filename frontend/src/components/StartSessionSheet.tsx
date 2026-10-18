@@ -6,7 +6,7 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, radioCard, radioDot, radioList, useAction, useFormError } from '../shared/ui';
 import { intRange, money } from '../shared/validate';
 import type { Booking, BusinessSettings, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -276,7 +276,7 @@ export default function StartSessionSheet({
       {station.groupEnabled && (
         <>
           <Field label="Сколько человек">
-            <div className="qty">
+            <div className={qtyBox}>
               <button type="button" onClick={() => { const v = Math.max(1, players - 1); setPlayers(v); if (v < 3) setRateKind('standard'); }} aria-label="Меньше">
                 <Icon name="minus" size={20} />
               </button>
@@ -342,16 +342,16 @@ export default function StartSessionSheet({
       )}
 
       {mode === 'package' && (
-        <div className="dest">
+        <div className={radioList}>
           {packages.map((p) => (
             <button
               key={p.id}
               type="button"
-              className={`radio-card ${packageId === p.id ? 'is-active' : ''}`}
+              className={radioCard(packageId === p.id)}
               disabled={!p.availableNow}
               onClick={() => setPackageId(p.id)}
             >
-              <span className="radio-dot" />
+              <span className={radioDot(packageId === p.id)} />
               <span className="grow">
                 <span className={itemTitle}>{p.name}</span>
                 <span className={itemSub} style={{ display: 'block' }}>

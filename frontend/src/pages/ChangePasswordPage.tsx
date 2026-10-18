@@ -3,6 +3,7 @@ import { api, errorMessage } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
 import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
+import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { password as passwordRule, required } from '../shared/validate';
 
 /** Первый вход с временным паролем: пока его не сменить, остальное приложение закрыто */
@@ -36,9 +37,9 @@ export default function ChangePasswordPage() {
   }
 
   return (
-    <div className="login-page">
-      <form className="card login-card" onSubmit={onSubmit}>
-        <div className="login-brand">
+    <div className={loginPage}>
+      <form className={`card ${loginCard}`} onSubmit={onSubmit}>
+        <div className={loginBrand}>
           <Icon name="lock" size={28} /> Новый пароль
         </div>
         <div className="muted" style={{ textAlign: 'center' }}>

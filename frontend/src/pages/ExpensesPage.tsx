@@ -5,7 +5,7 @@ import { useMediaQuery, usePolling } from '../shared/hooks';
 import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, barFill, barList, barRow, barTrack, periodPanel } from '../shared/ui';
 import type { Expense, ExpenseCategory } from '../shared/types';
 import ExpenseSheet from '../components/ExpenseSheet';
 import DataTable from '../components/DataTable';
@@ -68,7 +68,7 @@ export default function ExpensesPage() {
       </Toolbar>
       <Chips scroll options={[{ value: 'today', label: 'Сегодня' }, { value: '7d', label: '7 дней' }, { value: 'month', label: 'Этот месяц' }, { value: 'custom', label: 'Период' }]} value={preset} onChange={pick} />
       {preset === 'custom' && (
-        <div className="period-panel">
+        <div className={periodPanel}>
           <Field label="С"><DatePicker value={range.from} max={range.to} ariaLabel="Период с" onChange={(v) => setRange({ from: v, to: v > range.to ? v : range.to })} /></Field>
           <Field label="По" error={period(range.from, range.to) || undefined}><DatePicker value={range.to} min={range.from} ariaLabel="Период по" onChange={(v) => setRange({ from: v < range.from ? v : range.from, to: v })} /></Field>
         </div>
@@ -87,11 +87,11 @@ export default function ExpensesPage() {
           {d.byCategory.length > 0 && (
             <div className="card lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] lg:[&_.bar-row]:grid-cols-[1fr_auto] lg:[&_.bar-row]:gap-x-2.5 lg:[&_.bar-row]:gap-y-1 lg:[&_.bar-track]:col-span-full lg:[&_.bar-track]:row-start-2">
               <div className="card-title">По категориям</div>
-              <div className="bars">
+              <div className={barList}>
                 {d.byCategory.map((c) => (
-                  <button type="button" key={c.category} className="bar-row" onClick={() => setCat(cat === c.category ? '' : c.category)} style={{ textAlign: 'left' }}>
+                  <button type="button" key={c.category} className={barRow} onClick={() => setCat(cat === c.category ? '' : c.category)} style={{ textAlign: 'left' }}>
                     <span>{EXPENSE_LABELS[c.category] ?? c.category}{cat === c.category ? ' ✓' : ''}</span>
-                    <span className="bar-track"><span className="bar-fill" style={{ display: 'block', width: `${(c.total / max) * 100}%`, background: 'var(--out)' }} /></span>
+                    <span className={barTrack}><span className={barFill} style={{ display: 'block', width: `${(c.total / max) * 100}%`, background: 'var(--out)' }} /></span>
                     <b className="num">{formatUZS(c.total)}</b>
                   </button>
                 ))}
