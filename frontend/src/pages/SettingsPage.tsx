@@ -1,6 +1,9 @@
+import { useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
-import { Chips } from '../shared/ui';
+import { chipsScroll, useScrollToActive } from '../shared/ui';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 import BusinessTab from './settings/BusinessTab';
 import StationsTab from './settings/StationsTab';
 import RatesTab from './settings/RatesTab';
@@ -21,20 +24,28 @@ export default function SettingsPage() {
   ];
   const requested = params.get('tab') as Tab | null;
   const tab: Tab = tabs.find((t) => t.value === requested)?.value ?? tabs[0].value;
+  const listRef = useRef<HTMLDivElement>(null);
+  useScrollToActive(listRef, true, tab);
   return (
-    <div className={`flex flex-col gap-2.5 settings-page tab-${tab}`}>
-      {tabs.length > 1 && <Chips scroll value={tab} onChange={(v) => setParams({ tab: v }, { replace: true })} options={tabs} />}
-      {tab === 'business' && (
-        <div className="flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:block lg:columns-[2_420px] lg:gap-x-4 lg:[&>[data-slot=card]]:mb-4 lg:[&>[data-slot=card]]:break-inside-avoid">
-          <BusinessTab />
-          {hasModule('telegram') && <TelegramBotCard />}
-        </div>
+    <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })} className={`flex flex-col gap-2.5 settings-page tab-${tab}`}>
+      {tabs.length > 1 && (
+        <TabsList ref={listRef} variant="chips" aria-label="Разделы настроек" className={cn(chipsScroll)}>
+          {tabs.map((t) => (
+            <TabsTrigger key={t.value} value={t.value}>
+              {t.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
       )}
-      {tab === 'modules' && <ModulesTab />}
-      {tab === 'stations' && <StationsTab />}
-      {tab === 'plan' && <PlanEditor />}
-      {tab === 'rates' && <RatesTab />}
-      {tab === 'account' && <AccountTab />}
-    </div>
+      <TabsContent value="business" className="flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:block lg:columns-[2_420px] lg:gap-x-4 lg:[&>[data-slot=card]]:mb-4 lg:[&>[data-slot=card]]:break-inside-avoid">
+        <BusinessTab />
+        {hasModule('telegram') && <TelegramBotCard />}
+      </TabsContent>
+      <TabsContent value="modules" className="contents"><ModulesTab /></TabsContent>
+      <TabsContent value="stations" className="contents"><StationsTab /></TabsContent>
+      <TabsContent value="plan" className="contents"><PlanEditor /></TabsContent>
+      <TabsContent value="rates" className="contents"><RatesTab /></TabsContent>
+      <TabsContent value="account" className="contents"><AccountTab /></TabsContent>
+    </Tabs>
   );
 }

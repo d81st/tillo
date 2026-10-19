@@ -30,6 +30,7 @@ import {
   type CallRow,
 } from '../components/pult/panels';
 import { Card } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 type Tab = 'tables' | 'alerts' | 'today';
 type View = 'auto' | 'map' | 'cards';
@@ -42,9 +43,6 @@ const none = <T,>() => Promise.resolve(null as T | null);
  */
 /** Полоска занятости в плитке «Точки» */
 const OCC = { busy: 'bg-primary', paused: 'bg-pause', up: 'bg-money-out', soon: 'bg-money-debt', free: 'bg-[rgba(52,194,111,0.45)]' } as const;
-/** Вкладка пульта на телефоне */
-const tabBtn =
-  'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[11px] text-[14px] font-bold text-muted-foreground [transition:background_0.2s,color_0.2s] aria-selected:bg-surface-3 aria-selected:text-foreground aria-selected:shadow-[inset_0_0_0_1px_var(--border-strong)]';
 
 export default function PultPage() {
   const { can, canAny, hasModule } = useAuth();
@@ -416,41 +414,37 @@ export default function PultPage() {
         </>
       ) : (
         <>
-          <div className="grid auto-cols-[1fr] grid-flow-col gap-1 rounded-[14px] border border-border bg-card p-1" role="tablist" aria-label="Пульт">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="contents">
+            <TabsList aria-label="Пульт">
+              {withStations && (
+                <TabsTrigger value="tables">
+                  Столы <span className="text-[12px] text-muted-foreground tabular-nums">{busyCount}/{stations.length}</span>
+                </TabsTrigger>
+              )}
+              <TabsTrigger value="alerts">
+                Важное
+                {alerts.length + (annRows?.length ?? 0) > 0 && <span className={cn('h-5 min-w-5 rounded-[99px] px-1.5 text-[11px] leading-5 font-extrabold text-[#0b0f15] in-data-[theme=light]:text-white', urgent ? 'bg-money-out' : 'bg-money-debt')}>{alerts.length + (annRows?.length ?? 0)}</span>}
+              </TabsTrigger>
+              <TabsTrigger value="today">Сегодня</TabsTrigger>
+            </TabsList>
             {withStations && (
-              <button type="button" role="tab" aria-selected={tab === 'tables'} className={tabBtn} onClick={() => setTab('tables')}>
-                Столы <span className="text-[12px] text-muted-foreground tabular-nums">{busyCount}/{stations.length}</span>
-              </button>
+              <TabsContent value="tables" className="contents">
+                {board}
+                {quickPos}
+              </TabsContent>
             )}
-            <button type="button" role="tab" aria-selected={tab === 'alerts'} className={tabBtn} onClick={() => setTab('alerts')}>
-              Важное
-              {alerts.length + (annRows?.length ?? 0) > 0 && <span className={cn('h-5 min-w-5 rounded-[99px] px-1.5 text-[11px] leading-5 font-extrabold text-[#0b0f15] in-data-[theme=light]:text-white', urgent ? 'bg-money-out' : 'bg-money-debt')}>{alerts.length + (annRows?.length ?? 0)}</span>}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'today'} className={tabBtn} onClick={() => setTab('today')}>
-              Сегодня
-            </button>
-          </div>
-          {tab === 'tables' && withStations && (
-            <>
-              {board}
-              {quickPos}
-            </>
-          )}
-          {tab === 'alerts' && (
-            <div className="flex flex-col gap-2.5">
+            <TabsContent value="alerts" className="flex flex-col gap-2.5">
               {announcements}
               {attention}
               {team}
               {activity}
-            </div>
-          )}
-          {tab === 'today' && (
-            <div className="flex flex-col gap-2.5">
+            </TabsContent>
+            <TabsContent value="today" className="flex flex-col gap-2.5">
               {kpis}
               {lower}
               {!withStations && quickPos}
-            </div>
-          )}
+            </TabsContent>
+          </Tabs>
         </>
       )}
 

@@ -5,7 +5,8 @@ import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
 import { setServerNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, radioCard, radioDot, radioList, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
+import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
+import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
 import type { SessionDetail, Station } from '../shared/types';
 import { cn } from '@/lib/utils';
 import AddItemsSheet from './AddItemsSheet';
@@ -375,15 +376,14 @@ function MoveSheet({
       {free.length === 0 ? (
         <EmptyState icon="grid" title="Свободных точек нет" text="Дождитесь, пока освободится точка." />
       ) : (
-        <div className={radioList}>
+        <RadioGroup value={target === null ? '' : String(target)} onValueChange={(v) => setTarget(Number(v))}>
           {free.map((st) => (
-            <button key={st.id} type="button" className={radioCard(target === st.id)} onClick={() => setTarget(st.id)}>
-              <span className={radioDot(target === st.id)} />
+            <RadioCard key={st.id} value={String(st.id)}>
               <span className="min-w-0 flex-1">{st.name}</span>
               <span className="text-muted-foreground tabular-nums">{formatUZS(st.hourlyRate)}/час</span>
-            </button>
+            </RadioCard>
           ))}
-        </div>
+        </RadioGroup>
       )}
       {t && t.hourlyRate !== session.hourlyRate && (
         <Alert variant="warning">

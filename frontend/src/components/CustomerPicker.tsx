@@ -3,7 +3,8 @@ import { api } from '../shared/api';
 import { useDebounced } from '../shared/hooks';
 import { formatPhone, formatUZS, maskPhone } from '../shared/format';
 import { Icon } from '../shared/icons';
-import { Field, IconButton, SearchBox, cardItem, cardList, itemMain, itemSub, itemTitle, radioCard } from '../shared/ui';
+import { Field, IconButton, SearchBox, cardItem, cardList, itemMain, itemSub, itemTitle } from '../shared/ui';
+import { radioCardClass } from '@/components/ui/radio-group';
 import type { Customer, TrustStatus } from '../shared/types';
 import { TrustBadge } from './Credit';
 import { badgeVariants } from '@/components/ui/badge';
@@ -68,7 +69,7 @@ export default function CustomerPicker({
   if (value.customerId) {
     return (
       <Field label={label} error={error}>
-        <div className={radioCard(true)}>
+        <div className={radioCardClass(true)}>
           <Icon name="user" size={20} />
           <div className="min-w-0 flex-1">
             <div className={itemTitle}>{value.customerName}</div>
