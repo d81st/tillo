@@ -722,6 +722,9 @@ export function Switch({
   );
 }
 
+/** Значение варианта для Radix: пустая строка у Radix — «ничего не выбрано», поэтому с префиксом («Все» = '' тоже выбирается) */
+const key = (v: string | number) => `v:${v}`;
+
 export function Segmented<T extends string>({
   options,
   value,
@@ -736,9 +739,12 @@ export function Segmented<T extends string>({
   return (
     <ToggleGroup
       type="single"
-      value={value}
+      value={key(value)}
       // Повторное нажатие на выбранный вариант не снимает выбор
-      onValueChange={(v) => v && onChange(v as T)}
+      onValueChange={(v) => {
+        const o = options.find((x) => key(x.value) === v);
+        if (o) onChange(o.value);
+      }}
       // Во всю ширину: варианты в одну строку и равной ширины; не помещаются — листаются, а не переносятся «лесенкой»
       className={
         block
@@ -747,7 +753,7 @@ export function Segmented<T extends string>({
       }
     >
       {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value} disabled={o.disabled}>
+        <ToggleGroupItem key={o.value} value={key(o.value)} disabled={o.disabled}>
           {o.label}
           {o.count !== undefined && (
             <span className="rounded-full bg-[rgba(255,255,255,0.12)] px-1.5 text-[12px] opacity-80 in-data-[theme=light]:bg-[rgba(0,0,0,0.08)]">{o.count}</span>
@@ -803,16 +809,16 @@ export function Chips<T extends string | number>({
       ref={ref}
       type="single"
       variant="chips"
-      value={value === null ? '' : String(value)}
+      value={value === null ? '' : key(value)}
       // Повторное нажатие на выбранный фильтр не снимает выбор
       onValueChange={(v) => {
-        const o = options.find((x) => String(x.value) === v);
+        const o = options.find((x) => key(x.value) === v);
         if (o) onChange(o.value);
       }}
       className={cn(scroll && chipsScroll, className)}
     >
       {options.map((o) => (
-        <ToggleGroupItem key={String(o.value)} value={String(o.value)} className={o.tone && CHIP_TONE[o.tone]}>
+        <ToggleGroupItem key={key(o.value)} value={key(o.value)} className={o.tone && CHIP_TONE[o.tone]}>
           {o.label}
         </ToggleGroupItem>
       ))}
