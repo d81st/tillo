@@ -37,11 +37,6 @@ export default function GlobalSearch({ pages, onClose }: { pages: Array<{ to: st
   const dq = useDebounced(q.trim(), 200);
 
   useEffect(() => {
-    document.body.classList.add('sheet-open');
-    return () => document.body.classList.remove('sheet-open');
-  }, []);
-
-  useEffect(() => {
     if (dq.length < 2 && !/^#?\d+$/.test(dq)) {
       setData(null);
       return;

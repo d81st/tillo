@@ -4,7 +4,7 @@ import { Button as UiButton, type ButtonProps as UiButtonProps } from '@/compone
 import { Badge as UiBadge } from '@/components/ui/badge';
 import { Switch as UiSwitch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Dialog, DialogContent, DialogTitle, sheetBody, sheetFoot, sheetGrip, sheetHead } from '@/components/ui/dialog';
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Toaster } from '@/components/ui/sonner';
@@ -14,6 +14,7 @@ import { formatAgo, formatDuration, formatNumber, parseMoney } from './format';
 import { Icon, type IconName } from './icons';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Skeleton as SkeletonBar } from '@/components/ui/skeleton';
 import { Card } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
@@ -193,8 +194,6 @@ export const sheetActions =
 export const cartBar =
   'fixed inset-x-3 bottom-[calc(var(--tabbar-h)+var(--safe-b)+10px)] z-25 mx-auto max-w-[700px] print:hidden! lg:right-7 lg:bottom-[calc(16px+var(--safe-b))] lg:left-[calc(var(--side-w)+28px)] [&_[data-slot=button]]:min-h-[54px] [&_[data-slot=button]]:w-full [&_[data-slot=button]]:justify-between [&_[data-slot=button]]:shadow-[var(--shadow)]';
 
-let openSheets = 0;
-
 export interface SheetProps {
   title: ReactNode;
   onClose: () => void;
@@ -228,15 +227,6 @@ export function Sheet({ title, onClose, children, footer, wide, locked, actions 
 
   useLayoutEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, []);
-
-  useEffect(() => {
-    openSheets += 1;
-    document.body.classList.add('sheet-open');
-    return () => {
-      openSheets -= 1;
-      if (openSheets <= 0) document.body.classList.remove('sheet-open');
-    };
   }, []);
 
   const onTouchStart = (e: React.TouchEvent) => {
@@ -277,16 +267,13 @@ export function Sheet({ title, onClose, children, footer, wide, locked, actions 
         onPointerDownOutside={(e) => fromToast(e) && e.preventDefault()}
         onFocusOutside={(e) => fromToast(e) && e.preventDefault()}
       >
-        <div className={sheetHead} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-          <div className={sheetGrip} aria-hidden />
+        <DialogHeader onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
           <DialogTitle>{title}</DialogTitle>
           {actions}
           <IconButton icon="close" label="Закрыть" onClick={onClose} disabled={locked} />
-        </div>
-        <div className={sheetBody} ref={bodyRef}>
-          {children}
-        </div>
-        {footer && <div className={sheetFoot}>{footer}</div>}
+        </DialogHeader>
+        <DialogBody ref={bodyRef}>{children}</DialogBody>
+        {footer && <DialogFooter>{footer}</DialogFooter>}
       </DialogContent>
     </Dialog>
   );
@@ -378,11 +365,10 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               if (state.returnTo?.isConnected) state.returnTo.focus({ preventScroll: true });
             }}
           >
-            <div className={sheetHead}>
-              <div className={sheetGrip} aria-hidden />
+            <DialogHeader>
               <AlertDialogTitle>{state.title}</AlertDialogTitle>
-            </div>
-            <div className={sheetBody}>
+            </DialogHeader>
+            <DialogBody>
               {state.message && (
                 <AlertDialogDescription asChild>
                   <div className="text-muted-foreground">{state.message}</div>
@@ -393,8 +379,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                   <Input type="text" value={reason} placeholder={state.reason.placeholder} onChange={(e) => setReason(e.target.value)} maxLength={200} />
                 </Field>
               )}
-            </div>
-            <div className={sheetFoot}>
+            </DialogBody>
+            <DialogFooter>
               <div className={sheetActions}>
                 <AlertDialogCancel asChild>
                   <Button tone="secondary">Отмена</Button>
@@ -403,7 +389,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                   {state.confirmText ?? 'Подтвердить'}
                 </Button>
               </div>
-            </div>
+            </DialogFooter>
           </AlertDialogContent>
         </AlertDialog>
       )}
@@ -555,7 +541,6 @@ export function TotalDue({ label, value }: { label: ReactNode; value: ReactNode 
 const stepperRoot = (disabled?: boolean) => cn('flex w-full items-stretch gap-2 in-[.form-row]:gap-1.5', disabled && 'opacity-55');
 const stepperBtn =
   'grid min-h-[var(--tap)] w-[var(--tap)] shrink-0 place-items-center rounded-md bg-surface-3 text-foreground enabled:active:bg-[var(--accent-soft)] enabled:active:text-primary disabled:opacity-35 in-[.form-row]:w-10';
-const stepperValue = '@container relative flex min-w-0 flex-1 items-center';
 
 /** Шаг к ближайшему кратному: 37 → «+5» → 40, «−5» → 35 */
 function stepTo(n: number, step: number, dir: 1 | -1): number {
@@ -598,10 +583,10 @@ export function NumberStepper({
       <button type="button" className={stepperBtn} aria-label="Меньше" disabled={disabled || (ok && n <= min)} onClick={() => set(stepTo(base, step, -1))}>
         <Icon name="minus" size={20} />
       </button>
-      <div className={stepperValue}>
-        <Input
+      <InputGroup className="@container flex-1">
+        <InputGroupInput
           type="text"
-          className={cn('w-full min-w-0 text-center text-[17px] font-bold tabular-nums', suffix && 'px-11 @max-[121px]:px-1.5')}
+          className={cn('text-center text-[17px] font-bold tabular-nums', suffix && 'px-11 @max-[121px]:px-1.5')}
           inputMode="numeric"
           value={value}
           disabled={disabled}
@@ -609,8 +594,8 @@ export function NumberStepper({
           onChange={(e) => onChange(e.target.value.replace(min < 0 ? /[^\d-]/g : /\D/g, '').slice(0, 9))}
         />
         {/* В узком поле (две колонки на телефоне) подпись есть в названии поля — прячем, число по центру */}
-        {suffix && <span className="pointer-events-none absolute right-3 text-[14px] text-muted-foreground @max-[121px]:hidden">{suffix}</span>}
-      </div>
+        {suffix && <InputGroupAddon className="pointer-events-none absolute right-3 @max-[121px]:hidden">{suffix}</InputGroupAddon>}
+      </InputGroup>
       <button type="button" className={stepperBtn} aria-label="Больше" disabled={disabled || (ok && n >= max)} onClick={() => set(stepTo(base, step, 1))}>
         <Icon name="plus" size={20} />
       </button>
@@ -644,13 +629,9 @@ export function DurationStepper({
       <button type="button" className={stepperBtn} aria-label={`Меньше на ${step} мин`} disabled={disabled || v <= min} onClick={() => set(value === null ? min : stepTo(v, step, -1))}>
         <Icon name="minus" size={20} />
       </button>
-      <div
-        data-slot="stepper-duration"
-        className={cn(stepperValue, 'min-h-[var(--tap)] justify-center rounded-md border border-border bg-surface-2 text-[17px] font-bold tabular-nums')}
-        aria-live="polite"
-      >
+      <InputGroup className="flex-1 justify-center text-[17px] font-bold tabular-nums" aria-live="polite">
         {value === null ? '—' : formatDuration(value)}
-      </div>
+      </InputGroup>
       <button type="button" className={stepperBtn} aria-label={`Больше на ${step} мин`} disabled={disabled || v >= max} onClick={() => set(value === null ? min : stepTo(v, step, 1))}>
         <Icon name="plus" size={20} />
       </button>
@@ -674,14 +655,11 @@ export function MoneyInput({
   disabled?: boolean;
 }) {
   return (
-    <div
-      data-slot="money-input"
-      className="relative flex items-center rounded-md border border-border bg-surface-2 [transition:border-color_0.15s,box-shadow_0.15s] focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--accent-soft)]"
-    >
-      <Input
+    <InputGroup>
+      <InputGroupInput
         id={id}
         type="text"
-        className="border-0 bg-transparent font-mono text-[17px] font-semibold tracking-[-0.01em] tabular-nums"
+        className="font-mono text-[17px] font-semibold tracking-[-0.01em] tabular-nums"
         inputMode="numeric"
         autoComplete="off"
         value={value === null ? '' : formatNumber(value)}
@@ -693,8 +671,8 @@ export function MoneyInput({
           onChange(v === null ? null : Math.min(v, 999_999_999));
         }}
       />
-      <span className="pr-3 text-[14px] text-muted-foreground">сум</span>
-    </div>
+      <InputGroupAddon className="pr-3">сум</InputGroupAddon>
+    </InputGroup>
   );
 }
 

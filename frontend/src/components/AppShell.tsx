@@ -224,7 +224,7 @@ export default function AppShell() {
   const [pulling, setPulling] = useState(false);
   useEffect(() => {
     const onStart = (e: TouchEvent) => {
-      if (window.scrollY > 0 || document.body.classList.contains('sheet-open')) return;
+      if (window.scrollY > 0 || document.body.hasAttribute('data-scroll-locked')) return;
       pull.current = { y: e.touches[0].clientY, active: true };
     };
     const onMove = (e: TouchEvent) => {

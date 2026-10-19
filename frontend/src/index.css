@@ -207,7 +207,6 @@
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
   }
-  body.sheet-open { overflow: hidden; }
   button { font: inherit; color: inherit; cursor: pointer; background: none; border: none; }
   input, select, textarea { font: inherit; color: inherit; }
   a { color: var(--accent); }
