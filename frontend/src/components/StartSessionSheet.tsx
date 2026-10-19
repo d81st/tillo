@@ -6,7 +6,8 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, radioCard, radioDot, radioList, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, useAction, useFormError } from '../shared/ui';
+import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
 import { intRange, money } from '../shared/validate';
 import type { Booking, BusinessSettings, Package, SessionMode, Station } from '../shared/types';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -345,16 +346,9 @@ export default function StartSessionSheet({
       )}
 
       {mode === 'package' && (
-        <div className={radioList}>
+        <RadioGroup value={packageId === null ? '' : String(packageId)} onValueChange={(v) => setPackageId(Number(v))}>
           {packages.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={radioCard(packageId === p.id)}
-              disabled={!p.availableNow}
-              onClick={() => setPackageId(p.id)}
-            >
-              <span className={radioDot(packageId === p.id)} />
+            <RadioCard key={p.id} value={String(p.id)} disabled={!p.availableNow}>
               <span className="min-w-0 flex-1">
                 <span className={itemTitle}>{p.name}</span>
                 <span className={itemSub} style={{ display: 'block' }}>
@@ -363,9 +357,9 @@ export default function StartSessionSheet({
                 </span>
               </span>
               <b className="tabular-nums">{formatUZS(p.price)}</b>
-            </button>
+            </RadioCard>
           ))}
-        </div>
+        </RadioGroup>
       )}
 
       {(quoteLine || quoteErr) && (

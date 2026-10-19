@@ -758,18 +758,30 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Фильтр-пилюля; выбранная — залита акцентом и светится */
-const chip =
-  'min-h-[38px] rounded-full border border-border bg-card px-3.5 text-[14px] font-semibold whitespace-nowrap text-muted-foreground [transition:background_0.2s,color_0.2s,border-color_0.2s] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-const chipActive = 'border-primary bg-primary text-white shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]';
-const CHIP_TONE = { warning: 'border-[rgba(242,179,61,0.4)] text-money-debt', danger: 'border-[rgba(255,93,93,0.4)] text-money-out' } as const;
 /** На телефоне — одной строкой с прокруткой до краёв экрана (в окне — до краёв окна), края тают */
-const chipsScroll = [
+export const chipsScroll = [
   'max-[721px]:-mx-3 max-[721px]:scroll-px-3 max-[721px]:flex-nowrap max-[721px]:overflow-x-auto max-[721px]:px-3 max-[721px]:[scrollbar-width:none] max-[721px]:[&>*]:shrink-0',
   'max-[721px]:[-webkit-mask-image:linear-gradient(90deg,transparent_0,#000_14px,#000_calc(100%_-_28px),transparent)] max-[721px]:[mask-image:linear-gradient(90deg,transparent_0,#000_14px,#000_calc(100%_-_28px),transparent)]',
   'max-[721px]:in-data-[slot=sheet]:-mx-[18px] max-[721px]:in-data-[slot=sheet]:px-[18px]',
 ];
+const CHIP_TONE = {
+  warning: 'data-[state=off]:border-[rgba(242,179,61,0.4)] data-[state=off]:text-money-debt',
+  danger: 'data-[state=off]:border-[rgba(255,93,93,0.4)] data-[state=off]:text-money-out',
+} as const;
 
+/** Если выбранная «таблетка» в прокручиваемой строке не видна целиком — прокрутить к ней */
+export function useScrollToActive(ref: React.RefObject<HTMLElement>, on: boolean, dep: unknown) {
+  useEffect(() => {
+    if (!on) return;
+    const box = ref.current;
+    const active = box?.querySelector<HTMLElement>('[data-state=on],[data-state=active]');
+    if (!active || !box || box.scrollWidth <= box.clientWidth) return;
+    const left = active.offsetLeft - box.offsetLeft;
+    if (left < box.scrollLeft || left + active.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - 12, behavior: 'smooth' });
+  }, [ref, on, dep]);
+}
+
+/** Фильтры-«таблетки» на shadcn ToggleGroup (variant="chips"); значение — строка или число */
 export function Chips<T extends string | number>({
   options,
   value,
@@ -785,29 +797,26 @@ export function Chips<T extends string | number>({
   scroll?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!scroll) return;
-    const active = ref.current?.querySelector<HTMLElement>('[aria-pressed=true]');
-    const box = ref.current;
-    if (!active || !box || box.scrollWidth <= box.clientWidth) return;
-    // Прокручиваем, только если выбранный фильтр не виден целиком
-    const left = active.offsetLeft - box.offsetLeft;
-    if (left < box.scrollLeft || left + active.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - 12, behavior: 'smooth' });
-  }, [scroll, value]);
+  useScrollToActive(ref, !!scroll, value);
   return (
-    <div ref={ref} className={cn('flex flex-wrap gap-2 [&::-webkit-scrollbar]:hidden', scroll && chipsScroll, className)}>
+    <ToggleGroup
+      ref={ref}
+      type="single"
+      variant="chips"
+      value={value === null ? '' : String(value)}
+      // Повторное нажатие на выбранный фильтр не снимает выбор
+      onValueChange={(v) => {
+        const o = options.find((x) => String(x.value) === v);
+        if (o) onChange(o.value);
+      }}
+      className={cn(scroll && chipsScroll, className)}
+    >
       {options.map((o) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          className={cn(chip, value === o.value ? chipActive : ['hover:text-foreground', o.tone && CHIP_TONE[o.tone]])}
-          aria-pressed={value === o.value}
-          onClick={() => onChange(o.value)}
-        >
+        <ToggleGroupItem key={String(o.value)} value={String(o.value)} className={o.tone && CHIP_TONE[o.tone]}>
           {o.label}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 
@@ -1030,12 +1039,6 @@ export const productQty = 'absolute top-2 right-2 grid h-6 min-w-6 place-items-c
 export const qtyBox =
   'inline-flex items-center gap-1 [&>b]:min-w-7 [&>b]:text-center [&>b]:font-mono [&>b]:tracking-[-0.01em] [&>b]:tabular-nums [&>button]:grid [&>button]:size-10 [&>button]:place-items-center [&>button]:rounded-[10px] [&>button]:bg-surface-3';
 export const cartLine = 'flex items-center gap-2.5 border-b border-border py-2 last:border-b-0';
-/** Выбор одного из вариантов карточками с кружком */
-export const radioList = 'flex flex-col gap-2';
-export const radioCard = (active?: boolean) =>
-  cn('flex min-h-[52px] w-full items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left', active && 'border-primary bg-[var(--accent-soft)]');
-export const radioDot = (active?: boolean) =>
-  cn('size-5 shrink-0 rounded-full border-2 border-border-strong', active && 'border-primary shadow-[inset_0_0_0_4px_var(--surface),inset_0_0_0_10px_var(--accent)]');
 /** Подпись варианта с пояснением в <small> */
 export const radioText = 'flex flex-col leading-[1.25] [&_small]:text-[12px] [&_small]:font-medium [&_small]:text-muted-foreground';
 

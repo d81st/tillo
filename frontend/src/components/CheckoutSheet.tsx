@@ -4,7 +4,8 @@ import { useAuth } from '../shared/auth';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { cn } from '@/lib/utils';
-import { Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioCard, radioDot, radioList, radioText, useAction, useFormError } from '../shared/ui';
+import { Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioText, useAction, useFormError } from '../shared/ui';
+import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
 import type { Product, Station } from '../shared/types';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
@@ -87,21 +88,19 @@ export default function CheckoutSheet({
       </div>
 
       <Field label="Куда *">
-        <div className={radioList}>
-          <button type="button" className={radioCard(dest === 'kassa')} onClick={() => setDest('kassa')}>
-            <span className={radioDot(dest === 'kassa')} />
+        <RadioGroup value={dest === null ? '' : String(dest)} onValueChange={(v) => setDest(v === 'kassa' ? 'kassa' : Number(v))}>
+          <RadioCard value="kassa">
             <Icon name="cash" size={20} />
             <span className={cn('min-w-0 flex-1', radioText)}>В общую кассу<small>оплата сейчас</small></span>
-          </button>
+          </RadioCard>
           {busy.map((s) => (
-            <button key={s.id} type="button" className={radioCard(dest === s.id)} onClick={() => setDest(s.id)}>
-              <span className={radioDot(dest === s.id)} />
+            <RadioCard key={s.id} value={String(s.id)}>
               <Icon name="grid" size={20} />
               <span className={cn('min-w-0 flex-1', radioText)}>На стол «{s.name}»<small>оплата при закрытии</small></span>
-            </button>
+            </RadioCard>
           ))}
           {busy.length === 0 && <div className="text-muted-foreground" style={{ fontSize: 13 }}>Занятых столов нет — только в общую кассу.</div>}
-        </div>
+        </RadioGroup>
       </Field>
 
       {dest === 'kassa' && <PaymentPicker total={total} value={choice} onChange={setChoice} canDebt={can('debts.manage')} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />}

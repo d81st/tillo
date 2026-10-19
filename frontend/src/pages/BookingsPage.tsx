@@ -14,6 +14,7 @@ import DataTable from '../components/DataTable';
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 
 /** «19:00–21:00» или «с 19:00 · без лимита» для VIP-брони */
 export function bookingRange(b: Pick<Booking, 'startsAt' | 'endsAt' | 'unlimited'>): string {
@@ -293,20 +294,19 @@ export default function BookingsPage() {
           onChange={setDate}
         />
         {!desktop && (
-          <button
-            type="button"
-            className="flex min-h-[var(--tap)] w-full items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2 text-left font-semibold aria-expanded:[&>svg:last-child]:[transform:rotate(180deg)]"
-            aria-expanded={calOpen} onClick={() => setCalOpen((o) => !o)}>
-            <Icon name="calendar" size={20} />
-            <span className="min-w-0 flex-1">{formatDate(`${date}T12:00:00`)}</span>
-            <span className="text-[13px] font-medium text-muted-foreground">{calOpen ? 'Скрыть' : 'Календарь'}</span>
-            <Icon name="chevronDown" size={16} />
-          </button>
-        )}
-        {!desktop && calOpen && (
-          <Card className="px-3 py-2.5">
-            <MiniCalendar value={date} onChange={setDate} month={month} onMonth={setMonth} rev={rev} />
-          </Card>
+          <Collapsible open={calOpen} onOpenChange={setCalOpen} className="contents">
+            <CollapsibleTrigger className="flex min-h-[var(--tap)] w-full items-center gap-2.5 rounded-md border border-border bg-card px-3.5 py-2 text-left font-semibold data-[state=open]:[&>svg:last-child]:[transform:rotate(180deg)]">
+              <Icon name="calendar" size={20} />
+              <span className="min-w-0 flex-1">{formatDate(`${date}T12:00:00`)}</span>
+              <span className="text-[13px] font-medium text-muted-foreground">{calOpen ? 'Скрыть' : 'Календарь'}</span>
+              <Icon name="chevronDown" size={16} />
+            </CollapsibleTrigger>
+            <CollapsibleContent asChild>
+              <Card className="px-3 py-2.5">
+                <MiniCalendar value={date} onChange={setDate} month={month} onMonth={setMonth} rev={rev} />
+              </Card>
+            </CollapsibleContent>
+          </Collapsible>
         )}
         {d && (
           <div className="text-muted-foreground" style={{ fontSize: 13 }}>
