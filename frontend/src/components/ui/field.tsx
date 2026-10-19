@@ -4,7 +4,7 @@ import { Label } from './label';
 
 /**
  * Field из shadcn: подпись, само поле, подсказка или ошибка — столбиком.
- * data-invalid — поле с ошибкой: рамка полей внутри красная (включая сумму, длительность и дату).
+ * data-invalid — поле с ошибкой: рамка полей внутри красная (включая группы — сумму и степперы — и дату).
  */
 export const Field = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { invalid?: boolean }>(({ className, invalid, ...props }, ref) => (
   <div
@@ -14,7 +14,7 @@ export const Field = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLD
     className={cn(
       'flex flex-col gap-1.5',
       invalid &&
-        '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=money-input]]:border-money-out! [&_[data-slot=stepper-duration]]:border-money-out [&_[data-slot=date-picker]]:border-money-out',
+        '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=input-group]]:border-money-out! [&_[data-slot=date-picker]]:border-money-out',
       className,
     )}
     {...props}
