@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
+import TimePicker from '../../components/TimePicker';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -69,8 +70,8 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
         <ZoneSelect zones={zones} value={zone} onChange={setZone} />
       </Field>
       <div className={formRow}>
-        <Field label="С" error={form.of('startsAt')}><Input type="time" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
-        <Field label="До" error={form.of('endsAt')} hint={endsAt <= startsAt ? 'через полночь' : undefined}><Input type="time" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
+        <Field label="С" error={form.of('startsAt')}><TimePicker value={startsAt} onChange={setStartsAt} /></Field>
+        <Field label="До" error={form.of('endsAt')} hint={endsAt <= startsAt ? 'через полночь' : undefined}><TimePicker value={endsAt} onChange={setEndsAt} /></Field>
       </div>
       <Field label="Дни недели" error={form.of('daysMask')} hint="День недели — по времени старта сессии">
         <div className="flex flex-wrap gap-1.5">
@@ -133,14 +134,14 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
       {kind === 'duration' ? (
         <Field label="Сколько времени *" error={form.of('minutes')}><DurationStepper value={Number(minutes) || null} onChange={(v) => setMinutes(String(v))} min={15} max={1440} step={15} /></Field>
       ) : (
-        <Field label="До *" error={form.of('untilTime')} hint="Таймер идёт до этого времени"><Input type="time" value={untilTime} onChange={(e) => setUntilTime(e.target.value)} /></Field>
+        <Field label="До *" error={form.of('untilTime')} hint="Таймер идёт до этого времени"><TimePicker value={untilTime} onChange={setUntilTime} /></Field>
       )}
       <Field label="Цена *" error={form.of('price')}><MoneyInput value={price} onChange={setPrice} /></Field>
       <Switch checked={windowOn} onChange={setWindowOn} label="Продаётся только в определённые часы" />
       {windowOn && (
         <div className={formRow}>
-          <Field label="С" error={form.of('availableFrom')}><Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="До"><Input type="time" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+          <Field label="С" error={form.of('availableFrom')}><TimePicker value={from} onChange={setFrom} /></Field>
+          <Field label="До"><TimePicker value={to} onChange={setTo} /></Field>
         </div>
       )}
       <Switch checked={active} onChange={setActive} label="Активен" />
