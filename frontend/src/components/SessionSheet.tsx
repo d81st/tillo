@@ -152,8 +152,9 @@ export default function SessionSheet({
                 {s.pausedAt ? 'Продолжить' : 'Пауза'}
               </Button>
             ) : null}
+            {/* Завершить — обычное действие кассира (зелёная); у владельца это аварийная остановка (красная) */}
             {can('session.close') && (
-              <Button tone="danger" icon={isOwner ? 'alert' : 'stop'} onClick={() => onFinish(s)} disabled={pending}>
+              <Button tone={isOwner ? 'danger' : 'success'} icon={isOwner ? 'alert' : 'stop'} onClick={() => onFinish(s)} disabled={pending}>
                 {isOwner ? 'Аварийная остановка' : 'Завершить'}
               </Button>
             )}

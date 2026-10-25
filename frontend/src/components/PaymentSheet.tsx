@@ -165,7 +165,7 @@ export default function PaymentSheet({
       onClose={onClose}
       locked={pending}
       footer={
-        <SheetActions onCancel={onClose} primaryText={primaryText} tone="danger" onPrimary={submit} loading={pending} disabled={!!discountErr || !!payErr} />
+        <SheetActions onCancel={onClose} primaryText={primaryText} tone={debt > 0 && debt === calc.toPay ? 'warning' : 'success'} onPrimary={submit} loading={pending} disabled={!!discountErr || !!payErr} />
       }
     >
       {emergency && (

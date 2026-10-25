@@ -11,6 +11,7 @@ import { badgeVariants } from '@/components/ui/badge';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import TimePicker from '../../components/TimePicker';
 
 /** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа. Автосохранение. */
 interface BookingTexts {
@@ -176,10 +177,10 @@ export default function BusinessTab() {
       </Field>
       {hasModule('stations') && <><div className={formRow}>
         <Field label="Начало работы">
-          <Input type="time" value={s.openTime} disabled={!editable} onChange={(e) => set({ openTime: e.target.value })} />
+          <TimePicker value={s.openTime} disabled={!editable} onChange={(v) => set({ openTime: v })} />
         </Field>
         <Field label="Конец работы" hint={overnight ? 'через полночь' : undefined}>
-          <Input type="time" value={s.closeTime} disabled={!editable} onChange={(e) => set({ closeTime: e.target.value })} />
+          <TimePicker value={s.closeTime} disabled={!editable} onChange={(v) => set({ closeTime: v })} />
         </Field>
       </div>
       <div className="text-muted-foreground" style={{ fontSize: 13 }}>

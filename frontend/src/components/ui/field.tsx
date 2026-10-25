@@ -14,7 +14,7 @@ export const Field = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLD
     className={cn(
       'flex flex-col gap-1.5',
       invalid &&
-        '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=input-group]]:border-money-out! [&_[data-slot=date-picker]]:border-money-out',
+        '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=input-group]]:border-money-out! [&_[data-slot=date-picker]]:border-money-out [&_[data-slot=time-picker]]:border-money-out',
       className,
     )}
     {...props}

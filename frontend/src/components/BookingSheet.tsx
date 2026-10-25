@@ -8,6 +8,7 @@ import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPic
 import DatePicker from './DatePicker';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
+import TimePicker from './TimePicker';
 
 const DURATIONS = [60, 120, 180, 240];
 /** Значение чипа «Без лимита» */
@@ -112,7 +113,7 @@ export default function BookingSheet({
           <DatePicker value={date} min={todayISO()} max={lastDay} onChange={setDate} ariaLabel="Дата брони" invalid={!!form.of('date')} />
         </Field>
         <Field label="Начало *" error={form.of('startsAt', 'time')}>
-          <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+          <TimePicker value={time} onChange={setTime} />
         </Field>
       </div>
       <Chips
