@@ -18,6 +18,8 @@ export interface Live {
   timeUp: boolean;
   warn: boolean;
   paused: boolean;
+  /** Досрочно: сыгранное по тарифу, не дороже купленного блока; null — без лимита или время вышло */
+  earlyAmount: number | null;
 }
 
 export function liveSession(s: ActiveSession, now: number): Live {
@@ -43,5 +45,6 @@ export function liveSession(s: ActiveSession, now: number): Live {
     timeUp: remainingSeconds !== null && remainingSeconds <= 0,
     warn: remainingSeconds !== null && remainingSeconds > 0 && remainingSeconds <= 5 * 60,
     paused: !!s.pausedAt,
+    earlyAmount: s.mode === 'unlimited' || s.plannedMinutes === null || s.fixedAmount === null || minutes >= s.plannedMinutes ? null : Math.min(s.fixedAmount, calcAmount(minutes, s.hourlyRate)),
   };
 }

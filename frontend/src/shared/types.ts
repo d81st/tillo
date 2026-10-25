@@ -81,6 +81,10 @@ export interface ActiveSession {
   /** Старт с опозданием: на сколько минут раньше нажатия «Старт» пошло время и почему */
   lateMinutes: number;
   lateReason: string;
+  /** Минуты, добавленные продлениями (их можно убрать) */
+  extendedMinutes: number;
+  /** Сумма за время при досрочном завершении; null — не применимо */
+  earlyAmount: number | null;
   minutes: number;
   timeAmount: number;
   barAmount: number;
@@ -249,6 +253,16 @@ export interface ShiftSummary {
   debtsIssued: number;
   expectedCash: number;
   activeSessions: number;
+  /** Отчёт смены: закрытые сессии по точкам и по тем, кто открывал время */
+  byStation?: ShiftBreakdownRow[];
+  byStaff?: ShiftBreakdownRow[];
+}
+
+export interface ShiftBreakdownRow {
+  name: string;
+  sessions: number;
+  minutes: number;
+  total: number;
 }
 
 export interface ShiftListRow {

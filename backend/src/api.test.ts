@@ -237,6 +237,52 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(closed.paymentMethod, 'mixed');
   });
 
+  test('досрочное завершение по факту и отмена ошибочного продления', async () => {
+    const s = await ok('POST', '/sessions/start', { stationId: 2, mode: 'time', minutes: 60, prepay: { payments: [{ method: 'cash', amount: 30000 }] } });
+    assert.equal(s.fixedAmount, 30000);
+    // «+30 минут» по ошибке — убираем; купленное при старте убрать нельзя
+    const ext = await ok('POST', `/sessions/${s.id}/extend`, { minutes: 30 });
+    assert.equal(ext.plannedMinutes, 90);
+    assert.equal(ext.extendedMinutes, 30);
+    const back = await ok('POST', `/sessions/${s.id}/unextend`, { minutes: 30 });
+    assert.equal(back.plannedMinutes, 60);
+    assert.equal(back.fixedAmount, 30000);
+    assert.equal(back.extendedMinutes, 0);
+    assert.equal((await api('POST', `/sessions/${s.id}/unextend`, {})).data.code, 'NOTHING_TO_UNDO');
+    const log = await pool.query(`SELECT action FROM audit_log WHERE entity_id = $1 AND action IN ('session.extend', 'session.unextend') ORDER BY id`, [s.id]);
+    assert.deepEqual(log.rows.map((r) => r.action), ['session.extend', 'session.unextend']);
+
+    // Сыграли 30 минут из 60 — досрочно платят по тарифу, лишняя предоплата возвращается
+    await age(s.id, 30);
+    const pv = await ok('GET', `/sessions/${s.id}/preview`);
+    assert.equal(pv.amount, 30000);
+    assert.equal(pv.earlyAmount, 15000);
+    const closed = await ok('POST', `/sessions/${s.id}/close`, { early: true, refundMethod: 'cash', billAt: pv.serverNow });
+    assert.equal(closed.amount, 15000);
+    assert.equal(closed.refund, 15000);
+    const row = await pool.query(`SELECT early_finish, amount_final FROM sessions WHERE id = $1`, [s.id]);
+    assert.equal(row.rows[0].early_finish, true);
+    assert.equal(row.rows[0].amount_final, 15000);
+    assert.equal((await pool.query(`SELECT 1 FROM audit_log WHERE entity_id = $1 AND action = 'session.early_finish'`, [s.id])).rowCount, 1);
+
+    // Купленное время вышло — «досрочно» уже не применяется: обычный расчёт
+    const s2 = await ok('POST', '/sessions/start', { stationId: 2, mode: 'time', minutes: 30, prepay: { payments: [{ method: 'cash', amount: 15000 }] } });
+    await age(s2.id, 31);
+    const pv2 = await ok('GET', `/sessions/${s2.id}/preview`);
+    assert.equal(pv2.earlyAmount, null);
+    const c2 = await ok('POST', `/sessions/${s2.id}/close`, { early: true, payRest: 'cash', billAt: pv2.serverNow });
+    assert.equal(c2.amount, 15500);
+  });
+
+  test('кассир видит свои смены и отчёт смены, но не чужие', async () => {
+    const list = await ok('GET', '/shifts?limit=50');
+    const me = (await ok('GET', '/auth/me')).id;
+    assert.ok(list.every((r: any) => r.openedById === me || r.closedById === me));
+    const cur = await ok('GET', '/shifts/current');
+    assert.ok(Array.isArray(cur.shift.byStation));
+    assert.ok(Array.isArray(cur.shift.byStaff));
+  });
+
   test('старт с опозданием: в пределах настройки, с причиной, без наложения на прошлую сессию, перенос и смену', async () => {
     const shiftRow = (await pool.query(`SELECT id, opened_at FROM shifts WHERE status = 'open' LIMIT 1`)).rows[0];
     await pool.query(`UPDATE shifts SET opened_at = now() - interval '3 hours' WHERE id = $1`, [shiftRow.id]);

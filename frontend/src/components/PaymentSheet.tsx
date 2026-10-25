@@ -11,12 +11,16 @@ import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, t
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
 
 interface Preview {
   minutes: number;
   plannedMinutes: number | null;
   packageName: string | null;
   amount: number;
+  /** Сумма за время при досрочном завершении (по факту, не дороже купленного); null — не применимо */
+  earlyAmount: number | null;
+  hourlyRate: number;
   barAmount: number;
   barSales: BarSale[];
   totalAmount: number;
@@ -37,6 +41,8 @@ function seedPreview(s: ActiveSession & { barSales?: BarSale[] }): Preview {
     plannedMinutes: s.plannedMinutes,
     packageName: s.packageName,
     amount: live.timeAmount,
+    earlyAmount: live.earlyAmount,
+    hourlyRate: s.hourlyRate,
     barAmount: s.barAmount,
     barSales: s.barSales ?? [],
     totalAmount: live.timeAmount + s.barAmount,
@@ -92,6 +98,8 @@ export default function PaymentSheet({
   const [refundMethod, setRefundMethod] = useState<'cash' | 'card'>('cash');
   const [note, setNote] = useState('');
   const [emergencyReason, setEmergencyReason] = useState('');
+  // Клиент уходит раньше купленного времени: время по факту, разница — ему
+  const [early, setEarly] = useState(false);
 
   const isManager = user?.role === 'owner' || user?.role === 'admin';
   // Владелец закрывает сессию только как аварийную остановку — с обязательной причиной
@@ -129,7 +137,8 @@ export default function PaymentSheet({
 
   const calc = useMemo(() => {
     if (!p) return null;
-    const time = override ?? p.amount;
+    const canEarly = p.earlyAmount !== null && p.earlyAmount < p.amount;
+    const time = override ?? (early && canEarly ? p.earlyAmount! : p.amount);
     const base = time + p.barAmount;
     let discount = 0;
     if (dMode === 'p10') discount = discountFromPercent(base, 10);
@@ -138,8 +147,8 @@ export default function PaymentSheet({
     else if (dMode === 'custom') discount = dPercent > 0 ? discountFromPercent(base, dPercent) : Math.min(base, dAmount ?? 0);
     const total = Math.max(0, base - discount);
     const toPay = total - p.paidAmount - p.debtAmount;
-    return { time, base, discount, total, toPay };
-  }, [p, override, dMode, dPercent, dAmount]);
+    return { time, base, discount, total, toPay, canEarly, early: early && canEarly };
+  }, [p, override, early, dMode, dPercent, dAmount]);
 
   if (loadErr) {
     return (
@@ -182,6 +191,7 @@ export default function PaymentSheet({
       refundMethod,
       note: note.trim(),
       emergencyReason: emergency ? emergencyReason.trim() : undefined,
+      early: calc.early || undefined,
     };
     const r = await run(() => api<{ totalAmount: number }>(`/api/sessions/${sessionId}/close`, { method: 'POST', body }), {
       success: `${stationName}: сессия закрыта`,
@@ -212,7 +222,12 @@ export default function PaymentSheet({
         <div {...lineRow()}>
           <span className={lineLabel}>
             Время · {formatDuration(p.minutes)}
-            {p.plannedMinutes ? <small>{p.packageName ?? `куплено ${formatDuration(p.plannedMinutes)}`}{p.minutes > p.plannedMinutes ? ' + перерасход' : ''}</small> : null}
+            {p.plannedMinutes ? (
+              <small>
+                {p.packageName ?? `куплено ${formatDuration(p.plannedMinutes)}`}
+                {p.minutes > p.plannedMinutes ? ' + перерасход' : calc.early ? ' · досрочно, по факту' : ''}
+              </small>
+            ) : null}
           </span>
           <span className={lineValue}>{formatUZS(calc.time)}</span>
         </div>
@@ -249,6 +264,18 @@ export default function PaymentSheet({
           </div>
         )}
       </div>
+      {calc.canEarly && override === null && (
+        <Card className="flex items-start justify-between gap-3 px-3 py-2.5">
+          <label htmlFor="early-finish" className="min-w-0">
+            <b className="block">Досрочно — по факту</b>
+            <span className="text-[13px] text-muted-foreground">
+              Сыграно {formatDuration(p.minutes)} из {formatDuration(p.plannedMinutes ?? 0)}: по тарифу {formatUZS(p.earlyAmount ?? 0)} вместо {formatUZS(p.amount)}.
+              {p.paidAmount > 0 ? ' Лишняя предоплата вернётся клиенту.' : ''}
+            </span>
+          </label>
+          <Switch id="early-finish" checked={early} onCheckedChange={setEarly} aria-label="Досрочно — по факту" />
+        </Card>
+      )}
       <TotalDue label={refund > 0 ? 'Вернуть клиенту' : 'Итого к оплате'} value={formatUZS(refund > 0 ? refund : Math.max(0, calc.toPay))} />
 
       {can('discount.apply') && (

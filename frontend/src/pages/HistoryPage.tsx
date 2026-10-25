@@ -72,12 +72,14 @@ export default function HistoryPage() {
 
   const params = (offset: number) => {
     const p = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
-    if (full) {
+    if (full && !urlParams.get('shiftId')) {
       const r = toRange(from, to);
       p.set('from', r.from);
       p.set('to', r.to);
     }
     if (dq.trim()) p.set('q', dq.trim());
+    // Из отчёта смены: «все сессии смены»
+    if (urlParams.get('shiftId')) p.set('shiftId', urlParams.get('shiftId')!);
     if (stationId) p.set('stationId', stationId);
     if (method) p.set('method', method);
     if (status !== 'all') p.set('status', status);
@@ -117,7 +119,7 @@ export default function HistoryPage() {
       </Toolbar>
       <div className="flex flex-col gap-2.5">
         <SearchBox type="search" value={q} placeholder="Стол, клиент, кассир, #номер" onChange={(e) => setQ(e.target.value)}/>
-        {full && (
+        {full && !urlParams.get('shiftId') && (
           <div className={formRow}>
             <Field label="С">
               <DatePicker value={from} max={to} ariaLabel="Период с" onChange={(v) => { setFrom(v); if (v > to) setTo(v); }} />
@@ -127,7 +129,7 @@ export default function HistoryPage() {
             </Field>
           </div>
         )}
-        {!full && <div className="text-muted-foreground" style={{ fontSize: 13 }}>Показаны сессии за сегодня</div>}
+        {(!full || urlParams.get('shiftId')) && <div className="text-muted-foreground" style={{ fontSize: 13 }}>{urlParams.get('shiftId') ? `Сессии смены #${urlParams.get('shiftId')}` : 'Показаны сессии за сегодня и вашей текущей смены'}</div>}
         <div className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground">{loading && !rows.length ? 'Загрузка…' : `Сессий: ${total}`}</span>
           {!loading || rows.length ? <b className="tabular-nums">{formatUZS(sum)}</b> : null}

@@ -1,6 +1,6 @@
 import type { Db } from '../../lib/db.js';
 import { num, numOrNull } from '../../lib/db.js';
-import { billableSeconds, calcMinutes, calcTimeCharge, type SessionMode } from './billing.js';
+import { billableSeconds, calcEarlyCharge, calcMinutes, calcTimeCharge, type SessionMode } from './billing.js';
 
 /** Колонки активной/закрытой сессии для построения ответа */
 export const SESSION_COLS = `
@@ -9,7 +9,7 @@ export const SESSION_COLS = `
   se.opened_by, se.closed_by, se.shift_id, se.mode, se.planned_minutes, se.fixed_amount,
   se.package_id, se.paused_at, se.paused_seconds, se.customer_id, se.customer_name,
   se.discount_amount, se.discount_reason, se.bar_amount, se.total_due, se.debt_amount,
-  se.late_minutes, se.late_reason`;
+  se.late_minutes, se.late_reason, se.extended_minutes, se.extended_amount`;
 
 export interface SessionRowDb {
   id: number;
@@ -44,10 +44,15 @@ export interface SessionRowDb {
   /** Старт с опозданием: на сколько минут «задним числом» и почему */
   late_minutes: number;
   late_reason: string;
+  /** Сколько минут и денег добавлено продлениями (их можно убрать) */
+  extended_minutes: number;
+  extended_amount: number;
 }
 
 export interface LiveNumbers {
   minutes: number;
+  /** Досрочно: сыгранное по тарифу, не дороже купленного блока; null — без лимита или время вышло */
+  earlyAmount: number | null;
   billableSeconds: number;
   timeAmount: number;
   remainingSeconds: number | null;
@@ -73,6 +78,7 @@ export function liveNumbers(
   const remainingSeconds = row.planned_minutes !== null ? row.planned_minutes * 60 - secs : null;
   return {
     minutes,
+    earlyAmount: calcEarlyCharge({ mode: row.mode, minutes, hourlyRate: row.hourly_rate, plannedMinutes: row.planned_minutes, fixedAmount: row.fixed_amount }),
     billableSeconds: secs,
     timeAmount,
     remainingSeconds,
@@ -165,6 +171,9 @@ export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, 
     note: row.note,
     lateMinutes: row.late_minutes ?? 0,
     lateReason: row.late_reason ?? '',
+    extendedMinutes: row.extended_minutes ?? 0,
+    // Сумма за время при досрочном завершении (по факту, не дороже купленного); null — не применимо
+    earlyAmount: live.earlyAmount,
     // Живые цифры на момент ответа (фронт дотикивает их локально теми же формулами)
     minutes: live.minutes,
     timeAmount: live.timeAmount,
