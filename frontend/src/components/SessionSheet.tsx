@@ -5,7 +5,7 @@ import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
 import { serverNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
-import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
+import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, useToast, type MenuItem } from '../shared/ui';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
 import type { ActiveSession, SessionDetail, Station } from '../shared/types';
 import { cn } from '@/lib/utils';
@@ -37,6 +37,7 @@ export default function SessionSheet({
 }) {
   const { user, can, hasModule } = useAuth();
   const confirm = useConfirm();
+  const toast = useToast();
   const { run, pending } = useAction();
   const now = useNow(1000);
   const [s, setS] = useState<SessionDetail | null>(() => (seed ? { ...seed, barSales: [], serverNow: new Date(serverNow()).toISOString() } : null));
@@ -62,7 +63,7 @@ export default function SessionSheet({
     return () => clearInterval(t);
   }, [load]);
 
-  const act = async (path: string, body: unknown, success: string) => {
+  const act = async (path: string, body: unknown, success?: string) => {
     const r = await run(() => api(`/api/sessions/${sessionId}/${path}`, { method: 'POST', body }), { success });
     if (r) {
       await load();
@@ -99,8 +100,29 @@ export default function SessionSheet({
   const isOwner = user?.role === 'owner';
   const menu: MenuItem[] = [];
   if (limited && can('session.start') && !isOwner) {
-    menu.push({ label: 'Продлить на 30 минут', icon: 'plus', onClick: () => act('extend', { minutes: 30 }, 'Продлено на 30 минут') });
-    menu.push({ label: 'Продлить на 1 час', icon: 'plus', onClick: () => act('extend', { minutes: 60 }, 'Продлено на 1 час') });
+    const extend = async (minutes: number) => {
+      if (!(await act('extend', { minutes }))) return;
+      toast.action(`Продлено на ${formatDuration(minutes)}`, 'Отменить', () => act('unextend', { minutes }, 'Продление убрано'));
+    };
+    menu.push({ label: 'Продлить на 30 минут', icon: 'plus', onClick: () => extend(30) });
+    menu.push({ label: 'Продлить на 1 час', icon: 'plus', onClick: () => extend(60) });
+    // Продлили по ошибке — убрать можно только добавленное продлениями, купленное при старте остаётся
+    const ext = s.extendedMinutes ?? 0;
+    if (ext > 30) menu.push({ label: 'Убрать 30 минут продления', icon: 'minus', onClick: () => act('unextend', { minutes: 30 }, 'Убрано 30 минут продления') });
+    if (ext > 0) {
+      menu.push({
+        label: `Убрать продление (${formatDuration(ext)})`,
+        icon: 'minus',
+        onClick: async () => {
+          const c = await confirm({
+            title: 'Убрать продление?',
+            message: `Время сессии уменьшится на ${formatDuration(ext)} — до купленного при старте. Действие попадёт в журнал.`,
+            confirmText: 'Убрать',
+          });
+          if (c.ok) await act('unextend', {}, 'Продление убрано');
+        },
+      });
+    }
   }
   if (can('session.start') && !isOwner) menu.push({ label: 'Перенести на другую точку', icon: 'move', onClick: () => setMoving(true) });
   // «Отменить в первые 5 минут» — от нажатия «Старт», а не от времени «задним числом» (как и на сервере)

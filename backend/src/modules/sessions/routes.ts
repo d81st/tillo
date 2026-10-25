@@ -19,6 +19,7 @@ import { getSettings } from '../../lib/settings.js';
 import {
   calcAmount,
   calcBarTotal,
+  calcEarlyCharge,
   calcMinutes,
   calcTimeCharge,
   calcTotalDue,
@@ -366,6 +367,8 @@ sessionsRouter.get(
       mode: view.mode,
       plannedMinutes: view.plannedMinutes,
       packageName: view.packageName,
+      earlyAmount: view.earlyAmount,
+      hourlyRate: view.hourlyRate,
       barAmount,
       barItems: barSales.flatMap((s) => s.items),
       barSales,
@@ -443,12 +446,43 @@ sessionsRouter.post(
       // Продление не должно залезть на чужую бронь этой точки
       const left = liveNumbers(s, new Date()).remainingSeconds ?? 0;
       await assertNoBookingConflict(client, s.station_id, Math.ceil(Math.max(0, left) / 60) + minutes);
+      const amount = calcAmount(minutes, s.hourly_rate);
       await client.query(
         `UPDATE sessions
-         SET planned_minutes = planned_minutes + $1, fixed_amount = fixed_amount + $2
+         SET planned_minutes = planned_minutes + $1, fixed_amount = fixed_amount + $2,
+             extended_minutes = extended_minutes + $1, extended_amount = extended_amount + $2
          WHERE id = $3`,
-        [minutes, calcAmount(minutes, s.hourly_rate), id],
+        [minutes, amount, id],
       );
+      await audit(client, req.user!.id, 'session.extend', 'session', id, { plannedMinutes: s.planned_minutes }, { plannedMinutes: (s.planned_minutes ?? 0) + minutes, amount });
+    });
+    res.json(await loadActiveSessionView(pool, id));
+  }),
+);
+
+// Убрать продление (нажали «+30 минут» по ошибке): только добавленное продлениями, купленное при старте не трогаем
+sessionsRouter.post(
+  '/:id(\\d+)/unextend',
+  notOwner,
+  requirePerm('session.start'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const { minutes } = parseBody(z.object({ minutes: z.number().int().min(1).max(10000).optional() }), req.body);
+    await withTx(async (client) => {
+      const s = await lockActive(client, id);
+      if (s.extended_minutes <= 0 || s.planned_minutes === null || s.fixed_amount === null) {
+        throw new HttpError(400, 'У сессии нет продлений', 'NOTHING_TO_UNDO');
+      }
+      const cut = Math.min(minutes ?? s.extended_minutes, s.extended_minutes);
+      const amount = cut === s.extended_minutes ? s.extended_amount : Math.min(s.extended_amount, calcAmount(cut, s.hourly_rate));
+      await client.query(
+        `UPDATE sessions
+         SET planned_minutes = planned_minutes - $1, fixed_amount = GREATEST(0, fixed_amount - $2),
+             extended_minutes = extended_minutes - $1, extended_amount = extended_amount - $2
+         WHERE id = $3`,
+        [cut, amount, id],
+      );
+      await audit(client, req.user!.id, 'session.unextend', 'session', id, { plannedMinutes: s.planned_minutes }, { plannedMinutes: s.planned_minutes - cut, amount: -amount });
     });
     res.json(await loadActiveSessionView(pool, id));
   }),
@@ -536,6 +570,8 @@ const closeSchema = z.object({
   note: z.string().max(500).optional().default(''),
   // Аварийная остановка владельцем: причина обязательна, попадает в аудит
   emergencyReason: z.string().trim().max(300).optional(),
+  // Досрочно: купленный блок не доигран — время по факту по тарифу, не дороже блока
+  early: z.boolean().optional(),
 });
 
 // Закрытие сессии с оплатой: сумма считается на сервере в одной транзакции
@@ -569,13 +605,12 @@ sessionsRouter.post(
       const minutes = calcMinutes(new Date(s.started_at), endedAt, s.paused_seconds, pausedAt);
       const pausedTotal =
         s.paused_seconds + (pausedAt ? Math.max(0, Math.floor((endedAt.getTime() - pausedAt.getTime()) / 1000)) : 0);
-      const timeAmount = calcTimeCharge({
-        mode: s.mode,
-        minutes,
-        hourlyRate: s.hourly_rate,
-        plannedMinutes: s.planned_minutes,
-        fixedAmount: s.fixed_amount,
-      });
+      const charge = { mode: s.mode, minutes, hourlyRate: s.hourly_rate, plannedMinutes: s.planned_minutes, fixedAmount: s.fixed_amount };
+      const fullAmount = calcTimeCharge(charge);
+      // Досрочно — только пока купленное время не вышло; иначе обычный расчёт
+      const earlyAmount = b.early ? calcEarlyCharge(charge) : null;
+      const early = earlyAmount !== null;
+      const timeAmount = earlyAmount ?? fullAmount;
       const timeFinal = b.amountFinal ?? timeAmount;
 
       // Бар: блокируем чеки сессии и суммируем только sales.total
@@ -682,7 +717,7 @@ sessionsRouter.post(
          SET status = 'closed', ended_at = $1, minutes = $2, amount = $3, amount_final = $4,
              payment_method = $5, note = CASE WHEN $6 = '' THEN note ELSE $6 END, closed_by = $7,
              bar_amount = $8, total_due = $9, discount_amount = $10, discount_reason = $11,
-             debt_amount = $12, paused_seconds = $13, paused_at = NULL, customer_id = $14
+             debt_amount = $12, paused_seconds = $13, paused_at = NULL, customer_id = $14, early_finish = $16
          WHERE id = $15`,
         [
           endedAt,
@@ -700,8 +735,12 @@ sessionsRouter.post(
           pausedTotal,
           customerId,
           id,
+          early,
         ],
       );
+      if (early) {
+        await audit(client, user.id, 'session.early_finish', 'session', id, { amount: fullAmount, plannedMinutes: s.planned_minutes }, { amount: timeAmount, minutes });
+      }
       if (barSales.rows.length) {
         await client.query(`UPDATE sales SET payment_method = $1, customer_id = COALESCE(customer_id, $2) WHERE id = ANY($3::int[])`, [
           label,
@@ -799,11 +838,14 @@ sessionsRouter.get(
       return `$${params.length}`;
     };
 
-    // Без права на отчёты — только сегодняшний день клуба
+    // Без права на отчёты — сегодняшний день клуба и смены, где работал сам (открытая смена идёт и через полночь)
     if (!can(req.user, 'reports.view')) {
       from = null;
       to = null;
-      conditions.push(`(se.started_at AT TIME ZONE ${p(config.clubTimezone)})::date = ${p(todayInClubTz())}::date`);
+      conditions.push(
+        `((se.started_at AT TIME ZONE ${p(config.clubTimezone)})::date = ${p(todayInClubTz())}::date
+          OR se.shift_id IN (SELECT id FROM shifts WHERE status = 'open' OR opened_by = ${p(req.user!.id)} OR closed_by = ${p(req.user!.id)}))`,
+      );
     }
     if (from) conditions.push(`se.started_at >= ${p(from)}::timestamptz`);
     if (to) conditions.push(`se.started_at < ${p(to)}::timestamptz`);

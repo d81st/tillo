@@ -134,11 +134,16 @@ export default function StationBoard({
               if (r) changed();
             }}
             onExtend={async (st) => {
-              if (!st.activeSession) return;
-              const r = await run(() => api(`/api/sessions/${st.activeSession!.id}/extend`, { method: 'POST', body: { minutes: 30 } }), {
-                success: `${st.name}: +30 минут`,
+              const id = st.activeSession?.id;
+              if (!id) return;
+              const r = await run(() => api(`/api/sessions/${id}/extend`, { method: 'POST', body: { minutes: 30 } }));
+              if (!r) return;
+              changed();
+              // Нажали по ошибке — убрать прямо из уведомления
+              toast.action(`${st.name}: +30 минут`, 'Отменить', async () => {
+                const u = await run(() => api(`/api/sessions/${id}/unextend`, { method: 'POST', body: { minutes: 30 } }), { success: `${st.name}: продление убрано` });
+                if (u) changed();
               });
-              if (r) changed();
             }}
           />
         ))}

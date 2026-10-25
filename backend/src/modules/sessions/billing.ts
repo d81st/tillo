@@ -61,6 +61,22 @@ export function calcTimeCharge(p: {
   return p.fixedAmount + calcAmount(over, p.hourlyRate);
 }
 
+/**
+ * Досрочное завершение купленного блока: сыгранные минуты по тарифу сессии, но не дороже блока.
+ * null — не применимо (без лимита или купленное время уже вышло).
+ */
+export function calcEarlyCharge(p: {
+  mode: SessionMode;
+  minutes: number;
+  hourlyRate: number;
+  plannedMinutes: number | null;
+  fixedAmount: number | null;
+}): number | null {
+  if (p.mode === 'unlimited' || p.plannedMinutes === null || p.fixedAmount === null) return null;
+  if (p.minutes >= p.plannedMinutes) return null;
+  return Math.min(p.fixedAmount, calcAmount(p.minutes, p.hourlyRate));
+}
+
 /** Сумма бара сессии — только по чекам (sales.total), позиции не участвуют: без размножения строк */
 export function calcBarTotal(sales: Array<{ total: number | string }>): number {
   return sales.reduce((s, r) => s + Number(r.total), 0);

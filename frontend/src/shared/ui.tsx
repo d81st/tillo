@@ -30,6 +30,8 @@ interface ToastApi {
   success: (text: string) => void;
   error: (text: string) => void;
   info: (text: string) => void;
+  /** Успех с кнопкой действия в самом уведомлении (например, «Отменить» после случайного нажатия) */
+  action: (text: string, label: string, onClick: () => void) => void;
 }
 const ToastContext = createContext<ToastApi | null>(null);
 
@@ -40,6 +42,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     success: (t) => sonner.success(t, { duration: 2800 }),
     error: (t) => sonner.error(t, { id: `err:${t}`, duration: 5000 }),
     info: (t) => sonner.info(t, { duration: 2800 }),
+    action: (t, label, onClick) => sonner.success(t, { duration: 7000, action: { label, onClick } }),
   }).current;
   return (
     <ToastContext.Provider value={api}>

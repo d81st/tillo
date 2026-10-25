@@ -8,7 +8,7 @@ import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS }
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, Field, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, kvGrid, sectionTitle, kpi, kpiLabel, kpiValue, kpiSub } from '../shared/ui';
-import type { Expense, Handover, ModuleKey, ShiftListRow, ShiftSummary } from '../shared/types';
+import type { Expense, Handover, ModuleKey, ShiftBreakdownRow, ShiftListRow, ShiftSummary } from '../shared/types';
 import OpenShiftSheet from '../components/OpenShiftSheet';
 import DataTable from '../components/DataTable';
 import { Checklist, HandoverNote } from '../components/ShiftHandover';
@@ -175,6 +175,81 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
   );
 }
 
+/** Таблица отчёта: точка или сотрудник — сессий, наиграно, сумма */
+function BreakdownTable({ title, rows }: { title: string; rows: ShiftBreakdownRow[] }) {
+  if (!rows.length) return null;
+  return (
+    <div>
+      <div className="mb-1 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">{title}</div>
+      <div className={lineStack}>
+        {rows.map((r) => (
+          <div {...lineRow('sub')} key={r.name}>
+            <span className={lineLabel}>
+              <span>
+                {r.name}
+                <small style={{ display: 'block' }}>{r.sessions} сесс. · {formatDuration(r.minutes)}</small>
+              </span>
+            </span>
+            <span className={lineValue}>{formatUZS(r.total)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Отчёт смены только для просмотра: сколько наиграно, по точкам и кто открывал время */
+function ShiftReport({ s }: { s: ShiftSummary }) {
+  const navigate = useNavigate();
+  return (
+    <Card>
+      <CardTitle><Icon name="chart" size={20} /> Отчёт смены</CardTitle>
+      <div className="mb-2.5 text-[14px] text-muted-foreground">
+        {s.sessionsCount} сесс. · наиграно {formatDuration(s.totalMinutes)} · время {formatUZS(s.timeRevenue)} · бар {formatUZS(s.barRevenue)}
+        {s.discounts > 0 ? ` · скидки ${formatUZS(s.discounts)}` : ''}
+      </div>
+      {(s.byStation?.length ?? 0) === 0 ? (
+        <div className="text-[14px] text-muted-foreground">Закрытых сессий пока нет</div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <BreakdownTable title="По точкам" rows={s.byStation ?? []} />
+          {(s.byStaff?.length ?? 0) > 1 && <BreakdownTable title="Кто открывал время" rows={s.byStaff ?? []} />}
+        </div>
+      )}
+      <Button tone="ghost" size="sm" icon="history" className="mt-2" onClick={() => navigate(`/history?shiftId=${s.id}`)}>
+        Все сессии смены
+      </Button>
+    </Card>
+  );
+}
+
+/** Прошлая смена для кассира/оператора: только просмотр */
+function ShiftReportSheet({ id, onClose }: { id: number; onClose: () => void }) {
+  const q = usePolling(() => api<ShiftSummary>(`/api/shifts/${id}`), 0, [id]);
+  const s = q.data;
+  return (
+    <Sheet title={`Смена #${id}`} onClose={onClose}>
+      {q.error ? (
+        <ErrorState message={q.error} onRetry={q.refresh} />
+      ) : !s ? (
+        <Skeleton lines={6} />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          <dl className={kvGrid}>
+            <dt>Открыта</dt><dd>{formatDateTime(s.openedAt)} · {s.openedBy ?? '—'}</dd>
+            <dt>Закрыта</dt><dd>{s.closedAt ? `${formatDateTime(s.closedAt)} · ${s.closedBy ?? '—'}` : 'ещё открыта'}</dd>
+            <dt>Выручка</dt><dd>{formatUZS(s.revenue)}</dd>
+            <dt>Наличные</dt><dd>{formatUZS(s.cash.totalIn)}</dd>
+            <dt>Карта</dt><dd>{formatUZS(s.card.totalIn)}</dd>
+            {s.discrepancy !== null && (<><dt>Касса</dt><dd><Diff value={s.discrepancy} /></dd></>)}
+          </dl>
+          <ShiftReport s={s} />
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
 export default function ShiftPage() {
   const { can, canAny, user, hasModule } = useAuth();
   const show = useModuleLine();
@@ -188,7 +263,10 @@ export default function ShiftPage() {
     0,
     [s?.id, withExpenses, canAny('expenses.manage', 'reports.view')],
   );
-  const history = usePolling(() => (canAny('reports.view', 'shift.confirm') ? api<ShiftListRow[]>('/api/shifts?limit=20') : Promise.resolve([] as ShiftListRow[])), 0);
+  // Владелец/админ видят все смены; кассир и оператор — свои (только просмотр)
+  const history = usePolling(() => api<ShiftListRow[]>('/api/shifts?limit=20'), 0);
+  const manager = canAny('reports.view', 'shift.confirm');
+  const [reportId, setReportId] = useState<number | null>(null);
   // Записка прошлой смены и чек-листы клуба — видны всю смену, пока она открыта
   const handover = usePolling(() => (s ? api<Handover>('/api/shifts/handover') : Promise.resolve(null)), 0, [s?.id]);
   const [sheet, setSheet] = useState<'open' | 'close' | 'expense' | 'cash' | null>(null);
@@ -210,7 +288,7 @@ export default function ShiftPage() {
 
   const pastShifts = (
     <>
-      <div className={sectionTitle}><Icon name="history" size={20} /> Прошлые смены</div>
+      <div className={sectionTitle}><Icon name="history" size={20} /> {manager ? 'Прошлые смены' : 'Мои прошлые смены'}</div>
       {history.loading && !history.data ? (
         <Skeleton lines={3} />
       ) : past.length === 0 ? (
@@ -235,6 +313,9 @@ export default function ShiftPage() {
               </dl>
               <div className="flex flex-col gap-2.5">
                 {r.handoverNote && <HandoverNote note={{ shiftId: r.id, text: r.handoverNote, by: r.closedBy, closedAt: r.closedAt ?? '' }} title="Записка следующей смене" />}
+                <Button tone="secondary" icon="chart" block onClick={() => setReportId(r.id)}>
+                  Отчёт смены
+                </Button>
                 {canConfirm(r) && (
                   <Button tone="success" icon="check" block onClick={() => setConfirmRow(r)}>
                     Проверить и подтвердить
@@ -263,7 +344,7 @@ export default function ShiftPage() {
       ) : (
         <div className={cardList}>
           {past.map((r) => (
-            <button key={r.id} type="button" {...cardItem({ button: true })} onClick={() => canConfirm(r) && setConfirmRow(r)}>
+            <button key={r.id} type="button" {...cardItem({ button: true })} onClick={() => (canConfirm(r) ? setConfirmRow(r) : setReportId(r.id))}>
               <div className={itemMain}>
                 <div className={itemTitle}>
                   Смена #{r.id} · {formatDateTime(r.closedAt)}
@@ -302,7 +383,7 @@ export default function ShiftPage() {
       {cur.loading && !cur.data ? (
         <Skeleton card lines={6} />
       ) : !s ? (
-        <div className={desktop && canAny('reports.view', 'shift.confirm') ? 'grid grid-cols-[300px_minmax(0,1fr)] items-start gap-4' : ''}>
+        <div className={desktop && past.length > 0 ? 'grid grid-cols-[300px_minmax(0,1fr)] items-start gap-4' : ''}>
         <Card className="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)]">
           <EmptyState
             icon="shift"
@@ -323,7 +404,7 @@ export default function ShiftPage() {
             }
           />
         </Card>
-        {desktop && canAny('reports.view', 'shift.confirm') && <div className="[&>.section-title:first-child]:mt-0">{pastShifts}</div>}
+        {desktop && past.length > 0 && <div className="[&>.section-title:first-child]:mt-0">{pastShifts}</div>}
         </div>
       ) : (
         <div className="flex flex-col gap-2.5">
@@ -405,6 +486,8 @@ export default function ShiftPage() {
           )}
           </div>
 
+          <ShiftReport s={s} />
+
           {can('shift.close') && (
             <Button tone="danger" icon="stop" block size="lg" onClick={() => setSheet('close')}>
               Закрыть смену
@@ -413,7 +496,8 @@ export default function ShiftPage() {
         </div>
       )}
 
-      {canAny('reports.view', 'shift.confirm') && !(desktop && !s) && pastShifts}
+      {(manager || past.length > 0) && !(desktop && !s && past.length > 0) && pastShifts}
+      {reportId !== null && <ShiftReportSheet id={reportId} onClose={() => setReportId(null)} />}
       {sheet === 'open' && <OpenShiftSheet onClose={() => setSheet(null)} onDone={done} />}
       {sheet === 'close' && s && <CloseShiftSheet s={s} onClose={() => setSheet(null)} onDone={done} />}
       {sheet === 'expense' && <ExpenseSheet onClose={() => setSheet(null)} onDone={done} />}

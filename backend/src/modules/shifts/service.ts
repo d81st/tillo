@@ -49,7 +49,7 @@ export function shiftFilter(sh: Pick<ShiftRow, 'id' | 'opened_at' | 'closed_at'>
 /** Живая сводка смены: выручка, кассы по каналам, расходы, инкассация, ожидаемая наличка в кассе */
 export async function shiftSummary(db: Db, id: number) {
   const sh = await loadShift(db, id);
-  const [core, moves, active, debts, movementsList] = await Promise.all([
+  const [core, moves, active, debts, movementsList, byStation, byStaff] = await Promise.all([
     coreNumbers(db, shiftFilter(sh)),
     db.query(
       `SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'withdrawal'), 0)::bigint AS withdrawals,
@@ -68,6 +68,24 @@ export async function shiftSummary(db: Db, id: number) {
               COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
        FROM cash_movements m LEFT JOIN users u ON u.id = m.created_by
        WHERE m.shift_id = $1 ORDER BY m.created_at DESC`,
+      [id],
+    ),
+    // Отчёт смены: сколько наиграно по точкам и кто открывал время (только закрытые сессии)
+    db.query(
+      `SELECT st.name, COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
+              COALESCE(SUM(COALESCE(se.total_due, se.amount_final)), 0)::bigint AS total
+       FROM sessions se JOIN stations st ON st.id = se.station_id
+       WHERE se.shift_id = $1 AND se.status = 'closed'
+       GROUP BY st.id, st.name ORDER BY total DESC, st.name`,
+      [id],
+    ),
+    db.query(
+      `SELECT COALESCE(NULLIF(u.full_name, ''), u.username, '—') AS name, COUNT(*)::int AS n,
+              COALESCE(SUM(se.minutes), 0)::int AS minutes,
+              COALESCE(SUM(COALESCE(se.total_due, se.amount_final)), 0)::bigint AS total
+       FROM sessions se LEFT JOIN users u ON u.id = se.opened_by
+       WHERE se.shift_id = $1 AND se.status = 'closed'
+       GROUP BY u.id, u.full_name, u.username ORDER BY total DESC`,
       [id],
     ),
   ]);
@@ -111,6 +129,8 @@ export async function shiftSummary(db: Db, id: number) {
       user: m.user_name,
     })),
     debtsIssued: num(debts.rows[0].total),
+    byStation: byStation.rows.map((r) => ({ name: r.name as string, sessions: r.n as number, minutes: r.minutes as number, total: num(r.total) })),
+    byStaff: byStaff.rows.map((r) => ({ name: r.name as string, sessions: r.n as number, minutes: r.minutes as number, total: num(r.total) })),
     expectedCash,
     activeSessions: active.rows[0].n,
   };

@@ -214,12 +214,13 @@ shiftsRouter.post(
 );
 
 /** Список смен */
+// Список смен: владелец/админ — все; кассир и оператор — только свои (только просмотр)
 shiftsRouter.get(
   '/',
-  requirePerm('reports.view', 'shift.confirm'),
   asyncHandler(async (req, res) => {
     const limit = Math.min(Number(req.query.limit ?? 30) || 30, 100);
     const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
+    const all = can(req.user, 'reports.view') || can(req.user, 'shift.confirm');
     const { rows } = await query(
       `SELECT sh.id, sh.status, sh.opened_at, sh.closed_at, sh.cash_start, sh.sessions_count, sh.total_minutes,
               sh.cash_expected, sh.card_expected, sh.transfer_expected, sh.cash_actual, sh.discrepancy,
@@ -231,9 +232,10 @@ shiftsRouter.get(
        LEFT JOIN users u1 ON u1.id = sh.opened_by
        LEFT JOIN users u2 ON u2.id = sh.closed_by
        LEFT JOIN users u3 ON u3.id = sh.confirmed_by
+       WHERE $3::int IS NULL OR sh.opened_by = $3 OR sh.closed_by = $3
        ORDER BY COALESCE(sh.closed_at, sh.opened_at) DESC NULLS LAST, sh.id DESC
        LIMIT $1 OFFSET $2`,
-      [limit, offset],
+      [limit, offset, all ? null : req.user!.id],
     );
     res.json(
       rows.map((r) => ({
@@ -270,7 +272,9 @@ shiftsRouter.get(
     const id = parseId(req.params.id);
     const open = await getOpenShift(pool);
     if (!(open?.id === id || can(req.user, 'reports.view') || can(req.user, 'shift.confirm'))) {
-      throw new HttpError(403, 'Недостаточно прав', 'FORBIDDEN');
+      // Свою прошлую смену работник может посмотреть (без изменений)
+      const own = await query(`SELECT 1 FROM shifts WHERE id = $1 AND (opened_by = $2 OR closed_by = $2)`, [id, req.user!.id]);
+      if (!own.rowCount) throw new HttpError(403, 'Недостаточно прав', 'FORBIDDEN');
     }
     res.json(await shiftSummary(pool, id));
   }),
