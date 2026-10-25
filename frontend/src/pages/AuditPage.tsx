@@ -226,7 +226,7 @@ export default function AuditPage() {
                 <div className={itemTitle}>{ACTIONS[r.action] ?? r.action}</div>
                 <div className={itemSub}>
                   {formatDateTime(r.createdAt)} · {r.user ?? 'система'}
-                  {r.entityId ? ` · ${r.entity} #${r.entityId}` : ''}
+                  {r.entityId ? ` · ${kindOf(r.entity).label.toLowerCase()} №${r.entityId}` : ''}
                 </div>
                 {r.note && <div className={itemSub}>«{r.note}»</div>}
               </div>
@@ -245,7 +245,7 @@ export default function AuditPage() {
           <dl className={kvGrid}>
             <dt>Когда</dt><dd>{formatDateTime(open.createdAt)}</dd>
             <dt>Кто</dt><dd>{open.user ?? 'система'}</dd>
-            <dt>Объект</dt><dd>{open.entity}{open.entityId ? ` #${open.entityId}` : ''}</dd>
+            <dt>Объект</dt><dd>{kindOf(open.entity).label}{open.entityId ? ` №${open.entityId}` : ''}</dd>
             {open.note && (<><dt>Причина</dt><dd>{open.note}</dd></>)}
           </dl>
           {open.oldValue != null && (<><b>Было</b><pre className={json}>{JSON.stringify(open.oldValue, null, 2)}</pre></>)}

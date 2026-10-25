@@ -61,7 +61,7 @@ export const legend =
 const KPI_TONE = { in: 'text-money-in', out: 'text-money-out', debt: 'text-money-debt', accent: '' } as const;
 
 const kpiTile = [
-  'group/kpi relative flex min-w-0 flex-[1_1_165px] flex-col items-start gap-1 overflow-hidden rounded-lg border border-border bg-card px-4 pt-3.5 pb-3 text-left',
+  'group/kpi @container/kpi relative flex min-w-0 flex-[1_1_165px] flex-col items-start gap-1 overflow-hidden rounded-lg border border-border bg-card px-4 pt-3.5 pb-3 text-left',
   '[transition:border-color_0.2s,transform_0.2s]',
   'hover:border-border-strong hover:[transform:translateY(-1px)] dark:hover:shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] in-data-[theme=light]:hover:shadow-[0_10px_22px_-16px_rgba(22,34,56,0.45)] active:[transform:scale(0.99)]',
   'max-[1024px]:basis-[calc(50%-6px)] max-[601px]:p-3',
@@ -75,7 +75,7 @@ const kpiLabel = [
 const kpiValue =
   'whitespace-nowrap font-mono text-[24px] leading-[1.15] font-extrabold tracking-[-0.01em] tabular-nums max-[1024px]:text-[20px] max-[601px]:text-[19px] [&_small]:text-[14px] [&_small]:font-semibold [&_small]:text-muted-foreground';
 const kpiSub =
-  'text-[13px] text-muted-foreground group-has-[[data-spark]]/kpi:pr-[100px] max-[1024px]:group-has-[[data-spark]]/kpi:pr-0 max-[601px]:line-clamp-2 max-[601px]:max-w-full max-[601px]:leading-[1.3]';
+  'text-[13px] text-muted-foreground group-has-[[data-spark]]/kpi:pr-[100px] @max-[300px]/kpi:pr-0! max-[1024px]:group-has-[[data-spark]]/kpi:pr-0 max-[601px]:line-clamp-2 max-[601px]:max-w-full max-[601px]:leading-[1.3]';
 
 /** Плитка табло: подпись, крупное число, пояснение; вся плитка — кнопка */
 export function DashKpi({
@@ -126,7 +126,7 @@ export function Panel({ title, icon, actions, children, className = '', i = 0 }:
   );
 }
 
-/** Маленький график-линия накопленной выручки для плитки (на планшете и телефоне скрыт) */
+/** Маленький график-линия накопленной выручки для плитки: справа от текста, в узкой плитке — под ним; на планшете и телефоне скрыт */
 export function Sparkline({ values }: { values: number[] }) {
   if (values.length < 2) return null;
   let acc = 0;
@@ -136,7 +136,7 @@ export function Sparkline({ values }: { values: number[] }) {
   const line = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
   const end = xy[xy.length - 1];
   return (
-    <svg data-spark className="pointer-events-none absolute right-2.5 bottom-2.5 h-9 w-24 max-[1024px]:hidden" viewBox="0 0 96 36" aria-hidden="true">
+    <svg data-spark className="pointer-events-none absolute right-2.5 bottom-2.5 h-9 w-24 max-[1024px]:hidden @max-[300px]/kpi:static @max-[300px]/kpi:mt-1 @max-[300px]/kpi:self-end" viewBox="0 0 96 36" aria-hidden="true">
       <path className="fill-[rgba(79,140,255,0.16)]" d={`${line} L96 36 L0 36 Z`} />
       <path className="fill-none stroke-primary stroke-[1.6]" d={line} />
       <circle className="fill-primary" cx={end[0]} cy={end[1]} r={2.6} />

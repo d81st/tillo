@@ -251,7 +251,8 @@ export function HourlyChart({ today, yesterday, hours, nowHour }: { today: Repor
   const Y1 = 110;
   const bw = (X1 - X0) / Math.max(1, hours.length);
   const yy = (v: number) => Y1 - (v / max) * (Y1 - Y0);
-  const ticks = [0, max / 2.24, max / 1.12].map((v) => Math.round(v / 1000) * 1000);
+  // Без выручки (или пока она мала) округление даёт одинаковые отметки — оставляем только разные
+  const ticks = [...new Set([0, max / 2.24, max / 1.12].map((v) => Math.round(v / 1000) * 1000))];
   const label = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1).replace('.', ',')}м` : `${Math.round(v / 1000)}к`);
   const nowIdx = hours.indexOf(nowHour);
   return (

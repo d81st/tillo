@@ -190,9 +190,9 @@ IconButton.displayName = 'IconButton';
 /** Кнопки внизу окна: «Отмена» по размеру текста, главная забирает остальное — сумма на ней не переносится */
 export const sheetActions =
   'flex gap-2.5 [&_[data-slot=button]]:min-w-24 [&_[data-slot=button]]:flex-[0_1_auto] [&_[data-slot=button]]:text-center [&_[data-slot=button]]:leading-[1.2] [&_[data-slot=button]]:whitespace-normal [&_[data-slot=button]:last-child]:flex-[1_1_auto]';
-/** Корзина бара: плавающая кнопка над нижними вкладками (на компьютере — у правого края рабочей области) */
+/** Корзина бара: плавающая кнопка над нижними вкладками (на компьютере — у правого края рабочей области); «Корзина · N шт» слева, сумма справа */
 export const cartBar =
-  'fixed inset-x-3 bottom-[calc(var(--tabbar-h)+var(--safe-b)+10px)] z-25 mx-auto max-w-[700px] print:hidden! lg:right-7 lg:bottom-[calc(16px+var(--safe-b))] lg:left-[calc(var(--side-w)+28px)] [&_[data-slot=button]]:min-h-[54px] [&_[data-slot=button]]:w-full [&_[data-slot=button]]:justify-between [&_[data-slot=button]]:shadow-[var(--shadow)]';
+  'fixed inset-x-3 bottom-[calc(var(--tabbar-h)+var(--safe-b)+10px)] z-25 mx-auto max-w-[700px] print:hidden! lg:right-7 lg:bottom-[calc(16px+var(--safe-b))] lg:left-[calc(var(--side-w)+28px)] [&_[data-slot=button]]:min-h-[54px] [&_[data-slot=button]]:w-full [&_[data-slot=button]]:shadow-[var(--shadow)] [&_[data-slot=button]>span]:flex [&_[data-slot=button]>span]:w-full [&_[data-slot=button]>span]:justify-between [&_[data-slot=button]>span]:gap-3';
 
 export interface SheetProps {
   title: ReactNode;
@@ -998,8 +998,8 @@ export const kvGrid = 'grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[14px] [
 /** Заголовок раздела: широкий Unbounded капсом, на телефоне — плотный Manrope; метка section-title — для раскладок */
 export const sectionTitle =
   'section-title mt-[22px] mb-2.5 flex items-center gap-2 font-heading text-[12.5px] font-bold tracking-[0.06em] uppercase max-[601px]:font-sans max-[601px]:font-extrabold max-[601px]:tracking-[0.05em]';
-/** Ссылка справа в заголовке раздела */
-export const sectionLink = 'inline-flex items-center gap-1 font-sans text-[14px] font-semibold tracking-normal text-primary normal-case no-underline';
+/** Ссылка справа в заголовке раздела; -my-2/py-2 — палец попадает, а строка не становится выше */
+export const sectionLink = '-my-2 inline-flex items-center gap-1 py-2 font-sans text-[14px] font-semibold tracking-normal text-primary normal-case no-underline';
 
 /* ============================== Бар и выбор ============================== */
 
@@ -1036,8 +1036,9 @@ export const barRow = 'bar-row grid grid-cols-[minmax(80px,1fr)_2fr_auto] items-
 export const barTrack = 'bar-track h-2.5 overflow-hidden rounded-full bg-surface-3';
 export const barFill = 'h-full rounded-full bg-primary';
 
+/** Сумма «150 000 сум»; ноль — без цвета (красный «0 сум» в расходах выглядит как тревога) */
 export function Money({ value, tone, signed }: { value: number; tone?: 'in' | 'out' | 'debt' | 'card' | 'auto'; signed?: boolean }) {
-  const t = tone === 'auto' ? (value > 0 ? 'in' : value < 0 ? 'out' : undefined) : tone;
+  const t = Math.round(value) === 0 ? undefined : tone === 'auto' ? (value > 0 ? 'in' : 'out') : tone;
   const abs = formatNumber(Math.abs(Math.round(value)));
   const sign = signed ? (value > 0 ? '+' : value < 0 ? '−' : '') : value < 0 ? '−' : '';
   return <span className={cn('whitespace-nowrap tabular-nums', t && moneyTone[t])}>{`${sign}${abs} сум`}</span>;

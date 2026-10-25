@@ -86,11 +86,11 @@ export default function ExpensesPage() {
           </div>
           <div className="mt-3 flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-4">
           {d.byCategory.length > 0 && (
-            <Card className="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] lg:[&_.bar-row]:grid-cols-[1fr_auto] lg:[&_.bar-row]:gap-x-2.5 lg:[&_.bar-row]:gap-y-1 lg:[&_.bar-track]:col-span-full lg:[&_.bar-track]:row-start-2">
+            <Card className="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] [&_.bar-row]:grid-cols-[1fr_auto] [&_.bar-row]:gap-x-2.5 [&_.bar-row]:gap-y-1 [&_.bar-track]:col-span-full [&_.bar-track]:row-start-2">
               <CardTitle>По категориям</CardTitle>
               <div className={barList}>
                 {d.byCategory.map((c) => (
-                  <button type="button" key={c.category} className={barRow} onClick={() => setCat(cat === c.category ? '' : c.category)} style={{ textAlign: 'left' }}>
+                  <button type="button" key={c.category} className={cn(barRow, '-my-1 rounded-md py-1')} onClick={() => setCat(cat === c.category ? '' : c.category)} style={{ textAlign: 'left' }}>
                     <span>{EXPENSE_LABELS[c.category] ?? c.category}{cat === c.category ? ' ✓' : ''}</span>
                     <span className={barTrack}><span className={barFill} style={{ display: 'block', width: `${(c.total / max) * 100}%`, background: 'var(--out)' }} /></span>
                     <b className="tabular-nums">{formatUZS(c.total)}</b>
