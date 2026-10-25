@@ -4,7 +4,7 @@ import { useNow } from '../shared/hooks';
 import { useAuth } from '../shared/auth';
 import { useSummary } from '../shared/summary';
 import { useAction, useConfirm, useToast, sectionTitle } from '../shared/ui';
-import type { PlanFloor, PlanPlacement, Station } from '../shared/types';
+import type { ActiveSession, BarSale, PlanFloor, PlanPlacement, Station } from '../shared/types';
 import FloorPlanLive, { type MapMode } from './plan/FloorPlanLive';
 import AddItemsSheet from './AddItemsSheet';
 import PaymentSheet from './PaymentSheet';
@@ -48,8 +48,9 @@ export default function StationBoard({
   const toast = useToast();
   const { run } = useAction();
   const [starting, setStarting] = useState<Station | null>(null);
-  const [openId, setOpenId] = useState<number | null>(null);
-  const [paying, setPaying] = useState<{ id: number; name: string } | null>(null);
+  // Окна получают сессию, которая уже есть на экране: открываются сразу, без пустого скелета на медленной связи
+  const [opened, setOpened] = useState<ActiveSession | null>(null);
+  const [paying, setPaying] = useState<{ id: number; name: string; seed: ActiveSession & { barSales?: BarSale[] } } | null>(null);
   const [barFor, setBarFor] = useState<Station | null>(null);
 
   const changed = () => {
@@ -66,7 +67,7 @@ export default function StationBoard({
   }, []);
 
   const openStation = (st: Station) => {
-    if (st.activeSession) setOpenId(st.activeSession.id);
+    if (st.activeSession) setOpened({ ...st.activeSession, stationName: st.activeSession.stationName ?? st.name });
     else if (can('session.start')) setStarting(st);
     else toast.success(`${st.name} свободен — время запускает кассир`);
   };
@@ -120,8 +121,8 @@ export default function StationBoard({
             now={now}
             compact={compact}
             onStart={setStarting}
-            onOpen={(st) => st.activeSession && setOpenId(st.activeSession.id)}
-            onClose={(st) => st.activeSession && setPaying({ id: st.activeSession.id, name: st.name })}
+            onOpen={(st) => st.activeSession && setOpened({ ...st.activeSession, stationName: st.activeSession.stationName ?? st.name })}
+            onClose={(st) => st.activeSession && setPaying({ id: st.activeSession.id, name: st.name, seed: st.activeSession })}
             onBar={setBarFor}
             onPause={async (st) => {
               const sess = st.activeSession;
@@ -153,15 +154,16 @@ export default function StationBoard({
           }}
         />
       )}
-      {openId !== null && (
+      {opened && (
         <SessionSheet
-          sessionId={openId}
+          sessionId={opened.id}
+          seed={opened}
           stations={allStations}
-          onClose={() => setOpenId(null)}
+          onClose={() => setOpened(null)}
           onChanged={changed}
           onFinish={(s) => {
-            setOpenId(null);
-            setPaying({ id: s.id, name: s.stationName ?? '' });
+            setOpened(null);
+            setPaying({ id: s.id, name: s.stationName ?? '', seed: s });
           }}
         />
       )}
@@ -169,6 +171,7 @@ export default function StationBoard({
         <PaymentSheet
           sessionId={paying.id}
           stationName={paying.name}
+          seed={paying.seed}
           onClose={() => setPaying(null)}
           onDone={() => {
             setPaying(null);

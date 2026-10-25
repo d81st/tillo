@@ -30,6 +30,13 @@ function offlineJson() {
   });
 }
 
+/** Копия из кэша помечается: её X-Server-Now устарел, и часы таймеров по нему не сверяются */
+function markOffline(resp) {
+  const headers = new Headers(resp.headers);
+  headers.set('X-From-Cache', '1');
+  return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
@@ -46,7 +53,7 @@ self.addEventListener('fetch', (event) => {
           }
           return resp;
         })
-        .catch(() => caches.match(req).then((cached) => cached ?? offlineJson())),
+        .catch(() => caches.match(req).then((cached) => (cached ? markOffline(cached) : offlineJson()))),
     );
     return;
   }
