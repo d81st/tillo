@@ -277,7 +277,7 @@ export default function SessionSheet({
             <span className={lineLabel}>Время · {formatDuration(live.minutes)}</span>
             <span className={lineValue}>{formatUZS(live.timeAmount)}</span>
           </div>
-          {withBar && (
+          {withBar && s.barAmount !== 0 && (
             <div {...lineRow()}>
               <span className={lineLabel}>Снеки</span>
               <span className={lineValue}>{formatUZS(s.barAmount)}</span>

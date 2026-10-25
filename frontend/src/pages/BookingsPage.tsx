@@ -310,7 +310,7 @@ export default function BookingsPage() {
         )}
         {d && (
           <div className="text-muted-foreground" style={{ fontSize: 13 }}>
-            {formatDate(`${d.date}T12:00:00`)} · ожидается броней: {active.length}. «Опаздывает» — через {d.graceMin} мин, «не пришёл» — через {d.noShowMin} мин от начала.
+            {active.length ? `Ожидается ${active.length} ${plural(active.length, "бронь", "брони", "броней")}.` : 'Броней нет.'} «Опаздывает» — через {d.graceMin} мин, «не пришёл» — через {d.noShowMin} мин от начала.
           </div>
         )}
       </div>
