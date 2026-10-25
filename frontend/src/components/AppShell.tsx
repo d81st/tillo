@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { useNow, useOnline } from '../shared/hooks';
+import ErrorBoundary from './ErrorBoundary';
 import GlobalSearch from './GlobalSearch';
 import { Icon, type IconName } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
@@ -427,7 +428,9 @@ export default function AppShell() {
       <main className={appMain}>
         {/* Только прозрачность: сдвиг (transform) сломал бы окна и панели с position: fixed внутри раздела */}
         <div key={location.pathname} className="animate-page motion-reduce:animate-none">
-          <Outlet />
+          <ErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </div>
       </main>
       </div>

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatDuration, formatUZS } from '../shared/format';
-import { setServerNow } from '../shared/hooks';
+import { liveSession } from '../shared/billing';
+import { serverNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
 import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
-import type { BarSale } from '../shared/types';
+import type { ActiveSession, BarSale } from '../shared/types';
 import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -27,6 +28,27 @@ interface Preview {
   serverNow: string;
 }
 
+/** Черновой счёт из уже известных данных карточки: окно оплаты открывается сразу, сервер потом уточняет цифры */
+function seedPreview(s: ActiveSession & { barSales?: BarSale[] }): Preview {
+  const now = serverNow();
+  const live = liveSession(s, now);
+  return {
+    minutes: live.minutes,
+    plannedMinutes: s.plannedMinutes,
+    packageName: s.packageName,
+    amount: live.timeAmount,
+    barAmount: s.barAmount,
+    barSales: s.barSales ?? [],
+    totalAmount: live.timeAmount + s.barAmount,
+    paidAmount: s.paidAmount,
+    debtAmount: s.debtAmount,
+    customerId: s.customerId,
+    customerName: s.customerName,
+    customerDiscountPct: s.customerDiscountPct,
+    serverNow: new Date(now).toISOString(),
+  };
+}
+
 type DiscountMode = 'none' | 'p10' | 'p20' | 'free' | 'custom';
 
 /** Та же формула, что на сервере: процент от (время + бар), вверх до 100 сум */
@@ -42,17 +64,23 @@ function discountFromPercent(base: number, pct: number) {
 export default function PaymentSheet({
   sessionId,
   stationName,
+  seed,
   onClose,
   onDone,
 }: {
   sessionId: number;
   stationName: string;
+  /** Сессия, которая уже есть на экране (карточка / окно сессии) */
+  seed?: (ActiveSession & { barSales?: BarSale[] }) | null;
   onClose: () => void;
   onDone: () => void;
 }) {
   const { user, can, hasModule } = useAuth();
   const { run, pending } = useAction();
-  const [p, setP] = useState<Preview | null>(null);
+  const [p, setP] = useState<Preview | null>(() => (seed ? seedPreview(seed) : null));
+  // Принять оплату можно только по счёту сервера: черновик из карточки лишь показывает цифры без ожидания
+  const [fresh, setFresh] = useState(false);
+  const defaultsApplied = useRef(false);
   const [loadErr, setLoadErr] = useState('');
   const [choice, setChoice] = useState<PaymentChoice>(initialChoice());
   const [dMode, setDMode] = useState<DiscountMode>('none');
@@ -71,22 +99,29 @@ export default function PaymentSheet({
   const form = useFormError([['emergencyReason', emergency && emergencyReason.trim().length < 3 && 'Укажите причину остановки — минимум 3 символа']]);
   const title = `${emergency ? 'Аварийная остановка' : 'Оплата'} — ${stationName}`;
 
+  // Клиент и его скидка по умолчанию подставляются один раз — из черновика или из ответа сервера
+  const applyDefaults = (d: Preview) => {
+    if (defaultsApplied.current) return;
+    defaultsApplied.current = true;
+    if (d.customerId) {
+      setChoice((c) => ({ ...c, customer: { customerId: d.customerId!, customerName: d.customerName ?? '', phone: '' } }));
+    } else if (d.customerName) {
+      setChoice((c) => ({ ...c, customer: { customerName: d.customerName ?? '', phone: '' } }));
+    }
+    if (d.customerDiscountPct > 0 && can('discount.apply')) {
+      setDMode('custom');
+      setDPercent(d.customerDiscountPct);
+      setDReason('Скидка клиента');
+    }
+  };
+
   useEffect(() => {
+    if (p) applyDefaults(p);
     api<Preview>(`/api/sessions/${sessionId}/preview`)
       .then((d) => {
-        setServerNow(d.serverNow);
         setP(d);
-        if (d.customerId) {
-          setChoice((c) => ({ ...c, customer: { customerId: d.customerId!, customerName: d.customerName ?? '', phone: '' } }));
-        } else if (d.customerName) {
-          setChoice((c) => ({ ...c, customer: { customerName: d.customerName ?? '', phone: '' } }));
-        }
-        // Скидка клиента по умолчанию — подставляется автоматически
-        if (d.customerDiscountPct > 0 && can('discount.apply')) {
-          setDMode('custom');
-          setDPercent(d.customerDiscountPct);
-          setDReason('Скидка клиента');
-        }
+        setFresh(true);
+        applyDefaults(d);
       })
       .catch((e) => setLoadErr(e instanceof Error ? e.message : 'Ошибка'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -132,7 +167,7 @@ export default function PaymentSheet({
   const refund = calc.toPay < 0 ? -calc.toPay : 0;
 
   async function submit() {
-    if (!p || !calc) return;
+    if (!p || !calc || !fresh) return;
     if (!form.valid()) return;
     const { settlement, payRest } = calc.toPay > 0 ? buildSettlement(choice, calc.toPay) : { settlement: { payments: [] }, payRest: undefined };
     const body = {
@@ -165,7 +200,7 @@ export default function PaymentSheet({
       onClose={onClose}
       locked={pending}
       footer={
-        <SheetActions onCancel={onClose} primaryText={primaryText} tone={debt > 0 && debt === calc.toPay ? 'warning' : 'success'} onPrimary={submit} loading={pending} disabled={!!discountErr || !!payErr} />
+        <SheetActions onCancel={onClose} primaryText={primaryText} tone={debt > 0 && debt === calc.toPay ? 'warning' : 'success'} onPrimary={submit} loading={pending} disabled={!fresh || !!discountErr || !!payErr} />
       }
     >
       {emergency && (

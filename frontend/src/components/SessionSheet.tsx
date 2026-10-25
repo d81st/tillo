@@ -3,11 +3,11 @@ import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
-import { setServerNow, useNow } from '../shared/hooks';
+import { serverNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
 import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, type MenuItem } from '../shared/ui';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
-import type { SessionDetail, Station } from '../shared/types';
+import type { ActiveSession, SessionDetail, Station } from '../shared/types';
 import { cn } from '@/lib/utils';
 import AddItemsSheet from './AddItemsSheet';
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
@@ -21,12 +21,15 @@ const tileValue = 'mt-0.5 font-semibold [overflow-wrap:anywhere] max-[601px]:tex
 
 export default function SessionSheet({
   sessionId,
+  seed,
   stations,
   onClose,
   onFinish,
   onChanged,
 }: {
   sessionId: number;
+  /** Сессия из карточки: окно показывается сразу, чеки бара догружаются */
+  seed?: ActiveSession | null;
   stations: Station[];
   onClose: () => void;
   onFinish: (s: SessionDetail) => void;
@@ -36,7 +39,8 @@ export default function SessionSheet({
   const confirm = useConfirm();
   const { run, pending } = useAction();
   const now = useNow(1000);
-  const [s, setS] = useState<SessionDetail | null>(null);
+  const [s, setS] = useState<SessionDetail | null>(() => (seed ? { ...seed, barSales: [], serverNow: new Date(serverNow()).toISOString() } : null));
+  const [fresh, setFresh] = useState(false);
   const [gone, setGone] = useState(false);
   const [addItems, setAddItems] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -45,8 +49,8 @@ export default function SessionSheet({
   const load = useCallback(async () => {
     try {
       const d = await api<SessionDetail>(`/api/sessions/${sessionId}`);
-      setServerNow(d.serverNow);
       setS(d);
+      setFresh(true);
     } catch {
       setGone(true);
     }
@@ -84,7 +88,7 @@ export default function SessionSheet({
 
   const live = liveSession(s, now);
   // Бар выключен — снеки не показываем, если на сессии их нет (уже добавленные не прячем)
-  const withBar = hasModule('bar') || s.barSales.length > 0;
+  const withBar = hasModule('bar') || s.barSales.length > 0 || s.barAmount !== 0;
   const limited = live.remainingSeconds !== null;
   const timer = limited ? (live.timeUp ? -live.remainingSeconds! : live.remainingSeconds!) : live.billableSeconds;
   const toPay = Math.max(0, live.totalAmount - s.paidAmount - s.debtAmount);
@@ -236,7 +240,9 @@ export default function SessionSheet({
               </Button>
             )}
           </div>
-          {s.barSales.length === 0 ? (
+          {!fresh && s.barAmount !== 0 ? (
+            <Skeleton lines={2} />
+          ) : s.barSales.length === 0 ? (
             <div className="text-muted-foreground" style={{ fontSize: 14 }}>
               Товары не добавлены
             </div>

@@ -5,12 +5,92 @@ import { serverNow } from './clock';
 
 export { serverNow, setServerNow } from './clock';
 
-/** Текущее время (по серверу), обновляется раз в intervalMs */
+/**
+ * Общие часы для всех таймеров: один отсчёт на всё приложение, тик ровно на смене секунды.
+ * В режиме энергосбережения браузер может придерживать setTimeout — тогда тики идут
+ * от requestAnimationFrame; при возврате на вкладку / разблокировке экрана — сразу свежее время.
+ */
+const tickers = new Set<() => void>();
+let tickTimer: ReturnType<typeof setTimeout> | undefined;
+/** Время сервера на последнем тике */
+let lastTick = 0;
+let rafMode = false;
+let rafId = 0;
+
+function tick() {
+  lastTick = serverNow();
+  tickers.forEach((fn) => fn());
+}
+
+function schedule() {
+  clearTimeout(tickTimer);
+  if (!tickers.size) return;
+  // До начала следующей секунды по часам сервера (+15 мс, чтобы точно попасть после смены)
+  const wait = 1000 - (serverNow() % 1000) + 15;
+  const planned = Date.now() + wait;
+  tickTimer = setTimeout(() => {
+    // Таймер пришёл с опозданием больше секунды — браузер экономит батарею: подстраховываемся кадрами
+    if (Date.now() - planned > 1000 && !rafMode) {
+      rafMode = true;
+      rafLoop();
+    }
+    tick();
+    schedule();
+  }, wait);
+}
+
+function rafLoop() {
+  cancelAnimationFrame(rafId);
+  if (!rafMode || !tickers.size || typeof requestAnimationFrame === 'undefined') return;
+  rafId = requestAnimationFrame(() => {
+    if (Math.floor(serverNow() / 1000) !== Math.floor(lastTick / 1000)) tick();
+    rafLoop();
+  });
+}
+
+function wake() {
+  if (document.visibilityState === 'hidden') return;
+  tick();
+  schedule();
+  rafLoop();
+}
+
+function subscribe(fn: () => void) {
+  tickers.add(fn);
+  if (tickers.size === 1) {
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    window.addEventListener('pageshow', wake);
+    schedule();
+    rafLoop();
+  }
+  return () => {
+    tickers.delete(fn);
+    if (!tickers.size) {
+      clearTimeout(tickTimer);
+      cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('pageshow', wake);
+    }
+  };
+}
+
+/** Текущее время (по серверу); перерисовка, когда меняется отрезок в intervalMs (секунда, 15 секунд…) */
 export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(serverNow());
+  const [now, setNow] = useState(serverNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(serverNow()), intervalMs);
-    return () => clearInterval(t);
+    let bucket = Math.floor(serverNow() / intervalMs);
+    const update = () => {
+      const t = serverNow();
+      const b = Math.floor(t / intervalMs);
+      if (b !== bucket) {
+        bucket = b;
+        setNow(t);
+      }
+    };
+    update();
+    return subscribe(update);
   }, [intervalMs]);
   return now;
 }

@@ -96,13 +96,15 @@ async function doFetch(path: string, method: string, body: unknown): Promise<Res
     // Иначе браузер сам добавит Cache-Control: no-cache, и сервер всегда ответит полностью
     headers['Cache-Control'] = 'max-age=0';
   }
+  const sentAt = Date.now();
   const res = await fetch(path, {
     method,
     headers,
     credentials: 'same-origin',
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  setServerNow(res.headers.get('X-Server-Now'));
+  // Копия из кэша service worker (нет связи) несёт старое время — по ней часы не сверяем
+  if (!res.headers.get('X-From-Cache')) setServerNow(res.headers.get('X-Server-Now'), sentAt);
   return res;
 }
 
