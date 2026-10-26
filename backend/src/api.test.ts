@@ -283,6 +283,40 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(Array.isArray(cur.shift.byStaff));
   });
 
+  test('склад и бар: приход на склад, продажа только с бара, выдача не больше склада, выключение склада', async () => {
+    const biz = await ok('GET', '/settings/business', undefined, owner);
+    await ok('PUT', '/settings/business', { ...biz, separateWarehouse: true }, owner);
+    const prod = await ok('POST', '/products', { name: 'Склад-тест', price: 5000, trackStock: true }, admin);
+    // Кассир сам принимает приход — он идёт на склад; с бара продать нечего
+    const got = await ok('POST', `/products/${prod.id}/stock`, { kind: 'in', qty: 10 });
+    assert.deepEqual(got, { stockQty: 0, warehouseQty: 10 });
+    const sell = (qty: number) => api('POST', '/sales', { items: [{ productId: prod.id, qty }], settlement: { payments: [{ method: 'cash', amount: 5000 * qty }] } });
+    const none = await sell(1);
+    assert.equal(none.data.code, 'OUT_OF_STOCK');
+    assert.match(none.data.error, /на баре нет/);
+    // Выдать больше, чем на складе, нельзя
+    assert.equal((await api('POST', `/products/${prod.id}/stock`, { kind: 'to_bar', qty: 11 })).data.code, 'NOT_ENOUGH');
+    assert.deepEqual(await ok('POST', `/products/${prod.id}/stock`, { kind: 'to_bar', qty: 3 }), { stockQty: 3, warehouseQty: 7 });
+    assert.equal((await sell(4)).data.code, 'OUT_OF_STOCK');
+    await ok('POST', '/sales', { items: [{ productId: prod.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 10000 }] } });
+    assert.deepEqual(await ok('POST', `/products/${prod.id}/stock`, { kind: 'to_warehouse', qty: 1 }), { stockQty: 0, warehouseQty: 8 });
+    // Списание — не больше, чем есть, и с причиной; всё видно владельцу в журнале
+    assert.equal((await api('POST', `/products/${prod.id}/stock`, { kind: 'writeoff', qty: 9, location: 'warehouse', comment: 'Бой' })).data.code, 'NOT_ENOUGH');
+    await ok('POST', `/products/${prod.id}/stock`, { kind: 'writeoff', qty: 1, location: 'warehouse', comment: 'Бой' });
+    const log = await pool.query(`SELECT action FROM audit_log WHERE entity = 'product' AND entity_id = $1 ORDER BY id`, [prod.id]);
+    assert.deepEqual(log.rows.map((r) => r.action), ['stock.in', 'stock.to_bar', 'stock.to_warehouse', 'stock.writeoff']);
+    const moves = await ok('GET', `/products/${prod.id}/moves`);
+    assert.ok(moves.some((m: any) => m.kind === 'to_bar' && m.location === 'warehouse' && m.qtyDelta === -3));
+    // Склад выключили — остатки склада переезжают на бар
+    await ok('PUT', '/settings/business', { ...biz, separateWarehouse: false }, owner);
+    const p = (await ok('GET', '/products')).find((x: any) => x.id === prod.id);
+    assert.equal(p.stockQty, 7);
+    assert.equal(p.warehouseQty, 0);
+    assert.equal((await api('POST', `/products/${prod.id}/stock`, { kind: 'to_bar', qty: 1 })).status, 400);
+    // Отрицательный остаток больше не включить: продажа сверх бара запрещена всегда
+    assert.equal((await sell(8)).data.code, 'OUT_OF_STOCK');
+  });
+
   test('старт с опозданием: в пределах настройки, с причиной, без наложения на прошлую сессию, перенос и смену', async () => {
     const shiftRow = (await pool.query(`SELECT id, opened_at FROM shifts WHERE status = 'open' LIMIT 1`)).rows[0];
     await pool.query(`UPDATE shifts SET opened_at = now() - interval '3 hours' WHERE id = $1`, [shiftRow.id]);
@@ -496,10 +530,25 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(blocked.status, 409);
     assert.equal(blocked.data.code, 'ACTIVE_SESSIONS');
     await ok('POST', `/sessions/${s.id}/cancel`);
+    // Кассир сам принимает товар на бар (без отдельного склада приход идёт прямо на бар)
+    const bar0 = (await ok('GET', '/shifts/current')).shift.barExpected[0];
+    await ok('POST', `/products/${bar0.productId}/stock`, { kind: 'in', qty: 5 });
     const cur = await ok('GET', '/shifts/current');
-    const closed = await ok('POST', '/shifts/close', { cashActual: cur.shift.expectedCash - 1000 });
+    // Ревизия бара обязательна: без пересчёта смену не сдать
+    assert.ok(cur.shift.barExpected.length > 0);
+    assert.equal((await api('POST', '/shifts/close', { cashActual: 0 })).data.field, 'barCount');
+    // Одного товара на баре оказалось на 1 меньше — недостача по цене продажи, остаток бара становится фактическим
+    const first = cur.shift.barExpected.find((r: any) => r.productId === bar0.productId);
+    const rest = cur.shift.barExpected.filter((r: any) => r.productId !== bar0.productId);
+    const barCount = [{ productId: first.productId, actual: first.expected - 1 }, ...rest.map((r: any) => ({ productId: r.productId, actual: r.expected }))];
+    const closed = await ok('POST', '/shifts/close', { cashActual: cur.shift.expectedCash - 1000, barCount });
     assert.equal(closed.status, 'closed');
     assert.equal(closed.discrepancy, -1000);
+    assert.equal(closed.barShortage, first.price);
+    assert.equal(closed.barRevision.find((r: any) => r.productId === first.productId).actual, first.expected - 1);
+    const after = await pool.query(`SELECT stock_qty FROM products WHERE id = $1`, [first.productId]);
+    assert.equal(after.rows[0].stock_qty, first.expected - 1);
+    assert.equal((await pool.query(`SELECT 1 FROM stock_moves WHERE product_id = $1 AND kind = 'revision' AND qty_delta = -1`, [first.productId])).rowCount, 1);
     // Свою смену не принять: кассиру с правом приёма — отказ; принимает другой человек
     await pool.query(`UPDATE users SET permissions = '{"shift.confirm": true}' WHERE username = 'op'`);
     assert.equal((await api('POST', `/shifts/${closed.id}/confirm`, {})).data.code, 'OWN_SHIFT');
@@ -526,7 +575,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual((await ok('GET', '/summary')).shift.checklist, { done: 1, total: 2 }, 'пульт видит отметки чек-листа');
     const note = 'PS 3 — сломан джойстик. <script>alert(1)</script>';
     assert.equal((await api('POST', '/shifts/close', { cashActual: 0, handoverNote: 'я'.repeat(1001) })).status, 400);
-    const closed = await ok('POST', '/shifts/close', { cashActual: 0, handoverNote: note, checklist: ['Протереть столы', 'Протереть столы', 'Нет такого'] });
+    const barCount = (await ok('GET', '/shifts/current')).shift.barExpected.map((r: any) => ({ productId: r.productId, actual: r.expected }));
+    const closed = await ok('POST', '/shifts/close', { cashActual: 0, handoverNote: note, checklist: ['Протереть столы', 'Протереть столы', 'Нет такого'], barCount });
+    assert.equal(closed.barShortage, 0);
     assert.deepEqual(closed.checklist, { open: ['Пересчитать кассу'], close: ['Протереть столы'] });
     assert.equal(closed.handoverNote, note);
 

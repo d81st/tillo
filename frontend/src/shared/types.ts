@@ -164,7 +164,10 @@ export interface Product {
   isActive: boolean;
   sortOrder: number;
   costPrice: number;
+  /** Остаток на баре — с него продают */
   stockQty: number;
+  /** На складе (если клуб ведёт склад отдельно от бара) */
+  warehouseQty: number;
   lowStockThreshold: number;
   unit: 'pcs' | 'l' | 'kg' | 'portion';
   trackStock: boolean;
@@ -256,6 +259,19 @@ export interface ShiftSummary {
   /** Отчёт смены: закрытые сессии по точкам и по тем, кто открывал время */
   byStation?: ShiftBreakdownRow[];
   byStaff?: ShiftBreakdownRow[];
+  /** Ревизия бара при сдаче: ждали / по факту; недостача в деньгах (минус — излишек) */
+  barRevision?: BarRevisionRow[] | null;
+  barShortage?: number | null;
+  /** Открытая смена: что сейчас должно быть на баре */
+  barExpected?: Array<{ productId: number; name: string; price: number; expected: number }>;
+}
+
+export interface BarRevisionRow {
+  productId: number;
+  name: string;
+  price: number;
+  expected: number;
+  actual: number;
 }
 
 export interface ShiftBreakdownRow {
@@ -289,6 +305,8 @@ export interface ShiftListRow {
   handoverNote: string;
   /** Отмеченные пункты чек-листов открытия и закрытия */
   checklist: { open: string[]; close: string[] };
+  barRevision: BarRevisionRow[] | null;
+  barShortage: number | null;
 }
 
 export interface Report {
@@ -521,6 +539,8 @@ export interface BusinessSettings {
   openTime: string;
   closeTime: string;
   allowNegativeStock: boolean;
+  /** Склад отдельно от бара */
+  separateWarehouse: boolean;
   creditLimitNormal: number;
   creditLimitReliable: number;
   debtTermDays: number;

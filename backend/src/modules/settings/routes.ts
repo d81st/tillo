@@ -37,7 +37,8 @@ settingsRouter.put(
         address: z.string().trim().max(200).optional().default(''),
         openTime: time('Время в формате ЧЧ:ММ'),
         closeTime: time('Время в формате ЧЧ:ММ'),
-        allowNegativeStock: z.boolean().optional().default(false),
+        // Склад отдельно от бара (продают только с бара)
+        separateWarehouse: z.boolean().optional(),
         // Долги: лимиты по умолчанию, срок возврата, быстрые причины
         creditLimitNormal: z.number().int().min(0).optional(),
         creditLimitReliable: z.number().int().min(0).optional(),
@@ -68,7 +69,8 @@ settingsRouter.put(
     const phone = normalizePhone(b.phone);
     await query(
       `UPDATE business_settings SET name = $1, phone = $2, address = $3, open_time = $4, close_time = $5,
-              allow_negative_stock = $6,
+              allow_negative_stock = FALSE,
+              separate_warehouse = COALESCE($6, separate_warehouse),
               credit_limit_normal = COALESCE($7, credit_limit_normal),
               credit_limit_reliable = COALESCE($8, credit_limit_reliable),
               debt_term_days = COALESCE($9, debt_term_days),
@@ -87,7 +89,7 @@ settingsRouter.put(
         b.address,
         b.openTime,
         b.closeTime,
-        b.allowNegativeStock,
+        b.separateWarehouse ?? null,
         b.creditLimitNormal ?? null,
         b.creditLimitReliable ?? null,
         b.debtTermDays ?? null,
@@ -100,6 +102,17 @@ settingsRouter.put(
         b.checklistClose ? [...new Set(b.checklistClose)] : null,
       ],
     );
+    // Склад выключили — всё, что было на складе, переезжает на бар (движения видны в истории товара)
+    if (old.separateWarehouse && b.separateWarehouse === false) {
+      await query(
+        `INSERT INTO stock_moves (product_id, qty_delta, kind, location, unit_cost, comment, created_by)
+         SELECT id, -warehouse_qty, 'to_bar', 'warehouse', cost_price, 'Отдельный склад выключен', $1::int FROM products WHERE warehouse_qty <> 0
+         UNION ALL
+         SELECT id, warehouse_qty, 'to_bar', 'bar', cost_price, 'Отдельный склад выключен', $1::int FROM products WHERE warehouse_qty <> 0`,
+        [req.user!.id],
+      );
+      await query('UPDATE products SET stock_qty = stock_qty + warehouse_qty, warehouse_qty = 0 WHERE warehouse_qty <> 0');
+    }
     // Название клуба видно и в списке клубов у администратора системы
     await query('UPDATE clubs SET name = $1 WHERE id = app_club_id()', [b.name]);
     await audit(pool, req.user!.id, 'settings.update', 'business', req.user!.clubId, old, { ...b, phone });

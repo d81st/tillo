@@ -7,11 +7,12 @@ import { formatTime, formatUZS, methodLabel } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, sectionTitle } from '../shared/ui';
-import type { Product, SaleRow, Station } from '../shared/types';
+import type { BusinessSettings, Product, SaleRow, Station } from '../shared/types';
 import ProductBrowser from '../components/ProductBrowser';
 import { canAdd, useBarCart } from '../shared/barCart';
 import CheckoutSheet from '../components/CheckoutSheet';
 import { ProductSheet, StockSheet } from '../components/ProductSheets';
+import StockOverviewSheet from '../components/StockOverviewSheet';
 
 export default function BarPage() {
   const [params] = useSearchParams();
@@ -22,13 +23,17 @@ export default function BarPage() {
   const products = usePolling(() => api<Product[]>('/api/products'), 30000);
   const sales = usePolling(() => api<SaleRow[]>('/api/sales'), 30000);
   const stations = usePolling(() => api<Station[]>('/api/stations'), 30000);
+  const settings = usePolling(() => api<BusinessSettings>('/api/settings/business'), 0);
+  // Склад отдельно от бара (настройка клуба): продают только с бара, на бар выдают со склада
+  const separate = !!settings.data?.separateWarehouse;
+  const [overview, setOverview] = useState(false);
   const cart = useBarCart();
   const [checkout, setCheckout] = useState(false);
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   const [stock, setStock] = useState<Product | null>(null);
 
   const reloadAll = async () => {
-    await Promise.all([products.refresh(), sales.refresh(), stations.refresh(), refreshSummary()]);
+    await Promise.all([products.refresh(), sales.refresh(), stations.refresh(), settings.refresh(), refreshSummary()]);
   };
   usePageRefresh(reloadAll);
 
@@ -50,6 +55,11 @@ export default function BarPage() {
   return (
     <div style={{ paddingBottom: count ? 70 : 0 }}>
       <Toolbar updatedAt={products.updatedAt} onRefresh={reloadAll}>
+        {(seller || manager) && list.some((p) => p.trackStock) && (
+          <Button tone="secondary" size="sm" icon="box" onClick={() => setOverview(true)}>
+            {separate ? 'Склад и бар' : 'Остатки'}
+          </Button>
+        )}
         {manager && (
           <Button tone="primary" size="sm" icon="plus" onClick={() => setEditing('new')}>
             Товар
@@ -72,6 +82,7 @@ export default function BarPage() {
           initialQuery={params.get('q') ?? ''}
           products={manager ? list : sellable}
           cart={seller ? cart.qty : undefined}
+          separate={separate}
           lowFilter
           onPick={(p) => {
             if (seller && p.isActive) {
@@ -80,24 +91,30 @@ export default function BarPage() {
           }}
           onMinus={seller ? (p) => cart.add(p, -1) : undefined}
           renderExtra={
-            manager
+            seller || manager
               ? (p) => (
                   <Menu
                     label={p.name}
                     items={[
-                      { label: 'Редактировать', icon: 'edit', onClick: () => setEditing(p) },
-                      { label: 'Склад: приход / списание', icon: 'box', onClick: () => setStock(p) },
-                      {
-                        label: p.isActive ? 'Скрыть из продажи' : 'Удалить',
-                        icon: 'trash',
-                        danger: true,
-                        onClick: async () => {
-                          const c = await confirm({ title: `Удалить «${p.name}»?`, message: 'Если товар уже продавался, он будет скрыт, история сохранится.', confirmText: 'Удалить', danger: true });
-                          if (!c.ok) return;
-                          const r = await run(() => api(`/api/products/${p.id}`, { method: 'DELETE' }), { success: 'Товар удалён' });
-                          if (r) products.refresh();
-                        },
-                      },
+                      ...(p.trackStock
+                        ? [{ label: separate ? 'Приход, выдача в бар, списание' : 'Приход, списание, пересчёт', icon: 'box' as const, onClick: () => setStock(p) }]
+                        : []),
+                      ...(manager
+                        ? [
+                            { label: 'Редактировать', icon: 'edit' as const, onClick: () => setEditing(p) },
+                            {
+                              label: p.isActive ? 'Скрыть из продажи' : 'Удалить',
+                              icon: 'trash' as const,
+                              danger: true,
+                              onClick: async () => {
+                                const c = await confirm({ title: `Удалить «${p.name}»?`, message: 'Если товар уже продавался, он будет скрыт, история сохранится.', confirmText: 'Удалить', danger: true });
+                                if (!c.ok) return;
+                                const r = await run(() => api(`/api/products/${p.id}`, { method: 'DELETE' }), { success: 'Товар удалён' });
+                                if (r) products.refresh();
+                              },
+                            },
+                          ]
+                        : []),
                     ]}
                   />
                 )
@@ -177,6 +194,14 @@ export default function BarPage() {
           }}
         />
       )}
+      {overview && (
+        <StockOverviewSheet
+          products={list.filter((p) => p.trackStock)}
+          separate={separate}
+          onPick={(p) => setStock(p)}
+          onClose={() => setOverview(false)}
+        />
+      )}
       {editing && (
         <ProductSheet
           product={editing === 'new' ? null : editing}
@@ -191,6 +216,7 @@ export default function BarPage() {
       {stock && (
         <StockSheet
           product={stock}
+          separate={separate}
           onClose={() => setStock(null)}
           onDone={() => {
             setStock(null);

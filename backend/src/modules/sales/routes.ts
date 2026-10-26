@@ -66,10 +66,12 @@ salesRouter.post(
         const p = byId.get(pid);
         if (!p) throw new HttpError(400, 'Товар не найден');
         if (!p.is_active) throw new HttpError(400, `Товар «${p.name}» недоступен`);
-        if (p.track_stock && !settings.allowNegativeStock && p.stock_qty < qty) {
+        // Продают только то, что есть на баре: в минус не уходим никогда
+        if (p.track_stock && p.stock_qty < qty) {
+          const where = settings.separateWarehouse ? 'на баре' : 'в наличии';
           throw new HttpError(
             409,
-            p.stock_qty <= 0 ? `«${p.name}» закончился` : `«${p.name}»: на складе только ${p.stock_qty}`,
+            p.stock_qty <= 0 ? `«${p.name}»: ${where} нет${settings.separateWarehouse ? ' — выдайте со склада' : ''}` : `«${p.name}»: ${where} только ${p.stock_qty}`,
             'OUT_OF_STOCK',
           );
         }
