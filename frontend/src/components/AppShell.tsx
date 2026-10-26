@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { useNow, useOnline } from '../shared/hooks';
+import { useBarCart } from '../shared/barCart';
 import ErrorBoundary from './ErrorBoundary';
 import GlobalSearch from './GlobalSearch';
 import { Icon, type IconName } from '../shared/icons';
@@ -146,6 +147,7 @@ function short(n: number): string {
 export default function AppShell() {
   const { user, canAny, logout, hasModule } = useAuth();
   const { summary } = useSummary();
+  const barCart = useBarCart();
   const toast = useToast();
   const confirm = useConfirm();
   const location = useLocation();
@@ -257,6 +259,8 @@ export default function AppShell() {
 
   const shift = summary?.shift ?? null;
   const badgeFor = (to: string): { n: number; tone: string } | null => {
+    // В корзине бара что-то лежит — видно с любой страницы
+    if (to === '/bar' && barCart.count > 0) return { n: barCart.count, tone: 'accent' };
     if (!summary) return null;
     if (to === '/stations' && summary.stations.busy > 0)
       return summary.stations.timeUp > 0 ? { n: summary.stations.timeUp, tone: 'danger' } : { n: summary.stations.busy, tone: 'accent' };

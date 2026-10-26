@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { canAdd, useBarCart } from '../shared/barCart';
 import { Link } from 'react-router-dom';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
@@ -6,10 +7,9 @@ import { usePolling } from '../shared/hooks';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, productName, productPrice, productQty, productStock, sectionTitle, sectionLink } from '../shared/ui';
+import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, productMinus, productName, productPrice, productStock, sectionTitle, sectionLink } from '../shared/ui';
 import type { Product, Station } from '../shared/types';
 import CheckoutSheet from './CheckoutSheet';
-import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
 import { buttonVariants } from '@/components/ui/button';
 
 /** Быстрая продажа бара с пульта: закреплённые + топ товаров */
@@ -17,10 +17,10 @@ export default function QuickPos({ stations, onSold }: { stations: Station[]; on
   const { can } = useAuth();
   const { refresh } = useSummary();
   const top = usePolling(() => api<Product[]>('/api/products/top?limit=8'), 60000);
-  const [cart, setCart] = useState<Cart>({});
+  const cart = useBarCart();
   const [checkout, setCheckout] = useState(false);
   const products = top.data ?? [];
-  const count = cartLines(cart, products).reduce((s, l) => s + l.qty, 0);
+  const { count } = cart;
 
   return (
     <div>
@@ -42,43 +42,48 @@ export default function QuickPos({ stations, onSold }: { stations: Station[]; on
         />
       ) : (
         <div className={productGrid}>
-          {products.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={productCard(!!cart[p.id])}
-              disabled={!can('bar.sell') || (p.trackStock && p.stockQty - (cart[p.id] ?? 0) <= 0)}
-              onClick={() => setCart((c) => addToCart(c, p))}
-            >
-              <span className={productName}>{p.name}</span>
-              {p.trackStock && <span className={productStock(p.outOfStock ? 'out' : p.lowStock ? 'low' : '')}>{p.outOfStock ? 'нет в наличии' : `остаток ${p.stockQty}`}</span>}
-              <span className={productPrice}>{formatUZS(p.price)}</span>
-              {cart[p.id] ? <span className={productQty}>{cart[p.id]}</span> : null}
-            </button>
-          ))}
+          {products.map((p) => {
+            const inCart = cart.qty[p.id] ?? 0;
+            return (
+              <div key={p.id} className="relative">
+                <button
+                  type="button"
+                  className={productCard(inCart > 0)}
+                  style={{ width: '100%' }}
+                  disabled={!can('bar.sell') || !canAdd(p, inCart)}
+                  onClick={() => cart.add(p)}
+                >
+                  <span className={productName}>{p.name}</span>
+                  {p.trackStock && <span className={productStock(p.outOfStock ? 'out' : p.lowStock ? 'low' : '')}>{p.outOfStock ? 'нет в наличии' : `остаток ${p.stockQty}`}</span>}
+                  <span className={productPrice}>{formatUZS(p.price)}</span>
+                </button>
+                {inCart > 0 && (
+                  <span className={productMinus}>
+                    <button type="button" onClick={() => cart.add(p, -1)} aria-label={`Убрать одну «${p.name}»`}>
+                      <Icon name="minus" size={20} />
+                    </button>
+                    <b aria-label={`В корзине: ${inCart}`}>{inCart}</b>
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
       {count > 0 && (
         <div className={cartBar}>
           <Button tone="primary" onClick={() => setCheckout(true)}>
             <span>Корзина · {count} шт</span>
-            <b>{formatUZS(cartTotal(cart, products))}</b>
+            <b>{formatUZS(cart.total)}</b>
           </Button>
         </div>
       )}
       {checkout && (
         <CheckoutSheet
-          cart={cart}
-          products={products}
           stations={stations}
-          onCart={(c) => {
-            setCart(c);
-            if (!Object.keys(c).length) setCheckout(false);
-          }}
           onClose={() => setCheckout(false)}
           onDone={() => {
             setCheckout(false);
-            setCart({});
             top.refresh();
             refresh();
             onSold();

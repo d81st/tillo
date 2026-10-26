@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatUZS } from '../shared/format';
-import { Icon } from '../shared/icons';
-import { Button, EmptyState, Sheet, SheetActions, Skeleton, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, cartLine, qtyBox, useAction } from '../shared/ui';
+import { Button, EmptyState, Sheet, SheetActions, Skeleton, useAction } from '../shared/ui';
 import type { Product } from '../shared/types';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
 
@@ -25,7 +24,6 @@ export default function AddItemsSheet({
   const { run, pending } = useAction();
   const [products, setProducts] = useState<Product[] | null>(null);
   const [cart, setCart] = useState<Cart>({});
-  const [step, setStep] = useState<'pick' | 'review'>('pick');
 
   useEffect(() => {
     api<Product[]>('/api/products')
@@ -56,10 +54,9 @@ export default function AddItemsSheet({
       wide
       footer={
         <SheetActions
-          onCancel={step === 'review' ? () => setStep('pick') : onClose}
-          cancelText={step === 'review' ? 'Назад' : 'Отмена'}
-          primaryText={lines.length ? (step === 'pick' ? `Далее · ${formatUZS(total)}` : `Добавить · ${formatUZS(total)}`) : 'Добавить'}
-          onPrimary={step === 'pick' ? () => setStep('review') : submit}
+          onCancel={onClose}
+          primaryText={lines.length ? `Добавить · ${formatUZS(total)}` : 'Выберите товары'}
+          onPrimary={submit}
           loading={pending}
           disabled={lines.length === 0}
         />
@@ -80,32 +77,21 @@ export default function AddItemsSheet({
             ) : undefined
           }
         />
-      ) : step === 'pick' ? (
-        <ProductBrowser products={products} cart={cart} onPick={(p) => setCart((c) => addToCart(c, p))} />
       ) : (
-        <div className={lineStack}>
-          {lines.map((l) => (
-            <div className={cartLine} key={l.product.id}>
-              <div className="min-w-0 flex-1">
-                <div className={itemTitle}>{l.product.name}</div>
-                <div className={itemSub}>{formatUZS(l.product.price)} × {l.qty}</div>
-              </div>
-              <div className={qtyBox}>
-                <button type="button" onClick={() => setCart((c) => addToCart(c, l.product, -1))} aria-label="Меньше">
-                  <Icon name="minus" size={20} />
-                </button>
-                <b>{l.qty}</b>
-                <button type="button" onClick={() => setCart((c) => addToCart(c, l.product, 1))} aria-label="Больше" disabled={l.product.trackStock && l.qty >= l.product.stockQty}>
-                  <Icon name="plus" size={20} />
-                </button>
-              </div>
+        <>
+          {/* Что уже выбрано — одной строкой; количество меняется прямо на плитках («−» в углу) */}
+          {lines.length > 0 && (
+            <div className="text-[14px] text-muted-foreground">
+              Выбрано: {lines.map((l) => `${l.product.name} × ${l.qty}`).join(', ')}
             </div>
-          ))}
-          <div {...lineRow('total')}>
-            <span className={lineLabel}>Итого</span>
-            <span className={lineValue}>{formatUZS(total)}</span>
-          </div>
-        </div>
+          )}
+          <ProductBrowser
+            products={products}
+            cart={cart}
+            onPick={(p) => setCart((c) => (p.trackStock && p.stockQty - (c[p.id] ?? 0) <= 0 ? c : addToCart(c, p)))}
+            onMinus={(p) => setCart((c) => addToCart(c, p, -1))}
+          />
+        </>
       )}
     </Sheet>
   );

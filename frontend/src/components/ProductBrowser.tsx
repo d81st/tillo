@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { categoryLabel, formatUZS, UNIT_LABELS } from '../shared/format';
-import { Chips, SearchBox, productCard, productGrid, productName, productPrice, productQty, productStock } from '../shared/ui';
+import { Icon } from '../shared/icons';
+import { Chips, SearchBox, productCard, productGrid, productMinus, productName, productPrice, productQty, productStock } from '../shared/ui';
 import type { Product } from '../shared/types';
 
 export type Cart = Record<number, number>;
@@ -28,6 +29,7 @@ export default function ProductBrowser({
   products,
   cart,
   onPick,
+  onMinus,
   renderExtra,
   lowFilter,
   initialQuery = '',
@@ -36,6 +38,8 @@ export default function ProductBrowser({
   products: Product[];
   cart?: Cart;
   onPick: (p: Product) => void;
+  /** «−» прямо на плитке: убрать одну штуку без захода в корзину */
+  onMinus?: (p: Product) => void;
   renderExtra?: (p: Product) => ReactNode;
   lowFilter?: boolean;
 }) {
@@ -94,8 +98,16 @@ export default function ProductBrowser({
                   )}
                   {!p.isActive && <span className={productStock()}>скрыт</span>}
                   <span className={productPrice}>{formatUZS(p.price)}</span>
-                  {inCart > 0 && <span className={productQty}>{inCart}</span>}
+                  {inCart > 0 && !onMinus && <span className={productQty}>{inCart}</span>}
                 </button>
+                {inCart > 0 && onMinus && (
+                  <span className={productMinus}>
+                    <button type="button" onClick={() => onMinus(p)} aria-label={`Убрать одну «${p.name}»`}>
+                      <Icon name="minus" size={20} />
+                    </button>
+                    <b aria-label={`В корзине: ${inCart}`}>{inCart}</b>
+                  </span>
+                )}
                 {renderExtra && <div className="absolute top-0.5 right-0.5">{renderExtra(p)}</div>}
               </div>
             );
