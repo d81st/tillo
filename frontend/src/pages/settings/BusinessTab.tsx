@@ -4,7 +4,7 @@ import { useAuth } from '../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { useSummary } from '../../shared/summary';
-import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack, useToast } from '../../shared/ui';
+import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack, useConfirm, useToast } from '../../shared/ui';
 import type { BusinessSettings } from '../../shared/types';
 import { intOf } from '../../shared/validate';
 import { badgeVariants } from '@/components/ui/badge';
@@ -74,6 +74,7 @@ function businessErrors(
 export default function BusinessTab() {
   const { can } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const { refresh } = useSummary();
   const [s, setS] = useState<BusinessSettings | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -119,7 +120,7 @@ export default function BusinessTab() {
             address: s.address,
             openTime: s.openTime,
             closeTime: s.closeTime,
-            allowNegativeStock: s.allowNegativeStock,
+            separateWarehouse: s.separateWarehouse,
             ...(withDebts
               ? {
                   creditLimitNormal: s.creditLimitNormal,
@@ -186,7 +187,19 @@ export default function BusinessTab() {
       <div className="text-muted-foreground" style={{ fontSize: 13 }}>
         Часы работы нужны для ночных тарифов. Часовой пояс: {s.timezone ?? 'Asia/Tashkent'}.
       </div></>}
-      {hasModule('bar') && <Switch checked={s.allowNegativeStock} disabled={!editable} onChange={(v) => set({ allowNegativeStock: v })} label="Разрешить отрицательный остаток" description="Продавать товар, даже если на складе 0" />}
+      {hasModule('bar') && (
+        <Switch
+          checked={s.separateWarehouse}
+          disabled={!editable}
+          onChange={async (v) => {
+            // Выключение переносит всё со склада на бар — спрашиваем
+            if (!v && !(await confirm({ title: 'Выключить отдельный склад?', message: 'Всё, что сейчас на складе, перейдёт на бар. Дальше будет один остаток — на баре.', confirmText: 'Выключить' })).ok) return;
+            set({ separateWarehouse: v });
+          }}
+          label="Отдельный склад"
+          description="Товар хранится на складе, продают только с бара: кассир выдаёт со склада в бар. Выключено — один остаток, всё за стойкой"
+        />
+      )}
 
     </section></Card>
 

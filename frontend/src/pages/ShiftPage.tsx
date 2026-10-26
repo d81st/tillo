@@ -4,11 +4,11 @@ import { money } from '../shared/validate';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useMediaQuery, usePolling } from '../shared/hooks';
-import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS } from '../shared/format';
+import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS, plural } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, kvGrid, sectionTitle, kpi, kpiLabel, kpiValue, kpiSub } from '../shared/ui';
-import type { Expense, Handover, ModuleKey, ShiftBreakdownRow, ShiftListRow, ShiftSummary } from '../shared/types';
+import { Badge, Button, EmptyState, ErrorState, Field, Money, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, cartLine, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, kvGrid, sectionTitle, kpi, kpiLabel, kpiValue, kpiSub } from '../shared/ui';
+import type { BarRevisionRow, Expense, Handover, ModuleKey, ShiftBreakdownRow, ShiftListRow, ShiftSummary } from '../shared/types';
 import OpenShiftSheet from '../components/OpenShiftSheet';
 import DataTable from '../components/DataTable';
 import { Checklist, HandoverNote } from '../components/ShiftHandover';
@@ -64,10 +64,23 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
   const handover = usePolling(() => api<Handover>('/api/shifts/handover'), 0);
   const diff = cash === null ? null : cash - s.expectedCash;
   const blocked = s.activeSessions > 0;
-  const form = useFormError([['cashActual', money(cash, 'Пересчитайте кассу и укажите наличные по факту — можно 0', 0)]]);
+  // Ревизия бара: пересчитать, сколько каждого товара осталось на баре
+  const { hasModule } = useAuth();
+  const barItems = hasModule('bar') ? s.barExpected ?? [] : [];
+  const [counts, setCounts] = useState<Record<number, string>>({});
+  const uncounted = barItems.filter((b) => counts[b.productId] === undefined || counts[b.productId] === '').length;
+  const shortage = barItems.reduce((sum, b) => {
+    const v = counts[b.productId];
+    return v === undefined || v === '' ? sum : sum + (b.expected - Number(v)) * b.price;
+  }, 0);
+  const form = useFormError([
+    ['cashActual', money(cash, 'Пересчитайте кассу и укажите наличные по факту — можно 0', 0)],
+    ['barCount', uncounted > 0 && `Пересчитайте бар: осталось ${uncounted} ${plural(uncounted, 'товар', 'товара', 'товаров')}`],
+  ]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => api('/api/shifts/close', { method: 'POST', body: { cashActual: cash ?? 0, note: note.trim(), handoverNote: handoverNote.trim(), checklist: done } }), {
+    const barCount = barItems.map((b) => ({ productId: b.productId, actual: Number(counts[b.productId]) }));
+    const r = await run(() => api('/api/shifts/close', { method: 'POST', body: { cashActual: cash ?? 0, note: note.trim(), handoverNote: handoverNote.trim(), checklist: done, barCount } }), {
       success: 'Смена сдана',
       onError: form.handle,
     });
@@ -101,6 +114,41 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
           <span className="text-muted-foreground">Расхождение</span>
           <Diff value={diff} />
         </div>
+      )}
+      {barItems.length > 0 && (
+        <Field label="Ревизия бара * — сколько осталось по факту" error={form.of('barCount')} hint="Как сверка наличных, только по товару: пересчитайте бар и впишите, сколько каждого товара стоит на самом деле">
+          <div className={lineStack}>
+            {barItems.map((b) => {
+              const v = counts[b.productId];
+              const d = v === undefined || v === '' ? null : Number(v) - b.expected;
+              return (
+                <div className={cartLine} key={b.productId}>
+                  <div className="min-w-0 flex-1">
+                    <div className={itemTitle}>{b.name}</div>
+                    <div className={itemSub}>
+                      по программе {b.expected}
+                      {d !== null && d !== 0 && <b className={d < 0 ? 'text-money-out' : 'text-money-in'}> · {d > 0 ? '+' : ''}{d} шт ({formatUZS(Math.abs(d) * b.price)})</b>}
+                      {d === 0 && <span className="text-money-in"> · сходится</span>}
+                    </div>
+                  </div>
+                  <div className="w-[176px] shrink-0 max-[380px]:w-[150px]">
+                    <NumberStepper value={v ?? ''} onChange={(x) => setCounts((c) => ({ ...c, [b.productId]: x }))} min={0} max={100000} label={`По факту: ${b.name}`} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <Button tone="ghost" size="sm" icon="check" onClick={() => setCounts(Object.fromEntries(barItems.map((b) => [b.productId, String(b.expected)])))}>
+              Всё сходится
+            </Button>
+            {uncounted < barItems.length && (
+              <span className="text-[14px]">
+                {shortage > 0 ? <>Недостача <b className="text-money-out">{formatUZS(shortage)}</b></> : shortage < 0 ? <>Излишек <b className="text-money-in">{formatUZS(-shortage)}</b></> : <span className="text-money-in">Бар сходится</span>}
+              </span>
+            )}
+          </div>
+        </Field>
       )}
       <Checklist title="Перед сдачей смены" items={handover.data?.checklistClose ?? []} done={done} onChange={setDone} />
       <Field label="Записка следующей смене" hint="Её увидит кассир, который откроет следующую смену: сломанный джойстик, кто обещал вернуться, что докупить">
@@ -164,6 +212,7 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
         )}
       </dl>
       {row.handoverNote && <HandoverNote note={{ shiftId: row.id, text: row.handoverNote, by: row.closedBy, closedAt: row.closedAt ?? '' }} title="Записка следующей смене" />}
+      <BarRevisionView rows={row.barRevision} shortage={row.barShortage} />
       <Field label="Наличные по факту" hint="Исправление попадёт в аудит">
         <MoneyInput value={cash} onChange={setCash} />
       </Field>
@@ -172,6 +221,44 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
         <Input type="text" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </Sheet>
+  );
+}
+
+/** Итог ревизии бара за смену: что не сошлось и недостача в деньгах */
+function BarRevisionView({ rows, shortage }: { rows: BarRevisionRow[] | null | undefined; shortage: number | null | undefined }) {
+  if (!rows || !rows.length) return null;
+  const off = rows.filter((r) => r.actual !== r.expected);
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">
+        <span>Ревизия бара</span>
+        {shortage ? (
+          <b className={cn('text-[14px] tracking-normal normal-case', shortage > 0 ? 'text-money-out' : 'text-money-in')}>
+            {shortage > 0 ? `недостача ${formatUZS(shortage)}` : `излишек ${formatUZS(-shortage)}`}
+          </b>
+        ) : (
+          <span className="text-[14px] tracking-normal text-money-in normal-case">сходится</span>
+        )}
+      </div>
+      {off.length > 0 && (
+        <div className={lineStack}>
+          {off.map((r) => (
+            <div {...lineRow('sub')} key={r.productId}>
+              <span className={lineLabel}>
+                <span>
+                  {r.name}
+                  <small style={{ display: 'block' }}>по программе {r.expected} · по факту {r.actual}</small>
+                </span>
+              </span>
+              <span className={cn(lineValue, r.actual < r.expected ? 'text-money-out' : 'text-money-in')}>
+                {r.actual - r.expected > 0 ? '+' : ''}
+                {r.actual - r.expected}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -243,6 +330,7 @@ function ShiftReportSheet({ id, onClose }: { id: number; onClose: () => void }) 
             <dt>Карта</dt><dd>{formatUZS(s.card.totalIn)}</dd>
             {s.discrepancy !== null && (<><dt>Касса</dt><dd><Diff value={s.discrepancy} /></dd></>)}
           </dl>
+          <BarRevisionView rows={s.barRevision} shortage={s.barShortage} />
           <ShiftReport s={s} />
         </div>
       )}
@@ -313,6 +401,7 @@ export default function ShiftPage() {
               </dl>
               <div className="flex flex-col gap-2.5">
                 {r.handoverNote && <HandoverNote note={{ shiftId: r.id, text: r.handoverNote, by: r.closedBy, closedAt: r.closedAt ?? '' }} title="Записка следующей смене" />}
+                <BarRevisionView rows={r.barRevision} shortage={r.barShortage} />
                 <Button tone="secondary" icon="chart" block onClick={() => setReportId(r.id)}>
                   Отчёт смены
                 </Button>
@@ -351,6 +440,7 @@ export default function ShiftPage() {
                 </div>
                 <div className={itemSub}>
                   {r.closedBy ?? '—'} · выручка {formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)} · {r.sessionsCount} сесс.
+                  {r.barShortage ? ` · бар: ${r.barShortage > 0 ? 'недостача' : 'излишек'} ${formatUZS(Math.abs(r.barShortage))}` : ''}
                 </div>
               </div>
               <div className={itemSide}>

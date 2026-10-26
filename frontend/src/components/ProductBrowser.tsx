@@ -32,6 +32,7 @@ export default function ProductBrowser({
   onMinus,
   renderExtra,
   lowFilter,
+  separate,
   initialQuery = '',
 }: {
   initialQuery?: string;
@@ -42,6 +43,8 @@ export default function ProductBrowser({
   onMinus?: (p: Product) => void;
   renderExtra?: (p: Product) => ReactNode;
   lowFilter?: boolean;
+  /** Склад отдельно от бара: на плитке «на баре N · склад M» */
+  separate?: boolean;
 }) {
   const [q, setQ] = useState(initialQuery);
   const [cat, setCat] = useState<string>('__all');
@@ -93,7 +96,11 @@ export default function ProductBrowser({
                   <span className={productName}>{p.name}</span>
                   {p.trackStock && (
                     <span className={productStock(p.outOfStock ? 'out' : p.lowStock ? 'low' : '')}>
-                      {p.outOfStock ? 'нет в наличии' : `остаток ${p.stockQty} ${UNIT_LABELS[p.unit] ?? ''}`}
+                      {separate
+                        ? `${p.outOfStock ? 'нет на баре' : `на баре ${p.stockQty}`} · склад ${p.warehouseQty}`
+                        : p.outOfStock
+                          ? 'нет в наличии'
+                          : `остаток ${p.stockQty} ${UNIT_LABELS[p.unit] ?? ''}`}
                     </span>
                   )}
                   {!p.isActive && <span className={productStock()}>скрыт</span>}

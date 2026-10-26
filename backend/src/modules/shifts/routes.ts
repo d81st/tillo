@@ -116,6 +116,8 @@ shiftsRouter.post(
         note: z.string().max(500).optional().default(''),
         handoverNote: z.string().trim().max(1000, 'Записка — до 1000 символов').optional().default(''),
         checklist: z.array(z.string().max(80)).max(20).optional().default([]),
+        // Ревизия бара: сколько каждого товара по факту на баре
+        barCount: z.array(z.object({ productId: z.number().int(), actual: z.number().int().min(0).max(100000) })).max(500).optional(),
       }),
       req.body,
       'Укажите фактические наличные',
@@ -136,6 +138,41 @@ shiftsRouter.post(
         );
       }
       const sum = await shiftSummary(client, open.id);
+
+      // Ревизия бара — как сверка наличных, только по товару: ждали столько, по факту столько.
+      // Остаток бара становится фактическим, разница — недостача (или излишек) смены в деньгах.
+      let revision: Array<{ productId: number; name: string; price: number; expected: number; actual: number }> | null = null;
+      let shortage: number | null = null;
+      if (req.user!.modules.includes('bar')) {
+        const prods = await client.query<{ id: number; name: string; price: number; stock_qty: number; cost_price: number }>(
+          `SELECT id, name, price, stock_qty, cost_price FROM products
+           WHERE track_stock AND (is_active OR stock_qty <> 0) ORDER BY sort_order, name FOR UPDATE`,
+        );
+        if (prods.rowCount) {
+          const counted = new Map((b.barCount ?? []).map((c) => [c.productId, c.actual]));
+          const missing = prods.rows.filter((p) => !counted.has(p.id));
+          if (missing.length) {
+            throw new HttpError(400, `Пересчитайте бар: ${missing.slice(0, 3).map((p) => p.name).join(', ')}${missing.length > 3 ? '…' : ''}`, 'VALIDATION', 'barCount');
+          }
+          revision = [];
+          shortage = 0;
+          for (const p of prods.rows) {
+            const actual = counted.get(p.id)!;
+            revision.push({ productId: p.id, name: p.name, price: p.price, expected: p.stock_qty, actual });
+            const diff = actual - p.stock_qty;
+            shortage += -diff * p.price;
+            if (diff !== 0) {
+              await client.query('UPDATE products SET stock_qty = $1 WHERE id = $2', [actual, p.id]);
+              await client.query(
+                `INSERT INTO stock_moves (product_id, qty_delta, kind, location, unit_cost, comment, created_by, shift_id)
+                 VALUES ($1, $2, 'revision', 'bar', $3, $4, $5, $6)`,
+                [p.id, diff, p.cost_price, `Ревизия бара, смена #${open.id}`, req.user!.id, open.id],
+              );
+            }
+          }
+        }
+      }
+
       await client.query(
         `UPDATE shifts
          SET status = 'closed', closed_at = now(), closed_by = $1,
@@ -143,7 +180,8 @@ shiftsRouter.post(
              transfer_expected = 0, cash_actual = $6, discrepancy = $7, revenue = $8, expenses_total = $9,
              note = CASE WHEN $10 = '' THEN note ELSE $10 END,
              handover_note = $12,
-             checklist = jsonb_set(COALESCE(checklist, '{}'::jsonb), '{close}', $13::jsonb)
+             checklist = jsonb_set(COALESCE(checklist, '{}'::jsonb), '{close}', $13::jsonb),
+             bar_revision = $14::jsonb, bar_shortage = $15
          WHERE id = $11`,
         [
           req.user!.id,
@@ -159,6 +197,8 @@ shiftsRouter.post(
           open.id,
           b.handoverNote,
           JSON.stringify(doneClose),
+          revision ? JSON.stringify(revision) : null,
+          shortage,
         ],
       );
       await audit(client, req.user!.id, 'shift.close', 'shift', open.id, null, {
@@ -166,6 +206,8 @@ shiftsRouter.post(
         cashActual: b.cashActual,
         handoverNote: b.handoverNote ? true : undefined,
         checklist: doneClose,
+        barShortage: shortage ?? undefined,
+        barDiff: revision?.filter((r) => r.actual !== r.expected).map((r) => ({ name: r.name, expected: r.expected, actual: r.actual })),
       });
       return open.id;
     });
@@ -224,7 +266,7 @@ shiftsRouter.get(
     const { rows } = await query(
       `SELECT sh.id, sh.status, sh.opened_at, sh.closed_at, sh.cash_start, sh.sessions_count, sh.total_minutes,
               sh.cash_expected, sh.card_expected, sh.transfer_expected, sh.cash_actual, sh.discrepancy,
-              sh.revenue, sh.expenses_total, sh.note, sh.handover_note, sh.checklist, sh.confirmed_at, sh.opened_by AS opened_by_id, sh.closed_by AS closed_by_id,
+              sh.revenue, sh.expenses_total, sh.note, sh.handover_note, sh.checklist, sh.bar_revision, sh.bar_shortage, sh.confirmed_at, sh.opened_by AS opened_by_id, sh.closed_by AS closed_by_id,
               COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by,
               COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by,
               COALESCE(NULLIF(u3.full_name, ''), u3.username) AS confirmed_by
@@ -261,6 +303,8 @@ shiftsRouter.get(
         note: r.note,
         handoverNote: r.handover_note,
         checklist: { open: r.checklist?.open ?? [], close: r.checklist?.close ?? [] },
+        barRevision: r.bar_revision ?? null,
+        barShortage: r.bar_shortage === null ? null : num(r.bar_shortage),
       })),
     );
   }),

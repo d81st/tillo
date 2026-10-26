@@ -16,6 +16,8 @@ export interface ShiftRow {
   note: string;
   handover_note: string;
   checklist: { open?: string[]; close?: string[] } | null;
+  bar_revision: Array<{ productId: number; name: string; price: number; expected: number; actual: number }> | null;
+  bar_shortage: string | null;
   confirmed_at: Date | null;
   opened_by_name: string | null;
   closed_by_name: string | null;
@@ -25,7 +27,7 @@ export interface ShiftRow {
 export async function loadShift(db: Db, id: number): Promise<ShiftRow> {
   const { rows } = await db.query<ShiftRow>(
     `SELECT sh.id, sh.status, sh.opened_at, sh.opened_by, sh.closed_at, sh.closed_by, sh.cash_start,
-            sh.cash_actual, sh.discrepancy, sh.note, sh.handover_note, sh.checklist, sh.confirmed_at,
+            sh.cash_actual, sh.discrepancy, sh.note, sh.handover_note, sh.checklist, sh.bar_revision, sh.bar_shortage, sh.confirmed_at,
             COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by_name,
             COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by_name,
             COALESCE(NULLIF(u3.full_name, ''), u3.username) AS confirmed_by_name
@@ -49,7 +51,7 @@ export function shiftFilter(sh: Pick<ShiftRow, 'id' | 'opened_at' | 'closed_at'>
 /** Живая сводка смены: выручка, кассы по каналам, расходы, инкассация, ожидаемая наличка в кассе */
 export async function shiftSummary(db: Db, id: number) {
   const sh = await loadShift(db, id);
-  const [core, moves, active, debts, movementsList, byStation, byStaff] = await Promise.all([
+  const [core, moves, active, debts, movementsList, byStation, byStaff, barNow] = await Promise.all([
     coreNumbers(db, shiftFilter(sh)),
     db.query(
       `SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'withdrawal'), 0)::bigint AS withdrawals,
@@ -88,6 +90,13 @@ export async function shiftSummary(db: Db, id: number) {
        GROUP BY u.id, u.full_name, u.username ORDER BY total DESC`,
       [id],
     ),
+    // Открытая смена: что сейчас должно быть на баре — для ревизии при сдаче
+    sh.status === 'open'
+      ? db.query(
+          `SELECT id, name, price, stock_qty FROM products
+           WHERE track_stock AND (is_active OR stock_qty <> 0) ORDER BY sort_order, name`,
+        )
+      : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
   ]);
   const cashStart = num(sh.cash_start);
   const withdrawals = num(moves.rows[0].withdrawals);
@@ -129,6 +138,9 @@ export async function shiftSummary(db: Db, id: number) {
       user: m.user_name,
     })),
     debtsIssued: num(debts.rows[0].total),
+    barRevision: sh.bar_revision ?? null,
+    barShortage: sh.bar_shortage === null ? null : num(sh.bar_shortage),
+    barExpected: barNow.rows.map((r) => ({ productId: r.id as number, name: r.name as string, price: r.price as number, expected: r.stock_qty as number })),
     byStation: byStation.rows.map((r) => ({ name: r.name as string, sessions: r.n as number, minutes: r.minutes as number, total: num(r.total) })),
     byStaff: byStaff.rows.map((r) => ({ name: r.name as string, sessions: r.n as number, minutes: r.minutes as number, total: num(r.total) })),
     expectedCash,

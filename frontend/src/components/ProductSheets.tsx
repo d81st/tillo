@@ -138,6 +138,7 @@ interface Move {
   id: number;
   qtyDelta: number;
   kind: string;
+  location: 'bar' | 'warehouse';
   unitCost: number | null;
   comment: string;
   createdAt: string;
@@ -145,59 +146,122 @@ interface Move {
   createdBy: string | null;
 }
 
-const MOVE_LABELS: Record<string, string> = { in: 'Приход', sale: 'Продажа', sale_cancel: 'Отмена продажи', writeoff: 'Списание', inventory: 'Инвентаризация' };
+const MOVE_LABELS: Record<string, string> = {
+  in: 'Приход',
+  sale: 'Продажа',
+  sale_cancel: 'Отмена продажи',
+  writeoff: 'Списание',
+  inventory: 'Инвентаризация',
+  to_bar: 'Выдача в бар',
+  to_warehouse: 'Возврат на склад',
+  revision: 'Ревизия бара',
+};
 
-/** Склад товара: приход, списание (с причиной), инвентаризация + история движений */
-export function StockSheet({ product, onClose, onDone }: { product: Product; onClose: () => void; onDone: () => void }) {
+type StockKind = 'in' | 'to_bar' | 'to_warehouse' | 'writeoff' | 'inventory';
+type Loc = 'bar' | 'warehouse';
+
+/**
+ * Движение товара: ведёт кассир (владелец и админ видят всё в истории и журнале).
+ * Без отдельного склада — один остаток «на баре». Со складом: приход — на склад, «В бар» выдаёт со склада,
+ * «На склад» возвращает; списать или выдать больше, чем есть, нельзя.
+ */
+export function StockSheet({ product, separate, onClose, onDone }: { product: Product; separate: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const [kind, setKind] = useState<'in' | 'writeoff' | 'inventory'>('in');
+  const [kind, setKind] = useState<StockKind>(separate ? (product.warehouseQty > 0 ? 'to_bar' : 'in') : 'in');
+  const [loc, setLoc] = useState<Loc>('bar');
   const [qty, setQty] = useState('');
   const [cost, setCost] = useState<number | null>(product.costPrice || null);
   const [comment, setComment] = useState('');
   const [moves, setMoves] = useState<Move[]>([]);
+  const unit = UNIT_LABELS[product.unit];
 
   useEffect(() => {
     api<Move[]>(`/api/products/${product.id}/moves`).then(setMoves).catch(() => setMoves([]));
   }, [product.id]);
 
-  const n = Number(qty);
-  const after = kind === 'in' ? product.stockQty + n : kind === 'writeoff' ? product.stockQty - n : n;
+  const n = Number(qty) || 0;
+  // Где меняется остаток: приход со складом — на склад; списание и инвентаризация — где выбрали
+  const where: Loc = !separate ? 'bar' : kind === 'in' ? 'warehouse' : kind === 'writeoff' || kind === 'inventory' ? loc : 'bar';
+  let bar = product.stockQty;
+  let wh = product.warehouseQty;
+  if (kind === 'in') where === 'bar' ? (bar += n) : (wh += n);
+  if (kind === 'writeoff') where === 'bar' ? (bar -= n) : (wh -= n);
+  if (kind === 'inventory') where === 'bar' ? (bar = n) : (wh = n);
+  if (kind === 'to_bar') (bar += n), (wh -= n);
+  if (kind === 'to_warehouse') (bar -= n), (wh += n);
+  const max = kind === 'to_bar' ? product.warehouseQty : kind === 'to_warehouse' ? product.stockQty : kind === 'writeoff' ? (where === 'bar' ? product.stockQty : product.warehouseQty) : 100000;
+
   const form = useFormError([
-    ['qty', kind === 'inventory' ? intRange(qty, 0, 100000, 'Укажите фактический остаток — целое число от 0') : intRange(qty, 1, 100000, 'Укажите количество — целое число больше 0')],
+    [
+      'qty',
+      kind === 'inventory'
+        ? intRange(qty, 0, 100000, 'Укажите фактический остаток — целое число от 0')
+        : intRange(qty, 1, 100000, 'Укажите количество — целое число больше 0') || (n > max && `Больше нельзя: ${kind === 'to_bar' || (kind === 'writeoff' && where === 'warehouse') ? 'на складе' : 'на баре'} только ${max} ${unit}`),
+    ],
     ['comment', kind === 'writeoff' && comment.trim().length < 2 && 'Укажите причину списания'],
   ]);
 
   async function submit() {
     if (!form.valid()) return;
     const r = await run(
-      () => api(`/api/products/${product.id}/stock`, { method: 'POST', body: { kind, qty: n, unitCost: kind === 'in' ? cost ?? undefined : undefined, comment: comment.trim() } }),
-      { success: 'Остаток обновлён', onError: form.handle },
+      () =>
+        api(`/api/products/${product.id}/stock`, {
+          method: 'POST',
+          body: { kind, qty: n, location: separate ? where : undefined, unitCost: kind === 'in' ? cost ?? undefined : undefined, comment: comment.trim() },
+        }),
+      { success: kind === 'to_bar' ? `Выдано в бар: ${n} ${unit}` : kind === 'to_warehouse' ? `Возвращено на склад: ${n} ${unit}` : 'Остаток обновлён', onError: form.handle },
     );
     if (r) onDone();
   }
 
+  const kinds: Array<{ value: StockKind; label: string }> = separate
+    ? [
+        { value: 'in', label: 'Приход' },
+        { value: 'to_bar', label: 'В бар' },
+        { value: 'to_warehouse', label: 'На склад' },
+        { value: 'writeoff', label: 'Списание' },
+        { value: 'inventory', label: 'Пересчёт' },
+      ]
+    : [
+        { value: 'in', label: 'Приход' },
+        { value: 'writeoff', label: 'Списание' },
+        { value: 'inventory', label: 'Пересчёт' },
+      ];
+  const primary = { in: 'Оприходовать', to_bar: 'Выдать в бар', to_warehouse: 'Вернуть на склад', writeoff: 'Списать', inventory: 'Сохранить остаток' }[kind];
+
   return (
     <Sheet
-      title={`Склад — ${product.name}`}
+      title={product.name}
       onClose={onClose}
       locked={pending}
-      footer={
-        <SheetActions
-          onCancel={onClose}
-          primaryText={kind === 'in' ? 'Оприходовать' : kind === 'writeoff' ? 'Списать' : 'Сохранить остаток'}
-          tone={kind === 'writeoff' ? 'danger' : 'primary'}
-          onPrimary={submit}
-          loading={pending}
-        />
-      }
+      footer={<SheetActions onCancel={onClose} primaryText={primary} tone={kind === 'writeoff' ? 'danger' : 'primary'} onPrimary={submit} loading={pending} />}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-muted-foreground">Сейчас на складе</span>
-        <b className="tabular-nums">{product.stockQty} {UNIT_LABELS[product.unit]}</b>
+      <div className={cn('grid gap-2', separate ? 'grid-cols-2' : 'grid-cols-1')}>
+        <div className="rounded-md bg-surface-2 px-3 py-2">
+          <div className="text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">На баре</div>
+          <b className="font-mono text-[20px] tabular-nums">{product.stockQty}</b> <span className="text-muted-foreground">{unit}</span>
+          {qty !== '' && bar !== product.stockQty && <div className="text-[13px] text-muted-foreground">станет {bar}</div>}
+        </div>
+        {separate && (
+          <div className="rounded-md bg-surface-2 px-3 py-2">
+            <div className="text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">На складе</div>
+            <b className="font-mono text-[20px] tabular-nums">{product.warehouseQty}</b> <span className="text-muted-foreground">{unit}</span>
+            {qty !== '' && wh !== product.warehouseQty && <div className="text-[13px] text-muted-foreground">станет {wh}</div>}
+          </div>
+        )}
       </div>
-      <Segmented block value={kind} onChange={setKind} options={[{ value: 'in', label: 'Приход' }, { value: 'writeoff', label: 'Списание' }, { value: 'inventory', label: 'Инвентаризация' }]} />
-      <Field label={kind === 'inventory' ? 'Фактический остаток *' : 'Количество *'} error={form.of('qty')} hint={qty !== '' ? `Станет: ${after} ${UNIT_LABELS[product.unit]}` : undefined}>
-        <NumberStepper value={qty} onChange={setQty} min={kind === 'inventory' ? 0 : 1} max={100000} suffix={UNIT_LABELS[product.unit]} label="Количество" />
+      <Segmented block value={kind} onChange={(k) => { setKind(k); setQty(''); }} options={kinds} />
+      {separate && (kind === 'writeoff' || kind === 'inventory') && (
+        <Field label="Где">
+          <Segmented block value={loc} onChange={setLoc} options={[{ value: 'bar', label: 'На баре' }, { value: 'warehouse', label: 'На складе' }]} />
+        </Field>
+      )}
+      <Field
+        label={kind === 'inventory' ? 'Сколько по факту *' : 'Количество *'}
+        error={form.of('qty')}
+        hint={kind === 'in' && separate ? 'Приход идёт на склад; на бар — кнопкой «В бар»' : kind === 'inventory' ? 'Пересчитали руками — впишите, сколько есть на самом деле' : undefined}
+      >
+        <NumberStepper value={qty} onChange={setQty} min={kind === 'inventory' ? 0 : 1} max={Math.max(kind === 'inventory' ? 0 : 1, Math.min(100000, max))} suffix={unit} label="Количество" />
       </Field>
       {kind === 'in' && (
         <Field label="Закупочная цена за единицу" hint="Обновит себестоимость товара">
@@ -209,13 +273,14 @@ export function StockSheet({ product, onClose, onDone }: { product: Product; onC
       </Field>
       {moves.length > 0 && (
         <div>
-          <b>Движения</b>
+          <b>История</b>
           <div className={cn(lineStack, 'mt-3')}>
-            {moves.slice(0, 20).map((m) => (
+            {moves.slice(0, 30).map((m) => (
               <div {...lineRow()} key={m.id}>
                 <span className={lineLabel}>
                   <span>
                     {MOVE_LABELS[m.kind] ?? m.kind}
+                    {separate ? ` · ${m.location === 'bar' ? 'бар' : 'склад'}` : ''}
                     {m.comment ? ` · ${m.comment}` : ''}
                     <small style={{ display: 'block' }}>
                       {formatDateTime(m.createdAt)}
