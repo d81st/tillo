@@ -1013,7 +1013,7 @@ export const productCard = (inCart?: boolean) =>
   cn(
     'relative flex min-h-[84px] min-w-0 flex-col gap-1 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] p-3 text-left',
     '[transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:transition-none disabled:opacity-45 enabled:not-hover:active:border-primary',
-    inCart && 'border-primary bg-[linear-gradient(0deg,var(--accent-soft),var(--accent-soft))]',
+    inCart && 'border-primary bg-[linear-gradient(0deg,var(--accent-soft),var(--accent-soft))] pb-[52px]',
     'enabled:hover:border-border-strong enabled:hover:[transform:translateY(-1px)] dark:enabled:hover:shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] in-data-[theme=light]:enabled:hover:shadow-[0_10px_22px_-16px_rgba(22,34,56,0.45)]',
   );
 export const productName = 'pr-[22px] leading-[1.25] font-semibold [overflow-wrap:anywhere]';
@@ -1022,6 +1022,9 @@ export const productStock = (tone?: 'low' | 'out' | '') =>
   cn('text-[12px] text-muted-foreground', tone === 'low' && 'text-money-debt', tone === 'out' && 'text-money-out');
 /** Сколько штук уже в корзине — кружок в углу плитки */
 export const productQty = 'absolute top-2 right-2 grid h-6 min-w-6 place-items-center rounded-full bg-primary px-1.5 text-[13px] font-bold text-white';
+/** На плитке в корзине: «− 2» в правом нижнем углу; нажатие на саму плитку добавляет ещё одну */
+export const productMinus =
+  'absolute right-2 bottom-2 inline-flex items-center gap-0.5 rounded-full bg-primary p-0.5 pr-2.5 text-white shadow-[var(--shadow)] [&>b]:min-w-4 [&>b]:text-center [&>b]:font-mono [&>b]:text-[14px] [&>b]:tabular-nums [&>button]:grid [&>button]:size-9 [&>button]:place-items-center [&>button]:rounded-full [&>button]:bg-[rgba(255,255,255,0.18)] [&>button:active]:bg-[rgba(255,255,255,0.32)]';
 /** «− 2 +» в строке корзины */
 export const qtyBox =
   'inline-flex items-center gap-1 [&>b]:min-w-7 [&>b]:text-center [&>b]:font-mono [&>b]:tracking-[-0.01em] [&>b]:tabular-nums [&>button]:grid [&>button]:size-10 [&>button]:place-items-center [&>button]:rounded-[10px] [&>button]:bg-surface-3';

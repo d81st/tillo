@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
@@ -8,7 +8,8 @@ import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, sectionTitle } from '../shared/ui';
 import type { Product, SaleRow, Station } from '../shared/types';
-import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from '../components/ProductBrowser';
+import ProductBrowser from '../components/ProductBrowser';
+import { canAdd, useBarCart } from '../shared/barCart';
 import CheckoutSheet from '../components/CheckoutSheet';
 import { ProductSheet, StockSheet } from '../components/ProductSheets';
 
@@ -21,7 +22,7 @@ export default function BarPage() {
   const products = usePolling(() => api<Product[]>('/api/products'), 30000);
   const sales = usePolling(() => api<SaleRow[]>('/api/sales'), 30000);
   const stations = usePolling(() => api<Station[]>('/api/stations'), 30000);
-  const [cart, setCart] = useState<Cart>({});
+  const cart = useBarCart();
   const [checkout, setCheckout] = useState(false);
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   const [stock, setStock] = useState<Product | null>(null);
@@ -35,7 +36,12 @@ export default function BarPage() {
   const sellable = list.filter((p) => p.isActive);
   const seller = can('bar.sell');
   const manager = can('bar.manage');
-  const count = cartLines(cart, list).reduce((s, l) => s + l.qty, 0);
+  const { count } = cart;
+  // Корзина могла пролежать: подтягиваем свежие цены и остатки
+  useEffect(() => {
+    if (products.data) cart.sync(products.data);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [products.data]);
   const categories = [...new Set(list.map((p) => p.category))];
 
   const canDeleteSale = (s: SaleRow) =>
@@ -65,14 +71,14 @@ export default function BarPage() {
         <ProductBrowser
           initialQuery={params.get('q') ?? ''}
           products={manager ? list : sellable}
-          cart={seller ? cart : undefined}
+          cart={seller ? cart.qty : undefined}
           lowFilter
           onPick={(p) => {
             if (seller && p.isActive) {
-              if (p.trackStock && p.stockQty - (cart[p.id] ?? 0) <= 0) return;
-              setCart((c) => addToCart(c, p));
+              if (canAdd(p, cart.qty[p.id] ?? 0)) cart.add(p);
             } else if (manager) setEditing(p);
           }}
+          onMinus={seller ? (p) => cart.add(p, -1) : undefined}
           renderExtra={
             manager
               ? (p) => (
@@ -106,7 +112,7 @@ export default function BarPage() {
       {sales.loading && !sales.data ? (
         <Skeleton lines={3} />
       ) : (sales.data ?? []).length === 0 ? (
-        <EmptyState icon="receipt" title="Продаж пока нет" text={seller ? 'Нажмите на товар, чтобы добавить его в корзину.' : undefined} />
+        <EmptyState icon="receipt" title="Продаж пока нет" text={seller ? 'Нажмите на товар — он попадёт в корзину; «−» на плитке убирает одну штуку.' : undefined} />
       ) : (
         <div className={cardList}>
           {(sales.data ?? []).map((s) => (
@@ -156,24 +162,17 @@ export default function BarPage() {
         <div className={cartBar}>
           <Button tone="primary" onClick={() => setCheckout(true)}>
             <span>Корзина · {count} шт</span>
-            <b>{formatUZS(cartTotal(cart, list))}</b>
+            <b>{formatUZS(cart.total)}</b>
           </Button>
         </div>
       )}
 
       {checkout && (
         <CheckoutSheet
-          cart={cart}
-          products={list}
           stations={stations.data ?? []}
-          onCart={(c) => {
-            setCart(c);
-            if (!Object.keys(c).length) setCheckout(false);
-          }}
           onClose={() => setCheckout(false)}
           onDone={() => {
             setCheckout(false);
-            setCart({});
             reloadAll();
           }}
         />

@@ -1,44 +1,39 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { cn } from '@/lib/utils';
-import { Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioText, useAction, useFormError } from '../shared/ui';
+import { Button, Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioText, useAction, useConfirm, useFormError } from '../shared/ui';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
-import type { Product, Station } from '../shared/types';
+import type { Station } from '../shared/types';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
-import { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
+import { canAdd, useBarCart } from '../shared/barCart';
 
-/** Оформление продажи: обязательный выбор «в общую кассу» (с оплатой) или «на стол N» (оплата при закрытии) */
-export default function CheckoutSheet({
-  cart,
-  products,
-  stations,
-  onCart,
-  onClose,
-  onDone,
-}: {
-  cart: Cart;
-  products: Product[];
-  stations: Station[];
-  onCart: (c: Cart) => void;
-  onClose: () => void;
-  onDone: () => void;
-}) {
+/**
+ * Оформление продажи из общей корзины. По умолчанию — «в общую кассу» наличными: обычная продажа
+ * в одно нажатие «Продать». Можно сменить оплату или отправить на занятый стол (оплата при закрытии).
+ */
+export default function CheckoutSheet({ stations, onClose, onDone }: { stations: Station[]; onClose: () => void; onDone: () => void }) {
   const { can } = useAuth();
   const { run, pending } = useAction();
+  const confirm = useConfirm();
   const form = useFormError();
-  const [dest, setDest] = useState<'kassa' | number | null>(null);
+  const cart = useBarCart();
+  const [dest, setDest] = useState<'kassa' | number>('kassa');
   const [choice, setChoice] = useState<PaymentChoice>(initialChoice());
-  const lines = cartLines(cart, products);
-  const total = cartTotal(cart, products);
+  const { lines, total } = cart;
+  // Убрали последнюю позицию — окно больше не нужно
+  useEffect(() => {
+    if (!lines.length && !pending) onClose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines.length]);
   const busy = stations.filter((s) => s.activeSession);
   const payErr = dest === 'kassa' ? choiceError(choice, total, can('debts.manage')) : null;
 
   async function submit() {
     form.clear();
-    const items = lines.map((l) => ({ productId: l.product.id, qty: l.qty }));
+    const items = lines.map((l) => ({ productId: l.id, qty: l.qty }));
     const body =
       dest === 'kassa'
         ? { items, settlement: buildFixedSettlement(choice, total) }
@@ -48,7 +43,10 @@ export default function CheckoutSheet({
       success: station ? `Добавлено на ${station.name}` : `Продажа ${formatUZS(total)} записана`,
       onError: form.handle,
     });
-    if (r) onDone();
+    if (r) {
+      cart.clear();
+      onDone();
+    }
   }
 
   return (
@@ -59,36 +57,49 @@ export default function CheckoutSheet({
       footer={
         <SheetActions
           onCancel={onClose}
-          primaryText={dest === null ? 'Выберите, куда' : dest === 'kassa' ? `Продать · ${formatUZS(total)}` : 'Добавить на стол'}
+          primaryText={dest === 'kassa' ? `Продать · ${formatUZS(total)}` : `На стол · ${formatUZS(total)}`}
           tone="success"
           onPrimary={submit}
           loading={pending}
-          disabled={dest === null || lines.length === 0 || !!payErr}
+          disabled={lines.length === 0 || !!payErr}
         />
       }
     >
       <div className={lineStack}>
         {lines.map((l) => (
-          <div className={cartLine} key={l.product.id}>
+          <div className={cartLine} key={l.id}>
             <div className="min-w-0 flex-1">
-              <div className={itemTitle}>{l.product.name}</div>
-              <div className={itemSub}>{formatUZS(l.product.price)} × {l.qty} = {formatUZS(l.product.price * l.qty)}</div>
+              <div className={itemTitle}>{l.name}</div>
+              <div className={itemSub}>{formatUZS(l.price)} × {l.qty} = {formatUZS(l.price * l.qty)}</div>
             </div>
             <div className={qtyBox}>
-              <button type="button" onClick={() => onCart(addToCart(cart, l.product, -1))} aria-label="Меньше">
+              <button type="button" onClick={() => cart.add(l, -1)} aria-label={`Меньше: ${l.name}`}>
                 <Icon name="minus" size={20} />
               </button>
               <b>{l.qty}</b>
-              <button type="button" onClick={() => onCart(addToCart(cart, l.product, 1))} aria-label="Больше" disabled={l.product.trackStock && l.qty >= l.product.stockQty}>
+              <button type="button" onClick={() => cart.add(l, 1)} aria-label={`Больше: ${l.name}`} disabled={!canAdd(l, l.qty)}>
                 <Icon name="plus" size={20} />
               </button>
             </div>
           </div>
         ))}
+        <Button
+          tone="ghost"
+          size="sm"
+          icon="trash"
+          className="self-start"
+          onClick={async () => {
+            if (!(await confirm({ title: 'Очистить корзину?', confirmText: 'Очистить', danger: true })).ok) return;
+            cart.clear();
+            onClose();
+          }}
+        >
+          Очистить корзину
+        </Button>
       </div>
 
-      <Field label="Куда *">
-        <RadioGroup value={dest === null ? '' : String(dest)} onValueChange={(v) => setDest(v === 'kassa' ? 'kassa' : Number(v))}>
+      <Field label="Куда">
+        <RadioGroup value={String(dest)} onValueChange={(v) => setDest(v === 'kassa' ? 'kassa' : Number(v))}>
           <RadioCard value="kassa">
             <Icon name="cash" size={20} />
             <span className={cn('min-w-0 flex-1', radioText)}>В общую кассу<small>оплата сейчас</small></span>
