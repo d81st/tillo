@@ -399,7 +399,8 @@ export async function buildReport(db: Db, f: ReportFilter) {
     if (e) e.shortage += num(r.diff);
   }
 
-  const checks = core.sessionsCount + core.standaloneSalesCount;
+  // Чеки: закрытые сессии + оплаченные визиты салона + отдельные продажи бара
+  const checks = core.sessionsCount + core.visitsCount + core.standaloneSalesCount;
   const periodMinutes = Math.max(1, Math.round((Math.min(f.to.getTime(), Date.now()) - f.from.getTime()) / 60000));
   const occupancyPct =
     stationsCount.rows[0].n > 0
@@ -417,6 +418,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
       sessionsCount: core.sessionsCount,
       totalMinutes: core.totalMinutes,
       avgCheck: checks > 0 ? Math.round(core.revenue / checks) : 0,
+      checksCount: checks,
       avgSessionMinutes: core.sessionsCount > 0 ? Math.round(core.totalMinutes / core.sessionsCount) : 0,
       occupancyPct,
       barMarginPct: core.barRevenue > 0 ? Math.round(((core.barRevenue - core.cogs) / core.barRevenue) * 1000) / 10 : 0,

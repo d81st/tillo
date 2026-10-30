@@ -24,6 +24,8 @@ import RevenueChart, { HourHeat } from '../components/RevenueChart';
 import { period } from '../shared/validate';
 import DatePicker from '../components/DatePicker';
 import { cn } from '@/lib/utils';
+import { KpiCard, pctChange } from '../components/report/KpiCard';
+import PeriodCompare from '../components/report/PeriodCompare';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
 
@@ -129,17 +131,6 @@ function csvCell(v: unknown): string {
 const metric = 'rounded-md bg-surface-2 px-3 py-2.5';
 const metricLabel = 'text-[12px] text-muted-foreground';
 const metricValue = 'font-mono text-[17px] font-bold tracking-[-0.01em] tabular-nums';
-
-/** Изменение к прошлому такому же периоду: зелёным рост, красным падение */
-function Delta({ pct, fallback }: { pct: number | null; fallback?: string }) {
-  if (pct === null || !Number.isFinite(pct)) return <>{fallback ?? ''}</>;
-  return (
-    <span className={pct >= 0 ? 'text-money-in' : 'text-money-out'}>
-      {pct >= 0 ? '↑ +' : '↓ '}
-      {pct}% <span className="text-faint">к прошлому периоду</span>
-    </span>
-  );
-}
 
 /** Ход выручки внутри периода: по дням, а за один день — по часам */
 function trend(r: Report): number[] {
@@ -283,6 +274,16 @@ export default function ReportsPage() {
   );
   usePageRefresh(rep.refresh);
   const r = rep.data;
+  // С чем сравниваем: «вчера», «позавчера» или «прошлые 7 дн.»
+  const prevWord = (() => {
+    if (!r) return '';
+    const days = Math.max(1, Math.round((new Date(r.to).getTime() - new Date(r.from).getTime()) / 86_400_000));
+    if (days > 1) return `прошлые ${days} дн.`;
+    const day = isoDate(new Date(new Date(r.to).getTime() - 1));
+    if (day === todayISO()) return 'вчера';
+    if (day === addDays(todayISO(), -1)) return 'позавчера';
+    return 'днём раньше';
+  })();
 
   return (
     <div>
@@ -344,37 +345,59 @@ export default function ReportsPage() {
               <div className={kpi('out')}><span className={kpiLabel}><Icon name="alert" size={16} />Непогашено всего</span><span className={kpiValue}>{formatUZS(r.debts.outstandingTotal)}</span><span className={kpiSub}>{r.debts.outstandingCustomers} клиентов</span></div>
             </div>
           )}
-          {m.sales && <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
-            <div className={cn(kpi('in'), 'relative overflow-hidden')}>
-              <span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span>
-              <span className={kpiValue}>{formatUZS(r.kpi.revenue)}</span>
-              <span className={cn(kpiSub, 'pr-24 max-[601px]:pr-0')}>
-                <Delta pct={r.compare?.revenueDeltaPct ?? null} fallback="Общая выручка" />
-              </span>
-              <Sparkline values={trend(r)} />
+          {m.sales && (
+            <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-3">
+              <KpiCard
+                icon="chart"
+                label="Выручка"
+                tone="in"
+                value={formatUZS(r.kpi.revenue)}
+                pct={r.compare?.revenueDeltaPct ?? null}
+                footnote={<span className="block pr-24 max-[1024px]:pr-0">{r.compare ? `${prevWord}: ${formatUZS(r.compare.revenue)}` : 'общая выручка'}</span>}
+              >
+                <Sparkline values={trend(r)} />
+              </KpiCard>
+              <KpiCard
+                icon="check"
+                label="Чистая прибыль"
+                tone={r.kpi.netProfit >= 0 ? 'in' : 'out'}
+                value={formatUZS(r.kpi.netProfit)}
+                pct={r.compare ? pctChange(r.kpi.netProfit, r.compare.netProfit) : null}
+                footnote={`рентабельность ${r.kpi.profitabilityPct}%${r.compare ? ` · ${prevWord}: ${formatUZS(r.compare.netProfit)}` : ''}`}
+              />
+              <KpiCard
+                icon="receipt"
+                label="Чеков"
+                value={(r.kpi.checksCount ?? r.kpi.sessionsCount).toLocaleString('ru-RU')}
+                pct={r.compare?.checks !== undefined ? pctChange(r.kpi.checksCount ?? 0, r.compare.checks) : null}
+                footnote={r.compare?.checks !== undefined ? `${prevWord}: ${r.compare.checks}` : 'сессии, визиты и продажи'}
+              />
+              <KpiCard
+                icon="tag"
+                label="Средний чек"
+                value={formatUZS(r.kpi.avgCheck)}
+                pct={r.compare?.avgCheck ? pctChange(r.kpi.avgCheck, r.compare.avgCheck) : null}
+                footnote={r.compare?.avgCheck ? `${prevWord}: ${formatUZS(r.compare.avgCheck)}` : 'выручка на один чек'}
+              />
+              <KpiCard
+                icon="cash"
+                label="Чистые наличные"
+                tone="in"
+                value={formatUZS(r.kpi.cashNet)}
+                pct={r.compare?.cashNet !== undefined ? pctChange(r.kpi.cashNet, r.compare.cashNet) : null}
+                footnote="приход наличными − расходы наличными"
+              />
+              <KpiCard
+                icon="card"
+                label="Баланс по карте"
+                tone="card"
+                value={formatUZS(r.kpi.cardNet)}
+                pct={r.compare?.cardNet !== undefined ? pctChange(r.kpi.cardNet, r.compare.cardNet) : null}
+                footnote="приход картой − расходы картой"
+              />
             </div>
-            <div className={kpi(r.kpi.netProfit >= 0 ? 'in' : 'out')}>
-              <span className={kpiLabel}><Icon name="check" size={16} />Чистая прибыль</span>
-              <span className={kpiValue}>{formatUZS(r.kpi.netProfit)}</span>
-              <span className={kpiSub}>
-                {r.compare && r.compare.netProfit !== 0 ? (
-                  <Delta pct={Math.round(((r.kpi.netProfit - r.compare.netProfit) / Math.abs(r.compare.netProfit)) * 1000) / 10} />
-                ) : (
-                  <Badge tone={r.kpi.profitabilityPct >= 0 ? 'success' : 'danger'} className="max-w-full whitespace-normal max-[601px]:inline-block max-[601px]:truncate max-[601px]:px-[7px] max-[601px]:py-0.5 max-[601px]:text-[11px]">{r.kpi.profitabilityPct}% рентаб.</Badge>
-                )}
-              </span>
-            </div>
-            <div className={kpi('in')}>
-              <span className={kpiLabel}><Icon name="cash" size={16} />Чистые наличные</span>
-              <span className={kpiValue}>{formatUZS(r.kpi.cashNet)}</span>
-              <span className={kpiSub}>наличные приход − наличные расходы</span>
-            </div>
-            <div className={kpi('card')}>
-              <span className={kpiLabel}><Icon name="card" size={16} />Баланс по карте</span>
-              <span className={kpiValue}>{formatUZS(r.kpi.cardNet)}</span>
-              <span className={kpiSub}>карта приход − расходы картой</span>
-            </div>
-          </div>}
+          )}
+          {m.sales && r.history && r.history.length > 1 && <PeriodCompare key={`${r.from}-${r.history.length}`} history={r.history} />}
 
           {r.kpi.sessionsCount === 0 && r.directions.barRevenue === 0 && r.cash.totalIn === 0 && r.card.totalIn === 0 && r.debts.issued === 0 ? (
             <Card>
