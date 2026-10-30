@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { BRAND } from '../shared/brand';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling, useStoredState } from '../shared/hooks';
@@ -313,7 +314,7 @@ export default function ReportsPage() {
       )}
 
       <div className="hidden print:block" style={{ margin: '8px 0 12px' }}>
-        <h2>{summary?.club.name ?? 'Game Club'} — отчёт: {r?.label}</h2>
+        <h2>{summary?.club.name ?? BRAND.name} — отчёт: {r?.label}</h2>
       </div>
 
       {rep.error && <div className="mt-3"><ErrorState message={rep.error} onRetry={rep.refresh} /></div>}
