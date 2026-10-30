@@ -1,4 +1,5 @@
 import { useState } from 'react';
+
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { formatAgo, formatDateTime } from '../shared/format';
@@ -75,7 +76,7 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
   return (
     <Sheet title={club ? `Клуб — ${club.name}` : 'Новый клуб'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={club ? 'Сохранить' : 'Зарегистрировать'} onPrimary={submit} loading={pending} />}>
       <Field label="Название клуба *" error={form.of('name')}>
-        <Input type="text" value={name} maxLength={60} placeholder="Game Club Чиланзар" onChange={(e) => setName(e.target.value)} />
+        <Input type="text" value={name} maxLength={60} placeholder="Например: Бильярд Чиланзар" onChange={(e) => setName(e.target.value)} />
       </Field>
       {!club && (
         <>

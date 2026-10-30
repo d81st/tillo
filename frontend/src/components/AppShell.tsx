@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BRAND } from '../shared/brand';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { useNow, useOnline } from '../shared/hooks';
@@ -196,7 +197,7 @@ export default function AppShell() {
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length > 0);
   const showShift = hasModule('shifts');
   const showStations = hasModule('stations');
-  const title = SECTION_TITLES[location.pathname] ?? 'Game Club';
+  const title = SECTION_TITLES[location.pathname] ?? BRAND.name;
 
   // Сигнал «время вышло» из сводки (подстраховка к локальному отсчёту на карточках)
   useEffect(() => {
@@ -206,7 +207,7 @@ export default function AppShell() {
   // Заголовок вкладки браузера: «⏰ PS 3» пока есть столы с истёкшим временем
   useEffect(() => {
     const up = summary?.timeUpSessions ?? [];
-    document.title = up.length ? `⏰ ${up.map((u) => u.stationName).join(', ')} — Game Club` : `${title} — ${summary?.club.name ?? 'Game Club'}`;
+    document.title = up.length ? `⏰ ${up.map((u) => u.stationName).join(', ')} — ${BRAND.name}` : `${title} — ${summary?.club.name ?? BRAND.name}`;
   }, [summary, title]);
 
   useEffect(() => {
@@ -283,8 +284,8 @@ export default function AppShell() {
         aria-label="Разделы"
       >
         <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-border px-[18px] lg:in-[.side-collapsed]:justify-center lg:in-[.side-collapsed]:px-0">
-          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[14px] font-extrabold text-white">{initials(summary?.club.name ?? 'Game Club')}</span>
-          <span className="truncate font-heading font-bold tracking-[0.005em] lg:in-[.side-collapsed]:hidden">{summary?.club.name ?? 'Game Club'}</span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[14px] font-extrabold text-white">{initials(summary?.club.name ?? BRAND.name)}</span>
+          <span className="truncate font-heading font-bold tracking-[0.005em] lg:in-[.side-collapsed]:hidden">{summary?.club.name ?? BRAND.name}</span>
         </div>
         <NavList groups={groups} badgeFor={badgeFor} />
         {summary && (showStations || showShift) && (
@@ -344,7 +345,7 @@ export default function AppShell() {
           <div className={hdrTitle}>
             <div className={hdrSection}>{title}</div>
             <div className={hdrSub}>
-              <span className={hdrClub}>{summary?.club.name ?? 'Game Club'}</span>
+              <span className={hdrClub}>{summary?.club.name ?? BRAND.name}</span>
               {showShift && (
                 <span className={cn('inline-flex cursor-pointer items-center gap-[5px] whitespace-nowrap', shift ? 'text-money-in' : 'text-money-debt')} onClick={() => navigate('/shift')} role="link">
                   <span className={cn('size-[7px] rounded-full', shift ? 'bg-money-in shadow-[0_0_0_3px_var(--in-soft)]' : 'bg-money-debt')} />
@@ -471,7 +472,7 @@ export default function AppShell() {
           >
             <div className="flex items-start justify-between border-b border-border pt-4 pr-3 pb-3 pl-[18px]">
               <div>
-                <div className="font-heading text-[18px] font-bold tracking-[0.005em]">{summary?.club.name ?? 'Game Club'}</div>
+                <div className="font-heading text-[18px] font-bold tracking-[0.005em]">{summary?.club.name ?? BRAND.name}</div>
                 <div className="mt-0.5 text-[13px] text-muted-foreground">
                   {user?.fullName || user?.username} · {user ? ROLE_LABELS[user.role] : ''}
                 </div>

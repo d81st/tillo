@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { BRAND } from '../shared/brand';
 import { useNavigate } from 'react-router-dom';
 import { errorMessage, takeLogoutReason } from '../shared/api';
 import { useAuth } from '../shared/auth';
@@ -42,7 +43,7 @@ export default function LoginPage() {
     <div className={loginPage}>
       <Card asChild className={loginCard}><form onSubmit={onSubmit}>
         <div className={loginBrand}>
-          <Icon name="gamepad" size={32} /> Game Club
+          <Icon name="gamepad" size={32} /> {BRAND.name}
         </div>
         <Field label="Логин" error={form.of('username')}>
           <Input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
