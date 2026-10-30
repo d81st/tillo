@@ -5,7 +5,11 @@ import { Icon } from '../shared/icons';
 import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
 import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { required } from '../shared/validate';
-import type { ModuleKey } from '../shared/types';
+import type { Industry, ModuleKey } from '../shared/types';
+import { INDUSTRIES } from '../shared/industry';
+import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
+import { radioText } from '../shared/ui';
+import { cn } from '@/lib/utils';
 import ModulesPicker from '../components/ModulesPicker';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,7 +20,8 @@ export default function OnboardingPage() {
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState(user?.clubName ?? '');
   // Долги — основа продукта: в новом клубе включены сразу, владелец может выключить
-  const [modules, setModules] = useState<ModuleKey[]>(['debts']);
+  const [industry, setIndustry] = useState<Industry>((user?.industry as Industry | undefined) ?? 'game_club');
+  const [modules, setModules] = useState<ModuleKey[]>([...INDUSTRIES.find((i) => i.value === ((user?.industry as Industry | undefined) ?? 'game_club'))!.modules, 'debts']);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const form = useFormError([['name', required(name, 'Укажите название клуба')]]);
@@ -27,7 +32,7 @@ export default function OnboardingPage() {
     setError('');
     setBusy(true);
     try {
-      await api('/api/settings/onboarding', { method: 'POST', body: { name: name.trim(), modules } });
+      await api('/api/settings/onboarding', { method: 'POST', body: { name: name.trim(), modules, industry } });
       await reloadUser();
     } catch (err) {
       setError(errorMessage(err));
@@ -40,13 +45,34 @@ export default function OnboardingPage() {
     <div className={loginPage}>
       <Card asChild className={loginCard}><form style={{ maxWidth: 480 }} onSubmit={step === 1 ? (e) => { e.preventDefault(); if (form.valid()) setStep(2); } : finish}>
         <div className={loginBrand}>
-          <Icon name="settings" size={28} /> Настройка клуба
+          <Icon name="settings" size={28} /> Первая настройка
         </div>
         <div className="text-muted-foreground" style={{ textAlign: 'center' }}>Шаг {step} из 2</div>
         {step === 1 ? (
           <>
-            <Field label="Название клуба *" hint="Видно в шапке, на чеках и в напоминаниях о долге" error={form.of('name')}>
+            <Field label="Название *" hint="Видно в шапке, на чеках и в напоминаниях о долге" error={form.of('name')}>
               <Input type="text" value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="Чем вы занимаетесь">
+              <RadioGroup
+                value={industry}
+                onValueChange={(v) => {
+                  const ind = v as Industry;
+                  setIndustry(ind);
+                  // Отрасль сразу предлагает нужные модули; на шаге 2 их можно поправить
+                  setModules([...INDUSTRIES.find((i) => i.value === ind)!.modules, 'debts']);
+                }}
+              >
+                {INDUSTRIES.map((i) => (
+                  <RadioCard key={i.value} value={i.value}>
+                    <Icon name={i.icon} size={20} />
+                    <span className={cn('min-w-0 flex-1', radioText)}>
+                      {i.label}
+                      <small>{i.desc}</small>
+                    </span>
+                  </RadioCard>
+                ))}
+              </RadioGroup>
             </Field>
             <Button tone="primary" type="submit" size="lg">
               Дальше

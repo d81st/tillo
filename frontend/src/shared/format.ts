@@ -175,6 +175,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   owner: 'Владелец',
   admin: 'Администратор',
   operator: 'Кассир',
+  master: 'Мастер',
 };
 
 export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {

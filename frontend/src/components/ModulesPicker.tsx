@@ -16,6 +16,7 @@ export const CORE_MODULES: Array<{ label: string; description: string; icon: Ico
 export const OPTIONAL_MODULES: Array<{ key: ModuleKey; label: string; description: string; icon: IconName }> = [
   { key: 'debts', label: 'Долги', description: 'Запись в долг, лимиты и уровни доверия, кредитная история, «Позвонить», утверждение погашений', icon: 'debt' },
   { key: 'telegram', label: 'Telegram-бот для клиентов', description: 'Клиент видит свой долг и историю, получает напоминания', icon: 'send' },
+  { key: 'salon', label: 'Салон', description: 'Мастера и услуги, запись по времени и живая очередь, процент мастеру', icon: 'scissors' },
   { key: 'stations', label: 'Точки', description: 'Столы и приставки с таймерами, тарифы, пакеты, история сессий', icon: 'grid' },
   { key: 'bookings', label: 'Бронирование', description: 'Бронь точек на время: расписание дня, «Клиент пришёл», неявки', icon: 'calendar' },
   { key: 'bar', label: 'Бар и склад', description: 'Продажи товаров, остатки, приход и списание', icon: 'cup' },

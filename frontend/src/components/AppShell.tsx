@@ -12,7 +12,7 @@ import { formatNumber, formatTime, ROLE_LABELS, initials } from '../shared/forma
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
 import { Sheet, useConfirm, useToast } from '../shared/ui';
 import { app, appHeader, appMain, hdrBtn, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
-import type { ModuleKey, Permission } from '../shared/types';
+import type { ModuleKey, Permission, Role } from '../shared/types';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -23,20 +23,23 @@ interface NavItem {
   icon: IconName;
   perms?: Permission[];
   module?: ModuleKey;
+  /** Не показывать этим ролям (мастеру салона пульт не нужен) */
+  hideFor?: Role[];
 }
 
 const TABS: NavItem[] = [
-  { to: '/', label: 'Пульт', icon: 'home' },
+  { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master'] },
+  { to: '/salon', label: 'Записи', icon: 'scissors', module: 'salon' },
   { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
-  { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar' },
-  { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts' },
+  { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master'] },
+  { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master'] },
   { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
 ];
 
 /** Если модулей мало, нижняя панель добирается разделами про долги и клиентов */
 const TAB_FILLERS: NavItem[] = [
   { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts' },
-  { to: '/customers', label: 'Клиенты', icon: 'book' },
+  { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master'] },
 ];
 
 /** Все разделы по группам: боковое меню на компьютере и выдвижное меню на телефоне */
@@ -44,11 +47,12 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: 'Работа',
     items: [
-      { to: '/', label: 'Пульт', icon: 'home' },
+      { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master'] },
+      { to: '/salon', label: 'Записи', icon: 'scissors', module: 'salon' },
       { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
       { to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings' },
-      { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar' },
-      { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts' },
+      { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master'] },
+      { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master'] },
       { to: '/history', label: 'История', icon: 'history', module: 'stations' },
     ],
   },
@@ -56,7 +60,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: 'Клиенты и деньги',
     items: [
       { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts' },
-      { to: '/customers', label: 'Клиенты', icon: 'book' },
+      { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master'] },
       { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
       { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
     ],
@@ -125,6 +129,7 @@ function NavList({ groups, badgeFor }: { groups: Array<{ title: string; items: N
 
 export const SECTION_TITLES: Record<string, string> = {
   '/': 'Пульт',
+  '/salon': 'Записи',
   '/stations': 'Столы',
   '/bar': 'Бар',
   '/shift': 'Смена',
@@ -190,12 +195,14 @@ export default function AppShell() {
   }, []);
   const runRefresh = usePageRefreshRunner();
 
-  const allowed = (i: NavItem) => (!i.perms || canAny(...i.perms)) && (!i.module || hasModule(i.module));
+  const allowed = (i: NavItem) =>
+    (!i.perms || canAny(...i.perms)) && (!i.module || hasModule(i.module)) && !(user && i.hideFor?.includes(user.role));
   const baseTabs = TABS.filter(allowed);
   const tabs = [...baseTabs];
   for (const f of TAB_FILLERS.filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length > 0);
-  const showShift = hasModule('shifts');
+  // Мастеру салона касса и выручка смены не показываются — только его записи и заработок
+  const showShift = hasModule('shifts') && user?.role !== 'master';
   const showStations = hasModule('stations');
   const title = SECTION_TITLES[location.pathname] ?? BRAND.name;
 

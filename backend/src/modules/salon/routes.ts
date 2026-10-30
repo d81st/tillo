@@ -11,6 +11,7 @@ import { resolveCustomer } from '../../lib/customers.js';
 import { settle, settlementSchema } from '../../lib/settlement.js';
 import { config } from '../../config.js';
 import { todayInClubTz } from '../../lib/clock.js';
+import { clubDayRange } from '../../lib/period.js';
 import { calcBarTotal, discountFromPercent } from '../sessions/billing.js';
 
 /**
@@ -43,7 +44,7 @@ salonRouter.get(
   '/services',
   asyncHandler(async (req, res) => {
     const all = can(req.user, 'services.manage');
-    const { rows } = await query(`SELECT * FROM services ${all ? '' : 'WHERE is_active'} ORDER BY sort_order, category, name`);
+    const { rows } = await query(`SELECT * FROM services ${all ? '' : 'WHERE is_active'} ORDER BY sort_order, id`);
     res.json(rows.map(serviceView));
   }),
 );
@@ -593,9 +594,9 @@ salonRouter.get(
       return `$${params.length}`;
     };
     const cond: string[] = [`v.status = 'done'`];
-    if (from) cond.push(`v.finished_at >= ${p(from)}::timestamptz`);
-    else cond.push(`(v.finished_at AT TIME ZONE ${p(config.clubTimezone)})::date = ${p(todayInClubTz())}::date`);
-    if (to) cond.push(`v.finished_at < ${p(to)}::timestamptz`);
+    // Период — дни клуба включительно (как в отчётах); без периода — сегодня
+    const range = await clubDayRange(pool, from ?? todayInClubTz(), to ?? from ?? todayInClubTz());
+    cond.push(`v.finished_at >= ${p(range.from)} AND v.finished_at < ${p(range.to)}`);
     if (!all) cond.push(`v.master_id = ${p(user.id)}`);
     const { rows } = await query(
       `SELECT v.master_id, COALESCE(NULLIF(m.full_name, ''), m.username) AS name,

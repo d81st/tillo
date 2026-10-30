@@ -11,6 +11,7 @@ import {
   formatDuration,
   formatUZS,
   isoDate,
+  plural,
   todayISO,
   zoneLabel,
 } from '../shared/format';
@@ -18,7 +19,7 @@ import { Icon, type IconName } from '../shared/icons';
 import { Sparkline } from '../components/pult/parts';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Field, Money, SkeletonGrid, Toolbar, cardItem, cardList, fieldMsg, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, barFill, barList, barRow, barTrack, periodPanel, kpi, kpiLabel, kpiValue, kpiSub } from '../shared/ui';
-import type { DetailRow, ExpenseCategory, Report } from '../shared/types';
+import type { DetailRow, ExpenseCategory, MasterEarning, Report } from '../shared/types';
 import RevenueChart, { HourHeat } from '../components/RevenueChart';
 import { period } from '../shared/validate';
 import DatePicker from '../components/DatePicker';
@@ -274,6 +275,12 @@ export default function ReportsPage() {
   const effective: Preset = preset === 'shift' && summary && !summary.shift ? 'today' : preset;
   const query = presetRange(effective, custom);
   const rep = usePolling(() => api<Report>(`/api/reports?${query}`), 60000, [query]);
+  // Салон: заработок мастеров за тот же период
+  const earnings = usePolling(
+    () => (hasModule('salon') ? api<MasterEarning[]>(`/api/salon/earnings?${query}`) : Promise.resolve([] as MasterEarning[])),
+    60000,
+    [query],
+  );
   usePageRefresh(rep.refresh);
   const r = rep.data;
 
@@ -380,6 +387,7 @@ export default function ReportsPage() {
             <CardTitle><Icon name="cash" size={20} /> Наличные: движение по кассе <Badge tone="success">касса</Badge></CardTitle>
             <div className={lineStack}>
               {m.st && <XLine label="Сессии (время и бар на столе)" value={r.cash.sessions} query={query} details="kind=payments&method=cash&source=session" sub />}
+              {(r.cash.services ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Салон</span><span className={lineValue}>{formatUZS(r.cash.services ?? 0)}</span></div>}
               {m.bar && <XLine label="Бар (отдельные продажи)" value={r.cash.bar} query={query} details="kind=payments&method=cash&source=sale" sub />}
               {(m.debts || r.cash.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.cash.debtRepayments} query={query} details="kind=payments&method=cash&source=debt" sub />}
               {r.cash.refunds !== 0 && <XLine label="Возвраты клиентам" value={r.cash.refunds} tone="out" query={query} details="kind=payments&method=cash&source=refund" sub />}
@@ -445,6 +453,12 @@ export default function ReportsPage() {
               {m.st && r.directions.byZone.map((t) => (
                 <XLine key={t.zone} icon="station" label={`${r.directions.byZone.length > 1 || t.zone ? zoneLabel(t.zone) : 'Точки'} — ${t.sessionsCount} сесс.`} value={t.revenue} query={query} details={`kind=sessions&zone=${encodeURIComponent(t.zone)}`} />
               ))}
+              {(r.directions.servicesRevenue ?? 0) > 0 && (
+                <div {...lineRow()}>
+                  <span className={lineLabel}><Icon name="scissors" size={16} /> Услуги салона — {r.directions.visitsCount ?? 0} {plural(r.directions.visitsCount ?? 0, "визит", "визита", "визитов")}</span>
+                  <span className={lineValue}><Money value={r.directions.servicesRevenue ?? 0} tone="in" /></span>
+                </div>
+              )}
               {m.bar && (
                 <>
                   <XLine icon="cup" label={`Бар — ${r.directions.barSalesCount} чеков`} value={r.directions.barRevenue} query={query} details="kind=bar" />
@@ -524,6 +538,29 @@ export default function ReportsPage() {
                       )}
                     </div>
                     <b className="tabular-nums">{formatUZS(e.revenue)}</b>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {(earnings.data ?? []).length > 0 && (
+            <Card>
+              <CardTitle><Icon name="scissors" size={20} /> Мастера</CardTitle>
+              <div className={cardList}>
+                {(earnings.data ?? []).map((e) => (
+                  <div {...cardItem()} key={e.masterId} style={{ background: 'var(--surface-2)' }}>
+                    <div className={itemMain}>
+                      <div className={itemTitle}>{e.name}</div>
+                      <div className={itemSub}>
+                        {e.visits} {plural(e.visits, 'клиент', 'клиента', 'клиентов')} · услуги {formatUZS(e.services)}
+                        {e.products ? ` · товары ${formatUZS(e.products)}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex flex-col items-end">
+                      <b className="tabular-nums">{formatUZS(e.commission)}</b>
+                      <span className="text-[12px] text-muted-foreground">мастеру</span>
+                    </div>
                   </div>
                 ))}
               </div>

@@ -443,6 +443,9 @@ export async function buildReport(db: Db, f: ReportFilter) {
       timeRevenue: core.timeRevenue,
       barRevenue: core.barRevenue,
       barSalesCount: core.barSalesCount,
+      // Салон: оплаченные визиты и выручка за услуги
+      servicesRevenue: core.servicesRevenue,
+      visitsCount: core.visitsCount,
       cogs: core.cogs,
       barMargin: core.barRevenue - core.cogs,
       discounts: core.discounts,

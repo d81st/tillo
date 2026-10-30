@@ -7,14 +7,17 @@ import { Button, EmptyState, Sheet, SheetActions, Skeleton, useAction } from '..
 import type { Product } from '../shared/types';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
 
-/** Добавить товары в чек стола: позиции сразу идут на сессию, оплата — при закрытии */
+/** Добавить товары в чек стола (или визита салона): позиции сразу идут в чек, оплата — при закрытии */
 export default function AddItemsSheet({
   sessionId,
+  visitId,
   stationName,
   onClose,
   onDone,
 }: {
-  sessionId: number;
+  sessionId?: number;
+  /** Салон: товар в чек визита */
+  visitId?: number;
   stationName: string;
   onClose: () => void;
   onDone: () => void;
@@ -39,7 +42,7 @@ export default function AddItemsSheet({
       () =>
         api('/api/sales', {
           method: 'POST',
-          body: { sessionId, items: lines.map((l) => ({ productId: l.product.id, qty: l.qty })) },
+          body: { ...(visitId ? { visitId } : { sessionId }), items: lines.map((l) => ({ productId: l.product.id, qty: l.qty })) },
         }),
       { success: `Добавлено на ${stationName}: ${formatUZS(total)}` },
     );
@@ -48,7 +51,7 @@ export default function AddItemsSheet({
 
   return (
     <Sheet
-      title={`Бар на ${stationName}`}
+      title={visitId ? `Товары — ${stationName}` : `Бар на ${stationName}`}
       onClose={onClose}
       locked={pending}
       wide

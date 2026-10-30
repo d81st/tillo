@@ -9,16 +9,18 @@ import StationsTab from './settings/StationsTab';
 import RatesTab from './settings/RatesTab';
 import AccountTab from './settings/AccountTab';
 import ModulesTab from './settings/ModulesTab';
+import ServicesTab from './settings/ServicesTab';
 import TelegramBotCard from '../components/TelegramBot';
 import PlanEditor from '../components/plan/PlanEditor';
 
-type Tab = 'business' | 'modules' | 'stations' | 'plan' | 'rates' | 'account';
+type Tab = 'business' | 'modules' | 'services' | 'stations' | 'plan' | 'rates' | 'account';
 
 export default function SettingsPage() {
   const { canAny, hasModule } = useAuth();
   const [params, setParams] = useSearchParams();
   const tabs: Array<{ value: Tab; label: string }> = [
     ...(canAny('settings.manage', 'reports.view') ? [{ value: 'business' as Tab, label: 'Клуб' }, { value: 'modules' as Tab, label: 'Модули' }] : []),
+    ...(canAny('services.manage') && hasModule('salon') ? [{ value: 'services' as Tab, label: 'Услуги' }] : []),
     ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'plan' as Tab, label: 'План зала' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
     { value: 'account', label: 'Аккаунт' },
   ];
@@ -42,6 +44,7 @@ export default function SettingsPage() {
         {hasModule('telegram') && <TelegramBotCard />}
       </TabsContent>
       <TabsContent value="modules" className="contents"><ModulesTab /></TabsContent>
+      <TabsContent value="services" className="contents"><ServicesTab /></TabsContent>
       <TabsContent value="stations" className="contents"><StationsTab /></TabsContent>
       <TabsContent value="plan" className="contents"><PlanEditor /></TabsContent>
       <TabsContent value="rates" className="contents"><RatesTab /></TabsContent>

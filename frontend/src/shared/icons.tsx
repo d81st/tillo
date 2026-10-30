@@ -41,6 +41,8 @@ const PATHS: Record<string, string> = {
   download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   calendar: 'M4 5h16v16H4zM4 10h16M9 3v4M15 3v4',
+  // Ножницы — салон: два кольца и лезвия
+  scissors: 'M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8.6 7.6 20 19M8.6 16.4 20 5M14.5 12.5 12 10',
   chevronDown: 'M6 9l6 6 6-6',
   chevronRight: 'M9 6l6 6-6 6',
   chevronLeft: 'M15 6l-6 6 6 6',
