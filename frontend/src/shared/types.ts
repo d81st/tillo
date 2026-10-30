@@ -338,6 +338,8 @@ export interface Report {
     sessionsCount: number;
     totalMinutes: number;
     avgCheck: number;
+    /** Чеки: сессии + визиты салона + отдельные продажи бара */
+    checksCount?: number;
     avgSessionMinutes: number;
     occupancyPct: number;
     barMarginPct: number;
@@ -379,7 +381,19 @@ export interface Report {
   topProducts: Array<{ name: string; qty: number; revenue: number; cogs: number }>;
   discountReasons: Array<{ reason: string; count: number; total: number }>;
   byEmployee: Array<{ userId: number; name: string; sessions: number; sales: number; revenue: number; discounts: number; shortage: number; avgCheck: number }>;
-  compare: null | { revenue: number; netProfit: number; revenueDeltaPct: number | null };
+  /** Прошлый такой же период (вчера, прошлая неделя…) */
+  compare: null | {
+    revenue: number;
+    netProfit: number;
+    revenueDeltaPct: number | null;
+    cashNet?: number;
+    cardNet?: number;
+    expenses?: number;
+    checks?: number;
+    avgCheck?: number;
+  };
+  /** Несколько прошлых таких же периодов и текущий (последний) — для сравнения столбиками */
+  history?: Array<{ from: string; to: string; revenue: number; netProfit: number; checks: number }> | null;
   /** Брони за период (если модуль включён) */
   bookings: BookingStats | null;
 }

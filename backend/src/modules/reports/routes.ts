@@ -42,21 +42,48 @@ reportsRouter.get(
   asyncHandler(async (req, res) => {
     const { filter, label } = await resolveFilter(req);
     const report = await buildReport(pool, filter);
-    // Сравнение с предыдущим периодом той же длины
+    // Сравнение с предыдущим периодом той же длины (вчера, прошлая неделя, прошлый месяц)
+    // и короткая история: несколько прошлых таких же периодов — для столбиков «как идёт торговля»
     let compare = null;
+    let history: Array<{ from: Date; to: Date; revenue: number; netProfit: number; checks: number }> | null = null;
     if (filter.kind === 'range') {
       const len = filter.to.getTime() - filter.from.getTime();
-      const prev = await coreNumbers(pool, { kind: 'range', from: new Date(filter.from.getTime() - len), to: filter.from });
+      const days = Math.round(len / 86_400_000);
+      const n = days <= 1 ? 7 : days <= 7 ? 4 : 6;
+      const periods = Array.from({ length: n }, (_, i) => ({
+        from: new Date(filter.from.getTime() - (n - 1 - i) * len),
+        to: new Date(filter.to.getTime() - (n - 1 - i) * len),
+      }));
+      const nums = await Promise.all(periods.slice(0, -1).map((p) => coreNumbers(pool, { kind: 'range', ...p })));
+      const checksOf = (c: { sessionsCount: number; visitsCount: number; standaloneSalesCount: number }) =>
+        c.sessionsCount + c.visitsCount + c.standaloneSalesCount;
+      history = periods.map((p, i) => {
+        const c = i < nums.length ? nums[i] : null;
+        return {
+          ...p,
+          revenue: c ? c.revenue : report.kpi.revenue,
+          netProfit: c ? c.netProfit : report.kpi.netProfit,
+          checks: c ? checksOf(c) : report.kpi.checksCount,
+        };
+      });
+      const prev = nums[nums.length - 1];
+      const prevChecks = checksOf(prev);
+      const pct = (cur: number, was: number) => (was > 0 ? Math.round(((cur - was) / was) * 1000) / 10 : null);
       compare = {
         revenue: prev.revenue,
         netProfit: prev.netProfit,
-        revenueDeltaPct: prev.revenue > 0 ? Math.round(((report.kpi.revenue - prev.revenue) / prev.revenue) * 1000) / 10 : null,
+        revenueDeltaPct: pct(report.kpi.revenue, prev.revenue),
+        cashNet: prev.cash.net,
+        cardNet: prev.card.net,
+        expenses: prev.expenses,
+        checks: prevChecks,
+        avgCheck: prevChecks > 0 ? Math.round(prev.revenue / prevChecks) : 0,
       };
     }
     // Брони за период — только если модуль включён
     const mods = req.user!.modules;
     const bookings = mods.includes('stations') && mods.includes('bookings') ? await bookingStats(pool, filter.from, filter.to) : null;
-    res.json({ label, from: filter.from, to: filter.to, shiftId: filter.kind === 'shift' ? filter.shiftId : null, ...report, compare, bookings });
+    res.json({ label, from: filter.from, to: filter.to, shiftId: filter.kind === 'shift' ? filter.shiftId : null, ...report, compare, history, bookings });
   }),
 );
 
