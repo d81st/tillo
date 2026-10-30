@@ -3,7 +3,7 @@ import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, can, requirePerm } from '../../middleware/auth.js';
+import { assertPerm, authRequired, can, requirePerm } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { withTx, num, setReason } from '../../lib/db.js';
 import { requireOpenShift } from '../../lib/shift.js';
@@ -23,27 +23,42 @@ const createSchema = z
       .min(1, 'Корзина пуста'),
     // Либо оплата сразу (settlement), либо привязка к активной сессии (оплатят при закрытии)
     sessionId: z.number().int().optional(),
+    // Салон: товар в чек визита — оплатят вместе с услугами
+    visitId: z.number().int().optional(),
     settlement: settlementSchema.optional(),
     paymentMethod: z.enum(['cash', 'card', 'transfer']).optional(), // совместимость со старым клиентом
     note: z.string().max(300).optional().default(''),
   })
-  .refine((d) => !!d.sessionId !== !!(d.settlement || d.paymentMethod), {
+  .refine((d) => !!(d.sessionId || d.visitId) !== !!(d.settlement || d.paymentMethod) && !(d.sessionId && d.visitId), {
     message: 'Выберите оплату или точку (что-то одно)',
     path: ['sessionId'],
   });
 
 salesRouter.post(
   '/',
-  requirePerm('bar.sell'),
+  requirePerm('bar.sell', 'visits.manage', 'visits.own'),
   asyncHandler(async (req, res) => {
     const b = parseBody(createSchema, req.body);
     const user = req.user!;
+    // Без визита — обычная продажа бара; в чек визита — администратор салона или мастер в свой визит
+    if (!b.visitId) assertPerm(user, 'bar.sell', 'Недостаточно прав для этого действия');
 
     const out = await withTx(async (client) => {
       const shift = await requireOpenShift(client);
       if (b.sessionId) {
         const s = await client.query(`SELECT 1 FROM sessions WHERE id = $1 AND status = 'active' FOR UPDATE`, [b.sessionId]);
         if (!s.rowCount) throw new HttpError(400, 'На этой точке нет активной сессии', 'NOT_ACTIVE');
+      }
+      if (b.visitId) {
+        if (!user.modules.includes('salon')) throw new HttpError(403, 'Модуль «Салон» выключен', 'MODULE_OFF');
+        const v = await client.query<{ master_id: number | null }>(
+          `SELECT master_id FROM visits WHERE id = $1 AND status IN ('booked', 'waiting', 'in_service', 'finished') FOR UPDATE`,
+          [b.visitId],
+        );
+        if (!v.rowCount) throw new HttpError(400, 'Визит уже оплачен или отменён', 'NOT_ACTIVE');
+        if (!can(user, 'visits.manage') && !can(user, 'bar.sell') && v.rows[0].master_id !== user.id) {
+          throw new HttpError(403, 'Можно добавлять товары только в свой визит', 'FORBIDDEN');
+        }
       }
       const settings = await getSettings(client);
 
@@ -81,9 +96,9 @@ salesRouter.post(
       }
 
       const sale = await client.query<{ id: number; created_at: Date }>(
-        `INSERT INTO sales (created_by, session_id, payment_method, total, note, shift_id)
-         VALUES ($1, $2, NULL, $3, $4, $5) RETURNING id, created_at`,
-        [user.id, b.sessionId ?? null, total, b.note, shift.id],
+        `INSERT INTO sales (created_by, session_id, payment_method, total, note, shift_id, visit_id)
+         VALUES ($1, $2, NULL, $3, $4, $5, $6) RETURNING id, created_at`,
+        [user.id, b.sessionId ?? null, total, b.note, shift.id, b.visitId ?? null],
       );
       const saleId = sale.rows[0].id;
 
@@ -105,7 +120,7 @@ salesRouter.post(
 
       let paymentMethod: string | null = null;
       let debtAmount = 0;
-      if (!b.sessionId) {
+      if (!b.sessionId && !b.visitId) {
         let settlement = b.settlement ?? { payments: [] };
         if (!b.settlement && b.paymentMethod) {
           settlement = { payments: total > 0 ? [{ method: b.paymentMethod === 'transfer' ? 'card' : b.paymentMethod, amount: total }] : [] };
@@ -222,9 +237,9 @@ salesRouter.delete(
     await withTx(async (client) => {
       const cur = await client.query<{
         created_at: Date; created_by: number; shift_id: number | null; deleted_at: Date | null;
-        session_id: number | null; payment_method: string | null; total: string; shift_status: string | null;
+        session_id: number | null; visit_id: number | null; payment_method: string | null; total: string; shift_status: string | null;
       }>(
-        `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.session_id, s.payment_method, s.total,
+        `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.session_id, s.visit_id, s.payment_method, s.total,
                 sh.status AS shift_status
          FROM sales s LEFT JOIN shifts sh ON sh.id = s.shift_id
          WHERE s.id = $1 FOR UPDATE OF s`,
@@ -245,6 +260,9 @@ salesRouter.delete(
       }
       if (s.session_id !== null && s.payment_method !== null) {
         throw new HttpError(400, 'Продажа оплачена вместе с сессией — удалить нельзя');
+      }
+      if (s.visit_id !== null && s.payment_method !== null) {
+        throw new HttpError(400, 'Товар оплачен вместе с визитом — удалить нельзя');
       }
 
       await client.query('UPDATE sales SET deleted_at = now(), deleted_by = $1 WHERE id = $2', [user.id, id]);

@@ -137,6 +137,13 @@ shiftsRouter.post(
           'ACTIVE_SESSIONS',
         );
       }
+      // Салон: клиенты у мастеров или ждут оплаты — сначала рассчитать
+      if (req.user!.modules.includes('salon')) {
+        const unpaid = await client.query(`SELECT COUNT(*)::int AS n FROM visits WHERE status IN ('in_service', 'finished')`);
+        if (unpaid.rows[0].n > 0) {
+          throw new HttpError(409, `Сначала рассчитайте клиентов салона: ${unpaid.rows[0].n} у мастеров или ждут оплаты`, 'ACTIVE_VISITS');
+        }
+      }
       const sum = await shiftSummary(client, open.id);
 
       // Ревизия бара — как сверка наличных, только по товару: ждали столько, по факту столько.

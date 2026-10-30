@@ -18,7 +18,7 @@ import {
 export const usersRouter = Router();
 usersRouter.use(authRequired, requirePerm('staff.manage'));
 
-const ROLES = ['owner', 'admin', 'operator'] as const;
+const ROLES = ['owner', 'admin', 'operator', 'master'] as const;
 
 function view(r: Record<string, unknown>, openShiftBy: number | null) {
   const role = r.role as Role;
@@ -33,6 +33,9 @@ function view(r: Record<string, unknown>, openShiftBy: number | null) {
     customized: role !== 'owner' && Object.keys(overrides).length > 0,
     discountLimitPct: role === 'owner' ? 100 : r.discount_limit_pct,
     writeoffLimit: role === 'owner' ? null : Number(r.writeoff_limit),
+    // Салон: работает мастером и его процент от услуг (роль «Мастер» — всегда мастер)
+    isMaster: role === 'master' || !!r.is_master,
+    commissionPct: Number(r.commission_pct ?? 0),
     lastSeenAt: r.last_seen_at,
     createdAt: r.created_at,
     onShift: openShiftBy === r.id,
@@ -45,7 +48,7 @@ usersRouter.get(
     const [users, shift] = await Promise.all([
       query(
         `SELECT id, username, full_name, role, is_active, permissions, discount_limit_pct,
-                writeoff_limit, last_seen_at, created_at
+                writeoff_limit, is_master, commission_pct, last_seen_at, created_at
          FROM users ORDER BY is_active DESC, CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, full_name, username`,
       ),
       query<{ opened_by: number }>(`SELECT opened_by FROM shifts WHERE status = 'open' LIMIT 1`),
@@ -64,6 +67,8 @@ const baseSchema = z.object({
   permissions: z.array(z.enum(PERMISSIONS)).optional(),
   discountLimitPct: z.number().int().min(0).max(100).optional().default(0),
   writeoffLimit: z.number().int().min(0).optional().default(0),
+  isMaster: z.boolean().optional(),
+  commissionPct: z.number().min(0, 'Процент — от 0 до 100').max(100, 'Процент — от 0 до 100').optional(),
 });
 
 const createSchema = baseSchema.extend({
@@ -129,9 +134,10 @@ usersRouter.post(
     assertWithinOwnRights(actor, { perms: effectivePermissions(b.role, overrides), discount: b.discountLimitPct, writeoff: b.writeoffLimit });
     const hash = await bcrypt.hash(b.password, 10);
     const { rows } = await query<{ id: number }>(
-      `INSERT INTO users (username, password_hash, full_name, role, permissions, discount_limit_pct, writeoff_limit)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [b.username, hash, b.fullName, b.role, JSON.stringify(overrides), b.discountLimitPct, b.writeoffLimit],
+      `INSERT INTO users (username, password_hash, full_name, role, permissions, discount_limit_pct, writeoff_limit, is_master, commission_pct)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [b.username, hash, b.fullName, b.role, JSON.stringify(overrides), b.discountLimitPct, b.writeoffLimit,
+       b.role === 'master' || !!b.isMaster, b.commissionPct ?? 0],
     );
     await audit(pool, actor.id, 'staff.create', 'user', rows[0].id, null, {
       username: b.username,
@@ -150,7 +156,7 @@ usersRouter.put(
     const actor = req.user!;
     await withTx(async (client) => {
       const cur = await client.query(
-        `SELECT id, role, full_name, permissions, discount_limit_pct, writeoff_limit, is_active
+        `SELECT id, role, full_name, permissions, discount_limit_pct, writeoff_limit, is_active, is_master, commission_pct
          FROM users WHERE id = $1 FOR UPDATE`,
         [id],
       );
@@ -174,11 +180,17 @@ usersRouter.put(
       if (id === actor.id && !newPerms.includes('staff.manage')) {
         throw new HttpError(400, 'Нельзя снять с себя право «Сотрудники»', 'SELF_LOCKOUT', 'permissions');
       }
+      const isMaster = b.role === 'master' || (b.isMaster ?? !!u.is_master);
+      const pct = b.commissionPct ?? Number(u.commission_pct ?? 0);
       await client.query(
-        `UPDATE users SET full_name = $1, role = $2, permissions = $3, discount_limit_pct = $4, writeoff_limit = $5
+        `UPDATE users SET full_name = $1, role = $2, permissions = $3, discount_limit_pct = $4, writeoff_limit = $5,
+                is_master = $7, commission_pct = $8
          WHERE id = $6`,
-        [b.fullName, b.role, JSON.stringify(overrides), b.discountLimitPct, b.writeoffLimit, id],
+        [b.fullName, b.role, JSON.stringify(overrides), b.discountLimitPct, b.writeoffLimit, id, isMaster, pct],
       );
+      if (isMaster !== !!u.is_master || pct !== Number(u.commission_pct ?? 0)) {
+        await audit(client, actor.id, 'staff.master', 'user', id, { isMaster: !!u.is_master, commissionPct: Number(u.commission_pct ?? 0) }, { isMaster, commissionPct: pct });
+      }
       const oldPerms = effectivePermissions(u.role, u.permissions);
       if (
         u.role !== b.role ||

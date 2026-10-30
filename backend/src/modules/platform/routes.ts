@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { INDUSTRIES } from '../../lib/settings.js';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
@@ -47,6 +48,7 @@ platformRouter.get(
     const { rows } = await asSystem(() =>
       query(
         `SELECT c.id, c.name, c.status, c.created_at, c.blocked_at,
+                (SELECT bs.industry FROM business_settings bs WHERE bs.club_id = c.id) AS industry,
                 o.id AS owner_id, o.username AS owner_username, o.full_name AS owner_name,
                 o.last_seen_at AS owner_last_seen, o.must_change_password AS owner_must_change,
                 (SELECT COUNT(*)::int FROM users u WHERE u.club_id = c.id AND u.is_active) AS staff_count
@@ -60,6 +62,7 @@ platformRouter.get(
         id: r.id,
         name: r.name,
         status: r.status,
+        industry: r.industry ?? 'game_club',
         createdAt: r.created_at,
         blockedAt: r.blocked_at,
         staffCount: r.staff_count,
@@ -79,6 +82,8 @@ platformRouter.post(
         name: z.string().trim().min(1, 'Укажите название клуба').max(60),
         ownerUsername: usernameSchema,
         ownerFullName: z.string().trim().min(1, 'Укажите имя владельца').max(100),
+        // Отрасль: владелец может уточнить её при первом входе
+        industry: z.enum(INDUSTRIES).optional(),
       }),
       req.body,
     );
@@ -94,13 +99,13 @@ platformRouter.post(
         if (dup.rowCount) throw new HttpError(409, 'Такой логин уже занят', 'DUPLICATE', 'ownerUsername');
         const c = await client.query<{ id: number }>('INSERT INTO clubs (name) VALUES ($1) RETURNING id', [b.name]);
         const clubId = c.rows[0].id;
-        await client.query('INSERT INTO business_settings (id, club_id, name) VALUES ($1, $1, $2)', [clubId, b.name]);
+        await client.query('INSERT INTO business_settings (id, club_id, name, industry) VALUES ($1, $1, $2, $3)', [clubId, b.name, b.industry ?? 'game_club']);
         const o = await client.query<{ id: number }>(
           `INSERT INTO users (club_id, username, password_hash, full_name, role, discount_limit_pct, must_change_password)
            VALUES ($1, $2, $3, $4, 'owner', 100, TRUE) RETURNING id`,
           [clubId, b.ownerUsername, hash, b.ownerFullName],
         );
-        await clubAudit(client, clubId, req.user!.id, 'platform.club_create', { name: b.name, owner: b.ownerUsername });
+        await clubAudit(client, clubId, req.user!.id, 'platform.club_create', { name: b.name, owner: b.ownerUsername, industry: b.industry ?? 'game_club' });
         return { id: clubId, ownerId: o.rows[0].id };
       }),
     );
