@@ -12,6 +12,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   bookings: 'Бронирование',
   debts: 'Долги',
   telegram: 'Telegram-бот для клиентов',
+  salon: 'Салон: услуги, мастера, запись',
 };
 
 /** Что модулю нужно, чтобы работать */
@@ -27,6 +28,10 @@ export const PERM_MODULE: Partial<Record<Permission, ModuleKey>> = {
   'bar.sell': 'bar',
   'bookings.manage': 'bookings',
   'expenses.manage': 'expenses',
+  'visits.manage': 'salon',
+  'visits.own': 'salon',
+  'visits.pay': 'salon',
+  'services.manage': 'salon',
 };
 
 /** Включить модуль — и всё, что ему нужно (по цепочке) */

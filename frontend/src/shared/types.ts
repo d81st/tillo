@@ -2,7 +2,9 @@
 export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
 export type PayMethod = 'cash' | 'card';
 export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed';
-export type Role = 'superadmin' | 'owner' | 'admin' | 'operator';
+export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master';
+/** Отрасль бизнеса: подписи на экране и стартовые модули */
+export type Industry = 'game_club' | 'billiard' | 'salon';
 export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
 export type Permission =
@@ -23,7 +25,11 @@ export type Permission =
   | 'discount.apply'
   | 'staff.manage'
   | 'settings.manage'
-  | 'audit.view';
+  | 'audit.view'
+  | 'visits.manage'
+  | 'visits.own'
+  | 'visits.pay'
+  | 'services.manage';
 
 export interface User {
   id: number;
@@ -42,10 +48,12 @@ export interface User {
   modules: ModuleKey[];
   /** Владелец уже прошёл окно первого входа */
   onboardingDone: boolean;
+  /** Отрасль клуба: подписи на экране */
+  industry?: Industry;
 }
 
 /** Модули по выбору владельца; клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда */
-export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings' | 'debts' | 'telegram';
+export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings' | 'debts' | 'telegram' | 'salon';
 
 export interface PlatformClub {
   id: number;
@@ -53,6 +61,7 @@ export interface PlatformClub {
   status: 'active' | 'blocked';
   createdAt: string;
   blockedAt: string | null;
+  industry?: Industry;
   staffCount: number;
   owner: { id: number; username: string; fullName: string; lastSeenAt: string | null; mustChangePassword: boolean } | null;
 }
@@ -216,6 +225,8 @@ export interface Summary {
 
 export interface Channel {
   sessions: number;
+  /** Салон: оплаты визитов */
+  services?: number;
   bar: number;
   debtRepayments: number;
   refunds: number;
@@ -244,6 +255,9 @@ export interface ShiftSummary {
   revenue: number;
   timeRevenue: number;
   barRevenue: number;
+  /** Салон */
+  servicesRevenue?: number;
+  visitsCount?: number;
   discounts: number;
   sessionsCount: number;
   totalMinutes: number;
@@ -349,6 +363,8 @@ export interface Report {
     timeRevenue: number;
     barRevenue: number;
     barSalesCount: number;
+    servicesRevenue?: number;
+    visitsCount?: number;
     cogs: number;
     barMargin: number;
     discounts: number;
@@ -527,6 +543,9 @@ export interface StaffUser {
   customized: boolean;
   discountLimitPct: number;
   writeoffLimit: number | null;
+  /** Салон: работает мастером и его процент от услуг */
+  isMaster: boolean;
+  commissionPct: number;
   lastSeenAt: string | null;
   createdAt: string;
   onShift: boolean;
@@ -704,4 +723,73 @@ export interface PlanPlacement extends PlanRect {
 export interface FloorPlan {
   floors: PlanFloor[];
   placements: PlanPlacement[];
+}
+
+/* ============================== Салон ============================== */
+
+export interface SalonService {
+  id: number;
+  name: string;
+  category: string;
+  price: number;
+  durationMin: number;
+  /** Свой процент мастеру за услугу; null — процент мастера */
+  commissionPct: number | null;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface SalonMaster {
+  id: number;
+  name: string;
+  commissionPct: number;
+  /** Визит, который мастер сейчас обслуживает */
+  busyVisitId: number | null;
+}
+
+export type VisitStatus = 'booked' | 'waiting' | 'in_service' | 'finished' | 'done' | 'cancelled' | 'no_show';
+
+export interface VisitItem {
+  id: number;
+  serviceId: number | null;
+  name: string;
+  price: number;
+  qty: number;
+  durationMin: number;
+  commissionAmount: number | null;
+}
+
+export interface Visit {
+  id: number;
+  status: VisitStatus;
+  masterId: number | null;
+  masterName: string | null;
+  customerId: number | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  queuedAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  note: string;
+  items: VisitItem[];
+  durationMin: number;
+  servicesAmount: number;
+  productsAmount: number;
+  discountAmount: number;
+  totalDue: number | null;
+  paymentMethod: MethodLabel | null;
+  commissionAmount: number;
+  cancelReason: string;
+  createdAt: string;
+}
+
+export interface MasterEarning {
+  masterId: number;
+  name: string;
+  visits: number;
+  services: number;
+  products: number;
+  commission: number;
 }

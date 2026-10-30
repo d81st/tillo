@@ -26,6 +26,7 @@ import { telegramRouter } from './modules/telegram/routes.js';
 import { planRouter } from './modules/plan/routes.js';
 import { searchRouter } from './modules/search/routes.js';
 import { announcementsRouter } from './modules/announcements/routes.js';
+import { salonRouter } from './modules/salon/routes.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can } from './middleware/auth.js';
 
@@ -120,6 +121,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/plan', planRouter);
   app.use('/api/search', searchRouter);
   app.use('/api/announcements', announcementsRouter);
+  app.use('/api/salon', salonRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)

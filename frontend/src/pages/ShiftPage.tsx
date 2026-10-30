@@ -42,6 +42,7 @@ function CashBlock({ s }: { s: ShiftSummary }) {
       <div className={lineStack}>
         <div {...lineRow()}><span className={lineLabel}>На начало смены</span><span className={lineValue}>{formatUZS(s.cashStart)}</span></div>
         {show('stations', s.cash.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>+ Сессии (время и бар на столе)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.sessions)}</span></div>}
+        {show('salon', s.cash.services ?? 0) && <div {...lineRow('sub')}><span className={lineLabel}>+ Салон (услуги и товары визитов)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.services ?? 0)}</span></div>}
         {show('bar', s.cash.bar) && <div {...lineRow('sub')}><span className={lineLabel}>+ Бар (отдельные продажи)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.bar)}</span></div>}
         {show('debts', s.cash.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>+ Погашения долгов</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.debtRepayments)}</span></div>}
         {s.cash.refunds !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>− Возвраты клиентам</span><span className={cn(lineValue, 'text-money-out print:text-black')}>{formatUZS(s.cash.refunds)}</span></div>}
@@ -520,7 +521,7 @@ export default function ShiftPage() {
           )}
 
           <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
-            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={kpiSub}>время {formatUZS(s.timeRevenue)} · бар {formatUZS(s.barRevenue)}</span></div>
+            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={kpiSub}>{s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)} · ` : ''}{show('stations', s.timeRevenue) ? `время ${formatUZS(s.timeRevenue)} · ` : ''}бар {formatUZS(s.barRevenue)}</span></div>
             <div className={kpi()}><span className={kpiLabel}><Icon name="cash" size={16} />В кассе (ожид.)</span><span className={kpiValue}>{formatUZS(s.expectedCash)}</span></div>
             <div className={kpi('card')}><span className={kpiLabel}><Icon name="card" size={16} />Карта</span><span className={kpiValue}>{formatUZS(s.card.totalIn)}</span></div>
             {show('debts', s.debtsIssued) && <div className={kpi('debt')}><span className={kpiLabel}><Icon name="debt" size={16} />Выдано в долг</span><span className={kpiValue}>{formatUZS(s.debtsIssued)}</span></div>}
@@ -533,6 +534,7 @@ export default function ShiftPage() {
             <CardTitle><Icon name="card" size={20} /> Карта / терминал</CardTitle>
             <div className={lineStack}>
               {show('stations', s.card.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>Сессии</span><span className={lineValue}>{formatUZS(s.card.sessions)}</span></div>}
+              {show('salon', s.card.services ?? 0) && <div {...lineRow('sub')}><span className={lineLabel}>Салон</span><span className={lineValue}>{formatUZS(s.card.services ?? 0)}</span></div>}
               {show('bar', s.card.bar) && <div {...lineRow('sub')}><span className={lineLabel}>Бар</span><span className={lineValue}>{formatUZS(s.card.bar)}</span></div>}
               {show('debts', s.card.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>Погашения долгов</span><span className={lineValue}>{formatUZS(s.card.debtRepayments)}</span></div>}
               {show('expenses', s.card.expenses) && <div {...lineRow('sub')}><span className={lineLabel}>Расходы картой</span><span className={lineValue}><Money value={-s.card.expenses} tone="out" /></span></div>}

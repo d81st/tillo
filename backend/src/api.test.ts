@@ -506,7 +506,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const r = await api('PUT', `/users/${me.id}`, { fullName: 'Владелец', role: 'admin', permissions: [] }, owner);
     assert.equal(r.status, 400);
     const opUser = list.users.find((u: any) => u.username === 'op');
-    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage']);
+    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay']);
 
     // Администратор не выдаёт больше, чем есть у него, и не меняет администраторов (в том числе себя)
     const admUser = list.users.find((u: any) => u.username === 'adm');
@@ -1267,5 +1267,98 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
        WHERE n.nspname = 'public' AND p.proname IN ('debts_guard', 'payments_guard', 'customers_guard', 'debt_ledger_immutable') AND p.proconfig IS NULL`,
     );
     assert.deepEqual(fns.rows, []);
+  });
+
+  test('салон: услуги, мастера, запись и живая очередь, мастер со своего телефона, оплата и процент мастеру', async () => {
+    // Включаем салон (вместе с тем, что уже было включено)
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'bar', 'shifts'])] }, owner);
+    const biz = await ok('GET', '/settings/business', undefined, owner);
+    await ok('PUT', '/settings/business', { ...biz, industry: 'salon' }, owner);
+    assert.equal((await ok('GET', '/settings/business')).industry, 'salon');
+
+    // Услуги ведёт администратор, кассир — нет
+    const cut = await ok('POST', '/salon/services', { name: 'Стрижка', price: 50000, durationMin: 30 }, admin);
+    const beard = await ok('POST', '/salon/services', { name: 'Борода', price: 30000, durationMin: 20, commissionPct: 50 }, admin);
+    assert.equal((await api('POST', '/salon/services', { name: 'X', price: 1, durationMin: 10 })).status, 403);
+
+    // Мастер — отдельная роль со своим входом и процентом
+    const m = await ok('POST', '/users', { username: 'master1', password: 'master-pass-1', fullName: 'Азиз', role: 'master', commissionPct: 40 }, admin);
+    const m2 = await ok('POST', '/users', { username: 'master2', password: 'master-pass-2', fullName: 'Бек', role: 'master', commissionPct: 30 }, admin);
+    const loginAs = async (u: string, pw: string) =>
+      (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+    const master = await loginAs('master1', 'master-pass-1');
+    const masters = await ok('GET', '/salon/masters');
+    assert.ok(masters.some((x: any) => x.id === m.id && x.commissionPct === 40));
+
+    // Смена нужна для оплаты
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+
+    // Запись к мастеру на время; на то же время к нему же — нельзя, к другому мастеру — можно
+    const at = new Date(Date.now() + 2 * 3600_000);
+    at.setSeconds(0, 0);
+    const b1 = await ok('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: at.toISOString(), serviceIds: [cut.id, beard.id], customer: { customerName: 'Тимур', phone: '+998901112233' } });
+    assert.equal(b1.status, 'booked');
+    assert.equal(new Date(b1.endsAt).getTime() - new Date(b1.startsAt).getTime(), 50 * 60_000, 'длительность — сумма услуг');
+    assert.equal((await api('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: new Date(at.getTime() + 20 * 60_000).toISOString(), serviceIds: [cut.id] })).data.code, 'BUSY');
+    await ok('POST', '/salon/visits', { kind: 'booking', masterId: m2.id, startsAt: at.toISOString(), serviceIds: [cut.id] });
+
+    // Живая очередь «к любому мастеру»: мастер видит её и берёт клиента себе
+    const q = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [cut.id], customer: { customerName: 'Без записи' } });
+    assert.equal(q.status, 'waiting');
+    const mine = await ok('GET', '/salon/visits', undefined, master);
+    assert.ok(mine.visits.some((v: any) => v.id === q.id), 'мастер видит общую очередь');
+    assert.ok(mine.visits.every((v: any) => v.masterId === m.id || v.masterId === null), 'мастер не видит чужие записи');
+    // Мастер не может записать к другому мастеру и не принимает оплату без права
+    assert.equal((await api('POST', '/salon/visits', { kind: 'booking', masterId: m2.id, startsAt: at.toISOString(), serviceIds: [] }, master)).status, 403);
+    const started = await ok('POST', `/salon/visits/${q.id}/start`, {}, master);
+    assert.equal(started.status, 'in_service');
+    assert.equal(started.masterId, m.id);
+    // Второго клиента параллельно не взять
+    assert.equal((await api('POST', `/salon/visits/${b1.id}/start`, {}, master)).data.code, 'MASTER_BUSY');
+    // Мастер добавил бороду и воск из товаров, закончил
+    await ok('PUT', `/salon/visits/${q.id}`, { serviceIds: [cut.id, beard.id] }, master);
+    const prod = (await ok('GET', '/products', undefined, admin)).find((p: any) => p.isActive && p.trackStock && p.stockQty > 0)
+      ?? (await ok('POST', '/products', { name: 'Воск', price: 20000, trackStock: true, stockQty: 5 }, admin));
+    const prodId = prod.id;
+    if (!prod.stockQty) await ok('POST', `/products/${prodId}/stock`, { kind: 'in', qty: 5 });
+    const prodPrice = (await ok('GET', '/products', undefined, admin)).find((p: any) => p.id === prodId).price;
+    await ok('POST', '/sales', { items: [{ productId: prodId, qty: 1 }], visitId: q.id }, master);
+    assert.equal((await api('POST', `/salon/visits/${q.id}/close`, { payRest: 'cash' }, master)).status, 403, 'деньги принимает кассир');
+    const fin = await ok('POST', `/salon/visits/${q.id}/finish`, {}, master);
+    assert.equal(fin.status, 'finished');
+
+    // Смену не сдать, пока клиент не рассчитан
+    assert.equal((await api('POST', '/shifts/close', { cashActual: 0 })).data.code, 'ACTIVE_VISITS');
+
+    // Кассир принимает оплату: услуги 80 000 + товар; мастеру 40% со стрижки и 50% с бороды
+    const paid = await ok('POST', `/salon/visits/${q.id}/close`, { payRest: 'cash' });
+    assert.equal(paid.status, 'done');
+    assert.equal(paid.servicesAmount, 80000);
+    assert.equal(paid.productsAmount, prodPrice);
+    assert.equal(paid.totalDue, 80000 + prodPrice);
+    assert.equal(paid.commissionAmount, 20000 + 15000);
+    const pay = await pool.query(`SELECT SUM(amount)::int AS s FROM payments WHERE visit_id = $1 AND source = 'visit'`, [q.id]);
+    assert.equal(pay.rows[0].s, 80000 + prodPrice);
+    assert.equal((await api('POST', `/salon/visits/${q.id}/close`, { payRest: 'cash' })).data.code, 'NOT_ACTIVE', 'дважды не оплатить');
+
+    // Заработок: мастер видит только себя, владелец — всех
+    const myEarn = await ok('GET', '/salon/earnings', undefined, master);
+    assert.equal(myEarn.length, 1);
+    assert.equal(myEarn[0].commission, 35000);
+    assert.ok((await ok('GET', '/salon/earnings', undefined, owner)).some((r: any) => r.masterId === m.id));
+
+    // Выручка смены считает услуги салона и деньги в кассе
+    const shift = (await ok('GET', '/shifts/current')).shift;
+    assert.ok(shift.servicesRevenue >= 80000);
+    assert.ok(shift.cash.services >= 80000 + prodPrice);
+
+    // Запись отменяется, «не пришёл» — отдельно
+    assert.equal((await ok('POST', `/salon/visits/${b1.id}/cancel`, { noShow: true })).status, 'no_show');
+
+    // Выключили салон — его разделы закрыты
+    await ok('PUT', '/settings/modules', { modules: me.modules }, owner);
+    assert.equal((await api('GET', '/salon/visits')).data.code, 'MODULE_OFF');
+    await ok('PUT', '/settings/business', { ...biz }, owner);
   });
 });

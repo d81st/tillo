@@ -5,7 +5,7 @@ import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { audit } from '../../lib/audit.js';
-import { getSettings } from '../../lib/settings.js';
+import { INDUSTRIES, getSettings } from '../../lib/settings.js';
 import { normalizePhone } from '../../lib/phone.js';
 import { clubLocalNow, inWindow, timeToMinutes } from '../../lib/clock.js';
 import { config } from '../../config.js';
@@ -39,6 +39,7 @@ settingsRouter.put(
         closeTime: time('Время в формате ЧЧ:ММ'),
         // Склад отдельно от бара (продают только с бара)
         separateWarehouse: z.boolean().optional(),
+        industry: z.enum(INDUSTRIES).optional(),
         // Долги: лимиты по умолчанию, срок возврата, быстрые причины
         creditLimitNormal: z.number().int().min(0).optional(),
         creditLimitReliable: z.number().int().min(0).optional(),
@@ -71,6 +72,7 @@ settingsRouter.put(
       `UPDATE business_settings SET name = $1, phone = $2, address = $3, open_time = $4, close_time = $5,
               allow_negative_stock = FALSE,
               separate_warehouse = COALESCE($6, separate_warehouse),
+              industry = COALESCE($17, industry),
               credit_limit_normal = COALESCE($7, credit_limit_normal),
               credit_limit_reliable = COALESCE($8, credit_limit_reliable),
               debt_term_days = COALESCE($9, debt_term_days),
@@ -100,6 +102,7 @@ settingsRouter.put(
         b.lateStartMaxMin ?? null,
         b.checklistOpen ? [...new Set(b.checklistOpen)] : null,
         b.checklistClose ? [...new Set(b.checklistClose)] : null,
+        b.industry ?? null,
       ],
     );
     // Склад выключили — всё, что было на складе, переезжает на бар (движения видны в истории товара)
@@ -359,17 +362,18 @@ settingsRouter.post(
   asyncHandler(async (req, res) => {
     if (req.user!.role !== 'owner') throw new HttpError(403, 'Первую настройку клуба делает владелец', 'FORBIDDEN');
     const b = parseBody(
-      z.object({ name: z.string().trim().min(1, 'Укажите название клуба').max(60), modules: modulesSchema }),
+      z.object({ name: z.string().trim().min(1, 'Укажите название клуба').max(60), modules: modulesSchema, industry: z.enum(INDUSTRIES).optional() }),
       req.body,
     );
     const next = [...new Set(b.modules)];
     await assertCanDisable(next);
     await query(
-      'UPDATE business_settings SET name = $1, modules = $2, onboarding_done = TRUE, updated_at = now() WHERE club_id = app_club_id()',
-      [b.name, next],
+      `UPDATE business_settings SET name = $1, modules = $2, industry = COALESCE($3, industry), onboarding_done = TRUE, updated_at = now()
+       WHERE club_id = app_club_id()`,
+      [b.name, next, b.industry ?? null],
     );
     await query('UPDATE clubs SET name = $1 WHERE id = app_club_id()', [b.name]);
-    await audit(pool, req.user!.id, 'settings.onboarding', 'business', req.user!.clubId, null, { name: b.name, modules: next });
+    await audit(pool, req.user!.id, 'settings.onboarding', 'business', req.user!.clubId, null, { name: b.name, modules: next, industry: b.industry });
     res.json({ ok: true });
   }),
 );

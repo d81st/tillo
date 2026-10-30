@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { INDUSTRIES, INDUSTRY_LABELS } from '../shared/industry';
+import type { Industry } from '../shared/types';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
@@ -53,6 +56,7 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
   const [name, setName] = useState(club?.name ?? '');
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
+  const [industry, setIndustry] = useState<Industry>('game_club');
   const form = useFormError([
     ['name', required(name, 'Укажите название клуба')],
     ['ownerUsername', !club && login(username)],
@@ -67,7 +71,7 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
       return;
     }
     const r = await run(
-      () => api<{ id: number; owner: { username: string; tempPassword: string } }>('/api/platform/clubs', { method: 'POST', body: { name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim() } }),
+      () => api<{ id: number; owner: { username: string; tempPassword: string } }>('/api/platform/clubs', { method: 'POST', body: { name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim(), industry } }),
       { success: 'Клуб зарегистрирован', onError: form.handle },
     );
     if (r) onCreated({ title: 'Клуб зарегистрирован', clubName: name.trim(), username: r.owner.username, tempPassword: r.owner.tempPassword });
@@ -80,6 +84,15 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
       </Field>
       {!club && (
         <>
+          <Field label="Отрасль" hint="Владелец сможет уточнить при первом входе">
+            <NativeSelect value={industry} onChange={(e) => setIndustry(e.target.value as Industry)}>
+              {INDUSTRIES.map((i) => (
+                <option key={i.value} value={i.value}>
+                  {i.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
           <Field label="Логин владельца *" hint="Латиница, цифры и _ . - ; уникален во всей системе" error={form.of('ownerUsername')}>
             <Input type="text" value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" placeholder="chilanzar" onChange={(e) => setUsername(e.target.value)} />
           </Field>
@@ -137,7 +150,7 @@ export default function PlatformPage() {
                   <div className={itemMain}>
                     <div className={itemTitle}>{c.name}</div>
                     <div className={itemSub}>
-                      {c.owner ? `${c.owner.fullName} · ${c.owner.username}` : 'без владельца'} · сотрудников: {c.staffCount}
+                      {c.owner ? `${c.owner.fullName} · ${c.owner.username}` : 'без владельца'} · сотрудников: {c.staffCount} · {INDUSTRY_LABELS[c.industry ?? 'game_club']}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap" style={{ gap: 6, marginTop: 6 }}>
                       {c.status === 'blocked' ? <Badge tone="danger">заблокирован</Badge> : <Badge tone="success">работает</Badge>}

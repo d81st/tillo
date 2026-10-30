@@ -21,6 +21,7 @@ interface Where {
   sales: string; // по s (+ se для сессионных продаж)
   payments: string; // по p
   expenses: string; // по e
+  visits: string; // по v (салон)
   debts: string; // по d
   writeoffs: string; // по d
 }
@@ -33,6 +34,7 @@ function where(f: ReportFilter): Where {
       sales: `COALESCE(se.shift_id, s.shift_id) = $1`,
       payments: `p.shift_id = $1`,
       expenses: `e.shift_id = $1`,
+      visits: `v.status = 'done' AND v.shift_id = $1`,
       debts: `d.shift_id = $1`,
       writeoffs: `d.written_off_at >= $1 AND d.written_off_at < $2`,
     };
@@ -43,6 +45,7 @@ function where(f: ReportFilter): Where {
     sales: `COALESCE(se.ended_at, s.created_at) >= $1 AND COALESCE(se.ended_at, s.created_at) < $2`,
     payments: `p.created_at >= $1 AND p.created_at < $2`,
     expenses: `e.created_at >= $1 AND e.created_at < $2`,
+    visits: `v.status = 'done' AND v.finished_at >= $1 AND v.finished_at < $2`,
     debts: `d.created_at >= $1 AND d.created_at < $2`,
     writeoffs: `d.written_off_at >= $1 AND d.written_off_at < $2`,
   };
@@ -53,6 +56,8 @@ const SETTLED_SALES = `s.deleted_at IS NULL AND s.payment_method IS NOT NULL`;
 
 export interface Channel {
   sessions: number;
+  /** Салон: оплаты визитов (услуги и товары в чеке визита) */
+  services: number;
   bar: number;
   debtRepayments: number;
   refunds: number;
@@ -66,6 +71,9 @@ export interface CoreNumbers {
   totalMinutes: number;
   timeRevenue: number;
   barRevenue: number;
+  /** Салон: оплаченные визиты и выручка за услуги (товары визита — в barRevenue) */
+  visitsCount: number;
+  servicesRevenue: number;
   barSalesCount: number;
   standaloneSalesCount: number;
   discounts: number;
@@ -80,13 +88,13 @@ export interface CoreNumbers {
 }
 
 function emptyChannel(): Channel {
-  return { sessions: 0, bar: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
+  return { sessions: 0, services: 0, bar: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
 }
 
 /** Основные цифры: выручка, прибыль, кассы по каналам */
 export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers> {
   const w = where(f);
-  const [sess, bar, cogs, pays, exps] = await Promise.all([
+  const [sess, bar, cogs, pays, exps, vis] = await Promise.all([
     db.query(
       `SELECT COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
               COALESCE(SUM(se.amount_final), 0)::bigint AS time_rev,
@@ -123,13 +131,20 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
        GROUP BY 1`,
       w.params.slice(0, f.kind === 'shift' ? 1 : 2),
     ),
+    db.query(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(v.services_amount), 0)::bigint AS services,
+              COALESCE(SUM(v.discount_amount), 0)::bigint AS disc
+       FROM visits v WHERE ${w.visits}`,
+      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
+    ),
   ]);
 
   const s = sess.rows[0];
   const timeRevenue = num(s.time_rev);
   const barRevenue = num(bar.rows[0].total);
-  const discounts = num(s.disc);
-  const grossRevenue = timeRevenue + barRevenue;
+  const servicesRevenue = num(vis.rows[0].services);
+  const discounts = num(s.disc) + num(vis.rows[0].disc);
+  const grossRevenue = timeRevenue + barRevenue + servicesRevenue;
   const revenue = grossRevenue - discounts;
   const cogsTotal = num(cogs.rows[0].cogs);
 
@@ -140,12 +155,13 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     const v = num(r.total);
     if (r.kind === 'refund') ch.refunds += v; // отрицательное число
     else if (r.source === 'session') ch.sessions += v;
+    else if (r.source === 'visit') ch.services += v;
     else if (r.source === 'sale') ch.bar += v;
     else if (r.source === 'debt') ch.debtRepayments += v;
   }
   for (const r of exps.rows) (r.ch === 'cash' ? cash : card).expenses = num(r.total);
   for (const ch of [cash, card]) {
-    ch.totalIn = ch.sessions + ch.bar + ch.debtRepayments + ch.refunds;
+    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.debtRepayments + ch.refunds;
     ch.net = ch.totalIn - ch.expenses;
   }
   const expenses = cash.expenses + card.expenses;
@@ -156,6 +172,8 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     totalMinutes: s.minutes,
     timeRevenue,
     barRevenue,
+    visitsCount: vis.rows[0].n,
+    servicesRevenue,
     barSalesCount: bar.rows[0].n,
     standaloneSalesCount: bar.rows[0].standalone_n,
     discounts,
@@ -425,6 +443,9 @@ export async function buildReport(db: Db, f: ReportFilter) {
       timeRevenue: core.timeRevenue,
       barRevenue: core.barRevenue,
       barSalesCount: core.barSalesCount,
+      // Салон: оплаченные визиты и выручка за услуги
+      servicesRevenue: core.servicesRevenue,
+      visitsCount: core.visitsCount,
       cogs: core.cogs,
       barMargin: core.barRevenue - core.cogs,
       discounts: core.discounts,

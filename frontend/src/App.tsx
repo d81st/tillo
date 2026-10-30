@@ -8,6 +8,7 @@ import type { ModuleKey, Permission } from './shared/types';
 import AppShell from './components/AppShell';
 import LoginPage from './pages/LoginPage';
 import PultPage from './pages/PultPage';
+import SalonPage from './pages/SalonPage';
 import StationsPage from './pages/StationsPage';
 import BarPage from './pages/BarPage';
 import ShiftPage from './pages/ShiftPage';
@@ -77,7 +78,9 @@ export default function App() {
       <PageRefreshProvider>
         <Routes>
           <Route element={<AppShell />}>
-            <Route path="/" element={<PultPage />} />
+            {/* Мастер салона работает со своими записями — пульт ему не нужен */}
+            <Route path="/" element={user.role === 'master' ? <Navigate to="/salon" replace /> : <PultPage />} />
+            <Route path="/salon" element={<ModuleGuard module="salon"><SalonPage /></ModuleGuard>} />
             <Route path="/stations" element={<ModuleGuard module="stations"><StationsPage /></ModuleGuard>} />
             <Route path="/bar" element={<ModuleGuard module="bar"><BarPage /></ModuleGuard>} />
             <Route path="/shift" element={<ModuleGuard module="shifts"><ShiftPage /></ModuleGuard>} />

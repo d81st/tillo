@@ -33,10 +33,11 @@ export type MethodLabel = 'cash' | 'card' | 'debt' | 'mixed';
 export interface SettleArgs {
   due: number;
   settlement: Settlement;
-  source: 'session' | 'sale';
+  source: 'session' | 'sale' | 'visit';
   kind?: 'payment' | 'prepaid';
   sessionId?: number | null;
   saleId?: number | null;
+  visitId?: number | null;
   user: AuthUser;
   shiftId: number | null;
   debtReason: string;
@@ -87,8 +88,8 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
     customerId = await resolveCustomer(db, a.settlement.debt);
     const credit = await assertCanLend(db, a.user, customerId!, debtAmount, a.settlement.debt.overrideReason);
     const { rows } = await db.query<{ id: number }>(
-      `INSERT INTO debts (customer_id, amount, reason, due_date, source, session_id, sale_id, shift_id, created_by, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      `INSERT INTO debts (customer_id, amount, reason, due_date, source, session_id, sale_id, shift_id, created_by, created_at, visit_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
       [
         customerId,
         debtAmount,
@@ -100,6 +101,7 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
         a.shiftId,
         a.user.id,
         a.at ?? new Date(),
+        a.visitId ?? null,
       ],
     );
     debtId = rows[0].id;
@@ -107,9 +109,9 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
 
   for (const p of parts) {
     await db.query(
-      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null],
+      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null],
     );
   }
 

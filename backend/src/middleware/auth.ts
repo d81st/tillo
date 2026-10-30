@@ -22,6 +22,8 @@ export interface AuthUser {
   mustChangePassword: boolean;
   /** Включённые модули клуба (у суперадмина — пусто) */
   modules: ModuleKey[];
+  /** Отрасль клуба: подписи на экране */
+  industry: string;
   /** Владелец уже прошёл окно первого входа */
   onboardingDone: boolean;
 }
@@ -57,6 +59,7 @@ interface UserRow {
   last_seen_at: Date | null;
   modules: ModuleKey[] | null;
   onboarding_done: boolean | null;
+  industry: string | null;
 }
 
 /** Пользователь по id из токена — в системном режиме: клуб ещё не известен */
@@ -65,7 +68,7 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
               u.club_id, c.name AS club_name, c.status AS club_status, u.must_change_password, u.last_seen_at,
-              bs.modules, bs.onboarding_done
+              bs.modules, bs.onboarding_done, bs.industry
        FROM users u LEFT JOIN clubs c ON c.id = u.club_id
        LEFT JOIN business_settings bs ON bs.club_id = u.club_id
        WHERE u.id = $1`,
@@ -87,6 +90,7 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     clubBlocked: r.club_status === 'blocked',
     mustChangePassword: r.must_change_password,
     modules: r.modules ?? [],
+    industry: r.industry ?? 'game_club',
     onboardingDone: r.onboarding_done ?? true,
     lastSeenAt: r.last_seen_at,
   } as AuthUser;

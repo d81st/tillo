@@ -51,6 +51,15 @@ const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: str
       { perm: 'expenses.manage', label: 'Расходы', desc: 'Записывать и удалять расходы', modules: ['expenses'] },
     ],
   },
+  {
+    title: 'Салон',
+    items: [
+      { perm: 'visits.manage', label: 'Запись и очередь', desc: 'Записывать клиентов ко всем мастерам, вести живую очередь, передавать клиента другому мастеру', modules: ['salon'] },
+      { perm: 'visits.own', label: 'Свои клиенты (мастер)', desc: 'Видеть свои записи и общую очередь, отмечать «начал / закончил», свой заработок', modules: ['salon'] },
+      { perm: 'visits.pay', label: 'Оплата визитов', desc: 'Принимать деньги за услуги; мастеру — только за своих клиентов', modules: ['salon'] },
+      { perm: 'services.manage', label: 'Услуги и цены', desc: 'Справочник услуг, цены, длительность, процент мастеру', modules: ['salon'] },
+    ],
+  },
   { title: 'Отчёты', items: [{ perm: 'reports.view', label: 'Отчёты', desc: 'Выручка, прибыль, кассы за любой период' }] },
   {
     title: 'Администрирование',
@@ -73,6 +82,9 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
   const [perms, setPerms] = useState<Permission[]>(u?.permissions ?? presets.operator);
   const [discountLimit, setDiscountLimit] = useState(String(u?.discountLimitPct ?? 0));
   const [writeoff, setWriteoff] = useState<number | null>(u?.writeoffLimit ?? 0);
+  const [isMaster, setIsMaster] = useState(u?.isMaster ?? false);
+  const [commission, setCommission] = useState(String(u?.commissionPct ?? 40));
+  const salon = hasModule('salon');
 
   const isOwner = role === 'owner';
   const preset = presets[role] ?? [];
@@ -84,6 +96,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
     ['username', !u && login(username)],
     ['password', !u && passwordRule(password)],
     ['discountLimitPct', !isOwner && perms.includes('discount.apply') && intRange(discountLimit, 0, 100, 'Лимит скидки — целое число от 0 до 100')],
+    ['commissionPct', salon && (isMaster || role === 'master') && intRange(commission, 0, 100, 'Процент — целое число от 0 до 100')],
   ]);
 
   async function submit() {
@@ -94,6 +107,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       permissions: isOwner ? undefined : perms,
       discountLimitPct: Number(discountLimit) || 0,
       writeoffLimit: writeoff ?? 0,
+      ...(salon ? { isMaster: role === 'master' || isMaster, commissionPct: Number(commission) || 0 } : {}),
       ...(u ? {} : { username: username.trim(), password }),
     };
     const r = await run(() => api(u ? `/api/users/${u.id}` : '/api/users', { method: u ? 'PUT' : 'POST', body }), {
@@ -135,12 +149,25 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           }}
           disabled={u?.role === 'owner'}
         >
-          <option value="operator">Кассир (OPERATOR_STAFF)</option>
+          <option value="operator">Кассир</option>
+          {(salon || role === 'master') && <option value="master">Мастер</option>}
           {(iAmOwner || role === 'admin') && <option value="admin">Администратор</option>}
           {role === 'owner' && <option value="owner">Владелец</option>}
         </NativeSelect>
       </Field>
 
+      {salon && (
+        <div className="rounded-md border border-border px-3 pt-1 pb-2">
+          {role !== 'master' && (
+            <Switch checked={isMaster} onChange={setIsMaster} label="Работает мастером" description="Появится в списке мастеров при записи; процент считается с его услуг" />
+          )}
+          {(role === 'master' || isMaster) && (
+            <Field label="Процент мастеру от услуг" hint="Если у услуги свой процент — берётся он" error={form.of('commissionPct')}>
+              <NumberStepper value={commission} onChange={setCommission} min={0} max={100} step={5} suffix="%" label="Процент мастеру" />
+            </Field>
+          )}
+        </div>
+      )}
       {isOwner ? (
         <Alert variant="info">
           <Icon name="shield" size={20} />
