@@ -6,7 +6,7 @@ import { useDebounced } from '../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { useSummary } from '../shared/summary';
-import { Button, Chips, DurationStepper, Field, MoneyInput, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, useAction, useFormError } from '../shared/ui';
+import { Button, Chips, DurationStepper, Field, FormStep, MoneyInput, MoreFields, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, useAction, useFormError } from '../shared/ui';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
 import { intRange, money } from '../shared/validate';
 import type { Booking, BusinessSettings, Package, SessionMode, Station } from '../shared/types';
@@ -270,12 +270,7 @@ export default function StartSessionSheet({
         </Alert>
       )}
 
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-muted-foreground">Тариф точки</span>
-        <b className="tabular-nums">
-          {formatUZS(rateKind === 'group' ? station.groupRate : quote?.hourlyRate ?? station.hourlyRate)}/час
-        </b>
-      </div>
+      <FormStep n={1} title="Время" aside={`${formatUZS(rateKind === 'group' ? station.groupRate : quote?.hourlyRate ?? station.hourlyRate)}/час`}>
 
       {station.groupEnabled && (
         <>
@@ -368,6 +363,18 @@ export default function StartSessionSheet({
           <span>{quoteErr || quoteLine}</span>
         </Alert>
       )}
+      </FormStep>
+
+      <FormStep n={2} title="Клиент" aside="необязательно">
+        <CustomerPicker value={customer} onChange={setCustomer} label="Кто играет" />
+        <MoreFields
+          label="Дополнительно"
+          summary={lateMax > 0 ? 'комментарий, «клиенты уже играют»' : 'комментарий'}
+          defaultOpen={lateOn || !!note}
+        >
+          <Field label="Комментарий">
+            <Input type="text" value={note} maxLength={300} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
+          </Field>
 
       {lateMax > 0 && (
         <Card className={cn('flex flex-col gap-2.5 px-3 py-2.5', lateOn && 'border-[color-mix(in_srgb,var(--debt)_45%,transparent)]')}>
@@ -394,18 +401,11 @@ export default function StartSessionSheet({
         </Card>
       )}
 
-      <CustomerPicker value={customer} onChange={setCustomer} />
-
-      <Field label="Комментарий">
-        <Input type="text" value={note} maxLength={300} placeholder="Необязательно" onChange={(e) => setNote(e.target.value)} />
-      </Field>
+        </MoreFields>
+      </FormStep>
 
       {limited && quote?.fixedAmount ? (
-        <Card className="px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2" style={{ marginBottom: 8 }}>
-            <b>Предоплата</b>
-            <span className="text-muted-foreground">время стоит {formatUZS(quote.fixedAmount)}</span>
-          </div>
+        <FormStep n={3} title="Предоплата" aside={`время стоит ${formatUZS(quote.fixedAmount)}`}>
           <Segmented
             block
             value={prepay}
@@ -454,7 +454,7 @@ export default function StartSessionSheet({
               {prepayErr && <div className={cn(fieldMsg, 'mt-3')}>{prepayErr}</div>}
             </div>
           )}
-        </Card>
+        </FormStep>
       ) : null}
     </Sheet>
   );

@@ -5,7 +5,7 @@ import { usePolling } from '../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, FormStep, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
 import { cn } from '@/lib/utils';
@@ -125,7 +125,9 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       wide
       footer={<SheetActions onCancel={onClose} primaryText={u ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
+      <FormStep n={1} title="Кто это">
       <Field label="Имя *" hint="Нужно, чтобы в отчётах и аудите было видно, кто работал" error={form.of('fullName')}>
+
         <Input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
       </Field>
       {!u && (
@@ -138,6 +140,9 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           </Field>
         </div>
       )}
+      </FormStep>
+
+      <FormStep n={2} title="Роль">
       <Field label="Роль *" error={form.of('role')}>
         <NativeSelect
           value={role}
@@ -168,6 +173,9 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           )}
         </div>
       )}
+      </FormStep>
+
+      <FormStep n={3} title="Права" aside={isOwner ? undefined : customized ? 'изменено' : 'как у роли'}>
       {isOwner ? (
         <Alert variant="info">
           <Icon name="shield" size={20} />
@@ -175,10 +183,6 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
         </Alert>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <b>Права</b>
-            {customized ? <Badge tone="warning">изменено относительно роли</Badge> : <Badge>как у роли</Badge>}
-          </div>
           {form.of('permissions') && <div className={fieldMsg}>{form.of('permissions')}</div>}
           {GROUPS.map((g) => ({ ...g, items: g.items.filter((it) => !it.modules || it.modules.some(hasModule)) }))
             .filter((g) => g.items.length > 0)
@@ -202,6 +206,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           ))}
         </>
       )}
+      </FormStep>
     </Sheet>
   );
 }

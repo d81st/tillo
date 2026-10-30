@@ -23,6 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Field as FieldRoot, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 
 /* ============================== Toast ============================== */
 
@@ -491,6 +492,45 @@ const LABELABLE: unknown[] = ['input', 'select', 'textarea', Input, Textarea, Na
  * Поле формы на shadcn Field: подпись (Label), само поле, подсказка или ошибка.
  * Одиночному полю ввода подпись привязывается через htmlFor/id; группа кнопок подписывается через aria-labelledby.
  */
+/**
+ * Шаг длинной формы: номер в кружке и заголовок. Форма читается сверху вниз по шагам
+ * («1 Время → 2 Клиент → 3 Оплата»), глаз не прыгает по полям.
+ */
+export function FormStep({ n, title, aside, children }: { n: number; title: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2.5" data-slot="form-step">
+      <div className="flex items-center gap-2">
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-[12.5px] font-bold text-white" aria-hidden="true">
+          {n}
+        </span>
+        <b className="min-w-0 flex-1 text-[15px]">{title}</b>
+        {aside && <span className="shrink-0 text-[13px] text-muted-foreground">{aside}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Редкие поля — свёрнуты под одной строкой («Дополнительно: клиент, комментарий»).
+ * Открыто сразу, если там уже что-то заполнено; иначе не мешает обычному сценарию.
+ */
+export function MoreFields({ label, summary, defaultOpen, children }: { label: string; summary?: string; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(!!defaultOpen);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="rounded-md border border-border">
+      <CollapsibleTrigger className="flex min-h-12 w-full items-center gap-2 px-3 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">{label}</span>
+          {!open && summary && <span className="block truncate text-[13px] text-muted-foreground">{summary}</span>}
+        </span>
+        <Icon name="chevronDown" size={20} className={cn('text-muted-foreground [transition:transform_0.2s]', open && 'rotate-180')} />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-2.5 px-3 pb-3">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export function Field({
   label,
   error,
