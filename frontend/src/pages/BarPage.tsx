@@ -16,13 +16,15 @@ import StockOverviewSheet from '../components/StockOverviewSheet';
 
 export default function BarPage() {
   const [params] = useSearchParams();
-  const { user, can } = useAuth();
+  const { user, can, hasModule } = useAuth();
   const { refresh: refreshSummary } = useSummary();
   const confirm = useConfirm();
   const { run } = useAction();
   const products = usePolling(() => api<Product[]>('/api/products'), 30000);
   const sales = usePolling(() => api<SaleRow[]>('/api/sales'), 30000);
-  const stations = usePolling(() => api<Station[]>('/api/stations'), 30000);
+  // Столы нужны только для «на стол» — без модуля точек (салон, магазин) не запрашиваем
+  const withStations = hasModule('stations');
+  const stations = usePolling(() => (withStations ? api<Station[]>('/api/stations') : Promise.resolve([] as Station[])), 30000, [withStations]);
   const settings = usePolling(() => api<BusinessSettings>('/api/settings/business'), 0);
   // Склад отдельно от бара (настройка клуба): продают только с бара, на бар выдают со склада
   const separate = !!settings.data?.separateWarehouse;

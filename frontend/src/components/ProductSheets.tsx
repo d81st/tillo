@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { formatDateTime, formatUZS, UNIT_LABELS, categoryLabel } from '../shared/format';
-import { Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
+import { Field, FormStep, MoneyInput, MoreFields, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
 import type { Product } from '../shared/types';
 import { intRange, money, required } from '../shared/validate';
 import { cn } from '@/lib/utils';
@@ -81,6 +81,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
       locked={pending}
       footer={<SheetActions onCancel={onClose} primaryText={product ? 'Сохранить' : 'Добавить'} onPrimary={submit} loading={pending} />}
     >
+      <FormStep n={1} title="Товар и цена">
       <Field label="Название *" error={form.of('name')}>
         <Input type="text" value={f.name} maxLength={60} placeholder="Coca-Cola 0.5" onChange={(e) => set({ name: e.target.value })} />
       </Field>
@@ -102,6 +103,10 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
           <MoneyInput value={f.costPrice} onChange={(costPrice) => set({ costPrice })} />
         </Field>
       </div>
+      </FormStep>
+
+      <FormStep n={2} title="Остаток">
+      <Switch checked={!f.trackStock} onChange={(v) => set({ trackStock: !v })} label="Не списывать остаток" description="Для услуг: аренда кия, час на приставке" />
       <div className={formRow}>
         {!product ? (
           <Field label="Остаток" error={form.of('stockQty')}>
@@ -124,12 +129,15 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
       <Field label="Порог «мало на складе»" error={form.of('lowStockThreshold')}>
         <NumberStepper value={f.lowStockThreshold} onChange={(lowStockThreshold) => set({ lowStockThreshold })} min={0} max={100000} suffix={UNIT_LABELS[f.unit]} disabled={!f.trackStock} label="Порог «мало на складе»" />
       </Field>
-      <Field label="Штрихкод / быстрый код">
-        <Input type="text" value={f.barcode} maxLength={40} placeholder="Необязательно" onChange={(e) => set({ barcode: e.target.value })} />
-      </Field>
-      <Switch checked={!f.trackStock} onChange={(v) => set({ trackStock: !v })} label="Не списывать остаток" description="Для услуг: аренда кия, час на приставке" />
-      <Switch checked={f.isPinned} onChange={(isPinned) => set({ isPinned })} label="Закрепить в быстрой продаже" description="Всегда на пульте в «Быстрой продаже»" />
-      <Switch checked={f.isActive} onChange={(isActive) => set({ isActive })} label="Показывать в продаже" />
+      </FormStep>
+
+      <MoreFields label="Дополнительно" summary="штрихкод, быстрая продажа, показ в продаже" defaultOpen={!!f.barcode || f.isPinned || !f.isActive}>
+        <Field label="Штрихкод / быстрый код">
+          <Input type="text" value={f.barcode} maxLength={40} placeholder="Необязательно" onChange={(e) => set({ barcode: e.target.value })} />
+        </Field>
+        <Switch checked={f.isPinned} onChange={(isPinned) => set({ isPinned })} label="Закрепить в быстрой продаже" description="Всегда на пульте в «Быстрой продаже»" />
+        <Switch checked={f.isActive} onChange={(isActive) => set({ isActive })} label="Показывать в продаже" />
+      </MoreFields>
     </Sheet>
   );
 }
