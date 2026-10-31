@@ -23,7 +23,7 @@ export default function CafePage() {
   const navigate = useNavigate();
   const now = useNow(30000);
   const { run } = useAction();
-  const board = usePolling(() => api<{ tables: CafeTable[]; orders: CafeOrder[] }>('/api/cafe/board'), 5000);
+  const board = usePolling(() => api<{ tables: CafeTable[]; orders: CafeOrder[]; servicePct: number }>('/api/cafe/board'), 5000);
   usePageRefresh(board.refresh);
   const [opened, setOpened] = useState<CafeOrder | null>(null);
   const waiter = can('orders.manage');
@@ -159,6 +159,7 @@ export default function CafePage() {
           key={opened.id}
           initial={opened}
           tables={tables}
+          servicePct={board.data?.servicePct ?? 0}
           onClose={() => {
             setOpened(null);
             board.refresh();

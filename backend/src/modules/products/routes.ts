@@ -52,16 +52,85 @@ function productView(r: Record<string, unknown>) {
 const PRODUCT_COLS = `id, name, price, category, is_active, sort_order, cost_price, stock_qty, warehouse_qty,
   low_stock_threshold, unit, track_stock, barcode, is_pinned`;
 
+export interface ProductOption {
+  id: number;
+  kind: 'one' | 'add';
+  group: string;
+  name: string;
+  priceDelta: number;
+}
+
+/** Варианты и добавки блюд (кафе) — одним запросом для всего меню */
+async function optionsByProduct(db: Db): Promise<Map<number, ProductOption[]>> {
+  const { rows } = await db.query<{ id: number; product_id: number; kind: 'one' | 'add'; group_name: string; name: string; price_delta: number }>(
+    'SELECT id, product_id, kind, group_name, name, price_delta FROM product_options WHERE is_active ORDER BY product_id, sort_order, id',
+  );
+  const out = new Map<number, ProductOption[]>();
+  for (const r of rows) {
+    const list = out.get(r.product_id) ?? [];
+    list.push({ id: r.id, kind: r.kind, group: r.group_name, name: r.name, priceDelta: r.price_delta });
+    out.set(r.product_id, list);
+  }
+  return out;
+}
+
 // Список товаров: без права управлять баром — только активные
 productsRouter.get(
   '/',
   asyncHandler(async (req, res) => {
     const onlyActive = !can(req.user, 'bar.manage');
-    const { rows } = await query(
-      `SELECT ${PRODUCT_COLS} FROM products ${onlyActive ? 'WHERE is_active' : ''}
-       ORDER BY sort_order, name`,
+    const [{ rows }, opts] = await Promise.all([
+      query(`SELECT ${PRODUCT_COLS} FROM products ${onlyActive ? 'WHERE is_active' : ''} ORDER BY sort_order, name`),
+      req.user!.modules.includes('cafe') ? optionsByProduct(pool) : Promise.resolve(new Map<number, ProductOption[]>()),
+    ]);
+    res.json(rows.map((r) => ({ ...productView(r), options: opts.get(r.id as number) ?? [] })));
+  }),
+);
+
+/**
+ * Варианты и добавки блюда (кафе): список целиком заменяет прежний.
+ * «Один из группы» (размер, мясо) — гость выбирает ровно один; «Добавка» — по желанию, можно несколько.
+ */
+productsRouter.put(
+  '/:id(\\d+)/options',
+  requirePerm('bar.manage'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(
+      z.object({
+        options: z
+          .array(
+            z.object({
+              kind: z.enum(['one', 'add']),
+              group: z.string().trim().max(40).optional().default(''),
+              name: z.string().trim().min(1, 'Укажите название варианта').max(60),
+              priceDelta: z.number().int().min(-10_000_000).max(10_000_000).optional().default(0),
+            }),
+          )
+          .max(40, 'Не больше 40 вариантов у блюда'),
+      }),
+      req.body,
     );
-    res.json(rows.map(productView));
+    for (const o of b.options) {
+      if (o.kind === 'one' && !o.group) throw new HttpError(400, `«${o.name}»: укажите группу выбора (например, «Размер»)`, 'VALIDATION', 'options');
+    }
+    const groups = new Map<string, number>();
+    for (const o of b.options.filter((x) => x.kind === 'one')) groups.set(o.group, (groups.get(o.group) ?? 0) + 1);
+    for (const [g, n] of groups) if (n < 2) throw new HttpError(400, `В группе «${g}» нужно хотя бы два варианта на выбор`, 'VALIDATION', 'options');
+    await withTx(async (client) => {
+      const p = await client.query('SELECT 1 FROM products WHERE id = $1', [id]);
+      if (!p.rowCount) throw new HttpError(404, 'Товар не найден');
+      // Старые варианты не удаляем, а скрываем: в прошлых заказах остались их названия
+      await client.query('UPDATE product_options SET is_active = FALSE WHERE product_id = $1', [id]);
+      for (const [i, o] of b.options.entries()) {
+        await client.query(
+          'INSERT INTO product_options (product_id, kind, group_name, name, price_delta, sort_order) VALUES ($1, $2, $3, $4, $5, $6)',
+          [id, o.kind, o.kind === 'one' ? o.group : '', o.name, o.priceDelta, i],
+        );
+      }
+      await audit(client, req.user!.id, 'product.options', 'product', id, null, { options: b.options });
+    });
+    res.json({ options: (await optionsByProduct(pool)).get(id) ?? [] });
   }),
 );
 

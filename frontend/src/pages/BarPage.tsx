@@ -16,6 +16,7 @@ import StockOverviewSheet from '../components/StockOverviewSheet';
 import BarcodeScanner from '../components/BarcodeScanner';
 import ReceiptSheet, { ReceiptsSheet } from '../components/ReceiptSheet';
 import { useIndustry } from '../shared/industry';
+import { DishOptionsEditor } from '../components/cafe/DishOptions';
 
 export default function BarPage() {
   const [params] = useSearchParams();
@@ -40,6 +41,7 @@ export default function BarPage() {
   const [receipt, setReceipt] = useState(false);
   const [receipts, setReceipts] = useState(false);
   const [newBarcode, setNewBarcode] = useState('');
+  const [optionsFor, setOptionsFor] = useState<Product | null>(null);
   const toast = useToast();
   const shop = useIndustry() === 'shop';
 
@@ -151,6 +153,8 @@ export default function BarPage() {
                       ...(manager
                         ? [
                             { label: 'Редактировать', icon: 'edit' as const, onClick: () => setEditing(p) },
+                            // Кафе: размер, мясо, добавки — со своей ценой
+                            ...(hasModule('cafe') ? [{ label: p.options?.length ? `Варианты и добавки (${p.options.length})` : 'Варианты и добавки', icon: 'tag' as const, onClick: () => setOptionsFor(p) }] : []),
                             {
                               label: p.isActive ? 'Скрыть из продажи' : 'Удалить',
                               icon: 'trash' as const,
@@ -240,6 +244,16 @@ export default function BarPage() {
           onDone={() => {
             setCheckout(false);
             reloadAll();
+          }}
+        />
+      )}
+      {optionsFor && (
+        <DishOptionsEditor
+          product={optionsFor}
+          onClose={() => setOptionsFor(null)}
+          onDone={() => {
+            setOptionsFor(null);
+            products.refresh();
           }}
         />
       )}

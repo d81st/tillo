@@ -1770,4 +1770,71 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
     assert.equal((await api('GET', '/cafe/board')).data.code, 'MODULE_OFF');
   });
+
+  test('кафе: варианты и добавки блюд, обслуживание в счёте за столом', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    const oldModules = me.modules;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'cafe', 'bar', 'shifts'])] }, owner);
+    try {
+      const login = async (u: string, pw: string) =>
+        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      const waiter = await login('waiter1', 'waiter-pass-1');
+      const kebab = await ok('POST', '/products', { name: 'Шашлык (вар.)', price: 25000, costPrice: 10000, trackStock: false }, owner);
+      // Группа выбора из одного варианта и вариант без группы — ошибки
+      assert.equal((await api('PUT', `/products/${kebab.id}/options`, { options: [{ kind: 'one', group: 'Мясо', name: 'Баранина' }] }, owner)).data.field, 'options');
+      assert.equal((await api('PUT', `/products/${kebab.id}/options`, { options: [{ kind: 'one', name: 'Баранина' }] }, owner)).data.field, 'options');
+      assert.equal((await api('PUT', `/products/${kebab.id}/options`, { options: [] }, waiter)).status, 403);
+      const saved = await ok('PUT', `/products/${kebab.id}/options`, {
+        options: [
+          { kind: 'one', group: 'Мясо', name: 'Говядина', priceDelta: 0 },
+          { kind: 'one', group: 'Мясо', name: 'Баранина', priceDelta: 5000 },
+          { kind: 'add', name: 'Лук', priceDelta: 0 },
+          { kind: 'add', name: 'Соус', priceDelta: 2000 },
+        ],
+      }, owner);
+      const [beef, lamb, onion, sauce] = saved.options;
+      const menu = await ok('GET', '/products', undefined, waiter);
+      assert.equal(menu.find((p: any) => p.id === kebab.id).options.length, 4);
+
+      const t = await ok('POST', '/cafe/tables', { name: 'Стол В' }, admin);
+      await ok('PUT', '/cafe/settings', { servicePct: 10 }, admin);
+      assert.equal((await api('PUT', '/cafe/settings', { servicePct: 50 }, admin)).status, 400);
+      const o = await ok('POST', '/cafe/orders', { tableId: t.id }, waiter);
+      // Без выбора мяса — нельзя; два варианта мяса — нельзя
+      assert.match((await api('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id }, waiter)).data.error, /Мясо/);
+      assert.equal((await api('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id, options: [beef.id, lamb.id] }, waiter)).status, 400);
+      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id, options: [lamb.id, sauce.id], qty: 2 }, waiter);
+      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id, options: [lamb.id, sauce.id] }, waiter);
+      let ord = await ok('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id, options: [beef.id, onion.id] }, waiter);
+      // Одинаковые варианты — одна строка, другие — отдельная; цена — с прибавками
+      assert.equal(ord.items.length, 2);
+      const lambLine = ord.items.find((i: any) => i.options.some((x: any) => x.name === 'Баранина'));
+      assert.equal(lambLine.qty, 3);
+      assert.equal(lambLine.price, 25000 + 5000 + 2000);
+      assert.equal(ord.total, 3 * 32000 + 25000);
+      ord = await ok('POST', `/cafe/orders/${o.id}/send`, {}, waiter);
+      const kitchen = await ok('GET', '/cafe/kitchen');
+      assert.deepEqual(kitchen.find((k: any) => k.orderId === o.id && k.qty === 3).options, ['Баранина', 'Соус']);
+
+      // Счёт за столом: обслуживание 10% от суммы после скидки
+      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 100000 });
+      const paid = await ok('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash', discount: { amount: 1000, reason: 'Ждали долго' } }, admin);
+      assert.equal(paid.service, 12000);
+      assert.equal(paid.total, 121000 - 1000 + 12000);
+      assert.equal(paid.serviceAmount, 12000);
+      assert.equal(paid.discountAmount, 1000);
+      const sale = (await pool.query('SELECT total FROM sales WHERE id = $1', [paid.saleId])).rows[0];
+      assert.equal(Number(sale.total), 132000);
+      // С собой — без обслуживания
+      const take = await ok('POST', '/cafe/orders', { tableId: null }, waiter);
+      await ok('POST', `/cafe/orders/${take.id}/items`, { productId: kebab.id, options: [beef.id] }, waiter);
+      await ok('POST', `/cafe/orders/${take.id}/send`, {}, waiter);
+      const paid2 = await ok('POST', `/cafe/orders/${take.id}/pay`, { payRest: 'card' }, admin);
+      assert.equal(paid2.service, 0);
+      assert.equal(paid2.total, 25000);
+      await ok('PUT', '/cafe/settings', { servicePct: 0 }, admin);
+    } finally {
+      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+    }
+  });
 });

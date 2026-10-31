@@ -43,6 +43,43 @@ function TableSheet({ t, zones, onClose, onDone }: { t: CafeTable | null; zones:
   );
 }
 
+/** Обслуживание (%) — добавляется к счёту за столом; с собой — без него */
+function ServiceCard() {
+  const { can } = useAuth();
+  const data = usePolling(() => api<{ servicePct: number }>('/api/cafe/settings'), 0);
+  const { run, pending } = useAction();
+  const [pct, setPct] = useState<string | null>(null);
+  const value = pct ?? String(data.data?.servicePct ?? 0);
+  const manage = can('tables.manage') || can('settings.manage');
+  if (!data.data) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+      <div className="font-semibold">Обслуживание</div>
+      <div className="text-[13px] text-muted-foreground">Процент к счёту за столом — в пречеке и при оплате отдельной строкой. Заказы с собой — без обслуживания. 0 — не начислять.</div>
+      <div className="flex items-center gap-2">
+        <div className="w-44">
+          <NumberStepper value={value} onChange={setPct} min={0} max={30} step={1} suffix="%" label="Обслуживание, %" disabled={!manage} />
+        </div>
+        {manage && (
+          <Button
+            tone="secondary"
+            disabled={pending || Number(value) === data.data.servicePct || !(Number(value) >= 0 && Number(value) <= 30)}
+            onClick={async () => {
+              const r = await run(() => api('/api/cafe/settings', { method: 'PUT', body: { servicePct: Number(value) } }), { success: 'Сохранено' });
+              if (r) {
+                setPct(null);
+                data.refresh();
+              }
+            }}
+          >
+            Сохранить
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Столы зала кафе: название, зона, места */
 export default function TablesTab() {
   const { can } = useAuth();
@@ -84,6 +121,7 @@ export default function TablesTab() {
           ))}
         </div>
       )}
+      <ServiceCard />
       {edit && <TableSheet t={edit === 'new' ? null : edit} zones={zones} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
     </div>
   );
