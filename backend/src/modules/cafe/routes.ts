@@ -86,7 +86,7 @@ async function orderView(db: Db, ids: number[] | null, where = '', params: unkno
     `SELECT o.*, t.name AS table_name, COALESCE(NULLIF(w.full_name, ''), w.username) AS waiter_name,
             COALESCE((SELECT json_agg(json_build_object(
                         'id', i.id, 'productId', i.product_id, 'name', i.name, 'price', i.price, 'qty', i.qty, 'note', i.note,
-                        'status', i.status, 'cancelReason', i.cancel_reason, 'createdAt', i.created_at, 'sentAt', i.sent_at,
+                        'status', i.status, 'cancelReason', i.cancel_reason, 'createdAt', i.created_at, 'sentAt', i.sent_at, 'options', i.options,
                         'readyAt', i.ready_at, 'servedAt', i.served_at) ORDER BY i.id)
                       FROM cafe_order_items i WHERE i.order_id = o.id), '[]') AS items
      FROM cafe_orders o
@@ -116,6 +116,8 @@ async function orderView(db: Db, ids: number[] | null, where = '', params: unkno
       total: r.status === 'paid' ? Number(r.total) : live.reduce((s, i) => s + i.price * i.qty, 0),
       newCount: items.filter((i) => i.status === 'new').length,
       readyCount: items.filter((i) => i.status === 'ready').length,
+      discountAmount: Number(r.discount_amount ?? 0),
+      serviceAmount: Number(r.service_amount ?? 0),
       cancelReason: r.cancel_reason as string,
     };
   });
@@ -142,11 +144,12 @@ cafeRouter.get(
   '/board',
   requirePerm(...SEE),
   asyncHandler(async (_req, res) => {
-    const [tables, orders] = await Promise.all([
+    const [tables, orders, pct] = await Promise.all([
       query('SELECT * FROM cafe_tables WHERE is_active ORDER BY sort_order, id'),
       orderView(pool, null, `o.status = 'open'`),
+      servicePct(pool),
     ]);
-    res.json({ tables: tables.rows.map(tableView), orders });
+    res.json({ tables: tables.rows.map(tableView), orders, servicePct: pct });
   }),
 );
 
@@ -210,6 +213,26 @@ async function assertStock(db: Db, product: { id: number; name: string; track_st
   if (left < qty) throw new HttpError(409, left <= 0 ? `«${product.name}» закончился` : `«${product.name}»: осталось ${left}`, 'OUT_OF_STOCK', 'qty');
 }
 
+/**
+ * Проверить выбор вариантов блюда: из каждой группы «один из» — ровно один, добавки — по желанию.
+ * Возвращает снимок (название, прибавка к цене) — он хранится в позиции заказа.
+ */
+async function resolveOptions(db: Db, productId: number, ids: number[]): Promise<Array<{ id: number; group: string; name: string; priceDelta: number }>> {
+  const { rows } = await db.query<{ id: number; kind: 'one' | 'add'; group_name: string; name: string; price_delta: number }>(
+    'SELECT id, kind, group_name, name, price_delta FROM product_options WHERE product_id = $1 AND is_active ORDER BY sort_order, id',
+    [productId],
+  );
+  const unique = [...new Set(ids)];
+  const picked = rows.filter((r) => unique.includes(r.id));
+  if (picked.length !== unique.length) throw new HttpError(400, 'Вариант блюда не найден — обновите меню', 'VALIDATION', 'options');
+  const groups = [...new Set(rows.filter((r) => r.kind === 'one').map((r) => r.group_name))];
+  for (const g of groups) {
+    const n = picked.filter((r) => r.kind === 'one' && r.group_name === g).length;
+    if (n !== 1) throw new HttpError(400, n === 0 ? `Выберите: ${g}` : `${g}: можно выбрать только один вариант`, 'VALIDATION', 'options');
+  }
+  return picked.map((r) => ({ id: r.id, group: r.kind === 'one' ? r.group_name : '', name: r.name, priceDelta: r.price_delta }));
+}
+
 // Добавить позицию: цена — из меню на момент заказа; одинаковая новая позиция без комментария складывается
 cafeRouter.post(
   '/orders/:id(\\d+)/items',
@@ -217,7 +240,13 @@ cafeRouter.post(
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
     const d = parseBody(
-      z.object({ productId: z.number().int(), qty: z.number().int().min(1).max(99).optional().default(1), note: z.string().trim().max(120).optional().default('') }),
+      z.object({
+        productId: z.number().int(),
+        qty: z.number().int().min(1).max(99).optional().default(1),
+        note: z.string().trim().max(120).optional().default(''),
+        // Выбранные варианты и добавки блюда (id из меню)
+        options: z.array(z.number().int()).max(20).optional().default([]),
+      }),
       req.body,
     );
     await withTx(async (client) => {
@@ -228,11 +257,15 @@ cafeRouter.post(
       );
       const prod = p.rows[0];
       if (!prod || !prod.is_active) throw new HttpError(400, 'Блюдо не найдено или скрыто из меню', 'VALIDATION', 'productId');
+      const chosen = await resolveOptions(client, prod.id, d.options);
+      const price = Math.max(0, prod.price + chosen.reduce((sum, o) => sum + o.priceDelta, 0));
+      const optionsJson = JSON.stringify(chosen);
+      // Одинаковое блюдо с теми же вариантами и без комментария — в одну строку
       const same = d.note
         ? null
         : (await client.query<{ id: number; qty: number }>(
-            `SELECT id, qty FROM cafe_order_items WHERE order_id = $1 AND product_id = $2 AND status = 'new' AND note = '' LIMIT 1`,
-            [id, d.productId],
+            `SELECT id, qty FROM cafe_order_items WHERE order_id = $1 AND product_id = $2 AND status = 'new' AND note = '' AND options = $3::jsonb LIMIT 1`,
+            [id, d.productId, optionsJson],
           )).rows[0];
       if (same) {
         if (same.qty + d.qty > 99) throw new HttpError(400, 'Не больше 99 в одной позиции', 'VALIDATION', 'qty');
@@ -241,8 +274,8 @@ cafeRouter.post(
       } else {
         await assertStock(client, prod, d.qty);
         await client.query(
-          'INSERT INTO cafe_order_items (order_id, product_id, name, price, qty, note, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-          [id, prod.id, prod.name, prod.price, d.qty, d.note, req.user!.id],
+          'INSERT INTO cafe_order_items (order_id, product_id, name, price, qty, note, created_by, options) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)',
+          [id, prod.id, prod.name, price, d.qty, d.note, req.user!.id, optionsJson],
         );
       }
     });
@@ -360,7 +393,7 @@ cafeRouter.get(
   requirePerm('kitchen.view', 'orders.manage'),
   asyncHandler(async (_req, res) => {
     const { rows } = await query(
-      `SELECT i.id, i.order_id, i.name, i.qty, i.note, i.status, i.sent_at, i.cooking_at, i.ready_at,
+      `SELECT i.id, i.order_id, i.name, i.qty, i.note, i.options, i.status, i.sent_at, i.cooking_at, i.ready_at,
               o.table_id, t.name AS table_name, o.label, COALESCE(NULLIF(w.full_name, ''), w.username) AS waiter_name
        FROM cafe_order_items i
        JOIN cafe_orders o ON o.id = i.order_id AND o.status = 'open'
@@ -376,6 +409,7 @@ cafeRouter.get(
         name: r.name,
         qty: r.qty,
         note: r.note,
+        options: (r.options as Array<{ name: string }>).map((o) => o.name),
         status: r.status,
         sentAt: r.sent_at,
         cookingAt: r.cooking_at,
@@ -455,7 +489,7 @@ cafeRouter.post(
     const user = req.user!;
     const out = await withTx(async (client) => {
       const shift = await requireOpenShift(client);
-      await lockOrder(client, id);
+      const order = await lockOrder(client, id);
       const items = await client.query<{ id: number; product_id: number; name: string; price: number; qty: number; status: string }>(
         `SELECT id, product_id, name, price, qty, status FROM cafe_order_items WHERE order_id = $1 AND status <> 'cancelled' ORDER BY id`,
         [id],
@@ -474,7 +508,10 @@ cafeRouter.post(
         }
         if (b.discount.reason.length < 2) throw new HttpError(400, 'Укажите причину скидки', 'VALIDATION', 'reason');
       }
-      const due = gross - discount;
+      // Обслуживание — процент заведения к счёту за столом (с собой — без него), от суммы после скидки
+      const pct = order.table_id ? await servicePct(client) : 0;
+      const service = serviceFor(gross - discount, pct);
+      const due = gross - discount + service;
       const settings = await getSettings(client);
       // Склад: продают только то, что есть
       const prods = await client.query<{ id: number; name: string; cost_price: number; track_stock: boolean; stock_qty: number }>(
@@ -492,7 +529,7 @@ cafeRouter.post(
       }
       const sale = await client.query<{ id: number }>(
         `INSERT INTO sales (created_by, payment_method, total, note, shift_id, order_id) VALUES ($1, NULL, $2, $3, $4, $5) RETURNING id`,
-        [user.id, due, discount ? `Скидка ${discount}: ${b.discount?.reason ?? ''}` : '', shift.id, id],
+        [user.id, due, [discount ? `Скидка ${discount}: ${b.discount?.reason ?? ''}` : '', service ? `Обслуживание ${pct}%: ${service}` : ''].filter(Boolean).join('; '), shift.id, id],
       );
       const saleId = sale.rows[0].id;
       // Скидка распределяется по позициям пропорционально — отчёты по блюдам видят реальную выручку
@@ -527,12 +564,46 @@ cafeRouter.post(
         [id],
       );
       await client.query(
-        `UPDATE cafe_orders SET status = 'paid', closed_at = now(), closed_by = $1, total = $2, sale_id = $3 WHERE id = $4`,
-        [user.id, due, saleId, id],
+        `UPDATE cafe_orders SET status = 'paid', closed_at = now(), closed_by = $1, total = $2, sale_id = $3, discount_amount = $5, service_amount = $6 WHERE id = $4`,
+        [user.id, due, saleId, id, discount, service],
       );
       if (discount) await audit(client, user.id, 'cafe.discount', 'cafe_order', id, null, { gross, discount }, b.discount?.reason ?? '');
-      return { saleId, due, discount, paymentMethod: r.label, debtAmount: r.debtAmount };
+      return { saleId, due, discount, service, paymentMethod: r.label, debtAmount: r.debtAmount };
     });
     res.json({ ...(await one(pool, id)), ...out });
+  }),
+);
+
+/* ============================== Настройки кафе ============================== */
+
+async function servicePct(db: Db): Promise<number> {
+  const { rows } = await db.query<{ p: string }>('SELECT cafe_service_pct AS p FROM business_settings WHERE club_id = app_club_id()');
+  return Number(rows[0]?.p ?? 0);
+}
+
+/** Обслуживание: процент от суммы, до 100 сум (как скидка) */
+export function serviceFor(base: number, pct: number): number {
+  if (pct <= 0 || base <= 0) return 0;
+  return Math.round((base * pct) / 100 / 100) * 100;
+}
+
+cafeRouter.get(
+  '/settings',
+  requirePerm(...SEE, 'tables.manage'),
+  asyncHandler(async (_req, res) => {
+    res.json({ servicePct: await servicePct(pool) });
+  }),
+);
+
+cafeRouter.put(
+  '/settings',
+  requirePerm('settings.manage', 'tables.manage'),
+  asyncHandler(async (req, res) => {
+    const b = parseBody(z.object({ servicePct: z.number().min(0, 'От 0%').max(30, 'Не больше 30%') }), req.body);
+    const pct = Math.round(b.servicePct * 10) / 10;
+    const old = await servicePct(pool);
+    await query('UPDATE business_settings SET cafe_service_pct = $1, updated_at = now() WHERE club_id = app_club_id()', [pct]);
+    await audit(pool, req.user!.id, 'cafe.settings', 'business', req.user!.clubId, { servicePct: old }, { servicePct: pct });
+    res.json({ servicePct: pct });
   }),
 );
