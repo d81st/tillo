@@ -62,7 +62,7 @@ export default function BusinessesPage() {
   const { user, switchBusiness } = useAuth();
   const navigate = useNavigate();
   const { run, pending } = useAction();
-  const [preset, setPreset] = useStoredState<Preset>('gc.businesses.preset', 'today');
+  const [preset, setPreset] = useStoredState<Preset>('tillo.businesses.preset', 'today');
   const r = range(preset);
   const ov = usePolling(() => api<AccountOverview>(`/api/account/overview?from=${r.from}&to=${r.to}`), 60000, [r.from, r.to]);
   usePageRefresh(ov.refresh);

@@ -39,7 +39,7 @@ type View = 'auto' | 'map' | 'cards';
 const none = <T,>() => Promise.resolve(null as T | null);
 
 /**
- * Главный экран — «пульт клуба».
+ * Главный экран — «пульт» бизнеса.
  * Компьютер: всё на одном экране — табло, живой зал, что требует внимания, что только что произошло, деньги, брони, долги, бар.
  * Телефон: те же данные на трёх вкладках «Столы · Важное · Сегодня», без длинной ленты.
  */
@@ -68,8 +68,8 @@ export default function PultPage() {
   const [tab, setTab] = useState<Tab>(withStations ? 'tables' : 'alerts');
   const [openShift, setOpenShift] = useState(false);
   const [openReq, setOpenReq] = useState<{ stationId: number; n: number } | null>(null);
-  const [viewPref, setView] = useStoredState<View>('gc.stations.view', 'auto');
-  const [floorPref, setFloor] = useStoredState<number>('gc.stations.floor', 0);
+  const [viewPref, setView] = useStoredState<View>('tillo.stations.view', 'auto');
+  const [floorPref, setFloor] = useStoredState<number>('tillo.stations.floor', 0);
 
   const win = clubDayWindow(sm?.club.openTime ?? '10:00', sm?.club.closeTime ?? '02:00', now);
   const today = todayISO();

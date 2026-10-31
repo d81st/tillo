@@ -87,7 +87,7 @@ const kpiChip =
 const menuItem = 'flex min-h-[52px] items-center gap-3 rounded-md px-3 text-left font-medium active:bg-surface-2 disabled:opacity-45';
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
-const SIDE_KEY = 'gameclub_sidebar_collapsed';
+const SIDE_KEY = 'tillo_sidebar_collapsed';
 
 /** Число на значке раздела: сколько ждёт внимания */
 const tabBadge =

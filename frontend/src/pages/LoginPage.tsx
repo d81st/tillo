@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { BRAND } from '../shared/brand';
+import Logo from '../components/Logo';
 import { useNavigate } from 'react-router-dom';
 import { errorMessage, takeLogoutReason } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { Icon } from '../shared/icons';
 import { Button, Field, IconButton, fieldMsg, useFormError } from '../shared/ui';
 import { loginBrand, loginCard, loginPage } from '../components/shell';
 import { required } from '../shared/validate';
@@ -43,8 +43,9 @@ export default function LoginPage() {
     <div className={loginPage}>
       <Card asChild className={loginCard}><form onSubmit={onSubmit}>
         <div className={loginBrand}>
-          <Icon name="gamepad" size={32} /> {BRAND.name}
+          <Logo size={40} /> {BRAND.name}
         </div>
+        <div className="-mt-2 text-center text-[13px] text-muted-foreground">{BRAND.tagline}</div>
         <Field label="Логин" error={form.of('username')}>
           <Input type="text" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </Field>

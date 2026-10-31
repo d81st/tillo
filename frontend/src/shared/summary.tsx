@@ -70,7 +70,7 @@ export function usePageRefreshRunner() {
 /* ---------- Сигнал «время вышло»: один раз на сессию ---------- */
 
 /** О какой сессии уже предупредили — помним и после перезагрузки, чтобы сигнал не повторялся при каждом открытии */
-const ALERTED_KEY = 'gc:time-up-alerted';
+const ALERTED_KEY = 'tillo:time-up-alerted';
 const alerted = new Set<number>(
   (() => {
     try {

@@ -261,7 +261,7 @@ export default function ReportsPage() {
     sales: hasModule('stations') || hasModule('bar'),
     debts: hasModule('debts'),
   };
-  const [preset, setPreset] = useStoredState<Preset>('gc.reports.preset', 'today');
+  const [preset, setPreset] = useStoredState<Preset>('tillo.reports.preset', 'today');
   const [custom, setCustom] = useState({ from: addDays(todayISO(), -6), to: todayISO() });
   const effective: Preset = preset === 'shift' && summary && !summary.shift ? 'today' : preset;
   const query = presetRange(effective, custom);

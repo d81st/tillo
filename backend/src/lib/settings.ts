@@ -45,7 +45,7 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
   );
   const r = rows[0] ?? {};
   return {
-    name: r.name ?? 'Game Club',
+    name: r.name ?? 'Мой бизнес',
     phone: r.phone ?? '',
     address: r.address ?? '',
     openTime: r.open_time ?? '10:00',

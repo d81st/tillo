@@ -22,7 +22,7 @@ let owner: string | null = null;
 let items: Items = {};
 const listeners = new Set<() => void>();
 
-const keyOf = (userId: number | string) => `gc:bar-cart:${userId}`;
+const keyOf = (userId: number | string) => `tillo:bar-cart:${userId}`;
 
 function load(userKey: string) {
   if (owner === userKey) return;

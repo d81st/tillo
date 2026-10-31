@@ -25,10 +25,10 @@ export default function StationsPage() {
   const navigate = useNavigate();
   const { refresh: refreshSummary } = useSummary();
   const desktop = useMediaQuery('(min-width: 1024px)');
-  const [seg, setSeg] = useStoredState<Seg>('gc.stations.zone', ALL);
-  const [viewPref, setView] = useStoredState<View>('gc.stations.view', 'auto');
-  const [floorPref, setFloor] = useStoredState<number>('gc.stations.floor', 0);
-  const [mode, setMode] = useStoredState<MapMode>('gc.stations.mapmode', 'live');
+  const [seg, setSeg] = useStoredState<Seg>('tillo.stations.zone', ALL);
+  const [viewPref, setView] = useStoredState<View>('tillo.stations.view', 'auto');
+  const [floorPref, setFloor] = useStoredState<number>('tillo.stations.floor', 0);
+  const [mode, setMode] = useStoredState<MapMode>('tillo.stations.mapmode', 'live');
   const st = usePolling(() => api<Station[]>('/api/stations'), 10000);
   const planQ = usePolling(() => api<FloorPlan>('/api/plan'), 60000);
   const canHeat = can('reports.view');

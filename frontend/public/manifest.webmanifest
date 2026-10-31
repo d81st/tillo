@@ -1,7 +1,7 @@
 {
-  "name": "Game Club — пульт клуба",
-  "short_name": "Game Club",
-  "description": "Учёт времени, бара, смен и кассы игрового клуба",
+  "name": "Tillo — учёт и касса для бизнеса",
+  "short_name": "Tillo",
+  "description": "Касса, склад, смены, записи и отчёты для клубов, салонов и магазинов",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
