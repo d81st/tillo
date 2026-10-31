@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { formatDuration, formatNumber, formatTime, formatUZS, plural } from '../../shared/format';
 import type { Booking, Report, SessionRow, Station, Summary } from '../../shared/types';
+import { useAuth } from '../../shared/auth';
+import { useTerms, type Terms } from '../../shared/industry';
 import { cn } from '@/lib/utils';
 import { lineLabel, lineRow, lineStack, lineValue } from '../../shared/ui';
 import { CountUp, calm, legend } from './parts';
@@ -21,7 +23,7 @@ export interface ActivityRow {
 
 const METHOD: Record<string, string> = { cash: 'наличными', card: 'картой', transfer: 'переводом', debt: 'в долг', mixed: 'частями' };
 
-function describe(r: ActivityRow): { title: string; detail: string } {
+function describe(r: ActivityRow, t: Terms): { title: string; detail: string } {
   const money = r.amount !== null ? formatUZS(r.amount) : '';
   const how = r.method ? METHOD[r.method] ?? '' : '';
   switch (r.kind) {
@@ -32,7 +34,7 @@ function describe(r: ActivityRow): { title: string; detail: string } {
     case 'cancel':
       return { title: 'Отмена', detail: [r.place, r.client].filter(Boolean).join(' · ') };
     case 'sale':
-      return { title: 'Бар', detail: [r.minutes ? `${r.minutes} ${plural(r.minutes, 'позиция', 'позиции', 'позиций')}` : '', [money, how].filter(Boolean).join(' ')].filter(Boolean).join(' · ') };
+      return { title: t.sales, detail: [r.minutes ? `${r.minutes} ${plural(r.minutes, 'позиция', 'позиции', 'позиций')}` : '', [money, how].filter(Boolean).join(' ')].filter(Boolean).join(' · ') };
     case 'repay':
       return { title: 'Погашение долга', detail: [r.client, [money, how].filter(Boolean).join(' ')].filter(Boolean).join(' · ') };
     case 'debt':
@@ -60,12 +62,13 @@ const KIND_COLOR: Partial<Record<ActivityRow['kind'], string>> = {
 };
 
 export function ActivityFeed({ rows }: { rows: ActivityRow[] | null }) {
+  const t = useTerms();
   if (!rows) return <Skeleton style={{ height: 120 }} />;
   if (rows.length === 0) return <div className={calm}>За последние часы событий нет.</div>;
   return (
     <ul className="flex list-none flex-col">
       {rows.map((r, i) => {
-        const d = describe(r);
+        const d = describe(r, t);
         return (
           <li key={`${r.kind}-${r.at}-${i}`} className="grid grid-cols-[44px_minmax(0,1fr)] gap-2.5 border-t border-border py-2 text-[13px] first:border-t-0 first:pt-0">
             <time className="pt-px font-mono text-[12px] font-bold tracking-[-0.01em] text-faint tabular-nums">{formatTime(r.at)}</time>
@@ -211,6 +214,8 @@ const splitLegend =
 const SW = { time: 'bg-primary', services: 'bg-pause', bar: 'bg-money-debt', cash: 'bg-money-in', card: 'bg-money-card' };
 
 export function MoneyToday({ r }: { r: Report }) {
+  const t = useTerms();
+  const { hasModule } = useAuth();
   const rev = Math.max(1, r.kpi.revenue);
   const inTotal = Math.max(1, r.cash.totalIn + r.card.totalIn);
   return (
@@ -218,16 +223,16 @@ export function MoneyToday({ r }: { r: Report }) {
       <div className={cn(big, 'text-money-in')}>
         <CountUp value={r.kpi.netProfit} />
       </div>
-      <div className={cap}>чистая прибыль: выручка − расходы − себестоимость бара</div>
+      <div className={cap}>чистая прибыль: выручка − расходы − {t.cost.toLowerCase()}</div>
       <div className={split}>
         <i style={{ width: `${(r.directions.timeRevenue / rev) * 100}%` }} className={SW.time} />
         <i style={{ width: `${((r.directions.servicesRevenue ?? 0) / rev) * 100}%` }} className={SW.services} />
         <i style={{ width: `${(r.directions.barRevenue / rev) * 100}%` }} className={SW.bar} />
       </div>
       <div className={splitLegend}>
-        {(r.directions.timeRevenue > 0 || !r.directions.servicesRevenue) && <span><i className={SW.time} />Время <b>{formatNumber(r.directions.timeRevenue)}</b></span>}
+        {(r.directions.timeRevenue > 0 || hasModule('stations')) && <span><i className={SW.time} />Время <b>{formatNumber(r.directions.timeRevenue)}</b></span>}
         {(r.directions.servicesRevenue ?? 0) > 0 && <span><i className={SW.services} />Услуги <b>{formatNumber(r.directions.servicesRevenue ?? 0)}</b></span>}
-        <span><i className={SW.bar} />Бар <b>{formatNumber(r.directions.barRevenue)}</b></span>
+        <span><i className={SW.bar} />{t.sales} <b>{formatNumber(r.directions.barRevenue)}</b></span>
       </div>
       <div className={split}>
         <i style={{ width: `${(r.cash.totalIn / inTotal) * 100}%` }} className={SW.cash} />
@@ -240,7 +245,7 @@ export function MoneyToday({ r }: { r: Report }) {
       <div className={cn(lineStack, 'mt-3')}>
         <div {...lineRow()}><span className={lineLabel}>Выручка</span><span className={lineValue}>{formatUZS(r.kpi.revenue)}</span></div>
         {r.directions.expenses > 0 && <div {...lineRow()}><span className={lineLabel}>Расходы</span><span className={cn(lineValue, 'text-money-out print:text-black')}>−{formatUZS(r.directions.expenses)}</span></div>}
-        {r.directions.cogs > 0 && <div {...lineRow()}><span className={lineLabel}>Себестоимость бара</span><span className={cn(lineValue, 'text-money-out print:text-black')}>−{formatUZS(r.directions.cogs)}</span></div>}
+        {r.directions.cogs > 0 && <div {...lineRow()}><span className={lineLabel}>{t.cost}</span><span className={cn(lineValue, 'text-money-out print:text-black')}>−{formatUZS(r.directions.cogs)}</span></div>}
       </div>
     </div>
   );
@@ -348,11 +353,12 @@ export function DebtsPanel({ sm, calls, canApprove }: { sm: Summary; calls: Call
 /* ==================== Бар ==================== */
 
 export function BarToday({ top, lowStock }: { top: Report['topProducts']; lowStock: number }) {
+  const terms = useTerms();
   const max = Math.max(1, ...top.map((t) => t.revenue));
   return (
     <div>
       {top.length === 0 ? (
-        <div className={calm}>Сегодня продаж бара ещё не было.</div>
+        <div className={calm}>{terms.sales === 'Бар' ? 'Сегодня продаж бара ещё не было.' : 'Сегодня продаж ещё не было.'}</div>
       ) : (
         <ul className="flex list-none flex-col gap-2">
           {top.slice(0, 5).map((t) => (

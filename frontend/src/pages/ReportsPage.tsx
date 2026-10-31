@@ -23,6 +23,7 @@ import type { DetailRow, ExpenseCategory, MasterEarning, Report } from '../share
 import RevenueChart, { HourHeat } from '../components/RevenueChart';
 import { period } from '../shared/validate';
 import DatePicker from '../components/DatePicker';
+import { useTerms } from '../shared/industry';
 import { cn } from '@/lib/utils';
 import { KpiCard, pctChange } from '../components/report/KpiCard';
 import PeriodCompare from '../components/report/PeriodCompare';
@@ -254,6 +255,7 @@ function ExpenseDonut({ rows }: { rows: Report['expensesByCategory'] }) {
 export default function ReportsPage() {
   const { summary } = useSummary();
   const { hasModule } = useAuth();
+  const t = useTerms();
   const m: ReportModules = {
     st: hasModule('stations'),
     bar: hasModule('bar'),
@@ -411,7 +413,7 @@ export default function ReportsPage() {
             <div className={lineStack}>
               {m.st && <XLine label="Сессии (время и бар на столе)" value={r.cash.sessions} query={query} details="kind=payments&method=cash&source=session" sub />}
               {(r.cash.services ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Салон</span><span className={lineValue}>{formatUZS(r.cash.services ?? 0)}</span></div>}
-              {m.bar && <XLine label="Бар (отдельные продажи)" value={r.cash.bar} query={query} details="kind=payments&method=cash&source=sale" sub />}
+              {m.bar && <XLine label={t.salesLine} value={r.cash.bar} query={query} details="kind=payments&method=cash&source=sale" sub />}
               {(m.debts || r.cash.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.cash.debtRepayments} query={query} details="kind=payments&method=cash&source=debt" sub />}
               {r.cash.refunds !== 0 && <XLine label="Возвраты клиентам" value={r.cash.refunds} tone="out" query={query} details="kind=payments&method=cash&source=refund" sub />}
               <div {...lineRow('boxed')}><span className={lineLabel}><b>Итого наличных приход</b></span><span className={lineValue}><Money value={r.cash.totalIn} tone="in" /></span></div>
@@ -424,7 +426,7 @@ export default function ReportsPage() {
             <CardTitle><Icon name="card" size={20} /> Карта / терминал <Badge tone="info">безнал</Badge></CardTitle>
             <div className={lineStack}>
               {m.st && <XLine label="Сессии (время и бар на столе)" value={r.card.sessions} tone="card" query={query} details="kind=payments&method=card&source=session" sub />}
-              {m.bar && <XLine label="Бар (отдельные продажи)" value={r.card.bar} tone="card" query={query} details="kind=payments&method=card&source=sale" sub />}
+              {m.bar && <XLine label={t.salesLine} value={r.card.bar} tone="card" query={query} details="kind=payments&method=card&source=sale" sub />}
               {(m.debts || r.card.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.card.debtRepayments} tone="card" query={query} details="kind=payments&method=card&source=debt" sub />}
               {r.card.refunds !== 0 && <XLine label="Возвраты на карту" value={r.card.refunds} tone="out" query={query} details="kind=payments&method=card&source=refund" sub />}
               <div {...lineRow('boxed')}><span className={lineLabel}><b>Итого по карте</b></span><span className={lineValue}><Money value={r.card.totalIn} tone="card" /></span></div>
@@ -452,7 +454,7 @@ export default function ReportsPage() {
             <div className={lineStack}>
               <XLine label="Новые долги" value={r.debts.issued} tone="debt" query={query} details="kind=debts" />
               {m.st && <XLine label="из сессий" value={r.debts.issuedFromSessions} tone="debt" query={query} details="kind=debts&source=session" sub />}
-              {m.bar && <XLine label="из бара" value={r.debts.issuedFromBar} tone="debt" query={query} details="kind=debts&source=sale" sub />}
+              {m.bar && <XLine label={`из: ${t.sales.toLowerCase()}`} value={r.debts.issuedFromBar} tone="debt" query={query} details="kind=debts&source=sale" sub />}
               {m.sales && r.debts.issuedManual > 0 && <XLine label="вручную" value={r.debts.issuedManual} tone="debt" query={query} details="kind=debts&source=manual" sub />}
               <XLine label="Погашено старых" value={r.debts.repaid} tone="in" query={query} details="kind=payments&source=debt" />
               <div {...lineRow('sub')}><span className={lineLabel}>наличными</span><span className={lineValue}><Money value={r.debts.repaidCash} /></span></div>
@@ -471,7 +473,7 @@ export default function ReportsPage() {
           </div>
 
           {m.sales && <Card>
-            <CardTitle><Icon name="grid" size={20} /> Выручка по направлениям <Badge>{r.kpi.sessionsCount} сесс.</Badge></CardTitle>
+            <CardTitle><Icon name="grid" size={20} /> Выручка по направлениям {m.st && <Badge>{r.kpi.sessionsCount} сесс.</Badge>}</CardTitle>
             <div className={lineStack}>
               {m.st && r.directions.byZone.map((t) => (
                 <XLine key={t.zone} icon="station" label={`${r.directions.byZone.length > 1 || t.zone ? zoneLabel(t.zone) : 'Точки'} — ${t.sessionsCount} сесс.`} value={t.revenue} query={query} details={`kind=sessions&zone=${encodeURIComponent(t.zone)}`} />
@@ -484,9 +486,9 @@ export default function ReportsPage() {
               )}
               {m.bar && (
                 <>
-                  <XLine icon="cup" label={`Бар — ${r.directions.barSalesCount} чеков`} value={r.directions.barRevenue} query={query} details="kind=bar" />
+                  <XLine icon="cup" label={`${t.sales} — ${r.directions.barSalesCount} чеков`} value={r.directions.barRevenue} query={query} details="kind=bar" />
                   <div {...lineRow('sub')}><span className={lineLabel}>Себестоимость (COGS)</span><span className={lineValue}><Money value={-r.directions.cogs} tone="out" /></span></div>
-                  <div {...lineRow('sub')}><span className={lineLabel}>Чистая маржа бара</span><span className={lineValue}><Money value={r.directions.barMargin} tone="in" /></span></div>
+                  <div {...lineRow('sub')}><span className={lineLabel}>Чистая маржа</span><span className={lineValue}><Money value={r.directions.barMargin} tone="in" /></span></div>
                 </>
               )}
               <XLine icon="tag" label="Скидки" value={-r.directions.discounts} tone="out" query={query} details="kind=discounts" />
@@ -511,7 +513,7 @@ export default function ReportsPage() {
               <div className={metric}><div className={metricLabel}>Средний чек</div><div className={metricValue}>{formatUZS(r.kpi.avgCheck)}</div></div>
               {m.st && <div className={metric}><div className={metricLabel}>Средняя сессия</div><div className={metricValue}>{formatDuration(r.kpi.avgSessionMinutes)}</div></div>}
               {m.st && <div className={metric}><div className={metricLabel}>Загрузка точек</div><div className={metricValue}>{r.kpi.occupancyPct}%</div></div>}
-              {m.bar && <div className={metric}><div className={metricLabel}>Маржа бара</div><div className={metricValue}>{r.kpi.barMarginPct}%</div></div>}
+              {m.bar && <div className={metric}><div className={metricLabel}>Маржа {t.sales === 'Бар' ? 'бара' : 'продаж'}</div><div className={metricValue}>{r.kpi.barMarginPct}%</div></div>}
             </div>
           </Card>}
 
@@ -551,7 +553,7 @@ export default function ReportsPage() {
                   <div {...cardItem()} key={e.userId} style={{ background: 'var(--surface-2)' }}>
                     <div className={itemMain}>
                       <div className={itemTitle}>{e.name}</div>
-                      <div className={itemSub}>{e.sessions} сесс. · {e.sales} чеков бара · ср. чек {formatUZS(e.avgCheck)}</div>
+                      <div className={itemSub}>{m.st ? `${e.sessions} сесс. · ` : ''}{e.sales} {t.sales === 'Бар' ? 'чеков бара' : 'чеков'} · ср. чек {formatUZS(e.avgCheck)}</div>
                       {(e.discounts > 0 || e.shortage !== 0) && (
                         <div className={itemSub}>
                           {e.discounts > 0 && <>скидки {formatUZS(e.discounts)} </>}

@@ -388,7 +388,8 @@ export default function AppShell() {
               {showShift && (
                 <span className={cn('inline-flex cursor-pointer items-center gap-[5px] whitespace-nowrap', shift ? 'text-money-in' : 'text-money-debt')} onClick={() => navigate('/shift')} role="link">
                   <span className={cn('size-[7px] rounded-full', shift ? 'bg-money-in shadow-[0_0_0_3px_var(--in-soft)]' : 'bg-money-debt')} />
-                  {summary ? (shift ? 'Смена открыта' : 'Смена закрыта') : '…'}
+                  {/* На узком телефоне — без слова «Смена», чтобы название бизнеса не обрезалось */}
+                  {summary ? <><span className="max-[420px]:hidden">Смена </span>{shift ? 'открыта' : 'закрыта'}</> : '…'}
                 </span>
               )}
             </div>
