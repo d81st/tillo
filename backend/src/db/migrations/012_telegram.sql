@@ -28,12 +28,12 @@ CREATE INDEX IF NOT EXISTS idx_telegram_links_phone ON telegram_links (phone);
 ALTER TABLE telegram_links ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'telegram_links' AND policyname = 'system_only') THEN
-      CREATE POLICY system_only ON telegram_links FOR ALL TO gameclub_app
+      CREATE POLICY system_only ON telegram_links FOR ALL TO tillo_app
         USING ((SELECT app_bypass()))
         WITH CHECK ((SELECT app_bypass()));
     END IF;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON telegram_links TO gameclub_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON telegram_links TO tillo_app;
   END IF;
 END $$;

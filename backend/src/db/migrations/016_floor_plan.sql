@@ -28,14 +28,14 @@ ALTER TABLE stations
 ALTER TABLE floors ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'floors' AND policyname = 'club_isolation') THEN
-      CREATE POLICY club_isolation ON floors FOR ALL TO gameclub_app
+      CREATE POLICY club_isolation ON floors FOR ALL TO tillo_app
         USING (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()))
         WITH CHECK (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()));
     END IF;
     -- Этаж можно удалить в редакторе: точки с него уходят в «не на плане», сами точки не трогаем
-    GRANT SELECT, INSERT, UPDATE, DELETE ON floors TO gameclub_app;
-    GRANT USAGE, SELECT ON SEQUENCE floors_id_seq TO gameclub_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON floors TO tillo_app;
+    GRANT USAGE, SELECT ON SEQUENCE floors_id_seq TO tillo_app;
   END IF;
 END $$;

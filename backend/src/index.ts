@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
@@ -6,7 +7,31 @@ import { ensureSuperadmin, isolationEnforced } from './lib/isolation.js';
 import { setupTelegram } from './lib/telegram.js';
 import { startTelegramScheduler } from './modules/telegram/notify.js';
 
+/**
+ * Старый адрес после переезда: REDIRECT_TO=https://новый-адрес — сервис ничего не делает с базой
+ * и отвечает только переадресацией (тот же путь на новом адресе). Закладки и установленные приложения не ломаются.
+ */
+function startRedirectOnly(target: string) {
+  const base = target.replace(/\/$/, '');
+  const server = http.createServer((req, res) => {
+    // Проверка Render «жив ли сервис» — отвечаем сами, остальное — на новый адрес
+    if (req.url === '/api/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, movedTo: base }));
+      return;
+    }
+    res.writeHead(301, { Location: base + (req.url ?? '/'), 'Cache-Control': 'no-store' });
+    res.end();
+  });
+  server.listen(config.port, () => console.log(`Redirect-only mode: all requests → ${base}`));
+}
+
 async function main() {
+  const redirectTo = (process.env.REDIRECT_TO ?? '').trim();
+  if (redirectTo) {
+    startRedirectOnly(redirectTo);
+    return;
+  }
   if (config.autoMigrate) {
     try {
       await runMigrations(pool);

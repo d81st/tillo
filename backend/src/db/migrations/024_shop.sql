@@ -35,13 +35,13 @@ CREATE INDEX IF NOT EXISTS idx_stock_moves_receipt ON stock_moves (receipt_id) W
 DO $$
 BEGIN
   ALTER TABLE stock_receipts ENABLE ROW LEVEL SECURITY;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'stock_receipts' AND policyname = 'club_isolation') THEN
-      CREATE POLICY club_isolation ON stock_receipts FOR ALL TO gameclub_app
+      CREATE POLICY club_isolation ON stock_receipts FOR ALL TO tillo_app
         USING (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()))
         WITH CHECK (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()));
     END IF;
-    GRANT SELECT, INSERT, UPDATE ON stock_receipts TO gameclub_app;
-    GRANT USAGE, SELECT ON SEQUENCE stock_receipts_id_seq TO gameclub_app;
+    GRANT SELECT, INSERT, UPDATE ON stock_receipts TO tillo_app;
+    GRANT USAGE, SELECT ON SEQUENCE stock_receipts_id_seq TO tillo_app;
   END IF;
 END $$;

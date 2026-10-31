@@ -56,16 +56,16 @@ ALTER TABLE business_settings ADD CONSTRAINT business_settings_modules_check
 ALTER TABLE bookings ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'bookings' AND policyname = 'club_isolation') THEN
-      CREATE POLICY club_isolation ON bookings FOR ALL TO gameclub_app
+      CREATE POLICY club_isolation ON bookings FOR ALL TO tillo_app
         USING (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()))
         WITH CHECK (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()));
     END IF;
     -- Брони не удаляются: отменённые и неявки остаются в истории клиента
-    GRANT SELECT, INSERT, UPDATE ON bookings TO gameclub_app;
+    GRANT SELECT, INSERT, UPDATE ON bookings TO tillo_app;
     -- Права по умолчанию (как на Supabase) могли выдать удаление — забираем явно
-    REVOKE DELETE, TRUNCATE ON bookings FROM gameclub_app;
-    GRANT USAGE, SELECT ON SEQUENCE bookings_id_seq TO gameclub_app;
+    REVOKE DELETE, TRUNCATE ON bookings FROM tillo_app;
+    GRANT USAGE, SELECT ON SEQUENCE bookings_id_seq TO tillo_app;
   END IF;
 END $$;

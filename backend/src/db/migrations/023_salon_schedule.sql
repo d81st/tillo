@@ -58,15 +58,15 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY['master_schedules', 'master_day_offs'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN
       IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = t AND policyname = 'club_isolation') THEN
         EXECUTE format(
-          'CREATE POLICY club_isolation ON %I FOR ALL TO gameclub_app
+          'CREATE POLICY club_isolation ON %I FOR ALL TO tillo_app
              USING (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()))
              WITH CHECK (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()))', t);
       END IF;
-      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO gameclub_app', t);
-      EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %I TO gameclub_app', t || '_id_seq');
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO tillo_app', t);
+      EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %I TO tillo_app', t || '_id_seq');
     END IF;
   END LOOP;
 END $$;
