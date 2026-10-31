@@ -50,6 +50,42 @@ export interface User {
   onboardingDone: boolean;
   /** Отрасль клуба: подписи на экране */
   industry?: Industry;
+  /** Все бизнесы этого входа (один логин — несколько бизнесов) */
+  businesses?: Business[];
+}
+
+/** Бизнес аккаунта: для переключателя в шапке */
+export interface Business {
+  clubId: number;
+  name: string;
+  industry: Industry;
+  role: Role;
+  blocked: boolean;
+  canReports: boolean;
+}
+
+/** Цифры бизнеса за период — «Все мои бизнесы» */
+export interface BusinessNumbers {
+  revenue: number;
+  netProfit: number;
+  expenses: number;
+  cashNet: number;
+  cardNet: number;
+  checks: number;
+  avgCheck: number;
+}
+
+export interface AccountOverview {
+  from: string;
+  to: string;
+  businesses: Array<Business & {
+    current: boolean;
+    numbers: BusinessNumbers | null;
+    previous: BusinessNumbers | null;
+    shiftOpen: boolean | null;
+    debts: number | null;
+  }>;
+  total: { numbers: BusinessNumbers; previous: BusinessNumbers } | null;
 }
 
 /** Модули по выбору владельца; клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда */
@@ -560,6 +596,8 @@ export interface StaffUser {
   /** Салон: работает мастером и его процент от услуг */
   isMaster: boolean;
   commissionPct: number;
+  /** Входит общим логином из другого своего бизнеса: пароль здесь не меняется */
+  sharedLogin?: boolean;
   lastSeenAt: string | null;
   createdAt: string;
   onShift: boolean;

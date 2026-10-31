@@ -24,6 +24,7 @@ import SettingsPage from './pages/SettingsPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import PlatformPage from './pages/PlatformPage';
 import OnboardingPage from './pages/OnboardingPage';
+import BusinessesPage from './pages/BusinessesPage';
 
 function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }) {
   const { canAny } = useAuth();
@@ -93,6 +94,7 @@ export default function App() {
             <Route path="/staff" element={<Guard perms={['staff.manage']}><StaffPage /></Guard>} />
             <Route path="/audit" element={<Guard perms={['audit.view']}><AuditPage /></Guard>} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/businesses" element={<BusinessesPage />} />
             <Route path="/report" element={<Navigate to="/reports" replace />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -50,7 +50,8 @@ platformRouter.get(
         `SELECT c.id, c.name, c.status, c.created_at, c.blocked_at,
                 (SELECT bs.industry FROM business_settings bs WHERE bs.club_id = c.id) AS industry,
                 o.id AS owner_id, o.username AS owner_username, o.full_name AS owner_name,
-                o.last_seen_at AS owner_last_seen, o.must_change_password AS owner_must_change,
+                o.last_seen_at AS owner_last_seen,
+                (SELECT a.must_change_password FROM users a WHERE a.id = COALESCE(o.account_id, o.id)) AS owner_must_change,
                 (SELECT COUNT(*)::int FROM users u WHERE u.club_id = c.id AND u.is_active) AS staff_count
          FROM clubs c
          LEFT JOIN users o ON o.club_id = c.id AND o.role = 'owner'
@@ -167,13 +168,18 @@ platformRouter.post(
     const hash = await bcrypt.hash(password, 10);
     const owner = await asSystem(() =>
       withTx(async (client) => {
+        // Владелец может входить общим логином из другого своего бизнеса — пароль у основной записи аккаунта
         const o = await client.query<{ id: number; username: string }>(
           `UPDATE users SET password_hash = $1, must_change_password = TRUE, failed_logins = 0, locked_until = NULL
-           WHERE club_id = $2 AND role = 'owner' RETURNING id, username`,
+           WHERE id = (SELECT COALESCE(account_id, id) FROM users WHERE club_id = $2 AND role = 'owner') RETURNING id, username`,
           [hash, id],
         );
         if (!o.rows[0]) throw new HttpError(404, 'У клуба нет владельца');
-        await client.query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [o.rows[0].id]);
+        await client.query(
+          `UPDATE refresh_tokens SET revoked_at = now()
+           WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE COALESCE(account_id, id) = $1)`,
+          [o.rows[0].id],
+        );
         // Запись видна владельцу в журнале клуба: сброс не может пройти незаметно
         await clubAudit(client, id, req.user!.id, 'platform.owner_password_reset', { owner: o.rows[0].username });
         return o.rows[0];

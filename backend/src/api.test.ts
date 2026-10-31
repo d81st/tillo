@@ -1361,4 +1361,79 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('GET', '/salon/visits')).data.code, 'MODULE_OFF');
     await ok('PUT', '/settings/business', { ...biz }, owner);
   });
+
+  test('несколько бизнесов в одном аккаунте: новый бизнес, переключение, сводка, общий пароль, подключение входа', async () => {
+    const login = async (username: string, password: string) => {
+      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      return { status: r.status, data: (await r.json()) as any };
+    };
+    const root = (await login('root', 'root-password-1')).data.token;
+    const reg = async (name: string, ownerUsername: string, password: string) => {
+      const c = await ok('POST', '/platform/clubs', { name, ownerUsername, ownerFullName: 'Ислом' }, root);
+      const first = (await login(ownerUsername, c.owner.tempPassword)).data.token;
+      await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: password }, first);
+      return c.id as number;
+    };
+    const clubA = await reg('Бильярд Ислома', 'multi', 'multi-pass-1');
+    const a = (await login('multi', 'multi-pass-1')).data;
+    assert.equal(a.user.clubId, clubA);
+    assert.equal(a.user.businesses.length, 1);
+
+    // Новый бизнес добавляет владелец — и сразу в него переходит
+    assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'salon' })).status, 403, 'кассир не добавляет');
+    assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'shop' }, a.token)).data.field, 'industry');
+    const b = await ok('POST', '/account/businesses', { name: 'Салон Ислома', industry: 'salon' }, a.token);
+    const clubB = b.user.clubId;
+    assert.notEqual(clubB, clubA);
+    assert.equal(b.user.industry, 'salon');
+    assert.equal(b.user.role, 'owner');
+    assert.equal(b.user.onboardingDone, false);
+    assert.equal(b.user.username, 'multi');
+    assert.deepEqual(b.user.businesses.map((x: any) => x.clubId), [clubA, clubB]);
+    // Бизнесы не видят друг друга: в новом — ни клиентов, ни сотрудников первого
+    await ok('POST', '/settings/onboarding', { name: 'Салон Ислома', modules: ['salon', 'shifts', 'debts'] }, b.token);
+    assert.equal((await ok('GET', '/customers', undefined, b.token)).length, 0);
+    const staffB = await ok('GET', '/users', undefined, b.token);
+    assert.equal(staffB.users.length, 1);
+    assert.equal(staffB.users[0].sharedLogin, true);
+
+    // Следующий вход открывает последний бизнес; переключение — только в свои бизнесы
+    const again = (await login('multi', 'multi-pass-1')).data;
+    assert.equal(again.user.clubId, clubB);
+    const back = await ok('POST', '/auth/switch', { clubId: clubA }, again.token);
+    assert.equal(back.user.clubId, clubA);
+    assert.equal(back.user.industry, 'game_club');
+    assert.equal((await api('POST', '/auth/switch', { clubId: 1 }, back.token)).data.code, 'NOT_MEMBER');
+    assert.equal((await login('multi', 'multi-pass-1')).data.user.clubId, clubA);
+
+    // Сводка «Все мои бизнесы»: каждый бизнес отдельно и итог
+    const ov = await ok('GET', '/account/overview', undefined, back.token);
+    assert.equal(ov.businesses.length, 2);
+    assert.ok(ov.businesses.find((x: any) => x.clubId === clubA).current);
+    assert.equal(typeof ov.businesses[1].numbers.revenue, 'number');
+    assert.equal(ov.businesses[1].debts, 0);
+    assert.equal(ov.total.numbers.revenue, ov.businesses[0].numbers.revenue + ov.businesses[1].numbers.revenue);
+    assert.equal((await api('GET', '/account/overview', undefined, root)).status, 403);
+
+    // Пароль общий: сменили из второго бизнеса — новым паролем входим везде
+    await ok('POST', '/auth/change-password', { currentPassword: 'multi-pass-1', newPassword: 'multi-pass-2' }, b.token);
+    assert.equal((await login('multi', 'multi-pass-1')).status, 401);
+    const c = (await login('multi', 'multi-pass-2')).data;
+    // Сотрудник со входом из другого бизнеса: пароль ему здесь не сбросить
+    const memberB = staffB.users[0].id;
+    assert.equal((await api('POST', `/users/${memberB}/password`, { newPassword: 'zzzzzzzz' }, owner)).status, 404, 'чужой бизнес не виден');
+
+    // Подключить второй вход: раньше на третий бизнес был свой логин
+    const clubC = await reg('Филиал', 'multi2', 'multi2-pass');
+    assert.equal((await api('POST', '/account/link', { username: 'multi2', password: 'wrong' }, c.token)).data.code, 'BAD_CREDENTIALS');
+    assert.equal((await api('POST', '/account/link', { username: 'multi', password: 'multi-pass-2' }, c.token)).data.code, 'SAME_ACCOUNT');
+    const linked = await ok('POST', '/account/link', { username: 'multi2', password: 'multi2-pass' }, c.token);
+    assert.equal(linked.linked, 1);
+    assert.deepEqual(linked.businesses.map((x: any) => x.clubId).sort(), [clubA, clubB, clubC].sort());
+    assert.equal((await login('multi2', 'multi2-pass')).status, 401, 'старый вход больше не работает');
+    const d = (await login('multi', 'multi-pass-2')).data;
+    const inC = await ok('POST', '/auth/switch', { clubId: clubC }, d.token);
+    assert.equal(inC.user.clubName, 'Филиал');
+    assert.equal(inC.user.username, 'multi');
+  });
 });

@@ -6,11 +6,12 @@ import { useNow, useOnline } from '../shared/hooks';
 import { useBarCart } from '../shared/barCart';
 import ErrorBoundary from './ErrorBoundary';
 import GlobalSearch from './GlobalSearch';
+import BusinessSwitcher from './BusinessSwitcher';
 import { Icon, type IconName } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
 import { formatNumber, formatTime, ROLE_LABELS, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
-import { Sheet, useConfirm, useToast } from '../shared/ui';
+import { Badge, Sheet, useConfirm, useToast } from '../shared/ui';
 import { app, appHeader, appMain, hdrBtn, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
 import type { ModuleKey, Permission, Role } from '../shared/types';
 import { cn } from '@/lib/utils';
@@ -25,6 +26,8 @@ interface NavItem {
   module?: ModuleKey;
   /** Не показывать этим ролям (мастеру салона пульт не нужен) */
   hideFor?: Role[];
+  /** Только если у входа несколько бизнесов */
+  multi?: boolean;
 }
 
 const TABS: NavItem[] = [
@@ -63,6 +66,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master'] },
       { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
       { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
+      { to: '/businesses', label: 'Все мои бизнесы', icon: 'store', multi: true },
     ],
   },
   {
@@ -142,6 +146,7 @@ export const SECTION_TITLES: Record<string, string> = {
   '/staff': 'Сотрудники',
   '/audit': 'Аудит',
   '/settings': 'Настройки',
+  '/businesses': 'Все мои бизнесы',
 };
 
 function short(n: number): string {
@@ -180,6 +185,7 @@ export default function AppShell() {
     });
   };
   const [userMenu, setUserMenu] = useState(false);
+  const [bizMenu, setBizMenu] = useState(false);
   const [theme, setThemeState] = useState<Theme>(getTheme);
   const [searching, setSearching] = useState(false);
   // Ctrl+K (⌘K на Mac) — быстрый поиск из любого раздела
@@ -195,8 +201,13 @@ export default function AppShell() {
   }, []);
   const runRefresh = usePageRefreshRunner();
 
+  const businesses = user?.businesses ?? [];
+  const multi = businesses.length > 1 && businesses.some((b) => b.canReports);
   const allowed = (i: NavItem) =>
-    (!i.perms || canAny(...i.perms)) && (!i.module || hasModule(i.module)) && !(user && i.hideFor?.includes(user.role));
+    (!i.perms || canAny(...i.perms)) &&
+    (!i.module || hasModule(i.module)) &&
+    !(user && i.hideFor?.includes(user.role)) &&
+    (!i.multi || multi);
   const baseTabs = TABS.filter(allowed);
   const tabs = [...baseTabs];
   for (const f of TAB_FILLERS.filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
@@ -290,10 +301,17 @@ export default function AppShell() {
         className="z-40 hidden w-[var(--side-w)] overflow-hidden border-r border-border bg-card [transition:width_0.18s_ease] print:hidden! lg:fixed lg:inset-y-0 lg:left-0 lg:flex lg:flex-col"
         aria-label="Разделы"
       >
-        <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-border px-[18px] lg:in-[.side-collapsed]:justify-center lg:in-[.side-collapsed]:px-0">
+        {/* Название бизнеса — кнопка переключателя: один вход, несколько бизнесов */}
+        <button
+          type="button"
+          className="flex h-16 shrink-0 items-center gap-2.5 border-b border-border px-[18px] text-left hover:bg-surface-2 lg:in-[.side-collapsed]:justify-center lg:in-[.side-collapsed]:px-0"
+          onClick={() => setBizMenu(true)}
+          title="Мои бизнесы"
+        >
           <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[14px] font-extrabold text-white">{initials(summary?.club.name ?? BRAND.name)}</span>
-          <span className="truncate font-heading font-bold tracking-[0.005em] lg:in-[.side-collapsed]:hidden">{summary?.club.name ?? BRAND.name}</span>
-        </div>
+          <span className="min-w-0 flex-1 truncate font-heading font-bold tracking-[0.005em] lg:in-[.side-collapsed]:hidden">{summary?.club.name ?? BRAND.name}</span>
+          <Icon name="chevronDown" size={16} className="shrink-0 text-muted-foreground lg:in-[.side-collapsed]:hidden" />
+        </button>
         <NavList groups={groups} badgeFor={badgeFor} />
         {summary && (showStations || showShift) && (
           <div className="mx-3 mb-2.5 flex flex-none flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-2 p-3 in-[.side-collapsed]:hidden [@media(max-height:760px)]:hidden" aria-label="Коротко о клубе">
@@ -352,7 +370,10 @@ export default function AppShell() {
           <div className={hdrTitle}>
             <div className={hdrSection}>{title}</div>
             <div className={hdrSub}>
-              <span className={hdrClub}>{summary?.club.name ?? BRAND.name}</span>
+              <button type="button" className={cn(hdrClub, 'inline-flex max-w-full items-center gap-0.5 text-left')} onClick={() => setBizMenu(true)} aria-label="Мои бизнесы">
+                <span className="truncate">{summary?.club.name ?? BRAND.name}</span>
+                {businesses.length > 1 && <Icon name="chevronDown" size={16} className="shrink-0" />}
+              </button>
               {showShift && (
                 <span className={cn('inline-flex cursor-pointer items-center gap-[5px] whitespace-nowrap', shift ? 'text-money-in' : 'text-money-debt')} onClick={() => navigate('/shift')} role="link">
                   <span className={cn('size-[7px] rounded-full', shift ? 'bg-money-in shadow-[0_0_0_3px_var(--in-soft)]' : 'bg-money-debt')} />
@@ -478,8 +499,11 @@ export default function AppShell() {
             aria-label="Меню"
           >
             <div className="flex items-start justify-between border-b border-border pt-4 pr-3 pb-3 pl-[18px]">
-              <div>
-                <div className="font-heading text-[18px] font-bold tracking-[0.005em]">{summary?.club.name ?? BRAND.name}</div>
+              <div className="min-w-0">
+                <button type="button" className="flex max-w-full items-center gap-1 text-left font-heading text-[18px] font-bold tracking-[0.005em]" onClick={() => { setDrawer(false); setBizMenu(true); }}>
+                  <span className="truncate">{summary?.club.name ?? BRAND.name}</span>
+                  <Icon name="chevronDown" size={16} className="shrink-0 text-muted-foreground" />
+                </button>
                 <div className="mt-0.5 text-[13px] text-muted-foreground">
                   {user?.fullName || user?.username} · {user ? ROLE_LABELS[user.role] : ''}
                 </div>
@@ -494,6 +518,8 @@ export default function AppShell() {
         </div>
       )}
 
+      {bizMenu && <BusinessSwitcher onClose={() => setBizMenu(false)} />}
+
       {userMenu && user && (
         <Sheet title="Аккаунт" onClose={() => setUserMenu(false)}>
           <div className={userCard}>
@@ -506,6 +532,11 @@ export default function AppShell() {
             </div>
           </div>
           <div className="flex flex-col gap-1">
+            <button type="button" className={menuItem} onClick={() => { setUserMenu(false); setBizMenu(true); }}>
+              <Icon name="store" size={20} />
+              <span className="flex-1">Мои бизнесы</span>
+              {businesses.length > 1 && <Badge>{businesses.length}</Badge>}
+            </button>
             <button
               type="button"
               className={menuItem}

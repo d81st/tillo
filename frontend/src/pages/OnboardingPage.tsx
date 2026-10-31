@@ -16,7 +16,9 @@ import { Input } from '@/components/ui/input';
 
 /** Первый вход владельца нового клуба: название и модули. Потом всё меняется в настройках */
 export default function OnboardingPage() {
-  const { user, reloadUser, logout } = useAuth();
+  const { user, reloadUser, logout, switchBusiness } = useAuth();
+  // Новый бизнес добавлен из другого: можно вернуться туда, не настраивая этот
+  const others = (user?.businesses ?? []).filter((b) => b.clubId !== user?.clubId && !b.blocked);
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState(user?.clubName ?? '');
   // Долги — основа продукта: в новом клубе включены сразу, владелец может выключить
@@ -91,6 +93,11 @@ export default function OnboardingPage() {
             </Button>
           </>
         )}
+        {others.slice(0, 3).map((b) => (
+          <Button key={b.clubId} tone="ghost" icon="chevronLeft" onClick={() => switchBusiness(b.clubId).catch((e) => setError(errorMessage(e)))} disabled={busy}>
+            Вернуться в «{b.name}»
+          </Button>
+        ))}
         <Button tone="ghost" onClick={() => logout()} disabled={busy}>
           Выйти
         </Button>
