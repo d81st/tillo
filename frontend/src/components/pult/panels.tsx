@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 /* ==================== «Только что» ==================== */
 
 export interface ActivityRow {
-  kind: 'start' | 'close' | 'cancel' | 'sale' | 'repay' | 'debt' | 'expense';
+  kind: 'start' | 'close' | 'cancel' | 'sale' | 'repay' | 'debt' | 'expense' | 'visit_online' | 'visit_cancel' | 'visit_paid';
   at: string;
   place: string | null;
   client: string | null;
@@ -39,6 +39,12 @@ function describe(r: ActivityRow): { title: string; detail: string } {
       return { title: 'Новый долг', detail: [r.client, money].filter(Boolean).join(' · ') };
     case 'expense':
       return { title: 'Расход', detail: [r.place, money].filter(Boolean).join(' · ') };
+    case 'visit_online':
+      return { title: 'Запись из Telegram', detail: [r.client, r.place].filter(Boolean).join(' · ') };
+    case 'visit_cancel':
+      return { title: 'Отмена записи', detail: [r.client, r.place].filter(Boolean).join(' · ') };
+    case 'visit_paid':
+      return { title: 'Визит оплачен', detail: [r.place, [money, how].filter(Boolean).join(' '), r.client].filter(Boolean).join(' · ') };
   }
 }
 
@@ -48,6 +54,9 @@ const KIND_COLOR: Partial<Record<ActivityRow['kind'], string>> = {
   cancel: 'text-money-out',
   expense: 'text-money-out',
   debt: 'text-money-debt',
+  visit_online: 'text-primary',
+  visit_cancel: 'text-money-out',
+  visit_paid: 'text-money-in',
 };
 
 export function ActivityFeed({ rows }: { rows: ActivityRow[] | null }) {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
+import { ApiError, api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { formatDuration, formatPhone, formatTime, formatUZS, methodLabel } from '../../shared/format';
 import { Badge, Button, Field, Menu, Sheet, SheetActions, TotalDue, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, type MenuItem } from '../../shared/ui';
@@ -51,13 +51,23 @@ export default function VisitSheet({
   const serviceIds = v.items.flatMap((i) => (i.serviceId ? Array.from({ length: i.qty }, () => i.serviceId!) : []));
   const [startMaster, setStartMaster] = useState<string>(String(v.masterId ?? ''));
 
-  const call = async (path: string, body: unknown, success?: string) => {
-    const r = await run(() => api<Visit>(`/api/salon/visits/${v.id}${path}`, { method: path ? 'POST' : 'PUT', body }), { success });
+  const call = async (path: string, body: Record<string, unknown>, success?: string): Promise<Visit | undefined> => {
+    let outside = '';
+    const r = await run(() => api<Visit>(`/api/salon/visits/${v.id}${path}`, { method: path ? 'POST' : 'PUT', body }), {
+      success,
+      // Перенос к мастеру, у которого в это время выходной, — только после подтверждения
+      onError: (e) => (e instanceof ApiError && e.code === 'OUTSIDE_SCHEDULE' ? ((outside = e.message), true) : false),
+    });
     if (r) {
       setV(r);
       onChanged();
+      return r;
     }
-    return r;
+    if (outside) {
+      const c = await confirm({ title: 'Вне графика мастера', message: outside, confirmText: 'Всё равно' });
+      if (c.ok) return call(path, { ...body, force: true }, success);
+    }
+    return undefined;
   };
 
   const menu: MenuItem[] = [];
@@ -147,6 +157,8 @@ export default function VisitSheet({
           {when && <span>{when}</span>}
           {v.customerPhone && <a href={`tel:${v.customerPhone}`} className="text-primary">{formatPhone(v.customerPhone)}</a>}
           {v.durationMin > 0 && <span>{formatDuration(v.durationMin)}</span>}
+          {v.source === 'telegram' && <Badge tone="info" icon="send">записался в Telegram</Badge>}
+          {v.clientConfirmed && <Badge tone="success" icon="check">подтвердил «Приду»</Badge>}
         </div>
         {v.note && <div className="text-[14px]">«{v.note}»</div>}
 
@@ -157,7 +169,11 @@ export default function VisitSheet({
               value={startMaster}
               onChange={async (e) => {
                 setStartMaster(e.target.value);
-                if (v.status === 'booked' && e.target.value) await call('', { masterId: Number(e.target.value) }, 'Мастер изменён');
+                if (v.status === 'booked' && e.target.value) {
+                  const r = await call('', { masterId: Number(e.target.value) }, 'Мастер изменён');
+                  // Не перенесли (отказались или ошибка) — возвращаем прежнего мастера в списке
+                  if (!r) setStartMaster(String(v.masterId ?? ''));
+                }
               }}
             >
               {v.status === 'waiting' && <option value="">Любой свободный</option>}

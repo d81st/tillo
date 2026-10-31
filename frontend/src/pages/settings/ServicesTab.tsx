@@ -7,6 +7,7 @@ import { Badge, Button, EmptyState, Field, MoneyInput, NumberStepper, Sheet, She
 import type { SalonService } from '../../shared/types';
 import { intRange, money, required } from '../../shared/validate';
 import { Input } from '@/components/ui/input';
+import OnlineBookingCard from '../../components/salon/OnlineBookingCard';
 
 function ServiceSheet({ s, categories, onClose, onDone }: { s: SalonService | null; categories: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -119,6 +120,9 @@ export default function ServicesTab() {
           ))}
         </div>
       )}
+      <div className="mt-3">
+        <OnlineBookingCard />
+      </div>
       {edit && <ServiceSheet s={edit === 'new' ? null : edit} categories={categories} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
     </div>
   );

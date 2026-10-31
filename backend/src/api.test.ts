@@ -1546,6 +1546,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Запись видна салону, с пометкой «из Telegram»
       const board = await ok('GET', `/salon/visits?date=${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(v.starts_at))}`, undefined, admin);
       assert.equal(board.visits.find((x: any) => x.id === v.id).source, 'telegram');
+      // и в ленте «Только что» на пульте
+      const feed = await ok('GET', '/reports/activity?limit=50', undefined, admin);
+      assert.ok(feed.rows.some((r: any) => r.kind === 'visit_online' && r.by === 'Telegram'));
 
       // «Мои записи» и отмена клиентом
       await msg({ text: '📅 Мои записи' });

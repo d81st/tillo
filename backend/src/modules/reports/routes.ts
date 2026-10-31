@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { config } from '../../config.js';
 import { dueCustomersCount } from '../../lib/credit.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler } from '../../middleware/errors.js';
@@ -228,6 +229,23 @@ reportsRouter.get(
       parts.push(`SELECT 'debt', d.created_at, NULL, c.name, NULL, d.amount, NULL, ${who}
                   FROM debts d JOIN customers c ON c.id = d.customer_id LEFT JOIN users u ON u.id = d.created_by
                   WHERE d.source = 'manual' AND d.voided_at IS NULL AND d.created_at > ${since}`);
+    }
+    // Салон: новые записи клиентов через Telegram, отмены клиентом, оплаченные визиты
+    if (on('salon') && (can(u, 'visits.manage') || can(u, 'reports.view'))) {
+      const master = `COALESCE(NULLIF(m.full_name, ''), m.username)`;
+      const client = `COALESCE(c.name, NULLIF(v.customer_name, ''))`;
+      parts.push(`SELECT 'visit_online', v.created_at, to_char(v.starts_at AT TIME ZONE '${config.clubTimezone}', 'DD.MM HH24:MI') || ' · ' || ${master},
+                         ${client}, NULL, NULL, NULL, 'Telegram'
+                  FROM visits v LEFT JOIN users m ON m.id = v.master_id LEFT JOIN customers c ON c.id = v.customer_id
+                  WHERE v.source = 'telegram' AND v.created_at > ${since}`);
+      parts.push(`SELECT 'visit_cancel', v.updated_at, to_char(v.starts_at AT TIME ZONE '${config.clubTimezone}', 'DD.MM HH24:MI') || ' · ' || ${master},
+                         ${client}, NULL, NULL, NULL, 'клиент в Telegram'
+                  FROM visits v LEFT JOIN users m ON m.id = v.master_id LEFT JOIN customers c ON c.id = v.customer_id
+                  WHERE v.status = 'cancelled' AND v.cancel_reason = 'Клиент отменил в Telegram' AND v.updated_at > ${since}`);
+      parts.push(`SELECT 'visit_paid', v.updated_at, ${master}, ${client}, NULL, v.total_due, v.payment_method, ${who}
+                  FROM visits v LEFT JOIN users m ON m.id = v.master_id LEFT JOIN customers c ON c.id = v.customer_id
+                  LEFT JOIN users u ON u.id = v.closed_by
+                  WHERE v.status = 'done' AND v.updated_at > ${since}`);
     }
     if (on('expenses') && (can(u, 'reports.view') || can(u, 'expenses.manage'))) {
       parts.push(`SELECT 'expense', e.created_at, e.category, NULL, NULL, e.amount, e.payment_method, ${who}

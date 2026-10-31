@@ -7,7 +7,8 @@ import { addDays, formatTime, formatUZS, isoDate, plural, todayISO } from '../sh
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
-import type { Announcement, Booking, FloorPlan, Handover, Report, SessionRow, Station } from '../shared/types';
+import type { Announcement, Booking, FloorPlan, Handover, Report, SalonMaster, SessionRow, Station, Visit } from '../shared/types';
+import SalonToday from '../components/pult/SalonToday';
 import StationBoard from '../components/StationBoard';
 import { stationsGrid } from '../components/StationCard';
 import QuickPos from '../components/QuickPos';
@@ -55,9 +56,10 @@ export default function PultPage() {
   const withBar = hasModule('bar');
   const withDebts = hasModule('debts');
   const withBookings = withStations && hasModule('bookings');
+  const withSalon = hasModule('salon') && canAny('visits.manage', 'visits.own');
   const showMoney = can('reports.view');
-  /** Выручка есть только там, где что-то продают: время или бар */
-  const sells = withStations || withBar;
+  /** Выручка есть только там, где что-то продают: время, услуги салона или бар */
+  const sells = withStations || withBar || hasModule('salon');
   const seeDebts = withDebts && canAny('debts.manage', 'reports.view');
 
   const [tab, setTab] = useState<Tab>(withStations ? 'tables' : 'alerts');
@@ -90,10 +92,13 @@ export default function PultPage() {
     [withStations, win.from],
   );
   const ann = usePolling(() => api<{ rows: Announcement[] }>('/api/announcements'), 120000);
+  // Салон: записи и очередь на сегодня, мастера с часами работы
+  const salonDay = usePolling(() => (withSalon ? api<{ visits: Visit[] }>('/api/salon/visits') : none<{ visits: Visit[] }>()), 20000, [withSalon]);
+  const salonMasters = usePolling(() => (withSalon ? api<SalonMaster[]>('/api/salon/masters') : none<SalonMaster[]>()), 60000, [withSalon]);
   const shiftId = sm?.shift?.id ?? null;
   const ho = usePolling(() => (withShifts ? api<Handover>('/api/shifts/handover') : none<Handover>()), 0, [withShifts, shiftId]);
   usePageRefresh(async () => {
-    await Promise.all([st.refresh(), planQ.refresh(), rep.refresh(), act.refresh(), calls.refresh(), bk.refresh(), sess.refresh(), ann.refresh()]);
+    await Promise.all([st.refresh(), planQ.refresh(), rep.refresh(), act.refresh(), calls.refresh(), bk.refresh(), sess.refresh(), ann.refresh(), salonDay.refresh(), salonMasters.refresh()]);
   });
 
   const stations = (st.data ?? []).filter((s) => s.isActive);
@@ -309,6 +314,12 @@ export default function PultPage() {
     </section></Card>
   );
 
+  const salonPanel = withSalon && salonDay.data && (
+    <Panel title="Салон сегодня" icon="scissors" i={2} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/salon')}>Записи</Button>}>
+      <SalonToday visits={salonDay.data.visits} masters={salonMasters.data ?? []} now={now} onOpen={() => navigate('/salon')} />
+    </Panel>
+  );
+
   const attention = (
     <Panel title="Требует внимания" icon="alert" i={3}>
       <AttentionList items={alerts} />
@@ -390,12 +401,13 @@ export default function PultPage() {
 
   return (
     <div className="flex flex-col gap-3.5 [&_.toolbar]:mb-0">
-      <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), rep.refresh(), act.refresh(), refreshSummary()]); }} />
+      <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), rep.refresh(), act.refresh(), salonDay.refresh(), refreshSummary()]); }} />
       {shiftBanner}
 
       {desktop ? (
         <>
           {kpis}
+          {salonPanel}
           <div
             className={cn(
               'grid items-start gap-3.5',
@@ -434,6 +446,7 @@ export default function PultPage() {
               </TabsContent>
             )}
             <TabsContent value="alerts" className="flex flex-col gap-2.5">
+              {salonPanel}
               {announcements}
               {attention}
               {team}
