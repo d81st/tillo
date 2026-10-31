@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { asSystem, pool, withClubContext } from '../../db/pool.js';
@@ -7,6 +6,7 @@ import { withTx } from '../../lib/db.js';
 import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired } from '../../middleware/auth.js';
 import { accountBusinesses, accountMemberships } from '../../lib/account.js';
+import { passwordMatches } from '../../lib/password.js';
 import { INDUSTRIES } from '../../lib/settings.js';
 import { isolationEnforced } from '../../lib/isolation.js';
 import { clubDayRange } from '../../lib/period.js';
@@ -196,7 +196,7 @@ accountRouter.post(
         if (other?.locked_until && new Date(other.locked_until).getTime() > Date.now()) {
           throw new HttpError(429, 'Слишком много неудачных попыток для этого входа. Попробуйте позже.', 'LOCKED');
         }
-        if (!other || !(await bcrypt.compare(b.password, other.password_hash))) {
+        if (!(await passwordMatches(other?.password_hash, b.password)) || !other) {
           if (other) {
             const failed = other.failed_logins + 1;
             const lock = failed >= MAX_FAILED;

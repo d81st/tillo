@@ -41,6 +41,7 @@ declare global {
 
 export function signToken(user: { id: number; username: string; role: Role }): string {
   return jwt.sign({ sub: user.id, username: user.username, role: user.role }, config.jwtSecret, {
+    algorithm: 'HS256',
     expiresIn: config.accessTtl,
   } as jwt.SignOptions);
 }
@@ -115,7 +116,7 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
   }
   let payload: jwt.JwtPayload;
   try {
-    payload = jwt.verify(token, config.jwtSecret) as jwt.JwtPayload;
+    payload = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }) as jwt.JwtPayload;
   } catch {
     next(new HttpError(401, 'Сессия истекла, войдите заново', 'TOKEN_EXPIRED'));
     return;
