@@ -2,6 +2,7 @@ import { clubLocalNow } from '../../lib/clock.js';
 import { escapeHtml, telegramEnabled } from '../../lib/telegram.js';
 import { allActiveLinks, changeText, debtsText, send, updateLink, type TelegramLink } from './bot.js';
 import { debtsByPhone, lastLedgerId, ledgerByPhone, type ClubDebt } from './data.js';
+import { salonRemindTick } from './booking.js';
 
 /**
  * Рассылка напоминаний клиентам. Запускается раз в несколько минут (и при каждом пробуждении сервера);
@@ -28,6 +29,12 @@ export async function telegramTick(now: Date = new Date(), log = console.error):
     const lastDayOfMonth = tomorrow.slice(5, 7) !== today.slice(5, 7);
     const dow = local.dow + 1; // 1 — понедельник
 
+    // Салоны: напоминания о записи
+    try {
+      sent += await salonRemindTick(send);
+    } catch (err) {
+      log('[telegram] напоминания о записи не отправлены:', err instanceof Error ? err.message : err);
+    }
     for (const l of await allActiveLinks()) {
       try {
         sent += await processLink(l, { today, hour, tomorrow, lastDayOfMonth, dow });

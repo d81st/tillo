@@ -9,6 +9,7 @@ import { Badge, Button, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, c
 import type { MasterEarning, SalonMaster, SalonService, Visit } from '../shared/types';
 import NewVisitSheet from '../components/salon/NewVisitSheet';
 import VisitSheet, { VISIT_STATUS } from '../components/salon/VisitSheet';
+import ScheduleSheet from '../components/salon/ScheduleSheet';
 import { cn } from '@/lib/utils';
 
 function dayLabel(date: string) {
@@ -30,12 +31,14 @@ export default function SalonPage() {
   const [date, setDate] = useState(todayISO());
   const manage = can('visits.manage');
   const day = usePolling(() => api<{ date: string; visits: Visit[] }>(`/api/salon/visits?date=${date}`), 15000, [date]);
-  const masters = usePolling(() => api<SalonMaster[]>('/api/salon/masters'), 30000);
+  // Мастера с рабочими часами на выбранный день (выходной — видно сразу)
+  const masters = usePolling(() => api<SalonMaster[]>(`/api/salon/masters?date=${date}`), 30000, [date]);
   const services = usePolling(() => api<SalonService[]>('/api/salon/services'), 0);
   const isMaster = !!masters.data?.some((m) => m.id === user?.id);
   const earn = usePolling(() => (isMaster ? api<MasterEarning[]>('/api/salon/earnings') : Promise.resolve([] as MasterEarning[])), 30000, [isMaster]);
   const [creating, setCreating] = useState<'booking' | 'queue' | null>(null);
   const [opened, setOpened] = useState<Visit | null>(null);
+  const [schedule, setSchedule] = useState(false);
 
   const reload = async () => {
     await Promise.all([day.refresh(), masters.refresh(), earn.refresh()]);
@@ -53,7 +56,7 @@ export default function SalonPage() {
   // Записи по мастерам: у мастера-сотрудника — только он сам
   const byMaster = masterList
     .map((m) => ({ m, items: booked.filter((v) => v.masterId === m.id) }))
-    .filter((g) => g.items.length > 0 || (manage && date === todayISO()));
+    .filter((g) => g.items.length > 0 || manage);
   const myEarn = earn.data?.find((e) => e.masterId === user?.id);
   const isToday = date === todayISO();
   const canCreate = manage || can('visits.own');
@@ -73,6 +76,8 @@ export default function SalonPage() {
       <div className={itemSide}>
         {extra}
         <Badge tone={VISIT_STATUS[v.status].tone}>{VISIT_STATUS[v.status].label}</Badge>
+        {v.status === 'booked' && v.source === 'telegram' && <Badge tone="info" icon="send">Telegram</Badge>}
+        {v.status === 'booked' && v.clientConfirmed && <Badge tone="success" icon="check">придёт</Badge>}
       </div>
     </button>
   );
@@ -80,6 +85,11 @@ export default function SalonPage() {
   return (
     <div className="flex flex-col gap-2.5">
       <Toolbar updatedAt={day.updatedAt} onRefresh={reload}>
+        {manage && (
+          <Button tone="secondary" size="sm" icon="calendar" onClick={() => setSchedule(true)}>
+            График
+          </Button>
+        )}
         {canCreate && (
           <>
             <Button tone="secondary" size="sm" icon="users" onClick={() => setCreating('queue')}>
@@ -162,10 +172,17 @@ export default function SalonPage() {
               {byMaster.map(({ m, items }) => (
                 <section key={m.id} className="flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
-                    <b>{m.name}</b>
-                    <span className={cn('text-[13px]', m.busyVisitId ? 'text-money-in' : 'text-muted-foreground')}>
-                      {m.busyVisitId ? 'с клиентом' : 'свободен'}
-                      {items.length ? ` · ${items.filter((v) => v.status === 'booked').length} впереди` : ''}
+                    <span className="flex min-w-0 flex-col">
+                      <b className="truncate">{m.name}</b>
+                      {/* Часы на этот день по графику; выходной — сразу видно */}
+                      <span className={cn('text-[12.5px]', m.hours ? 'text-muted-foreground' : 'text-money-debt')}>
+                        {m.hours ? `${m.hours.from}–${m.hours.to}` : 'выходной'}
+                        {m.hoursNote ? ` · ${m.hoursNote}` : ''}
+                      </span>
+                    </span>
+                    <span className={cn('shrink-0 text-[13px]', m.busyVisitId ? 'text-money-in' : 'text-muted-foreground')}>
+                      {isToday ? (m.busyVisitId ? 'с клиентом' : m.hours ? 'свободен' : '') : ''}
+                      {items.length ? `${isToday && (m.busyVisitId || m.hours) ? ' · ' : ''}${items.filter((v) => v.status === 'booked').length} впереди` : ''}
                     </span>
                   </div>
                   {items.length === 0 ? (
@@ -200,6 +217,7 @@ export default function SalonPage() {
           }}
         />
       )}
+      {schedule && <ScheduleSheet onClose={() => setSchedule(false)} onChanged={() => masters.refresh()} />}
       {opened && (
         <VisitSheet
           key={opened.id}
