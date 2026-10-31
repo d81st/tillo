@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 const dir = new URL('../src/db/migrations/', import.meta.url);
 const files = readdirSync(dir).filter((f) => /^\d+_.+\.sql$/.test(f)).sort();
 const parts = [
-  '-- Полная установка Game Club: все миграции + начальные данные.',
+  '-- Полная установка Tillo: все миграции + начальные данные.',
   '-- Выполнить один раз в Supabase → SQL Editor (или просто `npm run db:migrate`).',
   '-- Файл сгенерирован командой `npm run db:bundle` — не редактируйте вручную.',
   '',

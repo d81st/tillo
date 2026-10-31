@@ -4,7 +4,7 @@
  */
 import { setServerNow } from './clock';
 
-const TOKEN_KEY = 'gameclub_token';
+const TOKEN_KEY = 'tillo_token';
 
 let accessToken: string | null = null;
 try {

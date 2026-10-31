@@ -1,7 +1,7 @@
 /** Тема оформления: тёмная (по умолчанию) или светлая. Выбор хранится на этом устройстве. */
 export type Theme = 'dark' | 'light';
 
-const KEY = 'gc.theme';
+const KEY = 'tillo.theme';
 const META: Record<Theme, string> = { dark: '#0a0e14', light: '#f3f5f9' };
 
 export function getTheme(): Theme {

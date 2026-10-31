@@ -1,9 +1,9 @@
 /**
- * Название продукта — в одном месте. Платформа вырастает из «Game Club» в сервис для разных видов бизнеса:
- * при ребрендинге меняются эти строки, index.html (заголовок до загрузки) и public/manifest.webmanifest.
- * Ключи хранилища браузера (вход, корзина) не переименовываем — иначе всех разлогинит и корзины пропадут.
+ * Название продукта — в одном месте. Tillo: англ. till — касса, узб. tillo — золото.
+ * Вместе с этими строками меняются index.html (заголовок до загрузки) и public/manifest.webmanifest.
+ * Ключи хранилища прежнего названия переносятся при запуске (shared/storageMigrate.ts).
  */
 export const BRAND = {
-  name: import.meta.env.VITE_BRAND_NAME ?? 'Game Club',
-  tagline: import.meta.env.VITE_BRAND_TAGLINE ?? 'пульт клуба',
+  name: import.meta.env.VITE_BRAND_NAME ?? 'Tillo',
+  tagline: import.meta.env.VITE_BRAND_TAGLINE ?? 'учёт и касса для бизнеса',
 };

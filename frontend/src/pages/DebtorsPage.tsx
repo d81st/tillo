@@ -136,7 +136,7 @@ export default function DebtorsPage() {
   const k = data.data?.kpi;
   const manage = can('debts.manage');
   const desktop = useMediaQuery('(min-width: 1024px)');
-  const [view, setView] = useStoredState<'cards' | 'table'>('gc.debtors.view', 'cards');
+  const [view, setView] = useStoredState<'cards' | 'table'>('tillo.debtors.view', 'cards');
   const asTable = desktop && view === 'table';
   const writeOff = async (d: Debtor) => {
     const c = await confirm({

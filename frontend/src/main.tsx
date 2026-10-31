@@ -1,3 +1,5 @@
+// Первым: ключи прежнего названия переносятся до того, как модули прочитают хранилище (вход, тема, корзина)
+import './shared/storageMigrate';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';

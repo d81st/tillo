@@ -65,7 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const enterBusiness = useCallback(async (token: string, to = '/') => {
     setToken(token);
     // Данные прежнего бизнеса не должны мелькнуть в новом: сбрасываем офлайн-кэш и открываем приложение заново
-    if ('caches' in window) await caches.delete('gameclub-api').catch(() => false);
+    if ('caches' in window) await caches.delete('tillo-api').catch(() => false);
     window.location.assign(to);
   }, []);
 
@@ -80,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     // Кэш данных офлайн-режима не должен пережить выход из аккаунта
-    if ('caches' in window) caches.delete('gameclub-api').catch(() => {});
+    if ('caches' in window) caches.delete('tillo-api').catch(() => {});
     setToken(null);
     setUser(null);
   }, []);
