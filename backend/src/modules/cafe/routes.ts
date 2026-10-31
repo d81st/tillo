@@ -503,7 +503,8 @@ cafeRouter.post(
       if (b.discount && (b.discount.amount || b.discount.percent)) {
         assertPerm(user, 'discount.apply', 'Нет права на скидку');
         discount = b.discount.percent ? discountFromPercent(gross, b.discount.percent) : Math.min(gross, b.discount.amount ?? 0);
-        if (Math.round((discount / Math.max(1, gross)) * 100) > user.discountLimitPct) {
+        // Точно, без округления: при лимите 10% скидка 10,4% уже не проходит
+        if (discount * 100 > gross * user.discountLimitPct) {
           throw new HttpError(403, `Скидка больше вашего лимита (${user.discountLimitPct}%)`, 'DISCOUNT_LIMIT', 'discount');
         }
         if (b.discount.reason.length < 2) throw new HttpError(400, 'Укажите причину скидки', 'VALIDATION', 'reason');

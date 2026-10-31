@@ -63,7 +63,7 @@ export function KpiCard({
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-2 text-(--kpi-c,var(--muted-foreground)) max-[601px]:size-7">
           <Icon name={icon} size={16} />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-muted-foreground">{label}</span>
+        <span className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-tight font-semibold text-muted-foreground">{label}</span>
         {/* На широком экране плашка — справа от названия; на телефоне — под суммой, чтобы название не обрезалось */}
         <span className="max-[601px]:hidden">
           <DeltaPill pct={pct ?? null} invert={invert} />

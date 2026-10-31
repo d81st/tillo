@@ -55,8 +55,13 @@ usersRouter.get(
       ),
       query<{ opened_by: number }>(`SELECT opened_by FROM shifts WHERE status = 'open' LIMIT 1`),
     ]);
+    // Основные записи, которыми человек входит и в другие бизнесы: пароль здесь тоже не меняется
+    const ids = users.rows.filter((r) => r.account_id === null).map((r) => r.id);
+    const spans = ids.length
+      ? new Set((await asSystem(() => query<{ a: number }>('SELECT DISTINCT account_id AS a FROM users WHERE account_id = ANY($1::int[])', [ids]))).rows.map((r) => r.a))
+      : new Set<number>();
     res.json({
-      users: users.rows.map((r) => view(r, shift.rows[0]?.opened_by ?? null)),
+      users: users.rows.map((r) => ({ ...view(r, shift.rows[0]?.opened_by ?? null), sharedLogin: r.account_id !== null || spans.has(r.id) })),
       permissions: PERMISSIONS,
       presets: ROLE_PRESETS,
     });
@@ -222,12 +227,25 @@ usersRouter.post(
     const b = parseBody(z.object({ newPassword: z.string().min(8, 'Пароль — минимум 8 символов') }), req.body);
     const target = await query<{ role: Role; account_id: number | null }>('SELECT role, account_id FROM users WHERE id = $1', [id]);
     if (!target.rows[0]) throw new HttpError(404, 'Пользователь не найден');
-    if (id !== req.user!.id) assertCanManageUser(req.user!, target.rows[0].role);
+    // Свой пароль — только через «Сменить пароль» с текущим паролем: иначе украденная сессия
+    // позволила бы задать новый пароль и забрать аккаунт насовсем
+    if (id === req.user!.id) {
+      throw new HttpError(400, 'Свой пароль меняйте в Настройки → Аккаунт — с вводом текущего пароля', 'OWN_PASSWORD');
+    }
+    assertCanManageUser(req.user!, target.rows[0].role);
     // Пароль общий для всех бизнесов человека и хранится в его основной записи
-    if (target.rows[0].account_id !== null && id !== req.user!.id) {
+    if (target.rows[0].account_id !== null) {
       throw new HttpError(400, 'Сотрудник входит общим логином из другого своего бизнеса — пароль он меняет сам', 'SHARED_LOGIN');
     }
-    const accountId = target.rows[0].account_id ?? id;
+    const accountId = id;
+    // Этим же логином человек входит и в другие бизнесы (например, свой собственный) — сброс пароля здесь
+    // открыл бы их владельцу этого бизнеса. Такой пароль меняет только сам человек.
+    const elsewhere = await asSystem(() =>
+      query('SELECT 1 FROM users WHERE account_id = $1 AND club_id IS DISTINCT FROM $2 LIMIT 1', [accountId, req.user!.clubId]),
+    );
+    if (elsewhere.rowCount) {
+      throw new HttpError(400, 'Этим логином сотрудник входит и в другие бизнесы — пароль он меняет сам', 'SHARED_LOGIN');
+    }
     const hash = await bcrypt.hash(b.newPassword, 10);
     // Основная запись может быть в другом бизнесе — системный режим; выходим на всех устройствах во всех бизнесах
     await asSystem(async () => {

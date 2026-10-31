@@ -1435,6 +1435,26 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const inC = await ok('POST', '/auth/switch', { clubId: clubC }, d.token);
     assert.equal(inC.user.clubName, 'Филиал');
     assert.equal(inC.user.username, 'multi');
+
+    // Безопасность паролей: свой пароль — только с текущим; чужой общий вход не сбросить
+    const me = (await ok('GET', '/auth/me', undefined, owner)).id;
+    assert.equal((await api('POST', `/users/${me}/password`, { newPassword: 'takeover-1' }, owner)).data.code, 'OWN_PASSWORD', 'украденной сессией свой пароль не сменить');
+    // Кассир этого клуба подключил вход своего собственного бизнеса — владелец клуба больше не сбрасывает ему пароль
+    const sp = await ok('POST', '/users', { username: 'spanx', password: 'spanx-pass-1', fullName: 'Кассир со своим бизнесом', role: 'operator' }, owner);
+    await reg('Свой бизнес кассира', 'spanown', 'spanown-pass');
+    const spanTok = (await login('spanx', 'spanx-pass-1')).data.token;
+    await ok('POST', '/account/link', { username: 'spanown', password: 'spanown-pass' }, spanTok);
+    assert.equal((await api('POST', `/users/${sp.id}/password`, { newPassword: 'takeover-2' }, owner)).data.code, 'SHARED_LOGIN', 'чужой бизнес кассира не забрать сбросом пароля');
+    assert.equal((await ok('GET', '/users', undefined, owner)).users.find((x: any) => x.id === sp.id).sharedLogin, true);
+    assert.equal((await login('spanx', 'spanx-pass-1')).status, 200);
+
+    // Смена пароля выкидывает другие устройства: refresh-cookie другого устройства больше не работает
+    const dev1 = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'spanx', password: 'spanx-pass-1' }) });
+    const cookie1 = (dev1.headers.get('set-cookie') ?? '').split(';')[0];
+    assert.ok(cookie1.includes('='), 'refresh-cookie выдана');
+    const dev2 = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'spanx', password: 'spanx-pass-1' }) });
+    await ok('POST', '/auth/change-password', { currentPassword: 'spanx-pass-1', newPassword: 'spanx-pass-2' }, ((await dev2.json()) as any).token);
+    assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: cookie1 } })).status, 401, 'сессия другого устройства закрыта');
   });
 
   test('салон: график мастеров, свободное время, запись через Telegram, напоминание и отмена', async () => {
@@ -1543,6 +1563,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // То же время второй раз не занять
       await press(lastButtons().length ? `bc:${timeBtn!.callback_data.slice(3)}` : '');
       assert.match(lastText(), /уже заняли/);
+      // Один чат не забивает всё расписание: не больше 3 записей впереди
+      for (let i = 0; i < 3; i++) {
+        await press(dayBtn!.callback_data);
+        const times = lastButtons().filter((b) => b.callback_data.startsWith('bt:'));
+        await press(times[times.length - 1].callback_data);
+        await press(lastButtons().find((b) => b.callback_data.startsWith('bc:'))!.callback_data);
+      }
+      assert.match(lastText(), /уже 3 записи впереди/);
+      assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM visits WHERE tg_chat_id = $1 AND status = 'booked'`, [chat.id])).rows[0].n, 3);
+      await pool.query(`UPDATE visits SET status = 'cancelled' WHERE tg_chat_id = $1 AND id <> $2`, [chat.id, v.id]);
       // Запись видна салону, с пометкой «из Telegram»
       const board = await ok('GET', `/salon/visits?date=${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(v.starts_at))}`, undefined, admin);
       assert.equal(board.visits.find((x: any) => x.id === v.id).source, 'telegram');

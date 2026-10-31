@@ -8,6 +8,7 @@ import { usePageRefresh } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, Field, FormStep, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../shared/validate';
 import type { ModuleKey, Permission, Role, StaffUser } from '../shared/types';
+import { useTerms } from '../shared/industry';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -83,6 +84,7 @@ const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: str
 
 function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; presets: Resp['presets']; onClose: () => void; onDone: () => void }) {
   const { user: me, hasModule } = useAuth();
+  const terms = useTerms();
   const { run, pending } = useAction();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -200,9 +202,12 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
             .filter((g) => g.items.length > 0)
             .map((g) => (
             <div className="rounded-md border border-border px-3 pt-1 pb-2" key={g.title}>
-              <div className="pt-2.5 pb-0.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">{g.title}</div>
+              <div className="pt-2.5 pb-0.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">
+                {/* Подписи по отрасли: без точек — просто «Смены», «Бар» в магазине — «Касса» */}
+                {g.title === 'Смены и сессии' && !hasModule('stations') ? 'Смены' : g.title === 'Бар' ? terms.bar : g.title}
+              </div>
               {g.items.map((it) => (
-                <Switch key={it.perm} checked={perms.includes(it.perm)} onChange={(v) => toggle(it.perm, v)} label={it.label} description={it.desc} />
+                <Switch key={it.perm} checked={perms.includes(it.perm)} onChange={(v) => toggle(it.perm, v)} label={it.perm === 'bar.sell' && terms.bar !== 'Бар' ? 'Продажа товаров' : it.label} description={it.desc} />
               ))}
               {g.title === 'Деньги' && perms.includes('discount.apply') && (
                 <Field label="Лимит скидки, %" hint="Например, «может давать скидку до 10%»" error={form.of('discountLimitPct')}>

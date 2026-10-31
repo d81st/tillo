@@ -891,6 +891,9 @@ salonRouter.put(
  * Клиент записывается сам через бота. Вызывается в контексте салона.
  * Время перепроверяется: слот должен быть свободен по графику и записям; «любой мастер» — первый свободный.
  */
+/** Сколько будущих записей может держать один Telegram-чат в салоне */
+export const MAX_ONLINE_AHEAD = 3;
+
 export async function bookOnline(opts: {
   serviceId: number;
   masterId: number | null;
@@ -901,6 +904,14 @@ export async function bookOnline(opts: {
   chatId: number | string;
 }): Promise<{ id: number; masterName: string; startsAt: Date; serviceName: string; price: number; durationMin: number }> {
   return withTx(async (client) => {
+    // Один чат не может занять всё расписание салона: не больше 3 записей впереди
+    const ahead = await client.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM visits WHERE tg_chat_id = $1 AND status = 'booked' AND starts_at > now()`,
+      [opts.chatId],
+    );
+    if (ahead.rows[0].n >= MAX_ONLINE_AHEAD) {
+      throw new HttpError(409, `У вас уже ${MAX_ONLINE_AHEAD} записи впереди. Новую можно сделать после визита или отменив одну из них в «📅 Мои записи».`, 'TOO_MANY');
+    }
     const services = await loadServices(client, [opts.serviceId]);
     const dur = durationOf(services);
     const slots = await freeSlots(client, { date: opts.date, durationMin: dur, masterId: opts.masterId ?? undefined });

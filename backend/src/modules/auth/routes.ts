@@ -8,6 +8,7 @@ import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired, loadAuthUser, signToken, type AuthUser } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { accountBusinesses, pickLoginMember } from '../../lib/account.js';
+import { passwordMatches } from '../../lib/password.js';
 
 export const authRouter = Router();
 
@@ -118,7 +119,7 @@ authRouter.post(
         const mins = Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 60000);
         throw new HttpError(429, `Слишком много неудачных попыток. Попробуйте через ${mins} мин.`, 'LOCKED');
       }
-      if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+      if (!(await passwordMatches(user?.password_hash, password)) || !user) {
         if (user) {
           const failed = user.failed_logins + 1;
           // После MAX_FAILED неудач подряд — блокировка на LOCK_MINUTES, счётчик обнуляется
@@ -240,6 +241,14 @@ authRouter.post(
       }
       const hash = await bcrypt.hash(newPassword, 10);
       await query('UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [hash, req.user!.accountId]);
+      // Новый пароль выкидывает все остальные устройства во всех бизнесах аккаунта (украденная сессия перестаёт работать);
+      // это устройство получает свежую сессию
+      await query(
+        `UPDATE refresh_tokens SET revoked_at = now()
+         WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE COALESCE(account_id, id) = $1)`,
+        [req.user!.accountId],
+      );
+      await issueRefresh(res, req.user!.id);
     });
     res.json({ ok: true });
   }),

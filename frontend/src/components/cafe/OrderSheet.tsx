@@ -208,9 +208,12 @@ export default function OrderSheet({
         )}
         {open && (
           <div className="flex items-center justify-between gap-2">
-            <b className="text-[18px] tabular-nums">Итого {formatUZS(o.total + (o.tableId ? serviceFor(o.total, servicePct) : 0))}</b>
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="text-[13px] text-muted-foreground">Итого</span>
+              <b className="text-[18px] whitespace-nowrap tabular-nums">{formatUZS(o.total + (o.tableId ? serviceFor(o.total, servicePct) : 0))}</b>
+            </span>
             {waiter && (
-              <Button tone="secondary" icon="plus" onClick={() => setAdding(true)}>
+              <Button tone="secondary" icon="plus" className="shrink-0" onClick={() => setAdding(true)}>
                 Добавить блюда
               </Button>
             )}

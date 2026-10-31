@@ -13,6 +13,7 @@ import OpenShiftSheet from '../components/OpenShiftSheet';
 import DataTable from '../components/DataTable';
 import { Checklist, HandoverNote } from '../components/ShiftHandover';
 import ExpenseSheet from '../components/ExpenseSheet';
+import { useTerms } from '../shared/industry';
 import { cn } from '@/lib/utils';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
@@ -34,6 +35,7 @@ function useModuleLine() {
 /** Движение наличных в кассе смены — из чего складывается ожидаемая сумма */
 function CashBlock({ s }: { s: ShiftSummary }) {
   const show = useModuleLine();
+  const t = useTerms();
   return (
     <Card className="border-l-[3px] border-l-money-in">
       <CardTitle>
@@ -43,7 +45,7 @@ function CashBlock({ s }: { s: ShiftSummary }) {
         <div {...lineRow()}><span className={lineLabel}>На начало смены</span><span className={lineValue}>{formatUZS(s.cashStart)}</span></div>
         {show('stations', s.cash.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>+ Сессии (время и бар на столе)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.sessions)}</span></div>}
         {show('salon', s.cash.services ?? 0) && <div {...lineRow('sub')}><span className={lineLabel}>+ Салон (услуги и товары визитов)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.services ?? 0)}</span></div>}
-        {show('bar', s.cash.bar) && <div {...lineRow('sub')}><span className={lineLabel}>+ Бар (отдельные продажи)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.bar)}</span></div>}
+        {show('bar', s.cash.bar) && <div {...lineRow('sub')}><span className={lineLabel}>+ {t.salesLine}</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.bar)}</span></div>}
         {show('debts', s.cash.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>+ Погашения долгов</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.debtRepayments)}</span></div>}
         {s.cash.refunds !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>− Возвраты клиентам</span><span className={cn(lineValue, 'text-money-out print:text-black')}>{formatUZS(s.cash.refunds)}</span></div>}
         {show('expenses', s.cash.expenses) && <div {...lineRow('sub')}><span className={lineLabel}>− Расходы наличными</span><span className={lineValue}><Money value={-s.cash.expenses} tone="out" /></span></div>}
@@ -67,6 +69,7 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
   const blocked = s.activeSessions > 0;
   // Ревизия бара: пересчитать, сколько каждого товара осталось на баре
   const { hasModule } = useAuth();
+  const t = useTerms();
   const barItems = hasModule('bar') ? s.barExpected ?? [] : [];
   const [counts, setCounts] = useState<Record<number, string>>({});
   const uncounted = barItems.filter((b) => counts[b.productId] === undefined || counts[b.productId] === '').length;
@@ -117,7 +120,7 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
         </div>
       )}
       {barItems.length > 0 && (
-        <Field label="Ревизия бара * — сколько осталось по факту" error={form.of('barCount')} hint="Как сверка наличных, только по товару: пересчитайте бар и впишите, сколько каждого товара стоит на самом деле">
+        <Field label={`${t.revision} * — сколько осталось по факту`} error={form.of('barCount')} hint="Как сверка наличных, только по товару: пересчитайте товар и впишите, сколько каждого есть на самом деле">
           <div className={lineStack}>
             {barItems.map((b) => {
               const v = counts[b.productId];
@@ -145,7 +148,7 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
             </Button>
             {uncounted < barItems.length && (
               <span className="text-[14px]">
-                {shortage > 0 ? <>Недостача <b className="text-money-out">{formatUZS(shortage)}</b></> : shortage < 0 ? <>Излишек <b className="text-money-in">{formatUZS(-shortage)}</b></> : <span className="text-money-in">Бар сходится</span>}
+                {shortage > 0 ? <>Недостача <b className="text-money-out">{formatUZS(shortage)}</b></> : shortage < 0 ? <>Излишек <b className="text-money-in">{formatUZS(-shortage)}</b></> : <span className="text-money-in">Товар сходится</span>}
               </span>
             )}
           </div>
@@ -227,12 +230,13 @@ function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow; onClos
 
 /** Итог ревизии бара за смену: что не сошлось и недостача в деньгах */
 function BarRevisionView({ rows, shortage }: { rows: BarRevisionRow[] | null | undefined; shortage: number | null | undefined }) {
+  const t = useTerms();
   if (!rows || !rows.length) return null;
   const off = rows.filter((r) => r.actual !== r.expected);
   return (
     <div>
       <div className="mb-1 flex items-center justify-between gap-2 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">
-        <span>Ревизия бара</span>
+        <span>{t.revision}</span>
         {shortage ? (
           <b className={cn('text-[14px] tracking-normal normal-case', shortage > 0 ? 'text-money-out' : 'text-money-in')}>
             {shortage > 0 ? `недостача ${formatUZS(shortage)}` : `излишек ${formatUZS(-shortage)}`}
@@ -289,11 +293,15 @@ function BreakdownTable({ title, rows }: { title: string; rows: ShiftBreakdownRo
 /** Отчёт смены только для просмотра: сколько наиграно, по точкам и кто открывал время */
 function ShiftReport({ s }: { s: ShiftSummary }) {
   const navigate = useNavigate();
+  const { hasModule } = useAuth();
+  const t = useTerms();
+  // Сессии, «наиграно» и точки — только там, где время продают по точкам (клуб, бильярд)
+  if (!hasModule('stations') && !s.sessionsCount) return null;
   return (
     <Card>
       <CardTitle><Icon name="chart" size={20} /> Отчёт смены</CardTitle>
       <div className="mb-2.5 text-[14px] text-muted-foreground">
-        {s.sessionsCount} сесс. · наиграно {formatDuration(s.totalMinutes)} · время {formatUZS(s.timeRevenue)} · бар {formatUZS(s.barRevenue)}
+        {s.sessionsCount} сесс. · наиграно {formatDuration(s.totalMinutes)} · время {formatUZS(s.timeRevenue)} · {t.sales.toLowerCase()} {formatUZS(s.barRevenue)}
         {s.discounts > 0 ? ` · скидки ${formatUZS(s.discounts)}` : ''}
       </div>
       {(s.byStation?.length ?? 0) === 0 ? (
@@ -342,6 +350,8 @@ function ShiftReportSheet({ id, onClose }: { id: number; onClose: () => void }) 
 export default function ShiftPage() {
   const { can, canAny, user, hasModule } = useAuth();
   const show = useModuleLine();
+  const t = useTerms();
+  const timed = hasModule('stations');
   const withExpenses = hasModule('expenses');
   const { refresh: refreshSummary } = useSummary();
   const cur = usePolling(() => api<{ shift: ShiftSummary | null }>('/api/shifts/current'), 15000);
@@ -440,8 +450,8 @@ export default function ShiftPage() {
                   Смена #{r.id} · {formatDateTime(r.closedAt)}
                 </div>
                 <div className={itemSub}>
-                  {r.closedBy ?? '—'} · выручка {formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)} · {r.sessionsCount} сесс.
-                  {r.barShortage ? ` · бар: ${r.barShortage > 0 ? 'недостача' : 'излишек'} ${formatUZS(Math.abs(r.barShortage))}` : ''}
+                  {r.closedBy ?? '—'} · выручка {formatUZS(r.revenue ?? r.cashExpected + r.cardExpected)}{timed || r.sessionsCount ? ` · ${r.sessionsCount} сесс.` : ''}
+                  {r.barShortage ? ` · товар: ${r.barShortage > 0 ? 'недостача' : 'излишек'} ${formatUZS(Math.abs(r.barShortage))}` : ''}
                 </div>
               </div>
               <div className={itemSide}>
@@ -481,7 +491,7 @@ export default function ShiftPage() {
             title="Смена закрыта"
             text={
               can('shift.open')
-                ? 'Откройте смену, чтобы стартовать сессии и продавать бар. Касса начнёт считаться с этого момента.'
+                ? timed ? 'Откройте смену, чтобы стартовать сессии и продавать. Касса начнёт считаться с этого момента.' : 'Откройте смену, чтобы принимать оплату. Касса начнёт считаться с этого момента.'
                 : desktop
                   ? 'Смену открывает кассир. Сданная смена появится в списке справа — откройте строку, проверьте кассу и примите её.'
                   : 'Смену открывает кассир. Когда он сдаст смену, она появится в истории ниже — проверьте и примите её.'
@@ -506,7 +516,7 @@ export default function ShiftPage() {
                   Смена #{s.id} <Badge tone="success">открыта</Badge>
                 </CardTitle>
                 <div className="text-muted-foreground" style={{ fontSize: 14 }}>
-                  с {formatTime(s.openedAt)} · {s.openedBy ?? '—'} · {s.sessionsCount} сесс. · {formatDuration(s.totalMinutes)}
+                  с {formatTime(s.openedAt)} · {s.openedBy ?? '—'}{timed ? ` · ${s.sessionsCount} сесс. · ${formatDuration(s.totalMinutes)}` : ''}
                 </div>
               </div>
             </div>
@@ -521,7 +531,7 @@ export default function ShiftPage() {
           )}
 
           <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
-            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={kpiSub}>{s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)} · ` : ''}{show('stations', s.timeRevenue) ? `время ${formatUZS(s.timeRevenue)} · ` : ''}бар {formatUZS(s.barRevenue)}</span></div>
+            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={kpiSub}>{s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)} · ` : ''}{show('stations', s.timeRevenue) ? `время ${formatUZS(s.timeRevenue)} · ` : ''}{t.sales.toLowerCase()} {formatUZS(s.barRevenue)}</span></div>
             <div className={kpi()}><span className={kpiLabel}><Icon name="cash" size={16} />В кассе (ожид.)</span><span className={kpiValue}>{formatUZS(s.expectedCash)}</span></div>
             <div className={kpi('card')}><span className={kpiLabel}><Icon name="card" size={16} />Карта</span><span className={kpiValue}>{formatUZS(s.card.totalIn)}</span></div>
             {show('debts', s.debtsIssued) && <div className={kpi('debt')}><span className={kpiLabel}><Icon name="debt" size={16} />Выдано в долг</span><span className={kpiValue}>{formatUZS(s.debtsIssued)}</span></div>}
@@ -535,7 +545,7 @@ export default function ShiftPage() {
             <div className={lineStack}>
               {show('stations', s.card.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>Сессии</span><span className={lineValue}>{formatUZS(s.card.sessions)}</span></div>}
               {show('salon', s.card.services ?? 0) && <div {...lineRow('sub')}><span className={lineLabel}>Салон</span><span className={lineValue}>{formatUZS(s.card.services ?? 0)}</span></div>}
-              {show('bar', s.card.bar) && <div {...lineRow('sub')}><span className={lineLabel}>Бар</span><span className={lineValue}>{formatUZS(s.card.bar)}</span></div>}
+              {show('bar', s.card.bar) && <div {...lineRow('sub')}><span className={lineLabel}>{t.sales}</span><span className={lineValue}>{formatUZS(s.card.bar)}</span></div>}
               {show('debts', s.card.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>Погашения долгов</span><span className={lineValue}>{formatUZS(s.card.debtRepayments)}</span></div>}
               {show('expenses', s.card.expenses) && <div {...lineRow('sub')}><span className={lineLabel}>Расходы картой</span><span className={lineValue}><Money value={-s.card.expenses} tone="out" /></span></div>}
               <div {...lineRow('total')}><span className={lineLabel}>Баланс по карте</span><span className={lineValue}>{formatUZS(s.card.net)}</span></div>
