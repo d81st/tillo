@@ -9,6 +9,7 @@ import { usePageRefresh, useSummary } from '../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../shared/ui';
 import type { Announcement, Booking, FloorPlan, Handover, Report, SalonMaster, SessionRow, Station, Visit } from '../shared/types';
 import SalonToday from '../components/pult/SalonToday';
+import { useIndustry, useTerms } from '../shared/industry';
 import StationBoard from '../components/StationBoard';
 import { stationsGrid } from '../components/StationCard';
 import QuickPos from '../components/QuickPos';
@@ -47,6 +48,8 @@ const OCC = { busy: 'bg-primary', paused: 'bg-pause', up: 'bg-money-out', soon: 
 
 export default function PultPage() {
   const { can, canAny, hasModule } = useAuth();
+  const terms = useTerms();
+  const industry = useIndustry();
   const navigate = useNavigate();
   const desktop = useMediaQuery('(min-width: 1024px)');
   const now = useNow(1000);
@@ -379,7 +382,7 @@ export default function PultPage() {
         </Panel>
       )}
       {withBar && showMoney && rep.data && (
-        <Panel title="Бар сегодня" icon="cup" i={9} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/bar')}>Бар</Button>}>
+        <Panel title={terms.barToday} icon={industry === 'shop' ? 'store' : 'cup'} i={9} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/bar')}>{terms.bar}</Button>}>
           <BarToday top={rep.data.topProducts} lowStock={sm?.lowStock ?? 0} />
         </Panel>
       )}

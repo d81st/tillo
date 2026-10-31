@@ -1,6 +1,6 @@
 import type { Db } from './db.js';
 
-export const INDUSTRIES = ['game_club', 'billiard', 'salon'] as const;
+export const INDUSTRIES = ['game_club', 'billiard', 'salon', 'shop'] as const;
 export type Industry = (typeof INDUSTRIES)[number];
 
 export interface BusinessSettings {
@@ -30,6 +30,8 @@ export interface BusinessSettings {
   /** Чек-листы открытия и закрытия смены: пункты задаёт владелец */
   checklistOpen: string[];
   checklistClose: string[];
+  /** Владелец сам работает за кассой: открывает смену, продаёт, принимает оплату */
+  ownerWorks: boolean;
 }
 
 export async function getSettings(db: Db): Promise<BusinessSettings> {
@@ -38,7 +40,7 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
             to_char(close_time, 'HH24:MI') AS close_time, allow_negative_stock, separate_warehouse, industry,
             credit_limit_normal, credit_limit_reliable, debt_term_days, debt_reasons,
             booking_grace_min, booking_noshow_min, booking_days_ahead, late_start_max_min,
-            checklist_open, checklist_close
+            checklist_open, checklist_close, owner_works
      FROM business_settings WHERE club_id = app_club_id()`,
   );
   const r = rows[0] ?? {};
@@ -61,5 +63,6 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
     lateStartMaxMin: Number(r.late_start_max_min ?? 30),
     checklistOpen: r.checklist_open ?? [],
     checklistClose: r.checklist_close ?? [],
+    ownerWorks: !!r.owner_works,
   };
 }

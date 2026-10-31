@@ -31,10 +31,11 @@ interface MemberRow {
   status: string;
   industry: string | null;
   modules: ModuleKey[] | null;
+  owner_works: boolean | null;
 }
 
-function allowed(role: Role, overrides: Record<string, boolean> | null, modules: ModuleKey[], perm: Permission): boolean {
-  if (!effectivePermissions(role, overrides).includes(perm)) return false;
+function allowed(role: Role, overrides: Record<string, boolean> | null, modules: ModuleKey[], perm: Permission, ownerWorks = false): boolean {
+  if (!effectivePermissions(role, overrides, { ownerWorks }).includes(perm)) return false;
   const m = PERM_MODULE[perm];
   return !m || modules.includes(m);
 }
@@ -51,7 +52,7 @@ export async function accountIdOf(memberId: number): Promise<number | null> {
 export async function accountMemberships(memberId: number): Promise<Membership[]> {
   const { rows } = await asSystem(() =>
     query<MemberRow>(
-      `SELECT u.id, u.club_id, u.role, u.is_active, u.permissions, c.name, c.status, bs.industry, bs.modules
+      `SELECT u.id, u.club_id, u.role, u.is_active, u.permissions, c.name, c.status, bs.industry, bs.modules, bs.owner_works
        FROM users u
        JOIN clubs c ON c.id = u.club_id
        LEFT JOIN business_settings bs ON bs.club_id = u.club_id
@@ -68,7 +69,7 @@ export async function accountMemberships(memberId: number): Promise<Membership[]
     role: r.role,
     isActive: r.is_active,
     blocked: r.status === 'blocked',
-    canReports: allowed(r.role, r.permissions, r.modules ?? [], 'reports.view'),
+    canReports: allowed(r.role, r.permissions, r.modules ?? [], 'reports.view', !!r.owner_works),
     modules: r.modules ?? [],
   }));
 }

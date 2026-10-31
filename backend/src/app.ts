@@ -49,9 +49,9 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
       crossOriginEmbedderPolicy: false,
     }),
   );
-  // Приложению не нужны камера, микрофон, геолокация и т.п. — запрещаем их и для встроенного чужого кода
+  // Камера — только самому приложению (штрихкоды в кассе магазина); микрофон, геолокация и т.п. запрещены
   app.use((_req, res, next) => {
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()');
     next();
   });
   app.use(compression());

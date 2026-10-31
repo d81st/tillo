@@ -49,8 +49,12 @@ export function isPermission(p: string): p is Permission {
   return (PERMISSIONS as readonly string[]).includes(p);
 }
 
-/** Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются. */
-export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined): Permission[] {
+/**
+ * Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются;
+ * ownerWorks — владелец сам работает за кассой (настройка бизнеса): получает и работу кассира.
+ */
+export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined, opts: { ownerWorks?: boolean } = {}): Permission[] {
+  if (role === 'owner' && opts.ownerWorks) return [...PERMISSIONS];
   if (role === 'owner' || role === 'superadmin') return [...ROLE_PRESETS[role]];
   const set = new Set<Permission>(ROLE_PRESETS[role] ?? []);
   for (const [k, v] of Object.entries(overrides ?? {})) {

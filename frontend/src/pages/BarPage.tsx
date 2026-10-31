@@ -2,17 +2,20 @@ import { useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { usePolling } from '../shared/hooks';
+import { useBarcodeWedge, usePolling } from '../shared/hooks';
 import { formatTime, formatUZS, methodLabel } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, sectionTitle } from '../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, sectionTitle } from '../shared/ui';
 import type { BusinessSettings, Product, SaleRow, Station } from '../shared/types';
 import ProductBrowser from '../components/ProductBrowser';
 import { canAdd, useBarCart } from '../shared/barCart';
 import CheckoutSheet from '../components/CheckoutSheet';
 import { ProductSheet, StockSheet } from '../components/ProductSheets';
 import StockOverviewSheet from '../components/StockOverviewSheet';
+import BarcodeScanner from '../components/BarcodeScanner';
+import ReceiptSheet, { ReceiptsSheet } from '../components/ReceiptSheet';
+import { useIndustry } from '../shared/industry';
 
 export default function BarPage() {
   const [params] = useSearchParams();
@@ -33,6 +36,12 @@ export default function BarPage() {
   const [checkout, setCheckout] = useState(false);
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   const [stock, setStock] = useState<Product | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [receipt, setReceipt] = useState(false);
+  const [receipts, setReceipts] = useState(false);
+  const [newBarcode, setNewBarcode] = useState('');
+  const toast = useToast();
+  const shop = useIndustry() === 'shop';
 
   const reloadAll = async () => {
     await Promise.all([products.refresh(), sales.refresh(), stations.refresh(), settings.refresh(), refreshSummary()]);
@@ -51,12 +60,49 @@ export default function BarPage() {
   }, [products.data]);
   const categories = [...new Set(list.map((p) => p.category))];
 
+  /** Штрихкод (камера, сканер-клавиатура или ввод в поиске): товар — в корзину; нового — завести */
+  const onCode = (code: string): boolean => {
+    const p = sellable.find((x) => x.barcode && x.barcode === code);
+    if (p && seller) {
+      if (canAdd(p, cart.qty[p.id] ?? 0)) {
+        cart.add(p);
+        toast.success(`${p.name} — в корзине`);
+      } else toast.error(`${p.name}: больше нет в наличии`);
+      return true;
+    }
+    if (p) return false;
+    if (manager) {
+      setScanning(false);
+      setNewBarcode(code);
+      setEditing('new');
+      toast.success(`Новый товар со штрихкодом ${code}`);
+      return true;
+    }
+    if (/^\d{6,}$/.test(code)) {
+      toast.error(`Товара со штрихкодом ${code} нет. Попросите администратора добавить его.`);
+      return true;
+    }
+    return false;
+  };
+  // Сканер-«клавиатура» (USB/Bluetooth) работает на этой странице без нажатия в поле поиска
+  useBarcodeWedge((code) => void onCode(code), seller || manager);
+
   const canDeleteSale = (s: SaleRow) =>
     s.editable && (can('session.void') || (seller && s.createdById === user?.id && Date.now() - new Date(s.createdAt).getTime() <= 5 * 60 * 1000));
 
   return (
     <div style={{ paddingBottom: count ? 70 : 0 }}>
       <Toolbar updatedAt={products.updatedAt} onRefresh={reloadAll}>
+        {seller && (list.some((p) => p.barcode) || shop) && (
+          <Button tone="secondary" size="sm" icon="scan" onClick={() => setScanning(true)}>
+            Сканер
+          </Button>
+        )}
+        {(seller || manager) && list.length > 0 && (
+          <Button tone="secondary" size="sm" icon="plus" onClick={() => setReceipt(true)}>
+            Приход
+          </Button>
+        )}
         {(seller || manager) && list.some((p) => p.trackStock) && (
           <Button tone="secondary" size="sm" icon="box" onClick={() => setOverview(true)}>
             {separate ? 'Склад и бар' : 'Остатки'}
@@ -83,6 +129,7 @@ export default function BarPage() {
         <ProductBrowser
           initialQuery={params.get('q') ?? ''}
           products={manager ? list : sellable}
+          onEnter={onCode}
           cart={seller ? cart.qty : undefined}
           separate={separate}
           lowFilter
@@ -196,6 +243,22 @@ export default function BarPage() {
           }}
         />
       )}
+      {scanning && <BarcodeScanner continuous onScan={(c) => void onCode(c)} onClose={() => setScanning(false)} />}
+      {receipt && (
+        <ReceiptSheet
+          products={list}
+          onHistory={() => {
+            setReceipt(false);
+            setReceipts(true);
+          }}
+          onClose={() => setReceipt(false)}
+          onDone={() => {
+            setReceipt(false);
+            reloadAll();
+          }}
+        />
+      )}
+      {receipts && <ReceiptsSheet onClose={() => setReceipts(false)} />}
       {overview && (
         <StockOverviewSheet
           products={list.filter((p) => p.trackStock)}
@@ -208,9 +271,14 @@ export default function BarPage() {
         <ProductSheet
           product={editing === 'new' ? null : editing}
           categories={categories}
-          onClose={() => setEditing(null)}
+          initialBarcode={editing === 'new' ? newBarcode : ''}
+          onClose={() => {
+            setEditing(null);
+            setNewBarcode('');
+          }}
           onDone={() => {
             setEditing(null);
+            setNewBarcode('');
             reloadAll();
           }}
         />

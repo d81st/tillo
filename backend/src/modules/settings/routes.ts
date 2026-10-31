@@ -54,10 +54,15 @@ settingsRouter.put(
         // Чек-листы смены: до 20 пунктов, каждый до 80 символов
         checklistOpen: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
         checklistClose: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
+        // Владелец сам за кассой — решает только владелец
+        ownerWorks: z.boolean().optional(),
       }),
       req.body,
     );
     const old = await getSettings(pool);
+    if (b.ownerWorks !== undefined && b.ownerWorks !== old.ownerWorks && req.user!.role !== 'owner') {
+      throw new HttpError(403, 'Работу владельца за кассой включает сам владелец', 'FORBIDDEN', 'ownerWorks');
+    }
     // «Надёжному» доверяют больше — его лимит не может быть меньше лимита «Обычного»
     const normal = b.creditLimitNormal ?? old.creditLimitNormal;
     const reliable = b.creditLimitReliable ?? old.creditLimitReliable;
@@ -83,6 +88,7 @@ settingsRouter.put(
               late_start_max_min = COALESCE($14, late_start_max_min),
               checklist_open = COALESCE($15, checklist_open),
               checklist_close = COALESCE($16, checklist_close),
+              owner_works = COALESCE($18, owner_works),
               updated_at = now()
        WHERE club_id = app_club_id()`,
       [
@@ -103,8 +109,12 @@ settingsRouter.put(
         b.checklistOpen ? [...new Set(b.checklistOpen)] : null,
         b.checklistClose ? [...new Set(b.checklistClose)] : null,
         b.industry ?? null,
+        b.ownerWorks ?? null,
       ],
     );
+    if (b.ownerWorks !== undefined && b.ownerWorks !== old.ownerWorks) {
+      await audit(pool, req.user!.id, 'settings.owner_works', 'business', req.user!.clubId, { ownerWorks: old.ownerWorks }, { ownerWorks: b.ownerWorks });
+    }
     // Склад выключили — всё, что было на складе, переезжает на бар (движения видны в истории товара)
     if (old.separateWarehouse && b.separateWarehouse === false) {
       await query(

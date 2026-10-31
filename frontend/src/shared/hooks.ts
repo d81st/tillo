@@ -237,3 +237,36 @@ export function useMediaQuery(query: string): boolean {
   }, [query]);
   return match;
 }
+
+/**
+ * Сканер штрихкодов «как клавиатура» (USB / Bluetooth): печатает код очень быстро и жмёт Enter.
+ * Ловим такой ввод, когда фокус не в поле ввода: символы с паузой меньше 50 мс, от 6 знаков.
+ * Обычный набор с клавиатуры (медленнее) не срабатывает.
+ */
+export function useBarcodeWedge(onScan: (code: string) => void, enabled = true): void {
+  const ref = useRef(onScan);
+  ref.current = onScan;
+  useEffect(() => {
+    if (!enabled) return;
+    let buf = '';
+    let last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const now = Date.now();
+      if (now - last > 50) buf = '';
+      last = now;
+      if (e.key === 'Enter') {
+        if (buf.length >= 6) {
+          e.preventDefault();
+          ref.current(buf);
+        }
+        buf = '';
+        return;
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) buf += e.key;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [enabled]);
+}

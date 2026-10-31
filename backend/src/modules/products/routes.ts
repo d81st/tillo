@@ -7,11 +7,23 @@ import { authRequired, can, requirePerm } from '../../middleware/auth.js';
 import { withTx } from '../../lib/db.js';
 import { audit } from '../../lib/audit.js';
 import { getSettings } from '../../lib/settings.js';
+import { getOpenShift } from '../../lib/shift.js';
+import type { Db } from '../../lib/db.js';
 
 export const productsRouter = Router();
 productsRouter.use(authRequired, requireModule('bar'));
 
 export const UNITS = ['pcs', 'l', 'kg', 'portion'] as const;
+
+/** Штрихкод уже у другого продаваемого товара — понятная ошибка под полем вместо сбоя базы */
+async function assertBarcodeFree(db: Db, barcode: string, exceptId?: number) {
+  if (!barcode) return;
+  const { rows } = await db.query<{ name: string }>(
+    'SELECT name FROM products WHERE barcode = $1 AND is_active AND ($2::int IS NULL OR id <> $2) LIMIT 1',
+    [barcode, exceptId ?? null],
+  );
+  if (rows[0]) throw new HttpError(409, `Этот штрихкод уже у товара «${rows[0].name}»`, 'DUPLICATE', 'barcode');
+}
 
 function productView(r: Record<string, unknown>) {
   const stock = Number(r.stock_qty);
@@ -99,6 +111,7 @@ productsRouter.post(
   asyncHandler(async (req, res) => {
     const d = parseBody(productSchema, req.body);
     const id = await withTx(async (client) => {
+      if (d.isActive) await assertBarcodeFree(client, d.barcode);
       // Начальный остаток при отдельном складе — на склад; на бар его потом выдают
       const loc = (await getSettings(client)).separateWarehouse ? 'warehouse' : 'bar';
       const { rows } = await client.query<{ id: number }>(
@@ -129,6 +142,7 @@ productsRouter.put(
     const d = parseBody(productSchema, req.body);
     const old = await query('SELECT price, cost_price FROM products WHERE id = $1', [id]);
     if (!old.rows[0]) throw new HttpError(404, 'Товар не найден');
+    if (d.isActive) await assertBarcodeFree(pool, d.barcode, id);
     await query(
       `UPDATE products SET name = $1, price = $2, category = $3, is_active = $4, sort_order = $5,
               cost_price = $6, low_stock_threshold = $7, unit = $8, track_stock = $9, barcode = $10, is_pinned = $11
@@ -271,6 +285,114 @@ productsRouter.get(
         createdAt: r.created_at,
         saleId: r.sale_id,
         createdBy: r.created_by,
+      })),
+    );
+  }),
+);
+
+/* ============================== Приход от поставщика ============================== */
+
+/**
+ * Приход товара документом: поставщик и позиции с количеством и закупочной ценой.
+ * Остаток растёт (при отдельном складе — на складе), закупочная цена товара обновляется.
+ * Оплатили поставщику сразу — это расход «Закупка» (наличные — из кассы открытой смены).
+ */
+productsRouter.post(
+  '/receipts',
+  requirePerm('bar.sell', 'bar.manage'),
+  asyncHandler(async (req, res) => {
+    const d = parseBody(
+      z.object({
+        supplier: z.string().trim().max(80).optional().default(''),
+        items: z
+          .array(
+            z.object({
+              productId: z.number().int(),
+              qty: z.number().int().min(1, 'Количество — от 1').max(100000),
+              unitCost: z.number().int().min(0).max(1_000_000_000),
+            }),
+          )
+          .min(1, 'Добавьте хотя бы один товар')
+          .max(200, 'Не больше 200 позиций'),
+        paidMethod: z.enum(['cash', 'card']).nullable().optional().default(null),
+        comment: z.string().trim().max(300).optional().default(''),
+      }),
+      req.body,
+      'Проверьте позиции прихода',
+    );
+    const user = req.user!;
+    if (d.paidMethod && !(can(user, 'expenses.manage') && user.modules.includes('expenses'))) {
+      throw new HttpError(403, 'Оплату поставщику проводит сотрудник с правом на расходы. Сохраните приход без оплаты.', 'FORBIDDEN', 'paidMethod');
+    }
+    if (new Set(d.items.map((i) => i.productId)).size !== d.items.length) {
+      throw new HttpError(400, 'Товар указан дважды — сложите количество в одну строку', 'VALIDATION', 'items');
+    }
+    const result = await withTx(async (client) => {
+      const { separateWarehouse } = await getSettings(client);
+      const loc = separateWarehouse ? 'warehouse' : 'bar';
+      const total = d.items.reduce((s, i) => s + i.qty * i.unitCost, 0);
+      const shift = await getOpenShift(client);
+      if (d.paidMethod === 'cash' && !shift) throw new HttpError(400, 'Смена не открыта — оплатить из кассы нельзя', 'NO_SHIFT', 'paidMethod');
+      let expenseId: number | null = null;
+      if (d.paidMethod && total > 0) {
+        const e = await client.query<{ id: number }>(
+          `INSERT INTO expenses (amount, category, payment_method, comment, shift_id, created_by)
+           VALUES ($1, 'purchase', $2, $3, $4, $5) RETURNING id`,
+          [total, d.paidMethod, `Приход${d.supplier ? ` от «${d.supplier}»` : ''}: ${d.items.length} поз.`, shift?.id ?? null, user.id],
+        );
+        expenseId = e.rows[0].id;
+      }
+      const r = await client.query<{ id: number }>(
+        `INSERT INTO stock_receipts (supplier, total, items_count, paid_method, expense_id, comment, shift_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [d.supplier, total, d.items.length, d.paidMethod, expenseId, d.comment, shift?.id ?? null, user.id],
+      );
+      const receiptId = r.rows[0].id;
+      for (const i of d.items) {
+        const upd = await client.query(
+          `UPDATE products SET ${loc === 'bar' ? 'stock_qty = stock_qty' : 'warehouse_qty = warehouse_qty'} + $1,
+                  track_stock = TRUE, cost_price = $2
+           WHERE id = $3 AND is_active`,
+          [i.qty, i.unitCost, i.productId],
+        );
+        if (!upd.rowCount) throw new HttpError(400, 'Товар не найден или скрыт', 'VALIDATION', 'items');
+        await client.query(
+          `INSERT INTO stock_moves (product_id, qty_delta, kind, location, unit_cost, comment, created_by, receipt_id, shift_id)
+           VALUES ($1, $2, 'in', $3, $4, $5, $6, $7, $8)`,
+          [i.productId, i.qty, loc, i.unitCost, d.supplier ? `Приход от «${d.supplier}»` : 'Приход', user.id, receiptId, shift?.id ?? null],
+        );
+      }
+      await audit(client, user.id, 'stock.receipt', 'receipt', receiptId, null, { supplier: d.supplier, total, items: d.items.length, paid: d.paidMethod });
+      return { id: receiptId, total, itemsCount: d.items.length, expenseId };
+    });
+    res.status(201).json(result);
+  }),
+);
+
+// Последние приходы: поставщик, сумма, позиции
+productsRouter.get(
+  '/receipts',
+  requirePerm('bar.sell', 'bar.manage'),
+  asyncHandler(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT r.id, r.supplier, r.total, r.items_count, r.paid_method, r.comment, r.created_at,
+              COALESCE(NULLIF(u.full_name, ''), u.username) AS created_by,
+              COALESCE((SELECT json_agg(json_build_object('name', p.name, 'qty', m.qty_delta, 'unitCost', m.unit_cost) ORDER BY m.id)
+                        FROM stock_moves m JOIN products p ON p.id = m.product_id WHERE m.receipt_id = r.id), '[]') AS items
+       FROM stock_receipts r LEFT JOIN users u ON u.id = r.created_by
+       ORDER BY r.created_at DESC LIMIT 50`,
+    );
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        supplier: r.supplier,
+        total: Number(r.total),
+        itemsCount: r.items_count,
+        paidMethod: r.paid_method,
+        comment: r.comment,
+        createdAt: r.created_at,
+        createdBy: r.created_by,
+        items: r.items,
       })),
     );
   }),
