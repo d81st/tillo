@@ -26,6 +26,8 @@ export interface AuthUser {
   industry: string;
   /** Владелец уже прошёл окно первого входа */
   onboardingDone: boolean;
+  /** Основная запись аккаунта (логин и пароль): одна на все бизнесы человека */
+  accountId: number;
 }
 
 declare global {
@@ -60,6 +62,7 @@ interface UserRow {
   modules: ModuleKey[] | null;
   onboarding_done: boolean | null;
   industry: string | null;
+  account_id: number;
 }
 
 /** Пользователь по id из токена — в системном режиме: клуб ещё не известен */
@@ -67,10 +70,12 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
   const { rows } = await asSystem(() =>
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
-              u.club_id, c.name AS club_name, c.status AS club_status, u.must_change_password, u.last_seen_at,
-              bs.modules, bs.onboarding_done, bs.industry
+              u.club_id, c.name AS club_name, c.status AS club_status, a.must_change_password, u.last_seen_at,
+              bs.modules, bs.onboarding_done, bs.industry, a.id AS account_id
        FROM users u LEFT JOIN clubs c ON c.id = u.club_id
        LEFT JOIN business_settings bs ON bs.club_id = u.club_id
+       -- Временный пароль — у основной записи аккаунта: он общий для всех бизнесов
+       JOIN users a ON a.id = COALESCE(u.account_id, u.id)
        WHERE u.id = $1`,
       [id],
     ),
@@ -92,6 +97,7 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     modules: r.modules ?? [],
     industry: r.industry ?? 'game_club',
     onboardingDone: r.onboarding_done ?? true,
+    accountId: r.account_id,
     lastSeenAt: r.last_seen_at,
   } as AuthUser;
 }

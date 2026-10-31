@@ -7,6 +7,7 @@ import { asSystem, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired, loadAuthUser, signToken, type AuthUser } from '../../middleware/auth.js';
 import { config } from '../../config.js';
+import { accountBusinesses, pickLoginMember } from '../../lib/account.js';
 
 export const authRouter = Router();
 
@@ -57,7 +58,7 @@ async function issueRefresh(res: Response, userId: number) {
   setRefreshCookie(res, token);
 }
 
-function userPayload(u: AuthUser) {
+async function userPayload(u: AuthUser) {
   return {
     id: u.id,
     username: u.username,
@@ -72,16 +73,20 @@ function userPayload(u: AuthUser) {
     modules: u.modules,
     industry: u.industry,
     onboardingDone: u.onboardingDone,
+    // Все бизнесы этого входа — для переключателя в шапке
+    businesses: u.role === 'superadmin' ? [] : await accountBusinesses(u.id),
   };
 }
 
-async function completeLogin(res: Response, userId: number) {
+/** Выдать токены записи сотрудника (в нужном бизнесе) и запомнить этот бизнес для следующего входа */
+export async function completeLogin(res: Response, userId: number) {
   const user = await loadAuthUser(userId);
   if (!user) throw new HttpError(403, 'Аккаунт заблокирован', 'BLOCKED');
   if (user.clubBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
   await issueRefresh(res, user.id);
-  await query('UPDATE users SET failed_logins = 0, locked_until = NULL, last_seen_at = now() WHERE id = $1', [user.id]);
-  res.json({ token: signToken(user), user: userPayload(user) });
+  await query('UPDATE users SET last_seen_at = now() WHERE id = $1', [user.id]);
+  await query('UPDATE users SET last_member_id = $1 WHERE id = $2', [user.id, user.accountId]);
+  res.json({ token: signToken(user), user: await userPayload(user) });
 }
 
 authRouter.post(
@@ -99,11 +104,13 @@ authRouter.post(
       const { rows } = await query<{
         id: number;
         password_hash: string;
-        is_active: boolean;
+        role: string;
         failed_logins: number;
         locked_until: Date | null;
       }>(
-        'SELECT id, password_hash, is_active, failed_logins, locked_until FROM users WHERE LOWER(username) = LOWER($1)',
+        // Пароль — только у основной записи аккаунта; связанные записи в других бизнесах без пароля
+        `SELECT id, password_hash, role, failed_logins, locked_until FROM users
+         WHERE LOWER(username) = LOWER($1) AND account_id IS NULL`,
         [username.trim()],
       );
       const user = rows[0];
@@ -125,8 +132,11 @@ authRouter.post(
         }
         throw new HttpError(401, 'Неверный логин или пароль', 'BAD_CREDENTIALS');
       }
-      if (!user.is_active) throw new HttpError(403, 'Аккаунт заблокирован', 'BLOCKED');
-      await completeLogin(res, user.id);
+      await query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [user.id]);
+      // Несколько бизнесов: открываем последний, где сотрудник активен и бизнес не заблокирован
+      // Доступного бизнеса нет — completeLogin основной записи объяснит причину (сотрудник отключён / бизнес заблокирован)
+      const member = user.role === 'superadmin' ? user.id : ((await pickLoginMember(user.id)) ?? user.id);
+      await completeLogin(res, member);
     });
   }),
 );
@@ -159,7 +169,30 @@ authRouter.post(
         throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
       }
       await issueRefresh(res, user.id);
-      res.json({ token: signToken(user), user: userPayload(user) });
+      res.json({ token: signToken(user), user: await userPayload(user) });
+    });
+  }),
+);
+
+// Переключиться на другой бизнес того же входа: новые токены с записью сотрудника в том бизнесе
+authRouter.post(
+  '/switch',
+  authRequired,
+  asyncHandler(async (req, res) => {
+    const { clubId } = parseBody(z.object({ clubId: z.number().int().positive() }), req.body, 'Выберите бизнес');
+    await asSystem(async () => {
+      const { rows } = await query<{ id: number; is_active: boolean; status: string }>(
+        `SELECT u.id, u.is_active, c.status FROM users u JOIN clubs c ON c.id = u.club_id
+         WHERE COALESCE(u.account_id, u.id) = $1 AND u.club_id = $2`,
+        [req.user!.accountId, clubId],
+      );
+      const m = rows[0];
+      if (!m || !m.is_active) throw new HttpError(404, 'Этого бизнеса нет в вашем аккаунте', 'NOT_MEMBER');
+      if (m.status === 'blocked') throw new HttpError(403, 'Бизнес заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
+      // Старая сессия этого устройства больше не нужна
+      const token = readCookie(req, REFRESH_COOKIE);
+      if (token) await query('UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1', [hashToken(token)]);
+      await completeLogin(res, m.id);
     });
   }),
 );
@@ -181,7 +214,7 @@ authRouter.get(
   '/me',
   authRequired,
   asyncHandler(async (req, res) => {
-    res.json(userPayload(req.user!));
+    res.json(await userPayload(req.user!));
   }),
 );
 
@@ -199,14 +232,14 @@ authRouter.post(
     if (newPassword === currentPassword) {
       throw new HttpError(400, 'Новый пароль должен отличаться от текущего', 'VALIDATION', 'newPassword');
     }
-    // Строка пользователя по id из токена; у суперадмина клуба нет — поэтому системный режим
+    // Пароль — у основной записи аккаунта (общий для всех бизнесов); у суперадмина клуба нет — системный режим
     await asSystem(async () => {
-      const { rows } = await query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [req.user!.id]);
+      const { rows } = await query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [req.user!.accountId]);
       if (!rows[0] || !(await bcrypt.compare(currentPassword, rows[0].password_hash))) {
         throw new HttpError(400, 'Текущий пароль неверен', 'VALIDATION', 'currentPassword');
       }
       const hash = await bcrypt.hash(newPassword, 10);
-      await query('UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [hash, req.user!.id]);
+      await query('UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [hash, req.user!.accountId]);
     });
     res.json({ ok: true });
   }),

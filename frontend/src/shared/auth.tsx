@@ -14,6 +14,10 @@ interface AuthState {
   /** Модуль клуба включён */
   hasModule: (m: ModuleKey) => boolean;
   canAny: (...perms: Permission[]) => boolean;
+  /** Перейти в другой бизнес этого входа (или в только что созданный): новые токены и чистый экран */
+  switchBusiness: (clubId: number, to?: string) => Promise<void>;
+  /** Новые токены уже получены (например, при создании бизнеса) — открыть приложение заново */
+  enterBusiness: (token: string, to?: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -58,6 +62,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(await api<User>('/api/auth/me'));
   }, []);
 
+  const enterBusiness = useCallback(async (token: string, to = '/') => {
+    setToken(token);
+    // Данные прежнего бизнеса не должны мелькнуть в новом: сбрасываем офлайн-кэш и открываем приложение заново
+    if ('caches' in window) await caches.delete('gameclub-api').catch(() => false);
+    window.location.assign(to);
+  }, []);
+
+  const switchBusiness = useCallback(
+    async (clubId: number, to?: string) => {
+      const data = await api<{ token: string; user: User }>('/api/auth/switch', { method: 'POST', body: { clubId } });
+      await enterBusiness(data.token, to);
+    },
+    [enterBusiness],
+  );
+
   const logout = useCallback(async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     // Кэш данных офлайн-режима не должен пережить выход из аккаунта
@@ -79,7 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canAny = useCallback((...perms: Permission[]) => perms.some((p) => can(p)), [can]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, reloadUser, can, canAny, hasModule }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, loading, login, logout, reloadUser, can, canAny, hasModule, switchBusiness, enterBusiness }}>{children}</AuthContext.Provider>
   );
 }
 

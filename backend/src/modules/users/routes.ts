@@ -36,6 +36,8 @@ function view(r: Record<string, unknown>, openShiftBy: number | null) {
     // Салон: работает мастером и его процент от услуг (роль «Мастер» — всегда мастер)
     isMaster: role === 'master' || !!r.is_master,
     commissionPct: Number(r.commission_pct ?? 0),
+    // Входит общим логином аккаунта (основная запись — в другом бизнесе): пароль здесь не меняется
+    sharedLogin: r.account_id !== null && r.account_id !== undefined,
     lastSeenAt: r.last_seen_at,
     createdAt: r.created_at,
     onShift: openShiftBy === r.id,
@@ -48,7 +50,7 @@ usersRouter.get(
     const [users, shift] = await Promise.all([
       query(
         `SELECT id, username, full_name, role, is_active, permissions, discount_limit_pct,
-                writeoff_limit, is_master, commission_pct, last_seen_at, created_at
+                writeoff_limit, is_master, commission_pct, account_id, last_seen_at, created_at
          FROM users ORDER BY is_active DESC, CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, full_name, username`,
       ),
       query<{ opened_by: number }>(`SELECT opened_by FROM shifts WHERE status = 'open' LIMIT 1`),
@@ -218,12 +220,24 @@ usersRouter.post(
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
     const b = parseBody(z.object({ newPassword: z.string().min(8, 'Пароль — минимум 8 символов') }), req.body);
-    const target = await query('SELECT role FROM users WHERE id = $1', [id]);
+    const target = await query<{ role: Role; account_id: number | null }>('SELECT role, account_id FROM users WHERE id = $1', [id]);
     if (!target.rows[0]) throw new HttpError(404, 'Пользователь не найден');
     if (id !== req.user!.id) assertCanManageUser(req.user!, target.rows[0].role);
+    // Пароль общий для всех бизнесов человека и хранится в его основной записи
+    if (target.rows[0].account_id !== null && id !== req.user!.id) {
+      throw new HttpError(400, 'Сотрудник входит общим логином из другого своего бизнеса — пароль он меняет сам', 'SHARED_LOGIN');
+    }
+    const accountId = target.rows[0].account_id ?? id;
     const hash = await bcrypt.hash(b.newPassword, 10);
-    await query('UPDATE users SET password_hash = $1, failed_logins = 0, locked_until = NULL WHERE id = $2', [hash, id]);
-    await query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
+    // Основная запись может быть в другом бизнесе — системный режим; выходим на всех устройствах во всех бизнесах
+    await asSystem(async () => {
+      await query('UPDATE users SET password_hash = $1, failed_logins = 0, locked_until = NULL WHERE id = $2', [hash, accountId]);
+      await query(
+        `UPDATE refresh_tokens SET revoked_at = now()
+         WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE COALESCE(account_id, id) = $1)`,
+        [accountId],
+      );
+    });
     await audit(pool, req.user!.id, 'staff.password_reset', 'user', id);
     res.json({ ok: true });
   }),

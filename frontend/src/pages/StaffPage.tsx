@@ -268,6 +268,7 @@ export default function StaffPage() {
                     <Badge tone={u.role === 'owner' ? 'accent' : u.role === 'admin' ? 'info' : 'neutral'}>{ROLE_LABELS[u.role]}</Badge>
                     {u.onShift && <Badge tone="success">на смене</Badge>}
                     {!u.isActive && <Badge tone="danger">отключён</Badge>}
+                    {u.sharedLogin && <Badge>общий вход</Badge>}
                     {u.customized && <Badge tone="warning">права изменены</Badge>}
                     {u.permissions.includes('discount.apply') && u.role !== 'owner' && <Badge>скидка до {u.discountLimitPct}%</Badge>}
                     {u.permissions.includes('debts.manage') && u.role !== 'owner' && u.writeoffLimit ? <Badge>списание до {formatUZS(u.writeoffLimit)}</Badge> : null}
@@ -281,7 +282,8 @@ export default function StaffPage() {
                     label={u.fullName || u.username}
                     items={[
                       { label: 'Изменить права', icon: 'edit', onClick: () => setEdit(u) },
-                      { label: 'Новый пароль', icon: 'lock', onClick: () => setPwdFor(u) },
+                      // Общий вход из другого бизнеса: пароль человек меняет сам
+                      ...(u.sharedLogin ? [] : [{ label: 'Новый пароль', icon: 'lock' as const, onClick: () => setPwdFor(u) }]),
                       {
                         label: u.isActive ? 'Отключить' : 'Включить',
                         icon: u.isActive ? 'lock' : 'check',
