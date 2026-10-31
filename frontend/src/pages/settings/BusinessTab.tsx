@@ -72,7 +72,7 @@ function businessErrors(
 }
 
 export default function BusinessTab() {
-  const { can } = useAuth();
+  const { can, user, reloadUser } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
   const { refresh } = useSummary();
@@ -187,6 +187,29 @@ export default function BusinessTab() {
       <div className="text-muted-foreground" style={{ fontSize: 13 }}>
         Часы работы нужны для ночных тарифов. Часовой пояс: {s.timezone ?? 'Asia/Tashkent'}.
       </div></>}
+      {user?.role === 'owner' && (
+        <Switch
+          checked={!!s.ownerWorks}
+          onChange={async (v) => {
+            const c = await confirm(
+              v
+                ? { title: 'Вы сами работаете за кассой?', message: 'Вы сможете открывать и сдавать смену, продавать, принимать оплату и записывать долги. Сданную смену сможете принять сами.', confirmText: 'Включить' }
+                : { title: 'Выключить работу за кассой?', message: 'Кассу будут вести сотрудники, вы — проверять и принимать смены.', confirmText: 'Выключить' },
+            );
+            if (!c.ok) return;
+            try {
+              await api('/api/settings/business', { method: 'PUT', body: { name: s.name.trim(), phone: s.phone, address: s.address, openTime: s.openTime, closeTime: s.closeTime, ownerWorks: v } });
+              setS((x) => (x ? { ...x, ownerWorks: v } : x));
+              await reloadUser();
+              toast.success(v ? 'Теперь вы можете работать за кассой' : 'Кассу ведут сотрудники');
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : 'Не удалось сохранить');
+            }
+          }}
+          label="Я сам работаю за кассой"
+          description="Для небольшого бизнеса без кассира: вы открываете смену, продаёте и принимаете оплату. Выключено — вы только проверяете работу сотрудников"
+        />
+      )}
       {hasModule('bar') && (
         <Switch
           checked={s.separateWarehouse}

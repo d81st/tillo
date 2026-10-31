@@ -149,7 +149,8 @@ accountRouter.post(
         if (count.rows[0].n >= 20) throw new HttpError(400, 'В одном аккаунте — до 20 бизнесов', 'LIMIT');
         const c = await client.query<{ id: number }>('INSERT INTO clubs (name) VALUES ($1) RETURNING id', [b.name]);
         const clubId = c.rows[0].id;
-        await client.query('INSERT INTO business_settings (id, club_id, name, industry) VALUES ($1, $1, $2, $3)', [clubId, b.name, b.industry]);
+        // Бизнес, который владелец заводит сам, обычно и ведёт сам — работа за кассой сразу включена (можно выключить)
+        await client.query('INSERT INTO business_settings (id, club_id, name, industry, owner_works) VALUES ($1, $1, $2, $3, TRUE)', [clubId, b.name, b.industry]);
         const o = await client.query<{ id: number }>(
           `INSERT INTO users (club_id, account_id, username, password_hash, full_name, role, discount_limit_pct)
            VALUES ($1, $2, $3, NULL, $4, 'owner', 100) RETURNING id`,

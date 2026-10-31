@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { formatDateTime, formatUZS, UNIT_LABELS, categoryLabel } from '../shared/format';
-import { Field, FormStep, MoneyInput, MoreFields, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
+import { Button, Field, FormStep, MoneyInput, MoreFields, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../shared/ui';
 import type { Product } from '../shared/types';
+import BarcodeScanner from './BarcodeScanner';
 import { intRange, money, required } from '../shared/validate';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -23,7 +24,20 @@ interface Form {
 }
 
 /** Карточка товара: название · категория · цена · себестоимость · остаток · единица */
-export function ProductSheet({ product, categories, onClose, onDone }: { product: Product | null; categories: string[]; onClose: () => void; onDone: () => void }) {
+export function ProductSheet({
+  product,
+  categories,
+  initialBarcode = '',
+  onClose,
+  onDone,
+}: {
+  product: Product | null;
+  categories: string[];
+  /** Новый товар по отсканированному коду: штрихкод уже заполнен */
+  initialBarcode?: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const { run, pending } = useAction();
   const [f, setF] = useState<Form>(
     product
@@ -40,9 +54,10 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
           isPinned: product.isPinned,
           isActive: product.isActive,
         }
-      : { name: '', category: '', price: null, costPrice: null, stockQty: '', unit: 'pcs', lowStockThreshold: '3', trackStock: true, barcode: '', isPinned: false, isActive: true },
+      : { name: '', category: '', price: null, costPrice: null, stockQty: '', unit: 'pcs', lowStockThreshold: '3', trackStock: true, barcode: initialBarcode, isPinned: false, isActive: true },
   );
   const set = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }));
+  const [scanBarcode, setScanBarcode] = useState(false);
   const margin = f.price && f.costPrice ? f.price - f.costPrice : null;
   const form = useFormError([
     ['name', required(f.name, 'Укажите название товара')],
@@ -75,6 +90,7 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
   }
 
   return (
+    <>
     <Sheet
       title={product ? 'Редактировать товар' : 'Новый товар'}
       onClose={onClose}
@@ -132,13 +148,18 @@ export function ProductSheet({ product, categories, onClose, onDone }: { product
       </FormStep>
 
       <MoreFields label="Дополнительно" summary="штрихкод, быстрая продажа, показ в продаже" defaultOpen={!!f.barcode || f.isPinned || !f.isActive}>
-        <Field label="Штрихкод / быстрый код">
-          <Input type="text" value={f.barcode} maxLength={40} placeholder="Необязательно" onChange={(e) => set({ barcode: e.target.value })} />
+        <Field label="Штрихкод / быстрый код" error={form.of('barcode')}>
+          <div className="flex gap-2">
+            <Input type="text" inputMode="numeric" value={f.barcode} maxLength={40} placeholder="Необязательно" onChange={(e) => set({ barcode: e.target.value })} className="min-w-0 flex-1" />
+            <Button tone="secondary" icon="scan" onClick={() => setScanBarcode(true)} aria-label="Сканировать штрихкод камерой" />
+          </div>
         </Field>
         <Switch checked={f.isPinned} onChange={(isPinned) => set({ isPinned })} label="Закрепить в быстрой продаже" description="Всегда на пульте в «Быстрой продаже»" />
         <Switch checked={f.isActive} onChange={(isActive) => set({ isActive })} label="Показывать в продаже" />
       </MoreFields>
     </Sheet>
+    {scanBarcode && <BarcodeScanner title="Штрихкод товара" onScan={(code) => set({ barcode: code })} onClose={() => setScanBarcode(false)} />}
+    </>
   );
 }
 

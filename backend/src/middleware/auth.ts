@@ -63,6 +63,7 @@ interface UserRow {
   onboarding_done: boolean | null;
   industry: string | null;
   account_id: number;
+  owner_works: boolean | null;
 }
 
 /** Пользователь по id из токена — в системном режиме: клуб ещё не известен */
@@ -71,7 +72,7 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
               u.club_id, c.name AS club_name, c.status AS club_status, a.must_change_password, u.last_seen_at,
-              bs.modules, bs.onboarding_done, bs.industry, a.id AS account_id
+              bs.modules, bs.onboarding_done, bs.industry, bs.owner_works, a.id AS account_id
        FROM users u LEFT JOIN clubs c ON c.id = u.club_id
        LEFT JOIN business_settings bs ON bs.club_id = u.club_id
        -- Временный пароль — у основной записи аккаунта: он общий для всех бизнесов
@@ -87,7 +88,7 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     username: r.username,
     fullName: r.full_name,
     role: r.role,
-    permissions: effectivePermissions(r.role, r.permissions),
+    permissions: effectivePermissions(r.role, r.permissions, { ownerWorks: !!r.owner_works }),
     discountLimitPct: r.role === 'owner' ? 100 : r.discount_limit_pct,
     writeoffLimit: r.role === 'owner' ? Number.MAX_SAFE_INTEGER : Number(r.writeoff_limit),
     clubId: r.club_id,

@@ -613,7 +613,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('безопасность: health/db не раскрывает детали, пароль сотрудника — минимум 8 символов', async () => {
     const hr = await fetch(base + '/health/db');
-    assert.match(hr.headers.get('permissions-policy') ?? '', /camera=\(\)/);
+    assert.match(hr.headers.get('permissions-policy') ?? '', /camera=\(self\), microphone=\(\)/);
     const h = await hr.json();
     assert.deepEqual(h, { ok: true });
     const short = await api('POST', '/users', { username: 'shortpw', password: '1234567', fullName: 'Тест', role: 'operator' }, owner);
@@ -1381,7 +1381,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Новый бизнес добавляет владелец — и сразу в него переходит
     assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'salon' })).status, 403, 'кассир не добавляет');
-    assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'shop' }, a.token)).data.field, 'industry');
+    assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'cafe' }, a.token)).data.field, 'industry');
     const b = await ok('POST', '/account/businesses', { name: 'Салон Ислома', industry: 'salon' }, a.token);
     const clubB = b.user.clubId;
     assert.notEqual(clubB, clubA);
@@ -1601,5 +1601,68 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('PUT', '/salon/settings', { onlineBooking: false, remindMin: 120, daysAhead: 14 }, owner);
       await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
     }
+  });
+
+  test('магазин: отрасль, штрихкод уникален, приход от поставщика с оплатой из кассы', async () => {
+    const biz = await ok('GET', '/settings/business', undefined, owner);
+    await ok('PUT', '/settings/business', { ...biz, industry: 'shop' }, owner);
+    assert.equal((await ok('GET', '/auth/me', undefined, owner)).industry, 'shop');
+    try {
+      const me = await ok('GET', '/auth/me', undefined, owner);
+      await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'bar', 'expenses', 'shifts'])] }, owner);
+      // Штрихкод: второй продаваемый товар с тем же кодом не создать
+      const a = await ok('POST', '/products', { name: 'Кола 1л', price: 12000, costPrice: 8000, barcode: '4780001112223', trackStock: true, stockQty: 5 }, owner);
+      const dup = await api('POST', '/products', { name: 'Кола копия', price: 12000, barcode: '4780001112223' }, owner);
+      assert.equal(dup.status, 409);
+      assert.equal(dup.data.field, 'barcode');
+      assert.match(dup.data.error, /Кола 1л/);
+      const b = await ok('POST', '/products', { name: 'Сахар 1кг', price: 15000, costPrice: 11000, unit: 'kg', trackStock: true, stockQty: 0 }, owner);
+      assert.equal((await api('PUT', `/products/${b.id}`, { name: 'Сахар 1кг', price: 15000, barcode: '4780001112223' }, owner)).data.field, 'barcode');
+      // Скрытый товар код не держит
+      const hidden = await ok('POST', '/products', { name: 'Старый', price: 1000, barcode: '999000111', isActive: false }, owner);
+      await ok('POST', '/products', { name: 'Новый', price: 1000, barcode: '999000111' }, owner);
+      void hidden;
+
+      // Приход документом: остатки растут, закупочная цена обновляется
+      const before = (await ok('GET', '/products', undefined, owner)).find((p: any) => p.id === a.id);
+      const r = await ok('POST', '/products/receipts', {
+        supplier: 'ООО Напитки', items: [{ productId: a.id, qty: 24, unitCost: 8500 }, { productId: b.id, qty: 10, unitCost: 11500 }],
+      });
+      assert.equal(r.total, 24 * 8500 + 10 * 11500);
+      const after = await ok('GET', '/products', undefined, owner);
+      const pa = after.find((p: any) => p.id === a.id);
+      assert.equal(pa.stockQty + (pa.warehouseQty ?? 0) - before.stockQty - (before.warehouseQty ?? 0), 24);
+      assert.equal(pa.costPrice, 8500);
+      assert.equal(after.find((p: any) => p.id === b.id).costPrice, 11500);
+      // Оплата поставщику: кассиру без права на расходы — нельзя
+      const noRight = await api('POST', '/products/receipts', { items: [{ productId: a.id, qty: 1, unitCost: 8500 }], paidMethod: 'cash' });
+      assert.equal(noRight.status, 403);
+      // Повтор товара в одном приходе — ошибка
+      assert.equal((await api('POST', '/products/receipts', { items: [{ productId: a.id, qty: 1, unitCost: 1 }, { productId: a.id, qty: 2, unitCost: 1 }] }, owner)).data.field, 'items');
+      // Оплата из кассы — расход «Закупка» в открытой смене
+      const shift = (await ok('GET', '/shifts/current')).shift;
+      const paid = await api('POST', '/products/receipts', { supplier: 'Рынок', items: [{ productId: b.id, qty: 5, unitCost: 11000 }], paidMethod: 'cash' }, owner);
+      if (shift) {
+        assert.equal(paid.status, 201);
+        const exp = (await pool.query('SELECT amount, category, payment_method, shift_id FROM expenses WHERE id = $1', [paid.data.expenseId])).rows[0];
+        assert.deepEqual([Number(exp.amount), exp.category, exp.payment_method, exp.shift_id], [55000, 'purchase', 'cash', shift.id]);
+      } else {
+        assert.equal(paid.data.code, 'NO_SHIFT');
+      }
+      const list = await ok('GET', '/products/receipts');
+      assert.ok(list.some((x: any) => x.supplier === 'ООО Напитки' && x.items.length === 2 && x.itemsCount === 2));
+      // Владелец сам за кассой: включает только он; тогда может продавать и открывать смену
+      assert.equal((await ok('GET', '/auth/me', undefined, owner)).permissions.includes('bar.sell'), false);
+      assert.equal((await api('PUT', '/settings/business', { ...biz, industry: 'shop', ownerWorks: true }, admin)).status, 403);
+      await ok('PUT', '/settings/business', { ...biz, industry: 'shop', ownerWorks: true }, owner);
+      const ownerNow = await ok('GET', '/auth/me', undefined, owner);
+      assert.ok(ownerNow.permissions.includes('bar.sell') && ownerNow.permissions.includes('shift.open'));
+      // Продажа владельцем: права есть (без открытой смены сервер ответит «смена не открыта», но не «нет прав»)
+      const sale = await api('POST', '/sales', { items: [{ productId: a.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 12000 }] } }, owner);
+      assert.notEqual(sale.status, 403, JSON.stringify(sale.data));
+    } finally {
+      await ok('PUT', '/settings/business', { ...biz, ownerWorks: false }, owner);
+    }
+    assert.equal((await ok('GET', '/auth/me', undefined, owner)).permissions.includes('bar.sell'), false);
   });
 });

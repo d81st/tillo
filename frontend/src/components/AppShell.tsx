@@ -7,6 +7,7 @@ import { useBarCart } from '../shared/barCart';
 import ErrorBoundary from './ErrorBoundary';
 import GlobalSearch from './GlobalSearch';
 import BusinessSwitcher from './BusinessSwitcher';
+import { useIndustry, useTerms } from '../shared/industry';
 import { Icon, type IconName } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
 import { formatNumber, formatTime, ROLE_LABELS, initials } from '../shared/format';
@@ -201,6 +202,10 @@ export default function AppShell() {
   }, []);
   const runRefresh = usePageRefreshRunner();
 
+  // Слова отрасли: в магазине раздел «Бар» называется «Касса»
+  const terms = useTerms();
+  const industry = useIndustry();
+  const relabel = (i: NavItem): NavItem => (i.to === '/bar' ? { ...i, label: terms.bar, icon: industry === 'shop' ? 'store' : i.icon } : i);
   const businesses = user?.businesses ?? [];
   const multi = businesses.length > 1 && businesses.some((b) => b.canReports);
   const allowed = (i: NavItem) =>
@@ -208,14 +213,14 @@ export default function AppShell() {
     (!i.module || hasModule(i.module)) &&
     !(user && i.hideFor?.includes(user.role)) &&
     (!i.multi || multi);
-  const baseTabs = TABS.filter(allowed);
+  const baseTabs = TABS.filter(allowed).map(relabel);
   const tabs = [...baseTabs];
   for (const f of TAB_FILLERS.filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
-  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length > 0);
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed).map(relabel) })).filter((g) => g.items.length > 0);
   // Мастеру салона касса и выручка смены не показываются — только его записи и заработок
   const showShift = hasModule('shifts') && user?.role !== 'master';
   const showStations = hasModule('stations');
-  const title = SECTION_TITLES[location.pathname] ?? BRAND.name;
+  const title = location.pathname === '/bar' ? terms.bar : SECTION_TITLES[location.pathname] ?? BRAND.name;
 
   // Сигнал «время вышло» из сводки (подстраховка к локальному отсчёту на карточках)
   useEffect(() => {

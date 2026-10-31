@@ -34,6 +34,7 @@ export default function ProductBrowser({
   lowFilter,
   separate,
   initialQuery = '',
+  onEnter,
 }: {
   initialQuery?: string;
   products: Product[];
@@ -45,6 +46,8 @@ export default function ProductBrowser({
   lowFilter?: boolean;
   /** Склад отдельно от бара: на плитке «на баре N · склад M» */
   separate?: boolean;
+  /** Enter в поиске (сканер штрихкодов печатает код и Enter): true — обработано, поиск очищается */
+  onEnter?: (q: string) => boolean;
 }) {
   const [q, setQ] = useState(initialQuery);
   const [cat, setCat] = useState<string>('__all');
@@ -63,7 +66,18 @@ export default function ProductBrowser({
 
   return (
     <div className="flex flex-col gap-2.5">
-      <SearchBox type="search" value={q} placeholder="Поиск товара" onChange={(e) => setQ(e.target.value)}/>
+      <SearchBox
+        type="search"
+        value={q}
+        placeholder={onEnter ? 'Поиск товара или штрихкод' : 'Поиск товара'}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && onEnter && q.trim() && onEnter(q.trim())) {
+            e.preventDefault();
+            setQ('');
+          }
+        }}
+      />
       {(categories.length > 1 || (lowFilter && lowCount > 0)) && (
         <Chips scroll
           options={[

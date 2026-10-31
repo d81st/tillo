@@ -4,7 +4,7 @@ export type PayMethod = 'cash' | 'card';
 export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed';
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master';
 /** Отрасль бизнеса: подписи на экране и стартовые модули */
-export type Industry = 'game_club' | 'billiard' | 'salon';
+export type Industry = 'game_club' | 'billiard' | 'salon' | 'shop';
 export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
 export type Permission =
@@ -610,6 +610,8 @@ export interface BusinessSettings {
   openTime: string;
   closeTime: string;
   allowNegativeStock: boolean;
+  /** Владелец сам работает за кассой */
+  ownerWorks?: boolean;
   /** Склад отдельно от бара */
   separateWarehouse: boolean;
   creditLimitNormal: number;
