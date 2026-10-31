@@ -27,6 +27,7 @@ import OnboardingPage from './pages/OnboardingPage';
 import BusinessesPage from './pages/BusinessesPage';
 import CafePage from './pages/CafePage';
 import KitchenPage from './pages/KitchenPage';
+import PrintOrderPage from './pages/PrintOrderPage';
 
 function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }) {
   const { canAny } = useAuth();
@@ -80,6 +81,8 @@ export default function App() {
     <SummaryProvider>
       <PageRefreshProvider>
         <Routes>
+          {/* Пречек — без шапки и меню: только лента для печати */}
+          <Route path="/print/order/:id" element={<PrintOrderPage />} />
           <Route element={<AppShell />}>
             {/* Мастер салона работает со своими записями — пульт ему не нужен */}
             <Route

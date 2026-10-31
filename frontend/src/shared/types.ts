@@ -209,6 +209,8 @@ export interface Product {
   id: number;
   name: string;
   price: number;
+  /** Кафе: варианты и добавки блюда */
+  options?: ProductOption[];
   category: string;
   isActive: boolean;
   sortOrder: number;
@@ -900,10 +902,21 @@ export interface CafeTable {
 
 export type CafeItemStatus = 'new' | 'sent' | 'cooking' | 'ready' | 'served' | 'cancelled';
 
+/** Вариант или добавка блюда (кафе) */
+export interface ProductOption {
+  id: number;
+  kind: 'one' | 'add';
+  group: string;
+  name: string;
+  priceDelta: number;
+}
+
 export interface CafeItem {
   id: number;
   productId: number;
   name: string;
+  /** Выбранные варианты и добавки — снимок на момент заказа */
+  options: Array<{ id: number; group: string; name: string; priceDelta: number }>;
   price: number;
   qty: number;
   note: string;
@@ -931,6 +944,8 @@ export interface CafeOrder {
   total: number;
   newCount: number;
   readyCount: number;
+  discountAmount: number;
+  serviceAmount: number;
   cancelReason: string;
 }
 
@@ -940,6 +955,7 @@ export interface KitchenItem {
   name: string;
   qty: number;
   note: string;
+  options: string[];
   status: 'sent' | 'cooking' | 'ready';
   sentAt: string;
   cookingAt: string | null;

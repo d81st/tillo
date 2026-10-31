@@ -19,7 +19,13 @@ function fromPercent(base: number, pct: number) {
 }
 
 /** Счёт заказа: блюда − скидка → наличные / карта / долг / частями; деньги — в кассу смены */
-export default function OrderPaySheet({ order, onClose, onDone }: { order: CafeOrder; onClose: () => void; onDone: () => void }) {
+/** Обслуживание: процент от суммы после скидки, до 100 сум — как на сервере */
+function serviceFor(base: number, pct: number) {
+  if (pct <= 0 || base <= 0) return 0;
+  return Math.round((base * pct) / 100 / 100) * 100;
+}
+
+export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }: { order: CafeOrder; servicePct?: number; onClose: () => void; onDone: () => void }) {
   const { user, can } = useAuth();
   const { run, pending } = useAction();
   const form = useFormError();
@@ -36,7 +42,8 @@ export default function OrderPaySheet({ order, onClose, onDone }: { order: CafeO
     if (dMode === 'custom') return dPercent > 0 ? fromPercent(base, dPercent) : Math.min(base, dAmount ?? 0);
     return 0;
   }, [base, dMode, dPercent, dAmount]);
-  const total = Math.max(0, base - discount);
+  const service = serviceFor(base - discount, servicePct);
+  const total = Math.max(0, base - discount) + service;
   const discountPct = base > 0 ? (discount / base) * 100 : 0;
   const discountErr =
     discount > 0 && dReason.trim().length < 2
@@ -83,7 +90,10 @@ export default function OrderPaySheet({ order, onClose, onDone }: { order: CafeO
       <div className={lineStack}>
         {items.map((i) => (
           <div {...lineRow('sub')} key={i.id}>
-            <span className={lineLabel}>{i.qty > 1 ? `${i.name} × ${i.qty}` : i.name}</span>
+            <span className={lineLabel}>
+              {i.qty > 1 ? `${i.name} × ${i.qty}` : i.name}
+              {i.options.length > 0 && <small className="text-muted-foreground"> · {i.options.map((x) => x.name).join(', ')}</small>}
+            </span>
             <span className={lineValue}>{formatUZS(i.price * i.qty)}</span>
           </div>
         ))}
@@ -93,6 +103,12 @@ export default function OrderPaySheet({ order, onClose, onDone }: { order: CafeO
               <Icon name="tag" size={16} /> Скидка
             </span>
             <span className={cn(lineValue, 'text-money-out')}>−{formatUZS(discount)}</span>
+          </div>
+        )}
+        {service > 0 && (
+          <div {...lineRow()}>
+            <span className={lineLabel}>Обслуживание {servicePct}%</span>
+            <span className={lineValue}>{formatUZS(service)}</span>
           </div>
         )}
       </div>

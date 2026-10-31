@@ -8,6 +8,8 @@ import { Badge, Button, IconButton, Menu, Sheet, SheetActions, type MenuItem, us
 import type { CafeItem, CafeItemStatus, CafeOrder, CafeTable, Product } from '../../shared/types';
 import ProductBrowser from '../ProductBrowser';
 import OrderPaySheet from './OrderPaySheet';
+import { DishOptionsPicker } from './DishOptions';
+import { useNavigate } from 'react-router-dom';
 import { NativeSelect } from '@/components/ui/native-select';
 
 export const ITEM_STATUS: Record<CafeItemStatus, { label: string; tone: 'info' | 'success' | 'warning' | 'danger' | 'accent' | undefined }> = {
@@ -23,17 +25,27 @@ export const ITEM_STATUS: Record<CafeItemStatus, { label: string; tone: 'info' |
  * Заказ стола (или с собой): блюда со статусами, «На кухню», «Подано», счёт.
  * Новые позиции официант меняет свободно; ушедшие на кухню — отменяет кассир с причиной.
  */
+/** Обслуживание: процент от суммы, до 100 сум — та же формула, что на сервере */
+export function serviceFor(base: number, pct: number): number {
+  if (pct <= 0 || base <= 0) return 0;
+  return Math.round((base * pct) / 100 / 100) * 100;
+}
+
 export default function OrderSheet({
   initial,
   tables,
+  servicePct = 0,
   onClose,
   onChanged,
 }: {
   initial: CafeOrder;
   tables: CafeTable[];
+  /** Обслуживание (%) — к счёту за столом */
+  servicePct?: number;
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const navigate = useNavigate();
   const { can } = useAuth();
   const { run, pending } = useAction();
   const confirm = useConfirm();
@@ -89,6 +101,7 @@ export default function OrderSheet({
   };
 
   const menu: MenuItem[] = [];
+  if (items.length > 0) menu.push({ label: o.status === 'paid' ? 'Чек' : 'Пречек (счёт гостю)', icon: 'printer', onClick: () => navigate(`/print/order/${o.id}`) });
   if (open && waiter) menu.push({ label: 'Пересадить', icon: 'move', onClick: () => setMoving(true) });
   if (open && (waiter || cashier)) {
     menu.push({
@@ -115,7 +128,7 @@ export default function OrderSheet({
   if (open && o.newCount > 0 && waiter) {
     footer = <SheetActions onCancel={onClose} cancelText="Закрыть" primaryText={`На кухню · ${o.newCount}`} primaryIcon="send" loading={pending} onPrimary={() => call(`/orders/${o.id}/send`, {}, 'Отправлено на кухню')} />;
   } else if (open && items.length > 0 && can('orders.pay')) {
-    footer = <SheetActions onCancel={onClose} cancelText="Закрыть" primaryText={`Счёт · ${formatUZS(o.total)}`} primaryIcon="cash" tone="success" onPrimary={() => setPaying(true)} />;
+    footer = <SheetActions onCancel={onClose} cancelText="Закрыть" primaryText={`Счёт · ${formatUZS(o.total + (o.tableId ? serviceFor(o.total, servicePct) : 0))}`} primaryIcon="cash" tone="success" onPrimary={() => setPaying(true)} />;
   }
 
   return (
@@ -153,6 +166,7 @@ export default function OrderSheet({
                 <div key={i.id} className="flex min-h-[52px] items-center gap-2 rounded-md border border-border px-2.5 py-1.5">
                   <div className="min-w-0 flex-1">
                     <b className="block leading-[1.25] [overflow-wrap:anywhere]">{i.name}</b>
+                    {i.options.length > 0 && <div className="text-[12.5px] text-muted-foreground">{i.options.map((x) => x.name).join(', ')}</div>}
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] text-muted-foreground">
                       <Badge tone={ITEM_STATUS[i.status].tone}>{ITEM_STATUS[i.status].label}</Badge>
                       <span className="tabular-nums">
@@ -186,9 +200,15 @@ export default function OrderSheet({
           </div>
         )}
 
+        {open && o.tableId && servicePct > 0 && o.total > 0 && (
+          <div className="flex justify-between text-[14px] text-muted-foreground">
+            <span>Обслуживание {servicePct}%</span>
+            <span className="tabular-nums">{formatUZS(serviceFor(o.total, servicePct))}</span>
+          </div>
+        )}
         {open && (
           <div className="flex items-center justify-between gap-2">
-            <b className="text-[18px] tabular-nums">Итого {formatUZS(o.total)}</b>
+            <b className="text-[18px] tabular-nums">Итого {formatUZS(o.total + (o.tableId ? serviceFor(o.total, servicePct) : 0))}</b>
             {waiter && (
               <Button tone="secondary" icon="plus" onClick={() => setAdding(true)}>
                 Добавить блюда
@@ -201,8 +221,8 @@ export default function OrderSheet({
       {adding && (
         <MenuPicker
           onClose={() => setAdding(false)}
-          onPick={async (p) => {
-            await call(`/orders/${o.id}/items`, { productId: p.id, qty: 1 });
+          onPick={async (p, extra) => {
+            return !!(await call(`/orders/${o.id}/items`, { productId: p.id, qty: extra?.qty ?? 1, options: extra?.options ?? [], note: extra?.note ?? '' }));
           }}
           counts={Object.fromEntries(items.filter((i) => i.status === 'new').map((i) => [i.productId, i.qty]))}
         />
@@ -210,6 +230,7 @@ export default function OrderSheet({
       {paying && (
         <OrderPaySheet
           order={o}
+          servicePct={o.tableId ? servicePct : 0}
           onClose={() => setPaying(false)}
           onDone={() => {
             setPaying(false);
@@ -234,9 +255,20 @@ export default function OrderSheet({
 }
 
 /** Меню: нажатие на блюдо добавляет одну порцию в заказ (новые позиции — до отправки на кухню) */
-function MenuPicker({ onClose, onPick, counts }: { onClose: () => void; onPick: (p: Product) => Promise<void>; counts: Record<number, number> }) {
+function MenuPicker({
+  onClose,
+  onPick,
+  counts,
+}: {
+  onClose: () => void;
+  onPick: (p: Product, extra?: { options: number[]; qty: number; note: string }) => Promise<boolean>;
+  counts: Record<number, number>;
+}) {
   const menu = usePolling(() => api<Product[]>('/api/products'), 0);
   const list = (menu.data ?? []).filter((p) => p.isActive);
+  // Блюдо с вариантами (размер, мясо, добавки) — сначала выбор
+  const [choosing, setChoosing] = useState<Product | null>(null);
+  if (choosing) return <DishOptionsPicker product={choosing} onClose={() => setChoosing(null)} onAdd={(v) => onPick(choosing, v)} />;
   return (
     <Sheet title="Меню" onClose={onClose} wide footer={<SheetActions onCancel={onClose} cancelText="Готово" />}>
       {menu.loading && !menu.data ? (
@@ -244,7 +276,7 @@ function MenuPicker({ onClose, onPick, counts }: { onClose: () => void; onPick: 
       ) : list.length === 0 ? (
         <div className="text-muted-foreground">Меню пустое — добавьте блюда в разделе «Меню».</div>
       ) : (
-        <ProductBrowser products={list} cart={counts} onPick={(p) => void onPick(p)} />
+        <ProductBrowser products={list} cart={counts} onPick={(p) => (p.options?.length ? setChoosing(p) : void onPick(p))} />
       )}
       <div className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
         <Icon name="info" size={16} /> Комментарий для кухни («без лука») — в меню «⋯» у позиции заказа.

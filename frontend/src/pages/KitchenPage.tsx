@@ -86,6 +86,7 @@ export default function KitchenPage() {
                         {i.qty > 1 && <span className="mr-1 text-primary">{i.qty}×</span>}
                         {i.name}
                       </div>
+                      {i.options.length > 0 && <div className="text-[14px] font-semibold text-primary">{i.options.join(', ')}</div>}
                       {i.note && <div className="text-[13px] font-semibold text-money-debt">{i.note}</div>}
                     </div>
                     {cook && i.status === 'sent' && (
