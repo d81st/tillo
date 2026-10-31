@@ -25,6 +25,8 @@ import ChangePasswordPage from './pages/ChangePasswordPage';
 import PlatformPage from './pages/PlatformPage';
 import OnboardingPage from './pages/OnboardingPage';
 import BusinessesPage from './pages/BusinessesPage';
+import CafePage from './pages/CafePage';
+import KitchenPage from './pages/KitchenPage';
 
 function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }) {
   const { canAny } = useAuth();
@@ -80,7 +82,14 @@ export default function App() {
         <Routes>
           <Route element={<AppShell />}>
             {/* Мастер салона работает со своими записями — пульт ему не нужен */}
-            <Route path="/" element={user.role === 'master' ? <Navigate to="/salon" replace /> : <PultPage />} />
+            <Route
+              path="/"
+              element={
+                user.role === 'master' ? <Navigate to="/salon" replace /> : user.role === 'cook' ? <Navigate to="/kitchen" replace /> : user.role === 'waiter' ? <Navigate to="/cafe" replace /> : <PultPage />
+              }
+            />
+            <Route path="/cafe" element={<ModuleGuard module="cafe"><Guard perms={['orders.manage', 'orders.pay', 'reports.view']}><CafePage /></Guard></ModuleGuard>} />
+            <Route path="/kitchen" element={<ModuleGuard module="cafe"><Guard perms={['kitchen.view', 'orders.manage']}><KitchenPage /></Guard></ModuleGuard>} />
             <Route path="/salon" element={<ModuleGuard module="salon"><SalonPage /></ModuleGuard>} />
             <Route path="/stations" element={<ModuleGuard module="stations"><StationsPage /></ModuleGuard>} />
             <Route path="/bar" element={<ModuleGuard module="bar"><BarPage /></ModuleGuard>} />

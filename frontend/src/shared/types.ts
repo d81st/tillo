@@ -2,9 +2,9 @@
 export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
 export type PayMethod = 'cash' | 'card';
 export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed';
-export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master';
+export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'waiter' | 'cook';
 /** Отрасль бизнеса: подписи на экране и стартовые модули */
-export type Industry = 'game_club' | 'billiard' | 'salon' | 'shop';
+export type Industry = 'game_club' | 'billiard' | 'salon' | 'shop' | 'cafe';
 export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
 export type Permission =
@@ -29,7 +29,11 @@ export type Permission =
   | 'visits.manage'
   | 'visits.own'
   | 'visits.pay'
-  | 'services.manage';
+  | 'services.manage'
+  | 'orders.manage'
+  | 'orders.pay'
+  | 'kitchen.view'
+  | 'tables.manage';
 
 export interface User {
   id: number;
@@ -89,7 +93,7 @@ export interface AccountOverview {
 }
 
 /** Модули по выбору владельца; клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда */
-export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings' | 'debts' | 'telegram' | 'salon';
+export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings' | 'debts' | 'telegram' | 'salon' | 'cafe';
 
 export interface PlatformClub {
   id: number;
@@ -881,4 +885,66 @@ export interface MasterEarning {
   services: number;
   products: number;
   commission: number;
+}
+
+/* ============================== Кафе ============================== */
+
+export interface CafeTable {
+  id: number;
+  name: string;
+  zone: string;
+  seats: number;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export type CafeItemStatus = 'new' | 'sent' | 'cooking' | 'ready' | 'served' | 'cancelled';
+
+export interface CafeItem {
+  id: number;
+  productId: number;
+  name: string;
+  price: number;
+  qty: number;
+  note: string;
+  status: CafeItemStatus;
+  cancelReason: string;
+  createdAt: string;
+  sentAt: string | null;
+  readyAt: string | null;
+  servedAt: string | null;
+}
+
+export interface CafeOrder {
+  id: number;
+  tableId: number | null;
+  tableName: string | null;
+  status: 'open' | 'paid' | 'cancelled';
+  guests: number;
+  label: string;
+  note: string;
+  waiterId: number | null;
+  waiterName: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  items: CafeItem[];
+  total: number;
+  newCount: number;
+  readyCount: number;
+  cancelReason: string;
+}
+
+export interface KitchenItem {
+  id: number;
+  orderId: number;
+  name: string;
+  qty: number;
+  note: string;
+  status: 'sent' | 'cooking' | 'ready';
+  sentAt: string;
+  cookingAt: string | null;
+  readyAt: string | null;
+  tableName: string | null;
+  label: string;
+  waiterName: string | null;
 }

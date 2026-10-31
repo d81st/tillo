@@ -10,6 +10,7 @@ export const INDUSTRIES: Array<{ value: Industry; label: string; desc: string; i
   { value: 'game_club', label: 'Игровой клуб', desc: 'Приставки и ПК по времени, бар, брони', icon: 'gamepad', modules: ['stations', 'bar', 'shifts', 'expenses'] },
   { value: 'billiard', label: 'Бильярд', desc: 'Столы по времени, бар, брони', icon: 'billiard', modules: ['stations', 'bar', 'shifts', 'expenses'] },
   { value: 'salon', label: 'Салон / парикмахерская', desc: 'Мастера, услуги, запись и живая очередь, товары', icon: 'scissors', modules: ['salon', 'bar', 'shifts', 'expenses'] },
+  { value: 'cafe', label: 'Кафе / ресторан', desc: 'Столы, заказы официантов с телефона, экран кухни, счёт через кассу', icon: 'cup', modules: ['cafe', 'bar', 'shifts', 'expenses', 'debts'] },
   { value: 'shop', label: 'Магазин', desc: 'Касса со штрихкодами с камеры телефона, склад, приход от поставщиков, в долг', icon: 'store', modules: ['bar', 'shifts', 'expenses', 'debts'] },
 ];
 
@@ -29,6 +30,7 @@ export interface Terms {
 
 export function termsFor(industry: Industry): Terms {
   if (industry === 'shop') return { bar: 'Касса', barToday: 'Продажи сегодня', onBar: 'в зале' };
+  if (industry === 'cafe') return { bar: 'Меню', barToday: 'Продажи сегодня', onBar: 'в наличии' };
   return { bar: 'Бар', barToday: 'Бар сегодня', onBar: 'на баре' };
 }
 

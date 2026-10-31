@@ -18,7 +18,7 @@ import {
 export const usersRouter = Router();
 usersRouter.use(authRequired, requirePerm('staff.manage'));
 
-const ROLES = ['owner', 'admin', 'operator', 'master'] as const;
+const ROLES = ['owner', 'admin', 'operator', 'master', 'waiter', 'cook'] as const;
 
 function view(r: Record<string, unknown>, openShiftBy: number | null) {
   const role = r.role as Role;

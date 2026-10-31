@@ -5,7 +5,7 @@ import { HttpError } from '../middleware/errors.js';
  * Модули клуба по выбору владельца. Клиенты, сотрудники, настройки, аудит и отчёты есть всегда.
  * Выключенный модуль не выполняется сервером (403 MODULE_OFF) — даже если запрос отправить в обход интерфейса.
  */
-export const MODULES = ['stations', 'bar', 'shifts', 'expenses', 'bookings', 'debts', 'telegram', 'salon'] as const;
+export const MODULES = ['stations', 'bar', 'shifts', 'expenses', 'bookings', 'debts', 'telegram', 'salon', 'cafe'] as const;
 export type ModuleKey = (typeof MODULES)[number];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -17,6 +17,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   debts: 'Долги',
   telegram: 'Telegram-бот для клиентов',
   salon: 'Салон: услуги, мастера, запись',
+  cafe: 'Кафе: столы, заказы, кухня',
 };
 
 /**
@@ -28,6 +29,8 @@ export const MODULE_REQUIRES: Partial<Record<ModuleKey, ModuleKey[]>> = {
   bookings: ['stations'],
   // Бот показывает клиенту его долги и шлёт напоминания о них
   telegram: ['debts'],
+  // Заказы кафе — блюда из меню (товары)
+  cafe: ['bar'],
 };
 
 /**
@@ -44,6 +47,10 @@ export const PERM_MODULE: Record<string, ModuleKey> = {
   'visits.own': 'salon',
   'visits.pay': 'salon',
   'services.manage': 'salon',
+  'orders.manage': 'cafe',
+  'orders.pay': 'cafe',
+  'kitchen.view': 'cafe',
+  'tables.manage': 'cafe',
 };
 
 /** Набор модулей без «висящих» зависимостей; иначе — понятная ошибка, чего не хватает */

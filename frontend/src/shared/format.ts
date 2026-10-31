@@ -176,6 +176,8 @@ export const ROLE_LABELS: Record<Role, string> = {
   admin: 'Администратор',
   operator: 'Кассир',
   master: 'Мастер',
+  waiter: 'Официант',
+  cook: 'Повар',
 };
 
 export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {

@@ -13,12 +13,14 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   debts: 'Долги',
   telegram: 'Telegram-бот для клиентов',
   salon: 'Салон: услуги, мастера, запись',
+  cafe: 'Кафе: столы, заказы, кухня',
 };
 
 /** Что модулю нужно, чтобы работать */
 export const MODULE_REQUIRES: Partial<Record<ModuleKey, ModuleKey[]>> = {
   bookings: ['stations'],
   telegram: ['debts'],
+  cafe: ['bar'],
 };
 
 /** Права, которые действуют только при включённом модуле */
@@ -32,6 +34,10 @@ export const PERM_MODULE: Partial<Record<Permission, ModuleKey>> = {
   'visits.own': 'salon',
   'visits.pay': 'salon',
   'services.manage': 'salon',
+  'orders.manage': 'cafe',
+  'orders.pay': 'cafe',
+  'kitchen.view': 'cafe',
+  'tables.manage': 'cafe',
 };
 
 /** Включить модуль — и всё, что ему нужно (по цепочке) */
