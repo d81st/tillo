@@ -506,7 +506,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const r = await api('PUT', `/users/${me.id}`, { fullName: 'Владелец', role: 'admin', permissions: [] }, owner);
     assert.equal(r.status, 400);
     const opUser = list.users.find((u: any) => u.username === 'op');
-    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay']);
+    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay']);
 
     // Администратор не выдаёт больше, чем есть у него, и не меняет администраторов (в том числе себя)
     const admUser = list.users.find((u: any) => u.username === 'adm');
@@ -1381,7 +1381,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Новый бизнес добавляет владелец — и сразу в него переходит
     assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'salon' })).status, 403, 'кассир не добавляет');
-    assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'cafe' }, a.token)).data.field, 'industry');
+    assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'bakery' }, a.token)).data.field, 'industry');
     const b = await ok('POST', '/account/businesses', { name: 'Салон Ислома', industry: 'salon' }, a.token);
     const clubB = b.user.clubId;
     assert.notEqual(clubB, clubA);
@@ -1664,5 +1664,110 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('PUT', '/settings/business', { ...biz, ownerWorks: false }, owner);
     }
     assert.equal((await ok('GET', '/auth/me', undefined, owner)).permissions.includes('bar.sell'), false);
+  });
+
+  test('кафе: столы, заказ официанта, кухня, подача, оплата через кассу, отмены и скидка', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    const oldModules = me.modules;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'cafe', 'bar', 'shifts'])] }, owner);
+    try {
+      const login = async (u: string, pw: string) =>
+        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      await ok('POST', '/users', { username: 'waiter1', password: 'waiter-pass-1', fullName: 'Жасур', role: 'waiter' }, admin);
+      await ok('POST', '/users', { username: 'cook1', password: 'cook-pass-12', fullName: 'Шеф', role: 'cook' }, admin);
+      const waiter = await login('waiter1', 'waiter-pass-1');
+      const cook = await login('cook1', 'cook-pass-12');
+
+      // Столы ведёт администратор
+      assert.equal((await api('POST', '/cafe/tables', { name: 'Стол 1' }, waiter)).status, 403);
+      const t1 = await ok('POST', '/cafe/tables', { name: 'Стол 1', zone: 'Зал', seats: 4 }, admin);
+      const t2 = await ok('POST', '/cafe/tables', { name: 'Стол 2', zone: 'Терраса', seats: 2 }, admin);
+      const plov = await ok('POST', '/products', { name: 'Плов', price: 35000, costPrice: 15000, unit: 'portion', trackStock: false, category: 'Горячее' }, owner);
+      const tea = await ok('POST', '/products', { name: 'Чай зелёный', price: 5000, costPrice: 500, trackStock: false, category: 'Напитки' }, owner);
+      const cola = await ok('POST', '/products', { name: 'Кола 0.5', price: 9000, costPrice: 6000, trackStock: true, stockQty: 2, category: 'Напитки' }, owner);
+
+      // Официант открывает заказ на стол; второй заказ на тот же стол — нельзя
+      const o = await ok('POST', '/cafe/orders', { tableId: t1.id, guests: 3 }, waiter);
+      assert.equal((await api('POST', '/cafe/orders', { tableId: t1.id }, waiter)).data.code, 'TABLE_BUSY');
+      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: plov.id }, waiter);
+      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: plov.id, qty: 2 }, waiter);
+      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: tea.id, qty: 2, note: 'без сахара' }, waiter);
+      // Сколько колы есть — столько и заказать
+      assert.equal((await api('POST', `/cafe/orders/${o.id}/items`, { productId: cola.id, qty: 3 }, waiter)).data.code, 'OUT_OF_STOCK');
+      let ord = await ok('POST', `/cafe/orders/${o.id}/items`, { productId: cola.id, qty: 1 }, waiter);
+      const plovLine = ord.items.find((i: any) => i.productId === plov.id);
+      assert.equal(plovLine.qty, 3, 'одинаковые позиции складываются');
+      assert.equal(ord.total, 3 * 35000 + 2 * 5000 + 9000);
+      assert.equal(ord.newCount, 3);
+
+      // До отправки на кухню повар ничего не видит; оплатить неотправленное нельзя
+      assert.equal((await ok('GET', '/cafe/kitchen', undefined, cook)).length, 0);
+      await ok('PUT', `/cafe/items/${plovLine.id}`, { qty: 2 }, waiter);
+      ord = await ok('POST', `/cafe/orders/${o.id}/send`, {}, waiter);
+      assert.equal(ord.newCount, 0);
+      const kitchen = await ok('GET', '/cafe/kitchen', undefined, cook);
+      assert.equal(kitchen.length, 3);
+      assert.equal(kitchen.find((k: any) => k.name === 'Чай зелёный').note, 'без сахара');
+      assert.equal(kitchen[0].tableName, 'Стол 1');
+      // После кухни количество не поменять
+      assert.equal((await api('PUT', `/cafe/items/${plovLine.id}`, { qty: 5 }, waiter)).data.code, 'SENT');
+
+      // Повар: готовлю → готово; официант статусы кухни не ставит, а подаёт
+      assert.equal((await api('POST', `/cafe/items/${plovLine.id}/status`, { status: 'cooking' }, waiter)).status, 403);
+      await ok('POST', `/cafe/items/${plovLine.id}/status`, { status: 'cooking' }, cook);
+      ord = await ok('POST', `/cafe/items/${plovLine.id}/status`, { status: 'ready' }, cook);
+      assert.equal(ord.readyCount, 1);
+      assert.equal((await api('POST', `/cafe/items/${plovLine.id}/status`, { status: 'served' }, cook)).status, 403);
+      await ok('POST', `/cafe/items/${plovLine.id}/status`, { status: 'served' }, waiter);
+      // Напиток — подали сразу, без кухни
+      const teaLine = ord.items.find((i: any) => i.productId === tea.id);
+      await ok('POST', `/cafe/items/${teaLine.id}/status`, { status: 'served' }, waiter);
+
+      // Отмена позиции с кухни: официанту — нельзя, кассиру — с причиной
+      const colaLine = ord.items.find((i: any) => i.productId === cola.id);
+      assert.equal((await api('POST', `/cafe/items/${colaLine.id}/cancel`, { reason: 'передумали' }, waiter)).status, 403);
+      assert.equal((await api('POST', `/cafe/items/${colaLine.id}/cancel`, {}, operator)).data.field, 'reason');
+      ord = await ok('POST', `/cafe/items/${colaLine.id}/cancel`, { reason: 'Гость передумал' }, operator);
+      assert.equal(ord.total, 2 * 35000 + 2 * 5000);
+
+      // Пересадка за другой стол
+      ord = await ok('POST', `/cafe/orders/${o.id}/move`, { tableId: t2.id }, waiter);
+      assert.equal(ord.tableName, 'Стол 2');
+
+      // Счёт: официант без права оплаты — нет; кассир — через кассу смены
+      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 100000 });
+      assert.equal((await api('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' }, waiter)).status, 403);
+      const paid = await ok('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' });
+      assert.equal(paid.status, 'paid');
+      assert.equal(paid.total, 80000);
+      const sale = (await pool.query('SELECT total, payment_method, order_id FROM sales WHERE id = $1', [paid.saleId])).rows[0];
+      assert.deepEqual([Number(sale.total), sale.payment_method, sale.order_id], [80000, 'cash', o.id]);
+      const lines = (await pool.query('SELECT product_name, qty, amount FROM sale_items WHERE sale_id = $1 ORDER BY id', [paid.saleId])).rows;
+      assert.equal(lines.length, 2, 'отменённая кола не в чеке');
+      // Стол свободен, кухня пустая, кола осталась на складе
+      const board = await ok('GET', '/cafe/board', undefined, waiter);
+      assert.equal(board.orders.filter((x: any) => x.tableId === t2.id).length, 0);
+      assert.equal((await ok('GET', '/cafe/kitchen', undefined, cook)).length, 0);
+      assert.equal((await ok('GET', '/products', undefined, owner)).find((p: any) => p.id === cola.id).stockQty, 2);
+      assert.equal((await api('POST', `/cafe/orders/${o.id}/items`, { productId: tea.id }, waiter)).data.code, 'NOT_ACTIVE');
+
+      // С собой: скидка 10% администратором; кола списывается со склада при оплате
+      const take = await ok('POST', '/cafe/orders', { tableId: null, label: 'Самса с собой' }, waiter);
+      await ok('POST', `/cafe/orders/${take.id}/items`, { productId: cola.id, qty: 2 }, waiter);
+      await ok('POST', `/cafe/orders/${take.id}/send`, {}, waiter);
+      const disc = await api('POST', `/cafe/orders/${take.id}/pay`, { payRest: 'card', discount: { percent: 10 } }, admin);
+      assert.equal(disc.data.field, 'reason');
+      const paid2 = await ok('POST', `/cafe/orders/${take.id}/pay`, { payRest: 'card', discount: { percent: 10, reason: 'Постоянный гость' } }, admin);
+      assert.equal(paid2.discount, 1800);
+      assert.equal(paid2.total, 16200);
+      assert.equal((await ok('GET', '/products', undefined, owner)).find((p: any) => p.id === cola.id).stockQty, 0);
+
+      // Пустой заказ официант отменяет сам; модуль выключен — раздел закрыт
+      const empty = await ok('POST', '/cafe/orders', { tableId: t1.id }, waiter);
+      assert.equal((await ok('POST', `/cafe/orders/${empty.id}/cancel`, {}, waiter)).status, 'cancelled');
+    } finally {
+      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+    }
+    assert.equal((await api('GET', '/cafe/board')).data.code, 'MODULE_OFF');
   });
 });

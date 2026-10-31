@@ -23,13 +23,18 @@ export const PERMISSIONS = [
   'visits.own',
   'visits.pay',
   'services.manage',
+  // Кафе: принимать заказы (официант), принимать оплату заказа, экран кухни (повар), столы зала
+  'orders.manage',
+  'orders.pay',
+  'kitchen.view',
+  'tables.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
-export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master';
+export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'waiter' | 'cook';
 
 /** Работа кассира, которую владелец не делает (принцип «четырёх глаз»: делает один, проверяет другой) */
-export const OWNER_EXCLUDED: readonly Permission[] = ['session.start', 'shift.open', 'shift.close', 'bar.sell', 'debts.manage', 'bookings.manage', 'visits.pay', 'visits.own'];
+export const OWNER_EXCLUDED: readonly Permission[] = ['session.start', 'shift.open', 'shift.close', 'bar.sell', 'debts.manage', 'bookings.manage', 'visits.pay', 'visits.own', 'orders.manage', 'orders.pay', 'kitchen.view'];
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными
@@ -40,9 +45,13 @@ export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS.filter((p) => !OWNER_EXCLUDED.includes(p)),
   // Утверждать погашения по умолчанию может только владелец (администратору можно выдать отдельно)
   admin: PERMISSIONS.filter((p) => p !== 'debts.approve'),
-  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay'],
+  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay'],
   // Мастер со своего телефона: свои записи, «начал / закончил», свой заработок. Деньги — если владелец разрешит (visits.pay)
   master: ['visits.own'],
+  // Официант: столы и заказы со своего телефона; принимать оплату — если владелец разрешит (orders.pay)
+  waiter: ['orders.manage'],
+  // Повар: экран кухни — что готовить и что готово
+  cook: ['kitchen.view'],
 };
 
 export function isPermission(p: string): p is Permission {
