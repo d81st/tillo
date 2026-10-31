@@ -80,15 +80,24 @@ export async function setupTelegram(log = console.log): Promise<void> {
     log('Telegram: не задан PUBLIC_URL — вебхук не установлен');
     return;
   }
-  const hook = await tg('setWebhook', {
+  const params = {
     url: `${config.publicUrl.replace(/\/$/, '')}/api/telegram/webhook`,
     secret_token: webhookSecret(),
     allowed_updates: ['message', 'callback_query'],
     drop_pending_updates: false,
-  });
+  };
+  // При перезапуске два экземпляра ставят вебхук одновременно — Telegram отвечает 429; ждём и повторяем
+  let hook = await tg('setWebhook', params);
+  for (let i = 0; i < 3 && !hook.ok && hook.error_code === 429; i++) {
+    const wait = Number((hook as TgResult & { parameters?: { retry_after?: number } }).parameters?.retry_after ?? 1);
+    await new Promise((r) => setTimeout(r, (Math.min(wait, 10) + 1) * 1000));
+    hook = await tg('setWebhook', params);
+  }
   log(hook.ok ? `Telegram: бот @${botUsername} подключён` : `Telegram: вебхук не установлен (${hook.description})`);
   await tg('setMyCommands', {
     commands: [
+      { command: 'book', description: 'Записаться в салон' },
+      { command: 'visits', description: 'Мои записи' },
       { command: 'debts', description: 'Мои долги' },
       { command: 'history', description: 'История долгов и оплат' },
       { command: 'notify', description: 'Настроить уведомления' },

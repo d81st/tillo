@@ -108,7 +108,9 @@ let timer: NodeJS.Timeout | null = null;
 /** Запуск рассылки по таймеру (раз в 5 минут) и сразу после старта сервера */
 export function startTelegramScheduler(): void {
   if (timer || !telegramEnabled()) return;
-  setTimeout(() => void telegramTick(), 15_000).unref();
-  timer = setInterval(() => void telegramTick(), 5 * 60_000);
+  // Ошибка рассылки (например, база временно недоступна) не должна ронять сервер — повторим на следующем круге
+  const tick = () => telegramTick().catch((err) => console.error('[telegram] рассылка не выполнена:', err instanceof Error ? err.message : err));
+  setTimeout(tick, 15_000).unref();
+  timer = setInterval(tick, 5 * 60_000);
   timer.unref();
 }

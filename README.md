@@ -8,7 +8,7 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 
 Роль базы приложения — `tillo_app` (до переезда называлась `gameclub_app`; переименование — одной командой
 `ALTER ROLE gameclub_app RENAME TO tillo_app;`, пароль сохраняется, в `DATABASE_URL` меняется только имя).
-Прежний адрес `gameclub-vyo2.onrender.com` после переезда работает в режиме переадресации: переменная `REDIRECT_TO`
+Адрес — https://tillo.onrender.com. Прежний адрес `gameclub-vyo2.onrender.com` (сервис `gameclub-old`) работает в режиме переадресации: переменная `REDIRECT_TO`
 с новым адресом — сервис не трогает базу и отправляет каждый запрос на тот же путь нового адреса.
 Отрасль «игровой клуб» в данных — код `game_club`, это не название продукта.
 
@@ -200,11 +200,11 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
   `/api/telegram/webhook` с секретом, выведенным из `JWT_SECRET`, и прописывает меню команд.
   Без токена бот выключен.
 - Рассылка идёт раз в 5 минут, пока сервер не спит. Бесплатный Render засыпает через 15 минут без запросов.
-  Будить его каждые 10 минут — задача `gameclub-keepalive` в Supabase (pg_cron + pg_net, вне миграций приложения):
+  Будить его каждые 10 минут — задача `tillo-keepalive` в Supabase (pg_cron + pg_net, вне миграций приложения):
 
   ```sql
-  SELECT cron.schedule('gameclub-keepalive', '*/10 * * * *',
-    $$ SELECT net.http_get(url := 'https://gameclub-vyo2.onrender.com/api/health', timeout_milliseconds := 30000) $$);
+  SELECT cron.schedule('tillo-keepalive', '*/10 * * * *',
+    $$ SELECT net.http_get(url := 'https://tillo.onrender.com/api/health', timeout_milliseconds := 30000) $$);
   ```
 
   Сервис тогда работает круглосуточно: это ~744 из 750 бесплатных часов Render в месяц на рабочее пространство.
@@ -213,8 +213,8 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
   Включить или поставить на паузу, не удаляя задачу:
 
   ```sql
-  SELECT cron.alter_job(job_id := (SELECT jobid FROM cron.job WHERE jobname = 'gameclub-keepalive'), active := true);   -- включить
-  SELECT cron.alter_job(job_id := (SELECT jobid FROM cron.job WHERE jobname = 'gameclub-keepalive'), active := false);  -- пауза
+  SELECT cron.alter_job(job_id := (SELECT jobid FROM cron.job WHERE jobname = 'tillo-keepalive'), active := true);   -- включить
+  SELECT cron.alter_job(job_id := (SELECT jobid FROM cron.job WHERE jobname = 'tillo-keepalive'), active := false);  -- пауза
   SELECT jobname, schedule, active FROM cron.job;                                                                         -- проверить
   ```
 - Ссылка на бота и готовый текст для клиента: «Настройки → Клуб → Telegram-бот» и кнопка в карточке клиента.

@@ -26,6 +26,11 @@ function startRedirectOnly(target: string) {
   server.listen(config.port, () => console.log(`Redirect-only mode: all requests → ${base}`));
 }
 
+// Фоновая задача упала (сеть, база) — пишем в лог, но сервер продолжает отвечать
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection:', err instanceof Error ? err.message : err);
+});
+
 async function main() {
   const redirectTo = (process.env.REDIRECT_TO ?? '').trim();
   if (redirectTo) {
