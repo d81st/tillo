@@ -1436,4 +1436,167 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(inC.user.clubName, 'Филиал');
     assert.equal(inC.user.username, 'multi');
   });
+
+  test('салон: график мастеров, свободное время, запись через Telegram, напоминание и отмена', async () => {
+    const tgLib = await import('./lib/telegram.js');
+    const { telegramTick } = await import('./modules/telegram/notify.js');
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    const oldModules = me.modules;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'telegram', 'shifts'])] }, owner);
+    const calls: Array<{ method: string; body: any }> = [];
+    tgLib.setTelegramSender(async (method, body) => {
+      calls.push({ method, body });
+      return { ok: true, result: {} };
+    });
+    const hook = (u: object) =>
+      fetch(base + '/telegram/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': tgLib.webhookSecret() }, body: JSON.stringify({ update_id: 1, ...u }) });
+    const chat = { id: 6661, type: 'private' };
+    const from = { id: 6661, first_name: 'Мадина' };
+    const msg = (extra: object) => hook({ message: { message_id: 1, chat, from, ...extra } });
+    const press = (data: string) => hook({ callback_query: { id: 'cb', from, data, message: { message_id: 50, chat } } });
+    /** Кнопки последнего экрана записи (сообщение или его правка) */
+    const lastButtons = (): Array<{ text: string; callback_data: string }> => {
+      const c = [...calls].reverse().find((x) => x.body.reply_markup?.inline_keyboard);
+      return (c?.body.reply_markup.inline_keyboard ?? []).flat();
+    };
+    const lastText = () => String([...calls].reverse().find((x) => x.method !== 'answerCallbackQuery' && x.body.text)?.body.text ?? '');
+
+    try {
+      const svc = await ok('POST', '/salon/services', { name: 'Маникюр', price: 80000, durationMin: 60 }, admin);
+      const m = await ok('POST', '/users', { username: 'nail1', password: 'nail-pass-1', fullName: 'Лола', role: 'master', commissionPct: 30 }, admin);
+      const today = (await ok('GET', '/settings/business', undefined, owner)).timezone ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date()) : '';
+      const addD = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+      const tomorrow = addD(today, 1);
+      const dowOf = (d: string) => { const x = new Date(`${d}T12:00:00Z`).getUTCDay(); return x === 0 ? 7 : x; };
+      const offDay = addD(today, 2);
+
+      // Без графика мастер работает в часы салона
+      let sch = await ok('GET', '/salon/schedules', undefined, admin);
+      assert.equal(sch.masters.find((x: any) => x.id === m.id).custom, false);
+      // График: каждый день 09:00–18:00, кроме одного дня недели — выходной. Кассир график не меняет
+      const week = [1, 2, 3, 4, 5, 6, 7].map((dow) => (dow === dowOf(offDay) ? { dow, from: null, to: null } : { dow, from: '09:00', to: '18:00' }));
+      assert.equal((await api('PUT', `/salon/schedules/${m.id}`, { custom: true, week })).status, 403);
+      assert.equal((await api('PUT', `/salon/schedules/${m.id}`, { custom: true, week: [{ dow: 1, from: '18:00', to: '09:00' }] }, admin)).data.field, 'week');
+      await ok('PUT', `/salon/schedules/${m.id}`, { custom: true, week }, admin);
+      sch = await ok('GET', '/salon/schedules', undefined, admin);
+      assert.equal(sch.masters.find((x: any) => x.id === m.id).week.length, 7);
+
+      // Свободное время: по графику, шаг 15 минут, последняя запись успевает до 18:00
+      const slots = await ok('GET', `/salon/slots?date=${tomorrow}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin);
+      assert.equal(slots.slots[0].time, '09:00');
+      assert.equal(slots.slots.at(-1).time, '17:00');
+      assert.equal((await ok('GET', `/salon/slots?date=${offDay}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin)).slots.length, 0, 'выходной по графику');
+      const mastersOff = await ok('GET', `/salon/masters?date=${offDay}`, undefined, admin);
+      assert.equal(mastersOff.find((x: any) => x.id === m.id).hours, null);
+
+      // Запись вне графика — только с подтверждением
+      const lateAt = new Date(`${tomorrow}T19:00:00+05:00`).toISOString();
+      const late = await api('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: lateAt, serviceIds: [svc.id] }, admin);
+      assert.equal(late.data.code, 'OUTSIDE_SCHEDULE');
+      const forced = await ok('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: lateAt, serviceIds: [svc.id], force: true }, admin);
+      await ok('POST', `/salon/visits/${forced.id}/cancel`, {}, admin);
+      // Занятое время пропадает из свободного
+      const at10 = await ok('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: new Date(`${tomorrow}T10:00:00+05:00`).toISOString(), serviceIds: [svc.id] }, admin);
+      const busySlots = (await ok('GET', `/salon/slots?date=${tomorrow}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin)).slots.map((x: any) => x.time);
+      assert.ok(!busySlots.includes('10:00') && !busySlots.includes('09:15') && busySlots.includes('09:00') && busySlots.includes('11:00'));
+      await ok('POST', `/salon/visits/${at10.id}/cancel`, {}, admin);
+
+      // Выходной на дату: в этот день мастер не принимает; на записи в этот день — предупреждение
+      const off = await ok('POST', '/salon/day-offs', { userId: m.id, day: tomorrow, note: 'Больничный' }, admin);
+      assert.equal(off.days, 1);
+      assert.equal((await ok('GET', `/salon/slots?date=${tomorrow}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin)).slots.length, 0);
+      const offId = (await ok('GET', '/salon/schedules', undefined, admin)).masters.find((x: any) => x.id === m.id).dayOffs[0].id;
+      await ok('DELETE', `/salon/day-offs/${offId}`, undefined, admin);
+      assert.ok((await ok('GET', `/salon/slots?date=${tomorrow}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin)).slots.length > 10);
+
+      // Запись через бота выключена — ссылка не открывает запись
+      await msg({ text: '/start s1' });
+      assert.doesNotMatch(lastText(), /записаться в/);
+      // Владелец включает запись через Telegram и напоминание за 2 часа
+      assert.equal((await api('PUT', '/salon/settings', { onlineBooking: true, remindMin: 120, daysAhead: 14 })).status, 403);
+      const st = await ok('PUT', '/salon/settings', { onlineBooking: true, remindMin: 120, daysAhead: 14 }, owner);
+      assert.equal(st.onlineBooking, true);
+
+      // Клиент по ссылке салона: номер → сразу выбор услуги
+      calls.length = 0;
+      await msg({ text: '/start s1' });
+      assert.match(lastText(), /записаться в/);
+      await msg({ contact: { phone_number: '+998901112233', user_id: from.id, first_name: 'Мадина' } });
+      assert.ok(lastButtons().some((b) => b.callback_data === `bs:1:${svc.id}`), 'экран услуг');
+      await press(`bs:1:${svc.id}`);
+      assert.ok(lastButtons().some((b) => b.callback_data === `bm:1:${svc.id}:${m.id}`), 'экран мастеров');
+      await press(`bm:1:${svc.id}:${m.id}`);
+      const dayBtn = lastButtons().find((b) => b.callback_data.startsWith('bd:'));
+      assert.ok(dayBtn, 'есть свободный день');
+      await press(dayBtn!.callback_data);
+      const timeBtn = lastButtons().find((b) => b.callback_data.startsWith('bt:'));
+      await press(timeBtn!.callback_data);
+      assert.match(lastText(), /Проверьте запись/);
+      assert.match(lastText(), /Маникюр/);
+      await press(lastButtons().find((b) => b.callback_data.startsWith('bc:'))!.callback_data);
+      assert.match(lastText(), /Вы записаны/);
+      const v = (await pool.query(`SELECT v.*, c.phone FROM visits v JOIN customers c ON c.id = v.customer_id WHERE v.tg_chat_id = $1`, [chat.id])).rows[0];
+      assert.equal(v.source, 'telegram');
+      assert.equal(v.status, 'booked');
+      assert.equal(v.master_id, m.id);
+      assert.equal(v.phone, '+998901112233');
+      // То же время второй раз не занять
+      await press(lastButtons().length ? `bc:${timeBtn!.callback_data.slice(3)}` : '');
+      assert.match(lastText(), /уже заняли/);
+      // Запись видна салону, с пометкой «из Telegram»
+      const board = await ok('GET', `/salon/visits?date=${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(v.starts_at))}`, undefined, admin);
+      assert.equal(board.visits.find((x: any) => x.id === v.id).source, 'telegram');
+
+      // «Мои записи» и отмена клиентом
+      await msg({ text: '📅 Мои записи' });
+      assert.match(lastText(), /Маникюр/);
+      await press(`bx:1:${v.id}`);
+      assert.match(lastText(), /Отменить запись/);
+      await press(`bxy:1:${v.id}`);
+      assert.equal((await pool.query('SELECT status FROM visits WHERE id = $1', [v.id])).rows[0].status, 'cancelled');
+      // Чужую запись не отменить
+      const other = await ok('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: new Date(`${addD(today, 3)}T12:00:00+05:00`).toISOString(), serviceIds: [svc.id], force: true, customer: { customerName: 'Другой', phone: '+998905556677' } }, admin);
+      await press(`bxy:1:${other.id}`);
+      assert.equal((await pool.query('SELECT status FROM visits WHERE id = $1', [other.id])).rows[0].status, 'booked');
+
+      // Напоминание: запись кассиром на клиента с этим номером, через час. Записали давно — напоминаем один раз
+      const soon = await ok('POST', '/salon/visits', {
+        kind: 'booking', masterId: m.id, startsAt: new Date(Date.now() + 60 * 60_000).toISOString(), serviceIds: [svc.id], force: true,
+        customer: { phone: '+998901112233' },
+      }, admin);
+      await pool.query(`UPDATE visits SET created_at = now() - interval '1 day' WHERE id = $1`, [soon.id]);
+      calls.length = 0;
+      await telegramTick();
+      const remind = calls.find((c) => c.method === 'sendMessage' && /Напоминаем о записи/.test(c.body.text));
+      assert.ok(remind, 'напоминание отправлено');
+      assert.equal(String(remind!.body.chat_id), String(chat.id));
+      assert.deepEqual(remind!.body.reply_markup.inline_keyboard[0].map((b: any) => b.callback_data), [`rc:1:${soon.id}`, `bx:1:${soon.id}`]);
+      calls.length = 0;
+      await telegramTick();
+      assert.ok(!calls.some((c) => /Напоминаем о записи/.test(String(c.body.text))), 'без повтора');
+      await press(`rc:1:${soon.id}`);
+      assert.ok((await pool.query('SELECT client_confirmed_at FROM visits WHERE id = $1', [soon.id])).rows[0].client_confirmed_at);
+      assert.equal((await ok('GET', `/salon/visits/${soon.id}`, undefined, admin)).clientConfirmed, true);
+      // Записались только что (внутри окна напоминания) — не напоминаем
+      const otherMaster = (await ok('GET', '/salon/masters', undefined, admin)).find((x: any) => x.id !== m.id).id;
+      const fresh = await ok('POST', '/salon/visits', {
+        kind: 'booking', masterId: otherMaster, startsAt: new Date(Date.now() + 90 * 60_000).toISOString(), serviceIds: [svc.id], force: true,
+        customer: { phone: '+998901112233' },
+      }, admin);
+      calls.length = 0;
+      await telegramTick();
+      assert.ok(!calls.some((c) => /Напоминаем о записи/.test(String(c.body.text))));
+      // Салон отменил запись — клиенту приходит сообщение
+      calls.length = 0;
+      await ok('POST', `/salon/visits/${fresh.id}/cancel`, {}, admin);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.ok(calls.some((c) => /отменена салоном/.test(String(c.body.text))));
+      await ok('POST', `/salon/visits/${soon.id}/cancel`, {}, admin);
+      await ok('POST', `/salon/visits/${other.id}/cancel`, {}, admin);
+    } finally {
+      tgLib.setTelegramSender(null);
+      await ok('PUT', '/salon/settings', { onlineBooking: false, remindMin: 120, daysAhead: 14 }, owner);
+      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+    }
+  });
 });

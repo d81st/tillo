@@ -3,6 +3,7 @@ import { config } from '../../config.js';
 import { normalizePhone } from '../../lib/phone.js';
 import { escapeHtml, tg } from '../../lib/telegram.js';
 import { customersByPhone, debtsByPhone, lastLedgerId, ledgerByPhone, type ClubDebt, type LedgerEvent } from './data.js';
+import { myVisitsScreen, onBookingCallback, rememberSalon, salonById, salonsFor, startBooking } from './booking.js';
 
 /**
  * Бот для клиентов клуба: «Мои долги», «История», «Уведомления».
@@ -26,10 +27,12 @@ export interface TelegramLink {
   last_due_on: string | null;
   last_ledger_id: string;
   blocked_at: Date | null;
+  /** Салоны, куда клиент пришёл по ссылке записи */
+  salon_ids: number[];
 }
 
 const LINK_COLS = `chat_id, tg_user_id, phone, first_name, notify_weekly, weekly_dow, notify_monthly, notify_due, notify_changes,
-  notify_hour, last_weekly_on::text, last_monthly_on::text, last_due_on::text, last_ledger_id, blocked_at`;
+  notify_hour, last_weekly_on::text, last_monthly_on::text, last_due_on::text, last_ledger_id, blocked_at, salon_ids`;
 
 export function getLink(chatId: number | string): Promise<TelegramLink | null> {
   return asSystem(async () => (await query<TelegramLink>(`SELECT ${LINK_COLS} FROM telegram_links WHERE chat_id = $1`, [chatId])).rows[0] ?? null);
@@ -59,12 +62,26 @@ const BTN_DEBTS = '💰 Мои долги';
 const BTN_HISTORY = '📜 История';
 const BTN_NOTIFY = '🔔 Уведомления';
 const BTN_HELP = 'ℹ️ Помощь';
+const BTN_BOOK = '✂️ Записаться';
+const BTN_MY = '📅 Мои записи';
 
 const MENU_KB = {
   keyboard: [[{ text: BTN_DEBTS }, { text: BTN_HISTORY }], [{ text: BTN_NOTIFY }, { text: BTN_HELP }]],
   resize_keyboard: true,
   is_persistent: true,
 };
+/** Меню с записью в салон — если клиенту есть куда записаться */
+const BOOK_MENU_KB = {
+  keyboard: [[{ text: BTN_BOOK }, { text: BTN_MY }], [{ text: BTN_DEBTS }, { text: BTN_HISTORY }], [{ text: BTN_NOTIFY }, { text: BTN_HELP }]],
+  resize_keyboard: true,
+  is_persistent: true,
+};
+async function menuFor(link: TelegramLink) {
+  return (await salonsFor(link)).length ? BOOK_MENU_KB : MENU_KB;
+}
+
+/** Пришёл по ссылке записи, но номер ещё не привязан: помним салон до «Поделиться номером» */
+const pendingSalon = new Map<number, number>();
 const CONTACT_KB = {
   keyboard: [[{ text: '📱 Поделиться номером', request_contact: true }]],
   resize_keyboard: true,
@@ -168,6 +185,8 @@ const HELP_TEXT = [
   `${BTN_DEBTS} — сколько вы должны в каждом клубе и до какого числа вернуть`,
   `${BTN_HISTORY} — когда брали в долг и когда платили`,
   `${BTN_NOTIFY} — когда присылать напоминания`,
+  `${BTN_BOOK} — запись в салон: услуга, мастер, день и время`,
+  `${BTN_MY} — ваши записи; отменить, если не получается прийти`,
   '',
   'Данные берутся из кассы клуба. Если что-то не так — скажите кассиру или администратору.',
 ].join('\n');
@@ -206,7 +225,20 @@ export interface TgUpdate {
   callback_query?: TgCallback;
 }
 
-async function welcome(chatId: number) {
+async function welcome(chatId: number, salonName?: string) {
+  if (salonName) {
+    await send(
+      chatId,
+      [
+        `👋 Здравствуйте! Здесь можно записаться в «${escapeHtml(salonName)}» и получить напоминание перед визитом.`,
+        '',
+        'Нажмите «📱 Поделиться номером» внизу — по номеру салон узнает вас и сможет связаться.',
+        'Номер нужен только для этого и никому не передаётся.',
+      ].join('\n'),
+      { reply_markup: CONTACT_KB },
+    );
+    return;
+  }
   await send(
     chatId,
     [
@@ -220,11 +252,11 @@ async function welcome(chatId: number) {
 }
 
 async function showDebts(chatId: number, link: TelegramLink) {
-  await send(chatId, debtsText(await debtsByPhone(link.phone), link.phone), { reply_markup: MENU_KB });
+  await send(chatId, debtsText(await debtsByPhone(link.phone), link.phone), { reply_markup: await menuFor(link) });
 }
 
 async function showHistory(chatId: number, link: TelegramLink) {
-  await send(chatId, historyText(await ledgerByPhone(link.phone, { limit: 15 })), { reply_markup: MENU_KB });
+  await send(chatId, historyText(await ledgerByPhone(link.phone, { limit: 15 })), { reply_markup: await menuFor(link) });
 }
 
 async function onContact(m: TgMessage) {
@@ -256,8 +288,18 @@ async function onContact(m: TgMessage) {
   const head = found.length
     ? `✅ Готово! Номер ${formatPhone(phone)} привязан. Нашли вас: ${found.map((f) => `${escapeHtml(f.name)} (${escapeHtml(f.club_name)})`).join(', ')}.`
     : `✅ Номер ${formatPhone(phone)} привязан.`;
-  await send(m.chat.id, head, { reply_markup: MENU_KB });
-  await send(m.chat.id, debtsText(await debtsByPhone(phone), phone), { reply_markup: MENU_KB });
+  // Пришёл по ссылке записи в салон — сразу к записи
+  const salonId = pendingSalon.get(m.chat.id);
+  pendingSalon.delete(m.chat.id);
+  if (salonId) await rememberSalon(m.chat.id, salonId);
+  const link = (await getLink(m.chat.id))!;
+  const menu = await menuFor(link);
+  await send(m.chat.id, head, { reply_markup: menu });
+  if (salonId) {
+    await startBooking(m.chat.id, link, salonId);
+    return;
+  }
+  await send(m.chat.id, debtsText(await debtsByPhone(phone), phone), { reply_markup: menu });
   if (found.length) {
     await send(m.chat.id, 'Напоминания включены: по воскресеньям в 10:00, в конце месяца, за день до срока и при каждом новом долге или оплате. Изменить — «🔔 Уведомления».');
   }
@@ -289,6 +331,9 @@ async function onCallback(cq: TgCallback) {
     return;
   }
   if (data === 'unlink:no') return answer('Хорошо, всё остаётся как было');
+  // Запись в салон: выбор услуги, мастера, дня, времени; «Приду» и «Отменить» из напоминания
+  const booking = await onBookingCallback(chatId, cq.message?.message_id, data, link);
+  if (booking !== null) return answer(booking || undefined);
   if (!data.startsWith('n:')) return answer();
 
   const fields: Record<string, unknown> = {};
@@ -350,14 +395,34 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
   if (m.contact) return onContact(m);
 
   const text = (m.text ?? '').trim();
+  const cmd = text.split(/[\s@]/)[0].toLowerCase();
+  // Ссылка записи салона: t.me/бот?start=s<id>
+  const payload = cmd === '/start' ? (text.split(/\s+/)[1] ?? '') : '';
+  const salonId = /^s\d{1,9}$/.test(payload) ? Number(payload.slice(1)) : null;
+  const salon = salonId ? await salonById(salonId) : null;
   const link = await getLink(m.chat.id);
-  if (!link) return welcome(m.chat.id);
+  if (!link) {
+    if (salon) pendingSalon.set(m.chat.id, salon.id);
+    return welcome(m.chat.id, salon?.name);
+  }
   if (link.blocked_at) await updateLink(m.chat.id, { blocked_at: null });
 
-  const cmd = text.split(/[\s@]/)[0].toLowerCase();
   if (cmd === '/start') {
-    await send(m.chat.id, `С возвращением${link.first_name ? `, ${escapeHtml(link.first_name)}` : ''}! Номер ${formatPhone(link.phone)}.`, { reply_markup: MENU_KB });
+    if (salon) {
+      await rememberSalon(m.chat.id, salon.id);
+      const fresh = (await getLink(m.chat.id))!;
+      await send(m.chat.id, `Здравствуйте${link.first_name ? `, ${escapeHtml(link.first_name)}` : ''}! Запись в «${escapeHtml(salon.name)}».`, { reply_markup: await menuFor(fresh) });
+      return startBooking(m.chat.id, fresh, salon.id);
+    }
+    if (salonId) await send(m.chat.id, 'Этот салон сейчас не принимает запись через бота.');
+    await send(m.chat.id, `С возвращением${link.first_name ? `, ${escapeHtml(link.first_name)}` : ''}! Номер ${formatPhone(link.phone)}.`, { reply_markup: await menuFor(link) });
     return showDebts(m.chat.id, link);
+  }
+  if (cmd === '/book' || text === BTN_BOOK) return startBooking(m.chat.id, link);
+  if (cmd === '/visits' || text === BTN_MY) {
+    const s = await myVisitsScreen(link);
+    await send(m.chat.id, s.text, { reply_markup: s.kb });
+    return;
   }
   if (cmd === '/debts' || text === BTN_DEBTS) return showDebts(m.chat.id, link);
   if (cmd === '/history' || text === BTN_HISTORY) return showHistory(m.chat.id, link);
@@ -371,5 +436,5 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
     });
     return;
   }
-  await send(m.chat.id, 'Выберите кнопку в меню внизу 👇', { reply_markup: MENU_KB });
+  await send(m.chat.id, 'Выберите кнопку в меню внизу 👇', { reply_markup: await menuFor(link) });
 }
