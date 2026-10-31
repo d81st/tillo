@@ -82,7 +82,7 @@ const alerted = new Set<number>(
 );
 let audioCtx: AudioContext | null = null;
 
-function beep() {
+export function beep() {
   // До первого касания браузер звук не пропустит — не создаём AudioContext зря (останутся вибрация и плашка)
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   try {

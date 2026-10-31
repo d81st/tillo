@@ -328,7 +328,7 @@ interface ConfirmOptions {
   confirmText?: string;
   danger?: boolean;
   /** Требовать причину (вернётся строкой) */
-  reason?: { label: string; placeholder?: string; required?: boolean };
+  reason?: { label: string; placeholder?: string; required?: boolean; initial?: string };
 }
 type ConfirmFn = (o: ConfirmOptions) => Promise<{ ok: boolean; reason: string }>;
 const ConfirmContext = createContext<ConfirmFn | null>(null);
@@ -340,7 +340,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback<ConfirmFn>(
     (o) =>
       new Promise((resolve) => {
-        setReason('');
+        setReason(o.reason?.initial ?? '');
         setTried(false);
         setState({ ...o, resolve, returnTo: document.activeElement as HTMLElement | null });
       }),

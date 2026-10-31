@@ -10,10 +10,11 @@ import RatesTab from './settings/RatesTab';
 import AccountTab from './settings/AccountTab';
 import ModulesTab from './settings/ModulesTab';
 import ServicesTab from './settings/ServicesTab';
+import TablesTab from './settings/TablesTab';
 import TelegramBotCard from '../components/TelegramBot';
 import PlanEditor from '../components/plan/PlanEditor';
 
-type Tab = 'business' | 'modules' | 'services' | 'stations' | 'plan' | 'rates' | 'account';
+type Tab = 'business' | 'modules' | 'services' | 'tables' | 'stations' | 'plan' | 'rates' | 'account';
 
 export default function SettingsPage() {
   const { canAny, hasModule } = useAuth();
@@ -21,6 +22,7 @@ export default function SettingsPage() {
   const tabs: Array<{ value: Tab; label: string }> = [
     ...(canAny('settings.manage', 'reports.view') ? [{ value: 'business' as Tab, label: 'Клуб' }, { value: 'modules' as Tab, label: 'Модули' }] : []),
     ...(canAny('services.manage') && hasModule('salon') ? [{ value: 'services' as Tab, label: 'Услуги' }] : []),
+    ...(canAny('tables.manage') && hasModule('cafe') ? [{ value: 'tables' as Tab, label: 'Столы' }] : []),
     ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'plan' as Tab, label: 'План зала' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
     { value: 'account', label: 'Аккаунт' },
   ];
@@ -45,6 +47,7 @@ export default function SettingsPage() {
       </TabsContent>
       <TabsContent value="modules" className="contents"><ModulesTab /></TabsContent>
       <TabsContent value="services" className="contents"><ServicesTab /></TabsContent>
+      <TabsContent value="tables" className="contents"><TablesTab /></TabsContent>
       <TabsContent value="stations" className="contents"><StationsTab /></TabsContent>
       <TabsContent value="plan" className="contents"><PlanEditor /></TabsContent>
       <TabsContent value="rates" className="contents"><RatesTab /></TabsContent>

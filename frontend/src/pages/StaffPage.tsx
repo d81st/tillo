@@ -45,7 +45,7 @@ const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: str
     title: 'Деньги',
     items: [
       { perm: 'session.void', label: 'Отмена операций', desc: 'Отменять сессии, продажи и ошибочные оплаты долгов — может аннулировать выручку' },
-      { perm: 'discount.apply', label: 'Скидки', desc: 'Давать скидку в пределах лимита', modules: ['stations', 'bar'] },
+      { perm: 'discount.apply', label: 'Скидки', desc: 'Давать скидку в пределах лимита', modules: ['stations', 'bar', 'salon', 'cafe'] },
       { perm: 'debts.manage', label: 'Долги', desc: 'Записывать долги, принимать их оплату, списывать', modules: ['debts'] },
       { perm: 'debts.approve', label: 'Утверждение погашений', desc: 'Сверять кассу и утверждать принятые оплаты долгов (обычно — только владелец)', modules: ['debts'] },
       { perm: 'expenses.manage', label: 'Расходы', desc: 'Записывать и удалять расходы', modules: ['expenses'] },
@@ -58,6 +58,15 @@ const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: str
       { perm: 'visits.own', label: 'Свои клиенты (мастер)', desc: 'Видеть свои записи и общую очередь, отмечать «начал / закончил», свой заработок', modules: ['salon'] },
       { perm: 'visits.pay', label: 'Оплата визитов', desc: 'Принимать деньги за услуги; мастеру — только за своих клиентов', modules: ['salon'] },
       { perm: 'services.manage', label: 'Услуги и цены', desc: 'Справочник услуг, цены, длительность, процент мастеру', modules: ['salon'] },
+    ],
+  },
+  {
+    title: 'Кафе',
+    items: [
+      { perm: 'orders.manage', label: 'Заказы (официант)', desc: 'Открывать заказы на столы и с собой, добавлять блюда, отправлять на кухню, отмечать «подано»', modules: ['cafe'] },
+      { perm: 'orders.pay', label: 'Счёт и оплата', desc: 'Принимать оплату заказа, отменять блюда, ушедшие на кухню', modules: ['cafe'] },
+      { perm: 'kitchen.view', label: 'Экран кухни (повар)', desc: 'Видеть заказы кухни, отмечать «готовлю» и «готово»', modules: ['cafe'] },
+      { perm: 'tables.manage', label: 'Столы зала', desc: 'Добавлять и менять столы', modules: ['cafe'] },
     ],
   },
   { title: 'Отчёты', items: [{ perm: 'reports.view', label: 'Отчёты', desc: 'Выручка, прибыль, кассы за любой период' }] },
@@ -85,6 +94,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
   const [isMaster, setIsMaster] = useState(u?.isMaster ?? false);
   const [commission, setCommission] = useState(String(u?.commissionPct ?? 40));
   const salon = hasModule('salon');
+  const cafe = hasModule('cafe');
 
   const isOwner = role === 'owner';
   const preset = presets[role] ?? [];
@@ -156,6 +166,8 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
         >
           <option value="operator">Кассир</option>
           {(salon || role === 'master') && <option value="master">Мастер</option>}
+          {(cafe || role === 'waiter') && <option value="waiter">Официант</option>}
+          {(cafe || role === 'cook') && <option value="cook">Повар</option>}
           {(iAmOwner || role === 'admin') && <option value="admin">Администратор</option>}
           {role === 'owner' && <option value="owner">Владелец</option>}
         </NativeSelect>

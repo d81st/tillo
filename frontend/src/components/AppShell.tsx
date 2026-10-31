@@ -32,18 +32,20 @@ interface NavItem {
 }
 
 const TABS: NavItem[] = [
-  { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master'] },
+  { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master', 'waiter', 'cook'] },
+  { to: '/cafe', label: 'Зал', icon: 'grid', module: 'cafe', perms: ['orders.manage', 'orders.pay', 'reports.view'] },
+  { to: '/kitchen', label: 'Кухня', icon: 'timer', module: 'cafe', perms: ['kitchen.view', 'orders.manage'], hideFor: ['owner', 'admin', 'operator'] },
   { to: '/salon', label: 'Записи', icon: 'scissors', module: 'salon' },
   { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
-  { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master'] },
-  { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master'] },
+  { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master', 'waiter', 'cook'] },
+  { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'] },
   { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
 ];
 
 /** Если модулей мало, нижняя панель добирается разделами про долги и клиентов */
 const TAB_FILLERS: NavItem[] = [
   { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts' },
-  { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master'] },
+  { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master', 'waiter', 'cook'] },
 ];
 
 /** Все разделы по группам: боковое меню на компьютере и выдвижное меню на телефоне */
@@ -51,12 +53,14 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: 'Работа',
     items: [
-      { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master'] },
+      { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master', 'waiter', 'cook'] },
+      { to: '/cafe', label: 'Зал', icon: 'grid', module: 'cafe', perms: ['orders.manage', 'orders.pay', 'reports.view'] },
+      { to: '/kitchen', label: 'Кухня', icon: 'timer', module: 'cafe', perms: ['kitchen.view', 'orders.manage'] },
       { to: '/salon', label: 'Записи', icon: 'scissors', module: 'salon' },
       { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
       { to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings' },
-      { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master'] },
-      { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master'] },
+      { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master', 'waiter', 'cook'] },
+      { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'] },
       { to: '/history', label: 'История', icon: 'history', module: 'stations' },
     ],
   },
@@ -64,7 +68,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: 'Клиенты и деньги',
     items: [
       { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts' },
-      { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master'] },
+      { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master', 'waiter', 'cook'] },
       { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
       { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
       { to: '/businesses', label: 'Все мои бизнесы', icon: 'store', multi: true },
@@ -148,6 +152,8 @@ export const SECTION_TITLES: Record<string, string> = {
   '/audit': 'Аудит',
   '/settings': 'Настройки',
   '/businesses': 'Все мои бизнесы',
+  '/cafe': 'Зал',
+  '/kitchen': 'Кухня',
 };
 
 function short(n: number): string {
@@ -218,7 +224,7 @@ export default function AppShell() {
   for (const f of TAB_FILLERS.filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed).map(relabel) })).filter((g) => g.items.length > 0);
   // Мастеру салона касса и выручка смены не показываются — только его записи и заработок
-  const showShift = hasModule('shifts') && user?.role !== 'master';
+  const showShift = hasModule('shifts') && !['master', 'waiter', 'cook'].includes(user?.role ?? '');
   const showStations = hasModule('stations');
   const title = location.pathname === '/bar' ? terms.bar : SECTION_TITLES[location.pathname] ?? BRAND.name;
 
