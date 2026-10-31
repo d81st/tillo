@@ -80,19 +80,19 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY['cafe_tables', 'cafe_orders', 'cafe_order_items'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN
       IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = t AND policyname = 'club_isolation') THEN
         EXECUTE format(
-          'CREATE POLICY club_isolation ON %I FOR ALL TO gameclub_app
+          'CREATE POLICY club_isolation ON %I FOR ALL TO tillo_app
              USING (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()))
              WITH CHECK (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()))', t);
       END IF;
-      EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I TO gameclub_app', t);
-      EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %I TO gameclub_app', t || '_id_seq');
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %I TO tillo_app', t);
+      EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %I TO tillo_app', t || '_id_seq');
     END IF;
   END LOOP;
   -- Позицию, которую ещё не отправили на кухню, официант может убрать совсем
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN
-    GRANT DELETE ON cafe_order_items TO gameclub_app;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN
+    GRANT DELETE ON cafe_order_items TO tillo_app;
   END IF;
 END $$;

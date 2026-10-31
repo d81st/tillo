@@ -234,16 +234,16 @@ ALTER TABLE business_settings ADD COLUMN IF NOT EXISTS debt_reasons TEXT[] NOT N
 ALTER TABLE debt_ledger ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'debt_ledger' AND policyname = 'club_isolation') THEN
-      CREATE POLICY club_isolation ON debt_ledger FOR ALL TO gameclub_app
+      CREATE POLICY club_isolation ON debt_ledger FOR ALL TO tillo_app
         USING (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()))
         WITH CHECK (club_id = (SELECT app_club_id()) OR (SELECT app_bypass()));
     END IF;
     -- Только чтение и добавление: изменить или удалить журнал роль приложения не может даже без триггеров
-    GRANT SELECT, INSERT ON debt_ledger TO gameclub_app;
-    GRANT USAGE, SELECT ON SEQUENCE debt_ledger_id_seq TO gameclub_app;
-    GRANT EXECUTE ON FUNCTION app_user_id() TO gameclub_app;
-    GRANT EXECUTE ON FUNCTION app_reason() TO gameclub_app;
+    GRANT SELECT, INSERT ON debt_ledger TO tillo_app;
+    GRANT USAGE, SELECT ON SEQUENCE debt_ledger_id_seq TO tillo_app;
+    GRANT EXECUTE ON FUNCTION app_user_id() TO tillo_app;
+    GRANT EXECUTE ON FUNCTION app_reason() TO tillo_app;
   END IF;
 END $$;

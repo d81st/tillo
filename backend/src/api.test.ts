@@ -15,7 +15,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   let base = '';
   /** Суперпользователь: подготовка данных и проверки напрямую в базе */
   let pool: import('pg').Pool;
-  /** Пул приложения (роль gameclub_app) */
+  /** Пул приложения (роль tillo_app) */
   let appPool: import('pg').Pool;
   let owner = '';
   let admin = '';
@@ -48,15 +48,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const pg = (await import('pg')).default;
     pool = new pg.Pool({ connectionString: TEST_DB });
     await pool.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app') THEN CREATE ROLE gameclub_app LOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app') THEN CREATE ROLE tillo_app LOGIN; END IF;
     END $$`);
-    await pool.query(`ALTER ROLE gameclub_app LOGIN PASSWORD 'gameclub_app_test'`);
-    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT USAGE ON SCHEMA public TO gameclub_app;');
+    await pool.query(`ALTER ROLE tillo_app LOGIN PASSWORD 'tillo_app_test'`);
+    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT USAGE ON SCHEMA public TO tillo_app;');
     const { runMigrations } = await import('./db/migrate.js');
     await runMigrations(pool, () => {});
     const appUrl = new URL(TEST_DB!);
-    appUrl.username = 'gameclub_app';
-    appUrl.password = 'gameclub_app_test';
+    appUrl.username = 'tillo_app';
+    appUrl.password = 'tillo_app_test';
 
     process.env.DATABASE_URL = appUrl.toString();
     process.env.DATABASE_SSL = 'false';

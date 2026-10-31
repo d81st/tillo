@@ -74,7 +74,7 @@ ALTER TABLE clubs ENABLE ROW LEVEL SECURITY;
 DO $$
 DECLARE
   t text;
-  has_role boolean := EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gameclub_app');
+  has_role boolean := EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tillo_app');
 BEGIN
   FOREACH t IN ARRAY ARRAY[
     'audit_log', 'business_settings', 'cash_movements', 'customers', 'debts', 'expenses',
@@ -86,17 +86,17 @@ BEGIN
     EXECUTE format('DROP POLICY IF EXISTS club_isolation ON public.%I', t);
     IF has_role THEN
       EXECUTE format(
-        'CREATE POLICY club_isolation ON public.%I FOR ALL TO gameclub_app
+        'CREATE POLICY club_isolation ON public.%I FOR ALL TO tillo_app
            USING (%s = (SELECT public.app_club_id()) OR (SELECT public.app_bypass()))
            WITH CHECK (%s = (SELECT public.app_club_id()) OR (SELECT public.app_bypass()))',
         t, CASE WHEN t = 'clubs' THEN 'id' ELSE 'club_id' END, CASE WHEN t = 'clubs' THEN 'id' ELSE 'club_id' END
       );
-      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO gameclub_app', t);
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO tillo_app', t);
     END IF;
   END LOOP;
   IF has_role THEN
-    GRANT USAGE, SELECT ON SEQUENCE clubs_id_seq TO gameclub_app;
-    GRANT EXECUTE ON FUNCTION public.app_club_id() TO gameclub_app;
-    GRANT EXECUTE ON FUNCTION public.app_bypass() TO gameclub_app;
+    GRANT USAGE, SELECT ON SEQUENCE clubs_id_seq TO tillo_app;
+    GRANT EXECUTE ON FUNCTION public.app_club_id() TO tillo_app;
+    GRANT EXECUTE ON FUNCTION public.app_bypass() TO tillo_app;
   END IF;
 END $$;
