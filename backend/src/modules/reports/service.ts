@@ -112,7 +112,7 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
       w.params.slice(0, f.kind === 'shift' ? 1 : 2),
     ),
     db.query(
-      `SELECT COALESCE(SUM(si.qty * si.unit_cost), 0)::bigint AS cogs
+      `SELECT COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
        FROM sale_items si JOIN sales s ON s.id = si.sale_id
        LEFT JOIN sessions se ON se.id = s.session_id
        WHERE ${SETTLED_SALES} AND ${w.sales}`,
@@ -294,9 +294,9 @@ export async function buildReport(db: Db, f: ReportFilter) {
       withTz,
     ),
     db.query(
-      `SELECT si.product_name AS name, SUM(si.qty)::int AS qty,
+      `SELECT si.product_name AS name, SUM(si.qty)::int AS qty, MAX(si.qty_unit)::int AS qty_unit,
               COALESCE(SUM(si.amount), 0)::bigint AS revenue,
-              COALESCE(SUM(si.qty * si.unit_cost), 0)::bigint AS cogs
+              COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
        FROM sale_items si JOIN sales s ON s.id = si.sale_id
        LEFT JOIN sessions se ON se.id = s.session_id
        WHERE ${SETTLED_SALES} AND ${w.sales}
@@ -466,7 +466,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
     })),
     byHour,
     days,
-    topProducts: topProducts.rows.map((r) => ({ name: r.name, qty: r.qty, revenue: num(r.revenue), cogs: num(r.cogs) })),
+    topProducts: topProducts.rows.map((r) => ({ name: r.name, qty: r.qty, qtyUnit: r.qty_unit ?? 1, revenue: num(r.revenue), cogs: num(r.cogs) })),
     discountReasons: discountReasons.rows.map((r) => ({ reason: r.reason || 'Без причины', count: r.n, total: num(r.total) })),
     byEmployee: [...emp.values()]
       .map((e) => ({ ...e, avgCheck: e.sessions + e.sales > 0 ? Math.round(e.revenue / (e.sessions + e.sales)) : 0 }))
@@ -595,7 +595,7 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
       const { rows } = await db.query(
         `SELECT s.id, COALESCE(se.ended_at, s.created_at) AS at, s.total, s.session_id, st.name AS station_name,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name,
-                (SELECT string_agg(si.product_name || '×' || si.qty, ', ' ORDER BY si.id) FROM sale_items si WHERE si.sale_id = s.id) AS items
+                (SELECT string_agg(si.product_name || CASE WHEN si.qty_unit = 1000 THEN ' ' || TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM TO_CHAR(si.qty / 1000.0, 'FM999990.000'))) || ' кг' ELSE '×' || si.qty END, ', ' ORDER BY si.id) FROM sale_items si WHERE si.sale_id = s.id) AS items
          FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
          LEFT JOIN stations st ON st.id = se.station_id LEFT JOIN users u ON u.id = s.created_by
          WHERE ${SETTLED_SALES} AND ${w.sales} ORDER BY at DESC LIMIT 300`,

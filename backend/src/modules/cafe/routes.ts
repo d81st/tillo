@@ -251,12 +251,14 @@ cafeRouter.post(
     );
     await withTx(async (client) => {
       await lockOrder(client, id);
-      const p = await client.query<{ id: number; name: string; price: number; is_active: boolean; track_stock: boolean; stock_qty: number }>(
-        'SELECT id, name, price, is_active, track_stock, stock_qty FROM products WHERE id = $1 FOR UPDATE',
+      const p = await client.query<{ id: number; name: string; price: number; is_active: boolean; track_stock: boolean; stock_qty: number; by_weight: boolean }>(
+        'SELECT id, name, price, is_active, track_stock, stock_qty, by_weight FROM products WHERE id = $1 FOR UPDATE',
         [d.productId],
       );
       const prod = p.rows[0];
       if (!prod || !prod.is_active) throw new HttpError(400, 'Блюдо не найдено или скрыто из меню', 'VALIDATION', 'productId');
+      // Заказ считает порции; товар на вес продаётся через кассу
+      if (prod.by_weight) throw new HttpError(400, `«${prod.name}» продаётся на вес — пробейте его через кассу`, 'VALIDATION', 'productId');
       const chosen = await resolveOptions(client, prod.id, d.options);
       const price = Math.max(0, prod.price + chosen.reduce((sum, o) => sum + o.priceDelta, 0));
       const optionsJson = JSON.stringify(chosen);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
-import { formatDateTime, formatUZS, UNIT_LABELS } from '../shared/format';
+import { formatDateTime, formatUZS, itemQtyLabel, lineAmount, parseKg, UNIT_LABELS } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { Button, EmptyState, Field, IconButton, MoneyInput, NumberStepper, SearchBox, Segmented, Sheet, SheetActions, Skeleton, cardItem, cardList, fieldMsg, itemMain, itemSide, itemSub, itemTitle, useAction, useToast } from '../shared/ui';
 import type { Product } from '../shared/types';
@@ -34,13 +34,16 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
   const found = q.trim()
     ? active.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()) || (p.barcode && p.barcode === q.trim())).slice(0, 8)
     : [];
-  const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (l.cost ?? 0), 0);
+  // Товар на вес: в форме килограммы строкой, на сервер — граммы
+  const qtyOf = (l: { product: Product; qty: string }) => (l.product.byWeight ? parseKg(l.qty) ?? 0 : Number(l.qty) || 0);
+  const amountOf = (l: { product: Product; qty: string; cost: number | null }) => lineAmount(l.cost ?? 0, qtyOf(l), l.product.byWeight);
+  const total = lines.reduce((s, l) => s + amountOf(l), 0);
 
   const add = (p: Product) => {
     setLines((ls) =>
       ls.some((l) => l.product.id === p.id)
-        ? ls.map((l) => (l.product.id === p.id ? { ...l, qty: String((Number(l.qty) || 0) + 1) } : l))
-        : [...ls, { product: p, qty: '1', cost: p.costPrice || null }],
+        ? ls.map((l) => (l.product.id === p.id && !p.byWeight ? { ...l, qty: String((Number(l.qty) || 0) + 1) } : l))
+        : [...ls, { product: p, qty: p.byWeight ? '' : '1', cost: p.costPrice || null }],
     );
     setQ('');
   };
@@ -56,7 +59,7 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
   async function submit() {
     setError('');
     if (!lines.length) return setError('Добавьте товары');
-    const bad = lines.find((l) => !(Number(l.qty) >= 1) || l.cost === null);
+    const bad = lines.find((l) => !(qtyOf(l) >= 1) || l.cost === null);
     if (bad) return setError(`«${bad.product.name}»: укажите количество и закупочную цену`);
     const r = await run(
       () =>
@@ -64,7 +67,7 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
           method: 'POST',
           body: {
             supplier: supplier.trim(),
-            items: lines.map((l) => ({ productId: l.product.id, qty: Number(l.qty), unitCost: l.cost ?? 0 })),
+            items: lines.map((l) => ({ productId: l.product.id, qty: qtyOf(l), unitCost: l.cost ?? 0 })),
             paidMethod: paid === 'none' ? null : paid,
           },
         }),
@@ -130,15 +133,19 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
                   <div className="flex items-center gap-2">
                     <b className="min-w-0 flex-1 truncate">{l.product.name}</b>
                     <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
-                      {formatUZS((Number(l.qty) || 0) * (l.cost ?? 0))}
+                      {formatUZS(amountOf(l))}
                     </span>
                     <IconButton icon="trash" label={`Убрать «${l.product.name}»`} onClick={() => setLines((ls) => ls.filter((x) => x.product.id !== l.product.id))} />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <Field label="Количество">
-                      <NumberStepper value={l.qty} onChange={(qty) => set(l.product.id, { qty })} min={1} max={100000} suffix={UNIT_LABELS[l.product.unit]} label={`${l.product.name}: количество`} />
+                    <Field label={l.product.byWeight ? 'Вес, кг' : 'Количество'}>
+                      {l.product.byWeight ? (
+                        <Input type="text" inputMode="decimal" value={l.qty} placeholder="12,5" onChange={(e) => set(l.product.id, { qty: e.target.value.replace(/[^\d.,]/g, '') })} aria-label={`${l.product.name}: вес, кг`} />
+                      ) : (
+                        <NumberStepper value={l.qty} onChange={(qty) => set(l.product.id, { qty })} min={1} max={100000} suffix={UNIT_LABELS[l.product.unit]} label={`${l.product.name}: количество`} />
+                      )}
                     </Field>
-                    <Field label="Закуп за шт.">
+                    <Field label={l.product.byWeight ? 'Закуп за кг' : 'Закуп за шт.'}>
                       <MoneyInput value={l.cost} onChange={(cost) => set(l.product.id, { cost })} />
                     </Field>
                   </div>
@@ -183,7 +190,7 @@ interface Receipt {
   paidMethod: 'cash' | 'card' | null;
   createdAt: string;
   createdBy: string | null;
-  items: Array<{ name: string; qty: number; unitCost: number }>;
+  items: Array<{ name: string; qty: number; unitCost: number; byWeight?: boolean }>;
 }
 
 /** Последние приходы: кто, когда, от кого, на сколько */
@@ -209,8 +216,8 @@ export function ReceiptsSheet({ onClose }: { onClose: () => void }) {
                   <div className="mt-2 flex flex-col gap-0.5 text-[13px]">
                     {r.items.map((i, k) => (
                       <div key={k} className="flex justify-between gap-2">
-                        <span className="truncate">{i.name} × {i.qty}</span>
-                        <span className="shrink-0 tabular-nums">{formatUZS(i.qty * i.unitCost)}</span>
+                        <span className="truncate">{itemQtyLabel(i.name, i.qty, i.byWeight ? 1000 : 1)}</span>
+                        <span className="shrink-0 tabular-nums">{formatUZS(lineAmount(i.unitCost, i.qty, i.byWeight))}</span>
                       </div>
                     ))}
                   </div>

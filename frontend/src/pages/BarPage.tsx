@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useBarcodeWedge, usePolling } from '../shared/hooks';
-import { formatTime, formatUZS, methodLabel } from '../shared/format';
+import { formatTime, formatUZS, itemQtyLabel, kgText, methodLabel } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, sectionTitle } from '../shared/ui';
@@ -14,6 +14,8 @@ import CheckoutSheet from '../components/CheckoutSheet';
 import { ProductSheet, StockSheet } from '../components/ProductSheets';
 import StockOverviewSheet from '../components/StockOverviewSheet';
 import BarcodeScanner from '../components/BarcodeScanner';
+import WeightSheet from '../components/WeightSheet';
+
 import ReceiptSheet, { ReceiptsSheet } from '../components/ReceiptSheet';
 import { useIndustry } from '../shared/industry';
 import { DishOptionsEditor } from '../components/cafe/DishOptions';
@@ -42,6 +44,8 @@ export default function BarPage() {
   const [receipts, setReceipts] = useState(false);
   const [newBarcode, setNewBarcode] = useState('');
   const [optionsFor, setOptionsFor] = useState<Product | null>(null);
+  // Товар на вес: окно ввода веса
+  const [weighFor, setWeighFor] = useState<Product | null>(null);
   const toast = useToast();
   const shop = useIndustry() === 'shop';
 
@@ -65,6 +69,28 @@ export default function BarPage() {
   /** Штрихкод (камера, сканер-клавиатура или ввод в поиске): товар — в корзину; нового — завести */
   const onCode = (code: string): boolean => {
     const p = sellable.find((x) => x.barcode && x.barcode === code);
+    // Весовой штрихкод с этикетки весов (EAN-13 на «2»): первые 7 цифр — код товара в весах, следующие 5 — вес в граммах
+    if (!p && /^2\d{12}$/.test(code)) {
+      const w = sellable.find((x) => x.byWeight && x.barcode === code.slice(0, 7));
+      const grams = Number(code.slice(7, 12));
+      if (w && seller && grams > 0) {
+        const have = cart.qty[w.id] ?? 0;
+        if (!w.trackStock || w.stockQty - have >= grams) {
+          cart.add(w, grams);
+          toast.success(`${w.name} ${kgText(grams)} кг — в корзине`);
+        } else toast.error(`${w.name}: в наличии только ${kgText(Math.max(0, w.stockQty - have))} кг`);
+        return true;
+      }
+      if (!w) {
+        toast.error(`Весовая этикетка: товара с кодом весов ${code.slice(0, 7)} нет. Впишите этот код в штрихкод товара на вес.`);
+        return true;
+      }
+    }
+    if (p && seller && p.byWeight) {
+      setScanning(false);
+      setWeighFor(p);
+      return true;
+    }
     if (p && seller) {
       if (canAdd(p, cart.qty[p.id] ?? 0)) {
         cart.add(p);
@@ -137,10 +163,11 @@ export default function BarPage() {
           lowFilter
           onPick={(p) => {
             if (seller && p.isActive) {
-              if (canAdd(p, cart.qty[p.id] ?? 0)) cart.add(p);
+              if (p.byWeight) setWeighFor(p);
+              else if (canAdd(p, cart.qty[p.id] ?? 0)) cart.add(p);
             } else if (manager) setEditing(p);
           }}
-          onMinus={seller ? (p) => cart.add(p, -1) : undefined}
+          onMinus={seller ? (p) => (p.byWeight ? cart.set(p, 0) : cart.add(p, -1)) : undefined}
           renderExtra={
             seller || manager
               ? (p) => (
@@ -188,7 +215,7 @@ export default function BarPage() {
           {(sales.data ?? []).map((s) => (
             <div {...cardItem()} key={s.id}>
               <div className={itemMain}>
-                <div className={itemTitle}>{s.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</div>
+                <div className={itemTitle}>{s.items.map((i) => itemQtyLabel(i.name, i.qty, i.qtyUnit)).join(', ')}</div>
                 <div className={itemSub}>
                   {formatTime(s.createdAt)} · {s.createdBy}
                   {s.customerName ? ` · ${s.customerName}` : ''}
@@ -254,6 +281,17 @@ export default function BarPage() {
           onDone={() => {
             setOptionsFor(null);
             products.refresh();
+          }}
+        />
+      )}
+      {weighFor && (
+        <WeightSheet
+          product={weighFor}
+          current={cart.qty[weighFor.id] ?? 0}
+          onClose={() => setWeighFor(null)}
+          onDone={(g) => {
+            cart.set(weighFor, g);
+            setWeighFor(null);
           }}
         />
       )}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { formatDuration, formatUZS } from '../shared/format';
+import { formatDuration, formatUZS, itemQtyLabel } from '../shared/format';
 import { liveSession } from '../shared/billing';
 import { serverNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
@@ -233,7 +233,7 @@ export default function PaymentSheet({
         </div>
         {p.barSales.map((s) => (
           <div {...lineRow('sub')} key={s.id}>
-            <span className={lineLabel}>{s.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</span>
+            <span className={lineLabel}>{s.items.map((i) => itemQtyLabel(i.name, i.qty, i.qtyUnit)).join(', ')}</span>
             <span className={lineValue}>{formatUZS(s.total)}</span>
           </div>
         ))}

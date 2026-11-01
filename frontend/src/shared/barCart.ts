@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { useAuth } from './auth';
 import type { Product } from './types';
+import { lineAmount } from './format';
 
 /**
  * Общая корзина бара («в общую кассу»): одна на «Бар» и «Быструю продажу» на пульте.
@@ -14,10 +15,15 @@ export interface CartItem {
   qty: number;
   trackStock: boolean;
   stockQty: number;
+  /** На вес: qty — граммы, price — за кг */
+  byWeight?: boolean;
 }
 type Items = Record<number, CartItem>;
 
 const MAX_QTY = 99;
+/** На вес — до 100 кг за раз (граммы) */
+const MAX_GRAMS = 100_000;
+const maxOf = (p: { byWeight?: boolean }) => (p.byWeight ? MAX_GRAMS : MAX_QTY);
 let owner: string | null = null;
 let items: Items = {};
 const listeners = new Set<() => void>();
@@ -54,8 +60,8 @@ function subscribe(fn: () => void) {
 }
 
 /** Сколько ещё можно положить: со складом — не больше остатка */
-export function canAdd(p: Pick<Product, 'trackStock' | 'stockQty'>, inCart: number) {
-  return inCart < MAX_QTY && (!p.trackStock || p.stockQty - inCart > 0);
+export function canAdd(p: Pick<Product, 'trackStock' | 'stockQty' | 'byWeight'>, inCart: number) {
+  return inCart < maxOf(p) && (!p.trackStock || p.stockQty - inCart > 0);
 }
 
 export function useBarCart() {
@@ -66,12 +72,17 @@ export function useBarCart() {
   /** +1 / −1 (или любое delta); цена и остаток обновляются из свежих данных товара */
   const add = useCallback((p: Product | CartItem, delta = 1) => {
     const cur = items[p.id];
-    const qty = Math.min(MAX_QTY, (cur?.qty ?? 0) + delta);
+    const qty = Math.min(maxOf(p), (cur?.qty ?? 0) + delta);
     const next = { ...items };
     if (qty <= 0) delete next[p.id];
-    else next[p.id] = { id: p.id, name: p.name, price: p.price, trackStock: p.trackStock, stockQty: p.stockQty, qty };
+    else next[p.id] = { id: p.id, name: p.name, price: p.price, trackStock: p.trackStock, stockQty: p.stockQty, byWeight: !!p.byWeight, qty };
     commit(next);
   }, []);
+  /** Задать количество целиком (вес в граммах); 0 — убрать из корзины */
+  const set = useCallback((p: Product | CartItem, qty: number) => {
+    const cur = items[p.id];
+    add(p, qty - (cur?.qty ?? 0));
+  }, [add]);
   const clear = useCallback(() => commit({}), []);
   /** Свежие цены и остатки из списка товаров: корзина могла пролежать какое-то время */
   const sync = useCallback((products: Product[]) => {
@@ -80,7 +91,13 @@ export function useBarCart() {
     for (const l of Object.values(items)) {
       const p = products.find((x) => x.id === l.id);
       if (!p) continue;
-      if (p.price !== l.price || p.stockQty !== l.stockQty || p.name !== l.name || p.trackStock !== l.trackStock) {
+      if (p.price !== l.price || p.stockQty !== l.stockQty || p.name !== l.name || p.trackStock !== l.trackStock || !!p.byWeight !== !!l.byWeight) {
+        // Товар перевели на вес или обратно — старое количество уже не в тех единицах
+        if (!!p.byWeight !== !!l.byWeight) {
+          delete next[l.id];
+          changed = true;
+          continue;
+        }
         next[l.id] = { ...l, name: p.name, price: p.price, trackStock: p.trackStock, stockQty: p.stockQty };
         changed = true;
       }
@@ -93,9 +110,11 @@ export function useBarCart() {
     /** id товара → количество (для плиток) */
     qty: Object.fromEntries(lines.map((l) => [l.id, l.qty])) as Record<number, number>,
     lines,
-    count: lines.reduce((s, l) => s + l.qty, 0),
-    total: lines.reduce((s, l) => s + l.price * l.qty, 0),
+    // Весовая позиция — одна штука в счётчике
+    count: lines.reduce((s, l) => s + (l.byWeight ? 1 : l.qty), 0),
+    total: lines.reduce((s, l) => s + lineAmount(l.price, l.qty, l.byWeight), 0),
     add,
+    set,
     clear,
     sync,
   };

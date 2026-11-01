@@ -19,7 +19,8 @@ export default function QuickPos({ stations, onSold }: { stations: Station[]; on
   const top = usePolling(() => api<Product[]>('/api/products/top?limit=8'), 60000);
   const cart = useBarCart();
   const [checkout, setCheckout] = useState(false);
-  const products = top.data ?? [];
+  // Товар на вес продают в «Кассе» — там окно ввода веса
+  const products = (top.data ?? []).filter((p) => !p.byWeight);
   const { count } = cart;
 
   return (

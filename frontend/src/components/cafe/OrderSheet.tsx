@@ -268,7 +268,8 @@ function MenuPicker({
   counts: Record<number, number>;
 }) {
   const menu = usePolling(() => api<Product[]>('/api/products'), 0);
-  const list = (menu.data ?? []).filter((p) => p.isActive);
+  // Заказ считает порции; товар на вес пробивают через кассу
+  const list = (menu.data ?? []).filter((p) => p.isActive && !p.byWeight);
   // Блюдо с вариантами (размер, мясо, добавки) — сначала выбор
   const [choosing, setChoosing] = useState<Product | null>(null);
   if (choosing) return <DishOptionsPicker product={choosing} onClose={() => setChoosing(null)} onAdd={(v) => onPick(choosing, v)} />;

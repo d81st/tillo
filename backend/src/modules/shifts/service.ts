@@ -93,7 +93,7 @@ export async function shiftSummary(db: Db, id: number) {
     // Открытая смена: что сейчас должно быть на баре — для ревизии при сдаче
     sh.status === 'open'
       ? db.query(
-          `SELECT id, name, price, stock_qty FROM products
+          `SELECT id, name, price, stock_qty, by_weight FROM products
            WHERE track_stock AND (is_active OR stock_qty <> 0) ORDER BY sort_order, name`,
         )
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
@@ -142,7 +142,7 @@ export async function shiftSummary(db: Db, id: number) {
     debtsIssued: num(debts.rows[0].total),
     barRevision: sh.bar_revision ?? null,
     barShortage: sh.bar_shortage === null ? null : num(sh.bar_shortage),
-    barExpected: barNow.rows.map((r) => ({ productId: r.id as number, name: r.name as string, price: r.price as number, expected: r.stock_qty as number })),
+    barExpected: barNow.rows.map((r) => ({ productId: r.id as number, name: r.name as string, price: r.price as number, expected: r.stock_qty as number, byWeight: !!r.by_weight })),
     byStation: byStation.rows.map((r) => ({ name: r.name as string, sessions: r.n as number, minutes: r.minutes as number, total: num(r.total) })),
     byStaff: byStaff.rows.map((r) => ({ name: r.name as string, sessions: r.n as number, minutes: r.minutes as number, total: num(r.total) })),
     expectedCash,

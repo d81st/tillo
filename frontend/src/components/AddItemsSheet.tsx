@@ -30,7 +30,7 @@ export default function AddItemsSheet({
 
   useEffect(() => {
     api<Product[]>('/api/products')
-      .then((p) => setProducts(p.filter((x) => x.isActive)))
+      .then((p) => setProducts(p.filter((x) => x.isActive && !x.byWeight)))
       .catch(() => setProducts([]));
   }, []);
 
