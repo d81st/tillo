@@ -28,6 +28,10 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
   const [q, setQ] = useState('');
   const [scan, setScan] = useState(false);
   const [paid, setPaid] = useState<'none' | 'cash' | 'card'>('none');
+  // Сколько оплатить сейчас; пусто — весь приход
+  const [paidAmount, setPaidAmount] = useState<number | null>(null);
+  const suppliers = usePolling(() => api<{ suppliers: Array<{ id: number; name: string; isActive: boolean; debt?: number }> }>('/api/suppliers'), 0);
+  const known = (suppliers.data?.suppliers ?? []).find((x) => x.name.toLowerCase() === supplier.trim().toLowerCase());
   const [error, setError] = useState('');
   const canPay = can('expenses.manage') && hasModule('expenses');
   const active = products.filter((p) => p.isActive);
@@ -61,6 +65,7 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
     if (!lines.length) return setError('Добавьте товары');
     const bad = lines.find((l) => !(qtyOf(l) >= 1) || l.cost === null);
     if (bad) return setError(`«${bad.product.name}»: укажите количество и закупочную цену`);
+    if (paid !== 'none' && paidAmount !== null && paidAmount > total) return setError('Оплачено больше суммы прихода');
     const r = await run(
       () =>
         api<{ total: number }>('/api/products/receipts', {
@@ -69,6 +74,7 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
             supplier: supplier.trim(),
             items: lines.map((l) => ({ productId: l.product.id, qty: qtyOf(l), unitCost: l.cost ?? 0 })),
             paidMethod: paid === 'none' ? null : paid,
+            paidAmount: paid !== 'none' && paidAmount !== null ? paidAmount : undefined,
           },
         }),
       { success: 'Приход сохранён' },
@@ -91,8 +97,24 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
               История приходов
             </Button>
           )}
-          <Field label="Поставщик">
-            <Input type="text" value={supplier} maxLength={80} placeholder="Название или имя (необязательно)" onChange={(e) => setSupplier(e.target.value)} />
+          <Field
+            label="Поставщик"
+            hint={
+              known
+                ? known.debt
+                  ? `Уже должны: ${formatUZS(known.debt)}`
+                  : 'Из списка поставщиков'
+                : supplier.trim()
+                  ? 'Новый поставщик — добавится в список'
+                  : 'Укажите, чтобы вести долг поставщику'
+            }
+          >
+            <Input type="text" list="receipt-suppliers" value={supplier} maxLength={80} placeholder="Выберите или впишите" onChange={(e) => setSupplier(e.target.value)} />
+            <datalist id="receipt-suppliers">
+              {(suppliers.data?.suppliers ?? []).filter((x) => x.isActive).map((x) => (
+                <option key={x.id} value={x.name} />
+              ))}
+            </datalist>
           </Field>
           <div className="flex gap-2">
             <div className="min-w-0 flex-1">
@@ -161,7 +183,18 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
           )}
 
           {canPay && (
-            <Field label="Оплата поставщику" hint={paid === 'cash' ? 'Сумма уйдёт из кассы открытой смены как расход «Закупка».' : paid === 'card' ? 'Будет записан расход «Закупка», оплата картой.' : 'Оплатите позже — расход можно записать в «Расходах».'}>
+            <Field
+              label="Оплата поставщику"
+              hint={
+                paid === 'none'
+                  ? supplier.trim()
+                    ? `Весь приход — в долг поставщику${total ? ` (${formatUZS(total)})` : ''}. Оплатите позже в «Поставщиках».`
+                    : 'Без поставщика долг не ведётся — товар просто поступит на склад.'
+                  : paid === 'cash'
+                    ? 'Из кассы открытой смены — расход «Закупка».'
+                    : 'Картой — расход «Закупка».'
+              }
+            >
               <Segmented
                 block
                 value={paid}
@@ -172,6 +205,20 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
                   { value: 'card', label: 'Картой' },
                 ]}
               />
+            </Field>
+          )}
+          {canPay && paid !== 'none' && (
+            <Field
+              label="Сколько оплатить сейчас"
+              hint={
+                paidAmount !== null && paidAmount < total
+                  ? supplier.trim()
+                    ? `Остаток ${formatUZS(total - paidAmount)} — в долг поставщику`
+                    : 'Остаток без поставщика не учитывается как долг — укажите поставщика'
+                  : 'Пусто — оплатить весь приход'
+              }
+            >
+              <MoneyInput value={paidAmount} onChange={setPaidAmount} placeholder={total ? formatUZS(total) : undefined} />
             </Field>
           )}
           {error && <div className={fieldMsg}>{error}</div>}
@@ -188,6 +235,8 @@ interface Receipt {
   total: number;
   itemsCount: number;
   paidMethod: 'cash' | 'card' | null;
+  /** Оплачено при приходе */
+  paidAtReceipt?: number;
   createdAt: string;
   createdBy: string | null;
   items: Array<{ name: string; qty: number; unitCost: number; byWeight?: boolean }>;
@@ -225,7 +274,13 @@ export function ReceiptsSheet({ onClose }: { onClose: () => void }) {
               </div>
               <div className={itemSide}>
                 <b className="tabular-nums">{formatUZS(r.total)}</b>
-                <span className="text-[12px] text-muted-foreground">{r.paidMethod === 'cash' ? 'из кассы' : r.paidMethod === 'card' ? 'картой' : 'не оплачен'}</span>
+                <span className="text-[12px] text-muted-foreground">
+                  {(r.paidAtReceipt ?? 0) >= r.total && r.total > 0
+                    ? r.paidMethod === 'card' ? 'оплачен картой' : 'оплачен из кассы'
+                    : (r.paidAtReceipt ?? 0) > 0
+                      ? `оплачено ${formatUZS(r.paidAtReceipt!)}`
+                      : r.supplier ? 'в долг' : 'не оплачен'}
+                </span>
               </div>
               <Icon name={open === r.id ? 'chevronDown' : 'chevronRight'} size={16} className="shrink-0 text-muted-foreground" />
             </button>
