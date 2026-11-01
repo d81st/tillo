@@ -104,6 +104,7 @@ export default function StationsPage() {
         <div className="mb-3 flex flex-wrap items-center gap-2.5">
           {plan!.floors.length > 1 && (
             <Chips scroll
+              className="max-w-full min-w-0"
               value={floor.id}
               onChange={setFloor}
               options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${count(floorStations(f.id))}` }))}

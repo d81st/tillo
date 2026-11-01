@@ -7,7 +7,8 @@
 .pl-svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 230px); min-height: 220px; user-select: none; -webkit-user-select: none; }
 .pl-live { touch-action: pan-x pan-y; }
 .pl-edit { touch-action: none; }
-@media (max-width: 760px) { .pl-svg { min-width: 560px; max-height: none; } }
+/* Телефон: большой зал не ужимаем до нечитаемого — минимальную ширину задаёт FloorPlanLive по размеру этажа */
+@media (max-width: 760px) { .pl-svg { min-width: var(--pl-min-w, 560px); max-height: none; } }
 
 .pl-grid { stroke: var(--plan-grid); stroke-width: 0.03; fill: none; }
 .pl-floor { fill: var(--plan-floor); }
