@@ -51,6 +51,7 @@ export const PERM_MODULE: Record<string, ModuleKey> = {
   'orders.pay': 'cafe',
   'kitchen.view': 'cafe',
   'tables.manage': 'cafe',
+  'sales.refund': 'bar',
 };
 
 /** Набор модулей без «висящих» зависимостей; иначе — понятная ошибка, чего не хватает */

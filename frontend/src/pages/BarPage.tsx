@@ -15,6 +15,7 @@ import { ProductSheet, StockSheet } from '../components/ProductSheets';
 import StockOverviewSheet from '../components/StockOverviewSheet';
 import BarcodeScanner from '../components/BarcodeScanner';
 import WeightSheet from '../components/WeightSheet';
+import ReturnSheet from '../components/ReturnSheet';
 
 import ReceiptSheet, { ReceiptsSheet } from '../components/ReceiptSheet';
 import { useIndustry } from '../shared/industry';
@@ -46,6 +47,9 @@ export default function BarPage() {
   const [optionsFor, setOptionsFor] = useState<Product | null>(null);
   // Товар на вес: окно ввода веса
   const [weighFor, setWeighFor] = useState<Product | null>(null);
+  // Возврат товара: true — найти чек, число — сразу этот чек
+  const [returning, setReturning] = useState<number | true | null>(null);
+  const refunder = can('sales.refund');
   const toast = useToast();
   const shop = useIndustry() === 'shop';
 
@@ -136,6 +140,11 @@ export default function BarPage() {
             {separate ? 'Склад и бар' : 'Остатки'}
           </Button>
         )}
+        {refunder && list.length > 0 && (
+          <Button tone="secondary" size="sm" icon="undo" onClick={() => setReturning(true)}>
+            Возврат
+          </Button>
+        )}
         {manager && (
           <Button tone="primary" size="sm" icon="plus" onClick={() => setEditing('new')}>
             Товар
@@ -223,6 +232,7 @@ export default function BarPage() {
               </div>
               <div className={itemSide}>
                 <b className="tabular-nums">{formatUZS(s.total)}</b>
+                {(s.returned ?? 0) > 0 && <Badge tone="warning">возврат {formatUZS(s.returned!)}</Badge>}
                 {s.paymentMethod ? (
                   <Badge tone={s.paymentMethod === 'debt' ? 'warning' : s.paymentMethod === 'card' ? 'info' : 'success'}>
                     {s.sessionId ? `${s.stationName ?? 'стол'} · ` : ''}
@@ -232,6 +242,9 @@ export default function BarPage() {
                   <Badge tone="accent" icon="clock">на {s.stationName ?? 'столе'}</Badge>
                 )}
               </div>
+              {refunder && s.paymentMethod && !s.sessionId && (s.returned ?? 0) < s.total && (
+                <IconButton icon="undo" label={`Возврат по чеку #${s.id}`} onClick={() => setReturning(s.id)} />
+              )}
               {canDeleteSale(s) && (
                 <IconButton
                   icon="trash"
@@ -281,6 +294,16 @@ export default function BarPage() {
           onDone={() => {
             setOptionsFor(null);
             products.refresh();
+          }}
+        />
+      )}
+      {returning !== null && (
+        <ReturnSheet
+          saleId={returning === true ? undefined : returning}
+          onClose={() => setReturning(null)}
+          onDone={() => {
+            setReturning(null);
+            reloadAll();
           }}
         />
       )}

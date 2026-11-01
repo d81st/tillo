@@ -33,7 +33,8 @@ export type Permission =
   | 'orders.manage'
   | 'orders.pay'
   | 'kitchen.view'
-  | 'tables.manage';
+  | 'tables.manage'
+  | 'sales.refund';
 
 export interface User {
   id: number;
@@ -243,8 +244,32 @@ export interface SaleRow {
   createdBy: string;
   createdById: number;
   editable: boolean;
+  /** Сколько вернули покупателю по чеку */
+  returned?: number;
   /** qtyUnit 1000 — товар на вес, qty в граммах */
   items: Array<{ name: string; qty: number; amount: number; qtyUnit?: number }>;
+}
+
+/** Чек для возврата */
+export interface ReturnInfo {
+  id: number;
+  createdAt: string;
+  total: number;
+  paymentMethod: string | null;
+  /** Почему возврат нельзя оформить (null — можно) */
+  blocker: string | null;
+  items: Array<{ id: number; productId: number; name: string; qty: number; qtyUnit: number; amount: number; returnedQty: number; refunded: number }>;
+  returns: Array<{ id: number; createdAt: string; total: number; method: 'cash' | 'card'; reason: string; by: string | null }>;
+}
+
+export interface ReturnableSale {
+  id: number;
+  createdAt: string;
+  total: number;
+  paymentMethod: string | null;
+  createdBy: string;
+  returned: number;
+  items: Array<{ name: string; qty: number; qtyUnit: number }>;
 }
 
 export interface Summary {
@@ -413,6 +438,9 @@ export interface Report {
     timeRevenue: number;
     barRevenue: number;
     barSalesCount: number;
+    /** Возвраты товара (уже вычтены из barRevenue) */
+    returns?: number;
+    returnsCount?: number;
     servicesRevenue?: number;
     visitsCount?: number;
     cogs: number;

@@ -38,6 +38,7 @@ export const PERM_MODULE: Partial<Record<Permission, ModuleKey>> = {
   'orders.pay': 'cafe',
   'kitchen.view': 'cafe',
   'tables.manage': 'cafe',
+  'sales.refund': 'bar',
 };
 
 /** Включить модуль — и всё, что ему нужно (по цепочке) */

@@ -28,13 +28,15 @@ export const PERMISSIONS = [
   'orders.pay',
   'kitchen.view',
   'tables.manage',
+  // Возврат товара покупателем: деньги из кассы — отдельное право (у кассира по умолчанию нет)
+  'sales.refund',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'waiter' | 'cook';
 
 /** Работа кассира, которую владелец не делает (принцип «четырёх глаз»: делает один, проверяет другой) */
-export const OWNER_EXCLUDED: readonly Permission[] = ['session.start', 'shift.open', 'shift.close', 'bar.sell', 'debts.manage', 'bookings.manage', 'visits.pay', 'visits.own', 'orders.manage', 'orders.pay', 'kitchen.view'];
+export const OWNER_EXCLUDED: readonly Permission[] = ['session.start', 'shift.open', 'shift.close', 'bar.sell', 'debts.manage', 'bookings.manage', 'visits.pay', 'visits.own', 'orders.manage', 'orders.pay', 'kitchen.view', 'sales.refund'];
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными

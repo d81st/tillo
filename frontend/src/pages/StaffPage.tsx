@@ -45,6 +45,7 @@ const GROUPS: Array<{ title: string; items: Array<{ perm: Permission; label: str
   {
     title: 'Деньги',
     items: [
+      { perm: 'sales.refund', label: 'Возврат товара', desc: 'Принимать товар обратно от покупателя и отдавать деньги из кассы', modules: ['bar'] },
       { perm: 'session.void', label: 'Отмена операций', desc: 'Отменять сессии, продажи и ошибочные оплаты долгов — может аннулировать выручку' },
       { perm: 'discount.apply', label: 'Скидки', desc: 'Давать скидку в пределах лимита', modules: ['stations', 'bar', 'salon', 'cafe'] },
       { perm: 'debts.manage', label: 'Долги', desc: 'Записывать долги, принимать их оплату, списывать', modules: ['debts'] },
