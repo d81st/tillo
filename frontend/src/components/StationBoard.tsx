@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiEvents } from '../shared/api';
 import { useNow } from '../shared/hooks';
 import { useAuth } from '../shared/auth';
@@ -41,7 +41,8 @@ export default function StationBoard({
   openRequest?: { stationId: number; n: number } | null;
   onOpenHandled?: () => void;
 }) {
-  const now = useNow(1000);
+  // Секундный тик — только пока хоть на одной точке идёт время; иначе раз в 30 секунд (брони, простой)
+  const now = useNow(stations.some((s) => s.activeSession) ? 1000 : 30000);
   const { summary, refresh: refreshSummary } = useSummary();
   const { can, user } = useAuth();
   const confirm = useConfirm();
@@ -96,6 +97,44 @@ export default function StationBoard({
   }, [openRequest?.n]);
   const gridStations = map ? stations.filter((s) => !map.placedIds.has(s.id)) : stations;
 
+  // Действия карточек: актуальные обработчики — в ref, наружу — постоянные функции,
+  // чтобы карточки без изменений не перерисовывались на каждом тике часов
+  const latest = useRef<Record<'onOpen' | 'onClose' | 'onPause' | 'onExtend', (st: Station) => void>>(null!);
+  latest.current = {
+    onOpen: (st) => st.activeSession && setOpened({ ...st.activeSession, stationName: st.activeSession.stationName ?? st.name }),
+    onClose: (st) => st.activeSession && setPaying({ id: st.activeSession.id, name: st.name, seed: st.activeSession }),
+    onPause: async (st) => {
+      const sess = st.activeSession;
+      if (!sess) return;
+      const resume = !!sess.pausedAt;
+      const r = await run(() => api(`/api/sessions/${sess.id}/${resume ? 'resume' : 'pause'}`, { method: 'POST', body: {} }), {
+        success: resume ? `${st.name}: время снова идёт` : `${st.name}: на паузе`,
+      });
+      if (r) changed();
+    },
+    onExtend: async (st) => {
+      const id = st.activeSession?.id;
+      if (!id) return;
+      const r = await run(() => api(`/api/sessions/${id}/extend`, { method: 'POST', body: { minutes: 30 } }));
+      if (!r) return;
+      changed();
+      // Нажали по ошибке — убрать прямо из уведомления
+      toast.action(`${st.name}: +30 минут`, 'Отменить', async () => {
+        const u = await run(() => api(`/api/sessions/${id}/unextend`, { method: 'POST', body: { minutes: 30 } }), { success: `${st.name}: продление убрано` });
+        if (u) changed();
+      });
+    },
+  };
+  const cardActions = useMemo(
+    () => ({
+      onOpen: (st: Station) => latest.current.onOpen(st),
+      onClose: (st: Station) => latest.current.onClose(st),
+      onPause: (st: Station) => latest.current.onPause(st),
+      onExtend: (st: Station) => latest.current.onExtend(st),
+    }),
+    [],
+  );
+
   return (
     <>
       {map && (
@@ -118,33 +157,15 @@ export default function StationBoard({
           <StationCard
             key={s.id}
             station={s}
-            now={now}
+            // Свободной точке хватает минутной точности (простой, бронь) — она не перерисовывается каждую секунду
+            now={s.activeSession ? now : Math.floor(now / 60000) * 60000}
             compact={compact}
             onStart={setStarting}
-            onOpen={(st) => st.activeSession && setOpened({ ...st.activeSession, stationName: st.activeSession.stationName ?? st.name })}
-            onClose={(st) => st.activeSession && setPaying({ id: st.activeSession.id, name: st.name, seed: st.activeSession })}
+            onOpen={cardActions.onOpen}
+            onClose={cardActions.onClose}
             onBar={setBarFor}
-            onPause={async (st) => {
-              const sess = st.activeSession;
-              if (!sess) return;
-              const resume = !!sess.pausedAt;
-              const r = await run(() => api(`/api/sessions/${sess.id}/${resume ? 'resume' : 'pause'}`, { method: 'POST', body: {} }), {
-                success: resume ? `${st.name}: время снова идёт` : `${st.name}: на паузе`,
-              });
-              if (r) changed();
-            }}
-            onExtend={async (st) => {
-              const id = st.activeSession?.id;
-              if (!id) return;
-              const r = await run(() => api(`/api/sessions/${id}/extend`, { method: 'POST', body: { minutes: 30 } }));
-              if (!r) return;
-              changed();
-              // Нажали по ошибке — убрать прямо из уведомления
-              toast.action(`${st.name}: +30 минут`, 'Отменить', async () => {
-                const u = await run(() => api(`/api/sessions/${id}/unextend`, { method: 'POST', body: { minutes: 30 } }), { success: `${st.name}: продление убрано` });
-                if (u) changed();
-              });
-            }}
+            onPause={cardActions.onPause}
+            onExtend={cardActions.onExtend}
           />
         ))}
       </div>

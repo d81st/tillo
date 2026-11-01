@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { useAuth } from '../shared/auth';
 import { liveSession } from '../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS } from '../shared/format';
@@ -74,7 +74,10 @@ interface Props {
 }
 
 /** Карточка точки на рабочем экране: только сессия (старт / открыть / закрыть). Управление точками — в настройках. */
-export default function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend, onBar, onPause }: Props) {
+/** Карточка перерисовывается, только когда меняются её данные или время (memo) */
+export default memo(StationCard);
+
+function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend, onBar, onPause }: Props) {
   const { can, user, hasModule } = useAuth();
   const toast = useToast();
   const a = station.activeSession;
