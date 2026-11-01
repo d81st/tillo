@@ -7,52 +7,35 @@ export { serverNow, setServerNow } from './clock';
 
 /**
  * Общие часы для всех таймеров: один отсчёт на всё приложение, тик ровно на смене секунды.
- * В режиме энергосбережения браузер может придерживать setTimeout — тогда тики идут
- * от requestAnimationFrame; при возврате на вкладку / разблокировке экрана — сразу свежее время.
+ * Пока вкладка скрыта (экран заблокирован, другое приложение) — часы стоят и не тратят батарею;
+ * при возврате на вкладку / разблокировке экрана — сразу свежее время и дальше раз в секунду.
+ * Опоздавший таймер (браузер экономит батарею) просто тикает с опозданием — без постоянных кадров.
  */
 const tickers = new Set<() => void>();
 let tickTimer: ReturnType<typeof setTimeout> | undefined;
-/** Время сервера на последнем тике */
-let lastTick = 0;
-let rafMode = false;
-let rafId = 0;
 
 function tick() {
-  lastTick = serverNow();
   tickers.forEach((fn) => fn());
 }
 
 function schedule() {
   clearTimeout(tickTimer);
-  if (!tickers.size) return;
+  if (!tickers.size || document.visibilityState === 'hidden') return;
   // До начала следующей секунды по часам сервера (+15 мс, чтобы точно попасть после смены)
   const wait = 1000 - (serverNow() % 1000) + 15;
-  const planned = Date.now() + wait;
   tickTimer = setTimeout(() => {
-    // Таймер пришёл с опозданием больше секунды — браузер экономит батарею: подстраховываемся кадрами
-    if (Date.now() - planned > 1000 && !rafMode) {
-      rafMode = true;
-      rafLoop();
-    }
     tick();
     schedule();
   }, wait);
 }
 
-function rafLoop() {
-  cancelAnimationFrame(rafId);
-  if (!rafMode || !tickers.size || typeof requestAnimationFrame === 'undefined') return;
-  rafId = requestAnimationFrame(() => {
-    if (Math.floor(serverNow() / 1000) !== Math.floor(lastTick / 1000)) tick();
-    rafLoop();
-  });
-}
-
 function wake() {
-  if (document.visibilityState === 'hidden') return;
+  if (document.visibilityState === 'hidden') {
+    clearTimeout(tickTimer);
+    return;
+  }
   tick();
   schedule();
-  rafLoop();
 }
 
 function subscribe(fn: () => void) {
@@ -62,13 +45,11 @@ function subscribe(fn: () => void) {
     window.addEventListener('focus', wake);
     window.addEventListener('pageshow', wake);
     schedule();
-    rafLoop();
   }
   return () => {
     tickers.delete(fn);
     if (!tickers.size) {
       clearTimeout(tickTimer);
-      cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('focus', wake);
       window.removeEventListener('pageshow', wake);

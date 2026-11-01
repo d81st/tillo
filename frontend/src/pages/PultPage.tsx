@@ -52,7 +52,8 @@ export default function PultPage() {
   const industry = useIndustry();
   const navigate = useNavigate();
   const desktop = useMediaQuery('(min-width: 1024px)');
-  const now = useNow(1000);
+  // Счётчики, предупреждения и лента — раз в 5 секунд; секундные таймеры столов тикают сами внутри табло
+  const now = useNow(5000);
   const { summary: sm, refresh: refreshSummary } = useSummary();
   const withStations = hasModule('stations');
   const withShifts = hasModule('shifts');
