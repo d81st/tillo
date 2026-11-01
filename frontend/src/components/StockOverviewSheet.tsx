@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UNIT_LABELS } from '../shared/format';
+import { kgText, UNIT_LABELS } from '../shared/format';
 import { SearchBox, Sheet, itemSub, itemTitle, lineStack } from '../shared/ui';
 import type { Product } from '../shared/types';
 import { cn } from '@/lib/utils';
@@ -11,8 +11,10 @@ import { cn } from '@/lib/utils';
 export default function StockOverviewSheet({ products, separate, onPick, onClose }: { products: Product[]; separate: boolean; onPick: (p: Product) => void; onClose: () => void }) {
   const [q, setQ] = useState('');
   const shown = products.filter((p) => !q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase()));
-  const barTotal = products.reduce((s, p) => s + p.stockQty, 0);
-  const whTotal = products.reduce((s, p) => s + p.warehouseQty, 0);
+  // Итоги — в штуках; товар на вес (граммы) в сумму штук не входит
+  const pieces = products.filter((p) => !p.byWeight);
+  const barTotal = pieces.reduce((s, p) => s + p.stockQty, 0);
+  const whTotal = pieces.reduce((s, p) => s + p.warehouseQty, 0);
   return (
     <Sheet title={separate ? 'Склад и бар' : 'Остатки'} onClose={onClose} wide>
       <div className="text-[14px] text-muted-foreground">
@@ -21,7 +23,7 @@ export default function StockOverviewSheet({ products, separate, onPick, onClose
       </div>
       {products.length > 8 && <SearchBox type="search" value={q} placeholder="Поиск товара" onChange={(e) => setQ(e.target.value)} />}
       <div className={lineStack}>
-        <div className={cn('grid items-center gap-2 border-b border-border pb-1.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase', separate ? 'grid-cols-[minmax(0,1fr)_64px_64px]' : 'grid-cols-[minmax(0,1fr)_64px]')}>
+        <div className={cn('grid items-center gap-2 border-b border-border pb-1.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase', separate ? 'grid-cols-[minmax(0,1fr)_84px_84px]' : 'grid-cols-[minmax(0,1fr)_84px]')}>
           <span>Товар</span>
           <span className="text-right">Бар</span>
           {separate && <span className="text-right">Склад</span>}
@@ -33,7 +35,7 @@ export default function StockOverviewSheet({ products, separate, onPick, onClose
             onClick={() => onPick(p)}
             className={cn(
               'grid min-h-12 w-full items-center gap-2 border-b border-border py-2 text-left last:border-b-0 hover:bg-surface-2',
-              separate ? 'grid-cols-[minmax(0,1fr)_64px_64px]' : 'grid-cols-[minmax(0,1fr)_64px]',
+              separate ? 'grid-cols-[minmax(0,1fr)_84px_84px]' : 'grid-cols-[minmax(0,1fr)_84px]',
             )}
           >
             <span className="min-w-0">
@@ -41,12 +43,12 @@ export default function StockOverviewSheet({ products, separate, onPick, onClose
               {!p.isActive && <span className={itemSub}>скрыт из продажи</span>}
             </span>
             <span className={cn('text-right font-mono tabular-nums', p.stockQty <= 0 ? 'text-money-out' : p.lowStock ? 'text-money-debt' : '')}>
-              {p.stockQty}
+              {p.byWeight ? `${kgText(p.stockQty)} кг` : p.stockQty}
               <small className="text-muted-foreground"> {UNIT_LABELS[p.unit]}</small>
             </span>
             {separate && (
               <span className={cn('text-right font-mono tabular-nums', p.warehouseQty <= 0 && 'text-muted-foreground')}>
-                {p.warehouseQty}
+                {p.byWeight ? `${kgText(p.warehouseQty)} кг` : p.warehouseQty}
               </span>
             )}
           </button>

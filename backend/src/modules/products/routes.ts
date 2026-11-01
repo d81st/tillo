@@ -15,6 +15,16 @@ productsRouter.use(authRequired, requireModule('bar'));
 
 export const UNITS = ['pcs', 'l', 'kg', 'portion'] as const;
 
+/** Количество для сообщений: «3» или «1,25 кг» */
+export function qtyText(qty: number, byWeight: boolean): string {
+  return byWeight ? `${(qty / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 })} кг` : String(qty);
+}
+
+/** Сумма строки: штуки × цена или граммы × цена за кг / 1000 (до сума) */
+export function lineAmount(price: number, qty: number, byWeight: boolean): number {
+  return byWeight ? Math.round((price * qty) / 1000) : price * qty;
+}
+
 /** Штрихкод уже у другого продаваемого товара — понятная ошибка под полем вместо сбоя базы */
 async function assertBarcodeFree(db: Db, barcode: string, exceptId?: number) {
   if (!barcode) return;
@@ -41,6 +51,8 @@ function productView(r: Record<string, unknown>) {
     warehouseQty: Number(r.warehouse_qty ?? 0),
     lowStockThreshold: threshold,
     unit: r.unit,
+    // На вес: цена за кг, остаток в граммах
+    byWeight: !!r.by_weight,
     trackStock: r.track_stock,
     barcode: r.barcode,
     isPinned: r.is_pinned,
@@ -50,7 +62,7 @@ function productView(r: Record<string, unknown>) {
 }
 
 const PRODUCT_COLS = `id, name, price, category, is_active, sort_order, cost_price, stock_qty, warehouse_qty,
-  low_stock_threshold, unit, track_stock, barcode, is_pinned`;
+  low_stock_threshold, unit, track_stock, barcode, is_pinned, by_weight`;
 
 export interface ProductOption {
   id: number;
@@ -170,6 +182,8 @@ const productSchema = z.object({
   trackStock: z.boolean().optional().default(true),
   barcode: z.string().trim().max(40).optional().default(''),
   isPinned: z.boolean().optional().default(false),
+  // На вес: цена и себестоимость за кг, остатки (начальный, порог) — в граммах
+  byWeight: z.boolean().optional().default(false),
   // Начальный остаток — только при создании; дальше через приход/списание/инвентаризацию
   stockQty: z.number().int().min(0).optional(),
 });
@@ -179,16 +193,17 @@ productsRouter.post(
   requirePerm('bar.manage'),
   asyncHandler(async (req, res) => {
     const d = parseBody(productSchema, req.body);
+    if (d.byWeight) d.unit = 'kg';
     const id = await withTx(async (client) => {
       if (d.isActive) await assertBarcodeFree(client, d.barcode);
       // Начальный остаток при отдельном складе — на склад; на бар его потом выдают
       const loc = (await getSettings(client)).separateWarehouse ? 'warehouse' : 'bar';
       const { rows } = await client.query<{ id: number }>(
         `INSERT INTO products (name, price, category, is_active, sort_order, cost_price,
-                               low_stock_threshold, unit, track_stock, barcode, is_pinned, stock_qty, warehouse_qty)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+                               low_stock_threshold, unit, track_stock, barcode, is_pinned, stock_qty, warehouse_qty, by_weight)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
         [d.name, d.price, d.category, d.isActive, d.sortOrder, d.costPrice, d.lowStockThreshold, d.unit,
-         d.trackStock, d.barcode, d.isPinned, loc === 'bar' ? d.stockQty ?? 0 : 0, loc === 'warehouse' ? d.stockQty ?? 0 : 0],
+         d.trackStock, d.barcode, d.isPinned, loc === 'bar' ? d.stockQty ?? 0 : 0, loc === 'warehouse' ? d.stockQty ?? 0 : 0, d.byWeight],
       );
       if (d.stockQty) {
         await client.query(
@@ -209,16 +224,26 @@ productsRouter.put(
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
     const d = parseBody(productSchema, req.body);
-    const old = await query('SELECT price, cost_price FROM products WHERE id = $1', [id]);
+    if (d.byWeight) d.unit = 'kg';
+    const old = await query<{ price: number; cost_price: number; by_weight: boolean }>('SELECT price, cost_price, by_weight FROM products WHERE id = $1', [id]);
     if (!old.rows[0]) throw new HttpError(404, 'Товар не найден');
     if (d.isActive) await assertBarcodeFree(pool, d.barcode, id);
-    await query(
-      `UPDATE products SET name = $1, price = $2, category = $3, is_active = $4, sort_order = $5,
-              cost_price = $6, low_stock_threshold = $7, unit = $8, track_stock = $9, barcode = $10, is_pinned = $11
-       WHERE id = $12`,
-      [d.name, d.price, d.category, d.isActive, d.sortOrder, d.costPrice, d.lowStockThreshold, d.unit,
-       d.trackStock, d.barcode, d.isPinned, id],
-    );
+    await withTx(async (client) => {
+      await client.query(
+        `UPDATE products SET name = $1, price = $2, category = $3, is_active = $4, sort_order = $5,
+                cost_price = $6, low_stock_threshold = $7, unit = $8, track_stock = $9, barcode = $10, is_pinned = $11, by_weight = $13
+         WHERE id = $12`,
+        [d.name, d.price, d.category, d.isActive, d.sortOrder, d.costPrice, d.lowStockThreshold, d.unit,
+         d.trackStock, d.barcode, d.isPinned, id, d.byWeight],
+      );
+      // Перевели на вес или обратно: остатки пересчитываем — килограммы в граммы и наоборот.
+      // Порог «мало» приходит из формы уже в новых единицах.
+      if (old.rows[0].by_weight !== d.byWeight) {
+        const k = d.byWeight ? '* 1000' : '/ 1000.0';
+        await client.query(`UPDATE products SET stock_qty = ROUND(stock_qty ${k}), warehouse_qty = ROUND(warehouse_qty ${k}) WHERE id = $1`, [id]);
+        await audit(client, req.user!.id, 'product.by_weight', 'product', id, { byWeight: old.rows[0].by_weight }, { byWeight: d.byWeight });
+      }
+    });
     if (old.rows[0].price !== d.price || old.rows[0].cost_price !== d.costPrice) {
       await audit(pool, req.user!.id, 'product.price_change', 'product', id,
         { price: old.rows[0].price, costPrice: old.rows[0].cost_price }, { price: d.price, costPrice: d.costPrice });
@@ -262,7 +287,8 @@ productsRouter.post(
     const d = parseBody(
       z.object({
         kind: z.enum(['in', 'writeoff', 'inventory', 'to_bar', 'to_warehouse']),
-        qty: z.number().int().min(0).max(100000),
+        // Штуки или граммы (товар на вес): 10 000 000 г = 10 т
+        qty: z.number().int().min(0).max(10_000_000),
         location: z.enum(['bar', 'warehouse']).optional(),
         unitCost: z.number().int().min(0).optional(),
         comment: z.string().trim().max(200).optional().default(''),
@@ -377,7 +403,8 @@ productsRouter.post(
           .array(
             z.object({
               productId: z.number().int(),
-              qty: z.number().int().min(1, 'Количество — от 1').max(100000),
+              // Штуки или граммы (товар на вес); цена — за штуку или за кг
+              qty: z.number().int().min(1, 'Количество — от 1').max(10_000_000),
               unitCost: z.number().int().min(0).max(1_000_000_000),
             }),
           )
@@ -399,7 +426,11 @@ productsRouter.post(
     const result = await withTx(async (client) => {
       const { separateWarehouse } = await getSettings(client);
       const loc = separateWarehouse ? 'warehouse' : 'bar';
-      const total = d.items.reduce((s, i) => s + i.qty * i.unitCost, 0);
+      // Товар на вес: количество в граммах, цена за кг
+      const weighted = new Set(
+        (await client.query<{ id: number }>('SELECT id FROM products WHERE id = ANY($1::int[]) AND by_weight', [d.items.map((i) => i.productId)])).rows.map((r) => r.id),
+      );
+      const total = d.items.reduce((s, i) => s + lineAmount(i.unitCost, i.qty, weighted.has(i.productId)), 0);
       const shift = await getOpenShift(client);
       if (d.paidMethod === 'cash' && !shift) throw new HttpError(400, 'Смена не открыта — оплатить из кассы нельзя', 'NO_SHIFT', 'paidMethod');
       let expenseId: number | null = null;
@@ -446,7 +477,7 @@ productsRouter.get(
     const { rows } = await query(
       `SELECT r.id, r.supplier, r.total, r.items_count, r.paid_method, r.comment, r.created_at,
               COALESCE(NULLIF(u.full_name, ''), u.username) AS created_by,
-              COALESCE((SELECT json_agg(json_build_object('name', p.name, 'qty', m.qty_delta, 'unitCost', m.unit_cost) ORDER BY m.id)
+              COALESCE((SELECT json_agg(json_build_object('name', p.name, 'qty', m.qty_delta, 'unitCost', m.unit_cost, 'byWeight', p.by_weight) ORDER BY m.id)
                         FROM stock_moves m JOIN products p ON p.id = m.product_id WHERE m.receipt_id = r.id), '[]') AS items
        FROM stock_receipts r LEFT JOIN users u ON u.id = r.created_by
        ORDER BY r.created_at DESC LIMIT 50`,

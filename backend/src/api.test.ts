@@ -1696,6 +1696,49 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/auth/me', undefined, owner)).permissions.includes('bar.sell'), false);
   });
 
+  test('магазин: продажа на вес — цена за кг, остаток в граммах, себестоимость, приход и перевод на вес', async () => {
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    // Яблоки на вес: 24 000 сум/кг, закупка 16 000/кг, на остатке 5 кг (в граммах)
+    const ap = await ok('POST', '/products', { name: 'Яблоки', price: 24000, costPrice: 16000, byWeight: true, unit: 'pcs', trackStock: true, stockQty: 5000, lowStockThreshold: 1000 }, owner);
+    let p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
+    assert.equal(p.byWeight, true);
+    assert.equal(p.unit, 'kg', 'на вес — всегда килограммы');
+    const loc = p.stockQty + (p.warehouseQty ?? 0);
+    assert.equal(loc, 5000);
+    if (p.warehouseQty) await ok('POST', `/products/${ap.id}/stock`, { kind: 'to_bar', qty: 5000 }, owner);
+
+    // 0,450 кг × 24 000 = 10 800 сум; остаток −450 г
+    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const sale = await ok('POST', '/sales', { items: [{ productId: ap.id, qty: 450 }], settlement: { payments: [{ method: 'cash', amount: 10800 }] } });
+    assert.equal(Number(sale.total ?? sale.sale?.total ?? 10800), 10800);
+    const row = (await pool.query('SELECT amount, qty, qty_unit, unit_price FROM sale_items WHERE product_id = $1', [ap.id])).rows[0];
+    assert.deepEqual([Number(row.amount), row.qty, row.qty_unit, row.unit_price], [10800, 450, 1000, 24000]);
+    p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
+    assert.equal(p.stockQty, 4550);
+    // Себестоимость: 0,45 × 16 000 = 7 200 (а не 450 × 16 000)
+    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal(after.directions.cogs - before.directions.cogs, 7200);
+    // Больше, чем есть, не продать; сообщение — в килограммах
+    const over = await api('POST', '/sales', { items: [{ productId: ap.id, qty: 5000 }], settlement: { payments: [{ method: 'cash', amount: 120000 }] } });
+    assert.equal(over.data.code, 'OUT_OF_STOCK');
+    assert.match(over.data.error, /4,55 кг/);
+    // Штучный товар — не больше 99 за раз, даже если схема пропускает граммы
+    const piece = await ok('POST', '/products', { name: 'Жвачка', price: 1000, trackStock: false }, owner);
+    assert.equal((await api('POST', '/sales', { items: [{ productId: piece.id, qty: 150 }], settlement: { payments: [{ method: 'cash', amount: 150000 }] } })).status, 400);
+
+    // Приход 2,5 кг по 15 000/кг = 37 500 сум
+    const rec = await ok('POST', '/products/receipts', { items: [{ productId: ap.id, qty: 2500, unitCost: 15000 }] });
+    assert.equal(rec.total, 37500);
+
+    // Обратно в штуки: граммы → килограммы (с округлением), и снова на вес
+    await ok('PUT', `/products/${ap.id}`, { name: 'Яблоки', price: 24000, costPrice: 15000, byWeight: false, unit: 'kg', trackStock: true, lowStockThreshold: 1 }, owner);
+    p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
+    assert.equal(p.stockQty + (p.warehouseQty ?? 0), 7, '7 050 г → 7 кг');
+    await ok('PUT', `/products/${ap.id}`, { name: 'Яблоки', price: 24000, costPrice: 15000, byWeight: true, trackStock: true, lowStockThreshold: 1000 }, owner);
+    p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
+    assert.equal(p.stockQty + (p.warehouseQty ?? 0), 7000);
+  });
+
   test('кафе: столы, заказ официанта, кухня, подача, оплата через кассу, отмены и скидка', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;

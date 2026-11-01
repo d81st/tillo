@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { formatDuration, formatNumber, formatTime, formatUZS, plural } from '../../shared/format';
+import { formatDuration, formatNumber, formatTime, formatUZS, kgText, plural } from '../../shared/format';
 import type { Booking, Report, SessionRow, Station, Summary } from '../../shared/types';
 import { useAuth } from '../../shared/auth';
 import { useTerms, type Terms } from '../../shared/industry';
@@ -364,7 +364,7 @@ export function BarToday({ top, lowStock }: { top: Report['topProducts']; lowSto
           {top.slice(0, 5).map((t) => (
             <li key={t.name} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-1 text-[13.5px]">
               <span>
-                {t.name} <small className="text-muted-foreground">· {t.qty} шт.</small>
+                {t.name} <small className="text-muted-foreground">· {t.qtyUnit === 1000 ? `${kgText(t.qty)} кг` : `${t.qty} шт.`}</small>
               </span>
               <span className="tabular-nums">{formatNumber(t.revenue)}</span>
               <span className="col-span-full h-1.5 overflow-hidden rounded-[99px] bg-surface-2">

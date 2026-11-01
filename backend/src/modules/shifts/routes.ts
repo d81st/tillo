@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { lineAmount } from '../products/routes.js';
 import { requireModule } from '../../lib/modules.js';
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
@@ -117,7 +118,8 @@ shiftsRouter.post(
         handoverNote: z.string().trim().max(1000, 'Записка — до 1000 символов').optional().default(''),
         checklist: z.array(z.string().max(80)).max(20).optional().default([]),
         // Ревизия бара: сколько каждого товара по факту на баре
-        barCount: z.array(z.object({ productId: z.number().int(), actual: z.number().int().min(0).max(100000) })).max(500).optional(),
+        // Штуки или граммы (товар на вес)
+        barCount: z.array(z.object({ productId: z.number().int(), actual: z.number().int().min(0).max(10_000_000) })).max(500).optional(),
       }),
       req.body,
       'Укажите фактические наличные',
@@ -148,11 +150,11 @@ shiftsRouter.post(
 
       // Ревизия бара — как сверка наличных, только по товару: ждали столько, по факту столько.
       // Остаток бара становится фактическим, разница — недостача (или излишек) смены в деньгах.
-      let revision: Array<{ productId: number; name: string; price: number; expected: number; actual: number }> | null = null;
+      let revision: Array<{ productId: number; name: string; price: number; expected: number; actual: number; byWeight: boolean }> | null = null;
       let shortage: number | null = null;
       if (req.user!.modules.includes('bar')) {
-        const prods = await client.query<{ id: number; name: string; price: number; stock_qty: number; cost_price: number }>(
-          `SELECT id, name, price, stock_qty, cost_price FROM products
+        const prods = await client.query<{ id: number; name: string; price: number; stock_qty: number; cost_price: number; by_weight: boolean }>(
+          `SELECT id, name, price, stock_qty, cost_price, by_weight FROM products
            WHERE track_stock AND (is_active OR stock_qty <> 0) ORDER BY sort_order, name FOR UPDATE`,
         );
         if (prods.rowCount) {
@@ -165,9 +167,10 @@ shiftsRouter.post(
           shortage = 0;
           for (const p of prods.rows) {
             const actual = counted.get(p.id)!;
-            revision.push({ productId: p.id, name: p.name, price: p.price, expected: p.stock_qty, actual });
+            revision.push({ productId: p.id, name: p.name, price: p.price, expected: p.stock_qty, actual, byWeight: p.by_weight });
             const diff = actual - p.stock_qty;
-            shortage += -diff * p.price;
+            // На вес: разница в граммах, цена за кг
+            shortage += lineAmount(p.price, -diff, p.by_weight);
             if (diff !== 0) {
               await client.query('UPDATE products SET stock_qty = $1 WHERE id = $2', [actual, p.id]);
               await client.query(

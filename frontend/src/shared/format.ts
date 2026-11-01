@@ -190,6 +190,39 @@ export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
 
 export const UNIT_LABELS: Record<string, string> = { pcs: 'шт', l: 'л', kg: 'кг', portion: 'порц.' };
 
+/** Килограммы из граммов: 1250 → «1,25» */
+export function kgText(grams: number): string {
+  return (grams / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 });
+}
+
+/**
+ * Количество товара для экрана. Товар на вес хранится в граммах — показываем килограммы:
+ * qty(450, { byWeight: true }) → «0,45 кг»; qty(3, { unit: 'pcs' }) → «3 шт».
+ */
+export function formatQty(qty: number, p: { byWeight?: boolean; unit?: string } | undefined, opts: { unit?: boolean } = {}): string {
+  if (p?.byWeight) return `${kgText(qty)} кг`;
+  return opts.unit === false ? String(qty) : `${qty} ${UNIT_LABELS[p?.unit ?? 'pcs'] ?? 'шт'}`;
+}
+
+/** Строка позиции чека: «Кола × 2» или «Яблоки 0,45 кг» (qtyUnit 1000 — граммы) */
+export function itemQtyLabel(name: string, qty: number, qtyUnit?: number): string {
+  return qtyUnit === 1000 ? `${name} ${kgText(qty)} кг` : `${name} × ${qty}`;
+}
+
+/** Разбор веса из поля: «1,25» или «1.25» кг → 1250 г; пусто или ошибка — null */
+export function parseKg(s: string): number | null {
+  const t = s.replace(/\s/g, '').replace(',', '.');
+  if (!t) return null;
+  const v = Number(t);
+  if (!Number.isFinite(v) || v < 0) return null;
+  return Math.round(v * 1000);
+}
+
+/** Сумма строки: штуки × цена или граммы × цена за кг / 1000 — как на сервере */
+export function lineAmount(price: number, qty: number, byWeight?: boolean): number {
+  return byWeight ? Math.round((price * qty) / 1000) : price * qty;
+}
+
 const CATEGORY_LEGACY: Record<string, string> = { drink: 'Напитки', snack: 'Снеки', other: 'Прочее', '': 'Без категории' };
 export function categoryLabel(c: string): string {
   return CATEGORY_LEGACY[c] ?? c;

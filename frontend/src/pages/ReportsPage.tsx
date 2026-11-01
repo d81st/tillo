@@ -11,6 +11,7 @@ import {
   formatDuration,
   formatUZS,
   isoDate,
+  kgText,
   plural,
   todayISO,
   zoneLabel,
@@ -598,7 +599,7 @@ export default function ReportsPage() {
               <div className={lineStack}>
                 {r.topProducts.map((p) => (
                   <div {...lineRow()} key={p.name}>
-                    <span className={lineLabel}><span>{p.name}<small style={{ display: 'block' }}>{p.qty} шт · маржа {formatUZS(p.revenue - p.cogs)}</small></span></span>
+                    <span className={lineLabel}><span>{p.name}<small style={{ display: 'block' }}>{p.qtyUnit === 1000 ? `${kgText(p.qty)} кг` : `${p.qty} шт`} · маржа {formatUZS(p.revenue - p.cogs)}</small></span></span>
                     <span className={lineValue}>{formatUZS(p.revenue)}</span>
                   </div>
                 ))}

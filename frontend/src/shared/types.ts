@@ -150,7 +150,8 @@ export interface BarSale {
   createdAt: string;
   total: number;
   createdBy: number;
-  items: Array<{ name: string; qty: number; unitPrice?: number; amount: number }>;
+  /** qtyUnit 1000 — товар на вес, qty в граммах */
+  items: Array<{ name: string; qty: number; unitPrice?: number; amount: number; qtyUnit?: number }>;
 }
 
 export interface SessionDetail extends ActiveSession {
@@ -221,6 +222,8 @@ export interface Product {
   warehouseQty: number;
   lowStockThreshold: number;
   unit: 'pcs' | 'l' | 'kg' | 'portion';
+  /** На вес: цена и себестоимость за кг, остатки (stockQty, warehouseQty, порог) — в граммах */
+  byWeight?: boolean;
   trackStock: boolean;
   barcode: string;
   isPinned: boolean;
@@ -240,7 +243,8 @@ export interface SaleRow {
   createdBy: string;
   createdById: number;
   editable: boolean;
-  items: Array<{ name: string; qty: number; amount: number }>;
+  /** qtyUnit 1000 — товар на вес, qty в граммах */
+  items: Array<{ name: string; qty: number; amount: number; qtyUnit?: number }>;
 }
 
 export interface Summary {
@@ -319,7 +323,7 @@ export interface ShiftSummary {
   barRevision?: BarRevisionRow[] | null;
   barShortage?: number | null;
   /** Открытая смена: что сейчас должно быть на баре */
-  barExpected?: Array<{ productId: number; name: string; price: number; expected: number }>;
+  barExpected?: Array<{ productId: number; name: string; price: number; expected: number; byWeight?: boolean }>;
 }
 
 export interface BarRevisionRow {
@@ -328,6 +332,8 @@ export interface BarRevisionRow {
   price: number;
   expected: number;
   actual: number;
+  /** На вес: expected и actual — граммы */
+  byWeight?: boolean;
 }
 
 export interface ShiftBreakdownRow {
@@ -420,7 +426,7 @@ export interface Report {
   byStation: Array<{ stationId: number; name: string; zone: string; sessionsCount: number; totalMinutes: number; revenue: number }>;
   byHour: Array<{ hour: number; revenue: number; sessions: number }>;
   days: Array<{ day: string; sessionsCount: number; totalMinutes: number; revenue: number; barRevenue: number; discounts: number; totalRevenue: number }>;
-  topProducts: Array<{ name: string; qty: number; revenue: number; cogs: number }>;
+  topProducts: Array<{ name: string; qty: number; qtyUnit?: number; revenue: number; cogs: number }>;
   discountReasons: Array<{ reason: string; count: number; total: number }>;
   byEmployee: Array<{ userId: number; name: string; sessions: number; sales: number; revenue: number; discounts: number; shortage: number; avgCheck: number }>;
   /** Прошлый такой же период (вчера, прошлая неделя…) */

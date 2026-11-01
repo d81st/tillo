@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { liveSession } from '../shared/billing';
-import { formatClock, formatDuration, formatTime, formatUZS, formatPhone } from '../shared/format';
+import { formatClock, formatDuration, formatTime, formatUZS, formatPhone, itemQtyLabel } from '../shared/format';
 import { serverNow, useNow } from '../shared/hooks';
 import { Icon } from '../shared/icons';
 import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, useToast, type MenuItem } from '../shared/ui';
@@ -274,7 +274,7 @@ export default function SessionSheet({
                 <div {...lineRow()} key={sale.id}>
                   <span className={lineLabel}>
                     <span>
-                      {sale.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}
+                      {sale.items.map((i) => itemQtyLabel(i.name, i.qty, i.qtyUnit)).join(', ')}
                       <small style={{ display: 'block' }}>{formatTime(sale.createdAt)}</small>
                     </span>
                   </span>

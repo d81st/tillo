@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { formatUZS } from '../shared/format';
+import { formatUZS, kgText, lineAmount } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { cn } from '@/lib/utils';
 import { Button, Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioText, useAction, useConfirm, useFormError } from '../shared/ui';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
 import type { Station } from '../shared/types';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from './PaymentPicker';
-import { canAdd, useBarCart } from '../shared/barCart';
+import { canAdd, useBarCart, type CartItem } from '../shared/barCart';
+import WeightSheet from './WeightSheet';
 
 /**
  * Оформление продажи из общей корзины. По умолчанию — «в общую кассу» наличными: обычная продажа
@@ -23,6 +24,7 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
   const [dest, setDest] = useState<'kassa' | number>('kassa');
   const [choice, setChoice] = useState<PaymentChoice>(initialChoice());
   const { lines, total } = cart;
+  const [weigh, setWeigh] = useState<CartItem | null>(null);
   // Убрали последнюю позицию — окно больше не нужно
   useEffect(() => {
     if (!lines.length && !pending) onClose();
@@ -70,8 +72,20 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
           <div className={cartLine} key={l.id}>
             <div className="min-w-0 flex-1">
               <div className={itemTitle}>{l.name}</div>
-              <div className={itemSub}>{formatUZS(l.price)} × {l.qty} = {formatUZS(l.price * l.qty)}</div>
+              <div className={itemSub}>
+                {l.byWeight
+                  ? `${formatUZS(l.price)}/кг × ${kgText(l.qty)} кг = ${formatUZS(lineAmount(l.price, l.qty, true))}`
+                  : `${formatUZS(l.price)} × ${l.qty} = ${formatUZS(l.price * l.qty)}`}
+              </div>
             </div>
+            {l.byWeight ? (
+              <div className="flex shrink-0 items-center gap-1">
+                <Button tone="secondary" size="sm" onClick={() => setWeigh(l)}>
+                  {kgText(l.qty)} кг
+                </Button>
+                <Button tone="ghost" size="sm" icon="close" aria-label={`Убрать: ${l.name}`} onClick={() => cart.set(l, 0)} />
+              </div>
+            ) : (
             <div className={qtyBox}>
               <button type="button" onClick={() => cart.add(l, -1)} aria-label={`Меньше: ${l.name}`}>
                 <Icon name="minus" size={20} />
@@ -81,8 +95,20 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
                 <Icon name="plus" size={20} />
               </button>
             </div>
+            )}
           </div>
         ))}
+        {weigh && (
+          <WeightSheet
+            product={weigh}
+            current={weigh.qty}
+            onClose={() => setWeigh(null)}
+            onDone={(g) => {
+              cart.set(weigh, g);
+              setWeigh(null);
+            }}
+          />
+        )}
         <Button
           tone="ghost"
           size="sm"

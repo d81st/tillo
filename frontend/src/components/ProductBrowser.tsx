@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { categoryLabel, formatUZS, UNIT_LABELS } from '../shared/format';
+import { categoryLabel, formatQty, formatUZS, kgText } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { Chips, SearchBox, productCard, productGrid, productMinus, productName, productPrice, productQty, productStock } from '../shared/ui';
 import type { Product } from '../shared/types';
@@ -111,22 +111,22 @@ export default function ProductBrowser({
                   {p.trackStock && (
                     <span className={productStock(p.outOfStock ? 'out' : p.lowStock ? 'low' : '')}>
                       {separate
-                        ? `${p.outOfStock ? 'нет на баре' : `на баре ${p.stockQty}`} · склад ${p.warehouseQty}`
+                        ? `${p.outOfStock ? 'нет на баре' : `на баре ${formatQty(p.stockQty, p, { unit: !!p.byWeight })}`} · склад ${formatQty(p.warehouseQty, p, { unit: !!p.byWeight })}`
                         : p.outOfStock
                           ? 'нет в наличии'
-                          : `остаток ${p.stockQty} ${UNIT_LABELS[p.unit] ?? ''}`}
+                          : `остаток ${formatQty(p.stockQty, p)}`}
                     </span>
                   )}
                   {!p.isActive && <span className={productStock()}>скрыт</span>}
-                  <span className={productPrice}>{formatUZS(p.price)}</span>
-                  {inCart > 0 && !onMinus && <span className={productQty}>{inCart}</span>}
+                  <span className={productPrice}>{formatUZS(p.price)}{p.byWeight && <small className="text-[0.7em] font-semibold text-muted-foreground">/кг</small>}</span>
+                  {inCart > 0 && !onMinus && <span className={productQty}>{p.byWeight ? kgText(inCart) : inCart}</span>}
                 </button>
                 {inCart > 0 && onMinus && (
                   <span className={productMinus}>
-                    <button type="button" onClick={() => onMinus(p)} aria-label={`Убрать одну «${p.name}»`}>
-                      <Icon name="minus" size={20} />
+                    <button type="button" onClick={() => onMinus(p)} aria-label={p.byWeight ? `Убрать «${p.name}» из корзины` : `Убрать одну «${p.name}»`}>
+                      <Icon name={p.byWeight ? 'close' : 'minus'} size={20} />
                     </button>
-                    <b aria-label={`В корзине: ${inCart}`}>{inCart}</b>
+                    <b aria-label={`В корзине: ${p.byWeight ? `${kgText(inCart)} кг` : inCart}`}>{p.byWeight ? `${kgText(inCart)} кг` : inCart}</b>
                   </span>
                 )}
                 {renderExtra && <div className="absolute top-0.5 right-0.5">{renderExtra(p)}</div>}

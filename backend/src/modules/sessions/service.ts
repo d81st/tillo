@@ -102,7 +102,7 @@ export async function sessionBarSales(db: Db, sessionId: number) {
   const { rows } = await db.query(
     `SELECT s.id, s.created_at, s.total, s.created_by,
             COALESCE(json_agg(json_build_object('name', si.product_name, 'qty', si.qty,
-                     'unitPrice', si.unit_price, 'amount', si.amount) ORDER BY si.id)
+                     'unitPrice', si.unit_price, 'amount', si.amount, 'qtyUnit', si.qty_unit) ORDER BY si.id)
                      FILTER (WHERE si.id IS NOT NULL), '[]') AS items
      FROM sales s
      LEFT JOIN sale_items si ON si.sale_id = s.id

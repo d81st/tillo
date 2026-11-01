@@ -4,7 +4,7 @@ import { money } from '../shared/validate';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useMediaQuery, usePolling } from '../shared/hooks';
-import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS, plural } from '../shared/format';
+import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS, kgText, lineAmount, parseKg, plural } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, Field, Money, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, cartLine, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, kvGrid, sectionTitle, kpi, kpiLabel, kpiValue, kpiSub } from '../shared/ui';
@@ -72,10 +72,12 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
   const t = useTerms();
   const barItems = hasModule('bar') ? s.barExpected ?? [] : [];
   const [counts, setCounts] = useState<Record<number, string>>({});
+  // На вес — в поле килограммы строкой, в расчётах граммы
+  const factOf = (b: { byWeight?: boolean }, v: string) => (b.byWeight ? parseKg(v) ?? 0 : Number(v));
   const uncounted = barItems.filter((b) => counts[b.productId] === undefined || counts[b.productId] === '').length;
   const shortage = barItems.reduce((sum, b) => {
     const v = counts[b.productId];
-    return v === undefined || v === '' ? sum : sum + (b.expected - Number(v)) * b.price;
+    return v === undefined || v === '' ? sum : sum + lineAmount(b.price, b.expected - factOf(b, v), b.byWeight);
   }, 0);
   const form = useFormError([
     ['cashActual', money(cash, 'Пересчитайте кассу и укажите наличные по факту — можно 0', 0)],
@@ -83,7 +85,7 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
   ]);
   async function submit() {
     if (!form.valid()) return;
-    const barCount = barItems.map((b) => ({ productId: b.productId, actual: Number(counts[b.productId]) }));
+    const barCount = barItems.map((b) => ({ productId: b.productId, actual: factOf(b, counts[b.productId]) }));
     const r = await run(() => api('/api/shifts/close', { method: 'POST', body: { cashActual: cash ?? 0, note: note.trim(), handoverNote: handoverNote.trim(), checklist: done, barCount } }), {
       success: 'Смена сдана',
       onError: form.handle,
@@ -124,26 +126,31 @@ function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClose: () 
           <div className={lineStack}>
             {barItems.map((b) => {
               const v = counts[b.productId];
-              const d = v === undefined || v === '' ? null : Number(v) - b.expected;
+              const d = v === undefined || v === '' ? null : factOf(b, v) - b.expected;
+              const q = (n: number) => (b.byWeight ? `${kgText(n)} кг` : `${n} шт`);
               return (
                 <div className={cartLine} key={b.productId}>
                   <div className="min-w-0 flex-1">
                     <div className={itemTitle}>{b.name}</div>
                     <div className={itemSub}>
-                      по программе {b.expected}
-                      {d !== null && d !== 0 && <b className={d < 0 ? 'text-money-out' : 'text-money-in'}> · {d > 0 ? '+' : ''}{d} шт ({formatUZS(Math.abs(d) * b.price)})</b>}
+                      по программе {b.byWeight ? `${kgText(b.expected)} кг` : b.expected}
+                      {d !== null && d !== 0 && <b className={d < 0 ? 'text-money-out' : 'text-money-in'}> · {d > 0 ? '+' : ''}{q(d)} ({formatUZS(lineAmount(b.price, Math.abs(d), b.byWeight))})</b>}
                       {d === 0 && <span className="text-money-in"> · сходится</span>}
                     </div>
                   </div>
                   <div className="w-[176px] shrink-0 max-[380px]:w-[150px]">
-                    <NumberStepper value={v ?? ''} onChange={(x) => setCounts((c) => ({ ...c, [b.productId]: x }))} min={0} max={100000} label={`По факту: ${b.name}`} />
+                    {b.byWeight ? (
+                      <Input type="text" inputMode="decimal" placeholder="кг" value={v ?? ''} onChange={(e) => setCounts((c) => ({ ...c, [b.productId]: e.target.value.replace(/[^\d.,]/g, '') }))} aria-label={`По факту, кг: ${b.name}`} />
+                    ) : (
+                      <NumberStepper value={v ?? ''} onChange={(x) => setCounts((c) => ({ ...c, [b.productId]: x }))} min={0} max={100000} label={`По факту: ${b.name}`} />
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <Button tone="ghost" size="sm" icon="check" onClick={() => setCounts(Object.fromEntries(barItems.map((b) => [b.productId, String(b.expected)])))}>
+            <Button tone="ghost" size="sm" icon="check" onClick={() => setCounts(Object.fromEntries(barItems.map((b) => [b.productId, b.byWeight ? kgText(b.expected) : String(b.expected)])))}>
               Всё сходится
             </Button>
             {uncounted < barItems.length && (
@@ -252,12 +259,12 @@ function BarRevisionView({ rows, shortage }: { rows: BarRevisionRow[] | null | u
               <span className={lineLabel}>
                 <span>
                   {r.name}
-                  <small style={{ display: 'block' }}>по программе {r.expected} · по факту {r.actual}</small>
+                  <small style={{ display: 'block' }}>по программе {r.byWeight ? `${kgText(r.expected)} кг` : r.expected} · по факту {r.byWeight ? `${kgText(r.actual)} кг` : r.actual}</small>
                 </span>
               </span>
               <span className={cn(lineValue, r.actual < r.expected ? 'text-money-out' : 'text-money-in')}>
                 {r.actual - r.expected > 0 ? '+' : ''}
-                {r.actual - r.expected}
+                {r.byWeight ? `${kgText(r.actual - r.expected)} кг` : r.actual - r.expected}
               </span>
             </div>
           ))}
