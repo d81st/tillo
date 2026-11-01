@@ -1739,6 +1739,72 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(p.stockQty + (p.warehouseQty ?? 0), 7000);
   });
 
+  test('магазин: возврат товара — частичный, на полку и в брак, деньги из кассы, отчёт и лимиты', async () => {
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const tea = await ok('POST', '/products', { name: 'Чай 100г', price: 10000, costPrice: 6000, trackStock: true, stockQty: 20 }, owner);
+    const nuts = await ok('POST', '/products', { name: 'Орехи', price: 80000, costPrice: 50000, byWeight: true, trackStock: true, stockQty: 3000 }, owner);
+    const stock = async (id: number) => {
+      const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
+      return p.stockQty + (p.warehouseQty ?? 0);
+    };
+    const t0 = await stock(tea.id);
+    const n0 = await stock(nuts.id);
+    if ((await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === tea.id).warehouseQty) {
+      await ok('POST', `/products/${tea.id}/stock`, { kind: 'to_bar', qty: 20 }, owner);
+      await ok('POST', `/products/${nuts.id}/stock`, { kind: 'to_bar', qty: 3000 }, owner);
+    }
+    // Чек: 3 чая (30 000) + 0,5 кг орехов (40 000) = 70 000
+    const sale = await ok('POST', '/sales', { items: [{ productId: tea.id, qty: 3 }, { productId: nuts.id, qty: 500 }], settlement: { payments: [{ method: 'cash', amount: 70000 }] } });
+    const saleId = sale.id ?? sale.sale?.id ?? (await pool.query('SELECT MAX(id) AS id FROM sales')).rows[0].id;
+
+    // Кассир по умолчанию возвраты не делает; администратор — может
+    assert.equal((await api('GET', `/sales/${saleId}/return-info`)).status, 403);
+    const info = await ok('GET', `/sales/${saleId}/return-info`, undefined, admin);
+    assert.equal(info.blocker, null);
+    const teaLine = info.items.find((i: any) => i.name === 'Чай 100г');
+    const nutLine = info.items.find((i: any) => i.name === 'Орехи');
+    assert.equal(nutLine.qtyUnit, 1000);
+    // Найти чек по номеру и по товару
+    assert.ok((await ok('GET', `/sales/returnable?q=%23${saleId}`, undefined, admin)).some((x: any) => x.id === saleId));
+    assert.ok((await ok('GET', `/sales/returnable?q=${encodeURIComponent('орех')}`, undefined, admin)).some((x: any) => x.id === saleId));
+
+    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const cashBefore = (await ok('GET', '/shifts/current')).shift.expectedCash;
+    // Без причины — нельзя; больше купленного — нельзя
+    assert.equal((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 1, restock: true }], method: 'cash', reason: '' }, admin)).data.field, 'reason');
+    assert.match((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 4, restock: true }], method: 'cash', reason: 'Передумал' }, admin)).data.error, /не больше 3/);
+
+    // Возврат: 1 чай на полку (10 000) + 0,2 кг орехов в брак (16 000) = 26 000 наличными
+    const r1 = await ok('POST', `/sales/${saleId}/returns`, {
+      items: [{ saleItemId: teaLine.id, qty: 1, restock: true }, { saleItemId: nutLine.id, qty: 200, restock: false }],
+      method: 'cash', reason: 'Передумал, орехи горькие',
+    }, admin);
+    assert.equal(r1.total, 26000);
+    assert.equal(await stock(tea.id), t0 - 3 + 1, 'чай вернулся на полку');
+    assert.equal(await stock(nuts.id), n0 - 500, 'брак на полку не вернулся');
+    // Касса смены: минус 26 000; выручка −26 000; себестоимость −6 000 (только то, что на полке)
+    assert.equal((await ok('GET', '/shifts/current')).shift.expectedCash, cashBefore - 26000);
+    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal(before.directions.barRevenue - after.directions.barRevenue, 26000);
+    assert.equal(before.directions.cogs - after.directions.cogs, 6000);
+    assert.equal(after.directions.returns - (before.directions.returns ?? 0), 26000);
+
+    // Остаток чека: 2 чая и 0,3 кг — последние единицы возвращаются ровно на остаток суммы
+    const r2 = await ok('POST', `/sales/${saleId}/returns`, {
+      items: [{ saleItemId: teaLine.id, qty: 2, restock: true }, { saleItemId: nutLine.id, qty: 300, restock: true }], method: 'card', reason: 'Вернул всё',
+    }, admin);
+    assert.equal(r2.total, 20000 + 24000);
+    assert.equal(r1.total + r2.total, 70000, 'вернули ровно сумму чека');
+    assert.match((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 1, restock: true }], method: 'cash', reason: 'Ещё' }, admin)).data.error, /не больше 0/);
+    // Чек с возвратом не удалить; в списке продаж видно, сколько вернули
+    assert.equal((await api('DELETE', `/sales/${saleId}`, { reason: 'тест' }, admin)).data.code, 'HAS_RETURNS');
+    const listed = (await ok('GET', '/sales', undefined, admin)).find((x: any) => x.id === saleId);
+    assert.equal(listed.returned, 70000);
+    assert.equal(listed.editable, false);
+    const audit = (await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'sale.return' AND entity_id = $1`, [saleId])).rows[0].n;
+    assert.equal(audit, 2);
+  });
+
   test('кафе: столы, заказ официанта, кухня, подача, оплата через кассу, отмены и скидка', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;

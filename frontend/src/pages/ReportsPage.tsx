@@ -488,6 +488,12 @@ export default function ReportsPage() {
               {m.bar && (
                 <>
                   <XLine icon="cup" label={`${t.sales} — ${r.directions.barSalesCount} чеков`} value={r.directions.barRevenue} query={query} details="kind=bar" />
+                  {(r.directions.returns ?? 0) > 0 && (
+                    <div {...lineRow('sub')}>
+                      <span className={lineLabel}>в том числе возвраты покупателей — {r.directions.returnsCount ?? 0}</span>
+                      <span className={lineValue}><Money value={-(r.directions.returns ?? 0)} tone="out" /></span>
+                    </div>
+                  )}
                   <div {...lineRow('sub')}><span className={lineLabel}>Себестоимость (COGS)</span><span className={lineValue}><Money value={-r.directions.cogs} tone="out" /></span></div>
                   <div {...lineRow('sub')}><span className={lineLabel}>Чистая маржа</span><span className={lineValue}><Money value={r.directions.barMargin} tone="in" /></span></div>
                 </>
