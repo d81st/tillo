@@ -183,6 +183,8 @@ export default function FloorPlanLive({
         ref={svgRef}
         className={`pl-svg pl-live ${mode === 'heat' ? 'pl-heat' : ''} ${ghost ? 'pl-dragging' : ''}`}
         viewBox={`-0.7 -0.7 ${floor.w + 1.4} ${floor.h + 1.4}`}
+        // Маленький этаж (одна комната) помещается в ширину телефона целиком, большой — прокручивается
+        style={{ ['--pl-min-w' as string]: `${Math.min(560, Math.round((floor.w + 1.4) * 28))}px` }}
         role="img"
         aria-label={`План: ${floor.name}`}
         onPointerDown={onDown}

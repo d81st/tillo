@@ -268,9 +268,10 @@ export default function PultPage() {
             {busyCount} из {stations.length} заняты
           </span>
         </h2>
-        <div className={panelActions}>
+        {/* min-w-0/max-w-full: ряд этажей прокручивается внутри карточки, а не вылезает за неё */}
+        <div className={cn(panelActions, 'max-w-full min-w-0')}>
           {mapOn && plan!.floors.length > 1 && (
-            <Chips scroll value={floor!.id} onChange={setFloor} options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${floorCount(f.id)}` }))} />
+            <Chips scroll className="max-w-full min-w-0" value={floor!.id} onChange={setFloor} options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${floorCount(f.id)}` }))} />
           )}
           {placements.length > 0 && (
             <Segmented
