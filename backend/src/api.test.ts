@@ -1805,6 +1805,56 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(audit, 2);
   });
 
+  test('магазин: поставщики — приход в долг и частично, оплата долга, лимиты и права', async () => {
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 500000 });
+    const soap = await ok('POST', '/products', { name: 'Мыло', price: 7000, costPrice: 4000, trackStock: true, stockQty: 0 }, owner);
+    // Справочник: название уникально без учёта регистра; кассир не заводит
+    const sup = await ok('POST', '/suppliers', { name: 'Оптовик Чорсу', phone: '+998901234567' }, owner);
+    assert.equal((await api('POST', '/suppliers', { name: 'оптовик чорсу' }, owner)).data.field, 'name');
+    assert.equal((await api('POST', '/suppliers', { name: 'Кассирский' })).status, 403);
+
+    // Приход 100 шт × 4 000 = 400 000: оплачено сразу 150 000 наличными, остаток — долг
+    const r1 = await ok('POST', '/products/receipts', { supplierId: sup.id, items: [{ productId: soap.id, qty: 100, unitCost: 4000 }], paidMethod: 'cash', paidAmount: 150000 }, owner);
+    assert.deepEqual([r1.total, r1.paid, r1.debt], [400000, 150000, 250000]);
+    // Второй приход по названию поставщика (найдётся тот же) — целиком в долг
+    const r2 = await ok('POST', '/products/receipts', { supplier: 'ОПТОВИК ЧОРСУ', items: [{ productId: soap.id, qty: 10, unitCost: 4000 }] });
+    assert.equal(r2.supplierId, sup.id);
+    let card = await ok('GET', `/suppliers/${sup.id}`, undefined, owner);
+    assert.deepEqual([card.bought, card.paid, card.debt, card.receipts], [440000, 150000, 290000, 2]);
+    assert.equal(card.receiptsList.find((x: any) => x.id === r1.id).paidAtReceipt, 150000);
+    // Новое название — новый поставщик
+    const r3 = await ok('POST', '/products/receipts', { supplier: 'Ферма Каримова', items: [{ productId: soap.id, qty: 1, unitCost: 4000 }] });
+    assert.notEqual(r3.supplierId, sup.id);
+    // Оплаченного больше суммы прихода не бывает
+    assert.equal((await api('POST', '/products/receipts', { supplierId: sup.id, items: [{ productId: soap.id, qty: 1, unitCost: 4000 }], paidMethod: 'card', paidAmount: 5000 }, owner)).data.field, 'paidAmount');
+
+    // Оплата долга: кассиру без права на расходы — нельзя; больше долга — нельзя
+    assert.equal((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 1000, method: 'cash' })).status, 403);
+    assert.match((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 300000, method: 'cash' }, owner)).data.error, /Больше долга/);
+    const cashBefore = (await ok('GET', '/shifts/current')).shift.expectedCash;
+    const pay = await ok('POST', `/suppliers/${sup.id}/payments`, { amount: 90000, method: 'cash', note: 'первая часть' }, owner);
+    assert.equal(pay.debt, 200000);
+    assert.equal((await ok('GET', '/shifts/current')).shift.expectedCash, cashBefore - 90000, 'наличные — из кассы смены');
+    const exp = (await pool.query('SELECT amount, category, payment_method FROM expenses WHERE id = $1', [pay.expenseId])).rows[0];
+    assert.deepEqual([Number(exp.amount), exp.category, exp.payment_method], [90000, 'purchase', 'cash']);
+    // Список: долг поставщика и общий; кассир видит только названия
+    const list = await ok('GET', '/suppliers', undefined, owner);
+    assert.equal(list.suppliers.find((x: any) => x.id === sup.id).debt, 200000);
+    assert.ok(list.totalDebt >= 200000);
+    const cashierList = await ok('GET', '/suppliers');
+    assert.equal(cashierList.totalDebt, null);
+    assert.equal(cashierList.suppliers[0].debt, undefined);
+
+    // Удалили расход оплаты — оплата не считается, долг вернулся
+    await pool.query('UPDATE expenses SET deleted_at = now() WHERE id = $1', [pay.expenseId]);
+    card = await ok('GET', `/suppliers/${sup.id}`, undefined, owner);
+    assert.equal(card.debt, 290000);
+    assert.equal(card.payments.find((p: any) => p.id === pay.paymentId).cancelled, true);
+    // Погасили весь долг — дальше платить нечего
+    await ok('POST', `/suppliers/${sup.id}/payments`, { amount: 290000, method: 'card' }, owner);
+    assert.equal((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 1, method: 'card' }, owner)).data.code, 'NO_DEBT');
+  });
+
   test('кафе: столы, заказ официанта, кухня, подача, оплата через кассу, отмены и скидка', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;

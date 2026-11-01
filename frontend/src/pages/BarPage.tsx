@@ -16,6 +16,7 @@ import StockOverviewSheet from '../components/StockOverviewSheet';
 import BarcodeScanner from '../components/BarcodeScanner';
 import WeightSheet from '../components/WeightSheet';
 import ReturnSheet from '../components/ReturnSheet';
+import SuppliersSheet from '../components/SuppliersSheet';
 
 import ReceiptSheet, { ReceiptsSheet } from '../components/ReceiptSheet';
 import { useIndustry } from '../shared/industry';
@@ -50,6 +51,8 @@ export default function BarPage() {
   // Возврат товара: true — найти чек, число — сразу этот чек
   const [returning, setReturning] = useState<number | true | null>(null);
   const refunder = can('sales.refund');
+  const [suppliersOpen, setSuppliersOpen] = useState(false);
+  const seesSuppliers = can('bar.manage') || can('expenses.manage') || can('reports.view');
   const toast = useToast();
   const shop = useIndustry() === 'shop';
 
@@ -138,6 +141,11 @@ export default function BarPage() {
         {(seller || manager) && list.some((p) => p.trackStock) && (
           <Button tone="secondary" size="sm" icon="box" onClick={() => setOverview(true)}>
             {separate ? 'Склад и бар' : 'Остатки'}
+          </Button>
+        )}
+        {seesSuppliers && list.length > 0 && (
+          <Button tone="secondary" size="sm" icon="truck" onClick={() => setSuppliersOpen(true)}>
+            Поставщики
           </Button>
         )}
         {refunder && list.length > 0 && (
@@ -297,6 +305,7 @@ export default function BarPage() {
           }}
         />
       )}
+      {suppliersOpen && <SuppliersSheet onClose={() => setSuppliersOpen(false)} />}
       {returning !== null && (
         <ReturnSheet
           saleId={returning === true ? undefined : returning}
