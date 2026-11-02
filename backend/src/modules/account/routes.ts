@@ -5,7 +5,7 @@ import { asSystem, pool, withClubContext } from '../../db/pool.js';
 import { withTx } from '../../lib/db.js';
 import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired } from '../../middleware/auth.js';
-import { accountBusinesses, accountMemberships } from '../../lib/account.js';
+import { accountBusinesses, accountMemberships, isManagerRole } from '../../lib/account.js';
 import { passwordMatches } from '../../lib/password.js';
 import { INDUSTRIES } from '../../lib/settings.js';
 import { isolationEnforced } from '../../lib/isolation.js';
@@ -80,7 +80,8 @@ accountRouter.get(
   asyncHandler(async (req, res) => {
     const from = typeof req.query.from === 'string' ? req.query.from : todayInClubTz();
     const to = typeof req.query.to === 'string' ? req.query.to : from;
-    const members = (await accountMemberships(req.user!.id)).filter((m) => m.isActive);
+    // Сводка — по бизнесам, где человек управляет
+    const members = (await accountMemberships(req.user!.id)).filter((m) => m.isActive && (m.memberId === req.user!.id || isManagerRole(m.role)));
     const businesses = [];
     // По очереди: у каждого бизнеса своё соединение в его контексте
     for (const m of members) {
@@ -174,6 +175,8 @@ accountRouter.post(
   linkLimiter,
   asyncHandler(async (req, res) => {
     const u = req.user!;
+    // Один вход на несколько бизнесов — только у владельца и администратора; у сотрудника в каждом бизнесе свой логин
+    if (!isManagerRole(u.role)) throw new HttpError(403, 'Подключать вход может владелец или администратор', 'FORBIDDEN');
     const b = parseBody(
       z.object({ username: z.string().trim().min(1, 'Введите логин'), password: z.string().min(1, 'Введите пароль') }),
       req.body,
@@ -211,6 +214,15 @@ accountRouter.post(
         }
         if (other.id === u.accountId) throw new HttpError(400, 'Это ваш текущий вход', 'SAME_ACCOUNT', 'username');
         if (other.role === 'superadmin') throw new HttpError(400, 'Вход администратора системы подключить нельзя', 'FORBIDDEN', 'username');
+        // Подключаемый вход должен быть входом владельца или администратора во всех своих бизнесах
+        const staff = await client.query<{ name: string; role: string }>(
+          `SELECT c.name, u.role FROM users u JOIN clubs c ON c.id = u.club_id
+           WHERE COALESCE(u.account_id, u.id) = $1 AND u.role NOT IN ('owner', 'admin') LIMIT 1`,
+          [other.id],
+        );
+        if (staff.rows[0]) {
+          throw new HttpError(400, `В «${staff.rows[0].name}» этот вход — сотрудник, не администратор. У сотрудника в каждом бизнесе отдельный логин`, 'NOT_MANAGER', 'username');
+        }
         // В одном бизнесе у человека одна запись: два входа в один бизнес не объединяем
         const clash = await client.query<{ name: string }>(
           `SELECT c.name FROM users a JOIN users b ON b.club_id = a.club_id JOIN clubs c ON c.id = a.club_id

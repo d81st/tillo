@@ -381,7 +381,13 @@ export default function AppShell() {
           <div className={hdrTitle}>
             <div className={hdrSection}>{title}</div>
             <div className={hdrSub}>
-              <button type="button" className={cn(hdrClub, 'inline-flex max-w-full items-center gap-0.5 text-left')} onClick={() => setBizMenu(true)} aria-label="Мои бизнесы">
+              <button
+                type="button"
+                className={cn(hdrClub, 'inline-flex max-w-full items-center gap-0.5 text-left')}
+                // Меню бизнесов — у владельца и администратора; у сотрудника один бизнес
+                onClick={() => (user?.role === 'owner' || user?.role === 'admin' ? setBizMenu(true) : undefined)}
+                aria-label="Мои бизнесы"
+              >
                 <span className="truncate">{summary?.club.name ?? BRAND.name}</span>
                 {businesses.length > 1 && <Icon name="chevronDown" size={16} className="shrink-0" />}
               </button>
