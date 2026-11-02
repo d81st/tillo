@@ -39,10 +39,10 @@ import {
 export const sessionsRouter = Router();
 sessionsRouter.use(authRequired, requireModule('stations'));
 
-/** Владелец не ведёт сессии: ему доступна только аварийная остановка (закрытие с причиной) */
+/** Владелец не ведёт сессии — запуск, оплату, паузу и остановку делают сотрудники смены */
 function notOwner(req: Request, _res: Response, next: NextFunction) {
   if (req.user?.role === 'owner') {
-    next(new HttpError(403, 'Владелец только аварийно останавливает точку — остальное делают сотрудники смены', 'OWNER_EMERGENCY_ONLY'));
+    next(new HttpError(403, 'Владелец не ведёт игры — это делают администратор и кассиры смены', 'OWNER_NO_SESSIONS'));
     return;
   }
   next();
@@ -586,11 +586,9 @@ sessionsRouter.post(
     if (b.amountFinal !== undefined && !isManager(user)) {
       throw new HttpError(403, 'Изменить сумму может только администратор', 'FORBIDDEN', 'amountFinal');
     }
-    const emergency = user.role === 'owner';
-    if (emergency && (b.emergencyReason ?? '').length < 3) {
-      throw new HttpError(400, 'Укажите причину аварийной остановки', 'VALIDATION', 'emergencyReason');
-    }
-    if (emergency && !b.note) b.note = `Аварийная остановка: ${b.emergencyReason}`;
+    // Владелец сессии не закрывает (аварийной остановки владельцем больше нет)
+    if (user.role === 'owner') throw new HttpError(403, 'Владелец не ведёт игры — это делают администратор и кассиры смены', 'OWNER_NO_SESSIONS');
+    const emergency = false;
 
     const result = await withTx(async (client) => {
       const shift = await requireOpenShift(client);

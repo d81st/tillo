@@ -14,6 +14,15 @@ import { findOrCreateSupplier, paySupplier } from '../suppliers/routes.js';
 export const productsRouter = Router();
 productsRouter.use(authRequired, requireModule('bar'));
 
+/** Владелец задаёт цены и справочник, но товар не двигает: приход, списание и пересчёт делают сотрудники */
+function ownerHandsOff(req: import('express').Request, _res: import('express').Response, next: import('express').NextFunction) {
+  if (req.user?.role === 'owner') {
+    next(new HttpError(403, 'Приход, списание и пересчёт товара делают администратор и кассиры — владелец смотрит их в истории и аудите', 'OWNER_HANDS_OFF'));
+    return;
+  }
+  next();
+}
+
 export const UNITS = ['pcs', 'l', 'kg', 'portion'] as const;
 
 /** Количество для сообщений: «3» или «1,25 кг» */
@@ -283,6 +292,7 @@ productsRouter.delete(
 productsRouter.post(
   '/:id(\\d+)/stock',
   requirePerm('bar.sell', 'bar.manage'),
+  ownerHandsOff,
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
     const d = parseBody(
@@ -396,6 +406,7 @@ productsRouter.get(
 productsRouter.post(
   '/receipts',
   requirePerm('bar.sell', 'bar.manage'),
+  ownerHandsOff,
   asyncHandler(async (req, res) => {
     const d = parseBody(
       z.object({

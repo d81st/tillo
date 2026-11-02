@@ -54,15 +54,13 @@ settingsRouter.put(
         // Чек-листы смены: до 20 пунктов, каждый до 80 символов
         checklistOpen: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
         checklistClose: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
-        // Владелец сам за кассой — решает только владелец
+        // Работы владельца за кассой больше нет: поле принимается от старых экранов и игнорируется
         ownerWorks: z.boolean().optional(),
       }),
       req.body,
     );
     const old = await getSettings(pool);
-    if (b.ownerWorks !== undefined && b.ownerWorks !== old.ownerWorks && req.user!.role !== 'owner') {
-      throw new HttpError(403, 'Работу владельца за кассой включает сам владелец', 'FORBIDDEN', 'ownerWorks');
-    }
+    b.ownerWorks = undefined;
     // «Надёжному» доверяют больше — его лимит не может быть меньше лимита «Обычного»
     const normal = b.creditLimitNormal ?? old.creditLimitNormal;
     const reliable = b.creditLimitReliable ?? old.creditLimitReliable;

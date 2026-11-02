@@ -35,16 +35,31 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number];
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'waiter' | 'cook';
 
-/** Работа кассира, которую владелец не делает (принцип «четырёх глаз»: делает один, проверяет другой) */
-export const OWNER_EXCLUDED: readonly Permission[] = ['session.start', 'shift.open', 'shift.close', 'bar.sell', 'debts.manage', 'bookings.manage', 'visits.pay', 'visits.own', 'orders.manage', 'orders.pay', 'kitchen.view', 'sales.refund'];
+/**
+ * Владелец наблюдает и управляет людьми — в работу смены не вмешивается: не запускает и не останавливает время,
+ * не продаёт, не принимает деньги, не даёт скидок, не отменяет операции, не двигает товар и деньги кассы.
+ * Ему — отчёты и аудит, сотрудники и их права, настройки, цены и справочники, приём смен и утверждение погашений.
+ * Всё рабочее делают администратор и кассиры.
+ */
+export const OWNER_PERMISSIONS: readonly Permission[] = [
+  'reports.view',
+  'audit.view',
+  'staff.manage',
+  'settings.manage',
+  'shift.confirm',
+  'debts.approve',
+  'stations.manage',
+  'bar.manage',
+  'services.manage',
+  'tables.manage',
+];
+/** Чего у владельца нет */
+export const OWNER_EXCLUDED: readonly Permission[] = PERMISSIONS.filter((p) => !OWNER_PERMISSIONS.includes(p));
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными
   superadmin: [],
-  // Владелец не делает работу кассира: не запускает время (только аварийная остановка),
-  // не открывает и не сдаёт смену, не продаёт бар, не записывает долги и не принимает их оплату.
-  // Он смотрит, кто что сделал, принимает сданные смены и утверждает погашения.
-  owner: PERMISSIONS.filter((p) => !OWNER_EXCLUDED.includes(p)),
+  owner: OWNER_PERMISSIONS,
   // Утверждать погашения по умолчанию может только владелец (администратору можно выдать отдельно)
   admin: PERMISSIONS.filter((p) => p !== 'debts.approve'),
   operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay'],
@@ -61,11 +76,10 @@ export function isPermission(p: string): p is Permission {
 }
 
 /**
- * Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются;
- * ownerWorks — владелец сам работает за кассой (настройка бизнеса): получает и работу кассира.
+ * Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются
+ * (opts — для совместимости: работы владельца за кассой больше нет).
  */
-export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined, opts: { ownerWorks?: boolean } = {}): Permission[] {
-  if (role === 'owner' && opts.ownerWorks) return [...PERMISSIONS];
+export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined, _opts: { ownerWorks?: boolean } = {}): Permission[] {
   if (role === 'owner' || role === 'superadmin') return [...ROLE_PRESETS[role]];
   const set = new Set<Permission>(ROLE_PRESETS[role] ?? []);
   for (const [k, v] of Object.entries(overrides ?? {})) {
