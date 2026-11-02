@@ -322,7 +322,8 @@ const RETURN_DAYS = 30;
 /** Найти чек для возврата: по номеру (#123) или названию товара — оплаченные чеки кассы за 30 дней */
 salesRouter.get(
   '/returnable',
-  requirePerm('sales.refund'),
+  // Найти и посмотреть — и тем, кто видит отчёты (владелец: только просмотр); оформить возврат — sales.refund
+  requirePerm('sales.refund', 'reports.view'),
   asyncHandler(async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().replace(/^#/, '') : '';
     const params: unknown[] = [RETURN_DAYS];
@@ -363,7 +364,7 @@ salesRouter.get(
 /** Чек для возврата: позиции, сколько уже вернули и сколько ещё можно */
 salesRouter.get(
   '/:id(\\d+)/return-info',
-  requirePerm('sales.refund'),
+  requirePerm('sales.refund', 'reports.view'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
     const s = (

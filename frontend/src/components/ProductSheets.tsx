@@ -230,7 +230,7 @@ type Loc = 'bar' | 'warehouse';
  * Без отдельного склада — один остаток «на баре». Со складом: приход — на склад, «В бар» выдаёт со склада,
  * «На склад» возвращает; списать или выдать больше, чем есть, нельзя.
  */
-export function StockSheet({ product, separate, onClose, onDone }: { product: Product; separate: boolean; onClose: () => void; onDone: () => void }) {
+export function StockSheet({ product, separate, readOnly, onClose, onDone }: { product: Product; separate: boolean; readOnly?: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [kind, setKind] = useState<StockKind>(separate ? (product.warehouseQty > 0 ? 'to_bar' : 'in') : 'in');
   const [loc, setLoc] = useState<Loc>('bar');
@@ -305,7 +305,7 @@ export function StockSheet({ product, separate, onClose, onDone }: { product: Pr
       title={product.name}
       onClose={onClose}
       locked={pending}
-      footer={<SheetActions onCancel={onClose} primaryText={primary} tone={kind === 'writeoff' ? 'danger' : 'primary'} onPrimary={submit} loading={pending} />}
+      footer={readOnly ? <SheetActions onCancel={onClose} cancelText="Закрыть" /> : <SheetActions onCancel={onClose} primaryText={primary} tone={kind === 'writeoff' ? 'danger' : 'primary'} onPrimary={submit} loading={pending} />}
     >
       <div className={cn('grid gap-2', separate ? 'grid-cols-2' : 'grid-cols-1')}>
         <div className="rounded-md bg-surface-2 px-3 py-2">
@@ -321,6 +321,10 @@ export function StockSheet({ product, separate, onClose, onDone }: { product: Pr
           </div>
         )}
       </div>
+      {readOnly ? (
+        <div className="text-[14px] text-muted-foreground">Только просмотр: приход, списание и пересчёт делают администратор и кассиры. Ниже — вся история движения товара.</div>
+      ) : (
+      <>
       <Segmented block value={kind} onChange={(k) => { setKind(k); setQty(''); }} options={kinds} />
       {separate && (kind === 'writeoff' || kind === 'inventory') && (
         <Field label="Где">
@@ -346,6 +350,8 @@ export function StockSheet({ product, separate, onClose, onDone }: { product: Pr
       <Field label={kind === 'writeoff' ? 'Причина *' : 'Комментарий'} error={form.of('comment')}>
         <Input type="text" value={comment} maxLength={200} placeholder={kind === 'writeoff' ? 'Просрочка, бой…' : 'Необязательно'} onChange={(e) => setComment(e.target.value)} />
       </Field>
+      </>
+      )}
       {moves.length > 0 && (
         <div>
           <b>История</b>

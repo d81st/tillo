@@ -17,12 +17,12 @@ type Pick = { qty: string; restock: boolean };
  * Возврат товара покупателем: найти чек (номер или товар), отметить, что и сколько вернули,
  * на полку или в брак, и как отдать деньги. Деньги — из кассы текущей смены.
  */
-export default function ReturnSheet({ saleId: initialId, onClose, onDone }: { saleId?: number; onClose: () => void; onDone: () => void }) {
+export default function ReturnSheet({ saleId: initialId, readOnly, onClose, onDone }: { saleId?: number; readOnly?: boolean; onClose: () => void; onDone: () => void }) {
   const [saleId, setSaleId] = useState<number | null>(initialId ?? null);
   return saleId === null ? (
     <FindSale onClose={onClose} onPick={setSaleId} />
   ) : (
-    <ReturnForm saleId={saleId} onBack={initialId ? undefined : () => setSaleId(null)} onClose={onClose} onDone={onDone} />
+    <ReturnForm saleId={saleId} readOnly={readOnly} onBack={initialId ? undefined : () => setSaleId(null)} onClose={onClose} onDone={onDone} />
   );
 }
 
@@ -67,7 +67,7 @@ function FindSale({ onClose, onPick }: { onClose: () => void; onPick: (id: numbe
   );
 }
 
-function ReturnForm({ saleId, onBack, onClose, onDone }: { saleId: number; onBack?: () => void; onClose: () => void; onDone: () => void }) {
+function ReturnForm({ saleId, readOnly, onBack, onClose, onDone }: { saleId: number; readOnly?: boolean; onBack?: () => void; onClose: () => void; onDone: () => void }) {
   const info = usePolling(() => api<ReturnInfo>(`/api/sales/${saleId}/return-info`), 0, [saleId]);
   const { run, pending } = useAction();
   const [picks, setPicks] = useState<Record<number, Pick>>({});
@@ -112,6 +112,9 @@ function ReturnForm({ saleId, onBack, onClose, onDone }: { saleId: number; onBac
       onClose={onClose}
       locked={pending}
       footer={
+        readOnly ? (
+          <SheetActions onCancel={onBack ?? onClose} cancelText={onBack ? 'Другой чек' : 'Закрыть'} />
+        ) : (
         <SheetActions
           onCancel={onBack ?? onClose}
           cancelText={onBack ? 'Другой чек' : 'Отмена'}
@@ -121,6 +124,7 @@ function ReturnForm({ saleId, onBack, onClose, onDone }: { saleId: number; onBac
           loading={pending}
           disabled={!ready}
         />
+        )
       }
     >
       {info.error && <ErrorState message={info.error} onRetry={info.refresh} />}
@@ -132,7 +136,8 @@ function ReturnForm({ saleId, onBack, onClose, onDone }: { saleId: number; onBac
             {formatDateTime(d.createdAt)} · чек на {formatUZS(d.total)}
             {d.paymentMethod ? ` · ${methodLabel(d.paymentMethod)}` : ''}
           </div>
-          {d.blocker && (
+          {readOnly && <div className="text-[14px] text-muted-foreground">Только просмотр: возврат оформляют администратор или кассир с правом «Возврат товара».</div>}
+          {d.blocker && !readOnly && (
             <Alert variant="warning">
               <Icon name="alert" size={20} />
               <span>{d.blocker}</span>
@@ -152,7 +157,11 @@ function ReturnForm({ saleId, onBack, onClose, onDone }: { saleId: number; onBac
                       куплено {w ? `${kgText(it.qty)} кг` : `${it.qty} шт`} · {formatUZS(it.amount)}
                     </span>
                   </div>
-                  {left <= 0 ? (
+                  {readOnly ? (
+                    <div className="text-[13px] text-muted-foreground">
+                      {it.returnedQty > 0 ? `вернули ${w ? `${kgText(it.returnedQty)} кг` : `${it.returnedQty} шт`} · ${formatUZS(it.refunded)}` : 'не возвращали'}
+                    </div>
+                  ) : left <= 0 ? (
                     <div className="text-[13px] text-muted-foreground">уже возвращено полностью</div>
                   ) : (
                     <>
@@ -187,7 +196,7 @@ function ReturnForm({ saleId, onBack, onClose, onDone }: { saleId: number; onBac
               );
             })}
           </div>
-          {!d.blocker && (
+          {!d.blocker && !readOnly && (
             <>
               <Field label="Как отдать деньги">
                 <Segmented block value={m} onChange={setMethod} options={[{ value: 'cash', label: 'Наличными из кассы' }, { value: 'card', label: 'На карту' }]} />
