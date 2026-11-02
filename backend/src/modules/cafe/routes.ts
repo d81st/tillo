@@ -392,7 +392,8 @@ cafeRouter.post(
 // Экран кухни: что готовить (по порядку отправки) и что готово, но ещё не забрали
 cafeRouter.get(
   '/kitchen',
-  requirePerm('kitchen.view', 'orders.manage'),
+  // Владелец и отчёты — только просмотр экрана кухни
+  requirePerm('kitchen.view', 'orders.manage', 'reports.view'),
   asyncHandler(async (_req, res) => {
     const { rows } = await query(
       `SELECT i.id, i.order_id, i.name, i.qty, i.note, i.options, i.status, i.sent_at, i.cooking_at, i.ready_at,

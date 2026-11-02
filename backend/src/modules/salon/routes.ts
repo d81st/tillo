@@ -142,6 +142,10 @@ salonRouter.get(
 function canAll(user: AuthUser) {
   return can(user, 'visits.manage');
 }
+/** Смотреть всю запись салона: кто ведёт запись, и владелец/отчёты — только просмотр */
+function canSeeAll(user: AuthUser) {
+  return canAll(user) || can(user, 'reports.view');
+}
 function assertVisitAccess(user: AuthUser, masterId: number | null, opts: { allowUnassigned?: boolean } = {}) {
   if (canAll(user)) return;
   assertPerm(user, 'visits.own', 'Недостаточно прав для этого действия');
@@ -270,11 +274,11 @@ salonRouter.get(
   '/visits',
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    if (!canAll(user)) assertPerm(user, 'visits.own', 'Недостаточно прав для этого действия');
+    if (!canSeeAll(user)) assertPerm(user, 'visits.own', 'Недостаточно прав для этого действия');
     const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : todayInClubTz();
     const params: unknown[] = [config.clubTimezone, date];
     let mine = '';
-    if (!canAll(user)) {
+    if (!canSeeAll(user)) {
       params.push(user.id);
       // Мастер видит свои визиты и общую очередь «к любому мастеру»
       mine = ` AND (v.master_id = $3 OR (v.status = 'waiting' AND v.master_id IS NULL))`;
@@ -295,7 +299,8 @@ salonRouter.get(
   asyncHandler(async (req, res) => {
     const v = await one(pool, parseId(req.params.id));
     if (!v) throw new HttpError(404, 'Визит не найден');
-    assertVisitAccess(req.user!, v.masterId, { allowUnassigned: v.status === 'waiting' });
+    // Владелец и отчёты — только просмотр
+    if (!canSeeAll(req.user!)) assertVisitAccess(req.user!, v.masterId, { allowUnassigned: v.status === 'waiting' });
     res.json(v);
   }),
 );

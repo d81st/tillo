@@ -51,6 +51,8 @@ export default function BarPage() {
   // Возврат товара: true — найти чек, число — сразу этот чек
   const [returning, setReturning] = useState<number | true | null>(null);
   const refunder = can('sales.refund');
+  // Владелец товар не двигает и возвраты не оформляет — только смотрит историю
+  const watcher = user?.role === 'owner';
   const [suppliersOpen, setSuppliersOpen] = useState(false);
   const seesSuppliers = can('bar.manage') || can('expenses.manage') || can('reports.view');
   const toast = useToast();
@@ -133,11 +135,15 @@ export default function BarPage() {
             Сканер
           </Button>
         )}
-        {(seller || manager) && list.length > 0 && (
+        {(seller || manager) && list.length > 0 && (watcher ? (
+          <Button tone="secondary" size="sm" icon="history" onClick={() => setReceipts(true)}>
+            Приходы
+          </Button>
+        ) : (
           <Button tone="secondary" size="sm" icon="plus" onClick={() => setReceipt(true)}>
             Приход
           </Button>
-        )}
+        ))}
         {(seller || manager) && list.some((p) => p.trackStock) && (
           <Button tone="secondary" size="sm" icon="box" onClick={() => setOverview(true)}>
             {separate ? 'Склад и бар' : 'Остатки'}
@@ -192,7 +198,7 @@ export default function BarPage() {
                     label={p.name}
                     items={[
                       ...(p.trackStock
-                        ? [{ label: separate ? 'Приход, выдача в бар, списание' : 'Приход, списание, пересчёт', icon: 'box' as const, onClick: () => setStock(p) }]
+                        ? [{ label: watcher ? 'История: приход, списание, пересчёт' : separate ? 'Приход, выдача в бар, списание' : 'Приход, списание, пересчёт', icon: 'box' as const, onClick: () => setStock(p) }]
                         : []),
                       ...(manager
                         ? [
@@ -253,6 +259,9 @@ export default function BarPage() {
               {refunder && s.paymentMethod && !s.sessionId && (s.returned ?? 0) < s.total && (
                 <IconButton icon="undo" label={`Возврат по чеку #${s.id}`} onClick={() => setReturning(s.id)} />
               )}
+              {!refunder && watcher && (s.returned ?? 0) > 0 && (
+                <IconButton icon="undo" label={`Возврат по чеку #${s.id} — подробности`} onClick={() => setReturning(s.id)} />
+              )}
               {canDeleteSale(s) && (
                 <IconButton
                   icon="trash"
@@ -309,6 +318,7 @@ export default function BarPage() {
       {returning !== null && (
         <ReturnSheet
           saleId={returning === true ? undefined : returning}
+          readOnly={!refunder}
           onClose={() => setReturning(null)}
           onDone={() => {
             setReturning(null);
@@ -371,6 +381,7 @@ export default function BarPage() {
         <StockSheet
           product={stock}
           separate={separate}
+          readOnly={watcher}
           onClose={() => setStock(null)}
           onDone={() => {
             setStock(null);

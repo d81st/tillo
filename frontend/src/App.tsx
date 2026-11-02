@@ -92,7 +92,7 @@ export default function App() {
               }
             />
             <Route path="/cafe" element={<ModuleGuard module="cafe"><Guard perms={['orders.manage', 'orders.pay', 'reports.view']}><CafePage /></Guard></ModuleGuard>} />
-            <Route path="/kitchen" element={<ModuleGuard module="cafe"><Guard perms={['kitchen.view', 'orders.manage']}><KitchenPage /></Guard></ModuleGuard>} />
+            <Route path="/kitchen" element={<ModuleGuard module="cafe"><Guard perms={['kitchen.view', 'orders.manage', 'reports.view']}><KitchenPage /></Guard></ModuleGuard>} />
             <Route path="/salon" element={<ModuleGuard module="salon"><SalonPage /></ModuleGuard>} />
             <Route path="/stations" element={<ModuleGuard module="stations"><StationsPage /></ModuleGuard>} />
             <Route path="/bar" element={<ModuleGuard module="bar"><BarPage /></ModuleGuard>} />

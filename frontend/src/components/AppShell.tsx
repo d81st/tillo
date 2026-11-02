@@ -55,7 +55,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master', 'waiter', 'cook'] },
       { to: '/cafe', label: 'Зал', icon: 'grid', module: 'cafe', perms: ['orders.manage', 'orders.pay', 'reports.view'] },
-      { to: '/kitchen', label: 'Кухня', icon: 'timer', module: 'cafe', perms: ['kitchen.view', 'orders.manage'] },
+      { to: '/kitchen', label: 'Кухня', icon: 'timer', module: 'cafe', perms: ['kitchen.view', 'orders.manage', 'reports.view'] },
       { to: '/salon', label: 'Записи', icon: 'scissors', module: 'salon' },
       { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
       { to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings' },

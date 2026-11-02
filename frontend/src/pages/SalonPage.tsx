@@ -56,7 +56,7 @@ export default function SalonPage() {
   // Записи по мастерам: у мастера-сотрудника — только он сам
   const byMaster = masterList
     .map((m) => ({ m, items: booked.filter((v) => v.masterId === m.id) }))
-    .filter((g) => g.items.length > 0 || manage);
+    .filter((g) => g.items.length > 0 || manage || can('reports.view'));
   const myEarn = earn.data?.find((e) => e.masterId === user?.id);
   const isToday = date === todayISO();
   const canCreate = manage || can('visits.own');
