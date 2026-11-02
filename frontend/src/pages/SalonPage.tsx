@@ -102,9 +102,9 @@ export default function SalonPage() {
         )}
       </Toolbar>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 lg:justify-start">
         <IconButton icon="chevronLeft" label="Предыдущий день" onClick={() => setDate(addDays(date, -1))} />
-        <button type="button" className="font-heading text-[16px] font-bold" onClick={() => setDate(todayISO())}>
+        <button type="button" className="font-heading text-[16px] font-bold lg:min-w-[180px]" onClick={() => setDate(todayISO())}>
           {dayLabel(date)}
         </button>
         <IconButton icon="chevronRight" label="Следующий день" onClick={() => setDate(addDays(date, 1))} />

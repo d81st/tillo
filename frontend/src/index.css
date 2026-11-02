@@ -75,6 +75,8 @@
   /* Окна и меню: подложка проявляется, окно выезжает снизу, меню и подсказки — с лёгким увеличением */
   --animate-fade: fade 0.15s;
   --animate-sheet-up: sheet-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* На компьютере окно — панель справа: выезжает от правого края */
+  --animate-panel-in: panel-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-pop-in: dd-in 0.14s var(--ease, ease);
   --animate-search-in: toast-in 0.2s var(--ease);
   /* Скелетон загрузки: блик бежит слева направо */
@@ -96,6 +98,12 @@
   @keyframes fade {
     from {
       opacity: 0;
+    }
+  }
+  @keyframes panel-in {
+    from {
+      transform: translateX(48px);
+      opacity: 0.4;
     }
   }
   @keyframes sheet-up {
