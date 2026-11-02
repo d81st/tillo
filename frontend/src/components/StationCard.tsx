@@ -230,8 +230,8 @@ function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend
           </Button>
         )}
         {can('session.close') && (
-          <Button tone="danger" size="sm" icon={isOwner ? 'alert' : 'stop'} onClick={() => onClose(station)}>
-            {isOwner ? 'Аварийно' : 'Закрыть'}
+          <Button tone="danger" size="sm" icon="stop" onClick={() => onClose(station)}>
+            Закрыть
           </Button>
         )}
       </div>

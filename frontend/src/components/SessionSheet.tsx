@@ -96,7 +96,7 @@ export default function SessionSheet({
   const canRemoveSale = (createdBy: number, createdAt: string) =>
     can('session.void') || (can('bar.sell') && createdBy === user?.id && Date.now() - new Date(createdAt).getTime() <= 5 * 60 * 1000);
 
-  // Владелец не ведёт сессии: на экране только аварийная остановка
+  // Владелец не ведёт сессии: экран только для просмотра
   const isOwner = user?.role === 'owner';
   const menu: MenuItem[] = [];
   if (limited && can('session.start') && !isOwner) {
@@ -178,10 +178,10 @@ export default function SessionSheet({
                 {s.pausedAt ? 'Продолжить' : 'Пауза'}
               </Button>
             ) : null}
-            {/* Завершить — обычное действие кассира (зелёная); у владельца это аварийная остановка (красная) */}
-            {can('session.close') && (
-              <Button tone={isOwner ? 'danger' : 'success'} icon={isOwner ? 'alert' : 'stop'} onClick={() => onFinish(s)} disabled={pending}>
-                {isOwner ? 'Аварийная остановка' : 'Завершить'}
+            {/* Завершить — действие администратора и кассира; владелец сессии только смотрит */}
+            {can('session.close') && !isOwner && (
+              <Button tone="success" icon="stop" onClick={() => onFinish(s)} disabled={pending}>
+                Завершить
               </Button>
             )}
           </div>

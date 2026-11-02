@@ -245,9 +245,8 @@ shiftsRouter.post(
       if (s.status === 'open') throw new HttpError(409, 'Смена ещё открыта');
       // Принятая смена окончательна: её деньги уже сверены
       if (s.status === 'confirmed') throw new HttpError(409, 'Смена уже принята', 'SHIFT_CONFIRMED');
-      // «Четыре глаза»: свою смену принимает другой человек. Владелец, который сам работает за кассой, принимает и свою
-      const selfOk = req.user!.role === 'owner' && (await getSettings(client)).ownerWorks;
-      if (!selfOk && (s.opened_by === req.user!.id || s.closed_by === req.user!.id)) {
+      // «Четыре глаза»: свою смену принимает другой человек
+      if (s.opened_by === req.user!.id || s.closed_by === req.user!.id) {
         throw new HttpError(403, 'Свою смену принимает другой человек', 'OWN_SHIFT');
       }
       const cashActual = b.cashActual ?? (s.cash_actual === null ? null : num(s.cash_actual));

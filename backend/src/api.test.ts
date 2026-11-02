@@ -440,7 +440,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('отчёт: каналы сходятся с выручкой, долгами и расходами', async () => {
-    await ok('POST', '/expenses', { amount: 4000, category: 'purchase', paymentMethod: 'cash', comment: 'Вода' }, owner);
+    await ok('POST', '/expenses', { amount: 4000, category: 'purchase', paymentMethod: 'cash', comment: 'Вода' }, admin);
     await ok('POST', '/shifts/cash-movements', { kind: 'withdrawal', amount: 20000, comment: 'Инкассация' }, owner);
     const rep = await ok('GET', '/reports?shift=current', undefined, owner);
     const k = rep.kpi;
@@ -625,7 +625,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Неверная дата в фильтре — 400, а не ошибка сервера
     assert.equal((await api('GET', '/sessions?from=abc', undefined, owner)).status, 400);
   });
-  test('владелец не запускает время и не ведёт сессии — только аварийная остановка с причиной', async () => {
+  test('владелец не запускает и не останавливает время, не ведёт сессии — только наблюдает', async () => {
     const start = await api('POST', '/sessions/start', { stationId: 3 }, owner);
     assert.equal(start.status, 403);
     // Смену открывает и сдаёт кассир, бар продаёт кассир — владелец только проверяет
@@ -642,15 +642,21 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const off = await api('PUT', '/stations/3', { name: st3.name, zone: st3.zone, hourlyRate: st3.hourlyRate, groupEnabled: false, isActive: false, sortOrder: st3.sortOrder, icon: st3.icon }, admin);
     assert.equal(off.data.code, 'ACTIVE_SESSIONS');
     await age(s.id, 30);
-    assert.equal((await api('POST', `/sessions/${s.id}/pause`, {}, owner)).data.code, 'OWNER_EMERGENCY_ONLY');
-    assert.equal((await api('POST', `/sessions/${s.id}/cancel`, { reason: 'тест' }, owner)).data.code, 'OWNER_EMERGENCY_ONLY');
-    const noReason = await api('POST', `/sessions/${s.id}/close`, { payRest: 'cash' }, owner);
-    assert.equal(noReason.status, 400);
-    assert.equal(noReason.data.field, 'emergencyReason');
-    const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'cash', emergencyReason: 'Поломка приставки' }, owner);
+    assert.equal((await api('POST', `/sessions/${s.id}/pause`, {}, owner)).data.code, 'OWNER_NO_SESSIONS');
+    assert.equal((await api('POST', `/sessions/${s.id}/cancel`, { reason: 'тест' }, owner)).data.code, 'OWNER_NO_SESSIONS');
+    // Аварийной остановки владельцем больше нет — останавливает администратор или кассир
+    assert.equal((await api('POST', `/sessions/${s.id}/close`, { payRest: 'cash', emergencyReason: 'Поломка приставки' }, owner)).status, 403);
+    // Скидки, расходы, отмена операций, приход товара — тоже не владелец
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    for (const perm of ['session.close', 'session.void', 'discount.apply', 'expenses.manage', 'bar.sell', 'sales.refund', 'visits.manage']) {
+      assert.ok(!me.permissions.includes(perm), `у владельца нет ${perm}`);
+    }
+    for (const perm of ['reports.view', 'audit.view', 'staff.manage', 'settings.manage', 'shift.confirm', 'debts.approve', 'bar.manage']) {
+      assert.ok(me.permissions.includes(perm), `у владельца есть ${perm}`);
+    }
+    assert.equal((await api('POST', '/products/receipts', { items: [{ productId: productIds[2], qty: 1, unitCost: 1000 }] }, owner)).data.code, 'OWNER_HANDS_OFF');
+    const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'cash' }, admin);
     assert.equal(closed.totalAmount, 20000);
-    const a = await pool.query(`SELECT note FROM audit_log WHERE action = 'session.emergency_stop' AND entity_id = $1`, [s.id]);
-    assert.equal(a.rows[0]?.note, 'Поломка приставки');
   });
   test('долги: журнал неизменяем, балансы сходятся, лимиты, стоп-лист, исправление, «кому позвонить»', async () => {
     // Кассир с правом на долги
@@ -1696,10 +1702,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const noRight = await api('POST', '/products/receipts', { items: [{ productId: a.id, qty: 1, unitCost: 8500 }], paidMethod: 'cash' });
       assert.equal(noRight.status, 403);
       // Повтор товара в одном приходе — ошибка
-      assert.equal((await api('POST', '/products/receipts', { items: [{ productId: a.id, qty: 1, unitCost: 1 }, { productId: a.id, qty: 2, unitCost: 1 }] }, owner)).data.field, 'items');
+      assert.equal((await api('POST', '/products/receipts', { items: [{ productId: a.id, qty: 1, unitCost: 1 }, { productId: a.id, qty: 2, unitCost: 1 }] }, admin)).data.field, 'items');
       // Оплата из кассы — расход «Закупка» в открытой смене
       const shift = (await ok('GET', '/shifts/current')).shift;
-      const paid = await api('POST', '/products/receipts', { supplier: 'Рынок', items: [{ productId: b.id, qty: 5, unitCost: 11000 }], paidMethod: 'cash' }, owner);
+      const paid = await api('POST', '/products/receipts', { supplier: 'Рынок', items: [{ productId: b.id, qty: 5, unitCost: 11000 }], paidMethod: 'cash' }, admin);
       if (shift) {
         assert.equal(paid.status, 201);
         const exp = (await pool.query('SELECT amount, category, payment_method, shift_id FROM expenses WHERE id = $1', [paid.data.expenseId])).rows[0];
@@ -1709,15 +1715,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       }
       const list = await ok('GET', '/products/receipts');
       assert.ok(list.some((x: any) => x.supplier === 'ООО Напитки' && x.items.length === 2 && x.itemsCount === 2));
-      // Владелец сам за кассой: включает только он; тогда может продавать и открывать смену
+      // Владелец за кассой не работает: старый переключатель «сам за кассой» больше ничего не включает
       assert.equal((await ok('GET', '/auth/me', undefined, owner)).permissions.includes('bar.sell'), false);
-      assert.equal((await api('PUT', '/settings/business', { ...biz, industry: 'shop', ownerWorks: true }, admin)).status, 403);
       await ok('PUT', '/settings/business', { ...biz, industry: 'shop', ownerWorks: true }, owner);
       const ownerNow = await ok('GET', '/auth/me', undefined, owner);
-      assert.ok(ownerNow.permissions.includes('bar.sell') && ownerNow.permissions.includes('shift.open'));
-      // Продажа владельцем: права есть (без открытой смены сервер ответит «смена не открыта», но не «нет прав»)
+      assert.ok(!ownerNow.permissions.includes('bar.sell') && !ownerNow.permissions.includes('shift.open'));
       const sale = await api('POST', '/sales', { items: [{ productId: a.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 12000 }] } }, owner);
-      assert.notEqual(sale.status, 403, JSON.stringify(sale.data));
+      assert.equal(sale.status, 403, 'владелец не продаёт');
     } finally {
       await ok('PUT', '/settings/business', { ...biz, ownerWorks: false }, owner);
     }
@@ -1842,7 +1846,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/suppliers', { name: 'Кассирский' })).status, 403);
 
     // Приход 100 шт × 4 000 = 400 000: оплачено сразу 150 000 наличными, остаток — долг
-    const r1 = await ok('POST', '/products/receipts', { supplierId: sup.id, items: [{ productId: soap.id, qty: 100, unitCost: 4000 }], paidMethod: 'cash', paidAmount: 150000 }, owner);
+    const r1 = await ok('POST', '/products/receipts', { supplierId: sup.id, items: [{ productId: soap.id, qty: 100, unitCost: 4000 }], paidMethod: 'cash', paidAmount: 150000 }, admin);
     assert.deepEqual([r1.total, r1.paid, r1.debt], [400000, 150000, 250000]);
     // Второй приход по названию поставщика (найдётся тот же) — целиком в долг
     const r2 = await ok('POST', '/products/receipts', { supplier: 'ОПТОВИК ЧОРСУ', items: [{ productId: soap.id, qty: 10, unitCost: 4000 }] });
@@ -1854,13 +1858,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const r3 = await ok('POST', '/products/receipts', { supplier: 'Ферма Каримова', items: [{ productId: soap.id, qty: 1, unitCost: 4000 }] });
     assert.notEqual(r3.supplierId, sup.id);
     // Оплаченного больше суммы прихода не бывает
-    assert.equal((await api('POST', '/products/receipts', { supplierId: sup.id, items: [{ productId: soap.id, qty: 1, unitCost: 4000 }], paidMethod: 'card', paidAmount: 5000 }, owner)).data.field, 'paidAmount');
+    assert.equal((await api('POST', '/products/receipts', { supplierId: sup.id, items: [{ productId: soap.id, qty: 1, unitCost: 4000 }], paidMethod: 'card', paidAmount: 5000 }, admin)).data.field, 'paidAmount');
 
-    // Оплата долга: кассиру без права на расходы — нельзя; больше долга — нельзя
+    // Оплата долга: кассиру без права на расходы и владельцу — нельзя; больше долга — нельзя
+    assert.equal((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 1000, method: 'cash' }, owner)).status, 403, 'владелец не платит из кассы');
     assert.equal((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 1000, method: 'cash' })).status, 403);
-    assert.match((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 300000, method: 'cash' }, owner)).data.error, /Больше долга/);
+    assert.match((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 300000, method: 'cash' }, admin)).data.error, /Больше долга/);
     const cashBefore = (await ok('GET', '/shifts/current')).shift.expectedCash;
-    const pay = await ok('POST', `/suppliers/${sup.id}/payments`, { amount: 90000, method: 'cash', note: 'первая часть' }, owner);
+    const pay = await ok('POST', `/suppliers/${sup.id}/payments`, { amount: 90000, method: 'cash', note: 'первая часть' }, admin);
     assert.equal(pay.debt, 200000);
     assert.equal((await ok('GET', '/shifts/current')).shift.expectedCash, cashBefore - 90000, 'наличные — из кассы смены');
     const exp = (await pool.query('SELECT amount, category, payment_method FROM expenses WHERE id = $1', [pay.expenseId])).rows[0];
@@ -1879,8 +1884,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(card.debt, 290000);
     assert.equal(card.payments.find((p: any) => p.id === pay.paymentId).cancelled, true);
     // Погасили весь долг — дальше платить нечего
-    await ok('POST', `/suppliers/${sup.id}/payments`, { amount: 290000, method: 'card' }, owner);
-    assert.equal((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 1, method: 'card' }, owner)).data.code, 'NO_DEBT');
+    await ok('POST', `/suppliers/${sup.id}/payments`, { amount: 290000, method: 'card' }, admin);
+    assert.equal((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 1, method: 'card' }, admin)).data.code, 'NO_DEBT');
   });
 
   test('кафе: столы, заказ официанта, кухня, подача, оплата через кассу, отмены и скидка', async () => {
