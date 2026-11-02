@@ -40,7 +40,7 @@ export default function CustomersPage() {
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
         {canEdit && <Button tone="primary" size="sm" icon="plus" onClick={() => setCreating(true)}>Клиент</Button>}
       </Toolbar>
-      <SearchBox type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
+      <SearchBox type="search" className="lg:max-w-[420px]" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
       {data.error && <div className="mt-3"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
       <div className={desktop ? 'mt-3' : cn(cardList, cardListCols, 'mt-3')}>
         {data.loading && !data.data ? (
@@ -64,16 +64,16 @@ export default function CustomersPage() {
                   </span>
                 ),
               },
-              { key: 'phone', title: 'Телефон', render: (c) => (c.phone ? <span className="tabular-nums">{formatPhone(c.phone)}</span> : <span className="text-faint">—</span>) },
+              { key: 'phone', title: 'Телефон', width: '200px', render: (c) => (c.phone ? <span className="tabular-nums">{formatPhone(c.phone)}</span> : <span className="text-faint">—</span>) },
               ...(withSessions
                 ? [
-                    { key: 'visits', title: 'Визиты', align: 'right' as const, render: (c: Customer) => <span className="tabular-nums">{c.visits || '—'}</span> },
-                    { key: 'last', title: 'Был', render: (c: Customer) => (c.lastVisit ? formatDate(c.lastVisit) : <span className="text-faint">—</span>) },
+                    { key: 'visits', title: 'Визиты', align: 'right' as const, width: '110px', render: (c: Customer) => <span className="tabular-nums">{c.visits || '—'}</span> },
+                    { key: 'last', title: 'Был', width: '140px', render: (c: Customer) => (c.lastVisit ? formatDate(c.lastVisit) : <span className="text-faint">—</span>) },
                   ]
                 : []),
               ...(withDebts
                 ? [
-                    { key: 'debt', title: 'Долг', align: 'right' as const, render: (c: Customer) => (c.debt > 0 ? <b className="tabular-nums text-money-debt print:text-black">{formatUZS(c.debt)}</b> : <span className="text-faint">—</span>) },
+                    { key: 'debt', title: 'Долг', align: 'right' as const, width: '160px', render: (c: Customer) => (c.debt > 0 ? <b className="tabular-nums text-money-debt print:text-black">{formatUZS(c.debt)}</b> : <span className="text-faint">—</span>) },
                   ]
                 : []),
               {

@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../shar
 import { formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, filterRow, hideNarrow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../shared/ui';
 import type { CallRow, Debtor } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import Approvals from '../components/Approvals';
@@ -170,28 +170,28 @@ export default function DebtorsPage() {
           </Button>
         )}
       </Toolbar>
-      <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
-        <div className={kpi('out')}><span className={kpiLabel}>Всего активного долга</span>{k ? <span className={kpiValue}>{formatUZS(k.activeTotal)}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
+      <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-3">
+        <div className={cn(kpi('out'), 'col-span-2 min-[720px]:col-span-1')}><span className={kpiLabel}>Всего активного долга</span>{k ? <span className={kpiValue}>{formatUZS(k.activeTotal)}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
         <div className={kpi()}><span className={kpiLabel}>Должников</span>{k ? <span className={kpiValue}>{k.debtorsCount}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
         <div className={kpi('debt')}><span className={kpiLabel}>Средний долг</span>{k ? <span className={kpiValue}>{formatUZS(k.avgDebt)}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
       </div>
-      {k && (
+      {k && k.activeTotal > 0 && (
         <Alert variant="warning" className="mt-3">
           <Icon name="alert" size={20} />
           <span>Всего непогашено по системе: <b className="text-money-debt print:text-black">{formatUZS(k.activeTotal)}</b> ({k.debtorsCount} клиентов)</span>
         </Alert>
       )}
 
-      <div className="flex flex-col gap-2.5 mt-3">
-        <Chips scroll value={tab} onChange={setTab} options={[
-          ...(canApprove ? [{ value: 'approve' as Tab, label: unapproved ? `Утвердить · ${unapproved}` : 'Утвердить' }] : []),
-          { value: 'calls' as Tab, label: 'Позвонить' },
-          { value: 'active' as Tab, label: 'Активные' },
-          { value: 'closed' as Tab, label: 'Закрытые' },
-        ]} />
-        {(tab === 'active' || tab === 'closed') && <div className={filterRow}>
-          <SearchBox type="search" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
-          {desktop && (
+      <div className="mt-3 flex flex-col gap-2.5">
+        {/* Вкладки и вид списка — одной строкой; поиск и сортировка — второй, компактно */}
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Chips scroll className="min-w-0 flex-1" value={tab} onChange={setTab} options={[
+            ...(canApprove ? [{ value: 'approve' as Tab, label: unapproved ? `Утвердить · ${unapproved}` : 'Утвердить' }] : []),
+            { value: 'calls' as Tab, label: 'Позвонить' },
+            { value: 'active' as Tab, label: 'Активные' },
+            { value: 'closed' as Tab, label: 'Закрытые' },
+          ]} />
+          {desktop && (tab === 'active' || tab === 'closed') && (
             <Segmented
               value={view}
               onChange={setView}
@@ -201,13 +201,20 @@ export default function DebtorsPage() {
               ]}
             />
           )}
-          <NativeSelect value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Сортировка">
-            <option value="amount">Крупные долги сверху</option>
-            <option value="age">Старые сверху</option>
-            <option value="recent">Новые сверху</option>
-            <option value="name">По имени</option>
-          </NativeSelect>
-        </div>}
+        </div>
+        {(tab === 'active' || tab === 'closed') && (
+          <div className="flex flex-col gap-2.5 min-[560px]:flex-row min-[560px]:items-center">
+            <SearchBox type="search" className="min-w-0 flex-1 min-[560px]:max-w-[420px]" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)} />
+            <div className="min-[560px]:w-[240px] min-[560px]:shrink-0">
+              <NativeSelect value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Сортировка">
+                <option value="amount">Крупные долги сверху</option>
+                <option value="age">Старые сверху</option>
+                <option value="recent">Новые сверху</option>
+                <option value="name">По имени</option>
+              </NativeSelect>
+            </div>
+          </div>
+        )}
       </div>
 
       {tab === 'approve' && (
@@ -251,6 +258,7 @@ export default function DebtorsPage() {
                 key: 'rem',
                 title: 'Осталось',
                 align: 'right',
+                width: '150px',
                 render: (d) => (
                   <span>
                     <b className={`tabular-nums ${d.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(d.remaining)}</b>
@@ -262,7 +270,7 @@ export default function DebtorsPage() {
               {
                 key: 'pct',
                 title: 'Оплачено',
-                width: '140px',
+                width: '170px',
                 render: (d) => {
                   const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
                   return (
@@ -274,11 +282,12 @@ export default function DebtorsPage() {
                 },
               },
               { key: 'st', title: 'Статус', render: (d) => <span className="flex items-center gap-2 flex-wrap" style={{ gap: 4 }}>{statusBadges(d)}</span> },
-              { key: 'last', title: 'Последний долг', render: (d) => <span className="text-faint">{d.createdBy ?? '—'} · {formatDate(d.lastAt)}</span> },
+              { key: 'last', title: 'Последний долг', width: '190px', render: (d) => <span className="text-faint">{d.createdBy ?? '—'} · {formatDate(d.lastAt)}</span> },
               {
                 key: 'act',
                 title: '',
                 align: 'right',
+                width: '1%',
                 render: (d) => (
                   <span className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                     {manage && d.remaining > 0 && (

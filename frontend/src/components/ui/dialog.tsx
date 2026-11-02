@@ -3,7 +3,9 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/utils';
 
 /**
- * Диалог shadcn (Radix Dialog) в нашем оформлении: на телефоне — шторка снизу, на компьютере — окно по центру.
+ * Диалог shadcn (Radix Dialog) в нашем оформлении: на телефоне — шторка снизу, на планшете — окно по центру,
+ * на компьютере (от 1024px) — панель справа на всю высоту: страница слева остаётся видна (лёгкое затемнение, без размытия).
+ * Подтверждения (AlertDialog) остаются окном по центру — это короткий вопрос, ему место перед глазами.
  * Окно лежит внутри подложки — так подложка прокручивает высокое окно, а клик по ней считается «снаружи».
  * Radix держит фокус внутри окна, закрывает по Esc и подписывает окно для экранных дикторов.
  */
@@ -20,13 +22,19 @@ export const sheetPanel =
   'flex max-h-[92dvh] w-full max-w-[100vw] min-w-0 animate-sheet-up flex-col rounded-t-[22px] border border-b-0 border-border bg-card shadow-[var(--shadow)] [transition:transform_0.12s] focus:outline-none min-[720px]:max-h-[88vh] min-[720px]:max-w-[480px] min-[720px]:overflow-hidden min-[720px]:rounded-[22px] min-[720px]:border-b';
 export const sheetTitle = 'flex min-w-0 flex-1 items-center gap-2 text-[17px] font-extrabold max-[601px]:text-[16px]';
 
+/** Компьютер: подложка почти прозрачная и без размытия, панель прижата к правому краю на всю высоту */
+const panelOverlay =
+  'lg:items-stretch lg:justify-end lg:p-0 lg:bg-[rgba(3,6,10,0.32)] lg:backdrop-blur-none in-data-[theme=light]:lg:bg-[rgba(15,22,35,0.18)]';
+const panelSide =
+  'lg:h-dvh lg:max-h-none lg:animate-panel-in lg:rounded-none lg:rounded-l-[18px] lg:border-y-0 lg:border-r-0 lg:border-l lg:shadow-[-12px_0_40px_rgba(0,0,0,0.35)]';
+
 export const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { overlayClassName?: string }
 >(({ className, overlayClassName, children, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay data-slot="sheet-overlay" className={cn(sheetOverlay, overlayClassName)}>
-      <DialogPrimitive.Content ref={ref} data-slot="sheet" aria-describedby={undefined} className={cn(sheetPanel, className)} {...props}>
+    <DialogPrimitive.Overlay data-slot="sheet-overlay" className={cn(sheetOverlay, panelOverlay, overlayClassName)}>
+      <DialogPrimitive.Content ref={ref} data-slot="sheet" aria-describedby={undefined} className={cn(sheetPanel, panelSide, className)} {...props}>
         {children}
       </DialogPrimitive.Content>
     </DialogPrimitive.Overlay>

@@ -118,9 +118,11 @@ export default function HistoryPage() {
         </Button>
       </Toolbar>
       <div className="flex flex-col gap-2.5">
-        <SearchBox type="search" value={q} placeholder="Стол, клиент, кассир, #номер" onChange={(e) => setQ(e.target.value)}/>
+        {/* На компьютере поиск и период — одной строкой, поля не растягиваются на весь экран */}
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-end">
+        <SearchBox type="search" className="lg:max-w-[420px] lg:min-w-0 lg:flex-1" value={q} placeholder="Стол, клиент, кассир, #номер" onChange={(e) => setQ(e.target.value)}/>
         {full && !urlParams.get('shiftId') && (
-          <div className={formRow}>
+          <div className={cn(formRow, 'lg:w-[420px] lg:shrink-0')}>
             <Field label="С">
               <DatePicker value={from} max={to} ariaLabel="Период с" onChange={(v) => { setFrom(v); if (v > to) setTo(v); }} />
             </Field>
@@ -129,6 +131,7 @@ export default function HistoryPage() {
             </Field>
           </div>
         )}
+        </div>
         {(!full || urlParams.get('shiftId')) && <div className="text-muted-foreground" style={{ fontSize: 13 }}>{urlParams.get('shiftId') ? `Сессии смены #${urlParams.get('shiftId')}` : 'Показаны сессии за сегодня и вашей текущей смены'}</div>}
         <div className="flex items-center justify-between gap-2">
           <span className="text-muted-foreground">{loading && !rows.length ? 'Загрузка…' : `Сессий: ${total}`}</span>

@@ -214,7 +214,7 @@ export interface SheetProps {
 const fromToast = (e: { detail: { originalEvent: Event } }) => !!(e.detail.originalEvent.target as Element | null)?.closest?.('[data-sonner-toaster]');
 
 /**
- * Единый диалог проекта на shadcn Dialog (Radix): bottom-sheet на телефоне, окно по центру на широком экране.
+ * Единый диалог проекта на shadcn Dialog (Radix): шторка снизу на телефоне, окно по центру на планшете, панель справа на компьютере.
  * Закрытие: крестик, тап по фону, свайп вниз, Esc. Фокус держится внутри окна и возвращается на кнопку, которая его открыла.
  * Клавиатура телефона сама не выскакивает: при открытии фокус встаёт на окно, а не на первое поле.
  */
