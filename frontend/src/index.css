@@ -299,3 +299,10 @@
     :root { --side-w: 248px; --content-w: 1480px; }
   }
 }
+
+/* Компьютер: пока справа открыта панель, уведомления встают левее неё — не закрывают кнопки панели */
+@media (min-width: 1024px) {
+  body:has([data-slot='sheet']) [data-sonner-toaster][data-x-position='right'] {
+    right: min(664px, calc(100vw - 380px)) !important;
+  }
+}
