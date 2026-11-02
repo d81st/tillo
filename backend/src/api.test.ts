@@ -1295,13 +1295,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
 
     // Запись к мастеру на время; на то же время к нему же — нельзя, к другому мастеру — можно
+    // (force: время «через 2 часа» ночью выпадает за часы салона — тест не должен зависеть от времени суток)
     const at = new Date(Date.now() + 2 * 3600_000);
     at.setSeconds(0, 0);
-    const b1 = await ok('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: at.toISOString(), serviceIds: [cut.id, beard.id], customer: { customerName: 'Тимур', phone: '+998901112233' } });
+    const b1 = await ok('POST', '/salon/visits', { kind: 'booking', force: true, masterId: m.id, startsAt: at.toISOString(), serviceIds: [cut.id, beard.id], customer: { customerName: 'Тимур', phone: '+998901112233' } });
     assert.equal(b1.status, 'booked');
     assert.equal(new Date(b1.endsAt).getTime() - new Date(b1.startsAt).getTime(), 50 * 60_000, 'длительность — сумма услуг');
-    assert.equal((await api('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: new Date(at.getTime() + 20 * 60_000).toISOString(), serviceIds: [cut.id] })).data.code, 'BUSY');
-    await ok('POST', '/salon/visits', { kind: 'booking', masterId: m2.id, startsAt: at.toISOString(), serviceIds: [cut.id] });
+    assert.equal((await api('POST', '/salon/visits', { kind: 'booking', force: true, masterId: m.id, startsAt: new Date(at.getTime() + 20 * 60_000).toISOString(), serviceIds: [cut.id] })).data.code, 'BUSY');
+    await ok('POST', '/salon/visits', { kind: 'booking', force: true, masterId: m2.id, startsAt: at.toISOString(), serviceIds: [cut.id] });
 
     // Живая очередь «к любому мастеру»: мастер видит её и берёт клиента себе
     const q = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [cut.id], customer: { customerName: 'Без записи' } });
@@ -1439,14 +1440,41 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Безопасность паролей: свой пароль — только с текущим; чужой общий вход не сбросить
     const me = (await ok('GET', '/auth/me', undefined, owner)).id;
     assert.equal((await api('POST', `/users/${me}/password`, { newPassword: 'takeover-1' }, owner)).data.code, 'OWN_PASSWORD', 'украденной сессией свой пароль не сменить');
-    // Кассир этого клуба подключил вход своего собственного бизнеса — владелец клуба больше не сбрасывает ему пароль
-    const sp = await ok('POST', '/users', { username: 'spanx', password: 'spanx-pass-1', fullName: 'Кассир со своим бизнесом', role: 'operator' }, owner);
-    await reg('Свой бизнес кассира', 'spanown', 'spanown-pass');
+    // Администратор этого клуба подключил вход своего собственного бизнеса — владелец клуба больше не сбрасывает ему пароль
+    const sp = await ok('POST', '/users', { username: 'spanx', password: 'spanx-pass-1', fullName: 'Администратор со своим бизнесом', role: 'admin' }, owner);
+    await reg('Свой бизнес администратора', 'spanown', 'spanown-pass');
     const spanTok = (await login('spanx', 'spanx-pass-1')).data.token;
     await ok('POST', '/account/link', { username: 'spanown', password: 'spanown-pass' }, spanTok);
-    assert.equal((await api('POST', `/users/${sp.id}/password`, { newPassword: 'takeover-2' }, owner)).data.code, 'SHARED_LOGIN', 'чужой бизнес кассира не забрать сбросом пароля');
+    assert.equal((await api('POST', `/users/${sp.id}/password`, { newPassword: 'takeover-2' }, owner)).data.code, 'SHARED_LOGIN', 'чужой бизнес администратора не забрать сбросом пароля');
     assert.equal((await ok('GET', '/users', undefined, owner)).users.find((x: any) => x.id === sp.id).sharedLogin, true);
     assert.equal((await login('spanx', 'spanx-pass-1')).status, 200);
+    // Общий вход нельзя сделать кассиром — для этого отдельный логин
+    assert.equal((await api('PUT', `/users/${sp.id}`, { fullName: 'Администратор со своим бизнесом', role: 'operator', discountLimitPct: 0, writeoffLimit: 0 }, owner)).data.code, 'SHARED_LOGIN');
+
+    // Переключение бизнесов — только у владельца и администратора
+    await ok('POST', '/users', { username: 'solo1', password: 'solo1-pass-1', fullName: 'Кассир', role: 'operator' }, owner);
+    const soloTok = (await login('solo1', 'solo1-pass-1')).data.token;
+    assert.equal((await api('POST', '/account/link', { username: 'spanown', password: 'spanown-pass' }, soloTok)).status, 403, 'кассир вход не подключает');
+    assert.equal((await api('POST', '/auth/switch', { clubId: clubA }, soloTok)).status, 403, 'кассир бизнесы не переключает');
+    assert.equal((await ok('GET', '/auth/me', undefined, soloTok)).businesses.length, 1);
+    // Вход сотрудника к себе не подключить: у сотрудника в каждом бизнесе отдельный логин
+    const inA = await ok('POST', '/auth/switch', { clubId: clubA }, d.token);
+    assert.equal((await api('POST', '/account/link', { username: 'solo1', password: 'solo1-pass-1' }, inA.token)).data.code, 'NOT_MANAGER');
+
+    // Владелец добавляет администратора из своего другого бизнеса — без пароля
+    await ok('POST', '/users', { username: 'adma', password: 'adma-pass-12', fullName: 'Управляющий', role: 'admin' }, inA.token);
+    const inB = await ok('POST', '/auth/switch', { clubId: clubB }, inA.token);
+    const cand = await ok('GET', '/users/attachable-admins', undefined, inB.token);
+    const adma = cand.find((x: any) => x.username === 'adma');
+    assert.ok(adma, 'администратор бизнеса А виден в списке');
+    assert.equal((await api('POST', '/users/attach-admin', { accountId: adma.accountId }, soloTok)).status, 403);
+    await ok('POST', '/users/attach-admin', { accountId: adma.accountId }, inB.token);
+    assert.equal((await api('POST', '/users/attach-admin', { accountId: adma.accountId }, inB.token)).data.code, 'DUPLICATE');
+    const admaLogin = (await login('adma', 'adma-pass-12')).data;
+    assert.deepEqual(admaLogin.user.businesses.map((x: any) => x.clubId).sort(), [clubA, clubB].sort());
+    const admaB = await ok('POST', '/auth/switch', { clubId: clubB }, admaLogin.token);
+    assert.equal(admaB.user.role, 'admin');
+    assert.equal(admaB.user.clubId, clubB);
 
     // Смена пароля выкидывает другие устройства: refresh-cookie другого устройства больше не работает
     const dev1 = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'spanx', password: 'spanx-pass-1' }) });

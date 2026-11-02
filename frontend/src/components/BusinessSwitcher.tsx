@@ -77,13 +77,16 @@ export default function BusinessSwitcher({ onClose }: { onClose: () => void }) {
             <Icon name="plus" size={20} /> Добавить бизнес
           </button>
         )}
-        <button type="button" className={action} onClick={() => setMode('link')} disabled={pending}>
-          <Icon name="user" size={20} />
-          <span className="flex flex-col leading-[1.25]">
-            Подключить другой вход
-            <small className="text-[12px] text-muted-foreground">Если на другой бизнес у вас отдельный логин</small>
-          </span>
-        </button>
+        {/* Один вход на несколько бизнесов — у владельца и администратора; у сотрудника в каждом бизнесе свой логин */}
+        {(user?.role === 'owner' || user?.role === 'admin') && (
+          <button type="button" className={action} onClick={() => setMode('link')} disabled={pending}>
+            <Icon name="user" size={20} />
+            <span className="flex flex-col leading-[1.25]">
+              Подключить другой вход
+              <small className="text-[12px] text-muted-foreground">Если в другом бизнесе вы тоже владелец или администратор</small>
+            </span>
+          </button>
+        )}
       </div>
     </Sheet>
   );

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { asSystem, pool, query } from '../../db/pool.js';
+import { isManagerRole } from '../../lib/account.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm, type AuthUser } from '../../middleware/auth.js';
 import { audit } from '../../lib/audit.js';
@@ -163,7 +164,7 @@ usersRouter.put(
     const actor = req.user!;
     await withTx(async (client) => {
       const cur = await client.query(
-        `SELECT id, role, full_name, permissions, discount_limit_pct, writeoff_limit, is_active, is_master, commission_pct
+        `SELECT id, role, full_name, permissions, discount_limit_pct, writeoff_limit, is_active, is_master, commission_pct, account_id
          FROM users WHERE id = $1 FOR UPDATE`,
         [id],
       );
@@ -171,6 +172,16 @@ usersRouter.put(
       if (!u) throw new HttpError(404, 'Сотрудник не найден');
       assertCanManageUser(actor, u.role);
       if (b.role !== u.role) assertCanAssignRole(actor, b.role);
+      // Общий вход (одним логином в нескольких бизнесах) — только у владельца и администратора:
+      // сделать такого человека кассиром нельзя — для работы кассиром заводят отдельный логин
+      if (b.role !== u.role && !isManagerRole(b.role) && isManagerRole(u.role)) {
+        const shared =
+          u.account_id !== null ||
+          !!(await asSystem(() => query('SELECT 1 FROM users WHERE account_id = $1 LIMIT 1', [id]))).rowCount;
+        if (shared) {
+          throw new HttpError(400, 'Этот человек входит общим логином в несколько бизнесов. Кассиром его не сделать — заведите ему отдельный логин для этой работы', 'SHARED_LOGIN', 'role');
+        }
+      }
       // Нельзя оставить клуб без владельца
       if (u.role === 'owner' && b.role !== 'owner') {
         const owners = await client.query(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'owner' AND is_active`);
@@ -289,3 +300,64 @@ usersRouter.post(
   }),
 );
 
+
+/* ====== Администратор из другого бизнеса владельца: один вход на оба бизнеса, без пароля ====== */
+
+/** Администраторы других бизнесов этого владельца, которых ещё нет здесь */
+usersRouter.get(
+  '/attachable-admins',
+  asyncHandler(async (req, res) => {
+    const actor = req.user!;
+    if (actor.role !== 'owner') {
+      res.json([]);
+      return;
+    }
+    const { rows } = await asSystem(() =>
+      query<{ account: number; username: string; full_name: string; business: string }>(
+        `SELECT DISTINCT ON (COALESCE(a.account_id, a.id)) COALESCE(a.account_id, a.id) AS account, acc.username,
+                COALESCE(NULLIF(a.full_name, ''), acc.full_name) AS full_name, c.name AS business
+         FROM users o
+         JOIN users a ON a.club_id = o.club_id AND a.role = 'admin' AND a.is_active
+         JOIN users acc ON acc.id = COALESCE(a.account_id, a.id)
+         JOIN clubs c ON c.id = a.club_id
+         WHERE COALESCE(o.account_id, o.id) = $1 AND o.role = 'owner' AND o.is_active AND o.club_id <> $2
+           AND NOT EXISTS (SELECT 1 FROM users x WHERE x.club_id = $2 AND COALESCE(x.account_id, x.id) = COALESCE(a.account_id, a.id))
+         ORDER BY COALESCE(a.account_id, a.id), a.id`,
+        [actor.accountId, actor.clubId],
+      ),
+    );
+    res.json(rows.map((r) => ({ accountId: r.account, username: r.username, fullName: r.full_name, business: r.business })));
+  }),
+);
+
+/** Сделать администратором здесь человека, который уже администратор в другом бизнесе этого владельца */
+usersRouter.post(
+  '/attach-admin',
+  asyncHandler(async (req, res) => {
+    const actor = req.user!;
+    if (actor.role !== 'owner') throw new HttpError(403, 'Администратора из другого бизнеса добавляет владелец', 'FORBIDDEN');
+    const { accountId } = parseBody(z.object({ accountId: z.number().int().positive() }), req.body);
+    const id = await asSystem(async () => {
+      // Человек — администратор в бизнесе, где владельцем этот же аккаунт
+      const ok = await query<{ username: string; full_name: string }>(
+        `SELECT acc.username, COALESCE(NULLIF(a.full_name, ''), acc.full_name) AS full_name
+         FROM users a JOIN users acc ON acc.id = COALESCE(a.account_id, a.id)
+         JOIN users o ON o.club_id = a.club_id AND o.role = 'owner' AND o.is_active AND COALESCE(o.account_id, o.id) = $2
+         WHERE COALESCE(a.account_id, a.id) = $1 AND a.role = 'admin' AND a.is_active AND a.club_id <> $3
+         LIMIT 1`,
+        [accountId, actor.accountId, actor.clubId],
+      );
+      if (!ok.rows[0]) throw new HttpError(404, 'Этот человек не администратор в другом вашем бизнесе', 'NOT_FOUND');
+      const here = await query('SELECT 1 FROM users WHERE club_id = $1 AND COALESCE(account_id, id) = $2', [actor.clubId, accountId]);
+      if (here.rowCount) throw new HttpError(409, 'Этот человек уже есть в сотрудниках этого бизнеса', 'DUPLICATE');
+      const r = await query<{ id: number }>(
+        `INSERT INTO users (club_id, account_id, username, password_hash, full_name, role, permissions)
+         VALUES ($1, $2, $3, NULL, $4, 'admin', '{}') RETURNING id`,
+        [actor.clubId, accountId, ok.rows[0].username, ok.rows[0].full_name],
+      );
+      return r.rows[0].id;
+    });
+    await audit(pool, actor.id, 'staff.attach_admin', 'user', id, null, { accountId });
+    res.status(201).json({ id });
+  }),
+);

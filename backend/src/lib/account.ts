@@ -40,6 +40,14 @@ function allowed(role: Role, overrides: Record<string, boolean> | null, modules:
   return !m || modules.includes(m);
 }
 
+/**
+ * Один вход на несколько бизнесов — только у тех, кто управляет: владелец и администратор.
+ * Кассир, мастер, официант и повар работают в одном бизнесе; в другом бизнесе у них отдельный логин —
+ * чтобы смены, касса и продажи разных бизнесов не смешивались на одном экране.
+ */
+export const MANAGER_ROLES: readonly Role[] = ['owner', 'admin'];
+export const isManagerRole = (r: Role | string) => (MANAGER_ROLES as readonly string[]).includes(r);
+
 /** id основной записи аккаунта по любой его записи */
 export async function accountIdOf(memberId: number): Promise<number | null> {
   const { rows } = await asSystem(() =>
@@ -81,6 +89,8 @@ export async function pickLoginMember(accountId: number): Promise<number | null>
       `SELECT u.id
        FROM users u JOIN clubs c ON c.id = u.club_id
        WHERE COALESCE(u.account_id, u.id) = $1 AND u.is_active AND c.status <> 'blocked'
+         -- В другие бизнесы вход открывается только туда, где человек управляет; основная запись — всегда
+         AND (u.account_id IS NULL OR u.role IN ('owner', 'admin'))
        ORDER BY (u.id = (SELECT last_member_id FROM users WHERE id = $1)) DESC, u.account_id NULLS FIRST, u.id
        LIMIT 1`,
       [accountId],
@@ -89,10 +99,15 @@ export async function pickLoginMember(accountId: number): Promise<number | null>
   return rows[0]?.id ?? null;
 }
 
-/** Для шапки и переключателя: только активные записи */
+/**
+ * Для шапки и переключателя: активные бизнесы, где человек управляет (владелец, администратор).
+ * Кассиру и другим рядовым ролям — только его текущий бизнес: переключателя у них нет.
+ */
 export async function accountBusinesses(memberId: number) {
   const list = await accountMemberships(memberId);
+  const me = list.find((m) => m.memberId === memberId);
+  const manager = !!me && isManagerRole(me.role);
   return list
-    .filter((m) => m.isActive)
+    .filter((m) => m.isActive && (m.memberId === memberId || (manager && isManagerRole(m.role))))
     .map((m) => ({ clubId: m.clubId, name: m.name, industry: m.industry, role: m.role, blocked: m.blocked, canReports: m.canReports }));
 }

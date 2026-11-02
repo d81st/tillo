@@ -255,11 +255,23 @@ export default function StaffPage() {
   usePageRefresh(data.refresh);
   const [edit, setEdit] = useState<StaffUser | 'new' | null>(null);
   const [pwdFor, setPwdFor] = useState<StaffUser | null>(null);
+  const [attach, setAttach] = useState(false);
+  // Владелец нескольких бизнесов: администраторы других его бизнесов, которых можно добавить сюда без пароля
+  const attachable = usePolling(
+    () => (me?.role === 'owner' ? api<Array<{ accountId: number; username: string; fullName: string; business: string }>>('/api/users/attachable-admins') : Promise.resolve([])),
+    0,
+    [me?.role],
+  );
   const d = data.data;
 
   return (
     <div>
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
+        {(attachable.data ?? []).length > 0 && (
+          <Button tone="secondary" size="sm" icon="users" onClick={() => setAttach(true)}>
+            Админ из другого бизнеса
+          </Button>
+        )}
         <Button tone="primary" size="sm" icon="plus" onClick={() => setEdit('new')} disabled={!d}>
           Сотрудник
         </Button>
@@ -326,6 +338,42 @@ export default function StaffPage() {
           })
         )}
       </div>
+      {attach && (
+        <Sheet title="Администратор из другого бизнеса" onClose={() => setAttach(false)}>
+          <div className="text-[14px] text-muted-foreground">
+            Человек станет администратором и здесь. Входит он тем же логином и переключается между бизнесами в шапке; права здесь настраиваются отдельно.
+            Кассиру, мастеру, официанту и повару в каждом бизнесе заводят отдельный логин.
+          </div>
+          <div className={cardList}>
+            {(attachable.data ?? []).map((a) => (
+              <div {...cardItem()} key={a.accountId}>
+                <div className={itemMain}>
+                  <div className={itemTitle}>{a.fullName || a.username}</div>
+                  <div className={itemSub}>
+                    {a.username} · администратор в «{a.business}»
+                  </div>
+                </div>
+                <Button
+                  tone="primary"
+                  size="sm"
+                  onClick={async () => {
+                    const r = await run(() => api('/api/users/attach-admin', { method: 'POST', body: { accountId: a.accountId } }), {
+                      success: `${a.fullName || a.username} — администратор и здесь`,
+                    });
+                    if (r) {
+                      setAttach(false);
+                      data.refresh();
+                      attachable.refresh();
+                    }
+                  }}
+                >
+                  Добавить
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Sheet>
+      )}
       {edit && d && <StaffSheet u={edit === 'new' ? null : edit} presets={d.presets} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
       {pwdFor && <PasswordSheet u={pwdFor} onClose={() => setPwdFor(null)} />}
     </div>

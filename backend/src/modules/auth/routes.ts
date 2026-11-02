@@ -7,7 +7,7 @@ import { asSystem, query } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired, loadAuthUser, signToken, type AuthUser } from '../../middleware/auth.js';
 import { config } from '../../config.js';
-import { accountBusinesses, pickLoginMember } from '../../lib/account.js';
+import { accountBusinesses, isManagerRole, pickLoginMember } from '../../lib/account.js';
 import { passwordMatches } from '../../lib/password.js';
 
 export const authRouter = Router();
@@ -181,14 +181,17 @@ authRouter.post(
   authRequired,
   asyncHandler(async (req, res) => {
     const { clubId } = parseBody(z.object({ clubId: z.number().int().positive() }), req.body, 'Выберите бизнес');
+    // Переключаются между бизнесами только владелец и администратор
+    if (!isManagerRole(req.user!.role)) throw new HttpError(403, 'Переключать бизнесы может владелец или администратор', 'FORBIDDEN');
     await asSystem(async () => {
-      const { rows } = await query<{ id: number; is_active: boolean; status: string }>(
-        `SELECT u.id, u.is_active, c.status FROM users u JOIN clubs c ON c.id = u.club_id
+      const { rows } = await query<{ id: number; is_active: boolean; status: string; role: string }>(
+        `SELECT u.id, u.is_active, c.status, u.role FROM users u JOIN clubs c ON c.id = u.club_id
          WHERE COALESCE(u.account_id, u.id) = $1 AND u.club_id = $2`,
         [req.user!.accountId, clubId],
       );
       const m = rows[0];
       if (!m || !m.is_active) throw new HttpError(404, 'Этого бизнеса нет в вашем аккаунте', 'NOT_MEMBER');
+      if (!isManagerRole(m.role)) throw new HttpError(403, 'В этом бизнесе у вас роль сотрудника — войдите его отдельным логином', 'NOT_MANAGER');
       if (m.status === 'blocked') throw new HttpError(403, 'Бизнес заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
       // Старая сессия этого устройства больше не нужна
       const token = readCookie(req, REFRESH_COOKIE);
