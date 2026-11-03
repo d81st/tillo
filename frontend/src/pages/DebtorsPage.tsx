@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../shared/hooks';
-import { formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
+import { addDays, formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../shared/ui';
@@ -31,13 +31,29 @@ function reminderText(r: CallRow, club: string) {
 }
 
 /** Кому позвонить сегодня: срок наступил или прошёл */
+function reminderResult(r: CallRow): string {
+  if (!r.lastReminderAt) return 'ещё не напоминали';
+  const when = formatAgo(Date.now() - new Date(r.lastReminderAt).getTime());
+  if (r.lastReminderOutcome === 'no_answer') return `не взял трубку · ${when}`;
+  if (r.lastReminderOutcome === 'today') return `оплатит сегодня · ${when}`;
+  if (r.lastReminderOutcome === 'promised') return `обещал к ${formatDate(r.lastReminderPromiseDate ?? r.dueDate)} · ${when}`;
+  return `напоминали ${when}`;
+}
+
 function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPay: (r: CallRow) => void }) {
   const { can } = useAuth();
   const toast = useToast();
   const data = usePolling(() => api<{ clubName: string; rows: CallRow[] }>('/api/debts/calls'), 60000);
   usePageRefresh(data.refresh);
-  const mark = (id: number, channel: 'call' | 'sms') => {
-    if (can('debts.manage')) api(`/api/debts/customers/${id}/reminded`, { method: 'POST', body: { channel } }).then(data.refresh).catch(() => {});
+  const [promiseFor, setPromiseFor] = useState<number | null>(null);
+  const mark = (id: number, channel: 'call' | 'sms', outcome?: 'no_answer' | 'today' | 'promised', promiseDate?: string) => {
+    if (!can('debts.manage')) return;
+    api(`/api/debts/customers/${id}/reminded`, { method: 'POST', body: { channel, outcome, promiseDate } })
+      .then(() => {
+        setPromiseFor(null);
+        data.refresh();
+      })
+      .catch(() => toast.error('Не удалось записать результат звонка'));
   };
   if (data.error) return <ErrorState message={data.error} onRetry={data.refresh} />;
   if (!data.data) return <Skeleton lines={4} />;
@@ -64,7 +80,7 @@ function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPa
               {r.overdueDays > 0 ? <Badge tone="danger" icon="clock">просрочка {r.overdueDays} дн.</Badge> : <Badge tone="warning">срок сегодня</Badge>}
               {r.trustStatus !== 'normal' && <TrustBadge status={r.trustStatus} />}
               <span className="text-muted-foreground" style={{ fontSize: 13 }}>
-                {r.lastReminderAt ? `напоминали ${formatAgo(Date.now() - new Date(r.lastReminderAt).getTime())}` : 'ещё не напоминали'}
+                {reminderResult(r)}
                 {r.lastPaymentAt ? ` · платил ${formatDate(r.lastPaymentAt)}` : ''}
               </span>
             </div>
@@ -99,7 +115,33 @@ function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPa
                   Оплата
                 </Button>
               )}
+              {can('debts.manage') && (
+                <>
+                  <Button tone="ghost" size="sm" onClick={() => mark(r.customerId, 'call', 'no_answer')}>
+                    Не взял трубку
+                  </Button>
+                  <Button tone="ghost" size="sm" onClick={() => mark(r.customerId, 'call', 'today')}>
+                    Оплатит сегодня
+                  </Button>
+                  <Button tone="ghost" size="sm" onClick={() => setPromiseFor(promiseFor === r.customerId ? null : r.customerId)}>
+                    Обещал дату
+                  </Button>
+                </>
+              )}
             </div>
+            {promiseFor === r.customerId && (
+              <div className="mt-2">
+                <Chips
+                  value=""
+                  onChange={(date) => date && mark(r.customerId, 'call', 'promised', date)}
+                  options={[
+                    { value: todayISO(), label: 'Сегодня' },
+                    { value: addDays(todayISO(), 1), label: 'Завтра' },
+                    { value: addDays(todayISO(), 7), label: '+7 дней' },
+                  ]}
+                />
+              </div>
+            )}
           </div>
         );
       })}

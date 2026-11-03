@@ -757,6 +757,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', `/debts/customers/${cust.id}/reminded`, { channel: 'sms' }, opd);
     const calls2 = await ok('GET', '/debts/calls', undefined, opd);
     assert.ok(calls2.rows.find((r: any) => r.customerId === cust.id).lastReminderAt);
+    assert.equal((await api('POST', `/debts/customers/${cust.id}/reminded`, { outcome: 'promised' }, opd)).data.field, 'promiseDate');
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    await ok('POST', `/debts/customers/${cust.id}/reminded`, { channel: 'call', outcome: 'promised', promiseDate: tomorrow }, opd);
+    const calls3 = await ok('GET', '/debts/calls', undefined, opd);
+    const reminded = calls3.rows.find((r: any) => r.customerId === cust.id);
+    assert.equal(reminded.lastReminderOutcome, 'promised');
+    assert.equal(reminded.lastReminderPromiseDate, tomorrow);
 
     // Кредитная история и подсказка статуса
     const card = await ok('GET', `/customers/${cust.id}`, undefined, admin);

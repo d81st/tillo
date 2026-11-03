@@ -609,6 +609,9 @@ export interface CallRow {
   overdueDays: number;
   lastPaymentAt: string | null;
   lastReminderAt: string | null;
+  /** Чем кончился последний разговор: не взял трубку, оплатит сегодня, обещал к дате */
+  lastReminderOutcome?: 'no_answer' | 'today' | 'promised' | null;
+  lastReminderPromiseDate?: string | null;
 }
 
 export interface Expense {
