@@ -5,7 +5,7 @@ import type { Product } from '../shared/types';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
-const QUICK = [100, 250, 500, 1000, 2000];
+const QUICK = [100, 250, 500, 750, 1000, 2000];
 
 /**
  * Товар на вес: кассир вводит вес в килограммах («0,45») или жмёт быструю кнопку — сумма считается сразу.
@@ -56,7 +56,7 @@ export default function WeightSheet({
             onKeyDown={(e) => e.key === 'Enter' && submit()}
           />
         </Field>
-        <div className="grid grid-cols-[repeat(5,minmax(0,1fr))] gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           {QUICK.map((g) => (
             <button
               key={g}
