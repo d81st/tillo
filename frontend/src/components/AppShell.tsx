@@ -85,9 +85,6 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
 ];
 
 /** Широкий экран: вместо нижних вкладок — боковое меню, его сворачивает кнопка «☰» */
-/** Подписи в шапке: показатели клуба пилюлями */
-const kpiChip =
-  'inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[13px] whitespace-nowrap text-muted-foreground [&_b]:text-foreground [&_b]:tabular-nums';
 const menuItem = 'flex min-h-[52px] items-center gap-3 rounded-md px-3 text-left font-medium active:bg-surface-2 disabled:opacity-45';
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
@@ -295,7 +292,6 @@ export default function AppShell() {
     if (to === '/stations' && summary.stations.busy > 0)
       return summary.stations.timeUp > 0 ? { n: summary.stations.timeUp, tone: 'danger' } : { n: summary.stations.busy, tone: 'accent' };
     if (to === '/bar' && summary.lowStock > 0) return { n: summary.lowStock, tone: 'warning' };
-    if (to === '/reports' && summary.debts.customers > 0) return { n: summary.debts.customers, tone: 'warning' };
     if (to === '/debtors' && summary.debts.unapprovedCount > 0 && canAny('debts.approve')) return { n: summary.debts.unapprovedCount, tone: 'warning' };
     if (to === '/debtors' && summary.debts.dueCount > 0) return { n: summary.debts.dueCount, tone: 'danger' };
     if (to === '/debtors' && summary.debts.customers > 0) return { n: summary.debts.customers, tone: 'warning' };
@@ -380,10 +376,11 @@ export default function AppShell() {
           </Tooltip>
           <div className={hdrTitle}>
             <div className={hdrSection}>{title}</div>
-            <div className={hdrSub}>
+            <div className={cn(hdrSub, !showShift && 'lg:hidden')}>
+              {/* На компьютере имя бизнеса уже в боковом меню. На телефоне меню закрыто — имя остаётся в шапке. */}
               <button
                 type="button"
-                className={cn(hdrClub, 'inline-flex max-w-full items-center gap-0.5 text-left')}
+                className={cn(hdrClub, 'inline-flex max-w-full items-center gap-0.5 text-left lg:hidden')}
                 // Меню бизнесов — у владельца и администратора; у сотрудника один бизнес
                 onClick={() => (user?.role === 'owner' || user?.role === 'admin' ? setBizMenu(true) : undefined)}
                 aria-label="Мои бизнесы"
@@ -421,48 +418,6 @@ export default function AppShell() {
               {initials(user?.fullName || user?.username || '?')}
             </button>
           </Avatar>
-        </div>
-        <div className="mx-auto flex max-w-[1100px] gap-2 overflow-x-auto px-4 pt-1 pb-2.5 [scrollbar-width:none] lg:order-3 lg:m-0 lg:max-w-none lg:flex-1 lg:px-0 lg:py-2.5 [&::-webkit-scrollbar]:hidden lg:[&>:first-child]:ml-auto">
-          {summary ? (
-            <>
-              {showStations && (
-                <button type="button" className={cn(kpiChip, summary.stations.timeUp > 0 && 'border-money-out')} onClick={() => navigate('/stations')}>
-                  <Icon name="grid" size={16} />
-                  занято <b>{summary.stations.busy}/{summary.stations.total}</b>
-                  {summary.stations.timeUp > 0 && <span className="font-semibold text-money-out">время вышло: {summary.stations.timeUp}</span>}
-                  {summary.stations.paused > 0 && <span className="font-semibold text-pause">пауза: {summary.stations.paused}</span>}
-                </button>
-              )}
-              {showShift && (
-                <>
-                  <button type="button" className={kpiChip} onClick={() => navigate('/shift')}>
-                    <Icon name="chart" size={16} />
-                    выручка смены <b>{shift ? short(shift.revenue) : '—'}</b>
-                  </button>
-                  <button type="button" className={kpiChip} onClick={() => navigate('/shift')}>
-                    <Icon name="cash" size={16} />
-                    в кассе <b>{shift ? short(shift.expectedCash) : '—'}</b>
-                  </button>
-                </>
-              )}
-              {hasModule('debts') && canAny('debts.manage', 'reports.view') && (
-                <>
-                  <button type="button" className={kpiChip} onClick={() => navigate('/debtors')}>
-                    <Icon name="debt" size={16} />
-                    долги <b>{short(summary.debts.total)}</b>
-                  </button>
-                  {summary.debts.dueCount > 0 && (
-                    <button type="button" className={cn(kpiChip, 'border-money-out')} onClick={() => navigate('/debtors')}>
-                      <Icon name="phone" size={16} />
-                      позвонить <b>{summary.debts.dueCount}</b>
-                    </button>
-                  )}
-                </>
-              )}
-            </>
-          ) : (
-            <span className={cn(kpiChip, 'border-dashed')}>загрузка сводки…</span>
-          )}
         </div>
         {!online && (
           <div className="flex items-center justify-center gap-2 bg-[var(--debt-soft)] px-3 py-1.5 text-[13px] text-money-debt lg:order-5 lg:-mx-7 lg:basis-full">
