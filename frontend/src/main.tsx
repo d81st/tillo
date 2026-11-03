@@ -7,6 +7,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
+import IdleGuard from './components/IdleGuard';
 import { AuthProvider } from './shared/auth';
 import { ConfirmProvider, ToastProvider } from './shared/ui';
 // Шрифты лежат в самом приложении: быстрее, без чужих серверов и работают в офлайн-режиме
@@ -40,6 +41,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <ToastProvider>
           <ConfirmProvider>
             <AuthProvider>
+              <IdleGuard />
               <ErrorBoundary full>
                 <App />
               </ErrorBoundary>

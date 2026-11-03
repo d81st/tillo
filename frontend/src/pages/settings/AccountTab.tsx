@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../shared/api';
+import { api, setToken } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { ROLE_LABELS, initials, plural } from '../../shared/format';
 import { Icon } from '../../shared/icons';
@@ -99,8 +99,9 @@ export default function AccountTab() {
           loading={pending}
           onClick={async () => {
             if (!form.valid()) return;
-            const r = await run(() => api('/api/auth/change-password', { method: 'POST', body: { currentPassword: cur, newPassword: next } }), { success: 'Пароль изменён', onError: form.handle });
+            const r = await run(() => api<{ token: string }>('/api/auth/change-password', { method: 'POST', body: { currentPassword: cur, newPassword: next } }), { success: 'Пароль изменён', onError: form.handle });
             if (r) {
+              setToken(r.token);
               setCur('');
               setNext('');
               form.reset();

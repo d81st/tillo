@@ -28,6 +28,8 @@ export interface AuthUser {
   onboardingDone: boolean;
   /** Основная запись аккаунта (логин и пароль): одна на все бизнесы человека */
   accountId: number;
+  /** Поколение сессии аккаунта. Не совпало с токеном — вход погашен */
+  sessionEpoch: number;
 }
 
 declare global {
@@ -39,8 +41,8 @@ declare global {
   }
 }
 
-export function signToken(user: { id: number; username: string; role: Role }): string {
-  return jwt.sign({ sub: user.id, username: user.username, role: user.role }, config.jwtSecret, {
+export function signToken(user: { id: number; username: string; role: Role; sessionEpoch: number }): string {
+  return jwt.sign({ sub: user.id, username: user.username, role: user.role, sv: user.sessionEpoch }, config.jwtSecret, {
     algorithm: 'HS256',
     expiresIn: config.accessTtl,
   } as jwt.SignOptions);
@@ -65,6 +67,7 @@ interface UserRow {
   industry: string | null;
   account_id: number;
   owner_works: boolean | null;
+  session_epoch: number;
 }
 
 /** Пользователь по id из токена — в системном режиме: клуб ещё не известен */
@@ -73,7 +76,8 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
               u.club_id, c.name AS club_name, c.status AS club_status, a.must_change_password, u.last_seen_at,
-              bs.modules, bs.onboarding_done, bs.industry, bs.owner_works, a.id AS account_id
+              bs.modules, bs.onboarding_done, bs.industry, bs.owner_works, a.id AS account_id,
+              a.session_epoch
        FROM users u LEFT JOIN clubs c ON c.id = u.club_id
        LEFT JOIN business_settings bs ON bs.club_id = u.club_id
        -- Временный пароль — у основной записи аккаунта: он общий для всех бизнесов
@@ -100,6 +104,7 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     industry: r.industry ?? 'game_club',
     onboardingDone: r.onboarding_done ?? true,
     accountId: r.account_id,
+    sessionEpoch: r.session_epoch ?? 0,
     lastSeenAt: r.last_seen_at,
   } as AuthUser;
 }
@@ -131,6 +136,12 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
       }
       if (user.clubBlocked) {
         next(new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED'));
+        return;
+      }
+      // Старый токен без sv — поколение 0, так сессии до этой миграции доживают свой срок
+      const sv = payload.sv === undefined || payload.sv === null ? 0 : Number(payload.sv);
+      if (!Number.isInteger(sv) || sv !== user.sessionEpoch) {
+        next(new HttpError(401, 'Сессия истекла, войдите заново', 'SESSION_REVOKED'));
         return;
       }
       const path = req.originalUrl.split('?')[0];

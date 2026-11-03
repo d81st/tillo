@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, errorMessage } from '../shared/api';
+import { api, errorMessage, setToken } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { Icon } from '../shared/icons';
 import { Button, Field, fieldMsg, useFormError } from '../shared/ui';
@@ -29,7 +29,8 @@ export default function ChangePasswordPage() {
     setError('');
     setBusy(true);
     try {
-      await api('/api/auth/change-password', { method: 'POST', body: { currentPassword: current.trim(), newPassword: next } });
+      const data = await api<{ token: string }>('/api/auth/change-password', { method: 'POST', body: { currentPassword: current.trim(), newPassword: next } });
+      setToken(data.token);
       await reloadUser();
     } catch (err) {
       setError(errorMessage(err));

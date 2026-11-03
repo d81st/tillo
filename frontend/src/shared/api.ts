@@ -4,13 +4,17 @@
  */
 import { setServerNow } from './clock';
 
-const TOKEN_KEY = 'tillo_token';
-
+/**
+ * Access-токен только в памяти вкладки. В localStorage его нельзя: любой скрипт на странице
+ * прочитал бы сессию кассы. После перезагрузки вход поднимается refresh-cookie.
+ * Старые ключи стираем, чтобы уже сохранённый токен не остался на диске.
+ */
 let accessToken: string | null = null;
 try {
-  accessToken = localStorage.getItem(TOKEN_KEY);
+  localStorage.removeItem('tillo_token');
+  localStorage.removeItem('gameclub_token');
 } catch {
-  accessToken = null;
+  /* приватный режим — хранить было негде */
 }
 
 export function getToken(): string | null {
@@ -34,12 +38,6 @@ function rememberEtag(path: string, etag: string, body: string) {
 export function setToken(token: string | null) {
   accessToken = token;
   if (!token) etagCache.clear();
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* приватный режим — токен живёт только в памяти */
-  }
 }
 
 export class ApiError extends Error {
@@ -65,19 +63,33 @@ export function takeLogoutReason(): string | null {
   return r;
 }
 
+export function setLogoutReason(message: string) {
+  logoutReason = message;
+}
+
 let refreshing: Promise<boolean> | null = null;
+
+async function attemptRefresh(retried: boolean): Promise<boolean> {
+  const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' });
+  const data = (await res.json().catch(() => ({}))) as { token?: string; user?: unknown; code?: string; error?: string };
+  // Другая вкладка успела обновить ту же куку. Повторяем один раз: в банке уже новая.
+  if (res.status === 401 && data.code === 'REFRESH_RACE' && !retried) {
+    await new Promise((r) => setTimeout(r, 300));
+    return attemptRefresh(true);
+  }
+  if (!res.ok || !data.token) {
+    if (data.code === 'SESSION_REUSE' && data.error) logoutReason = data.error;
+    return false;
+  }
+  setToken(data.token);
+  apiEvents.dispatchEvent(new CustomEvent('refreshed', { detail: data.user }));
+  return true;
+}
 
 /** Обновить access-токен по httpOnly refresh-cookie (один запрос на всех) */
 export function refreshToken(): Promise<boolean> {
   if (!refreshing) {
-    refreshing = fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
-      .then(async (res) => {
-        if (!res.ok) return false;
-        const data = (await res.json()) as { token: string; user: unknown };
-        setToken(data.token);
-        apiEvents.dispatchEvent(new CustomEvent('refreshed', { detail: data.user }));
-        return true;
-      })
+    refreshing = attemptRefresh(false)
       .catch(() => false)
       .finally(() => {
         refreshing = null;

@@ -1,7 +1,8 @@
 /**
  * Переход с прежнего названия (Game Club → Tillo): ключи хранилища браузера переносятся один раз,
- * чтобы никого не разлогинило и не пропали корзина, тема и выбранные фильтры.
- * gameclub_token → tillo_token, gameclub_sidebar_collapsed → tillo_sidebar_collapsed, gc.* → tillo.*, gc:* → tillo:*
+ * чтобы не пропали корзина, тема и выбранные фильтры.
+ * gameclub_sidebar_collapsed → tillo_sidebar_collapsed, gc.* → tillo.*, gc:* → tillo:*
+ * Токен входа не переносим и не храним: сессия живёт в httpOnly-cookie.
  */
 export function migrateStorageKeys(): void {
   try {
@@ -11,6 +12,10 @@ export function migrateStorageKeys(): void {
       if (k) keys.push(k);
     }
     for (const k of keys) {
+      if (k === 'gameclub_token' || k === 'tillo_token') {
+        localStorage.removeItem(k);
+        continue;
+      }
       const next = k.startsWith('gameclub_') ? `tillo_${k.slice(9)}` : k.startsWith('gc.') ? `tillo.${k.slice(3)}` : k.startsWith('gc:') ? `tillo:${k.slice(3)}` : null;
       if (!next) continue;
       const v = localStorage.getItem(k);

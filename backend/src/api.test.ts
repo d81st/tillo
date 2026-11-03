@@ -1489,6 +1489,53 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const dev2 = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'spanx', password: 'spanx-pass-1' }) });
     await ok('POST', '/auth/change-password', { currentPassword: 'spanx-pass-1', newPassword: 'spanx-pass-2' }, ((await dev2.json()) as any).token);
     assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: cookie1 } })).status, 401, 'сессия другого устройства закрыта');
+    assert.equal((await api('GET', '/auth/me', undefined, ((await dev1.json()) as any).token)).status, 401, 'access-токен другого устройства тоже погашен');
+  });
+
+  test('повтор украденного refresh гасит все сессии аккаунта, гонка вкладок — нет', async () => {
+    const cookiePair = (res: Response) => {
+      const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') ?? ''];
+      const line = list.find((c) => c.startsWith('gc_refresh=')) ?? '';
+      return line.split(';')[0];
+    };
+    const loginDev = async () => {
+      const res = await fetch(base + '/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'reuse1', password: 'reuse-pass-1' }),
+      });
+      const data = (await res.json()) as { token: string };
+      assert.equal(res.status, 200);
+      return { cookie: cookiePair(res), token: data.token };
+    };
+    await ok('POST', '/users', { username: 'reuse1', password: 'reuse-pass-1', fullName: 'Проверка сессии', role: 'operator' }, owner);
+
+    process.env.REFRESH_REUSE_GRACE_MS = '0';
+    const dev1 = await loginDev();
+    const dev2 = await loginDev();
+    const rotated = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev1.cookie } });
+    assert.equal(rotated.status, 200);
+    const cookie1b = cookiePair(rotated);
+    const token1b = ((await rotated.json()) as { token: string }).token;
+    const stolen = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev1.cookie } });
+    assert.equal(stolen.status, 401);
+    assert.equal(((await stolen.json()) as { code: string }).code, 'SESSION_REUSE');
+    assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: cookie1b } })).status, 401, 'новая сессия того же устройства погашена');
+    assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev2.cookie } })).status, 401, 'второе устройство погашено');
+    assert.equal((await api('GET', '/auth/me', undefined, dev1.token)).status, 401);
+    assert.equal((await api('GET', '/auth/me', undefined, token1b)).status, 401);
+    assert.equal((await api('GET', '/auth/me', undefined, dev2.token)).status, 401);
+
+    process.env.REFRESH_REUSE_GRACE_MS = '60000';
+    const dev3 = await loginDev();
+    const rot = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev3.cookie } });
+    assert.equal(rot.status, 200);
+    const cookie3b = cookiePair(rot);
+    const race = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev3.cookie } });
+    assert.equal(race.status, 401);
+    assert.equal(((await race.json()) as { code: string }).code, 'REFRESH_RACE');
+    assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: cookie3b } })).status, 200, 'гонка двух вкладок не гасит новую сессию');
+    delete process.env.REFRESH_REUSE_GRACE_MS;
   });
 
   test('салон: график мастеров, свободное время, запись через Telegram, напоминание и отмена', async () => {
