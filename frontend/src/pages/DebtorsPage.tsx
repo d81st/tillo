@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../shar
 import { formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../shared/format';
 import { Icon } from '../shared/icons';
 import { usePageRefresh, useSummary } from '../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../shared/ui';
 import type { CallRow, Debtor } from '../shared/types';
 import { TrustBadge } from '../components/Credit';
 import Approvals from '../components/Approvals';
@@ -173,7 +173,7 @@ export default function DebtorsPage() {
       <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-3">
         <div className={cn(kpi('out'), 'col-span-2 min-[720px]:col-span-1')}><span className={kpiLabel}>Всего активного долга</span>{k ? <span className={kpiValue}>{formatUZS(k.activeTotal)}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
         <div className={kpi()}><span className={kpiLabel}>Должников</span>{k ? <span className={kpiValue}>{k.debtorsCount}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
-        <div className={kpi('debt')}><span className={kpiLabel}>Средний долг</span>{k ? <span className={kpiValue}>{formatUZS(k.avgDebt)}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
+        <div className={kpi('debt')}><span className={kpiLabel}>Срок наступил</span>{summary ? <span className={kpiValue}>{summary.debts.dueCount}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
       </div>
       {k && k.activeTotal > 0 && (
         <Alert variant="warning" className="mt-3">
@@ -204,7 +204,7 @@ export default function DebtorsPage() {
         </div>
         {(tab === 'active' || tab === 'closed') && (
           <div className="flex flex-col gap-2.5 min-[560px]:flex-row min-[560px]:items-center">
-            <SearchBox type="search" className="min-w-0 flex-1 min-[560px]:max-w-[420px]" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)} />
+            <SearchBox type="search" className="min-w-0 flex-1 min-[560px]:max-w-[420px]" value={q} placeholder="Имя или конец телефона" onChange={(e) => setQ(e.target.value)} />
             <div className="min-[560px]:w-[240px] min-[560px]:shrink-0">
               <NativeSelect value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Сортировка">
                 <option value="amount">Крупные долги сверху</option>
@@ -305,12 +305,11 @@ export default function DebtorsPage() {
           />
         ) : (
           (data.data?.rows ?? []).map((d) => {
-            const pct = d.amount > 0 ? Math.round(((d.paid + d.writtenOff) / d.amount) * 100) : 0;
             return (
               <div {...cardItem({ debtor: true })} key={d.customerId}>
                 <div className="flex items-center gap-2">
                   <button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left" onClick={() => setCard(d.customerId)} aria-label={`Карточка: ${d.name}`}>
-                    <Avatar className={hideNarrow}><AvatarFallback>{d.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
+                    <Avatar><AvatarFallback>{d.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
                     <span className={itemMain}>
                       <span className={itemTitle}>{d.name}</span>
                       <span className={cn(itemSub, 'block')}>{d.phone ? formatPhone(d.phone) : 'без телефона'}</span>
@@ -318,7 +317,7 @@ export default function DebtorsPage() {
                   </button>
                   <div className={itemSide}>
                     <b className={`tabular-nums ${d.remaining > 0 ? 'text-money-out print:text-black' : 'text-money-in print:text-black'}`}>{formatUZS(d.remaining)}</b>
-                    <span className="text-faint" style={{ fontSize: 12 }}>из {formatUZS(d.amount)}</span>
+                    <span className="text-faint" style={{ fontSize: 12 }}>оплачено {formatUZS(d.paid)}</span>
                   </div>
                   {manage && d.remaining > 0 && (
                     <Menu
@@ -333,13 +332,6 @@ export default function DebtorsPage() {
                       ]}
                     />
                   )}
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Progress value={pct} />
-                  <div className="flex flex-wrap justify-between gap-2 text-[12px] text-muted-foreground">
-                    <span>Оплачено {formatUZS(d.paid)} ({pct}%)</span>
-                    <span className="text-faint" title="Кто записал последний долг">{d.createdBy ?? '—'} · {formatDate(d.lastAt)}</span>
-                  </div>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap" style={{ gap: 4 }}>{statusBadges(d)}</div>
                 <div className="mt-auto flex gap-1.5 pt-0.5 [&_[data-slot=button]]:min-w-0 [&_[data-slot=button]]:flex-[1_1_0] [&_[data-slot=button]]:px-2 max-[481px]:[&_[data-slot=button]:not(.keep-icon)_.icon]:hidden">

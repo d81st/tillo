@@ -65,6 +65,9 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
   }
   return (
     <Sheet title="Записать долг" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText="Записать" onPrimary={submit} loading={pending} />}>
+      <Field label="Сумма *" error={form.of('amount')}>
+        <MoneyInput value={amount} onChange={setAmount} />
+      </Field>
       <CustomerPicker value={customer} onChange={setCustomer} required error={form.of('customerName', 'customerId')} phoneError={form.of('phone')} />
       {c && (
         <Alert variant={c.trustStatus === 'stop' || over ? 'danger' : c.trustStatus === 'watch' ? 'warning' : 'info'}>
@@ -76,9 +79,6 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
           </span>
         </Alert>
       )}
-      <Field label="Сумма *" error={form.of('amount')}>
-        <MoneyInput value={amount} onChange={setAmount} />
-      </Field>
       <Field label="За что">
         <Chips options={(settings.data?.debtReasons ?? []).map((r) => ({ value: r, label: r }))} value={reason} onChange={setReason} />
         <Input type="text" value={reason} maxLength={200} placeholder="Или своими словами" onChange={(e) => setReason(e.target.value)} style={{ marginTop: 8 }} />

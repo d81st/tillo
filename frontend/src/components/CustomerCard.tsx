@@ -281,9 +281,14 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
             </div>
           )}
 
+          {manage && (
+            <div className={cn('grid gap-2', balance > 0 && 'grid-cols-2')}>
+              <ActionTile icon="plus" label="В долг" sub={d.trustStatus === 'stop' ? 'стоп-лист' : 'записать сумму'} onClick={() => setOpen('debt')} />
+              {balance > 0 && <ActionTile icon="cash" tone="success" label="Оплата" sub={formatUZS(balance)} onClick={() => setOpen('pay')} />}
+            </div>
+          )}
+
           <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-            {manage && balance > 0 && <ActionTile icon="cash" tone="success" label="Принять оплату" sub={`остаток ${formatUZS(balance)}`} onClick={() => setOpen('pay')} />}
-            {manage && <ActionTile icon="plus" label="Записать долг" sub={d.trustStatus === 'stop' ? 'стоп-лист' : `можно ещё ${formatUZS(Math.max(0, d.limit - balance))}`} onClick={() => setOpen('debt')} />}
             {canDebts && <ActionTile icon="history" label="История долгов" sub={h ? `${h.events.length} записей` : undefined} onClick={() => setOpen('history')} />}
             <ActionTile icon="info" label="Подробно о клиенте" sub={withDebts ? 'доверие, как возвращает, визиты' : 'визиты, брони, данные'} onClick={() => setOpen('info')} />
             {canEdit && <ActionTile icon="edit" label="Изменить данные" sub={withDebts ? 'имя, телефон, уровень, лимит' : 'имя, телефон, заметка'} onClick={() => setOpen('edit')} />}
