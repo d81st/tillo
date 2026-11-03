@@ -12,6 +12,8 @@ export interface PaymentChoice {
   mode: PayMode;
   cash: number | null;
   card: number | null;
+  /** Сколько клиент протянул наличными. Пусто — в кассу пишется сумма чека, сдача не считается */
+  tendered: number | null;
   customer: CustomerValue;
   dueDate: string;
   /** Причина, если администратор превышает лимит клиента или пишет долг из стоп-листа */
@@ -22,6 +24,7 @@ export const initialChoice = (customer?: CustomerValue): PaymentChoice => ({
   mode: 'cash',
   cash: null,
   card: null,
+  tendered: null,
   customer: customer ?? { ...emptyCustomer },
   dueDate: '',
   overrideReason: '',
@@ -36,6 +39,9 @@ export function debtPart(c: PaymentChoice, total: number): number {
 
 export function choiceError(c: PaymentChoice, total: number, canDebt: boolean): string | null {
   if (total <= 0) return null;
+  if (c.mode === 'cash' && c.tendered != null && c.tendered < total) {
+    return `Клиент дал меньше чека на ${formatUZS(total - c.tendered)}`;
+  }
   if (c.mode === 'mixed') {
     const paid = (c.cash ?? 0) + (c.card ?? 0);
     if (paid > total) return `Оплата больше суммы на ${formatUZS(paid - total)}`;
@@ -108,6 +114,24 @@ export default function PaymentPicker({
       <Field label="Способ оплаты *">
         <Segmented block options={modes} value={value.mode} onChange={(mode) => onChange({ ...value, mode })} />
       </Field>
+      {value.mode === 'cash' && total > 0 && (
+        <>
+          <Field label="Дали наличными" hint="Пусто — в кассу пишется сумма чека">
+            <MoneyInput value={value.tendered} onChange={(tendered) => onChange({ ...value, tendered })} />
+          </Field>
+          {value.tendered != null && value.tendered >= total && (
+            <div className="text-[15px]">
+              {value.tendered === total ? (
+                <span className="text-muted-foreground">Без сдачи</span>
+              ) : (
+                <>
+                  Сдача <b className="text-money-in tabular-nums print:text-black">{formatUZS(value.tendered - total)}</b>
+                </>
+              )}
+            </div>
+          )}
+        </>
+      )}
       {value.mode === 'mixed' && (
         <div className={formRow}>
           <Field label="Наличные">
