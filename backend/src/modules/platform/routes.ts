@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { QueryResultRow } from 'pg';
 import { INDUSTRIES } from '../../lib/settings.js';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
@@ -207,11 +208,34 @@ const ENDED: Record<string, string> = {
   staff_off: 'сотрудник отключён',
 };
 
+interface SessionRow extends QueryResultRow {
+  id: number;
+  created_at: Date;
+  revoked_at?: Date | null;
+  ended_reason?: string | null;
+  user_agent: string | null;
+  ip: string | null;
+  username: string;
+  full_name: string;
+  role: string;
+  last_seen_at?: Date | null;
+  club_name: string | null;
+  online?: boolean | null;
+}
+
+interface LockedRow extends QueryResultRow {
+  username: string;
+  role: string;
+  failed_logins: number;
+  locked_until: Date;
+  club_name: string | null;
+}
+
 platformRouter.get(
   '/security',
   asyncHandler(async (_req, res) => {
     const data = await asSystem(async () => {
-      const active = await query(
+      const active = await query<SessionRow>(
         `SELECT rt.id, rt.created_at, rt.user_agent, rt.ip,
                 u.username, u.full_name, u.role, u.last_seen_at,
                 c.name AS club_name,
@@ -223,7 +247,7 @@ platformRouter.get(
          ORDER BY u.last_seen_at DESC NULLS LAST, rt.created_at DESC
          LIMIT 100`,
       );
-      const recent = await query(
+      const recent = await query<SessionRow>(
         `SELECT rt.id, rt.created_at, rt.revoked_at, rt.ended_reason, rt.user_agent, rt.ip,
                 u.username, u.full_name, u.role, c.name AS club_name
          FROM refresh_tokens rt
@@ -233,7 +257,7 @@ platformRouter.get(
          ORDER BY rt.revoked_at DESC
          LIMIT 40`,
       );
-      const locked = await query(
+      const locked = await query<LockedRow>(
         `SELECT u.username, u.role, u.failed_logins, u.locked_until, c.name AS club_name
          FROM users u
          LEFT JOIN clubs c ON c.id = u.club_id
@@ -241,20 +265,7 @@ platformRouter.get(
       );
       return { active: active.rows, recent: recent.rows, locked: locked.rows };
     });
-    const mapSession = (r: {
-      id: number;
-      created_at: Date;
-      revoked_at?: Date | null;
-      ended_reason?: string | null;
-      user_agent: string | null;
-      ip: string | null;
-      username: string;
-      full_name: string;
-      role: string;
-      last_seen_at?: Date | null;
-      club_name: string | null;
-      online?: boolean;
-    }) => ({
+    const mapSession = (r: SessionRow) => ({
       id: r.id,
       username: r.username,
       fullName: r.full_name,
@@ -271,7 +282,7 @@ platformRouter.get(
     res.json({
       active: data.active.map(mapSession),
       recent: data.recent.map(mapSession),
-      locked: data.locked.map((r: { username: string; role: string; failed_logins: number; locked_until: Date; club_name: string | null }) => ({
+      locked: data.locked.map((r) => ({
         username: r.username,
         role: r.role,
         clubName: r.club_name,
