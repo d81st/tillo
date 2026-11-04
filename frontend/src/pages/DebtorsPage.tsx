@@ -259,6 +259,8 @@ export default function DebtorsPage() {
         )}
       </div>
 
+      <div className={cn('mt-3', card !== null && 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)] lg:items-start lg:gap-4')}>
+      <div className={cn(card !== null && 'max-lg:hidden')}>
       {tab === 'approve' && (
         <div className="mt-3">
           <Approvals onHistory={setCard} />
@@ -281,6 +283,7 @@ export default function DebtorsPage() {
             rows={data.data?.rows ?? []}
             rowKey={(d) => d.customerId}
             onOpen={(d) => setCard(d.customerId)}
+            rowClass={(d) => (d.customerId === card ? 'bg-[var(--accent-soft)]' : '')}
             columns={[
               {
                 key: 'name',
@@ -396,11 +399,13 @@ export default function DebtorsPage() {
           })
         )}
       </div>}
+      </div>
+      {card !== null && <CustomerCard inline customerId={card} onClose={() => setCard(null)} onChanged={reload} />}
+      </div>
 
       {sheet === 'new' && <NewDebtSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); reload(); }} />}
       {paying && <PaySheet d={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); reload(); }} />}
       {history !== null && <HistorySheet customerId={history} onClose={() => setHistory(null)} onChanged={reload} />}
-      {card !== null && <CustomerCard customerId={card} onClose={() => setCard(null)} onChanged={reload} />}
       {adding && (
         <NewDebtSheet
           initial={{ customerId: adding.customerId, customerName: adding.name, phone: adding.phone }}

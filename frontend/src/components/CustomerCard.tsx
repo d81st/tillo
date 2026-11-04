@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
 import { usePolling } from '../shared/hooks';
@@ -166,7 +166,18 @@ function ActionTile({ icon, label, sub, tone, onClick }: { icon: IconName; label
  * Карточка клиента — только главное: долг сейчас, лимит, срок, уровень доверия.
  * Остальное — отдельными окнами: «История», «ⓘ Подробнее», «Изменить», «Оплата», «Долг».
  */
-export default function CustomerCard({ customerId, onClose, onChanged }: { customerId: number; onClose: () => void; onChanged?: () => void }) {
+export default function CustomerCard({
+  customerId,
+  onClose,
+  onChanged,
+  /** Рядом со списком, внутри страницы. Не перекрывает меню и шапку */
+  inline = false,
+}: {
+  customerId: number;
+  onClose: () => void;
+  onChanged?: () => void;
+  inline?: boolean;
+}) {
   const { can, canAny, hasModule } = useAuth();
   // Модуль «Долги» выключен — карточка без долга, лимита и доверия: имя, телефон, визиты
   const withDebts = hasModule('debts');
@@ -202,13 +213,16 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
     changed();
   };
 
-  return (
-    <Sheet
-      title="Карточка клиента"
-      onClose={onClose}
-      actions={d && <IconButton icon="info" label="Подробно о клиенте" onClick={() => setOpen('info')} />}
-    >
-      {detail.error ? (
+  useEffect(() => {
+    if (!inline || open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inline, open, onClose]);
+
+  const body = detail.error ? (
         <ErrorState message={detail.error} onRetry={detail.refresh} />
       ) : !d ? (
         <Skeleton lines={6} />
@@ -295,8 +309,10 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
             {bot?.enabled && d.phone && <ActionTile icon="send" label="Telegram-бот для клиента" sub="скопировать приглашение: долг и напоминания в Telegram" onClick={copyInvite} />}
           </div>
         </>
-      )}
+      );
 
+  const nested = (
+    <>
       {d && open === 'info' && <CustomerInfoSheet detail={d} onClose={() => setOpen(null)} />}
       {open === 'history' && <HistorySheet customerId={customerId} onClose={() => setOpen(null)} onChanged={changed} />}
       {d && open === 'edit' && <CustomerEditSheet customer={d as Customer} onClose={() => setOpen(null)} onDone={closeAndRefresh} />}
@@ -308,6 +324,34 @@ export default function CustomerCard({ customerId, onClose, onChanged }: { custo
           onDone={closeAndRefresh}
         />
       )}
+    </>
+  );
+
+  if (inline) {
+    return (
+      <aside
+        className="flex min-h-[70dvh] flex-col overflow-hidden rounded-lg border border-border bg-card lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.5rem)] lg:min-h-0"
+        aria-label="Карточка клиента"
+      >
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <div className="min-w-0 flex-1 text-[17px] font-extrabold">Карточка клиента</div>
+          {d && <IconButton icon="info" label="Подробно о клиенте" onClick={() => setOpen('info')} />}
+          <IconButton icon="close" label="Закрыть" onClick={onClose} />
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-4">{body}</div>
+        {nested}
+      </aside>
+    );
+  }
+
+  return (
+    <Sheet
+      title="Карточка клиента"
+      onClose={onClose}
+      actions={d && <IconButton icon="info" label="Подробно о клиенте" onClick={() => setOpen('info')} />}
+    >
+      {body}
+      {nested}
     </Sheet>
   );
 }

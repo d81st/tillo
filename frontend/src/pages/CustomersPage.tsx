@@ -42,7 +42,8 @@ export default function CustomersPage() {
       </Toolbar>
       <SearchBox type="search" className="lg:max-w-[420px]" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
       {data.error && <div className="mt-3"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
-      <div className={desktop ? 'mt-3' : cn(cardList, cardListCols, 'mt-3')}>
+      <div className={cn('mt-3', card !== null && 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)] lg:items-start lg:gap-4')}>
+      <div className={cn(card !== null && 'max-lg:hidden', desktop ? '' : cn(cardList, cardListCols))}>
         {data.loading && !data.data ? (
           <Skeleton lines={5} />
         ) : (data.data ?? []).length === 0 ? (
@@ -53,6 +54,7 @@ export default function CustomersPage() {
             rows={data.data ?? []}
             rowKey={(c) => c.id}
             onOpen={(c) => setCard(c.id)}
+            rowClass={(c) => (c.id === card ? 'bg-[var(--accent-soft)]' : '')}
             columns={[
               {
                 key: 'name',
@@ -109,8 +111,9 @@ export default function CustomersPage() {
           ))
         )}
       </div>
+      {card !== null && <CustomerCard inline customerId={card} onClose={() => setCard(null)} onChanged={data.refresh} />}
+      </div>
       {creating && <CustomerEditSheet customer={null} onClose={() => setCreating(false)} onDone={() => { setCreating(false); data.refresh(); }} />}
-      {card !== null && <CustomerCard customerId={card} onClose={() => setCard(null)} onChanged={data.refresh} />}
     </div>
   );
 }
