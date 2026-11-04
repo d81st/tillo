@@ -2113,4 +2113,21 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
     }
   });
+
+  test('платформа: входы сотрудников без данных клиентов', async () => {
+    const rootRes = await fetch(base + '/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (Linux) Chrome/120.0' },
+      body: JSON.stringify({ username: 'root', password: 'root-password-1' }),
+    });
+    const root = ((await rootRes.json()) as { token: string }).token;
+    const view = await ok('GET', '/platform/security', undefined, root);
+    const mine = view.active.find((s: { username: string }) => s.username === 'root');
+    assert.ok(mine, 'свой вход виден');
+    assert.equal(mine.device, 'Chrome · Linux');
+    assert.equal(view.active.some((s: { username: string }) => s.username === 'owner'), true);
+    assert.equal(JSON.stringify(view).includes('password'), false);
+    assert.equal(JSON.stringify(view).includes('token_hash'), false);
+    assert.equal((await api('GET', '/platform/security', undefined, operator)).status, 403);
+  });
 });

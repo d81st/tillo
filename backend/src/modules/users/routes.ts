@@ -262,7 +262,7 @@ usersRouter.post(
     await asSystem(async () => {
       await query('UPDATE users SET password_hash = $1, failed_logins = 0, locked_until = NULL WHERE id = $2', [hash, accountId]);
       await query(
-        `UPDATE refresh_tokens SET revoked_at = now()
+        `UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'password')
          WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE COALESCE(account_id, id) = $1)`,
         [accountId],
       );
@@ -294,7 +294,7 @@ usersRouter.post(
       if (shift.rowCount) throw new HttpError(400, 'У сотрудника открыта смена — сначала сдайте её', 'SHIFT_OPEN');
     }
     await query('UPDATE users SET is_active = $1 WHERE id = $2', [b.isActive, id]);
-    if (!b.isActive) await query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
+    if (!b.isActive) await query(`UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'staff_off') WHERE user_id = $1 AND revoked_at IS NULL`, [id]);
     await audit(pool, req.user!.id, b.isActive ? 'staff.activate' : 'staff.deactivate', 'user', id);
     res.json({ ok: true });
   }),

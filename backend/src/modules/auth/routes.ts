@@ -49,14 +49,20 @@ function reuseGraceMs(): number {
 }
 
 /** Смена пароля и повтор украденного refresh: старые access- и refresh-токены всего аккаунта больше не действуют */
-async function endAccountSessions(accountId: number) {
+async function endAccountSessions(accountId: number, reason: string) {
   await query('UPDATE users SET session_epoch = session_epoch + 1 WHERE id = $1', [accountId]);
   await query(
-    `UPDATE refresh_tokens SET revoked_at = now()
+    `UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, $2)
      WHERE revoked_at IS NULL
        AND user_id IN (SELECT id FROM users WHERE COALESCE(account_id, id) = $1)`,
-    [accountId],
+    [accountId, reason],
   );
+}
+
+export function sessionMeta(req: Request): { ua: string | null; ip: string | null } {
+  const ua = String(req.headers['user-agent'] ?? '').slice(0, 300);
+  const ip = String(req.ip ?? '').slice(0, 64);
+  return { ua: ua || null, ip: ip || null };
 }
 
 function setRefreshCookie(res: Response, token: string | null) {
@@ -70,12 +76,12 @@ function setRefreshCookie(res: Response, token: string | null) {
   });
 }
 
-async function issueRefresh(res: Response, userId: number) {
+async function issueRefresh(res: Response, userId: number, meta: { ua: string | null; ip: string | null }) {
   const token = randomBytes(48).toString('base64url');
   await query(
-    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, club_id)
-     VALUES ($1, $2, now() + ($3 || ' days')::interval, (SELECT club_id FROM users WHERE id = $1))`,
-    [userId, hashToken(token), String(config.refreshTtlDays)],
+    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, club_id, user_agent, ip)
+     VALUES ($1, $2, now() + ($3 || ' days')::interval, (SELECT club_id FROM users WHERE id = $1), $4, $5)`,
+    [userId, hashToken(token), String(config.refreshTtlDays), meta.ua, meta.ip],
   );
   setRefreshCookie(res, token);
 }
@@ -101,11 +107,11 @@ async function userPayload(u: AuthUser) {
 }
 
 /** Выдать токены записи сотрудника (в нужном бизнесе) и запомнить этот бизнес для следующего входа */
-export async function completeLogin(res: Response, userId: number) {
+export async function completeLogin(res: Response, userId: number, meta: { ua: string | null; ip: string | null }) {
   const user = await loadAuthUser(userId);
   if (!user) throw new HttpError(403, 'Аккаунт заблокирован', 'BLOCKED');
   if (user.clubBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
-  await issueRefresh(res, user.id);
+  await issueRefresh(res, user.id, meta);
   await query('UPDATE users SET last_seen_at = now() WHERE id = $1', [user.id]);
   await query('UPDATE users SET last_member_id = $1 WHERE id = $2', [user.id, user.accountId]);
   res.json({ token: signToken(user), user: await userPayload(user) });
@@ -158,7 +164,7 @@ authRouter.post(
       // Несколько бизнесов: открываем последний, где сотрудник активен и бизнес не заблокирован
       // Доступного бизнеса нет — completeLogin основной записи объяснит причину (сотрудник отключён / бизнес заблокирован)
       const member = user.role === 'superadmin' ? user.id : ((await pickLoginMember(user.id)) ?? user.id);
-      await completeLogin(res, member);
+      await completeLogin(res, member, sessionMeta(req));
     });
   }),
 );
@@ -192,7 +198,7 @@ authRouter.post(
               'SELECT COALESCE(account_id, id) AS id FROM users WHERE id = $1',
               [row.user_id],
             );
-            if (acc[0]) await endAccountSessions(acc[0].id);
+            if (acc[0]) await endAccountSessions(acc[0].id, 'reuse');
             setRefreshCookie(res, null);
             throw new HttpError(401, 'Сессия закрыта: этот вход использовали повторно. Войдите заново.', 'SESSION_REUSE');
           }
@@ -211,7 +217,7 @@ authRouter.post(
         setRefreshCookie(res, null);
         throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
       }
-      await issueRefresh(res, user.id);
+      await issueRefresh(res, user.id, sessionMeta(req));
       res.json({ token: signToken(user), user: await userPayload(user) });
     });
   }),
@@ -237,8 +243,8 @@ authRouter.post(
       if (m.status === 'blocked') throw new HttpError(403, 'Бизнес заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
       // Старая сессия этого устройства больше не нужна
       const token = readCookie(req, REFRESH_COOKIE);
-      if (token) await query('UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1', [hashToken(token)]);
-      await completeLogin(res, m.id);
+      if (token) await query(`UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'switch') WHERE token_hash = $1`, [hashToken(token)]);
+      await completeLogin(res, m.id, sessionMeta(req));
     });
   }),
 );
@@ -249,7 +255,7 @@ authRouter.post(
     // Клуб ещё не известен: вход и токены — в системном режиме
     await asSystem(async () => {
       const token = readCookie(req, REFRESH_COOKIE);
-      if (token) await query('UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1', [hashToken(token)]);
+      if (token) await query(`UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'logout') WHERE token_hash = $1`, [hashToken(token)]);
       setRefreshCookie(res, null);
       res.json({ ok: true });
     });
@@ -288,8 +294,8 @@ authRouter.post(
       await query('UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [hash, req.user!.accountId]);
       // Новый пароль выкидывает все устройства во всех бизнесах аккаунта, включая ещё живые access-токены.
       // Это устройство получает свежую сессию.
-      await endAccountSessions(req.user!.accountId);
-      await issueRefresh(res, req.user!.id);
+      await endAccountSessions(req.user!.accountId, 'password');
+      await issueRefresh(res, req.user!.id, sessionMeta(req));
       const fresh = await loadAuthUser(req.user!.id);
       if (!fresh) throw new HttpError(401, 'Аккаунт не найден или заблокирован', 'BLOCKED');
       res.json({ ok: true, token: signToken(fresh) });

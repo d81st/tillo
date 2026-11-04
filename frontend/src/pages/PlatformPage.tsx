@@ -5,7 +5,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 
 import { api } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { formatAgo, formatDateTime } from '../shared/format';
+import { formatAgo, formatDateTime, ROLE_LABELS } from '../shared/format';
 import { usePolling } from '../shared/hooks';
 import { Icon } from '../shared/icons';
 import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast } from '../shared/ui';
@@ -106,7 +106,95 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
   );
 }
 
-/** Администратор системы: только регистрация клубов и доступ их владельцев */
+interface SecuritySession {
+  id: number;
+  username: string;
+  fullName: string;
+  role: keyof typeof ROLE_LABELS;
+  clubName: string | null;
+  createdAt: string;
+  lastSeenAt: string | null;
+  revokedAt: string | null;
+  endedReason: string | null;
+  device: string;
+  ip: string | null;
+  online: boolean;
+}
+
+interface SecurityView {
+  active: SecuritySession[];
+  recent: SecuritySession[];
+  locked: Array<{ username: string; role: keyof typeof ROLE_LABELS; clubName: string | null; failedLogins: number; lockedUntil: string }>;
+}
+
+function SessionLine({ s }: { s: SecuritySession }) {
+  return (
+    <div {...cardItem()}>
+      <div className={itemMain}>
+        <div className={itemTitle}>
+          {s.fullName || s.username}
+          <span className="font-normal text-muted-foreground"> · {s.username}</span>
+        </div>
+        <div className={itemSub}>
+          {s.clubName ?? 'Система'} · {ROLE_LABELS[s.role] ?? s.role} · {s.device}
+          {s.ip ? ` · ${s.ip}` : ''}
+        </div>
+        <div className={itemSub}>
+          вошёл {formatDateTime(s.createdAt)}
+          {s.lastSeenAt ? ` · был ${formatAgo(Date.now() - new Date(s.lastSeenAt).getTime())}` : ''}
+          {s.revokedAt ? ` · ${s.endedReason} ${formatDateTime(s.revokedAt)}` : ''}
+        </div>
+      </div>
+      {s.online ? <Badge tone="success">сейчас</Badge> : s.revokedAt ? <Badge>закрыт</Badge> : <Badge tone="neutral">вход открыт</Badge>}
+    </div>
+  );
+}
+
+/** Входы сотрудников: устройство и время. Клиентов, долгов и денег здесь нет */
+function SecurityPanel() {
+  const data = usePolling(() => api<SecurityView>('/api/platform/security'), 20000);
+  const view = data.data;
+  return (
+    <section className="flex flex-col gap-2.5">
+      <div className={itemTitle}>Входы</div>
+      <div className={itemSub}>Кто вошёл, с какого устройства и когда вышел. Данные клиентов и кассы сюда не попадают.</div>
+      {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
+      {data.loading && !view ? (
+        <Skeleton lines={3} />
+      ) : view ? (
+        <>
+          {view.locked.length > 0 && (
+            <Alert variant="warning">
+              <Icon name="lock" size={20} />
+              <span>
+                Вход заблокирован: {view.locked.map((l) => `${l.username} (${l.clubName ?? 'система'})`).join(', ')}
+              </span>
+            </Alert>
+          )}
+          {view.active.length === 0 ? (
+            <EmptyState icon="shield" title="Активных входов нет" text="Когда сотрудник войдёт, здесь появятся устройство и время." />
+          ) : (
+            <div className={cn(cardList, cardListCols)}>
+              {view.active.map((s) => (
+                <SessionLine s={s} key={s.id} />
+              ))}
+            </div>
+          )}
+          {view.recent.length > 0 && (
+            <>
+              <div className={itemSub}>Закрытые за 7 дней</div>
+              <div className={cn(cardList, cardListCols)}>
+                {view.recent.map((s) => (
+                  <SessionLine s={s} key={`r${s.id}`} />
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      ) : null}
+    </section>
+  );
+}
 export default function PlatformPage() {
   const { user } = useAuth();
   const confirm = useConfirm();
@@ -138,6 +226,7 @@ export default function PlatformPage() {
           <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
             Зарегистрировать клуб
           </Button>
+          <SecurityPanel />
           {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
           {data.loading && !data.data ? (
             <Skeleton lines={5} />

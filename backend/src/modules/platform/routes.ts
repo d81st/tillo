@@ -150,7 +150,7 @@ for (const [path, status] of [
           if (!r.rowCount) throw new HttpError(404, 'Клуб не найден');
           // Заблокированный клуб выходит отовсюду: refresh-токены сотрудников отзываются
           if (status === 'blocked') {
-            await client.query('UPDATE refresh_tokens SET revoked_at = now() WHERE club_id = $1 AND revoked_at IS NULL', [id]);
+            await client.query(`UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'blocked') WHERE club_id = $1 AND revoked_at IS NULL`, [id]);
           }
           await clubAudit(client, id, req.user!.id, status === 'blocked' ? 'platform.club_block' : 'platform.club_unblock', null, reason);
         }),
@@ -176,7 +176,7 @@ platformRouter.post(
         );
         if (!o.rows[0]) throw new HttpError(404, 'У клуба нет владельца');
         await client.query(
-          `UPDATE refresh_tokens SET revoked_at = now()
+          `UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'password')
            WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE COALESCE(account_id, id) = $1)`,
           [o.rows[0].id],
         );
@@ -186,5 +186,98 @@ platformRouter.post(
       }),
     );
     res.json({ owner: { id: owner.id, username: owner.username, tempPassword: password } });
+  }),
+);
+
+/** Короткое имя устройства из строки браузера. Сырой заголовок наружу не отдаём */
+function deviceLabel(ua: string | null): string {
+  if (!ua) return 'Не записано';
+  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) && !/Chrome\//.test(ua) ? 'Safari' : '';
+  const label = [browser, os].filter(Boolean).join(' · ');
+  return label || 'Браузер';
+}
+
+const ENDED: Record<string, string> = {
+  logout: 'вышел',
+  password: 'пароль сменён',
+  reuse: 'повтор входа',
+  switch: 'смена бизнеса',
+  blocked: 'клуб заблокирован',
+  staff_off: 'сотрудник отключён',
+};
+
+platformRouter.get(
+  '/security',
+  asyncHandler(async (_req, res) => {
+    const data = await asSystem(async () => {
+      const active = await query(
+        `SELECT rt.id, rt.created_at, rt.user_agent, rt.ip,
+                u.username, u.full_name, u.role, u.last_seen_at,
+                c.name AS club_name,
+                (u.last_seen_at > now() - interval '15 minutes') AS online
+         FROM refresh_tokens rt
+         JOIN users u ON u.id = rt.user_id
+         LEFT JOIN clubs c ON c.id = COALESCE(rt.club_id, u.club_id)
+         WHERE rt.revoked_at IS NULL AND rt.expires_at > now() AND u.is_active
+         ORDER BY u.last_seen_at DESC NULLS LAST, rt.created_at DESC
+         LIMIT 100`,
+      );
+      const recent = await query(
+        `SELECT rt.id, rt.created_at, rt.revoked_at, rt.ended_reason, rt.user_agent, rt.ip,
+                u.username, u.full_name, u.role, c.name AS club_name
+         FROM refresh_tokens rt
+         JOIN users u ON u.id = rt.user_id
+         LEFT JOIN clubs c ON c.id = COALESCE(rt.club_id, u.club_id)
+         WHERE rt.revoked_at > now() - interval '7 days'
+         ORDER BY rt.revoked_at DESC
+         LIMIT 40`,
+      );
+      const locked = await query(
+        `SELECT u.username, u.role, u.failed_logins, u.locked_until, c.name AS club_name
+         FROM users u
+         LEFT JOIN clubs c ON c.id = u.club_id
+         WHERE u.account_id IS NULL AND u.locked_until > now()`,
+      );
+      return { active: active.rows, recent: recent.rows, locked: locked.rows };
+    });
+    const mapSession = (r: {
+      id: number;
+      created_at: Date;
+      revoked_at?: Date | null;
+      ended_reason?: string | null;
+      user_agent: string | null;
+      ip: string | null;
+      username: string;
+      full_name: string;
+      role: string;
+      last_seen_at?: Date | null;
+      club_name: string | null;
+      online?: boolean;
+    }) => ({
+      id: r.id,
+      username: r.username,
+      fullName: r.full_name,
+      role: r.role,
+      clubName: r.club_name,
+      createdAt: r.created_at,
+      lastSeenAt: r.last_seen_at ?? null,
+      revokedAt: r.revoked_at ?? null,
+      endedReason: r.ended_reason ? ENDED[r.ended_reason] ?? 'сессия закрыта' : r.revoked_at ? 'сессия закрыта' : null,
+      device: deviceLabel(r.user_agent),
+      ip: r.ip,
+      online: !!r.online,
+    });
+    res.json({
+      active: data.active.map(mapSession),
+      recent: data.recent.map(mapSession),
+      locked: data.locked.map((r: { username: string; role: string; failed_logins: number; locked_until: Date; club_name: string | null }) => ({
+        username: r.username,
+        role: r.role,
+        clubName: r.club_name,
+        failedLogins: r.failed_logins,
+        lockedUntil: r.locked_until,
+      })),
+    });
   }),
 );

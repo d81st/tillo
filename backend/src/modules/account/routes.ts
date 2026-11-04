@@ -14,7 +14,7 @@ import { todayInClubTz } from '../../lib/clock.js';
 import { getOpenShift } from '../../lib/shift.js';
 import { config } from '../../config.js';
 import { coreNumbers, outstandingDebts, type CoreNumbers } from '../reports/service.js';
-import { completeLogin } from '../auth/routes.js';
+import { completeLogin, sessionMeta } from '../auth/routes.js';
 
 /**
  * Аккаунт: один вход — несколько бизнесов. Сводка «Все мои бизнесы», новый бизнес,
@@ -164,7 +164,7 @@ accountRouter.post(
         );
         return o.rows[0].id;
       });
-      await completeLogin(res.status(201), memberId);
+      await completeLogin(res.status(201), memberId, sessionMeta(req));
     });
   }),
 );
