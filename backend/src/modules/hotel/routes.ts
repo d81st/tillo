@@ -10,6 +10,7 @@ import { requireOpenShift } from '../../lib/shift.js';
 import { resolveCustomer } from '../../lib/customers.js';
 import { settle } from '../../lib/settlement.js';
 import { todayInClubTz } from '../../lib/clock.js';
+import { checkoutEnd, quoteStay } from './bill.js';
 
 /**
  * Гостиница: номера и ночи. Гость — общий клиент, оплата — общая касса.
@@ -29,14 +30,12 @@ interface StayRow {
   arrives_on: string;
   departs_on: string;
   nightly_rate: number;
+  weekend_rate: number | null;
+  prepaid: string;
+  extras: string;
   status: 'booked' | 'in_house';
   note: string;
   guest: string | null;
-}
-
-function nightsBetween(from: string, to: string): number {
-  const ms = Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`);
-  return Math.max(1, Math.round(ms / 86_400_000));
 }
 
 async function assertRoomFree(db: Db, roomId: number, arrives: string, departs: string, exceptStayId?: number) {
@@ -56,12 +55,14 @@ hotelRouter.get(
   asyncHandler(async (_req, res) => {
     const today = todayInClubTz();
     const [rooms, stays] = await Promise.all([
-      query<{ id: number; name: string; floor: string; beds: number; nightly_rate: number; status: RoomStatus; is_active: boolean; sort_order: number }>(
-        `SELECT id, name, floor, beds, nightly_rate, status, is_active, sort_order
+      query<{ id: number; name: string; floor: string; beds: number; nightly_rate: number; weekend_rate: number | null; status: RoomStatus; is_active: boolean; sort_order: number }>(
+        `SELECT id, name, floor, beds, nightly_rate, weekend_rate, status, is_active, sort_order
          FROM hotel_rooms WHERE is_active ORDER BY sort_order, name`,
       ),
       query<StayRow>(
-        `SELECT s.id, s.room_id, s.guest_name, s.phone, s.arrives_on::text, s.departs_on::text, s.nightly_rate, s.status, s.note,
+        `SELECT s.id, s.room_id, s.guest_name, s.phone, s.arrives_on::text, s.departs_on::text, s.nightly_rate, s.weekend_rate,
+                s.prepaid, s.status, s.note,
+                COALESCE((SELECT SUM(ch.price * ch.qty) FROM hotel_stay_charges ch WHERE ch.stay_id = s.id), 0)::bigint AS extras,
                 COALESCE(c.name, NULLIF(s.guest_name, '')) AS guest
          FROM hotel_stays s LEFT JOIN customers c ON c.id = s.customer_id
          WHERE s.status IN ('booked', 'in_house')
@@ -85,18 +86,30 @@ hotelRouter.get(
         floor: r.floor,
         beds: r.beds,
         nightlyRate: r.nightly_rate,
+        weekendRate: r.weekend_rate,
         status: r.status,
-        stays: (byRoom.get(r.id) ?? []).map((s) => ({
-          id: s.id,
-          guestName: s.guest || s.guest_name,
-          phone: s.phone,
-          arrivesOn: s.arrives_on,
-          departsOn: s.departs_on,
-          nightlyRate: s.nightly_rate,
-          status: s.status,
-          note: s.note,
-          nights: nightsBetween(s.arrives_on, s.departs_on),
-        })),
+        stays: (byRoom.get(r.id) ?? []).map((s) => {
+          const quote = quoteStay(s.arrives_on, s.departs_on, s.nightly_rate, s.weekend_rate);
+          const extras = Number(s.extras);
+          const prepaid = Number(s.prepaid);
+          return {
+            id: s.id,
+            guestName: s.guest || s.guest_name,
+            phone: s.phone,
+            arrivesOn: s.arrives_on,
+            departsOn: s.departs_on,
+            nightlyRate: s.nightly_rate,
+            weekendRate: s.weekend_rate,
+            status: s.status,
+            note: s.note,
+            nights: quote.nights,
+            weekendNights: quote.weekendNights,
+            amount: quote.amount,
+            extras,
+            prepaid,
+            due: Math.max(0, quote.amount + extras - prepaid),
+          };
+        }),
       })),
     });
   }),
@@ -112,13 +125,14 @@ hotelRouter.post(
         floor: z.string().trim().max(20).optional().default(''),
         beds: z.number().int().min(1).max(12).optional().default(1),
         nightlyRate: z.number().int().min(0, 'Цена ночи не может быть отрицательной'),
+        weekendRate: z.number().int().min(0).nullable().optional().default(null),
       }),
       req.body,
     );
     try {
       const { rows } = await pool.query(
-        `INSERT INTO hotel_rooms (name, floor, beds, nightly_rate) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [d.name, d.floor, d.beds, d.nightlyRate],
+        `INSERT INTO hotel_rooms (name, floor, beds, nightly_rate, weekend_rate) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [d.name, d.floor, d.beds, d.nightlyRate, d.weekendRate || null],
       );
       await audit(pool, req.user!.id, 'hotel.room', 'hotel_room', rows[0].id, null, d);
       res.status(201).json({ id: rows[0].id });
@@ -149,8 +163,8 @@ hotelRouter.post(
     const today = todayInClubTz();
     if (d.checkIn && d.arrivesOn > today) throw new HttpError(400, 'Заселить можно не раньше дня заезда', 'VALIDATION', 'arrivesOn');
     const id = await withTx(async (client) => {
-      const room = await client.query<{ id: number; nightly_rate: number; status: string }>(
-        'SELECT id, nightly_rate, status FROM hotel_rooms WHERE id = $1 AND is_active FOR UPDATE',
+      const room = await client.query<{ id: number; nightly_rate: number; weekend_rate: number | null; status: string }>(
+        'SELECT id, nightly_rate, weekend_rate, status FROM hotel_rooms WHERE id = $1 AND is_active FOR UPDATE',
         [d.roomId],
       );
       const r = room.rows[0];
@@ -163,9 +177,9 @@ hotelRouter.post(
         : null;
       const status = d.checkIn ? 'in_house' : 'booked';
       const { rows } = await client.query<{ id: number }>(
-        `INSERT INTO hotel_stays (room_id, customer_id, guest_name, phone, arrives_on, departs_on, nightly_rate, status, note, created_by, checked_in_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $8 = 'in_house' THEN now() ELSE NULL END) RETURNING id`,
-        [d.roomId, customerId, customerId ? '' : d.guestName, d.phone.trim(), d.arrivesOn, d.departsOn, r.nightly_rate, status, d.note, req.user!.id],
+        `INSERT INTO hotel_stays (room_id, customer_id, guest_name, phone, arrives_on, departs_on, nightly_rate, weekend_rate, status, note, created_by, checked_in_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $9 = 'in_house' THEN now() ELSE NULL END) RETURNING id`,
+        [d.roomId, customerId, customerId ? '' : d.guestName, d.phone.trim(), d.arrivesOn, d.departsOn, r.nightly_rate, r.weekend_rate, status, d.note, req.user!.id],
       );
       if (d.checkIn) await client.query(`UPDATE hotel_rooms SET status = 'occupied' WHERE id = $1`, [d.roomId]);
       return rows[0].id;
@@ -174,26 +188,33 @@ hotelRouter.post(
   }),
 );
 
+/** Заезд с ресепшена или кнопкой «Я на месте» в Telegram. Вызывать уже в контексте клуба. */
+export async function guestCheckIn(stayId: number): Promise<void> {
+  await withTx(async (client) => {
+    const stay = await client.query<{ status: string; room_id: number; arrives_on: string }>(
+      'SELECT status, room_id, arrives_on::text FROM hotel_stays WHERE id = $1 FOR UPDATE',
+      [stayId],
+    );
+    const s = stay.rows[0];
+    if (!s) throw new HttpError(404, 'Проживание не найдено');
+    if (s.status !== 'booked') throw new HttpError(409, 'Гость уже заселён или бронь закрыта', 'NOT_ACTIVE');
+    const today = todayInClubTz();
+    if (s.arrives_on > today) throw new HttpError(400, 'День заезда ещё не наступил', 'VALIDATION', 'arrivesOn');
+    const room = await client.query<{ status: string }>('SELECT status FROM hotel_rooms WHERE id = $1 FOR UPDATE', [s.room_id]);
+    if (room.rows[0]?.status === 'occupied') throw new HttpError(409, 'В номере уже живут', 'ROOM_BUSY');
+    await client.query(
+      `UPDATE hotel_stays SET status = 'in_house', checked_in_at = now(), guest_confirmed_at = COALESCE(guest_confirmed_at, now()) WHERE id = $1`,
+      [stayId],
+    );
+    await client.query(`UPDATE hotel_rooms SET status = 'occupied' WHERE id = $1`, [s.room_id]);
+  });
+}
+
 hotelRouter.post(
   '/stays/:id(\\d+)/check-in',
   requirePerm('hotel.manage'),
   asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    await withTx(async (client) => {
-      const stay = await client.query<{ status: string; room_id: number; arrives_on: string }>(
-        'SELECT status, room_id, arrives_on::text FROM hotel_stays WHERE id = $1 FOR UPDATE',
-        [id],
-      );
-      const s = stay.rows[0];
-      if (!s) throw new HttpError(404, 'Проживание не найдено');
-      if (s.status !== 'booked') throw new HttpError(409, 'Гость уже заселён или бронь закрыта', 'NOT_ACTIVE');
-      const today = todayInClubTz();
-      if (s.arrives_on > today) throw new HttpError(400, 'День заезда ещё не наступил', 'VALIDATION', 'arrivesOn');
-      const room = await client.query<{ status: string }>('SELECT status FROM hotel_rooms WHERE id = $1 FOR UPDATE', [s.room_id]);
-      if (room.rows[0]?.status === 'occupied') throw new HttpError(409, 'В номере уже живут', 'ROOM_BUSY');
-      await client.query(`UPDATE hotel_stays SET status = 'in_house', checked_in_at = now() WHERE id = $1`, [id]);
-      await client.query(`UPDATE hotel_rooms SET status = 'occupied' WHERE id = $1`, [s.room_id]);
-    });
+    await guestCheckIn(parseId(req.params.id));
     res.json({ ok: true });
   }),
 );
@@ -209,23 +230,59 @@ hotelRouter.post(
     await withTx(async (client) => {
       const shift = await requireOpenShift(client);
       const stay = await client.query<{
-        status: string; room_id: number; arrives_on: string; departs_on: string; nightly_rate: number; customer_id: number | null; guest_name: string;
+        status: string; room_id: number; arrives_on: string; departs_on: string; nightly_rate: number; weekend_rate: number | null;
+        prepaid: string; customer_id: number | null;
       }>(
-        `SELECT status, room_id, arrives_on::text, departs_on::text, nightly_rate, customer_id, guest_name
+        `SELECT status, room_id, arrives_on::text, departs_on::text, nightly_rate, weekend_rate, prepaid, customer_id
          FROM hotel_stays WHERE id = $1 FOR UPDATE`,
         [id],
       );
       const s = stay.rows[0];
       if (!s) throw new HttpError(404, 'Проживание не найдено');
       if (s.status !== 'in_house') throw new HttpError(409, 'Сначала заселите гостя', 'NOT_ACTIVE');
-      const n = today <= s.arrives_on ? 1 : nightsBetween(s.arrives_on, today);
-      const due = s.nightly_rate * n;
+      const quote = quoteStay(s.arrives_on, checkoutEnd(s.arrives_on, today), s.nightly_rate, s.weekend_rate);
+      const charges = await client.query<{ product_id: number; name: string; price: number; qty: number }>(
+        'SELECT product_id, name, price, qty FROM hotel_stay_charges WHERE stay_id = $1 ORDER BY id',
+        [id],
+      );
+      const extras = charges.rows.reduce((sum, i) => sum + i.price * i.qty, 0);
+      const folio = quote.amount + extras;
+      const prepaid = Number(s.prepaid);
+      const due = Math.max(0, folio - prepaid);
       const sale = await client.query<{ id: number }>(
         `INSERT INTO sales (created_by, payment_method, total, note, shift_id, customer_id, stay_id)
          VALUES ($1, NULL, $2, $3, $4, $5, $6) RETURNING id`,
-        [user.id, due, `Гостиница #${id}, ${n} ноч.`, shift.id, s.customer_id, id],
+        [user.id, folio, `Гостиница #${id}, ${quote.nights} ноч.`, shift.id, s.customer_id, id],
       );
       const saleId = sale.rows[0].id;
+      if (charges.rows.length) {
+        const prods = await client.query<{ id: number; name: string; cost_price: number; track_stock: boolean; stock_qty: number }>(
+          'SELECT id, name, cost_price, track_stock, stock_qty FROM products WHERE id = ANY($1::int[]) FOR UPDATE',
+          [[...new Set(charges.rows.map((i) => i.product_id))]],
+        );
+        const byId = new Map(prods.rows.map((p) => [p.id, p]));
+        const need = new Map<number, number>();
+        for (const i of charges.rows) need.set(i.product_id, (need.get(i.product_id) ?? 0) + i.qty);
+        for (const [pid, qty] of need) {
+          const p = byId.get(pid);
+          if (!p) throw new HttpError(400, 'Товар мини-бара больше не в каталоге', 'VALIDATION', 'items');
+          if (p.track_stock && p.stock_qty < qty) throw new HttpError(409, `«${p.name}»: в наличии только ${p.stock_qty}`, 'OUT_OF_STOCK');
+        }
+        for (const i of charges.rows) {
+          const p = byId.get(i.product_id)!;
+          await client.query(
+            `INSERT INTO sale_items (sale_id, product_id, product_name, unit_price, qty, amount, unit_cost) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [saleId, i.product_id, i.name, i.price, i.qty, i.price * i.qty, p.cost_price],
+          );
+          if (p.track_stock) {
+            await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [i.qty, p.id]);
+            await client.query(
+              `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by) VALUES ($1, $2, 'sale', $3, $4, $5)`,
+              [p.id, -i.qty, saleId, p.cost_price, user.id],
+            );
+          }
+        }
+      }
       const paid = await settle(client, {
         due,
         settlement: due > 0 ? { payments: [{ method: b.method, amount: due }] } : { payments: [] },
@@ -240,12 +297,85 @@ hotelRouter.post(
         `UPDATE hotel_stays SET status = 'checked_out', total = $1, sale_id = $2, shift_id = $3, checked_out_at = now(),
                 departs_on = GREATEST(arrives_on + 1, $4::date)
          WHERE id = $5`,
-        [due, saleId, shift.id, today, id],
+        [folio, saleId, shift.id, today, id],
       );
       await client.query(`UPDATE hotel_rooms SET status = 'dirty' WHERE id = $1`, [s.room_id]);
-      await audit(client, user.id, 'hotel.checkout', 'hotel_stay', id, null, { nights: n, due, method: b.method });
+      await audit(client, user.id, 'hotel.checkout', 'hotel_stay', id, null, { nights: quote.nights, folio, prepaid, due, method: b.method });
     });
     res.json({ ok: true });
+  }),
+);
+
+hotelRouter.post(
+  '/stays/:id(\\d+)/prepay',
+  requirePerm('hotel.pay'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(
+      z.object({ method: z.enum(['cash', 'card']), amount: z.number().int().positive('Сумма предоплаты больше нуля') }),
+      req.body,
+    );
+    const user = req.user!;
+    await withTx(async (client) => {
+      const shift = await requireOpenShift(client);
+      const stay = await client.query<{ status: string; arrives_on: string; departs_on: string; nightly_rate: number; weekend_rate: number | null; prepaid: string }>(
+        `SELECT status, arrives_on::text, departs_on::text, nightly_rate, weekend_rate, prepaid FROM hotel_stays WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      const s = stay.rows[0];
+      if (!s || (s.status !== 'booked' && s.status !== 'in_house')) throw new HttpError(409, 'Предоплату можно принять по открытой брони', 'NOT_ACTIVE');
+      const quote = quoteStay(s.arrives_on, s.departs_on, s.nightly_rate, s.weekend_rate);
+      const extras = Number((await client.query<{ n: string }>('SELECT COALESCE(SUM(price * qty), 0)::bigint AS n FROM hotel_stay_charges WHERE stay_id = $1', [id])).rows[0].n);
+      const roomLeft = Math.max(0, quote.amount + extras - Number(s.prepaid));
+      if (b.amount > roomLeft) throw new HttpError(400, `Предоплата не больше остатка ${roomLeft} сум`, 'VALIDATION', 'amount');
+      await settle(client, {
+        due: b.amount,
+        settlement: { payments: [{ method: b.method, amount: b.amount }] },
+        source: 'stay',
+        user,
+        shiftId: shift.id,
+        debtReason: 'Гостиница',
+      });
+      await client.query('UPDATE hotel_stays SET prepaid = prepaid + $1 WHERE id = $2', [b.amount, id]);
+      await audit(client, user.id, 'hotel.prepay', 'hotel_stay', id, null, { amount: b.amount, method: b.method });
+    });
+    res.json({ ok: true });
+  }),
+);
+
+hotelRouter.post(
+  '/stays/:id(\\d+)/charges',
+  requirePerm('hotel.manage', 'hotel.pay'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!req.user!.modules.includes('bar')) throw new HttpError(400, 'Мини-бар берёт товары из каталога. Включите направление «Каталог и склад».', 'MODULE_OFF');
+    const d = parseBody(z.object({ productId: z.number().int(), qty: z.number().int().min(1).max(99).optional().default(1) }), req.body);
+    await withTx(async (client) => {
+      const stay = await client.query<{ status: string }>('SELECT status FROM hotel_stays WHERE id = $1 FOR UPDATE', [id]);
+      if (stay.rows[0]?.status !== 'in_house') throw new HttpError(409, 'Товар записывают гостю, который уже живёт', 'NOT_ACTIVE');
+      const prod = await client.query<{ id: number; name: string; price: number; is_active: boolean; by_weight: boolean; track_stock: boolean; stock_qty: number }>(
+        'SELECT id, name, price, is_active, by_weight, track_stock, stock_qty FROM products WHERE id = $1',
+        [d.productId],
+      );
+      const p = prod.rows[0];
+      if (!p || !p.is_active) throw new HttpError(400, 'Товар не найден или скрыт', 'VALIDATION', 'productId');
+      if (p.by_weight) throw new HttpError(400, `«${p.name}» продаётся на вес — пробейте его на кассе`, 'VALIDATION', 'productId');
+      if (p.track_stock) {
+        const held = await client.query<{ n: number }>(
+          `SELECT COALESCE(SUM(c.qty), 0)::int AS n FROM hotel_stay_charges c
+           JOIN hotel_stays s ON s.id = c.stay_id AND s.status = 'in_house'
+           WHERE c.product_id = $1`,
+          [p.id],
+        );
+        const left = p.stock_qty - held.rows[0].n;
+        if (left < d.qty) throw new HttpError(409, left <= 0 ? `«${p.name}» закончился` : `«${p.name}»: можно записать ещё ${left}`, 'OUT_OF_STOCK');
+      }
+      await client.query(
+        'INSERT INTO hotel_stay_charges (stay_id, product_id, name, price, qty, created_by) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, p.id, p.name, p.price, d.qty, req.user!.id],
+      );
+    });
+    res.status(201).json({ ok: true });
   }),
 );
 

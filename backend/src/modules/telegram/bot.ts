@@ -4,6 +4,7 @@ import { normalizePhone } from '../../lib/phone.js';
 import { escapeHtml, tg } from '../../lib/telegram.js';
 import { customersByPhone, debtsByPhone, lastLedgerId, ledgerByPhone, type ClubDebt, type LedgerEvent } from './data.js';
 import { myVisitsScreen, onBookingCallback, rememberSalon, salonById, salonsFor, startBooking } from './booking.js';
+import { confirmHotelArrival, hasHotelStay, myStayScreen } from './hotel.js';
 
 /**
  * Бот для клиентов клуба: «Мои долги», «История», «Уведомления».
@@ -64,20 +65,14 @@ const BTN_NOTIFY = '🔔 Уведомления';
 const BTN_HELP = 'ℹ️ Помощь';
 const BTN_BOOK = '✂️ Записаться';
 const BTN_MY = '📅 Мои записи';
+const BTN_STAY = '🏨 Моё проживание';
 
-const MENU_KB = {
-  keyboard: [[{ text: BTN_DEBTS }, { text: BTN_HISTORY }], [{ text: BTN_NOTIFY }, { text: BTN_HELP }]],
-  resize_keyboard: true,
-  is_persistent: true,
-};
-/** Меню с записью в салон — если клиенту есть куда записаться */
-const BOOK_MENU_KB = {
-  keyboard: [[{ text: BTN_BOOK }, { text: BTN_MY }], [{ text: BTN_DEBTS }, { text: BTN_HISTORY }], [{ text: BTN_NOTIFY }, { text: BTN_HELP }]],
-  resize_keyboard: true,
-  is_persistent: true,
-};
 async function menuFor(link: TelegramLink) {
-  return (await salonsFor(link)).length ? BOOK_MENU_KB : MENU_KB;
+  const rows: Array<Array<{ text: string }>> = [];
+  if ((await salonsFor(link)).length) rows.push([{ text: BTN_BOOK }, { text: BTN_MY }]);
+  if (await hasHotelStay(link.phone)) rows.push([{ text: BTN_STAY }]);
+  rows.push([{ text: BTN_DEBTS }, { text: BTN_HISTORY }], [{ text: BTN_NOTIFY }, { text: BTN_HELP }]);
+  return { keyboard: rows, resize_keyboard: true, is_persistent: true };
 }
 
 /** Пришёл по ссылке записи, но номер ещё не привязан: помним салон до «Поделиться номером» */
@@ -332,6 +327,11 @@ async function onCallback(cq: TgCallback) {
   }
   if (data === 'unlink:no') return answer('Хорошо, всё остаётся как было');
   // Запись в салон: выбор услуги, мастера, дня, времени; «Приду» и «Отменить» из напоминания
+  if (data.startsWith('hi:')) {
+    const [, club, stay] = data.split(':');
+    const text = await confirmHotelArrival(Number(stay), Number(club), link.phone);
+    return answer(text);
+  }
   const booking = await onBookingCallback(chatId, cq.message?.message_id, data, link);
   if (booking !== null) return answer(booking || undefined);
   if (!data.startsWith('n:')) return answer();
@@ -419,6 +419,11 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
     return showDebts(m.chat.id, link);
   }
   if (cmd === '/book' || text === BTN_BOOK) return startBooking(m.chat.id, link);
+  if (cmd === '/stay' || text === BTN_STAY) {
+    const s = await myStayScreen(link);
+    await send(m.chat.id, s.text, { reply_markup: s.kb });
+    return;
+  }
   if (cmd === '/visits' || text === BTN_MY) {
     const s = await myVisitsScreen(link);
     await send(m.chat.id, s.text, { reply_markup: s.kb });

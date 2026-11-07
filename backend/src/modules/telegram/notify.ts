@@ -3,6 +3,7 @@ import { escapeHtml, telegramEnabled } from '../../lib/telegram.js';
 import { allActiveLinks, changeText, debtsText, send, updateLink, type TelegramLink } from './bot.js';
 import { debtsByPhone, lastLedgerId, ledgerByPhone, type ClubDebt } from './data.js';
 import { salonRemindTick } from './booking.js';
+import { hotelArrivalTick } from './hotel.js';
 
 /**
  * Рассылка напоминаний клиентам. Запускается раз в несколько минут (и при каждом пробуждении сервера);
@@ -34,6 +35,11 @@ export async function telegramTick(now: Date = new Date(), log = console.error):
       sent += await salonRemindTick(send);
     } catch (err) {
       log('[telegram] напоминания о записи не отправлены:', err instanceof Error ? err.message : err);
+    }
+    try {
+      sent += await hotelArrivalTick(send);
+    } catch (err) {
+      log('[telegram] напоминания о заезде не отправлены:', err instanceof Error ? err.message : err);
     }
     for (const l of await allActiveLinks()) {
       try {
