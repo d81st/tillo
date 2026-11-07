@@ -5,12 +5,10 @@ export { ConfirmProvider, useConfirm } from './confirm';
 export { EmptyState, ErrorState, Skeleton, SkeletonGrid } from './states';
 export {
   Chips,
-  DurationStepper,
   Field,
   FormStep,
   MoneyInput,
   MoreFields,
-  NumberStepper,
   SearchBox,
   Segmented,
   Switch,
@@ -22,6 +20,7 @@ export {
   formStack,
   useScrollToActive,
 } from './fields';
+export { DurationStepper, NumberStepper } from './steppers';
 export { Menu, type MenuItem } from './menu';
 export { Badge, Toolbar } from './chrome';
 export {
