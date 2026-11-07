@@ -35,6 +35,9 @@ export const PERMISSIONS = [
   'shop.pay',
   // Доставка: вести заказы магазина от «готов» до «вручили»
   'delivery.manage',
+  // Гостиница: номера, заезд и выезд; оплата ночей в общую кассу
+  'hotel.manage',
+  'hotel.pay',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -67,7 +70,7 @@ export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   owner: OWNER_PERMISSIONS,
   // Утверждать погашения по умолчанию может только владелец (администратору можно выдать отдельно)
   admin: PERMISSIONS.filter((p) => p !== 'debts.approve'),
-  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage'],
+  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay'],
   // Мастер со своего телефона: свои записи, «начал / закончил», свой заработок. Деньги — если владелец разрешит (visits.pay)
   master: ['visits.own'],
   // Официант: столы и заказы со своего телефона; принимать оплату — если владелец разрешит (orders.pay)

@@ -218,7 +218,7 @@ reportsRouter.get(
       parts.push(`SELECT 'sale', sa.created_at, NULL, NULL,
                          (SELECT COALESCE(SUM(si.qty), 0)::int FROM sale_items si WHERE si.sale_id = sa.id), sa.total, sa.payment_method, ${who}
                   FROM sales sa LEFT JOIN users u ON u.id = sa.created_by
-                  WHERE sa.session_id IS NULL AND sa.deleted_at IS NULL AND sa.created_at > ${since}`);
+                  WHERE sa.session_id IS NULL AND sa.stay_id IS NULL AND sa.deleted_at IS NULL AND sa.created_at > ${since}`);
     }
     // Долги клиентов (имя и сумма) — только тем, кто и так видит должников
     if (on('debts') && (can(u, 'debts.manage') || can(u, 'reports.view'))) {

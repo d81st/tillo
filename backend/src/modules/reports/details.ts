@@ -126,7 +126,7 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
                 (SELECT string_agg(si.product_name || CASE WHEN si.qty_unit = 1000 THEN ' ' || TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM TO_CHAR(si.qty / 1000.0, 'FM999990.000'))) || ' кг' ELSE '×' || si.qty END, ', ' ORDER BY si.id) FROM sale_items si WHERE si.sale_id = s.id) AS items
          FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
          LEFT JOIN stations st ON st.id = se.station_id LEFT JOIN users u ON u.id = s.created_by
-         WHERE ${SETTLED_SALES} AND ${w.sales} ORDER BY at DESC LIMIT 300`,
+         WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales} ORDER BY at DESC LIMIT 300`,
         params,
       );
       return rows.map((r) => ({

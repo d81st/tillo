@@ -18,6 +18,7 @@ interface Where {
   payments: string; // по p
   expenses: string; // по e
   visits: string; // по v (салон)
+  stays: string; // по st (гостиница)
   debts: string; // по d
   writeoffs: string; // по d
   returns: string; // по r (возвраты товара)
@@ -32,6 +33,7 @@ export function where(f: ReportFilter): Where {
       payments: `p.shift_id = $1`,
       expenses: `e.shift_id = $1`,
       visits: `v.status = 'done' AND v.shift_id = $1`,
+      stays: `st.status = 'checked_out' AND st.shift_id = $1`,
       debts: `d.shift_id = $1`,
       writeoffs: `d.written_off_at >= $1 AND d.written_off_at < $2`,
       returns: `r.shift_id = $1`,
@@ -44,6 +46,7 @@ export function where(f: ReportFilter): Where {
     payments: `p.created_at >= $1 AND p.created_at < $2`,
     expenses: `e.created_at >= $1 AND e.created_at < $2`,
     visits: `v.status = 'done' AND v.finished_at >= $1 AND v.finished_at < $2`,
+    stays: `st.status = 'checked_out' AND st.checked_out_at >= $1 AND st.checked_out_at < $2`,
     debts: `d.created_at >= $1 AND d.created_at < $2`,
     writeoffs: `d.written_off_at >= $1 AND d.written_off_at < $2`,
     returns: `r.created_at >= $1 AND r.created_at < $2`,
@@ -58,6 +61,8 @@ export interface Channel {
   /** Салон: оплаты визитов (услуги и товары в чеке визита) */
   services: number;
   bar: number;
+  /** Гостиница: оплата ночей */
+  rooms: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;
@@ -73,6 +78,8 @@ export interface CoreNumbers {
   /** Салон: оплаченные визиты и выручка за услуги (товары визита — в barRevenue) */
   visitsCount: number;
   servicesRevenue: number;
+  staysCount: number;
+  roomsRevenue: number;
   barSalesCount: number;
   standaloneSalesCount: number;
   /** Возвраты товара за период (уже вычтены из barRevenue); returnsCount — сколько возвратов */
@@ -90,5 +97,5 @@ export interface CoreNumbers {
 }
 
 export function emptyChannel(): Channel {
-  return { sessions: 0, services: 0, bar: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
+  return { sessions: 0, services: 0, bar: 0, rooms: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
 }

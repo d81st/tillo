@@ -24,6 +24,7 @@ export const TABS: NavItem[] = [
   { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
   { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master', 'waiter', 'cook'] },
   { to: '/shop', label: 'Магазин', icon: 'store', module: 'shop', perms: ['shop.manage', 'shop.pay', 'reports.view'] },
+  { to: '/hotel', label: 'Гостиница', icon: 'moon', module: 'hotel', perms: ['hotel.manage', 'hotel.pay', 'reports.view'] },
   { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'] },
   { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
 ];
@@ -48,6 +49,7 @@ export const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master', 'waiter', 'cook'] },
       { to: '/shop', label: 'Магазин', icon: 'store', module: 'shop', perms: ['shop.manage', 'shop.pay', 'reports.view'] },
       { to: '/delivery', label: 'Доставка', icon: 'truck', module: 'delivery', perms: ['delivery.manage', 'shop.manage', 'reports.view'] },
+      { to: '/hotel', label: 'Гостиница', icon: 'moon', module: 'hotel', perms: ['hotel.manage', 'hotel.pay', 'reports.view'] },
       { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'] },
       { to: '/history', label: 'История', icon: 'history', module: 'stations' },
     ],

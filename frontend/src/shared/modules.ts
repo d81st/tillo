@@ -16,6 +16,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   cafe: 'Кафе: столы, заказы, кухня',
   shop: 'Интернет-магазин: заказы из каталога',
   delivery: 'Доставка заказов магазина',
+  hotel: 'Гостиница: номера и ночи',
 };
 
 /** Что модулю нужно, чтобы работать */
@@ -46,6 +47,8 @@ export const PERM_MODULE: Partial<Record<Permission, ModuleKey>> = {
   'shop.manage': 'shop',
   'shop.pay': 'shop',
   'delivery.manage': 'delivery',
+  'hotel.manage': 'hotel',
+  'hotel.pay': 'hotel',
 };
 
 /** Включить модуль — и всё, что ему нужно (по цепочке) */

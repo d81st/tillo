@@ -31,6 +31,7 @@ import { accountRouter } from './modules/account/routes.js';
 import { cafeRouter } from './modules/cafe/routes.js';
 import { shopRouter } from './modules/shop/routes.js';
 import { deliveryRouter } from './modules/delivery/routes.js';
+import { hotelRouter } from './modules/hotel/routes.js';
 import { suppliersRouter } from './modules/suppliers/routes.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can } from './middleware/auth.js';
@@ -131,6 +132,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/cafe', cafeRouter);
   app.use('/api/shop', shopRouter);
   app.use('/api/delivery', deliveryRouter);
+  app.use('/api/hotel', hotelRouter);
   app.use('/api/suppliers', suppliersRouter);
   app.use('/api', notFoundHandler);
 

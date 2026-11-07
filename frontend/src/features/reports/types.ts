@@ -70,6 +70,8 @@ export interface Report {
     returnsCount?: number;
     servicesRevenue?: number;
     visitsCount?: number;
+    roomsRevenue?: number;
+    staysCount?: number;
     cogs: number;
     barMargin: number;
     discounts: number;

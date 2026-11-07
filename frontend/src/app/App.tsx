@@ -30,6 +30,7 @@ import KitchenPage from '../features/cafe/kitchen-page';
 import PrintOrderPage from '../features/cafe/print-page';
 import ShopPage from '../features/shop/page';
 import DeliveryPage from '../features/delivery/page';
+import HotelPage from '../features/hotel/page';
 
 function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }) {
   const { canAny } = useAuth();
@@ -100,6 +101,7 @@ export default function App() {
             <Route path="/bar" element={<ModuleGuard module="bar"><BarPage /></ModuleGuard>} />
             <Route path="/shop" element={<ModuleGuard module="shop"><Guard perms={['shop.manage', 'shop.pay', 'reports.view']}><ShopPage /></Guard></ModuleGuard>} />
             <Route path="/delivery" element={<ModuleGuard module="delivery"><Guard perms={['delivery.manage', 'shop.manage', 'reports.view']}><DeliveryPage /></Guard></ModuleGuard>} />
+            <Route path="/hotel" element={<ModuleGuard module="hotel"><Guard perms={['hotel.manage', 'hotel.pay', 'reports.view']}><HotelPage /></Guard></ModuleGuard>} />
             <Route path="/shift" element={<ModuleGuard module="shifts"><ShiftPage /></ModuleGuard>} />
             <Route path="/reports" element={<Guard perms={['reports.view']}><ReportsPage /></Guard>} />
             <Route path="/history" element={<ModuleGuard module="stations"><HistoryPage /></ModuleGuard>} />

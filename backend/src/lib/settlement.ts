@@ -33,7 +33,7 @@ export type MethodLabel = 'cash' | 'card' | 'debt' | 'mixed';
 export interface SettleArgs {
   due: number;
   settlement: Settlement;
-  source: 'session' | 'sale' | 'visit';
+  source: 'session' | 'sale' | 'visit' | 'stay';
   kind?: 'payment' | 'prepaid';
   sessionId?: number | null;
   saleId?: number | null;

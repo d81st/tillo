@@ -23,6 +23,7 @@ export const OPTIONAL_MODULES: Array<{ key: ModuleKey; label: string; descriptio
   { key: 'bar', label: 'Каталог и склад', description: 'Общие товары: касса, кафе и интернет-магазин продают отсюда', icon: 'cup' },
   { key: 'shop', label: 'Интернет-магазин', description: 'Заказы из каталога: самовывоз или доставка. Оплата идёт в общую кассу', icon: 'store' },
   { key: 'delivery', label: 'Доставка', description: 'Курьер ведёт заказы магазина с адресом: готов, в пути, вручили', icon: 'truck' },
+  { key: 'hotel', label: 'Гостиница', description: 'Номера и ночи. Гость в общей базе, оплата в общую кассу, выручка отдельно от бара', icon: 'moon' },
   { key: 'shifts', label: 'Смены и касса', description: 'Открытие и сдача смены, сверка наличных. Без модуля деньги принимаются без смены', icon: 'shift' },
   { key: 'expenses', label: 'Расходы', description: 'Закупки, зарплата, аренда — в отчётах и прибыли', icon: 'wallet' },
 ];

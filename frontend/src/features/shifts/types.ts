@@ -3,6 +3,7 @@ export interface Channel {
   /** Салон: оплаты визитов */
   services?: number;
   bar: number;
+  rooms?: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;
@@ -32,6 +33,7 @@ export interface ShiftSummary {
   barRevenue: number;
   /** Салон */
   servicesRevenue?: number;
+  roomsRevenue?: number;
   visitsCount?: number;
   discounts: number;
   sessionsCount: number;

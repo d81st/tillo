@@ -281,6 +281,12 @@ export default function ReportsPage() {
               {m.st && r.directions.byZone.map((t) => (
                 <XLine key={t.zone} icon="station" label={`${r.directions.byZone.length > 1 || t.zone ? zoneLabel(t.zone) : 'Точки'} — ${t.sessionsCount} сесс.`} value={t.revenue} query={query} details={`kind=sessions&zone=${encodeURIComponent(t.zone)}`} />
               ))}
+              {(r.directions.roomsRevenue ?? 0) > 0 && (
+                <div {...lineRow()}>
+                  <span className={lineLabel}><Icon name="moon" size={16} /> Номера — {r.directions.staysCount ?? 0} {plural(r.directions.staysCount ?? 0, 'выезд', 'выезда', 'выездов')}</span>
+                  <span className={lineValue}><Money value={r.directions.roomsRevenue ?? 0} tone="in" /></span>
+                </div>
+              )}
               {(r.directions.servicesRevenue ?? 0) > 0 && (
                 <div {...lineRow()}>
                   <span className={lineLabel}><Icon name="scissors" size={16} /> Услуги салона — {r.directions.visitsCount ?? 0} {plural(r.directions.visitsCount ?? 0, "визит", "визита", "визитов")}</span>

@@ -72,7 +72,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
       `SELECT EXTRACT(HOUR FROM s.created_at AT TIME ZONE $${tzIdx})::int AS h,
               COALESCE(SUM(s.total), 0)::bigint AS revenue
        FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND ${w.sales} GROUP BY 1`,
+       WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
       withTz,
     ),
     db.query(
@@ -87,7 +87,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
       `SELECT (COALESCE(se.ended_at, s.created_at) AT TIME ZONE $${tzIdx})::date::text AS day,
               COALESCE(SUM(s.total), 0)::bigint AS revenue
        FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND ${w.sales} GROUP BY 1`,
+       WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
       withTz,
     ),
     db.query(
@@ -118,7 +118,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
       `SELECT s.created_by AS uid, COALESCE(NULLIF(u.full_name, ''), u.username) AS name,
               COUNT(*)::int AS n, COALESCE(SUM(s.total), 0)::bigint AS revenue
        FROM sales s LEFT JOIN sessions se ON se.id = s.session_id JOIN users u ON u.id = s.created_by
-       WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND ${w.sales}
+       WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales}
        GROUP BY s.created_by, u.full_name, u.username`,
       p2,
     ),
@@ -197,7 +197,7 @@ export async function buildReport(db: Db, f: ReportFilter) {
   }
 
   // Чеки: закрытые сессии + оплаченные визиты салона + отдельные продажи бара
-  const checks = core.sessionsCount + core.visitsCount + core.standaloneSalesCount;
+  const checks = core.sessionsCount + core.visitsCount + core.standaloneSalesCount + core.staysCount;
   const periodMinutes = Math.max(1, Math.round((Math.min(f.to.getTime(), Date.now()) - f.from.getTime()) / 60000));
   const occupancyPct =
     stationsCount.rows[0].n > 0
@@ -247,6 +247,8 @@ export async function buildReport(db: Db, f: ReportFilter) {
       returnsCount: core.returnsCount,
       // Салон: оплаченные визиты и выручка за услуги
       servicesRevenue: core.servicesRevenue,
+      staysCount: core.staysCount,
+      roomsRevenue: core.roomsRevenue,
       visitsCount: core.visitsCount,
       cogs: core.cogs,
       barMargin: core.barRevenue - core.cogs,

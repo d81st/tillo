@@ -324,6 +324,10 @@ async function assertCanDisable(next: ModuleKey[]) {
     const s = await query('SELECT 1 FROM sessions WHERE status = $1 LIMIT 1', ['active']);
     if (s.rowCount) throw new HttpError(409, 'Сначала закройте активные сессии — потом выключайте «Точки»', 'MODULE_BUSY', 'modules');
   }
+  if (!next.includes('hotel')) {
+    const living = await query(`SELECT 1 FROM hotel_stays WHERE status = 'in_house' LIMIT 1`);
+    if (living.rowCount) throw new HttpError(409, 'В номерах ещё живут гости. Выселите их — потом выключайте «Гостиницу»', 'MODULE_BUSY', 'modules');
+  }
   if (!next.includes('shop')) {
     const open = await query(`SELECT 1 FROM shop_orders WHERE status = 'open' LIMIT 1`);
     if (open.rowCount) throw new HttpError(409, 'Есть неоплаченные заказы магазина. Оплатите или отмените их — потом выключайте «Интернет-магазин»', 'MODULE_BUSY', 'modules');

@@ -5,7 +5,7 @@ import { emptyChannel, where, SETTLED_SALES, type CoreNumbers, type ReportFilter
 /** Основные цифры: выручка, прибыль, кассы по каналам */
 export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers> {
   const w = where(f);
-  const [sess, bar, cogs, pays, exps, vis, rets] = await Promise.all([
+  const [sess, bar, cogs, pays, exps, vis, rets, stays] = await Promise.all([
     db.query(
       `SELECT COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
               COALESCE(SUM(se.amount_final), 0)::bigint AS time_rev,
@@ -19,7 +19,7 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
               COUNT(*) FILTER (WHERE s.session_id IS NULL)::int AS standalone_n,
               COALESCE(SUM(s.total), 0)::bigint AS total
        FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND ${w.sales}`,
+       WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales}`,
       w.params.slice(0, f.kind === 'shift' ? 1 : 2),
     ),
     db.query(
@@ -54,6 +54,11 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
        FROM sale_returns r WHERE ${w.returns}`,
       w.params.slice(0, f.kind === 'shift' ? 1 : 2),
     ),
+    db.query(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(st.total), 0)::bigint AS rooms
+       FROM hotel_stays st WHERE ${w.stays}`,
+      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
+    ),
   ]);
 
   const s = sess.rows[0];
@@ -61,8 +66,9 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
   const returns = num(rets.rows[0].total);
   const barRevenue = num(bar.rows[0].total) - returns;
   const servicesRevenue = num(vis.rows[0].services);
+  const roomsRevenue = num(stays.rows[0].rooms);
   const discounts = num(s.disc) + num(vis.rows[0].disc);
-  const grossRevenue = timeRevenue + barRevenue + servicesRevenue;
+  const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue;
   const revenue = grossRevenue - discounts;
   const cogsTotal = num(cogs.rows[0].cogs) - num(rets.rows[0].cost);
 
@@ -74,12 +80,13 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     if (r.kind === 'refund') ch.refunds += v; // отрицательное число
     else if (r.source === 'session') ch.sessions += v;
     else if (r.source === 'visit') ch.services += v;
+    else if (r.source === 'stay') ch.rooms += v;
     else if (r.source === 'sale') ch.bar += v;
     else if (r.source === 'debt') ch.debtRepayments += v;
   }
   for (const r of exps.rows) (r.ch === 'cash' ? cash : card).expenses = num(r.total);
   for (const ch of [cash, card]) {
-    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.debtRepayments + ch.refunds;
+    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.debtRepayments + ch.refunds;
     ch.net = ch.totalIn - ch.expenses;
   }
   const expenses = cash.expenses + card.expenses;
@@ -92,6 +99,8 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     barRevenue,
     visitsCount: vis.rows[0].n,
     servicesRevenue,
+    staysCount: stays.rows[0].n,
+    roomsRevenue,
     barSalesCount: bar.rows[0].n,
     standaloneSalesCount: bar.rows[0].standalone_n,
     returns,
