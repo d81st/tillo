@@ -29,6 +29,8 @@ import { announcementsRouter } from './modules/announcements/routes.js';
 import { salonRouter } from './modules/salon/routes.js';
 import { accountRouter } from './modules/account/routes.js';
 import { cafeRouter } from './modules/cafe/routes.js';
+import { shopRouter } from './modules/shop/routes.js';
+import { deliveryRouter } from './modules/delivery/routes.js';
 import { suppliersRouter } from './modules/suppliers/routes.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can } from './middleware/auth.js';
@@ -127,6 +129,8 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/salon', salonRouter);
   app.use('/api/account', accountRouter);
   app.use('/api/cafe', cafeRouter);
+  app.use('/api/shop', shopRouter);
+  app.use('/api/delivery', deliveryRouter);
   app.use('/api/suppliers', suppliersRouter);
   app.use('/api', notFoundHandler);
 

@@ -34,7 +34,10 @@ export type Permission =
   | 'orders.pay'
   | 'kitchen.view'
   | 'tables.manage'
-  | 'sales.refund';
+  | 'sales.refund'
+  | 'shop.manage'
+  | 'shop.pay'
+  | 'delivery.manage';
 
 export interface User {
   id: number;
@@ -94,7 +97,7 @@ export interface AccountOverview {
 }
 
 /** Модули по выбору владельца; клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда */
-export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings' | 'debts' | 'telegram' | 'salon' | 'cafe';
+export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings' | 'debts' | 'telegram' | 'salon' | 'cafe' | 'shop' | 'delivery';
 
 export interface PlatformClub {
   id: number;

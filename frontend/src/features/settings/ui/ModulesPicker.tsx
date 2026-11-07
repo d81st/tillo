@@ -20,7 +20,9 @@ export const OPTIONAL_MODULES: Array<{ key: ModuleKey; label: string; descriptio
   { key: 'salon', label: 'Салон', description: 'Мастера и услуги, запись по времени и живая очередь, процент мастеру', icon: 'scissors' },
   { key: 'stations', label: 'Точки', description: 'Столы и приставки с таймерами, тарифы, пакеты, история сессий', icon: 'grid' },
   { key: 'bookings', label: 'Бронирование', description: 'Бронь точек на время: расписание дня, «Клиент пришёл», неявки', icon: 'calendar' },
-  { key: 'bar', label: 'Бар и склад', description: 'Продажи товаров, остатки, приход и списание', icon: 'cup' },
+  { key: 'bar', label: 'Каталог и склад', description: 'Общие товары: касса, кафе и интернет-магазин продают отсюда', icon: 'cup' },
+  { key: 'shop', label: 'Интернет-магазин', description: 'Заказы из каталога: самовывоз или доставка. Оплата идёт в общую кассу', icon: 'store' },
+  { key: 'delivery', label: 'Доставка', description: 'Курьер ведёт заказы магазина с адресом: готов, в пути, вручили', icon: 'truck' },
   { key: 'shifts', label: 'Смены и касса', description: 'Открытие и сдача смены, сверка наличных. Без модуля деньги принимаются без смены', icon: 'shift' },
   { key: 'expenses', label: 'Расходы', description: 'Закупки, зарплата, аренда — в отчётах и прибыли', icon: 'wallet' },
 ];
@@ -69,7 +71,8 @@ export default function ModulesPicker({ value, onChange, disabled }: { value: Mo
         </div>
       </Card>
       <Card className="flex flex-col gap-2.5 px-3 py-2.5">
-        <b>По вашему выбору</b>
+        <b>Направления</b>
+        <div className="text-[13px] text-muted-foreground">Готовые части Tillo. Включите нужные и свяжите их: каталог один, оплата одна, отчёт один.</div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-2.5 max-[421px]:grid-cols-[minmax(0,1fr)]">
           {OPTIONAL_MODULES.map((m) => {
             const req = MODULE_REQUIRES[m.key] ?? [];
