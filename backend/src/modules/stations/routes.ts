@@ -6,7 +6,7 @@ import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/er
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { audit } from '../../lib/audit.js';
 import { num } from '../../lib/db.js';
-import { SESSION_COLS, activeSessionView, type SessionRowDb } from '../sessions/service.js';
+import { SESSION_COLS, activeSessionView, liveNumbers, type SessionRowDb } from '../sessions/service.js';
 
 export const stationsRouter = Router();
 stationsRouter.use(authRequired, requireModule('stations'));
@@ -37,6 +37,62 @@ async function assertNoPendingBookings(stationId: number) {
   if (b.rows[0].n > 0) {
     throw new HttpError(409, `На точку есть брони: ${b.rows[0].n}. Перенесите их на другую точку или отмените`, 'HAS_BOOKINGS', 'isActive');
   }
+}
+
+/**
+ * Для шапки и сигнала «время вышло»: только занятость.
+ * Без бара, оплат и простоя — полный список точек для этого не нужен.
+ */
+export async function stationPulse() {
+  const { rows } = await query<{
+    id: number;
+    name: string;
+    sid: number | null;
+    started_at: Date | null;
+    paused_at: Date | null;
+    paused_seconds: number | null;
+    mode: SessionRowDb['mode'] | null;
+    hourly_rate: number | null;
+    planned_minutes: number | null;
+    fixed_amount: number | null;
+  }>(
+    `SELECT s.id, s.name,
+            a.id AS sid, a.started_at, a.paused_at, a.paused_seconds, a.mode,
+            a.hourly_rate, a.planned_minutes, a.fixed_amount
+     FROM stations s
+     LEFT JOIN sessions a ON a.station_id = s.id AND a.status = 'active'
+     WHERE s.is_active`,
+  );
+  const now = new Date();
+  let busy = 0;
+  let timeUp = 0;
+  let paused = 0;
+  const timeUpSessions: Array<{ sessionId: number; stationId: number; stationName: string }> = [];
+  for (const r of rows) {
+    if (!r.sid || !r.started_at || !r.mode) continue;
+    busy++;
+    if (r.paused_at) paused++;
+    const live = liveNumbers(
+      {
+        started_at: r.started_at,
+        paused_seconds: r.paused_seconds ?? 0,
+        paused_at: r.paused_at,
+        mode: r.mode,
+        hourly_rate: r.hourly_rate ?? 0,
+        planned_minutes: r.planned_minutes,
+        fixed_amount: r.fixed_amount,
+      },
+      now,
+    );
+    if (live.timeUp) {
+      timeUp++;
+      timeUpSessions.push({ sessionId: r.sid, stationId: r.id, stationName: r.name });
+    }
+  }
+  return {
+    stations: { total: rows.length, busy, timeUp, paused },
+    timeUpSessions,
+  };
 }
 
 export async function listStations() {

@@ -10,7 +10,7 @@ import { getSettings } from '../../lib/settings.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import { buildReport, coreNumbers, outstandingDebts, reportDetails, type ReportFilter } from './service.js';
 import { loadShift, shiftFilter, shiftSummary } from '../shifts/service.js';
-import { listStations } from '../stations/routes.js';
+import { stationPulse } from '../stations/routes.js';
 import type { ModuleKey } from '../../lib/modules.js';
 import { bookingStats, upcomingBookings } from '../bookings/routes.js';
 
@@ -107,10 +107,6 @@ reportsRouter.get(
 );
 
 /**
- * Сводка для шапки и пульта: занятость, смена, выручка смены, наличные в кассе,
- * сегодняшние KPI, долги, товары на исходе. Одни и те же формулы, что в отчётах.
- */
-/**
  * Сводка для шапки и пульта. Считаем только включённые модули: клубу «только долги»
  * не нужны ни точки, ни смена, ни склад — и база их не трогает.
  * Серверного времени в теле нет (оно в заголовке X-Server-Now): тело не меняется,
@@ -118,16 +114,14 @@ reportsRouter.get(
  */
 export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[]) {
   const on = (m: ModuleKey) => modules.includes(m);
-  const [stations, open, settings, lowStock] = await Promise.all([
-    on('stations') ? listStations() : Promise.resolve([] as Awaited<ReturnType<typeof listStations>>),
+  const [pulse, open, settings, lowStock] = await Promise.all([
+    on('stations') ? stationPulse() : Promise.resolve({ stations: { total: 0, busy: 0, timeUp: 0, paused: 0 }, timeUpSessions: [] }),
     on('shifts') ? getOpenShift(pool) : Promise.resolve(null),
     getSettings(pool),
     on('bar')
       ? query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM products WHERE is_active AND track_stock AND stock_qty <= low_stock_threshold`)
       : Promise.resolve({ rows: [{ n: 0 }] }),
   ]);
-  const active = stations.filter((s) => s.isActive);
-  const busy = active.filter((s) => s.activeSession);
   const today = todayInClubTz();
   const range = await clubDayRange(pool, today, today);
   // Брони ближайших часов: что скоро начнётся и кто опаздывает
@@ -147,15 +141,8 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
   ]);
   return {
     club: { name: settings.name, openTime: settings.openTime, closeTime: settings.closeTime },
-    stations: {
-      total: active.length,
-      busy: busy.length,
-      timeUp: busy.filter((s) => s.activeSession?.timeUp).length,
-      paused: busy.filter((s) => s.activeSession?.pausedAt).length,
-    },
-    timeUpSessions: busy
-      .filter((s) => s.activeSession?.timeUp)
-      .map((s) => ({ sessionId: s.activeSession!.id, stationId: s.id, stationName: s.name })),
+    stations: pulse.stations,
+    timeUpSessions: pulse.timeUpSessions,
     shift: shift
       ? {
           id: shift.id,
