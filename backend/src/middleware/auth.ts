@@ -30,6 +30,8 @@ export interface AuthUser {
   accountId: number;
   /** Поколение сессии аккаунта. Не совпало с токеном — вход погашен */
   sessionEpoch: number;
+  /** Автовыход при простое в этом бизнесе, минут; 0 — выключен */
+  idleLogoutMin: number;
 }
 
 declare global {
@@ -67,6 +69,7 @@ interface UserRow {
   industry: string | null;
   account_id: number;
   owner_works: boolean | null;
+  idle_logout_min: number | null;
   session_epoch: number;
 }
 
@@ -76,7 +79,7 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
               u.club_id, c.name AS club_name, c.status AS club_status, a.must_change_password, u.last_seen_at,
-              bs.modules, bs.onboarding_done, bs.industry, bs.owner_works, a.id AS account_id,
+              bs.modules, bs.onboarding_done, bs.industry, bs.owner_works, bs.idle_logout_min, a.id AS account_id,
               a.session_epoch
        FROM users u LEFT JOIN clubs c ON c.id = u.club_id
        LEFT JOIN business_settings bs ON bs.club_id = u.club_id
@@ -105,6 +108,7 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     onboardingDone: r.onboarding_done ?? true,
     accountId: r.account_id,
     sessionEpoch: r.session_epoch ?? 0,
+    idleLogoutMin: r.idle_logout_min ?? 0,
     lastSeenAt: r.last_seen_at,
   } as AuthUser;
 }

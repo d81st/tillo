@@ -32,6 +32,8 @@ export interface BusinessSettings {
   checklistClose: string[];
   /** Владелец сам работает за кассой: открывает смену, продаёт, принимает оплату */
   ownerWorks: boolean;
+  /** Автовыход сотрудников при простое, минут; 0 — выключен */
+  idleLogoutMin: number;
 }
 
 export async function getSettings(db: Db): Promise<BusinessSettings> {
@@ -40,7 +42,7 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
             to_char(close_time, 'HH24:MI') AS close_time, allow_negative_stock, separate_warehouse, industry,
             credit_limit_normal, credit_limit_reliable, debt_term_days, debt_reasons,
             booking_grace_min, booking_noshow_min, booking_days_ahead, late_start_max_min,
-            checklist_open, checklist_close, owner_works
+            checklist_open, checklist_close, owner_works, idle_logout_min
      FROM business_settings WHERE club_id = app_club_id()`,
   );
   const r = rows[0] ?? {};
@@ -64,5 +66,6 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
     checklistOpen: r.checklist_open ?? [],
     checklistClose: r.checklist_close ?? [],
     ownerWorks: !!r.owner_works,
+    idleLogoutMin: Number(r.idle_logout_min ?? 0),
   };
 }

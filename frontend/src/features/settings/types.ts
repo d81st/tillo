@@ -7,6 +7,8 @@ export interface BusinessSettings {
   allowNegativeStock: boolean;
   /** Владелец сам работает за кассой */
   ownerWorks?: boolean;
+  /** Автовыход сотрудников при простое, минут; 0 — выключен */
+  idleLogoutMin?: number;
   /** Склад отдельно от бара */
   separateWarehouse: boolean;
   creditLimitNormal: number;

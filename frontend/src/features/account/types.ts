@@ -62,6 +62,8 @@ export interface User {
   onboardingDone: boolean;
   /** Отрасль клуба: подписи на экране */
   industry?: Industry;
+  /** Автовыход при простое, минут; 0 — выключен (владельцу всегда 0) */
+  idleLogoutMin?: number;
   /** Все бизнесы этого входа (один логин — несколько бизнесов) */
   businesses?: Business[];
 }

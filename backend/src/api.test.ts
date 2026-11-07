@@ -2159,6 +2159,24 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
   });
 
+  test('автовыход при простое: настройка бизнеса, только для сотрудников', async () => {
+    const biz = await ok('GET', '/settings/business', undefined, owner);
+    assert.equal(biz.idleLogoutMin, 0);
+    assert.equal((await ok('GET', '/auth/me')).idleLogoutMin, 0);
+    const base = { name: biz.name, phone: biz.phone, address: biz.address, openTime: biz.openTime, closeTime: biz.closeTime };
+    assert.equal((await api('PUT', '/settings/business', { ...base, idleLogoutMin: 20 }, owner)).status, 400);
+    assert.equal((await api('PUT', '/settings/business', { ...base, idleLogoutMin: 15 })).status, 403);
+    try {
+      await ok('PUT', '/settings/business', { ...base, idleLogoutMin: 15 }, owner);
+      assert.equal((await ok('GET', '/auth/me')).idleLogoutMin, 15);
+      assert.equal((await ok('GET', '/auth/me', undefined, admin)).idleLogoutMin, 15);
+      // Владельца автовыход не касается
+      assert.equal((await ok('GET', '/auth/me', undefined, owner)).idleLogoutMin, 0);
+    } finally {
+      await ok('PUT', '/settings/business', { ...base, idleLogoutMin: 0 }, owner);
+    }
+  });
+
   test('платформа: входы сотрудников без данных клиентов', async () => {
     const rootRes = await fetch(base + '/auth/login', {
       method: 'POST',

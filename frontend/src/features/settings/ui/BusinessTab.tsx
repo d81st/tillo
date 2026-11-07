@@ -4,7 +4,7 @@ import { useAuth } from '../../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { useSummary } from '../../../shared/summary';
-import { Field, MoneyInput, NumberStepper, Skeleton, Switch, formRow, formStack, useConfirm, useToast } from '../../../shared/ui/index';
+import { Field, MoneyInput, NumberStepper, Segmented, Skeleton, Switch, formRow, formStack, useConfirm, useToast } from '../../../shared/ui/index';
 import type { BusinessSettings } from '../../../shared/types';
 import { intOf } from '../../../shared/validate';
 import { badgeVariants } from '@/components/ui/badge';
@@ -121,6 +121,7 @@ export default function BusinessTab() {
             openTime: s.openTime,
             closeTime: s.closeTime,
             separateWarehouse: s.separateWarehouse,
+            idleLogoutMin: s.idleLogoutMin ?? 0,
             ...(withDebts
               ? {
                   creditLimitNormal: s.creditLimitNormal,
@@ -201,6 +202,26 @@ export default function BusinessTab() {
           description="Товар хранится на складе, продают только с бара: кассир выдаёт со склада в бар. Выключено — один остаток, всё за стойкой"
         />
       )}
+      <Field
+        label="Автовыход сотрудников при простое"
+        hint={
+          (s.idleLogoutMin ?? 0)
+            ? `Если ${s.idleLogoutMin} минут никто не касается экрана, сотрудник выходит из аккаунта (за минуту — предупреждение). Для общего планшета кассы. Владельца не касается.`
+            : 'Выключено: сотрудник остаётся в аккаунте, пока сам не выйдет. Удобно, когда экран с таймерами просто открыт на пульте.'
+        }
+      >
+        <Segmented
+          block
+          value={String(s.idleLogoutMin ?? 0)}
+          onChange={(v) => editable && set({ idleLogoutMin: Number(v) })}
+          options={[
+            { value: '0', label: 'Выкл.', disabled: !editable },
+            { value: '15', label: '15 мин', disabled: !editable },
+            { value: '30', label: '30 мин', disabled: !editable },
+            { value: '60', label: '1 час', disabled: !editable },
+          ]}
+        />
+      </Field>
 
     </section></Card>
 
