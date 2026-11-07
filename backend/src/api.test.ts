@@ -506,7 +506,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const r = await api('PUT', `/users/${me.id}`, { fullName: 'Владелец', role: 'admin', permissions: [] }, owner);
     assert.equal(r.status, 400);
     const opUser = list.users.find((u: any) => u.username === 'op');
-    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay']);
+    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay']);
 
     // Администратор не выдаёт больше, чем есть у него, и не меняет администраторов (в том числе себя)
     const admUser = list.users.find((u: any) => u.username === 'adm');
