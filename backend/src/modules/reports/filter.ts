@@ -61,8 +61,10 @@ export interface Channel {
   /** Салон: оплаты визитов (услуги и товары в чеке визита) */
   services: number;
   bar: number;
-  /** Гостиница: оплата ночей */
+  /** Гостиница: доплата при выезде (платёж привязан к чеку) */
   rooms: number;
+  /** Гостиница: предоплата до выезда, отдельной строкой */
+  prepaid: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;
@@ -97,5 +99,5 @@ export interface CoreNumbers {
 }
 
 export function emptyChannel(): Channel {
-  return { sessions: 0, services: 0, bar: 0, rooms: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
+  return { sessions: 0, services: 0, bar: 0, rooms: 0, prepaid: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
 }

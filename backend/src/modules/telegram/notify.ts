@@ -1,6 +1,7 @@
 import { clubLocalNow } from '../../lib/clock.js';
 import { escapeHtml, telegramEnabled } from '../../lib/telegram.js';
-import { allActiveLinks, changeText, debtsText, send, updateLink, type TelegramLink } from './bot.js';
+import { allActiveLinks, send, updateLink, type TelegramLink } from './bot.js';
+import { changeText, debtsText } from './copy.js';
 import { debtsByPhone, lastLedgerId, ledgerByPhone, type ClubDebt } from './data.js';
 import { salonRemindTick } from './booking.js';
 import { hotelArrivalTick } from './hotel.js';

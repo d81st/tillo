@@ -1,0 +1,35 @@
+export interface Stay {
+  id: number;
+  guestName: string;
+  phone: string;
+  arrivesOn: string;
+  departsOn: string;
+  nightlyRate: number;
+  weekendRate: number | null;
+  status: 'booked' | 'in_house';
+  nights: number;
+  weekendNights: number;
+  amount: number;
+  extras: number;
+  prepaid: number;
+  due: number;
+}
+
+export interface Room {
+  id: number;
+  name: string;
+  floor: string;
+  beds: number;
+  nightlyRate: number;
+  weekendRate: number | null;
+  status: 'free' | 'occupied' | 'dirty' | 'closed';
+  stays: Stay[];
+}
+
+export interface Board {
+  today: string;
+  arrivals: number;
+  inHouse: number;
+  departures: number;
+  rooms: Room[];
+}

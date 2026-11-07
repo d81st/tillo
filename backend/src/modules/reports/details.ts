@@ -17,6 +17,8 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
       if (opts.method === 'cash') conds.push(`p.method = 'cash'`);
       if (opts.method === 'card') conds.push(`p.method IN ('card', 'transfer')`);
       if (opts.source === 'refund') conds.push(`p.kind = 'refund'`);
+      else if (opts.source === 'stay_prepaid') conds.push(`p.source = 'stay' AND p.sale_id IS NULL AND p.kind <> 'refund'`);
+      else if (opts.source === 'stay') conds.push(`p.source = 'stay' AND p.sale_id IS NOT NULL AND p.kind <> 'refund'`);
       else if (opts.source) conds.push(`p.source = ${add(opts.source)} AND p.kind <> 'refund'`);
       const { rows } = await db.query(
         `SELECT p.id, p.created_at, p.amount, p.method, p.source, p.kind, p.session_id, p.sale_id, p.debt_id, p.note,
@@ -43,7 +45,9 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
               ? `${r.kind === 'prepaid' ? 'Предоплата' : 'Сессия'} #${r.session_id} · ${r.station_name ?? ''}`
               : r.source === 'sale'
                 ? `Бар, чек #${r.sale_id}`
-                : `Погашение долга · ${r.customer_name ?? ''}`,
+                : r.source === 'stay'
+                  ? `${r.sale_id ? 'Выезд' : 'Предоплата'}, чек гостиницы${r.sale_id ? ` #${r.sale_id}` : ''}`
+                  : `Погашение долга · ${r.customer_name ?? ''}`,
         subtitle: `${r.method === 'cash' ? 'Наличные' : 'Карта'} · ${r.user_name ?? ''}`,
       }));
     }

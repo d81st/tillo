@@ -1,5 +1,5 @@
 import type { Booking, BookingStats } from '../bookings/types';
-import type { Channel } from '../shifts/types';
+import type { Channel } from '../shift/types';
 
 export interface Summary {
   club: { name: string; openTime: string; closeTime: string };

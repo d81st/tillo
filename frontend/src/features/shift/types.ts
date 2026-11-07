@@ -3,7 +3,10 @@ export interface Channel {
   /** Салон: оплаты визитов */
   services?: number;
   bar: number;
+  /** Гостиница: доплата при выезде */
   rooms?: number;
+  /** Гостиница: деньги, принятые до выезда */
+  prepaid?: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;

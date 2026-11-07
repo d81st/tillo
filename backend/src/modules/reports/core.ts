@@ -30,8 +30,9 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
       w.params.slice(0, f.kind === 'shift' ? 1 : 2),
     ),
     db.query(
-      `SELECT CASE WHEN p.method = 'cash' THEN 'cash' ELSE 'card' END AS ch, p.source, p.kind,
-              COALESCE(SUM(p.amount), 0)::bigint AS total
+      `SELECT CASE WHEN p.method = 'cash' THEN 'cash' ELSE 'card' END AS ch,
+              CASE WHEN p.source = 'stay' AND p.sale_id IS NULL THEN 'prepaid' ELSE p.source END AS source,
+              p.kind, COALESCE(SUM(p.amount), 0)::bigint AS total
        FROM payments p WHERE p.voided_at IS NULL AND ${w.payments}
        GROUP BY 1, 2, 3`,
       w.params.slice(0, f.kind === 'shift' ? 1 : 2),
@@ -80,13 +81,14 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     if (r.kind === 'refund') ch.refunds += v; // отрицательное число
     else if (r.source === 'session') ch.sessions += v;
     else if (r.source === 'visit') ch.services += v;
+    else if (r.source === 'prepaid') ch.prepaid += v;
     else if (r.source === 'stay') ch.rooms += v;
     else if (r.source === 'sale') ch.bar += v;
     else if (r.source === 'debt') ch.debtRepayments += v;
   }
   for (const r of exps.rows) (r.ch === 'cash' ? cash : card).expenses = num(r.total);
   for (const ch of [cash, card]) {
-    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.debtRepayments + ch.refunds;
+    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.debtRepayments + ch.refunds;
     ch.net = ch.totalIn - ch.expenses;
   }
   const expenses = cash.expenses + card.expenses;

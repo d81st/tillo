@@ -4,13 +4,15 @@ import { pool, query } from '../../db/pool.js';
 import { requireModule } from '../../lib/modules.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { withTx, type Db } from '../../lib/db.js';
+import { withTx } from '../../lib/db.js';
 import { audit } from '../../lib/audit.js';
 import { requireOpenShift } from '../../lib/shift.js';
 import { resolveCustomer } from '../../lib/customers.js';
 import { settle } from '../../lib/settlement.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import { checkoutEnd, quoteStay } from './bill.js';
+import { guestCheckIn, guestCheckInMany } from './checkin.js';
+import { assertRoomFree, createGroupStay } from './groups.js';
 
 /**
  * Гостиница: номера и ночи. Гость — общий клиент, оплата — общая касса.
@@ -36,17 +38,6 @@ interface StayRow {
   status: 'booked' | 'in_house';
   note: string;
   guest: string | null;
-}
-
-async function assertRoomFree(db: Db, roomId: number, arrives: string, departs: string, exceptStayId?: number) {
-  const clash = await db.query(
-    `SELECT 1 FROM hotel_stays
-     WHERE room_id = $1 AND status IN ('booked', 'in_house') AND id IS DISTINCT FROM $4
-       AND arrives_on < $3::date AND departs_on > $2::date
-     LIMIT 1`,
-    [roomId, arrives, departs, exceptStayId ?? null],
-  );
-  if (clash.rowCount) throw new HttpError(409, 'Номер уже занят на эти даты', 'ROOM_BUSY', 'roomId');
 }
 
 hotelRouter.get(
@@ -188,27 +179,35 @@ hotelRouter.post(
   }),
 );
 
-/** Заезд с ресепшена или кнопкой «Я на месте» в Telegram. Вызывать уже в контексте клуба. */
-export async function guestCheckIn(stayId: number): Promise<void> {
-  await withTx(async (client) => {
-    const stay = await client.query<{ status: string; room_id: number; arrives_on: string }>(
-      'SELECT status, room_id, arrives_on::text FROM hotel_stays WHERE id = $1 FOR UPDATE',
-      [stayId],
+hotelRouter.post(
+  '/groups',
+  requirePerm('hotel.manage'),
+  asyncHandler(async (req, res) => {
+    const d = parseBody(
+      z.object({
+        roomIds: z.array(z.number().int()).min(2).max(20),
+        guestName: z.string().trim().max(80).optional().default(''),
+        phone: z.string().max(30).optional().default(''),
+        arrivesOn: day,
+        departsOn: day,
+        checkIn: z.boolean().optional().default(false),
+      }),
+      req.body,
     );
-    const s = stay.rows[0];
-    if (!s) throw new HttpError(404, 'Проживание не найдено');
-    if (s.status !== 'booked') throw new HttpError(409, 'Гость уже заселён или бронь закрыта', 'NOT_ACTIVE');
-    const today = todayInClubTz();
-    if (s.arrives_on > today) throw new HttpError(400, 'День заезда ещё не наступил', 'VALIDATION', 'arrivesOn');
-    const room = await client.query<{ status: string }>('SELECT status FROM hotel_rooms WHERE id = $1 FOR UPDATE', [s.room_id]);
-    if (room.rows[0]?.status === 'occupied') throw new HttpError(409, 'В номере уже живут', 'ROOM_BUSY');
-    await client.query(
-      `UPDATE hotel_stays SET status = 'in_house', checked_in_at = now(), guest_confirmed_at = COALESCE(guest_confirmed_at, now()) WHERE id = $1`,
-      [stayId],
-    );
-    await client.query(`UPDATE hotel_rooms SET status = 'occupied' WHERE id = $1`, [s.room_id]);
-  });
-}
+    const ids = await createGroupStay({ ...d, userId: req.user!.id });
+    res.status(201).json({ ids });
+  }),
+);
+
+hotelRouter.post(
+  '/stays/check-in-group',
+  requirePerm('hotel.manage'),
+  asyncHandler(async (req, res) => {
+    const { stayIds } = parseBody(z.object({ stayIds: z.array(z.number().int()).min(2).max(20) }), req.body);
+    await guestCheckInMany(stayIds);
+    res.json({ ok: true });
+  }),
+);
 
 hotelRouter.post(
   '/stays/:id(\\d+)/check-in',

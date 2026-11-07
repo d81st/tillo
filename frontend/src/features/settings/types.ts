@@ -25,6 +25,34 @@ export interface BusinessSettings {
   timezone?: string;
 }
 
+export interface RatePlan {
+  id: number;
+  name: string;
+  zone: string | null;
+  stationId: number | null;
+  startsAt: string;
+  endsAt: string;
+  daysMask: number;
+  hourlyRate: number;
+  priority: number;
+  isActive: boolean;
+}
+
+export interface Package {
+  id: number;
+  name: string;
+  zone: string | null;
+  kind: 'duration' | 'until';
+  minutes: number | null;
+  untilTime: string | null;
+  price: number;
+  availableFrom: string | null;
+  availableTo: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  availableNow: boolean;
+}
+
 export interface Announcement {
   id: number;
   text: string;

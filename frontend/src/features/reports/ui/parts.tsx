@@ -121,9 +121,9 @@ export function exportCsv(r: Report, m: ReportModules) {
       ['Чистые наличные', r.kpi.cashNet],
       ['Баланс по карте', r.kpi.cardNet],
       [],
-      ['Наличные', 'Сессии', 'Бар', 'Погашения долгов', 'Возвраты', 'Итого приход', 'Расходы', 'Чистая касса'],
-      ['', r.cash.sessions, r.cash.bar, r.cash.debtRepayments, r.cash.refunds, r.cash.totalIn, r.cash.expenses, r.cash.net],
-      ['Карта', r.card.sessions, r.card.bar, r.card.debtRepayments, r.card.refunds, r.card.totalIn, r.card.expenses, r.card.net],
+      ['Наличные', 'Сессии', 'Бар', 'Номера', 'Предоплата', 'Погашения долгов', 'Возвраты', 'Итого приход', 'Расходы', 'Чистая касса'],
+      ['', r.cash.sessions, r.cash.bar, r.cash.rooms ?? 0, r.cash.prepaid ?? 0, r.cash.debtRepayments, r.cash.refunds, r.cash.totalIn, r.cash.expenses, r.cash.net],
+      ['Карта', r.card.sessions, r.card.bar, r.card.rooms ?? 0, r.card.prepaid ?? 0, r.card.debtRepayments, r.card.refunds, r.card.totalIn, r.card.expenses, r.card.net],
       [],
     );
   }

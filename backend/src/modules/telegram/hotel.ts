@@ -2,7 +2,7 @@ import { asSystem, query, withClubContext } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import { escapeHtml } from '../../lib/telegram.js';
-import { guestCheckIn } from '../hotel/routes.js';
+import { guestCheckIn } from '../hotel/checkin.js';
 import type { TelegramLink } from './bot.js';
 
 type Kb = { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
