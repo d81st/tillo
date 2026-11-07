@@ -1,0 +1,223 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { pool, query } from '../../db/pool.js';
+import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { requirePerm } from '../../middleware/auth.js';
+import { withTx, num } from '../../lib/db.js';
+import { requireOpenShift } from '../../lib/shift.js';
+import { audit } from '../../lib/audit.js';
+import { qtyText } from '../products/routes.js';
+
+export const returnsRouter = Router();
+
+/* ============================== Возврат товара покупателем ============================== */
+
+/** Почему по чеку нельзя оформить возврат (null — можно) */
+async function returnBlocker(db: { query: typeof query }, s: { deleted_at: Date | null; payment_method: string | null; session_id: number | null; visit_id: number | null; id: number }): Promise<string | null> {
+  if (s.deleted_at) return 'Чек удалён';
+  if (s.payment_method === null) return 'Чек ещё не оплачен';
+  if (s.session_id !== null) return 'Товар оплачен вместе с игрой — возврат через администратора';
+  if (s.visit_id !== null) return 'Товар оплачен вместе с визитом — возврат через администратора';
+  // Чек в долг: пока долг не закрыт, деньги из кассы не отдаём — сначала примите оплату долга или спишите его
+  const debt = await db.query<{ rem: string }>(
+    `SELECT COALESCE(SUM(d.amount - d.written_off - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.debt_id = d.id AND p.voided_at IS NULL), 0)), 0) AS rem
+     FROM debts d WHERE d.sale_id = $1 AND d.voided_at IS NULL`,
+    [s.id],
+  );
+  if (num(debt.rows[0].rem) > 0) return 'Чек частично в долг — сначала примите оплату долга или спишите его';
+  return null;
+}
+
+const RETURN_DAYS = 30;
+
+/** Найти чек для возврата: по номеру (#123) или названию товара — оплаченные чеки кассы за 30 дней */
+returnsRouter.get(
+  '/returnable',
+  // Найти и посмотреть — и тем, кто видит отчёты (владелец: только просмотр); оформить возврат — sales.refund
+  requirePerm('sales.refund', 'reports.view'),
+  asyncHandler(async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().replace(/^#/, '') : '';
+    const params: unknown[] = [RETURN_DAYS];
+    let cond = '';
+    if (/^\d{1,9}$/.test(q)) {
+      params.push(Number(q));
+      cond = `AND s.id = $${params.length}`;
+    } else if (q) {
+      params.push(`%${q.toLowerCase().replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
+      cond = `AND EXISTS (SELECT 1 FROM sale_items x WHERE x.sale_id = s.id AND LOWER(x.product_name) LIKE $${params.length})`;
+    }
+    const { rows } = await query(
+      `SELECT s.id, s.created_at, s.total, s.payment_method,
+              COALESCE(NULLIF(u.full_name, ''), u.username) AS created_by,
+              (SELECT COALESCE(SUM(r.total), 0) FROM sale_returns r WHERE r.sale_id = s.id) AS returned,
+              (SELECT json_agg(json_build_object('name', si.product_name, 'qty', si.qty, 'qtyUnit', si.qty_unit) ORDER BY si.id)
+                 FROM sale_items si WHERE si.sale_id = s.id) AS items
+       FROM sales s JOIN users u ON u.id = s.created_by
+       WHERE s.deleted_at IS NULL AND s.payment_method IS NOT NULL AND s.session_id IS NULL AND s.visit_id IS NULL
+         AND s.created_at > now() - make_interval(days => $1) ${cond}
+       ORDER BY s.created_at DESC LIMIT 30`,
+      params,
+    );
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        createdAt: r.created_at,
+        total: num(r.total),
+        paymentMethod: r.payment_method,
+        createdBy: r.created_by,
+        returned: num(r.returned),
+        items: r.items ?? [],
+      })),
+    );
+  }),
+);
+
+/** Чек для возврата: позиции, сколько уже вернули и сколько ещё можно */
+returnsRouter.get(
+  '/:id(\\d+)/return-info',
+  requirePerm('sales.refund', 'reports.view'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const s = (
+      await query<{ id: number; created_at: Date; total: string; payment_method: string | null; session_id: number | null; visit_id: number | null; deleted_at: Date | null }>(
+        'SELECT id, created_at, total, payment_method, session_id, visit_id, deleted_at FROM sales WHERE id = $1',
+        [id],
+      )
+    ).rows[0];
+    if (!s) throw new HttpError(404, 'Чек не найден');
+    const items = await query(
+      `SELECT si.id, si.product_id, si.product_name, si.qty, si.qty_unit, si.amount, si.returned_qty,
+              COALESCE((SELECT SUM(ri.amount) FROM sale_return_items ri WHERE ri.sale_item_id = si.id), 0) AS refunded
+       FROM sale_items si WHERE si.sale_id = $1 ORDER BY si.id`,
+      [id],
+    );
+    const returns = await query(
+      `SELECT r.id, r.created_at, r.total, r.method, r.reason, COALESCE(NULLIF(u.full_name, ''), u.username) AS by
+       FROM sale_returns r LEFT JOIN users u ON u.id = r.created_by WHERE r.sale_id = $1 ORDER BY r.id`,
+      [id],
+    );
+    const old = Date.now() - new Date(s.created_at).getTime() > RETURN_DAYS * 86400_000;
+    res.json({
+      id: s.id,
+      createdAt: s.created_at,
+      total: num(s.total),
+      paymentMethod: s.payment_method,
+      blocker: old ? `Чеку больше ${RETURN_DAYS} дней` : await returnBlocker(pool, s),
+      items: items.rows.map((r) => ({
+        id: r.id,
+        productId: r.product_id,
+        name: r.product_name,
+        qty: r.qty,
+        qtyUnit: r.qty_unit,
+        amount: num(r.amount),
+        returnedQty: r.returned_qty,
+        refunded: num(r.refunded),
+      })),
+      returns: returns.rows.map((r) => ({ id: r.id, createdAt: r.created_at, total: num(r.total), method: r.method, reason: r.reason, by: r.by })),
+    });
+  }),
+);
+
+/**
+ * Возврат: выбранные позиции (штуки или граммы) — деньги из кассы текущей смены, товар на полку или в брак.
+ * Сумма — пропорционально тому, что покупатель заплатил за позицию (со скидкой чека); последние единицы — остаток точно.
+ */
+returnsRouter.post(
+  '/:id(\\d+)/returns',
+  requirePerm('sales.refund'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(
+      z.object({
+        items: z
+          .array(z.object({ saleItemId: z.number().int(), qty: z.number().int().min(1).max(100_000), restock: z.boolean() }))
+          .min(1, 'Выберите, что возвращают')
+          .max(100),
+        method: z.enum(['cash', 'card']),
+        reason: z.string().trim().min(2, 'Укажите причину возврата').max(200),
+      }),
+      req.body,
+    );
+    if (new Set(b.items.map((i) => i.saleItemId)).size !== b.items.length) throw new HttpError(400, 'Позиция указана дважды', 'VALIDATION', 'items');
+    const user = req.user!;
+    const out = await withTx(async (client) => {
+      const shift = await requireOpenShift(client);
+      const s = (
+        await client.query<{ id: number; created_at: Date; deleted_at: Date | null; payment_method: string | null; session_id: number | null; visit_id: number | null }>(
+          'SELECT id, created_at, deleted_at, payment_method, session_id, visit_id FROM sales WHERE id = $1 FOR UPDATE',
+          [id],
+        )
+      ).rows[0];
+      if (!s) throw new HttpError(404, 'Чек не найден');
+      if (Date.now() - new Date(s.created_at).getTime() > RETURN_DAYS * 86400_000) throw new HttpError(400, `Чеку больше ${RETURN_DAYS} дней — возврат не оформить`, 'TOO_OLD');
+      const blocker = await returnBlocker(client, s);
+      if (blocker) throw new HttpError(400, blocker, 'NOT_RETURNABLE');
+
+      const rows = await client.query<{ id: number; product_id: number; product_name: string; qty: number; qty_unit: number; amount: string; unit_cost: number; returned_qty: number; refunded: string }>(
+        `SELECT si.id, si.product_id, si.product_name, si.qty, si.qty_unit, si.amount, si.unit_cost, si.returned_qty,
+                COALESCE((SELECT SUM(ri.amount) FROM sale_return_items ri WHERE ri.sale_item_id = si.id), 0) AS refunded
+         FROM sale_items si WHERE si.sale_id = $1 FOR UPDATE OF si`,
+        [id],
+      );
+      const byId = new Map(rows.rows.map((r) => [r.id, r]));
+      let total = 0;
+      let cost = 0;
+      const lines: Array<{ it: (typeof rows.rows)[number]; qty: number; amount: number; restock: boolean }> = [];
+      for (const i of b.items) {
+        const it = byId.get(i.saleItemId);
+        if (!it) throw new HttpError(400, 'Позиции нет в этом чеке', 'VALIDATION', 'items');
+        const left = it.qty - it.returned_qty;
+        if (i.qty > left) {
+          const w = it.qty_unit === 1000;
+          throw new HttpError(400, `«${it.product_name}»: вернуть можно не больше ${qtyText(left, w)}${w ? '' : ' шт'}`, 'VALIDATION', 'items');
+        }
+        // Последние единицы позиции — ровно остаток суммы, чтобы копейки не терялись при частичных возвратах
+        const amount = i.qty === left ? num(it.amount) - num(it.refunded) : Math.round((num(it.amount) * i.qty) / it.qty);
+        total += amount;
+        if (i.restock) cost += Math.round((it.unit_cost * i.qty) / it.qty_unit);
+        lines.push({ it, qty: i.qty, amount, restock: i.restock });
+      }
+
+      const pay = total > 0
+        ? (
+            await client.query<{ id: number }>(
+              `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, sale_id, note)
+               VALUES ($1, $2, $3, $4, 'sale', 'refund', $5, $6) RETURNING id`,
+              [user.id, shift.id, b.method, -total, id, `Возврат по чеку #${id}: ${b.reason}`],
+            )
+          ).rows[0].id
+        : null;
+      const r = await client.query<{ id: number }>(
+        `INSERT INTO sale_returns (sale_id, shift_id, total, cost, method, reason, payment_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [id, shift.id, total, cost, b.method, b.reason, pay, user.id],
+      );
+      const returnId = r.rows[0].id;
+      for (const l of lines) {
+        await client.query('INSERT INTO sale_return_items (return_id, sale_item_id, qty, amount, restocked) VALUES ($1, $2, $3, $4, $5)', [
+          returnId, l.it.id, l.qty, l.amount, l.restock,
+        ]);
+        await client.query('UPDATE sale_items SET returned_qty = returned_qty + $1 WHERE id = $2', [l.qty, l.it.id]);
+        if (l.restock) {
+          // На полку: товар снова в продаже (с учётом остатка — даже если склад по нему раньше не вели)
+          const p = await client.query<{ track_stock: boolean }>('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 RETURNING track_stock', [l.qty, l.it.product_id]);
+          if (p.rows[0]?.track_stock) {
+            await client.query(
+              `INSERT INTO stock_moves (product_id, qty_delta, kind, location, unit_cost, comment, created_by, sale_id, shift_id)
+               VALUES ($1, $2, 'return', 'bar', $3, $4, $5, $6, $7)`,
+              [l.it.product_id, l.qty, l.it.unit_cost, `Возврат по чеку #${id}`, user.id, id, shift.id],
+            );
+          }
+        }
+      }
+      await audit(client, user.id, 'sale.return', 'sale', id, null, {
+        returnId,
+        total,
+        method: b.method,
+        items: lines.map((l) => ({ name: l.it.product_name, qty: l.qty, qtyUnit: l.it.qty_unit, amount: l.amount, restock: l.restock })),
+      }, b.reason);
+      return { id: returnId, total, method: b.method };
+    });
+    res.status(201).json(out);
+  }),
+);
