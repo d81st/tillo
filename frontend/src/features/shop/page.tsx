@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
-import { formatUZS } from '../../shared/format';
-import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction } from '../../shared/ui/index';
+import { formatPhone, formatUZS } from '../../shared/format';
+import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui/index';
 import type { Product } from '../../shared/types';
 import { Input } from '@/components/ui/input';
 
@@ -33,12 +33,18 @@ const STATUS = { open: 'Ждёт оплату', paid: 'Оплачен', cancelle
 export default function ShopPage() {
   const { can, hasModule } = useAuth();
   const { run, pending } = useAction();
+  const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
   const orders = usePolling(() => api<ShopOrder[]>('/api/shop/orders'), 15000);
   const delivery = hasModule('delivery');
 
   const pay = (id: number, method: 'cash' | 'card') => run(() => api(`/api/shop/orders/${id}/pay`, { method: 'POST', body: { method } }), { success: 'Оплата принята' }).then(() => orders.refresh());
-  const cancel = (id: number) => run(() => api(`/api/shop/orders/${id}/cancel`, { method: 'POST', body: {} }), { success: 'Заказ отменён' }).then(() => orders.refresh());
+  const cancel = async (id: number) => {
+    const c = await confirm({ title: `Отменить заказ #${id}?`, message: 'Заказ уйдёт в отменённые, товары не спишутся.', confirmText: 'Отменить заказ', danger: true, reason: { label: 'Причина' } });
+    if (!c.ok) return;
+    await run(() => api(`/api/shop/orders/${id}/cancel`, { method: 'POST', body: { reason: c.reason ?? '' } }), { success: 'Заказ отменён' });
+    orders.refresh();
+  };
 
   return (
     <div>
@@ -51,7 +57,7 @@ export default function ShopPage() {
         {(orders.data ?? []).map((o) => (
           <article key={o.id} {...cardItem()}>
             <div className={itemMain}>
-              <div className={itemTitle}>#{o.id} {o.customerName || o.phone || 'Без имени'}</div>
+              <div className={itemTitle}>#{o.id} {o.customerName || formatPhone(o.phone) || 'Без имени'}</div>
               <div className={itemSub}>
                 {o.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}
                 {o.fulfillment === 'delivery' ? ` · ${o.address}` : ' · самовывоз'}

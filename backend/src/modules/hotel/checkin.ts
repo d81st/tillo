@@ -3,7 +3,7 @@ import { withTx, type Db } from '../../lib/db.js';
 import { todayInClubTz } from '../../lib/clock.js';
 
 /** Заезд одного бронирования. Вызывать уже внутри транзакции и контекста клуба. */
-export async function checkInStay(client: Db, stayId: number): Promise<void> {
+export async function checkInStay(client: Db, stayId: number, opts: { guest?: boolean } = {}): Promise<void> {
   const stay = await client.query<{ status: string; room_id: number; arrives_on: string }>(
     'SELECT status, room_id, arrives_on::text FROM hotel_stays WHERE id = $1 FOR UPDATE',
     [stayId],
@@ -14,7 +14,11 @@ export async function checkInStay(client: Db, stayId: number): Promise<void> {
   const today = todayInClubTz();
   if (s.arrives_on > today) throw new HttpError(400, 'День заезда ещё не наступил', 'VALIDATION', 'arrivesOn');
   const room = await client.query<{ status: string }>('SELECT status FROM hotel_rooms WHERE id = $1 FOR UPDATE', [s.room_id]);
-  if (room.rows[0]?.status === 'occupied') throw new HttpError(409, 'В номере уже живут', 'ROOM_BUSY');
+  const roomStatus = room.rows[0]?.status;
+  if (roomStatus === 'occupied') throw new HttpError(409, 'В номере уже живут', 'ROOM_BUSY');
+  if (roomStatus === 'closed') throw new HttpError(409, 'Номер закрыт', 'ROOM_CLOSED');
+  // Гость из Telegram не должен заехать в неубранный номер: ресепшен сначала отмечает «Убрано»
+  if (opts.guest && roomStatus === 'dirty') throw new HttpError(409, 'Номер ещё готовят. Подойдите на ресепшен', 'ROOM_DIRTY');
   await client.query(
     `UPDATE hotel_stays SET status = 'in_house', checked_in_at = now(), guest_confirmed_at = COALESCE(guest_confirmed_at, now()) WHERE id = $1`,
     [stayId],
@@ -23,8 +27,8 @@ export async function checkInStay(client: Db, stayId: number): Promise<void> {
 }
 
 /** Заезд с ресепшена или кнопкой «Я на месте» в Telegram. */
-export async function guestCheckIn(stayId: number): Promise<void> {
-  await withTx((client) => checkInStay(client, stayId));
+export async function guestCheckIn(stayId: number, opts: { guest?: boolean } = {}): Promise<void> {
+  await withTx((client) => checkInStay(client, stayId, opts));
 }
 
 /** Несколько броней одной компании заезжают вместе: либо все, либо ни одной. */

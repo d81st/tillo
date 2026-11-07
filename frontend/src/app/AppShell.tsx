@@ -76,7 +76,10 @@ export default function AppShell() {
     (!i.module || hasModule(i.module)) &&
     !(user && i.hideFor?.includes(user.role)) &&
     (!i.multi || multi);
-  const baseTabs = TABS.filter(allowed).map(relabel);
+  // На телефоне в нижней панели не больше пяти вкладок: иначе подписи обрезаются. Остальное — в меню «☰»
+  const allTabs = TABS.filter(allowed).map(relabel);
+  const reportsTab = allTabs.find((t) => t.to === '/reports');
+  const baseTabs = allTabs.length > 5 ? [...allTabs.filter((t) => t !== reportsTab).slice(0, reportsTab ? 4 : 5), ...(reportsTab ? [reportsTab] : [])] : allTabs;
   const tabs = [...baseTabs];
   for (const f of TAB_FILLERS.filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed).map(relabel) })).filter((g) => g.items.length > 0);

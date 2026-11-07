@@ -60,7 +60,7 @@ export async function confirmHotelArrival(stayId: number, clubId: number, phone:
   );
   if (!mine) return 'Эта бронь уже закрыта';
   try {
-    await withClubContext(clubId, () => guestCheckIn(stayId));
+    await withClubContext(clubId, () => guestCheckIn(stayId, { guest: true }));
   } catch (err) {
     if (err instanceof HttpError) return err.message;
     throw err;

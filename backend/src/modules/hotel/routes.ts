@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { requireModule } from '../../lib/modules.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { authRequired, can, requirePerm } from '../../middleware/auth.js';
 import { withTx } from '../../lib/db.js';
 import { audit } from '../../lib/audit.js';
 import { requireOpenShift } from '../../lib/shift.js';
@@ -90,6 +90,8 @@ hotelRouter.get(
           const quote = quoteStay(s.arrives_on, s.departs_on, s.nightly_rate, s.weekend_rate);
           const extras = Number(s.extras);
           const prepaid = Number(s.prepaid);
+          // Счёт, если гость выезжает сегодня (ранний выезд или задержка) — его показывает окно выезда
+          const out = quoteStay(s.arrives_on, checkoutEnd(s.arrives_on, today), s.nightly_rate, s.weekend_rate);
           return {
             id: s.id,
             guestName: s.guest || s.guest_name,
@@ -106,6 +108,12 @@ hotelRouter.get(
             extras,
             prepaid,
             due: Math.max(0, quote.amount + extras - prepaid),
+            checkout: {
+              nights: out.nights,
+              amount: out.amount,
+              due: Math.max(0, out.amount + extras - prepaid),
+              refund: Math.max(0, prepaid - out.amount - extras),
+            },
           };
         }),
       })),
@@ -233,7 +241,7 @@ hotelRouter.post(
     const b = parseBody(z.object({ method: z.enum(['cash', 'card']) }), req.body, 'Выберите способ оплаты');
     const user = req.user!;
     const today = todayInClubTz();
-    await withTx(async (client) => {
+    const result = await withTx(async (client) => {
       const shift = await requireOpenShift(client);
       const stay = await client.query<{
         status: string; room_id: number; arrives_on: string; departs_on: string; nightly_rate: number; weekend_rate: number | null;
@@ -255,6 +263,8 @@ hotelRouter.post(
       const folio = quote.amount + extras;
       const prepaid = Number(s.prepaid);
       const due = Math.max(0, folio - prepaid);
+      // Уехал раньше: предоплата больше счёта — разницу возвращаем гостю тем же способом, что выбран при выезде
+      const refund = Math.max(0, prepaid - folio);
       const sale = await client.query<{ id: number }>(
         `INSERT INTO sales (created_by, payment_method, total, note, shift_id, customer_id, stay_id)
          VALUES ($1, NULL, $2, $3, $4, $5, $6) RETURNING id`,
@@ -299,6 +309,13 @@ hotelRouter.post(
         debtReason: 'Гостиница',
       });
       await client.query('UPDATE sales SET payment_method = $1 WHERE id = $2', [paid.label, saleId]);
+      if (refund > 0) {
+        await client.query(
+          `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, sale_id, note)
+           VALUES ($1, $2, $3, $4, 'stay', 'refund', $5, $6)`,
+          [user.id, shift.id, b.method, -refund, saleId, `Гостиница #${id}: возврат остатка предоплаты`],
+        );
+      }
       await client.query(
         `UPDATE hotel_stays SET status = 'checked_out', total = $1, sale_id = $2, shift_id = $3, checked_out_at = now(),
                 departs_on = GREATEST(arrives_on + 1, $4::date)
@@ -306,9 +323,10 @@ hotelRouter.post(
         [folio, saleId, shift.id, today, id],
       );
       await client.query(`UPDATE hotel_rooms SET status = 'dirty' WHERE id = $1`, [s.room_id]);
-      await audit(client, user.id, 'hotel.checkout', 'hotel_stay', id, null, { nights: quote.nights, folio, prepaid, due, method: b.method });
+      await audit(client, user.id, 'hotel.checkout', 'hotel_stay', id, null, { nights: quote.nights, folio, prepaid, due, refund, method: b.method });
+      return { due, refund };
     });
-    res.json({ ok: true });
+    res.json({ ok: true, ...result });
   }),
 );
 
@@ -385,17 +403,71 @@ hotelRouter.post(
   }),
 );
 
+hotelRouter.get(
+  '/stays/:id(\\d+)/charges',
+  requirePerm('hotel.manage', 'hotel.pay', 'reports.view'),
+  asyncHandler(async (req, res) => {
+    const { rows } = await query<{ id: number; product_id: number; name: string; price: number; qty: number; created_at: Date }>(
+      'SELECT id, product_id, name, price, qty, created_at FROM hotel_stay_charges WHERE stay_id = $1 ORDER BY id',
+      [parseId(req.params.id)],
+    );
+    res.json(rows.map((r) => ({ id: r.id, productId: r.product_id, name: r.name, price: r.price, qty: r.qty, createdAt: r.created_at })));
+  }),
+);
+
+/** Ошибочно записанный товар убирают до выезда — иначе счёт гостя и склад расходятся */
+hotelRouter.delete(
+  '/stays/:id(\\d+)/charges/:chargeId(\\d+)',
+  requirePerm('hotel.manage', 'hotel.pay'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const chargeId = parseId(req.params.chargeId);
+    await withTx(async (client) => {
+      const stay = await client.query<{ status: string }>('SELECT status FROM hotel_stays WHERE id = $1 FOR UPDATE', [id]);
+      if (stay.rows[0]?.status !== 'in_house') throw new HttpError(409, 'Убрать товар можно, пока гость живёт в номере', 'NOT_ACTIVE');
+      const del = await client.query<{ name: string; price: number; qty: number }>(
+        'DELETE FROM hotel_stay_charges WHERE id = $1 AND stay_id = $2 RETURNING name, price, qty',
+        [chargeId, id],
+      );
+      if (!del.rows[0]) throw new HttpError(404, 'Запись не найдена');
+      await audit(client, req.user!.id, 'hotel.charge_remove', 'hotel_stay', id, del.rows[0], null);
+    });
+    res.json({ ok: true });
+  }),
+);
+
 hotelRouter.post(
   '/stays/:id(\\d+)/cancel',
   requirePerm('hotel.manage'),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
+    // Предоплату при отмене нельзя «потерять»: её возвращают (наличными или на карту) или оставляют клубу — решает сотрудник
+    const b = parseBody(z.object({ prepaid: z.enum(['cash', 'card', 'keep']).optional() }), req.body ?? {});
+    const user = req.user!;
     await withTx(async (client) => {
-      const stay = await client.query<{ status: string; room_id: number }>('SELECT status, room_id FROM hotel_stays WHERE id = $1 FOR UPDATE', [id]);
+      const stay = await client.query<{ status: string; room_id: number; prepaid: string }>(
+        'SELECT status, room_id, prepaid FROM hotel_stays WHERE id = $1 FOR UPDATE',
+        [id],
+      );
       const s = stay.rows[0];
       if (!s) throw new HttpError(404, 'Проживание не найдено');
       if (s.status !== 'booked') throw new HttpError(409, 'Заселённого гостя можно только выселить с оплатой', 'NOT_ACTIVE');
+      const prepaid = Number(s.prepaid);
+      if (prepaid > 0 && !b.prepaid) {
+        throw new HttpError(409, `По брони внесена предоплата ${prepaid} сум: верните её или оставьте клубу`, 'PREPAID', 'prepaid');
+      }
+      if (prepaid > 0 && b.prepaid !== 'keep') {
+        if (!can(user, 'hotel.pay')) throw new HttpError(403, 'Вернуть предоплату может сотрудник с правом приёма оплаты', 'FORBIDDEN');
+        const shift = await requireOpenShift(client);
+        await client.query(
+          `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, note)
+           VALUES ($1, $2, $3, $4, 'stay', 'refund', $5)`,
+          [user.id, shift.id, b.prepaid, -prepaid, `Гостиница #${id}: возврат предоплаты при отмене`],
+        );
+        await client.query('UPDATE hotel_stays SET prepaid = 0 WHERE id = $1', [id]);
+      }
       await client.query(`UPDATE hotel_stays SET status = 'cancelled' WHERE id = $1`, [id]);
+      await audit(client, user.id, 'hotel.cancel', 'hotel_stay', id, null, prepaid > 0 ? { prepaid, decision: b.prepaid } : null);
     });
     res.json({ ok: true });
   }),
