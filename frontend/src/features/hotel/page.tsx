@@ -2,10 +2,14 @@ import { useState } from 'react';
 import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
-import { formatUZS } from '../../shared/format';
-import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction } from '../../shared/ui/index';
+import { formatPhone, formatUZS } from '../../shared/format';
+import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction } from '../../shared/ui/index';
 import type { Board, Room, Stay } from './types';
-import { GroupStay, Minibar, NewRoom, NewStay, Prepay } from './ui/sheets';
+import { CancelStay, Checkout, GroupStay, Minibar, NewRoom, NewStay, Prepay } from './ui/sheets';
+import { cn } from '@/lib/utils';
+
+/** «7 ноября» из ГГГГ-ММ-ДД без сдвига часового пояса */
+const dayMonth = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
 
 const ROOM = { free: 'Свободен', occupied: 'Занят', dirty: 'Уборка', closed: 'Закрыт' } as const;
 
@@ -34,6 +38,8 @@ export default function HotelPage() {
   const [stayRoom, setStayRoom] = useState<Room | null>(null);
   const [chargeStay, setChargeStay] = useState<Stay | null>(null);
   const [prepayStay, setPrepayStay] = useState<Stay | null>(null);
+  const [checkoutStay, setCheckoutStay] = useState<Stay | null>(null);
+  const [cancelStay, setCancelStay] = useState<Stay | null>(null);
 
   const act = (path: string, body: unknown, success: string) =>
     run(() => api(path, { method: 'POST', body }), { success }).then(() => board.refresh());
@@ -47,7 +53,7 @@ export default function HotelPage() {
       </Toolbar>
       {board.data && (
         <div className="mb-3 flex flex-wrap gap-2 text-[13px] text-muted-foreground">
-          <span>Сегодня {board.data.today}</span>
+          <span>Сегодня {dayMonth(board.data.today)}</span>
           <Badge>Заезд {board.data.arrivals}</Badge>
           <Badge tone="info">Живут {board.data.inHouse}</Badge>
           <Badge tone="warning">Выезд {board.data.departures}</Badge>
@@ -62,41 +68,62 @@ export default function HotelPage() {
       ))}
       {board.error && <ErrorState message={board.error} onRetry={board.refresh} />}
       {!board.loading && !board.data?.rooms.length && <EmptyState icon="moon" title="Номеров ещё нет" text="Добавьте номер: название, кровати и цена ночи." />}
-      <div className={cardList}>
+      <div className={cn(cardList, cardListCols)}>
         {(board.data?.rooms ?? []).map((r) => {
           const live = r.stays.find((s) => s.status === 'in_house') ?? r.stays[0];
+          const later = r.stays.filter((s) => s !== live).length;
+          const canArrive = live?.status === 'booked' && can('hotel.manage') && !!board.data && board.data.today >= live.arrivesOn;
           return (
-            <article key={r.id} {...cardItem()}>
-              <div className={itemMain}>
-                <div className={itemTitle}>{r.name}{r.floor ? ` · ${r.floor}` : ''}</div>
-                <div className={itemSub}>{r.beds} кр. · {formatUZS(r.nightlyRate)} / ночь{r.weekendRate ? ` · выходные ${formatUZS(r.weekendRate)}` : ''}</div>
-                {live && <div className={itemSub}>{live.guestName || live.phone || 'Гость'} · {live.arrivesOn} — {live.departsOn} · {live.nights} ноч.{live.weekendNights ? `, из них выходных ${live.weekendNights}` : ''}{live.extras ? ` · мини-бар ${formatUZS(live.extras)}` : ''}{live.prepaid ? ` · предоплата ${formatUZS(live.prepaid)}` : ''}</div>}
-              </div>
-              <div className="flex flex-col items-end gap-2">
+            <article key={r.id} {...cardItem()} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+              <div className="flex items-start gap-2">
+                <div className={itemMain}>
+                  <div className={itemTitle}>Номер {r.name}{r.floor ? ` · ${r.floor} этаж` : ''}</div>
+                  <div className={itemSub}>{r.beds} кр. · {formatUZS(r.nightlyRate)} / ночь{r.weekendRate ? ` · пт–сб ${formatUZS(r.weekendRate)}` : ''}</div>
+                </div>
                 <Badge tone={r.status === 'occupied' ? 'warning' : r.status === 'dirty' ? 'danger' : r.status === 'free' ? 'success' : 'neutral'}>{ROOM[r.status]}</Badge>
-                {can('hotel.manage') && r.status !== 'occupied' && r.status !== 'closed' && (
-                  <Button size="sm" onClick={() => setStayRoom(r)}>Заселить</Button>
+              </div>
+              {live && (
+                <div className="flex flex-col gap-0.5 rounded-md bg-surface-2 px-3 py-2 text-[13.5px]">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <b className="min-w-0 truncate">{live.guestName || formatPhone(live.phone) || 'Гость'}</b>
+                    <span className="shrink-0 text-[12.5px] text-muted-foreground">{live.status === 'in_house' ? 'живёт' : 'бронь'}</span>
+                  </div>
+                  <span className="text-muted-foreground">
+                    {dayMonth(live.arrivesOn)} — {dayMonth(live.departsOn)} · {live.nights} ноч.{live.weekendNights ? ` (пт–сб: ${live.weekendNights})` : ''}
+                  </span>
+                  {(live.extras > 0 || live.prepaid > 0) && (
+                    <span className="text-muted-foreground">
+                      {live.extras > 0 ? `мини-бар ${formatUZS(live.extras)}` : ''}
+                      {live.extras > 0 && live.prepaid > 0 ? ' · ' : ''}
+                      {live.prepaid > 0 ? `предоплата ${formatUZS(live.prepaid)}` : ''}
+                    </span>
+                  )}
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="text-muted-foreground">{live.status === 'in_house' ? 'К оплате при выезде сегодня' : 'Остаток по брони'}</span>
+                    <b className="tabular-nums">{formatUZS(live.status === 'in_house' ? live.checkout.due : live.due)}</b>
+                  </span>
+                </div>
+              )}
+              {later > 0 && <div className="text-[12.5px] text-muted-foreground">Ещё броней на этот номер: {later}</div>}
+              <div className="flex flex-wrap gap-1.5 [&_[data-slot=button]]:flex-[1_1_auto]">
+                {live?.status === 'in_house' && can('hotel.pay') && (
+                  <Button size="sm" tone="primary" icon="cash" disabled={pending} onClick={() => setCheckoutStay(live)}>Выезд</Button>
                 )}
-                {live?.status === 'booked' && can('hotel.manage') && board.data && board.data.today >= live.arrivesOn && (
-                  <Button size="sm" disabled={pending} onClick={() => act(`/api/hotel/stays/${live.id}/check-in`, {}, 'Гость заселён')}>Заезд</Button>
+                {canArrive && <Button size="sm" tone="primary" disabled={pending} onClick={() => act(`/api/hotel/stays/${live.id}/check-in`, {}, 'Гость заселён')}>Заезд</Button>}
+                {can('hotel.manage') && r.status !== 'occupied' && r.status !== 'closed' && (
+                  <Button size="sm" icon="plus" onClick={() => setStayRoom(r)}>{live ? 'Бронь' : 'Заселить'}</Button>
+                )}
+                {live?.status === 'in_house' && hasModule('bar') && can('hotel.manage') && (
+                  <Button size="sm" icon="cup" disabled={pending} onClick={() => setChargeStay(live)}>Мини-бар</Button>
                 )}
                 {live && can('hotel.pay') && live.due > 0 && (
                   <Button size="sm" disabled={pending} onClick={() => setPrepayStay(live)}>Предоплата</Button>
                 )}
-                {live?.status === 'in_house' && hasModule('bar') && can('hotel.manage') && (
-                  <Button size="sm" disabled={pending} onClick={() => setChargeStay(live)}>Мини-бар</Button>
-                )}
-                {live?.status === 'in_house' && can('hotel.pay') && (
-                  <>
-                    <Button size="sm" tone="primary" disabled={pending} onClick={() => act(`/api/hotel/stays/${live.id}/checkout`, { method: 'cash' }, 'Выезд оплачен')}>Выезд, наличные</Button>
-                    <Button size="sm" disabled={pending} onClick={() => act(`/api/hotel/stays/${live.id}/checkout`, { method: 'card' }, 'Выезд оплачен')}>Карта</Button>
-                  </>
+                {r.status === 'dirty' && can('hotel.manage') && (
+                  <Button size="sm" tone="success" icon="check" disabled={pending} onClick={() => act(`/api/hotel/rooms/${r.id}/clean`, {}, 'Номер убран')}>Убрано</Button>
                 )}
                 {live?.status === 'booked' && can('hotel.manage') && (
-                  <Button size="sm" tone="ghost" disabled={pending} onClick={() => act(`/api/hotel/stays/${live.id}/cancel`, {}, 'Бронь отменена')}>Отменить бронь</Button>
-                )}
-                {r.status === 'dirty' && can('hotel.manage') && (
-                  <Button size="sm" disabled={pending} onClick={() => act(`/api/hotel/rooms/${r.id}/clean`, {}, 'Номер убран')}>Убрано</Button>
+                  <Button size="sm" tone="ghost" disabled={pending} onClick={() => setCancelStay(live)}>Отменить бронь</Button>
                 )}
               </div>
             </article>
@@ -107,6 +134,8 @@ export default function HotelPage() {
       {group && <GroupStay rooms={board.data?.rooms ?? []} today={board.data?.today ?? ''} onClose={() => setGroup(false)} onDone={() => { setGroup(false); board.refresh(); }} />}
       {stayRoom && <NewStay room={stayRoom} today={board.data?.today ?? ''} onClose={() => setStayRoom(null)} onDone={() => { setStayRoom(null); board.refresh(); }} />}
       {chargeStay && <Minibar stayId={chargeStay.id} onClose={() => setChargeStay(null)} onDone={() => { setChargeStay(null); board.refresh(); }} />}
+      {checkoutStay && <Checkout stay={checkoutStay} onClose={() => setCheckoutStay(null)} onDone={() => { setCheckoutStay(null); board.refresh(); }} />}
+      {cancelStay && <CancelStay stay={cancelStay} canRefund={can('hotel.pay')} onClose={() => setCancelStay(null)} onDone={() => { setCancelStay(null); board.refresh(); }} />}
       {prepayStay && <Prepay stay={prepayStay} onClose={() => setPrepayStay(null)} onDone={() => { setPrepayStay(null); board.refresh(); }} />}
     </div>
   );

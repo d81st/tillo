@@ -180,6 +180,7 @@ shopRouter.post(
         `UPDATE shop_orders SET status = 'cancelled', cancel_reason = $1, closed_at = now() WHERE id = $2`,
         [b.reason, id],
       );
+      await audit(client, req.user!.id, 'shop.cancel', 'shop_order', id, null, b.reason ? { reason: b.reason } : null);
     });
     const [order] = await shopOrderViews(pool, 'o.id = $1', [id]);
     res.json(order);

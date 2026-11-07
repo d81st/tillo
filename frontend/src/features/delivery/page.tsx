@@ -1,7 +1,7 @@
 import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
-import { formatUZS } from '../../shared/format';
+import { formatPhone, formatUZS } from '../../shared/format';
 import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction } from '../../shared/ui/index';
 
 interface ShopOrder {
@@ -31,8 +31,10 @@ export default function DeliveryPage() {
         {(orders.data ?? []).map((o) => (
           <article key={o.id} {...cardItem()}>
             <div className={itemMain}>
-              <div className={itemTitle}>#{o.id} {o.customerName || o.phone || 'Без имени'}</div>
+              <div className={itemTitle}>#{o.id} {o.customerName || formatPhone(o.phone) || 'Без имени'}</div>
               <div className={itemSub}>{o.address}</div>
+              {/* Курьеру — позвонить клиенту одним нажатием */}
+              {o.phone && <a className="text-[13px] text-primary tabular-nums" href={`tel:${o.phone}`}>{formatPhone(o.phone)}</a>}
               <div className={itemSub}>{o.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}</div>
             </div>
             <div className="flex flex-col items-end gap-2">

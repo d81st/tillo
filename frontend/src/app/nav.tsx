@@ -141,6 +141,9 @@ export const SECTION_TITLES: Record<string, string> = {
   '/businesses': 'Все мои бизнесы',
   '/cafe': 'Зал',
   '/kitchen': 'Кухня',
+  '/shop': 'Магазин',
+  '/delivery': 'Доставка',
+  '/hotel': 'Гостиница',
 };
 
 export function short(n: number): string {

@@ -2114,6 +2114,51 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
   });
 
+  test('гостиница: предоплата при отмене и раннем выезде не теряется, мини-бар можно убрать', async () => {
+    const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...oldModules, 'hotel', 'bar'])] }, owner);
+    try {
+      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 100000 });
+      const room = await ok('POST', '/hotel/rooms', { name: 'Т-1', nightlyRate: 200000 }, admin);
+      const room2 = await ok('POST', '/hotel/rooms', { name: 'Т-2', nightlyRate: 200000 }, admin);
+      const board = await ok('GET', '/hotel/board', undefined, admin);
+      const today: string = board.today;
+      const plus = (n: number) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+      // Отмена брони с предоплатой: без решения — нельзя, с возвратом — платёж-возврат в кассе
+      const b1 = await ok('POST', '/hotel/stays', { roomId: room.id, guestName: 'Гость 1', arrivesOn: plus(5), departsOn: plus(7) }, admin);
+      await ok('POST', `/hotel/stays/${b1.id}/prepay`, { method: 'cash', amount: 150000 }, admin);
+      const noDecision = await api('POST', `/hotel/stays/${b1.id}/cancel`, {}, admin);
+      assert.equal(noDecision.status, 409);
+      assert.equal(noDecision.data.code, 'PREPAID');
+      await ok('POST', `/hotel/stays/${b1.id}/cancel`, { prepaid: 'cash' }, admin);
+      const refunds = await pool.query(`SELECT amount FROM payments WHERE source = 'stay' AND kind = 'refund' AND note LIKE $1`, [`Гостиница #${b1.id}:%`]);
+      assert.deepEqual(refunds.rows.map((r) => Number(r.amount)), [-150000]);
+
+      // Ранний выезд: предоплата за 3 ночи, прожита 1 — разницу возвращаем
+      const s2 = await ok('POST', '/hotel/stays', { roomId: room2.id, guestName: 'Гость 2', arrivesOn: today, departsOn: plus(3), checkIn: true }, admin);
+      await ok('POST', `/hotel/stays/${s2.id}/prepay`, { method: 'card', amount: 600000 }, admin);
+      // Мини-бар: записали по ошибке — убрали
+      const prod = (await pool.query(`SELECT id FROM products WHERE club_id = 1 AND is_active AND NOT by_weight ORDER BY id LIMIT 1`)).rows[0];
+      await ok('POST', `/hotel/stays/${s2.id}/charges`, { productId: prod.id, qty: 1 }, admin);
+      const charges = await ok('GET', `/hotel/stays/${s2.id}/charges`, undefined, admin);
+      assert.equal(charges.length, 1);
+      await ok('DELETE', `/hotel/stays/${s2.id}/charges/${charges[0].id}`, undefined, admin);
+      assert.equal((await ok('GET', `/hotel/stays/${s2.id}/charges`, undefined, admin)).length, 0);
+      const out = await ok('POST', `/hotel/stays/${s2.id}/checkout`, { method: 'card' }, admin);
+      assert.equal(out.due, 0);
+      assert.equal(out.refund, 400000);
+      // После выезда номер ждёт уборки; закрытый номер не заселить
+      const b3 = await ok('POST', '/hotel/stays', { roomId: room2.id, guestName: 'Гость 3', arrivesOn: today, departsOn: plus(1) }, admin);
+      await pool.query(`UPDATE hotel_rooms SET status = 'closed' WHERE id = $1`, [room2.id]);
+      assert.equal((await api('POST', `/hotel/stays/${b3.id}/check-in`, {}, admin)).data.code, 'ROOM_CLOSED');
+      await pool.query(`UPDATE hotel_rooms SET status = 'free' WHERE id = $1`, [room2.id]);
+      await ok('POST', `/hotel/stays/${b3.id}/cancel`, {}, admin);
+    } finally {
+      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+    }
+  });
+
   test('платформа: входы сотрудников без данных клиентов', async () => {
     const rootRes = await fetch(base + '/auth/login', {
       method: 'POST',

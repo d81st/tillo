@@ -260,7 +260,7 @@ usersRouter.post(
     const hash = await bcrypt.hash(b.newPassword, 10);
     // Основная запись может быть в другом бизнесе — системный режим; выходим на всех устройствах во всех бизнесах
     await asSystem(async () => {
-      await query('UPDATE users SET password_hash = $1, failed_logins = 0, locked_until = NULL WHERE id = $2', [hash, accountId]);
+      await query('UPDATE users SET password_hash = $1, failed_logins = 0, locked_until = NULL, session_epoch = session_epoch + 1 WHERE id = $2', [hash, accountId]);
       await query(
         `UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'password')
          WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE COALESCE(account_id, id) = $1)`,

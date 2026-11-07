@@ -171,7 +171,8 @@ platformRouter.post(
       withTx(async (client) => {
         // Владелец может входить общим логином из другого своего бизнеса — пароль у основной записи аккаунта
         const o = await client.query<{ id: number; username: string }>(
-          `UPDATE users SET password_hash = $1, must_change_password = TRUE, failed_logins = 0, locked_until = NULL
+          `UPDATE users SET password_hash = $1, must_change_password = TRUE, failed_logins = 0, locked_until = NULL,
+               session_epoch = session_epoch + 1
            WHERE id = (SELECT COALESCE(account_id, id) FROM users WHERE club_id = $2 AND role = 'owner') RETURNING id, username`,
           [hash, id],
         );

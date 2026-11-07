@@ -13,6 +13,16 @@ export interface Stay {
   extras: number;
   prepaid: number;
   due: number;
+  /** Счёт при выезде сегодня: ночи по сегодняшнюю дату, к оплате или к возврату предоплаты */
+  checkout: { nights: number; amount: number; due: number; refund: number };
+}
+
+export interface StayCharge {
+  id: number;
+  productId: number;
+  name: string;
+  price: number;
+  qty: number;
 }
 
 export interface Room {
