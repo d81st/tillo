@@ -101,6 +101,8 @@ async function userPayload(u: AuthUser) {
     modules: u.modules,
     industry: u.industry,
     onboardingDone: u.onboardingDone,
+    // Автовыход при простое — только сотрудникам; у владельца свой телефон
+    idleLogoutMin: u.role === 'owner' || u.role === 'superadmin' ? 0 : u.idleLogoutMin,
     // Все бизнесы этого входа — для переключателя в шапке
     businesses: u.role === 'superadmin' ? [] : await accountBusinesses(u.id),
   };

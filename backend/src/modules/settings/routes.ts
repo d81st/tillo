@@ -56,6 +56,8 @@ settingsRouter.put(
         checklistClose: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
         // Работы владельца за кассой больше нет: поле принимается от старых экранов и игнорируется
         ownerWorks: z.boolean().optional(),
+        // Автовыход сотрудников при простое: 0 — выключен
+        idleLogoutMin: z.union([z.literal(0), z.literal(15), z.literal(30), z.literal(60)]).optional(),
       }),
       req.body,
     );
@@ -87,6 +89,7 @@ settingsRouter.put(
               checklist_open = COALESCE($15, checklist_open),
               checklist_close = COALESCE($16, checklist_close),
               owner_works = COALESCE($18, owner_works),
+              idle_logout_min = COALESCE($19, idle_logout_min),
               updated_at = now()
        WHERE club_id = app_club_id()`,
       [
@@ -108,6 +111,7 @@ settingsRouter.put(
         b.checklistClose ? [...new Set(b.checklistClose)] : null,
         b.industry ?? null,
         b.ownerWorks ?? null,
+        b.idleLogoutMin ?? null,
       ],
     );
     if (b.ownerWorks !== undefined && b.ownerWorks !== old.ownerWorks) {
