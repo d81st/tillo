@@ -112,6 +112,7 @@ export function ReportBody({ r, m, query, prevWord, earnings }: { r: Report; m: 
             <CardTitle><Icon name="card" size={20} /> Карта / терминал <Badge tone="info">безнал</Badge></CardTitle>
             <div className={lineStack}>
               {m.st && <XLine label="Сессии (время и бар на столе)" value={r.card.sessions} tone="card" query={query} details="kind=payments&method=card&source=session" sub />}
+              {(r.card.services ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Салон</span><span className={lineValue}>{formatUZS(r.card.services ?? 0)}</span></div>}
               {m.bar && <XLine label={t.salesLine} value={r.card.bar} tone="card" query={query} details="kind=payments&method=card&source=sale" sub />}
               {(r.card.rooms ?? 0) !== 0 && <XLine label="Номера, доплата при выезде" value={r.card.rooms ?? 0} tone="card" query={query} details="kind=payments&method=card&source=stay" sub />}
               {(r.card.prepaid ?? 0) !== 0 && <XLine label="Предоплата номеров" value={r.card.prepaid ?? 0} tone="card" query={query} details="kind=payments&method=card&source=stay_prepaid" sub />}

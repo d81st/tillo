@@ -53,9 +53,16 @@ hotelRouter.get(
       query<StayRow>(
         `SELECT s.id, s.room_id, s.guest_name, s.phone, s.arrives_on::text, s.departs_on::text, s.nightly_rate, s.weekend_rate,
                 s.prepaid, s.status, s.note,
-                COALESCE((SELECT SUM(ch.price * ch.qty) FROM hotel_stay_charges ch WHERE ch.stay_id = s.id), 0)::bigint AS extras,
+                COALESCE(x.extras, 0)::bigint AS extras,
                 COALESCE(c.name, NULLIF(s.guest_name, '')) AS guest
-         FROM hotel_stays s LEFT JOIN customers c ON c.id = s.customer_id
+         FROM hotel_stays s
+         LEFT JOIN customers c ON c.id = s.customer_id
+         LEFT JOIN (
+           SELECT ch.stay_id, SUM(ch.price * ch.qty) AS extras
+           FROM hotel_stay_charges ch
+           JOIN hotel_stays st ON st.id = ch.stay_id AND st.status IN ('booked', 'in_house')
+           GROUP BY ch.stay_id
+         ) x ON x.stay_id = s.id
          WHERE s.status IN ('booked', 'in_house')
          ORDER BY s.arrives_on, s.id`,
       ),

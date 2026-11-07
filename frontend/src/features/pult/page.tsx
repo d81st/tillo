@@ -76,9 +76,9 @@ export default function PultPage() {
 
   const st = usePolling(() => (withStations ? api<Station[]>('/api/stations') : Promise.resolve([] as Station[])), 10000, [withStations]);
   const planQ = usePolling(() => (withStations ? api<FloorPlan>('/api/plan') : none<FloorPlan>()), 60000, [withStations]);
-  const rep = usePolling(() => (showMoney ? api<Report>(`/api/reports?from=${today}&to=${today}`) : none<Report>()), 60000, [showMoney, today]);
+  const rep = usePolling(() => (showMoney ? api<Report>(`/api/reports?from=${today}&to=${today}&brief=1`) : none<Report>()), 60000, [showMoney, today]);
   const repY = usePolling(
-    () => (showMoney ? api<Report>(`/api/reports?from=${addDays(today, -1)}&to=${addDays(today, -1)}`) : none<Report>()),
+    () => (showMoney ? api<Report>(`/api/reports?from=${addDays(today, -1)}&to=${addDays(today, -1)}&brief=1`) : none<Report>()),
     600000,
     [showMoney, today],
   );

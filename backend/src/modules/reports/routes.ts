@@ -42,7 +42,13 @@ reportsRouter.get(
   requirePerm('reports.view'),
   asyncHandler(async (req, res) => {
     const { filter, label } = await resolveFilter(req);
-    const report = await buildReport(pool, filter);
+    const brief = req.query.brief === '1';
+    const report = await buildReport(pool, filter, { brief });
+    // Пульту достаточно итогов и часов: сравнение с прошлыми периодами там не показывают
+    if (brief) {
+      res.json({ label, from: filter.from, to: filter.to, shiftId: filter.kind === 'shift' ? filter.shiftId : null, ...report, compare: null, history: null, bookings: null });
+      return;
+    }
     // Сравнение с предыдущим периодом той же длины (вчера, прошлая неделя, прошлый месяц)
     // и короткая история: несколько прошлых таких же периодов — для столбиков «как идёт торговля»
     let compare = null;

@@ -211,7 +211,7 @@ const cap = 'text-[12px] text-muted-foreground';
 const split = 'mt-1.5 flex h-3 overflow-hidden rounded-[99px] bg-surface-2 [&>i]:block [&>i]:h-full [&>i]:[transition:width_0.8s]';
 const splitLegend =
   'flex flex-wrap justify-between gap-2.5 text-[12.5px] text-muted-foreground [&_b]:text-foreground [&_b]:tabular-nums [&_i]:inline-block [&_i]:size-[9px] [&_i]:rounded-[3px] [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5';
-const SW = { time: 'bg-primary', services: 'bg-pause', bar: 'bg-money-debt', cash: 'bg-money-in', card: 'bg-money-card' };
+const SW = { time: 'bg-primary', services: 'bg-pause', rooms: 'bg-[var(--muted)]', bar: 'bg-money-debt', cash: 'bg-money-in', card: 'bg-money-card' };
 
 export function MoneyToday({ r }: { r: Report }) {
   const t = useTerms();
@@ -227,11 +227,13 @@ export function MoneyToday({ r }: { r: Report }) {
       <div className={split}>
         <i style={{ width: `${(r.directions.timeRevenue / rev) * 100}%` }} className={SW.time} />
         <i style={{ width: `${((r.directions.servicesRevenue ?? 0) / rev) * 100}%` }} className={SW.services} />
+        <i style={{ width: `${((r.directions.roomsRevenue ?? 0) / rev) * 100}%` }} className={SW.rooms} />
         <i style={{ width: `${(r.directions.barRevenue / rev) * 100}%` }} className={SW.bar} />
       </div>
       <div className={splitLegend}>
         {(r.directions.timeRevenue > 0 || hasModule('stations')) && <span><i className={SW.time} />Время <b>{formatNumber(r.directions.timeRevenue)}</b></span>}
         {(r.directions.servicesRevenue ?? 0) > 0 && <span><i className={SW.services} />Услуги <b>{formatNumber(r.directions.servicesRevenue ?? 0)}</b></span>}
+        {(r.directions.roomsRevenue ?? 0) > 0 && <span><i className={SW.rooms} />Номера <b>{formatNumber(r.directions.roomsRevenue ?? 0)}</b></span>}
         <span><i className={SW.bar} />{t.sales} <b>{formatNumber(r.directions.barRevenue)}</b></span>
       </div>
       <div className={split}>

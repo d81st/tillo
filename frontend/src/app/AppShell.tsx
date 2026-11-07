@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { BRAND } from '../shared/brand';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { useNow, useOnline } from '../shared/hooks';
 import { useBarCart } from '../shared/barCart';
 import ErrorBoundary from './ErrorBoundary';
-import GlobalSearch from './GlobalSearch';
+const GlobalSearch = lazy(() => import('./GlobalSearch'));
 import BusinessSwitcher from '../features/platform/ui/BusinessSwitcher';
 import { useIndustry, useTerms } from '../shared/industry';
 import { Icon } from '../shared/icons';
@@ -290,7 +290,11 @@ export default function AppShell() {
         {(pulling || pullDy > 20) && <Icon name="refresh" size={20} className={pulling || pullDy > 75 ? 'animate-refresh' : ''} />}
       </div>
 
-      {searching && <GlobalSearch pages={groups.flatMap((g) => g.items)} onClose={() => setSearching(false)} />}
+      {searching && (
+        <Suspense fallback={null}>
+          <GlobalSearch pages={groups.flatMap((g) => g.items)} onClose={() => setSearching(false)} />
+        </Suspense>
+      )}
       <main className={appMain}>
         {/* Только прозрачность: сдвиг (transform) сломал бы окна и панели с position: fixed внутри раздела */}
         <div key={location.pathname} className="animate-page motion-reduce:animate-none">

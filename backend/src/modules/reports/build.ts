@@ -4,8 +4,9 @@ import { num } from '../../lib/db.js';
 import { coreNumbers, outstandingDebts } from './core.js';
 import { where, SETTLED_SALES, type ReportFilter } from './filter.js';
 
-/** Полный отчёт за период / смену */
-export async function buildReport(db: Db, f: ReportFilter) {
+/** Полный отчёт за период / смену. brief — для пульта: те же итоги, без срезов и без сравнения периодов. */
+export async function buildReport(db: Db, f: ReportFilter, opts?: { brief?: boolean }) {
+  if (opts?.brief) return briefReport(db, f);
   const w = where(f);
   const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
   const tzIdx = p2.length + 1;
@@ -273,5 +274,104 @@ export async function buildReport(db: Db, f: ReportFilter) {
     byEmployee: [...emp.values()]
       .map((e) => ({ ...e, avgCheck: e.sessions + e.sales > 0 ? Math.round(e.revenue / (e.sessions + e.sales)) : 0 }))
       .sort((a, b) => b.revenue - a.revenue),
+  };
+}
+
+/** Пульт: прибыль, кассы, выручка по часам и топ товаров. Остальные срезы пустые, чтобы форма ответа не менялась. */
+async function briefReport(db: Db, f: ReportFilter) {
+  const w = where(f);
+  const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
+  const tzIdx = p2.length + 1;
+  const withTz = [...p2, config.clubTimezone];
+  const [core, byHourSessions, byHourSales, topProducts] = await Promise.all([
+    coreNumbers(db, f),
+    db.query(
+      `SELECT EXTRACT(HOUR FROM se.ended_at AT TIME ZONE $${tzIdx})::int AS h,
+              COALESCE(SUM(COALESCE(se.total_due, se.amount_final)), 0)::bigint AS revenue, COUNT(*)::int AS n
+       FROM sessions se WHERE ${w.sessions} GROUP BY 1`,
+      withTz,
+    ),
+    db.query(
+      `SELECT EXTRACT(HOUR FROM s.created_at AT TIME ZONE $${tzIdx})::int AS h,
+              COALESCE(SUM(s.total), 0)::bigint AS revenue
+       FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
+       WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
+      withTz,
+    ),
+    db.query(
+      `SELECT si.product_name AS name, SUM(si.qty)::int AS qty, MAX(si.qty_unit)::int AS qty_unit,
+              COALESCE(SUM(si.amount), 0)::bigint AS revenue,
+              COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
+       FROM sale_items si JOIN sales s ON s.id = si.sale_id
+       LEFT JOIN sessions se ON se.id = s.session_id
+       WHERE ${SETTLED_SALES} AND ${w.sales}
+       GROUP BY si.product_name ORDER BY revenue DESC LIMIT 10`,
+      p2,
+    ),
+  ]);
+  const byHour = Array.from({ length: 24 }, (_, h) => ({ hour: h, revenue: 0, sessions: 0 }));
+  for (const r of byHourSessions.rows) {
+    byHour[r.h].revenue += num(r.revenue);
+    byHour[r.h].sessions += r.n;
+  }
+  for (const r of byHourSales.rows) byHour[r.h].revenue += num(r.revenue);
+  const checks = core.sessionsCount + core.visitsCount + core.standaloneSalesCount + core.staysCount;
+  return {
+    kpi: {
+      revenue: core.revenue,
+      grossRevenue: core.grossRevenue,
+      netProfit: core.netProfit,
+      profitabilityPct: core.profitabilityPct,
+      cashNet: core.cash.net,
+      cardNet: core.card.net,
+      sessionsCount: core.sessionsCount,
+      totalMinutes: core.totalMinutes,
+      avgCheck: checks > 0 ? Math.round(core.revenue / checks) : 0,
+      checksCount: checks,
+      avgSessionMinutes: core.sessionsCount > 0 ? Math.round(core.totalMinutes / core.sessionsCount) : 0,
+      occupancyPct: 0,
+      barMarginPct: core.barRevenue > 0 ? Math.round(((core.barRevenue - core.cogs) / core.barRevenue) * 1000) / 10 : 0,
+    },
+    cash: core.cash,
+    card: core.card,
+    debts: {
+      issued: 0,
+      issuedFromSessions: 0,
+      issuedFromBar: 0,
+      issuedManual: 0,
+      repaid: core.cash.debtRepayments + core.card.debtRepayments,
+      repaidCash: core.cash.debtRepayments,
+      repaidCard: core.card.debtRepayments,
+      repaidPending: 0,
+      repaidDisputed: 0,
+      writtenOff: 0,
+      outstandingTotal: 0,
+      outstandingCustomers: 0,
+    },
+    directions: {
+      byZone: [],
+      timeRevenue: core.timeRevenue,
+      barRevenue: core.barRevenue,
+      barSalesCount: core.barSalesCount,
+      returns: core.returns,
+      returnsCount: core.returnsCount,
+      servicesRevenue: core.servicesRevenue,
+      staysCount: core.staysCount,
+      roomsRevenue: core.roomsRevenue,
+      visitsCount: core.visitsCount,
+      cogs: core.cogs,
+      barMargin: core.barRevenue - core.cogs,
+      discounts: core.discounts,
+      expenses: core.expenses,
+      revenue: core.revenue,
+      netProfit: core.netProfit,
+    },
+    expensesByCategory: [],
+    byStation: [],
+    byHour,
+    days: [],
+    topProducts: topProducts.rows.map((r) => ({ name: r.name, qty: r.qty, qtyUnit: r.qty_unit ?? 1, revenue: num(r.revenue), cogs: num(r.cogs) })),
+    discountReasons: [],
+    byEmployee: [],
   };
 }
