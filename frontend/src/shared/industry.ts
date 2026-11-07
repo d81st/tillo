@@ -1,19 +1,19 @@
+import { INDUSTRY_LIST } from '@catalog';
 import { useAuth } from './auth';
 import type { Industry, ModuleKey } from './types';
 import type { IconName } from './icons';
 
 /**
  * Отрасли: название, стартовые модули и подписи на экране.
- * База и коды одни для всех — меняются только слова («стол», «мастер») и набор включённых модулей.
+ * Список живёт в catalog/directions.ts. Здесь только приведение значка к типу иконок.
  */
-export const INDUSTRIES: Array<{ value: Industry; label: string; desc: string; icon: IconName; modules: ModuleKey[] }> = [
-  { value: 'game_club', label: 'Игровой клуб', desc: 'Приставки и ПК по времени, бар, брони', icon: 'gamepad', modules: ['stations', 'bar', 'shifts', 'expenses'] },
-  { value: 'billiard', label: 'Бильярд', desc: 'Столы по времени, бар, брони', icon: 'billiard', modules: ['stations', 'bar', 'shifts', 'expenses'] },
-  { value: 'salon', label: 'Салон / парикмахерская', desc: 'Мастера, услуги, запись и живая очередь, товары', icon: 'scissors', modules: ['salon', 'bar', 'shifts', 'expenses'] },
-  { value: 'cafe', label: 'Кафе / ресторан', desc: 'Столы, заказы официантов с телефона, экран кухни, счёт через кассу', icon: 'cup', modules: ['cafe', 'bar', 'shifts', 'expenses', 'debts'] },
-  { value: 'hotel', label: 'Гостиница', desc: 'Номера, заезд и выезд, оплата ночей в общую кассу', icon: 'moon', modules: ['hotel', 'shifts', 'expenses'] },
-  { value: 'shop', label: 'Магазин', desc: 'Касса, склад и интернет-заказы из того же каталога', icon: 'store', modules: ['bar', 'shop', 'shifts', 'expenses', 'debts'] },
-];
+export const INDUSTRIES: Array<{ value: Industry; label: string; desc: string; icon: IconName; modules: ModuleKey[] }> = INDUSTRY_LIST.map((i) => ({
+  value: i.value,
+  label: i.label,
+  desc: i.desc,
+  icon: i.icon as IconName,
+  modules: [...i.modules],
+}));
 
 export const INDUSTRY_LABELS: Record<Industry, string> = Object.fromEntries(INDUSTRIES.map((i) => [i.value, i.label])) as Record<Industry, string>;
 

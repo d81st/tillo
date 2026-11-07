@@ -22,10 +22,14 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@catalog": [
+        "../backend/src/catalog/directions.ts"
       ]
     }
   },
   "include": [
-    "src"
+    "src",
+    "../backend/src/catalog/directions.ts"
   ]
 }

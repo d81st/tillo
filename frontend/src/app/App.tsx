@@ -1,36 +1,60 @@
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import type { ReactNode } from 'react';
 import { useAuth } from '../shared/auth';
 import { PageRefreshProvider, SummaryProvider } from '../shared/summary';
 import { EmptyState, spinner } from '../shared/ui/index';
 import { loginPage } from './shell';
 import type { ModuleKey, Permission } from '../shared/types';
 import AppShell from './AppShell';
-import LoginPage from '../features/auth/login-page';
-import PultPage from '../features/pult/page';
-import SalonPage from '../features/salon/page';
-import StationsPage from '../features/stations/page';
-import BarPage from '../features/bar/page';
-import ShiftPage from '../features/shift/page';
-import ReportsPage from '../features/reports/page';
-import HistoryPage from '../features/stations/history-page';
-import BookingsPage from '../features/bookings/page';
-import DebtorsPage from '../features/debts/page';
-import ExpensesPage from '../features/expenses/page';
-import CustomersPage from '../features/customers/page';
-import StaffPage from '../features/staff/page';
-import AuditPage from '../features/audit/page';
-import SettingsPage from '../features/settings/page';
-import ChangePasswordPage from '../features/auth/password-page';
-import PlatformPage from '../features/platform/page';
-import OnboardingPage from '../features/auth/onboarding-page';
-import BusinessesPage from '../features/platform/businesses-page';
-import CafePage from '../features/cafe/page';
-import KitchenPage from '../features/cafe/kitchen-page';
-import PrintOrderPage from '../features/cafe/print-page';
-import ShopPage from '../features/shop/page';
-import DeliveryPage from '../features/delivery/page';
-import HotelPage from '../features/hotel/page';
+
+const LoginPage = lazy(() => import('../features/auth/login-page'));
+const PultPage = lazy(() => import('../features/pult/page'));
+const SalonPage = lazy(() => import('../features/salon/page'));
+const StationsPage = lazy(() => import('../features/stations/page'));
+const BarPage = lazy(() => import('../features/bar/page'));
+const ShiftPage = lazy(() => import('../features/shift/page'));
+const ReportsPage = lazy(() => import('../features/reports/page'));
+const HistoryPage = lazy(() => import('../features/stations/history-page'));
+const BookingsPage = lazy(() => import('../features/bookings/page'));
+const DebtorsPage = lazy(() => import('../features/debts/page'));
+const ExpensesPage = lazy(() => import('../features/expenses/page'));
+const CustomersPage = lazy(() => import('../features/customers/page'));
+const StaffPage = lazy(() => import('../features/staff/page'));
+const AuditPage = lazy(() => import('../features/audit/page'));
+const SettingsPage = lazy(() => import('../features/settings/page'));
+const ChangePasswordPage = lazy(() => import('../features/auth/password-page'));
+const PlatformPage = lazy(() => import('../features/platform/page'));
+const OnboardingPage = lazy(() => import('../features/auth/onboarding-page'));
+const BusinessesPage = lazy(() => import('../features/platform/businesses-page'));
+const CafePage = lazy(() => import('../features/cafe/page'));
+const KitchenPage = lazy(() => import('../features/cafe/kitchen-page'));
+const PrintOrderPage = lazy(() => import('../features/cafe/print-page'));
+const ShopPage = lazy(() => import('../features/shop/page'));
+const DeliveryPage = lazy(() => import('../features/delivery/page'));
+const HotelPage = lazy(() => import('../features/hotel/page'));
+
+function Screen({ children }: { children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className={loginPage}>
+          <span className={spinner} style={{ width: 32, height: 32 }} aria-label="Загрузка" />
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
+
+/** Спиннер только вместо экрана: оболочка и меню остаются на месте */
+function Page({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={<div className="flex flex-1 items-center justify-center py-16"><span className={spinner} aria-label="Загрузка" /></div>}>
+      {children}
+    </Suspense>
+  );
+}
 
 function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }) {
   const { canAny } = useAuth();
@@ -66,53 +90,55 @@ export default function App() {
 
   if (!user) {
     return (
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+      <Screen>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </Screen>
     );
   }
 
   // Временный пароль: сначала свой пароль, потом всё остальное
-  if (user.mustChangePassword) return <ChangePasswordPage />;
+  if (user.mustChangePassword) return <Screen><ChangePasswordPage /></Screen>;
   // Администратор системы видит только регистрацию клубов
-  if (user.role === 'superadmin') return <PlatformPage />;
+  if (user.role === 'superadmin') return <Screen><PlatformPage /></Screen>;
   // Новый клуб: владелец сначала выбирает название и модули
-  if (user.role === 'owner' && !user.onboardingDone) return <OnboardingPage />;
+  if (user.role === 'owner' && !user.onboardingDone) return <Screen><OnboardingPage /></Screen>;
 
   return (
     <SummaryProvider>
       <PageRefreshProvider>
         <Routes>
           {/* Пречек — без шапки и меню: только лента для печати */}
-          <Route path="/print/order/:id" element={<PrintOrderPage />} />
+          <Route path="/print/order/:id" element={<Screen><PrintOrderPage /></Screen>} />
           <Route element={<AppShell />}>
             {/* Мастер салона работает со своими записями — пульт ему не нужен */}
             <Route
               path="/"
               element={
-                user.role === 'master' ? <Navigate to="/salon" replace /> : user.role === 'cook' ? <Navigate to="/kitchen" replace /> : user.role === 'waiter' ? <Navigate to="/cafe" replace /> : <PultPage />
+                user.role === 'master' ? <Navigate to="/salon" replace /> : user.role === 'cook' ? <Navigate to="/kitchen" replace /> : user.role === 'waiter' ? <Navigate to="/cafe" replace /> : <Page><PultPage /></Page>
               }
             />
-            <Route path="/cafe" element={<ModuleGuard module="cafe"><Guard perms={['orders.manage', 'orders.pay', 'reports.view']}><CafePage /></Guard></ModuleGuard>} />
-            <Route path="/kitchen" element={<ModuleGuard module="cafe"><Guard perms={['kitchen.view', 'orders.manage', 'reports.view']}><KitchenPage /></Guard></ModuleGuard>} />
-            <Route path="/salon" element={<ModuleGuard module="salon"><SalonPage /></ModuleGuard>} />
-            <Route path="/stations" element={<ModuleGuard module="stations"><StationsPage /></ModuleGuard>} />
-            <Route path="/bar" element={<ModuleGuard module="bar"><BarPage /></ModuleGuard>} />
-            <Route path="/shop" element={<ModuleGuard module="shop"><Guard perms={['shop.manage', 'shop.pay', 'reports.view']}><ShopPage /></Guard></ModuleGuard>} />
-            <Route path="/delivery" element={<ModuleGuard module="delivery"><Guard perms={['delivery.manage', 'shop.manage', 'reports.view']}><DeliveryPage /></Guard></ModuleGuard>} />
-            <Route path="/hotel" element={<ModuleGuard module="hotel"><Guard perms={['hotel.manage', 'hotel.pay', 'reports.view']}><HotelPage /></Guard></ModuleGuard>} />
-            <Route path="/shift" element={<ModuleGuard module="shifts"><ShiftPage /></ModuleGuard>} />
-            <Route path="/reports" element={<Guard perms={['reports.view']}><ReportsPage /></Guard>} />
-            <Route path="/history" element={<ModuleGuard module="stations"><HistoryPage /></ModuleGuard>} />
-            <Route path="/bookings" element={<ModuleGuard module="bookings"><BookingsPage /></ModuleGuard>} />
-            <Route path="/debtors" element={<ModuleGuard module="debts"><Guard perms={['debts.manage', 'reports.view']}><DebtorsPage /></Guard></ModuleGuard>} />
-            <Route path="/expenses" element={<ModuleGuard module="expenses"><Guard perms={['expenses.manage', 'reports.view']}><ExpensesPage /></Guard></ModuleGuard>} />
-            <Route path="/customers" element={<CustomersPage />} />
-            <Route path="/staff" element={<Guard perms={['staff.manage']}><StaffPage /></Guard>} />
-            <Route path="/audit" element={<Guard perms={['audit.view']}><AuditPage /></Guard>} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/businesses" element={<BusinessesPage />} />
+            <Route path="/cafe" element={<ModuleGuard module="cafe"><Guard perms={['orders.manage', 'orders.pay', 'reports.view']}><Page><CafePage /></Page></Guard></ModuleGuard>} />
+            <Route path="/kitchen" element={<ModuleGuard module="cafe"><Guard perms={['kitchen.view', 'orders.manage', 'reports.view']}><Page><KitchenPage /></Page></Guard></ModuleGuard>} />
+            <Route path="/salon" element={<ModuleGuard module="salon"><Page><SalonPage /></Page></ModuleGuard>} />
+            <Route path="/stations" element={<ModuleGuard module="stations"><Page><StationsPage /></Page></ModuleGuard>} />
+            <Route path="/bar" element={<ModuleGuard module="bar"><Page><BarPage /></Page></ModuleGuard>} />
+            <Route path="/shop" element={<ModuleGuard module="shop"><Guard perms={['shop.manage', 'shop.pay', 'reports.view']}><Page><ShopPage /></Page></Guard></ModuleGuard>} />
+            <Route path="/delivery" element={<ModuleGuard module="delivery"><Guard perms={['delivery.manage', 'shop.manage', 'reports.view']}><Page><DeliveryPage /></Page></Guard></ModuleGuard>} />
+            <Route path="/hotel" element={<ModuleGuard module="hotel"><Guard perms={['hotel.manage', 'hotel.pay', 'reports.view']}><Page><HotelPage /></Page></Guard></ModuleGuard>} />
+            <Route path="/shift" element={<ModuleGuard module="shifts"><Page><ShiftPage /></Page></ModuleGuard>} />
+            <Route path="/reports" element={<Guard perms={['reports.view']}><Page><ReportsPage /></Page></Guard>} />
+            <Route path="/history" element={<ModuleGuard module="stations"><Page><HistoryPage /></Page></ModuleGuard>} />
+            <Route path="/bookings" element={<ModuleGuard module="bookings"><Page><BookingsPage /></Page></ModuleGuard>} />
+            <Route path="/debtors" element={<ModuleGuard module="debts"><Guard perms={['debts.manage', 'reports.view']}><Page><DebtorsPage /></Page></Guard></ModuleGuard>} />
+            <Route path="/expenses" element={<ModuleGuard module="expenses"><Guard perms={['expenses.manage', 'reports.view']}><Page><ExpensesPage /></Page></Guard></ModuleGuard>} />
+            <Route path="/customers" element={<Page><CustomersPage /></Page>} />
+            <Route path="/staff" element={<Guard perms={['staff.manage']}><Page><StaffPage /></Page></Guard>} />
+            <Route path="/audit" element={<Guard perms={['audit.view']}><Page><AuditPage /></Page></Guard>} />
+            <Route path="/settings" element={<Page><SettingsPage /></Page>} />
+            <Route path="/businesses" element={<Page><BusinessesPage /></Page>} />
             <Route path="/report" element={<Navigate to="/reports" replace />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

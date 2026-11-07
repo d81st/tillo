@@ -7,7 +7,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     // «@/components/ui/button» — как в shadcn
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@catalog': fileURLToPath(new URL('../backend/src/catalog/directions.ts', import.meta.url)),
+    },
   },
   server: {
     port: 5173,

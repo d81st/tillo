@@ -1,10 +1,12 @@
+import type { Industry, ModuleKey } from '@catalog';
+
 /** Значок точки — выбирает владелец; категорий у точек нет */
 export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
 export type PayMethod = 'cash' | 'card';
 export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed';
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'waiter' | 'cook';
-/** Отрасль бизнеса: подписи на экране и стартовые модули */
-export type Industry = 'game_club' | 'billiard' | 'salon' | 'shop' | 'cafe' | 'hotel';
+/** Отрасль и направления — из единого каталога backend/src/catalog/directions.ts */
+export type { Industry, ModuleKey };
 export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
 export type Permission =
@@ -97,9 +99,6 @@ export interface AccountOverview {
   }>;
   total: { numbers: BusinessNumbers; previous: BusinessNumbers } | null;
 }
-
-/** Модули по выбору владельца; клиенты и долги, сотрудники, настройки, аудит и отчёты есть всегда */
-export type ModuleKey = 'stations' | 'bar' | 'shifts' | 'expenses' | 'bookings' | 'debts' | 'telegram' | 'salon' | 'cafe' | 'shop' | 'delivery' | 'hotel';
 
 export interface PlatformClub {
   id: number;

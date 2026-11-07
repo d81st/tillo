@@ -1,7 +1,7 @@
 import type { Db } from './db.js';
+import { INDUSTRIES, type Industry } from '../catalog/directions.js';
 
-export const INDUSTRIES = ['game_club', 'billiard', 'salon', 'shop', 'cafe', 'hotel'] as const;
-export type Industry = (typeof INDUSTRIES)[number];
+export { INDUSTRIES, type Industry };
 
 export interface BusinessSettings {
   name: string;

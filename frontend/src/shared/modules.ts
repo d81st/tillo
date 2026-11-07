@@ -1,55 +1,10 @@
+import { MODULE_REQUIRES, PERM_MODULE as permModule } from '@catalog';
 import type { ModuleKey, Permission } from './types';
 
-/**
- * Связи модулей — копия таблицы сервера (backend/src/lib/modules.ts). Сервер проверяет те же правила,
- * так что неправильный набор не сохранится даже в обход интерфейса.
- */
-export const MODULE_LABELS: Record<ModuleKey, string> = {
-  stations: 'Точки',
-  bar: 'Бар и склад',
-  shifts: 'Смены и касса',
-  expenses: 'Расходы',
-  bookings: 'Бронирование',
-  debts: 'Долги',
-  telegram: 'Telegram-бот для клиентов',
-  salon: 'Салон: услуги, мастера, запись',
-  cafe: 'Кафе: столы, заказы, кухня',
-  shop: 'Интернет-магазин: заказы из каталога',
-  delivery: 'Доставка заказов магазина',
-  hotel: 'Гостиница: номера и ночи',
-};
-
-/** Что модулю нужно, чтобы работать */
-export const MODULE_REQUIRES: Partial<Record<ModuleKey, ModuleKey[]>> = {
-  bookings: ['stations'],
-  telegram: ['debts'],
-  cafe: ['bar'],
-  shop: ['bar'],
-  delivery: ['shop'],
-};
+export { ALWAYS_ON, DIRECTIONS, MODULE_LABELS, MODULE_REQUIRES } from '@catalog';
 
 /** Права, которые действуют только при включённом модуле */
-export const PERM_MODULE: Partial<Record<Permission, ModuleKey>> = {
-  'debts.manage': 'debts',
-  'debts.approve': 'debts',
-  'bar.sell': 'bar',
-  'bookings.manage': 'bookings',
-  'expenses.manage': 'expenses',
-  'visits.manage': 'salon',
-  'visits.own': 'salon',
-  'visits.pay': 'salon',
-  'services.manage': 'salon',
-  'orders.manage': 'cafe',
-  'orders.pay': 'cafe',
-  'kitchen.view': 'cafe',
-  'tables.manage': 'cafe',
-  'sales.refund': 'bar',
-  'shop.manage': 'shop',
-  'shop.pay': 'shop',
-  'delivery.manage': 'delivery',
-  'hotel.manage': 'hotel',
-  'hotel.pay': 'hotel',
-};
+export const PERM_MODULE = permModule as Partial<Record<Permission, ModuleKey>>;
 
 /** Включить модуль — и всё, что ему нужно (по цепочке) */
 export function withRequirements(mods: ModuleKey[], m: ModuleKey): ModuleKey[] {
