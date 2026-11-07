@@ -1,0 +1,57 @@
+import { useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../shared/auth';
+import { chipsScroll, useScrollToActive } from '../../shared/ui/index';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
+import BusinessTab from './ui/BusinessTab';
+import StationsTab from './ui/StationsTab';
+import RatesTab from './ui/RatesTab';
+import AccountTab from './ui/AccountTab';
+import ModulesTab from './ui/ModulesTab';
+import ServicesTab from './ui/ServicesTab';
+import TablesTab from './ui/TablesTab';
+import TelegramBotCard from './ui/TelegramBot';
+import PlanEditor from '../plan/ui/PlanEditor';
+
+type Tab = 'business' | 'modules' | 'services' | 'tables' | 'stations' | 'plan' | 'rates' | 'account';
+
+export default function SettingsPage() {
+  const { canAny, hasModule } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const tabs: Array<{ value: Tab; label: string }> = [
+    ...(canAny('settings.manage', 'reports.view') ? [{ value: 'business' as Tab, label: 'Клуб' }, { value: 'modules' as Tab, label: 'Модули' }] : []),
+    ...(canAny('services.manage') && hasModule('salon') ? [{ value: 'services' as Tab, label: 'Услуги' }] : []),
+    ...(canAny('tables.manage') && hasModule('cafe') ? [{ value: 'tables' as Tab, label: 'Столы' }] : []),
+    ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'plan' as Tab, label: 'План зала' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
+    { value: 'account', label: 'Аккаунт' },
+  ];
+  const requested = params.get('tab') as Tab | null;
+  const tab: Tab = tabs.find((t) => t.value === requested)?.value ?? tabs[0].value;
+  const listRef = useRef<HTMLDivElement>(null);
+  useScrollToActive(listRef, true, tab);
+  return (
+    <Tabs value={tab} onValueChange={(v) => setParams({ tab: v }, { replace: true })} className={`flex flex-col gap-2.5 settings-page tab-${tab}`}>
+      {tabs.length > 1 && (
+        <TabsList ref={listRef} variant="chips" aria-label="Разделы настроек" className={cn(chipsScroll)}>
+          {tabs.map((t) => (
+            <TabsTrigger key={t.value} value={t.value}>
+              {t.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      )}
+      <TabsContent value="business" className="flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:block lg:columns-[2_420px] lg:gap-x-4 lg:[&>[data-slot=card]]:mb-4 lg:[&>[data-slot=card]]:break-inside-avoid">
+        <BusinessTab />
+        {hasModule('telegram') && <TelegramBotCard />}
+      </TabsContent>
+      <TabsContent value="modules" className="contents"><ModulesTab /></TabsContent>
+      <TabsContent value="services" className="contents"><ServicesTab /></TabsContent>
+      <TabsContent value="tables" className="contents"><TablesTab /></TabsContent>
+      <TabsContent value="stations" className="contents"><StationsTab /></TabsContent>
+      <TabsContent value="plan" className="contents"><PlanEditor /></TabsContent>
+      <TabsContent value="rates" className="contents"><RatesTab /></TabsContent>
+      <TabsContent value="account" className="contents"><AccountTab /></TabsContent>
+    </Tabs>
+  );
+}

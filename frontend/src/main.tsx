@@ -5,11 +5,11 @@ import './shared/translateGuard';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import App from './App';
-import ErrorBoundary from './components/ErrorBoundary';
-import IdleGuard from './components/IdleGuard';
+import App from './app/App';
+import ErrorBoundary from './app/ErrorBoundary';
+import IdleGuard from './app/IdleGuard';
 import { AuthProvider } from './shared/auth';
-import { ConfirmProvider, ToastProvider } from './shared/ui';
+import { ConfirmProvider, ToastProvider } from './shared/ui/index';
 // Шрифты лежат в самом приложении: быстрее, без чужих серверов и работают в офлайн-режиме
 import '@fontsource-variable/manrope/wght.css';
 import '@fontsource/unbounded/cyrillic-600.css';
