@@ -110,7 +110,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
     '/api/summary',
     authRequired,
     asyncHandler(async (req, res) => {
-      res.json(await buildSummary(can(req.user, 'reports.view'), req.user!.modules));
+      res.json(await buildSummary(can(req.user, 'reports.view'), req.user!.modules, req.user!.clubId));
     }),
   );
   app.use('/api/users', usersRouter);

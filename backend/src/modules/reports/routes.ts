@@ -1,6 +1,5 @@
 import { Router, type Request } from 'express';
 import { config } from '../../config.js';
-import { dueCustomersCount } from '../../lib/credit.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError, asyncHandler } from '../../middleware/errors.js';
 import { authRequired, can, requirePerm } from '../../middleware/auth.js';
@@ -8,8 +7,9 @@ import { clubDayRange } from '../../lib/period.js';
 import { getOpenShift } from '../../lib/shift.js';
 import { getSettings } from '../../lib/settings.js';
 import { todayInClubTz } from '../../lib/clock.js';
-import { buildReport, coreNumbers, outstandingDebts, reportDetails, type ReportFilter } from './service.js';
-import { loadShift, shiftFilter, shiftSummary } from '../shifts/service.js';
+import { buildReport, coreNumbers, reportDetails, type ReportFilter } from './service.js';
+import { headerMoney, type HeaderShift } from './header-money.js';
+import { loadShift, shiftFilter } from '../shifts/service.js';
 import { stationPulse } from '../stations/routes.js';
 import type { ModuleKey } from '../../lib/modules.js';
 import { bookingStats, upcomingBookings } from '../bookings/routes.js';
@@ -112,11 +112,18 @@ reportsRouter.get(
  * Серверного времени в теле нет (оно в заголовке X-Server-Now): тело не меняется,
  * пока не изменились данные, — и опрос получает короткий ответ 304.
  */
-export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[]) {
+export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[], clubId: number | null) {
   const on = (m: ModuleKey) => modules.includes(m);
   const [pulse, open, settings, lowStock] = await Promise.all([
     on('stations') ? stationPulse() : Promise.resolve({ stations: { total: 0, busy: 0, timeUp: 0, paused: 0 }, timeUpSessions: [] }),
-    on('shifts') ? getOpenShift(pool) : Promise.resolve(null),
+    on('shifts')
+      ? query<HeaderShift & { checklist: { open?: string[] } | null; opened_by: string | null }>(
+          `SELECT sh.id, sh.opened_at, sh.cash_start, sh.checklist,
+                  COALESCE(NULLIF(u.full_name, ''), u.username) AS opened_by
+           FROM shifts sh LEFT JOIN users u ON u.id = sh.opened_by
+           WHERE sh.status = 'open' LIMIT 1`,
+        )
+      : Promise.resolve({ rows: [] }),
     getSettings(pool),
     on('bar')
       ? query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM products WHERE is_active AND track_stock AND stock_qty <= low_stock_threshold`)
@@ -124,57 +131,39 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
   ]);
   const today = todayInClubTz();
   const range = await clubDayRange(pool, today, today);
-  // Брони ближайших часов: что скоро начнётся и кто опаздывает
+  // Брони ближайших часов: что скоро начнётся и кто опаздывает. Это время, не деньги — считаем каждый опрос
   const upcoming = on('stations') && on('bookings') ? await upcomingBookings(pool) : null;
-  const [shift, todayNums, debts, dueCount, review] = await Promise.all([
-    open ? shiftSummary(pool, open.id) : Promise.resolve(null),
-    canSeeMoney ? coreNumbers(pool, { kind: 'range', ...range }) : Promise.resolve(null),
-    // Модуль «Долги» выключен — долги не считаем (как и другие выключенные модули)
-    on('debts') ? outstandingDebts(pool) : Promise.resolve({ total: 0, customers: 0, debts: 0 }),
-    on('debts') ? dueCustomersCount(pool) : Promise.resolve(0),
-    on('debts')
-      ? query<{ n: number; total: string }>(
-          `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount), 0)::bigint AS total FROM payments
-           WHERE source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')`,
-        )
-      : Promise.resolve({ rows: [{ n: 0, total: '0' }] }),
-  ]);
+  const shiftRow = open.rows[0] ?? null;
+  const money = await headerMoney({ clubId, day: today, range, canSeeMoney, debtsOn: on('debts'), shift: shiftRow });
   return {
     club: { name: settings.name, openTime: settings.openTime, closeTime: settings.closeTime },
     stations: pulse.stations,
     timeUpSessions: pulse.timeUpSessions,
-    shift: shift
+    shift: shiftRow
       ? {
-          id: shift.id,
-          openedAt: shift.openedAt,
-          openedBy: shift.openedBy,
-          revenue: shift.revenue,
-          expectedCash: shift.expectedCash,
-          cashIn: shift.cash.totalIn,
-          cardIn: shift.card.totalIn,
-          expenses: shift.expenses,
+          id: shiftRow.id,
+          openedAt: shiftRow.opened_at,
+          openedBy: shiftRow.opened_by,
+          revenue: money.shiftMoney?.revenue ?? 0,
+          expectedCash: money.shiftMoney?.expectedCash ?? 0,
+          cashIn: money.shiftMoney?.cashIn ?? 0,
+          cardIn: money.shiftMoney?.cardIn ?? 0,
+          expenses: money.shiftMoney?.expenses ?? 0,
           // Сколько пунктов чек-листа открытия отмечено (только из тех, что сейчас заданы)
           checklist: {
-            done: settings.checklistOpen.filter((i) => shift.checklist.open.includes(i)).length,
+            done: settings.checklistOpen.filter((i) => (shiftRow.checklist?.open ?? []).includes(i)).length,
             total: settings.checklistOpen.length,
           },
         }
       : null,
-    today: todayNums
-      ? {
-          revenue: todayNums.revenue,
-          expenses: todayNums.expenses,
-          netProfit: todayNums.netProfit,
-          sessionsCount: todayNums.sessionsCount,
-        }
-      : null,
+    today: money.today,
     debts: {
-      total: debts.total,
-      customers: debts.customers,
-      dueCount,
+      total: money.debts.total,
+      customers: money.debts.customers,
+      dueCount: money.debts.dueCount,
       // Погашения, которые ждут утверждения владельцем
-      unapprovedCount: review.rows[0].n,
-      unapprovedTotal: Number(review.rows[0].total),
+      unapprovedCount: money.debts.unapprovedCount,
+      unapprovedTotal: money.debts.unapprovedTotal,
     },
     lowStock: lowStock.rows[0].n,
     bookings: upcoming ? { upcoming, late: upcoming.filter((b) => b.late).length } : null,
@@ -268,6 +257,6 @@ reportsRouter.get(
 reportsRouter.get(
   '/today',
   asyncHandler(async (req, res) => {
-    res.json(await buildSummary(can(req.user, 'reports.view'), req.user!.modules));
+    res.json(await buildSummary(can(req.user, 'reports.view'), req.user!.modules, req.user!.clubId));
   }),
 );
