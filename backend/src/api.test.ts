@@ -1103,7 +1103,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('telegram-бот: привязка по своему номеру, долги, история, уведомления без дублей', async () => {
     const tgLib = await import('./lib/telegram.js');
-    const { telegramTick } = await import('./modules/telegram/notify.js');
+    const { telegramTick } = await import('./modules/telegram/index.js');
     const calls: Array<{ method: string; body: any }> = [];
     let blockChat: number | null = null;
     tgLib.setTelegramSender(async (method, body) => {
@@ -1547,7 +1547,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('салон: график мастеров, свободное время, запись через Telegram, напоминание и отмена', async () => {
     const tgLib = await import('./lib/telegram.js');
-    const { telegramTick } = await import('./modules/telegram/notify.js');
+    const { telegramTick } = await import('./modules/telegram/index.js');
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;
     await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'telegram', 'shifts'])] }, owner);

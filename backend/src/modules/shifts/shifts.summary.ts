@@ -1,7 +1,7 @@
 import { HttpError } from '../../middleware/errors.js';
 import type { Db } from '../../lib/db.js';
 import { num } from '../../lib/db.js';
-import { coreNumbers, type ReportFilter } from '../reports/service.js';
+import { coreNumbers, type ReportFilter } from '../reports/index.js';
 
 export interface ShiftRow {
   id: number;

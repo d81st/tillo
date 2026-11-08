@@ -1,5 +1,5 @@
 import { HttpError } from '../middleware/errors.js';
-import { calcAmount, minutesForAmount, type SessionMode } from '../modules/sessions/billing.js';
+import { calcAmount, minutesForAmount, type SessionMode } from '../modules/sessions/index.js';
 import { clubLocalNow, inWindow, minutesUntil, timeToMinutes } from './clock.js';
 import type { Db } from './db.js';
 

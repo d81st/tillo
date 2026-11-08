@@ -5,7 +5,7 @@ import { runMigrations } from './db/migrate.js';
 import { createApp } from './app.js';
 import { ensureSuperadmin, isolationEnforced } from './lib/isolation.js';
 import { setupTelegram } from './lib/telegram.js';
-import { startTelegramScheduler } from './modules/telegram/notify.js';
+import { startTelegramScheduler } from './modules/telegram/index.js';
 
 /**
  * Старый адрес после переезда: REDIRECT_TO=https://новый-адрес — сервис ничего не делает с базой

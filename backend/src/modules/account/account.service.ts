@@ -7,7 +7,7 @@ import { isolationEnforced } from '../../lib/isolation.js';
 import { clubDayRange } from '../../lib/period.js';
 import { getOpenShift } from '../../lib/shift.js';
 import { config } from '../../config.js';
-import { coreNumbers, outstandingDebts, type CoreNumbers } from '../reports/service.js';
+import { coreNumbers, outstandingDebts, type CoreNumbers } from '../reports/index.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import type { LinkInput, NewBusinessInput } from './account.schema.js';
 
