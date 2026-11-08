@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../../shared/format';
@@ -14,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Alert } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import * as staffApi from './staff.api';
 
 interface Resp {
   users: StaffUser[];
@@ -147,7 +147,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       ...(salon ? { isMaster: role === 'master' || isMaster, commissionPct: Number(commission) || 0 } : {}),
       ...(u ? {} : { username: username.trim(), password }),
     };
-    const r = await run(() => api(u ? `/api/users/${u.id}` : '/api/users', { method: u ? 'PUT' : 'POST', body }), {
+    const r = await run(() => staffApi.saveUser(u?.id, body), {
       success: u ? 'Сотрудник сохранён' : 'Сотрудник добавлен',
       onError: form.handle,
     });
@@ -259,7 +259,7 @@ function PasswordSheet({ u, onClose }: { u: StaffUser; onClose: () => void }) {
   const form = useFormError([['newPassword', passwordRule(pwd)]]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => api(`/api/users/${u.id}/password`, { method: 'POST', body: { newPassword: pwd } }), { success: 'Пароль изменён', onError: form.handle });
+    const r = await run(() => staffApi.resetPassword(u.id, { newPassword: pwd }), { success: 'Пароль изменён', onError: form.handle });
     if (r) onClose();
   }
   return (
@@ -275,14 +275,14 @@ export default function StaffPage() {
   const { user: me } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = usePolling(() => api<Resp>('/api/users'), 0);
+  const data = usePolling(() => staffApi.listUsers<Resp>(), 0);
   usePageRefresh(data.refresh);
   const [edit, setEdit] = useState<StaffUser | 'new' | null>(null);
   const [pwdFor, setPwdFor] = useState<StaffUser | null>(null);
   const [attach, setAttach] = useState(false);
   // Владелец нескольких бизнесов: администраторы других его бизнесов, которых можно добавить сюда без пароля
   const attachable = usePolling(
-    () => (me?.role === 'owner' ? api<Array<{ accountId: number; username: string; fullName: string; business: string }>>('/api/users/attachable-admins') : Promise.resolve([])),
+    () => (me?.role === 'owner' ? staffApi.listAttachableAdmins<Array<{ accountId: number; username: string; fullName: string; business: string }>>() : Promise.resolve([])),
     0,
     [me?.role],
   );
@@ -350,7 +350,7 @@ export default function StaffPage() {
                             danger: u.isActive,
                           });
                           if (!c.ok) return;
-                          const r = await run(() => api(`/api/users/${u.id}/active`, { method: 'POST', body: { isActive: !u.isActive } }), { success: u.isActive ? 'Сотрудник отключён' : 'Сотрудник включён' });
+                          const r = await run(() => staffApi.setActive(u.id, { isActive: !u.isActive }), { success: u.isActive ? 'Сотрудник отключён' : 'Сотрудник включён' });
                           if (r) data.refresh();
                         },
                       },
@@ -381,7 +381,7 @@ export default function StaffPage() {
                   tone="primary"
                   size="sm"
                   onClick={async () => {
-                    const r = await run(() => api('/api/users/attach-admin', { method: 'POST', body: { accountId: a.accountId } }), {
+                    const r = await run(() => staffApi.attachAdmin({ accountId: a.accountId }), {
                       success: `${a.fullName || a.username} — администратор и здесь`,
                     });
                     if (r) {

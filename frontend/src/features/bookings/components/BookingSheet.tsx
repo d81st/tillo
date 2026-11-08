@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { addDays, formatDuration, todayISO } from '../../../shared/format';
 import { Chips, DurationStepper, Field, Sheet, SheetActions, formRow, useAction, useFormError } from '../../../shared/ui';
 import { required, time as timeRule } from '../../../shared/validate';
@@ -9,6 +8,7 @@ import DatePicker from '../../../shared/DatePicker';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import TimePicker from '../../../shared/TimePicker';
+import * as bookingsApi from '../bookings.api';
 
 const DURATIONS = [60, 120, 180, 240];
 /** Значение чипа «Без лимита» */
@@ -83,7 +83,7 @@ export default function BookingSheet({
       note: note.trim(),
     };
     const r = await run(
-      () => api<Booking>(booking ? `/api/bookings/${booking.id}` : '/api/bookings', { method: booking ? 'PUT' : 'POST', body }),
+      () => bookingsApi.saveBooking<Booking>(booking?.id, body),
       { success: booking ? 'Бронь изменена' : 'Бронь записана', onError: form.handle },
     );
     if (r) onDone(r);

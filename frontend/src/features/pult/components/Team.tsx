@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { formatDateTime, formatTime } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { Button, Segmented, fieldMsg, iconBtn, useAction, useConfirm } from '../../../shared/ui';
@@ -10,6 +9,7 @@ import { noteHead, noteMeta, noteText } from '../../shift';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
+import * as pultApi from '../pult.api';
 
 const DAYS: Array<{ value: '0' | '1' | '3' | '7'; label: string }> = [
   { value: '0', label: 'Всегда' },
@@ -33,7 +33,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
   async function add() {
     const t = text.trim();
     if (!t) return setError('Напишите текст объявления');
-    const r = await run(() => api('/api/announcements', { method: 'POST', body: { text: t, days: Number(days) || null } }), {
+    const r = await run(() => pultApi.createAnnouncement({ text: t, days: Number(days) || null }), {
       success: 'Объявление опубликовано',
       onError: (e) => {
         setError(e instanceof Error ? e.message : 'Ошибка');
@@ -51,7 +51,7 @@ export function Announcements({ rows, canManage, reload }: { rows: Announcement[
   async function remove(a: Announcement) {
     const c = await confirm({ title: 'Снять объявление?', message: 'Сотрудники больше не увидят его на пульте.', confirmText: 'Снять', danger: true });
     if (!c.ok) return;
-    const r = await run(() => api(`/api/announcements/${a.id}`, { method: 'DELETE' }), { success: 'Объявление снято' });
+    const r = await run(() => pultApi.removeAnnouncement(a.id), { success: 'Объявление снято' });
     if (r) reload();
   }
 

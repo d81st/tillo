@@ -3,9 +3,9 @@ import type { DayButtonProps } from 'react-day-picker';
 import { Calendar, calendarClassNames } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
 import { usePolling } from '../../../shared/hooks';
-import { api } from '../../../shared/api';
 import { todayISO } from '../../../shared/format';
 import { fromISO, toISO } from '../../../shared/DatePicker';
+import * as bookingsApi from '../bookings.api';
 
 interface MonthResp {
   month: string;
@@ -32,7 +32,7 @@ export default function MiniCalendar({
   /** Меняется после правки броней — перечитать точки */
   rev?: number;
 }) {
-  const data = usePolling(() => api<MonthResp>(`/api/bookings/month?month=${month}`), 60000, [month, rev]);
+  const data = usePolling(() => bookingsApi.monthCounts<MonthResp>(month), 60000, [month, rev]);
   const counts = useMemo(() => new Map((data.data?.month === month ? data.data.days : []).map((d) => [d.date, d])), [data.data, month]);
 
   // Кнопка дня с точками броней; пересоздаётся, только когда пришли новые цифры

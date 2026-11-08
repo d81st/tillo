@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { maskPhone, phoneIsValid } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
@@ -12,6 +11,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import TimePicker from '../../../shared/TimePicker';
+import * as settingsApi from '../settings.api';
 
 /** Профиль клуба: название и телефон — в шапку и печать; часы — для ночного тарифа. Автосохранение. */
 interface BookingTexts {
@@ -94,7 +94,7 @@ export default function BusinessTab() {
   const [cl, setCl] = useState({ open: '', close: '' });
 
   useEffect(() => {
-    api<BusinessSettings>('/api/settings/business')
+    settingsApi.getBusiness<BusinessSettings>()
       .then((d) => {
         setS({ ...d, phone: d.phone ? maskPhone(d.phone) : '' });
         setReasonsText(d.debtReasons.join(', '));
@@ -112,9 +112,7 @@ export default function BusinessTab() {
     const t = setTimeout(async () => {
       setStatus('saving');
       try {
-        await api('/api/settings/business', {
-          method: 'PUT',
-          body: {
+        await settingsApi.updateBusiness({
             name: s.name.trim(),
             phone: s.phone,
             address: s.address,
@@ -133,8 +131,7 @@ export default function BusinessTab() {
             ...(withBookings ? { bookingGraceMin: s.bookingGraceMin, bookingNoShowMin: s.bookingNoShowMin, bookingDaysAhead: s.bookingDaysAhead } : {}),
             ...(withStations ? { lateStartMaxMin: s.lateStartMaxMin } : {}),
             ...(withShifts ? { checklistOpen: linesOf(cl.open), checklistClose: linesOf(cl.close) } : {}),
-          },
-        });
+          });
         dirty.current = false;
         setErr(null);
         setStatus('saved');

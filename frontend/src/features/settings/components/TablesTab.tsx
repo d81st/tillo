@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { Badge, Button, EmptyState, Field, NumberStepper, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError } from '../../../shared/ui';
 import type { CafeTable } from '../../../shared/types';
 import { intRange, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
+import { cafeApi } from '../../cafe';
 
 function TableSheet({ t, zones, onClose, onDone }: { t: CafeTable | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -20,7 +20,7 @@ function TableSheet({ t, zones, onClose, onDone }: { t: CafeTable | null; zones:
   async function submit() {
     if (!form.valid()) return;
     const body = { name: name.trim(), zone: zone.trim(), seats: Number(seats), sortOrder: t?.sortOrder ?? 0, isActive: active };
-    const r = await run(() => api(t ? `/api/cafe/tables/${t.id}` : '/api/cafe/tables', { method: t ? 'PUT' : 'POST', body }), {
+    const r = await run(() => cafeApi.saveTable(t?.id, body), {
       success: t ? 'Стол сохранён' : 'Стол добавлен',
       onError: form.handle,
     });
@@ -46,7 +46,7 @@ function TableSheet({ t, zones, onClose, onDone }: { t: CafeTable | null; zones:
 /** Обслуживание (%) — добавляется к счёту за столом; с собой — без него */
 function ServiceCard() {
   const { can } = useAuth();
-  const data = usePolling(() => api<{ servicePct: number }>('/api/cafe/settings'), 0);
+  const data = usePolling(() => cafeApi.getSettings<{ servicePct: number }>(), 0);
   const { run, pending } = useAction();
   const [pct, setPct] = useState<string | null>(null);
   const value = pct ?? String(data.data?.servicePct ?? 0);
@@ -65,7 +65,7 @@ function ServiceCard() {
             tone="secondary"
             disabled={pending || Number(value) === data.data.servicePct || !(Number(value) >= 0 && Number(value) <= 30)}
             onClick={async () => {
-              const r = await run(() => api('/api/cafe/settings', { method: 'PUT', body: { servicePct: Number(value) } }), { success: 'Сохранено' });
+              const r = await run(() => cafeApi.updateSettings({ servicePct: Number(value) }), { success: 'Сохранено' });
               if (r) {
                 setPct(null);
                 data.refresh();
@@ -83,7 +83,7 @@ function ServiceCard() {
 /** Столы зала кафе: название, зона, места */
 export default function TablesTab() {
   const { can } = useAuth();
-  const data = usePolling(() => api<CafeTable[]>('/api/cafe/tables?all=1'), 0);
+  const data = usePolling(() => cafeApi.listTables<CafeTable[]>(), 0);
   const [edit, setEdit] = useState<CafeTable | 'new' | null>(null);
   const all = data.data ?? [];
   const zones = [...new Set(all.map((t) => t.zone).filter(Boolean))];

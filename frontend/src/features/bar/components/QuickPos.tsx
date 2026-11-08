@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { canAdd, useBarCart } from '../../../shared/barCart';
 import { Link } from 'react-router-dom';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatUZS } from '../../../shared/format';
@@ -11,12 +10,13 @@ import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, produc
 import type { Product, Station } from '../../../shared/types';
 import { CheckoutSheet } from '../../stations';
 import { buttonVariants } from '@/components/ui/button';
+import * as barApi from '../bar.api';
 
 /** Быстрая продажа бара с пульта: закреплённые + топ товаров */
 export default function QuickPos({ stations, onSold }: { stations: Station[]; onSold: () => void }) {
   const { can } = useAuth();
   const { refresh } = useSummary();
-  const top = usePolling(() => api<Product[]>('/api/products/top?limit=8'), 60000);
+  const top = usePolling(() => barApi.topProducts<Product[]>(), 60000);
   const cart = useBarCart();
   const [checkout, setCheckout] = useState(false);
   // Товар на вес продают в «Кассе» — там окно ввода веса

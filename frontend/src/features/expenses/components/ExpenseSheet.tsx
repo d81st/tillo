@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { EXPENSE_LABELS } from '../../../shared/format';
 import { Chips, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../../../shared/ui';
 import type { ExpenseCategory } from '../../../shared/types';
 import { money } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
+import * as expensesApi from '../expenses.api';
 
 export default function ExpenseSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -16,7 +16,7 @@ export default function ExpenseSheet({ onClose, onDone }: { onClose: () => void;
   async function submit() {
     if (!form.valid()) return;
     const r = await run(
-      () => api('/api/expenses', { method: 'POST', body: { amount: amount ?? 0, category, paymentMethod: method, comment: comment.trim() } }),
+      () => expensesApi.createExpense({ amount: amount ?? 0, category, paymentMethod: method, comment: comment.trim() }),
       { success: 'Расход записан', onError: form.handle },
     );
     if (r) onDone();

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { usePolling } from '../../../shared/hooks';
 import { formatDate, formatUZS } from '../../../shared/format';
 import { Button, Field, Sheet, SheetActions, useAction } from '../../../shared/ui';
@@ -7,6 +6,8 @@ import type { Product } from '../../../shared/types';
 import { Input } from '@/components/ui/input';
 import type { Room, Stay, StayCharge } from '../hotel.types';
 import { cn } from '@/lib/utils';
+import { barApi } from '../../bar';
+import * as hotelApi from '../hotel.api';
 
 export function NewRoom({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -15,7 +16,7 @@ export function NewRoom({ onClose, onDone }: { onClose: () => void; onDone: () =
   const [beds, setBeds] = useState('1');
   const [rate, setRate] = useState('');
   const [weekend, setWeekend] = useState('');
-  const save = () => run(() => api('/api/hotel/rooms', { method: 'POST', body: { name, floor, beds: Number(beds) || 1, nightlyRate: Number(rate) || 0, weekendRate: weekend ? Number(weekend) : null } }), { success: 'Номер добавлен' }).then(onDone);
+  const save = () => run(() => hotelApi.createRoom({ name, floor, beds: Number(beds) || 1, nightlyRate: Number(rate) || 0, weekendRate: weekend ? Number(weekend) : null }), { success: 'Номер добавлен' }).then(onDone);
   return (
     <Sheet title="Новый номер" onClose={onClose} footer={<SheetActions onCancel={onClose} primaryText="Сохранить" onPrimary={save} loading={pending} disabled={!name.trim()} />}>
       <div className="flex flex-col gap-3">
@@ -36,10 +37,7 @@ export function NewStay({ room, today, onClose, onDone }: { room: Room; today: s
   const [arrivesOn, setArrives] = useState(today);
   const [departsOn, setDeparts] = useState('');
   const [checkIn, setCheckIn] = useState(room.status === 'free');
-  const save = () => run(() => api('/api/hotel/stays', {
-    method: 'POST',
-    body: { roomId: room.id, guestName, phone, arrivesOn, departsOn, checkIn },
-  }), { success: checkIn ? 'Гость заселён' : 'Бронь создана' }).then(onDone);
+  const save = () => run(() => hotelApi.createStay({ roomId: room.id, guestName, phone, arrivesOn, departsOn, checkIn }), { success: checkIn ? 'Гость заселён' : 'Бронь создана' }).then(onDone);
   return (
     <Sheet title={`Номер ${room.name}`} onClose={onClose} footer={<SheetActions onCancel={onClose} primaryText={checkIn ? 'Заселить' : 'Забронировать'} onPrimary={save} loading={pending} disabled={!arrivesOn || !departsOn || departsOn <= arrivesOn} />}>
       <div className="flex flex-col gap-3">
@@ -69,10 +67,7 @@ export function GroupStay({ rooms, today, onClose, onDone }: { rooms: Room[]; to
   const [departsOn, setDeparts] = useState('');
   const [checkIn, setCheckIn] = useState(true);
   const toggle = (id: number) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-  const save = () => run(() => api('/api/hotel/groups', {
-    method: 'POST',
-    body: { roomIds: picked, guestName, phone, arrivesOn, departsOn, checkIn },
-  }), { success: checkIn ? 'Группа заселена' : 'Группа забронирована' }).then(onDone);
+  const save = () => run(() => hotelApi.createGroup({ roomIds: picked, guestName, phone, arrivesOn, departsOn, checkIn }), { success: checkIn ? 'Группа заселена' : 'Группа забронирована' }).then(onDone);
   return (
     <Sheet title="Группа" onClose={onClose} footer={<SheetActions onCancel={onClose} primaryText={checkIn ? 'Заселить' : 'Забронировать'} onPrimary={save} loading={pending} disabled={picked.length < 2 || !arrivesOn || !departsOn || departsOn <= arrivesOn} />}>
       <div className="flex flex-col gap-3">
@@ -103,7 +98,7 @@ export function GroupStay({ rooms, today, onClose, onDone }: { rooms: Room[]; to
 export function Prepay({ stay, onClose, onDone }: { stay: Stay; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [amount, setAmount] = useState(String(Math.min(stay.due, stay.nightlyRate) || stay.due));
-  const pay = (method: 'cash' | 'card') => run(() => api(`/api/hotel/stays/${stay.id}/prepay`, { method: 'POST', body: { method, amount: Number(amount) || 0 } }), { success: 'Предоплата принята' }).then((r) => r && onDone());
+  const pay = (method: 'cash' | 'card') => run(() => hotelApi.prepayStay(stay.id, { method, amount: Number(amount) || 0 }), { success: 'Предоплата принята' }).then((r) => r && onDone());
   return (
     <Sheet title="Предоплата" onClose={onClose}>
       <div className="flex flex-col gap-3">
@@ -119,17 +114,17 @@ export function Prepay({ stay, onClose, onDone }: { stay: Stay; onClose: () => v
 
 export function Minibar({ stayId, onClose, onDone }: { stayId: number; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const products = usePolling(() => api<Product[]>('/api/products'), 0);
-  const charges = usePolling(() => api<StayCharge[]>(`/api/hotel/stays/${stayId}/charges`), 0, [stayId]);
+  const products = usePolling(() => barApi.listProducts<Product[]>(), 0);
+  const charges = usePolling(() => hotelApi.listCharges<StayCharge[]>(stayId), 0, [stayId]);
   const [q, setQ] = useState('');
   const [changed, setChanged] = useState(false);
   const found = (products.data ?? []).filter((p) => p.isActive && !p.byWeight && p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8);
   const add = (productId: number) =>
-    run(() => api(`/api/hotel/stays/${stayId}/charges`, { method: 'POST', body: { productId, qty: 1 } }), { success: 'Записано на номер' }).then((r) => {
+    run(() => hotelApi.createCharge(stayId, { productId, qty: 1 }), { success: 'Записано на номер' }).then((r) => {
       if (r) { setChanged(true); charges.refresh(); }
     });
   const remove = (c: StayCharge) =>
-    run(() => api(`/api/hotel/stays/${stayId}/charges/${c.id}`, { method: 'DELETE' }), { success: `«${c.name}» убран из счёта` }).then((r) => {
+    run(() => hotelApi.removeCharge(stayId, c.id), { success: `«${c.name}» убран из счёта` }).then((r) => {
       if (r) { setChanged(true); charges.refresh(); }
     });
   const close = () => (changed ? onDone() : onClose());
@@ -170,7 +165,7 @@ export function Checkout({ stay, onClose, onDone }: { stay: Stay; onClose: () =>
   const c = stay.checkout;
   const early = c.nights !== stay.nights;
   const pay = (method: 'cash' | 'card') =>
-    run(() => api<{ due: number; refund: number }>(`/api/hotel/stays/${stay.id}/checkout`, { method: 'POST', body: { method } }), {
+    run(() => hotelApi.checkoutStay<{ due: number; refund: number }>(stay.id, { method }), {
       success: c.refund > 0 ? `Выезд оформлен. Верните гостю ${formatUZS(c.refund)} ${method === 'cash' ? 'наличными' : 'на карту'}` : 'Выезд оплачен',
     }).then((r) => r && onDone());
   return (
@@ -202,7 +197,7 @@ export function Checkout({ stay, onClose, onDone }: { stay: Stay; onClose: () =>
 export function CancelStay({ stay, canRefund, onClose, onDone }: { stay: Stay; canRefund: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const cancel = (prepaid?: 'cash' | 'card' | 'keep') =>
-    run(() => api(`/api/hotel/stays/${stay.id}/cancel`, { method: 'POST', body: prepaid ? { prepaid } : {} }), { success: 'Бронь отменена' }).then((r) => r && onDone());
+    run(() => hotelApi.cancelStay(stay.id, prepaid ? { prepaid } : {}), { success: 'Бронь отменена' }).then((r) => r && onDone());
   return (
     <Sheet title="Отменить бронь?" onClose={onClose} locked={pending}
       footer={stay.prepaid > 0 ? undefined : <SheetActions onCancel={onClose} cancelText="Не отменять" primaryText="Отменить бронь" tone="danger" onPrimary={() => cancel()} loading={pending} />}

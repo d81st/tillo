@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { BRAND } from '../../shared/brand';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling, useStoredState } from '../../shared/hooks';
 import { addDays, isoDate, todayISO } from '../../shared/format';
@@ -11,6 +10,8 @@ import { period } from '../../shared/validate';
 import DatePicker from '../../shared/DatePicker';
 import { exportCsv, type ReportModules } from './components/parts';
 import { ReportBody } from './components/ReportBody';
+import * as reportsApi from './reports.api';
+import { salonApi } from '../salon';
 
 type Preset = 'shift' | 'today' | 'yesterday' | '7d' | 'month' | 'prev_month' | 'custom';
 
@@ -49,10 +50,10 @@ export default function ReportsPage() {
   const [custom, setCustom] = useState({ from: addDays(todayISO(), -6), to: todayISO() });
   const effective: Preset = preset === 'shift' && summary && !summary.shift ? 'today' : preset;
   const query = presetRange(effective, custom);
-  const rep = usePolling(() => api<Report>(`/api/reports?${query}`), 60000, [query]);
+  const rep = usePolling(() => reportsApi.loadReportByQuery<Report>(query), 60000, [query]);
   // Салон: заработок мастеров за тот же период
   const earnings = usePolling(
-    () => (hasModule('salon') ? api<MasterEarning[]>(`/api/salon/earnings?${query}`) : Promise.resolve([] as MasterEarning[])),
+    () => (hasModule('salon') ? salonApi.listEarningsFor<MasterEarning[]>(query) : Promise.resolve([] as MasterEarning[])),
     60000,
     [query],
   );

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO } from '../../../shared/format';
@@ -15,20 +14,23 @@ import DatePicker from '../../../shared/DatePicker';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
+import { customersApi } from '../../customers';
+import * as debtsApi from '../debts.api';
+import { settingsApi } from '../../settings';
 
 /** Окна по долгам клиента: записать долг, принять оплату, журнал (история), исправление записи */
 
 export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerValue; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const { user } = useAuth();
-  const settings = usePolling(() => api<BusinessSettings>('/api/settings/business'), 0);
+  const settings = usePolling(() => settingsApi.getBusiness<BusinessSettings>(), 0);
   const [customer, setCustomer] = useState<CustomerValue>(initial ?? { ...emptyCustomer });
   const [amount, setAmount] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const [due, setDue] = useState('');
   const [override, setOverride] = useState('');
   const card = usePolling(
-    () => (customer.customerId ? api<{ limit: number; credit: CreditHistory; trustStatus: TrustStatus }>(`/api/customers/${customer.customerId}`) : Promise.resolve(null)),
+    () => (customer.customerId ? customersApi.getCustomer<{ limit: number; credit: CreditHistory; trustStatus: TrustStatus }>(customer.customerId) : Promise.resolve(null)),
     0,
     [customer.customerId],
   );
@@ -47,9 +49,7 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
     if (!form.valid()) return;
     const r = await run(
       () =>
-        api('/api/debts', {
-          method: 'POST',
-          body: {
+        debtsApi.createDebt({
             customerId: customer.customerId,
             customerName: customer.customerId ? undefined : customer.customerName.trim(),
             phone: customer.customerId ? undefined : customer.phone || undefined,
@@ -57,8 +57,7 @@ export function NewDebtSheet({ initial, onClose, onDone }: { initial?: CustomerV
             reason: reason.trim(),
             dueDate: due || undefined,
             overrideReason: override.trim() || undefined,
-          },
-        }),
+          }),
       { success: 'Долг записан', onError: form.handle },
     );
     if (r) onDone();
@@ -107,7 +106,7 @@ export function PaySheet({ d, onClose, onDone }: { d: Pick<Debtor, 'customerId' 
   const form = useFormError([['amount', money(amount, 'Укажите сумму оплаты')]]);
   async function submit() {
     if (over || !form.valid()) return;
-    const r = await run(() => api<{ remaining: number; closed: boolean }>(`/api/debts/customers/${d.customerId}/pay`, { method: 'POST', body: { amount: amount ?? 0, method } }), {
+    const r = await run(() => debtsApi.payDebt<{ remaining: number; closed: boolean }>(d.customerId, { amount: amount ?? 0, method }), {
       success: (amount ?? 0) >= d.remaining ? 'Долг закрыт' : 'Оплата принята',
       onError: form.handle,
     });
@@ -159,7 +158,7 @@ export function HistorySheet({ customerId, onClose, onChanged }: { customerId: n
   const confirm = useConfirm();
   const { run } = useAction();
   const manager = user?.role === 'owner' || user?.role === 'admin';
-  const h = usePolling(() => api<DebtHistory>(`/api/debts/customers/${customerId}`), 0, [customerId]);
+  const h = usePolling(() => debtsApi.customerLedger<DebtHistory>(customerId), 0, [customerId]);
   const d = h.data;
   const [correcting, setCorrecting] = useState<{ debtId: number; max: number; title: string } | null>(null);
   const changed = () => {
@@ -205,7 +204,7 @@ export function HistorySheet({ customerId, onClose, onChanged }: { customerId: n
                   onClick: async () => {
                     const c = await confirm({ title: 'Отменить оплату?', message: `${formatUZS(-e.amount)} вернётся в долг. В журнале появится запись с причиной.`, confirmText: 'Отменить оплату', danger: true, reason: { label: 'Причина', required: true } });
                     if (!c.ok) return;
-                    const r = await run(() => api(`/api/debts/payments/${e.paymentId}/void`, { method: 'POST', body: { reason: c.reason } }), { success: 'Оплата отменена' });
+                    const r = await run(() => debtsApi.voidPayment(e.paymentId!, { reason: c.reason }), { success: 'Оплата отменена' });
                     if (r) changed();
                   },
                 });
@@ -268,7 +267,7 @@ export function CorrectSheet({ debtId, max, title, onClose, onDone }: { debtId: 
   ]);
   async function submit() {
     if (tooMuch || !form.valid()) return;
-    const r = await run(() => api(`/api/debts/${debtId}/correct`, { method: 'POST', body: { amount: amount ?? 0, reason: reason.trim() } }), { success: 'Долг исправлен', onError: form.handle });
+    const r = await run(() => debtsApi.correctDebt(debtId, { amount: amount ?? 0, reason: reason.trim() }), { success: 'Долг исправлен', onError: form.handle });
     if (r) onDone();
   }
   return (

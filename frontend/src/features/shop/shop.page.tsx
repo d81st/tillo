@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatPhone, formatUZS } from '../../shared/format';
 import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui';
 import type { Product } from '../../shared/types';
 import { Input } from '@/components/ui/input';
+import { barApi } from '../bar';
+import * as shopApi from './shop.api';
 
 interface ShopItem {
   id: number;
@@ -35,14 +36,14 @@ export default function ShopPage() {
   const { run, pending } = useAction();
   const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
-  const orders = usePolling(() => api<ShopOrder[]>('/api/shop/orders'), 15000);
+  const orders = usePolling(() => shopApi.listOrders<ShopOrder[]>(), 15000);
   const delivery = hasModule('delivery');
 
-  const pay = (id: number, method: 'cash' | 'card') => run(() => api(`/api/shop/orders/${id}/pay`, { method: 'POST', body: { method } }), { success: 'Оплата принята' }).then(() => orders.refresh());
+  const pay = (id: number, method: 'cash' | 'card') => run(() => shopApi.payOrder(id, { method }), { success: 'Оплата принята' }).then(() => orders.refresh());
   const cancel = async (id: number) => {
     const c = await confirm({ title: `Отменить заказ #${id}?`, message: 'Заказ уйдёт в отменённые, товары не спишутся.', confirmText: 'Отменить заказ', danger: true, reason: { label: 'Причина' } });
     if (!c.ok) return;
-    await run(() => api(`/api/shop/orders/${id}/cancel`, { method: 'POST', body: { reason: c.reason ?? '' } }), { success: 'Заказ отменён' });
+    await run(() => shopApi.cancelOrder(id, { reason: c.reason ?? '' }), { success: 'Заказ отменён' });
     orders.refresh();
   };
 
@@ -84,7 +85,7 @@ export default function ShopPage() {
 
 function NewShopOrder({ delivery, onClose, onDone }: { delivery: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const products = usePolling(() => api<Product[]>('/api/products'), 0);
+  const products = usePolling(() => barApi.listProducts<Product[]>(), 0);
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -98,10 +99,7 @@ function NewShopOrder({ delivery, onClose, onDone }: { delivery: boolean; onClos
     return same ? cur.map((l) => l.productId === p.id ? { ...l, qty: l.qty + 1 } : l) : [...cur, { productId: p.id, name: p.name, qty: 1 }];
   });
 
-  const save = () => run(() => api('/api/shop/orders', {
-    method: 'POST',
-    body: { customerName: name, phone, items: lines.map(({ productId, qty }) => ({ productId, qty })), fulfillment: toDoor ? 'delivery' : 'pickup', address },
-  }), { success: 'Заказ собран' }).then(onDone);
+  const save = () => run(() => shopApi.createOrder({ customerName: name, phone, items: lines.map(({ productId, qty }) => ({ productId, qty })), fulfillment: toDoor ? 'delivery' : 'pickup', address }), { success: 'Заказ собран' }).then(onDone);
 
   return (
     <Sheet title="Заказ магазина" onClose={onClose} footer={

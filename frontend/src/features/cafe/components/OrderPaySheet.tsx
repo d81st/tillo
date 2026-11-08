@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatUZS } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
@@ -9,6 +8,7 @@ import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, t
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import * as cafeApi from '../cafe.api';
 
 type DiscountMode = 'none' | 'p10' | 'p20' | 'custom';
 
@@ -64,7 +64,7 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
           ? { ...(dMode === 'custom' && dPercent === 0 ? { amount: discount } : { percent: dMode === 'p10' ? 10 : dMode === 'p20' ? 20 : dPercent }), reason: dReason.trim() }
           : undefined,
     };
-    const r = await run(() => api(`/api/cafe/orders/${order.id}/pay`, { method: 'POST', body }), {
+    const r = await run(() => cafeApi.payOrder(order.id, body), {
       success: `Оплата ${formatUZS(total)} принята`,
       onError: form.handle,
     });

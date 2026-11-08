@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatUZS } from '../../../shared/format';
 import { Button, EmptyState, Sheet, SheetActions, Skeleton, useAction } from '../../../shared/ui';
 import type { Product } from '../../../shared/types';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
+import * as barApi from '../bar.api';
 
 /** Добавить товары в чек стола (или визита салона): позиции сразу идут в чек, оплата — при закрытии */
 export default function AddItemsSheet({
@@ -29,7 +29,7 @@ export default function AddItemsSheet({
   const [cart, setCart] = useState<Cart>({});
 
   useEffect(() => {
-    api<Product[]>('/api/products')
+    barApi.listProducts<Product[]>()
       .then((p) => setProducts(p.filter((x) => x.isActive && !x.byWeight)))
       .catch(() => setProducts([]));
   }, []);
@@ -40,10 +40,7 @@ export default function AddItemsSheet({
   async function submit() {
     const r = await run(
       () =>
-        api('/api/sales', {
-          method: 'POST',
-          body: { ...(visitId ? { visitId } : { sessionId }), items: lines.map((l) => ({ productId: l.product.id, qty: l.qty })) },
-        }),
+        barApi.createSale({ ...(visitId ? { visitId } : { sessionId }), items: lines.map((l) => ({ productId: l.product.id, qty: l.qty })) }),
       { success: `Добавлено на ${stationName}: ${formatUZS(total)}` },
     );
     if (r) onDone();

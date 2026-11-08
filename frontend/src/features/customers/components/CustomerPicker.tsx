@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../../shared/api';
 import { useDebounced } from '../../../shared/hooks';
 import { formatPhone, formatUZS, maskPhone } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
@@ -10,6 +9,7 @@ import { TrustBadge } from '../../debts';
 import { badgeVariants } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import * as customersApi from '../customers.api';
 
 export interface CustomerValue {
   customerId?: number;
@@ -58,7 +58,7 @@ export default function CustomerPicker({
       return;
     }
     let alive = true;
-    api<Customer[]>(`/api/customers?q=${encodeURIComponent(q.trim())}&limit=6`)
+    customersApi.searchCustomers<Customer[]>(encodeURIComponent(q.trim()))
       .then((r) => alive && setResults(r))
       .catch(() => alive && setResults([]));
     return () => {

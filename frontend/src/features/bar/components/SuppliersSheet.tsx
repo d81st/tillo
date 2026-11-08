@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatDateTime, formatUZS } from '../../../shared/format';
 import { usePolling } from '../../../shared/hooks';
 import { Input } from '@/components/ui/input';
 import { Badge, Button, EmptyState, ErrorState, Field, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
 import { cn } from '@/lib/utils';
+import * as barApi from '../bar.api';
 
 interface Supplier {
   id: number;
@@ -28,7 +28,7 @@ interface SupplierCard extends Supplier {
 /** Поставщики: сколько кому должны, приходы и оплаты; оплата долга частями */
 export default function SuppliersSheet({ onClose }: { onClose: () => void }) {
   const { can } = useAuth();
-  const list = usePolling(() => api<{ suppliers: Supplier[]; totalDebt: number | null }>('/api/suppliers'), 0);
+  const list = usePolling(() => barApi.listSuppliers<{ suppliers: Supplier[]; totalDebt: number | null }>(), 0);
   const [open, setOpen] = useState<number | null>(null);
   const [editing, setEditing] = useState<Supplier | 'new' | null>(null);
   const manager = can('bar.manage');
@@ -103,7 +103,7 @@ export default function SuppliersSheet({ onClose }: { onClose: () => void }) {
 
 function SupplierCardSheet({ id, onClose, onEdit }: { id: number; onClose: () => void; onEdit: (s: Supplier) => void }) {
   const { can, hasModule } = useAuth();
-  const card = usePolling(() => api<SupplierCard>(`/api/suppliers/${id}`), 0, [id]);
+  const card = usePolling(() => barApi.getSupplier<SupplierCard>(id), 0, [id]);
   const [paying, setPaying] = useState(false);
   const s = card.data;
   const canPay = can('expenses.manage') && hasModule('expenses');
@@ -231,7 +231,7 @@ function PaySheet({ supplier, onClose, onDone }: { supplier: SupplierCard; onClo
   const form = useFormError([['amount', !amount ? 'Укажите сумму' : amount > debt ? `Больше долга: ${formatUZS(debt)}` : false]]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => api(`/api/suppliers/${supplier.id}/payments`, { method: 'POST', body: { amount, method, note: note.trim() } }), {
+    const r = await run(() => barApi.paySupplier(supplier.id, { amount, method, note: note.trim() }), {
       success: `Оплачено ${formatUZS(amount ?? 0)} — «${supplier.name}»`,
       onError: form.handle,
     });
@@ -265,7 +265,7 @@ function SupplierEditSheet({ supplier, onClose, onDone }: { supplier: Supplier |
   async function submit() {
     if (!form.valid()) return;
     const r = await run(
-      () => api(supplier ? `/api/suppliers/${supplier.id}` : '/api/suppliers', { method: supplier ? 'PUT' : 'POST', body: { name: name.trim(), phone: phone.trim(), note: note.trim(), isActive } }),
+      () => barApi.saveSupplier(supplier?.id, { name: name.trim(), phone: phone.trim(), note: note.trim(), isActive }),
       { success: supplier ? 'Поставщик сохранён' : 'Поставщик добавлен', onError: form.handle },
     );
     if (r) onDone();

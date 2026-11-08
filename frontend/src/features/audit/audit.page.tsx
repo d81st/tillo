@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, useMediaQuery, usePolling } from '../../shared/hooks';
 import { formatDateTime, formatTime, isoDate, todayISO, addDays } from '../../shared/format';
@@ -9,6 +8,7 @@ import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Tool
 import type { AuditRow } from '../../shared/types';
 import DataTable from '../../shared/DataTable';
 import { cn } from '@/lib/utils';
+import * as auditApi from './audit.api';
 
 /** Значение «было/стало» как JSON */
 const json = 'rounded-[8px] bg-surface-2 p-2 font-[family-name:ui-monospace,SFMono-Regular,Menlo,monospace] text-[12px] [word-break:break-word] whitespace-pre-wrap text-muted-foreground';
@@ -191,7 +191,7 @@ export default function AuditPage() {
   const [limit, setLimit] = useState(PAGE);
   const [open, setOpen] = useState<AuditRow | null>(null);
   const dq = useDebounced(q, 300);
-  const data = usePolling(() => api<{ rows: AuditRow[]; total: number }>(`/api/audit?limit=${limit}&entity=${entity}&q=${encodeURIComponent(dq)}`), 0, [entity, dq, limit]);
+  const data = usePolling(() => auditApi.loadAudit<{ rows: AuditRow[]; total: number }>(limit, entity, encodeURIComponent(dq)), 0, [entity, dq, limit]);
   usePageRefresh(data.refresh);
   const rows = data.data?.rows ?? [];
   const desktop = useMediaQuery('(min-width: 1024px)');

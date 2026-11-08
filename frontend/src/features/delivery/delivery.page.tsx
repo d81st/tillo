@@ -1,8 +1,8 @@
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatPhone, formatUZS } from '../../shared/format';
 import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction } from '../../shared/ui';
+import * as deliveryApi from './delivery.api';
 
 interface ShopOrder {
   id: number;
@@ -19,8 +19,8 @@ interface ShopOrder {
 export default function DeliveryPage() {
   const { can } = useAuth();
   const { run, pending } = useAction();
-  const orders = usePolling(() => api<ShopOrder[]>('/api/delivery/orders'), 10000);
-  const advance = (id: number) => run(() => api(`/api/delivery/orders/${id}/advance`, { method: 'POST', body: {} }), { success: 'Статус обновлён' }).then(() => orders.refresh());
+  const orders = usePolling(() => deliveryApi.listOrders<ShopOrder[]>(), 10000);
+  const advance = (id: number) => run(() => deliveryApi.advanceOrder(id, {}), { success: 'Статус обновлён' }).then(() => orders.refresh());
 
   return (
     <div>

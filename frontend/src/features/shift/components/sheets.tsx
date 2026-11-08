@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { money } from '../../../shared/validate';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatDateTime, formatDuration, formatUZS, kgText, lineAmount, parseKg, plural } from '../../../shared/format';
@@ -15,6 +14,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
+import * as shiftApi from '../shift.api';
 
 export function Diff({ value }: { value: number | null }) {
   if (value === null) return <span className="text-muted-foreground">—</span>;
@@ -60,7 +60,7 @@ export function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClo
   const [note, setNote] = useState('');
   const [handoverNote, setHandoverNote] = useState('');
   const [done, setDone] = useState<string[]>([]);
-  const handover = usePolling(() => api<Handover>('/api/shifts/handover'), 0);
+  const handover = usePolling(() => shiftApi.getHandover<Handover>(), 0);
   const diff = cash === null ? null : cash - s.expectedCash;
   const blocked = s.activeSessions > 0;
   // Ревизия бара: пересчитать, сколько каждого товара осталось на баре
@@ -82,7 +82,7 @@ export function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClo
   async function submit() {
     if (!form.valid()) return;
     const barCount = barItems.map((b) => ({ productId: b.productId, actual: factOf(b, counts[b.productId]) }));
-    const r = await run(() => api('/api/shifts/close', { method: 'POST', body: { cashActual: cash ?? 0, note: note.trim(), handoverNote: handoverNote.trim(), checklist: done, barCount } }), {
+    const r = await run(() => shiftApi.closeShift({ cashActual: cash ?? 0, note: note.trim(), handoverNote: handoverNote.trim(), checklist: done, barCount }), {
       success: 'Смена сдана',
       onError: form.handle,
     });
@@ -176,7 +176,7 @@ export function CashMoveSheet({ onClose, onDone }: { onClose: () => void; onDone
   const form = useFormError([['amount', money(amount, 'Укажите сумму')]]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => api('/api/shifts/cash-movements', { method: 'POST', body: { kind, amount: amount ?? 0, comment: comment.trim() } }), {
+    const r = await run(() => shiftApi.addCashMovement({ kind, amount: amount ?? 0, comment: comment.trim() }), {
       success: kind === 'withdrawal' ? 'Инкассация записана' : 'Внесение записано',
       onError: form.handle,
     });
@@ -200,7 +200,7 @@ export function ConfirmShiftSheet({ row, onClose, onDone }: { row: ShiftListRow;
   const [cash, setCash] = useState<number | null>(row.cashActual);
   const [note, setNote] = useState(row.note);
   async function submit() {
-    const r = await run(() => api(`/api/shifts/${row.id}/confirm`, { method: 'POST', body: { cashActual: cash ?? undefined, note } }), { success: 'Смена подтверждена' });
+    const r = await run(() => shiftApi.confirmShift(row.id, { cashActual: cash ?? undefined, note }), { success: 'Смена подтверждена' });
     if (r) onDone();
   }
   return (
@@ -324,7 +324,7 @@ export function ShiftReport({ s }: { s: ShiftSummary }) {
 
 /** Прошлая смена для кассира/оператора: только просмотр */
 export function ShiftReportSheet({ id, onClose }: { id: number; onClose: () => void }) {
-  const q = usePolling(() => api<ShiftSummary>(`/api/shifts/${id}`), 0, [id]);
+  const q = usePolling(() => shiftApi.getShift<ShiftSummary>(id), 0, [id]);
   const s = q.data;
   return (
     <Sheet title={`Смена #${id}`} onClose={onClose}>

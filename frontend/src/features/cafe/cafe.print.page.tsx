@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatDateTime, formatUZS } from '../../shared/format';
 import { BRAND } from '../../shared/brand';
 import { Button } from '../../shared/ui';
 import type { CafeOrder } from '../../shared/types';
+import * as cafeApi from './cafe.api';
 
 /** Обслуживание: та же формула, что на сервере */
 function serviceFor(base: number, pct: number) {
@@ -22,8 +22,8 @@ export default function PrintOrderPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const order = usePolling(() => api<CafeOrder>(`/api/cafe/orders/${id}`), 0, [id]);
-  const settings = usePolling(() => api<{ servicePct: number }>('/api/cafe/settings'), 0);
+  const order = usePolling(() => cafeApi.getOrder<CafeOrder>(id!), 0, [id]);
+  const settings = usePolling(() => cafeApi.getSettings<{ servicePct: number }>(), 0);
   const o = order.data;
   useEffect(() => {
     if (o && settings.data) setTimeout(() => window.print(), 300);

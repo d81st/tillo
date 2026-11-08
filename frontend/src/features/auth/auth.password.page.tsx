@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, errorMessage, setToken } from '../../shared/api';
+import { errorMessage, setToken } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { Icon } from '../../shared/icons';
 import { Button, Field, fieldMsg, useFormError } from '../../shared/ui';
@@ -7,6 +7,7 @@ import { loginBrand, loginCard, loginPage } from '../../app/shell';
 import { password as passwordRule, required } from '../../shared/validate';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import * as authApi from './auth.api';
 
 /** Первый вход с временным паролем: пока его не сменить, остальное приложение закрыто */
 export default function ChangePasswordPage() {
@@ -29,7 +30,7 @@ export default function ChangePasswordPage() {
     setError('');
     setBusy(true);
     try {
-      const data = await api<{ token: string }>('/api/auth/change-password', { method: 'POST', body: { currentPassword: current.trim(), newPassword: next } });
+      const data = await authApi.changePassword<{ token: string }>({ currentPassword: current.trim(), newPassword: next });
       setToken(data.token);
       await reloadUser();
     } catch (err) {

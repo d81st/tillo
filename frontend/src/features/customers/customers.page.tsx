@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, useMediaQuery, usePolling } from '../../shared/hooks';
 import { formatDate, formatPhone, formatUZS } from '../../shared/format';
@@ -13,6 +12,7 @@ import CustomerEditSheet from './components/CustomerEditSheet';
 import DataTable from '../../shared/DataTable';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import * as customersApi from './customers.api';
 
 export default function CustomersPage() {
   const { canAny, hasModule } = useAuth();
@@ -20,7 +20,7 @@ export default function CustomersPage() {
   const withDebts = hasModule('debts');
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 300);
-  const data = usePolling(() => api<Customer[]>(`/api/customers?limit=200&q=${encodeURIComponent(dq)}`), 0, [dq]);
+  const data = usePolling(() => customersApi.listCustomers<Customer[]>(encodeURIComponent(dq)), 0, [dq]);
   const [creating, setCreating] = useState(false);
   const [card, setCard] = useState<number | null>(null);
   // Из быстрого поиска: /customers?open=ID — сразу открыть карточку

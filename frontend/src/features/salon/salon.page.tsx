@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { addDays, formatDuration, formatTime, formatUZS, plural, todayISO } from '../../shared/format';
@@ -11,6 +10,7 @@ import NewVisitSheet from './components/NewVisitSheet';
 import VisitSheet, { VISIT_STATUS } from './components/VisitSheet';
 import ScheduleSheet from './components/ScheduleSheet';
 import { cn } from '@/lib/utils';
+import * as salonApi from './salon.api';
 
 function dayLabel(date: string) {
   const t = todayISO();
@@ -30,12 +30,12 @@ export default function SalonPage() {
   const { user, can } = useAuth();
   const [date, setDate] = useState(todayISO());
   const manage = can('visits.manage');
-  const day = usePolling(() => api<{ date: string; visits: Visit[] }>(`/api/salon/visits?date=${date}`), 15000, [date]);
+  const day = usePolling(() => salonApi.listVisits<{ date: string; visits: Visit[] }>(date), 15000, [date]);
   // Мастера с рабочими часами на выбранный день (выходной — видно сразу)
-  const masters = usePolling(() => api<SalonMaster[]>(`/api/salon/masters?date=${date}`), 30000, [date]);
-  const services = usePolling(() => api<SalonService[]>('/api/salon/services'), 0);
+  const masters = usePolling(() => salonApi.listMasters<SalonMaster[]>(date), 30000, [date]);
+  const services = usePolling(() => salonApi.listServices<SalonService[]>(), 0);
   const isMaster = !!masters.data?.some((m) => m.id === user?.id);
-  const earn = usePolling(() => (isMaster ? api<MasterEarning[]>('/api/salon/earnings') : Promise.resolve([] as MasterEarning[])), 30000, [isMaster]);
+  const earn = usePolling(() => (isMaster ? salonApi.listEarnings<MasterEarning[]>() : Promise.resolve([] as MasterEarning[])), 30000, [isMaster]);
   const [creating, setCreating] = useState<'booking' | 'queue' | null>(null);
   const [opened, setOpened] = useState<Visit | null>(null);
   const [schedule, setSchedule] = useState(false);

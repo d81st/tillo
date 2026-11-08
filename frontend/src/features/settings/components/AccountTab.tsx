@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, setToken } from '../../../shared/api';
+import { setToken } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { ROLE_LABELS, initials, plural } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
@@ -12,6 +12,7 @@ import { userCard, userName } from '../../../app/shell';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { authApi } from '../../auth';
 
 export default function AccountTab() {
   const { user, logout } = useAuth();
@@ -99,7 +100,7 @@ export default function AccountTab() {
           loading={pending}
           onClick={async () => {
             if (!form.valid()) return;
-            const r = await run(() => api<{ token: string }>('/api/auth/change-password', { method: 'POST', body: { currentPassword: cur, newPassword: next } }), { success: 'Пароль изменён', onError: form.handle });
+            const r = await run(() => authApi.changePassword<{ token: string }>({ currentPassword: cur, newPassword: next }), { success: 'Пароль изменён', onError: form.handle });
             if (r) {
               setToken(r.token);
               setCur('');

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatUZS, kgText, lineAmount } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
@@ -10,6 +9,7 @@ import type { Station } from '../../../shared/types';
 import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../../shared/PaymentPicker';
 import { canAdd, useBarCart, type CartItem } from '../../../shared/barCart';
 import { WeightSheet } from '../../bar';
+import { barApi } from '../../bar';
 
 /**
  * Оформление продажи из общей корзины. По умолчанию — «в общую кассу» наличными: обычная продажа
@@ -41,7 +41,7 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
         ? { items, settlement: buildFixedSettlement(choice, total) }
         : { items, sessionId: busy.find((s) => s.id === dest)?.activeSession?.id };
     const station = typeof dest === 'number' ? busy.find((s) => s.id === dest) : null;
-    const r = await run(() => api('/api/sales', { method: 'POST', body }), {
+    const r = await run(() => barApi.createSale(body), {
       success: station ? `Добавлено на ${station.name}` : `Продажа ${formatUZS(total)} записана`,
       onError: form.handle,
     });

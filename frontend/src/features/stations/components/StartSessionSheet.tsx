@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { useDebounced } from '../../../shared/hooks';
 import { formatDuration, formatTime, formatUZS } from '../../../shared/format';
@@ -16,6 +15,8 @@ import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { settingsApi } from '../../settings';
+import * as stationsApi from '../stations.api';
 
 interface Quote {
   hourlyRate: number;
@@ -96,7 +97,7 @@ export default function StartSessionSheet({
   const [lateReason, setLateReason] = useState('');
   const late = lateOn ? lateMin ?? 0 : 0;
   useEffect(() => {
-    api<BusinessSettings>('/api/settings/business')
+    settingsApi.getBusiness<BusinessSettings>()
       .then((s) => setLateMax(s.lateStartMaxMin ?? 0))
       .catch(() => setLateMax(0));
   }, []);
@@ -130,7 +131,7 @@ export default function StartSessionSheet({
   const shiftOpen = !hasModule('shifts') || !!summary?.shift;
 
   useEffect(() => {
-    api<Package[]>('/api/settings/packages?active=1')
+    settingsApi.listActivePackages<Package[]>()
       .then((ps) => setPackages(ps.filter((p) => !p.zone || p.zone === station.zone)))
       .catch(() => setPackages([]));
   }, [station.zone]);
@@ -152,7 +153,7 @@ export default function StartSessionSheet({
       return;
     }
     let alive = true;
-    api<Quote>('/api/sessions/quote', { method: 'POST', body })
+    stationsApi.quoteSession<Quote>(body)
       .then((q) => {
         if (!alive) return;
         setQuote(q);
@@ -201,7 +202,7 @@ export default function StartSessionSheet({
       lateMinutes: late || undefined,
       lateReason: late ? lateReason.trim() : undefined,
     };
-    const r = await run(() => api('/api/sessions/start', { method: 'POST', body }), {
+    const r = await run(() => stationsApi.startSession(body), {
       success: `Старт: ${station.name}`,
       onError: form.handle,
     });

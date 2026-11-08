@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { formatUZS } from '../../../shared/format';
 import { Button, Field, IconButton, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, fieldMsg, useAction } from '../../../shared/ui';
 import type { Product, ProductOption } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { barApi } from '../../bar';
 
 type Row = { kind: 'one' | 'add'; group: string; name: string; priceDelta: number | null };
 
@@ -29,10 +29,7 @@ export function DishOptionsEditor({ product, onClose, onDone }: { product: Produ
     if (clean.some((r) => r.kind === 'one' && !r.group.trim())) return setError('У варианта «один из» укажите группу — например, «Размер» или «Мясо»');
     const res = await run(
       () =>
-        api(`/api/products/${product.id}/options`, {
-          method: 'PUT',
-          body: { options: clean.map((r) => ({ kind: r.kind, group: r.group.trim(), name: r.name.trim(), priceDelta: r.priceDelta ?? 0 })) },
-        }),
+        barApi.setProductOptions(product.id, { options: clean.map((r) => ({ kind: r.kind, group: r.group.trim(), name: r.name.trim(), priceDelta: r.priceDelta ?? 0 })) }),
       { success: 'Варианты сохранены', onError: (e) => (setError(e instanceof Error ? e.message : 'Ошибка'), true) },
     );
     if (res) onDone();

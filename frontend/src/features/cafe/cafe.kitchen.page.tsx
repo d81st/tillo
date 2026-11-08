@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useNow, usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
@@ -7,6 +6,7 @@ import { beep, usePageRefresh } from '../../shared/summary';
 import { Button, EmptyState, ErrorState, Skeleton, Toolbar, useAction } from '../../shared/ui';
 import type { KitchenItem } from '../../shared/types';
 import { cn } from '@/lib/utils';
+import * as cafeApi from './cafe.api';
 
 const mins = (iso: string, now: number) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
 
@@ -18,7 +18,7 @@ export default function KitchenPage() {
   const { can } = useAuth();
   const now = useNow(15000);
   const { run, pending } = useAction();
-  const q = usePolling(() => api<KitchenItem[]>('/api/cafe/kitchen'), 4000);
+  const q = usePolling(() => cafeApi.loadKitchen<KitchenItem[]>(), 4000);
   usePageRefresh(q.refresh);
   const cook = can('kitchen.view');
   const items = q.data ?? [];
@@ -48,7 +48,7 @@ export default function KitchenPage() {
   const todo = items.filter((i) => i.status !== 'ready').length;
 
   const set = async (i: KitchenItem, status: 'cooking' | 'ready') => {
-    const r = await run(() => api(`/api/cafe/items/${i.id}/status`, { method: 'POST', body: { status } }));
+    const r = await run(() => cafeApi.setItemStatus(i.id, { status }));
     if (r) q.refresh();
   };
 

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../../shared/api';
 import { formatDateTime, formatUZS, itemQtyLabel, kgText, methodLabel, parseKg } from '../../../shared/format';
 import { usePolling } from '../../../shared/hooks';
 import { Alert } from '@/components/ui/alert';
@@ -8,6 +7,7 @@ import { Icon } from '../../../shared/icons';
 import { Badge, EmptyState, ErrorState, Field, NumberStepper, SearchBox, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction } from '../../../shared/ui';
 import type { ReturnInfo, ReturnableSale } from '../../../shared/types';
 import { cn } from '@/lib/utils';
+import * as barApi from '../bar.api';
 
 const REASONS = ['Передумал', 'Брак', 'Не подошёл', 'Просрочен'];
 
@@ -33,7 +33,7 @@ function FindSale({ onClose, onPick }: { onClose: () => void; onPick: (id: numbe
     const t = setTimeout(() => setDebounced(q.trim()), 300);
     return () => clearTimeout(t);
   }, [q]);
-  const list = usePolling(() => api<ReturnableSale[]>(`/api/sales/returnable?q=${encodeURIComponent(debounced)}`), 0, [debounced]);
+  const list = usePolling(() => barApi.listReturnable<ReturnableSale[]>(encodeURIComponent(debounced)), 0, [debounced]);
   return (
     <Sheet title="Возврат товара" onClose={onClose}>
       <div className="text-[14px] text-muted-foreground">Найдите чек: номер с чека (например 125) или название товара. Показаны оплаченные чеки за 30 дней.</div>
@@ -68,7 +68,7 @@ function FindSale({ onClose, onPick }: { onClose: () => void; onPick: (id: numbe
 }
 
 function ReturnForm({ saleId, readOnly, onBack, onClose, onDone }: { saleId: number; readOnly?: boolean; onBack?: () => void; onClose: () => void; onDone: () => void }) {
-  const info = usePolling(() => api<ReturnInfo>(`/api/sales/${saleId}/return-info`), 0, [saleId]);
+  const info = usePolling(() => barApi.getReturnInfo<ReturnInfo>(saleId), 0, [saleId]);
   const { run, pending } = useAction();
   const [picks, setPicks] = useState<Record<number, Pick>>({});
   const [method, setMethod] = useState<'cash' | 'card' | null>(null);
@@ -97,10 +97,7 @@ function ReturnForm({ saleId, readOnly, onBack, onClose, onDone }: { saleId: num
     if (!d || !ready) return;
     const r = await run(
       () =>
-        api(`/api/sales/${saleId}/returns`, {
-          method: 'POST',
-          body: { items: chosen.map((it) => ({ saleItemId: it.id, qty: qtyOf(it), restock: picks[it.id]?.restock ?? true })), method: m, reason: reason.trim() },
-        }),
+        barApi.createReturn(saleId, { items: chosen.map((it) => ({ saleItemId: it.id, qty: qtyOf(it), restock: picks[it.id]?.restock ?? true })), method: m, reason: reason.trim() }),
       { success: `Возврат ${formatUZS(total)} — ${m === 'cash' ? 'отдайте наличные из кассы' : 'верните на карту покупателя'}` },
     );
     if (r) onDone();

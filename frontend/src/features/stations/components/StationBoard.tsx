@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, apiEvents } from '../../../shared/api';
+import { apiEvents } from '../../../shared/api';
 import { useNow } from '../../../shared/hooks';
 import { useAuth } from '../../../shared/auth';
 import { useSummary } from '../../../shared/summary';
@@ -11,6 +11,7 @@ import PaymentSheet from '../../../shared/PaymentSheet';
 import SessionSheet from './SessionSheet';
 import StartSessionSheet from './StartSessionSheet';
 import StationCard, { stationsGrid } from './StationCard';
+import * as stationsApi from '../stations.api';
 
 export interface BoardMap {
   floor: PlanFloor;
@@ -81,7 +82,7 @@ export default function StationBoard({
       confirmText: 'Перенести',
     });
     if (!c.ok) return;
-    const r = await run(() => api(`/api/sessions/${a.id}/move`, { method: 'POST', body: { stationId: to.id } }), {
+    const r = await run(() => stationsApi.moveSession(a.id, { stationId: to.id }), {
       success: `Игра перенесена на «${to.name}»`,
     });
     if (r) changed();
@@ -107,7 +108,7 @@ export default function StationBoard({
       const sess = st.activeSession;
       if (!sess) return;
       const resume = !!sess.pausedAt;
-      const r = await run(() => api(`/api/sessions/${sess.id}/${resume ? 'resume' : 'pause'}`, { method: 'POST', body: {} }), {
+      const r = await run(() => stationsApi.sessionAction(sess.id, resume ? 'resume' : 'pause', {}), {
         success: resume ? `${st.name}: время снова идёт` : `${st.name}: на паузе`,
       });
       if (r) changed();
@@ -115,12 +116,12 @@ export default function StationBoard({
     onExtend: async (st) => {
       const id = st.activeSession?.id;
       if (!id) return;
-      const r = await run(() => api(`/api/sessions/${id}/extend`, { method: 'POST', body: { minutes: 30 } }));
+      const r = await run(() => stationsApi.extendSession(id, { minutes: 30 }));
       if (!r) return;
       changed();
       // Нажали по ошибке — убрать прямо из уведомления
       toast.action(`${st.name}: +30 минут`, 'Отменить', async () => {
-        const u = await run(() => api(`/api/sessions/${id}/unextend`, { method: 'POST', body: { minutes: 30 } }), { success: `${st.name}: продление убрано` });
+        const u = await run(() => stationsApi.unextendSession(id, { minutes: 30 }), { success: `${st.name}: продление убрано` });
         if (u) changed();
       });
     },

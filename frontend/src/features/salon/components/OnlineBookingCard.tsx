@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
@@ -8,6 +7,7 @@ import type { SalonSettings } from '../../../shared/types';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
+import * as salonApi from '../salon.api';
 
 const REMIND: Array<{ value: SalonSettings['remindMin']; label: string }> = [
   { value: 0, label: 'Не напоминать' },
@@ -25,7 +25,7 @@ export default function OnlineBookingCard() {
   const { can, hasModule } = useAuth();
   const toast = useToast();
   const manage = can('services.manage') || can('settings.manage');
-  const data = usePolling(() => api<SalonSettings>('/api/salon/settings'), 0);
+  const data = usePolling(() => salonApi.getSettings<SalonSettings>(), 0);
   const { run, pending } = useAction();
   const [days, setDays] = useState('14');
   useEffect(() => {
@@ -36,7 +36,7 @@ export default function OnlineBookingCard() {
 
   const save = async (patch: Partial<SalonSettings>) => {
     const body = { onlineBooking: s.onlineBooking, remindMin: s.remindMin, daysAhead: s.daysAhead, ...patch };
-    const r = await run(() => api<SalonSettings>('/api/salon/settings', { method: 'PUT', body }), { success: 'Сохранено' });
+    const r = await run(() => salonApi.updateSettings<SalonSettings>(body), { success: 'Сохранено' });
     if (r) data.refresh();
   };
   const copy = async () => {

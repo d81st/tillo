@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api, errorMessage } from '../../shared/api';
+import { errorMessage } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { Icon } from '../../shared/icons';
 import { Button, Field, fieldMsg, useFormError } from '../../shared/ui';
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { ModulesPicker } from '../settings';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { settingsApi } from '../settings';
 
 /** Первый вход владельца нового клуба: название и модули. Потом всё меняется в настройках */
 export default function OnboardingPage() {
@@ -34,7 +35,7 @@ export default function OnboardingPage() {
     setError('');
     setBusy(true);
     try {
-      await api('/api/settings/onboarding', { method: 'POST', body: { name: name.trim(), modules, industry } });
+      await settingsApi.completeOnboarding({ name: name.trim(), modules, industry });
       await reloadUser();
     } catch (err) {
       setError(errorMessage(err));

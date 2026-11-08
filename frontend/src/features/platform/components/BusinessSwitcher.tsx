@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { Icon } from '../../../shared/icons';
 import { INDUSTRIES, INDUSTRY_LABELS } from '../../../shared/industry';
@@ -11,6 +10,7 @@ import type { Business, Industry, User } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
+import { accountApi } from '../../account';
 
 const industryIcon = (i: Industry) => INDUSTRIES.find((x) => x.value === i)?.icon ?? 'grid';
 const row =
@@ -107,7 +107,7 @@ function AddBusinessSheet({ onClose, onBack }: { onClose: () => void; onBack: ()
     if (!form.valid()) return;
     await run(
       async () => {
-        const r = await api<{ token: string; user: User }>('/api/account/businesses', { method: 'POST', body: { name: name.trim(), industry } });
+        const r = await accountApi.createBusiness<{ token: string; user: User }>({ name: name.trim(), industry });
         await enterBusiness(r.token, '/');
       },
       { onError: form.handle },
@@ -161,7 +161,7 @@ function LinkLoginSheet({ onClose, onBack }: { onClose: () => void; onBack: () =
   async function submit() {
     if (!form.valid()) return;
     const r = await run(
-      () => api<{ linked: number }>('/api/account/link', { method: 'POST', body: { username: username.trim(), password } }),
+      () => accountApi.linkAccount<{ linked: number }>({ username: username.trim(), password }),
       { onError: form.handle },
     );
     if (!r) return;

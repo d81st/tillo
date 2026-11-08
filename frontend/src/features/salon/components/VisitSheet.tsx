@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError, api } from '../../../shared/api';
+import { ApiError } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatDuration, formatPhone, formatTime, formatUZS, methodLabel } from '../../../shared/format';
 import { Badge, Button, Field, Menu, Sheet, SheetActions, TotalDue, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, type MenuItem } from '../../../shared/ui';
@@ -8,6 +8,7 @@ import { AddItemsSheet } from '../../bar';
 import ServicePicker from './ServicePicker';
 import VisitPaymentSheet from './VisitPaymentSheet';
 import { NativeSelect } from '@/components/ui/native-select';
+import * as salonApi from '../salon.api';
 
 export const VISIT_STATUS: Record<Visit['status'], { label: string; tone: 'info' | 'success' | 'warning' | 'danger' | 'accent' | undefined }> = {
   booked: { label: 'записан', tone: 'info' },
@@ -53,7 +54,7 @@ export default function VisitSheet({
 
   const call = async (path: string, body: Record<string, unknown>, success?: string): Promise<Visit | undefined> => {
     let outside = '';
-    const r = await run(() => api<Visit>(`/api/salon/visits/${v.id}${path}`, { method: path ? 'POST' : 'PUT', body }), {
+    const r = await run(() => salonApi.visitRequest<Visit>(v.id, path, body), {
       success,
       // Перенос к мастеру, у которого в это время выходной, — только после подтверждения
       onError: (e) => (e instanceof ApiError && e.code === 'OUTSIDE_SCHEDULE' ? ((outside = e.message), true) : false),
@@ -257,7 +258,7 @@ export default function VisitSheet({
           onClose={() => setAddGoods(false)}
           onDone={async () => {
             setAddGoods(false);
-            const fresh = await api<Visit>(`/api/salon/visits/${v.id}`).catch(() => null);
+            const fresh = await salonApi.getVisit<Visit>(v.id).catch(() => null);
             if (fresh) setV(fresh);
             onChanged();
           }}

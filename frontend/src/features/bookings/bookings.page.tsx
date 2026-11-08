@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useMediaQuery, usePolling } from '../../shared/hooks';
 import { addDays, formatDate, formatPhone, plural, todayISO } from '../../shared/format';
@@ -17,6 +16,8 @@ import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import * as bookingsApi from './bookings.api';
+import { stationsApi } from '../stations';
 
 
 export default function BookingsPage() {
@@ -31,7 +32,7 @@ export default function BookingsPage() {
     setMonth(v.slice(0, 7));
     setCalOpen(false);
   };
-  const data = usePolling(() => api<BookingDay>(`/api/bookings?date=${date}`), 30000, [date]);
+  const data = usePolling(() => bookingsApi.listBookings<BookingDay>(date), 30000, [date]);
   usePageRefresh(data.refresh);
   const [edit, setEdit] = useState<{ booking?: Booking; stationId?: number } | null>(null);
   const [detail, setDetail] = useState<Booking | null>(null);
@@ -48,7 +49,7 @@ export default function BookingsPage() {
     refreshSummary();
   };
   const startByBooking = async (b: Booking) => {
-    const stations = await run(() => api<Station[]>('/api/stations'));
+    const stations = await run(() => stationsApi.listStations<Station[]>());
     const st = stations?.find((s) => s.id === b.stationId);
     if (st) {
       setDetail(null);

@@ -58,15 +58,24 @@ features/<имя>/         раздел приложения
 
 ```
 features/hotel/
-  index.ts                 что раздел отдаёт наружу (страница для маршрута)
-  hotel.page.tsx           экран
+  index.ts                 что раздел отдаёт другим разделам: компоненты, типы, hotelApi
+  hotel.page.tsx           экран (второй экран раздела — hotel.<имя>.page.tsx)
   hotel.api.ts             все запросы раздела к серверу
   hotel.types.ts           типы данных раздела
-  components/              части экрана: RoomCard.tsx, CheckoutSheet.tsx …
+  components/              части экрана: CheckoutSheet, Minibar …
 ```
 
-Правила: экран не вызывает `api('/api/...')` напрямую — только функции из `<раздел>.api.ts`;
-чужой раздел — только через его `index.ts`.
+Правила:
+
+1. **Экран не вызывает `api('/api/...')` сам** — только функции из `<раздел>.api.ts`:
+   `hotelApi.checkoutStay<Ответ>(stayId, body)`. Тип ответа задаёт экран через `<Тип>`.
+   Внутри раздела: `import * as hotelApi from './hotel.api'`, из другого раздела —
+   `import { hotelApi } from '../hotel'`.
+2. **Запрос живёт в разделе своего модуля сервера:** `/api/sessions` и `/api/stations` — в `stations`,
+   `/api/products`, `/api/sales`, `/api/suppliers` — в `bar`, `/api/users` — в `staff`.
+3. **Чужой раздел — только через его `index.ts`.** Страницы в `index.ts` не входят:
+   маршруты (`app/App.tsx`) подгружают их лениво прямо из файла `*.page.tsx`.
+4. **Создать или изменить** — одна функция `save<Что>(id, body)`: есть `id` — PUT, нет — POST.
 
 ## Проверка перед отправкой в `main`
 

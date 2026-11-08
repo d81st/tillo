@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useMediaQuery, usePolling } from '../../shared/hooks';
 import { EXPENSE_LABELS, formatDateTime, formatDuration, formatTime, formatUZS } from '../../shared/format';
@@ -14,6 +13,8 @@ import { ExpenseSheet } from '../expenses';
 import { useTerms } from '../../shared/industry';
 import { Card, CardTitle } from '@/components/ui/card';
 import { BarRevisionView, CashBlock, CashMoveSheet, CloseShiftSheet, ConfirmShiftSheet, Diff, ShiftReport, ShiftReportSheet, useModuleLine } from './components/sheets';
+import { expensesApi } from '../expenses';
+import * as shiftApi from './shift.api';
 
 export default function ShiftPage() {
   const { can, canAny, user, hasModule } = useAuth();
@@ -22,20 +23,20 @@ export default function ShiftPage() {
   const timed = hasModule('stations');
   const withExpenses = hasModule('expenses');
   const { refresh: refreshSummary } = useSummary();
-  const cur = usePolling(() => api<{ shift: ShiftSummary | null }>('/api/shifts/current'), 15000);
+  const cur = usePolling(() => shiftApi.getCurrentShift<{ shift: ShiftSummary | null }>(), 15000);
   const s = cur.data?.shift ?? null;
   // Модуль «Расходы» выключен — расходы смены не запрашиваем (сервер ответил бы «модуль выключен»)
   const expenses = usePolling(
-    () => (s && withExpenses && canAny('expenses.manage', 'reports.view') ? api<{ rows: Expense[] }>(`/api/expenses?shiftId=${s.id}`) : Promise.resolve({ rows: [] as Expense[] })),
+    () => (s && withExpenses && canAny('expenses.manage', 'reports.view') ? expensesApi.listShiftExpenses<{ rows: Expense[] }>(s.id) : Promise.resolve({ rows: [] as Expense[] })),
     0,
     [s?.id, withExpenses, canAny('expenses.manage', 'reports.view')],
   );
   // Владелец/админ видят все смены; кассир и оператор — свои (только просмотр)
-  const history = usePolling(() => api<ShiftListRow[]>('/api/shifts?limit=20'), 0);
+  const history = usePolling(() => shiftApi.listShifts<ShiftListRow[]>(), 0);
   const manager = canAny('reports.view', 'shift.confirm');
   const [reportId, setReportId] = useState<number | null>(null);
   // Записка прошлой смены и чек-листы клуба — видны всю смену, пока она открыта
-  const handover = usePolling(() => (s ? api<Handover>('/api/shifts/handover') : Promise.resolve(null)), 0, [s?.id]);
+  const handover = usePolling(() => (s ? shiftApi.getHandover<Handover>() : Promise.resolve(null)), 0, [s?.id]);
   const [sheet, setSheet] = useState<'open' | 'close' | 'expense' | 'cash' | null>(null);
   const [confirmRow, setConfirmRow] = useState<ShiftListRow | null>(null);
 

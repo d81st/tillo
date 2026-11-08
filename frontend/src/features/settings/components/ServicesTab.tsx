@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatDuration, formatUZS, plural } from '../../../shared/format';
@@ -8,6 +7,7 @@ import type { SalonService } from '../../../shared/types';
 import { intRange, money, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
 import { OnlineBookingCard } from '../../salon';
+import { salonApi } from '../../salon';
 
 function ServiceSheet({ s, categories, onClose, onDone }: { s: SalonService | null; categories: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -36,7 +36,7 @@ function ServiceSheet({ s, categories, onClose, onDone }: { s: SalonService | nu
       isActive: active,
       sortOrder: s?.sortOrder ?? 0,
     };
-    const r = await run(() => api(s ? `/api/salon/services/${s.id}` : '/api/salon/services', { method: s ? 'PUT' : 'POST', body }), {
+    const r = await run(() => salonApi.saveService(s?.id, body), {
       success: s ? 'Услуга сохранена' : 'Услуга добавлена',
       onError: form.handle,
     });
@@ -76,7 +76,7 @@ function ServiceSheet({ s, categories, onClose, onDone }: { s: SalonService | nu
 /** Справочник услуг салона: цена, длительность, процент мастеру */
 export default function ServicesTab() {
   const { can } = useAuth();
-  const data = usePolling(() => api<SalonService[]>('/api/salon/services'), 0);
+  const data = usePolling(() => salonApi.listServices<SalonService[]>(), 0);
   const [edit, setEdit] = useState<SalonService | 'new' | null>(null);
   const all = data.data ?? [];
   const categories = [...new Set(all.map((s) => s.category).filter(Boolean))];

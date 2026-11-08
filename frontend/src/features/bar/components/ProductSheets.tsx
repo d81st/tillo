@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../../shared/api';
 import { formatDateTime, formatQty, formatUZS, kgText, parseKg, UNIT_LABELS, categoryLabel } from '../../../shared/format';
 import { Button, Field, FormStep, MoneyInput, MoreFields, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
 import type { Product } from '../../../shared/types';
@@ -8,6 +7,7 @@ import { intRange, money, required } from '../../../shared/validate';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import * as barApi from '../bar.api';
 
 /** Вес в кг строкой: пусто — можно, иначе число от 0 до 100 000 кг */
 function kgCheck(v: string, msg: string): string | false {
@@ -94,7 +94,7 @@ export function ProductSheet({
       sortOrder: product?.sortOrder ?? 0,
       stockQty: product ? undefined : f.byWeight ? parseKg(f.stockQty) ?? 0 : Number(f.stockQty) || 0,
     };
-    const r = await run(() => api(product ? `/api/products/${product.id}` : '/api/products', { method: product ? 'PUT' : 'POST', body }), {
+    const r = await run(() => barApi.saveProduct(product?.id, body), {
       success: product ? 'Товар сохранён' : 'Товар добавлен',
       onError: form.handle,
     });
@@ -244,7 +244,7 @@ export function StockSheet({ product, separate, readOnly, onClose, onDone }: { p
   const show = (q: number) => (w ? kgText(q) : String(q));
 
   useEffect(() => {
-    api<Move[]>(`/api/products/${product.id}/moves`).then(setMoves).catch(() => setMoves([]));
+    barApi.listProductMoves<Move[]>(product.id).then(setMoves).catch(() => setMoves([]));
   }, [product.id]);
 
   const n = w ? parseKg(qty) ?? 0 : Number(qty) || 0;
@@ -276,10 +276,7 @@ export function StockSheet({ product, separate, readOnly, onClose, onDone }: { p
     if (!form.valid()) return;
     const r = await run(
       () =>
-        api(`/api/products/${product.id}/stock`, {
-          method: 'POST',
-          body: { kind, qty: n, location: separate ? where : undefined, unitCost: kind === 'in' ? cost ?? undefined : undefined, comment: comment.trim() },
-        }),
+        barApi.moveStock(product.id, { kind, qty: n, location: separate ? where : undefined, unitCost: kind === 'in' ? cost ?? undefined : undefined, comment: comment.trim() }),
       { success: kind === 'to_bar' ? `Выдано в бар: ${show(n)} ${unit}` : kind === 'to_warehouse' ? `Возвращено на склад: ${show(n)} ${unit}` : 'Остаток обновлён', onError: form.handle },
     );
     if (r) onDone();

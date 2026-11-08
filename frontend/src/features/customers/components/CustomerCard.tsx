@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../../../shared/format';
@@ -13,10 +12,14 @@ import { botInvite, useTelegramInfo } from '../../settings';
 import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { bookingsApi } from '../../bookings';
+import * as customersApi from '../customers.api';
+import { debtsApi } from '../../debts';
+import { settingsApi } from '../../settings';
 
 /** Брони клиента: сколько раз бронировал, приходил и не приходил */
 function CustomerBookings({ customerId }: { customerId: number }) {
-  const data = usePolling(() => api<{ total: number; arrived: number; noShow: number; cancelled: number; rows: Booking[] }>(`/api/bookings/customers/${customerId}`), 0, [customerId]);
+  const data = usePolling(() => bookingsApi.customerBookings<{ total: number; arrived: number; noShow: number; cancelled: number; rows: Booking[] }>(customerId), 0, [customerId]);
   const d = data.data;
   if (!d) return <Skeleton lines={1} />;
   if (d.total === 0) return <div className="text-muted-foreground">Броней не было</div>;
@@ -35,7 +38,7 @@ function CustomerBookings({ customerId }: { customerId: number }) {
 function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClose: () => void }) {
   const { hasModule } = useAuth();
   const withDebts = hasModule('debts');
-  const settings = usePolling(() => api<BusinessSettings>('/api/settings/business'), 0);
+  const settings = usePolling(() => settingsApi.getBusiness<BusinessSettings>(), 0);
   const s = settings.data;
   const c = detail.credit;
   return (
@@ -184,8 +187,8 @@ export default function CustomerCard({
   const canDebts = withDebts && canAny('debts.manage', 'reports.view');
   const manage = can('debts.manage');
   const canEdit = canAny('session.start', 'debts.manage', 'settings.manage');
-  const detail = usePolling(() => api<CustomerDetail>(`/api/customers/${customerId}`), 0, [customerId]);
-  const debt = usePolling(() => (canDebts ? api<DebtHistory>(`/api/debts/customers/${customerId}`) : Promise.resolve(null)), 0, [customerId, canDebts]);
+  const detail = usePolling(() => customersApi.getCustomer<CustomerDetail>(customerId), 0, [customerId]);
+  const debt = usePolling(() => (canDebts ? debtsApi.customerLedger<DebtHistory>(customerId) : Promise.resolve(null)), 0, [customerId, canDebts]);
   const [open, setOpen] = useState<'info' | 'history' | 'edit' | 'pay' | 'debt' | null>(null);
   const bot = useTelegramInfo().data;
   const toast = useToast();

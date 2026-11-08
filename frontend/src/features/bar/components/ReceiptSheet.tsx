@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatDateTime, formatUZS, itemQtyLabel, lineAmount, parseKg, UNIT_LABELS } from '../../../shared/format';
@@ -8,6 +7,7 @@ import { Button, EmptyState, Field, IconButton, MoneyInput, NumberStepper, Searc
 import type { Product } from '../../../shared/types';
 import BarcodeScanner from './BarcodeScanner';
 import { Input } from '@/components/ui/input';
+import * as barApi from '../bar.api';
 
 interface Line {
   product: Product;
@@ -30,7 +30,7 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
   const [paid, setPaid] = useState<'none' | 'cash' | 'card'>('none');
   // Сколько оплатить сейчас; пусто — весь приход
   const [paidAmount, setPaidAmount] = useState<number | null>(null);
-  const suppliers = usePolling(() => api<{ suppliers: Array<{ id: number; name: string; isActive: boolean; debt?: number }> }>('/api/suppliers'), 0);
+  const suppliers = usePolling(() => barApi.listSuppliers<{ suppliers: Array<{ id: number; name: string; isActive: boolean; debt?: number }> }>(), 0);
   const known = (suppliers.data?.suppliers ?? []).find((x) => x.name.toLowerCase() === supplier.trim().toLowerCase());
   const [error, setError] = useState('');
   const canPay = can('expenses.manage') && hasModule('expenses');
@@ -68,15 +68,12 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
     if (paid !== 'none' && paidAmount !== null && paidAmount > total) return setError('Оплачено больше суммы прихода');
     const r = await run(
       () =>
-        api<{ total: number }>('/api/products/receipts', {
-          method: 'POST',
-          body: {
+        barApi.createReceipt<{ total: number }>({
             supplier: supplier.trim(),
             items: lines.map((l) => ({ productId: l.product.id, qty: qtyOf(l), unitCost: l.cost ?? 0 })),
             paidMethod: paid === 'none' ? null : paid,
             paidAmount: paid !== 'none' && paidAmount !== null ? paidAmount : undefined,
-          },
-        }),
+          }),
       { success: 'Приход сохранён' },
     );
     if (r) onDone();
@@ -244,7 +241,7 @@ interface Receipt {
 
 /** Последние приходы: кто, когда, от кого, на сколько */
 export function ReceiptsSheet({ onClose }: { onClose: () => void }) {
-  const data = usePolling(() => api<Receipt[]>('/api/products/receipts'), 0);
+  const data = usePolling(() => barApi.listReceipts<Receipt[]>(), 0);
   const [open, setOpen] = useState<number | null>(null);
   return (
     <Sheet title="Приходы товара" onClose={onClose} wide>

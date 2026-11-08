@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useMediaQuery, usePolling } from '../../shared/hooks';
 import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '../../shared/format';
@@ -13,6 +12,7 @@ import { period } from '../../shared/validate';
 import DatePicker from '../../shared/DatePicker';
 import { cn } from '@/lib/utils';
 import { Card, CardTitle } from '@/components/ui/card';
+import * as expensesApi from './expenses.api';
 
 interface Resp {
   rows: Expense[];
@@ -43,7 +43,7 @@ export default function ExpensesPage() {
     if (p === 'month') setRange({ from: isoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), to: t });
   };
 
-  const data = usePolling(() => api<Resp>(`/api/expenses?from=${range.from}&to=${range.to}${cat ? `&category=${cat}` : ''}`), 0, [range.from, range.to, cat]);
+  const data = usePolling(() => expensesApi.listExpenses<Resp>(range.from, range.to, cat ? `&category=${cat}` : ''), 0, [range.from, range.to, cat]);
   const reload = async () => {
     await Promise.all([data.refresh(), refreshSummary()]);
   };
@@ -55,7 +55,7 @@ export default function ExpensesPage() {
   const del = async (e: Expense) => {
     const c = await confirm({ title: 'Удалить расход?', message: `${formatUZS(e.amount)} — ${e.comment || EXPENSE_LABELS[e.category]}`, confirmText: 'Удалить', danger: true });
     if (!c.ok) return;
-    const r = await run(() => api(`/api/expenses/${e.id}`, { method: 'DELETE' }), { success: 'Расход удалён' });
+    const r = await run(() => expensesApi.removeExpense(e.id), { success: 'Расход удалён' });
     if (r) reload();
   };
   return (

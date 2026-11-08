@@ -1,6 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useBarcodeWedge, usePolling } from '../../shared/hooks';
 import { formatTime, formatUZS, itemQtyLabel, kgText, methodLabel } from '../../shared/format';
@@ -21,6 +20,9 @@ import SuppliersSheet from './components/SuppliersSheet';
 import ReceiptSheet, { ReceiptsSheet } from './components/ReceiptSheet';
 import { useIndustry } from '../../shared/industry';
 import { DishOptionsEditor } from '../cafe';
+import * as barApi from './bar.api';
+import { settingsApi } from '../settings';
+import { stationsApi } from '../stations';
 
 export default function BarPage() {
   const [params] = useSearchParams();
@@ -28,12 +30,12 @@ export default function BarPage() {
   const { refresh: refreshSummary } = useSummary();
   const confirm = useConfirm();
   const { run } = useAction();
-  const products = usePolling(() => api<Product[]>('/api/products'), 30000);
-  const sales = usePolling(() => api<SaleRow[]>('/api/sales'), 30000);
+  const products = usePolling(() => barApi.listProducts<Product[]>(), 30000);
+  const sales = usePolling(() => barApi.listSales<SaleRow[]>(), 30000);
   // Столы нужны только для «на стол» — без модуля точек (салон, магазин) не запрашиваем
   const withStations = hasModule('stations');
-  const stations = usePolling(() => (withStations ? api<Station[]>('/api/stations') : Promise.resolve([] as Station[])), 30000, [withStations]);
-  const settings = usePolling(() => api<BusinessSettings>('/api/settings/business'), 0);
+  const stations = usePolling(() => (withStations ? stationsApi.listStations<Station[]>() : Promise.resolve([] as Station[])), 30000, [withStations]);
+  const settings = usePolling(() => settingsApi.getBusiness<BusinessSettings>(), 0);
   // Склад отдельно от бара (настройка клуба): продают только с бара, на бар выдают со склада
   const separate = !!settings.data?.separateWarehouse;
   const [overview, setOverview] = useState(false);
@@ -212,7 +214,7 @@ export default function BarPage() {
                               onClick: async () => {
                                 const c = await confirm({ title: `Удалить «${p.name}»?`, message: 'Если товар уже продавался, он будет скрыт, история сохранится.', confirmText: 'Удалить', danger: true });
                                 if (!c.ok) return;
-                                const r = await run(() => api(`/api/products/${p.id}`, { method: 'DELETE' }), { success: 'Товар удалён' });
+                                const r = await run(() => barApi.removeProduct(p.id), { success: 'Товар удалён' });
                                 if (r) products.refresh();
                               },
                             },
@@ -275,7 +277,7 @@ export default function BarPage() {
                       reason: can('session.void') ? { label: 'Причина', required: true } : undefined,
                     });
                     if (!c.ok) return;
-                    const r = await run(() => api(`/api/sales/${s.id}`, { method: 'DELETE', body: { reason: c.reason } }), { success: 'Продажа удалена' });
+                    const r = await run(() => barApi.removeSale(s.id, { reason: c.reason }), { success: 'Продажа удалена' });
                     if (r) reloadAll();
                   }}
                 />

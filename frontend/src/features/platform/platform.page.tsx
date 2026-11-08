@@ -3,7 +3,6 @@ import { INDUSTRIES, INDUSTRY_LABELS } from '../../shared/industry';
 import type { Industry } from '../../shared/types';
 import { NativeSelect } from '@/components/ui/native-select';
 
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { formatAgo, formatDateTime, ROLE_LABELS } from '../../shared/format';
 import { usePolling } from '../../shared/hooks';
@@ -17,6 +16,7 @@ import { app, appHeader, appMain, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle 
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Avatar } from '@/components/ui/avatar';
+import * as platformApi from './platform.api';
 
 interface Credentials {
   title: string;
@@ -66,12 +66,12 @@ function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub |
   async function submit() {
     if (!form.valid()) return;
     if (club) {
-      const r = await run(() => api(`/api/platform/clubs/${club.id}`, { method: 'PUT', body: { name: name.trim() } }), { success: 'Название сохранено', onError: form.handle });
+      const r = await run(() => platformApi.updateClub(club.id, { name: name.trim() }), { success: 'Название сохранено', onError: form.handle });
       if (r) onSaved();
       return;
     }
     const r = await run(
-      () => api<{ id: number; owner: { username: string; tempPassword: string } }>('/api/platform/clubs', { method: 'POST', body: { name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim(), industry } }),
+      () => platformApi.createClub<{ id: number; owner: { username: string; tempPassword: string } }>({ name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim(), industry }),
       { success: 'Клуб зарегистрирован', onError: form.handle },
     );
     if (r) onCreated({ title: 'Клуб зарегистрирован', clubName: name.trim(), username: r.owner.username, tempPassword: r.owner.tempPassword });
@@ -152,7 +152,7 @@ function SessionLine({ s }: { s: SecuritySession }) {
 
 /** Входы сотрудников: устройство и время. Клиентов, долгов и денег здесь нет */
 function SecurityPanel() {
-  const data = usePolling(() => api<SecurityView>('/api/platform/security'), 20000);
+  const data = usePolling(() => platformApi.loadSecurity<SecurityView>(), 20000);
   const view = data.data;
   return (
     <section className="flex flex-col gap-2.5">
@@ -199,7 +199,7 @@ export default function PlatformPage() {
   const { user } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = usePolling(() => api<PlatformClub[]>('/api/platform/clubs'), 0);
+  const data = usePolling(() => platformApi.listClubs<PlatformClub[]>(), 0);
   const [edit, setEdit] = useState<PlatformClub | 'new' | null>(null);
   const [creds, setCreds] = useState<Credentials | null>(null);
   const [account, setAccount] = useState(false);
@@ -266,7 +266,7 @@ export default function PlatformPage() {
                             danger: true,
                           });
                           if (!ok.ok) return;
-                          const r = await run(() => api<{ owner: { username: string; tempPassword: string } }>(`/api/platform/clubs/${c.id}/reset-owner-password`, { method: 'POST' }));
+                          const r = await run(() => platformApi.resetOwnerPassword<{ owner: { username: string; tempPassword: string } }>(c.id));
                           if (r) {
                             setCreds({ title: 'Новый временный пароль', clubName: c.name, username: r.owner.username, tempPassword: r.owner.tempPassword });
                             data.refresh();
@@ -278,7 +278,7 @@ export default function PlatformPage() {
                             label: 'Разблокировать',
                             icon: 'check',
                             onClick: async () => {
-                              const r = await run(() => api(`/api/platform/clubs/${c.id}/unblock`, { method: 'POST' }), { success: 'Клуб разблокирован' });
+                              const r = await run(() => platformApi.unblockClub(c.id), { success: 'Клуб разблокирован' });
                               if (r) data.refresh();
                             },
                           }
@@ -295,7 +295,7 @@ export default function PlatformPage() {
                                 reason: { label: 'Причина', placeholder: 'Не оплачено' },
                               });
                               if (!ok.ok) return;
-                              const r = await run(() => api(`/api/platform/clubs/${c.id}/block`, { method: 'POST', body: { reason: ok.reason } }), { success: 'Клуб заблокирован' });
+                              const r = await run(() => platformApi.blockClub(c.id, { reason: ok.reason }), { success: 'Клуб заблокирован' });
                               if (r) data.refresh();
                             },
                           },

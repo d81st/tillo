@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useMediaQuery, usePolling, useStoredState } from '../../shared/hooks';
 import { usePageRefresh, useSummary } from '../../shared/summary';
@@ -10,6 +9,9 @@ import StationBoard from './components/StationBoard';
 import { stationsGrid } from './components/StationCard';
 import type { MapMode } from '../plan';
 import { addDays, todayISO, zoneLabel } from '../../shared/format';
+import { planApi } from '../plan';
+import { reportsApi } from '../reports';
+import * as stationsApi from './stations.api';
 
 /** 'all' или название зоны (пустая строка — точки без зоны) */
 type Seg = string;
@@ -29,12 +31,12 @@ export default function StationsPage() {
   const [viewPref, setView] = useStoredState<View>('tillo.stations.view', 'auto');
   const [floorPref, setFloor] = useStoredState<number>('tillo.stations.floor', 0);
   const [mode, setMode] = useStoredState<MapMode>('tillo.stations.mapmode', 'live');
-  const st = usePolling(() => api<Station[]>('/api/stations'), 10000);
-  const planQ = usePolling(() => api<FloorPlan>('/api/plan'), 60000);
+  const st = usePolling(() => stationsApi.listStations<Station[]>(), 10000);
+  const planQ = usePolling(() => planApi.loadPlan<FloorPlan>(), 60000);
   const canHeat = can('reports.view');
   const heatOn = mode === 'heat' && canHeat;
   const heatQ = usePolling(
-    () => (heatOn ? api<Report>(`/api/reports?from=${addDays(todayISO(), -6)}&to=${todayISO()}`) : Promise.resolve(null)),
+    () => (heatOn ? reportsApi.loadReport<Report>(addDays(todayISO(), -6), todayISO()) : Promise.resolve(null)),
     heatOn ? 300000 : 0,
     [heatOn],
   );

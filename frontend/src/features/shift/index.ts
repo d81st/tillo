@@ -2,3 +2,4 @@
 export { default as OpenShiftSheet } from './components/OpenShiftSheet';
 export { noteHead, noteMeta, noteText } from './components/ShiftHandover';
 export { type Channel } from './shift.types';
+export * as shiftApi from './shift.api';

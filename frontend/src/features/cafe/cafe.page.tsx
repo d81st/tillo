@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useNow, usePolling } from '../../shared/hooks';
 import { formatUZS } from '../../shared/format';
@@ -10,6 +9,7 @@ import { Badge, Button, EmptyState, ErrorState, SkeletonGrid, Toolbar, sectionTi
 import type { CafeOrder, CafeTable } from '../../shared/types';
 import OrderSheet from './components/OrderSheet';
 import { cn } from '@/lib/utils';
+import * as cafeApi from './cafe.api';
 
 const minutesSince = (iso: string, now: number) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
 const ago = (m: number) => (m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`);
@@ -23,7 +23,7 @@ export default function CafePage() {
   const navigate = useNavigate();
   const now = useNow(30000);
   const { run } = useAction();
-  const board = usePolling(() => api<{ tables: CafeTable[]; orders: CafeOrder[]; servicePct: number }>('/api/cafe/board'), 5000);
+  const board = usePolling(() => cafeApi.loadBoard<{ tables: CafeTable[]; orders: CafeOrder[]; servicePct: number }>(), 5000);
   usePageRefresh(board.refresh);
   const [opened, setOpened] = useState<CafeOrder | null>(null);
   const waiter = can('orders.manage');
@@ -39,14 +39,14 @@ export default function CafePage() {
     const o = byTable.get(t.id);
     if (o) return setOpened(o);
     if (!waiter) return;
-    const r = await run(() => api<CafeOrder>('/api/cafe/orders', { method: 'POST', body: { tableId: t.id } }));
+    const r = await run(() => cafeApi.createOrder<CafeOrder>({ tableId: t.id }));
     if (r) {
       setOpened(r);
       board.refresh();
     }
   };
   const newTakeaway = async () => {
-    const r = await run(() => api<CafeOrder>('/api/cafe/orders', { method: 'POST', body: { tableId: null, label: `С собой ${takeaway.length + 1}` } }));
+    const r = await run(() => cafeApi.createOrder<CafeOrder>({ tableId: null, label: `С собой ${takeaway.length + 1}` }));
     if (r) {
       setOpened(r);
       board.refresh();

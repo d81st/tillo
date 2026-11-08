@@ -1,5 +1,4 @@
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling, useStoredState } from '../../shared/hooks';
 import { addDays, formatUZS, isoDate, ROLE_LABELS, todayISO } from '../../shared/format';
@@ -11,6 +10,7 @@ import type { AccountOverview, BusinessNumbers, Industry } from '../../shared/ty
 import { KpiCard, DeltaPill, pctChange } from '../reports';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { accountApi } from '../account';
 
 type Preset = 'today' | 'yesterday' | '7d' | 'month' | 'prev_month';
 
@@ -64,7 +64,7 @@ export default function BusinessesPage() {
   const { run, pending } = useAction();
   const [preset, setPreset] = useStoredState<Preset>('tillo.businesses.preset', 'today');
   const r = range(preset);
-  const ov = usePolling(() => api<AccountOverview>(`/api/account/overview?from=${r.from}&to=${r.to}`), 60000, [r.from, r.to]);
+  const ov = usePolling(() => accountApi.loadOverview<AccountOverview>(r.from, r.to), 60000, [r.from, r.to]);
   usePageRefresh(ov.refresh);
   const data = ov.data;
   const word = prevWord(r.from, r.to);

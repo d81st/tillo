@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiError, api } from '../../../shared/api';
+import { ApiError } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatDuration, formatUZS, todayISO } from '../../../shared/format';
@@ -13,6 +13,7 @@ import TimePicker from '../../../shared/TimePicker';
 import ServicePicker from './ServicePicker';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import * as salonApi from '../salon.api';
 
 function nextSlot(): string {
   const d = new Date(Date.now() + 15 * 60_000);
@@ -66,7 +67,7 @@ export default function NewVisitSheet({
   const free = usePolling(
     () =>
       kind === 'booking' && masterId
-        ? api<{ slots: FreeSlot[]; durationMin: number }>(`/api/salon/slots?date=${date}&masterId=${masterId}&serviceIds=${serviceIds.join(',')}`)
+        ? salonApi.freeSlots<{ slots: FreeSlot[]; durationMin: number }>(date, masterId, serviceIds.join(','))
         : Promise.resolve(null),
     0,
     [kind, masterId, date, serviceIds.join(',')],
@@ -105,7 +106,7 @@ export default function NewVisitSheet({
       force: force || undefined,
     };
     let outside = '';
-    const r = await run(() => api<Visit>('/api/salon/visits', { method: 'POST', body }), {
+    const r = await run(() => salonApi.createVisit<Visit>(body), {
       success: kind === 'booking' ? 'Клиент записан' : 'Клиент в очереди',
       onError: (e) => {
         // Мастер в это время не работает по графику — переспрашиваем

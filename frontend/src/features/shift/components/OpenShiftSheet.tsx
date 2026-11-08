@@ -1,22 +1,22 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { usePolling } from '../../../shared/hooks';
 import type { Handover } from '../../../shared/types';
 import { Checklist, HandoverNote } from './ShiftHandover';
 import { Field, MoneyInput, Sheet, SheetActions, useAction, useFormError } from '../../../shared/ui';
 import { money } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
+import * as shiftApi from '../shift.api';
 
 export default function OpenShiftSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [cash, setCash] = useState<number | null>(null);
   const [note, setNote] = useState('');
-  const handover = usePolling(() => api<Handover>('/api/shifts/handover'), 0);
+  const handover = usePolling(() => shiftApi.getHandover<Handover>(), 0);
   const [done, setDone] = useState<string[]>([]);
   const form = useFormError([['cashStart', money(cash, 'Пересчитайте кассу и укажите сумму — можно 0', 0)]]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => api('/api/shifts/open', { method: 'POST', body: { cashStart: cash ?? 0, note: note.trim(), checklist: done } }), {
+    const r = await run(() => shiftApi.openShift({ cashStart: cash ?? 0, note: note.trim(), checklist: done }), {
       success: 'Смена открыта',
       onError: form.handle,
     });

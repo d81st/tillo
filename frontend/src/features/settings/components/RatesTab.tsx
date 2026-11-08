@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatDuration, formatUZS } from '../../../shared/format';
@@ -12,6 +11,8 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import TimePicker from '../../../shared/TimePicker';
+import * as settingsApi from '../settings.api';
+import { stationsApi } from '../../stations';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -58,7 +59,7 @@ function PlanSheet({ plan, zones, onClose, onDone }: { plan: RatePlan | null; zo
   async function submit() {
     if (!form.valid()) return;
     const body = { name: name.trim(), zone: zone || null, stationId: null, startsAt, endsAt, daysMask: mask, hourlyRate: rate ?? 0, priority: Number(priority) || 0, isActive: active };
-    const r = await run(() => api(plan ? `/api/settings/rate-plans/${plan.id}` : '/api/settings/rate-plans', { method: plan ? 'PUT' : 'POST', body }), { success: 'Тариф сохранён', onError: form.handle });
+    const r = await run(() => settingsApi.saveRatePlan(plan?.id, body), { success: 'Тариф сохранён', onError: form.handle });
     if (r) onDone();
   }
   return (
@@ -121,7 +122,7 @@ function PackageSheet({ pkg, zones, onClose, onDone }: { pkg: Package | null; zo
       isActive: active,
       sortOrder: pkg?.sortOrder ?? 0,
     };
-    const r = await run(() => api(pkg ? `/api/settings/packages/${pkg.id}` : '/api/settings/packages', { method: pkg ? 'PUT' : 'POST', body }), { success: 'Пакет сохранён', onError: form.handle });
+    const r = await run(() => settingsApi.savePackage(pkg?.id, body), { success: 'Пакет сохранён', onError: form.handle });
     if (r) onDone();
   }
   return (
@@ -153,18 +154,18 @@ export default function RatesTab() {
   const { can } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const plans = usePolling(() => api<RatePlan[]>('/api/settings/rate-plans'), 0);
-  const pkgs = usePolling(() => api<Package[]>('/api/settings/packages'), 0);
-  const stations = usePolling(() => api<Station[]>('/api/stations'), 0);
+  const plans = usePolling(() => settingsApi.listRatePlans<RatePlan[]>(), 0);
+  const pkgs = usePolling(() => settingsApi.listPackages<Package[]>(), 0);
+  const stations = usePolling(() => stationsApi.listStations<Station[]>(), 0);
   const zones = [...new Set((stations.data ?? []).map((x) => x.zone).filter(Boolean))];
   const [planEdit, setPlanEdit] = useState<RatePlan | 'new' | null>(null);
   const [pkgEdit, setPkgEdit] = useState<Package | 'new' | null>(null);
   const manage = can('stations.manage');
 
-  const del = async (what: string, url: string, reload: () => void) => {
+  const del = async (what: string, remove: () => Promise<unknown>, reload: () => void) => {
     const c = await confirm({ title: `Удалить ${what}?`, message: 'Если он уже использовался в сессиях, он будет выключен.', confirmText: 'Удалить', danger: true });
     if (!c.ok) return;
-    const r = await run(() => api(url, { method: 'DELETE' }), { success: 'Удалено' });
+    const r = await run(remove, { success: 'Удалено' });
     if (r) reload();
   };
 
@@ -192,7 +193,7 @@ export default function RatesTab() {
                 <b className="tabular-nums">{formatUZS(p.hourlyRate)}/ч</b>
                 {!p.isActive && <Badge>выключен</Badge>}
               </div>
-              {manage && <Menu label={p.name} items={[{ label: 'Изменить', icon: 'edit', onClick: () => setPlanEdit(p) }, { label: 'Удалить', icon: 'trash', danger: true, onClick: () => del('тарифный план', `/api/settings/rate-plans/${p.id}`, plans.refresh) }]} />}
+              {manage && <Menu label={p.name} items={[{ label: 'Изменить', icon: 'edit', onClick: () => setPlanEdit(p) }, { label: 'Удалить', icon: 'trash', danger: true, onClick: () => del('тарифный план', () => settingsApi.removeRatePlan(p.id), plans.refresh) }]} />}
             </div>
           ))}
         </div>
@@ -224,7 +225,7 @@ export default function RatesTab() {
                 <b className="tabular-nums">{formatUZS(p.price)}</b>
                 {!p.isActive && <Badge>выключен</Badge>}
               </div>
-              {manage && <Menu label={p.name} items={[{ label: 'Изменить', icon: 'edit', onClick: () => setPkgEdit(p) }, { label: 'Удалить', icon: 'trash', danger: true, onClick: () => del('пакет', `/api/settings/packages/${p.id}`, pkgs.refresh) }]} />}
+              {manage && <Menu label={p.name} items={[{ label: 'Изменить', icon: 'edit', onClick: () => setPkgEdit(p) }, { label: 'Удалить', icon: 'trash', danger: true, onClick: () => del('пакет', () => settingsApi.removePackage(p.id), pkgs.refresh) }]} />}
             </div>
           ))}
         </div>

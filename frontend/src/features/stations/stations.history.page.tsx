@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, useMediaQuery } from '../../shared/hooks';
 import { addDays, formatDateTime, formatDuration, formatTime, formatUZS, methodLabel, todayISO } from '../../shared/format';
@@ -12,6 +11,7 @@ import DataTable from '../../shared/DataTable';
 import DatePicker from '../../shared/DatePicker';
 import { cn } from '@/lib/utils';
 import { NativeSelect } from '@/components/ui/native-select';
+import * as stationsApi from './stations.api';
 
 const PAGE = 30;
 
@@ -67,7 +67,7 @@ export default function HistoryPage() {
   const dq = useDebounced(q, 350);
 
   useEffect(() => {
-    api<Station[]>('/api/stations').then(setStations).catch(() => {});
+    stationsApi.listStations<Station[]>().then(setStations).catch(() => {});
   }, []);
 
   const params = (offset: number) => {
@@ -89,7 +89,7 @@ export default function HistoryPage() {
   const load = async (append = false) => {
     setLoading(true);
     try {
-      const d = await api<{ rows: SessionRow[]; total: number; sum: number }>(`/api/sessions?${params(append ? rows.length : 0)}`);
+      const d = await stationsApi.listSessionsByQuery<{ rows: SessionRow[]; total: number; sum: number }>(params(append ? rows.length : 0));
       setRows(append ? [...rows, ...d.rows] : d.rows);
       setTotal(d.total);
       setSum(d.sum);

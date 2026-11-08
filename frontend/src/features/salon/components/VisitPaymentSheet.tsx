@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatUZS } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
@@ -9,6 +8,7 @@ import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, t
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import * as salonApi from '../salon.api';
 
 type DiscountMode = 'none' | 'p10' | 'p20' | 'custom';
 
@@ -61,7 +61,7 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
           : undefined,
       note: note.trim(),
     };
-    const r = await run(() => api(`/api/salon/visits/${visit.id}/close`, { method: 'POST', body }), {
+    const r = await run(() => salonApi.closeVisit(visit.id, body), {
       success: `Оплата ${formatUZS(total)} принята`,
       onError: form.handle,
     });

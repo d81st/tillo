@@ -1,10 +1,10 @@
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatDate, formatDateTime, formatDuration, formatPhone, formatTime } from '../../../shared/format';
 import { Button, Sheet, kvGrid, useAction, useConfirm } from '../../../shared/ui';
 import type { Booking } from '../../../shared/types';
 import { Card } from '@/components/ui/card';
 import { BookingBadge, bookingRange } from './day';
+import * as bookingsApi from '../bookings.api';
 
 export default function BookingDetail({
   b,
@@ -93,7 +93,7 @@ export default function BookingDetail({
                   reason: { label: 'Причина *', required: true, placeholder: 'Клиент перенёс / передумал' },
                 });
                 if (!c.ok) return;
-                const r = await run(() => api(`/api/bookings/${b.id}/cancel`, { method: 'POST', body: { reason: c.reason } }), { success: 'Бронь отменена' });
+                const r = await run(() => bookingsApi.cancelBooking(b.id, { reason: c.reason }), { success: 'Бронь отменена' });
                 if (r) onChanged();
               }}
             >
@@ -112,7 +112,7 @@ export default function BookingDetail({
                   danger: true,
                 });
                 if (!c.ok) return;
-                const r = await run(() => api(`/api/bookings/${b.id}/no-show`, { method: 'POST' }), { success: 'Отмечено: не пришёл' });
+                const r = await run(() => bookingsApi.markNoShow(b.id), { success: 'Отмечено: не пришёл' });
                 if (r) onChanged();
               }}
             >

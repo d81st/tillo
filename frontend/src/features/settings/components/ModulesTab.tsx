@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { useSummary } from '../../../shared/summary';
 import { Button, useAction } from '../../../shared/ui';
 import type { ModuleKey } from '../../../shared/types';
 import ModulesPicker from './ModulesPicker';
+import * as settingsApi from '../settings.api';
 
 /** Модули клуба: включить или выключить можно в любой момент, данные выключенного модуля сохраняются */
 export default function ModulesTab() {
@@ -28,7 +28,7 @@ export default function ModulesTab() {
           loading={pending}
           disabled={!changed}
           onClick={async () => {
-            const r = await run(() => api('/api/settings/modules', { method: 'PUT', body: { modules } }), { success: 'Модули сохранены' });
+            const r = await run(() => settingsApi.updateModules({ modules }), { success: 'Модули сохранены' });
             if (r) {
               await reloadUser();
               refresh();

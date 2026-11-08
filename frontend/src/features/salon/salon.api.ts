@@ -1,0 +1,62 @@
+import { api } from '../../shared/api';
+
+/** Запросы раздела к серверу. Тип ответа задаёт экран: salonApi.fn<Тип>(…) */
+
+/** GET /api/salon/visits?date={date} */
+export const listVisits = <T = unknown>(date: unknown) => api<T>(`/api/salon/visits?date=${date}`);
+
+/** GET /api/salon/masters?date={date} */
+export const listMasters = <T = unknown>(date: unknown) => api<T>(`/api/salon/masters?date=${date}`);
+
+/** GET /api/salon/services */
+export const listServices = <T = unknown>() => api<T>('/api/salon/services');
+
+/** GET /api/salon/earnings */
+export const listEarnings = <T = unknown>() => api<T>('/api/salon/earnings');
+
+/** GET /api/salon/settings */
+export const getSettings = <T = unknown>() => api<T>('/api/salon/settings');
+
+/** PUT /api/salon/settings */
+export const updateSettings = <T = unknown>(body: unknown) => api<T>('/api/salon/settings', { method: 'PUT', body });
+
+/** POST /api/salon/visits/{visitId}/close */
+export const closeVisit = <T = unknown>(visitId: string | number, body: unknown) => api<T>(`/api/salon/visits/${visitId}/close`, { method: 'POST', body });
+
+/** GET /api/salon/schedules */
+export const listSchedules = <T = unknown>() => api<T>('/api/salon/schedules');
+
+/** PUT /api/salon/schedules/{scheduleId} */
+export const updateSchedule = <T = unknown>(scheduleId: string | number, body: unknown) => api<T>(`/api/salon/schedules/${scheduleId}`, { method: 'PUT', body });
+
+/** DELETE /api/salon/day-offs/{dayOffId} */
+export const removeDayOff = <T = unknown>(dayOffId: string | number) => api<T>(`/api/salon/day-offs/${dayOffId}`, { method: 'DELETE' });
+
+/** POST /api/salon/day-offs */
+export const createDayOff = <T = unknown>(body: unknown) => api<T>('/api/salon/day-offs', { method: 'POST', body });
+
+/** GET /api/salon/visits/{visitId} */
+export const getVisit = <T = unknown>(visitId: string | number) => api<T>(`/api/salon/visits/${visitId}`);
+
+/** GET /api/salon/slots?date={date}&masterId={masterId}&serviceIds={serviceIds} */
+export const freeSlots = <T = unknown>(date: unknown, masterId: unknown, serviceIds: unknown) => api<T>(`/api/salon/slots?date=${date}&masterId=${masterId}&serviceIds=${serviceIds}`);
+
+/** POST /api/salon/visits */
+export const createVisit = <T = unknown>(body: unknown) => api<T>('/api/salon/visits', { method: 'POST', body });
+
+/** GET /api/salon/earnings?{query} */
+export const listEarningsFor = <T = unknown>(query: unknown) => api<T>(`/api/salon/earnings?${query}`);
+
+/** GET /api/salon/visits */
+export const listVisitsToday = <T = unknown>() => api<T>('/api/salon/visits');
+
+/** GET /api/salon/masters */
+export const listMastersToday = <T = unknown>() => api<T>('/api/salon/masters');
+
+/** Изменить услугу (PUT /api/salon/services/{id}) или создать (POST /api/salon/services), если id нет */
+export const saveService = <T = unknown>(id: number | null | undefined, body: unknown) =>
+  id ? api<T>(`/api/salon/services/${id}`, { method: 'PUT', body }) : api<T>('/api/salon/services', { method: 'POST', body });
+
+/** Действие с визитом: POST /api/salon/visits/{id}/{действие}; без действия — PUT /api/salon/visits/{id} (изменить) */
+export const visitRequest = <T = unknown>(visitId: number, path: string, body: unknown) =>
+  api<T>(`/api/salon/visits/${visitId}${path}`, { method: path ? 'POST' : 'PUT', body });

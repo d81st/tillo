@@ -1,8 +1,8 @@
-import { api } from '../../../shared/api';
 import { usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Button, useToast } from '../../../shared/ui';
 import { Card, CardTitle } from '@/components/ui/card';
+import * as settingsApi from '../settings.api';
 
 export interface TelegramInfo {
   enabled: boolean;
@@ -13,7 +13,7 @@ export interface TelegramInfo {
 }
 
 export function useTelegramInfo() {
-  return usePolling(() => api<TelegramInfo>('/api/telegram/info'), 0);
+  return usePolling(() => settingsApi.getTelegramInfo<TelegramInfo>(), 0);
 }
 
 /** Текст для клиента: где смотреть свой долг */

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { liveSession } from '../../../shared/billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone, itemQtyLabel } from '../../../shared/format';
@@ -12,6 +11,8 @@ import { cn } from '@/lib/utils';
 import { AddItemsSheet } from '../../bar';
 import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../customers';
 import { Alert } from '@/components/ui/alert';
+import { barApi } from '../../bar';
+import * as stationsApi from '../stations.api';
 
 /** Экран активной сессии: крупный таймер, плитки, чек бара, «Итого к оплате», Пауза / Завершить */
 /** Плитки сводки: подпись мелкими заглавными, значение под ней */
@@ -49,7 +50,7 @@ export default function SessionSheet({
 
   const load = useCallback(async () => {
     try {
-      const d = await api<SessionDetail>(`/api/sessions/${sessionId}`);
+      const d = await stationsApi.getSession<SessionDetail>(sessionId);
       setS(d);
       setFresh(true);
     } catch {
@@ -64,7 +65,7 @@ export default function SessionSheet({
   }, [load]);
 
   const act = async (path: string, body: unknown, success?: string) => {
-    const r = await run(() => api(`/api/sessions/${sessionId}/${path}`, { method: 'POST', body }), { success });
+    const r = await run(() => stationsApi.sessionAction(sessionId, path, body), { success });
     if (r) {
       await load();
       onChanged();
@@ -141,7 +142,7 @@ export default function SessionSheet({
           reason: { label: 'Причина', placeholder: 'Ошибочный старт', required: true },
         });
         if (!c.ok) return;
-        const r = await run(() => api(`/api/sessions/${sessionId}/cancel`, { method: 'POST', body: { reason: c.reason } }), { success: 'Сессия отменена' });
+        const r = await run(() => stationsApi.cancelSession(sessionId, { reason: c.reason }), { success: 'Сессия отменена' });
         if (r) {
           onChanged();
           onClose();
@@ -286,7 +287,7 @@ export default function SessionSheet({
                       onClick={async () => {
                         const c = await confirm({ title: 'Убрать из чека?', message: `${formatUZS(sale.total)} — товар вернётся на склад.`, confirmText: 'Убрать', danger: true });
                         if (!c.ok) return;
-                        const r = await run(() => api(`/api/sales/${sale.id}`, { method: 'DELETE' }), { success: 'Позиция убрана' });
+                        const r = await run(() => barApi.removeSale(sale.id), { success: 'Позиция убрана' });
                         if (r) {
                           await load();
                           onChanged();

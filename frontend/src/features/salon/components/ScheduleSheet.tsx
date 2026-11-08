@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { addDays, todayISO } from '../../../shared/format';
@@ -9,6 +8,7 @@ import type { MasterSchedule } from '../../../shared/types';
 import DatePicker from '../../../shared/DatePicker';
 import TimePicker from '../../../shared/TimePicker';
 import { Input } from '@/components/ui/input';
+import * as salonApi from '../salon.api';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const DAYS_FULL = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
@@ -42,7 +42,7 @@ function weekSummary(m: MasterSchedule, salon: { from: string; to: string }): st
 export default function ScheduleSheet({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
   const { can } = useAuth();
   const manage = can('services.manage');
-  const data = usePolling(() => api<{ salonHours: { from: string; to: string }; masters: MasterSchedule[] }>('/api/salon/schedules'), 0);
+  const data = usePolling(() => salonApi.listSchedules<{ salonHours: { from: string; to: string }; masters: MasterSchedule[] }>(), 0);
   const [open, setOpen] = useState<number | null>(null);
   const masters = data.data?.masters ?? [];
   const current = masters.find((m) => m.id === open);
@@ -137,7 +137,7 @@ function MasterScheduleSheet({
       if (bad >= 0) return setError(`${DAYS_FULL[bad][0].toUpperCase()}${DAYS_FULL[bad].slice(1)}: конец рабочего дня позже начала`);
     }
     const body = { custom, week: custom ? week.map((d, i) => ({ dow: i + 1, from: d.on ? d.from : null, to: d.on ? d.to : null })) : [] };
-    const r = await run(() => api(`/api/salon/schedules/${m.id}`, { method: 'PUT', body }), { success: 'График сохранён' });
+    const r = await run(() => salonApi.updateSchedule(m.id, body), { success: 'График сохранён' });
     if (r) {
       await onSaved();
       onBack();
@@ -147,7 +147,7 @@ function MasterScheduleSheet({
   async function removeOff(id: number, label: string) {
     const c = await confirm({ title: `Убрать «${label}»?`, confirmText: 'Убрать' });
     if (!c.ok) return;
-    const r = await run(() => api(`/api/salon/day-offs/${id}`, { method: 'DELETE' }), { success: 'Убрано' });
+    const r = await run(() => salonApi.removeDayOff(id), { success: 'Убрано' });
     if (r) await onSaved();
   }
 
@@ -256,10 +256,7 @@ function DayOffSheet({ master, onClose, onDone }: { master: MasterSchedule; onCl
     if (to < from) return setError('Дата «по» раньше даты «с»');
     if (kind === 'hours' && hTo <= hFrom) return setError('Конец позже начала');
     const r = await run(() =>
-      api<{ days: number; bookedOnThoseDays: number }>('/api/salon/day-offs', {
-        method: 'POST',
-        body: { userId: master.id, day: from, toDay: to, from: kind === 'hours' ? hFrom : null, to: kind === 'hours' ? hTo : null, note: note.trim() },
-      }),
+      salonApi.createDayOff<{ days: number; bookedOnThoseDays: number }>({ userId: master.id, day: from, toDay: to, from: kind === 'hours' ? hFrom : null, to: kind === 'hours' ? hTo : null, note: note.trim() }),
     );
     if (!r) return;
     if (r.bookedOnThoseDays > 0) {

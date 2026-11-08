@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatPhone, formatUZS } from '../../shared/format';
@@ -7,6 +6,7 @@ import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, car
 import type { Board, Room, Stay } from './hotel.types';
 import { CancelStay, Checkout, GroupStay, Minibar, NewRoom, NewStay, Prepay } from './components/sheets';
 import { cn } from '@/lib/utils';
+import * as hotelApi from './hotel.api';
 
 /** «7 ноября» из ГГГГ-ММ-ДД без сдвига часового пояса */
 const dayMonth = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
@@ -32,7 +32,7 @@ function arrivalGroups(rooms: Room[], today: string): Array<{ phone: string; nam
 export default function HotelPage() {
   const { can, hasModule } = useAuth();
   const { run, pending } = useAction();
-  const board = usePolling(() => api<Board>('/api/hotel/board'), 15000);
+  const board = usePolling(() => hotelApi.loadBoard<Board>(), 15000);
   const [room, setRoom] = useState(false);
   const [group, setGroup] = useState(false);
   const [stayRoom, setStayRoom] = useState<Room | null>(null);
@@ -41,8 +41,7 @@ export default function HotelPage() {
   const [checkoutStay, setCheckoutStay] = useState<Stay | null>(null);
   const [cancelStay, setCancelStay] = useState<Stay | null>(null);
 
-  const act = (path: string, body: unknown, success: string) =>
-    run(() => api(path, { method: 'POST', body }), { success }).then(() => board.refresh());
+  const act = (request: () => Promise<unknown>, success: string) => run(request, { success }).then(() => board.refresh());
   const groups = board.data ? arrivalGroups(board.data.rooms, board.data.today) : [];
 
   return (
@@ -61,7 +60,7 @@ export default function HotelPage() {
       )}
       {can('hotel.manage') && groups.map((g) => (
         <div key={g.phone} className="mb-3">
-          <Button size="sm" disabled={pending} onClick={() => act('/api/hotel/stays/check-in-group', { stayIds: g.ids }, 'Группа заселена')}>
+          <Button size="sm" disabled={pending} onClick={() => act(() => hotelApi.checkInGroup(g.ids), 'Группа заселена')}>
             Заселить {g.name}: {g.ids.length} номера
           </Button>
         </div>
@@ -109,7 +108,7 @@ export default function HotelPage() {
                 {live?.status === 'in_house' && can('hotel.pay') && (
                   <Button size="sm" tone="primary" icon="cash" disabled={pending} onClick={() => setCheckoutStay(live)}>Выезд</Button>
                 )}
-                {canArrive && <Button size="sm" tone="primary" disabled={pending} onClick={() => act(`/api/hotel/stays/${live.id}/check-in`, {}, 'Гость заселён')}>Заезд</Button>}
+                {canArrive && <Button size="sm" tone="primary" disabled={pending} onClick={() => act(() => hotelApi.checkInStay(live.id), 'Гость заселён')}>Заезд</Button>}
                 {can('hotel.manage') && r.status !== 'occupied' && r.status !== 'closed' && (
                   <Button size="sm" icon="plus" onClick={() => setStayRoom(r)}>{live ? 'Бронь' : 'Заселить'}</Button>
                 )}
@@ -120,7 +119,7 @@ export default function HotelPage() {
                   <Button size="sm" disabled={pending} onClick={() => setPrepayStay(live)}>Предоплата</Button>
                 )}
                 {r.status === 'dirty' && can('hotel.manage') && (
-                  <Button size="sm" tone="success" icon="check" disabled={pending} onClick={() => act(`/api/hotel/rooms/${r.id}/clean`, {}, 'Номер убран')}>Убрано</Button>
+                  <Button size="sm" tone="success" icon="check" disabled={pending} onClick={() => act(() => hotelApi.cleanRoom(r.id), 'Номер убран')}>Убрано</Button>
                 )}
                 {live?.status === 'booked' && can('hotel.manage') && (
                   <Button size="sm" tone="ghost" disabled={pending} onClick={() => setCancelStay(live)}>Отменить бронь</Button>

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { api } from '../../../shared/api';
 import { usePolling } from '../../../shared/hooks';
 import { Button, Chips, EmptyState, ErrorState, Skeleton, useAction, useConfirm } from '../../../shared/ui';
 import type { FloorPlan, PlanItemKind, PlanRect, RoomType, Station } from '../../../shared/types';
@@ -8,6 +7,8 @@ import { planBox } from './FloorPlanLive';
 import { STEP, clamp, extents, fromPlan, newId, snap, stationSize, type Draft, type Sel } from './draft';
 import PlanInspector from './PlanInspector';
 import { Card } from '@/components/ui/card';
+import * as planApi from '../plan.api';
+import { stationsApi } from '../../stations';
 
 /**
  * Редактор плана зала: этажи, комнаты, двери, касса, барная стойка, лестница и место каждой точки.
@@ -15,8 +16,8 @@ import { Card } from '@/components/ui/card';
  */
 export default function PlanEditor() {
   const uid = `pe${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const planQ = usePolling(() => api<FloorPlan>('/api/plan'), 0);
-  const stQ = usePolling(() => api<Station[]>('/api/stations'), 0);
+  const planQ = usePolling(() => planApi.loadPlan<FloorPlan>(), 0);
+  const stQ = usePolling(() => stationsApi.listStations<Station[]>(), 0);
   const { run, pending } = useAction();
   const confirm = useConfirm();
 
@@ -263,7 +264,7 @@ export default function PlanEditor() {
         .map(([id, p]) => ({ stationId: Number(id), floorKey: p.floorKey, x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot })),
     };
     const idx = draft.floors.findIndex((f) => f.key === floor?.key);
-    const r = await run(() => api<FloorPlan>('/api/plan', { method: 'PUT', body }), { success: 'План сохранён' });
+    const r = await run(() => planApi.updatePlan<FloorPlan>(body), { success: 'План сохранён' });
     if (!r) return;
     const d = fromPlan(r);
     setDraft(d);

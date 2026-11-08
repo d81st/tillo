@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatTime, formatUZS } from '../../../shared/format';
@@ -11,6 +10,8 @@ import OrderPaySheet from './OrderPaySheet';
 import { DishOptionsPicker } from './DishOptions';
 import { useNavigate } from 'react-router-dom';
 import { NativeSelect } from '@/components/ui/native-select';
+import { barApi } from '../../bar';
+import * as cafeApi from '../cafe.api';
 
 export const ITEM_STATUS: Record<CafeItemStatus, { label: string; tone: 'info' | 'success' | 'warning' | 'danger' | 'accent' | undefined }> = {
   new: { label: 'не отправлено', tone: 'warning' },
@@ -58,7 +59,7 @@ export default function OrderSheet({
   const open = o.status === 'open';
 
   const call = async (path: string, body: unknown = {}, success?: string, method = 'POST') => {
-    const r = await run(() => api<CafeOrder>(`/api/cafe${path}`, { method, body }), { success });
+    const r = await run(() => cafeApi.orderRequest<CafeOrder>(path, method, body), { success });
     if (r) {
       setO(r);
       onChanged();
@@ -267,7 +268,7 @@ function MenuPicker({
   onPick: (p: Product, extra?: { options: number[]; qty: number; note: string }) => Promise<boolean>;
   counts: Record<number, number>;
 }) {
-  const menu = usePolling(() => api<Product[]>('/api/products'), 0);
+  const menu = usePolling(() => barApi.listProducts<Product[]>(), 0);
   // Заказ считает порции; товар на вес пробивают через кассу
   const list = (menu.data ?? []).filter((p) => p.isActive && !p.byWeight);
   // Блюдо с вариантами (размер, мясо, добавки) — сначала выбор

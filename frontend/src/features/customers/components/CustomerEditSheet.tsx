@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatUZS, maskPhone, TRUST_LABELS } from '../../../shared/format';
@@ -8,6 +7,7 @@ import type { CreditHistory, Customer, CustomerRef, TrustStatus } from '../../..
 import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPicker';
 import { intRange, phone as phoneRule, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
+import * as customersApi from '../customers.api';
 
 interface Detail extends Customer {
   limit: number;
@@ -37,7 +37,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
 
   usePolling(async () => {
     if (!customer) return null;
-    const d = await api<Detail>(`/api/customers/${customer.id}`);
+    const d = await customersApi.getCustomer<Detail>(customer.id);
     setDetail(d);
     if (d.guarantor) setGuarantor({ customerId: d.guarantor.id, customerName: d.guarantor.name, phone: d.guarantor.phone, trustStatus: d.guarantor.trustStatus });
     return d;
@@ -65,7 +65,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
       consent,
       ...(customer && manager && withDebts ? { trustStatus: status, personalLimit: limit, statusReason: statusReason.trim() } : {}),
     };
-    const r = await run(() => api(customer ? `/api/customers/${customer.id}` : '/api/customers', { method: customer ? 'PUT' : 'POST', body }), {
+    const r = await run(() => customersApi.saveCustomer(customer?.id, body), {
       success: customer ? 'Клиент сохранён' : 'Клиент добавлен',
       onError: form.handle,
     });

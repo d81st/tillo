@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatUZS, plural } from '../../../shared/format';
@@ -12,6 +11,7 @@ import { intRange, money, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
+import { stationsApi } from '../../stations';
 
 function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -35,7 +35,7 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
   async function submit() {
     if (!form.valid()) return;
     const body = { name: name.trim(), zone: zone.trim(), hourlyRate: rate ?? 0, groupEnabled, groupRate: groupEnabled ? groupRate : null, sortOrder: Number(sortOrder) || 0, isActive: active, icon };
-    const r = await run(() => api(st ? `/api/stations/${st.id}` : '/api/stations', { method: st ? 'PUT' : 'POST', body }), {
+    const r = await run(() => stationsApi.saveStation(st?.id, body), {
       success: st ? 'Точка сохранена' : 'Точка добавлена',
       onError: form.handle,
     });
@@ -91,7 +91,7 @@ export default function StationsTab() {
   const { can } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = usePolling(() => api<Station[]>('/api/stations'), 0);
+  const data = usePolling(() => stationsApi.listStations<Station[]>(), 0);
   const [edit, setEdit] = useState<Station | 'new' | null>(null);
   const zones = [...new Set((data.data ?? []).map((x) => x.zone).filter(Boolean))];
   const manage = can('stations.manage');
@@ -111,7 +111,7 @@ export default function StationsTab() {
           onClick: async () => {
             const c = await confirm({ title: `Удалить «${s.name}»?`, message: 'Если по точке есть история, она будет выключена, а не удалена.', confirmText: 'Удалить', danger: true });
             if (!c.ok) return;
-            const r = await run(() => api<{ deactivated: boolean }>(`/api/stations/${s.id}`, { method: 'DELETE' }), { success: 'Готово' });
+            const r = await run(() => stationsApi.removeStation<{ deactivated: boolean }>(s.id), { success: 'Готово' });
             if (r) data.refresh();
           },
         },

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useMediaQuery, useNow, usePolling, useStoredState } from '../../shared/hooks';
 import { addDays, isoDate, todayISO } from '../../shared/format';
@@ -34,6 +33,14 @@ import {
 } from './components/panels';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { bookingsApi } from '../bookings';
+import { debtsApi } from '../debts';
+import { planApi } from '../plan';
+import * as pultApi from './pult.api';
+import { reportsApi } from '../reports';
+import { salonApi } from '../salon';
+import { shiftApi } from '../shift';
+import { stationsApi } from '../stations';
 
 type Tab = 'tables' | 'alerts' | 'today';
 type View = 'auto' | 'map' | 'cards';
@@ -74,31 +81,31 @@ export default function PultPage() {
   const today = todayISO();
   const dayISO = isoDate(new Date(win.from));
 
-  const st = usePolling(() => (withStations ? api<Station[]>('/api/stations') : Promise.resolve([] as Station[])), 10000, [withStations]);
-  const planQ = usePolling(() => (withStations ? api<FloorPlan>('/api/plan') : none<FloorPlan>()), 60000, [withStations]);
-  const rep = usePolling(() => (showMoney ? api<Report>(`/api/reports?from=${today}&to=${today}&brief=1`) : none<Report>()), 60000, [showMoney, today]);
+  const st = usePolling(() => (withStations ? stationsApi.listStations<Station[]>() : Promise.resolve([] as Station[])), 10000, [withStations]);
+  const planQ = usePolling(() => (withStations ? planApi.loadPlan<FloorPlan>() : none<FloorPlan>()), 60000, [withStations]);
+  const rep = usePolling(() => (showMoney ? reportsApi.loadBrief<Report>(today, today) : none<Report>()), 60000, [showMoney, today]);
   const repY = usePolling(
-    () => (showMoney ? api<Report>(`/api/reports?from=${addDays(today, -1)}&to=${addDays(today, -1)}&brief=1`) : none<Report>()),
+    () => (showMoney ? reportsApi.loadBrief<Report>(addDays(today, -1), addDays(today, -1)) : none<Report>()),
     600000,
     [showMoney, today],
   );
-  const act = usePolling(() => api<{ rows: ActivityRow[] }>('/api/reports/activity?limit=12'), 20000);
-  const calls = usePolling(() => (seeDebts ? api<{ rows: CallRow[] }>('/api/debts/calls') : none<{ rows: CallRow[] }>()), 120000, [seeDebts]);
-  const bk = usePolling(() => (withBookings ? api<{ rows: Booking[] }>(`/api/bookings?date=${dayISO}`) : none<{ rows: Booking[] }>()), 60000, [withBookings, dayISO]);
+  const act = usePolling(() => reportsApi.loadActivity<{ rows: ActivityRow[] }>(), 20000);
+  const calls = usePolling(() => (seeDebts ? debtsApi.listCalls<{ rows: CallRow[] }>() : none<{ rows: CallRow[] }>()), 120000, [seeDebts]);
+  const bk = usePolling(() => (withBookings ? bookingsApi.listBookings<{ rows: Booking[] }>(dayISO) : none<{ rows: Booking[] }>()), 60000, [withBookings, dayISO]);
   const sess = usePolling(
     () =>
       withStations
-        ? api<{ rows: SessionRow[] }>(`/api/sessions?from=${encodeURIComponent(new Date(win.from).toISOString())}&to=${encodeURIComponent(new Date(win.to).toISOString())}&status=closed&limit=200`)
+        ? stationsApi.listClosedSessions<{ rows: SessionRow[] }>(encodeURIComponent(new Date(win.from).toISOString()), encodeURIComponent(new Date(win.to).toISOString()))
         : none<{ rows: SessionRow[] }>(),
     60000,
     [withStations, win.from],
   );
-  const ann = usePolling(() => api<{ rows: Announcement[] }>('/api/announcements'), 120000);
+  const ann = usePolling(() => pultApi.listAnnouncements<{ rows: Announcement[] }>(), 120000);
   // Салон: записи и очередь на сегодня, мастера с часами работы
-  const salonDay = usePolling(() => (withSalon ? api<{ visits: Visit[] }>('/api/salon/visits') : none<{ visits: Visit[] }>()), 20000, [withSalon]);
-  const salonMasters = usePolling(() => (withSalon ? api<SalonMaster[]>('/api/salon/masters') : none<SalonMaster[]>()), 60000, [withSalon]);
+  const salonDay = usePolling(() => (withSalon ? salonApi.listVisitsToday<{ visits: Visit[] }>() : none<{ visits: Visit[] }>()), 20000, [withSalon]);
+  const salonMasters = usePolling(() => (withSalon ? salonApi.listMastersToday<SalonMaster[]>() : none<SalonMaster[]>()), 60000, [withSalon]);
   const shiftId = sm?.shift?.id ?? null;
-  const ho = usePolling(() => (withShifts ? api<Handover>('/api/shifts/handover') : none<Handover>()), 0, [withShifts, shiftId]);
+  const ho = usePolling(() => (withShifts ? shiftApi.getHandover<Handover>() : none<Handover>()), 0, [withShifts, shiftId]);
   usePageRefresh(async () => {
     await Promise.all([st.refresh(), planQ.refresh(), rep.refresh(), act.refresh(), calls.refresh(), bk.refresh(), sess.refresh(), ann.refresh(), salonDay.refresh(), salonMasters.refresh()]);
   });

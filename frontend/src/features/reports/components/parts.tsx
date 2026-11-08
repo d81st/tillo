@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { api } from '../../../shared/api';
 import {
   EXPENSE_LABELS,
   formatDateTime,
@@ -9,6 +8,7 @@ import { Icon, type IconName } from '../../../shared/icons';
 import { Money, fieldMsg, lineLabel, lineRow, lineValue } from '../../../shared/ui';
 import type { DetailRow, ExpenseCategory, Report } from '../../../shared/types';
 import { cn } from '@/lib/utils';
+import * as reportsApi from '../reports.api';
 
 /** Строка отчёта, которая раскрывается до операций, из которых состоит сумма */
 export function XLine({
@@ -43,7 +43,7 @@ export function XLine({
           setOpen(!open);
           if (!rows) {
             try {
-              setRows(await api<DetailRow[]>(`/api/reports/details?${query}&${details}`));
+              setRows(await reportsApi.loadReportDetails<DetailRow[]>(query, details));
             } catch (e) {
               setErr(e instanceof Error ? e.message : 'Ошибка');
             }

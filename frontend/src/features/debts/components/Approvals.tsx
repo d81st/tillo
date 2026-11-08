@@ -1,4 +1,3 @@
-import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatDate, formatTime, formatUZS } from '../../../shared/format';
 import { usePolling } from '../../../shared/hooks';
@@ -8,6 +7,7 @@ import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, 
 import type { ApprovalRow, ReviewStatus } from '../../../shared/types';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
+import * as debtsApi from '../debts.api';
 
 export function ReviewBadge({ status }: { status: ReviewStatus }) {
   if (status === 'approved') return <Badge tone="success" icon="check">утверждено</Badge>;
@@ -24,7 +24,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
   const { refresh: refreshSummary } = useSummary();
   const confirm = useConfirm();
   const { run, pending } = useAction();
-  const data = usePolling(() => api<{ rows: ApprovalRow[] }>('/api/debts/approvals'), 30000);
+  const data = usePolling(() => debtsApi.listApprovals<{ rows: ApprovalRow[] }>(), 30000);
   usePageRefresh(data.refresh);
   const canApprove = can('debts.approve');
   // «Четыре глаза»: своё погашение утверждает другой человек
@@ -34,7 +34,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
     refreshSummary();
   };
   const approve = async (ids: number[], what: string) => {
-    const r = await run(() => api<{ approved: number }>('/api/debts/approvals/approve', { method: 'POST', body: { paymentIds: ids } }), { success: `Утверждено: ${what}` });
+    const r = await run(() => debtsApi.approvePayments<{ approved: number }>({ paymentIds: ids }), { success: `Утверждено: ${what}` });
     if (r) reload();
   };
 
@@ -100,7 +100,7 @@ export default function Approvals({ onHistory }: { onHistory: (customerId: numbe
                               reason: { label: 'Что не так', required: true, placeholder: 'В кассе на 5000 меньше' },
                             });
                             if (!c.ok) return;
-                            const res = await run(() => api(`/api/debts/approvals/${r.paymentId}/dispute`, { method: 'POST', body: { note: c.reason } }), { success: 'Отмечено' });
+                            const res = await run(() => debtsApi.disputePayment(r.paymentId, { note: c.reason }), { success: 'Отмечено' });
                             if (res) reload();
                           }}
                         >

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { api } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../../shared/hooks';
 import { addDays, formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../../shared/format';
@@ -20,6 +19,7 @@ import { Alert } from '@/components/ui/alert';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Progress } from '@/components/ui/progress';
+import * as debtsApi from './debts.api';
 
 interface DebtorsResp {
   kpi: { activeTotal: number; debtorsCount: number; avgDebt: number };
@@ -43,12 +43,12 @@ function reminderResult(r: CallRow): string {
 function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPay: (r: CallRow) => void }) {
   const { can } = useAuth();
   const toast = useToast();
-  const data = usePolling(() => api<{ clubName: string; rows: CallRow[] }>('/api/debts/calls'), 60000);
+  const data = usePolling(() => debtsApi.listCalls<{ clubName: string; rows: CallRow[] }>(), 60000);
   usePageRefresh(data.refresh);
   const [promiseFor, setPromiseFor] = useState<number | null>(null);
   const mark = (id: number, channel: 'call' | 'sms', outcome?: 'no_answer' | 'today' | 'promised', promiseDate?: string) => {
     if (!can('debts.manage')) return;
-    api(`/api/debts/customers/${id}/reminded`, { method: 'POST', body: { channel, outcome, promiseDate } })
+    debtsApi.markReminded(id, { channel, outcome, promiseDate })
       .then(() => {
         setPromiseFor(null);
         data.refresh();
@@ -164,7 +164,7 @@ export default function DebtorsPage() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('amount');
   const dq = useDebounced(q, 300);
-  const data = usePolling(() => api<DebtorsResp>(`/api/debts/debtors?status=${tab === 'closed' ? 'closed' : 'active'}&sort=${sort}&q=${encodeURIComponent(dq)}`), 30000, [tab, sort, dq]);
+  const data = usePolling(() => debtsApi.listDebtors<DebtorsResp>(tab === 'closed' ? 'closed' : 'active', sort, encodeURIComponent(dq)), 30000, [tab, sort, dq]);
   const [sheet, setSheet] = useState<'new' | null>(null);
   const [paying, setPaying] = useState<Pick<Debtor, 'customerId' | 'name' | 'phone' | 'remaining'> | null>(null);
   const [history, setHistory] = useState<number | null>(null);
@@ -189,7 +189,7 @@ export default function DebtorsPage() {
       reason: { label: 'Причина *', required: true },
     });
     if (!c.ok) return;
-    const r = await run(() => api(`/api/debts/customers/${d.customerId}/writeoff`, { method: 'POST', body: { reason: c.reason } }), { success: 'Долг списан' });
+    const r = await run(() => debtsApi.writeOff(d.customerId, { reason: c.reason }), { success: 'Долг списан' });
     if (r) reload();
   };
   const statusBadges = (d: Debtor) => {
