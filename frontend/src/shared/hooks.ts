@@ -3,7 +3,7 @@ import { errorMessage } from './api';
 
 import { serverNow } from './clock';
 
-export { serverNow, setServerNow } from './clock';
+export { serverNow } from './clock';
 
 /**
  * Общие часы для всех таймеров: один отсчёт на всё приложение, тик ровно на смене секунды.

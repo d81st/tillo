@@ -7,7 +7,7 @@ import { servicesRouter } from './services.routes.js';
 import { settingsRouter } from './settings.routes.js';
 import { visitsRouter } from './visits.routes.js';
 
-export { MAX_ONLINE_AHEAD, bookOnline, cancelOnline } from './online.js';
+export { bookOnline, cancelOnline } from './online.js';
 
 /**
  * Салон / парикмахерская: услуги, мастера, визиты.

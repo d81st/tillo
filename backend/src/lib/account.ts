@@ -31,11 +31,10 @@ interface MemberRow {
   status: string;
   industry: string | null;
   modules: ModuleKey[] | null;
-  owner_works: boolean | null;
 }
 
-function allowed(role: Role, overrides: Record<string, boolean> | null, modules: ModuleKey[], perm: Permission, ownerWorks = false): boolean {
-  if (!effectivePermissions(role, overrides, { ownerWorks }).includes(perm)) return false;
+function allowed(role: Role, overrides: Record<string, boolean> | null, modules: ModuleKey[], perm: Permission): boolean {
+  if (!effectivePermissions(role, overrides).includes(perm)) return false;
   const m = PERM_MODULE[perm];
   return !m || modules.includes(m);
 }
@@ -48,19 +47,11 @@ function allowed(role: Role, overrides: Record<string, boolean> | null, modules:
 export const MANAGER_ROLES: readonly Role[] = ['owner', 'admin'];
 export const isManagerRole = (r: Role | string) => (MANAGER_ROLES as readonly string[]).includes(r);
 
-/** id основной записи аккаунта по любой его записи */
-export async function accountIdOf(memberId: number): Promise<number | null> {
-  const { rows } = await asSystem(() =>
-    query<{ aid: number }>('SELECT COALESCE(account_id, id) AS aid FROM users WHERE id = $1', [memberId]),
-  );
-  return rows[0]?.aid ?? null;
-}
-
 /** Все бизнесы аккаунта: сначала основной, потом в порядке подключения */
 export async function accountMemberships(memberId: number): Promise<Membership[]> {
   const { rows } = await asSystem(() =>
     query<MemberRow>(
-      `SELECT u.id, u.club_id, u.role, u.is_active, u.permissions, c.name, c.status, bs.industry, bs.modules, bs.owner_works
+      `SELECT u.id, u.club_id, u.role, u.is_active, u.permissions, c.name, c.status, bs.industry, bs.modules
        FROM users u
        JOIN clubs c ON c.id = u.club_id
        LEFT JOIN business_settings bs ON bs.club_id = u.club_id
@@ -77,7 +68,7 @@ export async function accountMemberships(memberId: number): Promise<Membership[]
     role: r.role,
     isActive: r.is_active,
     blocked: r.status === 'blocked',
-    canReports: allowed(r.role, r.permissions, r.modules ?? [], 'reports.view', !!r.owner_works),
+    canReports: allowed(r.role, r.permissions, r.modules ?? [], 'reports.view'),
     modules: r.modules ?? [],
   }));
 }

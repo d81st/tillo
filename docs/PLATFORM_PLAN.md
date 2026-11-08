@@ -180,15 +180,8 @@
 Отклонены: Daftar (занято POS-системой Daftar.uz и приложением pDaftar), Snapp (иранское суперприложение
 со Snapp Market и Snapp Food), Sarmoya (финтех Alif Sarmoya).
 
-Ребрендинг:
-
-1. Сделано в коде: `brand.ts`, `index.html`, `manifest.webmanifest`, иконки и знак на странице входа,
-   имена пакетов, кэши service worker. Ключи хранилища браузера (`gameclub_token`, `gc.*`) переносятся
-   на новые (`tillo_token`, `tillo.*`) при первом запуске — никого не разлогинивает.
-2. Делает владелец: переименовать репозиторий на GitHub; домен или новое имя сервиса на Render
-   (тогда `CORS_ORIGIN`); новый Telegram-бот через BotFather (имя бота не меняется) — токен в Render.
-3. Вместе, когда удобно: роль базы `tillo_app` → `tillo_app` (переименование в базе и тут же новая
-   строка `DATABASE_URL` на Render), задача keepalive в Supabase — на новый адрес.
+Ребрендинг завершён: код, репозиторий, сервис на Render (https://tillo.onrender.com), роль базы `tillo_app`
+и задача keepalive в Supabase. Название в интерфейсе — в одном месте, `frontend/src/shared/brand.ts`.
 
 ## 9. Порядок работ
 

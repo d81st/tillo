@@ -6,7 +6,6 @@ import { historyRouter } from './history.routes.js';
 import { liveRouter } from './live.routes.js';
 import { startRouter } from './start.routes.js';
 
-export { loadActiveSessionView } from './context.js';
 
 /** Сессии точек: старт, живая сессия, оплата и история. Пути /api/sessions те же. */
 export const sessionsRouter = Router();

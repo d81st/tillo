@@ -61,8 +61,6 @@ export const OWNER_PERMISSIONS: readonly Permission[] = [
   'services.manage',
   'tables.manage',
 ];
-/** Чего у владельца нет */
-export const OWNER_EXCLUDED: readonly Permission[] = PERMISSIONS.filter((p) => !OWNER_PERMISSIONS.includes(p));
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными
@@ -84,10 +82,9 @@ export function isPermission(p: string): p is Permission {
 }
 
 /**
- * Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются
- * (opts — для совместимости: работы владельца за кассой больше нет).
+ * Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются.
  */
-export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined, _opts: { ownerWorks?: boolean } = {}): Permission[] {
+export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined): Permission[] {
   if (role === 'owner' || role === 'superadmin') return [...ROLE_PRESETS[role]];
   const set = new Set<Permission>(ROLE_PRESETS[role] ?? []);
   for (const [k, v] of Object.entries(overrides ?? {})) {
