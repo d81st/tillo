@@ -10,11 +10,6 @@ export function formatUZS(amount: number | null | undefined): string {
 }
 
 /** Со знаком: +150 000 / −20 000 */
-export function formatSigned(amount: number): string {
-  if (amount === 0) return formatUZS(0);
-  return `${amount > 0 ? '+' : '−'}${nf.format(Math.abs(Math.round(amount)))} сум`;
-}
-
 export function formatNumber(n: number): string {
   return nf.format(n);
 }

@@ -7,7 +7,6 @@ import { payRouter } from './pay.routes.js';
 import { settingsRouter } from './settings.routes.js';
 import { tablesRouter } from './tables.routes.js';
 
-export { serviceFor } from './settings.routes.js';
 
 /**
  * Кафе: зал со столами, заказы, экран кухни.

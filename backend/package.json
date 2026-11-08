@@ -10,9 +10,7 @@
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/db/migrate.ts",
-    "db:migrate:prod": "node dist/db/migrate.js",
-    "db:seed": "tsx src/db/seed.ts",
-    "db:bundle": "node scripts/bundle-sql.mjs"
+    "db:migrate:prod": "node dist/db/migrate.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

@@ -17,8 +17,6 @@ import { Icon } from '../icons';
 export const formStack = 'flex flex-col gap-3.5';
 /** Два поля в строку. Класс form-row — только метка: внутри неё кнопки «−/+» степпера уже (in-[.form-row]:) */
 export const formRow = 'form-row grid grid-cols-2 gap-2.5';
-/** Поиск + сортировка: на телефоне друг под другом, шире — в строку */
-export const filterRow = 'grid grid-cols-[minmax(0,1fr)] gap-2.5 min-[560px]:grid-cols-[minmax(0,1fr)_minmax(180px,240px)]';
 /** Текст ошибки под полем или над кнопками */
 export const fieldMsg = 'text-[13px] text-money-out';
 

@@ -6,7 +6,6 @@ export interface BusinessSettings {
   closeTime: string;
   allowNegativeStock: boolean;
   /** Владелец сам работает за кассой */
-  ownerWorks?: boolean;
   /** Автовыход сотрудников при простое, минут; 0 — выключен */
   idleLogoutMin?: number;
   /** Склад отдельно от бара */
