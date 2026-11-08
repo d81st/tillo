@@ -39,7 +39,7 @@ export default function AccountTab() {
         </div>
         <dl className={cn(kvGrid, 'mt-[14px]')}>
           <dt>Клуб</dt>
-          <dd>{user?.clubName ?? '—'}</dd>
+          <dd>{user?.businessName ?? '—'}</dd>
           <dt>Логин</dt>
           <dd>{user?.username}</dd>
           <dt>Доступ</dt>

@@ -1,4 +1,4 @@
-import { asSystem, pool, query, withClubContext } from '../../db/pool.js';
+import { asSystem, pool, query, withBusinessContext } from '../../db/pool.js';
 import { creditHistory } from '../../core/credit.js';
 import { num } from '../../core/db.js';
 
@@ -8,9 +8,9 @@ import { num } from '../../core/db.js';
  * потом считаем долг каждого — в контексте своего клуба (лимиты и сроки у клубов свои).
  */
 
-export interface ClubDebt {
-  clubId: number;
-  clubName: string;
+export interface BusinessDebt {
+  businessId: number;
+  businessName: string;
   customerId: number;
   customerName: string;
   balance: number;
@@ -22,7 +22,7 @@ export interface ClubDebt {
 
 export interface LedgerEvent {
   id: number;
-  clubName: string;
+  businessName: string;
   customerId: number;
   kind: 'charge' | 'payment' | 'writeoff' | 'correction';
   amount: number;
@@ -33,20 +33,20 @@ export interface LedgerEvent {
 
 interface CustomerRow {
   id: number;
-  club_id: number;
+  business_id: number;
   name: string;
-  club_name: string;
+  business_name: string;
 }
 
 /** Записи клиента с этим номером во всех работающих клубах */
 export function customersByPhone(phone: string): Promise<CustomerRow[]> {
   return asSystem(async () => {
     const { rows } = await query<CustomerRow>(
-      `SELECT c.id, c.club_id, c.name, COALESCE(NULLIF(bs.name, ''), cl.name) AS club_name
+      `SELECT c.id, c.business_id, c.name, COALESCE(NULLIF(bs.name, ''), cl.name) AS business_name
        FROM customers c
-       JOIN clubs cl ON cl.id = c.club_id AND cl.status = 'active'
+       JOIN businesses cl ON cl.id = c.business_id AND cl.status = 'active'
        -- Только клубы, где владелец включил модуль «Telegram-бот для клиентов»
-       JOIN business_settings bs ON bs.club_id = c.club_id AND 'telegram' = ANY(bs.modules)
+       JOIN business_settings bs ON bs.business_id = c.business_id AND 'telegram' = ANY(bs.modules)
        WHERE c.phone = $1
        ORDER BY cl.id, c.id`,
       [phone],
@@ -55,19 +55,19 @@ export function customersByPhone(phone: string): Promise<CustomerRow[]> {
   });
 }
 
-export async function debtsByPhone(phone: string): Promise<ClubDebt[]> {
+export async function debtsByPhone(phone: string): Promise<BusinessDebt[]> {
   const customers = await customersByPhone(phone);
-  const out: ClubDebt[] = [];
+  const out: BusinessDebt[] = [];
   for (const c of customers) {
-    const item = await withClubContext(c.club_id, async () => {
+    const item = await withBusinessContext(c.business_id, async () => {
       const h = await creditHistory(pool, c.id);
       const paid = await query<{ paid: string }>(
         `SELECT COALESCE(-SUM(amount), 0) AS paid FROM debt_ledger WHERE customer_id = $1 AND kind = 'payment'`,
         [c.id],
       );
       return {
-        clubId: c.club_id,
-        clubName: c.club_name,
+        businessId: c.business_id,
+        businessName: c.business_name,
         customerId: c.id,
         customerName: c.name,
         balance: h.balance,
@@ -97,13 +97,13 @@ export function ledgerByPhone(phone: string, opts: { limit: number; afterId?: nu
   return asSystem(async () => {
     const { rows } = await query(
       `SELECT l.id, l.customer_id, l.kind, l.amount, l.reason, l.method, l.created_at, d.source,
-              COALESCE(NULLIF(bs.name, ''), cl.name) AS club_name,
+              COALESCE(NULLIF(bs.name, ''), cl.name) AS business_name,
               SUM(l.amount) OVER (PARTITION BY l.customer_id ORDER BY l.created_at, l.id) AS balance
        FROM debt_ledger l
        JOIN customers c ON c.id = l.customer_id
-       JOIN clubs cl ON cl.id = c.club_id AND cl.status = 'active'
+       JOIN businesses cl ON cl.id = c.business_id AND cl.status = 'active'
        -- Только клубы, где владелец включил модуль «Telegram-бот для клиентов»
-       JOIN business_settings bs ON bs.club_id = c.club_id AND 'telegram' = ANY(bs.modules)
+       JOIN business_settings bs ON bs.business_id = c.business_id AND 'telegram' = ANY(bs.modules)
        LEFT JOIN debts d ON d.id = l.debt_id
        WHERE c.phone = $1`,
       [phone],
@@ -111,7 +111,7 @@ export function ledgerByPhone(phone: string, opts: { limit: number; afterId?: nu
     return rows
       .map((r) => ({
         id: Number(r.id),
-        clubName: r.club_name as string,
+        businessName: r.business_name as string,
         customerId: r.customer_id as number,
         kind: r.kind,
         amount: num(r.amount),

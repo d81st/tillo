@@ -1,6 +1,6 @@
 import { config } from '../../config.js';
 import { escapeHtml } from './telegram.api.js';
-import type { ClubDebt, LedgerEvent } from './telegram.data.js';
+import type { BusinessDebt, LedgerEvent } from './telegram.data.js';
 import type { TelegramLink } from './telegram.bot.js';
 
 /** Тексты бота: долги, история и экран уведомлений. Клавиатура и команды живут в bot.ts. */
@@ -8,7 +8,7 @@ import type { TelegramLink } from './telegram.bot.js';
 export const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сум`;
 export const isoToRu = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 export const dayMonth = (d: Date) =>
-  d.toLocaleDateString('ru-RU', { timeZone: config.clubTimezone, day: '2-digit', month: '2-digit' });
+  d.toLocaleDateString('ru-RU', { timeZone: config.businessTimezone, day: '2-digit', month: '2-digit' });
 export const formatPhone = (p: string) => (p.length === 13 ? `${p.slice(0, 4)} ${p.slice(4, 6)} ${p.slice(6, 9)} ${p.slice(9, 11)} ${p.slice(11)}` : p);
 
 export const DOW = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -18,7 +18,7 @@ export const DOW_FULL = ['понедельник', 'вторник', 'среду
 export const HOURS = [9, 10, 12, 15, 18, 20];
 
 /** Долги по клубам: остаток, срок, просрочка, сколько брал и вернул */
-export function debtsText(debts: ClubDebt[], phone: string): string {
+export function debtsText(debts: BusinessDebt[], phone: string): string {
   if (debts.length === 0) {
     return [
       `По номеру ${formatPhone(phone)} записей в клубах пока нет.`,
@@ -26,7 +26,7 @@ export function debtsText(debts: ClubDebt[], phone: string): string {
     ].join('\n');
   }
   const blocks = debts.map((d) => {
-    const lines = [`🏢 <b>${escapeHtml(d.clubName)}</b>`];
+    const lines = [`🏢 <b>${escapeHtml(d.businessName)}</b>`];
     if (d.balance > 0) {
       lines.push(`💰 Долг: <b>${money(d.balance)}</b>`);
       if (d.overdueDays > 0) lines.push(`⚠️ Просрочка ${d.overdueDays} дн. — срок был ${d.nextDueDate ? isoToRu(d.nextDueDate) : '—'}`);
@@ -44,15 +44,15 @@ export function debtsText(debts: ClubDebt[], phone: string): string {
 
 const EVENT_ICON: Record<LedgerEvent['kind'], string> = { charge: '🔴', payment: '🟢', writeoff: '⚪️', correction: '✏️' };
 
-function eventLine(e: LedgerEvent, withClub: boolean): string {
+function eventLine(e: LedgerEvent, withBusiness: boolean): string {
   const sign = e.amount > 0 ? '+' : '−';
-  return `${EVENT_ICON[e.kind]} ${dayMonth(e.at)} · ${escapeHtml(e.title)}${withClub ? ` (${escapeHtml(e.clubName)})` : ''}\n      <b>${sign}${money(Math.abs(e.amount))}</b> → остаток ${money(e.balance)}`;
+  return `${EVENT_ICON[e.kind]} ${dayMonth(e.at)} · ${escapeHtml(e.title)}${withBusiness ? ` (${escapeHtml(e.businessName)})` : ''}\n      <b>${sign}${money(Math.abs(e.amount))}</b> → остаток ${money(e.balance)}`;
 }
 
 export function historyText(events: LedgerEvent[]): string {
   if (events.length === 0) return 'Записей пока нет.';
-  const manyClubs = new Set(events.map((e) => e.clubName)).size > 1;
-  return [`📜 <b>Последние записи</b> (новые сверху)`, '', ...events.map((e) => eventLine(e, manyClubs))].join('\n');
+  const manyBusinesses = new Set(events.map((e) => e.businessName)).size > 1;
+  return [`📜 <b>Последние записи</b> (новые сверху)`, '', ...events.map((e) => eventLine(e, manyBusinesses))].join('\n');
 }
 
 /** Одна новая запись — текст мгновенного уведомления */
@@ -65,7 +65,7 @@ export function changeText(e: LedgerEvent): string {
         : e.kind === 'writeoff'
           ? `Клуб списал долг <b>${money(-e.amount)}</b>`
           : `Исправлена запись: <b>${e.amount > 0 ? '+' : '−'}${money(Math.abs(e.amount))}</b>`;
-  return `🔔 <b>${escapeHtml(e.clubName)}</b>\n${what}\nОстаток долга: <b>${money(e.balance)}</b>`;
+  return `🔔 <b>${escapeHtml(e.businessName)}</b>\n${what}\nОстаток долга: <b>${money(e.balance)}</b>`;
 }
 
 export function notifyText(l: TelegramLink): string {

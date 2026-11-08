@@ -10,7 +10,7 @@ export async function buildReport(db: Db, f: ReportFilter, opts?: { brief?: bool
   const w = where(f);
   const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
   const tzIdx = p2.length + 1;
-  const withTz = [...p2, config.clubTimezone];
+  const withTz = [...p2, config.businessTimezone];
 
   const [
     core,
@@ -159,7 +159,7 @@ export async function buildReport(db: Db, f: ReportFilter, opts?: { brief?: bool
     return dayMap.get(day)!;
   };
   if (f.kind === 'range') {
-    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: config.clubTimezone });
+    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: config.businessTimezone });
     for (let t = f.from.getTime(); t < f.to.getTime(); t += 86400000) ensureDay(fmt.format(new Date(t)));
   }
   for (const r of byDaySessions.rows) {
@@ -282,7 +282,7 @@ async function briefReport(db: Db, f: ReportFilter) {
   const w = where(f);
   const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
   const tzIdx = p2.length + 1;
-  const withTz = [...p2, config.clubTimezone];
+  const withTz = [...p2, config.businessTimezone];
   const [core, byHourSessions, byHourSales, topProducts] = await Promise.all([
     coreNumbers(db, f),
     db.query(

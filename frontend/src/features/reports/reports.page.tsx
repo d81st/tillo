@@ -108,7 +108,7 @@ export default function ReportsPage() {
       )}
 
       <div className="hidden print:block" style={{ margin: '8px 0 12px' }}>
-        <h2>{summary?.club.name ?? BRAND.name} — отчёт: {r?.label}</h2>
+        <h2>{summary?.business.name ?? BRAND.name} — отчёт: {r?.label}</h2>
       </div>
 
       {rep.error && <div className="mt-3"><ErrorState message={rep.error} onRetry={rep.refresh} /></div>}

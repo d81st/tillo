@@ -1,7 +1,7 @@
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../core/audit.js';
-import { clubLocalNow, inWindow, timeToMinutes } from '../../core/clock.js';
+import { businessLocalNow, inWindow, timeToMinutes } from '../../core/clock.js';
 import type { PackageInput, RatePlanInput } from './settings.rates.schema.js';
 
 function planView(r: Record<string, unknown>) {
@@ -70,7 +70,7 @@ function packageView(r: Record<string, unknown>) {
     availableTo: to,
     isActive: r.is_active,
     sortOrder: r.sort_order,
-    availableNow: !from || !to || inWindow(clubLocalNow().minutesOfDay, timeToMinutes(from), timeToMinutes(to)),
+    availableNow: !from || !to || inWindow(businessLocalNow().minutesOfDay, timeToMinutes(from), timeToMinutes(to)),
   };
 }
 

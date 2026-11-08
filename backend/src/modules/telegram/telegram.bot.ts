@@ -202,7 +202,7 @@ async function onContact(m: TgMessage) {
   });
   const found = await customersByPhone(phone);
   const head = found.length
-    ? `✅ Готово! Номер ${formatPhone(phone)} привязан. Нашли вас: ${found.map((f) => `${escapeHtml(f.name)} (${escapeHtml(f.club_name)})`).join(', ')}.`
+    ? `✅ Готово! Номер ${formatPhone(phone)} привязан. Нашли вас: ${found.map((f) => `${escapeHtml(f.name)} (${escapeHtml(f.business_name)})`).join(', ')}.`
     : `✅ Номер ${formatPhone(phone)} привязан.`;
   // Пришёл по ссылке записи в салон — сразу к записи
   const salonId = pendingSalon.get(m.chat.id);
@@ -249,8 +249,8 @@ async function onCallback(cq: TgCallback) {
   if (data === 'unlink:no') return answer('Хорошо, всё остаётся как было');
   // Запись в салон: выбор услуги, мастера, дня, времени; «Приду» и «Отменить» из напоминания
   if (data.startsWith('hi:')) {
-    const [, club, stay] = data.split(':');
-    const text = await confirmHotelArrival(Number(stay), Number(club), link.phone);
+    const [, business, stay] = data.split(':');
+    const text = await confirmHotelArrival(Number(stay), Number(business), link.phone);
     return answer(text);
   }
   const booking = await onBookingCallback(chatId, cq.message?.message_id, data, link);

@@ -4,7 +4,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../core/audit.js';
 import { num } from '../../core/db.js';
 import { getSettings } from '../../core/settings.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { config } from '../../config.js';
 import { markRemindedSchema } from './debts.calls.schema.js';
 
@@ -37,10 +37,10 @@ export async function callList() {
      HAVING MIN(x.due) FILTER (WHERE x.remaining > 0) <= $3::date
      ORDER BY overdue_days DESC, balance DESC
      LIMIT 300`,
-    [config.clubTimezone, s.debtTermDays, todayInClubTz()],
+    [config.businessTimezone, s.debtTermDays, todayInBusinessTz()],
   );
   return ({
-    clubName: s.name,
+    businessName: s.name,
     rows: rows.map((r) => ({
       customerId: r.id,
       name: r.name,

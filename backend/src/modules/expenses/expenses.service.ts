@@ -3,8 +3,8 @@ import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../core/audit.js';
 import { num } from '../../core/db.js';
 import { getOpenShift } from '../../core/shift.js';
-import { clubDayRange } from '../../core/period.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { businessDayRange } from '../../core/period.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import type { CreateExpenseInput, ExpenseFilter } from './expenses.schema.js';
 import type { ExpenseList } from './expenses.types.js';
 
@@ -19,8 +19,8 @@ export async function listExpenses(f: ExpenseFilter): Promise<ExpenseList> {
   if (f.shiftId) {
     conds.push(`e.shift_id = ${p(f.shiftId)}`);
   } else {
-    const from = f.from ?? todayInClubTz();
-    const r = await clubDayRange(pool, from, f.to ?? from);
+    const from = f.from ?? todayInBusinessTz();
+    const r = await businessDayRange(pool, from, f.to ?? from);
     conds.push(`e.created_at >= ${p(r.from)} AND e.created_at < ${p(r.to)}`);
   }
   if (f.category) conds.push(`e.category = ${p(f.category)}`);

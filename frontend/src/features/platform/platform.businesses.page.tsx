@@ -71,9 +71,9 @@ export default function BusinessesPage() {
   const word = prevWord(r.from, r.to);
   const totalRevenue = data?.total?.numbers.revenue ?? 0;
 
-  const open = (clubId: number, to: string) => {
-    if (clubId === user?.clubId) return navigate(to);
-    void run(() => switchBusiness(clubId, to));
+  const open = (businessId: number, to: string) => {
+    if (businessId === user?.businessId) return navigate(to);
+    void run(() => switchBusiness(businessId, to));
   };
 
   return (
@@ -115,7 +115,7 @@ export default function BusinessesPage() {
                 const p = b.previous;
                 const share = n && totalRevenue > 0 ? Math.round((n.revenue / totalRevenue) * 100) : null;
                 return (
-                  <Card key={b.clubId} className={cn('flex min-w-0 flex-col gap-3', b.current && 'border-primary')}>
+                  <Card key={b.businessId} className={cn('flex min-w-0 flex-col gap-3', b.current && 'border-primary')}>
                     <div className="flex min-w-0 items-center gap-3">
                       <span className={cn('grid size-10 shrink-0 place-items-center rounded-md', b.current ? 'bg-primary text-white' : 'bg-surface-2 text-muted-foreground')}>
                         <Icon name={industryIcon(b.industry)} size={20} />
@@ -189,11 +189,11 @@ export default function BusinessesPage() {
                     {!b.blocked && (
                       <div className="flex gap-2">
                         {n && (
-                          <Button tone="secondary" size="sm" icon="chart" onClick={() => open(b.clubId, '/reports')} disabled={pending}>
+                          <Button tone="secondary" size="sm" icon="chart" onClick={() => open(b.businessId, '/reports')} disabled={pending}>
                             Отчёт
                           </Button>
                         )}
-                        <Button tone={b.current ? 'secondary' : 'primary'} size="sm" icon="arrowRight" onClick={() => open(b.clubId, '/')} disabled={pending}>
+                        <Button tone={b.current ? 'secondary' : 'primary'} size="sm" icon="arrowRight" onClick={() => open(b.businessId, '/')} disabled={pending}>
                           {b.current ? 'На пульт' : 'Перейти'}
                         </Button>
                       </div>

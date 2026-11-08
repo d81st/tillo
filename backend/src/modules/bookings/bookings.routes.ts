@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { requireModule } from '../../core/modules.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { bookingSchema, cancelBookingSchema } from './bookings.schema.js';
 import { dayBookings, listUpcoming, monthCounts, customerBookings, createBooking, updateBooking, cancelBooking, markNoShow } from './bookings.service.js';
 
@@ -19,7 +19,7 @@ bookingsRouter.use(authRequired, requireModule('stations'), requireModule('booki
 bookingsRouter.get(
   '/',
   asyncHandler(async (req, res) => {
-    const date = typeof req.query.date === 'string' && req.query.date ? req.query.date : todayInClubTz();
+    const date = typeof req.query.date === 'string' && req.query.date ? req.query.date : todayInBusinessTz();
     res.json(await dayBookings(date));
   }),
 );

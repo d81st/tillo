@@ -56,8 +56,8 @@ export interface User {
   discountLimitPct: number;
   writeoffLimit: number | null;
   /** У администратора системы клуба нет */
-  clubId: number | null;
-  clubName: string | null;
+  businessId: number | null;
+  businessName: string | null;
   /** Временный пароль: до смены приложение показывает только экран смены пароля */
   mustChangePassword: boolean;
   /** Включённые модули клуба */
@@ -74,7 +74,7 @@ export interface User {
 
 /** Бизнес аккаунта: для переключателя в шапке */
 export interface Business {
-  clubId: number;
+  businessId: number;
   name: string;
   industry: Industry;
   role: Role;
@@ -124,7 +124,7 @@ export interface Booking {
 }
 
 export interface Summary {
-  club: { name: string; openTime: string; closeTime: string };
+  business: { name: string; openTime: string; closeTime: string };
   stations: { total: number; busy: number; timeUp: number; paused: number };
   timeUpSessions: Array<{ sessionId: number; stationId: number; stationName: string }>;
   shift: null | {

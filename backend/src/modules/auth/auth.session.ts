@@ -44,8 +44,8 @@ export function setRefreshCookie(res: Response, token: string | null) {
 export async function issueRefresh(res: Response, userId: number, meta: SessionMeta) {
   const token = randomBytes(48).toString('base64url');
   await query(
-    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, club_id, user_agent, ip)
-     VALUES ($1, $2, now() + ($3 || ' days')::interval, (SELECT club_id FROM users WHERE id = $1), $4, $5)`,
+    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, business_id, user_agent, ip)
+     VALUES ($1, $2, now() + ($3 || ' days')::interval, (SELECT business_id FROM users WHERE id = $1), $4, $5)`,
     [userId, hashToken(token), String(config.refreshTtlDays), meta.ua, meta.ip],
   );
   setRefreshCookie(res, token);
@@ -55,7 +55,7 @@ export async function issueRefresh(res: Response, userId: number, meta: SessionM
 export async function completeLogin(res: Response, userId: number, meta: SessionMeta) {
   const user = await loadAuthUser(userId);
   if (!user) throw new HttpError(403, 'Аккаунт заблокирован', 'BLOCKED');
-  if (user.clubBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
+  if (user.businessBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED');
   await issueRefresh(res, user.id, meta);
   await query('UPDATE users SET last_seen_at = now() WHERE id = $1', [user.id]);
   await query('UPDATE users SET last_member_id = $1 WHERE id = $2', [user.id, user.accountId]);

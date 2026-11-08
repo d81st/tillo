@@ -1,6 +1,6 @@
 import { pool, query } from '../../db/pool.js';
 import { config } from '../../config.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/auth.js';
 import { withTx, num, setReason } from '../../core/db.js';
@@ -91,14 +91,14 @@ export async function listSales(f: SalesFilter) {
   const conditions: string[] = ['s.deleted_at IS NULL'];
 
   if (!f.all) {
-    conditions.push(`(s.created_at AT TIME ZONE ${p(config.clubTimezone)})::date = ${p(todayInClubTz())}::date`);
+    conditions.push(`(s.created_at AT TIME ZONE ${p(config.businessTimezone)})::date = ${p(todayInBusinessTz())}::date`);
   } else {
     const from = f.from;
     const to = f.to;
     if (from) conditions.push(`s.created_at >= ${p(from)}::timestamptz`);
     if (to) conditions.push(`s.created_at < ${p(to)}::timestamptz`);
     if (!from && !to) {
-      conditions.push(`(s.created_at AT TIME ZONE ${p(config.clubTimezone)})::date = ${p(todayInClubTz())}::date`);
+      conditions.push(`(s.created_at AT TIME ZONE ${p(config.businessTimezone)})::date = ${p(todayInBusinessTz())}::date`);
     }
   }
   if (f.shiftId !== null) conditions.push(`s.shift_id = ${p(f.shiftId)}`);

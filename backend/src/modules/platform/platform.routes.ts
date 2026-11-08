@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, superadminOnly } from '../../middleware/auth.js';
-import { createClubSchema, renameClubSchema, clubStatusSchema } from './platform.schema.js';
-import { listClubs, createClub, renameClub, setClubStatus, resetOwnerPassword, securityOverview } from './platform.service.js';
+import { createBusinessSchema, renameBusinessSchema, businessStatusSchema } from './platform.schema.js';
+import { listBusinesses, createBusiness, renameBusiness, setBusinessStatus, resetOwnerPassword, securityOverview } from './platform.service.js';
 
 /**
  * Администратор системы: регистрирует клубы, блокирует их и сбрасывает пароль владельца.
@@ -14,49 +14,49 @@ export const platformRouter = Router();
 platformRouter.use(authRequired, superadminOnly);
 
 platformRouter.get(
-  '/clubs',
+  '/businesses',
   asyncHandler(async (_req, res) => {
-    res.json(await listClubs());
+    res.json(await listBusinesses());
   }),
 );
 
 platformRouter.post(
-  '/clubs',
+  '/businesses',
   asyncHandler(async (req, res) => {
-    const b = parseBody(createClubSchema, req.body);
-    res.status(201).json(await createClub(b, req.user!.id));
+    const b = parseBody(createBusinessSchema, req.body);
+    res.status(201).json(await createBusiness(b, req.user!.id));
   }),
 );
 
 platformRouter.put(
-  '/clubs/:id(\\d+)',
+  '/businesses/:id(\\d+)',
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
-    const b = parseBody(renameClubSchema, req.body);
-    res.json(await renameClub(id, b, req.user!.id));
+    const b = parseBody(renameBusinessSchema, req.body);
+    res.json(await renameBusiness(id, b, req.user!.id));
   }),
 );
 
 platformRouter.post(
-  '/clubs/:id(\\d+)/block',
+  '/businesses/:id(\\d+)/block',
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
-    const { reason } = parseBody(clubStatusSchema, req.body ?? {});
-    res.json(await setClubStatus(id, 'blocked', reason, req.user!.id));
+    const { reason } = parseBody(businessStatusSchema, req.body ?? {});
+    res.json(await setBusinessStatus(id, 'blocked', reason, req.user!.id));
   }),
 );
 
 platformRouter.post(
-  '/clubs/:id(\\d+)/unblock',
+  '/businesses/:id(\\d+)/unblock',
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
-    const { reason } = parseBody(clubStatusSchema, req.body ?? {});
-    res.json(await setClubStatus(id, 'active', reason, req.user!.id));
+    const { reason } = parseBody(businessStatusSchema, req.body ?? {});
+    res.json(await setBusinessStatus(id, 'active', reason, req.user!.id));
   }),
 );
 
 platformRouter.post(
-  '/clubs/:id(\\d+)/reset-owner-password',
+  '/businesses/:id(\\d+)/reset-owner-password',
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
     res.json(await resetOwnerPassword(id, req.user!.id));

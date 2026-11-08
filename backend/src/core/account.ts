@@ -10,7 +10,7 @@ import { PERM_MODULE, type ModuleKey } from './modules.js';
 export interface Membership {
   /** Запись сотрудника в этом бизнесе */
   memberId: number;
-  clubId: number;
+  businessId: number;
   name: string;
   industry: string;
   role: Role;
@@ -23,7 +23,7 @@ export interface Membership {
 
 interface MemberRow {
   id: number;
-  club_id: number;
+  business_id: number;
   role: Role;
   is_active: boolean;
   permissions: Record<string, boolean> | null;
@@ -51,10 +51,10 @@ export const isManagerRole = (r: Role | string) => (MANAGER_ROLES as readonly st
 export async function accountMemberships(memberId: number): Promise<Membership[]> {
   const { rows } = await asSystem(() =>
     query<MemberRow>(
-      `SELECT u.id, u.club_id, u.role, u.is_active, u.permissions, c.name, c.status, bs.industry, bs.modules
+      `SELECT u.id, u.business_id, u.role, u.is_active, u.permissions, c.name, c.status, bs.industry, bs.modules
        FROM users u
-       JOIN clubs c ON c.id = u.club_id
-       LEFT JOIN business_settings bs ON bs.club_id = u.club_id
+       JOIN businesses c ON c.id = u.business_id
+       LEFT JOIN business_settings bs ON bs.business_id = u.business_id
        WHERE COALESCE(u.account_id, u.id) = (SELECT COALESCE(account_id, id) FROM users WHERE id = $1)
        ORDER BY u.account_id NULLS FIRST, u.id`,
       [memberId],
@@ -62,7 +62,7 @@ export async function accountMemberships(memberId: number): Promise<Membership[]
   );
   return rows.map((r) => ({
     memberId: r.id,
-    clubId: r.club_id,
+    businessId: r.business_id,
     name: r.name,
     industry: r.industry ?? 'game_club',
     role: r.role,
@@ -78,7 +78,7 @@ export async function pickLoginMember(accountId: number): Promise<number | null>
   const { rows } = await asSystem(() =>
     query<{ id: number }>(
       `SELECT u.id
-       FROM users u JOIN clubs c ON c.id = u.club_id
+       FROM users u JOIN businesses c ON c.id = u.business_id
        WHERE COALESCE(u.account_id, u.id) = $1 AND u.is_active AND c.status <> 'blocked'
          -- В другие бизнесы вход открывается только туда, где человек управляет; основная запись — всегда
          AND (u.account_id IS NULL OR u.role IN ('owner', 'admin'))
@@ -100,5 +100,5 @@ export async function accountBusinesses(memberId: number) {
   const manager = !!me && isManagerRole(me.role);
   return list
     .filter((m) => m.isActive && (m.memberId === memberId || (manager && isManagerRole(m.role))))
-    .map((m) => ({ clubId: m.clubId, name: m.name, industry: m.industry, role: m.role, blocked: m.blocked, canReports: m.canReports }));
+    .map((m) => ({ businessId: m.businessId, name: m.name, industry: m.industry, role: m.role, blocked: m.blocked, canReports: m.canReports }));
 }

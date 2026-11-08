@@ -1,9 +1,9 @@
 import { config } from '../config.js';
 
 /** Локальное время клуба: минуты от полуночи и день недели (0 = пн … 6 = вс) */
-export function clubLocalNow(at: Date = new Date()): { minutesOfDay: number; dow: number; date: string } {
+export function businessLocalNow(at: Date = new Date()): { minutesOfDay: number; dow: number; date: string } {
   const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: config.clubTimezone,
+    timeZone: config.businessTimezone,
     hour12: false,
     weekday: 'short',
     hour: '2-digit',
@@ -38,12 +38,12 @@ export function inWindow(minute: number, from: number, to: number): boolean {
 
 /** Сколько минут до ближайшего наступления времени суток t (для пакетов «до 08:00») */
 export function minutesUntil(t: string, at: Date = new Date()): number {
-  const now = clubLocalNow(at).minutesOfDay;
+  const now = businessLocalNow(at).minutesOfDay;
   const target = timeToMinutes(t);
   const diff = (target - now + 1440) % 1440;
   return diff === 0 ? 1440 : diff;
 }
 
-export function todayInClubTz(): string {
-  return clubLocalNow().date;
+export function todayInBusinessTz(): string {
+  return businessLocalNow().date;
 }

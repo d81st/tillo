@@ -53,7 +53,7 @@ export async function findOrCreateSupplier(db: Db, name: string): Promise<{ id: 
   if (found.rows[0]) return found.rows[0];
   const r = await db.query<{ id: number; name: string }>(
     `INSERT INTO suppliers (name) VALUES ($1)
-     ON CONFLICT (club_id, LOWER(name)) DO UPDATE SET name = suppliers.name RETURNING id, name`,
+     ON CONFLICT (business_id, LOWER(name)) DO UPDATE SET name = suppliers.name RETURNING id, name`,
     [n],
   );
   return r.rows[0];

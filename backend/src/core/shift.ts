@@ -21,7 +21,7 @@ export async function getOpenShift(db: Db, lock = false): Promise<OpenShift | nu
  */
 export async function requireOpenShift(db: Db): Promise<{ id: number | null }> {
   const { rows } = await db.query<{ shifts_on: boolean | null; id: number | null }>(
-    `SELECT (SELECT 'shifts' = ANY(modules) FROM business_settings WHERE club_id = app_club_id()) AS shifts_on,
+    `SELECT (SELECT 'shifts' = ANY(modules) FROM business_settings WHERE business_id = app_business_id()) AS shifts_on,
             (SELECT id FROM shifts WHERE status = 'open' LIMIT 1) AS id`,
   );
   const r = rows[0];

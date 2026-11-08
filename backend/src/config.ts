@@ -17,7 +17,8 @@ export const config = {
   accessTtl: process.env.JWT_EXPIRES_IN && process.env.JWT_EXPIRES_IN !== '12h' ? process.env.JWT_EXPIRES_IN : '15m',
   refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS ?? 30),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
-  clubTimezone: process.env.CLUB_TIMEZONE ?? 'Asia/Tashkent',
+  /** Прежнее имя переменной CLUB_TIMEZONE ещё может стоять в окружении Render */
+  businessTimezone: process.env.BUSINESS_TIMEZONE ?? process.env.CLUB_TIMEZONE ?? 'Asia/Tashkent',
   /** Накатывать миграции при старте сервера (удобно для бесплатного Render без preDeploy) */
   autoMigrate: (process.env.AUTO_MIGRATE ?? 'true') === 'true',
   /** Администратор системы (регистрирует клубы): создаётся при старте, если его ещё нет */

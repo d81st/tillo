@@ -89,7 +89,7 @@ export function ActivityFeed({ rows }: { rows: ActivityRow[] | null }) {
 /* ==================== Брони и игры за день ==================== */
 
 /** Рабочий день клуба: от открытия до закрытия (закрытие после полуночи — уже завтра) */
-export function clubDayWindow(openTime: string, closeTime: string, now: number): { from: number; to: number } {
+export function businessDayWindow(openTime: string, closeTime: string, now: number): { from: number; to: number } {
   const at = (base: Date, hm: string) => {
     const [h, m] = hm.split(':').map(Number);
     const d = new Date(base);

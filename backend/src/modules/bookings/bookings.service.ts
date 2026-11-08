@@ -4,9 +4,9 @@ import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../core/audit.js';
 import { withTx, type Db } from '../../core/db.js';
 import { resolveCustomer } from '../../core/customers.js';
-import { clubDayRange } from '../../core/period.js';
+import { businessDayRange } from '../../core/period.js';
 import { getSettings } from '../../core/settings.js';
-import { clubTime, expireBookings } from './bookings.expiry.js';
+import { businessTime, expireBookings } from './bookings.expiry.js';
 import { config } from '../../config.js';
 import { BOOKING_MIN_MINUTES } from './bookings.schema.js';
 
@@ -98,8 +98,8 @@ async function checkBooking(db: Db, b: BookingBody, excludeId?: number) {
     const c = await db.query<{ close_at: Date }>(
       `SELECT CASE WHEN d.c1 > $1 THEN d.c1 ELSE d.c1 + interval '1 day' END AS close_at
        FROM (SELECT ((($1::timestamptz AT TIME ZONE $2)::date + close_time) AT TIME ZONE $2) AS c1
-             FROM business_settings WHERE club_id = app_club_id()) d`,
-      [starts, config.clubTimezone],
+             FROM business_settings WHERE business_id = app_business_id()) d`,
+      [starts, config.businessTimezone],
     );
     const closeAt = c.rows[0] ? new Date(c.rows[0].close_at).getTime() : starts.getTime() + 12 * 3_600_000;
     ends = new Date(Math.min(closeAt, starts.getTime() + 12 * 3_600_000));
@@ -123,7 +123,7 @@ async function checkBooking(db: Db, b: BookingBody, excludeId?: number) {
   if (a && a.planned_minutes !== null) {
     const freeAt = new Date(a.started_at).getTime() + (a.planned_minutes * 60 + a.paused_seconds) * 1000;
     if (freeAt > starts.getTime()) {
-      throw new HttpError(409, `«${st.rows[0].name}» занята до ${clubTime(new Date(freeAt))}`, 'STATION_BUSY', 'startsAt');
+      throw new HttpError(409, `«${st.rows[0].name}» занята до ${businessTime(new Date(freeAt))}`, 'STATION_BUSY', 'startsAt');
     }
   }
   // Пересечение с другой бронью — понятное сообщение до того, как сработает ограничение базы
@@ -135,7 +135,7 @@ async function checkBooking(db: Db, b: BookingBody, excludeId?: number) {
   );
   if (clash.rows[0]) {
     const c = clash.rows[0];
-    throw new HttpError(409, `На это время уже бронь: ${clubTime(c.starts_at)}–${clubTime(c.ends_at)}, ${c.name}`, 'BOOKING_OVERLAP', 'startsAt');
+    throw new HttpError(409, `На это время уже бронь: ${businessTime(c.starts_at)}–${businessTime(c.ends_at)}, ${c.name}`, 'BOOKING_OVERLAP', 'startsAt');
   }
   return { starts, ends };
 }
@@ -155,7 +155,7 @@ async function loadBooking(db: Db, id: number, forUpdate = false) {
 
 /** Брони на день клуба (все статусы) вместе со списком точек и настройками броней */
 export async function dayBookings(date: string) {
-  const range = await clubDayRange(pool, date, date);
+  const range = await businessDayRange(pool, date, date);
   await expireBookings(pool);
   const s = await getSettings(pool);
   const [stations, rows] = await Promise.all([
@@ -193,7 +193,7 @@ export async function monthCounts(month: string) {
        AND b.starts_at >= ($1::date::timestamp AT TIME ZONE $2)
        AND b.starts_at < (($1::date + interval '1 month')::timestamp AT TIME ZONE $2)
      GROUP BY 1 ORDER BY 1`,
-    [`${month}-01`, config.clubTimezone],
+    [`${month}-01`, config.businessTimezone],
   );
   return ({ month, days: rows.map((r) => ({ date: r.d, booked: r.booked, done: r.done })) });
 }
@@ -290,7 +290,7 @@ export async function markNoShow(id: number, userId: number) {
     const cur = await loadBooking(client, id, true);
     if (cur.status !== 'booked') throw new HttpError(409, 'Бронь уже закрыта', 'BOOKING_CLOSED');
     if (new Date(cur.starts_at).getTime() > Date.now()) {
-      throw new HttpError(400, `Время брони ещё не наступило (${clubTime(cur.starts_at)})`, 'VALIDATION');
+      throw new HttpError(400, `Время брони ещё не наступило (${businessTime(cur.starts_at)})`, 'VALIDATION');
     }
     await client.query(
       `UPDATE bookings SET status = 'no_show', closed_at = now(), closed_by = $1, updated_at = now() WHERE id = $2`,

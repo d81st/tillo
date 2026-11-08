@@ -59,11 +59,11 @@ authRouter.post(
   '/switch',
   authRequired,
   asyncHandler(async (req, res) => {
-    const { clubId } = parseBody(switchSchema, req.body, 'Выберите бизнес');
+    const { businessId } = parseBody(switchSchema, req.body, 'Выберите бизнес');
     // Переключаются между бизнесами только владелец и администратор
     if (!isManagerRole(req.user!.role)) throw new HttpError(403, 'Переключать бизнесы может владелец или администратор', 'FORBIDDEN');
     await asSystem(async () => {
-      const memberId = await switchTarget(req.user!.accountId, clubId);
+      const memberId = await switchTarget(req.user!.accountId, businessId);
       // Старая сессия этого устройства больше не нужна
       const token = readCookie(req, REFRESH_COOKIE);
       if (token) await revokeRefresh(token, 'switch');

@@ -42,7 +42,7 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
             credit_limit_normal, credit_limit_reliable, debt_term_days, debt_reasons,
             booking_grace_min, booking_noshow_min, booking_days_ahead, late_start_max_min,
             checklist_open, checklist_close, idle_logout_min
-     FROM business_settings WHERE club_id = app_club_id()`,
+     FROM business_settings WHERE business_id = app_business_id()`,
   );
   const r = rows[0] ?? {};
   return {

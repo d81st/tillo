@@ -118,21 +118,21 @@ export async function claimRefresh(token: string): Promise<AuthUser> {
   }
   const user = await loadAuthUser(claimed[0].user_id);
   if (!user) throw new SessionError(401, 'Аккаунт не найден или заблокирован', 'BLOCKED', true);
-  if (user.clubBlocked) throw new SessionError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED', true);
+  if (user.businessBlocked) throw new SessionError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED', true);
   return user;
 }
 
 /** Запись этого входа в другом бизнесе — переключаться можно только туда, где человек управляет */
-export async function switchTarget(accountId: number, clubId: number): Promise<number> {
+export async function switchTarget(accountId: number, businessId: number): Promise<number> {
   const { rows } = await query<{ id: number; is_active: boolean; status: string; role: string }>(
-    `SELECT u.id, u.is_active, c.status, u.role FROM users u JOIN clubs c ON c.id = u.club_id
-     WHERE COALESCE(u.account_id, u.id) = $1 AND u.club_id = $2`,
-    [accountId, clubId],
+    `SELECT u.id, u.is_active, c.status, u.role FROM users u JOIN businesses c ON c.id = u.business_id
+     WHERE COALESCE(u.account_id, u.id) = $1 AND u.business_id = $2`,
+    [accountId, businessId],
   );
   const m = rows[0];
   if (!m || !m.is_active) throw new HttpError(404, 'Этого бизнеса нет в вашем аккаунте', 'NOT_MEMBER');
   if (!isManagerRole(m.role)) throw new HttpError(403, 'В этом бизнесе у вас роль сотрудника — войдите его отдельным логином', 'NOT_MANAGER');
-  if (m.status === 'blocked') throw new HttpError(403, 'Бизнес заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED');
+  if (m.status === 'blocked') throw new HttpError(403, 'Бизнес заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED');
   return m.id;
 }
 
@@ -163,8 +163,8 @@ export async function userPayload(u: AuthUser) {
     permissions: u.permissions,
     discountLimitPct: u.discountLimitPct,
     writeoffLimit: u.role === 'owner' || u.role === 'superadmin' ? null : u.writeoffLimit,
-    clubId: u.clubId,
-    clubName: u.clubName,
+    businessId: u.businessId,
+    businessName: u.businessName,
     mustChangePassword: u.mustChangePassword,
     modules: u.modules,
     industry: u.industry,

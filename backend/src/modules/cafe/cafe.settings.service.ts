@@ -8,7 +8,7 @@ import type { AuthUser } from '../../middleware/auth.js';
 /* ============================== Настройки кафе ============================== */
 
 export async function servicePct(db: Db): Promise<number> {
-  const { rows } = await db.query<{ p: string }>('SELECT cafe_service_pct AS p FROM business_settings WHERE club_id = app_club_id()');
+  const { rows } = await db.query<{ p: string }>('SELECT cafe_service_pct AS p FROM business_settings WHERE business_id = app_business_id()');
   return Number(rows[0]?.p ?? 0);
 }
 
@@ -25,7 +25,7 @@ export async function getCafeSettings() {
 export async function updateCafeSettings(b: z.infer<typeof updateCafeSettingsSchema>, user: AuthUser) {
   const pct = Math.round(b.servicePct * 10) / 10;
   const old = await servicePct(pool);
-  await query('UPDATE business_settings SET cafe_service_pct = $1, updated_at = now() WHERE club_id = app_club_id()', [pct]);
-  await audit(pool, user.id, 'cafe.settings', 'business', user.clubId, { servicePct: old }, { servicePct: pct });
+  await query('UPDATE business_settings SET cafe_service_pct = $1, updated_at = now() WHERE business_id = app_business_id()', [pct]);
+  await audit(pool, user.id, 'cafe.settings', 'business', user.businessId, { servicePct: old }, { servicePct: pct });
   return ({ servicePct: pct });
 }

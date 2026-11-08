@@ -8,11 +8,11 @@ import { formatAgo, formatDateTime, ROLE_LABELS } from '../../shared/format';
 import { usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
 import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast } from '../../shared/ui';
-import type { PlatformClub } from '../account';
+import type { PlatformBusiness } from '../account';
 import { AccountTab } from '../settings';
 import { login, required } from '../../shared/validate';
 import { cn } from '@/lib/utils';
-import { app, appHeader, appMain, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle } from '../../app/shell';
+import { app, appHeader, appMain, hdrBusiness, hdrRow, hdrSection, hdrSub, hdrTitle } from '../../app/shell';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Avatar } from '@/components/ui/avatar';
@@ -20,7 +20,7 @@ import * as platformApi from './platform.api';
 
 interface Credentials {
   title: string;
-  clubName: string;
+  businessName: string;
   username: string;
   tempPassword: string;
 }
@@ -28,7 +28,7 @@ interface Credentials {
 /** Логин и временный пароль показываются один раз: в базе хранится только хэш */
 function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void }) {
   const toast = useToast();
-  const text = `Клуб: ${c.clubName}\nСайт: ${window.location.origin}\nЛогин: ${c.username}\nВременный пароль: ${c.tempPassword}\nПри первом входе система попросит придумать свой пароль.`;
+  const text = `Клуб: ${c.businessName}\nСайт: ${window.location.origin}\nЛогин: ${c.username}\nВременный пароль: ${c.tempPassword}\nПри первом входе система попросит придумать свой пароль.`;
   return (
     <Sheet title={c.title} onClose={onClose} footer={<SheetActions onCancel={onClose} cancelText="Готово" primaryText="Скопировать" onPrimary={async () => {
       try {
@@ -43,7 +43,7 @@ function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void 
         <span>Пароль показывается один раз. Передайте его владельцу лично — при первом входе он придумает свой.</span>
       </Alert>
       <div className={lineStack}>
-        <div {...lineRow()}><span className={lineLabel}>Клуб</span><span className={lineValue}>{c.clubName}</span></div>
+        <div {...lineRow()}><span className={lineLabel}>Клуб</span><span className={lineValue}>{c.businessName}</span></div>
         <div {...lineRow()}><span className={lineLabel}>Логин</span><span className={lineValue}><b>{c.username}</b></span></div>
         <div {...lineRow()}><span className={lineLabel}>Временный пароль</span><span className={lineValue}><b>{c.tempPassword}</b></span></div>
       </div>
@@ -51,38 +51,38 @@ function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void 
   );
 }
 
-function ClubSheet({ club, onClose, onCreated, onSaved }: { club: PlatformClub | null; onClose: () => void; onCreated: (c: Credentials) => void; onSaved: () => void }) {
+function BusinessSheet({ business, onClose, onCreated, onSaved }: { business: PlatformBusiness | null; onClose: () => void; onCreated: (c: Credentials) => void; onSaved: () => void }) {
   const { run, pending } = useAction();
-  const [name, setName] = useState(club?.name ?? '');
+  const [name, setName] = useState(business?.name ?? '');
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [industry, setIndustry] = useState<Industry>('game_club');
   const form = useFormError([
     ['name', required(name, 'Укажите название клуба')],
-    ['ownerUsername', !club && login(username)],
-    ['ownerFullName', !club && required(fullName, 'Укажите имя владельца')],
+    ['ownerUsername', !business && login(username)],
+    ['ownerFullName', !business && required(fullName, 'Укажите имя владельца')],
   ]);
 
   async function submit() {
     if (!form.valid()) return;
-    if (club) {
-      const r = await run(() => platformApi.updateClub(club.id, { name: name.trim() }), { success: 'Название сохранено', onError: form.handle });
+    if (business) {
+      const r = await run(() => platformApi.updateBusiness(business.id, { name: name.trim() }), { success: 'Название сохранено', onError: form.handle });
       if (r) onSaved();
       return;
     }
     const r = await run(
-      () => platformApi.createClub<{ id: number; owner: { username: string; tempPassword: string } }>({ name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim(), industry }),
+      () => platformApi.createBusiness<{ id: number; owner: { username: string; tempPassword: string } }>({ name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim(), industry }),
       { success: 'Клуб зарегистрирован', onError: form.handle },
     );
-    if (r) onCreated({ title: 'Клуб зарегистрирован', clubName: name.trim(), username: r.owner.username, tempPassword: r.owner.tempPassword });
+    if (r) onCreated({ title: 'Клуб зарегистрирован', businessName: name.trim(), username: r.owner.username, tempPassword: r.owner.tempPassword });
   }
 
   return (
-    <Sheet title={club ? `Клуб — ${club.name}` : 'Новый клуб'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={club ? 'Сохранить' : 'Зарегистрировать'} onPrimary={submit} loading={pending} />}>
+    <Sheet title={business ? `Клуб — ${business.name}` : 'Новый клуб'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={business ? 'Сохранить' : 'Зарегистрировать'} onPrimary={submit} loading={pending} />}>
       <Field label="Название клуба *" error={form.of('name')}>
         <Input type="text" value={name} maxLength={60} placeholder="Например: Бильярд Чиланзар" onChange={(e) => setName(e.target.value)} />
       </Field>
-      {!club && (
+      {!business && (
         <>
           <Field label="Отрасль" hint="Владелец сможет уточнить при первом входе">
             <NativeSelect value={industry} onChange={(e) => setIndustry(e.target.value as Industry)}>
@@ -111,7 +111,7 @@ interface SecuritySession {
   username: string;
   fullName: string;
   role: keyof typeof ROLE_LABELS;
-  clubName: string | null;
+  businessName: string | null;
   createdAt: string;
   lastSeenAt: string | null;
   revokedAt: string | null;
@@ -124,7 +124,7 @@ interface SecuritySession {
 interface SecurityView {
   active: SecuritySession[];
   recent: SecuritySession[];
-  locked: Array<{ username: string; role: keyof typeof ROLE_LABELS; clubName: string | null; failedLogins: number; lockedUntil: string }>;
+  locked: Array<{ username: string; role: keyof typeof ROLE_LABELS; businessName: string | null; failedLogins: number; lockedUntil: string }>;
 }
 
 function SessionLine({ s }: { s: SecuritySession }) {
@@ -136,7 +136,7 @@ function SessionLine({ s }: { s: SecuritySession }) {
           <span className="font-normal text-muted-foreground"> · {s.username}</span>
         </div>
         <div className={itemSub}>
-          {s.clubName ?? 'Система'} · {ROLE_LABELS[s.role] ?? s.role} · {s.device}
+          {s.businessName ?? 'Система'} · {ROLE_LABELS[s.role] ?? s.role} · {s.device}
           {s.ip ? ` · ${s.ip}` : ''}
         </div>
         <div className={itemSub}>
@@ -167,7 +167,7 @@ function SecurityPanel() {
             <Alert variant="warning">
               <Icon name="lock" size={20} />
               <span>
-                Вход заблокирован: {view.locked.map((l) => `${l.username} (${l.clubName ?? 'система'})`).join(', ')}
+                Вход заблокирован: {view.locked.map((l) => `${l.username} (${l.businessName ?? 'система'})`).join(', ')}
               </span>
             </Alert>
           )}
@@ -199,11 +199,11 @@ export default function PlatformPage() {
   const { user } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = usePolling(() => platformApi.listClubs<PlatformClub[]>(), 0);
-  const [edit, setEdit] = useState<PlatformClub | 'new' | null>(null);
+  const data = usePolling(() => platformApi.listBusinesses<PlatformBusiness[]>(), 0);
+  const [edit, setEdit] = useState<PlatformBusiness | 'new' | null>(null);
   const [creds, setCreds] = useState<Credentials | null>(null);
   const [account, setAccount] = useState(false);
-  const clubs = data.data ?? [];
+  const businesses = data.data ?? [];
 
   return (
     <div className={app}>
@@ -211,7 +211,7 @@ export default function PlatformPage() {
         <div className={hdrRow}>
           <div className={hdrTitle}>
             <div className={hdrSection}>Клубы</div>
-            <div className={hdrSub}><span className={hdrClub}>Администрирование · {user?.username}</span></div>
+            <div className={hdrSub}><span className={hdrBusiness}>Администрирование · {user?.username}</span></div>
           </div>
           {/* Аккаунт (и выход) — всегда в шапке: бокового меню у платформы нет */}
           <Avatar asChild tone="solid" size="sm">
@@ -230,11 +230,11 @@ export default function PlatformPage() {
           {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
           {data.loading && !data.data ? (
             <Skeleton lines={5} />
-          ) : clubs.length === 0 ? (
+          ) : businesses.length === 0 ? (
             <EmptyState icon="grid" title="Клубов нет" text="Зарегистрируйте первый клуб — система выдаст временный пароль владельцу." />
           ) : (
             <div className={cn(cardList, cardListCols)}>
-              {clubs.map((c) => (
+              {businesses.map((c) => (
                 <div {...cardItem()} key={c.id} style={{ opacity: c.status === 'blocked' ? 0.7 : 1 }}>
                   <div className={itemMain}>
                     <div className={itemTitle}>{c.name}</div>
@@ -268,7 +268,7 @@ export default function PlatformPage() {
                           if (!ok.ok) return;
                           const r = await run(() => platformApi.resetOwnerPassword<{ owner: { username: string; tempPassword: string } }>(c.id));
                           if (r) {
-                            setCreds({ title: 'Новый временный пароль', clubName: c.name, username: r.owner.username, tempPassword: r.owner.tempPassword });
+                            setCreds({ title: 'Новый временный пароль', businessName: c.name, username: r.owner.username, tempPassword: r.owner.tempPassword });
                             data.refresh();
                           }
                         },
@@ -278,7 +278,7 @@ export default function PlatformPage() {
                             label: 'Разблокировать',
                             icon: 'check',
                             onClick: async () => {
-                              const r = await run(() => platformApi.unblockClub(c.id), { success: 'Клуб разблокирован' });
+                              const r = await run(() => platformApi.unblockBusiness(c.id), { success: 'Клуб разблокирован' });
                               if (r) data.refresh();
                             },
                           }
@@ -295,7 +295,7 @@ export default function PlatformPage() {
                                 reason: { label: 'Причина', placeholder: 'Не оплачено' },
                               });
                               if (!ok.ok) return;
-                              const r = await run(() => platformApi.blockClub(c.id, { reason: ok.reason }), { success: 'Клуб заблокирован' });
+                              const r = await run(() => platformApi.blockBusiness(c.id, { reason: ok.reason }), { success: 'Клуб заблокирован' });
                               if (r) data.refresh();
                             },
                           },
@@ -308,8 +308,8 @@ export default function PlatformPage() {
         </div>
       </main>
       {edit && (
-        <ClubSheet
-          club={edit === 'new' ? null : edit}
+        <BusinessSheet
+          business={edit === 'new' ? null : edit}
           onClose={() => setEdit(null)}
           onSaved={() => {
             setEdit(null);

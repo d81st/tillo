@@ -97,7 +97,7 @@ async function compute(day: { from: Date; to: Date }, canSeeMoney: boolean, debt
 }
 
 export async function headerMoney(opts: {
-  clubId: number | null;
+  businessId: number | null;
   day: string;
   range: { from: Date; to: Date };
   canSeeMoney: boolean;
@@ -109,14 +109,14 @@ export async function headerMoney(opts: {
   }
   const stamp = await moneyStamp();
   const key = [opts.day, opts.shift?.id ?? 0, opts.shift?.cash_start ?? '', stamp, opts.canSeeMoney ? 1 : 0, opts.debtsOn ? 1 : 0].join(':');
-  if (opts.clubId != null) {
-    const hit = cache.get(opts.clubId);
+  if (opts.businessId != null) {
+    const hit = cache.get(opts.businessId);
     if (hit?.key === key) return hit.money;
   }
   const money = await compute(opts.range, opts.canSeeMoney, opts.debtsOn, opts.shift);
-  if (opts.clubId != null) {
-    cache.delete(opts.clubId);
-    cache.set(opts.clubId, { key, money });
+  if (opts.businessId != null) {
+    cache.delete(opts.businessId);
+    cache.set(opts.businessId, { key, money });
     if (cache.size > 200) cache.delete(cache.keys().next().value!);
   }
   return money;

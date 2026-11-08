@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { requirePerm } from '../../middleware/auth.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { isDate } from './salon.slots.js';
 import { saveScheduleSchema, addDayOffSchema } from './salon.schedule.schema.js';
 import { listMasters, listSchedules, saveSchedule, addDayOff, removeDayOff, slotsFor } from './salon.schedule.service.js';
@@ -13,7 +13,7 @@ export const scheduleRouter = Router();
 scheduleRouter.get(
   '/masters',
   asyncHandler(async (req, res) => {
-    const date = isDate(req.query.date) ? req.query.date : todayInClubTz();
+    const date = isDate(req.query.date) ? req.query.date : todayInBusinessTz();
     res.json(await listMasters(date));
   }),
 );
@@ -27,7 +27,7 @@ scheduleRouter.get(
     const q = req.query;
     res.json(
       await slotsFor({
-        date: isDate(q.date) ? q.date : todayInClubTz(),
+        date: isDate(q.date) ? q.date : todayInBusinessTz(),
         masterId: q.masterId ? Number(q.masterId) : undefined,
         serviceIds: typeof q.serviceIds === 'string' && q.serviceIds ? q.serviceIds.split(',').map(Number) : [],
         durationMin: Number(q.durationMin) || 30,
@@ -71,7 +71,7 @@ scheduleRouter.post(
     );
     if ((b.from === null) !== (b.to === null)) throw new HttpError(400, 'Укажите начало и конец или отметьте весь день', 'VALIDATION', 'from');
     if (b.from && b.to && b.to <= b.from) throw new HttpError(400, 'Конец позже начала', 'VALIDATION', 'to');
-    if (b.day < todayInClubTz()) throw new HttpError(400, 'Эта дата уже прошла', 'VALIDATION', 'day');
+    if (b.day < todayInBusinessTz()) throw new HttpError(400, 'Эта дата уже прошла', 'VALIDATION', 'day');
     res.status(201).json(await addDayOff(b, req.user!.id));
   }),
 );

@@ -6,7 +6,7 @@ import { withTx, type Db } from '../../core/db.js';
 import { isolationEnforced } from '../../core/isolation.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
-import type { CreateClubInput } from './platform.schema.js';
+import type { CreateBusinessInput } from './platform.schema.js';
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
@@ -17,26 +17,26 @@ export function tempPassword(): string {
 }
 
 /** Запись в аудит конкретного клуба (в системном режиме клуб соединения не задан) */
-async function clubAudit(db: Db, clubId: number, userId: number, action: string, newValue: unknown, note = '') {
+async function businessAudit(db: Db, businessId: number, userId: number, action: string, newValue: unknown, note = '') {
   await db.query(
-    `INSERT INTO audit_log (club_id, user_id, action, entity, entity_id, new_value, note)
-     VALUES ($1, $2, $3, 'club', $1, $4, $5)`,
-    [clubId, userId, action, newValue === null ? null : JSON.stringify(newValue), note],
+    `INSERT INTO audit_log (business_id, user_id, action, entity, entity_id, new_value, note)
+     VALUES ($1, $2, $3, 'business', $1, $4, $5)`,
+    [businessId, userId, action, newValue === null ? null : JSON.stringify(newValue), note],
   );
 }
 
 /** Клубы: название, отрасль, статус, владелец, число сотрудников — без клиентов и денег */
-export async function listClubs() {
+export async function listBusinesses() {
   const { rows } = await asSystem(() =>
     query(
       `SELECT c.id, c.name, c.status, c.created_at, c.blocked_at,
-              (SELECT bs.industry FROM business_settings bs WHERE bs.club_id = c.id) AS industry,
+              (SELECT bs.industry FROM business_settings bs WHERE bs.business_id = c.id) AS industry,
               o.id AS owner_id, o.username AS owner_username, o.full_name AS owner_name,
               o.last_seen_at AS owner_last_seen,
               (SELECT a.must_change_password FROM users a WHERE a.id = COALESCE(o.account_id, o.id)) AS owner_must_change,
-              (SELECT COUNT(*)::int FROM users u WHERE u.club_id = c.id AND u.is_active) AS staff_count
-       FROM clubs c
-       LEFT JOIN users o ON o.club_id = c.id AND o.role = 'owner'
+              (SELECT COUNT(*)::int FROM users u WHERE u.business_id = c.id AND u.is_active) AS staff_count
+       FROM businesses c
+       LEFT JOIN users o ON o.business_id = c.id AND o.role = 'owner'
        ORDER BY c.id`,
     ),
   );
@@ -57,58 +57,58 @@ export async function listClubs() {
 }
 
 /** Регистрация клуба: владелец получает временный пароль, показанный один раз */
-export async function createClub(b: CreateClubInput, userId: number) {
+export async function createBusiness(b: CreateBusinessInput, userId: number) {
   // Без изоляции на уровне базы второй клуб видел бы данные первого — не регистрируем
   if (config.isProd && !(await isolationEnforced())) {
     throw new HttpError(503, 'Роль базы данных обходит изоляцию клубов — регистрация новых клубов отключена', 'ISOLATION_OFF');
   }
   const password = tempPassword();
   const hash = await bcrypt.hash(password, 10);
-  const club = await asSystem(() =>
+  const business = await asSystem(() =>
     withTx(async (client) => {
       const dup = await client.query('SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)', [b.ownerUsername]);
       if (dup.rowCount) throw new HttpError(409, 'Такой логин уже занят', 'DUPLICATE', 'ownerUsername');
-      const c = await client.query<{ id: number }>('INSERT INTO clubs (name) VALUES ($1) RETURNING id', [b.name]);
-      const clubId = c.rows[0].id;
-      await client.query('INSERT INTO business_settings (id, club_id, name, industry) VALUES ($1, $1, $2, $3)', [clubId, b.name, b.industry ?? 'game_club']);
+      const c = await client.query<{ id: number }>('INSERT INTO businesses (name) VALUES ($1) RETURNING id', [b.name]);
+      const businessId = c.rows[0].id;
+      await client.query('INSERT INTO business_settings (id, business_id, name, industry) VALUES ($1, $1, $2, $3)', [businessId, b.name, b.industry ?? 'game_club']);
       const o = await client.query<{ id: number }>(
-        `INSERT INTO users (club_id, username, password_hash, full_name, role, discount_limit_pct, must_change_password)
+        `INSERT INTO users (business_id, username, password_hash, full_name, role, discount_limit_pct, must_change_password)
          VALUES ($1, $2, $3, $4, 'owner', 100, TRUE) RETURNING id`,
-        [clubId, b.ownerUsername, hash, b.ownerFullName],
+        [businessId, b.ownerUsername, hash, b.ownerFullName],
       );
-      await clubAudit(client, clubId, userId, 'platform.club_create', { name: b.name, owner: b.ownerUsername, industry: b.industry ?? 'game_club' });
-      return { id: clubId, ownerId: o.rows[0].id };
+      await businessAudit(client, businessId, userId, 'platform.business_create', { name: b.name, owner: b.ownerUsername, industry: b.industry ?? 'game_club' });
+      return { id: businessId, ownerId: o.rows[0].id };
     }),
   );
   // Временный пароль показывается один раз — в базе хранится только хэш
-  return ({ id: club.id, owner: { id: club.ownerId, username: b.ownerUsername, tempPassword: password } });
+  return ({ id: business.id, owner: { id: business.ownerId, username: b.ownerUsername, tempPassword: password } });
 }
 
-export async function renameClub(id: number, b: { name: string }, userId: number) {
+export async function renameBusiness(id: number, b: { name: string }, userId: number) {
   await asSystem(() =>
     withTx(async (client) => {
-      const r = await client.query('UPDATE clubs SET name = $1 WHERE id = $2', [b.name, id]);
+      const r = await client.query('UPDATE businesses SET name = $1 WHERE id = $2', [b.name, id]);
       if (!r.rowCount) throw new HttpError(404, 'Клуб не найден');
-      await client.query('UPDATE business_settings SET name = $1, updated_at = now() WHERE club_id = $2', [b.name, id]);
-      await clubAudit(client, id, userId, 'platform.club_rename', { name: b.name });
+      await client.query('UPDATE business_settings SET name = $1, updated_at = now() WHERE business_id = $2', [b.name, id]);
+      await businessAudit(client, id, userId, 'platform.business_rename', { name: b.name });
     }),
   );
   return ({ ok: true });
 }
 
 /** Блокировка и разблокировка клуба. Заблокированный клуб выходит отовсюду: refresh-токены сотрудников отзываются */
-export async function setClubStatus(id: number, status: 'blocked' | 'active', reason: string, userId: number) {
+export async function setBusinessStatus(id: number, status: 'blocked' | 'active', reason: string, userId: number) {
   await asSystem(() =>
     withTx(async (client) => {
       const r = await client.query(
-        `UPDATE clubs SET status = $1, blocked_at = CASE WHEN $1 = 'blocked' THEN now() ELSE NULL END WHERE id = $2`,
+        `UPDATE businesses SET status = $1, blocked_at = CASE WHEN $1 = 'blocked' THEN now() ELSE NULL END WHERE id = $2`,
         [status, id],
       );
       if (!r.rowCount) throw new HttpError(404, 'Клуб не найден');
       if (status === 'blocked') {
-        await client.query(`UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'blocked') WHERE club_id = $1 AND revoked_at IS NULL`, [id]);
+        await client.query(`UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, 'blocked') WHERE business_id = $1 AND revoked_at IS NULL`, [id]);
       }
-      await clubAudit(client, id, userId, status === 'blocked' ? 'platform.club_block' : 'platform.club_unblock', null, reason);
+      await businessAudit(client, id, userId, status === 'blocked' ? 'platform.business_block' : 'platform.business_unblock', null, reason);
     }),
   );
   return { ok: true };
@@ -124,7 +124,7 @@ export async function resetOwnerPassword(id: number, userId: number) {
       const o = await client.query<{ id: number; username: string }>(
         `UPDATE users SET password_hash = $1, must_change_password = TRUE, failed_logins = 0, locked_until = NULL,
              session_epoch = session_epoch + 1
-         WHERE id = (SELECT COALESCE(account_id, id) FROM users WHERE club_id = $2 AND role = 'owner') RETURNING id, username`,
+         WHERE id = (SELECT COALESCE(account_id, id) FROM users WHERE business_id = $2 AND role = 'owner') RETURNING id, username`,
         [hash, id],
       );
       if (!o.rows[0]) throw new HttpError(404, 'У клуба нет владельца');
@@ -134,7 +134,7 @@ export async function resetOwnerPassword(id: number, userId: number) {
         [o.rows[0].id],
       );
       // Запись видна владельцу в журнале клуба: сброс не может пройти незаметно
-      await clubAudit(client, id, userId, 'platform.owner_password_reset', { owner: o.rows[0].username });
+      await businessAudit(client, id, userId, 'platform.owner_password_reset', { owner: o.rows[0].username });
       return o.rows[0];
     }),
   );
@@ -170,7 +170,7 @@ interface SessionRow extends QueryResultRow {
   full_name: string;
   role: string;
   last_seen_at?: Date | null;
-  club_name: string | null;
+  business_name: string | null;
   online?: boolean | null;
 }
 
@@ -179,7 +179,7 @@ interface LockedRow extends QueryResultRow {
   role: string;
   failed_logins: number;
   locked_until: Date;
-  club_name: string | null;
+  business_name: string | null;
 }
 
 /** Кто вошёл и с какого устройства, недавно закрытые входы и заблокированные учётки */
@@ -188,29 +188,29 @@ export async function securityOverview() {
     const active = await query<SessionRow>(
       `SELECT rt.id, rt.created_at, rt.user_agent, rt.ip,
               u.username, u.full_name, u.role, u.last_seen_at,
-              c.name AS club_name,
+              c.name AS business_name,
               (u.last_seen_at > now() - interval '15 minutes') AS online
        FROM refresh_tokens rt
        JOIN users u ON u.id = rt.user_id
-       LEFT JOIN clubs c ON c.id = COALESCE(rt.club_id, u.club_id)
+       LEFT JOIN businesses c ON c.id = COALESCE(rt.business_id, u.business_id)
        WHERE rt.revoked_at IS NULL AND rt.expires_at > now() AND u.is_active
        ORDER BY u.last_seen_at DESC NULLS LAST, rt.created_at DESC
        LIMIT 100`,
     );
     const recent = await query<SessionRow>(
       `SELECT rt.id, rt.created_at, rt.revoked_at, rt.ended_reason, rt.user_agent, rt.ip,
-              u.username, u.full_name, u.role, c.name AS club_name
+              u.username, u.full_name, u.role, c.name AS business_name
        FROM refresh_tokens rt
        JOIN users u ON u.id = rt.user_id
-       LEFT JOIN clubs c ON c.id = COALESCE(rt.club_id, u.club_id)
+       LEFT JOIN businesses c ON c.id = COALESCE(rt.business_id, u.business_id)
        WHERE rt.revoked_at > now() - interval '7 days'
        ORDER BY rt.revoked_at DESC
        LIMIT 40`,
     );
     const locked = await query<LockedRow>(
-      `SELECT u.username, u.role, u.failed_logins, u.locked_until, c.name AS club_name
+      `SELECT u.username, u.role, u.failed_logins, u.locked_until, c.name AS business_name
        FROM users u
-       LEFT JOIN clubs c ON c.id = u.club_id
+       LEFT JOIN businesses c ON c.id = u.business_id
        WHERE u.account_id IS NULL AND u.locked_until > now()`,
     );
     return { active: active.rows, recent: recent.rows, locked: locked.rows };
@@ -220,7 +220,7 @@ export async function securityOverview() {
     username: r.username,
     fullName: r.full_name,
     role: r.role,
-    clubName: r.club_name,
+    businessName: r.business_name,
     createdAt: r.created_at,
     lastSeenAt: r.last_seen_at ?? null,
     revokedAt: r.revoked_at ?? null,
@@ -235,7 +235,7 @@ export async function securityOverview() {
     locked: data.locked.map((r) => ({
       username: r.username,
       role: r.role,
-      clubName: r.club_name,
+      businessName: r.business_name,
       failedLogins: r.failed_logins,
       lockedUntil: r.locked_until,
     })),

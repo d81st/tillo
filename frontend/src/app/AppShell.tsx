@@ -13,7 +13,7 @@ import { getTheme, setTheme, type Theme } from '../shared/theme';
 import { formatTime, ROLE_LABELS, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
 import { Badge, Sheet, useConfirm, useToast } from '../shared/ui';
-import { app, appHeader, appMain, hdrBtn, hdrClub, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
+import { app, appHeader, appMain, hdrBtn, hdrBusiness, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -96,7 +96,7 @@ export default function AppShell() {
   // Заголовок вкладки браузера: «⏰ PS 3» пока есть столы с истёкшим временем
   useEffect(() => {
     const up = summary?.timeUpSessions ?? [];
-    document.title = up.length ? `⏰ ${up.map((u) => u.stationName).join(', ')} — ${BRAND.name}` : `${title} — ${summary?.club.name ?? BRAND.name}`;
+    document.title = up.length ? `⏰ ${up.map((u) => u.stationName).join(', ')} — ${BRAND.name}` : `${title} — ${summary?.business.name ?? BRAND.name}`;
   }, [summary, title]);
 
   useEffect(() => {
@@ -178,8 +178,8 @@ export default function AppShell() {
           onClick={() => setBizMenu(true)}
           title="Мои бизнесы"
         >
-          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[14px] font-extrabold text-white">{initials(summary?.club.name ?? BRAND.name)}</span>
-          <span className="min-w-0 flex-1 truncate font-heading font-bold tracking-[0.005em] lg:in-[.side-collapsed]:hidden">{summary?.club.name ?? BRAND.name}</span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[14px] font-extrabold text-white">{initials(summary?.business.name ?? BRAND.name)}</span>
+          <span className="min-w-0 flex-1 truncate font-heading font-bold tracking-[0.005em] lg:in-[.side-collapsed]:hidden">{summary?.business.name ?? BRAND.name}</span>
           <Icon name="chevronDown" size={16} className="shrink-0 text-muted-foreground lg:in-[.side-collapsed]:hidden" />
         </button>
         <NavList groups={groups} badgeFor={badgeFor} />
@@ -243,12 +243,12 @@ export default function AppShell() {
               {/* На компьютере имя бизнеса уже в боковом меню. На телефоне меню закрыто — имя остаётся в шапке. */}
               <button
                 type="button"
-                className={cn(hdrClub, 'inline-flex max-w-full items-center gap-0.5 text-left lg:hidden')}
+                className={cn(hdrBusiness, 'inline-flex max-w-full items-center gap-0.5 text-left lg:hidden')}
                 // Меню бизнесов — у владельца и администратора; у сотрудника один бизнес
                 onClick={() => (user?.role === 'owner' || user?.role === 'admin' ? setBizMenu(true) : undefined)}
                 aria-label="Мои бизнесы"
               >
-                <span className="truncate">{summary?.club.name ?? BRAND.name}</span>
+                <span className="truncate">{summary?.business.name ?? BRAND.name}</span>
                 {businesses.length > 1 && <Icon name="chevronDown" size={16} className="shrink-0" />}
               </button>
               {showShift && (
@@ -341,7 +341,7 @@ export default function AppShell() {
             <div className="flex items-start justify-between border-b border-border pt-4 pr-3 pb-3 pl-[18px]">
               <div className="min-w-0">
                 <button type="button" className="flex max-w-full items-center gap-1 text-left font-heading text-[18px] font-bold tracking-[0.005em]" onClick={() => { setDrawer(false); setBizMenu(true); }}>
-                  <span className="truncate">{summary?.club.name ?? BRAND.name}</span>
+                  <span className="truncate">{summary?.business.name ?? BRAND.name}</span>
                   <Icon name="chevronDown" size={16} className="shrink-0 text-muted-foreground" />
                 </button>
                 <div className="mt-0.5 text-[13px] text-muted-foreground">

@@ -5,7 +5,7 @@ import { withTx, num, setReason } from '../../core/db.js';
 import { getOpenShift } from '../../core/shift.js';
 import { resolveCustomer } from '../../core/customers.js';
 import { assertCanLend, resolveDueDate } from '../../core/credit.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { config } from '../../config.js';
 import { DEBT_ROWS } from './debts.sql.js';
 import { correctDebtSchema, createDebtSchema } from './debts.posting.schema.js';
@@ -21,7 +21,7 @@ export async function correctDebt(id: number, b: z.infer<typeof correctDebtSchem
     if (b.amount > remaining) throw new HttpError(400, `Можно уменьшить не больше остатка (${remaining})`, 'VALIDATION', 'amount');
     // Ошибку в только что записанном долге (сегодня, без оплат) исправляют свободно;
     // иначе уменьшение долга — то же списание и не больше лимита списаний сотрудника
-    const createdToday = new Date(d.created_at).toLocaleDateString('sv-SE', { timeZone: config.clubTimezone }) === todayInClubTz();
+    const createdToday = new Date(d.created_at).toLocaleDateString('sv-SE', { timeZone: config.businessTimezone }) === todayInBusinessTz();
     if (!(createdToday && num(d.paid) === 0 && num(d.written_off) === 0) && b.amount > user.writeoffLimit) {
       throw new HttpError(403, `Уменьшить долг больше вашего лимита списания (${user.writeoffLimit} сум) нельзя`, 'WRITEOFF_LIMIT', 'amount');
     }

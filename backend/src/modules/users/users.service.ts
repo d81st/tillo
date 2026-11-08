@@ -203,7 +203,7 @@ export async function resetStaffPassword(id: number, newPassword: string, user: 
   // Этим же логином человек входит и в другие бизнесы (например, свой собственный) — сброс пароля здесь
   // открыл бы их владельцу этого бизнеса. Такой пароль меняет только сам человек.
   const elsewhere = await asSystem(() =>
-    query('SELECT 1 FROM users WHERE account_id = $1 AND club_id IS DISTINCT FROM $2 LIMIT 1', [accountId, user.clubId]),
+    query('SELECT 1 FROM users WHERE account_id = $1 AND business_id IS DISTINCT FROM $2 LIMIT 1', [accountId, user.businessId]),
   );
   if (elsewhere.rowCount) {
     throw new HttpError(400, 'Этим логином сотрудник входит и в другие бизнесы — пароль он меняет сам', 'SHARED_LOGIN');
@@ -261,13 +261,13 @@ export async function attachableAdmins(user: AuthUser) {
       `SELECT DISTINCT ON (COALESCE(a.account_id, a.id)) COALESCE(a.account_id, a.id) AS account, acc.username,
               COALESCE(NULLIF(a.full_name, ''), acc.full_name) AS full_name, c.name AS business
        FROM users o
-       JOIN users a ON a.club_id = o.club_id AND a.role = 'admin' AND a.is_active
+       JOIN users a ON a.business_id = o.business_id AND a.role = 'admin' AND a.is_active
        JOIN users acc ON acc.id = COALESCE(a.account_id, a.id)
-       JOIN clubs c ON c.id = a.club_id
-       WHERE COALESCE(o.account_id, o.id) = $1 AND o.role = 'owner' AND o.is_active AND o.club_id <> $2
-         AND NOT EXISTS (SELECT 1 FROM users x WHERE x.club_id = $2 AND COALESCE(x.account_id, x.id) = COALESCE(a.account_id, a.id))
+       JOIN businesses c ON c.id = a.business_id
+       WHERE COALESCE(o.account_id, o.id) = $1 AND o.role = 'owner' AND o.is_active AND o.business_id <> $2
+         AND NOT EXISTS (SELECT 1 FROM users x WHERE x.business_id = $2 AND COALESCE(x.account_id, x.id) = COALESCE(a.account_id, a.id))
        ORDER BY COALESCE(a.account_id, a.id), a.id`,
-      [actor.accountId, actor.clubId],
+      [actor.accountId, actor.businessId],
     ),
   );
   return (rows.map((r) => ({ accountId: r.account, username: r.username, fullName: r.full_name, business: r.business })));
@@ -281,18 +281,18 @@ export async function attachAdmin(actor: AuthUser, accountId: number) {
     const ok = await query<{ username: string; full_name: string }>(
       `SELECT acc.username, COALESCE(NULLIF(a.full_name, ''), acc.full_name) AS full_name
        FROM users a JOIN users acc ON acc.id = COALESCE(a.account_id, a.id)
-       JOIN users o ON o.club_id = a.club_id AND o.role = 'owner' AND o.is_active AND COALESCE(o.account_id, o.id) = $2
-       WHERE COALESCE(a.account_id, a.id) = $1 AND a.role = 'admin' AND a.is_active AND a.club_id <> $3
+       JOIN users o ON o.business_id = a.business_id AND o.role = 'owner' AND o.is_active AND COALESCE(o.account_id, o.id) = $2
+       WHERE COALESCE(a.account_id, a.id) = $1 AND a.role = 'admin' AND a.is_active AND a.business_id <> $3
        LIMIT 1`,
-      [accountId, actor.accountId, actor.clubId],
+      [accountId, actor.accountId, actor.businessId],
     );
     if (!ok.rows[0]) throw new HttpError(404, 'Этот человек не администратор в другом вашем бизнесе', 'NOT_FOUND');
-    const here = await query('SELECT 1 FROM users WHERE club_id = $1 AND COALESCE(account_id, id) = $2', [actor.clubId, accountId]);
+    const here = await query('SELECT 1 FROM users WHERE business_id = $1 AND COALESCE(account_id, id) = $2', [actor.businessId, accountId]);
     if (here.rowCount) throw new HttpError(409, 'Этот человек уже есть в сотрудниках этого бизнеса', 'DUPLICATE');
     const r = await query<{ id: number }>(
-      `INSERT INTO users (club_id, account_id, username, password_hash, full_name, role, permissions)
+      `INSERT INTO users (business_id, account_id, username, password_hash, full_name, role, permissions)
        VALUES ($1, $2, $3, NULL, $4, 'admin', '{}') RETURNING id`,
-      [actor.clubId, accountId, ok.rows[0].username, ok.rows[0].full_name],
+      [actor.businessId, accountId, ok.rows[0].username, ok.rows[0].full_name],
     );
     return r.rows[0].id;
   });

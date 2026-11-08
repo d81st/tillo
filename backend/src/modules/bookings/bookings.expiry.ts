@@ -12,8 +12,8 @@ import { getSettings } from '../../core/settings.js';
 /** За сколько минут до брони на стол уже нельзя посадить «без лимита» */
 export const BOOKING_HOLD_MIN = 120;
 
-export function clubTime(d: Date | string): string {
-  return new Date(d).toLocaleTimeString('ru-RU', { timeZone: config.clubTimezone, hour: '2-digit', minute: '2-digit' });
+export function businessTime(d: Date | string): string {
+  return new Date(d).toLocaleTimeString('ru-RU', { timeZone: config.businessTimezone, hour: '2-digit', minute: '2-digit' });
 }
 
 /**
@@ -63,7 +63,7 @@ export async function assertNoBookingConflict(
   opts: { exceptBookingId?: number; field?: string } = {},
 ): Promise<void> {
   const modules = await db.query<{ on: boolean }>(
-    `SELECT 'bookings' = ANY(modules) AS on FROM business_settings WHERE club_id = app_club_id()`,
+    `SELECT 'bookings' = ANY(modules) AS on FROM business_settings WHERE business_id = app_business_id()`,
   );
   if (!modules.rows[0]?.on) return;
   await expireBookings(db);
@@ -71,7 +71,7 @@ export async function assertNoBookingConflict(
   if (!nb) return;
   const field = opts.field ?? 'minutes';
   const left = Math.floor((new Date(nb.starts_at).getTime() - Date.now()) / 60_000);
-  const at = clubTime(nb.starts_at);
+  const at = businessTime(nb.starts_at);
   if (left <= 0) {
     throw new HttpError(409, `Точка забронирована на ${at} — ${nb.customer_name}. Клиент опаздывает: отметьте «Пришёл» или «Не пришёл»`, 'BOOKED_NOW', field);
   }

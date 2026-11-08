@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { withClubContext } from '../db/pool.js';
+import { withBusinessContext } from '../db/pool.js';
 
 export class HttpError extends Error {
   constructor(
@@ -24,7 +24,7 @@ export function asyncHandler(
 ) {
   return (req: Request, res: Response, next: NextFunction) => {
     const run = () => fn(req, res, next);
-    (req.user ? withClubContext(req.user.clubId, run, req.user.id) : run()).catch(next);
+    (req.user ? withBusinessContext(req.user.businessId, run, req.user.id) : run()).catch(next);
   };
 }
 

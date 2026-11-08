@@ -15,7 +15,7 @@ interface AuthState {
   hasModule: (m: ModuleKey) => boolean;
   canAny: (...perms: Permission[]) => boolean;
   /** Перейти в другой бизнес этого входа (или в только что созданный): новые токены и чистый экран */
-  switchBusiness: (clubId: number, to?: string) => Promise<void>;
+  switchBusiness: (businessId: number, to?: string) => Promise<void>;
   /** Новые токены уже получены (например, при создании бизнеса) — открыть приложение заново */
   enterBusiness: (token: string, to?: string) => Promise<void>;
 }
@@ -70,8 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const switchBusiness = useCallback(
-    async (clubId: number, to?: string) => {
-      const data = await api<{ token: string; user: User }>('/api/auth/switch', { method: 'POST', body: { clubId } });
+    async (businessId: number, to?: string) => {
+      const data = await api<{ token: string; user: User }>('/api/auth/switch', { method: 'POST', body: { businessId } });
       await enterBusiness(data.token, to);
     },
     [enterBusiness],

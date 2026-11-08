@@ -24,7 +24,7 @@ import { PultKpis } from './components/Kpis';
 import { cn } from '@/lib/utils';
 import { AttentionList, buildAlerts } from './components/Attention';
 import { Announcements, ShiftTeam } from './components/Team';
-import { ActivityFeed, BarToday, DayTimeline, DebtsPanel, HourlyChart, MoneyToday, TimelineLegend, clubDayWindow, type ActivityRow, type CallRow } from './components/panels';
+import { ActivityFeed, BarToday, DayTimeline, DebtsPanel, HourlyChart, MoneyToday, TimelineLegend, businessDayWindow, type ActivityRow, type CallRow } from './components/panels';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { bookingsApi } from '../bookings';
@@ -68,7 +68,7 @@ export default function PultPage() {
   const [viewPref, setView] = useStoredState<View>('tillo.stations.view', 'auto');
   const [floorPref, setFloor] = useStoredState<number>('tillo.stations.floor', 0);
 
-  const win = clubDayWindow(sm?.club.openTime ?? '10:00', sm?.club.closeTime ?? '02:00', now);
+  const win = businessDayWindow(sm?.business.openTime ?? '10:00', sm?.business.closeTime ?? '02:00', now);
   const today = todayISO();
   const dayISO = isoDate(new Date(win.from));
 

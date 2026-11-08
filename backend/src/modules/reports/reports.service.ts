@@ -6,10 +6,10 @@ import { reportDetails } from './reports.details.js';
 import { bookingStats } from '../bookings/index.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/auth.js';
-import { clubDayRange } from '../../core/period.js';
+import { businessDayRange } from '../../core/period.js';
 import { getOpenShift } from '../../core/shift.js';
 import { getSettings } from '../../core/settings.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import type { ReportFilter } from './reports.filter.js';
 import { headerMoney, type HeaderShift } from './reports.header-money.js';
 import { loadShift, shiftFilter } from '../shifts/index.js';
@@ -30,9 +30,9 @@ export async function resolveFilter(q: Record<string, unknown>): Promise<{ filte
     const sh = await loadShift(pool, id);
     return { filter: shiftFilter(sh), label: `Смена #${sh.id}` };
   }
-  const from = typeof q.from === 'string' ? q.from : todayInClubTz();
+  const from = typeof q.from === 'string' ? q.from : todayInBusinessTz();
   const to = typeof q.to === 'string' ? q.to : from;
-  const r = await clubDayRange(pool, from, to);
+  const r = await businessDayRange(pool, from, to);
   return { filter: { kind: 'range', ...r }, label: from === to ? from : `${from} — ${to}` };
 }
 
@@ -42,7 +42,7 @@ export async function resolveFilter(q: Record<string, unknown>): Promise<{ filte
  * Серверного времени в теле нет (оно в заголовке X-Server-Now): тело не меняется,
  * пока не изменились данные, — и опрос получает короткий ответ 304.
  */
-export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[], clubId: number | null) {
+export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[], businessId: number | null) {
   const on = (m: ModuleKey) => modules.includes(m);
   const [pulse, open, settings, lowStock] = await Promise.all([
     on('stations') ? stationPulse() : Promise.resolve({ stations: { total: 0, busy: 0, timeUp: 0, paused: 0 }, timeUpSessions: [] }),
@@ -59,14 +59,14 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
       ? query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM products WHERE is_active AND track_stock AND stock_qty <= low_stock_threshold`)
       : Promise.resolve({ rows: [{ n: 0 }] }),
   ]);
-  const today = todayInClubTz();
-  const range = await clubDayRange(pool, today, today);
+  const today = todayInBusinessTz();
+  const range = await businessDayRange(pool, today, today);
   // Брони ближайших часов: что скоро начнётся и кто опаздывает. Это время, не деньги — считаем каждый опрос
   const upcoming = on('stations') && on('bookings') ? await upcomingBookings(pool) : null;
   const shiftRow = open.rows[0] ?? null;
-  const money = await headerMoney({ clubId, day: today, range, canSeeMoney, debtsOn: on('debts'), shift: shiftRow });
+  const money = await headerMoney({ businessId, day: today, range, canSeeMoney, debtsOn: on('debts'), shift: shiftRow });
   return {
-    club: { name: settings.name, openTime: settings.openTime, closeTime: settings.closeTime },
+    business: { name: settings.name, openTime: settings.openTime, closeTime: settings.closeTime },
     stations: pulse.stations,
     timeUpSessions: pulse.timeUpSessions,
     shift: shiftRow
@@ -101,7 +101,7 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
 }
 
 export async function todayBrief(user: AuthUser) {
-  return (await buildSummary(can(user, 'reports.view'), user.modules, user.clubId));
+  return (await buildSummary(can(user, 'reports.view'), user.modules, user.businessId));
 }
 
 /** Полный отчёт: KPI, кассы по каналам, долги, направления, срезы; brief — пульту без сравнений */
@@ -199,11 +199,11 @@ export async function activityFeed(u: AuthUser, limit: number) {
   if (on('salon') && (can(u, 'visits.manage') || can(u, 'reports.view'))) {
     const master = `COALESCE(NULLIF(m.full_name, ''), m.username)`;
     const client = `COALESCE(c.name, NULLIF(v.customer_name, ''))`;
-    parts.push(`SELECT 'visit_online', v.created_at, to_char(v.starts_at AT TIME ZONE '${config.clubTimezone}', 'DD.MM HH24:MI') || ' · ' || ${master},
+    parts.push(`SELECT 'visit_online', v.created_at, to_char(v.starts_at AT TIME ZONE '${config.businessTimezone}', 'DD.MM HH24:MI') || ' · ' || ${master},
                        ${client}, NULL, NULL, NULL, 'Telegram'
                 FROM visits v LEFT JOIN users m ON m.id = v.master_id LEFT JOIN customers c ON c.id = v.customer_id
                 WHERE v.source = 'telegram' AND v.created_at > ${since}`);
-    parts.push(`SELECT 'visit_cancel', v.updated_at, to_char(v.starts_at AT TIME ZONE '${config.clubTimezone}', 'DD.MM HH24:MI') || ' · ' || ${master},
+    parts.push(`SELECT 'visit_cancel', v.updated_at, to_char(v.starts_at AT TIME ZONE '${config.businessTimezone}', 'DD.MM HH24:MI') || ' · ' || ${master},
                        ${client}, NULL, NULL, NULL, 'клиент в Telegram'
                 FROM visits v LEFT JOIN users m ON m.id = v.master_id LEFT JOIN customers c ON c.id = v.customer_id
                 WHERE v.status = 'cancelled' AND v.cancel_reason = 'Клиент отменил в Telegram' AND v.updated_at > ${since}`);

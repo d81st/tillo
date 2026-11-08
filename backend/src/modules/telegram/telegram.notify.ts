@@ -1,8 +1,8 @@
-import { clubLocalNow } from '../../core/clock.js';
+import { businessLocalNow } from '../../core/clock.js';
 import { escapeHtml, telegramEnabled } from './telegram.api.js';
 import { allActiveLinks, send, updateLink, type TelegramLink } from './telegram.bot.js';
 import { changeText, debtsText } from './telegram.copy.js';
-import { debtsByPhone, lastLedgerId, ledgerByPhone, type ClubDebt } from './telegram.data.js';
+import { debtsByPhone, lastLedgerId, ledgerByPhone, type BusinessDebt } from './telegram.data.js';
 import { salonRemindTick } from './telegram.booking.js';
 import { hotelArrivalTick } from './telegram.hotel.js';
 
@@ -24,7 +24,7 @@ export async function telegramTick(now: Date = new Date(), log = console.error):
   running = true;
   let sent = 0;
   try {
-    const local = clubLocalNow(now);
+    const local = businessLocalNow(now);
     const today = local.date;
     const hour = Math.floor(local.minutesOfDay / 60);
     const tomorrow = addDaysIso(today, 1);
@@ -81,7 +81,7 @@ async function processLink(
   const wantDue = l.notify_due && l.last_due_on !== t.today;
   if (!wantWeekly && !wantMonthly && !wantDue) return sent;
 
-  const debts: ClubDebt[] = await debtsByPhone(l.phone);
+  const debts: BusinessDebt[] = await debtsByPhone(l.phone);
   const owing = debts.filter((d) => d.balance > 0);
   const marks: Record<string, string> = {};
 
@@ -101,7 +101,7 @@ async function processLink(
       const text = [
         '⏰ <b>Завтра срок возврата долга</b>',
         '',
-        ...dueTomorrow.map((d) => `🏢 ${escapeHtml(d.clubName)}: <b>${Math.round(d.balance).toLocaleString('ru-RU')} сум</b>`),
+        ...dueTomorrow.map((d) => `🏢 ${escapeHtml(d.businessName)}: <b>${Math.round(d.balance).toLocaleString('ru-RU')} сум</b>`),
       ].join('\n');
       if (await send(l.chat_id, text)) sent++;
     }

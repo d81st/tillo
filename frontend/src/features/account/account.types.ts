@@ -24,7 +24,7 @@ export interface AccountOverview {
   total: { numbers: BusinessNumbers; previous: BusinessNumbers } | null;
 }
 
-export interface PlatformClub {
+export interface PlatformBusiness {
   id: number;
   name: string;
   status: 'active' | 'blocked';

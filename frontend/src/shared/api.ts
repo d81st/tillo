@@ -162,7 +162,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     const d = data as { error?: string; code?: string; field?: string };
     if (res.status === 409) apiEvents.dispatchEvent(new CustomEvent('conflict', { detail: d.code }));
     // Клуб заблокирован администратором системы — выходим и показываем причину на экране входа
-    if (res.status === 403 && d.code === 'CLUB_BLOCKED') {
+    if (res.status === 403 && d.code === 'BUSINESS_BLOCKED') {
       logoutReason = d.error ?? 'Клуб заблокирован';
       setToken(null);
       apiEvents.dispatchEvent(new Event('unauthorized'));

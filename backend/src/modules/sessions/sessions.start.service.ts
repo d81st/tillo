@@ -8,7 +8,7 @@ import { resolveLimit, resolveRate } from './sessions.rates.js';
 import { resolveCustomer } from '../../core/customers.js';
 import { settle } from '../../core/settlement.js';
 import { normalizePhone } from '../../core/phone.js';
-import { assertNoBookingConflict, clubTime } from '../bookings/index.js';
+import { assertNoBookingConflict, businessTime } from '../bookings/index.js';
 import { getSettings } from '../../core/settings.js';
 import { loadActiveSessionView, loadStation } from './sessions.context.js';
 import { startSchema, quoteSessionSchema } from './sessions.start.schema.js';
@@ -39,7 +39,7 @@ async function lateStartAt(db: Db, stationId: number, late: number, shiftId: num
   if (r.busy_until && startAt < new Date(r.busy_until)) {
     throw new HttpError(
       409,
-      `Точка освободилась в ${clubTime(r.busy_until)} — опоздание не больше ${minutesSince(r.busy_until)} мин`,
+      `Точка освободилась в ${businessTime(r.busy_until)} — опоздание не больше ${minutesSince(r.busy_until)} мин`,
       'LATE_OVERLAP',
       'lateMinutes',
     );
@@ -47,7 +47,7 @@ async function lateStartAt(db: Db, stationId: number, late: number, shiftId: num
   if (r.shift_opened && startAt < new Date(r.shift_opened)) {
     throw new HttpError(
       409,
-      `Смена открыта в ${clubTime(r.shift_opened)} — опоздание не больше ${minutesSince(r.shift_opened)} мин`,
+      `Смена открыта в ${businessTime(r.shift_opened)} — опоздание не больше ${minutesSince(r.shift_opened)} мин`,
       'LATE_BEFORE_SHIFT',
       'lateMinutes',
     );

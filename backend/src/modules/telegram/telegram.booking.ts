@@ -1,8 +1,8 @@
-import { asSystem, pool, query, withClubContext } from '../../db/pool.js';
+import { asSystem, pool, query, withBusinessContext } from '../../db/pool.js';
 import { config } from '../../config.js';
 import { escapeHtml, tg } from './telegram.api.js';
 import { freeSlots, mastersOnDate } from '../salon/index.js';
-import { clubLocalNow } from '../../core/clock.js';
+import { businessLocalNow } from '../../core/clock.js';
 import { HttpError } from '../../middleware/errors.js';
 import { bookOnline, cancelOnline } from '../salon/index.js';
 import type { TelegramLink } from './telegram.bot.js';
@@ -28,10 +28,10 @@ export async function salonsFor(link: TelegramLink & { salon_ids?: number[] }): 
   return asSystem(async () => {
     const { rows } = await query<{ id: number; name: string; salon_days_ahead: number }>(
       `SELECT c.id, COALESCE(NULLIF(bs.name, ''), c.name) AS name, bs.salon_days_ahead
-       FROM clubs c JOIN business_settings bs ON bs.club_id = c.id
+       FROM businesses c JOIN business_settings bs ON bs.business_id = c.id
        WHERE c.status = 'active' AND bs.salon_online_booking
          AND 'salon' = ANY(bs.modules) AND 'telegram' = ANY(bs.modules)
-         AND (c.id = ANY($1::int[]) OR EXISTS (SELECT 1 FROM customers cu WHERE cu.club_id = c.id AND cu.phone = $2))
+         AND (c.id = ANY($1::int[]) OR EXISTS (SELECT 1 FROM customers cu WHERE cu.business_id = c.id AND cu.phone = $2))
        ORDER BY c.id`,
       [link.salon_ids ?? [], link.phone],
     );
@@ -44,7 +44,7 @@ export async function salonById(id: number): Promise<Salon | null> {
   return asSystem(async () => {
     const { rows } = await query<{ id: number; name: string; salon_days_ahead: number }>(
       `SELECT c.id, COALESCE(NULLIF(bs.name, ''), c.name) AS name, bs.salon_days_ahead
-       FROM clubs c JOIN business_settings bs ON bs.club_id = c.id
+       FROM businesses c JOIN business_settings bs ON bs.business_id = c.id
        WHERE c.id = $1 AND c.status = 'active' AND bs.salon_online_booking AND 'salon' = ANY(bs.modules) AND 'telegram' = ANY(bs.modules)`,
       [id],
     );
@@ -87,7 +87,7 @@ const addDays = (date: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 const fmtWhen = (at: Date) =>
-  at.toLocaleString('ru-RU', { timeZone: config.clubTimezone, weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  at.toLocaleString('ru-RU', { timeZone: config.businessTimezone, weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** Выбор салона (если их несколько) */
 export function salonsScreen(salons: Salon[]): Screen {
@@ -98,7 +98,7 @@ export function salonsScreen(salons: Salon[]): Screen {
 }
 
 async function servicesScreen(salon: Salon): Promise<Screen> {
-  const list = await withClubContext(salon.id, async () =>
+  const list = await withBusinessContext(salon.id, async () =>
     (await query<{ id: number; name: string; price: number; duration_min: number }>(
       'SELECT id, name, price, duration_min FROM services WHERE is_active ORDER BY sort_order, id LIMIT 30',
     )).rows,
@@ -113,7 +113,7 @@ async function servicesScreen(salon: Salon): Promise<Screen> {
 }
 
 async function mastersScreen(salon: Salon, serviceId: number): Promise<Screen> {
-  const masters = await withClubContext(salon.id, () => mastersOnDate(pool, clubLocalNow().date));
+  const masters = await withBusinessContext(salon.id, () => mastersOnDate(pool, businessLocalNow().date));
   const back = [{ text: '◀️ Назад', callback_data: `b:${salon.id}` }];
   if (!masters.length) return { text: 'Мастеров пока нет — запишитесь по телефону салона.', kb: { inline_keyboard: [back] } };
   return {
@@ -129,7 +129,7 @@ async function mastersScreen(salon: Salon, serviceId: number): Promise<Screen> {
 }
 
 async function duration(salonId: number, serviceId: number): Promise<number> {
-  const r = await withClubContext(salonId, async () =>
+  const r = await withBusinessContext(salonId, async () =>
     (await query<{ duration_min: number }>('SELECT duration_min FROM services WHERE id = $1 AND is_active', [serviceId])).rows[0],
   );
   if (!r) throw new HttpError(404, 'Услуга больше не доступна — выберите другую.');
@@ -138,9 +138,9 @@ async function duration(salonId: number, serviceId: number): Promise<number> {
 
 async function daysScreen(salon: Salon, serviceId: number, masterId: number): Promise<Screen> {
   const dur = await duration(salon.id, serviceId);
-  const today = clubLocalNow().date;
+  const today = businessLocalNow().date;
   const days: string[] = [];
-  await withClubContext(salon.id, async () => {
+  await withBusinessContext(salon.id, async () => {
     for (let i = 0; i < Math.min(salon.daysAhead, 21) && days.length < 12; i++) {
       const date = addDays(today, i);
       const slots = await freeSlots(pool, { date, durationMin: dur, masterId: masterId || undefined });
@@ -165,7 +165,7 @@ async function daysScreen(salon: Salon, serviceId: number, masterId: number): Pr
 
 async function timesScreen(salon: Salon, serviceId: number, masterId: number, date: string): Promise<Screen> {
   const dur = await duration(salon.id, serviceId);
-  const slots = await withClubContext(salon.id, () => freeSlots(pool, { date, durationMin: dur, masterId: masterId || undefined }));
+  const slots = await withBusinessContext(salon.id, () => freeSlots(pool, { date, durationMin: dur, masterId: masterId || undefined }));
   const back = [{ text: '◀️ Другой день', callback_data: `bm:${salon.id}:${serviceId}:${masterId}` }];
   if (!slots.length) return { text: 'На этот день свободного времени уже нет.', kb: { inline_keyboard: [back] } };
   // Шаг 15 минут даёт слишком много кнопок — показываем каждые 30 минут, если слотов много
@@ -182,7 +182,7 @@ async function timesScreen(salon: Salon, serviceId: number, masterId: number, da
 }
 
 async function confirmScreen(salon: Salon, serviceId: number, masterId: number, date: string, time: string): Promise<Screen> {
-  const info = await withClubContext(salon.id, async () => {
+  const info = await withBusinessContext(salon.id, async () => {
     const s = await query<{ name: string; price: number; duration_min: number }>('SELECT name, price, duration_min FROM services WHERE id = $1', [serviceId]);
     const m = masterId
       ? await query<{ name: string }>(`SELECT COALESCE(NULLIF(full_name, ''), username) AS name FROM users WHERE id = $1`, [masterId])
@@ -211,14 +211,14 @@ async function confirmScreen(salon: Salon, serviceId: number, masterId: number, 
 /** Записи клиента впереди — во всех салонах */
 async function upcoming(link: TelegramLink) {
   return asSystem(async () =>
-    (await query<{ id: number; club_id: number; club_name: string; starts_at: Date; master: string | null; services: string | null; confirmed: boolean }>(
-      `SELECT v.id, v.club_id, COALESCE(NULLIF(bs.name, ''), cl.name) AS club_name, v.starts_at,
+    (await query<{ id: number; business_id: number; business_name: string; starts_at: Date; master: string | null; services: string | null; confirmed: boolean }>(
+      `SELECT v.id, v.business_id, COALESCE(NULLIF(bs.name, ''), cl.name) AS business_name, v.starts_at,
               COALESCE(NULLIF(m.full_name, ''), m.username) AS master,
               (SELECT string_agg(i.name, ', ' ORDER BY i.id) FROM visit_items i WHERE i.visit_id = v.id) AS services,
               v.client_confirmed_at IS NOT NULL AS confirmed
        FROM visits v
-       JOIN clubs cl ON cl.id = v.club_id AND cl.status = 'active'
-       JOIN business_settings bs ON bs.club_id = v.club_id AND 'telegram' = ANY(bs.modules) AND 'salon' = ANY(bs.modules)
+       JOIN businesses cl ON cl.id = v.business_id AND cl.status = 'active'
+       JOIN business_settings bs ON bs.business_id = v.business_id AND 'telegram' = ANY(bs.modules) AND 'salon' = ANY(bs.modules)
        LEFT JOIN customers c ON c.id = v.customer_id
        LEFT JOIN users m ON m.id = v.master_id
        WHERE v.status = 'booked' AND v.starts_at > now() AND (v.tg_chat_id = $1 OR c.phone = $2)
@@ -236,11 +236,11 @@ export async function myVisitsScreen(link: TelegramLink): Promise<Screen> {
       '📅 <b>Ваши записи</b>',
       '',
       ...list.map((v) =>
-        [`🗓 <b>${fmtWhen(new Date(v.starts_at))}</b>${v.confirmed ? ' ✅' : ''}`, `🏢 ${escapeHtml(v.club_name)}`, `✂️ ${escapeHtml(v.services ?? '—')}${v.master ? ` · ${escapeHtml(v.master)}` : ''}`].join('\n'),
+        [`🗓 <b>${fmtWhen(new Date(v.starts_at))}</b>${v.confirmed ? ' ✅' : ''}`, `🏢 ${escapeHtml(v.business_name)}`, `✂️ ${escapeHtml(v.services ?? '—')}${v.master ? ` · ${escapeHtml(v.master)}` : ''}`].join('\n'),
       ),
     ].join('\n\n'),
     kb: {
-      inline_keyboard: list.map((v) => [{ text: `❌ Отменить ${fmtWhen(new Date(v.starts_at))}`, callback_data: `bx:${v.club_id}:${v.id}` }]),
+      inline_keyboard: list.map((v) => [{ text: `❌ Отменить ${fmtWhen(new Date(v.starts_at))}`, callback_data: `bx:${v.business_id}:${v.id}` }]),
     },
   };
 }
@@ -317,12 +317,12 @@ export async function onBookingCallback(chatId: number, messageId: number | unde
       case 'bc': {
         const date = fromYmd(p[3]);
         const time = `${p[4].slice(0, 2)}:${p[4].slice(2)}`;
-        const v = await withClubContext(salon.id, () =>
+        const v = await withBusinessContext(salon.id, () =>
           bookOnline({ serviceId: n[1], masterId: n[2] || null, date, time, phone: link.phone, name: link.first_name, chatId }),
         );
         await rememberSalon(chatId, salon.id);
-        const remind = await withClubContext(salon.id, async () =>
-          (await query<{ m: number }>('SELECT salon_remind_min AS m FROM business_settings WHERE club_id = app_club_id()')).rows[0]?.m ?? 0,
+        const remind = await withBusinessContext(salon.id, async () =>
+          (await query<{ m: number }>('SELECT salon_remind_min AS m FROM business_settings WHERE business_id = app_business_id()')).rows[0]?.m ?? 0,
         );
         await edit(chatId, messageId, {
           text: [
@@ -354,8 +354,8 @@ export async function onBookingCallback(chatId: number, messageId: number | unde
   return '';
 }
 
-async function onVisitAction(chatId: number, messageId: number | undefined, kind: string, clubId: number, visitId: number, link: TelegramLink): Promise<string> {
-  const mine = await withClubContext(clubId, async () =>
+async function onVisitAction(chatId: number, messageId: number | undefined, kind: string, businessId: number, visitId: number, link: TelegramLink): Promise<string> {
+  const mine = await withBusinessContext(businessId, async () =>
     (await query<{ starts_at: Date; status: string }>(
       `SELECT v.starts_at, v.status FROM visits v LEFT JOIN customers c ON c.id = v.customer_id
        WHERE v.id = $1 AND (v.tg_chat_id = $2 OR c.phone = $3)`,
@@ -366,7 +366,7 @@ async function onVisitAction(chatId: number, messageId: number | undefined, kind
   if (mine.status !== 'booked') return mine.status === 'cancelled' ? 'Запись уже отменена' : 'Запись уже не активна';
   const when = fmtWhen(new Date(mine.starts_at));
   if (kind === 'rc') {
-    await withClubContext(clubId, () => query('UPDATE visits SET client_confirmed_at = now(), updated_at = now() WHERE id = $1', [visitId]));
+    await withBusinessContext(businessId, () => query('UPDATE visits SET client_confirmed_at = now(), updated_at = now() WHERE id = $1', [visitId]));
     if (messageId) await tg('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
     await tg('sendMessage', { chat_id: chatId, text: `✅ Спасибо! Ждём вас ${when}.` });
     return 'Ждём вас!';
@@ -375,7 +375,7 @@ async function onVisitAction(chatId: number, messageId: number | undefined, kind
     await tg('sendMessage', {
       chat_id: chatId,
       text: `Отменить запись на ${when}?`,
-      reply_markup: { inline_keyboard: [[{ text: 'Да, отменить', callback_data: `bxy:${clubId}:${visitId}` }, { text: 'Нет', callback_data: `bxn:${clubId}:${visitId}` }]] },
+      reply_markup: { inline_keyboard: [[{ text: 'Да, отменить', callback_data: `bxy:${businessId}:${visitId}` }, { text: 'Нет', callback_data: `bxn:${businessId}:${visitId}` }]] },
     });
     return '';
   }
@@ -383,7 +383,7 @@ async function onVisitAction(chatId: number, messageId: number | undefined, kind
     if (messageId) await tg('editMessageText', { chat_id: chatId, message_id: messageId, text: `Хорошо, запись на ${when} остаётся.` });
     return 'Запись остаётся';
   }
-  const ok = await withClubContext(clubId, () => cancelOnline(visitId, { chatId, phone: link.phone }));
+  const ok = await withBusinessContext(businessId, () => cancelOnline(visitId, { chatId, phone: link.phone }));
   if (messageId) await tg('editMessageText', { chat_id: chatId, message_id: messageId, text: ok ? `❌ Запись на ${when} отменена.` : 'Отменить не получилось — запись уже началась или закрыта.' });
   return ok ? 'Отменено' : 'Не получилось';
 }
@@ -399,8 +399,8 @@ export async function salonRemindTick(send: (chatId: string | number, text: stri
   const due = await asSystem(async () =>
     (await query<{
       id: number;
-      club_id: number;
-      club_name: string;
+      business_id: number;
+      business_name: string;
       starts_at: Date;
       created_at: Date;
       remind_min: number;
@@ -409,14 +409,14 @@ export async function salonRemindTick(send: (chatId: string | number, text: stri
       services: string | null;
       address: string;
     }>(
-      `SELECT v.id, v.club_id, COALESCE(NULLIF(bs.name, ''), cl.name) AS club_name, v.starts_at, v.created_at,
+      `SELECT v.id, v.business_id, COALESCE(NULLIF(bs.name, ''), cl.name) AS business_name, v.starts_at, v.created_at,
               bs.salon_remind_min AS remind_min, bs.address,
               COALESCE(v.tg_chat_id, (SELECT l.chat_id FROM telegram_links l WHERE l.phone = c.phone AND l.blocked_at IS NULL ORDER BY l.linked_at DESC LIMIT 1))::text AS chat_id,
               COALESCE(NULLIF(m.full_name, ''), m.username) AS master,
               (SELECT string_agg(i.name, ', ' ORDER BY i.id) FROM visit_items i WHERE i.visit_id = v.id) AS services
        FROM visits v
-       JOIN clubs cl ON cl.id = v.club_id AND cl.status = 'active'
-       JOIN business_settings bs ON bs.club_id = v.club_id
+       JOIN businesses cl ON cl.id = v.business_id AND cl.status = 'active'
+       JOIN business_settings bs ON bs.business_id = v.business_id
             AND bs.salon_remind_min > 0 AND 'telegram' = ANY(bs.modules) AND 'salon' = ANY(bs.modules)
        LEFT JOIN customers c ON c.id = v.customer_id
        LEFT JOIN users m ON m.id = v.master_id
@@ -429,17 +429,17 @@ export async function salonRemindTick(send: (chatId: string | number, text: stri
   for (const v of due) {
     const inWindow = new Date(v.created_at).getTime() > new Date(v.starts_at).getTime() - v.remind_min * 60_000 + 10 * 60_000;
     // Помечаем сразу: повторный запуск не пришлёт второе напоминание
-    await withClubContext(v.club_id, () => query('UPDATE visits SET reminded_at = now() WHERE id = $1 AND reminded_at IS NULL', [v.id]));
+    await withBusinessContext(v.business_id, () => query('UPDATE visits SET reminded_at = now() WHERE id = $1 AND reminded_at IS NULL', [v.id]));
     if (!v.chat_id || inWindow) continue;
     const text = [
       `⏰ <b>Напоминаем о записи</b>`,
       '',
       `📅 <b>${fmtWhen(new Date(v.starts_at))}</b>`,
-      `🏢 ${escapeHtml(v.club_name)}${v.address ? `, ${escapeHtml(v.address)}` : ''}`,
+      `🏢 ${escapeHtml(v.business_name)}${v.address ? `, ${escapeHtml(v.address)}` : ''}`,
       `✂️ ${escapeHtml(v.services ?? '—')}${v.master ? ` · ${escapeHtml(v.master)}` : ''}`,
     ].join('\n');
     const ok = await send(v.chat_id, text, {
-      reply_markup: { inline_keyboard: [[{ text: '✅ Приду', callback_data: `rc:${v.club_id}:${v.id}` }, { text: '❌ Отменить', callback_data: `bx:${v.club_id}:${v.id}` }]] },
+      reply_markup: { inline_keyboard: [[{ text: '✅ Приду', callback_data: `rc:${v.business_id}:${v.id}` }, { text: '❌ Отменить', callback_data: `bx:${v.business_id}:${v.id}` }]] },
     });
     if (ok) sent++;
   }
@@ -447,23 +447,23 @@ export async function salonRemindTick(send: (chatId: string | number, text: stri
 }
 
 /** Салон отменил или перенёс запись — сообщаем клиенту, если он на связи в боте */
-export async function notifyVisitChanged(clubId: number, visitId: number, kind: 'cancelled' | 'moved'): Promise<void> {
+export async function notifyVisitChanged(businessId: number, visitId: number, kind: 'cancelled' | 'moved'): Promise<void> {
   // Привязки к боту видны только в системном режиме — запрос с явным салоном
   const v = await asSystem(async () =>
-    (await query<{ starts_at: Date; chat_id: string | null; club_name: string; modules: string[] }>(
+    (await query<{ starts_at: Date; chat_id: string | null; business_name: string; modules: string[] }>(
       `SELECT v.starts_at,
               COALESCE(v.tg_chat_id, (SELECT l.chat_id FROM telegram_links l WHERE l.phone = c.phone AND l.blocked_at IS NULL ORDER BY l.linked_at DESC LIMIT 1))::text AS chat_id,
-              bs.name AS club_name, bs.modules
+              bs.name AS business_name, bs.modules
        FROM visits v LEFT JOIN customers c ON c.id = v.customer_id
-       JOIN business_settings bs ON bs.club_id = v.club_id
-       WHERE v.id = $1 AND v.club_id = $2 AND v.starts_at > now()`,
-      [visitId, clubId],
+       JOIN business_settings bs ON bs.business_id = v.business_id
+       WHERE v.id = $1 AND v.business_id = $2 AND v.starts_at > now()`,
+      [visitId, businessId],
     )).rows[0],
   ).catch(() => null);
   if (!v?.chat_id || !v.modules.includes('telegram')) return;
   const text =
     kind === 'cancelled'
-      ? `❌ <b>${escapeHtml(v.club_name)}</b>\nЗапись на ${fmtWhen(new Date(v.starts_at))} отменена салоном. Записаться снова — «✂️ Записаться».`
-      : `🔁 <b>${escapeHtml(v.club_name)}</b>\nЗапись перенесена: теперь <b>${fmtWhen(new Date(v.starts_at))}</b>.`;
+      ? `❌ <b>${escapeHtml(v.business_name)}</b>\nЗапись на ${fmtWhen(new Date(v.starts_at))} отменена салоном. Записаться снова — «✂️ Записаться».`
+      : `🔁 <b>${escapeHtml(v.business_name)}</b>\nЗапись перенесена: теперь <b>${fmtWhen(new Date(v.starts_at))}</b>.`;
   await tg('sendMessage', { chat_id: v.chat_id, text, parse_mode: 'HTML' });
 }

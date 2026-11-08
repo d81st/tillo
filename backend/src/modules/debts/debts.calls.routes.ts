@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { requirePerm } from '../../middleware/auth.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { markRemindedSchema } from './debts.calls.schema.js';
 import { callList, markReminded } from './debts.calls.service.js';
 
@@ -29,7 +29,7 @@ callsRouter.post(
       req.body ?? {},
     );
     if (outcome === 'promised' && !promiseDate) throw new HttpError(400, 'Укажите, к какой дате обещали вернуть', 'VALIDATION', 'promiseDate');
-    if (promiseDate && promiseDate < todayInClubTz()) throw new HttpError(400, 'Дата обещания не может быть в прошлом', 'VALIDATION', 'promiseDate');
+    if (promiseDate && promiseDate < todayInBusinessTz()) throw new HttpError(400, 'Дата обещания не может быть в прошлом', 'VALIDATION', 'promiseDate');
     res.json(await markReminded(id, channel, outcome, promiseDate, req.user!.id));
   }),
 );

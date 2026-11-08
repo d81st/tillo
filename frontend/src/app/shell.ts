@@ -14,7 +14,7 @@ export const hdrBtn = 'grid size-[var(--tap)] shrink-0 place-items-center rounde
 export const hdrTitle = 'min-w-0 flex-1 lg:max-w-[280px] lg:min-w-[140px] lg:flex-[0_1_auto]';
 export const hdrSection = 'truncate font-heading text-[17px] leading-[1.2] font-bold tracking-[0.005em] max-[601px]:text-[15px]';
 export const hdrSub = 'flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground';
-export const hdrClub = 'min-w-0 truncate';
+export const hdrBusiness = 'min-w-0 truncate';
 /** Кружок с инициалами (в шапке телефона и в боковом меню) */
 export const appMain =
   'mx-auto max-w-[1100px] px-4 pt-3 pb-[calc(var(--tabbar-h)+var(--safe-b)+24px)] max-[381px]:px-3 print:max-w-none print:p-0 lg:max-w-[var(--content-w)] lg:px-7 lg:pt-5 lg:pb-10';

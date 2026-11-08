@@ -8,7 +8,7 @@ export const usernameSchema = z
   .max(30)
   .regex(/^[a-zA-Z0-9_.-]+$/, 'Логин — только латиница, цифры и _ . -');
 
-export const createClubSchema = z.object({
+export const createBusinessSchema = z.object({
   name: z.string().trim().min(1, 'Укажите название клуба').max(60),
   ownerUsername: usernameSchema,
   ownerFullName: z.string().trim().min(1, 'Укажите имя владельца').max(100),
@@ -16,8 +16,8 @@ export const createClubSchema = z.object({
   industry: z.enum(INDUSTRIES).optional(),
 });
 
-export const renameClubSchema = z.object({ name: z.string().trim().min(1, 'Укажите название клуба').max(60) });
+export const renameBusinessSchema = z.object({ name: z.string().trim().min(1, 'Укажите название клуба').max(60) });
 
-export const clubStatusSchema = z.object({ reason: z.string().trim().max(300).optional().default('') });
+export const businessStatusSchema = z.object({ reason: z.string().trim().max(300).optional().default('') });
 
-export type CreateClubInput = z.infer<typeof createClubSchema>;
+export type CreateBusinessInput = z.infer<typeof createBusinessSchema>;

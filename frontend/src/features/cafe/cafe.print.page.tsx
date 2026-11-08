@@ -39,7 +39,7 @@ export default function PrintOrderPage() {
   return (
     <div className="min-h-screen bg-white text-black print:min-h-0">
       <div className="mx-auto flex max-w-[320px] flex-col gap-2 p-4 font-mono text-[13px] leading-[1.35]">
-        <div className="text-center text-[16px] font-bold">{user?.clubName ?? BRAND.name}</div>
+        <div className="text-center text-[16px] font-bold">{user?.businessName ?? BRAND.name}</div>
         <div className="text-center">{paid ? 'Чек (не фискальный)' : 'Пречек — счёт гостю'}</div>
         <div className="flex justify-between border-b border-dashed border-black pb-1">
           <span>{o.tableName ?? (o.label || 'С собой')}</span>

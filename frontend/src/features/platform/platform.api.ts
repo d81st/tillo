@@ -2,23 +2,23 @@ import { api } from '../../shared/api';
 
 /** Запросы раздела к серверу. Тип ответа задаёт экран: platformApi.fn<Тип>(…) */
 
-/** PUT /api/platform/clubs/{clubId} */
-export const updateClub = <T = unknown>(clubId: string | number, body: unknown) => api<T>(`/api/platform/clubs/${clubId}`, { method: 'PUT', body });
+/** PUT /api/platform/businesses/{businessId} */
+export const updateBusiness = <T = unknown>(businessId: string | number, body: unknown) => api<T>(`/api/platform/businesses/${businessId}`, { method: 'PUT', body });
 
-/** POST /api/platform/clubs */
-export const createClub = <T = unknown>(body: unknown) => api<T>('/api/platform/clubs', { method: 'POST', body });
+/** POST /api/platform/businesses */
+export const createBusiness = <T = unknown>(body: unknown) => api<T>('/api/platform/businesses', { method: 'POST', body });
 
 /** GET /api/platform/security */
 export const loadSecurity = <T = unknown>() => api<T>('/api/platform/security');
 
-/** GET /api/platform/clubs */
-export const listClubs = <T = unknown>() => api<T>('/api/platform/clubs');
+/** GET /api/platform/businesses */
+export const listBusinesses = <T = unknown>() => api<T>('/api/platform/businesses');
 
-/** POST /api/platform/clubs/{clubId}/reset-owner-password */
-export const resetOwnerPassword = <T = unknown>(clubId: string | number) => api<T>(`/api/platform/clubs/${clubId}/reset-owner-password`, { method: 'POST' });
+/** POST /api/platform/businesses/{businessId}/reset-owner-password */
+export const resetOwnerPassword = <T = unknown>(businessId: string | number) => api<T>(`/api/platform/businesses/${businessId}/reset-owner-password`, { method: 'POST' });
 
-/** POST /api/platform/clubs/{clubId}/unblock */
-export const unblockClub = <T = unknown>(clubId: string | number) => api<T>(`/api/platform/clubs/${clubId}/unblock`, { method: 'POST' });
+/** POST /api/platform/businesses/{businessId}/unblock */
+export const unblockBusiness = <T = unknown>(businessId: string | number) => api<T>(`/api/platform/businesses/${businessId}/unblock`, { method: 'POST' });
 
-/** POST /api/platform/clubs/{clubId}/block */
-export const blockClub = <T = unknown>(clubId: string | number, body: unknown) => api<T>(`/api/platform/clubs/${clubId}/block`, { method: 'POST', body });
+/** POST /api/platform/businesses/{businessId}/block */
+export const blockBusiness = <T = unknown>(businessId: string | number, body: unknown) => api<T>(`/api/platform/businesses/${businessId}/block`, { method: 'POST', body });

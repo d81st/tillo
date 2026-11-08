@@ -1,7 +1,7 @@
 import { pool, query } from '../../db/pool.js';
 import { num } from '../../core/db.js';
-import { todayInClubTz } from '../../core/clock.js';
-import { clubDayRange } from '../../core/period.js';
+import { todayInBusinessTz } from '../../core/clock.js';
+import { businessDayRange } from '../../core/period.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
 /* ============================== Заработок мастеров ============================== */
@@ -14,7 +14,7 @@ export async function masterEarnings(user: AuthUser, all: boolean, from: string 
   };
   const cond: string[] = [`v.status = 'done'`];
   // Период — дни клуба включительно (как в отчётах); без периода — сегодня
-  const range = await clubDayRange(pool, from ?? todayInClubTz(), to ?? from ?? todayInClubTz());
+  const range = await businessDayRange(pool, from ?? todayInBusinessTz(), to ?? from ?? todayInBusinessTz());
   cond.push(`v.finished_at >= ${p(range.from)} AND v.finished_at < ${p(range.to)}`);
   if (!all) cond.push(`v.master_id = ${p(user.id)}`);
   const { rows } = await query(

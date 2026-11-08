@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired } from '../../middleware/auth.js';
 import { isManagerRole } from '../../core/account.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { newBusinessSchema, linkSchema } from './account.schema.js';
 import { accountOverview, createBusiness, linkAccount } from './account.service.js';
 import { asSystem } from '../../db/pool.js';
@@ -36,7 +36,7 @@ const linkLimiter = rateLimit({
 accountRouter.get(
   '/overview',
   asyncHandler(async (req, res) => {
-    const from = typeof req.query.from === 'string' ? req.query.from : todayInClubTz();
+    const from = typeof req.query.from === 'string' ? req.query.from : todayInBusinessTz();
     const to = typeof req.query.to === 'string' ? req.query.to : from;
     res.json(await accountOverview(req.user!, from, to));
   }),

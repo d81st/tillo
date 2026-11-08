@@ -20,7 +20,7 @@ services:
         value: "true"
       - key: JWT_SECRET
         generateValue: true
-      - key: CLUB_TIMEZONE
+      - key: BUSINESS_TIMEZONE
         value: Asia/Tashkent
       - key: AUTO_MIGRATE
         value: "true"

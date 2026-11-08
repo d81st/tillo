@@ -1,6 +1,6 @@
 import { HttpError } from '../../middleware/errors.js';
 import { calcAmount, minutesForAmount, type SessionMode } from './index.js';
-import { clubLocalNow, inWindow, minutesUntil, timeToMinutes } from '../../core/clock.js';
+import { businessLocalNow, inWindow, minutesUntil, timeToMinutes } from '../../core/clock.js';
 import type { Db } from '../../core/db.js';
 
 export interface StationForRate {
@@ -25,7 +25,7 @@ export interface RatePlanRow {
 
 /** Выбор тарифного плана на момент старта; конкретная точка важнее зоны, затем приоритет */
 export function pickRatePlan(plans: RatePlanRow[], station: StationForRate, at: Date = new Date()): RatePlanRow | null {
-  const { minutesOfDay, dow } = clubLocalNow(at);
+  const { minutesOfDay, dow } = businessLocalNow(at);
   const fits = plans.filter(
     (p) =>
       (p.station_id === station.id || (p.station_id === null && (!p.zone || p.zone === station.zone))) &&
@@ -119,7 +119,7 @@ export async function resolveLimit(db: Db, input: LimitInput, rate: number, stat
         throw new HttpError(400, 'Пакет не подходит для этой точки', 'VALIDATION', 'packageId');
       }
       if (p.available_from && p.available_to) {
-        const now = clubLocalNow().minutesOfDay;
+        const now = businessLocalNow().minutesOfDay;
         if (!inWindow(now, timeToMinutes(p.available_from), timeToMinutes(p.available_to))) {
           throw new HttpError(400, `Пакет «${p.name}» сейчас недоступен`, 'VALIDATION', 'packageId');
         }

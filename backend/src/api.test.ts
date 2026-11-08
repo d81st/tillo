@@ -71,16 +71,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const bcrypt = (await import('bcryptjs')).default;
     const hash = await bcrypt.hash('secret1', 4);
     await pool.query(
-      `INSERT INTO users (club_id, username, password_hash, full_name, role, discount_limit_pct) VALUES
+      `INSERT INTO users (business_id, username, password_hash, full_name, role, discount_limit_pct) VALUES
        (1, 'owner', $1, 'Владелец', 'owner', 100), (1, 'adm', $1, 'Админ', 'admin', 100), (1, 'op', $1, 'Кассир', 'operator', 0)`,
       [hash],
     );
     await pool.query(
-      `INSERT INTO stations (club_id, name, zone, hourly_rate, sort_order) VALUES
+      `INSERT INTO stations (business_id, name, zone, hourly_rate, sort_order) VALUES
        (1, 'PS 1', 'PS', 30000, 1), (1, 'PS 2', 'PS', 30000, 2), (1, 'Бильярд 1', 'Бильярд', 40000, 3)`,
     );
     const p = await pool.query<{ id: number }>(
-      `INSERT INTO products (club_id, name, price, cost_price, track_stock, stock_qty) VALUES
+      `INSERT INTO products (business_id, name, price, cost_price, track_stock, stock_qty) VALUES
        (1, 'Cola', 10000, 6000, TRUE, 10), (1, 'Chips', 8000, 5000, TRUE, 1), (1, 'Water', 5000, 2000, FALSE, 0)
        RETURNING id`,
     );
@@ -321,7 +321,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const shiftRow = (await pool.query(`SELECT id, opened_at FROM shifts WHERE status = 'open' LIMIT 1`)).rows[0];
     await pool.query(`UPDATE shifts SET opened_at = now() - interval '3 hours' WHERE id = $1`, [shiftRow.id]);
     const st = await pool.query<{ id: number }>(
-      `INSERT INTO stations (club_id, name, zone, hourly_rate, sort_order) VALUES
+      `INSERT INTO stations (business_id, name, zone, hourly_rate, sort_order) VALUES
        (1, 'Late 1', 'PS', 60000, 50), (1, 'Late 2', 'PS', 60000, 51), (1, 'Late 3', 'PS', 60000, 52), (1, 'Late 4', 'PS', 60000, 53)
        RETURNING id`,
     );
@@ -364,7 +364,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
       // Не раньше открытия смены
       await pool.query(`UPDATE shifts SET opened_at = now() - interval '5 minutes' WHERE id = $1`, [shiftRow.id]);
-      const fresh = await pool.query<{ id: number }>(`INSERT INTO stations (club_id, name, zone, hourly_rate, sort_order) VALUES (1, 'Late 5', 'PS', 60000, 54) RETURNING id`);
+      const fresh = await pool.query<{ id: number }>(`INSERT INTO stations (business_id, name, zone, hourly_rate, sort_order) VALUES (1, 'Late 5', 'PS', 60000, 54) RETURNING id`);
       assert.equal((await start({ stationId: fresh.rows[0].id, lateMinutes: 15, lateReason: 'Забыл включить' })).data.code, 'LATE_BEFORE_SHIFT');
 
       // Клуб может выключить; значение настройки проверяется
@@ -484,7 +484,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const under = await ok('GET', '/search?q=__', undefined, owner);
     assert.deepEqual([under.customers.length, under.stations.length], [0, 0]);
     // Сессия по номеру
-    const sid = (await pool.query(`SELECT id FROM sessions WHERE club_id = 1 ORDER BY id DESC LIMIT 1`)).rows[0].id;
+    const sid = (await pool.query(`SELECT id FROM sessions WHERE business_id = 1 ORDER BY id DESC LIMIT 1`)).rows[0].id;
     const byId = await ok('GET', `/search?q=%23${sid}`, undefined, owner);
     assert.equal(byId.sessions[0]?.id, sid);
     // Слишком короткий запрос — пусто; длинный обрезается, но не ломает запрос
@@ -662,7 +662,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Кассир с правом на долги
     await ok('POST', '/users', { username: 'opd', password: 'opd-password', fullName: 'Кассир Д', role: 'operator', permissions: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'debts.manage'] }, owner);
     const opd = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opd', password: 'opd-password' }) })).json()).token;
-    await pool.query(`UPDATE business_settings SET credit_limit_normal = 30000, debt_term_days = 7 WHERE club_id = 1`);
+    await pool.query(`UPDATE business_settings SET credit_limit_normal = 30000, debt_term_days = 7 WHERE business_id = 1`);
     // Лимит «Надёжного» не меньше «Обычного»; срок — не больше года
     const bs = await ok('GET', '/settings/business', undefined, owner);
     const putBs = (patch: object) => api('PUT', '/settings/business', { name: bs.name, phone: '', address: '', openTime: bs.openTime, closeTime: bs.closeTime, ...patch }, owner);
@@ -677,7 +677,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/debts', { customerId: cust.id, amount: 1000, dueDate: '2099-01-01' }, opd)).data.code, 'DUE_TOO_LONG');
     const d1 = await ok('POST', '/debts', { customerId: cust.id, amount: 20000, reason: 'Игра' }, opd);
     // Сегодня — по часам клуба, а не сервера: иначе вечером по UTC тест «уезжает» на день
-    const due = (await pool.query(`SELECT due_date::text AS d, ((now() AT TIME ZONE $2)::date + 7)::text AS expected FROM debts WHERE id = $1`, [d1.id, process.env.CLUB_TIMEZONE || 'Asia/Tashkent'])).rows[0];
+    const due = (await pool.query(`SELECT due_date::text AS d, ((now() AT TIME ZONE $2)::date + 7)::text AS expected FROM debts WHERE id = $1`, [d1.id, process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent'])).rows[0];
     assert.equal(due.d, due.expected);
     const over = await api('POST', '/debts', { customerId: cust.id, amount: 15000 }, opd);
     assert.equal(over.status, 403);
@@ -749,7 +749,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(mismatch.rows, []);
 
     // «Кому позвонить»: срок прошёл — клиент в списке; отметка о напоминании
-    await pool.query(`UPDATE debts SET due_date = (now() AT TIME ZONE $2)::date - 3 WHERE id = $1`, [d1.id, process.env.CLUB_TIMEZONE || 'Asia/Tashkent']);
+    await pool.query(`UPDATE debts SET due_date = (now() AT TIME ZONE $2)::date - 3 WHERE id = $1`, [d1.id, process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent']);
     const calls = await ok('GET', '/debts/calls', undefined, opd);
     const row = calls.rows.find((r: any) => r.customerId === cust.id);
     assert.equal(row.overdueDays, 3);
@@ -779,23 +779,23 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     };
     const root = (await loginAs('root', 'root-password-1')).data;
     assert.equal(root.user.role, 'superadmin');
-    assert.equal(root.user.clubId, null);
+    assert.equal(root.user.businessId, null);
     // Данные клубов суперадмину закрыты
     assert.equal((await api('GET', '/stations', undefined, root.token)).data.code, 'PLATFORM_ONLY');
     assert.equal((await api('GET', '/customers', undefined, root.token)).data.code, 'PLATFORM_ONLY');
     // А платформа закрыта владельцу клуба
-    assert.equal((await api('GET', '/platform/clubs', undefined, owner)).status, 403);
+    assert.equal((await api('GET', '/platform/businesses', undefined, owner)).status, 403);
 
     // Логин уникален во всей системе
-    const dupLogin = await api('POST', '/platform/clubs', { name: 'Клуб 2', ownerUsername: 'ADM', ownerFullName: 'Х' }, root.token);
+    const dupLogin = await api('POST', '/platform/businesses', { name: 'Клуб 2', ownerUsername: 'ADM', ownerFullName: 'Х' }, root.token);
     assert.equal(dupLogin.status, 409);
-    const created = await ok('POST', '/platform/clubs', { name: 'Клуб 2', ownerUsername: 'own2', ownerFullName: 'Второй владелец' }, root.token);
+    const created = await ok('POST', '/platform/businesses', { name: 'Клуб 2', ownerUsername: 'own2', ownerFullName: 'Второй владелец' }, root.token);
     assert.match(created.owner.tempPassword, /^[a-z2-9]{5}-[a-z2-9]{5}$/);
-    const clubs = await ok('GET', '/platform/clubs', undefined, root.token);
-    assert.equal(clubs.length, 2);
-    assert.equal(clubs[1].owner.username, 'own2');
-    assert.equal(clubs[1].owner.mustChangePassword, true);
-    assert.equal(Object.keys(clubs[1]).includes('revenue'), false);
+    const businesses = await ok('GET', '/platform/businesses', undefined, root.token);
+    assert.equal(businesses.length, 2);
+    assert.equal(businesses[1].owner.username, 'own2');
+    assert.equal(businesses[1].owner.mustChangePassword, true);
+    assert.equal(Object.keys(businesses[1]).includes('revenue'), false);
 
     // Временный пароль: до смены — только смена пароля
     const first = (await loginAs('own2', created.owner.tempPassword)).data;
@@ -828,9 +828,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(biz.name, 'Клуб 2');
 
     // Чужие записи по номеру недоступны — ни прочитать, ни изменить
-    const club1Customer = (await pool.query(`SELECT id FROM customers WHERE club_id = 1 LIMIT 1`)).rows[0].id;
-    assert.equal((await api('GET', `/customers/${club1Customer}`, undefined, own2)).status, 404);
-    assert.equal((await api('GET', `/debts/customers/${club1Customer}`, undefined, own2)).data.code, 'MODULE_OFF');
+    const business1Customer = (await pool.query(`SELECT id FROM customers WHERE business_id = 1 LIMIT 1`)).rows[0].id;
+    assert.equal((await api('GET', `/customers/${business1Customer}`, undefined, own2)).status, 404);
+    assert.equal((await api('GET', `/debts/customers/${business1Customer}`, undefined, own2)).data.code, 'MODULE_OFF');
     const hijack = await api('PUT', '/stations/1', { name: 'Взлом', hourlyRate: 1 }, own2);
     assert.equal(hijack.status, 404);
     assert.equal((await pool.query(`SELECT name FROM stations WHERE id = 1`)).rows[0].name, 'PS 1');
@@ -843,12 +843,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/shifts/open', { cashStart: 0 }, op2);
     assert.equal((await api('POST', '/sessions/start', { stationId: 1 }, op2)).status, 404);
     const s2 = await ok('POST', '/sessions/start', { stationId: st2.id }, op2);
-    assert.equal((await pool.query(`SELECT club_id FROM sessions WHERE id = $1`, [s2.id])).rows[0].club_id, created.id);
+    assert.equal((await pool.query(`SELECT business_id FROM sessions WHERE id = $1`, [s2.id])).rows[0].business_id, created.id);
     assert.ok(!(await ok('GET', '/stations')).some((x: any) => x.id === st2.id));
     // Без модуля «Долги» закрыть сессию в долг нельзя, даже запросом в обход интерфейса
     await age(s2.id, 30);
     assert.equal((await api('POST', `/sessions/${s2.id}/close`, { settlement: { payments: [], debt: { customerName: 'Обход' } } }, op2)).data.code, 'MODULE_OFF');
-    assert.equal((await pool.query(`SELECT count(*)::int AS n FROM debts WHERE club_id = $1`, [created.id])).rows[0].n, 0);
+    assert.equal((await pool.query(`SELECT count(*)::int AS n FROM debts WHERE business_id = $1`, [created.id])).rows[0].n, 0);
     // Связанные модули: бот без долгов и бронь без точек не включаются
     const noDebts = await api('PUT', '/settings/modules', { modules: ['stations', 'shifts', 'telegram'] }, own2);
     assert.equal(noDebts.status, 400);
@@ -858,14 +858,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('PUT', '/settings/modules', { modules: ['shifts'] }, own2)).data.code, 'MODULE_BUSY');
 
     // Клуб «только долги»: без точек, бара и смен — долг принимается и оплачивается без смены
-    const c3 = await ok('POST', '/platform/clubs', { name: 'Клуб 3', ownerUsername: 'own3debts', ownerFullName: 'Третий' }, root.token);
+    const c3 = await ok('POST', '/platform/businesses', { name: 'Клуб 3', ownerUsername: 'own3debts', ownerFullName: 'Третий' }, root.token);
     const t3 = (await loginAs('own3debts', c3.owner.tempPassword)).data.token;
     await ok('POST', '/auth/change-password', { currentPassword: c3.owner.tempPassword, newPassword: 'own3-password' }, t3);
     const own3 = (await loginAs('own3debts', 'own3-password')).data.token;
     assert.equal((await api('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['telegram'] }, own3)).data.field, 'modules');
     await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['debts'] }, own3);
     // С включёнными «Долгами» чужой клиент всё равно не виден
-    assert.equal((await api('GET', `/debts/customers/${club1Customer}`, undefined, own3)).status, 404);
+    assert.equal((await api('GET', `/debts/customers/${business1Customer}`, undefined, own3)).status, 404);
     for (const path of ['/stations', '/shifts/current', '/products', '/expenses']) {
       assert.equal((await api('GET', path, undefined, own3)).data.code, 'MODULE_OFF', path);
     }
@@ -924,19 +924,19 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await p3.json()).debts.unapprovedTotal, 1000);
 
     // Блокировка клуба: вход и уже выданные токены перестают работать; разблокировка возвращает доступ
-    await ok('POST', `/platform/clubs/${created.id}/block`, { reason: 'Не оплачено' }, root.token);
-    assert.equal((await loginAs('own2', 'own2-password')).data.code, 'CLUB_BLOCKED');
-    assert.equal((await api('GET', '/stations', undefined, op2)).data.code, 'CLUB_BLOCKED');
+    await ok('POST', `/platform/businesses/${created.id}/block`, { reason: 'Не оплачено' }, root.token);
+    assert.equal((await loginAs('own2', 'own2-password')).data.code, 'BUSINESS_BLOCKED');
+    assert.equal((await api('GET', '/stations', undefined, op2)).data.code, 'BUSINESS_BLOCKED');
     assert.equal((await api('GET', '/stations')).status, 200);
-    await ok('POST', `/platform/clubs/${created.id}/unblock`, {}, root.token);
+    await ok('POST', `/platform/businesses/${created.id}/unblock`, {}, root.token);
 
     // Сброс пароля владельца: новый временный пароль и запись в журнале клуба
-    const reset = await ok('POST', `/platform/clubs/${created.id}/reset-owner-password`, {}, root.token);
+    const reset = await ok('POST', `/platform/businesses/${created.id}/reset-owner-password`, {}, root.token);
     assert.equal((await loginAs('own2', 'own2-password')).status, 401);
     const again = (await loginAs('own2', reset.owner.tempPassword)).data;
     assert.equal(again.user.mustChangePassword, true);
-    const log = await pool.query(`SELECT club_id FROM audit_log WHERE action = 'platform.owner_password_reset'`);
-    assert.deepEqual(log.rows.map((r) => r.club_id), [created.id]);
+    const log = await pool.query(`SELECT business_id FROM audit_log WHERE action = 'platform.owner_password_reset'`);
+    assert.deepEqual(log.rows.map((r) => r.business_id), [created.id]);
   });
 
   test('брони: пересечения запрещены, стол держится под бронь, «пришёл» превращает бронь в сессию, неявки', async () => {
@@ -1005,9 +1005,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const log = await pool.query(`SELECT action FROM audit_log WHERE entity = 'booking' ORDER BY id`);
     for (const a of ['booking.create', 'booking.arrive', 'booking.no_show', 'booking.cancel']) assert.ok(log.rows.some((r) => r.action === a), a);
     // «Без лимита» (VIP): стол держится до закрытия клуба, старт по брони — без лимита, оплата по факту
-    const tzName = process.env.CLUB_TIMEZONE || 'Asia/Tashkent';
-    const closeBefore = (await pool.query(`SELECT close_time FROM business_settings WHERE club_id = 1`)).rows[0].close_time;
-    await pool.query(`UPDATE business_settings SET close_time = ((now() + interval '6 hours') AT TIME ZONE $1)::time WHERE club_id = 1`, [tzName]);
+    const tzName = process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent';
+    const closeBefore = (await pool.query(`SELECT close_time FROM business_settings WHERE business_id = 1`)).rows[0].close_time;
+    await pool.query(`UPDATE business_settings SET close_time = ((now() + interval '6 hours') AT TIME ZONE $1)::time WHERE business_id = 1`, [tzName]);
     const vip = await ok('POST', '/bookings', { stationId: stB.id, customerName: 'VIP Гость', ...inMin(10), unlimited: true });
     assert.equal(vip.unlimited, true);
     assert.ok(vip.minutes > 300 && vip.minutes <= 360, String(vip.minutes));
@@ -1016,16 +1016,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const vipSession = await ok('POST', '/sessions/start', { stationId: stB.id, bookingId: vip.id });
     assert.equal(vipSession.mode, 'unlimited');
     await ok('POST', `/sessions/${vipSession.id}/cancel`);
-    await pool.query(`UPDATE business_settings SET close_time = $1 WHERE club_id = 1`, [closeBefore]);
+    await pool.query(`UPDATE business_settings SET close_time = $1 WHERE business_id = 1`, [closeBefore]);
 
     // Мини-календарь: брони по дням месяца, отменённые не считаются; месяц — строго YYYY-MM
-    const tz = process.env.CLUB_TIMEZONE || 'Asia/Tashkent';
+    const tz = process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent';
     const month = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
     const cal = await ok('GET', `/bookings/month?month=${month}`, undefined, owner);
     const calTotal = cal.days.reduce((n: number, d: any) => n + d.booked + d.done, 0);
     const dbTotal = (
       await pool.query(
-        `SELECT COUNT(*)::int AS n FROM bookings WHERE club_id = 1 AND status <> 'cancelled' AND to_char(starts_at AT TIME ZONE $1, 'YYYY-MM') = $2`,
+        `SELECT COUNT(*)::int AS n FROM bookings WHERE business_id = 1 AND status <> 'cancelled' AND to_char(starts_at AT TIME ZONE $1, 'YYYY-MM') = $2`,
         [tz, month],
       )
     ).rows[0].n;
@@ -1061,7 +1061,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual([f1.name, f1.w, f1.h, f1.rooms[0].name, f1.items[0].kind], ['2 этаж', 24, 16, 'PS 1', 'door']);
     assert.deepEqual(saved.placements, [{ stationId: 1, floorId: f1.id, x: 2, y: 12, w: 4, h: 3, rot: 2 }]);
     assert.deepEqual(await ok('GET', '/plan'), saved);
-    assert.equal((await pool.query('SELECT club_id FROM floors WHERE id = $1', [f1.id])).rows[0].club_id, 1);
+    assert.equal((await pool.query('SELECT business_id FROM floors WHERE id = $1', [f1.id])).rows[0].business_id, 1);
 
     // Проверки: за стенами этажа, несуществующий этаж, чужая точка, повтор, кривой id
     const bad = async (body: object, field: string) => {
@@ -1154,14 +1154,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.match(lastText(), /\+12\s000 сум/);
 
       // Клуб выключил модуль «Telegram-бот» — его записи клиенту в боте не видны; включил — снова видны
-      const mods1 = (await pool.query(`SELECT modules FROM business_settings WHERE club_id = 1`)).rows[0].modules as string[];
-      await pool.query(`UPDATE business_settings SET modules = array_remove(modules, 'telegram') WHERE club_id = 1`);
+      const mods1 = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+      await pool.query(`UPDATE business_settings SET modules = array_remove(modules, 'telegram') WHERE business_id = 1`);
       try {
         await msg({ text: '💰 Мои долги' });
         assert.match(lastText(), /записей в клубах пока нет/);
         assert.doesNotMatch(lastText(), /12\s000/);
       } finally {
-        await pool.query(`UPDATE business_settings SET modules = $1 WHERE club_id = 1`, [mods1]);
+        await pool.query(`UPDATE business_settings SET modules = $1 WHERE business_id = 1`, [mods1]);
       }
       await msg({ text: '💰 Мои долги' });
       assert.match(lastText(), /Долг: <b>12\s000 сум/);
@@ -1187,7 +1187,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.ok(!texts().some((t) => /Принята оплата/.test(t)));
 
       // Еженедельное и «завтра срок» — в свой день и час, один раз
-      const tz = process.env.CLUB_TIMEZONE || 'Asia/Tashkent';
+      const tz = process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent';
       await pool.query(
         `UPDATE telegram_links SET notify_weekly = TRUE, notify_hour = 0, last_weekly_on = NULL, last_due_on = NULL,
            weekly_dow = EXTRACT(ISODOW FROM (now() AT TIME ZONE $2))::int WHERE chat_id = $1`,
@@ -1217,11 +1217,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
   });
   test('безопасность новых разделов: чужой клуб, права, шаблоны в поиске, роли Supabase', async () => {
-    const c2 = (await pool.query(`SELECT id FROM clubs WHERE id <> 1 ORDER BY id LIMIT 1`)).rows[0]?.id;
+    const c2 = (await pool.query(`SELECT id FROM businesses WHERE id <> 1 ORDER BY id LIMIT 1`)).rows[0]?.id;
     assert.ok(c2, 'нужен второй клуб');
-    const st2 = (await pool.query(`INSERT INTO stations (club_id, name, zone, hourly_rate, sort_order) VALUES ($1, 'Чужой стол', 'X', 1000, 1) RETURNING id`, [c2])).rows[0].id;
-    const fl2 = (await pool.query(`INSERT INTO floors (club_id, name, width, height) VALUES ($1, 'Чужой этаж', 10, 10) RETURNING id`, [c2])).rows[0].id;
-    const an2 = (await pool.query(`INSERT INTO announcements (club_id, text) VALUES ($1, 'Чужое объявление') RETURNING id`, [c2])).rows[0].id;
+    const st2 = (await pool.query(`INSERT INTO stations (business_id, name, zone, hourly_rate, sort_order) VALUES ($1, 'Чужой стол', 'X', 1000, 1) RETURNING id`, [c2])).rows[0].id;
+    const fl2 = (await pool.query(`INSERT INTO floors (business_id, name, width, height) VALUES ($1, 'Чужой этаж', 10, 10) RETURNING id`, [c2])).rows[0].id;
+    const an2 = (await pool.query(`INSERT INTO announcements (business_id, text) VALUES ($1, 'Чужое объявление') RETURNING id`, [c2])).rows[0].id;
 
     // План зала: чужую точку не поставить; номер чужого этажа не переписывает его, а создаёт свой
     const before = await ok('GET', '/plan', undefined, owner);
@@ -1230,8 +1230,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(alien.status, 400);
     const saved = await ok('PUT', '/plan', { floors: [floor], placements: [] }, owner);
     assert.notEqual(saved.floors[0].id, fl2);
-    const f2 = (await pool.query(`SELECT name, club_id FROM floors WHERE id = $1`, [fl2])).rows[0];
-    assert.deepEqual([f2.name, f2.club_id], ['Чужой этаж', c2]);
+    const f2 = (await pool.query(`SELECT name, business_id FROM floors WHERE id = $1`, [fl2])).rows[0];
+    assert.deepEqual([f2.name, f2.business_id], ['Чужой этаж', c2]);
     assert.equal((await pool.query(`SELECT floor_id FROM stations WHERE id = $1`, [st2])).rows[0].floor_id, null);
     await ok(
       'PUT',
@@ -1383,27 +1383,27 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     };
     const root = (await login('root', 'root-password-1')).data.token;
     const reg = async (name: string, ownerUsername: string, password: string) => {
-      const c = await ok('POST', '/platform/clubs', { name, ownerUsername, ownerFullName: 'Ислом' }, root);
+      const c = await ok('POST', '/platform/businesses', { name, ownerUsername, ownerFullName: 'Ислом' }, root);
       const first = (await login(ownerUsername, c.owner.tempPassword)).data.token;
       await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: password }, first);
       return c.id as number;
     };
-    const clubA = await reg('Бильярд Ислома', 'multi', 'multi-pass-1');
+    const businessA = await reg('Бильярд Ислома', 'multi', 'multi-pass-1');
     const a = (await login('multi', 'multi-pass-1')).data;
-    assert.equal(a.user.clubId, clubA);
+    assert.equal(a.user.businessId, businessA);
     assert.equal(a.user.businesses.length, 1);
 
     // Новый бизнес добавляет владелец — и сразу в него переходит
     assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'salon' })).status, 403, 'кассир не добавляет');
     assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'bakery' }, a.token)).data.field, 'industry');
     const b = await ok('POST', '/account/businesses', { name: 'Салон Ислома', industry: 'salon' }, a.token);
-    const clubB = b.user.clubId;
-    assert.notEqual(clubB, clubA);
+    const businessB = b.user.businessId;
+    assert.notEqual(businessB, businessA);
     assert.equal(b.user.industry, 'salon');
     assert.equal(b.user.role, 'owner');
     assert.equal(b.user.onboardingDone, false);
     assert.equal(b.user.username, 'multi');
-    assert.deepEqual(b.user.businesses.map((x: any) => x.clubId), [clubA, clubB]);
+    assert.deepEqual(b.user.businesses.map((x: any) => x.businessId), [businessA, businessB]);
     // Бизнесы не видят друг друга: в новом — ни клиентов, ни сотрудников первого
     await ok('POST', '/settings/onboarding', { name: 'Салон Ислома', modules: ['salon', 'shifts', 'debts'] }, b.token);
     assert.equal((await ok('GET', '/customers', undefined, b.token)).length, 0);
@@ -1413,17 +1413,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Следующий вход открывает последний бизнес; переключение — только в свои бизнесы
     const again = (await login('multi', 'multi-pass-1')).data;
-    assert.equal(again.user.clubId, clubB);
-    const back = await ok('POST', '/auth/switch', { clubId: clubA }, again.token);
-    assert.equal(back.user.clubId, clubA);
+    assert.equal(again.user.businessId, businessB);
+    const back = await ok('POST', '/auth/switch', { businessId: businessA }, again.token);
+    assert.equal(back.user.businessId, businessA);
     assert.equal(back.user.industry, 'game_club');
-    assert.equal((await api('POST', '/auth/switch', { clubId: 1 }, back.token)).data.code, 'NOT_MEMBER');
-    assert.equal((await login('multi', 'multi-pass-1')).data.user.clubId, clubA);
+    assert.equal((await api('POST', '/auth/switch', { businessId: 1 }, back.token)).data.code, 'NOT_MEMBER');
+    assert.equal((await login('multi', 'multi-pass-1')).data.user.businessId, businessA);
 
     // Сводка «Все мои бизнесы»: каждый бизнес отдельно и итог
     const ov = await ok('GET', '/account/overview', undefined, back.token);
     assert.equal(ov.businesses.length, 2);
-    assert.ok(ov.businesses.find((x: any) => x.clubId === clubA).current);
+    assert.ok(ov.businesses.find((x: any) => x.businessId === businessA).current);
     assert.equal(typeof ov.businesses[1].numbers.revenue, 'number');
     assert.equal(ov.businesses[1].debts, 0);
     assert.equal(ov.total.numbers.revenue, ov.businesses[0].numbers.revenue + ov.businesses[1].numbers.revenue);
@@ -1438,16 +1438,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', `/users/${memberB}/password`, { newPassword: 'zzzzzzzz' }, owner)).status, 404, 'чужой бизнес не виден');
 
     // Подключить второй вход: раньше на третий бизнес был свой логин
-    const clubC = await reg('Филиал', 'multi2', 'multi2-pass');
+    const businessC = await reg('Филиал', 'multi2', 'multi2-pass');
     assert.equal((await api('POST', '/account/link', { username: 'multi2', password: 'wrong' }, c.token)).data.code, 'BAD_CREDENTIALS');
     assert.equal((await api('POST', '/account/link', { username: 'multi', password: 'multi-pass-2' }, c.token)).data.code, 'SAME_ACCOUNT');
     const linked = await ok('POST', '/account/link', { username: 'multi2', password: 'multi2-pass' }, c.token);
     assert.equal(linked.linked, 1);
-    assert.deepEqual(linked.businesses.map((x: any) => x.clubId).sort(), [clubA, clubB, clubC].sort());
+    assert.deepEqual(linked.businesses.map((x: any) => x.businessId).sort(), [businessA, businessB, businessC].sort());
     assert.equal((await login('multi2', 'multi2-pass')).status, 401, 'старый вход больше не работает');
     const d = (await login('multi', 'multi-pass-2')).data;
-    const inC = await ok('POST', '/auth/switch', { clubId: clubC }, d.token);
-    assert.equal(inC.user.clubName, 'Филиал');
+    const inC = await ok('POST', '/auth/switch', { businessId: businessC }, d.token);
+    assert.equal(inC.user.businessName, 'Филиал');
     assert.equal(inC.user.username, 'multi');
 
     // Безопасность паролей: свой пароль — только с текущим; чужой общий вход не сбросить
@@ -1468,15 +1468,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/users', { username: 'solo1', password: 'solo1-pass-1', fullName: 'Кассир', role: 'operator' }, owner);
     const soloTok = (await login('solo1', 'solo1-pass-1')).data.token;
     assert.equal((await api('POST', '/account/link', { username: 'spanown', password: 'spanown-pass' }, soloTok)).status, 403, 'кассир вход не подключает');
-    assert.equal((await api('POST', '/auth/switch', { clubId: clubA }, soloTok)).status, 403, 'кассир бизнесы не переключает');
+    assert.equal((await api('POST', '/auth/switch', { businessId: businessA }, soloTok)).status, 403, 'кассир бизнесы не переключает');
     assert.equal((await ok('GET', '/auth/me', undefined, soloTok)).businesses.length, 1);
     // Вход сотрудника к себе не подключить: у сотрудника в каждом бизнесе отдельный логин
-    const inA = await ok('POST', '/auth/switch', { clubId: clubA }, d.token);
+    const inA = await ok('POST', '/auth/switch', { businessId: businessA }, d.token);
     assert.equal((await api('POST', '/account/link', { username: 'solo1', password: 'solo1-pass-1' }, inA.token)).data.code, 'NOT_MANAGER');
 
     // Владелец добавляет администратора из своего другого бизнеса — без пароля
     await ok('POST', '/users', { username: 'adma', password: 'adma-pass-12', fullName: 'Управляющий', role: 'admin' }, inA.token);
-    const inB = await ok('POST', '/auth/switch', { clubId: clubB }, inA.token);
+    const inB = await ok('POST', '/auth/switch', { businessId: businessB }, inA.token);
     const cand = await ok('GET', '/users/attachable-admins', undefined, inB.token);
     const adma = cand.find((x: any) => x.username === 'adma');
     assert.ok(adma, 'администратор бизнеса А виден в списке');
@@ -1484,10 +1484,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/users/attach-admin', { accountId: adma.accountId }, inB.token);
     assert.equal((await api('POST', '/users/attach-admin', { accountId: adma.accountId }, inB.token)).data.code, 'DUPLICATE');
     const admaLogin = (await login('adma', 'adma-pass-12')).data;
-    assert.deepEqual(admaLogin.user.businesses.map((x: any) => x.clubId).sort(), [clubA, clubB].sort());
-    const admaB = await ok('POST', '/auth/switch', { clubId: clubB }, admaLogin.token);
+    assert.deepEqual(admaLogin.user.businesses.map((x: any) => x.businessId).sort(), [businessA, businessB].sort());
+    const admaB = await ok('POST', '/auth/switch', { businessId: businessB }, admaLogin.token);
     assert.equal(admaB.user.role, 'admin');
-    assert.equal(admaB.user.clubId, clubB);
+    assert.equal(admaB.user.businessId, businessB);
 
     // Смена пароля выкидывает другие устройства: refresh-cookie другого устройства больше не работает
     const dev1 = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'spanx', password: 'spanx-pass-1' }) });
@@ -2140,7 +2140,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const s2 = await ok('POST', '/hotel/stays', { roomId: room2.id, guestName: 'Гость 2', arrivesOn: today, departsOn: plus(3), checkIn: true }, admin);
       await ok('POST', `/hotel/stays/${s2.id}/prepay`, { method: 'card', amount: 600000 }, admin);
       // Мини-бар: записали по ошибке — убрали
-      const prod = (await pool.query(`SELECT id FROM products WHERE club_id = 1 AND is_active AND NOT by_weight ORDER BY id LIMIT 1`)).rows[0];
+      const prod = (await pool.query(`SELECT id FROM products WHERE business_id = 1 AND is_active AND NOT by_weight ORDER BY id LIMIT 1`)).rows[0];
       await ok('POST', `/hotel/stays/${s2.id}/charges`, { productId: prod.id, qty: 1 }, admin);
       const charges = await ok('GET', `/hotel/stays/${s2.id}/charges`, undefined, admin);
       assert.equal(charges.length, 1);

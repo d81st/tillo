@@ -33,18 +33,18 @@ export default function BusinessSwitcher({ onClose }: { onClose: () => void }) {
   if (mode === 'link') return <LinkLoginSheet onClose={onClose} onBack={() => setMode('list')} />;
 
   const pick = (b: Business) => {
-    if (b.clubId === user?.clubId) return onClose();
-    void run(() => switchBusiness(b.clubId));
+    if (b.businessId === user?.businessId) return onClose();
+    void run(() => switchBusiness(b.businessId));
   };
 
   return (
     <Sheet title="Мои бизнесы" onClose={onClose} locked={pending}>
       <div className="flex flex-col gap-2" role="list">
         {list.map((b) => {
-          const current = b.clubId === user?.clubId;
+          const current = b.businessId === user?.businessId;
           return (
             <button
-              key={b.clubId}
+              key={b.businessId}
               type="button"
               role="listitem"
               className={cn(row, current && 'border-primary bg-[var(--accent-soft)]')}

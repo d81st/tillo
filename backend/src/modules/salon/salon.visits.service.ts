@@ -16,7 +16,7 @@ import { createSchema, updateSchema, startVisitSchema, closeSchema, cancelVisitS
 import type { AuthUser } from '../../middleware/auth.js';
 
 export async function listVisits(user: AuthUser, date: string) {
-  const params: unknown[] = [config.clubTimezone, date];
+  const params: unknown[] = [config.businessTimezone, date];
   let mine = '';
   if (!canSeeAll(user)) {
     params.push(user.id);
@@ -126,15 +126,15 @@ export async function updateVisit(id: number, d: z.infer<typeof updateSchema>, u
     return v.status === 'booked' && !!startsAt && new Date(startsAt).getTime() !== new Date(v.starts_at!).getTime();
   });
   // Перенесли время записи — клиент узнает в Telegram
-  if (moved) void notifyClient(user.clubId!, id, 'moved');
+  if (moved) void notifyClient(user.businessId!, id, 'moved');
   return (await one(pool, id));
 }
 
 /** Сообщение клиенту в бот (ошибка отправки не мешает работе кассира) */
-async function notifyClient(clubId: number, visitId: number, kind: 'cancelled' | 'moved') {
+async function notifyClient(businessId: number, visitId: number, kind: 'cancelled' | 'moved') {
   try {
     const { notifyVisitChanged } = await import('../telegram/index.js');
-    await notifyVisitChanged(clubId, visitId, kind);
+    await notifyVisitChanged(businessId, visitId, kind);
   } catch (err) {
     console.error('[salon] клиенту не сообщили:', err instanceof Error ? err.message : err);
   }
@@ -284,7 +284,7 @@ export async function cancelVisit(id: number, b: z.infer<typeof cancelVisitSchem
     return v.status;
   }).then(async (was) => {
     // Салон отменил запись — клиент узнает в Telegram (если на связи)
-    if (was === 'booked' && !b.noShow) void notifyClient(user.clubId!, id, 'cancelled');
+    if (was === 'booked' && !b.noShow) void notifyClient(user.businessId!, id, 'cancelled');
   });
   return (await one(pool, id));
 }

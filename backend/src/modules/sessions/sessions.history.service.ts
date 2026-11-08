@@ -2,7 +2,7 @@ import { query } from '../../db/pool.js';
 import { likeContains } from '../../core/like.js';
 import { can } from '../../middleware/auth.js';
 import { num } from '../../core/db.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { config } from '../../config.js';
 import { sessionHistoryView } from './sessions.service.js';
 import type { AuthUser } from '../../middleware/auth.js';
@@ -30,7 +30,7 @@ export async function sessionHistory(q: Record<string, unknown>, user: AuthUser)
     from = null;
     to = null;
     conditions.push(
-      `((se.started_at AT TIME ZONE ${p(config.clubTimezone)})::date = ${p(todayInClubTz())}::date
+      `((se.started_at AT TIME ZONE ${p(config.businessTimezone)})::date = ${p(todayInBusinessTz())}::date
         OR se.shift_id IN (SELECT id FROM shifts WHERE status = 'open' OR opened_by = ${p(user.id)} OR closed_by = ${p(user.id)}))`,
     );
   }

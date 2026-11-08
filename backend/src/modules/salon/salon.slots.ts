@@ -1,6 +1,6 @@
 import { config } from '../../config.js';
 import type { Db } from '../../core/db.js';
-import { clubLocalNow, timeToMinutes } from '../../core/clock.js';
+import { businessLocalNow, timeToMinutes } from '../../core/clock.js';
 import { getSettings } from '../../core/settings.js';
 
 /**
@@ -95,7 +95,7 @@ export async function mastersOnDate(db: Db, date: string, masterId?: number): Pr
 
 /** Начало дня клуба (полночь по часовому поясу клуба) */
 export async function dayStart(db: Db, date: string): Promise<Date> {
-  const { rows } = await db.query<{ t: Date }>(`SELECT ($1::date::timestamp AT TIME ZONE $2) AS t`, [date, config.clubTimezone]);
+  const { rows } = await db.query<{ t: Date }>(`SELECT ($1::date::timestamp AT TIME ZONE $2) AS t`, [date, config.businessTimezone]);
   return new Date(rows[0].t);
 }
 
@@ -140,7 +140,7 @@ export async function freeSlots(
     list.push([new Date(r.f).getTime(), new Date(r.t).getTime()]);
     busy.set(r.master_id, list);
   }
-  const local = clubLocalNow();
+  const local = businessLocalNow();
   const minStart = local.date === opts.date ? local.minutesOfDay + (opts.leadMin ?? 30) : local.date > opts.date ? Infinity : 0;
   const slots = new Map<number, number[]>();
   for (const m of masters) {
@@ -162,7 +162,7 @@ export async function freeSlots(
 
 /** Попадает ли запись [from, to) в рабочее окно мастера этого дня (для предупреждения кассиру) */
 export async function outsideSchedule(db: Db, masterId: number, from: Date, to: Date): Promise<string | null> {
-  const date = clubLocalNow(from).date;
+  const date = businessLocalNow(from).date;
   const [m] = await mastersOnDate(db, date, masterId);
   if (!m) return null;
   if (!m.window) return m.basis === 'day_off' ? `У мастера выходной${m.note ? ` (${m.note})` : ''}` : 'У мастера выходной по графику';

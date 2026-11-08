@@ -1,7 +1,7 @@
 import { HttpError } from '../../middleware/errors.js';
 import { withTx, type Db } from '../../core/db.js';
 import { resolveCustomer } from '../../core/customers.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 
 export async function assertRoomFree(db: Db, roomId: number, arrives: string, departs: string, exceptStayId?: number) {
   const clash = await db.query(
@@ -27,7 +27,7 @@ export async function createGroupStay(input: {
   const roomIds = [...new Set(input.roomIds)];
   if (roomIds.length < 2) throw new HttpError(400, 'Для группы выберите хотя бы два номера', 'VALIDATION', 'roomIds');
   if (input.departsOn <= input.arrivesOn) throw new HttpError(400, 'Дата выезда позже даты заезда', 'VALIDATION', 'departsOn');
-  const today = todayInClubTz();
+  const today = todayInBusinessTz();
   if (input.checkIn && input.arrivesOn > today) throw new HttpError(400, 'Заселить можно не раньше дня заезда', 'VALIDATION', 'arrivesOn');
   return withTx(async (client) => {
     const customerId = input.phone.trim()

@@ -15,9 +15,9 @@ export interface AuthUser {
   discountLimitPct: number;
   writeoffLimit: number;
   /** Клуб сотрудника; у суперадмина — null */
-  clubId: number | null;
-  clubName: string | null;
-  clubBlocked: boolean;
+  businessId: number | null;
+  businessName: string | null;
+  businessBlocked: boolean;
   /** Временный пароль: до смены доступны только /auth/me, /auth/change-password, /auth/logout */
   mustChangePassword: boolean;
   /** Включённые модули клуба (у суперадмина — пусто) */
@@ -59,9 +59,9 @@ interface UserRow {
   permissions: Record<string, boolean> | null;
   discount_limit_pct: number;
   writeoff_limit: string;
-  club_id: number | null;
-  club_name: string | null;
-  club_status: string | null;
+  business_id: number | null;
+  business_name: string | null;
+  business_status: string | null;
   must_change_password: boolean;
   last_seen_at: Date | null;
   modules: ModuleKey[] | null;
@@ -77,11 +77,11 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
   const { rows } = await asSystem(() =>
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
-              u.club_id, c.name AS club_name, c.status AS club_status, a.must_change_password, u.last_seen_at,
+              u.business_id, c.name AS business_name, c.status AS business_status, a.must_change_password, u.last_seen_at,
               bs.modules, bs.onboarding_done, bs.industry, bs.idle_logout_min, a.id AS account_id,
               a.session_epoch
-       FROM users u LEFT JOIN clubs c ON c.id = u.club_id
-       LEFT JOIN business_settings bs ON bs.club_id = u.club_id
+       FROM users u LEFT JOIN businesses c ON c.id = u.business_id
+       LEFT JOIN business_settings bs ON bs.business_id = u.business_id
        -- Временный пароль — у основной записи аккаунта: он общий для всех бизнесов
        JOIN users a ON a.id = COALESCE(u.account_id, u.id)
        WHERE u.id = $1`,
@@ -98,9 +98,9 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     permissions: effectivePermissions(r.role, r.permissions),
     discountLimitPct: r.role === 'owner' ? 100 : r.discount_limit_pct,
     writeoffLimit: r.role === 'owner' ? Number.MAX_SAFE_INTEGER : Number(r.writeoff_limit),
-    clubId: r.club_id,
-    clubName: r.club_name,
-    clubBlocked: r.club_status === 'blocked',
+    businessId: r.business_id,
+    businessName: r.business_name,
+    businessBlocked: r.business_status === 'blocked',
     mustChangePassword: r.must_change_password,
     modules: r.modules ?? [],
     industry: r.industry ?? 'game_club',
@@ -137,8 +137,8 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
         next(new HttpError(401, 'Аккаунт не найден или заблокирован', 'AUTH_REQUIRED'));
         return;
       }
-      if (user.clubBlocked) {
-        next(new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'CLUB_BLOCKED'));
+      if (user.businessBlocked) {
+        next(new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED'));
         return;
       }
       // Старый токен без sv — поколение 0, так сессии до этой миграции доживают свой срок

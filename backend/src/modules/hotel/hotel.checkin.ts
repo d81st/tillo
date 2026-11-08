@@ -1,6 +1,6 @@
 import { HttpError } from '../../middleware/errors.js';
 import { withTx, type Db } from '../../core/db.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 
 /** Заезд одного бронирования. Вызывать уже внутри транзакции и контекста клуба. */
 export async function checkInStay(client: Db, stayId: number, opts: { guest?: boolean } = {}): Promise<void> {
@@ -11,7 +11,7 @@ export async function checkInStay(client: Db, stayId: number, opts: { guest?: bo
   const s = stay.rows[0];
   if (!s) throw new HttpError(404, 'Проживание не найдено');
   if (s.status !== 'booked') throw new HttpError(409, 'Гость уже заселён или бронь закрыта', 'NOT_ACTIVE');
-  const today = todayInClubTz();
+  const today = todayInBusinessTz();
   if (s.arrives_on > today) throw new HttpError(400, 'День заезда ещё не наступил', 'VALIDATION', 'arrivesOn');
   const room = await client.query<{ status: string }>('SELECT status FROM hotel_rooms WHERE id = $1 FOR UPDATE', [s.room_id]);
   const roomStatus = room.rows[0]?.status;

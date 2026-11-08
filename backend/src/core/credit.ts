@@ -2,7 +2,7 @@ import { HttpError } from '../middleware/errors.js';
 import { isManager, type AuthUser } from '../middleware/auth.js';
 import { config } from '../config.js';
 import { audit } from './audit.js';
-import { todayInClubTz } from './clock.js';
+import { todayInBusinessTz } from './clock.js';
 import { num, type Db } from './db.js';
 import { getSettings, type BusinessSettings } from './settings.js';
 
@@ -32,7 +32,7 @@ export interface CreditHistory {
 
 /** Срок возврата по умолчанию: сегодня + срок клуба */
 export function defaultDueDate(termDays: number): string {
-  const d = new Date(`${todayInClubTz()}T00:00:00Z`);
+  const d = new Date(`${todayInBusinessTz()}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + termDays);
   return d.toISOString().slice(0, 10);
 }
@@ -53,7 +53,7 @@ export function resolveDueDate(user: AuthUser, termDays: number, requested?: str
   if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== requested) {
     throw new HttpError(400, 'Неверная дата возврата', 'VALIDATION', 'dueDate');
   }
-  const today = todayInClubTz();
+  const today = todayInBusinessTz();
   if (requested < today) throw new HttpError(400, 'Срок возврата не может быть в прошлом', 'VALIDATION', 'dueDate');
   if (isManager(user)) {
     if (requested > addDays(today, 365)) throw new HttpError(400, 'Срок возврата — не дальше года', 'VALIDATION', 'dueDate');
@@ -112,7 +112,7 @@ export async function creditHistories(db: Db, customerIds: number[]): Promise<Ma
      FROM (${DEBTS_WITH_DUE}) x
      WHERE x.customer_id = ANY($4::int[])
      GROUP BY x.customer_id`,
-    [config.clubTimezone, s.debtTermDays, todayInClubTz(), customerIds],
+    [config.businessTimezone, s.debtTermDays, todayInBusinessTz(), customerIds],
   );
   for (const id of customerIds) {
     const r = rows.find((x) => x.customer_id === id);
@@ -198,7 +198,7 @@ export async function dueCustomersCount(db: Db): Promise<number> {
        SELECT x.customer_id FROM (${DEBTS_WITH_DUE}) x
        WHERE x.remaining > 0 GROUP BY x.customer_id HAVING MIN(x.due) <= $3::date
      ) t`,
-    [config.clubTimezone, s.debtTermDays, todayInClubTz()],
+    [config.businessTimezone, s.debtTermDays, todayInBusinessTz()],
   );
   return rows[0]?.n ?? 0;
 }

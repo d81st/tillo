@@ -9,7 +9,7 @@ import type { AuthUser } from '../../middleware/auth.js';
 import type { BusinessInput, OnboardingInput } from './settings.schema.js';
 
 export async function getBusinessSettings() {
-  return ({ ...(await getSettings(pool)), timezone: config.clubTimezone });
+  return ({ ...(await getSettings(pool)), timezone: config.businessTimezone });
 }
 
 /** Профиль и правила клуба: часы, долги, брони, чек-листы, автовыход */
@@ -42,7 +42,7 @@ export async function updateBusinessSettings(b: BusinessInput, user: AuthUser) {
             checklist_close = COALESCE($16, checklist_close),
             idle_logout_min = COALESCE($18, idle_logout_min),
             updated_at = now()
-     WHERE club_id = app_club_id()`,
+     WHERE business_id = app_business_id()`,
     [
       b.name,
       phone,
@@ -76,8 +76,8 @@ export async function updateBusinessSettings(b: BusinessInput, user: AuthUser) {
     await query('UPDATE products SET stock_qty = stock_qty + warehouse_qty, warehouse_qty = 0 WHERE warehouse_qty <> 0');
   }
   // Название клуба видно и в списке клубов у администратора системы
-  await query('UPDATE clubs SET name = $1 WHERE id = app_club_id()', [b.name]);
-  await audit(pool, user.id, 'settings.update', 'business', user.clubId, old, { ...b, phone });
+  await query('UPDATE businesses SET name = $1 WHERE id = app_business_id()', [b.name]);
+  await audit(pool, user.id, 'settings.update', 'business', user.businessId, old, { ...b, phone });
   return (await getSettings(pool));
 }
 
@@ -138,8 +138,8 @@ export async function updateModules(modules: ModuleKey[], user: AuthUser) {
   const next = [...new Set(modules)];
   await assertCanDisable(next);
   const old = user.modules;
-  await query('UPDATE business_settings SET modules = $1, updated_at = now() WHERE club_id = app_club_id()', [next]);
-  await audit(pool, user.id, 'settings.modules', 'business', user.clubId, { modules: old }, { modules: next });
+  await query('UPDATE business_settings SET modules = $1, updated_at = now() WHERE business_id = app_business_id()', [next]);
+  await audit(pool, user.id, 'settings.modules', 'business', user.businessId, { modules: old }, { modules: next });
   return ({ modules: next });
 }
 
@@ -149,10 +149,10 @@ export async function completeOnboarding(b: OnboardingInput, user: AuthUser) {
   await assertCanDisable(next);
   await query(
     `UPDATE business_settings SET name = $1, modules = $2, industry = COALESCE($3, industry), onboarding_done = TRUE, updated_at = now()
-     WHERE club_id = app_club_id()`,
+     WHERE business_id = app_business_id()`,
     [b.name, next, b.industry ?? null],
   );
-  await query('UPDATE clubs SET name = $1 WHERE id = app_club_id()', [b.name]);
-  await audit(pool, user.id, 'settings.onboarding', 'business', user.clubId, null, { name: b.name, modules: next, industry: b.industry });
+  await query('UPDATE businesses SET name = $1 WHERE id = app_business_id()', [b.name]);
+  await audit(pool, user.id, 'settings.onboarding', 'business', user.businessId, null, { name: b.name, modules: next, industry: b.industry });
   return ({ ok: true });
 }

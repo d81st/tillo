@@ -6,12 +6,12 @@ import { config } from '../config.js';
  * Контекст клуба для запросов к базе.
  *
  * Изоляцию клубов держит сама база (RLS, миграция 006): роль приложения видит только строки,
- * у которых club_id совпадает с настройкой соединения app.club_id. Эту настройку ставит только
- * сервер — из проверенного токена входа (withClubContext) — и никогда не берёт из запроса.
+ * у которых business_id совпадает с настройкой соединения app.business_id. Эту настройку ставит только
+ * сервер — из проверенного токена входа (withBusinessContext) — и никогда не берёт из запроса.
  * Системный режим (asSystem: app.bypass = on) включается явно и точечно: вход, обновление
  * токена, действия суперадмина. Вне контекста соединение не видит ни одного клуба.
  */
-type DbMode = { clubId: number | null; userId: number | null; bypass: boolean };
+type DbMode = { businessId: number | null; userId: number | null; bypass: boolean };
 
 interface DbContext extends DbMode {
   client: pg.PoolClient | null;
@@ -19,7 +19,7 @@ interface DbContext extends DbMode {
 }
 
 const storage = new AsyncLocalStorage<DbContext>();
-const NO_CLUB: DbMode = { clubId: null, userId: null, bypass: false };
+const NO_BUSINESS: DbMode = { businessId: null, userId: null, bypass: false };
 
 class ContextPool extends pg.Pool {
   /** Запрос идёт в соединение текущего контекста; вне контекста — «без клуба» */
@@ -27,7 +27,7 @@ class ContextPool extends pg.Pool {
   query(...args: any[]): any {
     const ctx = storage.getStore();
     if (ctx?.client && !ctx.released) return (ctx.client.query as (...a: unknown[]) => unknown)(...args);
-    const mode = ctx ?? NO_CLUB;
+    const mode = ctx ?? NO_BUSINESS;
     return checkout(mode).then(async (client) => {
       try {
         return await (client.query as (...a: unknown[]) => Promise<unknown>)(...args);
@@ -43,7 +43,7 @@ class ContextPool extends pg.Pool {
     if (args.length) throw new Error('pool.connect(callback) не поддерживается');
     const ctx = storage.getStore();
     if (ctx?.client && !ctx.released) return Promise.resolve(borrowed(ctx.client));
-    return checkout(ctx ?? NO_CLUB);
+    return checkout(ctx ?? NO_BUSINESS);
   }
 
   /** Закрывает и системный пул: остановка сервера, скрипты, тесты */
@@ -82,13 +82,13 @@ const prepared = new WeakMap<pg.PoolClient, string>();
 
 async function checkout(mode: DbMode): Promise<pg.PoolClient> {
   const client = mode.bypass ? await systemPool.connect() : await (pg.Pool.prototype.connect as () => Promise<pg.PoolClient>).call(pool);
-  const key = `${mode.clubId ?? ''}|${mode.userId ?? ''}|${mode.bypass ? 'on' : 'off'}`;
+  const key = `${mode.businessId ?? ''}|${mode.userId ?? ''}|${mode.bypass ? 'on' : 'off'}`;
   if (prepared.get(client) !== key) {
     try {
       // app.user_id — кто действует: его записывают триггеры журнала долгов
       await client.query(
-        `SELECT set_config('app.club_id', $1, false), set_config('app.user_id', $2, false), set_config('app.bypass', $3, false)`,
-        [mode.clubId === null ? '' : String(mode.clubId), mode.userId === null ? '' : String(mode.userId), mode.bypass ? 'on' : 'off'],
+        `SELECT set_config('app.business_id', $1, false), set_config('app.user_id', $2, false), set_config('app.bypass', $3, false)`,
+        [mode.businessId === null ? '' : String(mode.businessId), mode.userId === null ? '' : String(mode.userId), mode.bypass ? 'on' : 'off'],
       );
       prepared.set(client, key);
     } catch (err) {
@@ -122,13 +122,13 @@ async function runIn<T>(mode: DbMode, fn: () => Promise<T>): Promise<T> {
 }
 
 /** Выполнить fn от имени клуба (и сотрудника): все запросы видят только данные этого клуба */
-export function withClubContext<T>(clubId: number | null, fn: () => Promise<T>, userId: number | null = null): Promise<T> {
-  return runIn({ clubId, userId, bypass: false }, fn);
+export function withBusinessContext<T>(businessId: number | null, fn: () => Promise<T>, userId: number | null = null): Promise<T> {
+  return runIn({ businessId, userId, bypass: false }, fn);
 }
 
 /** Системный режим — только для входа, токенов и действий суперадмина */
 export function asSystem<T>(fn: () => Promise<T>): Promise<T> {
-  return runIn({ clubId: null, userId: null, bypass: true }, fn);
+  return runIn({ businessId: null, userId: null, bypass: true }, fn);
 }
 
 export async function query<T extends pg.QueryResultRow = pg.QueryResultRow>(

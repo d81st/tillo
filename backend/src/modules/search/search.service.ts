@@ -1,7 +1,7 @@
 import { query } from '../../db/pool.js';
 import { can, type AuthUser } from '../../middleware/auth.js';
 import { config } from '../../config.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import type { ModuleKey } from '../../core/modules.js';
 import { likeEscape } from '../../core/like.js';
 import type { SearchResult } from './search.types.js';
@@ -53,7 +53,7 @@ export async function search(raw: string, u: AuthUser): Promise<SearchResult> {
            LEFT JOIN customers c ON c.id = se.customer_id
            WHERE se.id = $1
              ${can(u, 'reports.view') ? '' : `AND (se.status = 'active' OR (se.started_at AT TIME ZONE $2)::date = $3::date)`}`,
-          can(u, 'reports.view') ? [Number(idMatch[1])] : [Number(idMatch[1]), config.clubTimezone, todayInClubTz()],
+          can(u, 'reports.view') ? [Number(idMatch[1])] : [Number(idMatch[1]), config.businessTimezone, todayInBusinessTz()],
         )
       : null;
   const products = on('bar')

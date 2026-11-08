@@ -7,7 +7,7 @@ import { audit } from '../../core/audit.js';
 import { requireOpenShift } from '../../core/shift.js';
 import { resolveCustomer } from '../../core/customers.js';
 import { settle } from '../../core/settlement.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { checkoutEnd, quoteStay } from './hotel.bill.js';
 import { guestCheckIn, guestCheckInMany } from './hotel.checkin.js';
 import { assertRoomFree, createGroupStay } from './hotel.groups.js';
@@ -33,7 +33,7 @@ interface StayRow {
 }
 
 export async function hotelBoard() {
-  const today = todayInClubTz();
+  const today = todayInBusinessTz();
   const [rooms, stays] = await Promise.all([
     query<{ id: number; name: string; floor: string; beds: number; nightly_rate: number; weekend_rate: number | null; status: RoomStatus; is_active: boolean; sort_order: number }>(
       `SELECT id, name, floor, beds, nightly_rate, weekend_rate, status, is_active, sort_order
@@ -124,7 +124,7 @@ export async function createRoom(d: z.infer<typeof createRoomSchema>, userId: nu
 }
 
 export async function createStay(d: z.infer<typeof createStaySchema>, userId: number) {
-  const today = todayInClubTz();
+  const today = todayInBusinessTz();
   if (d.checkIn && d.arrivesOn > today) throw new HttpError(400, 'Заселить можно не раньше дня заезда', 'VALIDATION', 'arrivesOn');
   const id = await withTx(async (client) => {
     const room = await client.query<{ id: number; nightly_rate: number; weekend_rate: number | null; status: string }>(
@@ -167,7 +167,7 @@ export async function checkInOne(id: number) {
 }
 
 export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, user: AuthUser) {
-  const today = todayInClubTz();
+  const today = todayInBusinessTz();
   const result = await withTx(async (client) => {
     const shift = await requireOpenShift(client);
     const stay = await client.query<{

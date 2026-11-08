@@ -1,10 +1,10 @@
-import { asSystem, pool, withClubContext } from '../../db/pool.js';
+import { asSystem, pool, withBusinessContext } from '../../db/pool.js';
 import { withTx } from '../../core/db.js';
 import { HttpError } from '../../middleware/errors.js';
 import { accountBusinesses, accountMemberships, isManagerRole } from '../../core/account.js';
 import { passwordMatches } from '../../core/password.js';
 import { isolationEnforced } from '../../core/isolation.js';
-import { clubDayRange } from '../../core/period.js';
+import { businessDayRange } from '../../core/period.js';
 import { getOpenShift } from '../../core/shift.js';
 import { config } from '../../config.js';
 import { coreNumbers, outstandingDebts, type CoreNumbers } from '../reports/index.js';
@@ -57,15 +57,15 @@ export async function accountOverview(user: AuthUser, from: string, to: string) 
   const businesses = [];
   // По очереди: у каждого бизнеса своё соединение в его контексте
   for (const m of members) {
-    const base = { clubId: m.clubId, name: m.name, industry: m.industry, role: m.role, blocked: m.blocked, current: m.clubId === user.clubId };
+    const base = { businessId: m.businessId, name: m.name, industry: m.industry, role: m.role, blocked: m.blocked, current: m.businessId === user.businessId };
     if (m.blocked || !m.canReports) {
       businesses.push({ ...base, numbers: null, previous: null, shiftOpen: null, debts: null });
       continue;
     }
-    const data = await withClubContext(
-      m.clubId,
+    const data = await withBusinessContext(
+      m.businessId,
       async () => {
-        const range = await clubDayRange(pool, from, to);
+        const range = await businessDayRange(pool, from, to);
         const len = range.to.getTime() - range.from.getTime();
         const prevRange = { from: new Date(range.from.getTime() - len), to: range.from };
         const [cur, prev, shift, debts] = await Promise.all([
@@ -110,18 +110,18 @@ export async function createBusiness(u: AuthUser, b: NewBusinessInput): Promise<
       );
       const count = await client.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM users WHERE COALESCE(account_id, id) = $1', [u.accountId]);
       if (count.rows[0].n >= 20) throw new HttpError(400, 'В одном аккаунте — до 20 бизнесов', 'LIMIT');
-      const c = await client.query<{ id: number }>('INSERT INTO clubs (name) VALUES ($1) RETURNING id', [b.name]);
-      const clubId = c.rows[0].id;
-      await client.query('INSERT INTO business_settings (id, club_id, name, industry) VALUES ($1, $1, $2, $3)', [clubId, b.name, b.industry]);
+      const c = await client.query<{ id: number }>('INSERT INTO businesses (name) VALUES ($1) RETURNING id', [b.name]);
+      const businessId = c.rows[0].id;
+      await client.query('INSERT INTO business_settings (id, business_id, name, industry) VALUES ($1, $1, $2, $3)', [businessId, b.name, b.industry]);
       const o = await client.query<{ id: number }>(
-        `INSERT INTO users (club_id, account_id, username, password_hash, full_name, role, discount_limit_pct)
+        `INSERT INTO users (business_id, account_id, username, password_hash, full_name, role, discount_limit_pct)
          VALUES ($1, $2, $3, NULL, $4, 'owner', 100) RETURNING id`,
-        [clubId, u.accountId, acc.rows[0].username, acc.rows[0].full_name || u.fullName],
+        [businessId, u.accountId, acc.rows[0].username, acc.rows[0].full_name || u.fullName],
       );
       await client.query(
-        `INSERT INTO audit_log (club_id, user_id, action, entity, entity_id, new_value)
-         VALUES ($1, $2, 'account.business_create', 'club', $1, $3)`,
-        [clubId, o.rows[0].id, JSON.stringify({ name: b.name, industry: b.industry, fromClub: u.clubName })],
+        `INSERT INTO audit_log (business_id, user_id, action, entity, entity_id, new_value)
+         VALUES ($1, $2, 'account.business_create', 'business', $1, $3)`,
+        [businessId, o.rows[0].id, JSON.stringify({ name: b.name, industry: b.industry, fromBusiness: u.businessName })],
       );
       return o.rows[0].id;
     });
@@ -167,7 +167,7 @@ export async function linkAccount(u: AuthUser, b: LinkInput) {
       if (other.role === 'superadmin') throw new HttpError(400, 'Вход администратора системы подключить нельзя', 'FORBIDDEN', 'username');
       // Подключаемый вход должен быть входом владельца или администратора во всех своих бизнесах
       const staff = await client.query<{ name: string; role: string }>(
-        `SELECT c.name, u.role FROM users u JOIN clubs c ON c.id = u.club_id
+        `SELECT c.name, u.role FROM users u JOIN businesses c ON c.id = u.business_id
          WHERE COALESCE(u.account_id, u.id) = $1 AND u.role NOT IN ('owner', 'admin') LIMIT 1`,
         [other.id],
       );
@@ -176,7 +176,7 @@ export async function linkAccount(u: AuthUser, b: LinkInput) {
       }
       // В одном бизнесе у человека одна запись: два входа в один бизнес не объединяем
       const clash = await client.query<{ name: string }>(
-        `SELECT c.name FROM users a JOIN users b ON b.club_id = a.club_id JOIN clubs c ON c.id = a.club_id
+        `SELECT c.name FROM users a JOIN users b ON b.business_id = a.business_id JOIN businesses c ON c.id = a.business_id
          WHERE COALESCE(a.account_id, a.id) = $1 AND COALESCE(b.account_id, b.id) = $2 LIMIT 1`,
         [u.accountId, other.id],
       );
@@ -184,11 +184,11 @@ export async function linkAccount(u: AuthUser, b: LinkInput) {
         throw new HttpError(409, `В бизнесе «${clash.rows[0].name}» у вас уже есть вход — объединить нельзя`, 'CLASH', 'username');
       }
       const acc = await client.query<{ username: string }>('SELECT username FROM users WHERE id = $1 FOR UPDATE', [u.accountId]);
-      const moved = await client.query<{ id: number; club_id: number; username: string }>(
+      const moved = await client.query<{ id: number; business_id: number; username: string }>(
         `UPDATE users SET account_id = $1, username = $2, password_hash = NULL, last_member_id = NULL,
                 must_change_password = FALSE, failed_logins = 0, locked_until = NULL
          WHERE COALESCE(account_id, id) = $3
-         RETURNING id, club_id`,
+         RETURNING id, business_id`,
         [u.accountId, acc.rows[0].username, other.id],
       );
       await client.query(
@@ -197,9 +197,9 @@ export async function linkAccount(u: AuthUser, b: LinkInput) {
       );
       for (const r of moved.rows) {
         await client.query(
-          `INSERT INTO audit_log (club_id, user_id, action, entity, entity_id, new_value)
+          `INSERT INTO audit_log (business_id, user_id, action, entity, entity_id, new_value)
            VALUES ($1, $2, 'account.link', 'user', $2, $3)`,
-          [r.club_id, r.id, JSON.stringify({ oldLogin: b.username, login: acc.rows[0].username })],
+          [r.business_id, r.id, JSON.stringify({ oldLogin: b.username, login: acc.rows[0].username })],
         );
       }
       return { failed: false as const, count: moved.rows.length };

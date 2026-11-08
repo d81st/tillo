@@ -34,7 +34,7 @@ export async function ensureSuperadmin(log = console.log): Promise<void> {
       return;
     }
     await query(
-      `INSERT INTO users (club_id, username, password_hash, full_name, role)
+      `INSERT INTO users (business_id, username, password_hash, full_name, role)
        VALUES (NULL, $1, $2, 'Администратор системы', 'superadmin')`,
       [username, await bcrypt.hash(password, 10)],
     );

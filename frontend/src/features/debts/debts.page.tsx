@@ -27,8 +27,8 @@ interface DebtorsResp {
   rows: Debtor[];
 }
 
-function reminderText(r: CallRow, club: string) {
-  return `Здравствуйте, ${r.name}! Напоминаем о долге ${formatUZS(r.balance)} в «${club}». Срок возврата был ${formatDate(r.dueDate)}. Спасибо!`;
+function reminderText(r: CallRow, business: string) {
+  return `Здравствуйте, ${r.name}! Напоминаем о долге ${formatUZS(r.balance)} в «${business}». Срок возврата был ${formatDate(r.dueDate)}. Спасибо!`;
 }
 
 /** Кому позвонить сегодня: срок наступил или прошёл */
@@ -44,7 +44,7 @@ function reminderResult(r: CallRow): string {
 function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPay: (r: CallRow) => void }) {
   const { can } = useAuth();
   const toast = useToast();
-  const data = usePolling(() => debtsApi.listCalls<{ clubName: string; rows: CallRow[] }>(), 60000);
+  const data = usePolling(() => debtsApi.listCalls<{ businessName: string; rows: CallRow[] }>(), 60000);
   usePageRefresh(data.refresh);
   const [promiseFor, setPromiseFor] = useState<number | null>(null);
   const mark = (id: number, channel: 'call' | 'sms', outcome?: 'no_answer' | 'today' | 'promised', promiseDate?: string) => {
@@ -63,7 +63,7 @@ function CallsList({ onHistory, onPay }: { onHistory: (id: number) => void; onPa
   return (
     <div className={cn(cardList, cardListCols)}>
       {rows.map((r) => {
-        const text = reminderText(r, data.data!.clubName);
+        const text = reminderText(r, data.data!.businessName);
         return (
           <div {...cardItem()} key={r.customerId} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
             <div className="flex items-center gap-2">

@@ -6,7 +6,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { withTx } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
 import { config } from '../../config.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { mastersOnDate, minutesToTime } from './salon.slots.js';
 import { getSettings } from '../../core/settings.js';
 import { assertMaster } from './salon.access.js';
@@ -60,7 +60,7 @@ export async function listSchedules() {
     query<{ id: number; user_id: number; day: string; f: string | null; t: string | null; note: string }>(
       `SELECT id, user_id, day::text, to_char(start_time, 'HH24:MI') AS f, to_char(end_time, 'HH24:MI') AS t, note
        FROM master_day_offs WHERE day >= $1::date ORDER BY day`,
-      [todayInClubTz()],
+      [todayInBusinessTz()],
     ),
   ]);
   return ({
@@ -123,7 +123,7 @@ export async function addDayOff(b: z.infer<typeof addDayOffSchema>, userId: numb
     const clash = await client.query<{ n: number }>(
       `SELECT COUNT(*)::int AS n FROM visits
        WHERE master_id = $1 AND status = 'booked' AND (starts_at AT TIME ZONE $2)::date = ANY($3::date[])`,
-      [b.userId, config.clubTimezone, days],
+      [b.userId, config.businessTimezone, days],
     );
     await audit(client, userId, 'salon.day_off', 'user', b.userId, null, { days, from: b.from, to: b.to, note: b.note });
     return { days: days.length, bookedOnThoseDays: clash.rows[0].n };

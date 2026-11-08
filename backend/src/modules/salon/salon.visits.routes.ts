@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { assertPerm, requirePerm } from '../../middleware/auth.js';
-import { todayInClubTz } from '../../core/clock.js';
+import { todayInBusinessTz } from '../../core/clock.js';
 import { canAll, canSeeAll } from './salon.access.js';
 import { createSchema, updateSchema, startVisitSchema, closeSchema, cancelVisitSchema } from './salon.visits.schema.js';
 import { listVisits, getVisit, createVisit, updateVisit, startVisit, finishVisit, closeVisit, cancelVisit } from './salon.visits.service.js';
@@ -15,7 +15,7 @@ visitsRouter.get(
   asyncHandler(async (req, res) => {
     const user = req.user!;
     if (!canSeeAll(user)) assertPerm(user, 'visits.own', 'Недостаточно прав для этого действия');
-    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : todayInClubTz();
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : todayInBusinessTz();
     res.json(await listVisits(user, date));
   }),
 );

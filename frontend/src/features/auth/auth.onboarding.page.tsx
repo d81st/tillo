@@ -19,9 +19,9 @@ import { settingsApi } from '../settings';
 export default function OnboardingPage() {
   const { user, reloadUser, logout, switchBusiness } = useAuth();
   // Новый бизнес добавлен из другого: можно вернуться туда, не настраивая этот
-  const others = (user?.businesses ?? []).filter((b) => b.clubId !== user?.clubId && !b.blocked);
+  const others = (user?.businesses ?? []).filter((b) => b.businessId !== user?.businessId && !b.blocked);
   const [step, setStep] = useState<1 | 2>(1);
-  const [name, setName] = useState(user?.clubName ?? '');
+  const [name, setName] = useState(user?.businessName ?? '');
   // Долги — основа продукта: в новом клубе включены сразу, владелец может выключить
   const [industry, setIndustry] = useState<Industry>((user?.industry as Industry | undefined) ?? 'game_club');
   const [modules, setModules] = useState<ModuleKey[]>([...INDUSTRIES.find((i) => i.value === ((user?.industry as Industry | undefined) ?? 'game_club'))!.modules, 'debts']);
@@ -95,7 +95,7 @@ export default function OnboardingPage() {
           </>
         )}
         {others.slice(0, 3).map((b) => (
-          <Button key={b.clubId} tone="ghost" icon="chevronLeft" onClick={() => switchBusiness(b.clubId).catch((e) => setError(errorMessage(e)))} disabled={busy}>
+          <Button key={b.businessId} tone="ghost" icon="chevronLeft" onClick={() => switchBusiness(b.businessId).catch((e) => setError(errorMessage(e)))} disabled={busy}>
             Вернуться в «{b.name}»
           </Button>
         ))}
