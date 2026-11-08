@@ -1,4 +1,4 @@
-import { lineAmount } from '../products/routes.js';
+import { lineAmount } from '../products/index.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/auth.js';

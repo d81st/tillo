@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { requireModule } from '../../lib/modules.js';
 import { authRequired } from '../../middleware/auth.js';
-import { checkoutRouter } from './checkout.routes.js';
-import { listRouter } from './list.routes.js';
-import { returnsRouter } from './returns.routes.js';
+import { checkoutRouter } from './sales.checkout.routes.js';
+import { listRouter } from './sales.list.routes.js';
+import { returnsRouter } from './sales.returns.routes.js';
 
 /** Продажи бара: чек, список и возврат. Пути /api/sales те же. */
 export const salesRouter = Router();

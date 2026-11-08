@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { pool } from '../../db/pool.js';
 
 export const localId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Неверный id элемента плана');
 

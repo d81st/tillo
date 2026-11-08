@@ -4,7 +4,7 @@ import { escapeHtml, tg } from '../../lib/telegram.js';
 import { customersByPhone, debtsByPhone, lastLedgerId, ledgerByPhone } from './data.js';
 import { myVisitsScreen, onBookingCallback, rememberSalon, salonById, salonsFor, startBooking } from './booking.js';
 import { confirmHotelArrival, hasHotelStay, myStayScreen } from './hotel.js';
-import { DEFAULT_WEEKLY_DOW, DOW, DOW_FULL, HOURS, debtsText, formatPhone, historyText, notifyText } from './copy.js';
+import { DEFAULT_WEEKLY_DOW, DOW, HOURS, debtsText, formatPhone, historyText, notifyText } from './copy.js';
 
 /**
  * Бот для клиентов клуба: «Мои долги», «История», «Уведомления».

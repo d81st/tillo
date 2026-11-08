@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { requireModule } from '../../lib/modules.js';
 import { authRequired } from '../../middleware/auth.js';
-import { kitchenRouter } from './kitchen.routes.js';
-import { ordersRouter } from './orders.routes.js';
-import { payRouter } from './pay.routes.js';
-import { settingsRouter } from './settings.routes.js';
-import { tablesRouter } from './tables.routes.js';
+import { kitchenRouter } from './cafe.kitchen.routes.js';
+import { ordersRouter } from './cafe.orders.routes.js';
+import { payRouter } from './cafe.pay.routes.js';
+import { settingsRouter } from './cafe.settings.routes.js';
+import { tablesRouter } from './cafe.tables.routes.js';
 
 
 /**
