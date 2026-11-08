@@ -1,0 +1,44 @@
+import { Router } from 'express';
+import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { customerSchema, customerUpdateSchema } from './customers.schema.js';
+import { listCustomers, getCustomerCard, createCustomer, updateCustomer } from './customers.service.js';
+
+export const customersRouter = Router();
+customersRouter.use(authRequired);
+
+customersRouter.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const limit = Math.min(Number(req.query.limit ?? 20) || 20, 200);
+    res.json(await listCustomers(q, limit));
+  }),
+);
+
+customersRouter.get(
+  '/:id(\\d+)',
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    res.json(await getCustomerCard(id));
+  }),
+);
+
+customersRouter.post(
+  '/',
+  requirePerm('session.start', 'debts.manage', 'settings.manage'),
+  asyncHandler(async (req, res) => {
+    const b = parseBody(customerSchema, req.body);
+    res.status(201).json(await createCustomer(b, req.user!));
+  }),
+);
+
+customersRouter.put(
+  '/:id(\\d+)',
+  requirePerm('debts.manage', 'settings.manage', 'session.start'),
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const b = parseBody(customerUpdateSchema, req.body);
+    res.json(await updateCustomer(id, b, req.user!));
+  }),
+);

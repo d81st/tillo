@@ -1,34 +1,9 @@
-import { Router } from 'express';
-import { requireModule } from '../../lib/modules.js';
-import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
-import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../lib/audit.js';
 import { num } from '../../lib/db.js';
 import { SESSION_COLS, activeSessionView, liveNumbers, type SessionRowDb } from '../sessions/service.js';
-
-export const stationsRouter = Router();
-stationsRouter.use(authRequired, requireModule('stations'));
-
-/** Значки, из которых владелец выбирает вид точки; категорий у точек нет */
-export const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
-
-const stationSchema = z
-  .object({
-    name: z.string().trim().min(1, 'Укажите название').max(40, 'Название — до 40 символов'),
-    zone: z.string().trim().max(30, 'Зона — до 30 символов').optional().default(''),
-    hourlyRate: z.number().int().min(0, 'Тариф не может быть отрицательным'),
-    groupEnabled: z.boolean().optional().default(false),
-    groupRate: z.number().int().min(0).nullable().optional().default(null),
-    isActive: z.boolean().optional().default(true),
-    sortOrder: z.number().int().optional().default(0),
-    icon: z.enum(STATION_ICONS).optional().default('station'),
-  })
-  .refine((s) => !s.groupEnabled || (s.groupRate !== null && s.groupRate > 0), {
-    message: 'Для группового тарифа укажите цену при 3+ человек',
-    path: ['groupRate'],
-  });
+import type { StationInput } from './stations.schema.js';
 
 /** Точки с живым состоянием: активная сессия, бар, предоплата, простой */
 /** Точку с ожидаемыми бронями не выключить и не удалить — иначе клиенты придут к пустому месту */
@@ -158,76 +133,54 @@ export async function listStations() {
   }));
 }
 
-stationsRouter.get(
-  '/',
-  asyncHandler(async (_req, res) => {
-    res.json(await listStations());
-  }),
-);
+export async function createStation(d: StationInput, userId: number) {
+  const { rows } = await query(
+    `INSERT INTO stations (name, zone, hourly_rate, group_enabled, group_rate, is_active, sort_order, icon)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [d.name, d.zone, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon],
+  );
+  await audit(pool, userId, 'station.create', 'station', rows[0].id, null, d);
+  return ({ id: rows[0].id });
+}
 
-stationsRouter.post(
-  '/',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    const d = parseBody(stationSchema, req.body);
-    const { rows } = await query(
-      `INSERT INTO stations (name, zone, hourly_rate, group_enabled, group_rate, is_active, sort_order, icon)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [d.name, d.zone, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon],
-    );
-    await audit(pool, req.user!.id, 'station.create', 'station', rows[0].id, null, d);
-    res.status(201).json({ id: rows[0].id });
-  }),
-);
-
-stationsRouter.put(
-  '/:id(\\d+)',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const d = parseBody(stationSchema, req.body);
-    const old = await query('SELECT name, zone, hourly_rate, group_rate, is_active FROM stations WHERE id = $1', [id]);
-    if (!old.rows[0]) throw new HttpError(404, 'Точка не найдена');
-    if (old.rows[0].is_active && !d.isActive) {
-      const active = await query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [id]);
-      if (active.rowCount) throw new HttpError(400, 'Нельзя выключить точку с активной сессией — сначала закройте её', 'ACTIVE_SESSIONS', 'isActive');
-      await assertNoPendingBookings(id);
-    }
-    await query(
-      `UPDATE stations SET name = $1, zone = $2, hourly_rate = $3, group_enabled = $4,
-              group_rate = $5, is_active = $6, sort_order = $7, icon = $8
-       WHERE id = $9`,
-      [d.name, d.zone, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon, id],
-    );
-    const o = old.rows[0];
-    if (o.hourly_rate !== d.hourlyRate || o.group_rate !== (d.groupEnabled ? d.groupRate : null)) {
-      // Тариф идущих сессий зафиксирован на старте — изменение затронет только новые сессии
-        await audit(pool, req.user!.id, 'station.rate_change', 'station', id, { hourlyRate: o.hourly_rate, groupRate: o.group_rate }, { hourlyRate: d.hourlyRate, groupRate: d.groupRate });
-    }
-    res.json({ ok: true });
-  }),
-);
-
-stationsRouter.delete(
-  '/:id(\\d+)',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
+/** Тариф идущих сессий зафиксирован на старте — изменение затронет только новые */
+export async function updateStation(id: number, d: StationInput, userId: number) {
+  const old = await query('SELECT name, zone, hourly_rate, group_rate, is_active FROM stations WHERE id = $1', [id]);
+  if (!old.rows[0]) throw new HttpError(404, 'Точка не найдена');
+  if (old.rows[0].is_active && !d.isActive) {
     const active = await query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [id]);
-    if (active.rowCount) throw new HttpError(400, 'Нельзя удалить точку с активной сессией');
+    if (active.rowCount) throw new HttpError(400, 'Нельзя выключить точку с активной сессией — сначала закройте её', 'ACTIVE_SESSIONS', 'isActive');
     await assertNoPendingBookings(id);
+  }
+  await query(
+    `UPDATE stations SET name = $1, zone = $2, hourly_rate = $3, group_enabled = $4,
+            group_rate = $5, is_active = $6, sort_order = $7, icon = $8
+     WHERE id = $9`,
+    [d.name, d.zone, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon, id],
+  );
+  const o = old.rows[0];
+  if (o.hourly_rate !== d.hourlyRate || o.group_rate !== (d.groupEnabled ? d.groupRate : null)) {
+    // Тариф идущих сессий зафиксирован на старте — изменение затронет только новые сессии
+      await audit(pool, userId, 'station.rate_change', 'station', id, { hourlyRate: o.hourly_rate, groupRate: o.group_rate }, { hourlyRate: d.hourlyRate, groupRate: d.groupRate });
+  }
+  return ({ ok: true });
+}
 
-    // Если по точке есть история — не удаляем физически, а выключаем
-    const hasHistory = await query(`SELECT 1 FROM sessions WHERE station_id = $1 LIMIT 1`, [id]);
-    if (hasHistory.rowCount) {
-      await query(`UPDATE stations SET is_active = FALSE WHERE id = $1`, [id]);
-      await audit(pool, req.user!.id, 'station.deactivate', 'station', id);
-      res.json({ ok: true, deactivated: true });
-      return;
-    }
-    const { rowCount } = await query(`DELETE FROM stations WHERE id = $1`, [id]);
-    if (!rowCount) throw new HttpError(404, 'Точка не найдена');
-    await audit(pool, req.user!.id, 'station.delete', 'station', id);
-    res.json({ ok: true, deactivated: false });
-  }),
-);
+/** Точку с историей не удаляем, а выключаем */
+export async function removeStation(id: number, userId: number) {
+  const active = await query(`SELECT 1 FROM sessions WHERE station_id = $1 AND status = 'active'`, [id]);
+  if (active.rowCount) throw new HttpError(400, 'Нельзя удалить точку с активной сессией');
+  await assertNoPendingBookings(id);
+
+  // Если по точке есть история — не удаляем физически, а выключаем
+  const hasHistory = await query(`SELECT 1 FROM sessions WHERE station_id = $1 LIMIT 1`, [id]);
+  if (hasHistory.rowCount) {
+    await query(`UPDATE stations SET is_active = FALSE WHERE id = $1`, [id]);
+    await audit(pool, userId, 'station.deactivate', 'station', id);
+    return ({ ok: true, deactivated: true });
+  }
+  const { rowCount } = await query(`DELETE FROM stations WHERE id = $1`, [id]);
+  if (!rowCount) throw new HttpError(404, 'Точка не найдена');
+  await audit(pool, userId, 'station.delete', 'station', id);
+  return ({ ok: true, deactivated: false });
+}
