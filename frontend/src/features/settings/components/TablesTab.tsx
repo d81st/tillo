@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { Badge, Button, EmptyState, Field, NumberStepper, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError } from '../../../shared/ui';
-import type { CafeTable } from '../../../shared/types';
+import type { CafeTable } from '../../cafe';
 import { intRange, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
 import { cafeApi } from '../../cafe';

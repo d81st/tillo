@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatUZS, isoDate, todayISO, addDays } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
-import type { Report } from '../../../shared/types';
+import type { Report } from '../reports.types';
 import { cn } from '@/lib/utils';
 import { Card, CardTitle } from '@/components/ui/card';
 import { DeltaPill, pctChange } from './KpiCard';

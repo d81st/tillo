@@ -2,7 +2,9 @@ import { EXPENSE_LABELS, formatDate, formatDateTime, formatDuration, formatUZS, 
 import { Icon } from '../../../shared/icons';
 import { Sparkline } from '../../pult';
 import { Badge, EmptyState, Money, cardItem, cardList, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, barFill, barList, barRow, barTrack, kpi, kpiLabel, kpiValue, kpiSub } from '../../../shared/ui';
-import type { ExpenseCategory, MasterEarning, Report } from '../../../shared/types';
+import type { ExpenseCategory } from '../../../shared/types';
+import type { MasterEarning } from '../../salon';
+import type { Report } from '../reports.types';
 import RevenueChart, { HourHeat } from './RevenueChart';
 import { useTerms } from '../../../shared/industry';
 import { cn } from '@/lib/utils';

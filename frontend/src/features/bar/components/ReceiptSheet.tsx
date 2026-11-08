@@ -4,7 +4,7 @@ import { usePolling } from '../../../shared/hooks';
 import { formatDateTime, formatUZS, itemQtyLabel, lineAmount, parseKg, UNIT_LABELS } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { Button, EmptyState, Field, IconButton, MoneyInput, NumberStepper, SearchBox, Segmented, Sheet, SheetActions, Skeleton, cardItem, cardList, fieldMsg, itemMain, itemSide, itemSub, itemTitle, useAction, useToast } from '../../../shared/ui';
-import type { Product } from '../../../shared/types';
+import type { Product } from '../../catalog';
 import BarcodeScanner from './BarcodeScanner';
 import { Input } from '@/components/ui/input';
 import * as barApi from '../bar.api';

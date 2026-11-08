@@ -6,7 +6,7 @@ import { formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, SkeletonGrid, Toolbar, sectionTitle, useAction } from '../../shared/ui';
-import type { CafeOrder, CafeTable } from '../../shared/types';
+import type { CafeOrder, CafeTable } from './cafe.types';
 import OrderSheet from './components/OrderSheet';
 import { cn } from '@/lib/utils';
 import * as cafeApi from './cafe.api';

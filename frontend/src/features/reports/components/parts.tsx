@@ -1,12 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import {
-  EXPENSE_LABELS,
-  formatDateTime,
-  formatUZS,
-} from '../../../shared/format';
+import { EXPENSE_LABELS, formatDateTime, formatUZS } from '../../../shared/format';
 import { Icon, type IconName } from '../../../shared/icons';
 import { Money, fieldMsg, lineLabel, lineRow, lineValue } from '../../../shared/ui';
-import type { DetailRow, ExpenseCategory, Report } from '../../../shared/types';
+import type { DetailRow, Report } from '../reports.types';
+import type { ExpenseCategory } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import * as reportsApi from '../reports.api';
 

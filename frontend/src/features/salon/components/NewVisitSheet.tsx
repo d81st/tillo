@@ -5,7 +5,7 @@ import { usePolling } from '../../../shared/hooks';
 import { formatDuration, formatUZS, todayISO } from '../../../shared/format';
 import { Field, Segmented, Sheet, SheetActions, useAction, useConfirm, useFormError } from '../../../shared/ui';
 import { time as timeRule } from '../../../shared/validate';
-import type { FreeSlot, SalonMaster, SalonService, Visit } from '../../../shared/types';
+import type { FreeSlot, SalonMaster, SalonService, Visit } from '../salon.types';
 import { cn } from '@/lib/utils';
 import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../customers';
 import DatePicker from '../../../shared/DatePicker';

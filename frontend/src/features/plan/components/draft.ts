@@ -1,4 +1,5 @@
-import type { FloorPlan, PlanItem, PlanRect, PlanRoom, Station } from '../../../shared/types';
+import type { FloorPlan, PlanItem, PlanRect, PlanRoom } from '../plan.types';
+import type { Station } from '../../stations';
 
 /** Этаж в черновике: у новых этажей ключ «new-…», у сохранённых — id строкой */
 export interface DraftFloor {

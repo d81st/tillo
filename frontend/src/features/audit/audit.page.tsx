@@ -5,7 +5,7 @@ import { formatDateTime, formatTime, isoDate, todayISO, addDays } from '../../sh
 import { Icon, type IconName } from '../../shared/icons';
 import { usePageRefresh } from '../../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, kvGrid } from '../../shared/ui';
-import type { AuditRow } from '../../shared/types';
+import type { AuditRow } from './audit.types';
 import DataTable from '../../shared/DataTable';
 import { cn } from '@/lib/utils';
 import * as auditApi from './audit.api';

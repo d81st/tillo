@@ -5,7 +5,7 @@ import { addDays, formatDuration, formatTime, formatUZS, plural, todayISO } from
 import { Icon } from '../../shared/icons';
 import { usePageRefresh } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, kpi, kpiLabel, kpiSub, kpiValue, sectionTitle } from '../../shared/ui';
-import type { MasterEarning, SalonMaster, SalonService, Visit } from '../../shared/types';
+import type { MasterEarning, SalonMaster, SalonService, Visit } from './salon.types';
 import NewVisitSheet from './components/NewVisitSheet';
 import VisitSheet, { VISIT_STATUS } from './components/VisitSheet';
 import ScheduleSheet from './components/ScheduleSheet';

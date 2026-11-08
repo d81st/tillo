@@ -4,7 +4,7 @@ import { maskPhone, phoneIsValid } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { useSummary } from '../../../shared/summary';
 import { Field, MoneyInput, NumberStepper, Segmented, Skeleton, Switch, formRow, formStack, useConfirm, useToast } from '../../../shared/ui';
-import type { BusinessSettings } from '../../../shared/types';
+import type { BusinessSettings } from '../settings.types';
 import { intOf } from '../../../shared/validate';
 import { badgeVariants } from '@/components/ui/badge';
 import { Card, CardTitle } from '@/components/ui/card';

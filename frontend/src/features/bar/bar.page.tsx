@@ -6,10 +6,12 @@ import { formatTime, formatUZS, itemQtyLabel, kgText, methodLabel } from '../../
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, sectionTitle } from '../../shared/ui';
-import type { BusinessSettings, Product, SaleRow, Station } from '../../shared/types';
+import type { BusinessSettings } from '../settings';
+import type { Product, SaleRow } from '../catalog';
+import type { Station } from '../stations';
 import ProductBrowser from './components/ProductBrowser';
-import { canAdd, useBarCart } from '../../shared/barCart';
-import { CheckoutSheet } from '../stations';
+import { canAdd, useBarCart } from './bar.cart';
+import { CheckoutSheet, stationsApi } from '../stations';
 import { ProductSheet, StockSheet } from './components/ProductSheets';
 import StockOverviewSheet from './components/StockOverviewSheet';
 import BarcodeScanner from './components/BarcodeScanner';
@@ -22,7 +24,6 @@ import { useIndustry } from '../../shared/industry';
 import { DishOptionsEditor } from '../cafe';
 import * as barApi from './bar.api';
 import { settingsApi } from '../settings';
-import { stationsApi } from '../stations';
 
 export default function BarPage() {
   const [params] = useSearchParams();

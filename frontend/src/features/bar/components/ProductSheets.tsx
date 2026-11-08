@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { formatDateTime, formatQty, formatUZS, kgText, parseKg, UNIT_LABELS, categoryLabel } from '../../../shared/format';
 import { Button, Field, FormStep, MoneyInput, MoreFields, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
-import type { Product } from '../../../shared/types';
+import type { Product } from '../../catalog';
 import BarcodeScanner from './BarcodeScanner';
 import { intRange, money, required } from '../../../shared/validate';
 import { cn } from '@/lib/utils';

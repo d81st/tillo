@@ -1,4 +1,5 @@
-import type { CreditHistory, CustomerRef, TrustStatus } from '../customers';
+import type { CreditHistory, CustomerRef } from '../customers';
+import type { TrustStatus } from '../../shared/types';
 
 export interface Debtor {
   customerId: number;

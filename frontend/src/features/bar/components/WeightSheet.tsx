@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatUZS, kgText, lineAmount, parseKg } from '../../../shared/format';
 import { Field, Sheet, SheetActions } from '../../../shared/ui';
-import type { Product } from '../../../shared/types';
+import type { Product } from '../../catalog';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 

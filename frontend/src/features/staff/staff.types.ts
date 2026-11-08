@@ -1,4 +1,4 @@
-import type { Permission, Role } from '../account';
+import type { Permission, Role } from '../../shared/types';
 
 export interface StaffUser {
   id: number;

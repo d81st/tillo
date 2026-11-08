@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../shared/auth';
-import { liveSession } from '../../../shared/billing';
+import { liveSession } from '../stations.billing';
 import { formatClock, formatDuration, formatTime, formatUZS, formatPhone, itemQtyLabel } from '../../../shared/format';
 import { serverNow, useNow } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, useToast, type MenuItem } from '../../../shared/ui';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
-import type { ActiveSession, SessionDetail, Station } from '../../../shared/types';
+import type { ActiveSession, SessionDetail, Station } from '../stations.types';
 import { cn } from '@/lib/utils';
-import { AddItemsSheet } from '../../bar';
+import { AddItemsSheet, barApi } from '../../bar';
 import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../customers';
 import { Alert } from '@/components/ui/alert';
-import { barApi } from '../../bar';
 import * as stationsApi from '../stations.api';
 
 /** Экран активной сессии: крупный таймер, плитки, чек бара, «Итого к оплате», Пауза / Завершить */

@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { useAuth } from './auth';
-import type { Product } from './types';
-import { lineAmount } from './format';
+import { useAuth } from '../../shared/auth';
+import type { Product } from '../catalog';
+import { lineAmount } from '../../shared/format';
 
 /**
  * Общая корзина бара («в общую кассу»): одна на «Бар» и «Быструю продажу» на пульте.

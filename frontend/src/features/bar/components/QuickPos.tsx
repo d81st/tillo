@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { canAdd, useBarCart } from '../../../shared/barCart';
+import { canAdd, useBarCart } from '../bar.cart';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
@@ -7,7 +7,8 @@ import { formatUZS } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { useSummary } from '../../../shared/summary';
 import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, productMinus, productName, productPrice, productStock, sectionTitle, sectionLink } from '../../../shared/ui';
-import type { Product, Station } from '../../../shared/types';
+import type { Product } from '../../catalog';
+import type { Station } from '../../stations';
 import { CheckoutSheet } from '../../stations';
 import { buttonVariants } from '@/components/ui/button';
 import * as barApi from '../bar.api';

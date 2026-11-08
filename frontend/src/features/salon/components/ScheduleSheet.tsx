@@ -4,7 +4,7 @@ import { usePolling } from '../../../shared/hooks';
 import { addDays, todayISO } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { Badge, Button, EmptyState, Field, IconButton, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, fieldMsg, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../../shared/ui';
-import type { MasterSchedule } from '../../../shared/types';
+import type { MasterSchedule } from '../salon.types';
 import DatePicker from '../../../shared/DatePicker';
 import TimePicker from '../../../shared/TimePicker';
 import { Input } from '@/components/ui/input';

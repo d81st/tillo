@@ -1,4 +1,4 @@
-import type { MethodLabel } from '../account';
+import type { MethodLabel } from '../../shared/types';
 
 /* ============================== Салон ============================== */
 

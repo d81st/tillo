@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { formatDuration, formatNumber, formatTime, formatUZS, kgText, plural } from '../../../shared/format';
-import type { Booking, Report, SessionRow, Station, Summary } from '../../../shared/types';
+import type { Booking, Summary } from '../../../shared/types';
+import type { Report } from '../../reports';
+import type { SessionRow, Station } from '../../stations';
 import { useAuth } from '../../../shared/auth';
 import { useTerms, type Terms } from '../../../shared/industry';
 import { cn } from '@/lib/utils';

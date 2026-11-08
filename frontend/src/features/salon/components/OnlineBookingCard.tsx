@@ -3,7 +3,7 @@ import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Button, Chips, Field, Switch, useAction, useToast } from '../../../shared/ui';
-import type { SalonSettings } from '../../../shared/types';
+import type { SalonSettings } from '../salon.types';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';

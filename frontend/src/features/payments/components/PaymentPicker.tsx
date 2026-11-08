@@ -1,8 +1,8 @@
-import { useAuth } from './auth';
-import { addDays, formatUZS, todayISO } from './format';
-import { Chips, Field, MoneyInput, Segmented, fieldMsg, formRow } from './ui';
-import type { PayMethod, Settlement } from './types';
-import { CustomerPicker, emptyCustomer, type CustomerValue } from '../features/customers';
+import { useAuth } from '../../../shared/auth';
+import { addDays, formatUZS, todayISO } from '../../../shared/format';
+import { Chips, Field, MoneyInput, Segmented, fieldMsg, formRow } from '../../../shared/ui';
+import type { PayMethod, Settlement } from '../../../shared/types';
+import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../customers';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 

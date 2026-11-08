@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { usePolling } from '../../../shared/hooks';
 import { Button, Chips, EmptyState, ErrorState, Skeleton, useAction, useConfirm } from '../../../shared/ui';
-import type { FloorPlan, PlanItemKind, PlanRect, RoomType, Station } from '../../../shared/types';
+import type { FloorPlan, PlanItemKind, PlanRect, RoomType } from '../plan.types';
+import type { Station } from '../../stations';
 import { FloorBase, ITEM_LABELS, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape } from './PlanShapes';
 import { planBox } from './FloorPlanLive';
 import { STEP, clamp, extents, fromPlan, newId, snap, stationSize, type Draft, type Sel } from './draft';

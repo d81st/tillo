@@ -5,7 +5,7 @@ import { useDebounced, useMediaQuery, usePolling } from '../../shared/hooks';
 import { formatDate, formatPhone, formatUZS } from '../../shared/format';
 import { usePageRefresh } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle } from '../../shared/ui';
-import type { Customer } from '../../shared/types';
+import type { Customer } from './customers.types';
 import { TrustBadge } from '../debts';
 import CustomerCard from './components/CustomerCard';
 import CustomerEditSheet from './components/CustomerEditSheet';

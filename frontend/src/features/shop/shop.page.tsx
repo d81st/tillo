@@ -3,7 +3,7 @@ import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatPhone, formatUZS } from '../../shared/format';
 import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui';
-import type { Product } from '../../shared/types';
+import type { Product } from '../catalog';
 import { Input } from '@/components/ui/input';
 import { barApi } from '../bar';
 import * as shopApi from './shop.api';

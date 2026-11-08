@@ -1,4 +1,4 @@
-import type { PayMethod } from '../account';
+import type { ExpenseCategory, PayMethod } from '../../shared/types';
 
 export interface Expense {
   id: number;
@@ -10,4 +10,3 @@ export interface Expense {
   shiftId: number | null;
   createdBy: string | null;
 }
-export type ExpenseCategory = 'purchase' | 'salary' | 'rent' | 'utilities' | 'other';

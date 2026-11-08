@@ -1,27 +1,5 @@
-import type { Booking, BookingStats } from '../bookings';
+import type { BookingStats } from '../bookings';
 import type { Channel } from '../shift';
-
-export interface Summary {
-  club: { name: string; openTime: string; closeTime: string };
-  stations: { total: number; busy: number; timeUp: number; paused: number };
-  timeUpSessions: Array<{ sessionId: number; stationId: number; stationName: string }>;
-  shift: null | {
-    id: number;
-    openedAt: string;
-    openedBy: string | null;
-    revenue: number;
-    expectedCash: number;
-    cashIn: number;
-    cardIn: number;
-    expenses: number;
-    checklist: { done: number; total: number };
-  };
-  today: null | { revenue: number; expenses: number; netProfit: number; sessionsCount: number };
-  debts: { total: number; customers: number; dueCount: number; unapprovedCount: number; unapprovedTotal: number };
-  lowStock: number;
-  /** Брони ближайших часов (если модуль включён) */
-  bookings: { upcoming: Booking[]; late: number } | null;
-}
 
 export interface Report {
   label: string;

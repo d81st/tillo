@@ -4,18 +4,18 @@ import { usePolling } from '../../../shared/hooks';
 import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../../../shared/format';
 import { Icon, type IconName } from '../../../shared/icons';
 import { Badge, ErrorState, IconButton, Sheet, Skeleton, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast } from '../../../shared/ui';
-import type { Booking, BusinessSettings, Customer, CustomerDetail, DebtHistory } from '../../../shared/types';
-import { CreditStats, LimitBar, TrustBadge, TrustScale, trustVars } from '../../debts';
-import { HistorySheet, NewDebtSheet, PaySheet } from '../../debts';
+import type { Booking } from '../../../shared/types';
+import type { BusinessSettings } from '../../settings';
+import type { Customer, CustomerDetail } from '../customers.types';
+import type { DebtHistory } from '../../debts';
+import { CreditStats, debtsApi, HistorySheet, LimitBar, NewDebtSheet, PaySheet, TrustBadge, TrustScale, trustVars } from '../../debts';
 import CustomerEditSheet from './CustomerEditSheet';
-import { botInvite, useTelegramInfo } from '../../settings';
+import { botInvite, settingsApi, useTelegramInfo } from '../../settings';
 import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { bookingsApi } from '../../bookings';
 import * as customersApi from '../customers.api';
-import { debtsApi } from '../../debts';
-import { settingsApi } from '../../settings';
 
 /** Брони клиента: сколько раз бронировал, приходил и не приходил */
 function CustomerBookings({ customerId }: { customerId: number }) {

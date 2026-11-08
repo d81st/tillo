@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { categoryLabel, formatQty, formatUZS, kgText } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { Chips, SearchBox, productCard, productGrid, productMinus, productName, productPrice, productQty, productStock } from '../../../shared/ui';
-import type { Product } from '../../../shared/types';
+import type { Product } from '../../catalog';
 
 export type Cart = Record<number, number>;
 

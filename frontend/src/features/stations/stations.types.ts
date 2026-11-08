@@ -1,4 +1,4 @@
-import type { MethodLabel, SessionMode, StationIcon } from '../account';
+import type { MethodLabel, SessionMode, StationIcon } from '../../shared/types';
 
 export interface ActiveSession {
   id: number;

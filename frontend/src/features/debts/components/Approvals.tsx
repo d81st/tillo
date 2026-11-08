@@ -4,7 +4,7 @@ import { usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { usePageRefresh, useSummary } from '../../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, Skeleton, lineStack, useAction, useConfirm, kpi, kpiLabel, kpiValue } from '../../../shared/ui';
-import type { ApprovalRow, ReviewStatus } from '../../../shared/types';
+import type { ApprovalRow, ReviewStatus } from '../debts.types';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
 import * as debtsApi from '../debts.api';

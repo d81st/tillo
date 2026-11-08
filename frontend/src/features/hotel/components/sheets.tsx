@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { usePolling } from '../../../shared/hooks';
 import { formatDate, formatUZS } from '../../../shared/format';
 import { Button, Field, Sheet, SheetActions, useAction } from '../../../shared/ui';
-import type { Product } from '../../../shared/types';
+import type { Product } from '../../catalog';
 import { Input } from '@/components/ui/input';
 import type { Room, Stay, StayCharge } from '../hotel.types';
 import { cn } from '@/lib/utils';

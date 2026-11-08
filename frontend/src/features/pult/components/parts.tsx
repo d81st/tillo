@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatNumber } from '../../../shared/format';
 import { Icon, type IconName } from '../../../shared/icons';
-import {  } from '../../../shared/ui';
+
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 

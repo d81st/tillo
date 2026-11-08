@@ -8,7 +8,7 @@ import { formatAgo, formatDateTime, ROLE_LABELS } from '../../shared/format';
 import { usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
 import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast } from '../../shared/ui';
-import type { PlatformClub } from '../../shared/types';
+import type { PlatformClub } from '../account';
 import { AccountTab } from '../settings';
 import { login, required } from '../../shared/validate';
 import { cn } from '@/lib/utils';

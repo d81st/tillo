@@ -1,4 +1,4 @@
-import type { ActiveSession } from './types';
+import type { ActiveSession } from './stations.types';
 
 /**
  * Те же формулы, что на сервере (backend/src/modules/sessions/billing.ts) — только для отображения.

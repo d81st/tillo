@@ -5,7 +5,8 @@ import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO }
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Field, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, barFill, barList, barRow, barTrack, periodPanel, kpi, kpiLabel, kpiValue, kpiSub } from '../../shared/ui';
-import type { Expense, ExpenseCategory } from '../../shared/types';
+import type { Expense } from './expenses.types';
+import type { ExpenseCategory } from '../../shared/types';
 import ExpenseSheet from './components/ExpenseSheet';
 import DataTable from '../../shared/DataTable';
 import { period } from '../../shared/validate';

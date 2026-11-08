@@ -5,9 +5,11 @@ import { addDays, formatDate, formatPhone, plural, todayISO } from '../../shared
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction, sectionTitle } from '../../shared/ui';
-import type { Booking, BookingDay, Station } from '../../shared/types';
+import type { Booking } from '../../shared/types';
+import type { BookingDay } from './bookings.types';
+import type { Station } from '../stations';
 import BookingSheet from './components/BookingSheet';
-import { StartSessionSheet } from '../stations';
+import { StartSessionSheet, stationsApi } from '../stations';
 import MiniCalendar from './components/MiniCalendar';
 import { BookingBadge, DayBar, bookingRange } from './components/day';
 import BookingDetail from './components/BookingDetail';
@@ -17,7 +19,6 @@ import { Card } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import * as bookingsApi from './bookings.api';
-import { stationsApi } from '../stations';
 
 
 export default function BookingsPage() {

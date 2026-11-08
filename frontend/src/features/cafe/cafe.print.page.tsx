@@ -5,7 +5,7 @@ import { usePolling } from '../../shared/hooks';
 import { formatDateTime, formatUZS } from '../../shared/format';
 import { BRAND } from '../../shared/brand';
 import { Button } from '../../shared/ui';
-import type { CafeOrder } from '../../shared/types';
+import type { CafeOrder } from './cafe.types';
 import * as cafeApi from './cafe.api';
 
 /** Обслуживание: та же формула, что на сервере */

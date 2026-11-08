@@ -4,13 +4,13 @@ import { usePolling } from '../../../shared/hooks';
 import { formatTime, formatUZS } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { Badge, Button, IconButton, Menu, Sheet, SheetActions, type MenuItem, useAction, useConfirm } from '../../../shared/ui';
-import type { CafeItem, CafeItemStatus, CafeOrder, CafeTable, Product } from '../../../shared/types';
-import { ProductBrowser } from '../../bar';
+import type { CafeItem, CafeItemStatus, CafeOrder, CafeTable } from '../cafe.types';
+import type { Product } from '../../catalog';
+import { barApi, ProductBrowser } from '../../bar';
 import OrderPaySheet from './OrderPaySheet';
 import { DishOptionsPicker } from './DishOptions';
 import { useNavigate } from 'react-router-dom';
 import { NativeSelect } from '@/components/ui/native-select';
-import { barApi } from '../../bar';
 import * as cafeApi from '../cafe.api';
 
 export const ITEM_STATUS: Record<CafeItemStatus, { label: string; tone: 'info' | 'success' | 'warning' | 'danger' | 'accent' | undefined }> = {

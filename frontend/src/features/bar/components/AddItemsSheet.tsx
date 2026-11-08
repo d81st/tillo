@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../shared/auth';
 import { formatUZS } from '../../../shared/format';
 import { Button, EmptyState, Sheet, SheetActions, Skeleton, useAction } from '../../../shared/ui';
-import type { Product } from '../../../shared/types';
+import type { Product } from '../../catalog';
 import ProductBrowser, { addToCart, cartLines, cartTotal, type Cart } from './ProductBrowser';
 import * as barApi from '../bar.api';
 

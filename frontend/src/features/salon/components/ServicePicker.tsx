@@ -1,5 +1,5 @@
 import { formatDuration, formatUZS } from '../../../shared/format';
-import type { SalonService } from '../../../shared/types';
+import type { SalonService } from '../salon.types';
 import { cn } from '@/lib/utils';
 
 /**

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { PlanFloor, PlanItem, PlanItemKind, PlanRect, PlanRoom, RoomType } from '../../../shared/types';
+import type { PlanFloor, PlanItem, PlanItemKind, PlanRect, PlanRoom, RoomType } from '../plan.types';
 
 /**
  * Детали плана зала в метрах: 1 единица SVG = 1 м, сетка — по метру.

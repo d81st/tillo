@@ -1,6 +1,6 @@
 import { formatDateTime } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
-import type { Handover } from '../../../shared/types';
+import type { Handover } from '../shift.types';
 
 /** Шапка записки: значок, заголовок янтарным и справа — кто и когда */
 export const noteHead = 'flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] font-bold text-money-debt';

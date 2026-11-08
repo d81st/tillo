@@ -1,7 +1,8 @@
 import { useRef } from 'react';
-import { liveSession } from '../../../shared/billing';
+import { liveSession } from '../../stations';
 import { formatDuration, formatTime, formatUZS, plural } from '../../../shared/format';
-import type { Station, Summary } from '../../../shared/types';
+import type { Station } from '../../stations';
+import type { Summary } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import { calm } from './parts';
 import { buttonVariants } from '@/components/ui/button';

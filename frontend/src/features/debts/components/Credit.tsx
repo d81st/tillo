@@ -1,7 +1,8 @@
 import { formatDate, formatUZS, TRUST_LABELS, TRUST_TONES } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { Badge, lineLabel, lineRow, lineStack, lineValue } from '../../../shared/ui';
-import type { CreditHistory, TrustStatus } from '../../../shared/types';
+import type { CreditHistory } from '../../customers';
+import type { TrustStatus } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
 import { Progress } from '@/components/ui/progress';

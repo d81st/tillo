@@ -4,7 +4,7 @@ import { useNow, usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
 import { beep, usePageRefresh } from '../../shared/summary';
 import { Button, EmptyState, ErrorState, Skeleton, Toolbar, useAction } from '../../shared/ui';
-import type { KitchenItem } from '../../shared/types';
+import type { KitchenItem } from './cafe.types';
 import { cn } from '@/lib/utils';
 import * as cafeApi from './cafe.api';
 

@@ -3,7 +3,7 @@ import { ApiError } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatDuration, formatPhone, formatTime, formatUZS, methodLabel } from '../../../shared/format';
 import { Badge, Button, Field, Menu, Sheet, SheetActions, TotalDue, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, type MenuItem } from '../../../shared/ui';
-import type { SalonMaster, SalonService, Visit } from '../../../shared/types';
+import type { SalonMaster, SalonService, Visit } from '../salon.types';
 import { AddItemsSheet } from '../../bar';
 import ServicePicker from './ServicePicker';
 import VisitPaymentSheet from './VisitPaymentSheet';

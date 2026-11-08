@@ -3,11 +3,10 @@ import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatDuration, formatUZS, plural } from '../../../shared/format';
 import { Badge, Button, EmptyState, Field, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError } from '../../../shared/ui';
-import type { SalonService } from '../../../shared/types';
+import type { SalonService } from '../../salon';
 import { intRange, money, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
-import { OnlineBookingCard } from '../../salon';
-import { salonApi } from '../../salon';
+import { OnlineBookingCard, salonApi } from '../../salon';
 
 function ServiceSheet({ s, categories, onClose, onDone }: { s: SalonService | null; categories: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();

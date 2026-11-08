@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { usePolling } from '../../../shared/hooks';
-import type { Handover } from '../../../shared/types';
+import type { Handover } from '../shift.types';
 import { Checklist, HandoverNote } from './ShiftHandover';
 import { Field, MoneyInput, Sheet, SheetActions, useAction, useFormError } from '../../../shared/ui';
 import { money } from '../../../shared/validate';

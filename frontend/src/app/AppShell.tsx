@@ -3,7 +3,7 @@ import { BRAND } from '../shared/brand';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../shared/auth';
 import { useNow, useOnline } from '../shared/hooks';
-import { useBarCart } from '../shared/barCart';
+import { useBarCart } from '../features/bar';
 import ErrorBoundary from './ErrorBoundary';
 const GlobalSearch = lazy(() => import('./GlobalSearch'));
 import { BusinessSwitcher } from '../features/platform';

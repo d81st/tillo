@@ -5,7 +5,8 @@ import { addDays, formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, 
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../../shared/ui';
-import type { CallRow, Debtor } from '../../shared/types';
+import type { CallRow } from './debts.types';
+import type { Debtor } from './debts.types';
 import { TrustBadge } from './components/Credit';
 import Approvals from './components/Approvals';
 import { CustomerCard } from '../customers';

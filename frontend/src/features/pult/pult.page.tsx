@@ -6,41 +6,32 @@ import { addDays, isoDate, todayISO } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../../shared/ui';
-import type { Announcement, Booking, FloorPlan, Handover, Report, SalonMaster, SessionRow, Station, Visit } from '../../shared/types';
+import type { Announcement } from '../settings';
+import type { Booking } from '../../shared/types';
+import type { FloorPlan } from '../plan';
+import type { Handover } from '../shift';
+import type { Report } from '../reports';
+import type { SalonMaster, Visit } from '../salon';
+import type { SessionRow, Station } from '../stations';
 import SalonToday from './components/SalonToday';
 import { useIndustry, useTerms } from '../../shared/industry';
-import { StationBoard } from '../stations';
-import { stationsGrid } from '../stations';
+import { StationBoard, stationsApi, stationsGrid } from '../stations';
 import { QuickPos } from '../bar';
-import { OpenShiftSheet } from '../shift';
-import { stationView } from '../plan';
+import { OpenShiftSheet, shiftApi } from '../shift';
+import { planApi, stationView } from '../plan';
 import { Panel, legend, panelActions, panelHead, panelTitle, rise } from './components/parts';
 import { PultKpis } from './components/Kpis';
 import { cn } from '@/lib/utils';
 import { AttentionList, buildAlerts } from './components/Attention';
 import { Announcements, ShiftTeam } from './components/Team';
-import {
-  ActivityFeed,
-  BarToday,
-  DayTimeline,
-  DebtsPanel,
-  HourlyChart,
-  MoneyToday,
-  TimelineLegend,
-  clubDayWindow,
-  type ActivityRow,
-  type CallRow,
-} from './components/panels';
+import { ActivityFeed, BarToday, DayTimeline, DebtsPanel, HourlyChart, MoneyToday, TimelineLegend, clubDayWindow, type ActivityRow, type CallRow } from './components/panels';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { bookingsApi } from '../bookings';
 import { debtsApi } from '../debts';
-import { planApi } from '../plan';
 import * as pultApi from './pult.api';
 import { reportsApi } from '../reports';
 import { salonApi } from '../salon';
-import { shiftApi } from '../shift';
-import { stationsApi } from '../stations';
 
 type Tab = 'tables' | 'alerts' | 'today';
 type View = 'auto' | 'map' | 'cards';

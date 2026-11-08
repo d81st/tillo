@@ -1634,7 +1634,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await press(`bs:1:${svc.id}`);
       assert.ok(lastButtons().some((b) => b.callback_data === `bm:1:${svc.id}:${m.id}`), 'экран мастеров');
       await press(`bm:1:${svc.id}:${m.id}`);
-      const dayBtn = lastButtons().find((b) => b.callback_data.startsWith('bd:'));
+      // Завтра — полный рабочий день; «сегодня» к вечеру может не вместить четыре записи
+      const dayBtn = lastButtons().find((b) => b.callback_data.startsWith('bd:') && b.callback_data.endsWith(`:${tomorrow.replace(/-/g, '')}`));
       assert.ok(dayBtn, 'есть свободный день');
       await press(dayBtn!.callback_data);
       const timeBtn = lastButtons().find((b) => b.callback_data.startsWith('bt:'));

@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { liveSession } from '../../../shared/billing';
+import { liveSession } from '../../stations';
 import { formatClock, formatNumber, formatTime, formatUZS } from '../../../shared/format';
 import { signalTimeUp } from '../../../shared/summary';
 import { useToast } from '../../../shared/ui';
-import type { Booking, PlanFloor, PlanPlacement, Station } from '../../../shared/types';
+import type { Booking } from '../../../shared/types';
+import type { PlanFloor, PlanPlacement } from '../plan.types';
+import type { Station } from '../../stations';
 import { cn } from '@/lib/utils';
 import { FloorBase, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape, type MapStatus } from './PlanShapes';
 

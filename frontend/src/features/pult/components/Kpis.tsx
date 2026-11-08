@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { formatTime, formatUZS, plural } from '../../../shared/format';
-import type { Booking, Station, Summary } from '../../../shared/types';
+import type { Booking, Summary } from '../../../shared/types';
+import type { Station } from '../../stations';
 import { CountUp, DashKpi, Sparkline } from './parts';
 import { cn } from '@/lib/utils';
 

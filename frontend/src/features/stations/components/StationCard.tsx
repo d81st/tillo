@@ -1,11 +1,12 @@
 import { memo, useEffect } from 'react';
 import { useAuth } from '../../../shared/auth';
-import { liveSession } from '../../../shared/billing';
+import { liveSession } from '../stations.billing';
 import { formatClock, formatDuration, formatTime, formatUZS } from '../../../shared/format';
 import { Icon, stationIcon } from '../../../shared/icons';
 import { signalTimeUp, useSummary } from '../../../shared/summary';
 import { Badge, Button, useToast } from '../../../shared/ui';
-import type { Booking, Station } from '../../../shared/types';
+import type { Booking } from '../../../shared/types';
+import type { Station } from '../stations.types';
 import { cn } from '@/lib/utils';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

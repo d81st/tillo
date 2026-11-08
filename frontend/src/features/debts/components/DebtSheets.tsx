@@ -5,16 +5,18 @@ import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO }
 import { Icon, type IconName } from '../../../shared/icons';
 import { useSummary } from '../../../shared/summary';
 import { Button, Chips, Field, Menu, Money, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, fieldMsg, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useAction, useConfirm, useFormError } from '../../../shared/ui';
-import type { BusinessSettings, CreditHistory, DebtHistory, Debtor, TrustStatus } from '../../../shared/types';
+import type { BusinessSettings } from '../../settings';
+import type { CreditHistory } from '../../customers';
+import type { DebtHistory, Debtor } from '../debts.types';
+import type { TrustStatus } from '../../../shared/types';
 import { TrustBadge } from './Credit';
-import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../customers';
+import { CustomerPicker, customersApi, type CustomerValue, emptyCustomer } from '../../customers';
 import { ReviewBadge } from './Approvals';
 import { money, phone } from '../../../shared/validate';
 import DatePicker from '../../../shared/DatePicker';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
-import { customersApi } from '../../customers';
 import * as debtsApi from '../debts.api';
 import { settingsApi } from '../../settings';
 

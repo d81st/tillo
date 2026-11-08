@@ -5,7 +5,7 @@ import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Icon } from '../../../shared/icons';
 import { Badge, EmptyState, ErrorState, Field, NumberStepper, SearchBox, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction } from '../../../shared/ui';
-import type { ReturnInfo, ReturnableSale } from '../../../shared/types';
+import type { ReturnInfo, ReturnableSale } from '../../catalog';
 import { cn } from '@/lib/utils';
 import * as barApi from '../bar.api';
 

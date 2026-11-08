@@ -1,32 +1,4 @@
-export type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'no_show';
-
-export interface Booking {
-  id: number;
-  stationId: number;
-  stationName: string;
-  stationZone: string;
-  customerId: number;
-  customerName: string;
-  customerPhone: string;
-  startsAt: string;
-  endsAt: string;
-  minutes: number;
-  /** «Без лимита» (VIP): стол до закрытия клуба, оплата по факту */
-  unlimited: boolean;
-  status: BookingStatus;
-  /** Время наступило, клиента ждём */
-  waiting: boolean;
-  /** Опаздывает дольше допустимого */
-  late: boolean;
-  playersCount: number | null;
-  note: string;
-  sessionId: number | null;
-  createdBy: string | null;
-  createdAt: string;
-  closedBy: string | null;
-  closedAt: string | null;
-  cancelReason: string;
-}
+import type { Booking } from '../../shared/types';
 
 export interface BookingDay {
   date: string;

@@ -1,5 +1,4 @@
-/** Статус доверия клиента: решает администратор, система подсказывает по истории */
-export type TrustStatus = 'reliable' | 'normal' | 'watch' | 'stop';
+import type { TrustStatus } from '../../shared/types';
 
 export interface CreditHistory {
   debtsCount: number;

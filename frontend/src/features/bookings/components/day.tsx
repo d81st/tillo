@@ -1,6 +1,7 @@
 import { formatTime } from '../../../shared/format';
 import { Badge } from '../../../shared/ui';
-import type { Booking, BookingDay, BookingStatus } from '../../../shared/types';
+import type { Booking, BookingStatus } from '../../../shared/types';
+import type { BookingDay } from '../bookings.types';
 import { cn } from '@/lib/utils';
 
 export function bookingRange(b: Pick<Booking, 'startsAt' | 'endsAt' | 'unlimited'>): string {

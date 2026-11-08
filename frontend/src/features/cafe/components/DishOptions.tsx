@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatUZS } from '../../../shared/format';
 import { Button, Field, IconButton, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, fieldMsg, useAction } from '../../../shared/ui';
-import type { Product, ProductOption } from '../../../shared/types';
+import type { Product, ProductOption } from '../../catalog';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { barApi } from '../../bar';

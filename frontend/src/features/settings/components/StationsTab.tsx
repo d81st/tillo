@@ -4,14 +4,14 @@ import { usePolling } from '../../../shared/hooks';
 import { formatUZS, plural } from '../../../shared/format';
 import { Icon, STATION_ICONS, stationIcon } from '../../../shared/icons';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../../shared/ui';
-import type { Station, StationIcon } from '../../../shared/types';
+import type { Station } from '../../stations';
+import type { StationIcon } from '../../../shared/types';
 import { cn } from '@/lib/utils';
-import { stIcon } from '../../stations';
+import { stationsApi, stIcon } from '../../stations';
 import { intRange, money, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
-import { stationsApi } from '../../stations';
 
 function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();

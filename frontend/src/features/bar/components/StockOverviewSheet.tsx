@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { kgText, UNIT_LABELS } from '../../../shared/format';
 import { SearchBox, Sheet, itemSub, itemTitle, lineStack } from '../../../shared/ui';
-import type { Product } from '../../../shared/types';
+import type { Product } from '../../catalog';
 import { cn } from '@/lib/utils';
 
 /**

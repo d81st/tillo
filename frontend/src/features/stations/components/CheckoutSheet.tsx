@@ -5,11 +5,9 @@ import { Icon } from '../../../shared/icons';
 import { cn } from '@/lib/utils';
 import { Button, Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioText, useAction, useConfirm, useFormError } from '../../../shared/ui';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
-import type { Station } from '../../../shared/types';
-import PaymentPicker, { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../../shared/PaymentPicker';
-import { canAdd, useBarCart, type CartItem } from '../../../shared/barCart';
-import { WeightSheet } from '../../bar';
-import { barApi } from '../../bar';
+import type { Station } from '../stations.types';
+import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../payments';
+import { barApi, canAdd, type CartItem, useBarCart, WeightSheet } from '../../bar';
 
 /**
  * Оформление продажи из общей корзины. По умолчанию — «в общую кассу» наличными: обычная продажа
