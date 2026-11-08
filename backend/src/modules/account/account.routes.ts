@@ -7,7 +7,7 @@ import { todayInClubTz } from '../../lib/clock.js';
 import { newBusinessSchema, linkSchema } from './account.schema.js';
 import { accountOverview, createBusiness, linkAccount } from './account.service.js';
 import { asSystem } from '../../db/pool.js';
-import { completeLogin, sessionMeta } from '../auth/routes.js';
+import { completeLogin, sessionMeta } from '../auth/index.js';
 
 /**
  * Аккаунт: один вход — несколько бизнесов. Сводка «Все мои бизнесы», новый бизнес,
