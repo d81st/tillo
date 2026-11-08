@@ -1,7 +1,7 @@
 import { HttpError } from '../../middleware/errors.js';
-import { withTx, type Db } from '../../lib/db.js';
-import { resolveCustomer } from '../../lib/customers.js';
-import { todayInClubTz } from '../../lib/clock.js';
+import { withTx, type Db } from '../../core/db.js';
+import { resolveCustomer } from '../../core/customers.js';
+import { todayInClubTz } from '../../core/clock.js';
 
 export async function assertRoomFree(db: Db, roomId: number, arrives: string, departs: string, exceptStayId?: number) {
   const clash = await db.query(

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireModule } from '../../lib/modules.js';
+import { requireModule } from '../../core/modules.js';
 import { authRequired } from '../../middleware/auth.js';
 import { closeRouter } from './sessions.close.routes.js';
 import { historyRouter } from './sessions.history.routes.js';

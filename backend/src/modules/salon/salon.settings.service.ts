@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
-import { audit } from '../../lib/audit.js';
-import { telegramBotUsername } from '../../lib/telegram.js';
+import { audit } from '../../core/audit.js';
+import { telegramBotUsername } from '../telegram/index.js';
 import { updateSalonSettingsSchema } from './salon.settings.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
 

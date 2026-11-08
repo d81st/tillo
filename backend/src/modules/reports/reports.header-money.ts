@@ -1,5 +1,5 @@
-import { dueCustomersCount } from '../../lib/credit.js';
-import { num } from '../../lib/db.js';
+import { dueCustomersCount } from '../../core/credit.js';
+import { num } from '../../core/db.js';
 import { pool, query } from '../../db/pool.js';
 import { coreNumbers, outstandingDebts } from './reports.core.js';
 import { shiftFilter } from '../shifts/index.js';

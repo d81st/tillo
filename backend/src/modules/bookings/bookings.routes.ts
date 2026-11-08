@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { requireModule } from '../../lib/modules.js';
-import { todayInClubTz } from '../../lib/clock.js';
+import { requireModule } from '../../core/modules.js';
+import { todayInClubTz } from '../../core/clock.js';
 import { bookingSchema, cancelBookingSchema } from './bookings.schema.js';
 import { dayBookings, listUpcoming, monthCounts, customerBookings, createBooking, updateBooking, cancelBooking, markNoShow } from './bookings.service.js';
 

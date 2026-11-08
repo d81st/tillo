@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { settlementSchema } from '../../lib/settlement.js';
+import { settlementSchema } from '../../core/settlement.js';
 
 export const customerSchema = z.object({
   customerId: z.number().int().positive().optional(),

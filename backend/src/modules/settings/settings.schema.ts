@@ -1,6 +1,6 @@
-import { MODULES } from '../../lib/modules.js';
+import { MODULES } from '../../core/modules.js';
 import { z } from 'zod';
-import { INDUSTRIES } from '../../lib/settings.js';
+import { INDUSTRIES } from '../../core/settings.js';
 
 export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 

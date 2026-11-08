@@ -1,5 +1,5 @@
-import type { Db } from '../../lib/db.js';
-import { num, numOrNull } from '../../lib/db.js';
+import type { Db } from '../../core/db.js';
+import { num, numOrNull } from '../../core/db.js';
 import { billableSeconds, calcEarlyCharge, calcMinutes, calcTimeCharge, type SessionMode } from './sessions.billing.js';
 
 /** Колонки активной/закрытой сессии для построения ответа */

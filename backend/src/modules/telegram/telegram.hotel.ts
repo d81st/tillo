@@ -1,7 +1,7 @@
 import { asSystem, query, withClubContext } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { todayInClubTz } from '../../lib/clock.js';
-import { escapeHtml } from '../../lib/telegram.js';
+import { todayInClubTz } from '../../core/clock.js';
+import { escapeHtml } from './telegram.api.js';
 import { guestCheckIn } from '../hotel/index.js';
 import type { TelegramLink } from './telegram.bot.js';
 

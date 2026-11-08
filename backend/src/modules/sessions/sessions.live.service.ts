@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { pool } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { withTx } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
-import { resolveCustomer } from '../../lib/customers.js';
-import { normalizePhone } from '../../lib/phone.js';
-import { assertNoBookingConflict } from '../../lib/bookings.js';
+import { withTx } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
+import { resolveCustomer } from '../../core/customers.js';
+import { normalizePhone } from '../../core/phone.js';
+import { assertNoBookingConflict } from '../bookings/index.js';
 import { calcAmount, calcBarTotal } from './sessions.billing.js';
 import { liveNumbers, sessionBarSales } from './sessions.service.js';
 import { loadActiveSessionView, loadStation, lockActive } from './sessions.context.js';

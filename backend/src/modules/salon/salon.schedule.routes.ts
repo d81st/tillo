@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { requirePerm } from '../../middleware/auth.js';
-import { todayInClubTz } from '../../lib/clock.js';
-import { isDate } from '../../lib/salonSchedule.js';
+import { todayInClubTz } from '../../core/clock.js';
+import { isDate } from './salon.slots.js';
 import { saveScheduleSchema, addDayOffSchema } from './salon.schedule.schema.js';
 import { listMasters, listSchedules, saveSchedule, addDayOff, removeDayOff, slotsFor } from './salon.schedule.service.js';
 

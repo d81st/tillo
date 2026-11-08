@@ -2,11 +2,11 @@ import { lineAmount } from '../products/index.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/auth.js';
-import { withTx, num } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
-import { getOpenShift, requireOpenShift } from '../../lib/shift.js';
+import { withTx, num } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
+import { getOpenShift, requireOpenShift } from '../../core/shift.js';
 import { shiftSummary } from './shifts.summary.js';
-import { getSettings } from '../../lib/settings.js';
+import { getSettings } from '../../core/settings.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import type { CashMovementInput, CloseShiftInput, ConfirmShiftInput, OpenShiftInput } from './shifts.schema.js';
 

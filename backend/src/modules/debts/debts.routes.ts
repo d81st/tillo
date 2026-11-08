@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authRequired } from '../../middleware/auth.js';
-import { requireModule } from '../../lib/modules.js';
+import { requireModule } from '../../core/modules.js';
 import { approvalsRouter } from './debts.approvals.routes.js';
 import { callsRouter } from './debts.calls.routes.js';
 import { debtorsRouter } from './debts.debtors.routes.js';

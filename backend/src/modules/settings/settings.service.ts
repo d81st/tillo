@@ -1,9 +1,9 @@
-import { assertModuleDeps, type ModuleKey } from '../../lib/modules.js';
+import { assertModuleDeps, type ModuleKey } from '../../core/modules.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { getSettings } from '../../lib/settings.js';
-import { normalizePhone } from '../../lib/phone.js';
+import { audit } from '../../core/audit.js';
+import { getSettings } from '../../core/settings.js';
+import { normalizePhone } from '../../core/phone.js';
 import { config } from '../../config.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import type { BusinessInput, OnboardingInput } from './settings.schema.js';

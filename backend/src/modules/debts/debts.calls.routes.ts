@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { requirePerm } from '../../middleware/auth.js';
-import { todayInClubTz } from '../../lib/clock.js';
+import { todayInClubTz } from '../../core/clock.js';
 import { markRemindedSchema } from './debts.calls.schema.js';
 import { callList, markReminded } from './debts.calls.service.js';
 

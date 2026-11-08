@@ -1,12 +1,12 @@
 import type { BookingBody } from './bookings.schema.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { withTx, type Db } from '../../lib/db.js';
-import { resolveCustomer } from '../../lib/customers.js';
-import { clubDayRange } from '../../lib/period.js';
-import { getSettings } from '../../lib/settings.js';
-import { clubTime, expireBookings } from '../../lib/bookings.js';
+import { audit } from '../../core/audit.js';
+import { withTx, type Db } from '../../core/db.js';
+import { resolveCustomer } from '../../core/customers.js';
+import { clubDayRange } from '../../core/period.js';
+import { getSettings } from '../../core/settings.js';
+import { clubTime, expireBookings } from './bookings.expiry.js';
 import { config } from '../../config.js';
 import { BOOKING_MIN_MINUTES } from './bookings.schema.js';
 

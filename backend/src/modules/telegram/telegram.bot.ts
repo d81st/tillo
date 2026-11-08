@@ -1,6 +1,6 @@
 import { asSystem, query } from '../../db/pool.js';
-import { normalizePhone } from '../../lib/phone.js';
-import { escapeHtml, tg } from '../../lib/telegram.js';
+import { normalizePhone } from '../../core/phone.js';
+import { escapeHtml, tg } from './telegram.api.js';
 import { customersByPhone, debtsByPhone, lastLedgerId, ledgerByPhone } from './telegram.data.js';
 import { myVisitsScreen, onBookingCallback, rememberSalon, salonById, salonsFor, startBooking } from './telegram.booking.js';
 import { confirmHotelArrival, hasHotelStay, myStayScreen } from './telegram.hotel.js';

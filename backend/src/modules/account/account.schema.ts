@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { INDUSTRIES } from '../../lib/settings.js';
+import { INDUSTRIES } from '../../core/settings.js';
 
 export const newBusinessSchema = z.object({
   name: z.string().trim().min(1, 'Укажите название').max(60),

@@ -1,4 +1,4 @@
-import { num } from '../../lib/db.js';
+import { num } from '../../core/db.js';
 
 /** Долги с оплатами и остатком — подзапрос по payments агрегируется до JOIN */
 export const DEBT_ROWS = `

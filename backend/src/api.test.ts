@@ -66,7 +66,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     process.env.SUPERADMIN_PASSWORD = 'root-password-1';
     const db = await import('./db/pool.js');
     appPool = db.pool;
-    await (await import('./lib/isolation.js')).ensureSuperadmin(() => {});
+    await (await import('./core/isolation.js')).ensureSuperadmin(() => {});
 
     const bcrypt = (await import('bcryptjs')).default;
     const hash = await bcrypt.hash('secret1', 4);
@@ -1102,7 +1102,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('telegram-бот: привязка по своему номеру, долги, история, уведомления без дублей', async () => {
-    const tgLib = await import('./lib/telegram.js');
+    const tgLib = await import('./modules/telegram/index.js');
     const { telegramTick } = await import('./modules/telegram/index.js');
     const calls: Array<{ method: string; body: any }> = [];
     let blockChat: number | null = null;
@@ -1546,7 +1546,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('салон: график мастеров, свободное время, запись через Telegram, напоминание и отмена', async () => {
-    const tgLib = await import('./lib/telegram.js');
+    const tgLib = await import('./modules/telegram/index.js');
     const { telegramTick } = await import('./modules/telegram/index.js');
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;

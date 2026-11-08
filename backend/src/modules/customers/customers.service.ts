@@ -1,11 +1,11 @@
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { MAX_SEARCH, likeContains } from '../../lib/like.js';
-import { audit } from '../../lib/audit.js';
-import { num } from '../../lib/db.js';
-import { normalizePhone } from '../../lib/phone.js';
-import { creditHistory, effectiveLimit, type TrustStatus } from '../../lib/credit.js';
-import { getSettings } from '../../lib/settings.js';
+import { MAX_SEARCH, likeContains } from '../../core/like.js';
+import { audit } from '../../core/audit.js';
+import { num } from '../../core/db.js';
+import { normalizePhone } from '../../core/phone.js';
+import { creditHistory, effectiveLimit, type TrustStatus } from '../../core/credit.js';
+import { getSettings } from '../../core/settings.js';
 import { assertPerm, isManager, type AuthUser } from '../../middleware/auth.js';
 import type { CustomerInput, CustomerUpdateInput } from './customers.schema.js';
 

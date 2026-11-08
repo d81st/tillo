@@ -1,9 +1,9 @@
 import { query } from '../../db/pool.js';
 import { can, type AuthUser } from '../../middleware/auth.js';
 import { config } from '../../config.js';
-import { todayInClubTz } from '../../lib/clock.js';
-import type { ModuleKey } from '../../lib/modules.js';
-import { likeEscape } from '../../lib/like.js';
+import { todayInClubTz } from '../../core/clock.js';
+import type { ModuleKey } from '../../core/modules.js';
+import { likeEscape } from '../../core/like.js';
 import type { SearchResult } from './search.types.js';
 
 const MAX_Q = 60;

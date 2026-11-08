@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireModule } from '../../lib/modules.js';
+import { requireModule } from '../../core/modules.js';
 import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { ratesRouter } from './settings.rates.routes.js';

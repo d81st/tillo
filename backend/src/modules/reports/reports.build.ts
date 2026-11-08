@@ -1,6 +1,6 @@
 import { config } from '../../config.js';
-import type { Db } from '../../lib/db.js';
-import { num } from '../../lib/db.js';
+import type { Db } from '../../core/db.js';
+import { num } from '../../core/db.js';
 import { coreNumbers, outstandingDebts } from './reports.core.js';
 import { where, SETTLED_SALES, type ReportFilter } from './reports.filter.js';
 

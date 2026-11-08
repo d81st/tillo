@@ -1,7 +1,7 @@
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { num } from '../../lib/db.js';
+import { audit } from '../../core/audit.js';
+import { num } from '../../core/db.js';
 import { SESSION_COLS, activeSessionView, liveNumbers, type SessionRowDb } from '../sessions/index.js';
 import type { StationInput } from './stations.schema.js';
 

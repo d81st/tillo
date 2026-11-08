@@ -1,4 +1,4 @@
-import type { Db } from '../../lib/db.js';
+import type { Db } from '../../core/db.js';
 
 export interface ShopOrderView {
   id: number;

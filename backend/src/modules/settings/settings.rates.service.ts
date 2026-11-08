@@ -1,7 +1,7 @@
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { clubLocalNow, inWindow, timeToMinutes } from '../../lib/clock.js';
+import { audit } from '../../core/audit.js';
+import { clubLocalNow, inWindow, timeToMinutes } from '../../core/clock.js';
 import type { PackageInput, RatePlanInput } from './settings.rates.schema.js';
 
 function planView(r: Record<string, unknown>) {

@@ -1,11 +1,11 @@
 import bcrypt from 'bcryptjs';
 import { asSystem, pool, query } from '../../db/pool.js';
-import { isManagerRole } from '../../lib/account.js';
+import { isManagerRole } from '../../core/account.js';
 import { HttpError } from '../../middleware/errors.js';
 import { type AuthUser } from '../../middleware/auth.js';
-import { audit } from '../../lib/audit.js';
-import { withTx } from '../../lib/db.js';
-import { PERMISSIONS, ROLE_PRESETS, effectivePermissions, normalizeOverrides, type Permission, type Role } from '../../lib/permissions.js';
+import { audit } from '../../core/audit.js';
+import { withTx } from '../../core/db.js';
+import { PERMISSIONS, ROLE_PRESETS, effectivePermissions, normalizeOverrides, type Permission, type Role } from '../../core/permissions.js';
 import type { CreateUserInput, UpdateUserInput } from './users.schema.js';
 
 function view(r: Record<string, unknown>, openShiftBy: number | null) {

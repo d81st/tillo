@@ -1,4 +1,4 @@
-import { INDUSTRIES } from '../../lib/settings.js';
+import { INDUSTRIES } from '../../core/settings.js';
 import { z } from 'zod';
 
 export const usernameSchema = z

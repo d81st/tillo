@@ -1,5 +1,5 @@
 import { query } from '../../db/pool.js';
-import { likeContains } from '../../lib/like.js';
+import { likeContains } from '../../core/like.js';
 import type { AuditFilter, AuditPage } from './audit.types.js';
 
 /** Журнал действий клуба: новые сверху, с фильтром по разделу, сотруднику и тексту */

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireModule } from '../../lib/modules.js';
+import { requireModule } from '../../core/modules.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { createRoomSchema, createStaySchema, createGroupSchema, checkInGroupSchema, checkoutSchema, prepaySchema, addChargeSchema, cancelStaySchema } from './hotel.schema.js';

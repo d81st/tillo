@@ -1,6 +1,6 @@
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
+import { audit } from '../../core/audit.js';
 import { MAX_ACTIVE, type CreateAnnouncementInput } from './announcements.schema.js';
 import type { AnnouncementView } from './announcements.types.js';
 

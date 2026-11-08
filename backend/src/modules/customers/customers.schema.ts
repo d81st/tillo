@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TRUST_STATUSES, type TrustStatus } from '../../lib/credit.js';
+import { TRUST_STATUSES, type TrustStatus } from '../../core/credit.js';
 
 export const customerSchema = z.object({
   name: z.string().trim().min(1, 'Укажите имя').max(100),

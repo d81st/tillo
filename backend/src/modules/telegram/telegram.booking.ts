@@ -1,8 +1,8 @@
 import { asSystem, pool, query, withClubContext } from '../../db/pool.js';
 import { config } from '../../config.js';
-import { escapeHtml, tg } from '../../lib/telegram.js';
-import { freeSlots, mastersOnDate } from '../../lib/salonSchedule.js';
-import { clubLocalNow } from '../../lib/clock.js';
+import { escapeHtml, tg } from './telegram.api.js';
+import { freeSlots, mastersOnDate } from '../salon/index.js';
+import { clubLocalNow } from '../../core/clock.js';
 import { HttpError } from '../../middleware/errors.js';
 import { bookOnline, cancelOnline } from '../salon/index.js';
 import type { TelegramLink } from './telegram.bot.js';

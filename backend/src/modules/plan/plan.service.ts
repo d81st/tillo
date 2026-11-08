@@ -1,7 +1,7 @@
 import { pool } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { num, withTx, type Db } from '../../lib/db.js';
+import { audit } from '../../core/audit.js';
+import { num, withTx, type Db } from '../../core/db.js';
 import type { PlanInput } from './plan.schema.js';
 
 type FloorRow = { id: number; name: string; hint: string; width: string; height: string; layout: { rooms?: unknown[]; items?: unknown[] } };

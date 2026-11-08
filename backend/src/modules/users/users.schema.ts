@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PERMISSIONS } from '../../lib/permissions.js';
+import { PERMISSIONS } from '../../core/permissions.js';
 
 export const passwordSchema = z.object({ newPassword: z.string().min(8, 'Пароль — минимум 8 символов') });
 

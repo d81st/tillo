@@ -1,6 +1,6 @@
 import { asSystem, pool, query, withClubContext } from '../../db/pool.js';
-import { creditHistory } from '../../lib/credit.js';
-import { num } from '../../lib/db.js';
+import { creditHistory } from '../../core/credit.js';
+import { num } from '../../core/db.js';
 
 /**
  * Данные для клиента в боте. Клиент один, клубов может быть несколько:

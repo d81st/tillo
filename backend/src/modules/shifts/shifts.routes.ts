@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireModule } from '../../lib/modules.js';
+import { requireModule } from '../../core/modules.js';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, can, requirePerm } from '../../middleware/auth.js';
 import { openShiftSchema, cashMovementSchema, closeShiftSchema, confirmShiftSchema } from './shifts.schema.js';

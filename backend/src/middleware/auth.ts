@@ -3,8 +3,8 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { HttpError } from './errors.js';
 import { asSystem, query } from '../db/pool.js';
-import { effectivePermissions, type Permission, type Role } from '../lib/permissions.js';
-import { PERM_MODULE, type ModuleKey } from '../lib/modules.js';
+import { effectivePermissions, type Permission, type Role } from '../core/permissions.js';
+import { PERM_MODULE, type ModuleKey } from '../core/modules.js';
 
 export interface AuthUser {
   id: number;

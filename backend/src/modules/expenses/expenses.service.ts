@@ -1,10 +1,10 @@
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { num } from '../../lib/db.js';
-import { getOpenShift } from '../../lib/shift.js';
-import { clubDayRange } from '../../lib/period.js';
-import { todayInClubTz } from '../../lib/clock.js';
+import { audit } from '../../core/audit.js';
+import { num } from '../../core/db.js';
+import { getOpenShift } from '../../core/shift.js';
+import { clubDayRange } from '../../core/period.js';
+import { todayInClubTz } from '../../core/clock.js';
 import type { CreateExpenseInput, ExpenseFilter } from './expenses.schema.js';
 import type { ExpenseList } from './expenses.types.js';
 

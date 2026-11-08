@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { num, setReason, withTx } from '../../lib/db.js';
-import { requireOpenShift } from '../../lib/shift.js';
+import { audit } from '../../core/audit.js';
+import { num, setReason, withTx } from '../../core/db.js';
+import { requireOpenShift } from '../../core/shift.js';
 import { lockActiveDebts } from './debts.sql.js';
 import { payDebtSchema, writeOffDebtSchema } from './debts.payments.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';

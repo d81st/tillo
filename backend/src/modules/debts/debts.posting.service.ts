@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { withTx, num, setReason } from '../../lib/db.js';
-import { getOpenShift } from '../../lib/shift.js';
-import { resolveCustomer } from '../../lib/customers.js';
-import { assertCanLend, resolveDueDate } from '../../lib/credit.js';
-import { todayInClubTz } from '../../lib/clock.js';
+import { audit } from '../../core/audit.js';
+import { withTx, num, setReason } from '../../core/db.js';
+import { getOpenShift } from '../../core/shift.js';
+import { resolveCustomer } from '../../core/customers.js';
+import { assertCanLend, resolveDueDate } from '../../core/credit.js';
+import { todayInClubTz } from '../../core/clock.js';
 import { config } from '../../config.js';
 import { DEBT_ROWS } from './debts.sql.js';
 import { correctDebtSchema, createDebtSchema } from './debts.posting.schema.js';

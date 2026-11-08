@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { asSystem } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired, loadAuthUser, signToken } from '../../middleware/auth.js';
-import { isManagerRole } from '../../lib/account.js';
+import { isManagerRole } from '../../core/account.js';
 import { changePasswordSchema, loginSchema, switchSchema } from './auth.schema.js';
 import { SessionError, changePassword, claimRefresh, revokeRefresh, switchTarget, userPayload, verifyCredentials } from './auth.service.js';
 import { REFRESH_COOKIE, completeLogin, issueRefresh, readCookie, sessionMeta, setRefreshCookie } from './auth.session.js';

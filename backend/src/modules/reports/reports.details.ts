@@ -1,5 +1,5 @@
-import type { Db } from '../../lib/db.js';
-import { num } from '../../lib/db.js';
+import type { Db } from '../../core/db.js';
+import { num } from '../../core/db.js';
 import { where, SETTLED_SALES, type ReportFilter } from './reports.filter.js';
 
 /** Детализация строки отчёта: операции, из которых состоит сумма */

@@ -1,4 +1,4 @@
-import { customerRefSchema } from '../../lib/customers.js';
+import { customerRefSchema } from '../../core/customers.js';
 import { z } from 'zod';
 
 export const correctDebtSchema = z.object({

@@ -1,8 +1,8 @@
 import { query } from '../../db/pool.js';
-import { likeContains } from '../../lib/like.js';
+import { likeContains } from '../../core/like.js';
 import { can } from '../../middleware/auth.js';
-import { num } from '../../lib/db.js';
-import { todayInClubTz } from '../../lib/clock.js';
+import { num } from '../../core/db.js';
+import { todayInClubTz } from '../../core/clock.js';
 import { config } from '../../config.js';
 import { sessionHistoryView } from './sessions.service.js';
 import type { AuthUser } from '../../middleware/auth.js';

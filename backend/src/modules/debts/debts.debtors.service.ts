@@ -1,6 +1,6 @@
 import { pool, query } from '../../db/pool.js';
-import { MAX_SEARCH, likeContains } from '../../lib/like.js';
-import { num } from '../../lib/db.js';
+import { MAX_SEARCH, likeContains } from '../../core/like.js';
+import { num } from '../../core/db.js';
 import { outstandingDebts } from '../reports/index.js';
 import { DEBT_ROWS } from './debts.sql.js';
 

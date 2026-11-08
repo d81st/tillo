@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { withTx } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
-import { getSettings } from '../../lib/settings.js';
+import { withTx } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
+import { getSettings } from '../../core/settings.js';
 import { moveStockSchema } from './products.stock.schema.js';
 
 export async function moveStock(id: number, d: z.infer<typeof moveStockSchema>, userId: number) {

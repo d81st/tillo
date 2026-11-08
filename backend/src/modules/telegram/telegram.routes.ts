@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { authRequired } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/errors.js';
-import { telegramBotUsername, telegramEnabled, webhookSecret } from '../../lib/telegram.js';
+import { telegramBotUsername, telegramEnabled, webhookSecret } from './telegram.api.js';
 import { handleUpdate, type TgUpdate } from './telegram.bot.js';
 
 export const telegramRouter = Router();

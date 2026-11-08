@@ -1,6 +1,6 @@
 import { HttpError } from '../../middleware/errors.js';
-import { withTx, type Db } from '../../lib/db.js';
-import { todayInClubTz } from '../../lib/clock.js';
+import { withTx, type Db } from '../../core/db.js';
+import { todayInClubTz } from '../../core/clock.js';
 
 /** Заезд одного бронирования. Вызывать уже внутри транзакции и контекста клуба. */
 export async function checkInStay(client: Db, stayId: number, opts: { guest?: boolean } = {}): Promise<void> {

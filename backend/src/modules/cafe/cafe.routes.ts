@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireModule } from '../../lib/modules.js';
+import { requireModule } from '../../core/modules.js';
 import { authRequired } from '../../middleware/auth.js';
 import { kitchenRouter } from './cafe.kitchen.routes.js';
 import { ordersRouter } from './cafe.orders.routes.js';

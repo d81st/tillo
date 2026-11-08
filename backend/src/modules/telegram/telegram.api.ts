@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { config } from '../config.js';
+import { config } from '../../config.js';
 
 /**
  * Клиент Telegram Bot API. Токен — только из переменной окружения TELEGRAM_BOT_TOKEN,

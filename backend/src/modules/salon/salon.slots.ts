@@ -1,7 +1,7 @@
-import { config } from '../config.js';
-import type { Db } from './db.js';
-import { clubLocalNow, timeToMinutes } from './clock.js';
-import { getSettings } from './settings.js';
+import { config } from '../../config.js';
+import type { Db } from '../../core/db.js';
+import { clubLocalNow, timeToMinutes } from '../../core/clock.js';
+import { getSettings } from '../../core/settings.js';
 
 /**
  * График мастеров и свободное время для записи.

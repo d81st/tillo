@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { withTx } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
+import { withTx } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
 import { canCancelSent } from './cafe.access.js';
 import { assertStock, lockOrder, one, orderView, resolveOptions } from './cafe.orders.model.js';
 import { servicePct } from './cafe.settings.service.js';

@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
-import { freeSlots } from '../../lib/salonSchedule.js';
+import { freeSlots } from './salon.slots.js';
 import { durationOf, loadServices } from './salon.visits.model.js';
 import { HttpError } from '../../middleware/errors.js';
-import { withTx } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
+import { withTx } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
 import { config } from '../../config.js';
-import { todayInClubTz } from '../../lib/clock.js';
-import { mastersOnDate, minutesToTime } from '../../lib/salonSchedule.js';
-import { getSettings } from '../../lib/settings.js';
+import { todayInClubTz } from '../../core/clock.js';
+import { mastersOnDate, minutesToTime } from './salon.slots.js';
+import { getSettings } from '../../core/settings.js';
 import { assertMaster } from './salon.access.js';
 import { saveScheduleSchema, addDayOffSchema } from './salon.schedule.schema.js';
 

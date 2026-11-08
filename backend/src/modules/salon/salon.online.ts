@@ -1,9 +1,9 @@
 
 import { HttpError } from '../../middleware/errors.js';
-import { withTx } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
-import { resolveCustomer } from '../../lib/customers.js';
-import { freeSlots } from '../../lib/salonSchedule.js';
+import { withTx } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
+import { resolveCustomer } from '../../core/customers.js';
+import { freeSlots } from './salon.slots.js';
 import { durationOf, isOverlap, loadServices, replaceItems } from './salon.visits.model.js';
 
 /* ============================== Запись клиентом (Telegram) ============================== */

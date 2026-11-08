@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
+import { audit } from '../../core/audit.js';
 import { tableSchema } from './cafe.tables.schema.js';
 
 /* ============================== Столы ============================== */

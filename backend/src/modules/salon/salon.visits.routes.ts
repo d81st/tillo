@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { assertPerm, requirePerm } from '../../middleware/auth.js';
-import { todayInClubTz } from '../../lib/clock.js';
+import { todayInClubTz } from '../../core/clock.js';
 import { canAll, canSeeAll } from './salon.access.js';
 import { createSchema, updateSchema, startVisitSchema, closeSchema, cancelVisitSchema } from './salon.visits.schema.js';
 import { listVisits, getVisit, createVisit, updateVisit, startVisit, finishVisit, closeVisit, cancelVisit } from './salon.visits.service.js';

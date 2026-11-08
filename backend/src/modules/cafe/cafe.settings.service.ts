@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
-import type { Db } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
+import type { Db } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
 import { updateCafeSettingsSchema } from './cafe.settings.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
 

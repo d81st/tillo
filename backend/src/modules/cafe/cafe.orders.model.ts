@@ -1,5 +1,5 @@
 import { HttpError } from '../../middleware/errors.js';
-import type { Db } from '../../lib/db.js';
+import type { Db } from '../../core/db.js';
 
 export async function orderView(db: Db, ids: number[] | null, where = '', params: unknown[] = []) {
   const { rows } = await db.query(

@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { withTx, num } from '../../lib/db.js';
-import { requireOpenShift } from '../../lib/shift.js';
-import { audit } from '../../lib/audit.js';
+import { withTx, num } from '../../core/db.js';
+import { requireOpenShift } from '../../core/shift.js';
+import { audit } from '../../core/audit.js';
 import { qtyText } from '../products/index.js';
 import { createReturnSchema } from './sales.returns.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';

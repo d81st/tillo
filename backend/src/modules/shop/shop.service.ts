@@ -1,11 +1,11 @@
 import { pool } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { AuthUser } from '../../middleware/auth.js';
-import { withTx } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
-import { requireOpenShift } from '../../lib/shift.js';
-import { resolveCustomer } from '../../lib/customers.js';
-import { settle } from '../../lib/settlement.js';
+import { withTx } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
+import { requireOpenShift } from '../../core/shift.js';
+import { resolveCustomer } from '../../core/customers.js';
+import { settle } from '../../core/settlement.js';
 import type { CancelOrderInput, CreateOrderInput, PayOrderInput } from './shop.schema.js';
 import { shopOrderViews, type ShopOrderView } from './shop.views.js';
 

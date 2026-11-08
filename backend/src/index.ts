@@ -3,8 +3,8 @@ import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
 import { createApp } from './app.js';
-import { ensureSuperadmin, isolationEnforced } from './lib/isolation.js';
-import { setupTelegram } from './lib/telegram.js';
+import { ensureSuperadmin, isolationEnforced } from './core/isolation.js';
+import { setupTelegram } from './modules/telegram/index.js';
 import { startTelegramScheduler } from './modules/telegram/index.js';
 
 /**

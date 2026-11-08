@@ -1,9 +1,9 @@
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { AuthUser } from '../../middleware/auth.js';
-import { num, withTx, type Db } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
-import { getOpenShift } from '../../lib/shift.js';
+import { num, withTx, type Db } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
+import { getOpenShift } from '../../core/shift.js';
 import type { PaySupplierInput, SupplierInput } from './suppliers.schema.js';
 
 /**

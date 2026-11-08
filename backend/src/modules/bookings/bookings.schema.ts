@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { customerRefSchema } from '../../lib/customers.js';
+import { customerRefSchema } from '../../core/customers.js';
 
 export const BOOKING_MAX_MINUTES = 720;
 

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../../lib/audit.js';
-import { withTx, num, type Db } from '../../lib/db.js';
+import { audit } from '../../core/audit.js';
+import { withTx, num, type Db } from '../../core/db.js';
 import { approvePaymentsSchema, disputePaymentSchema } from './debts.approvals.schema.js';
 
 export async function listApprovals(status: string) {

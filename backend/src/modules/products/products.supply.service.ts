@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { withTx } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
-import { getSettings } from '../../lib/settings.js';
-import { getOpenShift } from '../../lib/shift.js';
+import { withTx } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
+import { getSettings } from '../../core/settings.js';
+import { getOpenShift } from '../../core/shift.js';
 import { findOrCreateSupplier, paySupplier } from '../suppliers/index.js';
 import { lineAmount } from './products.model.js';
 import { createReceiptSchema } from './products.supply.schema.js';

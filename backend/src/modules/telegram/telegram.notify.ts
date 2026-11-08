@@ -1,5 +1,5 @@
-import { clubLocalNow } from '../../lib/clock.js';
-import { escapeHtml, telegramEnabled } from '../../lib/telegram.js';
+import { clubLocalNow } from '../../core/clock.js';
+import { escapeHtml, telegramEnabled } from './telegram.api.js';
 import { allActiveLinks, send, updateLink, type TelegramLink } from './telegram.bot.js';
 import { changeText, debtsText } from './telegram.copy.js';
 import { debtsByPhone, lastLedgerId, ledgerByPhone, type ClubDebt } from './telegram.data.js';

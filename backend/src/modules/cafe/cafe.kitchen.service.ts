@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { assertPerm } from '../../middleware/auth.js';
-import { withTx } from '../../lib/db.js';
+import { withTx } from '../../core/db.js';
 import { lockOrder, one } from './cafe.orders.model.js';
 import { setItemStatusSchema } from './cafe.kitchen.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';

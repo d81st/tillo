@@ -1,8 +1,8 @@
-import { HttpError } from '../middleware/errors.js';
-import { config } from '../config.js';
-import { audit } from './audit.js';
-import type { Db } from './db.js';
-import { getSettings } from './settings.js';
+import { HttpError } from '../../middleware/errors.js';
+import { config } from '../../config.js';
+import { audit } from '../../core/audit.js';
+import type { Db } from '../../core/db.js';
+import { getSettings } from '../../core/settings.js';
 
 /**
  * Брони точек. Ожидаемая бронь (booked) держит точку на своё время:

@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { HttpError } from '../../middleware/errors.js';
-import type { Db } from '../../lib/db.js';
-import type { StationForRate } from '../../lib/rates.js';
+import type { Db } from '../../core/db.js';
+import type { StationForRate } from './sessions.rates.js';
 import {
   SESSION_COLS,
   activeSessionView,

@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { loadAuthUser, type AuthUser } from '../../middleware/auth.js';
-import { accountBusinesses, isManagerRole, pickLoginMember } from '../../lib/account.js';
-import { passwordMatches } from '../../lib/password.js';
+import { accountBusinesses, isManagerRole, pickLoginMember } from '../../core/account.js';
+import { passwordMatches } from '../../core/password.js';
 
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;

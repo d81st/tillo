@@ -3,3 +3,5 @@ export { telegramRouter } from './telegram.routes.js';
 export { startTelegramScheduler, telegramTick } from './telegram.notify.js';
 /** Салон сообщает клиенту об изменении записи */
 export { notifyVisitChanged } from './telegram.booking.js';
+/** Низкоуровневая отправка в Telegram: настройка вебхука при старте, имя бота; подмена отправки — для тестов */
+export { setTelegramSender, setupTelegram, telegramBotUsername, webhookSecret } from './telegram.api.js';

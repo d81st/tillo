@@ -1,8 +1,8 @@
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { num } from '../../lib/db.js';
-import { creditHistory, effectiveLimit, type TrustStatus } from '../../lib/credit.js';
-import { getSettings } from '../../lib/settings.js';
+import { num } from '../../core/db.js';
+import { creditHistory, effectiveLimit, type TrustStatus } from '../../core/credit.js';
+import { getSettings } from '../../core/settings.js';
 import { DEBT_ROWS } from './debts.sql.js';
 
 export async function customerLedger(id: number) {

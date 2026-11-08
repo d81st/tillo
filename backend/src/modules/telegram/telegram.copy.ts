@@ -1,5 +1,5 @@
 import { config } from '../../config.js';
-import { escapeHtml } from '../../lib/telegram.js';
+import { escapeHtml } from './telegram.api.js';
 import type { ClubDebt, LedgerEvent } from './telegram.data.js';
 import type { TelegramLink } from './telegram.bot.js';
 

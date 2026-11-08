@@ -1,6 +1,6 @@
 import { HttpError } from '../../middleware/errors.js';
 import { assertPerm, can, type AuthUser } from '../../middleware/auth.js';
-import type { Db } from '../../lib/db.js';
+import type { Db } from '../../core/db.js';
 
 /** Всё про салон — администратор / кассир; мастер с visits.own — только свои визиты и общую очередь */
 export function canAll(user: AuthUser) {

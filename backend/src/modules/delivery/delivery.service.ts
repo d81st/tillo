@@ -1,7 +1,7 @@
 import { pool } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { withTx } from '../../lib/db.js';
-import { audit } from '../../lib/audit.js';
+import { withTx } from '../../core/db.js';
+import { audit } from '../../core/audit.js';
 import { shopOrderViews, type ShopOrderView } from '../shop/index.js';
 
 /** Заказы с адресом, которые ещё не вручили */

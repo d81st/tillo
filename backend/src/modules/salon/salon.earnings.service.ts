@@ -1,7 +1,7 @@
 import { pool, query } from '../../db/pool.js';
-import { num } from '../../lib/db.js';
-import { todayInClubTz } from '../../lib/clock.js';
-import { clubDayRange } from '../../lib/period.js';
+import { num } from '../../core/db.js';
+import { todayInClubTz } from '../../core/clock.js';
+import { clubDayRange } from '../../core/period.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
 /* ============================== Заработок мастеров ============================== */

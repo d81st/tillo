@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { settlementSchema } from '../../lib/settlement.js';
+import { settlementSchema } from '../../core/settlement.js';
 
 export const payOrderSchema = z.object({
   settlement: settlementSchema.default({ payments: [] }),

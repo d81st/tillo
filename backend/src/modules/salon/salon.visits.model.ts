@@ -1,5 +1,5 @@
 import { HttpError } from '../../middleware/errors.js';
-import { num, type Db } from '../../lib/db.js';
+import { num, type Db } from '../../core/db.js';
 
 export const OPEN = ['booked', 'waiting', 'in_service', 'finished'] as const;
 
