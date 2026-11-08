@@ -9,10 +9,10 @@ import { getSettings } from '../../lib/settings.js';
 import { todayInClubTz } from '../../lib/clock.js';
 import { buildReport, coreNumbers, reportDetails, type ReportFilter } from './service.js';
 import { headerMoney, type HeaderShift } from './header-money.js';
-import { loadShift, shiftFilter } from '../shifts/service.js';
+import { loadShift, shiftFilter } from '../shifts/index.js';
 import { stationPulse } from '../stations/index.js';
 import type { ModuleKey } from '../../lib/modules.js';
-import { bookingStats, upcomingBookings } from '../bookings/routes.js';
+import { bookingStats, upcomingBookings } from '../bookings/index.js';
 
 export const reportsRouter = Router();
 reportsRouter.use(authRequired);
