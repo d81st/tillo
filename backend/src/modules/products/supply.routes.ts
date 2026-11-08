@@ -7,7 +7,7 @@ import { withTx } from '../../lib/db.js';
 import { audit } from '../../lib/audit.js';
 import { getSettings } from '../../lib/settings.js';
 import { getOpenShift } from '../../lib/shift.js';
-import { findOrCreateSupplier, paySupplier } from '../suppliers/routes.js';
+import { findOrCreateSupplier, paySupplier } from '../suppliers/index.js';
 import { lineAmount, ownerHandsOff } from './model.js';
 
 export const supplyRouter = Router();

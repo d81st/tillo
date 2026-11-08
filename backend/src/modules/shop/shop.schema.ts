@@ -1,0 +1,22 @@
+import { z } from 'zod';
+
+const itemSchema = z.object({
+  productId: z.number().int(),
+  qty: z.number().int().min(1).max(999),
+});
+
+export const createOrderSchema = z.object({
+  customerName: z.string().trim().max(80).optional().default(''),
+  phone: z.string().max(30).optional().default(''),
+  items: z.array(itemSchema).min(1, 'Добавьте товар').max(30),
+  fulfillment: z.enum(['pickup', 'delivery']).optional().default('pickup'),
+  address: z.string().trim().max(200).optional().default(''),
+  note: z.string().trim().max(300).optional().default(''),
+});
+export type CreateOrderInput = z.infer<typeof createOrderSchema>;
+
+export const payOrderSchema = z.object({ method: z.enum(['cash', 'card']) });
+export type PayOrderInput = z.infer<typeof payOrderSchema>;
+
+export const cancelOrderSchema = z.object({ reason: z.string().trim().max(200).optional().default('') });
+export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
