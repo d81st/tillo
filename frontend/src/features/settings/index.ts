@@ -1,0 +1,4 @@
+/** Раздел «settings»: что он отдаёт другим разделам. Страницы подключаются маршрутами напрямую (ленивая подгрузка). */
+export { default as AccountTab } from './components/AccountTab';
+export { default as ModulesPicker } from './components/ModulesPicker';
+export { botInvite, useTelegramInfo } from './components/TelegramBot';

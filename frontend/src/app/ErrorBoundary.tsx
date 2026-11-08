@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Button } from '../shared/ui/index';
+import { Button } from '../shared/ui';
 import { Alert } from '@/components/ui/alert';
 
 /**

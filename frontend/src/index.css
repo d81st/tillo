@@ -9,7 +9,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import './ua-restore.css' layer(legacy);
-@import './features/plan/ui/plan.css' layer(legacy);
+@import './features/plan/components/plan.css' layer(legacy);
 
 /* Тёмная тема — по атрибуту data-theme (его ставит shared/theme.ts), а не по системной настройке */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));

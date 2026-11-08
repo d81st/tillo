@@ -5,7 +5,7 @@ import { formatDuration, formatUZS, itemQtyLabel } from './format';
 import { liveSession } from './billing';
 import { serverNow } from './hooks';
 import { Icon } from './icons';
-import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from './ui/index';
+import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from './ui';
 import type { ActiveSession, BarSale } from './types';
 import PaymentPicker, { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from './PaymentPicker';
 import { cn } from '@/lib/utils';

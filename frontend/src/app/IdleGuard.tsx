@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { setLogoutReason } from '../shared/api';
 import { useAuth } from '../shared/auth';
-import { Button } from '../shared/ui/index';
+import { Button } from '../shared/ui';
 
 /**
  * Общий планшет кассы: без касаний и клавиш сессия закрывается, а не живёт оставшиеся 30 дней refresh.

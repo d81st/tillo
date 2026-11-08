@@ -1,4 +1,4 @@
-import type { PayMethod } from '../features/account/types';
+import type { PayMethod } from '../features/account';
 
 /** Часть расчёта с клиентом: оплата частями и, если не хватает, остаток в долг. Общая для сессий, визитов, заказов и номеров. */
 export interface Settlement {

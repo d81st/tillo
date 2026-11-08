@@ -6,7 +6,7 @@ import { api } from '../shared/api';
 import { useDebounced } from '../shared/hooks';
 import { formatPhone, formatTime, formatUZS } from '../shared/format';
 import { Icon, type IconName } from '../shared/icons';
-import { spinner } from '../shared/ui/index';
+import { spinner } from '../shared/ui';
 
 interface SearchResp {
   customers: Array<{ id: number; name: string; phone: string; debt: number }>;
