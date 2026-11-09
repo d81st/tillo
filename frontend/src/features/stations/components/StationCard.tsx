@@ -107,6 +107,7 @@ function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend
               <span className="whitespace-nowrap">{formatUZS(station.hourlyRate)}/час</span>
               {station.groupEnabled && station.groupRate ? <span className="whitespace-nowrap"> · 3+ чел: {formatUZS(station.groupRate)}</span> : ''}
             </div>
+            {station.specs && <div className={cn(meta, 'truncate')} title={station.specs}>{station.specs}</div>}
           </div>
           <Badge tone="success">Свободен</Badge>
         </div>

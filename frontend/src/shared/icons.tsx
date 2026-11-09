@@ -39,6 +39,7 @@ const PATHS: Record<string, string> = {
   billiard: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   vr: 'M3 8h18v8h-5l-2-3h-4l-2 3H3zM7 12h.01M17 12h.01',
   station: 'M4 5h16v11H4zM8 20h8M12 16v4',
+  pc: 'M3 4h13v10H3zM7 18h5M9.5 14v4M19 4h2v14h-2zM19 8h2',
   wifiOff: 'M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.2-2.8M19 13a10 10 0 0 0-2.4-1.7M2 8.8a15 15 0 0 1 4.2-2.7M22 8.8A15 15 0 0 0 10.7 5M12 20h.01',
   printer: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
   download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
@@ -112,7 +113,7 @@ export function Icon({
   );
 }
 
-export const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
+export const STATION_ICONS = ['station', 'pc', 'gamepad', 'billiard', 'vr'] as const;
 
 export function stationIcon(icon: string | null | undefined): IconName {
   return (STATION_ICONS as readonly string[]).includes(icon ?? '') ? (icon as IconName) : 'station';

@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { requireModule } from '../../core/modules.js';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { stationSchema } from './stations.schema.js';
-import { listStations, createStation, updateStation, removeStation } from './stations.service.js';
+import { bulkStationsSchema, stationSchema } from './stations.schema.js';
+import { listStations, createStation, createStations, updateStation, removeStation } from './stations.service.js';
 
 export const stationsRouter = Router();
 
@@ -22,6 +22,14 @@ stationsRouter.post(
   asyncHandler(async (req, res) => {
     const d = parseBody(stationSchema, req.body);
     res.status(201).json(await createStation(d, req.user!.id));
+  }),
+);
+
+stationsRouter.post(
+  '/bulk',
+  requirePerm('stations.manage'),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await createStations(parseBody(bulkStationsSchema, req.body), req.user!.id));
   }),
 );
 

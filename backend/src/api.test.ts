@@ -2438,6 +2438,68 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(list.some((x: any) => x.id === m.id && x.state === 'cancelled'));
   });
 
+  test('ПК-зал: компьютеры пачкой с характеристиками; итоги дня владельцу в Telegram — привязка по одноразовой ссылке', async () => {
+    // Сразу 3 компьютера в зоне VIP
+    const made = await ok('POST', '/stations/bulk', { prefix: 'ПК', from: 1, count: 3, zone: 'VIP', hourlyRate: 15000, specs: 'RTX 4070 · 240 Гц' }, owner);
+    assert.deepEqual(made.names, ['ПК 1', 'ПК 2', 'ПК 3']);
+    assert.equal((await api('POST', '/stations/bulk', { prefix: 'пк', from: 3, count: 2, hourlyRate: 15000 }, owner)).data.code, 'DUPLICATE');
+    assert.equal((await api('POST', '/stations/bulk', { prefix: 'ПК', from: 10, count: 2, hourlyRate: 15000 })).status, 403, 'точки заводит владелец/админ');
+    const pcs = (await ok('GET', '/stations')).filter((x: any) => made.ids.includes(x.id));
+    assert.ok(pcs.every((x: any) => x.icon === 'pc' && x.zone === 'VIP' && x.specs === 'RTX 4070 · 240 Гц'));
+
+    const tgLib = await import('./modules/telegram/index.js');
+    const calls: Array<{ method: string; body: any }> = [];
+    tgLib.setTelegramSender(async (method, body) => {
+      calls.push({ method, body });
+      return { ok: true, result: {} };
+    }, 'tillo_test_bot');
+    const texts = () => calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.body.text));
+    const hook = (text: string, chatId = 7701) =>
+      fetch(base + '/telegram/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': tgLib.webhookSecret() },
+        body: JSON.stringify({ update_id: 1, message: { message_id: 1, chat: { id: chatId, type: 'private' }, from: { id: chatId, first_name: 'Босс' }, text } }),
+      });
+    try {
+      assert.equal((await api('GET', '/telegram/owner')).status, 403, 'кассиру итоги бизнеса не положены');
+      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).linked, false);
+      const link = await ok('POST', '/telegram/owner/link', undefined, owner);
+      const m = /start=u([0-9a-f]{32})$/.exec(link.url);
+      assert.ok(m, link.url);
+      // Чужой или выдуманный код — не привязывает
+      await hook(`/start u${'0'.repeat(32)}`, 7702);
+      assert.match(texts().at(-1)!, /устарела/);
+      await hook(`/start u${m![1]}`);
+      assert.match(texts().at(-1)!, /Готово/);
+      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).linked, true);
+      // Код одноразовый
+      await hook(`/start u${m![1]}`, 7703);
+      assert.match(texts().at(-1)!, /устарела/);
+      // «Итоги сегодня» — по кнопке
+      await hook('📊 Итоги сегодня');
+      assert.match(texts().at(-1)!, /Сегодня, на сейчас/);
+      assert.match(texts().at(-1)!, /Выручка: <b>/);
+      // Чужой чат кнопкой итоги не получит
+      calls.length = 0;
+      await hook('📊 Итоги сегодня', 7704);
+      assert.doesNotMatch(texts().join('\n'), /Выручка/);
+
+      // Вечерняя рассылка — один раз в день после выбранного часа
+      await ok('PUT', '/telegram/owner', { daily: true, dailyHour: 0 }, owner);
+      calls.length = 0;
+      await tgLib.telegramTick();
+      assert.equal(texts().filter((x) => /Итоги дня/.test(x)).length, 1);
+      await tgLib.telegramTick();
+      assert.equal(texts().filter((x) => /Итоги дня/.test(x)).length, 1, 'без повтора');
+      // Таблица не видна роли приложения вне системного режима
+      assert.equal((await appPool.query('SELECT * FROM owner_telegram')).rowCount, 0);
+      await ok('DELETE', '/telegram/owner', undefined, owner);
+      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).linked, false);
+    } finally {
+      tgLib.setTelegramSender(null, null);
+    }
+  });
+
   test('турниры: запись и взносы, сетка с проходами, результаты и сброс, финал и места, приз, отмена с возвратом', async () => {
     if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
     const before = await ok('GET', '/reports?period=today', undefined, owner);

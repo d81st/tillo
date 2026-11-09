@@ -1,7 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
-import { authRequired } from '../../middleware/auth.js';
-import { asyncHandler } from '../../middleware/errors.js';
+import { z } from 'zod';
+import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { asyncHandler, parseBody } from '../../middleware/errors.js';
+import { ownerLinkUrl, ownerStatus, unlinkOwner, updateOwnerSettings } from './telegram.owner.js';
 import { telegramBotUsername, telegramEnabled, webhookSecret } from './telegram.api.js';
 import { handleUpdate, type TgUpdate } from './telegram.bot.js';
 
@@ -47,3 +49,11 @@ telegramRouter.get('/info', authRequired, (req, res) => {
     link: username ? `https://t.me/${username}` : null,
   });
 });
+
+/** Telegram владельца: итоги дня по всем его бизнесам. Подключить — одноразовой ссылкой из приложения */
+const ownerSettingsSchema = z.object({ daily: z.boolean(), dailyHour: z.number().int().min(0).max(23) });
+const ownerOnly = [authRequired, requirePerm('reports.view')];
+telegramRouter.get('/owner', ...ownerOnly, asyncHandler(async (req, res) => res.json(await ownerStatus(req.user!.id))));
+telegramRouter.post('/owner/link', ...ownerOnly, asyncHandler(async (req, res) => res.json(await ownerLinkUrl(req.user!.id))));
+telegramRouter.put('/owner', ...ownerOnly, asyncHandler(async (req, res) => res.json(await updateOwnerSettings(req.user!.id, parseBody(ownerSettingsSchema, req.body)))));
+telegramRouter.delete('/owner', ...ownerOnly, asyncHandler(async (req, res) => res.json(await unlinkOwner(req.user!.id))));

@@ -27,9 +27,10 @@ const realSender: TgSender = async (method, body) => {
 
 let sender: TgSender = realSender;
 
-/** Для тестов: подменить отправку (сеть не нужна) */
-export function setTelegramSender(s: TgSender | null): void {
+/** Для тестов: подменить отправку (сеть не нужна) и, если нужно, имя бота */
+export function setTelegramSender(s: TgSender | null, username?: string | null): void {
   sender = s ?? realSender;
+  if (username !== undefined) botUsername = username;
 }
 
 export function telegramEnabled(): boolean {

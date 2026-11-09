@@ -4,6 +4,8 @@ import { escapeHtml, tg } from './telegram.api.js';
 import { customersByPhone, debtsByPhone, lastLedgerId, ledgerByPhone } from './telegram.data.js';
 import { myVisitsScreen, onBookingCallback, rememberSalon, salonById, salonsFor, startBooking } from './telegram.booking.js';
 import { confirmHotelArrival, hasHotelStay, myStayScreen } from './telegram.hotel.js';
+import { BTN_OWNER_TODAY, OWNER_KB, claimOwnerLink, ownerByChat, ownerSummaryText } from './telegram.owner.js';
+import { businessLocalNow } from '../../core/clock.js';
 import { DEFAULT_WEEKLY_DOW, DOW, HOURS, debtsText, formatPhone, historyText, notifyText } from './telegram.copy.js';
 
 /**
@@ -320,6 +322,27 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
   // Ссылка записи салона: t.me/бот?start=s<id>
   const payload = cmd === '/start' ? (text.split(/\s+/)[1] ?? '') : '';
   const salonId = /^s\d{1,9}$/.test(payload) ? Number(payload.slice(1)) : null;
+
+  // Владелец: привязка по одноразовой ссылке из приложения и «Итоги сегодня»
+  if (/^u[0-9a-f]{32}$/.test(payload)) {
+    const ok = await claimOwnerLink(payload.slice(1), m.chat.id, m.from?.first_name ?? '');
+    await send(
+      m.chat.id,
+      ok
+        ? '✅ Готово! Каждый вечер сюда будут приходить итоги дня по вашим бизнесам. Сводку прямо сейчас — кнопкой внизу.'
+        : 'Ссылка устарела или уже использована. Откройте в приложении «Аккаунт» → «Telegram» и нажмите «Подключить» ещё раз.',
+      ok ? { reply_markup: OWNER_KB } : {},
+    );
+    return;
+  }
+  if (cmd === '/today' || text === BTN_OWNER_TODAY) {
+    const owner = await ownerByChat(m.chat.id);
+    if (owner) {
+      const body = await ownerSummaryText(owner.account_id, businessLocalNow().date, 'Сегодня, на сейчас');
+      await send(m.chat.id, body ?? 'Нет бизнесов, где у вас есть доступ к отчётам.', { reply_markup: OWNER_KB });
+      return;
+    }
+  }
   const salon = salonId ? await salonById(salonId) : null;
   const link = await getLink(m.chat.id);
   if (!link) {

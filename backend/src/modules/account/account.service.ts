@@ -52,12 +52,17 @@ const sum = (list: Brief[]): Brief => {
 
 /** «Все мои бизнесы»: цифры каждого бизнеса за период и прошлый такой же период, плюс итог */
 export async function accountOverview(user: AuthUser, from: string, to: string) {
+  return overviewFor(user.id, user.businessId, from, to);
+}
+
+/** То же для любого сотрудника аккаунта (итоги дня в Telegram — без входа в приложение) */
+export async function overviewFor(memberId: number, currentBusinessId: number | null, from: string, to: string) {
   // Сводка — по бизнесам, где человек управляет
-  const members = (await accountMemberships(user.id)).filter((m) => m.isActive && (m.memberId === user.id || isManagerRole(m.role)));
+  const members = (await accountMemberships(memberId)).filter((m) => m.isActive && (m.memberId === memberId || isManagerRole(m.role)));
   const businesses = [];
   // По очереди: у каждого бизнеса своё соединение в его контексте
   for (const m of members) {
-    const base = { businessId: m.businessId, name: m.name, industry: m.industry, role: m.role, blocked: m.blocked, current: m.businessId === user.businessId };
+    const base = { businessId: m.businessId, name: m.name, industry: m.industry, role: m.role, blocked: m.blocked, current: m.businessId === currentBusinessId };
     if (m.blocked || !m.canReports) {
       businesses.push({ ...base, numbers: null, previous: null, shiftOpen: null, debts: null });
       continue;

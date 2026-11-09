@@ -64,6 +64,8 @@ export interface Station {
   isActive: boolean;
   sortOrder: number;
   icon: StationIcon;
+  /** Характеристики: «RTX 4070 · i7-13700 · 240 Гц» */
+  specs?: string;
   idleSince: string | null;
   activeSession: ActiveSession | null;
 }

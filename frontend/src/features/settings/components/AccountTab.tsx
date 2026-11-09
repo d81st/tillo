@@ -10,6 +10,7 @@ import { password as passwordRule, required } from '../../../shared/validate';
 import { cn } from '@/lib/utils';
 import { userCard, userName } from '../../../app/shell';
 import { MyPayCard } from '../../payroll';
+import OwnerTelegramCard from './OwnerTelegramCard';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -76,6 +77,8 @@ export default function AccountTab() {
       </Card>
       {/* Своя зарплата — сотруднику; владельцу и администратору системы её здесь не считают */}
       {user && user.role !== 'owner' && user.role !== 'superadmin' && <MyPayCard />}
+      {/* Итоги дня в Telegram — тем, кто видит отчёты бизнеса */}
+      {user && user.role !== 'superadmin' && user.permissions.includes('reports.view') && <OwnerTelegramCard />}
       <Card className="flex flex-col gap-2.5">
         <CardTitle>
           <Icon name={theme === 'dark' ? 'moon' : 'sun'} size={20} /> Оформление

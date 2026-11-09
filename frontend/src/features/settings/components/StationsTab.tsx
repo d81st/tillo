@@ -23,6 +23,7 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
   const [groupRate, setGroupRate] = useState<number | null>(st?.groupRate ?? 18000);
   const [sortOrder, setSortOrder] = useState(String(st?.sortOrder ?? 0));
   const [active, setActive] = useState(st?.isActive ?? true);
+  const [specs, setSpecs] = useState(st?.specs ?? '');
   const rateChanged = !!st && (rate !== st.hourlyRate || (groupEnabled && groupRate !== st.groupRate));
 
   const form = useFormError([
@@ -34,7 +35,7 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
 
   async function submit() {
     if (!form.valid()) return;
-    const body = { name: name.trim(), zone: zone.trim(), hourlyRate: rate ?? 0, groupEnabled, groupRate: groupEnabled ? groupRate : null, sortOrder: Number(sortOrder) || 0, isActive: active, icon };
+    const body = { name: name.trim(), zone: zone.trim(), hourlyRate: rate ?? 0, groupEnabled, groupRate: groupEnabled ? groupRate : null, sortOrder: Number(sortOrder) || 0, isActive: active, icon, specs: specs.trim() };
     const r = await run(() => stationsApi.saveStation(st?.id, body), {
       success: st ? 'Точка сохранена' : 'Точка добавлена',
       onError: form.handle,
@@ -63,6 +64,9 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
           options={STATION_ICONS.map((i) => ({ value: i, label: <Icon name={i} size={20} /> }))}
         />
       </Field>
+      <Field label="Характеристики" hint="Необязательно. Видно на карточке точки — гостю проще выбрать" error={form.of('specs')}>
+        <Input type="text" value={specs} maxLength={120} placeholder={icon === 'pc' ? 'RTX 4070 · i7-13700 · 240 Гц' : 'PS 5, 2 джойстика, 65"'} onChange={(e) => setSpecs(e.target.value)} />
+      </Field>
       <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}>
         <MoneyInput value={rate} onChange={setRate} />
       </Field>
@@ -86,6 +90,67 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
   );
 }
 
+/** Сразу несколько одинаковых точек: компьютеры зала «ПК 1»…«ПК 20» в зоне VIP */
+function BulkSheet({ zones, onClose, onDone }: { zones: string[]; onClose: () => void; onDone: () => void }) {
+  const { run, pending } = useAction();
+  const [prefix, setPrefix] = useState('ПК');
+  const [from, setFrom] = useState('1');
+  const [count, setCount] = useState('10');
+  const [zone, setZone] = useState('');
+  const [icon, setIcon] = useState<StationIcon>('pc');
+  const [rate, setRate] = useState<number | null>(15000);
+  const [specs, setSpecs] = useState('');
+  const form = useFormError([
+    ['prefix', required(prefix, 'Укажите название')],
+    ['from', intRange(from, 1, 999, 'Номер — от 1 до 999')],
+    ['count', intRange(count, 1, 50, 'За раз — от 1 до 50 точек')],
+    ['hourlyRate', money(rate, 'Укажите тариф за час — можно 0', 0)],
+  ]);
+  const n = Number(count) || 0;
+  const first = Number(from) || 1;
+  const preview = n > 0 ? (n === 1 ? `${prefix.trim()} ${first}` : `${prefix.trim()} ${first} … ${prefix.trim()} ${first + n - 1}`) : '';
+  async function submit() {
+    if (!form.valid()) return;
+    const r = await run(() => stationsApi.createStations<{ names: string[] }>({ prefix: prefix.trim(), from: first, count: n, zone: zone.trim(), hourlyRate: rate ?? 0, icon, specs: specs.trim() }), {
+      success: `Добавлено: ${n} ${plural(n, 'точка', 'точки', 'точек')}`,
+      onError: form.handle,
+    });
+    if (r) onDone();
+  }
+  return (
+    <Sheet title="Добавить несколько точек" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={n > 0 ? `Добавить ${n}` : 'Добавить'} onPrimary={submit} loading={pending} />}>
+      <Field label="Название *" hint={preview ? `Получится: ${preview}` : undefined} error={form.of('prefix')}>
+        <Input type="text" value={prefix} maxLength={30} placeholder="ПК" onChange={(e) => setPrefix(e.target.value)} />
+      </Field>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="С номера" error={form.of('from')}>
+          <NumberStepper value={from} onChange={setFrom} min={1} max={999} label="С номера" />
+        </Field>
+        <Field label="Сколько" error={form.of('count')}>
+          <NumberStepper value={count} onChange={setCount} min={1} max={50} label="Сколько точек" />
+        </Field>
+      </div>
+      <Field label="Зона" hint="Например, «VIP» или «Стандарт» — у зоны может быть свой тариф">
+        <Input type="text" value={zone} maxLength={30} list="station-zones-bulk" placeholder="Без зоны" onChange={(e) => setZone(e.target.value)} />
+      </Field>
+      <datalist id="station-zones-bulk">
+        {zones.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+      <Field label="Значок">
+        <Segmented block value={icon} onChange={setIcon} options={STATION_ICONS.map((i) => ({ value: i, label: <Icon name={i} size={20} /> }))} />
+      </Field>
+      <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}>
+        <MoneyInput value={rate} onChange={setRate} />
+      </Field>
+      <Field label="Характеристики">
+        <Input type="text" value={specs} maxLength={120} placeholder="RTX 4070 · i7-13700 · 240 Гц" onChange={(e) => setSpecs(e.target.value)} />
+      </Field>
+    </Sheet>
+  );
+}
+
 /** Управление точками — только здесь; на рабочих экранах карточка открывает сессию */
 export default function StationsTab() {
   const { can } = useAuth();
@@ -93,6 +158,7 @@ export default function StationsTab() {
   const { run } = useAction();
   const data = usePolling(() => stationsApi.listStations<Station[]>(), 0);
   const [edit, setEdit] = useState<Station | 'new' | null>(null);
+  const [bulk, setBulk] = useState(false);
   const zones = [...new Set((data.data ?? []).map((x) => x.zone).filter(Boolean))];
   const manage = can('stations.manage');
   const all = data.data ?? [];
@@ -129,9 +195,14 @@ export default function StationsTab() {
           </div>
         </div>
         {manage && (
-          <Button tone="primary" icon="plus" className="flex-none max-[600px]:w-full" onClick={() => setEdit('new')}>
-            Добавить точку
-          </Button>
+          <div className="flex flex-none gap-2 max-[600px]:w-full [&>*]:max-[600px]:flex-1">
+            <Button tone="secondary" icon="plus" onClick={() => setBulk(true)}>
+              Несколько
+            </Button>
+            <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
+              Добавить точку
+            </Button>
+          </div>
         )}
       </div>
       {data.loading && !data.data ? (
@@ -154,6 +225,7 @@ export default function StationsTab() {
                     <div className="flex min-w-0 flex-1 flex-col">
                       <b title={s.name} className="line-clamp-2 text-ellipsis text-[15px] leading-[1.3]">{s.name}</b>
                       <span className="text-muted-foreground text-[12.5px]">{s.zone || 'без зоны'}</span>
+                      {s.specs && <span className="truncate text-[12.5px] text-muted-foreground" title={s.specs}>{s.specs}</span>}
                     </div>
                     {manage && menu(s)}
                   </div>
@@ -176,6 +248,7 @@ export default function StationsTab() {
           </section>
         ))
       )}
+      {bulk && <BulkSheet zones={zones} onClose={() => setBulk(false)} onDone={() => { setBulk(false); data.refresh(); }} />}
       {edit && <StationSheet st={edit === 'new' ? null : edit} zones={zones} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
     </div>
   );
