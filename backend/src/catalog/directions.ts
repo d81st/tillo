@@ -42,7 +42,7 @@ export const DIRECTIONS = [
     description: 'Столы и приставки с таймерами, тарифы, пакеты, история сессий',
     icon: 'grid',
     requires: [],
-    permissions: [],
+    permissions: ['tournaments.manage'],
   },
   {
     key: 'bookings',

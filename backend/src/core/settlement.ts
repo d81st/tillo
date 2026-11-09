@@ -33,10 +33,12 @@ export type MethodLabel = 'cash' | 'card' | 'debt' | 'mixed' | 'membership';
 export interface SettleArgs {
   due: number;
   settlement: Settlement;
-  source: 'session' | 'sale' | 'visit' | 'stay' | 'membership';
+  source: 'session' | 'sale' | 'visit' | 'stay' | 'membership' | 'tournament';
   kind?: 'payment' | 'prepaid';
   /** Продажа абонемента: к какому абоненту клиента относится оплата */
   membershipId?: number | null;
+  /** Взнос за участие в турнире */
+  tournamentId?: number | null;
   sessionId?: number | null;
   saleId?: number | null;
   visitId?: number | null;
@@ -111,9 +113,9 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
 
   for (const p of parts) {
     await db.query(
-      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id, membership_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null, a.membershipId ?? null],
+      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id, membership_id, tournament_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null, a.membershipId ?? null, a.tournamentId ?? null],
     );
   }
 

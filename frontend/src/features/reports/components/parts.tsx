@@ -118,9 +118,9 @@ export function exportCsv(r: Report, m: ReportModules) {
       ['Чистые наличные', r.kpi.cashNet],
       ['Баланс по карте', r.kpi.cardNet],
       [],
-      ['Наличные', 'Сессии', 'Бар', 'Номера', 'Предоплата', 'Погашения долгов', 'Возвраты', 'Итого приход', 'Расходы', 'Чистая касса'],
-      ['', r.cash.sessions, r.cash.bar, r.cash.rooms ?? 0, r.cash.prepaid ?? 0, r.cash.debtRepayments, r.cash.refunds, r.cash.totalIn, r.cash.expenses, r.cash.net],
-      ['Карта', r.card.sessions, r.card.bar, r.card.rooms ?? 0, r.card.prepaid ?? 0, r.card.debtRepayments, r.card.refunds, r.card.totalIn, r.card.expenses, r.card.net],
+      ['Наличные', 'Сессии', 'Бар', 'Номера', 'Предоплата', 'Турниры', 'Погашения долгов', 'Возвраты', 'Итого приход', 'Расходы', 'Чистая касса'],
+      ['', r.cash.sessions, r.cash.bar, r.cash.rooms ?? 0, r.cash.prepaid ?? 0, r.cash.tournaments ?? 0, r.cash.debtRepayments, r.cash.refunds, r.cash.totalIn, r.cash.expenses, r.cash.net],
+      ['Карта', r.card.sessions, r.card.bar, r.card.rooms ?? 0, r.card.prepaid ?? 0, r.card.tournaments ?? 0, r.card.debtRepayments, r.card.refunds, r.card.totalIn, r.card.expenses, r.card.net],
       [],
     );
   }
@@ -155,7 +155,7 @@ export function exportCsv(r: Report, m: ReportModules) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const EXPENSE_COLORS: Record<string, string> = { purchase: 'var(--card)', salary: 'var(--pause, #a28dff)', rent: 'var(--debt)', utilities: 'var(--in)', other: 'var(--muted)' };
+export const EXPENSE_COLORS: Record<string, string> = { purchase: 'var(--card)', salary: 'var(--pause, #a28dff)', rent: 'var(--debt)', utilities: 'var(--in)', other: 'var(--muted)', prize: 'var(--accent, #f5b942)' };
 
 /** Короткая сумма для центра кольца: «850 тыс», «1,2 млн» */
 export const compact = (n: number) =>

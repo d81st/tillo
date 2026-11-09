@@ -124,6 +124,7 @@ export async function shiftSummary(db: Db, id: number) {
     visitsCount: core.visitsCount,
     servicesRevenue: core.servicesRevenue,
     roomsRevenue: core.roomsRevenue,
+    tournamentRevenue: core.tournamentRevenue,
     staysCount: core.staysCount,
     discounts: core.discounts,
     sessionsCount: core.sessionsCount,

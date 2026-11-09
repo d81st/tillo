@@ -17,18 +17,21 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
       if (opts.method === 'cash') conds.push(`p.method = 'cash'`);
       if (opts.method === 'card') conds.push(`p.method IN ('card', 'transfer')`);
       if (opts.source === 'refund') conds.push(`p.kind = 'refund'`);
-      else if (opts.source === 'stay_prepaid') conds.push(`p.source = 'stay' AND p.sale_id IS NULL AND p.kind <> 'refund'`);
+      else if (opts.source === 'stay_prepaid' || opts.source === 'prepaid') conds.push(`((p.source = 'stay' AND p.sale_id IS NULL) OR p.source = 'membership') AND p.kind <> 'refund'`);
       else if (opts.source === 'stay') conds.push(`p.source = 'stay' AND p.sale_id IS NOT NULL AND p.kind <> 'refund'`);
       else if (opts.source) conds.push(`p.source = ${add(opts.source)} AND p.kind <> 'refund'`);
       const { rows } = await db.query(
         `SELECT p.id, p.created_at, p.amount, p.method, p.source, p.kind, p.session_id, p.sale_id, p.debt_id, p.note,
-                st.name AS station_name, c.name AS customer_name,
+                st.name AS station_name, COALESCE(c.name, mc.name) AS customer_name, t.name AS tournament_name,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
          FROM payments p
          LEFT JOIN sessions se ON se.id = p.session_id
          LEFT JOIN stations st ON st.id = se.station_id
          LEFT JOIN debts d ON d.id = p.debt_id
          LEFT JOIN customers c ON c.id = d.customer_id
+         LEFT JOIN customer_memberships cm ON cm.id = p.membership_id
+         LEFT JOIN customers mc ON mc.id = cm.customer_id
+         LEFT JOIN tournaments t ON t.id = p.tournament_id
          LEFT JOIN users u ON u.id = p.created_by
          WHERE ${conds.join(' AND ')}
          ORDER BY p.created_at DESC LIMIT 300`,
@@ -39,7 +42,11 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
         at: r.created_at,
         amount: num(r.amount),
         title:
-          r.kind === 'refund'
+          r.source === 'membership'
+            ? `${r.kind === 'refund' ? 'Возврат за абонемент' : 'Абонемент'} · ${r.customer_name ?? ''}`
+            : r.source === 'tournament'
+              ? `${r.kind === 'refund' ? 'Возврат взноса' : 'Взнос'} · турнир «${r.tournament_name ?? ''}»`
+              : r.kind === 'refund'
             ? `Возврат · ${r.station_name ?? 'сессия'} #${r.session_id}`
             : r.source === 'session'
               ? `${r.kind === 'prepaid' ? 'Предоплата' : 'Сессия'} #${r.session_id} · ${r.station_name ?? ''}`

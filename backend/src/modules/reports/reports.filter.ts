@@ -63,8 +63,10 @@ export interface Channel {
   bar: number;
   /** Гостиница: доплата при выезде (платёж привязан к чеку) */
   rooms: number;
-  /** Гостиница: предоплата до выезда, отдельной строкой */
+  /** Предоплата: гостиница до выезда и абонементы клуба, отдельной строкой */
   prepaid: number;
+  /** Клуб: взносы за участие в турнирах */
+  tournaments: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;
@@ -82,6 +84,8 @@ export interface CoreNumbers {
   servicesRevenue: number;
   staysCount: number;
   roomsRevenue: number;
+  /** Клуб: взносы за турниры (за вычетом возвратов) */
+  tournamentRevenue: number;
   barSalesCount: number;
   standaloneSalesCount: number;
   /** Возвраты товара за период (уже вычтены из barRevenue); returnsCount — сколько возвратов */
@@ -99,5 +103,5 @@ export interface CoreNumbers {
 }
 
 export function emptyChannel(): Channel {
-  return { sessions: 0, services: 0, bar: 0, rooms: 0, prepaid: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
+  return { sessions: 0, services: 0, bar: 0, rooms: 0, prepaid: 0, tournaments: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
 }

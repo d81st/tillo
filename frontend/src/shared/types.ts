@@ -46,7 +46,8 @@ export type Permission =
   | 'delivery.manage'
   | 'hotel.manage'
   | 'hotel.pay'
-  | 'payroll.manage';
+  | 'payroll.manage'
+  | 'tournaments.manage';
 
 export interface User {
   id: number;
@@ -92,7 +93,7 @@ export interface Settlement {
 /** Статус доверия клиента: решает администратор, система подсказывает по истории */
 export type TrustStatus = 'reliable' | 'normal' | 'watch' | 'stop';
 
-export type ExpenseCategory = 'purchase' | 'salary' | 'rent' | 'utilities' | 'other';
+export type ExpenseCategory = 'purchase' | 'salary' | 'rent' | 'utilities' | 'other' | 'prize';
 
 export type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'no_show';
 

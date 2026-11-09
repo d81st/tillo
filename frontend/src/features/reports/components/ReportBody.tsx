@@ -101,7 +101,8 @@ export function ReportBody({ r, m, query, prevWord, earnings }: { r: Report; m: 
               {(r.cash.services ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Салон</span><span className={lineValue}>{formatUZS(r.cash.services ?? 0)}</span></div>}
               {m.bar && <XLine label={t.salesLine} value={r.cash.bar} query={query} details="kind=payments&method=cash&source=sale" sub />}
               {(r.cash.rooms ?? 0) !== 0 && <XLine label="Номера, доплата при выезде" value={r.cash.rooms ?? 0} query={query} details="kind=payments&method=cash&source=stay" sub />}
-              {(r.cash.prepaid ?? 0) !== 0 && <XLine label="Предоплата номеров" value={r.cash.prepaid ?? 0} query={query} details="kind=payments&method=cash&source=stay_prepaid" sub />}
+              {(r.cash.prepaid ?? 0) !== 0 && <XLine label="Предоплата (номера, абонементы)" value={r.cash.prepaid ?? 0} query={query} details="kind=payments&method=cash&source=prepaid" sub />}
+              {(r.cash.tournaments ?? 0) !== 0 && <XLine label="Взносы за турниры" value={r.cash.tournaments ?? 0} query={query} details="kind=payments&method=cash&source=tournament" sub />}
               {(m.debts || r.cash.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.cash.debtRepayments} query={query} details="kind=payments&method=cash&source=debt" sub />}
               {r.cash.refunds !== 0 && <XLine label="Возвраты клиентам" value={r.cash.refunds} tone="out" query={query} details="kind=payments&method=cash&source=refund" sub />}
               <div {...lineRow('boxed')}><span className={lineLabel}><b>Итого наличных приход</b></span><span className={lineValue}><Money value={r.cash.totalIn} tone="in" /></span></div>
@@ -117,7 +118,8 @@ export function ReportBody({ r, m, query, prevWord, earnings }: { r: Report; m: 
               {(r.card.services ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Салон</span><span className={lineValue}>{formatUZS(r.card.services ?? 0)}</span></div>}
               {m.bar && <XLine label={t.salesLine} value={r.card.bar} tone="card" query={query} details="kind=payments&method=card&source=sale" sub />}
               {(r.card.rooms ?? 0) !== 0 && <XLine label="Номера, доплата при выезде" value={r.card.rooms ?? 0} tone="card" query={query} details="kind=payments&method=card&source=stay" sub />}
-              {(r.card.prepaid ?? 0) !== 0 && <XLine label="Предоплата номеров" value={r.card.prepaid ?? 0} tone="card" query={query} details="kind=payments&method=card&source=stay_prepaid" sub />}
+              {(r.card.prepaid ?? 0) !== 0 && <XLine label="Предоплата (номера, абонементы)" value={r.card.prepaid ?? 0} tone="card" query={query} details="kind=payments&method=card&source=prepaid" sub />}
+              {(r.card.tournaments ?? 0) !== 0 && <XLine label="Взносы за турниры" value={r.card.tournaments ?? 0} tone="card" query={query} details="kind=payments&method=card&source=tournament" sub />}
               {(m.debts || r.card.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.card.debtRepayments} tone="card" query={query} details="kind=payments&method=card&source=debt" sub />}
               {r.card.refunds !== 0 && <XLine label="Возвраты на карту" value={r.card.refunds} tone="out" query={query} details="kind=payments&method=card&source=refund" sub />}
               <div {...lineRow('boxed')}><span className={lineLabel}><b>Итого по карте</b></span><span className={lineValue}><Money value={r.card.totalIn} tone="card" /></span></div>
@@ -180,6 +182,9 @@ export function ReportBody({ r, m, query, prevWord, earnings }: { r: Report; m: 
                   <span className={lineLabel}>Предоплата, принятая в этом периоде</span>
                   <span className={lineValue}><Money value={(r.cash.prepaid ?? 0) + (r.card.prepaid ?? 0)} tone="in" /></span>
                 </div>
+              )}
+              {(r.directions.tournamentRevenue ?? 0) !== 0 && (
+                <XLine icon="trophy" label="Турниры — взносы" value={r.directions.tournamentRevenue ?? 0} query={query} details="kind=payments&source=tournament" />
               )}
               {(r.directions.servicesRevenue ?? 0) > 0 && (
                 <div {...lineRow()}>

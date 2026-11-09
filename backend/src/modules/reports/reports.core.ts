@@ -71,7 +71,9 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
   const servicesRevenue = num(vis.rows[0].services);
   const roomsRevenue = num(stays.rows[0].rooms);
   const discounts = num(s.disc) + num(vis.rows[0].disc);
-  const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue;
+  // Взносы за турниры — по платежам (возвраты взносов вычитаются)
+  const tournamentRevenue = pays.rows.filter((r) => r.source === 'tournament').reduce((sum, r) => sum + num(r.total), 0);
+  const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue + tournamentRevenue;
   const revenue = grossRevenue - discounts;
   // Себестоимость: проданные товары и блюда, минус возвраты, плюс материалы услуг салона
   const cogsTotal = num(cogs.rows[0].cogs) - num(rets.rows[0].cost) + num(vis.rows[0].materials);
@@ -86,12 +88,13 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     else if (r.source === 'visit') ch.services += v;
     else if (r.source === 'prepaid') ch.prepaid += v;
     else if (r.source === 'stay') ch.rooms += v;
+    else if (r.source === 'tournament') ch.tournaments += v;
     else if (r.source === 'sale') ch.bar += v;
     else if (r.source === 'debt') ch.debtRepayments += v;
   }
   for (const r of exps.rows) (r.ch === 'cash' ? cash : card).expenses = num(r.total);
   for (const ch of [cash, card]) {
-    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.debtRepayments + ch.refunds;
+    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.tournaments + ch.debtRepayments + ch.refunds;
     ch.net = ch.totalIn - ch.expenses;
   }
   const expenses = cash.expenses + card.expenses;
@@ -106,6 +109,7 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     servicesRevenue,
     staysCount: stays.rows[0].n,
     roomsRevenue,
+    tournamentRevenue,
     barSalesCount: bar.rows[0].n,
     standaloneSalesCount: bar.rows[0].standalone_n,
     returns,

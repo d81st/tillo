@@ -200,7 +200,7 @@ export default function ShiftPage() {
           )}
 
           <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
-            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={kpiSub}>{s.roomsRevenue ? `номера ${formatUZS(s.roomsRevenue)} · ` : ''}{s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)} · ` : ''}{show('stations', s.timeRevenue) ? `время ${formatUZS(s.timeRevenue)} · ` : ''}{t.sales.toLowerCase()} {formatUZS(s.barRevenue)}</span></div>
+            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={kpiSub}>{s.roomsRevenue ? `номера ${formatUZS(s.roomsRevenue)} · ` : ''}{s.tournamentRevenue ? `турниры ${formatUZS(s.tournamentRevenue)} · ` : ''}{s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)} · ` : ''}{show('stations', s.timeRevenue) ? `время ${formatUZS(s.timeRevenue)} · ` : ''}{t.sales.toLowerCase()} {formatUZS(s.barRevenue)}</span></div>
             <div className={kpi()}><span className={kpiLabel}><Icon name="cash" size={16} />В кассе (ожид.)</span><span className={kpiValue}>{formatUZS(s.expectedCash)}</span></div>
             <div className={kpi('card')}><span className={kpiLabel}><Icon name="card" size={16} />Карта</span><span className={kpiValue}>{formatUZS(s.card.totalIn)}</span></div>
             {show('debts', s.debtsIssued) && <div className={kpi('debt')}><span className={kpiLabel}><Icon name="debt" size={16} />Выдано в долг</span><span className={kpiValue}>{formatUZS(s.debtsIssued)}</span></div>}
@@ -215,6 +215,9 @@ export default function ShiftPage() {
               {show('stations', s.card.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>Сессии</span><span className={lineValue}>{formatUZS(s.card.sessions)}</span></div>}
               {show('salon', s.card.services ?? 0) && <div {...lineRow('sub')}><span className={lineLabel}>Салон</span><span className={lineValue}>{formatUZS(s.card.services ?? 0)}</span></div>}
               {show('bar', s.card.bar) && <div {...lineRow('sub')}><span className={lineLabel}>{t.sales}</span><span className={lineValue}>{formatUZS(s.card.bar)}</span></div>}
+              {(s.card.rooms ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Номера, доплата при выезде</span><span className={lineValue}>{formatUZS(s.card.rooms ?? 0)}</span></div>}
+              {(s.card.prepaid ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Предоплата (номера, абонементы)</span><span className={lineValue}>{formatUZS(s.card.prepaid ?? 0)}</span></div>}
+              {(s.card.tournaments ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Взносы за турниры</span><span className={lineValue}>{formatUZS(s.card.tournaments ?? 0)}</span></div>}
               {show('debts', s.card.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>Погашения долгов</span><span className={lineValue}>{formatUZS(s.card.debtRepayments)}</span></div>}
               {show('expenses', s.card.expenses) && <div {...lineRow('sub')}><span className={lineLabel}>Расходы картой</span><span className={lineValue}><Money value={-s.card.expenses} tone="out" /></span></div>}
               <div {...lineRow('total')}><span className={lineLabel}>Баланс по карте</span><span className={lineValue}>{formatUZS(s.card.net)}</span></div>

@@ -183,6 +183,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
   purchase: 'Закупка',
   salary: 'Зарплата',
+  prize: 'Призы',
   rent: 'Аренда',
   utilities: 'Коммунальные',
   other: 'Прочее',

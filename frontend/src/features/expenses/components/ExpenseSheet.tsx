@@ -32,7 +32,7 @@ export default function ExpenseSheet({ onClose, onDone }: { onClose: () => void;
         <MoneyInput value={amount} onChange={setAmount} autoFocus />
       </Field>
       <Field label="Категория *" error={form.of('category')}>
-        <Chips options={(Object.keys(EXPENSE_LABELS) as ExpenseCategory[]).map((c) => ({ value: c, label: EXPENSE_LABELS[c] }))} value={category} onChange={setCategory} />
+        <Chips options={(Object.keys(EXPENSE_LABELS) as ExpenseCategory[]).filter((c) => c !== 'prize').map((c) => ({ value: c, label: EXPENSE_LABELS[c] }))} value={category} onChange={setCategory} />
       </Field>
       <Field label="Оплачено *" hint={method === 'cash' ? 'Уменьшит наличные в кассе смены' : 'Уменьшит баланс по карте'} error={form.of('paymentMethod')}>
         <Segmented block value={method} onChange={setMethod} options={[{ value: 'cash', label: 'Наличными' }, { value: 'card', label: 'Картой' }]} />

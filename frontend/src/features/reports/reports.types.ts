@@ -47,6 +47,7 @@ export interface Report {
     returns?: number;
     returnsCount?: number;
     servicesRevenue?: number;
+    tournamentRevenue?: number;
     visitsCount?: number;
     roomsRevenue?: number;
     staysCount?: number;

@@ -5,8 +5,10 @@ export interface Channel {
   bar: number;
   /** Гостиница: доплата при выезде */
   rooms?: number;
-  /** Гостиница: деньги, принятые до выезда */
+  /** Предоплата: гостиница до выезда и абонементы клуба */
   prepaid?: number;
+  /** Клуб: взносы за турниры */
+  tournaments?: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;
@@ -36,6 +38,7 @@ export interface ShiftSummary {
   barRevenue: number;
   /** Салон */
   servicesRevenue?: number;
+  tournamentRevenue?: number;
   roomsRevenue?: number;
   visitsCount?: number;
   discounts: number;
