@@ -44,7 +44,9 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
         title:
           r.source === 'membership'
             ? `${r.kind === 'refund' ? 'Возврат за абонемент' : 'Абонемент'} · ${r.customer_name ?? ''}`
-            : r.source === 'tournament'
+            : r.source === 'tip'
+              ? `Чаевые, чек #${r.sale_id}`
+              : r.source === 'tournament'
               ? `${r.kind === 'refund' ? 'Возврат взноса' : 'Взнос'} · турнир «${r.tournament_name ?? ''}»`
               : r.kind === 'refund'
             ? `Возврат · ${r.station_name ?? 'сессия'} #${r.session_id}`

@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { useNow, usePolling } from '../../shared/hooks';
-import { formatUZS } from '../../shared/format';
+import { formatTime, formatUZS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh } from '../../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, SkeletonGrid, Toolbar, sectionTitle, useAction } from '../../shared/ui';
-import type { CafeOrder, CafeTable } from './cafe.types';
+import { Badge, Button, EmptyState, ErrorState, SkeletonGrid, Toolbar, sectionTitle, useAction, useConfirm } from '../../shared/ui';
+import type { CafeOrder, CafeTable, Reservation } from './cafe.types';
+import { ReservationsSheet } from './components/Reservations';
 import OrderSheet from './components/OrderSheet';
 import { cn } from '@/lib/utils';
 import * as cafeApi from './cafe.api';
@@ -23,7 +24,9 @@ export default function CafePage() {
   const navigate = useNavigate();
   const now = useNow(30000);
   const { run } = useAction();
-  const board = usePolling(() => cafeApi.loadBoard<{ tables: CafeTable[]; orders: CafeOrder[]; servicePct: number }>(), 5000);
+  const board = usePolling(() => cafeApi.loadBoard<{ tables: CafeTable[]; orders: CafeOrder[]; servicePct: number; reservations?: Reservation[] }>(), 5000);
+  const confirm = useConfirm();
+  const [booking, setBooking] = useState(false);
   usePageRefresh(board.refresh);
   const [opened, setOpened] = useState<CafeOrder | null>(null);
   const waiter = can('orders.manage');
@@ -34,11 +37,31 @@ export default function CafePage() {
   const zones = [...new Set(tables.map((t) => t.zone))];
   const busy = tables.filter((t) => byTable.has(t.id)).length;
   const ready = orders.reduce((s, o) => s + o.readyCount, 0);
+  const reservations = board.data?.reservations ?? [];
+  // Ближайшая ожидаемая бронь стола (опоздавшие — до часа)
+  const nextRes = new Map<number, Reservation>();
+  for (const r of reservations) if (r.tableId && !nextRes.has(r.tableId)) nextRes.set(r.tableId, r);
+  const canBook = can('orders.manage') || can('orders.pay') || can('tables.manage');
+  const openById = async (orderId: number) => {
+    const o = await run(() => cafeApi.getOrder<CafeOrder>(orderId));
+    if (o) setOpened(o);
+    board.refresh();
+  };
 
   const openTable = async (t: CafeTable) => {
     const o = byTable.get(t.id);
     if (o) return setOpened(o);
     if (!waiter) return;
+    // Скоро бронь: другие гости сядут только если успеют освободить стол
+    const res = nextRes.get(t.id);
+    if (res && new Date(res.startsAt).getTime() - now < 45 * 60_000) {
+      const ok = await confirm({
+        title: `В ${formatTime(res.startsAt)} стол забронирован — ${res.customerName}`,
+        message: 'Если это гости по брони — отметьте их в «Брони» → «Пришли». Посадить сюда других гостей?',
+        confirmText: 'Посадить других',
+      });
+      if (!ok.ok) return;
+    }
     const r = await run(() => cafeApi.createOrder<CafeOrder>({ tableId: t.id }));
     if (r) {
       setOpened(r);
@@ -87,6 +110,11 @@ export default function CafePage() {
         ) : (
           <span className="mt-auto text-[13px] text-money-in">свободен</span>
         )}
+        {nextRes.get(t.id) && (
+          <span className={cn('text-[12px]', o && new Date(nextRes.get(t.id)!.startsAt).getTime() - now < 45 * 60_000 ? 'font-semibold text-money-debt' : 'text-muted-foreground')}>
+            бронь {formatTime(nextRes.get(t.id)!.startsAt)} · {nextRes.get(t.id)!.customerName} · {nextRes.get(t.id)!.guests} гост.
+          </span>
+        )}
       </button>
     );
   };
@@ -99,6 +127,9 @@ export default function CafePage() {
             Кухня
           </Button>
         )}
+        <Button tone="secondary" size="sm" icon="calendar" onClick={() => setBooking(true)}>
+          Брони{reservations.length ? ` · ${reservations.length}` : ''}
+        </Button>
         {waiter && (
           <Button tone="primary" size="sm" icon="plus" onClick={newTakeaway}>
             С собой
@@ -154,6 +185,20 @@ export default function CafePage() {
         </>
       )}
 
+      {booking && (
+        <ReservationsSheet
+          tables={tables}
+          canWrite={canBook}
+          onClose={() => {
+            setBooking(false);
+            board.refresh();
+          }}
+          onArrived={(orderId) => {
+            setBooking(false);
+            void openById(orderId);
+          }}
+        />
+      )}
       {opened && (
         <OrderSheet
           key={opened.id}

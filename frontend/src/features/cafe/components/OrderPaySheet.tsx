@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useAuth } from '../../../shared/auth';
 import { formatUZS } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
-import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
+import { Chips, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
 import type { CafeOrder } from '../cafe.types';
 import { PaymentPicker, buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from '../../payments';
 import { cn } from '@/lib/utils';
@@ -34,6 +34,9 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
   const [dPercent, setDPercent] = useState(0);
   const [dAmount, setDAmount] = useState<number | null>(null);
   const [dReason, setDReason] = useState('');
+  // Чаевые официанту — сверх счёта, отдельным платежом; не выручка заведения
+  const [tip, setTip] = useState<number | null>(null);
+  const [tipMethod, setTipMethod] = useState<'cash' | 'card'>('cash');
   const items = order.items.filter((i) => i.status !== 'cancelled');
   const base = order.total;
   const discount = useMemo(() => {
@@ -63,9 +66,10 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
         discount > 0
           ? { ...(dMode === 'custom' && dPercent === 0 ? { amount: discount } : { percent: dMode === 'p10' ? 10 : dMode === 'p20' ? 20 : dPercent }), reason: dReason.trim() }
           : undefined,
+      tip: tip && tip > 0 ? { amount: tip, method: tipMethod } : undefined,
     };
     const r = await run(() => cafeApi.payOrder(order.id, body), {
-      success: `Оплата ${formatUZS(total)} принята`,
+      success: tip ? `Оплата ${formatUZS(total)} и чаевые ${formatUZS(tip)} приняты` : `Оплата ${formatUZS(total)} принята`,
       onError: form.handle,
     });
     if (r) onDone();
@@ -148,6 +152,16 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
           )}
         </Card>
       )}
+
+      <Card className="flex flex-col gap-2.5 px-3 py-2.5">
+        <Field label="Чаевые официанту" hint={order.waiterName ? `Запишутся на ${order.waiterName}. В кассе, но не в выручке — выдаются официанту из кассы.` : 'В кассе, но не в выручке — выдаются официанту из кассы.'} error={form.of('tip', 'amount')}>
+          <div className={formRow}>
+            <MoneyInput value={tip} onChange={setTip} placeholder="0" />
+            <Segmented block value={tipMethod} onChange={setTipMethod} options={[{ value: 'cash', label: 'Наличные' }, { value: 'card', label: 'Карта' }]} />
+          </div>
+        </Field>
+        {!!tip && tip > 0 && <div className="text-[13px] text-muted-foreground">Всего с гостя: <b className="text-foreground">{formatUZS(total + tip)}</b></div>}
+      </Card>
 
       {total > 0 && <PaymentPicker total={total} value={choice} onChange={setChoice} canDebt={can('debts.manage')} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />}
       {payErr && <div className={fieldMsg}>{payErr}</div>}

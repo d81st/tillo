@@ -32,7 +32,10 @@ const OnboardingPage = lazy(() => import('../features/auth/auth.onboarding.page'
 const BusinessesPage = lazy(() => import('../features/platform/platform.businesses.page'));
 const CafePage = lazy(() => import('../features/cafe/cafe.page'));
 const KitchenPage = lazy(() => import('../features/cafe/cafe.kitchen.page'));
+const WaitersPage = lazy(() => import('../features/cafe/cafe.waiters.page'));
 const PrintOrderPage = lazy(() => import('../features/cafe/cafe.print.page'));
+const MenuQrPrintPage = lazy(() => import('../features/cafe/cafe.qr.page'));
+const PublicMenuPage = lazy(() => import('../features/cafe/cafe.menu.page'));
 const ShopPage = lazy(() => import('../features/shop/shop.page'));
 const DeliveryPage = lazy(() => import('../features/delivery/delivery.page'));
 const HotelPage = lazy(() => import('../features/hotel/hotel.page'));
@@ -98,6 +101,7 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/device" element={<DevicePairPage />} />
+          <Route path="/m/:token" element={<PublicMenuPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Screen>
@@ -117,6 +121,8 @@ export default function App() {
         <Routes>
           {/* Пречек — без шапки и меню: только лента для печати */}
           <Route path="/print/order/:id" element={<Screen><PrintOrderPage /></Screen>} />
+          <Route path="/print/menu-qr" element={<Screen><MenuQrPrintPage /></Screen>} />
+          <Route path="/m/:token" element={<Screen><PublicMenuPage /></Screen>} />
           <Route element={<AppShell />}>
             {/* Мастер салона работает со своими записями — пульт ему не нужен */}
             <Route
@@ -127,6 +133,7 @@ export default function App() {
             />
             <Route path="/cafe" element={<ModuleGuard module="cafe"><Guard perms={['orders.manage', 'orders.pay', 'reports.view']}><Page><CafePage /></Page></Guard></ModuleGuard>} />
             <Route path="/kitchen" element={<ModuleGuard module="cafe"><Guard perms={['kitchen.view', 'orders.manage', 'reports.view']}><Page><KitchenPage /></Page></Guard></ModuleGuard>} />
+            <Route path="/waiters" element={<ModuleGuard module="cafe"><Guard perms={['reports.view', 'orders.manage']}><Page><WaitersPage /></Page></Guard></ModuleGuard>} />
             <Route path="/salon" element={<ModuleGuard module="salon"><Page><SalonPage /></Page></ModuleGuard>} />
             <Route path="/stations" element={<ModuleGuard module="stations"><Page><StationsPage /></Page></ModuleGuard>} />
             <Route path="/bar" element={<ModuleGuard module="bar"><Page><BarPage /></Page></ModuleGuard>} />

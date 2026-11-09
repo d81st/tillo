@@ -89,12 +89,13 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     else if (r.source === 'prepaid') ch.prepaid += v;
     else if (r.source === 'stay') ch.rooms += v;
     else if (r.source === 'tournament') ch.tournaments += v;
+    else if (r.source === 'tip') ch.tips += v;
     else if (r.source === 'sale') ch.bar += v;
     else if (r.source === 'debt') ch.debtRepayments += v;
   }
   for (const r of exps.rows) (r.ch === 'cash' ? cash : card).expenses = num(r.total);
   for (const ch of [cash, card]) {
-    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.tournaments + ch.debtRepayments + ch.refunds;
+    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.tournaments + ch.tips + ch.debtRepayments + ch.refunds;
     ch.net = ch.totalIn - ch.expenses;
   }
   const expenses = cash.expenses + card.expenses;

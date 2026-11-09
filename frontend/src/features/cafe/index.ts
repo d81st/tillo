@@ -2,3 +2,4 @@
 export { DishOptionsEditor } from './components/DishOptions';
 export * as cafeApi from './cafe.api';
 export { type CafeTable } from './cafe.types';
+export { default as QrMenuCard } from './components/QrMenuCard';

@@ -28,7 +28,7 @@ import { searchRouter } from './modules/search/index.js';
 import { announcementsRouter } from './modules/announcements/index.js';
 import { salonRouter } from './modules/salon/index.js';
 import { accountRouter } from './modules/account/index.js';
-import { cafeRouter } from './modules/cafe/index.js';
+import { cafeRouter, publicMenuRouter } from './modules/cafe/index.js';
 import { shopRouter } from './modules/shop/index.js';
 import { deliveryRouter } from './modules/delivery/index.js';
 import { hotelRouter } from './modules/hotel/index.js';
@@ -126,6 +126,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/memberships', membershipsRouter);
   app.use('/api/tournaments', tournamentsRouter);
   app.use('/api/devices', devicesRouter);
+  app.use('/api/public/menu', publicMenuRouter);
   app.use('/api/customers', customersRouter);
   app.use('/api/debts', debtsRouter);
   app.use('/api/settings', settingsRouter);

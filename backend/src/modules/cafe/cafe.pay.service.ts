@@ -73,16 +73,24 @@ export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, us
     }
     const r = await settle(client, { due, settlement, source: 'sale', saleId, user, shiftId: shift.id, debtReason: 'Кафе' });
     await client.query('UPDATE sales SET payment_method = $1, customer_id = $2 WHERE id = $3', [r.label, r.customerId, saleId]);
+    // Чаевые — отдельный платёж к тому же чеку: официант заказа виден через заказ
+    const tip = b.tip?.amount ?? 0;
+    if (tip > 0) {
+      await client.query(
+        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, sale_id, note) VALUES ($1, $2, $3, $4, 'tip', 'payment', $5, 'Чаевые')`,
+        [user.id, shift.id, b.tip!.method, tip, saleId],
+      );
+    }
     await client.query(
       `UPDATE cafe_order_items SET status = 'served', served_at = COALESCE(served_at, now()) WHERE order_id = $1 AND status IN ('sent', 'cooking', 'ready')`,
       [id],
     );
     await client.query(
-      `UPDATE cafe_orders SET status = 'paid', closed_at = now(), closed_by = $1, total = $2, sale_id = $3, discount_amount = $5, service_amount = $6 WHERE id = $4`,
-      [user.id, due, saleId, id, discount, service],
+      `UPDATE cafe_orders SET status = 'paid', closed_at = now(), closed_by = $1, total = $2, sale_id = $3, discount_amount = $5, service_amount = $6, tip_amount = $7 WHERE id = $4`,
+      [user.id, due, saleId, id, discount, service, b.tip?.amount ?? 0],
     );
     if (discount) await audit(client, user.id, 'cafe.discount', 'cafe_order', id, null, { gross, discount }, b.discount?.reason ?? '');
-    return { saleId, due, discount, service, paymentMethod: r.label, debtAmount: r.debtAmount };
+    return { saleId, due, discount, service, tip: b.tip?.amount ?? 0, paymentMethod: r.label, debtAmount: r.debtAmount };
   });
   return ({ ...(await one(pool, id)), ...out });
 }

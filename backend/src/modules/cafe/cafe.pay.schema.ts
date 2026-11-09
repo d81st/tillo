@@ -7,4 +7,6 @@ export const payOrderSchema = z.object({
   discount: z
     .object({ amount: z.number().int().min(0).optional(), percent: z.number().int().min(0).max(100).optional(), reason: z.string().trim().max(200).default('') })
     .optional(),
+  /** Чаевые официанту — сверх счёта, отдельным платежом: в кассе, но не выручка заведения */
+  tip: z.object({ amount: z.number().int().min(1, 'Чаевые — больше нуля').max(100_000_000), method: z.enum(['cash', 'card']) }).optional(),
 });

@@ -9,6 +9,8 @@ export interface Channel {
   prepaid?: number;
   /** Клуб: взносы за турниры */
   tournaments?: number;
+  /** Кафе: чаевые официантам — в кассе, но не выручка */
+  tips?: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;

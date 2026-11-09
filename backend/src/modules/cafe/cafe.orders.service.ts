@@ -8,16 +8,18 @@ import { canCancelSent } from './cafe.access.js';
 import { assertStock, lockOrder, one, orderView, resolveOptions } from './cafe.orders.model.js';
 import { servicePct } from './cafe.settings.service.js';
 import { tableView } from './cafe.tables.service.js';
+import { upcomingReservations } from './cafe.reservations.service.js';
 import { openOrderSchema, addItemSchema, updateItemSchema, cancelItemSchema, moveOrderSchema, cancelOrderSchema } from './cafe.orders.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
 export async function hallBoard() {
-  const [tables, orders, pct] = await Promise.all([
+  const [tables, orders, pct, reservations] = await Promise.all([
     query('SELECT * FROM cafe_tables WHERE is_active ORDER BY sort_order, id'),
     orderView(pool, null, `o.status = 'open'`),
     servicePct(pool),
+    upcomingReservations(pool),
   ]);
-  return ({ tables: tables.rows.map(tableView), orders, servicePct: pct });
+  return ({ tables: tables.rows.map(tableView), orders, servicePct: pct, reservations });
 }
 
 export async function getOrder() {

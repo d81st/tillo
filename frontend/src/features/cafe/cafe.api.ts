@@ -35,3 +35,12 @@ export const saveTable = <T = unknown>(id: number | null | undefined, body: unkn
 
 /** Запрос к заказу кафе: путь после /api/cafe (например /orders/5/items) и метод */
 export const orderRequest = <T = unknown>(path: string, method: string, body: unknown) => api<T>(`/api/cafe${path}`, { method, body });
+
+/** GET /api/cafe/reservations?date= — брони дня */
+export const listReservations = <T = unknown>(date: string) => api<T>(`/api/cafe/reservations?date=${date}`);
+/** Создать (POST) или изменить (PUT) бронь */
+export const saveReservation = <T = unknown>(id: number | null, body: unknown) =>
+  id ? api<T>(`/api/cafe/reservations/${id}`, { method: 'PUT', body }) : api<T>('/api/cafe/reservations', { method: 'POST', body });
+/** Гость пришёл / не пришёл / отменить */
+export const reservationAction = <T = unknown>(id: number, action: 'arrive' | 'no-show' | 'cancel', body: unknown = {}) =>
+  api<T>(`/api/cafe/reservations/${id}/${action}`, { method: 'POST', body });

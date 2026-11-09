@@ -64,3 +64,21 @@ export interface KitchenItem {
   label: string;
   waiterName: string | null;
 }
+
+/** Бронь стола */
+export interface Reservation {
+  id: number;
+  tableId: number | null;
+  tableName: string | null;
+  customerId: number;
+  customerName: string;
+  customerPhone: string;
+  guests: number;
+  startsAt: string;
+  endsAt: string;
+  minutes: number;
+  note: string;
+  status: 'booked' | 'arrived' | 'cancelled' | 'no_show';
+  orderId: number | null;
+  cancelReason: string;
+}

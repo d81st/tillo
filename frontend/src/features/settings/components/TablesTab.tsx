@@ -5,7 +5,7 @@ import { Badge, Button, EmptyState, Field, NumberStepper, Sheet, SheetActions, S
 import type { CafeTable } from '../../cafe';
 import { intRange, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
-import { cafeApi } from '../../cafe';
+import { QrMenuCard, cafeApi } from '../../cafe';
 
 function TableSheet({ t, zones, onClose, onDone }: { t: CafeTable | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -123,6 +123,7 @@ export default function TablesTab() {
       )}
       <ServiceCard />
       {edit && <TableSheet t={edit === 'new' ? null : edit} zones={zones} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
+      {can('tables.manage') && <QrMenuCard />}
     </div>
   );
 }

@@ -6,6 +6,9 @@ import { ordersRouter } from './cafe.orders.routes.js';
 import { payRouter } from './cafe.pay.routes.js';
 import { settingsRouter } from './cafe.settings.routes.js';
 import { tablesRouter } from './cafe.tables.routes.js';
+import { reservationsRouter } from './cafe.reservations.routes.js';
+import { waitersRouter } from './cafe.waiters.routes.js';
+import { menuLinkRouter } from './cafe.menu.routes.js';
 
 
 /**
@@ -21,3 +24,6 @@ cafeRouter.use(ordersRouter);
 cafeRouter.use(kitchenRouter);
 cafeRouter.use(payRouter);
 cafeRouter.use(settingsRouter);
+cafeRouter.use(reservationsRouter);
+cafeRouter.use(waitersRouter);
+cafeRouter.use(menuLinkRouter);

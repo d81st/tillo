@@ -2170,6 +2170,86 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
   });
 
+  test('кафе: бронь стола → заказ, чаевые официанту и выдача из кассы, QR-меню без входа', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    const oldModules = me.modules;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'cafe', 'bar', 'shifts'])] }, owner);
+    try {
+      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      const login = async (u: string, pw: string) =>
+        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      const waiter = await login('waiter1', 'waiter-pass-1');
+      const waiterId = (await ok('GET', '/auth/me', undefined, waiter)).id;
+      const t = await ok('POST', '/cafe/tables', { name: 'Бронь-стол', seats: 6 }, admin);
+      const lagman = await ok('POST', '/products', { name: 'Лагман', price: 30000, costPrice: 12000, trackStock: false, category: 'Горячее' }, owner);
+
+      // Бронь на завтра 19:00 на 2 часа; пересечение на том же столе — нельзя, рядом по времени — можно
+      const at = new Date(Date.now() + 26 * 3600_000);
+      at.setMinutes(0, 0, 0);
+      const r1 = await ok('POST', '/cafe/reservations', { tableId: t.id, customerName: 'Гость Брони', phone: '+998 90 111 22 33', guests: 4, startsAt: at.toISOString(), minutes: 120 }, waiter);
+      assert.equal(r1.status, 'booked');
+      const clash = await api('POST', '/cafe/reservations', { tableId: t.id, customerName: 'Другой', startsAt: new Date(at.getTime() + 3600_000).toISOString() }, waiter);
+      assert.equal(clash.data.code, 'TABLE_BOOKED');
+      const r2 = await ok('POST', '/cafe/reservations', { tableId: t.id, customerName: 'Поздний', startsAt: new Date(at.getTime() + 2 * 3600_000).toISOString() }, waiter);
+      const { config } = await import('./config.js');
+      const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: config.businessTimezone }).format(new Date(at.getTime() + 2 * 3600_000));
+      const day = await ok('GET', `/cafe/reservations?date=${ymd}`, undefined, waiter);
+      assert.ok(day.some((x: any) => x.id === r2.id), 'бронь в списке дня');
+      assert.equal((await api('POST', `/cafe/reservations/${r2.id}/no-show`, {}, waiter)).status, 400, 'время ещё не наступило');
+      await ok('POST', `/cafe/reservations/${r2.id}/cancel`, { reason: 'Перенесли' }, waiter);
+      // Перенесли бронь на сейчас — гость пришёл: открывается заказ за столом
+      const now = new Date(Date.now() + 60_000).toISOString();
+      await ok('PUT', `/cafe/reservations/${r1.id}`, { tableId: t.id, customerId: r1.customerId, guests: 4, startsAt: now, minutes: 120 }, waiter);
+      const hall = await ok('GET', '/cafe/board', undefined, waiter);
+      assert.ok(hall.reservations.some((x: any) => x.id === r1.id), 'бронь видна в зале');
+      const arrived = await ok('POST', `/cafe/reservations/${r1.id}/arrive`, {}, waiter);
+      assert.equal(arrived.status, 'arrived');
+      assert.ok(arrived.orderId);
+      assert.equal((await api('POST', `/cafe/reservations/${r1.id}/arrive`, {}, waiter)).data.code, 'RESERVATION_CLOSED');
+
+      // Заказ и оплата с чаевыми 5 000 наличными: в кассе, но не выручка
+      const before = await ok('GET', '/reports?period=today', undefined, owner);
+      await ok('POST', `/cafe/orders/${arrived.orderId}/items`, { productId: lagman.id, qty: 2 }, waiter);
+      await ok('POST', `/cafe/orders/${arrived.orderId}/send`, {}, waiter);
+      const paid = await ok('POST', `/cafe/orders/${arrived.orderId}/pay`, { payRest: 'card', tip: { amount: 5000, method: 'cash' } });
+      assert.equal(paid.tip, 5000);
+      const after = await ok('GET', '/reports?period=today', undefined, owner);
+      assert.equal(after.cash.tips - before.cash.tips, 5000);
+      assert.equal(after.kpi.revenue - before.kpi.revenue, paid.due, 'чаевые не в выручке');
+
+      // Отчёт по официантам: официант видит только себя, управляющий — всех
+      const q = `from=${ymd.slice(0, 4)}-01-01&to=${ymd}`;
+      const mine = await ok('GET', `/cafe/waiters?${q}`, undefined, waiter);
+      assert.ok(mine.rows.every((x: any) => x.userId === waiterId));
+      const all = await ok('GET', `/cafe/waiters?${q}`, undefined, owner);
+      const w = all.rows.find((x: any) => x.userId === waiterId);
+      assert.ok(w.orders >= 1 && w.tips >= 5000 && w.tipsOwed >= 5000);
+
+      // Выдача чаевых — изъятие из кассы смены; больше остатка — нельзя; владелец кассу не трогает
+      assert.equal((await api('POST', '/cafe/tips/payout', { userId: waiterId, amount: 3000 }, owner)).status, 403);
+      assert.equal((await api('POST', '/cafe/tips/payout', { userId: waiterId, amount: w.tipsOwed + 1 })).data.field, 'amount');
+      await ok('POST', '/cafe/tips/payout', { userId: waiterId, amount: w.tipsOwed });
+      const w2 = (await ok('GET', `/cafe/waiters?${q}`, undefined, owner)).rows.find((x: any) => x.userId === waiterId);
+      assert.equal(w2.tipsOwed, 0);
+
+      // QR-меню: ссылка у управляющего, меню — без входа; чужой код — 404; смена кода гасит старый
+      assert.equal((await api('GET', '/cafe/menu-link', undefined, waiter)).status, 403);
+      const { token } = await ok('GET', '/cafe/menu-link', undefined, admin);
+      const pub = await fetch(`${base}/public/menu/${token}?t=${t.id}`);
+      assert.equal(pub.status, 200);
+      const menu = await pub.json();
+      assert.equal(menu.table, 'Бронь-стол');
+      assert.ok(menu.categories.some((c: any) => c.items.some((i: any) => i.name === 'Лагман' && i.price === 30000)));
+      assert.equal(JSON.stringify(menu).includes('costPrice'), false, 'себестоимость гостю не видна');
+      assert.equal((await fetch(`${base}/public/menu/nonexistenttoken123`)).status, 404);
+      const fresh = await ok('POST', '/cafe/menu-link/reset', {}, admin);
+      assert.notEqual(fresh.token, token);
+      assert.equal((await fetch(`${base}/public/menu/${token}`)).status, 404);
+    } finally {
+      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+    }
+  });
+
   test('техкарты: блюдо списывает продукты на кассе и в кафе, себестоимость из продуктов, сырьё не продаётся', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;

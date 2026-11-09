@@ -67,6 +67,8 @@ export interface Channel {
   prepaid: number;
   /** Клуб: взносы за участие в турнирах */
   tournaments: number;
+  /** Кафе: чаевые официантам — в кассе, но не выручка (выдаются из кассы изъятием) */
+  tips: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;
@@ -103,5 +105,5 @@ export interface CoreNumbers {
 }
 
 export function emptyChannel(): Channel {
-  return { sessions: 0, services: 0, bar: 0, rooms: 0, prepaid: 0, tournaments: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
+  return { sessions: 0, services: 0, bar: 0, rooms: 0, prepaid: 0, tournaments: 0, tips: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
 }
