@@ -21,6 +21,7 @@ const DebtorsPage = lazy(() => import('../features/debts/debts.page'));
 const ExpensesPage = lazy(() => import('../features/expenses/expenses.page'));
 const CustomersPage = lazy(() => import('../features/customers/customers.page'));
 const StaffPage = lazy(() => import('../features/staff/staff.page'));
+const PayrollPage = lazy(() => import('../features/payroll/payroll.page'));
 const AuditPage = lazy(() => import('../features/audit/audit.page'));
 const SettingsPage = lazy(() => import('../features/settings/settings.page'));
 const ChangePasswordPage = lazy(() => import('../features/auth/auth.password.page'));
@@ -138,6 +139,7 @@ export default function App() {
             <Route path="/expenses" element={<ModuleGuard module="expenses"><Guard perms={['expenses.manage', 'reports.view']}><Page><ExpensesPage /></Page></Guard></ModuleGuard>} />
             <Route path="/customers" element={<Page><CustomersPage /></Page>} />
             <Route path="/staff" element={<Guard perms={['staff.manage']}><Page><StaffPage /></Page></Guard>} />
+            <Route path="/payroll" element={<Guard perms={['payroll.manage']}><Page><PayrollPage /></Page></Guard>} />
             <Route path="/audit" element={<Guard perms={['audit.view']}><Page><AuditPage /></Page></Guard>} />
             <Route path="/settings" element={<Page><SettingsPage /></Page>} />
             <Route path="/businesses" element={<Page><BusinessesPage /></Page>} />

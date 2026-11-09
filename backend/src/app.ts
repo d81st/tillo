@@ -33,6 +33,7 @@ import { shopRouter } from './modules/shop/index.js';
 import { deliveryRouter } from './modules/delivery/index.js';
 import { hotelRouter } from './modules/hotel/index.js';
 import { suppliersRouter } from './modules/suppliers/index.js';
+import { payrollRouter } from './modules/payroll/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can } from './middleware/auth.js';
 
@@ -118,6 +119,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/products', productsRouter);
   app.use('/api/sales', salesRouter);
   app.use('/api/expenses', expensesRouter);
+  app.use('/api/payroll', payrollRouter);
   app.use('/api/customers', customersRouter);
   app.use('/api/debts', debtsRouter);
   app.use('/api/settings', settingsRouter);

@@ -68,6 +68,7 @@ export const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     title: 'Управление',
     items: [
       { to: '/staff', label: 'Сотрудники', icon: 'users', perms: ['staff.manage'] },
+      { to: '/payroll', label: 'Зарплата', icon: 'wallet', perms: ['payroll.manage'] },
       { to: '/audit', label: 'Аудит', icon: 'shield', perms: ['audit.view'] },
       { to: '/settings', label: 'Настройки', icon: 'settings' },
     ],
@@ -137,6 +138,7 @@ export const SECTION_TITLES: Record<string, string> = {
   '/expenses': 'Расходы',
   '/customers': 'Клиенты',
   '/staff': 'Сотрудники',
+  '/payroll': 'Зарплата',
   '/audit': 'Аудит',
   '/settings': 'Настройки',
   '/businesses': 'Все мои бизнесы',

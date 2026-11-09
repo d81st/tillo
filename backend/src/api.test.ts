@@ -2311,6 +2311,61 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/products/counts', { category: 'Нет такой' })).data.code, 'EMPTY');
   });
 
+  test('зарплата: оклад, смены, процент мастера, премии и штрафы, аванс из кассы, выплата остатка, права', async () => {
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date()).slice(0, 7);
+    assert.equal((await api('GET', `/payroll?month=${month}`)).status, 403, 'кассир чужие зарплаты не видит');
+    assert.equal((await api('GET', `/payroll?month=${month}`, undefined, admin)).status, 403, 'администратору право выдают отдельно');
+    assert.equal((await api('GET', '/payroll?month=2026-13', undefined, owner)).status, 400);
+
+    const opId = (await pool.query(`SELECT id FROM users WHERE username = 'op'`)).rows[0].id;
+    const ownerId = (await pool.query(`SELECT id FROM users WHERE username = 'owner'`)).rows[0].id;
+    assert.equal((await api('PUT', `/payroll/staff/${ownerId}`, { monthly: 1, perShift: 0 }, owner)).status, 400, 'владельцу зарплату не считают');
+    await ok('PUT', `/payroll/staff/${opId}`, { monthly: 3_000_000, perShift: 100_000 }, owner);
+
+    let view = await ok('GET', `/payroll?month=${month}`, undefined, owner);
+    assert.ok(!view.rows.some((r: any) => r.username === 'owner'));
+    let op = view.rows.find((r: any) => r.userId === opId);
+    assert.ok(op.shifts >= 1, 'смены, которые кассир открыл в этом месяце');
+    assert.equal(op.accrued, 3_000_000 + 100_000 * op.shifts);
+    // Мастер: процент с оплаченных визитов месяца
+    const m1 = view.rows.find((r: any) => r.username === 'master1');
+    const c = (await pool.query(`SELECT COALESCE(SUM(v.commission_amount), 0)::int AS c FROM visits v JOIN users u ON u.id = v.master_id WHERE u.username = 'master1' AND v.status = 'done'`)).rows[0].c;
+    assert.equal(m1.commission, c);
+    assert.ok(m1.commission > 0);
+
+    // Премия и штраф — с причиной
+    assert.equal((await api('POST', '/payroll/entries', { userId: opId, month, kind: 'bonus', amount: 200_000 }, owner)).data.field, 'note');
+    await ok('POST', '/payroll/entries', { userId: opId, month, kind: 'bonus', amount: 200_000, note: 'Лучшая смена' }, owner);
+    await ok('POST', '/payroll/entries', { userId: opId, month, kind: 'penalty', amount: 50_000, note: 'Опоздание' }, owner);
+    // Аванс наличными — расход «Зарплата» в кассе смены
+    assert.equal((await api('POST', '/payroll/entries', { userId: opId, month, kind: 'advance', amount: 500_000 }, owner)).data.field, 'method');
+    const adv = await ok('POST', '/payroll/entries', { userId: opId, month, kind: 'advance', amount: 500_000, method: 'cash' }, owner);
+    const exp = (await pool.query(`SELECT e.category, e.payment_method, e.shift_id, e.amount::int AS amount FROM expenses e JOIN payroll_entries p ON p.expense_id = e.id WHERE p.id = $1`, [adv.id])).rows[0];
+    assert.deepEqual([exp.category, exp.payment_method, exp.amount, exp.shift_id !== null], ['salary', 'cash', 500_000, true]);
+    op = adv;
+    const accrued = 3_000_000 + 100_000 * op.shifts + 200_000 - 50_000;
+    assert.equal(op.accrued, accrued);
+    assert.equal(op.due, accrued - 500_000);
+
+    // Выплатить больше остатка нельзя; остаток — переводом
+    assert.equal((await api('POST', '/payroll/entries', { userId: opId, month, kind: 'payout', amount: op.due + 1, method: 'card' }, owner)).data.code, 'OVERPAY');
+    const paid = await ok('POST', '/payroll/entries', { userId: opId, month, kind: 'payout', amount: op.due, method: 'card' }, owner);
+    assert.equal(paid.due, 0);
+
+    // Аванс отменили — деньги вернулись в кассу (расход удалён), остаток снова к выплате
+    const after = await ok('POST', `/payroll/entries/${adv.id}/void`, {}, owner);
+    assert.equal(after.due, 500_000);
+    assert.ok((await pool.query('SELECT deleted_at FROM expenses e JOIN payroll_entries p ON p.expense_id = e.id WHERE p.id = $1', [adv.id])).rows[0].deleted_at);
+    assert.equal((await api('POST', `/payroll/entries/${adv.id}/void`, {}, owner)).data.code, 'VOIDED');
+
+    // Своя зарплата — каждому, без чужих
+    const me = await ok('GET', `/payroll/me?month=${month}`);
+    assert.equal(me.row.userId, opId);
+    assert.equal(me.row.due, 500_000);
+    assert.equal(JSON.stringify(me).includes('master1'), false);
+  });
+
   test('гостиница: предоплата при отмене и раннем выезде не теряется, мини-бар можно убрать', async () => {
     const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
     await ok('PUT', '/settings/modules', { modules: [...new Set([...oldModules, 'hotel', 'bar'])] }, owner);

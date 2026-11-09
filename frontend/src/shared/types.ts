@@ -45,7 +45,8 @@ export type Permission =
   | 'shop.pay'
   | 'delivery.manage'
   | 'hotel.manage'
-  | 'hotel.pay';
+  | 'hotel.pay'
+  | 'payroll.manage';
 
 export interface User {
   id: number;

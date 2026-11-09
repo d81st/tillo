@@ -9,6 +9,7 @@ import { Button, Field, Segmented, formStack, useAction, useConfirm, useFormErro
 import { password as passwordRule, required } from '../../../shared/validate';
 import { cn } from '@/lib/utils';
 import { userCard, userName } from '../../../app/shell';
+import { MyPayCard } from '../../payroll';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -73,6 +74,8 @@ export default function AccountTab() {
           Выйти из аккаунта
         </Button>
       </Card>
+      {/* Своя зарплата — сотруднику; владельцу и администратору системы её здесь не считают */}
+      {user && user.role !== 'owner' && user.role !== 'superadmin' && <MyPayCard />}
       <Card className="flex flex-col gap-2.5">
         <CardTitle>
           <Icon name={theme === 'dark' ? 'moon' : 'sun'} size={20} /> Оформление

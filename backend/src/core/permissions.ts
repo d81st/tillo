@@ -38,6 +38,8 @@ export const PERMISSIONS = [
   // Гостиница: номера, заезд и выезд; оплата ночей в общую кассу
   'hotel.manage',
   'hotel.pay',
+  // Зарплата: ставки сотрудников, премии и штрафы, авансы и выплаты (по умолчанию — только владелец)
+  'payroll.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -60,14 +62,15 @@ export const OWNER_PERMISSIONS: readonly Permission[] = [
   'bar.manage',
   'services.manage',
   'tables.manage',
+  'payroll.manage',
 ];
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными
   superadmin: [],
   owner: OWNER_PERMISSIONS,
-  // Утверждать погашения по умолчанию может только владелец (администратору можно выдать отдельно)
-  admin: PERMISSIONS.filter((p) => p !== 'debts.approve'),
+  // Утверждать погашения и вести зарплату по умолчанию может только владелец (администратору можно выдать отдельно)
+  admin: PERMISSIONS.filter((p) => p !== 'debts.approve' && p !== 'payroll.manage'),
   operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay'],
   // Мастер со своего телефона: свои записи, «начал / закончил», свой заработок. Деньги — если владелец разрешит (visits.pay)
   master: ['visits.own'],
