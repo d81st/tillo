@@ -2115,6 +2115,61 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
   });
 
+  test('салон: материалы услуги списываются при оплате визита, себестоимость в отчёте, мастер цены закупки не видит', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    const oldModules = me.modules;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'bar', 'shifts'])] }, owner);
+    try {
+      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      const master = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'master1', password: 'master-pass-1' }) })).json()).token;
+      const stock = async (id: number) => {
+        const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
+        return p.stockQty + (p.warehouseQty ?? 0);
+      };
+      // Краска на вес (200 000 сум/кг), перчатки поштучно (1 000)
+      const paint = await ok('POST', '/products', { name: 'Краска 7.1', price: 0, costPrice: 200000, byWeight: true, trackStock: true, stockQty: 1000, forSale: false }, owner);
+      const gloves = await ok('POST', '/products', { name: 'Перчатки', price: 0, costPrice: 1000, trackStock: true, stockQty: 50, forSale: false }, owner);
+      for (const id of [paint.id, gloves.id]) {
+        const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
+        if (p.warehouseQty) await ok('POST', `/products/${id}/stock`, { kind: 'to_bar', qty: p.warehouseQty }, admin);
+      }
+      const color = await ok('POST', '/salon/services', { name: 'Окрашивание', price: 150000, durationMin: 90 }, admin);
+
+      assert.equal((await api('PUT', `/salon/services/${color.id}/materials`, { items: [{ ingredientId: paint.id, qty: 60 }] }, master)).status, 403, 'мастер материалы не настраивает');
+      assert.equal((await api('PUT', `/salon/services/${color.id}/materials`, { items: [{ ingredientId: paint.id, qty: 60 }, { ingredientId: paint.id, qty: 10 }] }, admin)).status, 400);
+      const mat = await ok('PUT', `/salon/services/${color.id}/materials`, { items: [{ ingredientId: paint.id, qty: 60 }, { ingredientId: gloves.id, qty: 1 }] }, admin);
+      // 60 г × 200 000/кг + 1 × 1 000 = 13 000
+      assert.equal(mat.cost, 13000);
+      assert.equal((await ok('GET', '/salon/services', undefined, admin)).find((x: any) => x.id === color.id).materials.cost, 13000);
+      assert.equal((await ok('GET', '/salon/services', undefined, master)).find((x: any) => x.id === color.id).materials, null, 'цены закупки мастеру не видны');
+      // Материал услуги — продукт; блюдом с техкартой стать не может
+      assert.equal((await api('PUT', `/products/${paint.id}/recipe`, { items: [{ ingredientId: gloves.id, qty: 1 }] }, owner)).status, 400);
+
+      // Визит: две услуги окрашивания → 120 г краски и 2 пары перчаток
+      const before = await ok('GET', '/reports?period=today', undefined, owner);
+      const v = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [color.id], customer: { customerName: 'Мадина' } });
+      await ok('POST', `/salon/visits/${v.id}/start`, {}, master);
+      await ok('PUT', `/salon/visits/${v.id}`, { serviceIds: [color.id, color.id] }, master);
+      await ok('POST', `/salon/visits/${v.id}/finish`, {}, master);
+      const paid = await ok('POST', `/salon/visits/${v.id}/close`, { payRest: 'cash' });
+      assert.equal(paid.status, 'done');
+      assert.deepEqual([await stock(paint.id), await stock(gloves.id)], [1000 - 120, 48]);
+      const row = (await pool.query('SELECT materials_cost FROM visits WHERE id = $1', [v.id])).rows[0];
+      assert.equal(row.materials_cost, 26000);
+      const moves = (await pool.query('SELECT visit_id, comment FROM stock_moves WHERE product_id = $1 ORDER BY id DESC LIMIT 1', [paint.id])).rows[0];
+      assert.equal(moves.visit_id, v.id);
+      assert.match(moves.comment, /Услуга «Окрашивание»/);
+      const after = await ok('GET', '/reports?period=today', undefined, owner);
+      assert.equal(after.directions.cogs - before.directions.cogs, 26000, 'материалы — в себестоимости');
+
+      // Продукт из материалов не удаляется физически
+      assert.equal((await ok('DELETE', `/products/${gloves.id}`, undefined, owner)).hidden, true);
+      await ok('PUT', `/salon/services/${color.id}/materials`, { items: [] }, admin);
+    } finally {
+      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+    }
+  });
+
   test('техкарты: блюдо списывает продукты на кассе и в кафе, себестоимость из продуктов, сырьё не продаётся', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;

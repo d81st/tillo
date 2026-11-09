@@ -111,18 +111,33 @@ export function assertForSale(p: { name: string; isActive: boolean; forSale: boo
   if (!p.forSale) throw new HttpError(400, `«${p.name}» — сырьё для техкарт, отдельно не продаётся`, 'VALIDATION', 'items');
 }
 
+/** Чей расход: чек (продажа) или визит салона (материалы услуг) */
+export interface StockRef {
+  saleId?: number | null;
+  visitId?: number | null;
+}
+
+/**
+ * Списать продукты состава на qty порций/услуг. Возвращает себестоимость списанного.
+ * Нехватка не останавливает работу: продукт уходит в минус и виден на складе красным.
+ */
+export async function takeIngredients(db: Db, ref: StockRef, userId: number, recipe: RecipeLine[], qty: number, comment: string): Promise<number> {
+  for (const r of recipe) {
+    const need = r.qty * qty;
+    await db.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [need, r.ingredientId]);
+    await db.query(
+      `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, visit_id, unit_cost, comment, created_by)
+       VALUES ($1, $2, 'sale', $3, $4, $5, $6, $7)`,
+      [r.ingredientId, -need, ref.saleId ?? null, ref.visitId ?? null, r.costPrice, comment, userId],
+    );
+  }
+  return recipeCost(recipe) * qty;
+}
+
 /** Списать со склада проданное: товар — сам, блюдо — продукты по техкарте. Движения привязаны к чеку */
 export async function takeStock(db: Db, saleId: number, userId: number, p: SaleProduct, qty: number): Promise<void> {
   if (p.recipe.length) {
-    for (const r of p.recipe) {
-      const need = r.qty * qty;
-      await db.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [need, r.ingredientId]);
-      await db.query(
-        `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, comment, created_by)
-         VALUES ($1, $2, 'sale', $3, $4, $5, $6)`,
-        [r.ingredientId, -need, saleId, r.costPrice, `Техкарта «${p.name}» × ${qty}`, userId],
-      );
-    }
+    await takeIngredients(db, { saleId }, userId, p.recipe, qty, `Техкарта «${p.name}» × ${qty}`);
     return;
   }
   if (!p.trackStock) return;
@@ -132,6 +147,39 @@ export async function takeStock(db: Db, saleId: number, userId: number, p: SaleP
     `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by) VALUES ($1, $2, 'sale', $3, $4, $5)`,
     [p.id, -qty, saleId, p.costPrice, userId],
   );
+}
+
+/**
+ * Проверить состав (техкарта блюда или материалы услуги): продукты видимы, без повторов,
+ * блюдо со своей техкартой продуктом быть не может. Продукты переводятся на учёт остатка.
+ */
+export async function assertIngredients(db: Db, items: Array<{ ingredientId: number }>, selfProductId?: number): Promise<void> {
+  const ids = items.map((i) => i.ingredientId);
+  if (new Set(ids).size !== ids.length) throw new HttpError(400, 'Продукт указан дважды — сложите количество', 'VALIDATION', 'items');
+  if (selfProductId !== undefined && ids.includes(selfProductId)) throw new HttpError(400, 'Блюдо не может входить в свою же техкарту', 'VALIDATION', 'items');
+  if (!ids.length) return;
+  const ing = await db.query<{ id: number; name: string; is_active: boolean; has_recipe: boolean }>(
+    `SELECT p.id, p.name, p.is_active, EXISTS (SELECT 1 FROM product_recipe_items r WHERE r.product_id = p.id) AS has_recipe
+     FROM products p WHERE p.id = ANY($1::int[])`,
+    [ids],
+  );
+  const byId = new Map(ing.rows.map((r) => [r.id, r]));
+  for (const id of ids) {
+    const p = byId.get(id);
+    if (!p || !p.is_active) throw new HttpError(400, 'Продукт не найден или скрыт — обновите список', 'VALIDATION', 'items');
+    if (p.has_recipe) throw new HttpError(400, `«${p.name}» — блюдо со своей техкартой, продуктом быть не может`, 'VALIDATION', 'items');
+  }
+  await db.query('UPDATE products SET track_stock = TRUE WHERE id = ANY($1::int[]) AND NOT track_stock', [ids]);
+}
+
+/** Продукты состава с ценами закупки — под блокировкой строк в порядке id (как при продаже) */
+export async function lockIngredients(db: Db, ids: number[]): Promise<Map<number, Omit<RecipeLine, 'qty'>>> {
+  if (!ids.length) return new Map();
+  const { rows } = await db.query<{ id: number; name: string; by_weight: boolean; cost_price: number }>(
+    'SELECT id, name, by_weight, cost_price FROM products WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+    [[...new Set(ids)]],
+  );
+  return new Map(rows.map((r) => [r.id, { ingredientId: r.id, name: r.name, byWeight: r.by_weight, costPrice: r.cost_price }]));
 }
 
 /** Удалили чек — вернуть на склад всё, что он списал (и товары, и продукты техкарт) */

@@ -130,7 +130,8 @@ export async function removeProduct(id: number) {
   const used = await query(
     `SELECT 1 FROM sale_items WHERE product_id = $1
      UNION ALL SELECT 1 FROM stock_moves WHERE product_id = $1
-     UNION ALL SELECT 1 FROM product_recipe_items WHERE ingredient_id = $1 LIMIT 1`,
+     UNION ALL SELECT 1 FROM product_recipe_items WHERE ingredient_id = $1
+     UNION ALL SELECT 1 FROM service_materials WHERE ingredient_id = $1 LIMIT 1`,
     [id],
   );
   if (used.rowCount) {

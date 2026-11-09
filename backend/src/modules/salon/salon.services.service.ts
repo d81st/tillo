@@ -3,6 +3,7 @@ import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../core/audit.js';
 import { serviceSchema } from './salon.services.schema.js';
+import { materialsByService } from './salon.materials.js';
 
 /* ============================== Услуги ============================== */
 
@@ -20,8 +21,12 @@ function serviceView(r: Record<string, unknown>) {
 }
 
 export async function listServices(all: boolean) {
-  const { rows } = await query(`SELECT * FROM services ${all ? '' : 'WHERE is_active'} ORDER BY sort_order, id`);
-  return (rows.map(serviceView));
+  const [{ rows }, materials] = await Promise.all([
+    query(`SELECT * FROM services ${all ? '' : 'WHERE is_active'} ORDER BY sort_order, id`),
+    all ? materialsByService(pool) : Promise.resolve(new Map<number, never>()),
+  ]);
+  // Материалы и их себестоимость — тем, кто настраивает услуги (цены закупки мастеру не показываем)
+  return rows.map((r) => ({ ...serviceView(r), materials: materials.get(r.id as number) ?? null }));
 }
 
 export async function createService(d: z.infer<typeof serviceSchema>, userId: number) {

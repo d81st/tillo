@@ -12,6 +12,8 @@ export interface SalonService {
   commissionPct: number | null;
   isActive: boolean;
   sortOrder: number;
+  /** Расход материалов на одну услугу (видят те, кто настраивает услуги); null — не задан */
+  materials?: { items: Array<{ ingredientId: number; name: string; qty: number; byWeight: boolean; costPrice: number; stockQty: number }>; cost: number } | null;
 }
 
 export interface SalonMaster {

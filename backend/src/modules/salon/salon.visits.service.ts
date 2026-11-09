@@ -4,6 +4,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { assertPerm } from '../../middleware/auth.js';
 import { withTx, type Db } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
+import { takeVisitMaterials } from './salon.materials.js';
 import { requireOpenShift } from '../../core/shift.js';
 import { resolveCustomer } from '../../core/customers.js';
 import { settle } from '../../core/settlement.js';
@@ -181,8 +182,8 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
     if (!canAll(user) && v.master_id !== user.id) throw new HttpError(403, 'Это визит другого мастера', 'FORBIDDEN');
     if (!v.master_id) throw new HttpError(400, 'У визита нет мастера', 'VALIDATION', 'masterId');
 
-    const items = await client.query<{ id: number; service_id: number | null; price: number; qty: number; svc_pct: string | null }>(
-      `SELECT i.id, i.service_id, i.price, i.qty, s.commission_pct AS svc_pct
+    const items = await client.query<{ id: number; service_id: number | null; name: string; price: number; qty: number; svc_pct: string | null }>(
+      `SELECT i.id, i.service_id, i.name, i.price, i.qty, s.commission_pct AS svc_pct
        FROM visit_items i LEFT JOIN services s ON s.id = i.service_id WHERE i.visit_id = $1 FOR UPDATE OF i`,
       [id],
     );
@@ -241,15 +242,23 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       );
     }
 
+    // Материалы услуг уходят со склада; их себестоимость — в строках визита и в отчёте
+    const materials = await takeVisitMaterials(client, id, user.id, items.rows);
+    let materialsCost = 0;
+    for (const [itemId, cost] of materials) {
+      materialsCost += cost;
+      await client.query('UPDATE visit_items SET materials_cost = $1 WHERE id = $2', [cost, itemId]);
+    }
+
     const label = r.label;
     await client.query(
-      `UPDATE visits SET status = 'done', finished_at = COALESCE(finished_at, now()), services_amount = $1, products_amount = $2,
+      `UPDATE visits SET status = 'done', materials_cost = $14, finished_at = COALESCE(finished_at, now()), services_amount = $1, products_amount = $2,
               discount_amount = $3, discount_reason = $4, total_due = $5, debt_amount = $6, payment_method = $7,
               commission_amount = $8, shift_id = $9, closed_by = $10, customer_id = COALESCE(customer_id, $11),
               note = CASE WHEN $12 = '' THEN note ELSE $12 END, updated_at = now()
        WHERE id = $13`,
       [servicesAmount, productsAmount, discount, discountReason, total, r.debtAmount, label, commission, shift.id, user.id,
-       r.customerId, b.note, id],
+       r.customerId, b.note, id, materialsCost],
     );
     if (sales.rows.length) {
       await client.query('UPDATE sales SET payment_method = $1, customer_id = COALESCE(customer_id, $2) WHERE id = ANY($3::int[])', [

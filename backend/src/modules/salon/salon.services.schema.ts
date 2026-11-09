@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+/** Материалы услуги целиком: краска 60 г, перчатки 1 шт. Пустой список убирает расход */
+export const materialsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        ingredientId: z.number().int().positive(),
+        qty: z.number().int().min(1, 'Количество — больше нуля').max(1_000_000, 'Слишком большое количество'),
+      }),
+    )
+    .max(40, 'Не больше 40 материалов у услуги'),
+});
+
 export const serviceSchema = z.object({
   name: z.string().trim().min(1, 'Укажите название услуги').max(80, 'Название — до 80 символов'),
   category: z.string().trim().max(40).optional().default(''),

@@ -45,7 +45,8 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     ),
     db.query(
       `SELECT COUNT(*)::int AS n, COALESCE(SUM(v.services_amount), 0)::bigint AS services,
-              COALESCE(SUM(v.discount_amount), 0)::bigint AS disc
+              COALESCE(SUM(v.discount_amount), 0)::bigint AS disc,
+              COALESCE(SUM(v.materials_cost), 0)::bigint AS materials
        FROM visits v WHERE ${w.visits}`,
       w.params.slice(0, f.kind === 'shift' ? 1 : 2),
     ),
@@ -71,7 +72,8 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
   const discounts = num(s.disc) + num(vis.rows[0].disc);
   const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue;
   const revenue = grossRevenue - discounts;
-  const cogsTotal = num(cogs.rows[0].cogs) - num(rets.rows[0].cost);
+  // Себестоимость: проданные товары и блюда, минус возвраты, плюс материалы услуг салона
+  const cogsTotal = num(cogs.rows[0].cogs) - num(rets.rows[0].cost) + num(vis.rows[0].materials);
 
   const cash = emptyChannel();
   const card = emptyChannel();

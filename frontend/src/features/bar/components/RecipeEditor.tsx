@@ -39,11 +39,16 @@ export default function RecipeEditor({
   onChange,
   products,
   selfId,
+  costLabel = 'Себестоимость порции',
+  perLabel = 'на порцию',
 }: {
   lines: RecipeLine[];
   onChange: (lines: RecipeLine[]) => void;
   products: Product[];
   selfId?: number;
+  /** Подпись итога: «Себестоимость порции» у блюда, «Материалы на услугу» у салона */
+  costLabel?: string;
+  perLabel?: string;
 }) {
   const byId = new Map(products.map((p) => [p.id, p]));
   // Продукт — любой видимый товар, кроме самого блюда и других блюд со своей техкартой
@@ -65,7 +70,7 @@ export default function RecipeEditor({
             <span className="min-w-0 flex-1 basis-40">
               <span className="block truncate font-semibold">{p?.name ?? 'Товар скрыт'}</span>
               <small className="block text-[12px] text-muted-foreground">
-                {p ? `${formatUZS(p.costPrice)}${p.byWeight ? '/кг' : ''} · на порцию ${formatUZS(Math.round(lineCost(p, Number(l.qty) || 0)))}` : ''}
+                {p ? `${formatUZS(p.costPrice)}${p.byWeight ? '/кг' : ''} · ${perLabel} ${formatUZS(Math.round(lineCost(p, Number(l.qty) || 0)))}` : ''}
               </small>
             </span>
             <span className="flex items-center gap-1.5">
@@ -87,7 +92,7 @@ export default function RecipeEditor({
       {lines.length < 40 && candidates.length > 0 && (
         <NativeSelect
           value=""
-          aria-label="Добавить продукт в техкарту"
+          aria-label="Добавить продукт в состав"
           onChange={(e) => {
             const id = Number(e.target.value);
             if (id) onChange([...lines, { ingredientId: id, qty: '' }]);
@@ -118,7 +123,7 @@ export default function RecipeEditor({
       )}
       {lines.length > 0 && (
         <div className="flex items-baseline justify-between text-[14px]">
-          <span className="text-muted-foreground">Себестоимость порции</span>
+          <span className="text-muted-foreground">{costLabel}</span>
           <b className="tabular-nums">{formatUZS(total)}</b>
         </div>
       )}

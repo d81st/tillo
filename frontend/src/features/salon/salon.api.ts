@@ -60,3 +60,6 @@ export const saveService = <T = unknown>(id: number | null | undefined, body: un
 /** Действие с визитом: POST /api/salon/visits/{id}/{действие}; без действия — PUT /api/salon/visits/{id} (изменить) */
 export const visitRequest = <T = unknown>(visitId: number, path: string, body: unknown) =>
   api<T>(`/api/salon/visits/${visitId}${path}`, { method: path ? 'POST' : 'PUT', body });
+
+/** PUT /api/salon/services/:id/materials — расход материалов на услугу целиком; пустой список убирает расход */
+export const saveServiceMaterials = <T = unknown>(serviceId: string | number, body: unknown) => api<T>(`/api/salon/services/${serviceId}/materials`, { method: 'PUT', body });
