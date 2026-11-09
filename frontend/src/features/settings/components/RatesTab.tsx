@@ -14,6 +14,7 @@ import { Card } from '@/components/ui/card';
 import TimePicker from '../../../shared/TimePicker';
 import * as settingsApi from '../settings.api';
 import { stationsApi } from '../../stations';
+import { MembershipPlansCard } from '../../memberships';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -232,6 +233,7 @@ export default function RatesTab() {
         </div>
       )}
       </section></Card>
+      <MembershipPlansCard zones={zones} />
       {planEdit && <PlanSheet plan={planEdit === 'new' ? null : planEdit} zones={zones} onClose={() => setPlanEdit(null)} onDone={() => { setPlanEdit(null); plans.refresh(); }} />}
       {pkgEdit && <PackageSheet pkg={pkgEdit === 'new' ? null : pkgEdit} zones={zones} onClose={() => setPkgEdit(null)} onDone={() => { setPkgEdit(null); pkgs.refresh(); }} />}
     </div>

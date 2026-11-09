@@ -8,6 +8,7 @@ import { methodLabel, settle } from '../../core/settlement.js';
 import { calcBarTotal, calcEarlyCharge, calcMinutes, calcTimeCharge, calcTotalDue, discountFromPercent } from './sessions.billing.js';
 import { sessionBarTotal, sessionPaid } from './sessions.service.js';
 import { lockActive } from './sessions.context.js';
+import { applyMembership } from '../memberships/index.js';
 import { closeSchema } from './sessions.close.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
@@ -64,7 +65,14 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
 
     const alreadyPaid = await sessionPaid(client, id);
     let debtTotal = num(s.debt_amount);
-    const remaining = totalDue - alreadyPaid - debtTotal;
+    // Абонемент оплачивает время (не бар): минуты списываются, сумма — доля стоимости времени.
+    // Не больше, чем осталось оплатить, — иначе «переплата» ушла бы возвратом живых денег
+    let membership: { id: number; minutes: number; amount: number; customerId: number } | null = null;
+    if (b.membershipId) {
+      const m = await applyMembership(client, { membershipId: b.membershipId, sessionId: id, customerId: s.customer_id, customerName: s.customer_name ?? '', stationId: s.station_id, minutes, timeAmount: timeFinal });
+      membership = { id: b.membershipId, minutes: m.minutes, amount: Math.min(m.amount, Math.max(0, totalDue - alreadyPaid - debtTotal)), customerId: m.customerId };
+    }
+    const remaining = totalDue - alreadyPaid - debtTotal - (membership?.amount ?? 0);
 
     // Старый клиент присылает только paymentMethod — оплачиваем им весь остаток
     let settlement = b.settlement;
@@ -80,7 +88,7 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
 
     let paidNow = 0;
     let refund = 0;
-    let customerId = s.customer_id;
+    let customerId = s.customer_id ?? membership?.customerId ?? null;
     if (remaining >= 0) {
       const r = await settle(client, {
         due: remaining,
@@ -130,7 +138,10 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
       [id],
     );
     const label = methodLabel(
-      methods.rows.map((m) => ({ method: m.method === 'transfer' ? 'card' : m.method, amount: num(m.total) })),
+      [
+        ...methods.rows.map((m) => ({ method: m.method === 'transfer' ? 'card' : m.method, amount: num(m.total) })),
+        ...(membership?.amount ? [{ method: 'membership', amount: membership.amount }] : []),
+      ],
       debtTotal,
     );
 
@@ -139,7 +150,8 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
        SET status = 'closed', ended_at = $1, minutes = $2, amount = $3, amount_final = $4,
            payment_method = $5, note = CASE WHEN $6 = '' THEN note ELSE $6 END, closed_by = $7,
            bar_amount = $8, total_due = $9, discount_amount = $10, discount_reason = $11,
-           debt_amount = $12, paused_seconds = $13, paused_at = NULL, customer_id = $14, early_finish = $16
+           debt_amount = $12, paused_seconds = $13, paused_at = NULL, customer_id = $14, early_finish = $16,
+           membership_id = $17, membership_minutes = $18, membership_amount = $19
        WHERE id = $15`,
       [
         endedAt,
@@ -158,8 +170,14 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
         customerId,
         id,
         early,
+        membership?.id ?? null,
+        membership?.minutes ?? 0,
+        membership?.amount ?? 0,
       ],
     );
+    if (membership) {
+      await audit(client, user.id, 'session.membership', 'session', id, null, { membershipId: membership.id, minutes: membership.minutes, amount: membership.amount });
+    }
     if (early) {
       await audit(client, user.id, 'session.early_finish', 'session', id, { amount: fullAmount, plannedMinutes: s.planned_minutes }, { amount: timeAmount, minutes });
     }
@@ -194,6 +212,8 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
       debtAmount: debtTotal,
       refund,
       paymentMethod: label,
+      membershipMinutes: membership?.minutes ?? 0,
+      membershipAmount: membership?.amount ?? 0,
       endedAt,
     };
   });

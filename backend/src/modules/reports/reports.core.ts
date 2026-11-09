@@ -31,7 +31,8 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     ),
     db.query(
       `SELECT CASE WHEN p.method = 'cash' THEN 'cash' ELSE 'card' END AS ch,
-              CASE WHEN p.source = 'stay' AND p.sale_id IS NULL THEN 'prepaid' ELSE p.source END AS source,
+              -- Предоплаты: гостиница до выезда и абонементы (в выручку — когда минуты сыграны)
+              CASE WHEN (p.source = 'stay' AND p.sale_id IS NULL) OR p.source = 'membership' THEN 'prepaid' ELSE p.source END AS source,
               p.kind, COALESCE(SUM(p.amount), 0)::bigint AS total
        FROM payments p WHERE p.voided_at IS NULL AND ${w.payments}
        GROUP BY 1, 2, 3`,

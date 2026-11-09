@@ -7,7 +7,7 @@ import type { Industry, ModuleKey } from '@catalog';
 /** Значок точки — выбирает владелец; категорий у точек нет */
 export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
 export type PayMethod = 'cash' | 'card';
-export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed';
+export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed' | 'membership';
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'waiter' | 'cook';
 /** Отрасль и направления — из единого каталога backend/src/catalog/directions.ts */
 export type { Industry, ModuleKey };

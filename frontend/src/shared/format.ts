@@ -144,6 +144,7 @@ export const METHOD_LABELS: Record<string, string> = {
   transfer: 'Перевод',
   debt: 'В долг',
   mixed: 'Смешанная',
+  membership: 'Абонемент',
 };
 
 export function methodLabel(m: MethodLabel | string | null | undefined): string {

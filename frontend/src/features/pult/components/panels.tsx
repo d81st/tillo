@@ -23,7 +23,7 @@ export interface ActivityRow {
   by: string | null;
 }
 
-const METHOD: Record<string, string> = { cash: 'наличными', card: 'картой', transfer: 'переводом', debt: 'в долг', mixed: 'частями' };
+const METHOD: Record<string, string> = { cash: 'наличными', card: 'картой', transfer: 'переводом', debt: 'в долг', mixed: 'частями', membership: 'абонементом' };
 
 function describe(r: ActivityRow, t: Terms): { title: string; detail: string } {
   const money = r.amount !== null ? formatUZS(r.amount) : '';

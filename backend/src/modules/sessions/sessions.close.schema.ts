@@ -24,4 +24,6 @@ export const closeSchema = z.object({
   emergencyReason: z.string().trim().max(300).optional(),
   // Досрочно: купленный блок не доигран — время по факту по тарифу, не дороже блока
   early: z.boolean().optional(),
+  // Оплатить время абонементом клиента: списываются сыгранные минуты (сколько есть на абонементе)
+  membershipId: z.number().int().positive().optional(),
 });

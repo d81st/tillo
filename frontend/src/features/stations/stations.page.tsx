@@ -13,6 +13,7 @@ import type { MapMode } from '../plan';
 import { addDays, todayISO, zoneLabel } from '../../shared/format';
 import { planApi } from '../plan';
 import { reportsApi } from '../reports';
+import { MembershipsSheet } from '../memberships';
 import * as stationsApi from './stations.api';
 
 /** 'all' или название зоны (пустая строка — точки без зоны) */
@@ -66,6 +67,7 @@ export default function StationsPage() {
   // Из быстрого поиска: /stations?open=ID — открыть окно этой точки
   const [params, setParams] = useSearchParams();
   const [openReq, setOpenReq] = useState<{ stationId: number; n: number } | null>(null);
+  const [memberships, setMemberships] = useState(false);
   useEffect(() => {
     const id = Number(params.get('open'));
     if (Number.isInteger(id) && id > 0 && st.data) {
@@ -85,6 +87,11 @@ export default function StationsPage() {
             { value: 'cards', label: 'Карточки' },
           ]}
         />
+        {(can('session.close') || can('reports.view')) && (
+          <Button tone="secondary" size="sm" icon="wallet" onClick={() => setMemberships(true)}>
+            Абонементы
+          </Button>
+        )}
         {can('stations.manage') && (
           <Button tone="secondary" size="sm" icon="settings" onClick={() => navigate('/settings?tab=stations')}>
             Точки
@@ -187,6 +194,7 @@ export default function StationsPage() {
       ) : (
         <StationBoard stations={stations.some((x) => x.id === openReq?.stationId) ? stations : shown} allStations={st.data ?? []} reload={st.refresh} openRequest={openReq} onOpenHandled={() => setOpenReq(null)} />
       )}
+      {memberships && <MembershipsSheet onClose={() => setMemberships(false)} />}
     </div>
   );
 }

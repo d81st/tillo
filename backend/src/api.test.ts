@@ -2366,6 +2366,78 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(JSON.stringify(me).includes('master1'), false);
   });
 
+  test('абонементы: продажа предоплатой, сессия списывает минуты, доплата за нехватку, зона и срок, отмена с возвратом', async () => {
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const ps = await ok('POST', '/stations', { name: 'PS абонемент', zone: 'PlayStation', hourlyRate: 30000 }, owner);
+    const vr = await ok('POST', '/stations', { name: 'VR абонемент', zone: 'VR', hourlyRate: 60000 }, owner);
+    assert.equal((await api('POST', '/memberships/plans', { name: 'X', minutes: 600, price: 1 })).status, 403, 'тарифы абонементов ведёт владелец/админ');
+    const plan = await ok('POST', '/memberships/plans', { name: '10 часов PS', minutes: 600, price: 250000, validDays: 30, zone: 'PlayStation' }, owner);
+    const small = await ok('POST', '/memberships/plans', { name: '1 час', minutes: 60, price: 30000 }, owner);
+
+    // Продажа: только за деньги, сумма должна сойтись; деньги — предоплата
+    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal((await api('POST', '/memberships/sell', { planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, settlement: { payments: [{ method: 'cash', amount: 1000 }] } })).data.field, 'payments');
+    assert.equal((await api('POST', '/memberships/sell', { planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, settlement: { payments: [], debt: { reason: 'x' } } })).data.field, 'debt');
+    const m = await ok('POST', '/memberships/sell', { planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, payRest: 'cash' });
+    assert.equal(m.minutesLeft, 600);
+    assert.equal(m.state, 'active');
+    assert.ok(m.expiresAt);
+    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal(after.cash.prepaid - before.cash.prepaid, 250000, 'деньги абонемента — предоплата в кассе');
+    assert.equal(after.kpi.revenue, before.kpi.revenue, 'в выручку — когда минуты сыграны');
+
+    // Сессия 90 минут на PS: время оплачено абонементом, бар — деньгами
+    const s1 = await ok('POST', '/sessions/start', { stationId: ps.id, customerId: m.customerId });
+    await age(s1.id, 90);
+    await ok('POST', '/sales', { items: [{ productId: productIds[2], qty: 1 }], sessionId: s1.id });
+    const c1 = await ok('POST', `/sessions/${s1.id}/close`, { membershipId: m.id, payRest: 'cash' });
+    assert.equal(c1.membershipMinutes, 90);
+    assert.equal(c1.membershipAmount, 45000, '90 минут × 30 000/ч');
+    assert.equal(c1.paidNow, 5000, 'бар — деньгами');
+    assert.equal(c1.paymentMethod, 'mixed');
+    const left = (await ok('GET', `/memberships/customers/${m.customerId}`)).find((x: any) => x.id === m.id);
+    assert.equal(left.minutesLeft, 510);
+    const rev = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal(rev.kpi.revenue - after.kpi.revenue, 45000 + 5000, 'выручка сессии — как обычно');
+
+    // Зона: абонемент PlayStation на VR не работает
+    const s2 = await ok('POST', '/sessions/start', { stationId: vr.id, customerId: m.customerId });
+    await age(s2.id, 30);
+    assert.match((await api('POST', `/sessions/${s2.id}/close`, { membershipId: m.id, payRest: 'cash' })).data.error, /зоны «PlayStation»/);
+    await ok('POST', `/sessions/${s2.id}/close`, { payRest: 'cash' });
+
+    // Нехватка: на абонементе 60 минут, сыграли 90 — 60 минут абонементом, 30 доплатой
+    const m2 = await ok('POST', '/memberships/sell', { planId: small.id, customer: { customerId: m.customerId }, payRest: 'card' });
+    const s3 = await ok('POST', '/sessions/start', { stationId: ps.id, customerId: m.customerId });
+    await age(s3.id, 90);
+    const c3 = await ok('POST', `/sessions/${s3.id}/close`, { membershipId: m2.id, payRest: 'cash' });
+    assert.equal(c3.membershipMinutes, 60);
+    assert.equal(c3.membershipAmount, 30000);
+    assert.equal(c3.paidNow, 15000);
+    // Пустой абонемент и чужой клиент — нельзя
+    const s4 = await ok('POST', '/sessions/start', { stationId: ps.id, customerName: 'Другой гость' });
+    await age(s4.id, 10);
+    assert.equal((await api('POST', `/sessions/${s4.id}/close`, { membershipId: m.id, payRest: 'cash' })).data.field, 'membershipId', 'чужой абонемент');
+    assert.equal((await api('POST', `/sessions/${s4.id}/close`, { membershipId: m2.id, payRest: 'cash' })).data.field, 'membershipId');
+    await ok('POST', `/sessions/${s4.id}/close`, { payRest: 'cash' });
+    // Просроченный — нельзя
+    await pool.query(`UPDATE customer_memberships SET expires_at = now() - interval '1 day' WHERE id = $1`, [m.id]);
+    const s5 = await ok('POST', '/sessions/start', { stationId: ps.id, customerId: m.customerId });
+    await age(s5.id, 10);
+    assert.equal((await api('POST', `/sessions/${s5.id}/close`, { membershipId: m.id, payRest: 'cash' })).data.code, 'MEMBERSHIP_EXPIRED');
+    await ok('POST', `/sessions/${s5.id}/close`, { payRest: 'cash' });
+    await pool.query(`UPDATE customer_memberships SET expires_at = now() + interval '20 days' WHERE id = $1`, [m.id]);
+
+    // Отмена: кассир не может; админ — с возвратом за остаток 510 из 600 минут
+    assert.equal((await api('POST', `/memberships/${m.id}/cancel`, { reason: 'Переезд' })).status, 403);
+    const cancelled = await ok('POST', `/memberships/${m.id}/cancel`, { reason: 'Переезд' }, admin);
+    assert.equal(cancelled.state, 'cancelled');
+    assert.equal(cancelled.refundAmount, Math.round((250000 * 510) / 600));
+    assert.equal((await api('POST', `/memberships/${m.id}/cancel`, { reason: 'Ещё раз' }, admin)).data.code, 'NOT_ACTIVE');
+    const list = await ok('GET', '/memberships?q=Абонент');
+    assert.ok(list.some((x: any) => x.id === m.id && x.state === 'cancelled'));
+  });
+
   test('гостиница: предоплата при отмене и раннем выезде не теряется, мини-бар можно убрать', async () => {
     const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
     await ok('PUT', '/settings/modules', { modules: [...new Set([...oldModules, 'hotel', 'bar'])] }, owner);

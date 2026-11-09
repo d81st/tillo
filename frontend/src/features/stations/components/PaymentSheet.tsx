@@ -8,6 +8,7 @@ import { Icon } from '../../../shared/icons';
 import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
 import type { ActiveSession, BarSale } from '../stations.types';
 import { PaymentPicker, buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from '../../payments';
+import { MembershipPay, coverage, hoursText, type Membership } from '../../memberships';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -100,6 +101,8 @@ export default function PaymentSheet({
   const [emergencyReason, setEmergencyReason] = useState('');
   // Клиент уходит раньше купленного времени: время по факту, разница — ему
   const [early, setEarly] = useState(false);
+  // Время оплачивается часами абонемента клиента (бар — деньгами)
+  const [membership, setMembership] = useState<Membership | null>(null);
 
   const isManager = user?.role === 'owner' || user?.role === 'admin';
   // Владелец закрывает сессию только как аварийную остановку — с обязательной причиной
@@ -146,9 +149,11 @@ export default function PaymentSheet({
     else if (dMode === 'free') discount = base;
     else if (dMode === 'custom') discount = dPercent > 0 ? discountFromPercent(base, dPercent) : Math.min(base, dAmount ?? 0);
     const total = Math.max(0, base - discount);
-    const toPay = total - p.paidAmount - p.debtAmount;
-    return { time, base, discount, total, toPay, canEarly, early: early && canEarly };
-  }, [p, override, early, dMode, dPercent, dAmount]);
+    // Абонемент покрывает долю времени за списанные минуты — не больше, чем осталось оплатить (как на сервере)
+    const covered = membership ? coverage({ minutesPlayed: p.minutes, minutesLeft: membership.minutesLeft, timeAmount: time, maxAmount: Math.max(0, total - p.paidAmount - p.debtAmount) }) : null;
+    const toPay = total - p.paidAmount - p.debtAmount - (covered?.amount ?? 0);
+    return { time, base, discount, total, toPay, canEarly, early: early && canEarly, covered };
+  }, [p, override, early, dMode, dPercent, dAmount, membership]);
 
   if (loadErr) {
     return (
@@ -192,6 +197,7 @@ export default function PaymentSheet({
       note: note.trim(),
       emergencyReason: emergency ? emergencyReason.trim() : undefined,
       early: calc.early || undefined,
+      membershipId: membership?.id,
     };
     const r = await run(() => api<{ totalAmount: number }>(`/api/sessions/${sessionId}/close`, { method: 'POST', body }), {
       success: `${stationName}: сессия закрыта`,
@@ -263,6 +269,15 @@ export default function PaymentSheet({
             <span className={cn(lineValue, 'text-money-debt print:text-black')}>−{formatUZS(p.debtAmount)}</span>
           </div>
         )}
+        {membership && calc.covered && (
+          <div {...lineRow()}>
+            <span className={lineLabel}>
+              Абонемент · {hoursText(calc.covered.minutes)}
+              <small>{membership.name}</small>
+            </span>
+            <span className={cn(lineValue, 'text-money-in print:text-black')}>−{formatUZS(calc.covered.amount)}</span>
+          </div>
+        )}
       </div>
       {calc.canEarly && override === null && (
         <Card className="flex items-start justify-between gap-3 px-3 py-2.5">
@@ -275,6 +290,9 @@ export default function PaymentSheet({
           </label>
           <Switch id="early-finish" checked={early} onCheckedChange={setEarly} aria-label="Досрочно — по факту" />
         </Card>
+      )}
+      {(can('session.close') || emergency) && calc.time > 0 && (
+        <MembershipPay customerId={p.customerId} value={membership} onChange={setMembership} covered={calc.covered} />
       )}
       <TotalDue label={refund > 0 ? 'Вернуть клиенту' : 'Итого к оплате'} value={formatUZS(refund > 0 ? refund : Math.max(0, calc.toPay))} />
 
