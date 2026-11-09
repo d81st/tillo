@@ -273,7 +273,7 @@ const MOVE_LABELS: Record<string, string> = {
   inventory: 'Инвентаризация',
   to_bar: 'Выдача в бар',
   to_warehouse: 'Возврат на склад',
-  revision: 'Ревизия бара',
+  revision: 'Ревизия',
 };
 
 type StockKind = 'in' | 'to_bar' | 'to_warehouse' | 'writeoff' | 'inventory';

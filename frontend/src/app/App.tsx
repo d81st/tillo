@@ -12,6 +12,7 @@ const PultPage = lazy(() => import('../features/pult/pult.page'));
 const SalonPage = lazy(() => import('../features/salon/salon.page'));
 const StationsPage = lazy(() => import('../features/stations/stations.page'));
 const BarPage = lazy(() => import('../features/bar/bar.page'));
+const StockCountPage = lazy(() => import('../features/bar/bar.count.page'));
 const ShiftPage = lazy(() => import('../features/shift/shift.page'));
 const ReportsPage = lazy(() => import('../features/reports/reports.page'));
 const HistoryPage = lazy(() => import('../features/stations/stations.history.page'));
@@ -125,6 +126,7 @@ export default function App() {
             <Route path="/salon" element={<ModuleGuard module="salon"><Page><SalonPage /></Page></ModuleGuard>} />
             <Route path="/stations" element={<ModuleGuard module="stations"><Page><StationsPage /></Page></ModuleGuard>} />
             <Route path="/bar" element={<ModuleGuard module="bar"><Page><BarPage /></Page></ModuleGuard>} />
+            <Route path="/stock-count" element={<ModuleGuard module="bar"><Guard perms={['bar.sell', 'bar.manage']}><Page><StockCountPage /></Page></Guard></ModuleGuard>} />
             <Route path="/shop" element={<ModuleGuard module="shop"><Guard perms={['shop.manage', 'shop.pay', 'reports.view']}><Page><ShopPage /></Page></Guard></ModuleGuard>} />
             <Route path="/delivery" element={<ModuleGuard module="delivery"><Guard perms={['delivery.manage', 'shop.manage', 'reports.view']}><Page><DeliveryPage /></Page></Guard></ModuleGuard>} />
             <Route path="/hotel" element={<ModuleGuard module="hotel"><Guard perms={['hotel.manage', 'hotel.pay', 'reports.view']}><Page><HotelPage /></Page></Guard></ModuleGuard>} />

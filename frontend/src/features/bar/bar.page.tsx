@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../shared/auth';
 import { useBarcodeWedge, usePolling } from '../../shared/hooks';
@@ -27,6 +27,7 @@ import { settingsApi } from '../settings';
 
 export default function BarPage() {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const { user, can, hasModule } = useAuth();
   const { refresh: refreshSummary } = useSummary();
   const confirm = useConfirm();
@@ -151,6 +152,11 @@ export default function BarPage() {
         {(seller || manager) && list.some((p) => p.trackStock) && (
           <Button tone="secondary" size="sm" icon="box" onClick={() => setOverview(true)}>
             {separate ? 'Склад и бар' : 'Остатки'}
+          </Button>
+        )}
+        {(seller || manager) && list.some((p) => p.trackStock) && (
+          <Button tone="secondary" size="sm" icon="check" onClick={() => navigate('/stock-count')}>
+            Ревизия
           </Button>
         )}
         {seesSuppliers && list.length > 0 && (

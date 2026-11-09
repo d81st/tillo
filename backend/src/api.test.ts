@@ -2252,6 +2252,65 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
   });
 
+  test('ревизия склада: считают кассиры, проводит админ, продажи во время ревизии не искажают итог', async () => {
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const biz = await ok('GET', '/settings/business', undefined, owner);
+    if (biz.separateWarehouse) await ok('PUT', '/settings/business', { ...biz, separateWarehouse: false }, owner);
+    const stock = async (id: number) => (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id).stockQty;
+    // Отдельная категория, чтобы ревизия не задела товары других тестов
+    const cat = 'Ревизия-тест';
+    const juice = await ok('POST', '/products', { name: 'Сок яблочный', price: 9000, costPrice: 6000, trackStock: true, stockQty: 20, category: cat }, owner);
+    const nuts = await ok('POST', '/products', { name: 'Фисташки', price: 120000, costPrice: 90000, byWeight: true, trackStock: true, stockQty: 2000, category: cat }, owner);
+    const gum = await ok('POST', '/products', { name: 'Жвачка мята', price: 3000, costPrice: 1500, trackStock: true, stockQty: 10, category: cat }, owner);
+
+    assert.equal((await api('POST', '/products/counts', { category: cat }, owner)).status, 403, 'владелец товар не двигает');
+    const c = await ok('POST', '/products/counts', { category: cat, note: 'Конец месяца' });
+    assert.equal(c.status, 'open');
+    assert.equal(c.items.length, 3);
+    assert.equal((await api('POST', '/products/counts', { category: cat })).data.code, 'COUNT_OPEN', 'вторая открытая ревизия на баре — нельзя');
+
+    // Сок: в системе 20, на полке 18 → недостача 2 × 6 000; фисташки: 2 000 г, насчитали 2 150 г → излишек 150 г × 90 000/кг
+    const r1 = await ok('PUT', `/products/counts/${c.id}/items/${juice.id}`, { countedQty: 18 });
+    assert.equal(r1.expectedQty, 20);
+    await ok('PUT', `/products/counts/${c.id}/items/${nuts.id}`, { countedQty: 2150 }, admin);
+    // Жвачку сначала отметили, потом сняли отметку — её не трогаем
+    await ok('PUT', `/products/counts/${c.id}/items/${gum.id}`, { countedQty: 3 });
+    await ok('PUT', `/products/counts/${c.id}/items/${gum.id}`, { countedQty: null });
+
+    // После подсчёта сок продолжают продавать: 3 штуки
+    await ok('POST', '/sales', { items: [{ productId: juice.id, qty: 3 }], settlement: { payments: [{ method: 'cash', amount: 27000 }] } });
+    assert.equal(await stock(juice.id), 17);
+
+    const view = await ok('GET', `/products/counts/${c.id}`);
+    assert.equal(view.countedItems, 2);
+    assert.equal(view.items.find((i: any) => i.productId === gum.id).countedQty, null);
+
+    assert.equal((await api('POST', `/products/counts/${c.id}/finish`, {})).status, 403, 'кассир не проводит');
+    assert.equal((await api('POST', `/products/counts/${c.id}/finish`, {}, owner)).status, 403, 'владелец не проводит');
+    const done = await ok('POST', `/products/counts/${c.id}/finish`, {}, admin);
+    assert.equal(done.status, 'done');
+    // 17 + (18 − 20) = 15: три проданных после подсчёта не «вернулись» и не потерялись
+    assert.equal(await stock(juice.id), 15);
+    assert.equal(await stock(nuts.id), 2150);
+    assert.equal(await stock(gum.id), 10, 'непосчитанное не меняется');
+    assert.equal(done.summary.changed, 2);
+    assert.equal(done.shortageCost, 12000);
+    assert.equal(done.surplusCost, 13500);
+    const mv = (await pool.query(`SELECT qty_delta, kind, comment FROM stock_moves WHERE count_id = $1 AND product_id = $2`, [c.id, juice.id])).rows[0];
+    assert.deepEqual([mv.qty_delta, mv.kind], [-2, 'revision']);
+    assert.match(mv.comment, new RegExp(`Ревизия №${c.id}`));
+    assert.equal((await api('PUT', `/products/counts/${c.id}/items/${gum.id}`, { countedQty: 1 })).data.code, 'NOT_OPEN');
+    assert.equal((await api('POST', `/products/counts/${c.id}/finish`, {}, admin)).data.code, 'NOT_OPEN');
+
+    // Новую можно начать и отменить; пустую — не провести
+    const c2 = await ok('POST', '/products/counts', { category: cat });
+    assert.equal((await api('POST', `/products/counts/${c2.id}/finish`, {}, admin)).data.code, 'EMPTY');
+    assert.equal((await ok('POST', `/products/counts/${c2.id}/cancel`, {}, admin)).status, 'cancelled');
+    const list = await ok('GET', '/products/counts', undefined, owner);
+    assert.ok(list.find((x: any) => x.id === c.id && x.status === 'done' && x.changedItems === 2), 'владелец видит итог');
+    assert.equal((await api('POST', '/products/counts', { category: 'Нет такой' })).data.code, 'EMPTY');
+  });
+
   test('гостиница: предоплата при отмене и раннем выезде не теряется, мини-бар можно убрать', async () => {
     const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
     await ok('PUT', '/settings/modules', { modules: [...new Set([...oldModules, 'hotel', 'bar'])] }, owner);

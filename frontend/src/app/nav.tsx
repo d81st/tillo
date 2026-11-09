@@ -128,6 +128,7 @@ export const SECTION_TITLES: Record<string, string> = {
   '/salon': 'Записи',
   '/stations': 'Столы',
   '/bar': 'Бар',
+  '/stock-count': 'Ревизия склада',
   '/shift': 'Смена',
   '/reports': 'Отчёты',
   '/history': 'История',

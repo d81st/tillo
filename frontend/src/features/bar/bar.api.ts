@@ -63,3 +63,23 @@ export const saveSupplier = <T = unknown>(id: number | null | undefined, body: u
 
 /** PUT /api/products/:id/recipe — состав блюда целиком; пустой список убирает техкарту */
 export const saveRecipe = <T = unknown>(productId: string | number, body: unknown) => api<T>(`/api/products/${productId}/recipe`, { method: 'PUT', body });
+
+/** GET /api/products/counts — ревизии: открытые сверху */
+export const listCounts = <T = unknown>() => api<T>('/api/products/counts');
+
+/** POST /api/products/counts — начать ревизию бара или склада (можно по одной категории) */
+export const startCount = <T = unknown>(body: unknown) => api<T>('/api/products/counts', { method: 'POST', body });
+
+/** GET /api/products/counts/:id — ревизия с товарами */
+export const getCount = <T = unknown>(countId: string | number) => api<T>(`/api/products/counts/${countId}`);
+
+/** PUT /api/products/counts/:id/items/:productId — сколько насчитали; null снимает отметку */
+export const setCountItem = <T = unknown>(countId: string | number, productId: string | number, body: unknown) =>
+  api<T>(`/api/products/counts/${countId}/items/${productId}`, { method: 'PUT', body });
+
+/** POST /api/products/counts/:id/finish — провести: расхождения уходят в остатки */
+export const finishCount = <T = unknown>(countId: string | number) => api<T>(`/api/products/counts/${countId}/finish`, { method: 'POST', body: {} });
+
+/** POST /api/products/counts/:id/cancel — отменить ревизию без изменений остатков */
+export const cancelCount = <T = unknown>(countId: string | number) => api<T>(`/api/products/counts/${countId}/cancel`, { method: 'POST', body: {} });
+
