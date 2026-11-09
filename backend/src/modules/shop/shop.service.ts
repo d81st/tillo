@@ -2,6 +2,7 @@ import { pool } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { withTx } from '../../core/db.js';
+import { assertForSale, assertSellable, loadForSale, takeStock } from '../products/index.js';
 import { audit } from '../../core/audit.js';
 import { requireOpenShift } from '../../core/shift.js';
 import { resolveCustomer } from '../../core/customers.js';
@@ -29,14 +30,15 @@ export async function createOrder(d: CreateOrderInput, userId: number, deliveryO
   }
   const id = await withTx(async (client) => {
     const ids = [...new Set(d.items.map((i) => i.productId))];
-    const prod = await client.query<{ id: number; name: string; price: number; is_active: boolean; by_weight: boolean }>(
-      'SELECT id, name, price, is_active, by_weight FROM products WHERE id = ANY($1::int[])',
+    const prod = await client.query<{ id: number; name: string; price: number; is_active: boolean; by_weight: boolean; for_sale: boolean }>(
+      'SELECT id, name, price, is_active, by_weight, for_sale FROM products WHERE id = ANY($1::int[])',
       [ids],
     );
     const byId = new Map(prod.rows.map((p) => [p.id, p]));
     const lines = d.items.map((i) => {
       const p = byId.get(i.productId);
       if (!p || !p.is_active) throw new HttpError(400, 'Товар не найден или скрыт из каталога', 'VALIDATION', 'items');
+      assertForSale({ name: p.name, isActive: p.is_active, forSale: p.for_sale });
       if (p.by_weight) throw new HttpError(400, `«${p.name}» продаётся на вес — пробейте его на кассе`, 'VALIDATION', 'items');
       return { productId: p.id, name: p.name, price: p.price, qty: i.qty };
     });
@@ -77,18 +79,11 @@ export async function payOrder(id: number, b: PayOrderInput, user: AuthUser): Pr
     );
     if (!items.rows.length) throw new HttpError(400, 'В заказе нет товаров', 'EMPTY');
     const due = items.rows.reduce((s, i) => s + i.price * i.qty, 0);
-    const prods = await client.query<{ id: number; name: string; cost_price: number; track_stock: boolean; stock_qty: number }>(
-      'SELECT id, name, cost_price, track_stock, stock_qty FROM products WHERE id = ANY($1::int[]) FOR UPDATE',
-      [[...new Set(items.rows.map((i) => i.product_id))]],
-    );
-    const byId = new Map(prods.rows.map((p) => [p.id, p]));
+    // Остатки и себестоимость (у блюда — по техкарте) под блокировкой
+    const byId = await loadForSale(client, items.rows.map((i) => i.product_id));
     const need = new Map<number, number>();
     for (const i of items.rows) need.set(i.product_id, (need.get(i.product_id) ?? 0) + i.qty);
-    for (const [pid, qty] of need) {
-      const p = byId.get(pid);
-      if (!p) throw new HttpError(400, 'Товар заказа больше не в каталоге', 'VALIDATION', 'items');
-      if (p.track_stock && p.stock_qty < qty) throw new HttpError(409, `«${p.name}»: в наличии только ${p.stock_qty}`, 'OUT_OF_STOCK');
-    }
+    for (const [pid, qty] of need) assertSellable(byId.get(pid), qty, { atPayment: true });
     const sale = await client.query<{ id: number }>(
       `INSERT INTO sales (created_by, payment_method, total, note, shift_id, customer_id) VALUES ($1, NULL, $2, $3, $4, $5) RETURNING id`,
       [user.id, due, `Интернет-магазин #${id}`, shift.id, o.customer_id],
@@ -98,15 +93,9 @@ export async function payOrder(id: number, b: PayOrderInput, user: AuthUser): Pr
       const p = byId.get(i.product_id)!;
       await client.query(
         `INSERT INTO sale_items (sale_id, product_id, product_name, unit_price, qty, amount, unit_cost) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [saleId, i.product_id, i.name, i.price, i.qty, i.price * i.qty, p.cost_price],
+        [saleId, i.product_id, i.name, i.price, i.qty, i.price * i.qty, p.unitCost],
       );
-      if (p.track_stock) {
-        await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [i.qty, p.id]);
-        await client.query(
-          `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by) VALUES ($1, $2, 'sale', $3, $4, $5)`,
-          [p.id, -i.qty, saleId, p.cost_price, user.id],
-        );
-      }
+      await takeStock(client, saleId, user.id, p, i.qty);
     }
     const paid = await settle(client, {
       due,

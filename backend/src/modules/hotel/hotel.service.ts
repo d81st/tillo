@@ -3,6 +3,7 @@ import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/auth.js';
 import { withTx } from '../../core/db.js';
+import { assertForSale, assertSellable, loadForSale, takeStock } from '../products/index.js';
 import { audit } from '../../core/audit.js';
 import { requireOpenShift } from '../../core/shift.js';
 import { resolveCustomer } from '../../core/customers.js';
@@ -199,31 +200,17 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
     );
     const saleId = sale.rows[0].id;
     if (charges.rows.length) {
-      const prods = await client.query<{ id: number; name: string; cost_price: number; track_stock: boolean; stock_qty: number }>(
-        'SELECT id, name, cost_price, track_stock, stock_qty FROM products WHERE id = ANY($1::int[]) FOR UPDATE',
-        [[...new Set(charges.rows.map((i) => i.product_id))]],
-      );
-      const byId = new Map(prods.rows.map((p) => [p.id, p]));
+      const byId = await loadForSale(client, charges.rows.map((i) => i.product_id));
       const need = new Map<number, number>();
       for (const i of charges.rows) need.set(i.product_id, (need.get(i.product_id) ?? 0) + i.qty);
-      for (const [pid, qty] of need) {
-        const p = byId.get(pid);
-        if (!p) throw new HttpError(400, 'Товар мини-бара больше не в каталоге', 'VALIDATION', 'items');
-        if (p.track_stock && p.stock_qty < qty) throw new HttpError(409, `«${p.name}»: в наличии только ${p.stock_qty}`, 'OUT_OF_STOCK');
-      }
+      for (const [pid, qty] of need) assertSellable(byId.get(pid), qty, { atPayment: true });
       for (const i of charges.rows) {
         const p = byId.get(i.product_id)!;
         await client.query(
           `INSERT INTO sale_items (sale_id, product_id, product_name, unit_price, qty, amount, unit_cost) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [saleId, i.product_id, i.name, i.price, i.qty, i.price * i.qty, p.cost_price],
+          [saleId, i.product_id, i.name, i.price, i.qty, i.price * i.qty, p.unitCost],
         );
-        if (p.track_stock) {
-          await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [i.qty, p.id]);
-          await client.query(
-            `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by) VALUES ($1, $2, 'sale', $3, $4, $5)`,
-            [p.id, -i.qty, saleId, p.cost_price, user.id],
-          );
-        }
+        await takeStock(client, saleId, user.id, p, i.qty);
       }
     }
     const paid = await settle(client, {
@@ -287,12 +274,13 @@ export async function addCharge(id: number, d: z.infer<typeof addChargeSchema>, 
   await withTx(async (client) => {
     const stay = await client.query<{ status: string }>('SELECT status FROM hotel_stays WHERE id = $1 FOR UPDATE', [id]);
     if (stay.rows[0]?.status !== 'in_house') throw new HttpError(409, 'Товар записывают гостю, который уже живёт', 'NOT_ACTIVE');
-    const prod = await client.query<{ id: number; name: string; price: number; is_active: boolean; by_weight: boolean; track_stock: boolean; stock_qty: number }>(
-      'SELECT id, name, price, is_active, by_weight, track_stock, stock_qty FROM products WHERE id = $1',
+    const prod = await client.query<{ id: number; name: string; price: number; is_active: boolean; by_weight: boolean; track_stock: boolean; stock_qty: number; for_sale: boolean }>(
+      'SELECT id, name, price, is_active, by_weight, track_stock, stock_qty, for_sale FROM products WHERE id = $1',
       [d.productId],
     );
     const p = prod.rows[0];
     if (!p || !p.is_active) throw new HttpError(400, 'Товар не найден или скрыт', 'VALIDATION', 'productId');
+    assertForSale({ name: p.name, isActive: p.is_active, forSale: p.for_sale });
     if (p.by_weight) throw new HttpError(400, `«${p.name}» продаётся на вес — пробейте его на кассе`, 'VALIDATION', 'productId');
     if (p.track_stock) {
       const held = await client.query<{ n: number }>(

@@ -30,7 +30,7 @@ export default function AddItemsSheet({
 
   useEffect(() => {
     barApi.listProducts<Product[]>()
-      .then((p) => setProducts(p.filter((x) => x.isActive && !x.byWeight)))
+      .then((p) => setProducts(p.filter((x) => x.isActive && x.forSale !== false && !x.byWeight)))
       .catch(() => setProducts([]));
   }, []);
 

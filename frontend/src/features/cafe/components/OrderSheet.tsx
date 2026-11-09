@@ -270,7 +270,7 @@ function MenuPicker({
 }) {
   const menu = usePolling(() => barApi.listProducts<Product[]>(), 0);
   // Заказ считает порции; товар на вес пробивают через кассу
-  const list = (menu.data ?? []).filter((p) => p.isActive && !p.byWeight);
+  const list = (menu.data ?? []).filter((p) => p.isActive && p.forSale !== false && !p.byWeight);
   // Блюдо с вариантами (размер, мясо, добавки) — сначала выбор
   const [choosing, setChoosing] = useState<Product | null>(null);
   if (choosing) return <DishOptionsPicker product={choosing} onClose={() => setChoosing(null)} onAdd={(v) => onPick(choosing, v)} />;

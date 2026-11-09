@@ -118,7 +118,7 @@ export function Minibar({ stayId, onClose, onDone }: { stayId: number; onClose: 
   const charges = usePolling(() => hotelApi.listCharges<StayCharge[]>(stayId), 0, [stayId]);
   const [q, setQ] = useState('');
   const [changed, setChanged] = useState(false);
-  const found = (products.data ?? []).filter((p) => p.isActive && !p.byWeight && p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8);
+  const found = (products.data ?? []).filter((p) => p.isActive && p.forSale !== false && !p.byWeight && p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8);
   const add = (productId: number) =>
     run(() => hotelApi.createCharge(stayId, { productId, qty: 1 }), { success: 'Записано на номер' }).then((r) => {
       if (r) { setChanged(true); charges.refresh(); }

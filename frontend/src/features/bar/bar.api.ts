@@ -60,3 +60,6 @@ export const saveProduct = <T = unknown>(id: number | null | undefined, body: un
 /** Изменить поставщика (PUT /api/suppliers/{id}) или создать (POST /api/suppliers), если id нет */
 export const saveSupplier = <T = unknown>(id: number | null | undefined, body: unknown) =>
   id ? api<T>(`/api/suppliers/${id}`, { method: 'PUT', body }) : api<T>('/api/suppliers', { method: 'POST', body });
+
+/** PUT /api/products/:id/recipe — состав блюда целиком; пустой список убирает техкарту */
+export const saveRecipe = <T = unknown>(productId: string | number, body: unknown) => api<T>(`/api/products/${productId}/recipe`, { method: 'PUT', body });

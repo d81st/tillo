@@ -67,7 +67,8 @@ export default function BarPage() {
   usePageRefresh(reloadAll);
 
   const list = products.data ?? [];
-  const sellable = list.filter((p) => p.isActive);
+  // Сырьё для техкарт на складе есть, но отдельно не продаётся
+  const sellable = list.filter((p) => p.isActive && p.forSale !== false);
   const seller = can('bar.sell');
   const manager = can('bar.manage');
   const { count } = cart;
@@ -188,7 +189,7 @@ export default function BarPage() {
           separate={separate}
           lowFilter
           onPick={(p) => {
-            if (seller && p.isActive) {
+            if (seller && p.isActive && p.forSale !== false) {
               if (p.byWeight) setWeighFor(p);
               else if (canAdd(p, cart.qty[p.id] ?? 0)) cart.add(p);
             } else if (manager) setEditing(p);
@@ -368,6 +369,7 @@ export default function BarPage() {
         <ProductSheet
           product={editing === 'new' ? null : editing}
           categories={categories}
+          products={list}
           initialBarcode={editing === 'new' ? newBarcode : ''}
           onClose={() => {
             setEditing(null);

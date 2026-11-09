@@ -92,7 +92,7 @@ function NewShopOrder({ delivery, onClose, onDone }: { delivery: boolean; onClos
   const [address, setAddress] = useState('');
   const [toDoor, setToDoor] = useState(false);
   const [lines, setLines] = useState<Array<{ productId: number; name: string; qty: number }>>([]);
-  const found = (products.data ?? []).filter((p) => p.isActive && !p.byWeight && p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8);
+  const found = (products.data ?? []).filter((p) => p.isActive && p.forSale !== false && !p.byWeight && p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8);
 
   const add = (p: Product) => setLines((cur) => {
     const same = cur.find((l) => l.productId === p.id);

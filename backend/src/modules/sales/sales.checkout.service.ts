@@ -5,7 +5,7 @@ import { withTx } from '../../core/db.js';
 import { requireOpenShift } from '../../core/shift.js';
 import { settle } from '../../core/settlement.js';
 import { getSettings } from '../../core/settings.js';
-import { lineAmount, qtyText } from '../products/index.js';
+import { assertSellable, lineAmount, loadForSale, takeStock, type SaleProduct } from '../products/index.js';
 import { createSchema } from './sales.checkout.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
@@ -32,36 +32,20 @@ export async function checkout(b: z.infer<typeof createSchema>, user: AuthUser) 
     }
     const settings = await getSettings(client);
 
-    // Цены и себестоимость — из базы (работник не может подменить цену); строки блокируются для склада
+    // Цены и себестоимость — из базы (работник не может подменить цену); строки блокируются для склада.
+    // У блюда по техкарте себестоимость — из продуктов, списываются тоже продукты
     const qtyById = new Map<number, number>();
     for (const it of b.items) qtyById.set(it.productId, (qtyById.get(it.productId) ?? 0) + it.qty);
-    const prods = await client.query<{
-      id: number; name: string; price: number; cost_price: number; is_active: boolean;
-      track_stock: boolean; stock_qty: number; low_stock_threshold: number; by_weight: boolean;
-    }>(
-      `SELECT id, name, price, cost_price, is_active, track_stock, stock_qty, low_stock_threshold, by_weight
-       FROM products WHERE id = ANY($1::int[]) FOR UPDATE`,
-      [[...qtyById.keys()]],
-    );
-    const byId = new Map(prods.rows.map((p) => [p.id, p]));
+    const byId = await loadForSale(client, [...qtyById.keys()]);
 
     let total = 0;
-    const lines: Array<{ p: (typeof prods.rows)[number]; qty: number; amount: number }> = [];
+    const lines: Array<{ p: SaleProduct; qty: number; amount: number }> = [];
     for (const [pid, qty] of qtyById) {
       const p = byId.get(pid);
-      if (!p) throw new HttpError(400, 'Товар не найден');
-      if (!p.is_active) throw new HttpError(400, `Товар «${p.name}» недоступен`);
-      if (!p.by_weight && qty > 99) throw new HttpError(400, `«${p.name}»: не больше 99 шт за раз`, 'VALIDATION', 'items');
       // Продают только то, что есть на баре: в минус не уходим никогда
-      if (p.track_stock && p.stock_qty < qty) {
-        const where = settings.separateWarehouse ? 'на баре' : 'в наличии';
-        throw new HttpError(
-          409,
-          p.stock_qty <= 0 ? `«${p.name}»: ${where} нет${settings.separateWarehouse ? ' — выдайте со склада' : ''}` : `«${p.name}»: ${where} только ${qtyText(p.stock_qty, p.by_weight)}`,
-          'OUT_OF_STOCK',
-        );
-      }
-      const amount = lineAmount(p.price, qty, p.by_weight);
+      assertSellable(p, qty, settings.separateWarehouse ? { where: 'на баре', emptyHint: ' — выдайте со склада' } : {});
+      if (!p.byWeight && qty > 99) throw new HttpError(400, `«${p.name}»: не больше 99 шт за раз`, 'VALIDATION', 'items');
+      const amount = lineAmount(p.price, qty, p.byWeight);
       total += amount;
       lines.push({ p, qty, amount });
     }
@@ -77,16 +61,9 @@ export async function checkout(b: z.infer<typeof createSchema>, user: AuthUser) 
       await client.query(
         `INSERT INTO sale_items (sale_id, product_id, product_name, unit_price, qty, amount, unit_cost, qty_unit)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [saleId, l.p.id, l.p.name, l.p.price, l.qty, l.amount, l.p.cost_price, l.p.by_weight ? 1000 : 1],
+        [saleId, l.p.id, l.p.name, l.p.price, l.qty, l.amount, l.p.unitCost, l.p.byWeight ? 1000 : 1],
       );
-      if (l.p.track_stock) {
-        await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [l.qty, l.p.id]);
-        await client.query(
-          `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by)
-           VALUES ($1, $2, 'sale', $3, $4, $5)`,
-          [l.p.id, -l.qty, saleId, l.p.cost_price, user.id],
-        );
-      }
+      await takeStock(client, saleId, user.id, l.p, l.qty);
     }
 
     let paymentMethod: string | null = null;

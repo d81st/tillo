@@ -3,6 +3,7 @@ import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { withTx } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
+import { assertForSale } from '../products/index.js';
 import { canCancelSent } from './cafe.access.js';
 import { assertStock, lockOrder, one, orderView, resolveOptions } from './cafe.orders.model.js';
 import { servicePct } from './cafe.settings.service.js';
@@ -48,12 +49,13 @@ export async function openOrder(d: z.infer<typeof openOrderSchema>, userId: numb
 export async function addItem(id: number, d: z.infer<typeof addItemSchema>, userId: number) {
   await withTx(async (client) => {
     await lockOrder(client, id);
-    const p = await client.query<{ id: number; name: string; price: number; is_active: boolean; track_stock: boolean; stock_qty: number; by_weight: boolean }>(
-      'SELECT id, name, price, is_active, track_stock, stock_qty, by_weight FROM products WHERE id = $1 FOR UPDATE',
+    const p = await client.query<{ id: number; name: string; price: number; is_active: boolean; track_stock: boolean; stock_qty: number; by_weight: boolean; for_sale: boolean }>(
+      'SELECT id, name, price, is_active, track_stock, stock_qty, by_weight, for_sale FROM products WHERE id = $1 FOR UPDATE',
       [d.productId],
     );
     const prod = p.rows[0];
     if (!prod || !prod.is_active) throw new HttpError(400, 'Блюдо не найдено или скрыто из меню', 'VALIDATION', 'productId');
+    assertForSale({ name: prod.name, isActive: prod.is_active, forSale: prod.for_sale });
     // Заказ считает порции; товар на вес продаётся через кассу
     if (prod.by_weight) throw new HttpError(400, `«${prod.name}» продаётся на вес — пробейте его через кассу`, 'VALIDATION', 'productId');
     const chosen = await resolveOptions(client, prod.id, d.options);

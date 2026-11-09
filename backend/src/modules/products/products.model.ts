@@ -53,13 +53,15 @@ export function productView(r: Record<string, unknown>) {
     trackStock: r.track_stock,
     barcode: r.barcode,
     isPinned: r.is_pinned,
+    // Сырьё для техкарт: на складе есть, на экранах продажи — нет
+    forSale: r.for_sale !== false,
     lowStock: !!r.track_stock && stock <= threshold,
     outOfStock: !!r.track_stock && stock <= 0,
   };
 }
 
 export const PRODUCT_COLS = `id, name, price, category, is_active, sort_order, cost_price, stock_qty, warehouse_qty,
-  low_stock_threshold, unit, track_stock, barcode, is_pinned, by_weight`;
+  low_stock_threshold, unit, track_stock, barcode, is_pinned, by_weight, for_sale`;
 
 export interface ProductOption {
   id: number;

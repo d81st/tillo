@@ -2115,6 +2115,88 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
   });
 
+  test('техкарты: блюдо списывает продукты на кассе и в кафе, себестоимость из продуктов, сырьё не продаётся', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    const oldModules = me.modules;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'cafe', 'bar', 'shifts'])] }, owner);
+    try {
+      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      const stock = async (id: number) => {
+        const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
+        return p.stockQty + (p.warehouseQty ?? 0);
+      };
+      // Сырьё: рис и мясо на вес (цена закупки за кг), яйца поштучно; на экранах продажи их нет
+      const rice = await ok('POST', '/products', { name: 'Рис девзира', price: 0, costPrice: 12000, byWeight: true, trackStock: true, stockQty: 5000, forSale: false }, owner);
+      const meat = await ok('POST', '/products', { name: 'Баранина', price: 0, costPrice: 80000, byWeight: true, trackStock: true, stockQty: 3000, forSale: false }, owner);
+      const egg = await ok('POST', '/products', { name: 'Яйцо', price: 0, costPrice: 1500, trackStock: true, stockQty: 30, forSale: false }, owner);
+      for (const id of [rice.id, meat.id, egg.id]) {
+        const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
+        if (p.warehouseQty) await ok('POST', `/products/${id}/stock`, { kind: 'to_bar', qty: p.warehouseQty }, admin);
+      }
+      const plov = await ok('POST', '/products', { name: 'Плов (техкарта)', price: 35000, costPrice: 0, trackStock: true, stockQty: 0, unit: 'portion' }, owner);
+
+      // Права и проверки состава
+      assert.equal((await api('PUT', `/products/${plov.id}/recipe`, { items: [{ ingredientId: rice.id, qty: 150 }] })).status, 403, 'кассир техкарты не правит');
+      assert.equal((await api('PUT', `/products/${plov.id}/recipe`, { items: [{ ingredientId: plov.id, qty: 1 }] }, owner)).status, 400, 'не из самого себя');
+      assert.equal((await api('PUT', `/products/${plov.id}/recipe`, { items: [{ ingredientId: rice.id, qty: 100 }, { ingredientId: rice.id, qty: 50 }] }, owner)).status, 400, 'без повторов');
+      const rec = await ok('PUT', `/products/${plov.id}/recipe`, { items: [{ ingredientId: rice.id, qty: 150 }, { ingredientId: meat.id, qty: 100 }, { ingredientId: egg.id, qty: 1 }] }, owner);
+      // 150 г × 12 000/кг + 100 г × 80 000/кг + 1 × 1 500 = 1 800 + 8 000 + 1 500
+      assert.equal(rec.cost, 11300);
+      assert.equal(rec.items.length, 3);
+      const salad = await ok('POST', '/products', { name: 'Салат', price: 15000, trackStock: false }, owner);
+      assert.equal((await api('PUT', `/products/${salad.id}/recipe`, { items: [{ ingredientId: plov.id, qty: 1 }] }, owner)).status, 400, 'блюдо не продукт другого блюда');
+      assert.equal((await api('PUT', `/products/${rice.id}/recipe`, { items: [{ ingredientId: egg.id, qty: 1 }] }, owner)).status, 400, 'у продукта техкарты нет своей техкарты');
+      const weighed = await ok('POST', '/products', { name: 'Курага', price: 60000, byWeight: true, trackStock: false }, owner);
+      assert.equal((await api('PUT', `/products/${weighed.id}/recipe`, { items: [{ ingredientId: egg.id, qty: 1 }] }, owner)).status, 400, 'на вес техкарты нет');
+      assert.equal((await api('PUT', `/products/${plov.id}`, { name: 'Плов (техкарта)', price: 35000, byWeight: true }, owner)).data.field, 'byWeight');
+
+      // В списке: состав, себестоимость из продуктов, своего остатка у блюда нет; сырьё помечено
+      let list = await ok('GET', '/products', undefined, owner);
+      const pl = list.find((x: any) => x.id === plov.id);
+      assert.equal(pl.costPrice, 11300);
+      assert.equal(pl.trackStock, false);
+      assert.equal(pl.recipe.items.length, 3);
+      assert.equal(list.find((x: any) => x.id === rice.id).forSale, false);
+      assert.ok(!(await ok('GET', '/products/top?limit=24')).some((x: any) => x.id === rice.id), 'сырья нет в быстрых товарах');
+
+      // Касса: сырьё не продать; 2 плова списывают 300 г риса, 200 г мяса, 2 яйца
+      assert.equal((await api('POST', '/sales', { items: [{ productId: rice.id, qty: 100 }], settlement: { payments: [{ method: 'cash', amount: 0 }] } })).status, 400);
+      const before = await ok('GET', '/reports?period=today', undefined, owner);
+      const sale = await ok('POST', '/sales', { items: [{ productId: plov.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 70000 }] } });
+      assert.deepEqual([await stock(rice.id), await stock(meat.id), await stock(egg.id)], [4700, 2800, 28]);
+      const line = (await pool.query('SELECT unit_cost FROM sale_items WHERE sale_id = $1', [sale.id])).rows[0];
+      assert.equal(line.unit_cost, 11300);
+      const after = await ok('GET', '/reports?period=today', undefined, owner);
+      assert.equal(after.directions.cogs - before.directions.cogs, 22600);
+      const moves = (await pool.query(`SELECT comment FROM stock_moves WHERE sale_id = $1 AND product_id = $2`, [sale.id, rice.id])).rows;
+      assert.match(moves[0].comment, /Техкарта «Плов \(техкарта\)» × 2/);
+
+      // Удалили чек — продукты вернулись
+      await ok('DELETE', `/sales/${sale.id}`, { reason: 'ошибка' }, admin);
+      assert.deepEqual([await stock(rice.id), await stock(meat.id), await stock(egg.id)], [5000, 3000, 30]);
+
+      // Кафе: сырьё в заказ не добавить; оплата заказа списывает продукты. Кухня не встаёт, если продукта не хватает
+      const o = await ok('POST', '/cafe/orders', {}, admin);
+      assert.equal((await api('POST', `/cafe/orders/${o.id}/items`, { productId: egg.id }, admin)).status, 400);
+      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: plov.id, qty: 31 }, admin);
+      await ok('POST', `/cafe/orders/${o.id}/send`, {}, admin);
+      await ok('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' }, admin);
+      assert.equal(await stock(egg.id), -1, 'яиц не хватило — ушли в минус, а не остановили кассу');
+      assert.equal(await stock(rice.id), 5000 - 31 * 150);
+      list = await ok('GET', '/products', undefined, owner);
+      assert.equal(list.find((x: any) => x.id === egg.id).outOfStock, true);
+
+      // Техкарту убрали — блюдо снова обычный товар
+      const cleared = await ok('PUT', `/products/${plov.id}/recipe`, { items: [] }, owner);
+      assert.equal(cleared.items.length, 0);
+      // Продукт из техкарты не удаляется физически — скрывается
+      const del = await ok('DELETE', `/products/${meat.id}`, undefined, owner);
+      assert.equal(del.hidden, true);
+    } finally {
+      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+    }
+  });
+
   test('гостиница: предоплата при отмене и раннем выезде не теряется, мини-бар можно убрать', async () => {
     const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
     await ok('PUT', '/settings/modules', { modules: [...new Set([...oldModules, 'hotel', 'bar'])] }, owner);

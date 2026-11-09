@@ -3,6 +3,7 @@ import { formatDateTime, formatQty, formatUZS, kgText, parseKg, UNIT_LABELS, cat
 import { Button, Field, FormStep, MoneyInput, MoreFields, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
 import type { Product } from '../../catalog';
 import BarcodeScanner from './BarcodeScanner';
+import RecipeEditor, { recipeError, recipeTotal, type RecipeLine } from './RecipeEditor';
 import { intRange, money, required } from '../../../shared/validate';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -30,18 +31,23 @@ interface Form {
   isActive: boolean;
   /** На вес: цена за кг; остаток и порог в форме — килограммы строкой («2,5») */
   byWeight: boolean;
+  /** false — сырьё для техкарт: на складе есть, в продаже нет */
+  forSale: boolean;
 }
 
 /** Карточка товара: название · категория · цена · себестоимость · остаток · единица */
 export function ProductSheet({
   product,
   categories,
+  products = [],
   initialBarcode = '',
   onClose,
   onDone,
 }: {
   product: Product | null;
   categories: string[];
+  /** Все товары — для выбора продуктов техкарты */
+  products?: Product[];
   /** Новый товар по отсканированному коду: штрихкод уже заполнен */
   initialBarcode?: string;
   onClose: () => void;
@@ -63,17 +69,26 @@ export function ProductSheet({
           barcode: product.barcode,
           isPinned: product.isPinned,
           isActive: product.isActive,
+          forSale: product.forSale !== false,
         }
-      : { name: '', category: '', price: null, costPrice: null, stockQty: '', unit: 'pcs', lowStockThreshold: '3', trackStock: true, barcode: initialBarcode, isPinned: false, isActive: true, byWeight: false },
+      : { name: '', category: '', price: null, costPrice: null, stockQty: '', unit: 'pcs', lowStockThreshold: '3', trackStock: true, barcode: initialBarcode, isPinned: false, isActive: true, byWeight: false, forSale: true },
   );
+  const initialLines: RecipeLine[] = (product?.recipe?.items ?? []).map((i) => ({ ingredientId: i.ingredientId, qty: String(i.qty) }));
+  const [lines, setLines] = useState<RecipeLine[]>(initialLines);
+  // Техкарта — у блюда на порцию: у сырья и товара на вес её нет
+  const recipeAllowed = f.forSale && !f.byWeight;
+  const hasRecipe = recipeAllowed && lines.length > 0;
+  const recipeCost = recipeTotal(lines, products);
   const set = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }));
   const [scanBarcode, setScanBarcode] = useState(false);
-  const margin = f.price && f.costPrice ? f.price - f.costPrice : null;
+  const cost = hasRecipe ? recipeCost : f.costPrice;
+  const margin = f.price && cost ? f.price - cost : null;
   const form = useFormError([
     ['name', required(f.name, 'Укажите название товара')],
     ['price', money(f.price, 'Укажите цену — можно 0', 0)],
-    ['stockQty', !product && f.trackStock && (f.byWeight ? kgCheck(f.stockQty, 'Остаток в кг, например 12,5') : intRange(f.stockQty, 0, 100000, 'Остаток — целое число от 0', { optional: true }))],
-    ['lowStockThreshold', f.trackStock && (f.byWeight ? kgCheck(f.lowStockThreshold, 'Порог в кг, например 2') : intRange(f.lowStockThreshold, 0, 100000, 'Порог — целое число от 0', { optional: true }))],
+    ['stockQty', !product && !hasRecipe && f.trackStock && (f.byWeight ? kgCheck(f.stockQty, 'Остаток в кг, например 12,5') : intRange(f.stockQty, 0, 100000, 'Остаток — целое число от 0', { optional: true }))],
+    ['recipe', hasRecipe && recipeError(lines)],
+    ['lowStockThreshold', !hasRecipe && f.trackStock && (f.byWeight ? kgCheck(f.lowStockThreshold, 'Порог в кг, например 2') : intRange(f.lowStockThreshold, 0, 100000, 'Порог — целое число от 0', { optional: true }))],
   ]);
 
   async function submit() {
@@ -82,19 +97,28 @@ export function ProductSheet({
       name: f.name.trim(),
       category: f.category.trim(),
       price: f.price ?? 0,
-      costPrice: f.costPrice ?? 0,
+      // У блюда по техкарте себестоимость считается из продуктов; своего остатка нет
+      costPrice: hasRecipe ? recipeCost : f.costPrice ?? 0,
       unit: f.byWeight ? 'kg' : f.unit,
       byWeight: f.byWeight,
       // На вес — граммы
       lowStockThreshold: f.byWeight ? parseKg(f.lowStockThreshold) ?? 0 : Number(f.lowStockThreshold) || 0,
-      trackStock: f.trackStock,
+      trackStock: hasRecipe ? false : f.trackStock,
+      forSale: f.forSale,
       barcode: f.barcode.trim(),
       isPinned: f.isPinned,
       isActive: f.isActive,
       sortOrder: product?.sortOrder ?? 0,
-      stockQty: product ? undefined : f.byWeight ? parseKg(f.stockQty) ?? 0 : Number(f.stockQty) || 0,
+      stockQty: product || hasRecipe ? undefined : f.byWeight ? parseKg(f.stockQty) ?? 0 : Number(f.stockQty) || 0,
     };
-    const r = await run(() => barApi.saveProduct(product?.id, body), {
+    const items = recipeAllowed ? lines.map((l) => ({ ingredientId: l.ingredientId, qty: Number(l.qty) })) : [];
+    const recipeChanged = JSON.stringify(items) !== JSON.stringify(initialLines.map((l) => ({ ingredientId: l.ingredientId, qty: Number(l.qty) })));
+    const r = await run(async () => {
+      const saved = await barApi.saveProduct<{ id?: number }>(product?.id, body);
+      const id = product?.id ?? saved.id;
+      if (id && recipeChanged) await barApi.saveRecipe(id, { items });
+      return saved;
+    }, {
       success: product ? 'Товар сохранён' : 'Товар добавлен',
       onError: form.handle,
     });
@@ -129,17 +153,33 @@ export function ProductSheet({
         label="Продаётся на вес"
         description="Цена за килограмм, на кассе вводят вес. Фрукты, мясо, сыр, конфеты"
       />
+      <Switch
+        checked={!f.forSale}
+        onChange={(raw) => set({ forSale: !raw, trackStock: raw ? true : f.trackStock })}
+        label="Сырьё для техкарт"
+        description="Рис, мясо, мука: принимают и списывают на складе, продают только в блюдах"
+      />
       <div className={formRow}>
         <Field label={f.byWeight ? 'Цена за кг *' : 'Цена *'} error={form.of('price')}>
           <MoneyInput value={f.price} onChange={(price) => set({ price })} />
         </Field>
-        <Field label={f.byWeight ? 'Себестоимость за кг' : 'Себестоимость'} hint={margin !== null ? `маржа ${formatUZS(margin)}` : undefined} error={form.of('costPrice')}>
-          <MoneyInput value={f.costPrice} onChange={(costPrice) => set({ costPrice })} />
-        </Field>
+        {hasRecipe ? (
+          <Field label="Себестоимость" hint={margin !== null ? `из техкарты · маржа ${formatUZS(margin)}` : 'из техкарты'}>
+            <Input type="text" value={formatUZS(recipeCost)} readOnly />
+          </Field>
+        ) : (
+          <Field label={f.byWeight ? 'Себестоимость за кг' : 'Себестоимость'} hint={margin !== null ? `маржа ${formatUZS(margin)}` : undefined} error={form.of('costPrice')}>
+            <MoneyInput value={f.costPrice} onChange={(costPrice) => set({ costPrice })} />
+          </Field>
+        )}
       </div>
       </FormStep>
 
       <FormStep n={2} title="Остаток">
+      {hasRecipe ? (
+        <p className="text-[14px] text-muted-foreground">Своего остатка у блюда нет: продажа списывает продукты по техкарте.</p>
+      ) : (
+      <>
       <Switch checked={!f.trackStock} onChange={(v) => set({ trackStock: !v })} label="Не списывать остаток" description="Для услуг: аренда кия, час на приставке" />
       <div className={formRow}>
         {!product ? (
@@ -177,7 +217,21 @@ export function ProductSheet({
         <NumberStepper value={f.lowStockThreshold} onChange={(lowStockThreshold) => set({ lowStockThreshold })} min={0} max={100000} suffix={UNIT_LABELS[f.unit]} disabled={!f.trackStock} label="Порог «мало на складе»" />
         )}
       </Field>
+      </>
+      )}
       </FormStep>
+
+      {recipeAllowed && (
+        <MoreFields
+          label="Техкарта — из чего готовят"
+          summary={lines.length ? `${lines.length} прод. · себестоимость ${formatUZS(recipeCost)}` : 'для блюд: продажа спишет продукты со склада'}
+          defaultOpen={lines.length > 0}
+        >
+          <p className="text-[13px] text-muted-foreground">Сколько продуктов уходит на одну порцию. Весовые — в граммах.</p>
+          <RecipeEditor lines={lines} onChange={setLines} products={products} selfId={product?.id} />
+          {form.of('recipe') && <div className="text-[13px] text-destructive">{form.of('recipe')}</div>}
+        </MoreFields>
+      )}
 
       <MoreFields label="Дополнительно" summary="штрихкод, быстрая продажа, показ в продаже" defaultOpen={!!f.barcode || f.isPinned || !f.isActive}>
         <Field

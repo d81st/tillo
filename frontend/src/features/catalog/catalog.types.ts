@@ -9,6 +9,22 @@ export interface ProductOption {
   priceDelta: number;
 }
 
+/** Продукт в техкарте блюда: количество — в единицах остатка продукта (граммы у весового, штуки у остальных) */
+export interface RecipeItem {
+  ingredientId: number;
+  name: string;
+  qty: number;
+  byWeight: boolean;
+  costPrice: number;
+  stockQty: number;
+}
+
+export interface Recipe {
+  items: RecipeItem[];
+  /** Себестоимость порции по сегодняшним ценам продуктов */
+  cost: number;
+}
+
 export interface Product {
   id: number;
   name: string;
@@ -30,6 +46,10 @@ export interface Product {
   trackStock: boolean;
   barcode: string;
   isPinned: boolean;
+  /** false — сырьё для техкарт: на складе есть, на экранах продажи нет */
+  forSale?: boolean;
+  /** Блюдо по техкарте: продажа списывает продукты; своего остатка нет */
+  recipe?: Recipe | null;
   lowStock: boolean;
   outOfStock: boolean;
 }

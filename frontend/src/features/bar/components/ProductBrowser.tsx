@@ -108,6 +108,7 @@ export default function ProductBrowser({
                   disabled={blocked && !renderExtra}
                 >
                   <span className={productName}>{p.name}</span>
+                  {p.recipe && <span className={productStock()}>по техкарте · {p.recipe.items.length} прод.</span>}
                   {p.trackStock && (
                     <span className={productStock(p.outOfStock ? 'out' : p.lowStock ? 'low' : '')}>
                       {separate
@@ -118,7 +119,14 @@ export default function ProductBrowser({
                     </span>
                   )}
                   {!p.isActive && <span className={productStock()}>скрыт</span>}
-                  <span className={productPrice}>{formatUZS(p.price)}{p.byWeight && <small className="text-[0.7em] font-semibold text-muted-foreground">/кг</small>}</span>
+                  {p.forSale === false ? (
+                    <span className={productPrice}>
+                      <small className="text-[0.7em] font-semibold text-muted-foreground">сырьё · закупка </small>
+                      {formatUZS(p.costPrice)}{p.byWeight && <small className="text-[0.7em] font-semibold text-muted-foreground">/кг</small>}
+                    </span>
+                  ) : (
+                    <span className={productPrice}>{formatUZS(p.price)}{p.byWeight && <small className="text-[0.7em] font-semibold text-muted-foreground">/кг</small>}</span>
+                  )}
                   {inCart > 0 && !onMinus && <span className={productQty}>{p.byWeight ? kgText(inCart) : inCart}</span>}
                 </button>
                 {inCart > 0 && onMinus && (

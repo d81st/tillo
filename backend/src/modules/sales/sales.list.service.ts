@@ -4,6 +4,7 @@ import { todayInBusinessTz } from '../../core/clock.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/auth.js';
 import { withTx, num, setReason } from '../../core/db.js';
+import { restoreSaleStock } from '../products/index.js';
 import { audit } from '../../core/audit.js';
 import { sessionBarSales } from '../sessions/index.js';
 import type { AuthUser } from '../../middleware/auth.js';
@@ -49,21 +50,8 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
     if (ret.rowCount) throw new HttpError(400, 'По чеку уже оформлен возврат — удалить его нельзя', 'HAS_RETURNS');
 
     await client.query('UPDATE sales SET deleted_at = now(), deleted_by = $1 WHERE id = $2', [user.id, id]);
-    // Возврат на склад, аннулирование оплаты и долга этой продажи
-    const items = await client.query<{ product_id: number; qty: number; unit_cost: number }>(
-      `SELECT si.product_id, si.qty, si.unit_cost FROM sale_items si
-       JOIN products p ON p.id = si.product_id
-       WHERE si.sale_id = $1 AND EXISTS (SELECT 1 FROM stock_moves m WHERE m.sale_id = $1 AND m.product_id = si.product_id)`,
-      [id],
-    );
-    for (const it of items.rows) {
-      await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2', [it.qty, it.product_id]);
-      await client.query(
-        `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by)
-         VALUES ($1, $2, 'sale_cancel', $3, $4, $5)`,
-        [it.product_id, it.qty, id, it.unit_cost, user.id],
-      );
-    }
+    // Возврат на склад (товары и продукты техкарт), аннулирование оплаты и долга этой продажи
+    await restoreSaleStock(client, id, user.id);
     await setReason(client, `Чек #${id} удалён${reason ? `: ${reason}` : ''}`);
     await client.query('UPDATE payments SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
     await client.query('UPDATE debts SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);

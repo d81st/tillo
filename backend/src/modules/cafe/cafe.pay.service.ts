@@ -8,6 +8,7 @@ import { requireOpenShift } from '../../core/shift.js';
 import { settle } from '../../core/settlement.js';
 import { getSettings } from '../../core/settings.js';
 import { discountFromPercent } from '../sessions/index.js';
+import { assertSellable, loadForSale, takeStock } from '../products/index.js';
 import { lockOrder, one } from './cafe.orders.model.js';
 import { serviceFor, servicePct } from './cafe.settings.service.js';
 import { payOrderSchema } from './cafe.pay.schema.js';
@@ -41,20 +42,11 @@ export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, us
     const service = serviceFor(gross - discount, pct);
     const due = gross - discount + service;
     const settings = await getSettings(client);
-    // Склад: продают только то, что есть
-    const prods = await client.query<{ id: number; name: string; cost_price: number; track_stock: boolean; stock_qty: number }>(
-      'SELECT id, name, cost_price, track_stock, stock_qty FROM products WHERE id = ANY($1::int[]) FOR UPDATE',
-      [[...new Set(items.rows.map((i) => i.product_id))]],
-    );
-    const byId = new Map(prods.rows.map((p) => [p.id, p]));
+    // Склад: продают только то, что есть; блюдо по техкарте списывает продукты
+    const byId = await loadForSale(client, items.rows.map((i) => i.product_id));
     const need = new Map<number, number>();
     for (const i of items.rows) need.set(i.product_id, (need.get(i.product_id) ?? 0) + i.qty);
-    for (const [pid, qty] of need) {
-      const p = byId.get(pid)!;
-      if (p.track_stock && p.stock_qty < qty) {
-        throw new HttpError(409, `«${p.name}»: ${settings.separateWarehouse ? 'на баре' : 'в наличии'} только ${p.stock_qty}`, 'OUT_OF_STOCK');
-      }
-    }
+    for (const [pid, qty] of need) assertSellable(byId.get(pid), qty, { where: settings.separateWarehouse ? 'на баре' : 'в наличии', atPayment: true });
     const sale = await client.query<{ id: number }>(
       `INSERT INTO sales (created_by, payment_method, total, note, shift_id, order_id) VALUES ($1, NULL, $2, $3, $4, $5) RETURNING id`,
       [user.id, due, [discount ? `Скидка ${discount}: ${b.discount?.reason ?? ''}` : '', service ? `Обслуживание ${pct}%: ${service}` : ''].filter(Boolean).join('; '), shift.id, id],
@@ -69,15 +61,9 @@ export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, us
       const p = byId.get(i.product_id)!;
       await client.query(
         `INSERT INTO sale_items (sale_id, product_id, product_name, unit_price, qty, amount, unit_cost) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [saleId, i.product_id, i.name, i.price, i.qty, amount - cut, p.cost_price],
+        [saleId, i.product_id, i.name, i.price, i.qty, amount - cut, p.unitCost],
       );
-      if (p.track_stock) {
-        await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [i.qty, p.id]);
-        await client.query(
-          `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by) VALUES ($1, $2, 'sale', $3, $4, $5)`,
-          [p.id, -i.qty, saleId, p.cost_price, user.id],
-        );
-      }
+      await takeStock(client, saleId, user.id, p, i.qty);
     }
     // «Остальное — наличными / картой»: дополняет части оплаты до суммы к оплате
     let settlement = b.settlement;

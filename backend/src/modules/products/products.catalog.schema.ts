@@ -28,6 +28,8 @@ export const productSchema = z.object({
   isPinned: z.boolean().optional().default(false),
   // На вес: цена и себестоимость за кг, остатки (начальный, порог) — в граммах
   byWeight: z.boolean().optional().default(false),
+  // false — сырьё для техкарт: принимают и списывают, но не продают отдельно
+  forSale: z.boolean().optional().default(true),
   // Начальный остаток — только при создании; дальше через приход/списание/инвентаризацию
   stockQty: z.number().int().min(0).optional(),
 });
