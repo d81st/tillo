@@ -27,26 +27,36 @@ export default function AccountTab() {
     ['newPassword', passwordRule(next, 'Новый пароль — минимум 8 символов') || (next === cur && 'Новый пароль должен отличаться от текущего')],
   ]);
   return (
-    <div className="flex flex-col gap-[14px] lg:grid lg:max-w-[1180px] lg:grid-cols-2 lg:items-start">
+    // Две колонки — по ширине самого блока, а не экрана: в боковой панели (≈480 px) он идёт одной колонкой
+    <div className="@container">
+    <div className="flex flex-col gap-[14px] @min-[760px]:grid @min-[760px]:max-w-[1180px] @min-[760px]:grid-cols-2 @min-[760px]:items-start">
       <div className="flex flex-col gap-2.5">
       <Card>
         <div className={userCard}>
           <Avatar tone="solid" size="lg"><AvatarFallback>{initials(user?.fullName || user?.username || '?')}</AvatarFallback></Avatar>
-          <div>
+          <div className="min-w-0">
             <div className={userName}>{user?.fullName || user?.username}</div>
             <div className="text-muted-foreground">{user?.username} · {user ? ROLE_LABELS[user.role] : ''}</div>
           </div>
         </div>
         <dl className={cn(kvGrid, 'mt-[14px]')}>
-          <dt>Клуб</dt>
-          <dd>{user?.businessName ?? '—'}</dd>
+          {user?.role !== 'superadmin' && (
+            <>
+              <dt>Бизнес</dt>
+              <dd>{user?.businessName ?? '—'}</dd>
+            </>
+          )}
           <dt>Логин</dt>
           <dd>{user?.username}</dd>
-          <dt>Доступ</dt>
-          <dd>
-            {user?.permissions.length ?? 0} {plural(user?.permissions.length ?? 0, 'право', 'права', 'прав')} · {user?.modules.length ?? 0}{' '}
-            {plural(user?.modules.length ?? 0, 'модуль', 'модуля', 'модулей')}
-          </dd>
+          {user?.role !== 'superadmin' && (
+            <>
+              <dt>Доступ</dt>
+              <dd>
+                {user?.permissions.length ?? 0} {plural(user?.permissions.length ?? 0, 'право', 'права', 'прав')} · {user?.modules.length ?? 0}{' '}
+                {plural(user?.modules.length ?? 0, 'модуль', 'модуля', 'модулей')}
+              </dd>
+            </>
+          )}
         </dl>
         <Button
           tone="secondary"
@@ -113,6 +123,7 @@ export default function AccountTab() {
         </Button>
       </Card>
       </div>
+    </div>
     </div>
   );
 }
