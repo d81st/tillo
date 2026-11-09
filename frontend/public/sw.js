@@ -1,7 +1,7 @@
 /* Service worker Tillo.
    Оболочка — в кэше (открывается без сети), API GET — сначала сеть, при обрыве — последняя копия
    (пульт показывает последние данные с баннером «нет связи»). Авторизация и изменения данных — только сеть. */
-const SHELL_CACHE = 'tillo-shell-v1';
+const SHELL_CACHE = 'tillo-shell-v2';
 const API_CACHE = 'tillo-api';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
