@@ -155,12 +155,13 @@ const ENDED: Record<string, string> = {
   password: 'пароль сменён',
   reuse: 'повтор входа',
   switch: 'смена бизнеса',
-  blocked: 'клуб заблокирован',
+  blocked: 'бизнес заблокирован',
   staff_off: 'сотрудник отключён',
 };
 
 interface SessionRow extends QueryResultRow {
   id: number;
+  user_id: number;
   created_at: Date;
   revoked_at?: Date | null;
   ended_reason?: string | null;
@@ -170,6 +171,7 @@ interface SessionRow extends QueryResultRow {
   full_name: string;
   role: string;
   last_seen_at?: Date | null;
+  business_id: number | null;
   business_name: string | null;
   online?: boolean | null;
 }
@@ -182,30 +184,44 @@ interface LockedRow extends QueryResultRow {
   business_name: string | null;
 }
 
-/** Кто вошёл и с какого устройства, недавно закрытые входы и заблокированные учётки */
+/** Устройство человека: одинаковые входы (тот же браузер и адрес) — одной строкой со счётчиком */
+interface DeviceView {
+  device: string;
+  ip: string | null;
+  count: number;
+  firstAt: Date;
+  lastAt: Date;
+}
+
+/**
+ * Кто сейчас может войти без пароля и с каких устройств — по людям, а не по каждому входу:
+ * десятки входов одного человека с одного браузера — одна строка «Chrome · Windows × 12».
+ * Плюс закрытые за 7 дней и заблокированные учётки. Данных клиентов и денег здесь нет.
+ */
 export async function securityOverview() {
   const data = await asSystem(async () => {
-    const active = await query<SessionRow>(
-      `SELECT rt.id, rt.created_at, rt.user_agent, rt.ip,
+    const open = await query<SessionRow>(
+      `SELECT rt.id, rt.user_id, rt.created_at, rt.user_agent, rt.ip,
               u.username, u.full_name, u.role, u.last_seen_at,
-              c.name AS business_name,
+              c.id AS business_id, c.name AS business_name,
               (u.last_seen_at > now() - interval '15 minutes') AS online
        FROM refresh_tokens rt
        JOIN users u ON u.id = rt.user_id
        LEFT JOIN businesses c ON c.id = COALESCE(rt.business_id, u.business_id)
        WHERE rt.revoked_at IS NULL AND rt.expires_at > now() AND u.is_active
-       ORDER BY u.last_seen_at DESC NULLS LAST, rt.created_at DESC
-       LIMIT 100`,
+       ORDER BY rt.created_at DESC
+       LIMIT 5000`,
     );
-    const recent = await query<SessionRow>(
-      `SELECT rt.id, rt.created_at, rt.revoked_at, rt.ended_reason, rt.user_agent, rt.ip,
-              u.username, u.full_name, u.role, c.name AS business_name
+    const closed = await query<SessionRow>(
+      `SELECT rt.id, rt.user_id, rt.created_at, rt.revoked_at, rt.ended_reason, rt.user_agent, rt.ip,
+              u.username, u.full_name, u.role, c.id AS business_id, c.name AS business_name
        FROM refresh_tokens rt
        JOIN users u ON u.id = rt.user_id
        LEFT JOIN businesses c ON c.id = COALESCE(rt.business_id, u.business_id)
-       WHERE rt.revoked_at > now() - interval '7 days'
+       -- Без причины закрывается только плановая замена ключа (каждые 15 минут) — это не закрытие входа
+       WHERE rt.revoked_at > now() - interval '7 days' AND rt.ended_reason IS NOT NULL
        ORDER BY rt.revoked_at DESC
-       LIMIT 40`,
+       LIMIT 300`,
     );
     const locked = await query<LockedRow>(
       `SELECT u.username, u.role, u.failed_logins, u.locked_until, c.name AS business_name
@@ -213,25 +229,57 @@ export async function securityOverview() {
        LEFT JOIN businesses c ON c.id = u.business_id
        WHERE u.account_id IS NULL AND u.locked_until > now()`,
     );
-    return { active: active.rows, recent: recent.rows, locked: locked.rows };
+    return { open: open.rows, closed: closed.rows, locked: locked.rows };
   });
-  const mapSession = (r: SessionRow) => ({
-    id: r.id,
-    username: r.username,
-    fullName: r.full_name,
-    role: r.role,
-    businessName: r.business_name,
-    createdAt: r.created_at,
-    lastSeenAt: r.last_seen_at ?? null,
-    revokedAt: r.revoked_at ?? null,
-    endedReason: r.ended_reason ? ENDED[r.ended_reason] ?? 'сессия закрыта' : r.revoked_at ? 'сессия закрыта' : null,
-    device: deviceLabel(r.user_agent),
-    ip: r.ip,
-    online: !!r.online,
-  });
-  return ({
-    active: data.active.map(mapSession),
-    recent: data.recent.map(mapSession),
+
+  const people = new Map<number, {
+    userId: number; username: string; fullName: string; role: string; businessId: number | null; businessName: string | null;
+    lastSeenAt: Date | null; online: boolean; sessionCount: number; devices: Map<string, DeviceView>;
+  }>();
+  for (const r of data.open) {
+    let p = people.get(r.user_id);
+    if (!p) {
+      p = {
+        userId: r.user_id, username: r.username, fullName: r.full_name, role: r.role,
+        businessId: r.business_id, businessName: r.business_name,
+        lastSeenAt: r.last_seen_at ?? null, online: !!r.online, sessionCount: 0, devices: new Map(),
+      };
+      people.set(r.user_id, p);
+    }
+    p.sessionCount++;
+    const device = deviceLabel(r.user_agent);
+    const key = `${device}|${r.ip ?? ''}`;
+    const d = p.devices.get(key);
+    if (d) {
+      d.count++;
+      if (r.created_at < d.firstAt) d.firstAt = r.created_at;
+      if (r.created_at > d.lastAt) d.lastAt = r.created_at;
+    } else p.devices.set(key, { device, ip: r.ip, count: 1, firstAt: r.created_at, lastAt: r.created_at });
+  }
+  const list = [...people.values()]
+    .map((p) => ({ ...p, devices: [...p.devices.values()].sort((a, b) => +b.lastAt - +a.lastAt) }))
+    // Сначала те, кто сейчас в системе, потом по последней активности
+    .sort((a, b) => Number(b.online) - Number(a.online) || +(b.lastSeenAt ?? 0) - +(a.lastSeenAt ?? 0));
+
+  return {
+    totals: {
+      openSessions: data.open.length,
+      people: list.length,
+      online: list.filter((p) => p.online).length,
+    },
+    people: list,
+    closed: data.closed.map((r) => ({
+      id: r.id,
+      username: r.username,
+      fullName: r.full_name,
+      role: r.role,
+      businessName: r.business_name,
+      createdAt: r.created_at,
+      revokedAt: r.revoked_at ?? null,
+      endedReason: r.ended_reason ? ENDED[r.ended_reason] ?? 'сессия закрыта' : 'сессия закрыта',
+      device: deviceLabel(r.user_agent),
+      ip: r.ip,
+    })),
     locked: data.locked.map((r) => ({
       username: r.username,
       role: r.role,
@@ -239,5 +287,5 @@ export async function securityOverview() {
       failedLogins: r.failed_logins,
       lockedUntil: r.locked_until,
     })),
-  });
+  };
 }

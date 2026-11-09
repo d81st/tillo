@@ -1,220 +1,57 @@
 import { useState } from 'react';
-import { INDUSTRIES, INDUSTRY_LABELS } from '../../shared/industry';
-import type { Industry } from '../../shared/types';
-import { NativeSelect } from '@/components/ui/native-select';
-
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
-import { formatAgo, formatDateTime, ROLE_LABELS } from '../../shared/format';
+import { plural, ROLE_LABELS } from '../../shared/format';
 import { usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
-import { Badge, Button, EmptyState, ErrorState, Field, Menu, Sheet, SheetActions, Skeleton, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useFormError, useToast } from '../../shared/ui';
+import { ErrorState, Sheet, Skeleton } from '../../shared/ui';
 import type { PlatformBusiness } from '../account';
 import { AccountTab } from '../settings';
-import { login, required } from '../../shared/validate';
-import { cn } from '@/lib/utils';
+import { KpiCard } from '../reports';
 import { app, appHeader, appMain, hdrBusiness, hdrRow, hdrSection, hdrSub, hdrTitle } from '../../app/shell';
 import { Alert } from '@/components/ui/alert';
-import { Input } from '@/components/ui/input';
 import { Avatar } from '@/components/ui/avatar';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { BusinessSheet, CredentialsSheet, type Credentials } from './components/BusinessSheets';
+import PlatformBusinesses from './components/PlatformBusinesses';
+import { ActiveLogins, ClosedLogins, type SecurityView } from './components/PlatformLogins';
 import * as platformApi from './platform.api';
 
-interface Credentials {
-  title: string;
-  businessName: string;
-  username: string;
-  tempPassword: string;
-}
+type Tab = 'businesses' | 'logins' | 'closed';
 
-/** Логин и временный пароль показываются один раз: в базе хранится только хэш */
-function CredentialsSheet({ c, onClose }: { c: Credentials; onClose: () => void }) {
-  const toast = useToast();
-  const text = `Клуб: ${c.businessName}\nСайт: ${window.location.origin}\nЛогин: ${c.username}\nВременный пароль: ${c.tempPassword}\nПри первом входе система попросит придумать свой пароль.`;
-  return (
-    <Sheet title={c.title} onClose={onClose} footer={<SheetActions onCancel={onClose} cancelText="Готово" primaryText="Скопировать" onPrimary={async () => {
-      try {
-        await navigator.clipboard.writeText(text);
-        toast.success('Скопировано');
-      } catch {
-        toast.error('Не удалось скопировать — перепишите вручную');
-      }
-    }} />}>
-      <Alert variant="warning">
-        <Icon name="alert" size={20} />
-        <span>Пароль показывается один раз. Передайте его владельцу лично — при первом входе он придумает свой.</span>
-      </Alert>
-      <div className={lineStack}>
-        <div {...lineRow()}><span className={lineLabel}>Клуб</span><span className={lineValue}>{c.businessName}</span></div>
-        <div {...lineRow()}><span className={lineLabel}>Логин</span><span className={lineValue}><b>{c.username}</b></span></div>
-        <div {...lineRow()}><span className={lineLabel}>Временный пароль</span><span className={lineValue}><b>{c.tempPassword}</b></span></div>
-      </div>
-    </Sheet>
-  );
-}
-
-function BusinessSheet({ business, onClose, onCreated, onSaved }: { business: PlatformBusiness | null; onClose: () => void; onCreated: (c: Credentials) => void; onSaved: () => void }) {
-  const { run, pending } = useAction();
-  const [name, setName] = useState(business?.name ?? '');
-  const [username, setUsername] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [industry, setIndustry] = useState<Industry>('game_club');
-  const form = useFormError([
-    ['name', required(name, 'Укажите название клуба')],
-    ['ownerUsername', !business && login(username)],
-    ['ownerFullName', !business && required(fullName, 'Укажите имя владельца')],
-  ]);
-
-  async function submit() {
-    if (!form.valid()) return;
-    if (business) {
-      const r = await run(() => platformApi.updateBusiness(business.id, { name: name.trim() }), { success: 'Название сохранено', onError: form.handle });
-      if (r) onSaved();
-      return;
-    }
-    const r = await run(
-      () => platformApi.createBusiness<{ id: number; owner: { username: string; tempPassword: string } }>({ name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim(), industry }),
-      { success: 'Клуб зарегистрирован', onError: form.handle },
-    );
-    if (r) onCreated({ title: 'Клуб зарегистрирован', businessName: name.trim(), username: r.owner.username, tempPassword: r.owner.tempPassword });
-  }
-
-  return (
-    <Sheet title={business ? `Клуб — ${business.name}` : 'Новый клуб'} onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={business ? 'Сохранить' : 'Зарегистрировать'} onPrimary={submit} loading={pending} />}>
-      <Field label="Название клуба *" error={form.of('name')}>
-        <Input type="text" value={name} maxLength={60} placeholder="Например: Бильярд Чиланзар" onChange={(e) => setName(e.target.value)} />
-      </Field>
-      {!business && (
-        <>
-          <Field label="Отрасль" hint="Владелец сможет уточнить при первом входе">
-            <NativeSelect value={industry} onChange={(e) => setIndustry(e.target.value as Industry)}>
-              {INDUSTRIES.map((i) => (
-                <option key={i.value} value={i.value}>
-                  {i.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field label="Логин владельца *" hint="Латиница, цифры и _ . - ; уникален во всей системе" error={form.of('ownerUsername')}>
-            <Input type="text" value={username} maxLength={30} autoCapitalize="none" autoCorrect="off" placeholder="chilanzar" onChange={(e) => setUsername(e.target.value)} />
-          </Field>
-          <Field label="Имя владельца *" error={form.of('ownerFullName')}>
-            <Input type="text" value={fullName} maxLength={100} placeholder="Алишер" onChange={(e) => setFullName(e.target.value)} />
-          </Field>
-          <div className="text-muted-foreground" style={{ fontSize: 13 }}>Система создаст временный пароль. Данные клуба — клиенты, долги, деньги — администратору системы не видны.</div>
-        </>
-      )}
-    </Sheet>
-  );
-}
-
-interface SecuritySession {
-  id: number;
-  username: string;
-  fullName: string;
-  role: keyof typeof ROLE_LABELS;
-  businessName: string | null;
-  createdAt: string;
-  lastSeenAt: string | null;
-  revokedAt: string | null;
-  endedReason: string | null;
-  device: string;
-  ip: string | null;
-  online: boolean;
-}
-
-interface SecurityView {
-  active: SecuritySession[];
-  recent: SecuritySession[];
-  locked: Array<{ username: string; role: keyof typeof ROLE_LABELS; businessName: string | null; failedLogins: number; lockedUntil: string }>;
-}
-
-function SessionLine({ s }: { s: SecuritySession }) {
-  return (
-    <div {...cardItem()}>
-      <div className={itemMain}>
-        <div className={itemTitle}>
-          {s.fullName || s.username}
-          <span className="font-normal text-muted-foreground"> · {s.username}</span>
-        </div>
-        <div className={itemSub}>
-          {s.businessName ?? 'Система'} · {ROLE_LABELS[s.role] ?? s.role} · {s.device}
-          {s.ip ? ` · ${s.ip}` : ''}
-        </div>
-        <div className={itemSub}>
-          вошёл {formatDateTime(s.createdAt)}
-          {s.lastSeenAt ? ` · был ${formatAgo(Date.now() - new Date(s.lastSeenAt).getTime())}` : ''}
-          {s.revokedAt ? ` · ${s.endedReason} ${formatDateTime(s.revokedAt)}` : ''}
-        </div>
-      </div>
-      {s.online ? <Badge tone="success">сейчас</Badge> : s.revokedAt ? <Badge>закрыт</Badge> : <Badge tone="neutral">вход открыт</Badge>}
-    </div>
-  );
-}
-
-/** Входы сотрудников: устройство и время. Клиентов, долгов и денег здесь нет */
-function SecurityPanel() {
-  const data = usePolling(() => platformApi.loadSecurity<SecurityView>(), 20000);
-  const view = data.data;
-  return (
-    <section className="flex flex-col gap-2.5">
-      <div className={itemTitle}>Входы</div>
-      <div className={itemSub}>Кто вошёл, с какого устройства и когда вышел. Данные клиентов и кассы сюда не попадают.</div>
-      {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
-      {data.loading && !view ? (
-        <Skeleton lines={3} />
-      ) : view ? (
-        <>
-          {view.locked.length > 0 && (
-            <Alert variant="warning">
-              <Icon name="lock" size={20} />
-              <span>
-                Вход заблокирован: {view.locked.map((l) => `${l.username} (${l.businessName ?? 'система'})`).join(', ')}
-              </span>
-            </Alert>
-          )}
-          {view.active.length === 0 ? (
-            <EmptyState icon="shield" title="Активных входов нет" text="Когда сотрудник войдёт, здесь появятся устройство и время." />
-          ) : (
-            <div className={cn(cardList, cardListCols)}>
-              {view.active.map((s) => (
-                <SessionLine s={s} key={s.id} />
-              ))}
-            </div>
-          )}
-          {view.recent.length > 0 && (
-            <>
-              <div className={itemSub}>Закрытые за 7 дней</div>
-              <div className={cn(cardList, cardListCols)}>
-                {view.recent.map((s) => (
-                  <SessionLine s={s} key={`r${s.id}`} />
-                ))}
-              </div>
-            </>
-          )}
-        </>
-      ) : null}
-    </section>
-  );
-}
+/**
+ * Администратор системы: регистрирует бизнесы, блокирует их, сбрасывает пароль владельца и видит входы.
+ * Сводка сверху, дальше — вкладки, чтобы длинный список входов не прятал бизнесы.
+ */
 export default function PlatformPage() {
   const { user } = useAuth();
-  const confirm = useConfirm();
-  const { run } = useAction();
-  const data = usePolling(() => platformApi.listBusinesses<PlatformBusiness[]>(), 0);
+  const [params, setParams] = useSearchParams();
+  const tab = (['businesses', 'logins', 'closed'].includes(params.get('tab') ?? '') ? params.get('tab') : 'businesses') as Tab;
+  const data = usePolling(() => platformApi.listBusinesses<PlatformBusiness[]>(), 60000);
+  const security = usePolling(() => platformApi.loadSecurity<SecurityView>(), 20000);
   const [edit, setEdit] = useState<PlatformBusiness | 'new' | null>(null);
   const [creds, setCreds] = useState<Credentials | null>(null);
   const [account, setAccount] = useState(false);
   const businesses = data.data ?? [];
+  const sec = security.data;
+
+  const active = businesses.filter((b) => b.status === 'active').length;
+  const blocked = businesses.length - active;
+  const staff = businesses.reduce((s, b) => s + b.staffCount, 0);
+  const devices = sec ? sec.people.reduce((s, p) => s + p.devices.length, 0) : 0;
 
   return (
     <div className={app}>
       <header className={appHeader}>
         <div className={hdrRow}>
           <div className={hdrTitle}>
-            <div className={hdrSection}>Клубы</div>
-            <div className={hdrSub}><span className={hdrBusiness}>Администрирование · {user?.username}</span></div>
+            <div className={hdrSection}>Администрирование</div>
+            <div className={hdrSub}>
+              <span className={hdrBusiness}>Администратор системы · {user?.username}</span>
+            </div>
           </div>
           {/* Аккаунт (и выход) — всегда в шапке: бокового меню у платформы нет */}
-          <Avatar asChild tone="solid" size="sm">
+          <Avatar asChild tone="solid" size="sm" className="ml-auto">
             <button type="button" onClick={() => setAccount(true)} aria-label="Аккаунт">
               <Icon name="user" size={20} />
             </button>
@@ -222,89 +59,70 @@ export default function PlatformPage() {
         </div>
       </header>
       <main className={appMain}>
-        <div className="flex flex-col gap-2.5">
-          <Button tone="primary" icon="plus" onClick={() => setEdit('new')}>
-            Зарегистрировать клуб
-          </Button>
-          <SecurityPanel />
-          {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
-          {data.loading && !data.data ? (
-            <Skeleton lines={5} />
-          ) : businesses.length === 0 ? (
-            <EmptyState icon="grid" title="Клубов нет" text="Зарегистрируйте первый клуб — система выдаст временный пароль владельцу." />
-          ) : (
-            <div className={cn(cardList, cardListCols)}>
-              {businesses.map((c) => (
-                <div {...cardItem()} key={c.id} style={{ opacity: c.status === 'blocked' ? 0.7 : 1 }}>
-                  <div className={itemMain}>
-                    <div className={itemTitle}>{c.name}</div>
-                    <div className={itemSub}>
-                      {c.owner ? `${c.owner.fullName} · ${c.owner.username}` : 'без владельца'} · сотрудников: {c.staffCount} · {INDUSTRY_LABELS[c.industry ?? 'game_club']}
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap" style={{ gap: 6, marginTop: 6 }}>
-                      {c.status === 'blocked' ? <Badge tone="danger">заблокирован</Badge> : <Badge tone="success">работает</Badge>}
-                      {c.owner?.mustChangePassword && <Badge tone="warning">ждёт смены пароля</Badge>}
-                    </div>
-                    <div className={itemSub} style={{ marginTop: 4 }}>
-                      с {formatDateTime(c.createdAt)}
-                      {c.owner?.lastSeenAt ? ` · владелец заходил ${formatAgo(Date.now() - new Date(c.owner.lastSeenAt).getTime())}` : ' · владелец ещё не входил'}
-                    </div>
-                  </div>
-                  <Menu
-                    label={c.name}
-                    items={[
-                      { label: 'Переименовать', icon: 'edit', onClick: () => setEdit(c) },
-                      {
-                        label: 'Сбросить пароль владельца',
-                        icon: 'lock',
-                        disabled: !c.owner,
-                        onClick: async () => {
-                          const ok = await confirm({
-                            title: `Сбросить пароль владельца «${c.name}»?`,
-                            message: 'Текущий пароль перестанет работать, владельца выкинет из всех устройств. Запись о сбросе появится в журнале клуба.',
-                            confirmText: 'Сбросить',
-                            danger: true,
-                          });
-                          if (!ok.ok) return;
-                          const r = await run(() => platformApi.resetOwnerPassword<{ owner: { username: string; tempPassword: string } }>(c.id));
-                          if (r) {
-                            setCreds({ title: 'Новый временный пароль', businessName: c.name, username: r.owner.username, tempPassword: r.owner.tempPassword });
-                            data.refresh();
-                          }
-                        },
-                      },
-                      c.status === 'blocked'
-                        ? {
-                            label: 'Разблокировать',
-                            icon: 'check',
-                            onClick: async () => {
-                              const r = await run(() => platformApi.unblockBusiness(c.id), { success: 'Клуб разблокирован' });
-                              if (r) data.refresh();
-                            },
-                          }
-                        : {
-                            label: 'Заблокировать',
-                            icon: 'lock',
-                            danger: true,
-                            onClick: async () => {
-                              const ok = await confirm({
-                                title: `Заблокировать «${c.name}»?`,
-                                message: 'Сотрудники клуба сразу потеряют доступ. Данные сохранятся — после разблокировки всё будет как раньше.',
-                                confirmText: 'Заблокировать',
-                                danger: true,
-                                reason: { label: 'Причина', placeholder: 'Не оплачено' },
-                              });
-                              if (!ok.ok) return;
-                              const r = await run(() => platformApi.blockBusiness(c.id, { reason: ok.reason }), { success: 'Клуб заблокирован' });
-                              if (r) data.refresh();
-                            },
-                          },
-                    ]}
-                  />
-                </div>
-              ))}
-            </div>
+        <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4">
+          <div className="grid grid-cols-2 gap-2.5 min-[900px]:grid-cols-4">
+            <KpiCard
+              icon="store"
+              label="Бизнесы"
+              value={data.data ? businesses.length : '…'}
+              footnote={data.data ? `работают ${active}${blocked ? ` · заблокировано ${blocked}` : ''}` : undefined}
+            />
+            <KpiCard icon="users" label="Сотрудники" value={data.data ? staff : '…'} footnote="во всех бизнесах" />
+            <KpiCard
+              icon="shield"
+              label="Сейчас в системе"
+              tone={sec?.totals.online ? 'in' : undefined}
+              value={sec ? sec.totals.online : '…'}
+              footnote={sec ? `из ${sec.totals.people} с открытым входом` : undefined}
+            />
+            <KpiCard
+              icon="lock"
+              label="Открытые входы"
+              value={sec ? sec.totals.openSessions : '…'}
+              footnote={sec ? `на ${devices} ${plural(devices, 'устройстве', 'устройствах', 'устройствах')}` : undefined}
+            />
+          </div>
+
+          {sec && sec.locked.length > 0 && (
+            <Alert variant="warning">
+              <Icon name="lock" size={20} />
+              <span>
+                Вход заблокирован после неверных паролей:{' '}
+                {sec.locked.map((l) => `${l.username} (${l.businessName ?? 'система'}, ${ROLE_LABELS[l.role] ?? l.role})`).join(', ')}
+              </span>
+            </Alert>
           )}
+
+          <Tabs value={tab} onValueChange={(v) => setParams(v === 'businesses' ? {} : { tab: v }, { replace: true })} className="flex flex-col gap-3">
+            <TabsList aria-label="Разделы администрирования" className="min-[900px]:max-w-[640px]">
+              <TabsTrigger value="businesses">Бизнесы{data.data ? ` · ${businesses.length}` : ''}</TabsTrigger>
+              <TabsTrigger value="logins">Входы{sec ? ` · ${sec.totals.people}` : ''}</TabsTrigger>
+              <TabsTrigger value="closed">Закрытые{sec ? ` · ${sec.closed.length}` : ''}</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="businesses">
+              {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
+              {data.loading && !data.data ? (
+                <Skeleton lines={5} />
+              ) : data.data ? (
+                <PlatformBusinesses businesses={businesses} onCreate={() => setEdit('new')} onRename={setEdit} onCredentials={setCreds} onChanged={data.refresh} />
+              ) : null}
+            </TabsContent>
+
+            <TabsContent value="logins">
+              <p className="mb-3 text-[13px] text-muted-foreground">
+                Кто может войти без пароля и с каких устройств. Одна строка — один сотрудник; нажмите, чтобы увидеть устройства. Данные клиентов и кассы сюда не попадают.
+              </p>
+              {security.error && <ErrorState message={security.error} onRetry={security.refresh} />}
+              {security.loading && !sec ? <Skeleton lines={5} /> : sec ? <ActiveLogins view={sec} /> : null}
+            </TabsContent>
+
+            <TabsContent value="closed">
+              <p className="mb-3 text-[13px] text-muted-foreground">Входы, закрытые за последние 7 дней: выход, смена пароля, смена бизнеса, блокировка.</p>
+              {security.error && <ErrorState message={security.error} onRetry={security.refresh} />}
+              {security.loading && !sec ? <Skeleton lines={5} /> : sec ? <ClosedLogins view={sec} /> : null}
+            </TabsContent>
+          </Tabs>
         </div>
       </main>
       {edit && (

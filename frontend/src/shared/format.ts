@@ -72,7 +72,11 @@ export function formatAgo(ms: number): string {
   if (s < 60) return `${s} сек назад`;
   const m = Math.round(s / 60);
   if (m < 60) return `${m} мин назад`;
-  return `${Math.round(m / 60)} ч назад`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} ч назад`;
+  // «171 ч назад» не читается — после двух суток считаем днями
+  const d = Math.round(h / 24);
+  return `${d} ${plural(d, 'день', 'дня', 'дней')} назад`;
 }
 
 /** Возраст в днях: «сегодня», «3 дня» */

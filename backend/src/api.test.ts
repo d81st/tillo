@@ -2267,11 +2267,23 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       body: JSON.stringify({ username: 'root', password: 'root-password-1' }),
     });
     const root = ((await rootRes.json()) as { token: string }).token;
+    // Второй вход того же человека с того же браузера — не новая строка, а счётчик у устройства
+    await fetch(base + '/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (Linux) Chrome/120.0' },
+      body: JSON.stringify({ username: 'root', password: 'root-password-1' }),
+    });
     const view = await ok('GET', '/platform/security', undefined, root);
-    const mine = view.active.find((s: { username: string }) => s.username === 'root');
+    const mine = view.people.find((p: { username: string }) => p.username === 'root');
     assert.ok(mine, 'свой вход виден');
-    assert.equal(mine.device, 'Chrome · Linux');
-    assert.equal(view.active.some((s: { username: string }) => s.username === 'owner'), true);
+    assert.equal(mine.online, true);
+    assert.ok(mine.sessionCount >= 2);
+    const chrome = mine.devices.find((d: { device: string }) => d.device === 'Chrome · Linux');
+    assert.ok(chrome && chrome.count >= 2, 'одинаковые входы — одной строкой со счётчиком');
+    assert.equal(view.people.filter((p: { username: string }) => p.username === 'root').length, 1, 'человек — одной строкой');
+    assert.equal(view.people.some((p: { username: string }) => p.username === 'owner'), true);
+    assert.equal(view.totals.openSessions >= view.totals.people, true);
+    assert.ok(Array.isArray(view.closed));
     assert.equal(JSON.stringify(view).includes('password'), false);
     assert.equal(JSON.stringify(view).includes('token_hash'), false);
     assert.equal((await api('GET', '/platform/security', undefined, operator)).status, 403);
