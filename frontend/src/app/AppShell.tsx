@@ -5,6 +5,7 @@ import { useAuth } from '../shared/auth';
 import { useNow, useOnline } from '../shared/hooks';
 import { useBarCart } from '../features/bar';
 import ErrorBoundary from './ErrorBoundary';
+import DeviceButton from './DeviceButton';
 const GlobalSearch = lazy(() => import('./GlobalSearch'));
 import { BusinessSwitcher } from '../features/platform';
 import { useIndustry, useTerms } from '../shared/industry';
@@ -260,6 +261,7 @@ export default function AppShell() {
               )}
             </div>
           </div>
+          <DeviceButton />
           <button
             type="button"
             className={cn(

@@ -2438,6 +2438,60 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(list.some((x: any) => x.id === m.id && x.state === 'cancelled'));
   });
 
+  test('устройства кассы: подключение кодом, вход только с касс для сотрудников смены, отключение закрывает вход', async () => {
+    const login = (username: string, device?: string, password = 'secret1') =>
+      fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(device ? { 'X-Device-Token': device } : {}) }, body: JSON.stringify({ username, password }) });
+    const cookieOf = (r: Response) => (r.headers.getSetCookie?.() ?? []).find((c) => c.startsWith('gc_refresh='))?.split(';')[0] ?? '';
+
+    assert.equal((await api('POST', '/devices', { name: 'Касса 1' })).status, 403, 'кассир устройства не заводит');
+    const d = await ok('POST', '/devices', { name: 'Касса 1' }, owner);
+    assert.match(d.code, /^\d{6}$/);
+    const pair = (code: string) => fetch(base + '/devices/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+    const wrong = d.code === '000000' ? '111111' : '000000';
+    assert.equal((await pair(wrong)).status, 400);
+    const pr = await pair(d.code);
+    assert.equal(pr.status, 200);
+    const { token, device } = await pr.json();
+    assert.equal(device.name, 'Касса 1');
+    assert.equal((await pair(d.code)).status, 400, 'код одноразовый');
+    // Экран входа кассы: сотрудники бизнеса плитками
+    const me = await (await fetch(base + '/devices/me', { headers: { 'X-Device-Token': token } })).json();
+    assert.ok(me.staff.some((x: any) => x.username === 'op'));
+    assert.equal((await fetch(base + '/devices/me', { headers: { 'X-Device-Token': 'nope' } })).status, 401);
+    const list = await ok('GET', '/devices', undefined, owner);
+    assert.equal(list.devices.find((x: any) => x.id === d.id).status, 'active');
+
+    try {
+      // Правило «только с касс»: личный телефон кассира больше не входит, касса — входит; админ — откуда угодно
+      const oldCookie = cookieOf(await login('op'));
+      await ok('PUT', '/devices/policy', { devicesOnly: true }, owner);
+      assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: oldCookie } })).status, 401, 'вход с телефона закрыт сразу');
+      const denied = await login('op');
+      assert.equal(denied.status, 403);
+      assert.equal((await denied.json()).code, 'DEVICE_REQUIRED');
+      const onDevice = await login('op', token);
+      assert.equal(onDevice.status, 200);
+      const devCookie = cookieOf(onDevice);
+      assert.equal((await login('adm', undefined, 'other-pass-1')).status, 200, 'администратор входит откуда угодно');
+      const refreshed = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: devCookie } });
+      assert.equal(refreshed.status, 200, 'вход на кассе обновляется');
+      const devCookie2 = cookieOf(refreshed);
+      assert.equal((await ok('GET', '/devices', undefined, owner)).devices.find((x: any) => x.id === d.id).lastUser, 'Кассир');
+
+      // Отключили устройство — вход на нём закрыт, ключ не действует
+      await ok('POST', `/devices/${d.id}/revoke`, {}, owner);
+      const after = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: devCookie2 } });
+      assert.equal(after.status, 401);
+      const again = await login('op', token);
+      assert.equal(again.status, 401);
+      assert.equal((await again.json()).code, 'DEVICE_REVOKED');
+    } finally {
+      await ok('PUT', '/devices/policy', { devicesOnly: false }, owner);
+      // Правило сбросило токены кассира — остальные тесты работают со свежим входом
+      operator = (await (await login('op')).json()).token;
+    }
+  });
+
   test('ПК-зал: компьютеры пачкой с характеристиками; итоги дня владельцу в Telegram — привязка по одноразовой ссылке', async () => {
     // Сразу 3 компьютера в зоне VIP
     const made = await ok('POST', '/stations/bulk', { prefix: 'ПК', from: 1, count: 3, zone: 'VIP', hourlyRate: 15000, specs: 'RTX 4070 · 240 Гц' }, owner);

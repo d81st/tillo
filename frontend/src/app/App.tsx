@@ -8,6 +8,7 @@ import type { ModuleKey, Permission } from '../shared/types';
 import AppShell from './AppShell';
 
 const LoginPage = lazy(() => import('../features/auth/auth.login.page'));
+const DevicePairPage = lazy(() => import('../features/auth/auth.device.page'));
 const PultPage = lazy(() => import('../features/pult/pult.page'));
 const SalonPage = lazy(() => import('../features/salon/salon.page'));
 const StationsPage = lazy(() => import('../features/stations/stations.page'));
@@ -96,6 +97,7 @@ export default function App() {
       <Screen>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/device" element={<DevicePairPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Screen>

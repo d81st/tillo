@@ -90,12 +90,12 @@ export async function verifyCredentials(username: string, password: string): Pro
  * Ротация refresh: погасить предъявленный и вернуть пользователя для нового.
  * Один победитель: повтор того же refresh уже не находит строку с revoked_at IS NULL.
  */
-export async function claimRefresh(token: string): Promise<AuthUser> {
+export async function claimRefresh(token: string): Promise<AuthUser & { deviceId: number | null }> {
   const hash = hashToken(token);
-  const { rows: claimed } = await query<{ user_id: number }>(
+  const { rows: claimed } = await query<{ user_id: number; device_id: number | null }>(
     `UPDATE refresh_tokens SET revoked_at = now()
      WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
-     RETURNING user_id`,
+     RETURNING user_id, device_id`,
     [hash],
   );
   if (!claimed[0]) {
@@ -119,7 +119,13 @@ export async function claimRefresh(token: string): Promise<AuthUser> {
   const user = await loadAuthUser(claimed[0].user_id);
   if (!user) throw new SessionError(401, 'Аккаунт не найден или заблокирован', 'BLOCKED', true);
   if (user.businessBlocked) throw new SessionError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED', true);
-  return user;
+  return { ...user, deviceId: claimed[0].device_id };
+}
+
+/** Устройство, к которому привязан этот refresh (выход и переключение бизнеса на кассе) */
+export async function refreshDeviceId(token: string): Promise<number | null> {
+  const { rows } = await query<{ device_id: number | null }>('SELECT device_id FROM refresh_tokens WHERE token_hash = $1', [hashToken(token)]);
+  return rows[0]?.device_id ?? null;
 }
 
 /** Запись этого входа в другом бизнесе — переключаться можно только туда, где человек управляет */

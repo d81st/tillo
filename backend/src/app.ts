@@ -36,6 +36,7 @@ import { suppliersRouter } from './modules/suppliers/index.js';
 import { payrollRouter } from './modules/payroll/index.js';
 import { membershipsRouter } from './modules/memberships/index.js';
 import { tournamentsRouter } from './modules/tournaments/index.js';
+import { devicesRouter } from './modules/devices/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can } from './middleware/auth.js';
 
@@ -124,6 +125,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/payroll', payrollRouter);
   app.use('/api/memberships', membershipsRouter);
   app.use('/api/tournaments', tournamentsRouter);
+  app.use('/api/devices', devicesRouter);
   app.use('/api/customers', customersRouter);
   app.use('/api/debts', debtsRouter);
   app.use('/api/settings', settingsRouter);

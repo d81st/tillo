@@ -5,6 +5,13 @@ import { HttpError } from '../../middleware/errors.js';
 import { loadAuthUser, signToken } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { hashToken, userPayload } from './auth.service.js';
+import { assertDevicePolicy, touchDevice, type DeviceRef } from '../devices/index.js';
+
+/** Ключ устройства кассы — в заголовке (хранится в браузере устройства) */
+export function deviceToken(req: Request): string | null {
+  const v = req.headers['x-device-token'];
+  return typeof v === 'string' && v ? v : null;
+}
 
 /**
  * Сессия устройства: refresh-токен живёт в httpOnly-cookie, access-токен — в памяти вкладки.
@@ -41,22 +48,24 @@ export function setRefreshCookie(res: Response, token: string | null) {
   });
 }
 
-export async function issueRefresh(res: Response, userId: number, meta: SessionMeta) {
+export async function issueRefresh(res: Response, userId: number, meta: SessionMeta, deviceId: number | null = null) {
   const token = randomBytes(48).toString('base64url');
   await query(
-    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, business_id, user_agent, ip)
-     VALUES ($1, $2, now() + ($3 || ' days')::interval, (SELECT business_id FROM users WHERE id = $1), $4, $5)`,
-    [userId, hashToken(token), String(config.refreshTtlDays), meta.ua, meta.ip],
+    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at, business_id, user_agent, ip, device_id)
+     VALUES ($1, $2, now() + ($3 || ' days')::interval, (SELECT business_id FROM users WHERE id = $1), $4, $5, $6)`,
+    [userId, hashToken(token), String(config.refreshTtlDays), meta.ua, meta.ip, deviceId],
   );
   setRefreshCookie(res, token);
 }
 
 /** Выдать токены записи сотрудника (в нужном бизнесе) и запомнить этот бизнес для следующего входа */
-export async function completeLogin(res: Response, userId: number, meta: SessionMeta) {
+export async function completeLogin(res: Response, userId: number, meta: SessionMeta, device: DeviceRef | null = null) {
   const user = await loadAuthUser(userId);
   if (!user) throw new HttpError(403, 'Аккаунт заблокирован', 'BLOCKED');
   if (user.businessBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED');
-  await issueRefresh(res, user.id, meta);
+  await assertDevicePolicy(user.id, device);
+  await issueRefresh(res, user.id, meta, device?.id ?? null);
+  if (device) await touchDevice(device.id, user.id);
   await query('UPDATE users SET last_seen_at = now() WHERE id = $1', [user.id]);
   await query('UPDATE users SET last_member_id = $1 WHERE id = $2', [user.id, user.accountId]);
   res.json({ token: signToken(user), user: await userPayload(user) });

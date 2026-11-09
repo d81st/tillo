@@ -5,8 +5,9 @@ import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
 import { authRequired, loadAuthUser, signToken } from '../../middleware/auth.js';
 import { isManagerRole } from '../../core/account.js';
 import { changePasswordSchema, loginSchema, switchSchema } from './auth.schema.js';
-import { SessionError, changePassword, claimRefresh, revokeRefresh, switchTarget, userPayload, verifyCredentials } from './auth.service.js';
-import { REFRESH_COOKIE, completeLogin, issueRefresh, readCookie, sessionMeta, setRefreshCookie } from './auth.session.js';
+import { SessionError, changePassword, claimRefresh, refreshDeviceId, revokeRefresh, switchTarget, userPayload, verifyCredentials } from './auth.service.js';
+import { REFRESH_COOKIE, completeLogin, deviceToken, issueRefresh, readCookie, sessionMeta, setRefreshCookie } from './auth.session.js';
+import { assertDevicePolicy, deviceById, memberOnDevice, resolveDevice, touchDevice } from '../devices/index.js';
 
 export const authRouter = Router();
 
@@ -29,8 +30,13 @@ authRouter.post(
   asyncHandler(async (req, res) => {
     await asSystem(async () => {
       const { username, password } = parseBody(loginSchema, req.body, 'Введите логин и пароль');
-      const member = await verifyCredentials(username, password);
-      await completeLogin(res, member, sessionMeta(req));
+      // Касса клуба: ключ устройства в заголовке. Отключённое устройство — отказ, браузер забудет ключ
+      const token = deviceToken(req);
+      const device = token ? await resolveDevice(token) : null;
+      if (token && !device) throw new HttpError(401, 'Это устройство отключено от кассы — подключите его заново кодом из CRM', 'DEVICE_REVOKED');
+      let member = await verifyCredentials(username, password);
+      if (device) member = await memberOnDevice(member, device);
+      await completeLogin(res, member, sessionMeta(req), device);
     });
   }),
 );
@@ -44,7 +50,17 @@ authRouter.post(
       if (!token) throw new HttpError(401, 'Сессия истекла, войдите заново', 'NO_REFRESH');
       try {
         const user = await claimRefresh(token);
-        await issueRefresh(res, user.id, sessionMeta(req));
+        // Вход на кассе живёт, пока устройство подключено; без кассы — пока не включено правило «только с касс»
+        const device = user.deviceId ? await deviceById(user.deviceId) : null;
+        if (user.deviceId && !device) throw new SessionError(401, 'Устройство отключено от кассы', 'DEVICE_REVOKED', true);
+        try {
+          await assertDevicePolicy(user.id, device);
+        } catch (e) {
+          if (e instanceof HttpError) throw new SessionError(e.status, e.message, e.code ?? 'DEVICE_REQUIRED', true);
+          throw e;
+        }
+        await issueRefresh(res, user.id, sessionMeta(req), device?.id ?? null);
+        if (device) await touchDevice(device.id, user.id);
         res.json({ token: signToken(user), user: await userPayload(user) });
       } catch (err) {
         if (err instanceof SessionError && err.clearCookie) setRefreshCookie(res, null);
@@ -63,9 +79,11 @@ authRouter.post(
     // Переключаются между бизнесами только владелец и администратор
     if (!isManagerRole(req.user!.role)) throw new HttpError(403, 'Переключать бизнесы может владелец или администратор', 'FORBIDDEN');
     await asSystem(async () => {
+      const token = readCookie(req, REFRESH_COOKIE);
+      // Касса принадлежит одному бизнесу: переключаться на ней некуда
+      if (token && (await refreshDeviceId(token))) throw new HttpError(403, 'На кассе работают только в её бизнесе — переключитесь с телефона или компьютера', 'DEVICE_BUSINESS');
       const memberId = await switchTarget(req.user!.accountId, businessId);
       // Старая сессия этого устройства больше не нужна
-      const token = readCookie(req, REFRESH_COOKIE);
       if (token) await revokeRefresh(token, 'switch');
       await completeLogin(res, memberId, sessionMeta(req));
     });
@@ -99,9 +117,12 @@ authRouter.post(
     const { currentPassword, newPassword } = parseBody(changePasswordSchema, req.body);
     // У суперадмина клуба нет — системный режим
     await asSystem(async () => {
+      // Касса остаётся кассой: новая сессия привязана к тому же устройству
+      const old = readCookie(req, REFRESH_COOKIE);
+      const deviceId = old ? await refreshDeviceId(old) : null;
       await changePassword(req.user!.accountId, currentPassword, newPassword);
       // Это устройство получает свежую сессию
-      await issueRefresh(res, req.user!.id, sessionMeta(req));
+      await issueRefresh(res, req.user!.id, sessionMeta(req), deviceId);
       const fresh = await loadAuthUser(req.user!.id);
       if (!fresh) throw new HttpError(401, 'Аккаунт не найден или заблокирован', 'BLOCKED');
       res.json({ ok: true, token: signToken(fresh) });

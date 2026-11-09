@@ -3,6 +3,7 @@
  * единая обработка 401 (на логин), 409 (конфликт → событие для перезагрузки данных), офлайн.
  */
 import { setServerNow } from './clock';
+import { getDevice } from './device';
 
 /**
  * Access-токен только в памяти вкладки. В localStorage его нельзя: любой скрипт на странице
@@ -102,6 +103,9 @@ async function doFetch(path: string, method: string, body: unknown): Promise<Res
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // Касса клуба: ключ устройства — сервер привязывает к нему вход
+  const device = getDevice();
+  if (device) headers['X-Device-Token'] = device.token;
   const cached = method === 'GET' ? etagCache.get(path) : undefined;
   if (cached) {
     headers['If-None-Match'] = cached.etag;
