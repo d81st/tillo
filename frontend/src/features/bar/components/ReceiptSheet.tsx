@@ -13,6 +13,7 @@ interface Line {
   product: Product;
   qty: string;
   cost: number | null;
+  expires: string;
 }
 
 /**
@@ -47,7 +48,7 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
     setLines((ls) =>
       ls.some((l) => l.product.id === p.id)
         ? ls.map((l) => (l.product.id === p.id && !p.byWeight ? { ...l, qty: String((Number(l.qty) || 0) + 1) } : l))
-        : [...ls, { product: p, qty: p.byWeight ? '' : '1', cost: p.costPrice || null }],
+        : [...ls, { product: p, qty: p.byWeight ? '' : '1', cost: p.costPrice || null, expires: '' }],
     );
     setQ('');
   };
@@ -70,7 +71,7 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
       () =>
         barApi.createReceipt<{ total: number }>({
             supplier: supplier.trim(),
-            items: lines.map((l) => ({ productId: l.product.id, qty: qtyOf(l), unitCost: l.cost ?? 0 })),
+            items: lines.map((l) => ({ productId: l.product.id, qty: qtyOf(l), unitCost: l.cost ?? 0, expiresOn: l.expires || null })),
             paidMethod: paid === 'none' ? null : paid,
             paidAmount: paid !== 'none' && paidAmount !== null ? paidAmount : undefined,
           }),
@@ -168,6 +169,9 @@ export default function ReceiptSheet({ products, onClose, onDone, onHistory }: {
                       <MoneyInput value={l.cost} onChange={(cost) => set(l.product.id, { cost })} />
                     </Field>
                   </div>
+                  <Field label="Срок годности" hint="Пусто — без срока">
+                    <Input type="date" value={l.expires} onChange={(e) => set(l.product.id, { expires: e.target.value })} />
+                  </Field>
                   {l.cost !== null && l.product.price > 0 && (
                     <div className={l.cost >= l.product.price ? 'text-[12.5px] text-money-out' : 'text-[12.5px] text-muted-foreground'}>
                       продажа {formatUZS(l.product.price)} · наценка {formatUZS(l.product.price - l.cost)}

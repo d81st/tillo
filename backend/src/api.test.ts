@@ -2908,4 +2908,36 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await fetch(`${base}/salon/photos/${photo.id}`, { headers: { Authorization: `Bearer ${admin}` } })).status, 404);
     assert.equal((await ok('GET', `/salon/customers/${customer.id}/history`, undefined, admin)).photos.length, 0);
   });
+
+  test('магазин: заказ поставщику становится приходом, раньше кончается — раньше списывается', async () => {
+    const biz = await ok('GET', '/settings/business', undefined, owner);
+    if (biz.separateWarehouse) await ok('PUT', '/settings/business', { ...biz, separateWarehouse: false }, owner);
+    const cur = await api('GET', '/shifts/current');
+    if (!cur.data?.shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const product = await ok('POST', '/products', { name: 'Молоко-срок', price: 8000, costPrice: 5000, trackStock: true, stockQty: 0 }, owner);
+    const supplier = await ok('POST', '/suppliers', { name: 'Молочный двор' }, owner);
+    const order = await ok('POST', '/products/supplier-orders', {
+      supplierId: supplier.id,
+      items: [
+        { productId: product.id, qty: 2, unitCost: 5000, expiresOn: '2026-11-13' },
+        { productId: product.id, qty: 3, unitCost: 5000, expiresOn: '2026-12-01' },
+      ],
+    }, owner);
+    assert.equal(Number((await pool.query('SELECT stock_qty FROM products WHERE id = $1', [product.id])).rows[0].stock_qty), 0);
+    const got = await ok('POST', `/products/supplier-orders/${order.id}/receive`, { paidMethod: null }, admin);
+    assert.equal(got.itemsCount, 2);
+    assert.equal(Number((await pool.query('SELECT stock_qty FROM products WHERE id = $1', [product.id])).rows[0].stock_qty), 5);
+    await ok('POST', '/sales', { items: [{ productId: product.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 16000 }] } }, admin);
+    const left = await pool.query<{ expires_on: Date | string; qty: number }>(
+      'SELECT expires_on, qty FROM product_batches WHERE product_id = $1 AND qty > 0 ORDER BY expires_on',
+      [product.id],
+    );
+    assert.equal(left.rows.length, 1);
+    const exp = left.rows[0].expires_on;
+    assert.equal(exp instanceof Date ? exp.toISOString().slice(0, 10) : String(exp).slice(0, 10), '2026-12-01');
+    assert.equal(Number(left.rows[0].qty), 3);
+    const extra = await ok('POST', '/products/supplier-orders', { supplierId: supplier.id, items: [{ productId: product.id, qty: 9, unitCost: 1000 }] }, owner);
+    await ok('POST', `/products/supplier-orders/${extra.id}/cancel`, {}, owner);
+    assert.equal(Number((await pool.query('SELECT stock_qty FROM products WHERE id = $1', [product.id])).rows[0].stock_qty), 3);
+  });
 });

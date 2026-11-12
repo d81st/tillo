@@ -22,6 +22,16 @@ export const listSuppliers = <T = unknown>() => api<T>('/api/suppliers');
 
 /** POST /api/products/receipts */
 export const createReceipt = <T = unknown>(body: unknown) => api<T>('/api/products/receipts', { method: 'POST', body });
+/** GET /api/products/batches?days= */
+export const listBatches = <T = unknown>(days = 30) => api<T>(`/api/products/batches?days=${days}`);
+/** GET /api/products/supplier-orders */
+export const listSupplierOrders = <T = unknown>() => api<T>('/api/products/supplier-orders');
+/** POST /api/products/supplier-orders */
+export const createSupplierOrder = <T = unknown>(body: unknown) => api<T>('/api/products/supplier-orders', { method: 'POST', body });
+/** POST /api/products/supplier-orders/:id/receive */
+export const receiveSupplierOrder = <T = unknown>(id: number, body: unknown) => api<T>(`/api/products/supplier-orders/${id}/receive`, { method: 'POST', body });
+/** POST /api/products/supplier-orders/:id/cancel */
+export const cancelSupplierOrder = <T = unknown>(id: number) => api<T>(`/api/products/supplier-orders/${id}/cancel`, { method: 'POST', body: {} });
 
 /** GET /api/products/receipts */
 export const listReceipts = <T = unknown>() => api<T>('/api/products/receipts');

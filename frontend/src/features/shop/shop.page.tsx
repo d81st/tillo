@@ -5,7 +5,7 @@ import { formatPhone, formatUZS } from '../../shared/format';
 import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui';
 import type { Product } from '../catalog';
 import { Input } from '@/components/ui/input';
-import { barApi } from '../bar';
+import { barApi, ShopTools } from '../bar';
 import * as shopApi from './shop.api';
 
 interface ShopItem {
@@ -50,6 +50,7 @@ export default function ShopPage() {
   return (
     <div>
       <Toolbar updatedAt={orders.updatedAt} onRefresh={orders.refresh} loading={orders.loading}>
+        <ShopTools />
         {can('shop.manage') && <Button tone="primary" icon="plus" onClick={() => setCreating(true)}>Заказ</Button>}
       </Toolbar>
       {orders.error && <ErrorState message={orders.error} onRetry={orders.refresh} />}

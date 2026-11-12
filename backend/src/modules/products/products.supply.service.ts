@@ -6,6 +6,7 @@ import { audit } from '../../core/audit.js';
 import { getSettings } from '../../core/settings.js';
 import { getOpenShift } from '../../core/shift.js';
 import { findOrCreateSupplier, paySupplier } from '../suppliers/index.js';
+import { addBatch } from './products.batches.js';
 import { lineAmount } from './products.model.js';
 import { createReceiptSchema } from './products.supply.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
@@ -69,6 +70,7 @@ export async function createReceipt(d: z.infer<typeof createReceiptSchema>, user
          VALUES ($1, $2, 'in', $3, $4, $5, $6, $7, $8)`,
         [i.productId, i.qty, loc, i.unitCost, supplier ? `Приход от «${supplier.name}»` : 'Приход', user.id, receiptId, shift?.id ?? null],
       );
+      if (i.expiresOn) await addBatch(client, { productId: i.productId, qty: i.qty, expiresOn: i.expiresOn, location: loc, receiptId });
     }
     await audit(client, user.id, 'stock.receipt', 'receipt', receiptId, null, { supplier: supplier?.name ?? '', total, items: d.items.length, paid, method: d.paidMethod });
     return { id: receiptId, total, itemsCount: d.items.length, expenseId, paid, debt: total - paid, supplierId: supplier?.id ?? null };

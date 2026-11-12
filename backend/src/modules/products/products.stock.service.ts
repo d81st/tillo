@@ -4,6 +4,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { withTx } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
 import { getSettings } from '../../core/settings.js';
+import { consumeBatches, moveBatchQty } from './products.batches.js';
 import { moveStockSchema } from './products.stock.schema.js';
 
 export async function moveStock(id: number, d: z.infer<typeof moveStockSchema>, userId: number) {
@@ -47,6 +48,10 @@ export async function moveStock(id: number, d: z.infer<typeof moveStockSchema>, 
         [id, m.delta, d.kind, m.loc, d.unitCost ?? p.cost_price, d.comment, userId],
       );
     }
+    if (d.kind === 'writeoff') await consumeBatches(client, id, d.qty, loc);
+    else if (d.kind === 'inventory' && d.qty < have(loc)) await consumeBatches(client, id, have(loc) - d.qty, loc);
+    else if (d.kind === 'to_bar') await moveBatchQty(client, id, d.qty, 'warehouse', 'bar');
+    else if (d.kind === 'to_warehouse') await moveBatchQty(client, id, d.qty, 'bar', 'warehouse');
     const after = await client.query<{ stock_qty: number; warehouse_qty: number }>('SELECT stock_qty, warehouse_qty FROM products WHERE id = $1', [id]);
     // Всё, что не продажа, видно владельцу в журнале: кто, что, сколько
     await audit(

@@ -20,6 +20,7 @@ import ReturnSheet from './components/ReturnSheet';
 import SuppliersSheet from './components/SuppliersSheet';
 
 import ReceiptSheet, { ReceiptsSheet } from './components/ReceiptSheet';
+import ShopTools from './components/ShopTools';
 import { useIndustry } from '../../shared/industry';
 import { DishOptionsEditor } from '../cafe';
 import * as barApi from './bar.api';
@@ -159,6 +160,7 @@ export default function BarPage() {
             Ревизия
           </Button>
         )}
+        {shop && <ShopTools />}
         {seesSuppliers && list.length > 0 && (
           <Button tone="secondary" size="sm" icon="truck" onClick={() => setSuppliersOpen(true)}>
             Поставщики

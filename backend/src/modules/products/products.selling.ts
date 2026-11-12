@@ -1,5 +1,6 @@
 import { HttpError } from '../../middleware/errors.js';
 import { qtyText } from './products.model.js';
+import { consumeBatches, restoreBatches } from './products.batches.js';
 import type { Db } from '../../core/db.js';
 
 /** Продукт техкарты: сколько уходит на одну порцию блюда (в единицах остатка продукта) */
@@ -125,6 +126,7 @@ export async function takeIngredients(db: Db, ref: StockRef, userId: number, rec
   for (const r of recipe) {
     const need = r.qty * qty;
     await db.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [need, r.ingredientId]);
+    await consumeBatches(db, r.ingredientId, need, 'bar');
     await db.query(
       `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, visit_id, unit_cost, comment, created_by)
        VALUES ($1, $2, 'sale', $3, $4, $5, $6, $7)`,
@@ -142,6 +144,7 @@ export async function takeStock(db: Db, saleId: number, userId: number, p: SaleP
   }
   if (!p.trackStock) return;
   await db.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [qty, p.id]);
+  await consumeBatches(db, p.id, qty, 'bar');
   p.stockQty -= qty;
   await db.query(
     `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by) VALUES ($1, $2, 'sale', $3, $4, $5)`,
@@ -192,6 +195,7 @@ export async function restoreSaleStock(db: Db, saleId: number, userId: number): 
   for (const r of rows) {
     if (r.qty <= 0) continue;
     await db.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2', [r.qty, r.product_id]);
+    await restoreBatches(db, r.product_id, r.qty, 'bar');
     await db.query(
       `INSERT INTO stock_moves (product_id, qty_delta, kind, sale_id, unit_cost, created_by) VALUES ($1, $2, 'sale_cancel', $3, $4, $5)`,
       [r.product_id, r.qty, saleId, r.unit_cost, userId],

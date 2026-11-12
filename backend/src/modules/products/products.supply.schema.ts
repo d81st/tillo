@@ -11,6 +11,8 @@ export const createReceiptSchema = z.object({
         // Штуки или граммы (товар на вес); цена — за штуку или за кг
         qty: z.number().int().min(1, 'Количество — от 1').max(10_000_000),
         unitCost: z.number().int().min(0).max(1_000_000_000),
+        /** Срок годности этой партии. Пусто — товар без срока, как раньше */
+        expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата срока — ГГГГ-ММ-ДД').nullable().optional(),
       }),
     )
     .min(1, 'Добавьте хотя бы один товар')
