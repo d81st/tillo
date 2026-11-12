@@ -2,6 +2,7 @@ export interface Stay {
   id: number;
   guestName: string;
   phone: string;
+  passport: string;
   arrivesOn: string;
   departsOn: string;
   nightlyRate: number;

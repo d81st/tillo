@@ -34,15 +34,17 @@ export function NewStay({ room, today, onClose, onDone }: { room: Room; today: s
   const { run, pending } = useAction();
   const [guestName, setGuestName] = useState('');
   const [phone, setPhone] = useState('');
+  const [passport, setPassport] = useState('');
   const [arrivesOn, setArrives] = useState(today);
   const [departsOn, setDeparts] = useState('');
   const [checkIn, setCheckIn] = useState(room.status === 'free');
-  const save = () => run(() => hotelApi.createStay({ roomId: room.id, guestName, phone, arrivesOn, departsOn, checkIn }), { success: checkIn ? 'Гость заселён' : 'Бронь создана' }).then(onDone);
+  const save = () => run(() => hotelApi.createStay({ roomId: room.id, guestName, phone, passport, arrivesOn, departsOn, checkIn }), { success: checkIn ? 'Гость заселён' : 'Бронь создана' }).then(onDone);
   return (
     <Sheet title={`Номер ${room.name}`} onClose={onClose} footer={<SheetActions onCancel={onClose} primaryText={checkIn ? 'Заселить' : 'Забронировать'} onPrimary={save} loading={pending} disabled={!arrivesOn || !departsOn || departsOn <= arrivesOn} />}>
       <div className="flex flex-col gap-3">
         <Field label="Гость"><Input value={guestName} onChange={(e) => setGuestName(e.target.value)} /></Field>
         <Field label="Телефон"><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+        <Field label="Паспорт" hint="Серия и номер. Можно не заполнять"><Input value={passport} onChange={(e) => setPassport(e.target.value)} maxLength={20} /></Field>
         <Field label="Заезд"><Input type="date" value={arrivesOn} onChange={(e) => setArrives(e.target.value)} /></Field>
         <Field label="Выезд"><Input type="date" value={departsOn} onChange={(e) => setDeparts(e.target.value)} /></Field>
         {room.status !== 'occupied' && (
@@ -63,11 +65,12 @@ export function GroupStay({ rooms, today, onClose, onDone }: { rooms: Room[]; to
   const [picked, setPicked] = useState<number[]>([]);
   const [guestName, setGuestName] = useState('');
   const [phone, setPhone] = useState('');
+  const [passport, setPassport] = useState('');
   const [arrivesOn, setArrives] = useState(today);
   const [departsOn, setDeparts] = useState('');
   const [checkIn, setCheckIn] = useState(true);
   const toggle = (id: number) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-  const save = () => run(() => hotelApi.createGroup({ roomIds: picked, guestName, phone, arrivesOn, departsOn, checkIn }), { success: checkIn ? 'Группа заселена' : 'Группа забронирована' }).then(onDone);
+  const save = () => run(() => hotelApi.createGroup({ roomIds: picked, guestName, phone, passport, arrivesOn, departsOn, checkIn }), { success: checkIn ? 'Группа заселена' : 'Группа забронирована' }).then(onDone);
   return (
     <Sheet title="Группа" onClose={onClose} footer={<SheetActions onCancel={onClose} primaryText={checkIn ? 'Заселить' : 'Забронировать'} onPrimary={save} loading={pending} disabled={picked.length < 2 || !arrivesOn || !departsOn || departsOn <= arrivesOn} />}>
       <div className="flex flex-col gap-3">
@@ -84,6 +87,7 @@ export function GroupStay({ rooms, today, onClose, onDone }: { rooms: Room[]; to
         </Field>
         <Field label="Гость"><Input value={guestName} onChange={(e) => setGuestName(e.target.value)} /></Field>
         <Field label="Телефон"><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+        <Field label="Паспорт"><Input value={passport} onChange={(e) => setPassport(e.target.value)} maxLength={20} /></Field>
         <Field label="Заезд"><Input type="date" value={arrivesOn} onChange={(e) => setArrives(e.target.value)} /></Field>
         <Field label="Выезд"><Input type="date" value={departsOn} onChange={(e) => setDeparts(e.target.value)} /></Field>
         <label className="flex items-center gap-2 text-[14px]">
@@ -218,6 +222,54 @@ export function CancelStay({ stay, canRefund, onClose, onDone }: { stay: Stay; c
           </div>
         </>
       )}
+    </Sheet>
+  );
+}
+
+interface Season {
+  id: number;
+  name: string;
+  startsOn: string;
+  endsOn: string;
+  nightlyRate: number;
+  weekendRate: number | null;
+  isActive: boolean;
+}
+
+/** Сезон перекрывает цену номера на свои даты. Цена уже созданной брони не меняется. */
+export function SeasonsSheet({ onClose }: { onClose: () => void }) {
+  const { run, pending } = useAction();
+  const seasons = usePolling(() => hotelApi.listSeasons<Season[]>(), 0);
+  const [name, setName] = useState('');
+  const [startsOn, setStarts] = useState('');
+  const [endsOn, setEnds] = useState('');
+  const [rate, setRate] = useState('');
+  const [weekend, setWeekend] = useState('');
+  const save = () => run(() => hotelApi.saveSeason({ name, startsOn, endsOn, nightlyRate: Number(rate) || 0, weekendRate: weekend ? Number(weekend) : null }), { success: 'Сезон добавлен' }).then((r) => {
+    if (!r) return;
+    setName('');
+    setRate('');
+    seasons.refresh();
+  });
+  return (
+    <Sheet title="Сезоны" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        {(seasons.data ?? []).filter((s) => s.isActive).map((s) => (
+          <div key={s.id} className="flex items-start justify-between gap-2 text-[14px]">
+            <div>
+              <b>{s.name}</b>
+              <div className="text-muted-foreground">{formatDate(s.startsOn)} — {formatDate(s.endsOn)} · {formatUZS(s.nightlyRate)}{s.weekendRate ? ` · пт–сб ${formatUZS(s.weekendRate)}` : ''}</div>
+            </div>
+            <Button size="sm" tone="ghost" disabled={pending} onClick={() => run(() => hotelApi.hideSeason(s.id), { success: 'Сезон снят' }).then(() => seasons.refresh())}>Снять</Button>
+          </div>
+        ))}
+        <Field label="Название"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Новый год" /></Field>
+        <Field label="С"><Input type="date" value={startsOn} onChange={(e) => setStarts(e.target.value)} /></Field>
+        <Field label="По" hint="День включён"><Input type="date" value={endsOn} onChange={(e) => setEnds(e.target.value)} /></Field>
+        <Field label="Цена ночи, сум"><Input value={rate} onChange={(e) => setRate(e.target.value.replace(/\D/g, ''))} inputMode="numeric" /></Field>
+        <Field label="Выходные, сум" hint="Пусто — как будни сезона"><Input value={weekend} onChange={(e) => setWeekend(e.target.value.replace(/\D/g, ''))} inputMode="numeric" /></Field>
+        <Button tone="primary" disabled={pending || !name.trim() || !startsOn || !endsOn || endsOn < startsOn} onClick={save}>Добавить сезон</Button>
+      </div>
     </Sheet>
   );
 }

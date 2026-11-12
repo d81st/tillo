@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { requireModule } from '../../core/modules.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { createRoomSchema, createStaySchema, createGroupSchema, checkInGroupSchema, checkoutSchema, prepaySchema, addChargeSchema, cancelStaySchema } from './hotel.schema.js';
+import { createRoomSchema, createStaySchema, createGroupSchema, checkInGroupSchema, checkoutSchema, prepaySchema, addChargeSchema, cancelStaySchema, seasonSchema } from './hotel.schema.js';
 import { hotelBoard, createRoom, createStay, createGroup, checkInGroup, checkInOne, checkout, prepay, addCharge, listCharges, removeCharge, cancelStay, markRoomClean } from './hotel.service.js';
+import { hideSeason, listSeasons, saveSeason } from './hotel.nights.js';
 
 /**
  * Гостиница: номера и ночи. Гость — общий клиент, оплата — общая касса.
@@ -18,6 +19,30 @@ hotelRouter.get(
   requirePerm('hotel.manage', 'hotel.pay', 'reports.view'),
   asyncHandler(async (_req, res) => {
     res.json(await hotelBoard());
+  }),
+);
+
+hotelRouter.get(
+  '/seasons',
+  requirePerm('hotel.manage', 'hotel.pay', 'reports.view'),
+  asyncHandler(async (_req, res) => {
+    res.json(await listSeasons());
+  }),
+);
+
+hotelRouter.post(
+  '/seasons',
+  requirePerm('hotel.manage'),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await saveSeason(parseBody(seasonSchema, req.body)));
+  }),
+);
+
+hotelRouter.post(
+  '/seasons/:id(\\d+)/hide',
+  requirePerm('hotel.manage'),
+  asyncHandler(async (req, res) => {
+    res.json(await hideSeason(parseId(req.params.id)));
   }),
 );
 

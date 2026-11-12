@@ -2940,4 +2940,22 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', `/products/supplier-orders/${extra.id}/cancel`, {}, owner);
     assert.equal(Number((await pool.query('SELECT stock_qty FROM products WHERE id = $1', [product.id])).rows[0].stock_qty), 3);
   });
+
+  test('гостиница: сезон фиксирует цену ночей, паспорт виден на доске', async () => {
+    const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...oldModules, 'hotel'])] }, owner);
+    const room = await ok('POST', '/hotel/rooms', { name: 'Сезон-1', nightlyRate: 100000 }, admin);
+    await ok('POST', '/hotel/seasons', { name: 'Новый год', startsOn: '2027-01-01', endsOn: '2027-01-10', nightlyRate: 300000 }, admin);
+    const stay = await ok('POST', '/hotel/stays', {
+      roomId: room.id, guestName: 'Паспорт Гость', passport: 'AA1234567', arrivesOn: '2027-01-02', departsOn: '2027-01-04',
+    }, admin);
+    const plain = await ok('POST', '/hotel/stays', {
+      roomId: room.id, guestName: 'Обычная ночь', arrivesOn: '2027-02-01', departsOn: '2027-02-02',
+    }, admin);
+    const board = await ok('GET', '/hotel/board', undefined, admin);
+    const mine = board.rooms.flatMap((r: { stays: Array<{ id: number; amount: number; passport: string }> }) => r.stays);
+    assert.equal(mine.find((s: { id: number }) => s.id === stay.id).amount, 600000);
+    assert.equal(mine.find((s: { id: number }) => s.id === stay.id).passport, 'AA1234567');
+    assert.equal(mine.find((s: { id: number }) => s.id === plain.id).amount, 100000);
+  });
 });

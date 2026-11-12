@@ -18,6 +18,8 @@ export const createStaySchema = z.object({
   departsOn: day,
   checkIn: z.boolean().optional().default(false),
   note: z.string().trim().max(300).optional().default(''),
+  /** Серия и номер, как в паспорте. Пусто — гость без документа. */
+  passport: z.string().trim().max(20).optional().default(''),
 });
 
 export const createGroupSchema = z.object({
@@ -27,6 +29,7 @@ export const createGroupSchema = z.object({
   arrivesOn: day,
   departsOn: day,
   checkIn: z.boolean().optional().default(false),
+  passport: z.string().trim().max(20).optional().default(''),
 });
 
 export const checkInGroupSchema = z.object({ stayIds: z.array(z.number().int()).min(2).max(20) });
@@ -38,3 +41,11 @@ export const prepaySchema = z.object({ method: z.enum(['cash', 'card']), amount:
 export const addChargeSchema = z.object({ productId: z.number().int(), qty: z.number().int().min(1).max(99).optional().default(1) });
 
 export const cancelStaySchema = z.object({ prepaid: z.enum(['cash', 'card', 'keep']).optional() });
+
+export const seasonSchema = z.object({
+  name: z.string().trim().min(1, 'Укажите название сезона').max(40),
+  startsOn: day,
+  endsOn: day,
+  nightlyRate: z.number().int().min(0, 'Цена ночи не может быть отрицательной'),
+  weekendRate: z.number().int().min(0).nullable().optional().default(null),
+});

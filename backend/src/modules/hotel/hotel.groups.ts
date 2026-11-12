@@ -2,6 +2,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { withTx, type Db } from '../../core/db.js';
 import { resolveCustomer } from '../../core/customers.js';
 import { todayInBusinessTz } from '../../core/clock.js';
+import { writeStayNights } from './hotel.nights.js';
 
 export async function assertRoomFree(db: Db, roomId: number, arrives: string, departs: string, exceptStayId?: number) {
   const clash = await db.query(
@@ -22,6 +23,7 @@ export async function createGroupStay(input: {
   arrivesOn: string;
   departsOn: string;
   checkIn: boolean;
+  passport?: string;
   userId: number;
 }): Promise<number[]> {
   const roomIds = [...new Set(input.roomIds)];
@@ -46,10 +48,11 @@ export async function createGroupStay(input: {
       if (input.checkIn && r.status === 'occupied') throw new HttpError(409, 'В номере уже живут', 'ROOM_BUSY', 'roomIds');
       await assertRoomFree(client, roomId, input.arrivesOn, input.departsOn);
       const { rows } = await client.query<{ id: number }>(
-        `INSERT INTO hotel_stays (room_id, customer_id, guest_name, phone, arrives_on, departs_on, nightly_rate, weekend_rate, status, note, created_by, checked_in_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '', $10, CASE WHEN $9 = 'in_house' THEN now() ELSE NULL END) RETURNING id`,
-        [roomId, customerId, customerId ? '' : input.guestName, input.phone.trim(), input.arrivesOn, input.departsOn, r.nightly_rate, r.weekend_rate, status, input.userId],
+        `INSERT INTO hotel_stays (room_id, customer_id, guest_name, phone, arrives_on, departs_on, nightly_rate, weekend_rate, status, note, passport, created_by, checked_in_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '', $10, $11, CASE WHEN $9 = 'in_house' THEN now() ELSE NULL END) RETURNING id`,
+        [roomId, customerId, customerId ? '' : input.guestName, input.phone.trim(), input.arrivesOn, input.departsOn, r.nightly_rate, r.weekend_rate, status, input.passport ?? '', input.userId],
       );
+      await writeStayNights(client, rows[0].id, input.arrivesOn, input.departsOn, r.nightly_rate, r.weekend_rate);
       if (input.checkIn) await client.query(`UPDATE hotel_rooms SET status = 'occupied' WHERE id = $1`, [roomId]);
       ids.push(rows[0].id);
     }

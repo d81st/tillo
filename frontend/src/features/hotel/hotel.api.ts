@@ -40,3 +40,10 @@ export const checkInStay = <T = unknown>(stayId: number) => api<T>(`/api/hotel/s
 
 /** POST /api/hotel/rooms/{id}/clean — номер убран */
 export const cleanRoom = <T = unknown>(roomId: number) => api<T>(`/api/hotel/rooms/${roomId}/clean`, { method: 'POST', body: {} });
+
+/** GET /api/hotel/seasons */
+export const listSeasons = <T = unknown>() => api<T>('/api/hotel/seasons');
+/** POST /api/hotel/seasons */
+export const saveSeason = <T = unknown>(body: unknown) => api<T>('/api/hotel/seasons', { method: 'POST', body });
+/** POST /api/hotel/seasons/{id}/hide */
+export const hideSeason = <T = unknown>(id: number) => api<T>(`/api/hotel/seasons/${id}/hide`, { method: 'POST', body: {} });

@@ -10,6 +10,7 @@ import { resolveCustomer } from '../../core/customers.js';
 import { settle } from '../../core/settlement.js';
 import { todayInBusinessTz } from '../../core/clock.js';
 import { checkoutEnd, quoteStay } from './hotel.bill.js';
+import { stayBill, writeStayNights } from './hotel.nights.js';
 import { guestCheckIn, guestCheckInMany } from './hotel.checkin.js';
 import { assertRoomFree, createGroupStay } from './hotel.groups.js';
 import { createRoomSchema, createStaySchema, createGroupSchema, checkInGroupSchema, checkoutSchema, prepaySchema, addChargeSchema, cancelStaySchema } from './hotel.schema.js';
@@ -31,6 +32,11 @@ interface StayRow {
   status: 'booked' | 'in_house';
   note: string;
   guest: string | null;
+  passport: string;
+  locked_nights: number;
+  locked_amount: string;
+  locked_out_nights: number;
+  locked_out: string;
 }
 
 export async function hotelBoard() {
@@ -42,9 +48,13 @@ export async function hotelBoard() {
     ),
     query<StayRow>(
       `SELECT s.id, s.room_id, s.guest_name, s.phone, s.arrives_on::text, s.departs_on::text, s.nightly_rate, s.weekend_rate,
-              s.prepaid, s.status, s.note,
+              s.prepaid, s.status, s.note, s.passport,
               COALESCE(x.extras, 0)::bigint AS extras,
-              COALESCE(c.name, NULLIF(s.guest_name, '')) AS guest
+              COALESCE(c.name, NULLIF(s.guest_name, '')) AS guest,
+              COALESCE((SELECT COUNT(*) FROM hotel_stay_nights n WHERE n.stay_id = s.id), 0)::int AS locked_nights,
+              COALESCE((SELECT SUM(n.amount) FROM hotel_stay_nights n WHERE n.stay_id = s.id), 0)::bigint AS locked_amount,
+              COALESCE((SELECT COUNT(*) FROM hotel_stay_nights n WHERE n.stay_id = s.id AND n.night < CASE WHEN $1::date <= s.arrives_on THEN s.arrives_on + 1 ELSE $1::date END), 0)::int AS locked_out_nights,
+              COALESCE((SELECT SUM(n.amount) FROM hotel_stay_nights n WHERE n.stay_id = s.id AND n.night < CASE WHEN $1::date <= s.arrives_on THEN s.arrives_on + 1 ELSE $1::date END), 0)::bigint AS locked_out
        FROM hotel_stays s
        LEFT JOIN customers c ON c.id = s.customer_id
        LEFT JOIN (
@@ -55,6 +65,7 @@ export async function hotelBoard() {
        ) x ON x.stay_id = s.id
        WHERE s.status IN ('booked', 'in_house')
        ORDER BY s.arrives_on, s.id`,
+      [today],
     ),
   ]);
   const byRoom = new Map<number, typeof stays.rows>();
@@ -77,15 +88,20 @@ export async function hotelBoard() {
       weekendRate: r.weekend_rate,
       status: r.status,
       stays: (byRoom.get(r.id) ?? []).map((s) => {
-        const quote = quoteStay(s.arrives_on, s.departs_on, s.nightly_rate, s.weekend_rate);
+        const quote = s.locked_nights > 0
+          ? { nights: s.locked_nights, weekendNights: 0, amount: Number(s.locked_amount) }
+          : quoteStay(s.arrives_on, s.departs_on, s.nightly_rate, s.weekend_rate);
         const extras = Number(s.extras);
         const prepaid = Number(s.prepaid);
         // Счёт, если гость выезжает сегодня (ранний выезд или задержка) — его показывает окно выезда
-        const out = quoteStay(s.arrives_on, checkoutEnd(s.arrives_on, today), s.nightly_rate, s.weekend_rate);
+        const out = s.locked_nights > 0
+          ? { nights: s.locked_out_nights, amount: Number(s.locked_out) }
+          : quoteStay(s.arrives_on, checkoutEnd(s.arrives_on, today), s.nightly_rate, s.weekend_rate);
         return {
           id: s.id,
           guestName: s.guest || s.guest_name,
           phone: s.phone,
+          passport: s.passport,
           arrivesOn: s.arrives_on,
           departsOn: s.departs_on,
           nightlyRate: s.nightly_rate,
@@ -142,10 +158,11 @@ export async function createStay(d: z.infer<typeof createStaySchema>, userId: nu
       : null;
     const status = d.checkIn ? 'in_house' : 'booked';
     const { rows } = await client.query<{ id: number }>(
-      `INSERT INTO hotel_stays (room_id, customer_id, guest_name, phone, arrives_on, departs_on, nightly_rate, weekend_rate, status, note, created_by, checked_in_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $9 = 'in_house' THEN now() ELSE NULL END) RETURNING id`,
-      [d.roomId, customerId, customerId ? '' : d.guestName, d.phone.trim(), d.arrivesOn, d.departsOn, r.nightly_rate, r.weekend_rate, status, d.note, userId],
+      `INSERT INTO hotel_stays (room_id, customer_id, guest_name, phone, arrives_on, departs_on, nightly_rate, weekend_rate, status, note, passport, created_by, checked_in_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $9 = 'in_house' THEN now() ELSE NULL END) RETURNING id`,
+      [d.roomId, customerId, customerId ? '' : d.guestName, d.phone.trim(), d.arrivesOn, d.departsOn, r.nightly_rate, r.weekend_rate, status, d.note, d.passport, userId],
     );
+    await writeStayNights(client, rows[0].id, d.arrivesOn, d.departsOn, r.nightly_rate, r.weekend_rate);
     if (d.checkIn) await client.query(`UPDATE hotel_rooms SET status = 'occupied' WHERE id = $1`, [d.roomId]);
     return rows[0].id;
   });
@@ -153,7 +170,7 @@ export async function createStay(d: z.infer<typeof createStaySchema>, userId: nu
 }
 
 export async function createGroup(d: z.infer<typeof createGroupSchema>, userId: number) {
-  const ids = await createGroupStay({ ...d, userId: userId });
+  const ids = await createGroupStay({ ...d, userId });
   return ({ ids });
 }
 
@@ -182,7 +199,9 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
     const s = stay.rows[0];
     if (!s) throw new HttpError(404, 'Проживание не найдено');
     if (s.status !== 'in_house') throw new HttpError(409, 'Сначала заселите гостя', 'NOT_ACTIVE');
-    const quote = quoteStay(s.arrives_on, checkoutEnd(s.arrives_on, today), s.nightly_rate, s.weekend_rate);
+    const end = checkoutEnd(s.arrives_on, today);
+    const locked = await stayBill(client, { id, arrives_on: s.arrives_on, nightly_rate: s.nightly_rate, weekend_rate: s.weekend_rate }, end);
+    const quote = locked ?? quoteStay(s.arrives_on, end, s.nightly_rate, s.weekend_rate);
     const charges = await client.query<{ product_id: number; name: string; price: number; qty: number }>(
       'SELECT product_id, name, price, qty FROM hotel_stay_charges WHERE stay_id = $1 ORDER BY id',
       [id],
@@ -252,7 +271,8 @@ export async function prepay(id: number, b: z.infer<typeof prepaySchema>, user: 
     );
     const s = stay.rows[0];
     if (!s || (s.status !== 'booked' && s.status !== 'in_house')) throw new HttpError(409, 'Предоплату можно принять по открытой брони', 'NOT_ACTIVE');
-    const quote = quoteStay(s.arrives_on, s.departs_on, s.nightly_rate, s.weekend_rate);
+    const locked = await stayBill(client, { id, arrives_on: s.arrives_on, nightly_rate: s.nightly_rate, weekend_rate: s.weekend_rate }, s.departs_on);
+    const quote = locked ?? quoteStay(s.arrives_on, s.departs_on, s.nightly_rate, s.weekend_rate);
     const extras = Number((await client.query<{ n: string }>('SELECT COALESCE(SUM(price * qty), 0)::bigint AS n FROM hotel_stay_charges WHERE stay_id = $1', [id])).rows[0].n);
     const roomLeft = Math.max(0, quote.amount + extras - Number(s.prepaid));
     if (b.amount > roomLeft) throw new HttpError(400, `Предоплата не больше остатка ${roomLeft} сум`, 'VALIDATION', 'amount');

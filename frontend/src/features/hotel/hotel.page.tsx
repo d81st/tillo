@@ -4,7 +4,8 @@ import { usePolling } from '../../shared/hooks';
 import { formatPhone, formatUZS } from '../../shared/format';
 import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction } from '../../shared/ui';
 import type { Board, Room, Stay } from './hotel.types';
-import { CancelStay, Checkout, GroupStay, Minibar, NewRoom, NewStay, Prepay } from './components/sheets';
+import Chessboard from './components/Chessboard';
+import { CancelStay, Checkout, GroupStay, Minibar, NewRoom, NewStay, Prepay, SeasonsSheet } from './components/sheets';
 import { cn } from '@/lib/utils';
 import * as hotelApi from './hotel.api';
 
@@ -34,6 +35,8 @@ export default function HotelPage() {
   const { run, pending } = useAction();
   const board = usePolling(() => hotelApi.loadBoard<Board>(), 15000);
   const [room, setRoom] = useState(false);
+  const [grid, setGrid] = useState(false);
+  const [seasons, setSeasons] = useState(false);
   const [group, setGroup] = useState(false);
   const [stayRoom, setStayRoom] = useState<Room | null>(null);
   const [chargeStay, setChargeStay] = useState<Stay | null>(null);
@@ -47,6 +50,8 @@ export default function HotelPage() {
   return (
     <div>
       <Toolbar updatedAt={board.updatedAt} onRefresh={board.refresh} loading={board.loading}>
+        {can('hotel.manage') && <Button tone="secondary" icon="calendar" onClick={() => setGrid((v) => !v)}>{grid ? 'Карточки' : 'Шахматка'}</Button>}
+        {can('hotel.manage') && <Button tone="secondary" icon="tag" onClick={() => setSeasons(true)}>Сезоны</Button>}
         {can('hotel.manage') && <Button tone="secondary" icon="users" onClick={() => setGroup(true)}>Группа</Button>}
         {can('hotel.manage') && <Button tone="primary" icon="plus" onClick={() => setRoom(true)}>Номер</Button>}
       </Toolbar>
@@ -67,7 +72,8 @@ export default function HotelPage() {
       ))}
       {board.error && <ErrorState message={board.error} onRetry={board.refresh} />}
       {!board.loading && !board.data?.rooms.length && <EmptyState icon="moon" title="Номеров ещё нет" text="Добавьте номер: название, кровати и цена ночи." />}
-      <div className={cn(cardList, cardListCols)}>
+      {grid && board.data && <Chessboard rooms={board.data.rooms} today={board.data.today} />}
+      {!grid && <div className={cn(cardList, cardListCols)}>
         {(board.data?.rooms ?? []).map((r) => {
           const live = r.stays.find((s) => s.status === 'in_house') ?? r.stays[0];
           const later = r.stays.filter((s) => s !== live).length;
@@ -84,7 +90,7 @@ export default function HotelPage() {
               {live && (
                 <div className="flex flex-col gap-0.5 rounded-md bg-surface-2 px-3 py-2 text-[13.5px]">
                   <div className="flex items-baseline justify-between gap-2">
-                    <b className="min-w-0 truncate">{live.guestName || formatPhone(live.phone) || 'Гость'}</b>
+                    <b className="min-w-0 truncate">{live.guestName || formatPhone(live.phone) || 'Гость'}{live.passport ? ` · ${live.passport}` : ''}</b>
                     <span className="shrink-0 text-[12.5px] text-muted-foreground">{live.status === 'in_house' ? 'живёт' : 'бронь'}</span>
                   </div>
                   <span className="text-muted-foreground">
@@ -128,8 +134,9 @@ export default function HotelPage() {
             </article>
           );
         })}
-      </div>
+      </div>}
       {room && <NewRoom onClose={() => setRoom(false)} onDone={() => { setRoom(false); board.refresh(); }} />}
+      {seasons && <SeasonsSheet onClose={() => setSeasons(false)} />}
       {group && <GroupStay rooms={board.data?.rooms ?? []} today={board.data?.today ?? ''} onClose={() => setGroup(false)} onDone={() => { setGroup(false); board.refresh(); }} />}
       {stayRoom && <NewStay room={stayRoom} today={board.data?.today ?? ''} onClose={() => setStayRoom(null)} onDone={() => { setStayRoom(null); board.refresh(); }} />}
       {chargeStay && <Minibar stayId={chargeStay.id} onClose={() => setChargeStay(null)} onDone={() => { setChargeStay(null); board.refresh(); }} />}
