@@ -8,6 +8,9 @@ export const completeOnboarding = <T = unknown>(body: unknown) => api<T>('/api/s
 /** GET /api/settings/business */
 export const getBusiness = <T = unknown>() => api<T>('/api/settings/business');
 
+/** GET /api/foundation — лояльность, онлайн-оплата и фискальный чек ещё не подключены */
+export const foundationStatus = <T = unknown>() => api<T>('/api/foundation');
+
 /** GET /api/settings/packages?active=1 */
 export const listActivePackages = <T = unknown>() => api<T>('/api/settings/packages?active=1');
 

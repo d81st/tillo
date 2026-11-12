@@ -25,6 +25,8 @@ export const productSchema = z.object({
   unit: z.enum(UNITS).optional().default('pcs'),
   trackStock: z.boolean().optional().default(true),
   barcode: z.string().trim().max(40).optional().default(''),
+  /** Код ИКПУ для будущего фискального чека. Пусто — ещё не заполнен. */
+  ikpu: z.string().trim().regex(/^$|^\d{1,17}$/, 'ИКПУ — до 17 цифр').optional().default(''),
   isPinned: z.boolean().optional().default(false),
   // На вес: цена и себестоимость за кг, остатки (начальный, порог) — в граммах
   byWeight: z.boolean().optional().default(false),

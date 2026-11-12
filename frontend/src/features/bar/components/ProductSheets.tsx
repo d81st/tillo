@@ -27,6 +27,7 @@ interface Form {
   lowStockThreshold: string;
   trackStock: boolean;
   barcode: string;
+  ikpu: string;
   isPinned: boolean;
   isActive: boolean;
   /** На вес: цена за кг; остаток и порог в форме — килограммы строкой («2,5») */
@@ -67,11 +68,12 @@ export function ProductSheet({
           byWeight: !!product.byWeight,
           trackStock: product.trackStock,
           barcode: product.barcode,
+          ikpu: product.ikpu ?? '',
           isPinned: product.isPinned,
           isActive: product.isActive,
           forSale: product.forSale !== false,
         }
-      : { name: '', category: '', price: null, costPrice: null, stockQty: '', unit: 'pcs', lowStockThreshold: '3', trackStock: true, barcode: initialBarcode, isPinned: false, isActive: true, byWeight: false, forSale: true },
+      : { name: '', category: '', price: null, costPrice: null, stockQty: '', unit: 'pcs', lowStockThreshold: '3', trackStock: true, barcode: initialBarcode, ikpu: '', isPinned: false, isActive: true, byWeight: false, forSale: true },
   );
   const initialLines: RecipeLine[] = (product?.recipe?.items ?? []).map((i) => ({ ingredientId: i.ingredientId, qty: String(i.qty) }));
   const [lines, setLines] = useState<RecipeLine[]>(initialLines);
@@ -106,6 +108,7 @@ export function ProductSheet({
       trackStock: hasRecipe ? false : f.trackStock,
       forSale: f.forSale,
       barcode: f.barcode.trim(),
+      ikpu: f.ikpu.trim(),
       isPinned: f.isPinned,
       isActive: f.isActive,
       sortOrder: product?.sortOrder ?? 0,
@@ -243,6 +246,9 @@ export function ProductSheet({
             <Input type="text" inputMode="numeric" value={f.barcode} maxLength={40} placeholder="Необязательно" onChange={(e) => set({ barcode: e.target.value })} className="min-w-0 flex-1" />
             <Button tone="secondary" icon="scan" onClick={() => setScanBarcode(true)} aria-label="Сканировать штрихкод камерой" />
           </div>
+        </Field>
+        <Field label="ИКПУ" hint="Для будущего фискального чека. До 17 цифр, можно заполнить заранее" error={form.of('ikpu')}>
+          <Input value={f.ikpu} inputMode="numeric" maxLength={17} placeholder="Необязательно" onChange={(e) => set({ ikpu: e.target.value.replace(/\D/g, '') })} />
         </Field>
         <Switch checked={f.isPinned} onChange={(isPinned) => set({ isPinned })} label="Закрепить в быстрой продаже" description="Всегда на пульте в «Быстрой продаже»" />
         <Switch checked={f.isActive} onChange={(isActive) => set({ isActive })} label="Показывать в продаже" />

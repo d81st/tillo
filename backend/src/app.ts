@@ -33,6 +33,7 @@ import { shopRouter } from './modules/shop/index.js';
 import { deliveryRouter } from './modules/delivery/index.js';
 import { hotelRouter } from './modules/hotel/index.js';
 import { suppliersRouter } from './modules/suppliers/index.js';
+import { foundationRouter } from './modules/foundation/index.js';
 import { payrollRouter } from './modules/payroll/index.js';
 import { membershipsRouter } from './modules/memberships/index.js';
 import { tournamentsRouter } from './modules/tournaments/index.js';
@@ -143,6 +144,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/delivery', deliveryRouter);
   app.use('/api/hotel', hotelRouter);
   app.use('/api/suppliers', suppliersRouter);
+  app.use('/api/foundation', foundationRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)

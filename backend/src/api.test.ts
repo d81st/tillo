@@ -2958,4 +2958,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(mine.find((s: { id: number }) => s.id === stay.id).passport, 'AA1234567');
     assert.equal(mine.find((s: { id: number }) => s.id === plain.id).amount, 100000);
   });
+
+  test('основа: лояльность, онлайн-оплата и фискальный чек не двигают кассу', async () => {
+    const status = await ok('GET', '/foundation', undefined, owner);
+    assert.equal(status.loyalty.ready, false);
+    assert.equal(status.onlinePay.ready, false);
+    assert.equal(status.fiscal.ready, false);
+    assert.equal((await api('POST', '/foundation/loyalty', {}, owner)).data.code, 'NOT_CONNECTED');
+    assert.equal((await api('POST', '/foundation/online-payments', {}, owner)).status, 501);
+    assert.equal((await api('POST', '/foundation/fiscal', {}, owner)).data.code, 'NOT_CONNECTED');
+    const created = await ok('POST', '/products', { name: 'ИКПУ-товар', price: 1000, ikpu: '12345678901234567' }, owner);
+    const list = await ok('GET', '/products', undefined, owner);
+    assert.equal(list.find((x: { id: number; ikpu: string }) => x.id === created.id).ikpu, '12345678901234567');
+  });
 });

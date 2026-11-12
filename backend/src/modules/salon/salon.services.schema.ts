@@ -20,4 +20,5 @@ export const serviceSchema = z.object({
   commissionPct: z.number().min(0).max(100, 'Процент — до 100').nullable().optional().default(null),
   isActive: z.boolean().optional().default(true),
   sortOrder: z.number().int().optional().default(0),
+  ikpu: z.string().trim().regex(/^$|^\d{1,17}$/, 'ИКПУ — до 17 цифр').optional().default(''),
 });

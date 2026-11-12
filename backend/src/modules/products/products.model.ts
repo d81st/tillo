@@ -52,6 +52,7 @@ export function productView(r: Record<string, unknown>) {
     byWeight: !!r.by_weight,
     trackStock: r.track_stock,
     barcode: r.barcode,
+    ikpu: (r.ikpu as string) ?? '',
     isPinned: r.is_pinned,
     // Сырьё для техкарт: на складе есть, на экранах продажи — нет
     forSale: r.for_sale !== false,
@@ -61,7 +62,7 @@ export function productView(r: Record<string, unknown>) {
 }
 
 export const PRODUCT_COLS = `id, name, price, category, is_active, sort_order, cost_price, stock_qty, warehouse_qty,
-  low_stock_threshold, unit, track_stock, barcode, is_pinned, by_weight, for_sale`;
+  low_stock_threshold, unit, track_stock, barcode, ikpu, is_pinned, by_weight, for_sale`;
 
 export interface ProductOption {
   id: number;

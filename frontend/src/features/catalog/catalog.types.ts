@@ -45,6 +45,8 @@ export interface Product {
   byWeight?: boolean;
   trackStock: boolean;
   barcode: string;
+  /** Код ИКПУ для будущего фискального чека. Пусто — ещё не заполнен. */
+  ikpu?: string;
   isPinned: boolean;
   /** false — сырьё для техкарт: на складе есть, на экранах продажи нет */
   forSale?: boolean;
