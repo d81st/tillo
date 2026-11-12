@@ -4,7 +4,8 @@ import { HttpError } from '../../middleware/errors.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { withTx, num, type Db } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
-import { nextSlot, planBracket, shuffled } from './tournaments.bracket.model.js';
+import { nextSlot, planBracket, roundName, shuffled } from './tournaments.bracket.model.js';
+import { releaseTournamentHolds, releaseTournamentHoldsForTournament, replaceTournamentHolds } from '../bookings/index.js';
 import { getTournament, lockTournament } from './tournaments.service.js';
 import type { resultSchema, scheduleSchema, startSchema } from './tournaments.schema.js';
 
@@ -137,6 +138,7 @@ export async function saveResult(id: number, matchId: number, d: z.infer<typeof 
        WHERE id = $7`,
       [d.score1, d.score2, winner, d.mvp, d.note, user.id, matchId],
     );
+    await releaseTournamentHolds(client, matchId, user.id, 'Матч сыгран');
     if (m.round === rounds) {
       await client.query(`UPDATE tournaments SET status = 'finished', winner_team_id = $1, finished_at = COALESCE(finished_at, now()) WHERE id = $2`, [winner, id]);
       await setPlaces(client, id, rounds);
@@ -164,6 +166,22 @@ export async function resetResult(id: number, matchId: number, user: AuthUser) {
       await client.query('UPDATE tournament_teams SET place = NULL WHERE tournament_id = $1', [id]);
     }
     await client.query('UPDATE tournament_matches SET score1 = NULL, score2 = NULL, winner_id = NULL, finished_at = NULL, updated_by = $1 WHERE id = $2', [user.id, matchId]);
+    const slot = await client.query<{ scheduled_at: Date | null; station_ids: number[]; duration_min: number }>(
+      'SELECT scheduled_at, station_ids, duration_min FROM tournament_matches WHERE id = $1',
+      [matchId],
+    );
+    const held = slot.rows[0];
+    if (held?.scheduled_at && held.station_ids?.length) {
+      const rounds = await maxRound(client, id);
+      await replaceTournamentHolds(client, {
+        matchId,
+        title: `Турнир «${t.name}», ${roundName(m.round, rounds)}`,
+        startsAt: new Date(held.scheduled_at),
+        stationIds: held.station_ids,
+        minutes: held.duration_min,
+        userId: user.id,
+      });
+    }
     await audit(client, user.id, 'tournament.result_reset', 'tournament', id, { matchId, winnerId: m.winner_id }, null);
   });
   return getTournament(pool, id);
@@ -174,14 +192,28 @@ export async function scheduleMatch(id: number, matchId: number, d: z.infer<type
   await withTx(async (client) => {
     const t = await lockTournament(client, id);
     if (t.status !== 'running') throw new HttpError(409, 'Расписание — для идущего турнира', 'TOURNAMENT_CLOSED');
-    await lockMatch(client, id, matchId);
+    const m = await lockMatch(client, id, matchId);
+    if (m.bye) throw new HttpError(400, 'Проход без соперника не ставят в расписание', 'VALIDATION');
+    if (m.winner_id) throw new HttpError(409, 'Матч уже сыгран', 'MATCH_FINISHED');
     const ids = [...new Set(d.stationIds)];
     if (ids.length) {
       const st = await client.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM stations WHERE id = ANY($1::int[])', [ids]);
       if (st.rows[0].n !== ids.length) throw new HttpError(400, 'Точка не найдена', 'VALIDATION', 'stationIds');
     }
-    await client.query('UPDATE tournament_matches SET scheduled_at = $1, station_ids = $2, updated_by = $3 WHERE id = $4', [d.scheduledAt, ids, user.id, matchId]);
-    await audit(client, user.id, 'tournament.schedule', 'tournament', id, null, { matchId, scheduledAt: d.scheduledAt, stationIds: ids });
+    await client.query(
+      'UPDATE tournament_matches SET scheduled_at = $1, station_ids = $2, duration_min = $3, updated_by = $4 WHERE id = $5',
+      [d.scheduledAt, ids, d.minutes, user.id, matchId],
+    );
+    const rounds = await maxRound(client, id);
+    await replaceTournamentHolds(client, {
+      matchId,
+      title: `Турнир «${t.name}», ${roundName(m.round, rounds)}`,
+      startsAt: d.scheduledAt ? new Date(d.scheduledAt) : null,
+      stationIds: ids,
+      minutes: d.minutes,
+      userId: user.id,
+    });
+    await audit(client, user.id, 'tournament.schedule', 'tournament', id, null, { matchId, scheduledAt: d.scheduledAt, stationIds: ids, minutes: d.minutes });
   });
   return getTournament(pool, id);
 }

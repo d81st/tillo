@@ -76,12 +76,12 @@ export default function StartSessionSheet({
   const [players, setPlayers] = useState(2);
   const [rateKind, setRateKind] = useState<'standard' | 'group'>('standard');
   const [customer, setCustomer] = useState<CustomerValue>(
-    booking ? { customerId: booking.customerId, customerName: booking.customerName, phone: booking.customerPhone } : { ...emptyCustomer },
+    booking ? { customerId: booking.customerId ?? undefined, customerName: booking.customerName, phone: booking.customerPhone } : { ...emptyCustomer },
   );
   /** Клиент по брони пришёл — подставить его и время брони */
   const takeBooking = (b: Booking) => {
     setByBooking(b);
-    setCustomer({ customerId: b.customerId, customerName: b.customerName, phone: b.customerPhone });
+    setCustomer({ customerId: b.customerId ?? undefined, customerName: b.customerName, phone: b.customerPhone });
     setMode(b.unlimited ? 'unlimited' : 'time');
     setMinutes(b.minutes);
   };

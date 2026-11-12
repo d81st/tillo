@@ -7,6 +7,7 @@ import { audit } from '../../core/audit.js';
 import { getOpenShift, requireOpenShift } from '../../core/shift.js';
 import { resolveCustomer } from '../../core/customers.js';
 import { settle } from '../../core/settlement.js';
+import { releaseTournamentHoldsForTournament } from '../bookings/index.js';
 import type { cancelSchema, feeSchema, prizeSchema, teamSchema, tournamentSchema, withdrawSchema } from './tournaments.schema.js';
 import type { MatchView, PrizeView, TeamView, TournamentDetail, TournamentView } from './tournaments.types.js';
 
@@ -107,6 +108,7 @@ export async function getTournament(db: Db, id: number): Promise<TournamentDetai
         winnerId: r.winner_id ?? null,
         bye: r.bye,
         scheduledAt: r.scheduled_at ?? null,
+        durationMin: r.duration_min ?? 60,
         stationIds: r.station_ids ?? [],
         stations: r.station_names ?? [],
         mvp: r.mvp,
@@ -326,6 +328,7 @@ export async function cancelTournament(id: number, d: z.infer<typeof cancelSchem
       for (const team of paid.rows) refunded += await refundFee(client, id, team, d.refundMethod, user, shift.id);
     }
     await client.query(`UPDATE tournaments SET status = 'cancelled', cancel_reason = $1, finished_at = now() WHERE id = $2`, [d.reason, id]);
+    await releaseTournamentHoldsForTournament(client, id, user.id, 'Турнир отменён');
     await audit(client, user.id, 'tournament.cancel', 'tournament', id, null, { refunded }, d.reason);
   });
   return getTournament(pool, id);

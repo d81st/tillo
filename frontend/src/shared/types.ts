@@ -102,7 +102,7 @@ export interface Booking {
   stationId: number;
   stationName: string;
   stationZone: string;
-  customerId: number;
+  customerId: number | null;
   customerName: string;
   customerPhone: string;
   startsAt: string;

@@ -26,6 +26,7 @@ export default function MatchSheet({ t, match, onClose, onDone }: { t: Tournamen
   const [date, setDate] = useState(sch?.date ?? todayISO());
   const [time, setTime] = useState(sch?.time ?? '');
   const [stationIds, setStationIds] = useState<number[]>(match.stationIds);
+  const [minutes, setMinutes] = useState(match.durationMin || 60);
   const stations = usePolling(() => stationsApi.listStations<Station[]>(), 0);
   const tie = Number(s1) === Number(s2);
   const form = useFormError([['winnerId', tie && winner !== match.team1Id && winner !== match.team2Id && 'Ничья — выберите, кто проходит дальше']]);
@@ -41,8 +42,8 @@ export default function MatchSheet({ t, match, onClose, onDone }: { t: Tournamen
     if (r) onDone(r);
   }
   async function saveSchedule() {
-    const r = await run(() => tournamentsApi.schedule(t.id, match.id, { scheduledAt: time ? new Date(`${date}T${time}:00`).toISOString() : null, stationIds }), {
-      success: 'Расписание матча сохранено',
+    const r = await run(() => tournamentsApi.schedule(t.id, match.id, { scheduledAt: time ? new Date(`${date}T${time}:00`).toISOString() : null, stationIds, minutes }), {
+      success: time && stationIds.length ? 'Точки заняты бронью на время матча' : 'Расписание матча сохранено',
       onError: form.handle,
     });
     if (r) onDone(r);
@@ -92,6 +93,9 @@ export default function MatchSheet({ t, match, onClose, onDone }: { t: Tournamen
               <TimePicker value={time} onChange={setTime} ariaLabel="Время матча" />
             </Field>
           </div>
+          <Field label="Сколько минут заняты точки" hint="На это время точки появятся в бронях, и другого гостя туда не посадят">
+            <NumberStepper value={String(minutes)} onChange={(v) => setMinutes(Number(v) || 60)} min={15} max={720} step={15} label="Длительность матча, минут" />
+          </Field>
           {(stations.data ?? []).length > 0 && (
             <Field label="Точки" error={form.of('stationIds')}>
               <div className="flex flex-wrap gap-1.5">

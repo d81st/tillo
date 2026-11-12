@@ -3,3 +3,5 @@ export { bookingsRouter } from './bookings.routes.js';
 export { bookingStats, upcomingBookings } from './bookings.service.js';
 /** Старт сессии проверяет, не мешает ли он ближайшей брони */
 export { assertNoBookingConflict, businessTime } from './bookings.expiry.js';
+/** Турнир занимает и освобождает точки через обычные брони */
+export { releaseTournamentHolds, releaseTournamentHoldsForTournament, replaceTournamentHolds } from './bookings.service.js';

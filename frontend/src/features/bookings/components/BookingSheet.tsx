@@ -57,7 +57,7 @@ export default function BookingSheet({
   const [unlimited, setUnlimited] = useState(booking?.unlimited ?? false);
   const [minutes, setMinutes] = useState<number | null>(booking && !booking.unlimited ? booking.minutes : 120);
   const [customer, setCustomer] = useState<CustomerValue>(
-    booking ? { customerId: booking.customerId, customerName: booking.customerName, phone: booking.customerPhone } : { ...emptyCustomer },
+    booking ? { customerId: booking.customerId ?? undefined, customerName: booking.customerName, phone: booking.customerPhone } : { ...emptyCustomer },
   );
   const [note, setNote] = useState(booking?.note ?? '');
   const lastDay = addDays(todayISO(), daysAhead);

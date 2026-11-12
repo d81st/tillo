@@ -43,8 +43,8 @@ interface NextBooking {
 /** Ближайшая ожидаемая бронь точки (идущая сейчас или будущая) */
 export async function nextBooking(db: Db, stationId: number, exceptId?: number): Promise<NextBooking | null> {
   const { rows } = await db.query<NextBooking>(
-    `SELECT b.id, b.starts_at, b.ends_at, c.name AS customer_name
-     FROM bookings b JOIN customers c ON c.id = b.customer_id
+    `SELECT b.id, b.starts_at, b.ends_at, COALESCE(c.name, b.note, 'Турнир') AS customer_name
+     FROM bookings b LEFT JOIN customers c ON c.id = b.customer_id
      WHERE b.station_id = $1 AND b.status = 'booked' AND b.ends_at > now() AND b.id IS DISTINCT FROM $2
      ORDER BY b.starts_at LIMIT 1`,
     [stationId, exceptId ?? null],

@@ -49,6 +49,7 @@ export interface MatchView {
   winnerId: number | null;
   bye: boolean;
   scheduledAt: Date | null;
+  durationMin: number;
   stationIds: number[];
   stations: string[];
   mvp: string;

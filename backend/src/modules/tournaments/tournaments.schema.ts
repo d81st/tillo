@@ -55,6 +55,8 @@ export const resultSchema = z
 export const scheduleSchema = z.object({
   scheduledAt: z.string().datetime({ offset: true, message: 'Укажите дату и время матча' }).nullable(),
   stationIds: z.array(z.number().int().positive()).max(20).optional().default([]),
+  /** Сколько минут точки заняты бронью. Без времени не используется */
+  minutes: z.number().int().min(15, 'Матч — от 15 минут').max(720, 'Матч — не дольше 12 часов').optional().default(60),
 });
 
 export const prizeSchema = z.object({

@@ -48,6 +48,7 @@ export interface Match {
   winnerId: number | null;
   bye: boolean;
   scheduledAt: string | null;
+  durationMin: number;
   stationIds: number[];
   stations: string[];
   mvp: string;

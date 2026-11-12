@@ -19,7 +19,7 @@ const BOOKING_COLS = `
 const BOOKING_FROM = `
   FROM bookings b
   JOIN stations st ON st.id = b.station_id
-  JOIN customers c ON c.id = b.customer_id
+  LEFT JOIN customers c ON c.id = b.customer_id
   LEFT JOIN users u ON u.id = b.created_by
   LEFT JOIN users cu ON cu.id = b.closed_by`;
 
@@ -33,8 +33,8 @@ export function bookingView(r: Record<string, unknown>, graceMin: number) {
     stationId: r.station_id as number,
     stationName: r.station_name as string,
     stationZone: (r.station_zone as string) || '',
-    customerId: r.customer_id as number,
-    customerName: r.customer_name as string,
+    customerId: (r.customer_id as number | null) ?? null,
+    customerName: (r.customer_name as string) || (r.note as string) || 'Турнир',
     customerPhone: (r.customer_phone as string) || '',
     startsAt: starts.toISOString(),
     endsAt: ends.toISOString(),
@@ -128,7 +128,7 @@ async function checkBooking(db: Db, b: BookingBody, excludeId?: number) {
   }
   // Пересечение с другой бронью — понятное сообщение до того, как сработает ограничение базы
   const clash = await db.query<{ starts_at: Date; ends_at: Date; name: string }>(
-    `SELECT b.starts_at, b.ends_at, c.name FROM bookings b JOIN customers c ON c.id = b.customer_id
+    `SELECT b.starts_at, b.ends_at, COALESCE(c.name, b.note, 'Турнир') AS name FROM bookings b LEFT JOIN customers c ON c.id = b.customer_id
      WHERE b.station_id = $1 AND b.status = 'booked' AND b.id IS DISTINCT FROM $4
        AND tstzrange(b.starts_at, b.ends_at) && tstzrange($2, $3) LIMIT 1`,
     [b.stationId, starts, ends, excludeId ?? null],
@@ -299,4 +299,68 @@ export async function markNoShow(id: number, userId: number) {
     await audit(client, userId, 'booking.no_show', 'booking', id);
   });
   return ({ ok: true });
+}
+
+async function cancelMatchHolds(db: Db, matchIds: number[], userId: number, reason: string) {
+  if (!matchIds.length) return;
+  await db.query(
+    `UPDATE bookings SET status = 'cancelled', cancel_reason = $3, closed_at = now(), closed_by = $2, updated_at = now()
+     WHERE tournament_match_id = ANY($1::int[]) AND status = 'booked'`,
+    [matchIds, userId, reason],
+  );
+}
+
+/** Снять брони матча: расписание убрали или матч уже сыгран */
+export async function releaseTournamentHolds(db: Db, matchId: number, userId: number, reason: string) {
+  await cancelMatchHolds(db, [matchId], userId, reason);
+}
+
+/** Снять брони всех матчей турнира (отмена турнира) */
+export async function releaseTournamentHoldsForTournament(db: Db, tournamentId: number, userId: number, reason: string) {
+  const { rows } = await db.query<{ id: number }>('SELECT id FROM tournament_matches WHERE tournament_id = $1', [tournamentId]);
+  await cancelMatchHolds(db, rows.map((r) => r.id), userId, reason);
+}
+
+/**
+ * Матч занимает точки на своё время. Старые брони этого матча снимаются.
+ * Без времени или без точек новые брони не ставятся. Модуль «Бронирование» нужен, только когда точки занимают.
+ */
+export async function replaceTournamentHolds(
+  db: Db,
+  input: { matchId: number; title: string; startsAt: Date | null; stationIds: number[]; minutes: number; userId: number },
+) {
+  await cancelMatchHolds(db, [input.matchId], input.userId, 'Расписание матча изменено');
+  if (!input.startsAt || input.stationIds.length === 0) return;
+  const mods = await db.query<{ on: boolean }>(
+    `SELECT 'bookings' = ANY(modules) AS on FROM business_settings WHERE business_id = app_business_id()`,
+  );
+  if (!mods.rows[0]?.on) {
+    throw new HttpError(400, 'Чтобы матч занял точки, включите модуль «Бронирование»', 'MODULE_OFF', 'stationIds');
+  }
+  const ends = new Date(input.startsAt.getTime() + input.minutes * 60_000);
+  for (const stationId of [...input.stationIds].sort((a, b) => a - b)) {
+    await db.query('SELECT id FROM stations WHERE id = $1 FOR UPDATE', [stationId]);
+    const clash = await db.query<{ name: string; starts_at: Date }>(
+      `SELECT st.name, b.starts_at FROM bookings b JOIN stations st ON st.id = b.station_id
+       WHERE b.station_id = $1 AND b.status = 'booked' AND tstzrange(b.starts_at, b.ends_at) && tstzrange($2, $3) LIMIT 1`,
+      [stationId, input.startsAt, ends],
+    );
+    if (clash.rows[0]) {
+      throw new HttpError(
+        409,
+        `«${clash.rows[0].name}» уже занята в ${businessTime(clash.rows[0].starts_at)}`,
+        'BOOKING_OVERLAP',
+        'stationIds',
+      );
+    }
+    try {
+      await db.query(
+        `INSERT INTO bookings (station_id, customer_id, starts_at, ends_at, note, created_by, tournament_match_id)
+         VALUES ($1, NULL, $2, $3, $4, $5, $6)`,
+        [stationId, input.startsAt, ends, input.title.slice(0, 300), input.userId, input.matchId],
+      );
+    } catch (err) {
+      overlapError(err);
+    }
+  }
 }
