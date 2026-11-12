@@ -1,4 +1,4 @@
-import { api } from '../../shared/api';
+import { api, apiBinary, apiBlob } from '../../shared/api';
 
 /** Запросы раздела к серверу. Тип ответа задаёт экран: salonApi.fn<Тип>(…) */
 
@@ -77,3 +77,15 @@ export const visitRequest = <T = unknown>(visitId: number, path: string, body: u
 
 /** PUT /api/salon/services/:id/materials — расход материалов на услугу целиком; пустой список убирает расход */
 export const saveServiceMaterials = <T = unknown>(serviceId: string | number, body: unknown) => api<T>(`/api/salon/services/${serviceId}/materials`, { method: 'PUT', body });
+
+/** GET /api/salon/customers/:id/history */
+export const clientHistory = <T = unknown>(customerId: number) => api<T>(`/api/salon/customers/${customerId}/history`);
+/** POST /api/salon/customers/:id/colors */
+export const addColor = <T = unknown>(customerId: number, body: unknown) => api<T>(`/api/salon/customers/${customerId}/colors`, { method: 'POST', body });
+/** POST /api/salon/customers/:id/photos — уже сжатый JPEG */
+export const addPhoto = <T = unknown>(customerId: number, jpeg: Blob, visitId?: number) =>
+  apiBinary<T>(`/api/salon/customers/${customerId}/photos${visitId ? `?visitId=${visitId}` : ''}`, jpeg, 'image/jpeg');
+/** GET /api/salon/photos/:id */
+export const photoBlob = (photoId: number) => apiBlob(`/api/salon/photos/${photoId}`);
+/** POST /api/salon/photos/:id/hide */
+export const hidePhoto = <T = unknown>(photoId: number) => api<T>(`/api/salon/photos/${photoId}/hide`, { method: 'POST', body: {} });

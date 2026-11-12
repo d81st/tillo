@@ -2873,4 +2873,39 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(Number(cash.rows[0].amount), 60000);
     assert.equal((await pool.query('SELECT balance FROM salon_gift_cards WHERE id = $1', [card.id])).rows[0].balance, '0');
   });
+
+  test('салон: формула краски и фото остаются у клиента', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon'])] }, owner);
+    const customer = await ok('POST', '/customers', { name: 'Краска Клиент' }, admin);
+    const note = await ok('POST', `/salon/customers/${customer.id}/colors`, { formula: '7/1 + оксид 6% 1:1, 35 мин' }, admin);
+    assert.equal(note.formula.startsWith('7/1'), true);
+    const visit = await ok('POST', '/salon/visits', { kind: 'queue', customer: { customerId: customer.id } }, admin);
+    const linked = await ok('POST', `/salon/customers/${customer.id}/colors`, { formula: 'корни 6/0', visitId: visit.id }, admin);
+    assert.equal(linked.visitId, visit.id);
+    const stranger = await ok('POST', '/salon/visits', { kind: 'queue' }, admin);
+    assert.equal((await api('POST', `/salon/customers/${customer.id}/colors`, { formula: 'чужой визит', visitId: stranger.id }, admin)).status, 400);
+    const jpeg = Buffer.from(
+      '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGf/9k=',
+      'base64',
+    );
+    const up = await fetch(`${base}/salon/customers/${customer.id}/photos?visitId=${visit.id}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'image/jpeg' },
+      body: jpeg,
+    });
+    const uploaded = Buffer.from(await up.arrayBuffer());
+    assert.equal(up.status, 201, uploaded.toString());
+    const photo = JSON.parse(uploaded.toString()) as { id: number };
+    const got = await fetch(`${base}/salon/photos/${photo.id}`, { headers: { Authorization: `Bearer ${admin}` } });
+    assert.equal(got.headers.get('content-type'), 'image/jpeg');
+    assert.equal(Buffer.from(await got.arrayBuffer()).length, jpeg.length);
+    const hist = await ok('GET', `/salon/customers/${customer.id}/history`, undefined, admin);
+    assert.equal(hist.colors.length, 2);
+    assert.equal(hist.photos[0].id, photo.id);
+    assert.equal(hist.photos[0].canHide, true);
+    await ok('POST', `/salon/photos/${photo.id}/hide`, {}, admin);
+    assert.equal((await fetch(`${base}/salon/photos/${photo.id}`, { headers: { Authorization: `Bearer ${admin}` } })).status, 404);
+    assert.equal((await ok('GET', `/salon/customers/${customer.id}/history`, undefined, admin)).photos.length, 0);
+  });
 });

@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { bookingsApi } from '../../bookings';
+import { ClientHistory } from '../../salon';
 import * as customersApi from '../customers.api';
 
 /** Брони клиента: сколько раз бронировал, приходил и не приходил */
@@ -189,7 +190,7 @@ export default function CustomerCard({
   const canEdit = canAny('session.start', 'debts.manage', 'settings.manage');
   const detail = usePolling(() => customersApi.getCustomer<CustomerDetail>(customerId), 0, [customerId]);
   const debt = usePolling(() => (canDebts ? debtsApi.customerLedger<DebtHistory>(customerId) : Promise.resolve(null)), 0, [customerId, canDebts]);
-  const [open, setOpen] = useState<'info' | 'history' | 'edit' | 'pay' | 'debt' | null>(null);
+  const [open, setOpen] = useState<'info' | 'history' | 'edit' | 'pay' | 'debt' | 'color' | null>(null);
   const bot = useTelegramInfo().data;
   const toast = useToast();
   const copyInvite = async () => {
@@ -307,6 +308,7 @@ export default function CustomerCard({
 
           <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {canDebts && <ActionTile icon="history" label="История долгов" sub={h ? `${h.events.length} записей` : undefined} onClick={() => setOpen('history')} />}
+            {hasModule('salon') && <ActionTile icon="camera" label="Краска и фото" sub="формула окрашивания и снимки" onClick={() => setOpen('color')} />}
             <ActionTile icon="info" label="Подробно о клиенте" sub={withDebts ? 'доверие, как возвращает, визиты' : 'визиты, брони, данные'} onClick={() => setOpen('info')} />
             {canEdit && <ActionTile icon="edit" label="Изменить данные" sub={withDebts ? 'имя, телефон, уровень, лимит' : 'имя, телефон, заметка'} onClick={() => setOpen('edit')} />}
             {bot?.enabled && d.phone && <ActionTile icon="send" label="Telegram-бот для клиента" sub="скопировать приглашение: долг и напоминания в Telegram" onClick={copyInvite} />}
@@ -317,6 +319,11 @@ export default function CustomerCard({
   const nested = (
     <>
       {d && open === 'info' && <CustomerInfoSheet detail={d} onClose={() => setOpen(null)} />}
+      {d && open === 'color' && (
+        <Sheet title={`Краска и фото · ${d.name}`} onClose={() => setOpen(null)}>
+          <ClientHistory customerId={d.id} />
+        </Sheet>
+      )}
       {open === 'history' && <HistorySheet customerId={customerId} onClose={() => setOpen(null)} onChanged={changed} />}
       {d && open === 'edit' && <CustomerEditSheet customer={d as Customer} onClose={() => setOpen(null)} onDone={closeAndRefresh} />}
       {d && open === 'pay' && <PaySheet d={{ customerId: d.id, name: d.name, phone: d.phone, remaining: balance }} onClose={() => setOpen(null)} onDone={closeAndRefresh} />}

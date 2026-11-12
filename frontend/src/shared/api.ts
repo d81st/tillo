@@ -176,6 +176,42 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   return data as T;
 }
 
+async function authed(path: string, method: string, body: BodyInit | undefined, contentType?: string): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (contentType) headers['Content-Type'] = contentType;
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  const device = getDevice();
+  if (device) headers['X-Device-Token'] = device.token;
+  return fetch(path, { method, headers, credentials: 'same-origin', body });
+}
+
+/** Файл, не JSON: фото клиента. Тот же вход и обновление токена, что у api(). */
+export async function apiBinary<T>(path: string, body: Blob, contentType: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await authed(path, 'POST', body, contentType);
+  } catch {
+    throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
+  }
+  if (res.status === 401 && (await refreshToken())) res = await authed(path, 'POST', body, contentType);
+  const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string; field?: string };
+  if (!res.ok) throw new ApiError(res.status, data.error ?? 'Ошибка запроса', data.code, data.field);
+  return data as T;
+}
+
+/** Картинка с сервера. Адрес в <img> не подходит: туда не встаёт токен входа. */
+export async function apiBlob(path: string): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await authed(path, 'GET', undefined);
+  } catch {
+    throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
+  }
+  if (res.status === 401 && (await refreshToken())) res = await authed(path, 'GET', undefined);
+  if (!res.ok) throw new ApiError(res.status, 'Не удалось открыть фото');
+  return res.blob();
+}
+
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Ошибка';
 }

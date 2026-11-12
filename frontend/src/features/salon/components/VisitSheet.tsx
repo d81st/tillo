@@ -5,6 +5,7 @@ import { formatDuration, formatPhone, formatTime, formatUZS, methodLabel } from 
 import { Badge, Button, Field, Menu, Sheet, SheetActions, TotalDue, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, type MenuItem } from '../../../shared/ui';
 import type { SalonMaster, SalonService, Visit } from '../salon.types';
 import { AddItemsSheet } from '../../bar';
+import ClientHistory from './ClientHistory';
 import ServicePicker from './ServicePicker';
 import VisitPaymentSheet from './VisitPaymentSheet';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -162,6 +163,11 @@ export default function VisitSheet({
           {v.clientConfirmed && <Badge tone="success" icon="check">подтвердил «Приду»</Badge>}
         </div>
         {v.note && <div className="text-[14px]">«{v.note}»</div>}
+        {v.customerId ? (
+          <ClientHistory customerId={v.customerId} visitId={v.id} />
+        ) : (
+          <div className="text-[13px] text-muted-foreground">Краску и фото можно записать, когда у визита указан клиент из базы.</div>
+        )}
 
         {/* Администратор выбирает мастера при старте (или передаёт клиента другому) */}
         {manage && canEdit && v.status !== 'in_service' && v.status !== 'finished' && (
