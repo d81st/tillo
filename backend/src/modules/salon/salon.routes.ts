@@ -5,6 +5,7 @@ import { earningsRouter } from './salon.earnings.routes.js';
 import { scheduleRouter } from './salon.schedule.routes.js';
 import { servicesRouter } from './salon.services.routes.js';
 import { settingsRouter } from './salon.settings.routes.js';
+import { giftsRouter } from './salon.gifts.routes.js';
 import { passesRouter } from './salon.passes.routes.js';
 import { visitsRouter } from './salon.visits.routes.js';
 
@@ -22,6 +23,7 @@ salonRouter.use(authRequired, requireModule('salon'));
 salonRouter.use(servicesRouter);
 salonRouter.use(scheduleRouter);
 salonRouter.use(passesRouter);
+salonRouter.use(giftsRouter);
 salonRouter.use(visitsRouter);
 salonRouter.use(earningsRouter);
 salonRouter.use(settingsRouter);

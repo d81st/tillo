@@ -2839,4 +2839,38 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const left = await pool.query('SELECT visits_left FROM customer_salon_passes WHERE id = $1', [sold.id]);
     assert.equal(left.rows[0].visits_left, 4);
   });
+
+  test('салон: сертификат закрывает визит на остаток и не берёт эти деньги второй раз', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'shifts'])] }, owner);
+    const cur = await api('GET', '/shifts/current');
+    if (!cur.data?.shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const users = await ok('GET', '/users', undefined, owner);
+    const adm = users.users.find((u: { username: string }) => u.username === 'adm');
+    await pool.query('UPDATE users SET is_master = TRUE WHERE id = $1', [adm.id]);
+    const svc = await ok('POST', '/salon/services', { name: 'Сертификат-укладка', price: 80000, durationMin: 30 }, owner);
+    const card = await ok('POST', '/salon/gifts/sell', { amount: 100000, recipientName: 'Маме', payRest: 'cash' }, admin);
+    assert.equal(card.balance, 100000);
+    assert.equal(String(card.code).length, 8);
+    const found = await ok('GET', `/salon/gifts/lookup?code=${card.code}`, undefined, admin);
+    assert.equal(found.id, card.id);
+    const visit = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [svc.id] }, admin);
+    await ok('POST', `/salon/visits/${visit.id}/start`, { masterId: adm.id }, admin);
+    await ok('POST', `/salon/visits/${visit.id}/finish`, {}, admin);
+    const paid = await ok('POST', `/salon/visits/${visit.id}/close`, { giftCardId: card.id, settlement: { payments: [] } }, admin);
+    assert.equal(paid.paymentMethod, 'certificate');
+    assert.equal(paid.giftAmount, 80000);
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM payments WHERE visit_id = $1', [visit.id])).rows[0].n, 0);
+    assert.equal((await pool.query('SELECT balance FROM salon_gift_cards WHERE id = $1', [card.id])).rows[0].balance, '20000');
+    const again = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [svc.id] }, admin);
+    await ok('POST', `/salon/visits/${again.id}/start`, { masterId: adm.id }, admin);
+    await ok('POST', `/salon/visits/${again.id}/finish`, {}, admin);
+    const rest = await ok('POST', `/salon/visits/${again.id}/close`, { giftCardId: card.id, payRest: 'cash', settlement: { payments: [] } }, admin);
+    assert.equal(rest.paymentMethod, 'mixed');
+    assert.equal(rest.giftAmount, 20000);
+    const cash = await pool.query('SELECT amount FROM payments WHERE visit_id = $1', [again.id]);
+    assert.equal(cash.rows.length, 1);
+    assert.equal(Number(cash.rows[0].amount), 60000);
+    assert.equal((await pool.query('SELECT balance FROM salon_gift_cards WHERE id = $1', [card.id])).rows[0].balance, '0');
+  });
 });

@@ -29,6 +29,10 @@ export const savePassPlan = <T = unknown>(id: number | null, body: unknown) =>
 export const customerPasses = <T = unknown>(customerId: number) => api<T>(`/api/salon/passes?customerId=${customerId}`);
 /** POST /api/salon/passes/sell */
 export const sellPass = <T = unknown>(body: unknown) => api<T>('/api/salon/passes/sell', { method: 'POST', body });
+/** GET /api/salon/gifts/lookup?code= */
+export const lookupGift = <T = unknown>(code: string) => api<T>(`/api/salon/gifts/lookup?code=${encodeURIComponent(code)}`);
+/** POST /api/salon/gifts/sell */
+export const sellGift = <T = unknown>(body: unknown) => api<T>('/api/salon/gifts/sell', { method: 'POST', body });
 
 /** POST /api/salon/visits/{visitId}/close */
 export const closeVisit = <T = unknown>(visitId: string | number, body: unknown) => api<T>(`/api/salon/visits/${visitId}/close`, { method: 'POST', body });

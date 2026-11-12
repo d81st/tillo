@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
+import { ApiError } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatUZS } from '../../../shared/format';
 import { usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
-import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
+import { Button, Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
 import type { Visit } from '../salon.types';
 import { PaymentPicker, buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from '../../payments';
 import { cn } from '@/lib/utils';
@@ -33,6 +34,9 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
   const [dReason, setDReason] = useState('');
   const [note, setNote] = useState('');
   const [passId, setPassId] = useState<number | null>(null);
+  const [giftCode, setGiftCode] = useState('');
+  const [gift, setGift] = useState<{ id: number; code: string; balance: number } | null>(null);
+  const [giftErr, setGiftErr] = useState<string | null>(null);
   const passes = usePolling(
     () => (visit.customerId ? salonApi.customerPasses<Array<{ id: number; name: string; visitsLeft: number; serviceId: number | null }>>(visit.customerId) : Promise.resolve([])),
     0,
@@ -54,7 +58,9 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
       : visit.servicesAmount
     : 0;
   const cover = pass && visit.servicesAmount > 0 && matched > 0 ? Math.round((serviceAfter * matched) / visit.servicesAmount) : 0;
-  const total = Math.max(0, base - discount - cover);
+  const afterPass = Math.max(0, base - discount - cover);
+  const giftCover = gift ? Math.min(gift.balance, afterPass) : 0;
+  const total = Math.max(0, afterPass - giftCover);
   const discountPct = base > 0 ? (discount / base) * 100 : 0;
   const discountErr =
     discount > 0 && dReason.trim().length < 2
@@ -76,9 +82,17 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
           : undefined,
       note: note.trim(),
       salonPassId: passId ?? undefined,
+      giftCardId: gift && giftCover > 0 ? gift.id : undefined,
     };
+    const success = total > 0
+      ? `Оплата ${formatUZS(total)} принята`
+      : giftCover > 0 && cover === 0
+        ? 'Оплачено сертификатом'
+        : cover > 0 && giftCover === 0
+          ? 'Визит списан с абонемента'
+          : 'Оплачено абонементом и сертификатом';
     const r = await run(() => salonApi.closeVisit(visit.id, body), {
-      success: cover > 0 && total === 0 ? 'Визит списан с абонемента' : `Оплата ${formatUZS(total)} принята`,
+      success,
       onError: form.handle,
     });
     if (r) onDone();
@@ -122,6 +136,38 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
           </div>
         )}
       </div>
+      <Field
+        label="Сертификат"
+        hint={gift ? `Спишется ${formatUZS(giftCover)} · останется ${formatUZS(gift.balance - giftCover)}` : 'Код с карты'}
+        error={giftErr ?? undefined}
+      >
+        <div className="flex gap-2">
+          <Input
+            value={giftCode}
+            placeholder="Код"
+            onChange={(e) => {
+              setGiftCode(e.target.value.toUpperCase());
+              setGift(null);
+              setGiftErr(null);
+            }}
+          />
+          <Button
+            type="button"
+            disabled={!giftCode.trim() || pending}
+            onClick={async () => {
+              setGift(null);
+              setGiftErr(null);
+              try {
+                setGift(await salonApi.lookupGift<{ id: number; code: string; balance: number }>(giftCode.trim()));
+              } catch (e) {
+                setGiftErr(e instanceof ApiError ? e.message : 'Сертификат не найден');
+              }
+            }}
+          >
+            Найти
+          </Button>
+        </div>
+      </Field>
       {(passes.data ?? []).length > 0 && (
         <Field label="Абонемент" hint={cover > 0 ? `Услуги на ${formatUZS(cover)} спишутся с пакета` : 'Выберите пакет, если он покрывает эти услуги'}>
           <Chips
