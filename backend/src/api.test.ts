@@ -2817,4 +2817,26 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(JSON.stringify(view).includes('token_hash'), false);
     assert.equal((await api('GET', '/platform/security', undefined, operator)).status, 403);
   });
+
+  test('салон: абонемент списывает визит и не берёт деньги за услугу второй раз', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'shifts'])] }, owner);
+    const cur = await api('GET', '/shifts/current');
+    if (!cur.data?.shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const users = await ok('GET', '/users', undefined, owner);
+    const adm = users.users.find((u: { username: string }) => u.username === 'adm');
+    await pool.query('UPDATE users SET is_master = TRUE WHERE id = $1', [adm.id]);
+    const svc = await ok('POST', '/salon/services', { name: 'Абонемент-стрижка', price: 80000, durationMin: 30 }, owner);
+    const plan = await ok('POST', '/salon/passes/plans', { name: '5 стрижек', visits: 5, price: 300000, serviceId: svc.id }, owner);
+    const sold = await ok('POST', '/salon/passes/sell', { planId: plan.id, customer: { customerName: 'Абонемент Салон' }, payRest: 'cash' }, admin);
+    assert.equal(sold.visitsLeft, 5);
+    const visit = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [svc.id], customer: { customerId: sold.customerId } }, admin);
+    await ok('POST', `/salon/visits/${visit.id}/start`, { masterId: adm.id }, admin);
+    await ok('POST', `/salon/visits/${visit.id}/finish`, {}, admin);
+    const paid = await ok('POST', `/salon/visits/${visit.id}/close`, { salonPassId: sold.id, settlement: { payments: [] } }, admin);
+    assert.equal(paid.paymentMethod, 'membership');
+    assert.equal(paid.passAmount, 80000);
+    const left = await pool.query('SELECT visits_left FROM customer_salon_passes WHERE id = $1', [sold.id]);
+    assert.equal(left.rows[0].visits_left, 4);
+  });
 });

@@ -39,6 +39,8 @@ export interface SettleArgs {
   membershipId?: number | null;
   /** Взнос за участие в турнире */
   tournamentId?: number | null;
+  /** Продажа абонемента салона */
+  salonPassId?: number | null;
   sessionId?: number | null;
   saleId?: number | null;
   visitId?: number | null;
@@ -113,9 +115,9 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
 
   for (const p of parts) {
     await db.query(
-      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id, membership_id, tournament_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null, a.membershipId ?? null, a.tournamentId ?? null],
+      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id, membership_id, tournament_id, salon_pass_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null, a.membershipId ?? null, a.tournamentId ?? null, a.salonPassId ?? null],
     );
   }
 

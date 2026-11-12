@@ -13,6 +13,7 @@ import { calcBarTotal, discountFromPercent } from '../sessions/index.js';
 import { outsideSchedule } from './salon.slots.js';
 import { assertMaster, assertVisitAccess, canAll, canSeeAll } from './salon.access.js';
 import { OPEN, durationOf, isOverlap, loadServices, lockVisit, one, replaceItems, visitView } from './salon.visits.model.js';
+import { applySalonPass } from './salon.passes.service.js';
 import { createSchema, updateSchema, startVisitSchema, closeSchema, cancelVisitSchema } from './salon.visits.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
@@ -210,14 +211,27 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       if (pct > user.discountLimitPct + 1e-9) throw new HttpError(403, `Ваш лимит скидки — ${user.discountLimitPct}%`, 'DISCOUNT_LIMIT', 'discount');
     }
     const total = Math.max(0, base - discount);
+    const serviceShare = base > 0 ? servicesAmount / base : 0;
+    const serviceDiscount = Math.round(discount * serviceShare);
+    const servicesAfter = Math.max(0, servicesAmount - serviceDiscount);
+    const pass = b.salonPassId
+      ? await applySalonPass(client, {
+          passId: b.salonPassId,
+          customerId: v.customer_id,
+          lines: items.rows,
+          servicesAmount,
+          servicesAfterDiscount: servicesAfter,
+        })
+      : null;
+    const due = Math.max(0, total - (pass?.amount ?? 0));
 
     let settlement = b.settlement;
-    if (b.payRest && total > 0) {
+    if (b.payRest && due > 0) {
       const parts = settlement.payments.reduce((s, p) => s + p.amount, 0);
-      if (total - parts > 0) settlement = { ...settlement, payments: [...settlement.payments, { method: b.payRest, amount: total - parts }] };
+      if (due - parts > 0) settlement = { ...settlement, payments: [...settlement.payments, { method: b.payRest, amount: due - parts }] };
     }
     const r = await settle(client, {
-      due: total,
+      due,
       settlement,
       source: 'visit',
       visitId: id,
@@ -227,8 +241,6 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
     });
 
     // Процент мастеру — от услуг (товары не в счёт); скидка уменьшает базу услуг пропорционально
-    const serviceShare = base > 0 ? servicesAmount / base : 0;
-    const serviceDiscount = Math.round(discount * serviceShare);
     let commission = 0;
     for (const i of items.rows) {
       const pct = i.svc_pct !== null ? Number(i.svc_pct) : masterPct;
@@ -250,15 +262,15 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       await client.query('UPDATE visit_items SET materials_cost = $1 WHERE id = $2', [cost, itemId]);
     }
 
-    const label = r.label;
+    const label = pass && due === 0 ? 'membership' : pass && due > 0 ? 'mixed' : r.label;
     await client.query(
       `UPDATE visits SET status = 'done', materials_cost = $14, finished_at = COALESCE(finished_at, now()), services_amount = $1, products_amount = $2,
               discount_amount = $3, discount_reason = $4, total_due = $5, debt_amount = $6, payment_method = $7,
               commission_amount = $8, shift_id = $9, closed_by = $10, customer_id = COALESCE(customer_id, $11),
-              note = CASE WHEN $12 = '' THEN note ELSE $12 END, updated_at = now()
+              note = CASE WHEN $12 = '' THEN note ELSE $12 END, salon_pass_id = $15, pass_amount = $16, updated_at = now()
        WHERE id = $13`,
       [servicesAmount, productsAmount, discount, discountReason, total, r.debtAmount, label, commission, shift.id, user.id,
-       r.customerId, b.note, id, materialsCost],
+       r.customerId, b.note, id, materialsCost, pass?.passId ?? null, pass?.amount ?? 0],
     );
     if (sales.rows.length) {
       await client.query('UPDATE sales SET payment_method = $1, customer_id = COALESCE(customer_id, $2) WHERE id = ANY($3::int[])', [
@@ -268,7 +280,7 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       ]);
     }
     if (discount > 0) await audit(client, user.id, 'visit.discount', 'visit', id, null, { discount, reason: discountReason });
-    return { total, commission, paymentMethod: label, debtAmount: r.debtAmount };
+    return { total, commission, paymentMethod: label, debtAmount: r.debtAmount, passAmount: pass?.amount ?? 0 };
   });
   return ({ ...(await one(pool, id)), ...result });
 }

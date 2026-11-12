@@ -9,6 +9,7 @@ import type { MasterEarning, SalonMaster, SalonService, Visit } from './salon.ty
 import NewVisitSheet from './components/NewVisitSheet';
 import VisitSheet, { VISIT_STATUS } from './components/VisitSheet';
 import ScheduleSheet from './components/ScheduleSheet';
+import PassesSheet from './components/PassesSheet';
 import { cn } from '@/lib/utils';
 import * as salonApi from './salon.api';
 
@@ -39,6 +40,7 @@ export default function SalonPage() {
   const [creating, setCreating] = useState<'booking' | 'queue' | null>(null);
   const [opened, setOpened] = useState<Visit | null>(null);
   const [schedule, setSchedule] = useState(false);
+  const [passes, setPasses] = useState(false);
 
   const reload = async () => {
     await Promise.all([day.refresh(), masters.refresh(), earn.refresh()]);
@@ -85,6 +87,11 @@ export default function SalonPage() {
   return (
     <div className="flex flex-col gap-2.5">
       <Toolbar updatedAt={day.updatedAt} onRefresh={reload}>
+        {(manage || can('services.manage') || can('visits.pay')) && (
+          <Button tone="secondary" size="sm" icon="wallet" onClick={() => setPasses(true)}>
+            Абонементы
+          </Button>
+        )}
         {manage && (
           <Button tone="secondary" size="sm" icon="calendar" onClick={() => setSchedule(true)}>
             График
@@ -218,6 +225,7 @@ export default function SalonPage() {
         />
       )}
       {schedule && <ScheduleSheet onClose={() => setSchedule(false)} onChanged={() => masters.refresh()} />}
+      {passes && <PassesSheet services={services.data ?? []} onClose={() => setPasses(false)} />}
       {opened && (
         <VisitSheet
           key={opened.id}

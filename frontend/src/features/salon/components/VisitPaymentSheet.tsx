@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useAuth } from '../../../shared/auth';
 import { formatUZS } from '../../../shared/format';
+import { usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
 import type { Visit } from '../salon.types';
@@ -31,6 +32,13 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
   const [dAmount, setDAmount] = useState<number | null>(null);
   const [dReason, setDReason] = useState('');
   const [note, setNote] = useState('');
+  const [passId, setPassId] = useState<number | null>(null);
+  const passes = usePolling(
+    () => (visit.customerId ? salonApi.customerPasses<Array<{ id: number; name: string; visitsLeft: number; serviceId: number | null }>>(visit.customerId) : Promise.resolve([])),
+    0,
+    [visit.customerId],
+  );
+  const pass = (passes.data ?? []).find((p) => p.id === passId) ?? null;
 
   const base = visit.servicesAmount + visit.productsAmount;
   const discount = useMemo(() => {
@@ -39,7 +47,14 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
     if (dMode === 'custom') return dPercent > 0 ? fromPercent(base, dPercent) : Math.min(base, dAmount ?? 0);
     return 0;
   }, [base, dMode, dPercent, dAmount]);
-  const total = Math.max(0, base - discount);
+  const serviceAfter = Math.max(0, visit.servicesAmount - (base > 0 ? Math.round(discount * (visit.servicesAmount / base)) : 0));
+  const matched = pass
+    ? pass.serviceId
+      ? visit.items.filter((i) => i.serviceId === pass.serviceId).reduce((s, i) => s + i.price * i.qty, 0)
+      : visit.servicesAmount
+    : 0;
+  const cover = pass && visit.servicesAmount > 0 && matched > 0 ? Math.round((serviceAfter * matched) / visit.servicesAmount) : 0;
+  const total = Math.max(0, base - discount - cover);
   const discountPct = base > 0 ? (discount / base) * 100 : 0;
   const discountErr =
     discount > 0 && dReason.trim().length < 2
@@ -60,9 +75,10 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
           ? { ...(dMode === 'custom' && dPercent === 0 ? { amount: discount } : { percent: dMode === 'p10' ? 10 : dMode === 'p20' ? 20 : dPercent }), reason: dReason.trim() }
           : undefined,
       note: note.trim(),
+      salonPassId: passId ?? undefined,
     };
     const r = await run(() => salonApi.closeVisit(visit.id, body), {
-      success: `Оплата ${formatUZS(total)} принята`,
+      success: cover > 0 && total === 0 ? 'Визит списан с абонемента' : `Оплата ${formatUZS(total)} принята`,
       onError: form.handle,
     });
     if (r) onDone();
@@ -106,6 +122,15 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
           </div>
         )}
       </div>
+      {(passes.data ?? []).length > 0 && (
+        <Field label="Абонемент" hint={cover > 0 ? `Услуги на ${formatUZS(cover)} спишутся с пакета` : 'Выберите пакет, если он покрывает эти услуги'}>
+          <Chips
+            value={passId}
+            onChange={(id) => setPassId(id === passId ? null : id)}
+            options={(passes.data ?? []).map((p) => ({ value: p.id, label: `${p.name} · ${p.visitsLeft}` }))}
+          />
+        </Field>
+      )}
       <TotalDue label="Итого к оплате" value={formatUZS(total)} />
 
       {can('discount.apply') && (

@@ -41,7 +41,9 @@ async function moneyStamp(): Promise<string> {
         (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM written_off_at))::bigint, 0) FROM debts),
         (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM ended_at))::bigint, 0) FROM sessions),
         (SELECT COALESCE(MAX(id), 0) FROM sale_returns),
-        (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM checked_out_at))::bigint, 0) FROM hotel_stays)
+        (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM checked_out_at))::bigint, 0) FROM hotel_stays),
+        -- Визит, оплаченный абонементом, не создаёт платёж, а выручка услуг уже в отчёте
+        (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM updated_at))::bigint, 0) FROM visits WHERE status = 'done')
       ) AS stamp`,
   );
   return rows[0]?.stamp ?? '';

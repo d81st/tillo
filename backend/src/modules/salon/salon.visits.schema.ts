@@ -42,6 +42,8 @@ export const closeSchema = z.object({
     })
     .optional(),
   note: z.string().max(500).optional().default(''),
+  /** Списать одно посещение с абонемента клиента и не брать деньги за покрытые услуги */
+  salonPassId: z.number().int().positive().optional(),
 });
 
 export const cancelVisitSchema = z.object({ reason: z.string().trim().max(200).optional().default(''), noShow: z.boolean().optional() });

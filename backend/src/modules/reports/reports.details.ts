@@ -22,7 +22,8 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
       else if (opts.source) conds.push(`p.source = ${add(opts.source)} AND p.kind <> 'refund'`);
       const { rows } = await db.query(
         `SELECT p.id, p.created_at, p.amount, p.method, p.source, p.kind, p.session_id, p.sale_id, p.debt_id, p.note,
-                st.name AS station_name, COALESCE(c.name, mc.name) AS customer_name, t.name AS tournament_name,
+                st.name AS station_name, COALESCE(c.name, mc.name, sc.name) AS customer_name, t.name AS tournament_name,
+                sp.name AS salon_pass_name,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
          FROM payments p
          LEFT JOIN sessions se ON se.id = p.session_id
@@ -31,6 +32,8 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
          LEFT JOIN customers c ON c.id = d.customer_id
          LEFT JOIN customer_memberships cm ON cm.id = p.membership_id
          LEFT JOIN customers mc ON mc.id = cm.customer_id
+         LEFT JOIN customer_salon_passes sp ON sp.id = p.salon_pass_id
+         LEFT JOIN customers sc ON sc.id = sp.customer_id
          LEFT JOIN tournaments t ON t.id = p.tournament_id
          LEFT JOIN users u ON u.id = p.created_by
          WHERE ${conds.join(' AND ')}
@@ -43,7 +46,7 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
         amount: num(r.amount),
         title:
           r.source === 'membership'
-            ? `${r.kind === 'refund' ? 'Возврат за абонемент' : 'Абонемент'} · ${r.customer_name ?? ''}`
+            ? `${r.kind === 'refund' ? 'Возврат за абонемент' : 'Абонемент'}${r.salon_pass_name ? ` «${r.salon_pass_name}»` : ''} · ${r.customer_name ?? ''}`
             : r.source === 'tip'
               ? `Чаевые, чек #${r.sale_id}`
               : r.source === 'tournament'

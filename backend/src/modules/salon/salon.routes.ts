@@ -5,6 +5,7 @@ import { earningsRouter } from './salon.earnings.routes.js';
 import { scheduleRouter } from './salon.schedule.routes.js';
 import { servicesRouter } from './salon.services.routes.js';
 import { settingsRouter } from './salon.settings.routes.js';
+import { passesRouter } from './salon.passes.routes.js';
 import { visitsRouter } from './salon.visits.routes.js';
 
 export { bookOnline, cancelOnline } from './salon.online.js';
@@ -20,6 +21,7 @@ export const salonRouter = Router();
 salonRouter.use(authRequired, requireModule('salon'));
 salonRouter.use(servicesRouter);
 salonRouter.use(scheduleRouter);
+salonRouter.use(passesRouter);
 salonRouter.use(visitsRouter);
 salonRouter.use(earningsRouter);
 salonRouter.use(settingsRouter);

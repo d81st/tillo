@@ -20,6 +20,16 @@ export const getSettings = <T = unknown>() => api<T>('/api/salon/settings');
 /** PUT /api/salon/settings */
 export const updateSettings = <T = unknown>(body: unknown) => api<T>('/api/salon/settings', { method: 'PUT', body });
 
+/** GET /api/salon/passes/plans */
+export const listPassPlans = <T = unknown>() => api<T>('/api/salon/passes/plans');
+/** POST или PUT тарифа абонемента */
+export const savePassPlan = <T = unknown>(id: number | null, body: unknown) =>
+  api<T>(id ? `/api/salon/passes/plans/${id}` : '/api/salon/passes/plans', { method: id ? 'PUT' : 'POST', body });
+/** GET /api/salon/passes?customerId= */
+export const customerPasses = <T = unknown>(customerId: number) => api<T>(`/api/salon/passes?customerId=${customerId}`);
+/** POST /api/salon/passes/sell */
+export const sellPass = <T = unknown>(body: unknown) => api<T>('/api/salon/passes/sell', { method: 'POST', body });
+
 /** POST /api/salon/visits/{visitId}/close */
 export const closeVisit = <T = unknown>(visitId: string | number, body: unknown) => api<T>(`/api/salon/visits/${visitId}/close`, { method: 'POST', body });
 
