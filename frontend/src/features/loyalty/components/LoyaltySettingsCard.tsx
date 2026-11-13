@@ -13,6 +13,7 @@ interface Settings {
   maxRedeemPct: number;
   outstanding: number;
   customers: number;
+  group?: string | null;
 }
 
 /** Программа лояльности: включить, процент начисления, какую часть счёта можно оплатить баллами */
@@ -23,7 +24,9 @@ export default function LoyaltySettingsCard() {
   const [on, setOn] = useState(false);
   const [earn, setEarn] = useState('3');
   const [max, setMax] = useState('50');
-  const edit = can('settings.manage');
+  const { user } = useAuth();
+  // Общие баллы группы: правила одни на группу, меняет владелец
+  const edit = can('settings.manage') && (!q.data?.group || user?.role === 'owner');
   useEffect(() => {
     if (!q.data) return;
     setOn(q.data.on);
@@ -54,6 +57,11 @@ export default function LoyaltySettingsCard() {
             <div className="text-[14px] text-muted-foreground">
               Клиент получает баллы с каждой оплаты деньгами и тратит их частью следующего счёта. 1 балл = 1 сум. Баллы общие для всех направлений бизнеса.
             </div>
+            {d.group && (
+              <div className="rounded-md bg-surface-2 px-3 py-2 text-[13px]">
+                Баллы общие в группе «{d.group}»: клиент копит и тратит их во всех её бизнесах (по телефону). Правила одни на группу — меняет владелец.
+              </div>
+            )}
             <Switch checked={on} onChange={setOn} disabled={!edit} label="Начислять и списывать баллы" />
             {on && (
               <div className={formRow}>

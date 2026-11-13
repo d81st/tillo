@@ -92,7 +92,20 @@ export default function CustomersPage() {
           />
         ) : (
           (data.data ?? []).map((c) => (
-            <button key={c.id} type="button" {...cardItem({ button: true })} onClick={() => setCard(c.id)}>
+            <button
+              key={`${c.fromGroup ? 'g' : 'c'}${c.id}`}
+              type="button"
+              {...cardItem({ button: true })}
+              onClick={async () => {
+                // Клиент другого бизнеса группы: заводим его карточку здесь и открываем
+                if (!c.fromGroup) return setCard(c.id);
+                const r = await customersApi.adoptCustomer<{ id: number }>(c.id).catch(() => null);
+                if (r) {
+                  data.refresh();
+                  setCard(r.id);
+                }
+              }}
+            >
               <Avatar className={hideNarrow}><AvatarFallback>{c.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
               <div className={itemMain}>
                 <div className={itemTitle}>{c.name}</div>
@@ -100,6 +113,7 @@ export default function CustomersPage() {
                   {c.phone ? formatPhone(c.phone) : 'без телефона'}
                   {withSessions && c.visits ? ` · визитов: ${c.visits}` : ''}
                   {withSessions && c.lastVisit ? ` · был ${formatDate(c.lastVisit)}` : ''}
+                  {c.fromGroup ? ` · из «${c.fromGroup}» — нажмите, чтобы завести карточку` : ''}
                 </div>
               </div>
               <div className={itemSide}>

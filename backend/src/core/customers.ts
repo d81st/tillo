@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HttpError } from '../middleware/errors.js';
 import type { Db } from './db.js';
 import { normalizePhone } from './phone.js';
+import { groupShare, groupTrust } from './groups.js';
 
 export const customerRefSchema = z.object({
   customerId: z.number().int().positive().optional(),
@@ -37,9 +38,11 @@ export async function resolveCustomer(db: Db, ref: CustomerRef, required = true)
     if (byName.rows[0]) return byName.rows[0].id;
   }
   if (!name) throw new HttpError(400, 'Укажите имя клиента', 'VALIDATION', 'customerName');
+  const g = phone ? await groupShare(db, 'customers') : null;
+  const trust = g ? await groupTrust(g, phone) : null;
   const { rows } = await db.query<{ id: number }>(
-    'INSERT INTO customers (name, phone) VALUES ($1, $2) RETURNING id',
-    [name, phone],
+    "INSERT INTO customers (name, phone, trust_status) VALUES ($1, $2, COALESCE($3, 'normal')) RETURNING id",
+    [name, phone, trust],
   );
   return rows[0].id;
 }

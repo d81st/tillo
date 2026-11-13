@@ -121,16 +121,22 @@ export default function CustomerPicker({
               key={c.id}
               type="button"
               {...cardItem({ button: true })}
-              onClick={() => {
+              onClick={async () => {
                 setOpen(false);
                 setQuery(c.name);
-                onChange({ customerId: c.id, customerName: c.name, phone: c.phone, discountPct: c.defaultDiscountPct, debt: c.debt, trustStatus: c.trustStatus });
+                // Клиент другого бизнеса группы — сначала заводим его карточку здесь
+                const id = c.fromGroup ? (await customersApi.adoptCustomer<{ id: number }>(c.id).catch(() => null))?.id : c.id;
+                if (!id) return;
+                onChange({ customerId: id, customerName: c.name, phone: c.phone, discountPct: c.fromGroup ? 0 : c.defaultDiscountPct, debt: c.fromGroup ? 0 : c.debt, trustStatus: c.trustStatus });
               }}
             >
               <Avatar><AvatarFallback>{c.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
               <div className={itemMain}>
                 <div className={itemTitle}>{c.name}</div>
-                <div className={itemSub}>{c.phone ? formatPhone(c.phone) : 'без телефона'}</div>
+                <div className={itemSub}>
+                  {c.phone ? formatPhone(c.phone) : 'без телефона'}
+                  {c.fromGroup ? ` · из «${c.fromGroup}»` : ''}
+                </div>
               </div>
               {c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
               {c.debt > 0 && <span data-slot="badge" className={badgeVariants({ variant: 'warning' })}>долг {formatUZS(c.debt)}</span>}

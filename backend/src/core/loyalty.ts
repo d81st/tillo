@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { HttpError } from '../middleware/errors.js';
 import { num, type Db } from './db.js';
+import { groupShare } from './groups.js';
 
 /**
  * Программа лояльности: 1 балл = 1 сум.
  * Начисление — процент от денег, которые клиент заплатил (наличные и карта, без долга и без самих баллов).
  * Списание — часть счёта баллами: в счёте это скидка «Баллы», выручка уменьшается, касса сходится.
  * Баллы общие для клиента внутри бизнеса: игровой клуб, кафе, салон — одна копилка.
+ * В группе бизнесов с общими баллами копилка — у группы, по телефону клиента (правила — тоже у группы);
+ * клиент без телефона копит в своём бизнесе.
  */
 
 /** Что присылает касса при оплате: чей счёт и сколько баллов списать */
@@ -20,21 +23,36 @@ export interface LoyaltyConfig {
   on: boolean;
   earnPct: number;
   maxRedeemPct: number;
+  /** Баллы общие в группе бизнесов — её название */
+  group: string | null;
 }
 
 export async function loyaltyConfig(db: Db): Promise<LoyaltyConfig> {
-  const { rows } = await db.query<{ loyalty_on: boolean; earn_pct: string; max_redeem_pct: number }>(
-    'SELECT loyalty_on, earn_pct, max_redeem_pct FROM foundation_config WHERE business_id = app_business_id()',
-  );
+  const g = await groupShare(db, 'loyalty');
+  const { rows } = g
+    ? await db.query<{ loyalty_on: boolean; earn_pct: string; max_redeem_pct: number; name: string }>('SELECT loyalty_on, earn_pct, max_redeem_pct, name FROM business_groups WHERE id = $1', [g])
+    : await db.query<{ loyalty_on: boolean; earn_pct: string; max_redeem_pct: number; name: string }>(
+        'SELECT loyalty_on, earn_pct, max_redeem_pct, NULL AS name FROM foundation_config WHERE business_id = app_business_id()',
+      );
   const r = rows[0];
-  return { on: !!r?.loyalty_on, earnPct: Number(r?.earn_pct ?? 0), maxRedeemPct: r?.max_redeem_pct ?? 50 };
+  return { on: !!r?.loyalty_on, earnPct: Number(r?.earn_pct ?? 0), maxRedeemPct: r?.max_redeem_pct ?? 50, group: g ? (r?.name ?? '') : null };
+}
+
+/** Чья копилка: группы (по телефону) или своего бизнеса */
+type Account = { group: number; phone: string } | { group: null };
+
+async function accountOf(db: Db, customerId: number): Promise<Account> {
+  const g = await groupShare(db, 'loyalty');
+  if (!g) return { group: null };
+  const { rows } = await db.query<{ phone: string }>('SELECT phone FROM customers WHERE id = $1', [customerId]);
+  return rows[0]?.phone ? { group: g, phone: rows[0].phone } : { group: null };
 }
 
 export async function loyaltyBalance(db: Db, customerId: number, lock = false): Promise<number> {
-  const { rows } = await db.query<{ points: string }>(
-    `SELECT points FROM loyalty_accounts WHERE business_id = app_business_id() AND customer_id = $1 ${lock ? 'FOR UPDATE' : ''}`,
-    [customerId],
-  );
+  const acc = await accountOf(db, customerId);
+  const { rows } = acc.group
+    ? await db.query<{ points: string }>(`SELECT points FROM loyalty_group_accounts WHERE group_id = $1 AND phone = $2 ${lock ? 'FOR UPDATE' : ''}`, [acc.group, acc.phone])
+    : await db.query<{ points: string }>(`SELECT points FROM loyalty_accounts WHERE business_id = app_business_id() AND customer_id = $1 ${lock ? 'FOR UPDATE' : ''}`, [customerId]);
   return num(rows[0]?.points ?? 0);
 }
 
@@ -51,7 +69,19 @@ export interface LoyaltyRef {
 }
 
 async function move(db: Db, customerId: number, delta: number, kind: 'earn' | 'redeem' | 'adjust', reason: string, ref: LoyaltyRef, userId: number | null): Promise<number> {
-  if (delta >= 0) {
+  const acc = await accountOf(db, customerId);
+  if (acc.group) {
+    if (delta >= 0) {
+      await db.query(
+        `INSERT INTO loyalty_group_accounts (group_id, phone, points) VALUES ($1, $2, $3)
+         ON CONFLICT (group_id, phone) DO UPDATE SET points = loyalty_group_accounts.points + EXCLUDED.points`,
+        [acc.group, acc.phone, delta],
+      );
+    } else {
+      const r = await db.query('UPDATE loyalty_group_accounts SET points = points + $3 WHERE group_id = $1 AND phone = $2', [acc.group, acc.phone, delta]);
+      if (!r.rowCount) throw new HttpError(400, 'У клиента нет баллов', 'VALIDATION', 'loyalty');
+    }
+  } else if (delta >= 0) {
     await db.query(
       `INSERT INTO loyalty_accounts (customer_id, points) VALUES ($1, $2)
        ON CONFLICT (business_id, customer_id) DO UPDATE SET points = loyalty_accounts.points + EXCLUDED.points`,

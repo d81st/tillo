@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { pool, query } from '../../db/pool.js';
+import { asSystem, pool, query } from '../../db/pool.js';
+import { groupShare } from '../../core/groups.js';
 import { HttpError } from '../../middleware/errors.js';
 import { withTx, num } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
@@ -9,15 +10,30 @@ import type { adjustSchema, loyaltySettingsSchema } from './loyalty.schema.js';
 
 /** Настройки программы и сколько баллов сейчас у клиентов на руках (обещано, но не потрачено) */
 export async function loyaltySettings() {
+  const g = await groupShare(pool, 'loyalty');
+  // В группе с общими баллами «на руках» — баллы всей группы
   const [cfg, totals] = await Promise.all([
     loyaltyConfig(pool),
-    query<{ points: string; customers: number }>('SELECT COALESCE(SUM(points), 0)::bigint AS points, COUNT(*) FILTER (WHERE points > 0)::int AS customers FROM loyalty_accounts'),
+    query<{ points: string; customers: number }>(
+      g
+        ? 'SELECT COALESCE(SUM(points), 0)::bigint AS points, COUNT(*) FILTER (WHERE points > 0)::int AS customers FROM loyalty_group_accounts WHERE group_id = $1'
+        : 'SELECT COALESCE(SUM(points), 0)::bigint AS points, COUNT(*) FILTER (WHERE points > 0)::int AS customers FROM loyalty_accounts',
+      g ? [g] : [],
+    ),
   ]);
   return { ...cfg, outstanding: num(totals.rows[0].points), customers: totals.rows[0].customers };
 }
 
 export async function saveLoyaltySettings(d: z.infer<typeof loyaltySettingsSchema>, user: AuthUser) {
   const pct = Math.round(d.earnPct * 10) / 10;
+  const g = await groupShare(pool, 'loyalty');
+  if (g) {
+    // Правила общих баллов — одни на группу: меняет владелец
+    if (user.role !== 'owner') throw new HttpError(403, 'Баллы общие в группе бизнесов — правила меняет владелец', 'FORBIDDEN');
+    await asSystem(() => query('UPDATE business_groups SET loyalty_on = $2, earn_pct = $3, max_redeem_pct = $4, updated_at = now() WHERE id = $1', [g, d.on, pct, d.maxRedeemPct]));
+    await audit(pool, user.id, 'loyalty.settings', 'business_group', g, null, { on: d.on, earnPct: pct, maxRedeemPct: d.maxRedeemPct });
+    return loyaltySettings();
+  }
   await query(
     `INSERT INTO foundation_config (business_id, loyalty_on, earn_pct, max_redeem_pct) VALUES (app_business_id(), $1, $2, $3)
      ON CONFLICT (business_id) DO UPDATE SET loyalty_on = EXCLUDED.loyalty_on, earn_pct = EXCLUDED.earn_pct, max_redeem_pct = EXCLUDED.max_redeem_pct`,

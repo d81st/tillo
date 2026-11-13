@@ -39,6 +39,8 @@ export interface Customer {
   consentAt: string | null;
   visits?: number;
   lastVisit?: string | null;
+  /** Клиент другого бизнеса группы (общие клиенты): название того бизнеса */
+  fromGroup?: string;
 }
 
 /** Карточка клиента: данные, лимит, кредитная история, поручитель и последние визиты */

@@ -8,6 +8,9 @@ export const listCustomers = <T = unknown>(q: unknown) => api<T>(`/api/customers
 /** GET /api/customers/{customerId} */
 export const getCustomer = <T = unknown>(customerId: string | number) => api<T>(`/api/customers/${customerId}`);
 
+/** POST /api/customers/{id}/adopt — клиент другого бизнеса группы: завести его карточку здесь */
+export const adoptCustomer = <T = unknown>(customerId: number) => api<T>(`/api/customers/${customerId}/adopt`, { method: 'POST', body: {} });
+
 /** GET /api/customers?q={q}&limit=6 */
 export const searchCustomers = <T = unknown>(q: unknown) => api<T>(`/api/customers?q=${q}&limit=6`);
 

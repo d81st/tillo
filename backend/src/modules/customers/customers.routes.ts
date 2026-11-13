@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { customerSchema, customerUpdateSchema } from './customers.schema.js';
-import { listCustomers, getCustomerCard, createCustomer, updateCustomer } from './customers.service.js';
+import { listCustomers, getCustomerCard, createCustomer, updateCustomer, adoptCustomer } from './customers.service.js';
 
 export const customersRouter = Router();
 customersRouter.use(authRequired);
@@ -40,5 +40,13 @@ customersRouter.put(
     const id = parseId(req.params.id);
     const b = parseBody(customerUpdateSchema, req.body);
     res.json(await updateCustomer(id, b, req.user!));
+  }),
+);
+
+/** Клиент из другого бизнеса группы (общие клиенты): завести его карточку здесь и вернуть её id */
+customersRouter.post(
+  '/:id(\\d+)/adopt',
+  asyncHandler(async (req, res) => {
+    res.json(await adoptCustomer(parseId(req.params.id), req.user!));
   }),
 );

@@ -2,6 +2,8 @@ export interface LoyaltyStatus {
   on: boolean;
   earnPct: number;
   maxRedeemPct: number;
+  /** Баллы общие в группе бизнесов — её название */
+  group?: string | null;
 }
 
 export interface LoyaltyEntry {

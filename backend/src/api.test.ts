@@ -3116,6 +3116,77 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(g.groups.length, 0);
   });
 
+  test('группа: общие клиенты (поиск, карточка, общий стоп-лист) и общие баллы по телефону; выключили — баллы вернулись', async () => {
+    const login = async (username: string, password: string) => {
+      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      return (await r.json()) as any;
+    };
+    const root = (await login('root', 'root-password-1')).token;
+    const c = await ok('POST', '/platform/businesses', { name: 'Клуб Баллов', ownerUsername: 'grp2', ownerFullName: 'Бек' }, root);
+    const first = (await login('grp2', c.owner.tempPassword)).token;
+    await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: 'grp2-pass-12' }, first);
+    const A = c.id as number;
+    const cafe = await ok('POST', '/account/businesses', { name: 'Кафе Баллов', industry: 'cafe' }, (await login('grp2', 'grp2-pass-12')).token);
+    await ok('POST', '/settings/onboarding', { name: 'Кафе Баллов', modules: ['cafe', 'bar'] }, cafe.token);
+    const B = cafe.user.businessId as number;
+    const tokB = cafe.token as string;
+    const tokA = (await ok('POST', '/auth/switch', { businessId: A }, tokB)).token as string;
+
+    // В клубе: клиент с телефоном и 500 баллов
+    await ok('PUT', '/loyalty/settings', { on: true, earnPct: 10, maxRedeemPct: 50 }, tokA);
+    const ali = await ok('POST', '/customers', { name: 'Али Группа', phone: '+998 90 111 22 33' }, tokA);
+    await ok('POST', `/loyalty/customers/${ali.id}/adjust`, { delta: 500, reason: 'Подарок' }, tokA);
+    assert.equal((await ok('GET', '/customers?q=Али Группа', undefined, tokB)).length, 0, 'без группы бизнесы друг друга не видят');
+
+    const g = await ok('POST', '/groups', { name: 'Бек Групп', businessIds: [A, B] }, tokA);
+    const gid = g.groups[0].id;
+    assert.equal((await api('PUT', `/groups/${gid}/shares`, { shares: ['loyalty'] }, tokA)).data.code, 'INCOMPATIBLE', 'баллы — только с общими клиентами');
+    await ok('PUT', `/groups/${gid}/shares`, { shares: ['customers'] }, tokA);
+
+    // Общие клиенты: кафе находит клиента клуба и заводит у себя карточку (долги и лимиты — свои)
+    const found = await ok('GET', '/customers?q=Али Группа', undefined, tokB);
+    assert.equal(found.length, 1);
+    assert.equal(found[0].fromGroup, 'Клуб Баллов');
+    const mine = await ok('POST', `/customers/${found[0].id}/adopt`, {}, tokB);
+    assert.notEqual(mine.id, ali.id);
+    assert.equal((await ok('POST', `/customers/${found[0].id}/adopt`, {}, tokB)).id, mine.id, 'повторно — та же карточка');
+    assert.equal((await ok('GET', '/customers?q=Али Группа', undefined, tokB)).filter((x: any) => !x.fromGroup).length, 1);
+    assert.equal((await api('POST', `/customers/${ali.id}/adopt`, {}, owner)).status, 403, 'чужой бизнес не забирает клиентов группы');
+
+    // Стоп-лист общий: поставили в клубе — стоит и в кафе; сняли в кафе — снят и в клубе
+    const card = (id: number, t: string) => ok('GET', `/customers/${id}`, undefined, t);
+    const upd = async (id: number, t: string, trustStatus: string) => {
+      const cur = await card(id, t);
+      await ok('PUT', `/customers/${id}`, { name: cur.name, phone: cur.phone, note: cur.note ?? '', defaultDiscountPct: cur.defaultDiscountPct ?? 0, isActive: true, trustStatus, statusReason: 'Проверка группы' }, t);
+    };
+    await upd(ali.id, tokA, 'stop');
+    assert.equal((await card(mine.id, tokB)).trustStatus, 'stop');
+    await upd(mine.id, tokB, 'normal');
+    assert.equal((await card(ali.id, tokA)).trustStatus, 'normal');
+
+    // Общие баллы: 500 баллов клуба — в копилке группы, правила — с клуба (10%)
+    await ok('PUT', `/groups/${gid}/shares`, { shares: ['customers', 'loyalty'] }, tokA);
+    const st = await ok('GET', '/loyalty/status', undefined, tokB);
+    assert.deepEqual([st.on, st.earnPct, st.group], [true, 10, 'Бек Групп']);
+    assert.equal((await ok('GET', `/loyalty/customers/${mine.id}`, undefined, tokB)).balance, 500);
+    assert.equal((await ok('GET', `/loyalty/customers/${ali.id}`, undefined, tokA)).balance, 500);
+    // Начисление в кафе — в общую копилку: клуб видит те же баллы
+    await ok('POST', `/loyalty/customers/${mine.id}/adjust`, { delta: 1000, reason: 'Покупка в кафе' }, tokB);
+    assert.equal((await ok('GET', `/loyalty/customers/${ali.id}`, undefined, tokA)).balance, 1500, 'клуб видит баллы, заработанные в кафе');
+    assert.equal((await api('POST', `/loyalty/customers/${ali.id}/adjust`, { delta: -2000, reason: 'Слишком много' }, tokA)).data.field, 'delta', 'в минус не уходит');
+    // Правила общих баллов меняет владелец (и они одни на группу)
+    await ok('PUT', '/loyalty/settings', { on: true, earnPct: 5, maxRedeemPct: 50 }, tokB);
+    assert.equal((await ok('GET', '/loyalty/status', undefined, tokA)).earnPct, 5);
+
+    // Выключили общие баллы — баланс вернулся в бизнес, где клиент копил последним (кафе)
+    await ok('PUT', `/groups/${gid}/shares`, { shares: ['customers'] }, tokA);
+    assert.equal((await ok('GET', `/loyalty/customers/${mine.id}`, undefined, tokB)).balance, 1500);
+    assert.equal((await ok('GET', `/loyalty/customers/${ali.id}`, undefined, tokA)).balance, 0);
+    assert.equal((await ok('GET', '/loyalty/status', undefined, tokB)).group, null);
+    await ok('DELETE', `/groups/${gid}`, undefined, tokA);
+    assert.equal((await ok('GET', '/customers?q=Али Группа', undefined, tokB)).filter((x: any) => x.fromGroup).length, 0, 'группу распустили — поиск только свой');
+  });
+
   test('модули: в игровом клубе можно кухню (кафе), а салон и гостиница — отдельным бизнесом; включённое раньше остаётся', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const base: string[] = me.modules.filter((m: string) => !['salon', 'hotel', 'cafe', 'shop', 'delivery'].includes(m));

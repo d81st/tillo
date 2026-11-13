@@ -1,4 +1,5 @@
-import { pool, query } from '../../db/pool.js';
+import { asSystem, pool, query } from '../../db/pool.js';
+import { groupShare, groupTrust, syncTrust } from '../../core/groups.js';
 import { HttpError } from '../../middleware/errors.js';
 import { MAX_SEARCH, likeContains } from '../../core/like.js';
 import { audit } from '../../core/audit.js';
@@ -63,7 +64,70 @@ export async function listCustomers(q: string, limit: number) {
      LIMIT $${params.length}`,
     params,
   );
-  return (rows.map(view));
+  const own = rows.map(view);
+  // Общие клиенты группы: тот же поиск в других бизнесах группы — тех, кого здесь ещё нет (по телефону)
+  const g = q ? await groupShare(pool, 'customers') : null;
+  if (!g) return own;
+  const me = (await query<{ id: number }>('SELECT app_business_id() AS id')).rows[0].id;
+  return [...own, ...(await groupCandidates(g, me, q))];
+}
+
+/** Клиенты других бизнесов группы по поиску: только имя, телефон и статус — без долгов и истории того бизнеса */
+async function groupCandidates(groupId: number, businessId: number, q: string) {
+  const digits = q.slice(0, MAX_SEARCH).replace(/[^0-9]/g, '');
+  const params: unknown[] = [groupId, businessId, likeContains(q)];
+  if (digits.length >= 3) params.push(`%${digits}%`);
+  const { rows } = await asSystem(() =>
+    query<{ id: number; name: string; phone: string; trust_status: string; business: string }>(
+      `SELECT DISTINCT ON (c.phone) c.id, c.name, c.phone, c.trust_status, b.name AS business
+       FROM customers c JOIN businesses b ON b.id = c.business_id
+       WHERE b.group_id = $1 AND c.business_id <> $2 AND c.is_active AND c.phone <> ''
+         AND NOT EXISTS (SELECT 1 FROM customers m WHERE m.business_id = $2 AND m.phone = c.phone)
+         AND (LOWER(c.name) LIKE $3 ESCAPE '\\'${digits.length >= 3 ? ' OR c.phone LIKE $4' : ''})
+       ORDER BY c.phone, c.id LIMIT 10`,
+      params,
+    ),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    phone: r.phone,
+    note: '',
+    defaultDiscountPct: 0,
+    isActive: true,
+    createdAt: null,
+    debt: 0,
+    trustStatus: r.trust_status,
+    personalLimit: null,
+    guarantorId: null,
+    consentAt: null,
+    /** Клиент другого бизнеса группы: при выборе касса заведёт его карточку здесь */
+    fromGroup: r.business,
+  }));
+}
+
+/**
+ * Касса выбрала клиента из другого бизнеса группы — заводим его карточку в этом бизнесе (или находим по телефону).
+ * Переносятся только имя, телефон и стоп-лист; долги, лимит и скидка у каждого бизнеса свои.
+ */
+export async function adoptCustomer(foreignId: number, user: AuthUser) {
+  const g = await groupShare(pool, 'customers');
+  if (!g) throw new HttpError(403, 'Общие клиенты в группе не включены', 'FORBIDDEN');
+  const { rows } = await asSystem(() =>
+    query<{ name: string; phone: string; trust_status: string }>(
+      `SELECT c.name, c.phone, c.trust_status FROM customers c JOIN businesses b ON b.id = c.business_id
+       WHERE c.id = $1 AND b.group_id = $2 AND c.phone <> ''`,
+      [foreignId, g],
+    ),
+  );
+  const f = rows[0];
+  if (!f) throw new HttpError(404, 'Клиент не найден', 'NOT_FOUND');
+  const mine = await query<{ id: number }>('SELECT id FROM customers WHERE phone = $1 ORDER BY id LIMIT 1', [f.phone]);
+  if (mine.rows[0]) return { id: mine.rows[0].id };
+  const trust = (await groupTrust(g, f.phone)) ?? f.trust_status;
+  const ins = await query<{ id: number }>('INSERT INTO customers (name, phone, trust_status) VALUES ($1, $2, $3) RETURNING id', [f.name, f.phone, trust]);
+  await audit(pool, user.id, 'customer.adopt', 'customer', ins.rows[0].id, null, { name: f.name, phone: f.phone, fromCustomerId: foreignId });
+  return { id: ins.rows[0].id };
 }
 
 /** Карточка клиента: долг, лимит, история долга, поручитель, последние визиты */
@@ -118,10 +182,13 @@ export async function createCustomer(b: CustomerInput, user: AuthUser) {
     if (dup.rows[0]) throw new HttpError(409, `Телефон уже у клиента «${dup.rows[0].name}»`, 'DUPLICATE', 'phone');
   }
   await checkGuarantor(b.guarantorId, null);
+  // Стоп-лист общий в группе: человек с этим телефоном уже в стоп-листе соседа — сразу и здесь
+  const g = phone ? await groupShare(pool, 'customers') : null;
+  const trust = g ? await groupTrust(g, phone) : null;
   const { rows } = await query<{ id: number }>(
-    `INSERT INTO customers (name, phone, note, default_discount_pct, guarantor_id, consent_at, consent_by)
-     VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END, CASE WHEN $6 THEN $7::int END) RETURNING id`,
-    [b.name, phone, b.note, b.defaultDiscountPct, b.guarantorId ?? null, !!b.consent, user.id],
+    `INSERT INTO customers (name, phone, note, default_discount_pct, guarantor_id, consent_at, consent_by, trust_status)
+     VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END, CASE WHEN $6 THEN $7::int END, COALESCE($8, 'normal')) RETURNING id`,
+    [b.name, phone, b.note, b.defaultDiscountPct, b.guarantorId ?? null, !!b.consent, user.id, trust],
   );
   return ({ id: rows[0].id });
 }
@@ -171,6 +238,11 @@ export async function updateCustomer(id: number, b: CustomerUpdateInput, user: A
       id,
     ],
   );
+  // Стоп-лист общий в группе: тот же телефон в других бизнесах группы получает тот же статус
+  if (statusChanged && phone) {
+    const g = await groupShare(pool, 'customers');
+    if (g) await syncTrust(g, phone, b.trustStatus!);
+  }
   if (statusChanged || limitChanged) {
     await audit(
       pool,
