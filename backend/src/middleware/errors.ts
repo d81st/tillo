@@ -34,7 +34,8 @@ export function parseBody<T>(schema: { safeParse: (v: unknown) => { success: tru
   if (!r.success) {
     const issue = r.error.issues[0];
     const field = issue?.path?.length ? String(issue.path[0]) : undefined;
-    const msg = issue && !/^(Expected|Required|Invalid)/.test(issue.message) ? issue.message : fallback;
+    // Свои сообщения схем — по-русски; стандартные тексты zod (английские, меняются от версии к версии) заменяем понятным
+    const msg = issue && /[а-яё]/i.test(issue.message) ? issue.message : fallback;
     throw new HttpError(400, msg, 'VALIDATION', field);
   }
   return r.data;

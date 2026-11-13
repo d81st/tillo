@@ -5,7 +5,7 @@ export const EXPENSE_CATEGORIES = ['purchase', 'salary', 'rent', 'utilities', 'o
 export const createExpenseSchema = z.object({
   amount: z.number().int().positive('Сумма должна быть больше нуля'),
   category: z.enum(EXPENSE_CATEGORIES),
-  paymentMethod: z.enum(['cash', 'card'], { errorMap: () => ({ message: 'Выберите способ оплаты' }) }),
+  paymentMethod: z.enum(['cash', 'card'], { error: 'Выберите способ оплаты' }),
   comment: z.string().trim().max(300).optional().default(''),
 });
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
