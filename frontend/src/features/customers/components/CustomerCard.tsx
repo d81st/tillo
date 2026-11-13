@@ -16,6 +16,7 @@ import { Alert } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { bookingsApi } from '../../bookings';
 import { ClientHistory } from '../../salon';
+import { CustomerPoints } from '../../loyalty';
 import * as customersApi from '../customers.api';
 
 /** Брони клиента: сколько раз бронировал, приходил и не приходил */
@@ -305,6 +306,8 @@ export default function CustomerCard({
               {balance > 0 && <ActionTile icon="cash" tone="success" label="Оплата" sub={formatUZS(balance)} onClick={() => setOpen('pay')} />}
             </div>
           )}
+
+          <CustomerPoints customerId={d.id} />
 
           <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {canDebts && <ActionTile icon="history" label="История долгов" sub={h ? `${h.events.length} записей` : undefined} onClick={() => setOpen('history')} />}

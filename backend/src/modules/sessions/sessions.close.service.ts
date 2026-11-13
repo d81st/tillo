@@ -9,6 +9,7 @@ import { calcBarTotal, calcEarlyCharge, calcMinutes, calcTimeCharge, calcTotalDu
 import { sessionBarTotal, sessionPaid } from './sessions.service.js';
 import { lockActive } from './sessions.context.js';
 import { applyMembership } from '../memberships/index.js';
+import { earnPoints, redeemPoints } from '../../core/loyalty.js';
 import { closeSchema } from './sessions.close.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
@@ -61,10 +62,24 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
         throw new HttpError(403, `Ваш лимит скидки — ${user.discountLimitPct}%`, 'DISCOUNT_LIMIT', 'discount');
       }
     }
-    const totalDue = calcTotalDue(timeFinal, barAmount, discount);
-
     const alreadyPaid = await sessionPaid(client, id);
     let debtTotal = num(s.debt_amount);
+    // Баллы клиента — скидка «Баллы» на то, что ещё не оплачено (предоплату баллами не меняют на деньги)
+    let pointsUsed = 0;
+    if (b.loyalty?.redeem) {
+      pointsUsed = (await redeemPoints(client, {
+        customerId: b.loyalty.customerId,
+        points: b.loyalty.redeem,
+        base: Math.max(0, base - discount - alreadyPaid - debtTotal),
+        reason: `Сессия #${id}`,
+        ref: { sessionId: id },
+        userId: user.id,
+      })).points;
+      discount += pointsUsed;
+      discountReason = [discountReason, `баллы ${pointsUsed}`].filter(Boolean).join('; ');
+    }
+    const totalDue = calcTotalDue(timeFinal, barAmount, discount);
+
     // Абонемент оплачивает время (не бар): минуты списываются, сумма — доля стоимости времени.
     // Не больше, чем осталось оплатить, — иначе «переплата» ушла бы возвратом живых денег
     let membership: { id: number; minutes: number; amount: number; customerId: number } | null = null;
@@ -130,6 +145,15 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
         );
       }
     }
+
+    // Баллы за оплату деньгами — за всю сессию (предоплата тоже), минус возврат
+    const pointsEarned = await earnPoints(client, {
+      customerId: b.loyalty?.customerId ?? customerId,
+      paid: alreadyPaid + paidNow - refund,
+      reason: `Сессия #${id}`,
+      ref: { sessionId: id },
+      userId: user.id,
+    });
 
     // Итоговый способ оплаты сессии — по всем её платежам и долгу
     const methods = await client.query<{ method: string; total: string }>(
@@ -213,6 +237,8 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
       refund,
       paymentMethod: label,
       membershipMinutes: membership?.minutes ?? 0,
+      pointsUsed,
+      pointsEarned,
       membershipAmount: membership?.amount ?? 0,
       endedAt,
     };

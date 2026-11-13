@@ -7,14 +7,14 @@ import { HttpError } from '../../middleware/errors.js';
  */
 export async function foundationStatus() {
   const { rows } = await query(
-    `SELECT loyalty_on, points_per, online_provider, fiscal_provider FROM foundation_config WHERE business_id = app_business_id()`,
+    `SELECT loyalty_on, earn_pct, online_provider, fiscal_provider FROM foundation_config WHERE business_id = app_business_id()`,
   );
   const c = rows[0];
   const loyaltyOn = !!c?.loyalty_on;
   const online = (c?.online_provider as string) ?? '';
   const fiscal = (c?.fiscal_provider as string) ?? '';
   return {
-    loyalty: { ready: loyaltyOn && Number(c?.points_per ?? 0) > 0, enabled: loyaltyOn, pointsPer: Number(c?.points_per ?? 0) },
+    loyalty: { ready: loyaltyOn && Number(c?.earn_pct ?? 0) > 0, enabled: loyaltyOn, earnPct: Number(c?.earn_pct ?? 0) },
     onlinePay: { ready: online !== '', provider: online },
     fiscal: { ready: fiscal !== '', provider: fiscal },
   };

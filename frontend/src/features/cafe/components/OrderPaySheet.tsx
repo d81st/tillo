@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import * as cafeApi from '../cafe.api';
+import { LoyaltyBlock, loyaltyBody, type LoyaltyChoice } from '../../loyalty';
 
 type DiscountMode = 'none' | 'p10' | 'p20' | 'custom';
 
@@ -37,6 +38,7 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
   // Чаевые официанту — сверх счёта, отдельным платежом; не выручка заведения
   const [tip, setTip] = useState<number | null>(null);
   const [tipMethod, setTipMethod] = useState<'cash' | 'card'>('cash');
+  const [loyalty, setLoyalty] = useState<LoyaltyChoice>({ customerId: null, redeem: 0 });
   const items = order.items.filter((i) => i.status !== 'cancelled');
   const base = order.total;
   const discount = useMemo(() => {
@@ -45,8 +47,11 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
     if (dMode === 'custom') return dPercent > 0 ? fromPercent(base, dPercent) : Math.min(base, dAmount ?? 0);
     return 0;
   }, [base, dMode, dPercent, dAmount]);
-  const service = serviceFor(base - discount, servicePct);
-  const total = Math.max(0, base - discount) + service;
+  // Баллы — как скидка до обслуживания (так же считает сервер)
+  const pointsBase = Math.max(0, base - discount);
+  const redeem = Math.min(loyalty.redeem, pointsBase);
+  const service = serviceFor(base - discount - redeem, servicePct);
+  const total = Math.max(0, base - discount - redeem) + service;
   const discountPct = base > 0 ? (discount / base) * 100 : 0;
   const discountErr =
     discount > 0 && dReason.trim().length < 2
@@ -67,6 +72,7 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
           ? { ...(dMode === 'custom' && dPercent === 0 ? { amount: discount } : { percent: dMode === 'p10' ? 10 : dMode === 'p20' ? 20 : dPercent }), reason: dReason.trim() }
           : undefined,
       tip: tip && tip > 0 ? { amount: tip, method: tipMethod } : undefined,
+      loyalty: loyaltyBody(loyalty.customerId ? { customerId: loyalty.customerId, redeem } : null),
     };
     const r = await run(() => cafeApi.payOrder(order.id, body), {
       success: tip ? `Оплата ${formatUZS(total)} и чаевые ${formatUZS(tip)} приняты` : `Оплата ${formatUZS(total)} принята`,
@@ -107,6 +113,12 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
               <Icon name="tag" size={16} /> Скидка
             </span>
             <span className={cn(lineValue, 'text-money-out')}>−{formatUZS(discount)}</span>
+          </div>
+        )}
+        {redeem > 0 && (
+          <div {...lineRow()}>
+            <span className={lineLabel}>Баллы гостя</span>
+            <span className={cn(lineValue, 'text-money-in')}>−{formatUZS(redeem)}</span>
           </div>
         )}
         {service > 0 && (
@@ -152,6 +164,8 @@ export default function OrderPaySheet({ order, servicePct = 0, onClose, onDone }
           )}
         </Card>
       )}
+
+      <LoyaltyBlock customerId={null} base={pointsBase} paidMoney={total} value={loyalty} onChange={setLoyalty} />
 
       <Card className="flex flex-col gap-2.5 px-3 py-2.5">
         <Field label="Чаевые официанту" hint={order.waiterName ? `Запишутся на ${order.waiterName}. В кассе, но не в выручке — выдаются официанту из кассы.` : 'В кассе, но не в выручке — выдаются официанту из кассы.'} error={form.of('tip', 'amount')}>

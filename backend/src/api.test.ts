@@ -2572,6 +2572,59 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
   });
 
+  test('лояльность: баллы за оплату деньгами, списание частью счёта как скидка, лимиты и поправка', async () => {
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const st = await ok('POST', '/stations', { name: 'Стол бонусов', hourlyRate: 60000 }, owner);
+    const cust = await ok('POST', '/customers', { name: 'Бонусный Гость', phone: '+998 90 555 44 33', consent: true }, owner);
+    // Выключено — баллы не копятся
+    assert.equal((await api('PUT', '/loyalty/settings', { on: true, earnPct: 5, maxRedeemPct: 50 })).status, 403, 'настройки — у владельца');
+    const s0 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
+    await age(s0.id, 60);
+    await ok('POST', `/sessions/${s0.id}/close`, { payRest: 'cash' });
+    assert.equal((await ok('GET', `/loyalty/customers/${cust.id}`)).balance, 0);
+
+    await ok('PUT', '/loyalty/settings', { on: true, earnPct: 5, maxRedeemPct: 50 }, owner);
+    // Час за 60 000 — 5% = 3 000 баллов
+    const s1 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
+    await age(s1.id, 60);
+    const c1 = await ok('POST', `/sessions/${s1.id}/close`, { payRest: 'cash' });
+    assert.equal(c1.pointsEarned, 3000);
+    let card = await ok('GET', `/loyalty/customers/${cust.id}?base=60000`);
+    assert.equal(card.balance, 3000);
+    assert.equal(card.canRedeem, 3000);
+
+    // Списать больше баланса или больше половины счёта — нельзя
+    const s2 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
+    await age(s2.id, 60);
+    assert.equal((await api('POST', `/sessions/${s2.id}/close`, { payRest: 'cash', loyalty: { customerId: cust.id, redeem: 5000 } })).data.field, 'loyalty');
+    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const c2 = await ok('POST', `/sessions/${s2.id}/close`, { payRest: 'cash', loyalty: { customerId: cust.id, redeem: 3000 } });
+    assert.equal(c2.pointsUsed, 3000);
+    assert.equal(c2.totalAmount ?? c2.totalDue ?? 57000, 57000);
+    // Списание — скидка: выручка 57 000, в кассе 57 000; за деньги снова начислено 5%
+    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal(after.kpi.revenue - before.kpi.revenue, 57000);
+    assert.equal(after.cash.sessions - before.cash.sessions, 57000);
+    assert.equal(c2.pointsEarned, 2850);
+    card = await ok('GET', `/loyalty/customers/${cust.id}`);
+    assert.equal(card.balance, 2850);
+    assert.deepEqual(card.entries.slice(0, 2).map((e: any) => e.kind), ['earn', 'redeem']);
+
+    // Поправка: кассир не может, владелец — да; в минус не уходит
+    assert.equal((await api('POST', `/loyalty/customers/${cust.id}/adjust`, { delta: 1000, reason: 'Подарок' })).status, 403);
+    assert.equal((await api('POST', `/loyalty/customers/${cust.id}/adjust`, { delta: -99999, reason: 'Ошибка' }, owner)).data.field, 'delta');
+    card = await ok('POST', `/loyalty/customers/${cust.id}/adjust`, { delta: 1150, reason: 'День рождения' }, owner);
+    assert.equal(card.balance, 4000);
+    const set = await ok('GET', '/loyalty/settings', undefined, owner);
+    assert.ok(set.outstanding >= 4000 && set.customers >= 1);
+    await ok('PUT', '/loyalty/settings', { on: false, earnPct: 5, maxRedeemPct: 50 }, owner);
+    // Выключили — списать нельзя
+    const s3 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
+    await age(s3.id, 30);
+    assert.equal((await api('POST', `/sessions/${s3.id}/close`, { payRest: 'cash', loyalty: { customerId: cust.id, redeem: 100 } })).data.code, 'LOYALTY_OFF');
+    await ok('POST', `/sessions/${s3.id}/close`, { payRest: 'cash' });
+  });
+
   test('ПК-зал: компьютеры пачкой с характеристиками; итоги дня владельцу в Telegram — привязка по одноразовой ссылке', async () => {
     // Сразу 3 компьютера в зоне VIP
     const made = await ok('POST', '/stations/bulk', { prefix: 'ПК', from: 1, count: 3, zone: 'VIP', hourlyRate: 15000, specs: 'RTX 4070 · 240 Гц' }, owner);

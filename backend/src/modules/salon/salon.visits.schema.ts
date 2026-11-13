@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { loyaltyInputSchema } from '../../core/loyalty.js';
 import { settlementSchema } from '../../core/settlement.js';
 
 export const customerSchema = z.object({
@@ -46,6 +47,8 @@ export const closeSchema = z.object({
   salonPassId: z.number().int().positive().optional(),
   /** Списать остаток подарочного сертификата. Покрывает то, что не закрыл абонемент. */
   giftCardId: z.number().int().positive().optional(),
+  /** Баллы клиента: начисление за оплату и списание части счёта */
+  loyalty: loyaltyInputSchema.optional(),
 });
 
 export const cancelVisitSchema = z.object({ reason: z.string().trim().max(200).optional().default(''), noShow: z.boolean().optional() });

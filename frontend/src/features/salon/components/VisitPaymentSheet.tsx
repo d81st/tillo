@@ -7,6 +7,7 @@ import { Icon } from '../../../shared/icons';
 import { Button, Chips, Field, MoneyInput, NumberStepper, Sheet, SheetActions, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
 import type { Visit } from '../salon.types';
 import { PaymentPicker, buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from '../../payments';
+import { LoyaltyBlock, loyaltyBody, type LoyaltyChoice } from '../../loyalty';
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -37,6 +38,8 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
   const [giftCode, setGiftCode] = useState('');
   const [gift, setGift] = useState<{ id: number; code: string; balance: number } | null>(null);
   const [giftErr, setGiftErr] = useState<string | null>(null);
+  // Баллы — после абонемента и сертификата, на то, что осталось (как на сервере)
+  const [loyalty, setLoyalty] = useState<LoyaltyChoice>({ customerId: null, redeem: 0 });
   const passes = usePolling(
     () => (visit.customerId ? salonApi.customerPasses<Array<{ id: number; name: string; visitsLeft: number; serviceId: number | null }>>(visit.customerId) : Promise.resolve([])),
     0,
@@ -60,7 +63,9 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
   const cover = pass && visit.servicesAmount > 0 && matched > 0 ? Math.round((serviceAfter * matched) / visit.servicesAmount) : 0;
   const afterPass = Math.max(0, base - discount - cover);
   const giftCover = gift ? Math.min(gift.balance, afterPass) : 0;
-  const total = Math.max(0, afterPass - giftCover);
+  const pointsBase = Math.max(0, afterPass - giftCover);
+  const redeem = Math.min(loyalty.redeem, pointsBase);
+  const total = Math.max(0, pointsBase - redeem);
   const discountPct = base > 0 ? (discount / base) * 100 : 0;
   const discountErr =
     discount > 0 && dReason.trim().length < 2
@@ -83,6 +88,7 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
       note: note.trim(),
       salonPassId: passId ?? undefined,
       giftCardId: gift && giftCover > 0 ? gift.id : undefined,
+      loyalty: loyaltyBody(loyalty.customerId ? { customerId: loyalty.customerId, redeem } : null),
     };
     const success = total > 0
       ? `Оплата ${formatUZS(total)} принята`
@@ -214,6 +220,8 @@ export default function VisitPaymentSheet({ visit, onClose, onDone }: { visit: V
         </Card>
       )}
 
+      {redeem > 0 && <div className="text-[14px]">Баллами: <b className="text-money-in">−{formatUZS(redeem)}</b></div>}
+      <LoyaltyBlock customerId={visit.customerId ?? null} base={pointsBase} paidMoney={total} value={loyalty} onChange={setLoyalty} />
       {total > 0 && <PaymentPicker total={total} value={choice} onChange={setChoice} canDebt={can('debts.manage')} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />}
       {payErr && <div className={fieldMsg}>{payErr}</div>}
       {form.of('payments', 'customerName', 'phone') && <div className={fieldMsg}>{form.of('payments', 'customerName', 'phone')}</div>}

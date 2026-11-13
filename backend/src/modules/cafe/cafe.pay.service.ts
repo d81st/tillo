@@ -11,6 +11,7 @@ import { discountFromPercent } from '../sessions/index.js';
 import { assertSellable, loadForSale, takeStock } from '../products/index.js';
 import { lockOrder, one } from './cafe.orders.model.js';
 import { serviceFor, servicePct } from './cafe.settings.service.js';
+import { earnPoints, linkLoyaltyEntry, redeemPoints } from '../../core/loyalty.js';
 import { payOrderSchema } from './cafe.pay.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
@@ -37,6 +38,15 @@ export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, us
       }
       if (b.discount.reason.length < 2) throw new HttpError(400, 'Укажите причину скидки', 'VALIDATION', 'reason');
     }
+    // Баллы гостя — как скидка «Баллы»: распределяется по блюдам вместе с обычной скидкой
+    let pointsUsed = 0;
+    let redeemEntry: number | null = null;
+    if (b.loyalty?.redeem) {
+      const red = await redeemPoints(client, { customerId: b.loyalty.customerId, points: b.loyalty.redeem, base: gross - discount, reason: `Кафе, заказ #${id}`, ref: {}, userId: user.id });
+      pointsUsed = red.points;
+      redeemEntry = red.entryId;
+      discount += pointsUsed;
+    }
     // Обслуживание — процент заведения к счёту за столом (с собой — без него), от суммы после скидки
     const pct = order.table_id ? await servicePct(client) : 0;
     const service = serviceFor(gross - discount, pct);
@@ -49,7 +59,7 @@ export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, us
     for (const [pid, qty] of need) assertSellable(byId.get(pid), qty, { where: settings.separateWarehouse ? 'на баре' : 'в наличии', atPayment: true });
     const sale = await client.query<{ id: number }>(
       `INSERT INTO sales (created_by, payment_method, total, note, shift_id, order_id) VALUES ($1, NULL, $2, $3, $4, $5) RETURNING id`,
-      [user.id, due, [discount ? `Скидка ${discount}: ${b.discount?.reason ?? ''}` : '', service ? `Обслуживание ${pct}%: ${service}` : ''].filter(Boolean).join('; '), shift.id, id],
+      [user.id, due, [discount - pointsUsed ? `Скидка ${discount - pointsUsed}: ${b.discount?.reason ?? ''}` : '', pointsUsed ? `Баллы ${pointsUsed}` : '', service ? `Обслуживание ${pct}%: ${service}` : ''].filter(Boolean).join('; '), shift.id, id],
     );
     const saleId = sale.rows[0].id;
     // Скидка распределяется по позициям пропорционально — отчёты по блюдам видят реальную выручку
@@ -72,7 +82,9 @@ export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, us
       if (due - parts > 0) settlement = { ...settlement, payments: [...settlement.payments, { method: b.payRest, amount: due - parts }] };
     }
     const r = await settle(client, { due, settlement, source: 'sale', saleId, user, shiftId: shift.id, debtReason: 'Кафе' });
-    await client.query('UPDATE sales SET payment_method = $1, customer_id = $2 WHERE id = $3', [r.label, r.customerId, saleId]);
+    await client.query('UPDATE sales SET payment_method = $1, customer_id = $2 WHERE id = $3', [r.label, r.customerId ?? b.loyalty?.customerId ?? null, saleId]);
+    const pointsEarned = await earnPoints(client, { customerId: b.loyalty?.customerId, paid: r.paid, reason: `Кафе, заказ #${id}`, ref: { saleId }, userId: user.id });
+    if (redeemEntry) await linkLoyaltyEntry(client, redeemEntry, { saleId });
     // Чаевые — отдельный платёж к тому же чеку: официант заказа виден через заказ
     const tip = b.tip?.amount ?? 0;
     if (tip > 0) {
@@ -90,7 +102,7 @@ export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, us
       [user.id, due, saleId, id, discount, service, b.tip?.amount ?? 0],
     );
     if (discount) await audit(client, user.id, 'cafe.discount', 'cafe_order', id, null, { gross, discount }, b.discount?.reason ?? '');
-    return { saleId, due, discount, service, tip: b.tip?.amount ?? 0, paymentMethod: r.label, debtAmount: r.debtAmount };
+    return { saleId, due, discount, service, pointsUsed, pointsEarned, tip: b.tip?.amount ?? 0, paymentMethod: r.label, debtAmount: r.debtAmount };
   });
   return ({ ...(await one(pool, id)), ...out });
 }

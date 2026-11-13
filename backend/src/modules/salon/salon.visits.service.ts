@@ -7,6 +7,7 @@ import { audit } from '../../core/audit.js';
 import { takeVisitMaterials } from './salon.materials.js';
 import { requireOpenShift } from '../../core/shift.js';
 import { resolveCustomer } from '../../core/customers.js';
+import { earnPoints, redeemPoints } from '../../core/loyalty.js';
 import { settle } from '../../core/settlement.js';
 import { config } from '../../config.js';
 import { calcBarTotal, discountFromPercent } from '../sessions/index.js';
@@ -211,7 +212,7 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       const pct = base > 0 ? (discount / base) * 100 : 0;
       if (pct > user.discountLimitPct + 1e-9) throw new HttpError(403, `Ваш лимит скидки — ${user.discountLimitPct}%`, 'DISCOUNT_LIMIT', 'discount');
     }
-    const total = Math.max(0, base - discount);
+    let total = Math.max(0, base - discount);
     const serviceShare = base > 0 ? servicesAmount / base : 0;
     const serviceDiscount = Math.round(discount * serviceShare);
     const servicesAfter = Math.max(0, servicesAmount - serviceDiscount);
@@ -226,7 +227,16 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       : null;
     const due = Math.max(0, total - (pass?.amount ?? 0));
     const gift = b.giftCardId && due > 0 ? await applyGiftCard(client, { giftId: b.giftCardId, amountDue: due }) : null;
-    const cashDue = Math.max(0, due - (gift?.amount ?? 0));
+    let cashDue = Math.max(0, due - (gift?.amount ?? 0));
+    // Баллы клиента — после абонемента и сертификата, на то, что осталось оплатить. Мастер получает процент как обычно
+    let pointsUsed = 0;
+    if (b.loyalty?.redeem && cashDue > 0) {
+      pointsUsed = (await redeemPoints(client, { customerId: b.loyalty.customerId, points: b.loyalty.redeem, base: cashDue, reason: `Визит #${id}`, ref: { visitId: id }, userId: user.id })).points;
+      discount += pointsUsed;
+      discountReason = [discountReason, `баллы ${pointsUsed}`].filter(Boolean).join('; ');
+      total -= pointsUsed;
+      cashDue -= pointsUsed;
+    }
 
     let settlement = b.settlement;
     if (b.payRest && cashDue > 0) {
@@ -242,6 +252,7 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       shiftId: shift.id,
       debtReason: 'Салон',
     });
+    const pointsEarned = await earnPoints(client, { customerId: b.loyalty?.customerId ?? v.customer_id ?? r.customerId, paid: r.paid, reason: `Визит #${id}`, ref: { visitId: id }, userId: user.id });
 
     // Процент мастеру — от услуг (товары не в счёт); скидка уменьшает базу услуг пропорционально
     let commission = 0;
@@ -284,7 +295,7 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       ]);
     }
     if (discount > 0) await audit(client, user.id, 'visit.discount', 'visit', id, null, { discount, reason: discountReason });
-    return { total, commission, paymentMethod: label, debtAmount: r.debtAmount, passAmount: pass?.amount ?? 0, giftAmount: gift?.amount ?? 0 };
+    return { total, commission, paymentMethod: label, debtAmount: r.debtAmount, passAmount: pass?.amount ?? 0, giftAmount: gift?.amount ?? 0, pointsUsed, pointsEarned };
   });
   return ({ ...(await one(pool, id)), ...result });
 }

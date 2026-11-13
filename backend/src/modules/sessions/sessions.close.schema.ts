@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { settlementSchema } from '../../core/settlement.js';
+import { loyaltyInputSchema } from '../../core/loyalty.js';
 
 export const closeSchema = z.object({
   settlement: settlementSchema.default({ payments: [] }),
@@ -26,4 +27,6 @@ export const closeSchema = z.object({
   early: z.boolean().optional(),
   // Оплатить время абонементом клиента: списываются сыгранные минуты (сколько есть на абонементе)
   membershipId: z.number().int().positive().optional(),
+  // Баллы клиента: чей счёт (начисление) и сколько баллов списать в счёт оплаты
+  loyalty: loyaltyInputSchema.optional(),
 });

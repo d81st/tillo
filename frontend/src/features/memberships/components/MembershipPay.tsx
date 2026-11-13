@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatUZS } from '../../../shared/format';
+import { formatUZS, plural } from '../../../shared/format';
 import { usePolling } from '../../../shared/hooks';
 import { Chips, SearchBox, Skeleton } from '../../../shared/ui';
 import { Card } from '@/components/ui/card';
@@ -28,7 +28,10 @@ export default function MembershipPay({
   const [q, setQ] = useState('');
   const own = usePolling(() => (customerId ? membershipsApi.customerMemberships<Membership[]>(customerId) : Promise.resolve([] as Membership[])), 0, [customerId]);
   const found = usePolling(() => (on && !customerId && q.trim().length >= 2 ? membershipsApi.listMemberships<Membership[]>(q.trim()) : Promise.resolve([] as Membership[])), 0, [on, customerId, q]);
-  const ownActive = (own.data ?? []).filter((m) => m.state === 'active');
+  // Сначала тот, что сгорит раньше (бессрочные — в конце), при равенстве — где меньше осталось
+  const ownActive = (own.data ?? [])
+    .filter((m) => m.state === 'active')
+    .sort((a, b) => (a.expiresAt ? new Date(a.expiresAt).getTime() : Infinity) - (b.expiresAt ? new Date(b.expiresAt).getTime() : Infinity) || a.minutesLeft - b.minutesLeft);
   // У клиента нет действующих абонементов — переключатель не нужен
   if (customerId && !own.loading && ownActive.length === 0) return null;
   const list = customerId ? ownActive : (found.data ?? []).filter((m) => m.state === 'active');
@@ -42,7 +45,7 @@ export default function MembershipPay({
             {value && covered
               ? `Спишется ${hoursText(covered.minutes)} — ${formatUZS(covered.amount)} за время`
               : customerId
-                ? `У клиента ${ownActive.length === 1 ? `«${ownActive[0].name}», осталось ${hoursText(ownActive[0].minutesLeft)}` : `${ownActive.length} абонемента`}`
+                ? `У клиента ${ownActive.length === 1 ? `«${ownActive[0].name}», осталось ${hoursText(ownActive[0].minutesLeft)}` : `${ownActive.length} ${plural(ownActive.length, 'абонемент', 'абонемента', 'абонементов')} — подставлен тот, что истекает раньше`}`
                 : 'Часы спишутся с абонемента гостя, бар — оплачивается отдельно'}
           </span>
         </label>
@@ -52,7 +55,7 @@ export default function MembershipPay({
           onCheckedChange={(v) => {
             setOn(v);
             if (!v) onChange(null);
-            else if (customerId && ownActive.length === 1) onChange(ownActive[0]);
+            else if (customerId && ownActive.length > 0) onChange(ownActive[0]);
           }}
           aria-label="Оплатить абонементом"
         />

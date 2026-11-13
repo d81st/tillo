@@ -9,6 +9,7 @@ import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented,
 import type { ActiveSession, BarSale } from '../stations.types';
 import { PaymentPicker, buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from '../../payments';
 import { MembershipPay, coverage, hoursText, type Membership } from '../../memberships';
+import { LoyaltyBlock, loyaltyBody, type LoyaltyChoice } from '../../loyalty';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -103,6 +104,8 @@ export default function PaymentSheet({
   const [early, setEarly] = useState(false);
   // Время оплачивается часами абонемента клиента (бар — деньгами)
   const [membership, setMembership] = useState<Membership | null>(null);
+  // Баллы клиента: списание — как скидка «Баллы» на то, что ещё не оплачено (до абонемента — как на сервере)
+  const [loyalty, setLoyalty] = useState<LoyaltyChoice>({ customerId: null, redeem: 0 });
 
   const isManager = user?.role === 'owner' || user?.role === 'admin';
   // Владелец закрывает сессию только как аварийную остановку — с обязательной причиной
@@ -148,12 +151,15 @@ export default function PaymentSheet({
     else if (dMode === 'p20') discount = discountFromPercent(base, 20);
     else if (dMode === 'free') discount = base;
     else if (dMode === 'custom') discount = dPercent > 0 ? discountFromPercent(base, dPercent) : Math.min(base, dAmount ?? 0);
-    const total = Math.max(0, base - discount);
+    const afterDiscount = Math.max(0, base - discount);
+    const pointsBase = Math.max(0, afterDiscount - p.paidAmount - p.debtAmount);
+    const redeem = Math.min(loyalty.redeem, pointsBase);
+    const total = afterDiscount - redeem;
     // Абонемент покрывает долю времени за списанные минуты — не больше, чем осталось оплатить (как на сервере)
     const covered = membership ? coverage({ minutesPlayed: p.minutes, minutesLeft: membership.minutesLeft, timeAmount: time, maxAmount: Math.max(0, total - p.paidAmount - p.debtAmount) }) : null;
     const toPay = total - p.paidAmount - p.debtAmount - (covered?.amount ?? 0);
-    return { time, base, discount, total, toPay, canEarly, early: early && canEarly, covered };
-  }, [p, override, early, dMode, dPercent, dAmount, membership]);
+    return { time, base, discount, total, toPay, canEarly, early: early && canEarly, covered, pointsBase, redeem };
+  }, [p, override, early, dMode, dPercent, dAmount, membership, loyalty.redeem]);
 
   if (loadErr) {
     return (
@@ -198,6 +204,7 @@ export default function PaymentSheet({
       emergencyReason: emergency ? emergencyReason.trim() : undefined,
       early: calc.early || undefined,
       membershipId: membership?.id,
+      loyalty: loyaltyBody(loyalty.customerId ? { customerId: loyalty.customerId, redeem: calc.redeem } : null),
     };
     const r = await run(() => api<{ totalAmount: number }>(`/api/sessions/${sessionId}/close`, { method: 'POST', body }), {
       success: `${stationName}: сессия закрыта`,
@@ -269,6 +276,12 @@ export default function PaymentSheet({
             <span className={cn(lineValue, 'text-money-debt print:text-black')}>−{formatUZS(p.debtAmount)}</span>
           </div>
         )}
+        {calc.redeem > 0 && (
+          <div {...lineRow()}>
+            <span className={lineLabel}>Баллы клиента</span>
+            <span className={cn(lineValue, 'text-money-in print:text-black')}>−{formatUZS(calc.redeem)}</span>
+          </div>
+        )}
         {membership && calc.covered && (
           <div {...lineRow()}>
             <span className={lineLabel}>
@@ -294,6 +307,7 @@ export default function PaymentSheet({
       {(can('session.close') || emergency) && calc.time > 0 && (
         <MembershipPay customerId={p.customerId} value={membership} onChange={setMembership} covered={calc.covered} />
       )}
+      {!emergency && <LoyaltyBlock customerId={p.customerId} base={calc.pointsBase} paidMoney={Math.max(0, calc.toPay) + p.paidAmount} value={loyalty} onChange={setLoyalty} />}
       <TotalDue label={refund > 0 ? 'Вернуть клиенту' : 'Итого к оплате'} value={formatUZS(refund > 0 ? refund : Math.max(0, calc.toPay))} />
 
       {can('discount.apply') && (

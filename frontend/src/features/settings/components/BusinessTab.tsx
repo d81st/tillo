@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePolling } from '../../../shared/hooks';
 import { useAuth } from '../../../shared/auth';
+import { LoyaltySettingsCard } from '../../loyalty';
 import { maskPhone, phoneIsValid } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { useSummary } from '../../../shared/summary';
@@ -347,6 +348,7 @@ export default function BusinessTab() {
           </div>
         </section></Card>
       )}
+      {(can('settings.manage') || can('reports.view')) && <LoyaltySettingsCard />}
       <FoundationCard />
     </>
   );
@@ -372,7 +374,6 @@ function FoundationCard() {
   return (
     <Card asChild className={formStack}><section>
       <CardTitle>Дальше, ещё не подключено</CardTitle>
-      {line(s.loyalty.ready, 'Программа лояльности', 'баллы клиента заведены в базе, начисления нет')}
       {line(s.onlinePay.ready, 'Онлайн-оплата', 'Click, Payme и Uzum не принимают деньги')}
       {line(s.fiscal.ready, 'Фискальный чек', 'виртуальная касса не отправляет чек. ИКПУ можно записать в карточке товара')}
     </section></Card>
