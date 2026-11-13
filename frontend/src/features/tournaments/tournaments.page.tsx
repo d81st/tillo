@@ -1,10 +1,11 @@
+import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { formatDateTime, formatUZS, plural } from '../../shared/format';
 import { usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
-import { Badge, Button, EmptyState, ErrorState, Menu, Segmented, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm } from '../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Menu, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm } from '../../shared/ui';
 import { Card } from '@/components/ui/card';
 import { KpiCard } from '../reports';
 import Bracket from './components/Bracket';
@@ -314,7 +315,7 @@ export default function TournamentsPage() {
           ) : (list.data ?? []).length === 0 ? (
             <EmptyState icon="trophy" title="Турниров ещё не было" text="Турнир по FIFA, Tekken или Dota 2: запись игроков со взносом, сетка на вылет, счёт матчей и призы — всё здесь." />
           ) : (
-            <div className={cardList}>
+            <div className={cn(cardList, cardListCols)}>
               {(list.data ?? []).map((t) => (
                 <TournamentRow key={t.id} t={t} onOpen={() => open(t.id)} />
               ))}

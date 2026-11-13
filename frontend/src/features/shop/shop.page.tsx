@@ -1,8 +1,9 @@
+import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatPhone, formatUZS } from '../../shared/format';
-import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui';
 import type { Product } from '../catalog';
 import { Input } from '@/components/ui/input';
 import { barApi, ShopTools } from '../bar';
@@ -55,7 +56,7 @@ export default function ShopPage() {
       </Toolbar>
       {orders.error && <ErrorState message={orders.error} onRetry={orders.refresh} />}
       {!orders.loading && !orders.data?.length && <EmptyState icon="store" title="Заказов пока нет" text="Соберите заказ из того же каталога, что и касса." />}
-      <div className={cardList}>
+      <div className={cn(cardList, cardListCols)}>
         {(orders.data ?? []).map((o) => (
           <article key={o.id} {...cardItem()}>
             <div className={itemMain}>

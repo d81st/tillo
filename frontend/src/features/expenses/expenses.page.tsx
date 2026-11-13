@@ -85,7 +85,7 @@ export default function ExpensesPage() {
             <div className={kpi('out')}><span className={kpiLabel}><Icon name="wallet" size={16} />Итого за период</span><span className={kpiValue}>{formatUZS(d.total)}</span></div>
             <div className={kpi()}><span className={kpiLabel}>Наличными / картой</span><span className={kpiValue} style={{ fontSize: 17 }}>{formatUZS(d.cash)}</span><span className={cn(kpiSub, 'text-money-card print:text-black')}>карта {formatUZS(d.card)}</span></div>
           </div>
-          <div className="mt-3 flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-4">
+          <div className="mt-3 flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:grid lg:grid-cols-[290px_minmax(0,1fr)] lg:items-start lg:gap-4">
           {d.byCategory.length > 0 && (
             <Card className="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] [&_.bar-row]:grid-cols-[1fr_auto] [&_.bar-row]:gap-x-2.5 [&_.bar-row]:gap-y-1 [&_.bar-track]:col-span-full [&_.bar-track]:row-start-2">
               <CardTitle>По категориям</CardTitle>
@@ -109,12 +109,12 @@ export default function ExpensesPage() {
                 rowKey={(e) => e.id}
                 caption="Расходы за период"
                 columns={[
-                  { key: 'd', title: 'Когда', width: '130px', render: (e) => <span className="text-muted-foreground tabular-nums">{formatDateTime(e.createdAt)}</span> },
+                  { key: 'd', title: 'Когда', width: '108px', render: (e) => <span className="text-muted-foreground tabular-nums">{formatDateTime(e.createdAt)}</span> },
                   { key: 'w', title: 'Что', render: (e) => <b>{e.comment || EXPENSE_LABELS[e.category]}</b> },
-                  { key: 'c', title: 'Категория', width: '140px', render: (e) => <Badge>{EXPENSE_LABELS[e.category]}</Badge> },
-                  { key: 'm', title: 'Оплата', width: '90px', render: (e) => <Badge tone={e.paymentMethod === 'card' ? 'info' : 'neutral'}>{e.paymentMethod === 'cash' ? 'нал' : 'карта'}</Badge> },
-                  { key: 'u', title: 'Кто', width: '16%', render: (e) => <span className="text-muted-foreground">{e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</span> },
-                  { key: 'a', title: 'Сумма', align: 'right', width: '140px', render: (e) => <b className="tabular-nums text-money-out print:text-black">−{formatUZS(e.amount)}</b> },
+                  { key: 'c', title: 'Категория', width: '112px', render: (e) => <Badge>{EXPENSE_LABELS[e.category]}</Badge> },
+                  { key: 'm', title: 'Оплата', width: '76px', render: (e) => <Badge tone={e.paymentMethod === 'card' ? 'info' : 'neutral'}>{e.paymentMethod === 'cash' ? 'нал' : 'карта'}</Badge> },
+                  { key: 'u', title: 'Кто', width: '15%', render: (e) => <span className="text-muted-foreground">{e.createdBy ?? '—'}{e.shiftId ? ` · смена #${e.shiftId}` : ''}</span> },
+                  { key: 'a', title: 'Сумма', align: 'right', width: '124px', render: (e) => <b className="tabular-nums text-money-out print:text-black">−{formatUZS(e.amount)}</b> },
                   ...(can('expenses.manage')
                     ? [{ key: 'x', title: '', width: '52px', align: 'right' as const, render: (e: Expense) => <IconButton icon="trash" label="Удалить расход" onClick={() => del(e)} /> }]
                     : []),

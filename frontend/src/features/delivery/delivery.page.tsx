@@ -1,7 +1,8 @@
+import { cn } from '@/lib/utils';
 import { useAuth } from '../../shared/auth';
 import { usePolling } from '../../shared/hooks';
 import { formatPhone, formatUZS } from '../../shared/format';
-import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction } from '../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction } from '../../shared/ui';
 import * as deliveryApi from './delivery.api';
 
 interface ShopOrder {
@@ -27,7 +28,7 @@ export default function DeliveryPage() {
       <Toolbar updatedAt={orders.updatedAt} onRefresh={orders.refresh} loading={orders.loading} />
       {orders.error && <ErrorState message={orders.error} onRetry={orders.refresh} />}
       {!orders.loading && !orders.data?.length && <EmptyState icon="truck" title="Доставлять нечего" text="Заказ с адресом появится здесь, когда его соберут в магазине." />}
-      <div className={cardList}>
+      <div className={cn(cardList, cardListCols)}>
         {(orders.data ?? []).map((o) => (
           <article key={o.id} {...cardItem()}>
             <div className={itemMain}>
