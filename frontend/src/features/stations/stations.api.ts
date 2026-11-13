@@ -33,7 +33,7 @@ export const getSession = <T = unknown>(sessionId: string | number) => api<T>(`/
 export const cancelSession = <T = unknown>(sessionId: string | number, body: unknown) => api<T>(`/api/sessions/${sessionId}/cancel`, { method: 'POST', body });
 
 /** DELETE /api/stations/{stationId} */
-/** POST /api/stations/bulk — сразу несколько точек: «ПК 1»…«ПК 20» */
+/** POST /api/stations/bulk — сразу несколько точек: «PS 1»…«PS 10» */
 export const createStations = <T = unknown>(body: unknown) => api<T>('/api/stations/bulk', { method: 'POST', body });
 
 export const removeStation = <T = unknown>(stationId: string | number) => api<T>(`/api/stations/${stationId}`, { method: 'DELETE' });

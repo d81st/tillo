@@ -65,7 +65,7 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
         />
       </Field>
       <Field label="Характеристики" hint="Необязательно. Видно на карточке точки — гостю проще выбрать" error={form.of('specs')}>
-        <Input type="text" value={specs} maxLength={120} placeholder={icon === 'pc' ? 'RTX 4070 · i7-13700 · 240 Гц' : 'PS 5, 2 джойстика, 65"'} onChange={(e) => setSpecs(e.target.value)} />
+        <Input type="text" value={specs} maxLength={120} placeholder={icon === 'billiard' ? 'Русский, 12 футов' : icon === 'vr' ? 'Quest 3, зона 2×2 м' : 'PS 5, 2 джойстика, 65"'} onChange={(e) => setSpecs(e.target.value)} />
       </Field>
       <Field label="Тариф, сум/час *" error={form.of('hourlyRate')}>
         <MoneyInput value={rate} onChange={setRate} />
@@ -90,14 +90,14 @@ function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zone
   );
 }
 
-/** Сразу несколько одинаковых точек: компьютеры зала «ПК 1»…«ПК 20» в зоне VIP */
+/** Сразу несколько одинаковых точек: «PS 1»…«PS 10» в зоне VIP */
 function BulkSheet({ zones, onClose, onDone }: { zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const [prefix, setPrefix] = useState('ПК');
+  const [prefix, setPrefix] = useState('PS');
   const [from, setFrom] = useState('1');
-  const [count, setCount] = useState('10');
+  const [count, setCount] = useState('5');
   const [zone, setZone] = useState('');
-  const [icon, setIcon] = useState<StationIcon>('pc');
+  const [icon, setIcon] = useState<StationIcon>('gamepad');
   const [rate, setRate] = useState<number | null>(15000);
   const [specs, setSpecs] = useState('');
   const form = useFormError([
@@ -120,7 +120,7 @@ function BulkSheet({ zones, onClose, onDone }: { zones: string[]; onClose: () =>
   return (
     <Sheet title="Добавить несколько точек" onClose={onClose} locked={pending} footer={<SheetActions onCancel={onClose} primaryText={n > 0 ? `Добавить ${n}` : 'Добавить'} onPrimary={submit} loading={pending} />}>
       <Field label="Название *" hint={preview ? `Получится: ${preview}` : undefined} error={form.of('prefix')}>
-        <Input type="text" value={prefix} maxLength={30} placeholder="ПК" onChange={(e) => setPrefix(e.target.value)} />
+        <Input type="text" value={prefix} maxLength={30} placeholder="PS" onChange={(e) => setPrefix(e.target.value)} />
       </Field>
       <div className="grid grid-cols-2 gap-2.5">
         <Field label="С номера" error={form.of('from')}>
@@ -145,7 +145,7 @@ function BulkSheet({ zones, onClose, onDone }: { zones: string[]; onClose: () =>
         <MoneyInput value={rate} onChange={setRate} />
       </Field>
       <Field label="Характеристики">
-        <Input type="text" value={specs} maxLength={120} placeholder="RTX 4070 · i7-13700 · 240 Гц" onChange={(e) => setSpecs(e.target.value)} />
+        <Input type="text" value={specs} maxLength={120} placeholder={icon === 'billiard' ? 'Русский, 12 футов' : icon === 'vr' ? 'Quest 3, зона 2×2 м' : 'PS 5, 2 джойстика, 65"'} onChange={(e) => setSpecs(e.target.value)} />
       </Field>
     </Sheet>
   );
@@ -248,6 +248,19 @@ export default function StationsTab() {
           </section>
         ))
       )}
+      {/* Компьютеры клуба — не точки сайта: ими управляет отдельное приложение на самих ПК */}
+      <Card className="m-0 flex flex-row items-start gap-3 border-dashed p-[14px]">
+        <span className={cn(stIcon, 'flex-none bg-surface-2 text-muted-foreground')}><Icon name="pc" size={24} /></span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <b className="text-[15px]">ПК-зал</b>
+            <Badge tone="info">скоро</Badge>
+          </div>
+          <span className="text-[13px] text-muted-foreground">
+            Подключается через приложение Tillo для клубов: оно ставится на компьютеры зала, само включает и выключает время, а сессии и выручка приходят сюда, в отчёты.
+          </span>
+        </div>
+      </Card>
       {bulk && <BulkSheet zones={zones} onClose={() => setBulk(false)} onDone={() => { setBulk(false); data.refresh(); }} />}
       {edit && <StationSheet st={edit === 'new' ? null : edit} zones={zones} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
     </div>

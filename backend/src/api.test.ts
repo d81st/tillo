@@ -2644,14 +2644,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', `/sessions/${s3.id}/close`, { payRest: 'cash' });
   });
 
-  test('ПК-зал: компьютеры пачкой с характеристиками; итоги дня владельцу в Telegram — привязка по одноразовой ссылке', async () => {
-    // Сразу 3 компьютера в зоне VIP
-    const made = await ok('POST', '/stations/bulk', { prefix: 'ПК', from: 1, count: 3, zone: 'VIP', hourlyRate: 15000, specs: 'RTX 4070 · 240 Гц' }, owner);
-    assert.deepEqual(made.names, ['ПК 1', 'ПК 2', 'ПК 3']);
-    assert.equal((await api('POST', '/stations/bulk', { prefix: 'пк', from: 3, count: 2, hourlyRate: 15000 }, owner)).data.code, 'DUPLICATE');
-    assert.equal((await api('POST', '/stations/bulk', { prefix: 'ПК', from: 10, count: 2, hourlyRate: 15000 })).status, 403, 'точки заводит владелец/админ');
-    const pcs = (await ok('GET', '/stations')).filter((x: any) => made.ids.includes(x.id));
-    assert.ok(pcs.every((x: any) => x.icon === 'pc' && x.zone === 'VIP' && x.specs === 'RTX 4070 · 240 Гц'));
+  test('Точки пачкой с характеристиками (ПК — не точка сайта); итоги дня владельцу в Telegram — привязка по одноразовой ссылке', async () => {
+    // Сразу 3 приставки в зоне VIP
+    const made = await ok('POST', '/stations/bulk', { prefix: 'VIP PS', from: 1, count: 3, zone: 'VIP', hourlyRate: 15000, specs: 'PS 5 · 2 джойстика' }, owner);
+    assert.deepEqual(made.names, ['VIP PS 1', 'VIP PS 2', 'VIP PS 3']);
+    assert.equal((await api('POST', '/stations/bulk', { prefix: 'vip ps', from: 3, count: 2, hourlyRate: 15000 }, owner)).data.code, 'DUPLICATE');
+    assert.equal((await api('POST', '/stations/bulk', { prefix: 'VIP PS', from: 10, count: 2, hourlyRate: 15000 })).status, 403, 'точки заводит владелец/админ');
+    const consoles = (await ok('GET', '/stations')).filter((x: any) => made.ids.includes(x.id));
+    assert.ok(consoles.every((x: any) => x.icon === 'gamepad' && x.zone === 'VIP' && x.specs === 'PS 5 · 2 джойстика'));
+    // Компьютеры клуба — через отдельное приложение: на сайте такого вида точки нет
+    assert.equal((await api('POST', '/stations/bulk', { prefix: 'ПК', from: 1, count: 2, hourlyRate: 15000, icon: 'pc' }, owner)).status, 400);
+    assert.equal((await api('POST', '/stations', { name: 'ПК 1', hourlyRate: 15000, icon: 'pc' }, owner)).status, 400);
 
     const tgLib = await import('./modules/telegram/index.js');
     const calls: Array<{ method: string; body: any }> = [];

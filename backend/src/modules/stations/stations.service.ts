@@ -144,7 +144,7 @@ export async function createStation(d: StationInput, userId: number) {
   return ({ id: rows[0].id });
 }
 
-/** Сразу несколько точек: «ПК 1»…«ПК 20». Имена, которые уже есть, не дублируем — говорим, какие заняты */
+/** Сразу несколько точек: «PS 1»…«PS 10». Имена, которые уже есть, не дублируем — говорим, какие заняты */
 export async function createStations(d: BulkStationsInput, userId: number) {
   const names = Array.from({ length: d.count }, (_, i) => `${d.prefix} ${d.from + i}`);
   const taken = await query<{ name: string }>('SELECT name FROM stations WHERE lower(name) = ANY($1::text[])', [names.map((n) => n.toLowerCase())]);
