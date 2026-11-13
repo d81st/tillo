@@ -20,7 +20,10 @@ export interface AccountOverview {
     previous: BusinessNumbers | null;
     shiftOpen: boolean | null;
     debts: number | null;
+    groupId?: number | null;
   }>;
+  /** Группы владельца: общий отчёт — итог по бизнесам группы */
+  groups?: Array<{ id: number; name: string; businessIds: number[]; total: { numbers: BusinessNumbers; previous: BusinessNumbers } | null }>;
   total: { numbers: BusinessNumbers; previous: BusinessNumbers } | null;
 }
 

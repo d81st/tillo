@@ -3056,6 +3056,66 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(mine.find((s: { id: number }) => s.id === plain.id).amount, 100000);
   });
 
+  test('группы бизнесов: владелец объединяет свои бизнесы, общий отчёт; чужие и уже сгруппированные — нельзя', async () => {
+    const login = async (username: string, password: string) => {
+      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      return (await r.json()) as any;
+    };
+    const root = (await login('root', 'root-password-1')).token;
+    const c = await ok('POST', '/platform/businesses', { name: 'Клуб Группы', ownerUsername: 'grp', ownerFullName: 'Ислом' }, root);
+    const first = (await login('grp', c.owner.tempPassword)).token;
+    await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: 'grp-pass-12' }, first);
+    let tok = (await login('grp', 'grp-pass-12')).token;
+    const A = c.id as number;
+    const cafe = await ok('POST', '/account/businesses', { name: 'Кафе Группы', industry: 'cafe' }, tok);
+    await ok('POST', '/settings/onboarding', { name: 'Кафе Группы', modules: ['cafe', 'bar', 'shifts'] }, cafe.token);
+    const hotel = await ok('POST', '/account/businesses', { name: 'Отель Группы', industry: 'hotel' }, cafe.token);
+    await ok('POST', '/settings/onboarding', { name: 'Отель Группы', modules: ['hotel', 'shifts'] }, hotel.token);
+    const B = cafe.user.businessId as number;
+    const C = hotel.user.businessId as number;
+    tok = hotel.token;
+
+    assert.equal((await api('GET', '/groups')).status, 403, 'группы — у владельца');
+    let g = await ok('GET', '/groups', undefined, tok);
+    assert.deepEqual(g.candidates.map((x: any) => x.businessId).sort(), [A, B, C].sort());
+    assert.equal(g.groups.length, 0);
+    assert.equal((await api('POST', '/groups', { name: 'Одна', businessIds: [A] }, tok)).data.field, 'businessIds');
+    assert.equal((await api('POST', '/groups', { name: 'Чужой', businessIds: [A, 1] }, tok)).status, 403, 'чужой бизнес не объединить');
+
+    g = await ok('POST', '/groups', { name: 'Группа Ислома', businessIds: [A, B] }, tok);
+    const id = g.groups[0].id;
+    assert.deepEqual(g.groups[0].businesses.map((x: any) => x.businessId).sort(), [A, B].sort());
+    assert.deepEqual(g.candidates.map((x: any) => x.businessId), [C]);
+    const share = (k: string) => g.groups[0].shares.find((x: any) => x.key === k);
+    assert.equal(share('report').on, true, 'общий отчёт есть у любой группы');
+    assert.equal(share('customers').on, false, 'остальное по умолчанию раздельно');
+    assert.equal((await api('POST', '/groups', { name: 'Вторая', businessIds: [B, C] }, tok)).data.code, 'IN_GROUP', 'бизнес — только в одной группе');
+
+    g = await ok('POST', `/groups/${id}/businesses`, { businessId: C }, tok);
+    assert.equal(g.groups[0].businesses.length, 3);
+    assert.equal((await api('GET', `/groups`, undefined, owner)).data.groups.length, 0, 'другой владелец чужих групп не видит');
+    assert.equal((await api('PUT', `/groups/${id}`, { name: 'Взлом' }, owner)).status, 404);
+
+    // Общий отчёт: итог группы — сумма её бизнесов
+    const ov = await ok('GET', '/account/overview', undefined, tok);
+    const og = ov.groups.find((x: any) => x.id === id);
+    const members = ov.businesses.filter((b: any) => b.groupId === id);
+    assert.equal(members.length, 3);
+    assert.equal(og.total.numbers.revenue, members.reduce((s: number, b: any) => s + b.numbers.revenue, 0));
+
+    g = await ok('PUT', `/groups/${id}`, { name: 'Сеть Ислома' }, tok);
+    assert.equal(g.groups[0].name, 'Сеть Ислома');
+    g = await ok('DELETE', `/groups/${id}/businesses/${C}`, undefined, tok);
+    assert.equal(g.groups[0].businesses.length, 2);
+    // Остался бы один бизнес — группа распускается
+    g = await ok('DELETE', `/groups/${id}/businesses/${B}`, undefined, tok);
+    assert.equal(g.groups.length, 0);
+    assert.equal(g.candidates.length, 3);
+    g = await ok('POST', '/groups', { name: 'Снова', businessIds: [A, B, C] }, tok);
+    g = await ok('DELETE', `/groups/${g.groups[0].id}`, undefined, tok);
+    assert.equal(g.groups.length, 0);
+  });
+
   test('модули: в игровом клубе можно кухню (кафе), а салон и гостиница — отдельным бизнесом; включённое раньше остаётся', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const base: string[] = me.modules.filter((m: string) => !['salon', 'hotel', 'cafe', 'shop', 'delivery'].includes(m));

@@ -169,3 +169,70 @@ export const MODULE_REQUIRES = Object.fromEntries(
 export const PERM_MODULE = Object.fromEntries(
   DIRECTIONS.flatMap((d) => d.permissions.map((p) => [p, d.key])),
 ) as Record<string, ModuleKey>;
+
+/**
+ * Общие функции группы бизнесов — «интерфейсы связи». Бизнесы одного владельца по умолчанию отдельные;
+ * объединённые в группу получают только те общие функции, которые поддерживают ВСЕ бизнесы группы
+ * (needsModules — модули, которые должны быть включены у каждого; requires — без каких общих функций не работает).
+ * ready: false — функция подготовлена, но ещё не подключена.
+ */
+export const GROUP_SHARES = [
+  {
+    key: 'report',
+    label: 'Общий отчёт',
+    description: 'Выручка, прибыль, касса и долги каждого бизнеса группы и общий итог',
+    needsModules: [],
+    requires: [],
+    always: true,
+    ready: true,
+  },
+  {
+    key: 'customers',
+    label: 'Общие клиенты',
+    description: 'Один телефон — один клиент во всех бизнесах группы. Стоп-лист общий, долги — у каждого бизнеса свои',
+    needsModules: [],
+    requires: [],
+    always: false,
+    ready: false,
+  },
+  {
+    key: 'loyalty',
+    label: 'Общие баллы',
+    description: 'Баллы копятся и тратятся во всех бизнесах группы по одним правилам',
+    needsModules: [],
+    requires: ['customers'],
+    always: false,
+    ready: false,
+  },
+  {
+    key: 'catalog',
+    label: 'Общий каталог',
+    description: 'Общие карточки товаров: название, штрихкод, ИКПУ, цена (бизнес может поставить свою). Остатки и закупки — у каждого свои',
+    needsModules: ['bar'],
+    requires: [],
+    always: false,
+    ready: false,
+  },
+] as const;
+
+export type GroupShareKey = Exclude<(typeof GROUP_SHARES)[number]['key'], 'report'>;
+export const GROUP_SHARE_KEYS = ['customers', 'loyalty', 'catalog'] as const;
+
+/** Почему общую функцию нельзя включить в группе этих бизнесов; null — можно */
+export function shareBlocker(
+  key: string,
+  businesses: ReadonlyArray<{ name: string; modules: readonly string[] }>,
+  shares: readonly string[],
+): string | null {
+  const s = GROUP_SHARES.find((x) => x.key === key);
+  if (!s) return 'Такой общей функции нет';
+  if (!s.ready) return 'Скоро';
+  for (const r of s.requires) {
+    if (!shares.includes(r)) return `Сначала включите «${GROUP_SHARES.find((x) => x.key === r)?.label ?? r}»`;
+  }
+  for (const m of s.needsModules) {
+    const miss = businesses.find((b) => !b.modules.includes(m));
+    if (miss) return `У «${miss.name}» нет модуля «${MODULE_LABELS[m as ModuleKey] ?? m}»`;
+  }
+  return null;
+}

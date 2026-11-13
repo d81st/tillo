@@ -8,6 +8,7 @@ import { businessDayRange } from '../../core/period.js';
 import { getOpenShift } from '../../core/shift.js';
 import { config } from '../../config.js';
 import { coreNumbers, outstandingDebts, type CoreNumbers } from '../reports/index.js';
+import { accountGroups } from '../groups/index.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import type { LinkInput, NewBusinessInput } from './account.schema.js';
 
@@ -59,7 +60,18 @@ export async function accountOverview(user: AuthUser, from: string, to: string) 
 export async function overviewFor(memberId: number, currentBusinessId: number | null, from: string, to: string) {
   // Сводка — по бизнесам, где человек управляет
   const members = (await accountMemberships(memberId)).filter((m) => m.isActive && (m.memberId === memberId || isManagerRole(m.role)));
-  const businesses = [];
+  const businesses: Array<{
+    businessId: number;
+    name: string;
+    industry: string;
+    role: string;
+    blocked: boolean;
+    current: boolean;
+    numbers: Brief | null;
+    previous: Brief | null;
+    shiftOpen: boolean | null;
+    debts: number | null;
+  }> = [];
   // По очереди: у каждого бизнеса своё соединение в его контексте
   for (const m of members) {
     const base = { businessId: m.businessId, name: m.name, industry: m.industry, role: m.role, blocked: m.blocked, current: m.businessId === currentBusinessId };
@@ -91,10 +103,22 @@ export async function overviewFor(memberId: number, currentBusinessId: number | 
     businesses.push({ ...base, ...data });
   }
   const counted = businesses.filter((b) => b.numbers);
+  // Группы владельца: общий отчёт — итог по бизнесам группы (если цифры видны по всем её бизнесам)
+  const groups = (await accountGroups(memberId)).map((g) => {
+    const list = businesses.filter((b) => g.businessIds.includes(b.businessId));
+    const full = list.length === g.businessIds.length && list.every((b) => b.numbers);
+    return {
+      id: g.id,
+      name: g.name,
+      businessIds: g.businessIds,
+      total: full ? { numbers: sum(list.map((b) => b.numbers!)), previous: sum(list.map((b) => b.previous!)) } : null,
+    };
+  });
   return ({
     from,
     to,
-    businesses,
+    businesses: businesses.map((b) => ({ ...b, groupId: groups.find((g) => g.businessIds.includes(b.businessId))?.id ?? null })),
+    groups,
     total: counted.length ? { numbers: sum(counted.map((b) => b.numbers!)), previous: sum(counted.map((b) => b.previous!)) } : null,
   });
 }

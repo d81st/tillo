@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { usePolling, useStoredState } from '../../shared/hooks';
@@ -12,6 +13,8 @@ import { KpiCard, DeltaPill, pctChange } from '../reports';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { accountApi } from '../account';
+import { GroupsSection } from '../groups';
+import { AddBusinessSheet } from './components/BusinessSwitcher';
 
 type Preset = 'today' | 'yesterday' | '7d' | 'month' | 'prev_month';
 
@@ -70,6 +73,8 @@ export default function BusinessesPage() {
   const data = ov.data;
   const word = prevWord(r.from, r.to);
   const totalRevenue = data?.total?.numbers.revenue ?? 0;
+  const isOwner = user?.role === 'owner';
+  const [adding, setAdding] = useState(false);
 
   const open = (businessId: number, to: string) => {
     if (businessId === user?.businessId) return navigate(to);
@@ -78,7 +83,14 @@ export default function BusinessesPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <Toolbar updatedAt={ov.updatedAt} onRefresh={ov.refresh} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Toolbar updatedAt={ov.updatedAt} onRefresh={ov.refresh} />
+        {isOwner && (
+          <Button tone="secondary" icon="plus" onClick={() => setAdding(true)}>
+            Новый бизнес
+          </Button>
+        )}
+      </div>
       <Chips
         scroll
         options={[
@@ -105,6 +117,17 @@ export default function BusinessesPage() {
               <h2 className="text-[15px] font-bold">Все бизнесы вместе</h2>
               <TotalCards cur={data.total.numbers} prev={data.total.previous} word={word} />
             </section>
+          )}
+
+          {(data.groups ?? []).map((g) =>
+            g.total ? (
+              <section key={g.id} className="flex flex-col gap-2">
+                <h2 className="text-[15px] font-bold">
+                  Группа «{g.name}» <span className="font-normal text-muted-foreground">· {data.businesses.filter((b) => b.groupId === g.id).map((b) => b.name).join(', ')}</span>
+                </h2>
+                <TotalCards cur={g.total.numbers} prev={g.total.previous} word={word} />
+              </section>
+            ) : null,
           )}
 
           <section className="flex flex-col gap-2">
@@ -203,8 +226,10 @@ export default function BusinessesPage() {
               })}
             </div>
           </section>
+          {isOwner && <GroupsSection onChanged={ov.refresh} />}
         </>
       )}
+      {adding && <AddBusinessSheet onClose={() => setAdding(false)} onBack={() => setAdding(false)} />}
     </div>
   );
 }

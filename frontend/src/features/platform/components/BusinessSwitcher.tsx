@@ -93,7 +93,7 @@ export default function BusinessSwitcher({ onClose }: { onClose: () => void }) {
 }
 
 /** Новый бизнес: название и вид. Владелец сразу переходит в него и выбирает модули */
-function AddBusinessSheet({ onClose, onBack }: { onClose: () => void; onBack: () => void }) {
+export function AddBusinessSheet({ onClose, onBack }: { onClose: () => void; onBack: () => void }) {
   const { enterBusiness } = useAuth();
   const { run, pending } = useAction();
   const [name, setName] = useState('');
