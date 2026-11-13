@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { settlementSchema } from '../../core/settlement.js';
+import { loyaltyInputSchema } from '../../core/loyalty.js';
 
 export const createSchema = z
   .object({
@@ -14,6 +15,8 @@ export const createSchema = z
     settlement: settlementSchema.optional(),
     paymentMethod: z.enum(['cash', 'card', 'transfer']).optional(), // совместимость со старым клиентом
     note: z.string().max(300).optional().default(''),
+    /** Бонусы покупателя: начисление за оплату и списание части чека (только при оплате сразу) */
+    loyalty: loyaltyInputSchema.optional(),
   })
   .refine((d) => !!(d.sessionId || d.visitId) !== !!(d.settlement || d.paymentMethod) && !(d.sessionId && d.visitId), {
     message: 'Выберите оплату или точку (что-то одно)',

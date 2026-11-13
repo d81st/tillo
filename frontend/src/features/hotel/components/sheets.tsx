@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import type { Room, Stay, StayCharge } from '../hotel.types';
 import { cn } from '@/lib/utils';
 import { barApi } from '../../bar';
+import { LoyaltyBlock, loyaltyBody, type LoyaltyChoice } from '../../loyalty';
 import * as hotelApi from '../hotel.api';
 
 export function NewRoom({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
@@ -168,8 +169,12 @@ export function Checkout({ stay, onClose, onDone }: { stay: Stay; onClose: () =>
   const { run, pending } = useAction();
   const c = stay.checkout;
   const early = c.nights !== stay.nights;
+  // Бонусы гостя — на остаток к оплате (предоплату на баллы не меняем)
+  const [loyalty, setLoyalty] = useState<LoyaltyChoice>({ customerId: null, redeem: 0 });
+  const redeem = Math.min(loyalty.redeem, c.due);
+  const due = c.due - redeem;
   const pay = (method: 'cash' | 'card') =>
-    run(() => hotelApi.checkoutStay<{ due: number; refund: number }>(stay.id, { method }), {
+    run(() => hotelApi.checkoutStay<{ due: number; refund: number }>(stay.id, { method, loyalty: loyaltyBody(loyalty.customerId ? { customerId: loyalty.customerId, redeem } : null) }), {
       success: c.refund > 0 ? `Выезд оформлен. Верните гостю ${formatUZS(c.refund)} ${method === 'cash' ? 'наличными' : 'на карту'}` : 'Выезд оплачен',
     }).then((r) => r && onDone());
   return (
@@ -178,9 +183,9 @@ export function Checkout({ stay, onClose, onDone }: { stay: Stay; onClose: () =>
       onClose={onClose}
       locked={pending}
       footer={
-        <div className={cn('grid gap-2 [&>*]:min-w-0', c.due > 0 || c.refund > 0 ? 'grid-cols-2' : 'grid-cols-1')}>
-          <Button tone="primary" icon="cash" loading={pending} onClick={() => pay('cash')}>{c.due > 0 || c.refund > 0 ? 'Наличными' : 'Оформить выезд'}</Button>
-          {(c.due > 0 || c.refund > 0) && <Button icon="card" disabled={pending} onClick={() => pay('card')}>{c.refund > 0 ? 'На карту' : 'Картой'}</Button>}
+        <div className={cn('grid gap-2 [&>*]:min-w-0', due > 0 || c.refund > 0 ? 'grid-cols-2' : 'grid-cols-1')}>
+          <Button tone="primary" icon="cash" loading={pending} onClick={() => pay('cash')}>{due > 0 || c.refund > 0 ? 'Наличными' : 'Оформить выезд'}</Button>
+          {(due > 0 || c.refund > 0) && <Button icon="card" disabled={pending} onClick={() => pay('card')}>{c.refund > 0 ? 'На карту' : 'Картой'}</Button>}
         </div>
       }
     >
@@ -189,9 +194,11 @@ export function Checkout({ stay, onClose, onDone }: { stay: Stay; onClose: () =>
         <dt>Проживание</dt><dd>{formatUZS(c.amount)}</dd>
         {stay.extras > 0 && (<><dt>Мини-бар и услуги</dt><dd>{formatUZS(stay.extras)}</dd></>)}
         {stay.prepaid > 0 && (<><dt>Предоплата</dt><dd>−{formatUZS(stay.prepaid)}</dd></>)}
+        {redeem > 0 && (<><dt>Баллы гостя</dt><dd className="text-money-in">−{formatUZS(redeem)}</dd></>)}
         <dt className="font-bold text-foreground!">{c.refund > 0 ? 'Вернуть гостю' : 'К оплате'}</dt>
-        <dd className={c.refund > 0 ? 'font-bold text-money-out' : 'font-bold'}>{formatUZS(c.refund > 0 ? c.refund : c.due)}</dd>
+        <dd className={c.refund > 0 ? 'font-bold text-money-out' : 'font-bold'}>{formatUZS(c.refund > 0 ? c.refund : due)}</dd>
       </dl>
+      {c.refund === 0 && <LoyaltyBlock customerId={stay.customerId ?? null} base={c.due} paidMoney={due + stay.prepaid} value={loyalty} onChange={setLoyalty} />}
       {early && <div className="text-[13px] text-muted-foreground">Ночи считаются по сегодняшний день.</div>}
     </Sheet>
   );

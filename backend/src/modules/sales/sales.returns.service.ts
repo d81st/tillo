@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { reverseSaleLoyalty } from '../../core/loyalty.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { withTx, num } from '../../core/db.js';
@@ -157,6 +158,9 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
       [id, shift.id, total, cost, b.method, b.reason, pay, user.id],
     );
     const returnId = r.rows[0].id;
+    // Баллы — пропорционально возвращённой сумме: часть списанных — обратно клиенту, часть начисленных — снимаем
+    const saleNet = rows.rows.reduce((sum, x) => sum + num(x.amount), 0);
+    if (saleNet > 0 && total > 0) await reverseSaleLoyalty(client, id, user.id, total / saleNet);
     for (const l of lines) {
       await client.query('INSERT INTO sale_return_items (return_id, sale_item_id, qty, amount, restocked) VALUES ($1, $2, $3, $4, $5)', [
         returnId, l.it.id, l.qty, l.amount, l.restock,

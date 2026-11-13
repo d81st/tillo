@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { loyaltyInputSchema } from '../../core/loyalty.js';
 
 export const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата в формате ГГГГ-ММ-ДД');
 
@@ -34,7 +35,7 @@ export const createGroupSchema = z.object({
 
 export const checkInGroupSchema = z.object({ stayIds: z.array(z.number().int()).min(2).max(20) });
 
-export const checkoutSchema = z.object({ method: z.enum(['cash', 'card']) });
+export const checkoutSchema = z.object({ method: z.enum(['cash', 'card']), loyalty: loyaltyInputSchema.optional() });
 
 export const prepaySchema = z.object({ method: z.enum(['cash', 'card']), amount: z.number().int().positive('Сумма предоплаты больше нуля') });
 

@@ -119,3 +119,25 @@ export async function adjustPoints(db: Db, a: { customerId: number; delta: numbe
   await move(db, a.customerId, a.delta, 'adjust', a.reason, {}, a.userId);
   return balance + a.delta;
 }
+
+/**
+ * Чек удалили — баллы по нему откатываются: списанные возвращаются клиенту, начисленные снимаются.
+ * Если клиент начисленное уже потратил, снимаем сколько есть — баланс не уходит в минус.
+ */
+export async function reverseSaleLoyalty(db: Db, saleId: number, userId: number, share = 1): Promise<void> {
+  const { rows } = await db.query<{ customer_id: number; kind: string; delta: string }>(
+    `SELECT customer_id, kind, SUM(delta)::bigint AS delta FROM loyalty_entries WHERE sale_id = $1 AND kind IN ('earn', 'redeem') GROUP BY customer_id, kind`,
+    [saleId],
+  );
+  for (const r of rows) {
+    const back = Math.round(-num(r.delta) * share);
+    if (back === 0) continue;
+    if (back > 0) {
+      await move(db, r.customer_id, back, 'adjust', `Возврат баллов: отмена по чеку #${saleId}`, { saleId }, userId);
+    } else {
+      const balance = await loyaltyBalance(db, r.customer_id, true);
+      const take = Math.min(balance, -back);
+      if (take > 0) await move(db, r.customer_id, -take, 'adjust', `Снятие баллов: отмена по чеку #${saleId}`, { saleId }, userId);
+    }
+  }
+}

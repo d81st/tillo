@@ -8,6 +8,7 @@ import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
 import type { Station } from '../stations.types';
 import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../payments';
 import { barApi, canAdd, type CartItem, useBarCart, WeightSheet } from '../../bar';
+import { LoyaltyBlock, loyaltyBody, type LoyaltyChoice } from '../../loyalty';
 
 /**
  * Оформление продажи из общей корзины. По умолчанию — «в общую кассу» наличными: обычная продажа
@@ -23,24 +24,28 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
   const [choice, setChoice] = useState<PaymentChoice>(initialChoice());
   const { lines, total } = cart;
   const [weigh, setWeigh] = useState<CartItem | null>(null);
+  // Бонусы покупателя: списание — часть чека баллами (только при оплате сейчас)
+  const [loyalty, setLoyalty] = useState<LoyaltyChoice>({ customerId: null, redeem: 0 });
+  const redeem = dest === 'kassa' ? Math.min(loyalty.redeem, total) : 0;
+  const payTotal = total - redeem;
   // Убрали последнюю позицию — окно больше не нужно
   useEffect(() => {
     if (!lines.length && !pending) onClose();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines.length]);
   const busy = stations.filter((s) => s.activeSession);
-  const payErr = dest === 'kassa' ? choiceError(choice, total, can('debts.manage')) : null;
+  const payErr = dest === 'kassa' && payTotal > 0 ? choiceError(choice, payTotal, can('debts.manage')) : null;
 
   async function submit() {
     form.clear();
     const items = lines.map((l) => ({ productId: l.id, qty: l.qty }));
     const body =
       dest === 'kassa'
-        ? { items, settlement: buildFixedSettlement(choice, total) }
+        ? { items, settlement: payTotal > 0 ? buildFixedSettlement(choice, payTotal) : { payments: [] }, loyalty: loyaltyBody(loyalty.customerId ? { customerId: loyalty.customerId, redeem } : null) }
         : { items, sessionId: busy.find((s) => s.id === dest)?.activeSession?.id };
     const station = typeof dest === 'number' ? busy.find((s) => s.id === dest) : null;
     const r = await run(() => barApi.createSale(body), {
-      success: station ? `Добавлено на ${station.name}` : `Продажа ${formatUZS(total)} записана`,
+      success: station ? `Добавлено на ${station.name}` : `Продажа ${formatUZS(payTotal)} записана${redeem ? `, баллами ${formatUZS(redeem)}` : ''}`,
       onError: form.handle,
     });
     if (r) {
@@ -57,7 +62,7 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
       footer={
         <SheetActions
           onCancel={onClose}
-          primaryText={dest === 'kassa' ? `Продать · ${formatUZS(total)}` : `На стол · ${formatUZS(total)}`}
+          primaryText={dest === 'kassa' ? `Продать · ${formatUZS(payTotal)}` : `На стол · ${formatUZS(total)}`}
           tone="success"
           onPrimary={submit}
           loading={pending}
@@ -138,7 +143,9 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
         </RadioGroup>
       </Field>
 
-      {dest === 'kassa' && <PaymentPicker total={total} value={choice} onChange={setChoice} canDebt={can('debts.manage')} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />}
+      {dest === 'kassa' && <LoyaltyBlock customerId={null} base={total} paidMoney={payTotal} value={loyalty} onChange={setLoyalty} />}
+      {dest === 'kassa' && redeem > 0 && <div className="text-[14px]">Баллами: <b className="text-money-in">−{formatUZS(redeem)}</b> · деньгами {formatUZS(payTotal)}</div>}
+      {dest === 'kassa' && payTotal > 0 && <PaymentPicker total={payTotal} value={choice} onChange={setChoice} canDebt={can('debts.manage')} overrideError={form.of('overrideReason')} debtError={form.of('debt')} />}
       {payErr && <div className={fieldMsg}>{payErr}</div>}
     </Sheet>
   );

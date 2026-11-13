@@ -1,6 +1,8 @@
 export interface Stay {
   id: number;
   guestName: string;
+  /** Гость из справочника — для бонусов */
+  customerId?: number | null;
   phone: string;
   passport: string;
   arrivesOn: string;

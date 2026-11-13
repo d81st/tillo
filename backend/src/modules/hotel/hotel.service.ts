@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { earnPoints, linkLoyaltyEntry, redeemPoints } from '../../core/loyalty.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/auth.js';
@@ -21,6 +22,7 @@ type RoomStatus = 'free' | 'occupied' | 'dirty' | 'closed';
 interface StayRow {
   id: number;
   room_id: number;
+  customer_id: number | null;
   guest_name: string;
   phone: string;
   arrives_on: string;
@@ -47,7 +49,7 @@ export async function hotelBoard() {
        FROM hotel_rooms WHERE is_active ORDER BY sort_order, name`,
     ),
     query<StayRow>(
-      `SELECT s.id, s.room_id, s.guest_name, s.phone, s.arrives_on::text, s.departs_on::text, s.nightly_rate, s.weekend_rate,
+      `SELECT s.id, s.room_id, s.customer_id, s.guest_name, s.phone, s.arrives_on::text, s.departs_on::text, s.nightly_rate, s.weekend_rate,
               s.prepaid, s.status, s.note, s.passport,
               COALESCE(x.extras, 0)::bigint AS extras,
               COALESCE(c.name, NULLIF(s.guest_name, '')) AS guest,
@@ -100,6 +102,7 @@ export async function hotelBoard() {
         return {
           id: s.id,
           guestName: s.guest || s.guest_name,
+          customerId: s.customer_id ?? null,
           phone: s.phone,
           passport: s.passport,
           arrivesOn: s.arrives_on,
@@ -209,15 +212,25 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
     const extras = charges.rows.reduce((sum, i) => sum + i.price * i.qty, 0);
     const folio = quote.amount + extras;
     const prepaid = Number(s.prepaid);
-    const due = Math.max(0, folio - prepaid);
+    // Баллы гостя — на то, что осталось оплатить при выезде (предоплату на баллы не меняем)
+    let pointsUsed = 0;
+    let redeemEntry: number | null = null;
+    if (b.loyalty?.redeem) {
+      const red = await redeemPoints(client, { customerId: b.loyalty.customerId, points: b.loyalty.redeem, base: Math.max(0, folio - prepaid), reason: `Гостиница #${id}`, ref: {}, userId: user.id });
+      pointsUsed = red.points;
+      redeemEntry = red.entryId;
+    }
+    const bill = folio - pointsUsed;
+    const due = Math.max(0, bill - prepaid);
     // Уехал раньше: предоплата больше счёта — разницу возвращаем гостю тем же способом, что выбран при выезде
-    const refund = Math.max(0, prepaid - folio);
+    const refund = Math.max(0, prepaid - bill);
     const sale = await client.query<{ id: number }>(
       `INSERT INTO sales (created_by, payment_method, total, note, shift_id, customer_id, stay_id)
        VALUES ($1, NULL, $2, $3, $4, $5, $6) RETURNING id`,
-      [user.id, folio, `Гостиница #${id}, ${quote.nights} ноч.`, shift.id, s.customer_id, id],
+      [user.id, bill, `Гостиница #${id}, ${quote.nights} ноч.${pointsUsed ? `; баллы ${pointsUsed}` : ''}`, shift.id, s.customer_id ?? b.loyalty?.customerId ?? null, id],
     );
     const saleId = sale.rows[0].id;
+    if (redeemEntry) await linkLoyaltyEntry(client, redeemEntry, { saleId });
     if (charges.rows.length) {
       const byId = await loadForSale(client, charges.rows.map((i) => i.product_id));
       const need = new Map<number, number>();
@@ -242,6 +255,8 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
       debtReason: 'Гостиница',
     });
     await client.query('UPDATE sales SET payment_method = $1 WHERE id = $2', [paid.label, saleId]);
+    // Баллы за всё проживание, оплаченное деньгами: предоплата и доплата при выезде, минус возврат
+    const pointsEarned = await earnPoints(client, { customerId: b.loyalty?.customerId ?? s.customer_id, paid: prepaid + paid.paid - refund, reason: `Гостиница #${id}`, ref: { saleId }, userId: user.id });
     if (refund > 0) {
       await client.query(
         `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, sale_id, note)
@@ -253,11 +268,11 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
       `UPDATE hotel_stays SET status = 'checked_out', total = $1, sale_id = $2, shift_id = $3, checked_out_at = now(),
               departs_on = GREATEST(arrives_on + 1, $4::date)
        WHERE id = $5`,
-      [folio, saleId, shift.id, today, id],
+      [bill, saleId, shift.id, today, id],
     );
     await client.query(`UPDATE hotel_rooms SET status = 'dirty' WHERE id = $1`, [s.room_id]);
-    await audit(client, user.id, 'hotel.checkout', 'hotel_stay', id, null, { nights: quote.nights, folio, prepaid, due, refund, method: b.method });
-    return { due, refund };
+    await audit(client, user.id, 'hotel.checkout', 'hotel_stay', id, null, { nights: quote.nights, folio, prepaid, due, refund, method: b.method, pointsUsed });
+    return { due, refund, pointsUsed, pointsEarned };
   });
   return ({ ok: true, ...result });
 }

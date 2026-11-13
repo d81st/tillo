@@ -2617,6 +2617,25 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(card.balance, 4000);
     const set = await ok('GET', '/loyalty/settings', undefined, owner);
     assert.ok(set.outstanding >= 4000 && set.customers >= 1);
+    // Быстрая продажа: начисление, списание частью чека, удаление чека откатывает баллы
+    const pr = await ok('POST', '/products', { name: 'Бонус-товар', price: 20000, costPrice: 5000, trackStock: false }, owner);
+    const sale1 = await ok('POST', '/sales', { items: [{ productId: pr.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 40000 }] }, loyalty: { customerId: cust.id, redeem: 0 } });
+    assert.equal(sale1.pointsEarned, 2000);
+    assert.equal((await ok('GET', `/loyalty/customers/${cust.id}`)).balance, 6000);
+    const sale2 = await ok('POST', '/sales', { items: [{ productId: pr.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 14000 }] }, loyalty: { customerId: cust.id, redeem: 6000 } });
+    assert.equal(sale2.total, 14000);
+    assert.equal(sale2.pointsUsed, 6000);
+    assert.equal(sale2.pointsEarned, 700);
+    assert.equal((await ok('GET', `/loyalty/customers/${cust.id}`)).balance, 700);
+    const items2 = (await pool.query('SELECT SUM(amount)::int AS s FROM sale_items WHERE sale_id = $1', [sale2.id])).rows[0].s;
+    assert.equal(items2, 14000, 'баллы распределены по позициям');
+    await ok('DELETE', `/sales/${sale2.id}`, { reason: 'Ошибка' }, admin);
+    assert.equal((await ok('GET', `/loyalty/customers/${cust.id}`)).balance, 6000, 'удаление чека: списанные вернулись, начисленные сняты');
+    // Возврат половины чека — снимаем половину начисленного
+    const ret = await api('POST', `/sales/${sale1.id}/returns`, { items: [{ saleItemId: (await pool.query('SELECT id FROM sale_items WHERE sale_id = $1', [sale1.id])).rows[0].id, qty: 1, restock: true }], method: 'cash', reason: 'Не подошло' }, admin);
+    assert.ok(ret.status === 200 || ret.status === 201, JSON.stringify(ret.data));
+    assert.equal((await ok('GET', `/loyalty/customers/${cust.id}`)).balance, 5000, 'возврат половины чека — снята половина начисленного');
+
     await ok('PUT', '/loyalty/settings', { on: false, earnPct: 5, maxRedeemPct: 50 }, owner);
     // Выключили — списать нельзя
     const s3 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
@@ -2819,6 +2838,21 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await api('POST', `/hotel/stays/${b3.id}/check-in`, {}, admin)).data.code, 'ROOM_CLOSED');
       await pool.query(`UPDATE hotel_rooms SET status = 'free' WHERE id = $1`, [room2.id]);
       await ok('POST', `/hotel/stays/${b3.id}/cancel`, {}, admin);
+
+      // Бонусы гостя при выезде: списание с остатка счёта и начисление за все деньги проживания
+      await ok('PUT', '/loyalty/settings', { on: true, earnPct: 5, maxRedeemPct: 50 }, owner);
+      try {
+        const guest = await ok('POST', '/customers', { name: 'Гость бонусов', phone: '+998 90 777 11 22', consent: true }, owner);
+        await ok('POST', `/loyalty/customers/${guest.id}/adjust`, { delta: 50000, reason: 'Подарок' }, owner);
+        const s4 = await ok('POST', '/hotel/stays', { roomId: room2.id, customerId: guest.id, guestName: 'Гость бонусов', arrivesOn: today, departsOn: plus(1), checkIn: true }, admin);
+        const out4 = await ok('POST', `/hotel/stays/${s4.id}/checkout`, { method: 'cash', loyalty: { customerId: guest.id, redeem: 50000 } }, admin);
+        assert.equal(out4.pointsUsed, 50000);
+        assert.equal(out4.due, 150000, 'ночь 200 000 − 50 000 баллами');
+        assert.equal(out4.pointsEarned, 7500);
+        assert.equal((await ok('GET', `/loyalty/customers/${guest.id}`)).balance, 7500);
+      } finally {
+        await ok('PUT', '/loyalty/settings', { on: false, earnPct: 5, maxRedeemPct: 50 }, owner);
+      }
     } finally {
       await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
     }
