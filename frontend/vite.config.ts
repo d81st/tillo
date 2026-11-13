@@ -12,6 +12,18 @@ export default defineConfig({
       '@catalog': fileURLToPath(new URL('../backend/src/catalog/directions.ts', import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: {
+      treeshake: {
+        // У файлов проекта нет package.json sideEffects, и Rollup считает побочным эффектом
+        // каждый реэкспорт. Из-за этого оболочка тянула календарь и экраны через вход раздела.
+        moduleSideEffects(id) {
+          if (id.endsWith('.css') || id.includes('/node_modules/')) return true;
+          return false;
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

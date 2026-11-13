@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { liveSession } from '../../stations';
-import { formatClock, formatNumber, formatTime, formatUZS } from '../../../shared/format';
+import { formatClock, formatTime, formatUZS } from '../../../shared/format';
+// Не через вход раздела: карта сама входит в «stations», вход замкнул бы круг загрузки
+import { liveSession } from '../../stations/stations.billing';
 import { signalTimeUp } from '../../../shared/summary';
 import { useToast } from '../../../shared/ui';
 import type { Booking } from '../../../shared/types';
@@ -8,15 +9,9 @@ import type { PlanFloor, PlanPlacement } from '../plan.types';
 import type { Station } from '../../stations';
 import { cn } from '@/lib/utils';
 import { FloorBase, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape, type MapStatus } from './PlanShapes';
+import { stationView } from './station-view';
 
 export type MapMode = 'live' | 'heat';
-
-interface View {
-  status: MapStatus;
-  time: string;
-  sub: string;
-  frac: number;
-}
 
 const STATUS_LABEL: Record<MapStatus, string> = {
   free: 'Свободен',
@@ -47,33 +42,6 @@ const STATUS_TEXT: Record<MapStatus, string> = {
 const swatch = 'mr-1.5 inline-block size-3 rounded-[4px]';
 /** Рамка плана; класс pl-box в светлой теме включает тёмные токены (plan.css) */
 export const planBox = 'pl-box relative overflow-auto rounded-lg border border-border bg-background';
-
-/** Ближайшая бронь точки, если клиент придёт в ближайшие 30 минут или уже ждём */
-function soonBooking(st: Station, bookings: Booking[], now: number): Booking | null {
-  const b = bookings
-    .filter((x) => x.stationId === st.id)
-    .sort((x, y) => x.startsAt.localeCompare(y.startsAt))[0];
-  if (!b) return null;
-  return b.waiting || new Date(b.startsAt).getTime() - now <= 30 * 60000 ? b : null;
-}
-
-export function stationView(st: Station, now: number, bookings: Booking[]): View {
-  const a = st.activeSession;
-  if (!a) {
-    const b = soonBooking(st, bookings, now);
-    if (b) return { status: 'soon', time: `бронь ${formatTime(b.startsAt)}`, sub: b.customerName, frac: 1 };
-    return { status: 'free', time: `${formatNumber(st.hourlyRate)}/ч`, sub: 'свободен', frac: 0 };
-  }
-  const live = liveSession(a, now);
-  const rem = live.remainingSeconds;
-  const limited = rem !== null;
-  const time = limited ? (live.timeUp ? `+${formatClock(-rem)}` : formatClock(rem)) : formatClock(live.billableSeconds);
-  const status: MapStatus = live.paused ? 'paused' : live.timeUp ? 'up' : live.warn ? 'ending' : 'busy';
-  const frac = limited && a.plannedMinutes ? Math.max(0, Math.min(1, rem / (a.plannedMinutes * 60))) : 1;
-  const who = a.customerName || '';
-  const sub = live.paused ? (who ? `пауза · ${who}` : 'пауза') : who || (limited ? '' : 'без лимита');
-  return { status, time, sub, frac };
-}
 
 const shortMoney = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2).replace('.', ',')} млн` : `${Math.round(n / 1000)} тыс`);
 

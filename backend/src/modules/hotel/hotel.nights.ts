@@ -20,13 +20,13 @@ export async function loadSeasons(db: Db): Promise<SeasonSpan[]> {
 
 /** Зафиксировать цену ночей. Старые проживания без строк считаются по цене номера, как раньше. */
 export async function writeStayNights(db: Db, stayId: number, arrives: string, departs: string, weekday: number, weekend: number | null) {
-  const seasons = await loadSeasons(db);
-  for (const n of nightPrices(arrives, departs, weekday, weekend, seasons)) {
-    await db.query(
-      `INSERT INTO hotel_stay_nights (stay_id, night, amount) VALUES ($1, $2::date, $3)`,
-      [stayId, n.night, n.amount],
-    );
-  }
+  const nights = nightPrices(arrives, departs, weekday, weekend, await loadSeasons(db));
+  if (!nights.length) return;
+  await db.query(
+    `INSERT INTO hotel_stay_nights (stay_id, night, amount)
+     SELECT $1, x.night::date, x.amount FROM unnest($2::date[], $3::bigint[]) AS x(night, amount)`,
+    [stayId, nights.map((n) => n.night), nights.map((n) => n.amount)],
+  );
 }
 
 /**
