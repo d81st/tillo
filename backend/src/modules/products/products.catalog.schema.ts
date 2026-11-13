@@ -34,4 +34,6 @@ export const productSchema = z.object({
   forSale: z.boolean().optional().default(true),
   // Начальный остаток — только при создании; дальше через приход/списание/инвентаризацию
   stockQty: z.number().int().min(0).optional(),
+  // Общий каталог группы: своя цена в этом бизнесе (цена группы на него не действует)
+  ownPrice: z.boolean().optional().default(false),
 });

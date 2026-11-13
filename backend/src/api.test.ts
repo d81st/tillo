@@ -3187,6 +3187,67 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/customers?q=Али Группа', undefined, tokB)).filter((x: any) => x.fromGroup).length, 0, 'группу распустили — поиск только свой');
   });
 
+  test('группа: общий каталог — карточки общие (по штрихкоду и названию), своя цена, остатки у каждого свои', async () => {
+    const login = async (username: string, password: string) => {
+      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      return (await r.json()) as any;
+    };
+    const root = (await login('root', 'root-password-1')).token;
+    const c = await ok('POST', '/platform/businesses', { name: 'Клуб Каталога', ownerUsername: 'grp3', ownerFullName: 'Тимур' }, root);
+    const first = (await login('grp3', c.owner.tempPassword)).token;
+    await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: 'grp3-pass-12' }, first);
+    const A = c.id as number;
+    const cafe = await ok('POST', '/account/businesses', { name: 'Кафе Каталога', industry: 'cafe' }, (await login('grp3', 'grp3-pass-12')).token);
+    await ok('POST', '/settings/onboarding', { name: 'Кафе Каталога', modules: ['cafe', 'bar'] }, cafe.token);
+    const B = cafe.user.businessId as number;
+    const tokB = cafe.token as string;
+    const tokA = (await ok('POST', '/auth/switch', { businessId: A }, tokB)).token as string;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...(await ok('GET', '/auth/me', undefined, tokA)).modules, 'bar'])] }, tokA);
+
+    await ok('POST', '/products', { name: 'Кола', price: 8000, barcode: '4780001', trackStock: true, stockQty: 10 }, tokA);
+    await ok('POST', '/products', { name: 'Чипсы', price: 5000 }, tokA);
+    await ok('POST', '/products', { name: 'Кола 0.5', price: 9000, barcode: '4780001' }, tokB);
+    await ok('POST', '/products', { name: 'Плов', price: 30000, trackStock: false }, tokB);
+    const list = async (t: string) => (await ok('GET', '/products', undefined, t)) as any[];
+    const byName = async (t: string, n: string) => (await list(t)).find((x) => x.name === n);
+
+    const g = await ok('POST', '/groups', { name: 'Тимур Групп', businessIds: [A, B] }, tokA);
+    const gid = g.groups[0].id;
+    await ok('PUT', `/groups/${gid}/shares`, { shares: ['catalog'] }, tokA);
+
+    // Кола по штрихкоду — одна карточка (название и цена — из первого бизнеса), у кафе своя цена осталась
+    const colaB = (await list(tokB)).filter((x) => x.barcode === '4780001');
+    assert.equal(colaB.length, 1);
+    assert.deepEqual([colaB[0].name, colaB[0].price, colaB[0].ownPrice, colaB[0].groupPrice, colaB[0].inGroupCatalog], ['Кола', 9000, true, 8000, true]);
+    // Чего не было — появилось с нулевым остатком; остатки у каждого свои
+    const chipsB = await byName(tokB, 'Чипсы');
+    assert.equal(chipsB.stockQty, 0);
+    assert.equal((await byName(tokA, 'Плов')).price, 30000);
+    assert.equal((await byName(tokA, 'Кола')).stockQty, 10);
+
+    // Цена группы: клуб поменял — у кафе своя цена не тронута; кафе вернулось к цене группы
+    const colaA = await byName(tokA, 'Кола');
+    await ok('PUT', `/products/${colaA.id}`, { name: 'Кола', price: 10000, barcode: '4780001', trackStock: true }, tokA);
+    assert.equal((await list(tokB)).find((x) => x.barcode === '4780001').price, 9000);
+    await ok('PUT', `/products/${colaB[0].id}`, { name: 'Кола', price: 9500, barcode: '4780001', ownPrice: false }, tokB);
+    assert.equal((await byName(tokA, 'Кола')).price, 9500, 'цена группы — у всех без своей цены');
+    // Новый товар в одном бизнесе — появляется во всех
+    await ok('POST', '/products', { name: 'Сок яблочный', price: 7000, ikpu: '02202001001000001' }, tokB);
+    const juiceA = await byName(tokA, 'Сок яблочный');
+    assert.deepEqual([juiceA.price, juiceA.ikpu, juiceA.stockQty], [7000, '02202001001000001', 0]);
+    // Удалили у себя — скрыт только у себя
+    await ok('DELETE', `/products/${juiceA.id}`, undefined, tokA);
+    assert.equal((await byName(tokB, 'Сок яблочный')).isActive, true);
+
+    // Выключили общий каталог — товары остались у каждого, связь снята
+    await ok('PUT', `/groups/${gid}/shares`, { shares: [] }, tokA);
+    const after = await byName(tokB, 'Чипсы');
+    assert.deepEqual([after.inGroupCatalog, after.price], [false, 5000]);
+    await ok('PUT', `/products/${after.id}`, { name: 'Чипсы', price: 6000 }, tokB);
+    assert.equal((await byName(tokA, 'Чипсы')).price, 5000, 'без общего каталога цены независимы');
+    await ok('DELETE', `/groups/${gid}`, undefined, tokA);
+  });
+
   test('модули: в игровом клубе можно кухню (кафе), а салон и гостиница — отдельным бизнесом; включённое раньше остаётся', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const base: string[] = me.modules.filter((m: string) => !['salon', 'hotel', 'cafe', 'shop', 'delivery'].includes(m));

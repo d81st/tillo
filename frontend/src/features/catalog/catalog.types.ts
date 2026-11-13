@@ -54,6 +54,12 @@ export interface Product {
   recipe?: Recipe | null;
   lowStock: boolean;
   outOfStock: boolean;
+  /** Общий каталог группы бизнесов: товар связан с карточкой группы */
+  inGroupCatalog?: boolean;
+  /** Своя цена в этом бизнесе (цена группы на него не действует) */
+  ownPrice?: boolean;
+  /** Цена карточки группы */
+  groupPrice?: number | null;
 }
 
 export interface SaleRow {

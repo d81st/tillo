@@ -211,7 +211,7 @@ export const GROUP_SHARES = [
     needsModules: ['bar'],
     requires: [],
     always: false,
-    ready: false,
+    ready: true,
   },
 ] as const;
 

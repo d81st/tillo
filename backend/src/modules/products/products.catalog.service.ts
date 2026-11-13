@@ -8,19 +8,27 @@ import { getSettings } from '../../core/settings.js';
 import { PRODUCT_COLS, assertBarcodeFree, optionsByProduct, productView, type ProductOption } from './products.model.js';
 import { setProductOptionsSchema, productSchema } from './products.catalog.schema.js';
 import { recipesByProduct } from './products.recipe.service.js';
+import { groupPrices, pushProductToGroup } from './products.group.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
 export async function listProducts(user: AuthUser) {
   const onlyActive = !can(user, 'bar.manage');
-  const [{ rows }, opts, recipes] = await Promise.all([
+  const [{ rows }, opts, recipes, prices] = await Promise.all([
     query(`SELECT ${PRODUCT_COLS} FROM products ${onlyActive ? 'WHERE is_active' : ''} ORDER BY sort_order, name`),
     user.modules.includes('cafe') ? optionsByProduct(pool) : Promise.resolve(new Map<number, ProductOption[]>()),
     recipesByProduct(pool),
+    groupPrices(),
   ]);
   return rows.map((r) => {
     const recipe = recipes.get(r.id as number);
     // Блюдо по техкарте: себестоимость — из продуктов, своего остатка нет
-    return { ...productView(r), options: opts.get(r.id as number) ?? [], recipe: recipe ?? null, ...(recipe ? { costPrice: recipe.cost } : {}) };
+    return {
+      ...productView(r),
+      groupPrice: r.card_id ? (prices.get(r.card_id as number) ?? null) : null,
+      options: opts.get(r.id as number) ?? [],
+      recipe: recipe ?? null,
+      ...(recipe ? { costPrice: recipe.cost } : {}),
+    };
   });
 }
 
@@ -88,6 +96,8 @@ export async function createProduct(d: z.infer<typeof productSchema>, userId: nu
     }
     return rows[0].id;
   });
+  // Общий каталог группы: новый товар появляется у всех бизнесов группы
+  await pushProductToGroup(pool, id, d.ownPrice);
   return ({ id });
 }
 
@@ -118,6 +128,8 @@ export async function updateProduct(id: number, d: z.infer<typeof productSchema>
       await audit(client, userId, 'product.by_weight', 'product', id, { byWeight: old.rows[0].by_weight }, { byWeight: d.byWeight });
     }
   });
+  // Общий каталог группы: карточка группы и остальные бизнесы получают изменения
+  await pushProductToGroup(pool, id, d.ownPrice);
   if (old.rows[0].price !== d.price || old.rows[0].cost_price !== d.costPrice) {
     await audit(pool, userId, 'product.price_change', 'product', id,
       { price: old.rows[0].price, costPrice: old.rows[0].cost_price }, { price: d.price, costPrice: d.costPrice });
@@ -134,7 +146,9 @@ export async function removeProduct(id: number) {
      UNION ALL SELECT 1 FROM service_materials WHERE ingredient_id = $1 LIMIT 1`,
     [id],
   );
-  if (used.rowCount) {
+  // Товар общего каталога группы не удаляем, а скрываем в этом бизнесе — иначе он вернётся при сверке каталога
+  const linked = await query('SELECT 1 FROM products WHERE id = $1 AND card_id IS NOT NULL', [id]);
+  if (used.rowCount || linked.rowCount) {
     await query('UPDATE products SET is_active = FALSE WHERE id = $1', [id]);
     return ({ ok: true, hidden: true });
   }

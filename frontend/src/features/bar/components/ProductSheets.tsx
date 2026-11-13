@@ -83,6 +83,9 @@ export function ProductSheet({
   const recipeCost = recipeTotal(lines, products);
   const set = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }));
   const [scanBarcode, setScanBarcode] = useState(false);
+  // Общий каталог группы: цена общая, но бизнес может поставить свою
+  const [ownPrice, setOwnPrice] = useState(!!product?.ownPrice);
+  const inGroup = !!product?.inGroupCatalog;
   const cost = hasRecipe ? recipeCost : f.costPrice;
   const margin = f.price && cost ? f.price - cost : null;
   const form = useFormError([
@@ -99,6 +102,7 @@ export function ProductSheet({
       name: f.name.trim(),
       category: f.category.trim(),
       price: f.price ?? 0,
+      ownPrice: inGroup && ownPrice,
       // У блюда по техкарте себестоимость считается из продуктов; своего остатка нет
       costPrice: hasRecipe ? recipeCost : f.costPrice ?? 0,
       unit: f.byWeight ? 'kg' : f.unit,
@@ -162,8 +166,24 @@ export function ProductSheet({
         label="Сырьё для техкарт"
         description="Рис, мясо, мука: принимают и списывают на складе, продают только в блюдах"
       />
+      {inGroup && (
+        <Switch
+          checked={ownPrice}
+          onChange={(on) => {
+            setOwnPrice(on);
+            // Вернулись к цене группы — подставляем её
+            if (!on && product?.groupPrice != null) set({ price: product.groupPrice });
+          }}
+          label="Своя цена в этом бизнесе"
+          description="Товар из общего каталога группы: название, штрихкод и ИКПУ общие, остаток — свой"
+        />
+      )}
       <div className={formRow}>
-        <Field label={f.byWeight ? 'Цена за кг *' : 'Цена *'} error={form.of('price')}>
+        <Field
+          label={f.byWeight ? 'Цена за кг *' : 'Цена *'}
+          error={form.of('price')}
+          hint={inGroup ? (ownPrice ? `Своя цена здесь · в группе ${formatUZS(product?.groupPrice ?? 0)}` : 'Цена группы — изменится во всех её бизнесах') : undefined}
+        >
           <MoneyInput value={f.price} onChange={(price) => set({ price })} />
         </Field>
         {hasRecipe ? (

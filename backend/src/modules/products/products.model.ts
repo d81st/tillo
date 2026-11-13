@@ -56,13 +56,16 @@ export function productView(r: Record<string, unknown>) {
     isPinned: r.is_pinned,
     // Сырьё для техкарт: на складе есть, на экранах продажи — нет
     forSale: r.for_sale !== false,
+    // Общий каталог группы: товар связан с карточкой группы; ownPrice — своя цена в этом бизнесе
+    inGroupCatalog: !!r.card_id,
+    ownPrice: !!r.own_price,
     lowStock: !!r.track_stock && stock <= threshold,
     outOfStock: !!r.track_stock && stock <= 0,
   };
 }
 
 export const PRODUCT_COLS = `id, name, price, category, is_active, sort_order, cost_price, stock_qty, warehouse_qty,
-  low_stock_threshold, unit, track_stock, barcode, ikpu, is_pinned, by_weight, for_sale`;
+  low_stock_threshold, unit, track_stock, barcode, ikpu, is_pinned, by_weight, for_sale, card_id, own_price`;
 
 export interface ProductOption {
   id: number;

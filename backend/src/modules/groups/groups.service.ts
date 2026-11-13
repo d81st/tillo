@@ -1,6 +1,7 @@
 import { asSystem, pool, query, withBusinessContext } from '../../db/pool.js';
 import { withTx } from '../../core/db.js';
 import { unifyTrust } from '../../core/groups.js';
+import { syncGroupCatalog, unlinkGroupCatalog } from '../products/index.js';
 import { audit } from '../../core/audit.js';
 import { accountMemberships } from '../../core/account.js';
 import { GROUP_SHARES, shareBlocker } from '../../catalog/directions.js';
@@ -135,8 +136,9 @@ async function pointsBackFromGroup(client: Client, groupId: number) {
   await client.query('DELETE FROM loyalty_group_accounts WHERE group_id = $1', [groupId]);
 }
 
-/** Распустить группу: баллы — обратно в бизнесы, бизнесы — отдельные */
+/** Распустить группу: баллы — обратно в бизнесы, товары — без связи с каталогом группы, бизнесы — отдельные */
 async function dissolve(groupId: number) {
+  await unlinkGroupCatalog(groupId);
   await asSystem(() =>
     withTx(async (client) => {
       await pointsBackFromGroup(client, groupId);
@@ -211,6 +213,7 @@ export async function addToGroup(user: AuthUser, id: number, businessId: number)
     }),
   );
   if (g.shares.includes('customers')) await unifyTrust(id);
+  if (g.shares.includes('catalog')) await syncGroupCatalog(id);
   await log(user, 'group.add', id, { businessId });
   return listGroups(user);
 }
@@ -220,7 +223,10 @@ export async function removeFromGroup(user: AuthUser, id: number, businessId: nu
   if (!g.businessIds.includes(businessId)) throw new HttpError(404, 'Этого бизнеса в группе нет', 'NOT_FOUND');
   // Группа из одного бизнеса не имеет смысла — распускаем; иначе бизнес уходит, баллы остаются в группе
   if (g.businessIds.length <= 2) await dissolve(id);
-  else await asSystem(() => query('UPDATE businesses SET group_id = NULL WHERE id = $1 AND group_id = $2', [businessId, id]));
+  else {
+    if (g.shares.includes('catalog')) await unlinkGroupCatalog(id, [businessId]);
+    await asSystem(() => query('UPDATE businesses SET group_id = NULL WHERE id = $1 AND group_id = $2', [businessId, id]));
+  }
   await log(user, 'group.remove', id, { businessId, dissolved: g.businessIds.length <= 2 });
   return listGroups(user);
 }
@@ -264,6 +270,8 @@ export async function setShares(user: AuthUser, id: number, shares: string[]) {
     }),
   );
   if (added.includes('customers')) await unifyTrust(id);
+  if (added.includes('catalog')) await syncGroupCatalog(id);
+  if (removed.includes('catalog')) await unlinkGroupCatalog(id);
   await log(user, 'group.shares', id, { shares: kept });
   return listGroups(user);
 }
