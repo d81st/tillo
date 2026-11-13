@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { HttpError } from '../middleware/errors.js';
-import { MODULE_LABELS, MODULE_REQUIRES, MODULES, PERM_MODULE, type ModuleKey } from '../catalog/directions.js';
+import { MODULE_LABELS, MODULE_REQUIRES, MODULES, PERM_MODULE, needsOwnBusiness, type ModuleKey } from '../catalog/directions.js';
 
 export { MODULE_LABELS, MODULE_REQUIRES, MODULES, PERM_MODULE, type ModuleKey };
 
@@ -21,6 +21,22 @@ export function assertModuleDeps(next: readonly ModuleKey[]): void {
         'modules',
       );
     }
+  }
+}
+
+/**
+ * Целую отрасль (салон в клубе, гостиницу в магазине) внутри бизнеса не включаем — это отдельное заведение
+ * со своей кассой: отдельный бизнес в «Все мои бизнесы». Уже включённое раньше остаётся (проверяем только новое).
+ */
+export function assertDirectionsFit(industry: string, next: readonly ModuleKey[], old: readonly ModuleKey[] = []): void {
+  const extra = next.filter((m) => !old.includes(m) && needsOwnBusiness(industry, m));
+  if (extra.length) {
+    throw new HttpError(
+      400,
+      `${extra.map((m) => `«${MODULE_LABELS[m]}»`).join(', ')} — отдельное заведение со своей кассой: создайте для него отдельный бизнес в «Все мои бизнесы»`,
+      'OWN_BUSINESS',
+      'modules',
+    );
   }
 }
 

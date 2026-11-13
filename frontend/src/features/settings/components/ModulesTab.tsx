@@ -16,7 +16,7 @@ export default function ModulesTab() {
   const changed = [...modules].sort().join() !== [...(user?.modules ?? [])].sort().join();
   return (
     <div className="flex flex-col gap-2.5">
-      <ModulesPicker value={modules} onChange={setModules} disabled={!editable} />
+      <ModulesPicker value={modules} onChange={setModules} disabled={!editable} industry={user?.industry ?? 'game_club'} />
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
       <div className="text-muted-foreground flex-[1_1_320px] text-[13px]">
         Выключенный модуль пропадает из меню у всех сотрудников. Его данные остаются — после включения всё будет на месте.

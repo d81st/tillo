@@ -1,11 +1,16 @@
 /**
  * Единый каталог направлений Tillo. Сервер и интерфейс читают этот файл.
  * Новый модуль добавляется сюда: ключ, подпись, связи и права.
+ *
+ * kind: 'direction' — целая отрасль (точки, кафе, салон, гостиница, магазин): внутри бизнеса — только те,
+ * что бывают в одном заведении с одной кассой (INDUSTRY_LIST.directions), остальное — отдельный бизнес.
+ * kind: 'tool' — инструмент (долги, бот, брони, смены, расходы, склад, доставка): включается в любом бизнесе.
  */
 
 export const DIRECTIONS = [
   {
     key: 'debts',
+    kind: 'tool',
     label: 'Долги',
     description: 'Запись в долг, лимиты и уровни доверия, кредитная история, «Позвонить», утверждение погашений',
     icon: 'debt',
@@ -14,6 +19,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'telegram',
+    kind: 'tool',
     label: 'Telegram-бот для клиентов',
     description: 'Клиент видит свой долг и историю, получает напоминания',
     icon: 'send',
@@ -22,6 +28,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'cafe',
+    kind: 'direction',
     label: 'Кафе',
     description: 'Столы зала, заказы официантов, экран кухни, счёт через кассу смены',
     icon: 'cup',
@@ -30,6 +37,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'salon',
+    kind: 'direction',
     label: 'Салон',
     description: 'Мастера и услуги, запись по времени и живая очередь, процент мастеру',
     icon: 'scissors',
@@ -38,6 +46,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'stations',
+    kind: 'direction',
     label: 'Точки',
     description: 'Столы и приставки с таймерами, тарифы, пакеты, история сессий',
     icon: 'grid',
@@ -46,6 +55,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'bookings',
+    kind: 'tool',
     label: 'Бронирование',
     description: 'Бронь точек на время: расписание дня, «Клиент пришёл», неявки',
     icon: 'calendar',
@@ -54,6 +64,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'bar',
+    kind: 'tool',
     label: 'Каталог и склад',
     description: 'Общие товары: касса, кафе и интернет-магазин продают отсюда',
     icon: 'cup',
@@ -62,6 +73,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'shop',
+    kind: 'direction',
     label: 'Интернет-магазин',
     description: 'Заказы из каталога: самовывоз или доставка. Оплата идёт в общую кассу',
     icon: 'store',
@@ -70,6 +82,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'delivery',
+    kind: 'tool',
     label: 'Доставка',
     description: 'Курьер ведёт заказы магазина с адресом: готов, в пути, вручили',
     icon: 'truck',
@@ -78,6 +91,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'hotel',
+    kind: 'direction',
     label: 'Гостиница',
     description: 'Номера и ночи. Гость в общей базе, оплата в общую кассу, выручка отдельно от бара',
     icon: 'moon',
@@ -86,6 +100,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'shifts',
+    kind: 'tool',
     label: 'Смены и касса',
     description: 'Открытие и сдача смены, сверка наличных. Без модуля деньги принимаются без смены',
     icon: 'shift',
@@ -94,6 +109,7 @@ export const DIRECTIONS = [
   },
   {
     key: 'expenses',
+    kind: 'tool',
     label: 'Расходы',
     description: 'Закупки, зарплата, аренда — в отчётах и прибыли',
     icon: 'wallet',
@@ -116,15 +132,26 @@ export const ALWAYS_ON = [
 ] as const;
 
 export const INDUSTRY_LIST = [
-  { value: 'game_club', label: 'Игровой клуб', desc: 'Приставки, бильярд и VR по времени, бар, брони', icon: 'gamepad', modules: ['stations', 'bar', 'shifts', 'expenses'] },
-  { value: 'billiard', label: 'Бильярд', desc: 'Столы по времени, бар, брони', icon: 'billiard', modules: ['stations', 'bar', 'shifts', 'expenses'] },
-  { value: 'salon', label: 'Салон / парикмахерская', desc: 'Мастера, услуги, запись и живая очередь, товары', icon: 'scissors', modules: ['salon', 'bar', 'shifts', 'expenses'] },
-  { value: 'cafe', label: 'Кафе / ресторан', desc: 'Столы, заказы официантов с телефона, экран кухни, счёт через кассу', icon: 'cup', modules: ['cafe', 'bar', 'shifts', 'expenses', 'debts'] },
-  { value: 'hotel', label: 'Гостиница', desc: 'Номера, заезд и выезд, оплата ночей в общую кассу', icon: 'moon', modules: ['hotel', 'shifts', 'expenses'] },
-  { value: 'shop', label: 'Магазин', desc: 'Касса, склад и интернет-заказы из того же каталога', icon: 'store', modules: ['bar', 'shop', 'shifts', 'expenses', 'debts'] },
+  { value: 'game_club', label: 'Игровой клуб', desc: 'Приставки, бильярд и VR по времени, бар, брони', icon: 'gamepad', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
+  { value: 'billiard', label: 'Бильярд', desc: 'Столы по времени, бар, брони', icon: 'billiard', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
+  { value: 'salon', label: 'Салон / парикмахерская', desc: 'Мастера, услуги, запись и живая очередь, товары', icon: 'scissors', modules: ['salon', 'bar', 'shifts', 'expenses'], directions: ['salon'] },
+  { value: 'cafe', label: 'Кафе / ресторан', desc: 'Столы, заказы официантов с телефона, экран кухни, счёт через кассу', icon: 'cup', modules: ['cafe', 'bar', 'shifts', 'expenses', 'debts'], directions: ['cafe', 'shop'] },
+  { value: 'hotel', label: 'Гостиница', desc: 'Номера, заезд и выезд, оплата ночей в общую кассу', icon: 'moon', modules: ['hotel', 'shifts', 'expenses'], directions: ['hotel', 'cafe'] },
+  { value: 'shop', label: 'Магазин', desc: 'Касса, склад и интернет-заказы из того же каталога', icon: 'store', modules: ['bar', 'shop', 'shifts', 'expenses', 'debts'], directions: ['shop'] },
 ] as const;
 
 export type Industry = (typeof INDUSTRY_LIST)[number]['value'];
+
+/** Направления, которые можно включить внутри бизнеса этой отрасли: основное и то, что бывает с ним в одном заведении */
+export function allowedDirections(industry: string): readonly string[] {
+  return INDUSTRY_LIST.find((i) => i.value === industry)?.directions ?? INDUSTRY_LIST[0].directions;
+}
+
+/** Направление (целая отрасль), которое в этом бизнесе включить нельзя — для него нужен отдельный бизнес */
+export function needsOwnBusiness(industry: string, module: string): boolean {
+  const d = DIRECTIONS.find((x) => x.key === module);
+  return !!d && d.kind === 'direction' && !allowedDirections(industry).includes(module);
+}
 
 function keysOf<T extends string>(values: readonly T[]): [T, ...T[]] {
   return [...values] as [T, ...T[]];

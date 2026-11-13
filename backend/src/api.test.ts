@@ -36,6 +36,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(r.status < 300, `${method} ${path} → ${r.status} ${JSON.stringify(r.data)}`);
     return r.data;
   }
+  /**
+   * Подготовка теста: модули тестового бизнеса напрямую в базе. Тесты включают в нём разные отрасли как в песочнице,
+   * а правила включения модулей (отдельный бизнес для чужой отрасли, зависимости, занятость) проверяют свои тесты.
+   */
+  async function setModules(modules: string[]) {
+    await pool.query('UPDATE business_settings SET modules = $1 WHERE business_id = 1', [[...new Set(modules)]]);
+  }
   /** Сдвинуть старт сессии в прошлое, чтобы «наиграть» минуты */
   async function age(sessionId: number, minutes: number) {
     // +5 секунд запаса: иначе миллисекунды до закрытия дают ещё одну «начатую» минуту
@@ -1285,7 +1292,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('салон: услуги, мастера, запись и живая очередь, мастер со своего телефона, оплата и процент мастеру', async () => {
     // Включаем салон (вместе с тем, что уже было включено)
     const me = await ok('GET', '/auth/me', undefined, owner);
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'bar', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'salon', 'bar', 'shifts'])]);
     const biz = await ok('GET', '/settings/business', undefined, owner);
     await ok('PUT', '/settings/business', { ...biz, industry: 'salon' }, owner);
     assert.equal((await ok('GET', '/settings/business')).industry, 'salon');
@@ -1371,7 +1378,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('POST', `/salon/visits/${b1.id}/cancel`, { noShow: true })).status, 'no_show');
 
     // Выключили салон — его разделы закрыты
-    await ok('PUT', '/settings/modules', { modules: me.modules }, owner);
+    await setModules(me.modules);
     assert.equal((await api('GET', '/salon/visits')).data.code, 'MODULE_OFF');
     await ok('PUT', '/settings/business', { ...biz }, owner);
   });
@@ -1550,7 +1557,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const { telegramTick } = await import('./modules/telegram/index.js');
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'telegram', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'salon', 'telegram', 'shifts'])]);
     const calls: Array<{ method: string; body: any }> = [];
     tgLib.setTelegramSender(async (method, body) => {
       calls.push({ method, body });
@@ -1718,7 +1725,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     } finally {
       tgLib.setTelegramSender(null);
       await ok('PUT', '/salon/settings', { onlineBooking: false, remindMin: 120, daysAhead: 14 }, owner);
-      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+      await setModules(oldModules);
     }
   });
 
@@ -1728,7 +1735,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/auth/me', undefined, owner)).industry, 'shop');
     try {
       const me = await ok('GET', '/auth/me', undefined, owner);
-      await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'bar', 'expenses', 'shifts'])] }, owner);
+      await setModules([...new Set([...me.modules, 'bar', 'expenses', 'shifts'])]);
       // Штрихкод: второй продаваемый товар с тем же кодом не создать
       const a = await ok('POST', '/products', { name: 'Кола 1л', price: 12000, costPrice: 8000, barcode: '4780001112223', trackStock: true, stockQty: 5 }, owner);
       const dup = await api('POST', '/products', { name: 'Кола копия', price: 12000, barcode: '4780001112223' }, owner);
@@ -1946,7 +1953,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('кафе: столы, заказ официанта, кухня, подача, оплата через кассу, отмены и скидка', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'cafe', 'bar', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       const login = async (u: string, pw: string) =>
         (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
@@ -2043,7 +2050,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const empty = await ok('POST', '/cafe/orders', { tableId: t1.id }, waiter);
       assert.equal((await ok('POST', `/cafe/orders/${empty.id}/cancel`, {}, waiter)).status, 'cancelled');
     } finally {
-      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+      await setModules(oldModules);
     }
     assert.equal((await api('GET', '/cafe/board')).data.code, 'MODULE_OFF');
   });
@@ -2051,7 +2058,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('кафе: варианты и добавки блюд, обслуживание в счёте за столом', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'cafe', 'bar', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       const login = async (u: string, pw: string) =>
         (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
@@ -2111,14 +2118,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(paid2.total, 25000);
       await ok('PUT', '/cafe/settings', { servicePct: 0 }, admin);
     } finally {
-      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+      await setModules(oldModules);
     }
   });
 
   test('салон: материалы услуги списываются при оплате визита, себестоимость в отчёте, мастер цены закупки не видит', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'bar', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'salon', 'bar', 'shifts'])]);
     try {
       if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
       const master = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'master1', password: 'master-pass-1' }) })).json()).token;
@@ -2166,14 +2173,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await ok('DELETE', `/products/${gloves.id}`, undefined, owner)).hidden, true);
       await ok('PUT', `/salon/services/${color.id}/materials`, { items: [] }, admin);
     } finally {
-      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+      await setModules(oldModules);
     }
   });
 
   test('кафе: бронь стола → заказ, чаевые официанту и выдача из кассы, QR-меню без входа', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'cafe', 'bar', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
       const login = async (u: string, pw: string) =>
@@ -2246,14 +2253,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.notEqual(fresh.token, token);
       assert.equal((await fetch(`${base}/public/menu/${token}`)).status, 404);
     } finally {
-      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+      await setModules(oldModules);
     }
   });
 
   test('техкарты: блюдо списывает продукты на кассе и в кафе, себестоимость из продуктов, сырьё не продаётся', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'cafe', 'bar', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
       const stock = async (id: number) => {
@@ -2328,7 +2335,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const del = await ok('DELETE', `/products/${meat.id}`, undefined, owner);
       assert.equal(del.hidden, true);
     } finally {
-      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+      await setModules(oldModules);
     }
   });
 
@@ -2803,7 +2810,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('гостиница: предоплата при отмене и раннем выезде не теряется, мини-бар можно убрать', async () => {
     const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...oldModules, 'hotel', 'bar'])] }, owner);
+    await setModules([...new Set([...oldModules, 'hotel', 'bar'])]);
     try {
       if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 100000 });
       const room = await ok('POST', '/hotel/rooms', { name: 'Т-1', nightlyRate: 200000 }, admin);
@@ -2857,7 +2864,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
         await ok('PUT', '/loyalty/settings', { on: false, earnPct: 5, maxRedeemPct: 50 }, owner);
       }
     } finally {
-      await ok('PUT', '/settings/modules', { modules: oldModules }, owner);
+      await setModules(oldModules);
     }
   });
 
@@ -2910,7 +2917,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('салон: абонемент списывает визит и не берёт деньги за услугу второй раз', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'salon', 'shifts'])]);
     const cur = await api('GET', '/shifts/current');
     if (!cur.data?.shift) await ok('POST', '/shifts/open', { cashStart: 0 });
     const users = await ok('GET', '/users', undefined, owner);
@@ -2932,7 +2939,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('салон: сертификат закрывает визит на остаток и не берёт эти деньги второй раз', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon', 'shifts'])] }, owner);
+    await setModules([...new Set([...me.modules, 'salon', 'shifts'])]);
     const cur = await api('GET', '/shifts/current');
     if (!cur.data?.shift) await ok('POST', '/shifts/open', { cashStart: 0 });
     const users = await ok('GET', '/users', undefined, owner);
@@ -2966,7 +2973,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('салон: формула краски и фото остаются у клиента', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...me.modules, 'salon'])] }, owner);
+    await setModules([...new Set([...me.modules, 'salon'])]);
     const customer = await ok('POST', '/customers', { name: 'Краска Клиент' }, admin);
     const note = await ok('POST', `/salon/customers/${customer.id}/colors`, { formula: '7/1 + оксид 6% 1:1, 35 мин' }, admin);
     assert.equal(note.formula.startsWith('7/1'), true);
@@ -3033,7 +3040,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('гостиница: сезон фиксирует цену ночей, паспорт виден на доске', async () => {
     const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...oldModules, 'hotel'])] }, owner);
+    await setModules([...new Set([...oldModules, 'hotel'])]);
     const room = await ok('POST', '/hotel/rooms', { name: 'Сезон-1', nightlyRate: 100000 }, admin);
     await ok('POST', '/hotel/seasons', { name: 'Новый год', startsOn: '2027-01-01', endsOn: '2027-01-10', nightlyRate: 300000 }, admin);
     const stay = await ok('POST', '/hotel/stays', {
@@ -3047,6 +3054,22 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(mine.find((s: { id: number }) => s.id === stay.id).amount, 600000);
     assert.equal(mine.find((s: { id: number }) => s.id === stay.id).passport, 'AA1234567');
     assert.equal(mine.find((s: { id: number }) => s.id === plain.id).amount, 100000);
+  });
+
+  test('модули: в игровом клубе можно кухню (кафе), а салон и гостиница — отдельным бизнесом; включённое раньше остаётся', async () => {
+    const me = await ok('GET', '/auth/me', undefined, owner);
+    const base: string[] = me.modules.filter((m: string) => !['salon', 'hotel', 'cafe', 'shop', 'delivery'].includes(m));
+    await setModules(base);
+    const salon = await api('PUT', '/settings/modules', { modules: [...base, 'salon'] }, owner);
+    assert.equal(salon.data.code, 'OWN_BUSINESS');
+    assert.match(salon.data.error, /отдельный бизнес/);
+    assert.equal((await api('PUT', '/settings/modules', { modules: [...base, 'hotel'] }, owner)).data.code, 'OWN_BUSINESS');
+    assert.equal((await api('PUT', '/settings/modules', { modules: [...new Set([...base, 'bar', 'shop'])] }, owner)).data.code, 'OWN_BUSINESS');
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...base, 'cafe', 'bar'])] }, owner);
+    // Салон, включённый до правила, не выключается сам и не мешает сохранять остальное
+    await setModules([...base, 'salon']);
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...base, 'salon', 'cafe', 'bar'])] }, owner);
+    await setModules(me.modules);
   });
 
   test('онлайн-оплата по QR и фискальный чек: ключи мерчанта, тестовый провайдер, очередь с повторами', async () => {

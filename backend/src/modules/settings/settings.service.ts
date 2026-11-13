@@ -1,4 +1,4 @@
-import { assertModuleDeps, type ModuleKey } from '../../core/modules.js';
+import { assertDirectionsFit, assertModuleDeps, type ModuleKey } from '../../core/modules.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../core/audit.js';
@@ -136,6 +136,7 @@ async function assertCanDisable(next: ModuleKey[]) {
 /** Включить и выключить модули: зависимые включаются сами, занятый модуль не выключается */
 export async function updateModules(modules: ModuleKey[], user: AuthUser) {
   const next = [...new Set(modules)];
+  assertDirectionsFit(user.industry, next, user.modules);
   await assertCanDisable(next);
   const old = user.modules;
   await query('UPDATE business_settings SET modules = $1, updated_at = now() WHERE business_id = app_business_id()', [next]);
@@ -146,6 +147,7 @@ export async function updateModules(modules: ModuleKey[], user: AuthUser) {
 /** Окно первого входа владельца: название клуба, отрасль и модули */
 export async function completeOnboarding(b: OnboardingInput, user: AuthUser) {
   const next = [...new Set(b.modules)];
+  assertDirectionsFit(b.industry ?? user.industry, next);
   await assertCanDisable(next);
   await query(
     `UPDATE business_settings SET name = $1, modules = $2, industry = COALESCE($3, industry), onboarding_done = TRUE, updated_at = now()

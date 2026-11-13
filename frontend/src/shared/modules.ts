@@ -1,7 +1,7 @@
 import { MODULE_REQUIRES, PERM_MODULE as permModule } from '@catalog';
 import type { ModuleKey, Permission } from './types';
 
-export { ALWAYS_ON, DIRECTIONS, MODULE_LABELS, MODULE_REQUIRES } from '@catalog';
+export { ALWAYS_ON, DIRECTIONS, MODULE_LABELS, MODULE_REQUIRES, allowedDirections, needsOwnBusiness } from '@catalog';
 
 /** Права, которые действуют только при включённом модуле */
 export const PERM_MODULE = permModule as Partial<Record<Permission, ModuleKey>>;

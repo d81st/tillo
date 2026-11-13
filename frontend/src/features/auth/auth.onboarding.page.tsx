@@ -84,7 +84,7 @@ export default function OnboardingPage() {
         ) : (
           <>
             <div className="text-muted-foreground">Выберите, чем будете пользоваться. Включить или выключить модуль можно в любой момент в Настройки → Модули — данные не пропадут.</div>
-            <ModulesPicker value={modules} onChange={setModules} />
+            <ModulesPicker value={modules} onChange={setModules} industry={industry} showBusinessesLink={false} />
             {error && <div className={fieldMsg}>{error}</div>}
             <Button tone="primary" type="submit" size="lg" loading={busy}>
               Начать работу
