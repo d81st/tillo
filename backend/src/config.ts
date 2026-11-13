@@ -28,6 +28,11 @@ export const config = {
   telegramBotToken: (process.env.TELEGRAM_BOT_TOKEN ?? '').trim(),
   /** Внешний адрес сервера для вебхука Telegram; Render задаёт RENDER_EXTERNAL_URL сам */
   publicUrl: (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? '').trim(),
+  /**
+   * Ключ шифрования ключей мерчанта и кассы (32 байта: base64 или 64 hex-символа). В базе его нет —
+   * утечка базы не раскрывает ключи провайдеров. Пусто — ключи провайдеров сохранить нельзя (тестовый провайдер работает).
+   */
+  secretsKey: (process.env.SECRETS_KEY ?? '').trim(),
 };
 
 if (config.jwtSecret.length < 32) {

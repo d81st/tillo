@@ -5,8 +5,11 @@ import type { PayMethod, Settlement } from '../../../shared/types';
 import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../customers';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
+import type { OnlinePayment } from '../payments.types';
+import { useOnlineConfig } from '../payments.online';
+import OnlinePayBox from './OnlinePayBox';
 
-export type PayMode = 'cash' | 'card' | 'debt' | 'mixed';
+export type PayMode = 'cash' | 'card' | 'online' | 'debt' | 'mixed';
 
 export interface PaymentChoice {
   mode: PayMode;
@@ -18,6 +21,8 @@ export interface PaymentChoice {
   dueDate: string;
   /** Причина, если администратор превышает лимит клиента или пишет долг из стоп-листа */
   overrideReason: string;
+  /** Оплата по QR: заявка, которую показали гостю */
+  online: OnlinePayment | null;
 }
 
 export const initialChoice = (customer?: CustomerValue): PaymentChoice => ({
@@ -28,6 +33,7 @@ export const initialChoice = (customer?: CustomerValue): PaymentChoice => ({
   customer: customer ?? { ...emptyCustomer },
   dueDate: '',
   overrideReason: '',
+  online: null,
 });
 
 /** Сколько уйдёт в долг при текущем выборе */
@@ -39,6 +45,11 @@ export function debtPart(c: PaymentChoice, total: number): number {
 
 export function choiceError(c: PaymentChoice, total: number, canDebt: boolean): string | null {
   if (total <= 0) return null;
+  if (c.mode === 'online') {
+    if (!c.online || c.online.amount !== total || c.online.status === 'cancelled' || c.online.status === 'failed' || c.online.status === 'expired') return 'Покажите гостю QR на сумму счёта';
+    if (c.online.status !== 'paid') return 'Ждём оплату по QR';
+    return null;
+  }
   if (c.mode === 'cash' && c.tendered != null && c.tendered < total) {
     return `Клиент дал меньше чека на ${formatUZS(total - c.tendered)}`;
   }
@@ -65,6 +76,8 @@ export function buildSettlement(c: PaymentChoice, total: number): { settlement: 
     overrideReason: c.overrideReason.trim() || undefined,
   };
   if (c.mode === 'cash' || c.mode === 'card') return { settlement: { payments: [] }, payRest: c.mode };
+  // QR: вся сумма — уже оплаченной заявкой (сервер сверит сумму и проведёт её один раз)
+  if (c.mode === 'online') return { settlement: { payments: c.online ? [{ method: 'online', amount: c.online.amount, onlinePaymentId: c.online.id }] : [] } };
   if (c.mode === 'debt') return { settlement: { payments: [], debt } };
   const payments: Settlement['payments'] = [];
   if (c.cash) payments.push({ method: 'cash', amount: c.cash });
@@ -102,9 +115,11 @@ export default function PaymentPicker({
   const debt = debtPart(value, total);
   // Модуль «Долги» выключен — «В долг» не предлагаем вовсе (а не серой кнопкой)
   const withDebts = useAuth().hasModule('debts');
+  const online = useOnlineConfig();
   const modes: Array<{ value: PayMode; label: string; disabled?: boolean }> = [
     { value: 'cash', label: 'Наличные' },
     { value: 'card', label: 'Карта' },
+    ...(online.on || value.mode === 'online' ? [{ value: 'online' as PayMode, label: 'QR' }] : []),
     ...(withDebts ? [{ value: 'debt' as PayMode, label: 'В долг', disabled: !canDebt }] : []),
   ];
   if (allowMixed) modes.push({ value: 'mixed', label: 'Смешанно' });
@@ -114,6 +129,7 @@ export default function PaymentPicker({
       <Field label="Способ оплаты *">
         <Segmented block options={modes} value={value.mode} onChange={(mode) => onChange({ ...value, mode })} />
       </Field>
+      {value.mode === 'online' && total > 0 && <OnlinePayBox total={total} value={value.online} onChange={(o) => onChange({ ...value, online: o })} />}
       {value.mode === 'cash' && total > 0 && (
         <>
           <Field label="Дали наличными" hint="Пусто — в кассу пишется сумма чека">

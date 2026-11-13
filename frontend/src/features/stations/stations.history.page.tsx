@@ -177,7 +177,7 @@ export default function HistoryPage() {
                 title: 'Оплата',
                 render: (r) =>
                   r.status === 'cancelled' ? null : (
-                    <Badge tone={r.paymentMethod === 'debt' ? 'warning' : r.paymentMethod === 'card' ? 'info' : r.paymentMethod === 'mixed' ? 'accent' : 'success'}>
+                    <Badge tone={r.paymentMethod === 'debt' ? 'warning' : r.paymentMethod === 'card' || r.paymentMethod === 'online' ? 'info' : r.paymentMethod === 'mixed' ? 'accent' : 'success'}>
                       {methodLabel(r.paymentMethod)}
                     </Badge>
                   ),
@@ -221,7 +221,7 @@ export default function HistoryPage() {
                 ) : (
                   <>
                     <b className="tabular-nums">{formatUZS(r.totalDue)}</b>
-                    <Badge tone={r.paymentMethod === 'debt' ? 'warning' : r.paymentMethod === 'card' ? 'info' : r.paymentMethod === 'mixed' ? 'accent' : 'success'}>
+                    <Badge tone={r.paymentMethod === 'debt' ? 'warning' : r.paymentMethod === 'card' || r.paymentMethod === 'online' ? 'info' : r.paymentMethod === 'mixed' ? 'accent' : 'success'}>
                       {methodLabel(r.paymentMethod)}
                     </Badge>
                   </>

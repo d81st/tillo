@@ -12,10 +12,11 @@ import DevicesTab from './components/DevicesTab';
 import ModulesTab from './components/ModulesTab';
 import ServicesTab from './components/ServicesTab';
 import TablesTab from './components/TablesTab';
+import { PayIntegrationsTab } from '../payments';
 import TelegramBotCard from './components/TelegramBot';
 import { PlanEditor } from '../plan';
 
-type Tab = 'business' | 'modules' | 'services' | 'tables' | 'stations' | 'plan' | 'rates' | 'devices' | 'account';
+type Tab = 'business' | 'modules' | 'services' | 'tables' | 'stations' | 'plan' | 'rates' | 'devices' | 'payments' | 'account';
 
 export default function SettingsPage() {
   const { canAny, hasModule } = useAuth();
@@ -25,7 +26,7 @@ export default function SettingsPage() {
     ...(canAny('services.manage') && hasModule('salon') ? [{ value: 'services' as Tab, label: 'Услуги' }] : []),
     ...(canAny('tables.manage') && hasModule('cafe') ? [{ value: 'tables' as Tab, label: 'Столы' }] : []),
     ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'plan' as Tab, label: 'План зала' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
-    ...(canAny('settings.manage') ? [{ value: 'devices' as Tab, label: 'Устройства' }] : []),
+    ...(canAny('settings.manage') ? [{ value: 'devices' as Tab, label: 'Устройства' }, { value: 'payments' as Tab, label: 'Оплата и чеки' }] : []),
     { value: 'account', label: 'Аккаунт' },
   ];
   const requested = params.get('tab') as Tab | null;
@@ -54,6 +55,7 @@ export default function SettingsPage() {
       <TabsContent value="plan" className="contents"><PlanEditor /></TabsContent>
       <TabsContent value="rates" className="contents"><RatesTab /></TabsContent>
       <TabsContent value="devices" className="contents"><DevicesTab /></TabsContent>
+      <TabsContent value="payments" className="contents"><PayIntegrationsTab /></TabsContent>
       <TabsContent value="account" className="contents"><AccountTab /></TabsContent>
     </Tabs>
   );

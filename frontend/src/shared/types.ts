@@ -7,7 +7,7 @@ import type { Industry, ModuleKey } from '@catalog';
 /** Значок точки — выбирает владелец; категорий у точек нет */
 export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
 export type PayMethod = 'cash' | 'card';
-export type MethodLabel = 'cash' | 'card' | 'transfer' | 'debt' | 'mixed' | 'membership';
+export type MethodLabel = 'cash' | 'card' | 'online' | 'transfer' | 'debt' | 'mixed' | 'membership';
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'waiter' | 'cook';
 /** Отрасль и направления — из единого каталога backend/src/catalog/directions.ts */
 export type { Industry, ModuleKey };
@@ -86,7 +86,8 @@ export interface Business {
 
 /** Часть расчёта с клиентом: оплата частями и, если не хватает, остаток в долг. Общая для сессий, визитов, заказов и номеров. */
 export interface Settlement {
-  payments: Array<{ method: PayMethod; amount: number }>;
+  /** online — уже оплаченная заявка по QR (onlinePaymentId) */
+  payments: Array<{ method: PayMethod | 'online'; amount: number; onlinePaymentId?: number }>;
   debt?: { customerId?: number; customerName?: string; phone?: string; dueDate?: string; reason?: string; overrideReason?: string };
 }
 

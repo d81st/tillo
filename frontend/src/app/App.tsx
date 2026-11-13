@@ -36,6 +36,7 @@ const WaitersPage = lazy(() => import('../features/cafe/cafe.waiters.page'));
 const PrintOrderPage = lazy(() => import('../features/cafe/cafe.print.page'));
 const MenuQrPrintPage = lazy(() => import('../features/cafe/cafe.qr.page'));
 const PublicMenuPage = lazy(() => import('../features/cafe/cafe.menu.page'));
+const TestPayPage = lazy(() => import('../features/payments/payments.test.page'));
 const ShopPage = lazy(() => import('../features/shop/shop.page'));
 const DeliveryPage = lazy(() => import('../features/delivery/delivery.page'));
 const HotelPage = lazy(() => import('../features/hotel/hotel.page'));
@@ -102,6 +103,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/device" element={<DevicePairPage />} />
           <Route path="/m/:token" element={<PublicMenuPage />} />
+          <Route path="/pay/test/:token" element={<TestPayPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Screen>
@@ -123,6 +125,7 @@ export default function App() {
           <Route path="/print/order/:id" element={<Screen><PrintOrderPage /></Screen>} />
           <Route path="/print/menu-qr" element={<Screen><MenuQrPrintPage /></Screen>} />
           <Route path="/m/:token" element={<Screen><PublicMenuPage /></Screen>} />
+          <Route path="/pay/test/:token" element={<Screen><TestPayPage /></Screen>} />
           <Route element={<AppShell />}>
             {/* Мастер салона работает со своими записями — пульт ему не нужен */}
             <Route

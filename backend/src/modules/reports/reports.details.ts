@@ -64,7 +64,7 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
                 : r.source === 'stay'
                   ? `${r.sale_id ? 'Выезд' : 'Предоплата'}, чек гостиницы${r.sale_id ? ` #${r.sale_id}` : ''}`
                   : `Погашение долга · ${r.customer_name ?? ''}`,
-        subtitle: `${r.method === 'cash' ? 'Наличные' : 'Карта'} · ${r.user_name ?? ''}`,
+        subtitle: `${r.method === 'cash' ? 'Наличные' : r.method === 'online' ? 'Онлайн' : 'Карта'} · ${r.user_name ?? ''}`,
       }));
     }
     case 'expenses': {

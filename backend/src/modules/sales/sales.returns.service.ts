@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { reverseSaleLoyalty } from '../../core/loyalty.js';
+import { queueSaleRefund } from '../../core/fiscal.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { withTx, num } from '../../core/db.js';
@@ -161,6 +162,19 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
     // Баллы — пропорционально возвращённой сумме: часть списанных — обратно клиенту, часть начисленных — снимаем
     const saleNet = rows.rows.reduce((sum, x) => sum + num(x.amount), 0);
     if (saleNet > 0 && total > 0) await reverseSaleLoyalty(client, id, user.id, total / saleNet);
+    // Чек возврата в налоговую — по возвращённым позициям (если продажа уже пробита)
+    if (total > 0) {
+      await queueSaleRefund(client, {
+        saleId: id,
+        returnId,
+        method: b.method,
+        userId: user.id,
+        lines: lines.map((l) => {
+          const qty = l.qty / (l.it.qty_unit || 1);
+          return { name: l.it.product_name, ikpu: '', qty, price: qty > 0 ? Math.round(l.amount / qty) : l.amount, amount: l.amount };
+        }),
+      });
+    }
     for (const l of lines) {
       await client.query('INSERT INTO sale_return_items (return_id, sale_item_id, qty, amount, restocked) VALUES ($1, $2, $3, $4, $5)', [
         returnId, l.it.id, l.qty, l.amount, l.restock,

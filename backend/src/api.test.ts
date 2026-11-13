@@ -3049,16 +3049,132 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(mine.find((s: { id: number }) => s.id === plain.id).amount, 100000);
   });
 
-  test('основа: лояльность, онлайн-оплата и фискальный чек не двигают кассу', async () => {
-    const status = await ok('GET', '/foundation', undefined, owner);
-    assert.equal(status.loyalty.ready, false);
-    assert.equal(status.onlinePay.ready, false);
-    assert.equal(status.fiscal.ready, false);
-    assert.equal((await api('POST', '/foundation/loyalty', {}, owner)).data.code, 'NOT_CONNECTED');
-    assert.equal((await api('POST', '/foundation/online-payments', {}, owner)).status, 501);
-    assert.equal((await api('POST', '/foundation/fiscal', {}, owner)).data.code, 'NOT_CONNECTED');
-    const created = await ok('POST', '/products', { name: 'ИКПУ-товар', price: 1000, ikpu: '12345678901234567' }, owner);
+  test('онлайн-оплата по QR и фискальный чек: ключи мерчанта, тестовый провайдер, очередь с повторами', async () => {
+    // Без подключения QR в кассе нет
+    assert.equal((await ok('GET', '/online-payments/config')).on, false);
+    assert.equal((await api('POST', '/online-payments', { amount: 5000 })).data.code, 'ONLINE_OFF');
+    assert.equal((await api('GET', '/integrations')).status, 403, 'ключи провайдеров — у владельца и администратора');
+
+    // Payme — заготовка: ключи сохраняются заранее (зашифрованными), включить нельзя
+    assert.equal((await api('PUT', '/integrations/online', { provider: 'payme', settings: {} }, owner)).data.field, 'settings.merchantId');
+    const pm = await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-123' }, secrets: { key: 'super-secret-key-1' } }, owner);
+    assert.equal(pm.isActive, false);
+    assert.equal(pm.secretsSet.key, true);
+    assert.match(pm.hookUrl, /\/api\/public\/pay\/payme\/hook\/[A-Za-z0-9_-]{24}$/);
+    const stored = (await pool.query(`SELECT secrets FROM integrations WHERE provider = 'payme'`)).rows[0].secrets as string;
+    assert.ok(stored.startsWith('v1:') && !stored.includes('super-secret-key-1'), 'в базе ключ только зашифрованный');
+    assert.ok(!JSON.stringify(await ok('GET', '/integrations', undefined, owner)).includes('super-secret-key-1'), 'ключ не возвращается');
+    // Повторное сохранение без ключа — прежний ключ остаётся
+    assert.equal((await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-456' } }, owner)).secretsSet.key, true);
+    const hook = new URL(pm.hookUrl).pathname.replace(/^\/api/, '');
+    assert.equal((await api('POST', hook, { method: 'CheckPerformTransaction' })).status, 501, 'уведомления заготовки не принимаются');
+    assert.equal((await api('POST', '/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', {})).status, 404);
+    assert.equal((await ok('GET', '/online-payments/config')).on, false);
+
+    // Тестовый провайдер: QR → страница «банка» → оплачено → проводим в продаже
+    await ok('PUT', '/integrations/online', { provider: 'test' }, owner);
+    assert.deepEqual(await ok('GET', '/online-payments/config'), { on: true, provider: 'test', title: 'Тестовая оплата', test: true });
+    const prod = await ok('POST', '/products', { name: 'QR-напиток', price: 12000, ikpu: '02202001001000000', trackStock: false }, owner);
+    const sellOnline = (id: number, amount = 12000) =>
+      api('POST', '/sales', { items: [{ productId: prod.id, qty: 1 }], settlement: { payments: [{ method: 'online', amount, onlinePaymentId: id }] } });
+    const op = await ok('POST', '/online-payments', { amount: 12000, purpose: 'sale', description: 'Бар' });
+    assert.equal(op.status, 'pending');
+    assert.equal(op.test, true);
+    const token = op.payUrl.split('/pay/test/')[1];
+    assert.match(token, /^[A-Za-z0-9_-]{24}$/);
+    assert.equal((await sellOnline(op.id)).data.code, 'ONLINE_NOT_PAID', 'пока гость не заплатил — провести нельзя');
+    const page = await ok('GET', `/public/pay/test/${token}`);
+    assert.equal(page.amount, 12000);
+    assert.equal(page.status, 'pending');
+    await ok('POST', `/public/pay/test/${token}/pay`);
+    await ok('POST', `/public/pay/test/${token}/pay`); // повторное нажатие — не ошибка
+    assert.equal((await ok('GET', `/online-payments/${op.id}`)).status, 'paid');
+    assert.equal((await sellOnline(op.id, 11000)).data.field, 'payments', 'сумма не совпадает');
+    assert.equal((await api('POST', `/online-payments/${op.id}/cancel`)).data.code, 'ONLINE_PAID');
+    assert.equal((await ok('GET', '/online-payments?state=unused')).some((x: any) => x.id === op.id), true, 'оплачено, но ещё не проведено');
+    const sale = (await sellOnline(op.id)).data;
+    assert.equal(sale.paymentMethod, 'online');
+    assert.equal((await ok('GET', `/online-payments/${op.id}`)).used, true);
+    assert.equal((await sellOnline(op.id)).data.code, 'ONLINE_USED', 'одна оплата — один расчёт');
+    const payRow = (await pool.query(`SELECT method, amount FROM payments WHERE sale_id = $1`, [sale.id])).rows[0];
+    assert.deepEqual({ method: payRow.method, amount: Number(payRow.amount) }, { method: 'online', amount: 12000 });
+    // Гость отказался; чужую заявку кассир по ссылке не проведёт
+    const op2 = await ok('POST', '/online-payments', { amount: 5000 });
+    await ok('POST', `/public/pay/test/${op2.payUrl.split('/pay/test/')[1]}/decline`);
+    assert.equal((await ok('GET', `/online-payments/${op2.id}`)).status, 'cancelled');
+    assert.equal((await api('POST', '/online-payments', { amount: 500 })).data.field, 'amount');
+    // Удалили чек — оплату надо вернуть гостю: заявка снова в «не проведённых»
+    await ok('DELETE', `/sales/${sale.id}`, { reason: 'Ошибка' }, admin);
+    assert.equal((await ok('GET', '/online-payments?state=unused')).find((x: any) => x.id === op.id)?.voided, true);
+
+    // Фискальный чек: тестовая касса, ИКПУ — 17 цифр
+    const pay = await import('./modules/payments/index.js');
+    assert.equal((await api('PUT', '/integrations/fiscal', { provider: 'test', settings: { serviceIkpu: '123' } }, owner)).data.field, 'settings.serviceIkpu');
+    const ikpu = { serviceIkpu: '10305001001000000', goodsIkpu: '02202001001000099' };
+    await ok('PUT', '/integrations/fiscal', { provider: 'test', settings: ikpu }, owner);
+    const plain = await ok('POST', '/products', { name: 'Без ИКПУ', price: 3000, trackStock: false }, owner);
+    const s2 = await ok('POST', '/sales', { items: [{ productId: prod.id, qty: 2 }, { productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 20000 }, { method: 'card', amount: 7000 }] } });
+    await pay.processFiscalQueue();
+    let receipts = await ok('GET', '/fiscal/receipts', undefined, owner);
+    const r2 = receipts.find((r: any) => r.saleId === s2.id && r.kind === 'sale');
+    assert.equal(r2.status, 'done');
+    assert.match(r2.fiscalSign, /^TEST-/);
+    assert.deepEqual([r2.total, r2.cash, r2.cashless], [27000, 20000, 7000]);
+    const lines = (await pool.query('SELECT lines FROM fiscal_receipts WHERE id = $1', [r2.id])).rows[0].lines;
+    assert.deepEqual(lines.map((l: any) => [l.name, l.ikpu, l.qty, l.amount]), [['QR-напиток', '02202001001000000', 2, 24000], ['Без ИКПУ', '02202001001000099', 1, 3000]]);
+    // Время клуба — одной строкой с ИКПУ услуг
+    const st = await ok('POST', '/stations', { name: 'Чек-точка', hourlyRate: 60000 }, owner);
+    const ses = await ok('POST', '/sessions/start', { stationId: st.id });
+    await age(ses.id, 30);
+    await ok('POST', `/sessions/${ses.id}/close`, { payRest: 'card' });
+    await pay.processFiscalQueue();
+    const rs = (await ok('GET', '/fiscal/receipts', undefined, owner)).find((r: any) => r.sessionId === ses.id);
+    assert.equal(rs.status, 'done');
+    assert.equal((await pool.query('SELECT lines FROM fiscal_receipts WHERE id = $1', [rs.id])).rows[0].lines[0].ikpu, '10305001001000000');
+
+    // Касса не отвечает: чек ждёт повтора, оплата проведена
+    await ok('PUT', '/integrations/fiscal', { provider: 'test', settings: { ...ikpu, simulate: 'fail' } }, owner);
+    const s3 = await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
+    await pay.processFiscalQueue();
+    let r3 = (await ok('GET', '/fiscal/receipts?status=pending', undefined, owner)).find((r: any) => r.saleId === s3.id);
+    assert.equal(r3.attempts, 1);
+    assert.match(r3.error, /не отвечает/);
+    assert.ok(new Date(r3.nextTryAt).getTime() > Date.now(), 'следующая попытка — позже');
+    assert.equal((await ok('GET', '/fiscal/summary', undefined, owner)).pending >= 1, true);
+    await ok('PUT', '/integrations/fiscal', { provider: 'test', settings: ikpu }, owner);
+    r3 = await ok('POST', `/fiscal/receipts/${r3.id}/retry`, {}, owner);
+    assert.equal(r3.status, 'done');
+    assert.equal((await api('POST', `/fiscal/receipts/${r3.id}/retry`, {}, owner)).data.code, 'NOT_RETRYABLE');
+
+    // Возврат части товара — чек возврата по возвращённой позиции; удаление пробитого чека — отмена
+    const item = (await pool.query('SELECT id FROM sale_items WHERE sale_id = $1 AND product_id = $2', [s2.id, prod.id])).rows[0].id;
+    await ok('POST', `/sales/${s2.id}/returns`, { items: [{ saleItemId: item, qty: 1, restock: true }], method: 'card', reason: 'Не тот вкус' }, admin);
+    const s4 = await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
+    await pay.processFiscalQueue();
+    await ok('DELETE', `/sales/${s4.id}`, { reason: 'Ошибка' }, admin);
+    // Удалили до отправки — чек не уходит
+    const s5 = await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
+    await ok('DELETE', `/sales/${s5.id}`, { reason: 'Ошибка' }, admin);
+    await pay.processFiscalQueue();
+    receipts = await ok('GET', '/fiscal/receipts', undefined, owner);
+    const ret = receipts.find((r: any) => r.saleId === s2.id && r.kind === 'refund');
+    assert.deepEqual([ret.status, ret.total, ret.cash, ret.cashless], ['done', 12000, 0, 12000]);
+    const refundLines = (await pool.query('SELECT lines FROM fiscal_receipts WHERE id = $1', [ret.id])).rows[0].lines;
+    assert.deepEqual(refundLines.map((l: any) => [l.ikpu, l.qty, l.amount]), [['02202001001000000', 1, 12000]]);
+    assert.equal(receipts.find((r: any) => r.saleId === s4.id && r.kind === 'refund')?.status, 'done');
+    assert.equal(receipts.find((r: any) => r.saleId === s5.id && r.kind === 'sale')?.status, 'cancelled');
+    assert.equal(receipts.some((r: any) => r.saleId === s5.id && r.kind === 'refund'), false);
+    // Кассир видеть очередь чеков не может
+    assert.equal((await api('GET', '/fiscal/receipts')).status, 403);
+
+    // Отключили — касса снова без QR и без чеков
+    await ok('DELETE', '/integrations/online', undefined, owner);
+    await ok('DELETE', '/integrations/fiscal', undefined, owner);
+    assert.equal((await ok('GET', '/online-payments/config')).on, false);
+    const before = Number((await pool.query('SELECT COUNT(*) FROM fiscal_receipts')).rows[0].count);
+    await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
+    assert.equal(Number((await pool.query('SELECT COUNT(*) FROM fiscal_receipts')).rows[0].count), before);
     const list = await ok('GET', '/products', undefined, owner);
-    assert.equal(list.find((x: { id: number; ikpu: string }) => x.id === created.id).ikpu, '12345678901234567');
+    assert.equal(list.find((x: { id: number; ikpu: string }) => x.id === prod.id).ikpu, '02202001001000000');
   });
 });

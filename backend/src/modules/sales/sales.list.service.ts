@@ -1,5 +1,6 @@
 import { pool, query } from '../../db/pool.js';
 import { reverseSaleLoyalty } from '../../core/loyalty.js';
+import { queueSaleRefund } from '../../core/fiscal.js';
 import { config } from '../../config.js';
 import { todayInBusinessTz } from '../../core/clock.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -58,6 +59,8 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
     await client.query('UPDATE debts SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
     // Баллы по чеку: списанные — клиенту обратно, начисленные — снимаются
     await reverseSaleLoyalty(client, id, user.id);
+    // Чек не ушёл в кассу — не отправляем; ушёл — пробиваем отмену
+    await queueSaleRefund(client, { saleId: id, userId: user.id });
     await audit(client, user.id, 'sale.delete', 'sale', id, { total: num(s.total) }, null, reason);
   });
   return ({ ok: true });

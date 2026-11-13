@@ -141,6 +141,7 @@ export function phoneIsValid(masked: string): boolean {
 export const METHOD_LABELS: Record<string, string> = {
   cash: 'Наличные',
   card: 'Карта',
+  online: 'Онлайн',
   transfer: 'Перевод',
   debt: 'В долг',
   mixed: 'Смешанная',

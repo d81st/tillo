@@ -84,7 +84,7 @@ export async function debtsByPhone(phone: string): Promise<BusinessDebt[]> {
 
 function eventTitle(kind: string, reason: string, method: string | null, source: string | null): string {
   if (kind === 'charge') return reason || (source === 'session' ? 'Игра' : source === 'sale' ? 'Бар' : 'Долг');
-  if (kind === 'payment') return method === 'card' ? 'Оплата картой' : 'Оплата наличными';
+  if (kind === 'payment') return method === 'card' ? 'Оплата картой' : method === 'online' ? 'Оплата онлайн' : 'Оплата наличными';
   if (kind === 'writeoff') return 'Долг списан клубом';
   return 'Исправление записи';
 }

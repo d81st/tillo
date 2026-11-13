@@ -6,6 +6,7 @@ import { createApp } from './app.js';
 import { ensureSuperadmin, isolationEnforced } from './core/isolation.js';
 import { setupTelegram } from './modules/telegram/index.js';
 import { startTelegramScheduler } from './modules/telegram/index.js';
+import { startFiscalWorker } from './modules/payments/index.js';
 
 /**
  * Старый адрес после переезда: REDIRECT_TO=https://новый-адрес — сервис ничего не делает с базой
@@ -54,6 +55,8 @@ async function main() {
   // Telegram-бот для клиентов: вебхук и напоминания (без TELEGRAM_BOT_TOKEN — выключен)
   await setupTelegram().catch((err) => console.error('Telegram setup failed:', err instanceof Error ? err.message : err));
   startTelegramScheduler();
+  // Фискальные чеки: очередь в виртуальную кассу (пока касса не подключена — пусто)
+  startFiscalWorker();
 
   const app = createApp({ logRequests: true });
   const server = app.listen(config.port, () => {

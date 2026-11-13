@@ -5,15 +5,20 @@ import { can } from '../middleware/auth.js';
 import type { Db } from './db.js';
 import { customerRefSchema, resolveCustomer } from './customers.js';
 import { assertCanLend, resolveDueDate } from './credit.js';
+import { queueSettlementReceipt } from './fiscal.js';
 
 /**
- * Расчёт с клиентом: одна или несколько частей оплаты (наличные/карта) + остаток в долг.
+ * Расчёт с клиентом: одна или несколько частей оплаты (наличные/карта/онлайн) + остаток в долг.
  * Сумма частей + долг обязана точно совпасть с суммой к оплате — иначе касса не сойдётся.
+ * Онлайн-часть — уже оплаченная заявка по QR (onlinePaymentId): сервер сверяет сумму и проводит её один раз.
  */
-export const paymentPartSchema = z.object({
-  method: z.enum(['cash', 'card']),
-  amount: z.number().int().positive('Сумма оплаты должна быть больше нуля'),
-});
+export const paymentPartSchema = z
+  .object({
+    method: z.enum(['cash', 'card', 'online']),
+    amount: z.number().int().positive('Сумма оплаты должна быть больше нуля'),
+    onlinePaymentId: z.number().int().positive().optional(),
+  })
+  .refine((p) => p.method !== 'online' || !!p.onlinePaymentId, { message: 'Онлайн-оплата — по номеру заявки', path: ['onlinePaymentId'] });
 
 export const debtInputSchema = customerRefSchema.extend({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -28,7 +33,7 @@ export const settlementSchema = z.object({
 });
 export type Settlement = z.infer<typeof settlementSchema>;
 
-export type MethodLabel = 'cash' | 'card' | 'debt' | 'mixed' | 'membership';
+export type MethodLabel = 'cash' | 'card' | 'online' | 'debt' | 'mixed' | 'membership';
 
 export interface SettleArgs {
   due: number;
@@ -58,6 +63,21 @@ export interface SettleResult {
   debtAmount: number;
   debtId: number | null;
   customerId: number | null;
+}
+
+/** Онлайн-часть: заявка этого бизнеса, оплачена, ещё не проведена и на ту же сумму */
+async function checkOnlinePart(db: Db, id: number, amount: number) {
+  const { rows } = await db.query<{ status: string; amount: string; payment_id: number | null }>(
+    'SELECT status, amount, payment_id FROM online_payments WHERE id = $1 AND business_id = app_business_id() FOR UPDATE',
+    [id],
+  );
+  const op = rows[0];
+  if (!op) throw new HttpError(400, 'Онлайн-оплата не найдена', 'VALIDATION', 'payments');
+  if (op.status !== 'paid') throw new HttpError(400, 'Онлайн-оплата ещё не прошла — дождитесь оплаты по QR', 'ONLINE_NOT_PAID', 'payments');
+  if (op.payment_id !== null) throw new HttpError(409, 'Эта онлайн-оплата уже проведена', 'ONLINE_USED', 'payments');
+  if (Number(op.amount) !== amount) {
+    throw new HttpError(400, `Оплачено онлайн ${Number(op.amount).toLocaleString('ru-RU')} сум, а часть расчёта — ${amount.toLocaleString('ru-RU')}`, 'VALIDATION', 'payments');
+  }
 }
 
 export function methodLabel(parts: Array<{ method: string; amount: number }>, debtAmount: number): MethodLabel {
@@ -116,11 +136,17 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
   }
 
   for (const p of parts) {
-    await db.query(
+    if (p.method === 'online') await checkOnlinePart(db, p.onlinePaymentId!, p.amount);
+    const { rows } = await db.query<{ id: number }>(
       `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id, membership_id, tournament_id, salon_pass_id, salon_gift_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
       [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null, a.membershipId ?? null, a.tournamentId ?? null, a.salonPassId ?? null, a.salonGiftId ?? null],
     );
+    if (p.method === 'online') await db.query('UPDATE online_payments SET payment_id = $2 WHERE id = $1', [p.onlinePaymentId, rows[0].id]);
+  }
+  // Деньги приняты — чек в налоговую (если касса подключена); долг пробивается при погашении
+  if (paid > 0) {
+    await queueSettlementReceipt(db, { source: a.source, parts, saleId: a.saleId, sessionId: a.sessionId, visitId: a.visitId, userId: a.user.id });
   }
 
   return { label: methodLabel(parts, debtAmount), paid, debtAmount, debtId, customerId };
