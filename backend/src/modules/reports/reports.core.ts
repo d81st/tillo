@@ -5,7 +5,7 @@ import { emptyChannel, where, SETTLED_SALES, type CoreNumbers, type ReportFilter
 /** Основные цифры: выручка, прибыль, кассы по каналам */
 export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers> {
   const w = where(f);
-  const [sess, bar, cogs, pays, exps, vis, rets, stays] = await Promise.all([
+  const [sess, bar, cogs, pays, exps, vis, rets, stays, pc] = await Promise.all([
     db.query(
       `SELECT COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
               COALESCE(SUM(se.amount_final), 0)::bigint AS time_rev,
@@ -62,6 +62,15 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
        FROM hotel_stays st WHERE ${w.stays}`,
       w.params.slice(0, f.kind === 'shift' ? 1 : 2),
     ),
+    // ПК-зал: у приложения свои смены — в отчёт смены сайта его деньги не входят
+    f.kind === 'shift'
+      ? Promise.resolve({ rows: [{ n: 0, minutes: 0, amount: 0, cash: 0, card: 0 }] })
+      : db.query(
+          `SELECT COUNT(*)::int AS n, COALESCE(SUM(pc.minutes), 0)::int AS minutes, COALESCE(SUM(pc.amount), 0)::bigint AS amount,
+                  COALESCE(SUM(pc.cash), 0)::bigint AS cash, COALESCE(SUM(pc.card), 0)::bigint AS card
+           FROM pc_sessions pc WHERE pc.ended_at >= $1 AND pc.ended_at < $2`,
+          w.params.slice(0, 2),
+        ),
   ]);
 
   const s = sess.rows[0];
@@ -73,7 +82,9 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
   const discounts = num(s.disc) + num(vis.rows[0].disc);
   // Взносы за турниры — по платежам (возвраты взносов вычитаются)
   const tournamentRevenue = pays.rows.filter((r) => r.source === 'tournament').reduce((sum, r) => sum + num(r.total), 0);
-  const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue + tournamentRevenue;
+  const pcRow = pc.rows[0];
+  const pcRevenue = num(pcRow.amount);
+  const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue + tournamentRevenue + pcRevenue;
   const revenue = grossRevenue - discounts;
   // Себестоимость: проданные товары и блюда, минус возвраты, плюс материалы услуг салона
   const cogsTotal = num(cogs.rows[0].cogs) - num(rets.rows[0].cost) + num(vis.rows[0].materials);
@@ -94,8 +105,10 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     else if (r.source === 'debt') ch.debtRepayments += v;
   }
   for (const r of exps.rows) (r.ch === 'cash' ? cash : card).expenses = num(r.total);
+  cash.pcHall = num(pcRow.cash);
+  card.pcHall = num(pcRow.card);
   for (const ch of [cash, card]) {
-    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.tournaments + ch.tips + ch.debtRepayments + ch.refunds;
+    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.tournaments + ch.tips + ch.pcHall + ch.debtRepayments + ch.refunds;
     ch.net = ch.totalIn - ch.expenses;
   }
   const expenses = cash.expenses + card.expenses;
@@ -111,6 +124,9 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     staysCount: stays.rows[0].n,
     roomsRevenue,
     tournamentRevenue,
+    pcSessionsCount: pcRow.n,
+    pcMinutes: pcRow.minutes,
+    pcRevenue,
     barSalesCount: bar.rows[0].n,
     standaloneSalesCount: bar.rows[0].standalone_n,
     returns,

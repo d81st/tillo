@@ -1,0 +1,60 @@
+import { Router, type Request } from 'express';
+import rateLimit from 'express-rate-limit';
+import { asSystem, withBusinessContext } from '../../db/pool.js';
+import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { appNameSchema, heartbeatSchema, pairSchema, pcsSchema, sessionsBatchSchema, sessionsListSchema } from './pchall.schema.js';
+import { createApp, listPcSessions, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
+import { appInfo, claimAppCode, heartbeat, resolveApp, syncPcs, uploadSessions } from './pchall.app.service.js';
+import type { AppRef } from './pchall.types.js';
+
+/** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
+export const pcHallRouter = Router();
+pcHallRouter.use(authRequired);
+pcHallRouter.get('/', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (_req, res) => res.json(await pcHallOverview())));
+pcHallRouter.get('/sessions', requirePerm('reports.view'), asyncHandler(async (req, res) => {
+  const q = parseBody(sessionsListSchema, req.query);
+  res.json(await listPcSessions(q.from, q.to));
+}));
+const manage = requirePerm('settings.manage');
+pcHallRouter.post('/apps', manage, asyncHandler(async (req, res) => res.status(201).json(await createApp(parseBody(appNameSchema, req.body).name, req.user!))));
+pcHallRouter.post('/apps/:id(\\d+)/code', manage, asyncHandler(async (req, res) => res.json(await newAppCode(parseId(req.params.id), req.user!))));
+pcHallRouter.put('/apps/:id(\\d+)', manage, asyncHandler(async (req, res) => res.json(await renameApp(parseId(req.params.id), parseBody(appNameSchema, req.body).name, req.user!))));
+pcHallRouter.delete('/apps/:id(\\d+)', manage, asyncHandler(async (req, res) => res.json(await revokeApp(parseId(req.params.id), req.user!))));
+
+/**
+ * Приложение ПК-зала: вход по ключу приложения (заголовок X-App-Key), не по сотруднику.
+ * Каждый запрос выполняется в контексте бизнеса этого приложения — чужие данные база не покажет.
+ */
+export const clubAppRouter = Router();
+
+/** Подбор кода: 6 цифр — поэтому мало попыток с одного адреса */
+const pairLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Слишком много попыток. Подождите 15 минут.', code: 'RATE_LIMIT' },
+});
+
+clubAppRouter.post(
+  '/pair',
+  pairLimiter,
+  asyncHandler(async (req, res) => {
+    const b = parseBody(pairSchema, req.body, 'Введите 6 цифр кода');
+    res.json(await asSystem(() => claimAppCode(b.code, b.version, b.machine)));
+  }),
+);
+
+function asApp<T>(req: Request, fn: (app: AppRef) => Promise<T>): Promise<T> {
+  return asSystem(() => resolveApp(String(req.headers['x-app-key'] ?? ''))).then((app) => {
+    if (!app) throw new HttpError(401, 'Приложение отключено от CRM — подключите его заново кодом', 'APP_REVOKED');
+    return withBusinessContext(app.businessId, () => fn(app));
+  });
+}
+
+clubAppRouter.get('/me', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => appInfo(app)))));
+clubAppRouter.put('/pcs', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => syncPcs(app, parseBody(pcsSchema, req.body).pcs)))));
+clubAppRouter.post('/heartbeat', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => heartbeat(app, parseBody(heartbeatSchema, req.body))))));
+clubAppRouter.post('/sessions', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadSessions(app, parseBody(sessionsBatchSchema, req.body).sessions)))));

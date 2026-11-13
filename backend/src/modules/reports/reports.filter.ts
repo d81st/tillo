@@ -69,6 +69,8 @@ export interface Channel {
   tournaments: number;
   /** Кафе: чаевые официантам — в кассе, но не выручка (выдаются из кассы изъятием) */
   tips: number;
+  /** ПК-зал: деньги, принятые кассой приложения ПК-зала (в смену сайта не входят) */
+  pcHall: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;
@@ -88,6 +90,10 @@ export interface CoreNumbers {
   roomsRevenue: number;
   /** Клуб: взносы за турниры (за вычетом возвратов) */
   tournamentRevenue: number;
+  /** ПК-зал: сессии из приложения на компьютерах зала (только отчёты за период — у приложения свои смены) */
+  pcSessionsCount: number;
+  pcMinutes: number;
+  pcRevenue: number;
   barSalesCount: number;
   standaloneSalesCount: number;
   /** Возвраты товара за период (уже вычтены из barRevenue); returnsCount — сколько возвратов */
@@ -105,5 +111,5 @@ export interface CoreNumbers {
 }
 
 export function emptyChannel(): Channel {
-  return { sessions: 0, services: 0, bar: 0, rooms: 0, prepaid: 0, tournaments: 0, tips: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
+  return { sessions: 0, services: 0, bar: 0, rooms: 0, prepaid: 0, tournaments: 0, tips: 0, pcHall: 0, debtRepayments: 0, refunds: 0, totalIn: 0, expenses: 0, net: 0 };
 }

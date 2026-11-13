@@ -1,0 +1,141 @@
+import { randomBytes } from 'node:crypto';
+import { query } from '../../db/pool.js';
+import { withTx } from '../../core/db.js';
+import { normalizePhone } from '../../core/phone.js';
+import { config } from '../../config.js';
+import { HttpError } from '../../middleware/errors.js';
+import { hash } from './pchall.service.js';
+import { pcSessionSchema, type PcSessionInput } from './pchall.schema.js';
+import type { AppRef, UploadResult } from './pchall.types.js';
+
+/**
+ * Сторона приложения ПК-зала. Приложение работает и без интернета: сессии копит у себя и присылает пачками,
+ * когда связь есть. Номер сессии в приложении (extId) — ключ: повторная пачка ничего не дублирует.
+ * Время и деньги решает касса приложения (облако их принимает как есть), справочники — CRM.
+ */
+
+/* ---------- Системный режим: ключ приложения ещё не знает бизнес ---------- */
+
+/** Приложение ввело код: выдаём ему ключ. Код одноразовый */
+export async function claimAppCode(code: string, version: string, machine: string) {
+  const key = randomBytes(32).toString('base64url');
+  const { rows } = await query<{ id: number; name: string; business_name: string }>(
+    `UPDATE club_apps a SET token_hash = $2, pair_code_hash = NULL, pair_expires = NULL, paired_at = now(), revoked_at = NULL,
+            app_version = $3, machine = $4, last_seen_at = now()
+     FROM businesses b
+     WHERE b.id = a.business_id AND a.pair_code_hash = $1 AND a.pair_expires > now() AND b.status <> 'blocked'
+     RETURNING a.id, a.name, b.name AS business_name`,
+    [hash(code), hash(key), version.slice(0, 40), machine.slice(0, 100)],
+  );
+  if (!rows[0]) throw new HttpError(400, 'Код не подошёл или устарел — возьмите в CRM новый', 'BAD_CODE', 'code');
+  return { key, app: { id: rows[0].id, name: rows[0].name, businessName: rows[0].business_name } };
+}
+
+/** Действующее приложение по ключу; отметка «на связи» — не чаще раза в 30 секунд */
+export async function resolveApp(key: string | null | undefined): Promise<AppRef | null> {
+  if (!key || key.length < 20 || key.length > 100) return null;
+  const { rows } = await query<{ id: number; business_id: number; name: string; last_seen_at: Date | null }>(
+    'SELECT id, business_id, name, last_seen_at FROM club_apps WHERE token_hash = $1 AND revoked_at IS NULL',
+    [hash(key)],
+  );
+  const a = rows[0];
+  if (!a) return null;
+  if (!a.last_seen_at || Date.now() - a.last_seen_at.getTime() > 30_000) await query('UPDATE club_apps SET last_seen_at = now() WHERE id = $1', [a.id]);
+  return { id: a.id, businessId: a.business_id, name: a.name };
+}
+
+/* ---------- В контексте бизнеса приложения ---------- */
+
+export async function appInfo(app: AppRef) {
+  const biz = await query<{ name: string }>('SELECT name FROM businesses WHERE id = app_business_id()');
+  return { app: { id: app.id, name: app.name }, business: { name: biz.rows[0]?.name ?? '', timezone: config.businessTimezone }, serverTime: new Date().toISOString() };
+}
+
+export async function syncPcs(app: AppRef, pcs: Array<{ extId: string; name: string; zone: string; specs: string }>) {
+  return withTx(async (client) => {
+    for (const p of pcs) {
+      await client.query(
+        `INSERT INTO pc_hosts (app_id, ext_id, name, zone, specs) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (business_id, ext_id) DO UPDATE SET app_id = EXCLUDED.app_id, name = EXCLUDED.name, zone = EXCLUDED.zone,
+           specs = EXCLUDED.specs, is_active = TRUE`,
+        [app.id, p.extId, p.name, p.zone, p.specs],
+      );
+    }
+    // Компьютер убрали из приложения — в CRM он больше не показывается (история сессий остаётся)
+    await client.query('UPDATE pc_hosts SET is_active = FALSE WHERE app_id = $1 AND NOT (ext_id = ANY($2::text[]))', [app.id, pcs.map((p) => p.extId)]);
+    const { rows } = await client.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM pc_hosts WHERE app_id = $1 AND is_active', [app.id]);
+    return { pcs: rows[0].n };
+  });
+}
+
+export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{ extId: string; status: string }> }) {
+  return withTx(async (client) => {
+    await client.query('UPDATE club_apps SET last_seen_at = now(), app_version = COALESCE($2, app_version) WHERE id = $1', [app.id, b.version ?? null]);
+    for (const p of b.pcs) {
+      await client.query(
+        `UPDATE pc_hosts SET status = $3, status_at = CASE WHEN status = $3 THEN status_at ELSE now() END
+         WHERE app_id = $1 AND ext_id = $2`,
+        [app.id, p.extId, p.status],
+      );
+    }
+    return { ok: true, serverTime: new Date().toISOString() };
+  });
+}
+
+function checkSession(s: PcSessionInput): string | null {
+  const started = new Date(s.startedAt).getTime();
+  const ended = new Date(s.endedAt).getTime();
+  if (ended < started) return 'Конец сессии раньше начала';
+  if (ended > Date.now() + 5 * 60_000) return 'Сессия из будущего — проверьте часы компьютера';
+  if (s.minutes > Math.ceil((ended - started) / 60_000) + 1) return 'Минут больше, чем длилась сессия';
+  if (s.cash + s.card + s.other !== s.amount) return 'Наличные + карта + прочее не равны сумме';
+  return null;
+}
+
+/**
+ * Пачка завершённых сессий. Ответ — что принято, что уже было (повтор) и что отклонено с причиной:
+ * приложение удаляет из очереди принятые и повторы, отклонённые показывает администратору.
+ */
+export async function uploadSessions(app: AppRef, raw: unknown[]): Promise<UploadResult> {
+  const out: UploadResult = { accepted: [], duplicates: [], rejected: [] };
+  const valid: PcSessionInput[] = [];
+  for (const item of raw) {
+    const parsed = pcSessionSchema.safeParse(item);
+    const extId = typeof (item as { extId?: unknown })?.extId === 'string' ? String((item as { extId: string }).extId).slice(0, 64) : '';
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      out.rejected.push({ extId, error: `Неверное поле ${issue?.path?.join('.') || ''}`.trim() });
+      continue;
+    }
+    const err = checkSession(parsed.data);
+    if (err) out.rejected.push({ extId: parsed.data.extId, error: err });
+    else valid.push(parsed.data);
+  }
+  if (!valid.length) return out;
+  await withTx(async (client) => {
+    const pcs = await client.query<{ id: number; ext_id: string; name: string }>('SELECT id, ext_id, name FROM pc_hosts WHERE business_id = app_business_id() AND ext_id = ANY($1::text[])', [
+      valid.map((s) => s.pcExtId).filter(Boolean),
+    ]);
+    const pcBy = new Map(pcs.rows.map((p) => [p.ext_id, p]));
+    for (const s of valid) {
+      // Гость с телефоном — ищем среди клиентов бизнеса (новых клиентов приложение здесь не заводит)
+      let customerId: number | null = null;
+      let phone = '';
+      try {
+        phone = normalizePhone(s.customerPhone);
+      } catch {
+        phone = '';
+      }
+      if (phone) customerId = (await client.query<{ id: number }>('SELECT id FROM customers WHERE phone = $1 ORDER BY id LIMIT 1', [phone])).rows[0]?.id ?? null;
+      const pc = s.pcExtId ? pcBy.get(s.pcExtId) : undefined;
+      const r = await client.query(
+        `INSERT INTO pc_sessions (app_id, ext_id, pc_id, pc_name, customer_id, customer_name, started_at, ended_at, minutes, amount, discount, cash, card, other, operator, tariff, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         ON CONFLICT (business_id, ext_id) DO NOTHING`,
+        [app.id, s.extId, pc?.id ?? null, s.pcName || pc?.name || '', customerId, s.customerName, s.startedAt, s.endedAt, s.minutes, s.amount, s.discount, s.cash, s.card, s.other, s.operator, s.tariff, s.note],
+      );
+      (r.rowCount ? out.accepted : out.duplicates).push(s.extId);
+    }
+  });
+  return out;
+}

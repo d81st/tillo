@@ -11,6 +11,8 @@ export interface Channel {
   tournaments?: number;
   /** Кафе: чаевые официантам — в кассе, но не выручка */
   tips?: number;
+  /** ПК-зал: деньги кассы приложения (только отчёты за период) */
+  pcHall?: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;

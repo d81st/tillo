@@ -3177,4 +3177,76 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const list = await ok('GET', '/products', undefined, owner);
     assert.equal(list.find((x: { id: number; ikpu: string }) => x.id === prod.id).ikpu, '02202001001000000');
   });
+
+  test('ПК-зал: приложение подключается кодом из CRM, присылает компьютеры, статусы и сессии без дублей; выручка — в отчёте за период', async () => {
+    const appCall = async (method: string, path: string, body?: unknown, key?: string) => {
+      const res = await fetch(base + '/club-app' + path, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(key ? { 'X-App-Key': key } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, data: (await res.json().catch(() => ({}))) as any };
+    };
+    assert.equal((await api('POST', '/pc-hall/apps', { name: 'Зал' })).status, 403, 'подключает владелец или администратор');
+    const created = await ok('POST', '/pc-hall/apps', { name: 'ПК-зал Tillo' }, owner);
+    assert.match(created.code, /^\d{6}$/);
+    const wrong = String((Number(created.code) + 1) % 1_000_000).padStart(6, '0');
+    assert.equal((await appCall('POST', '/pair', { code: wrong })).data.code, 'BAD_CODE');
+    const paired = (await appCall('POST', '/pair', { code: created.code, version: '0.1.0', machine: 'ADMIN-PC' })).data;
+    assert.ok(typeof paired.key === 'string' && paired.key.length >= 40);
+    assert.equal(paired.app.name, 'ПК-зал Tillo');
+    assert.equal((await appCall('POST', '/pair', { code: created.code })).data.code, 'BAD_CODE', 'код одноразовый');
+    const key = paired.key as string;
+    const stored = (await pool.query('SELECT token_hash FROM club_apps WHERE id = $1', [created.id])).rows[0].token_hash as string;
+    assert.ok(stored.length === 64 && stored !== key, 'в базе — только хеш ключа');
+    assert.equal((await appCall('GET', '/me')).status, 401);
+    assert.equal((await appCall('GET', '/me', undefined, key)).data.app.name, 'ПК-зал Tillo');
+
+    // Компьютеры: список целиком; убранный из приложения пропадает из CRM
+    assert.equal((await appCall('PUT', '/pcs', { pcs: [{ extId: 'pc-1', name: 'ПК 1', zone: 'VIP', specs: 'RTX 4070' }, { extId: 'pc-2', name: 'ПК 2' }, { extId: 'pc-3', name: 'ПК 3' }] }, key)).data.pcs, 3);
+    assert.equal((await appCall('PUT', '/pcs', { pcs: [{ extId: 'pc-1', name: 'ПК 1', zone: 'VIP', specs: 'RTX 4070' }, { extId: 'pc-2', name: 'ПК 2' }] }, key)).data.pcs, 2);
+    await appCall('POST', '/heartbeat', { version: '0.1.1', pcs: [{ extId: 'pc-1', status: 'busy' }, { extId: 'pc-2', status: 'free' }] }, key);
+    let hall = await ok('GET', '/pc-hall', undefined, owner);
+    const app = hall.apps.find((a: any) => a.id === created.id);
+    assert.deepEqual([app.status, app.online, app.version, app.machine], ['active', true, '0.1.1', 'ADMIN-PC']);
+    assert.deepEqual(hall.pcs.map((p: any) => [p.name, p.status]), [['ПК 2', 'free'], ['ПК 1', 'busy']]);
+
+    // Сессии: принятые, повторы, отклонённые с причиной
+    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const iso = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString();
+    const s1 = { extId: 'S-1', pcExtId: 'pc-1', startedAt: iso(60), endedAt: iso(5), minutes: 55, amount: 22000, discount: 2000, cash: 12000, card: 10000, operator: 'Кассир ПК', tariff: 'VIP час' };
+    const s2 = { extId: 'S-2', pcExtId: 'pc-2', startedAt: iso(30), endedAt: iso(1), minutes: 29, amount: 15000, other: 15000, customerName: 'Гость ПК' };
+    const bad = { extId: 'S-3', startedAt: iso(10), endedAt: iso(0), minutes: 10, amount: 5000, cash: 1000 };
+    const future = { extId: 'S-5', startedAt: iso(0), endedAt: iso(-60), minutes: 60, amount: 5000, cash: 5000 };
+    const up = (await appCall('POST', '/sessions', { sessions: [s1, s2, bad, { extId: 'S-4', minutes: 'x' }, future, s1] }, key)).data;
+    assert.deepEqual(up.accepted, ['S-1', 'S-2']);
+    assert.deepEqual(up.duplicates, ['S-1']);
+    assert.deepEqual(up.rejected.map((r: any) => r.extId), ['S-3', 'S-4', 'S-5']);
+    assert.match(up.rejected[0].error, /не равны сумме/);
+    assert.deepEqual((await appCall('POST', '/sessions', { sessions: [s1] }, key)).data.duplicates, ['S-1'], 'повторная пачка ничего не дублирует');
+    assert.equal(Number((await pool.query(`SELECT COUNT(*) FROM pc_sessions WHERE ext_id IN ('S-1', 'S-2')`)).rows[0].count), 2);
+
+    // Отчёт за период: выручка ПК-зала и деньги по каналам; смена сайта — без них
+    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal(after.kpi.revenue - before.kpi.revenue, 37000);
+    assert.equal(after.directions.pcRevenue - (before.directions.pcRevenue ?? 0), 37000);
+    assert.equal(after.cash.pcHall - before.cash.pcHall, 12000);
+    assert.equal(after.card.pcHall - before.card.pcHall, 10000);
+    assert.equal(after.cash.totalIn - before.cash.totalIn, 12000);
+    assert.equal((await ok('GET', '/reports?shift=current', undefined, owner)).cash.pcHall, 0);
+    const list = await ok('GET', '/pc-hall/sessions', undefined, owner);
+    const row = list.find((x: any) => x.extId === 'S-1');
+    assert.deepEqual([row.pcName, row.minutes, row.amount, row.operator], ['ПК 1', 55, 22000, 'Кассир ПК']);
+    assert.equal((await api('GET', '/pc-hall/sessions')).status, 403);
+    hall = await ok('GET', '/pc-hall', undefined, owner);
+    assert.ok(hall.today.revenue >= 37000);
+
+    // Отключили — ключ не действует; новый код — подключается заново
+    await ok('DELETE', `/pc-hall/apps/${created.id}`, undefined, owner);
+    assert.equal((await appCall('GET', '/me', undefined, key)).data.code, 'APP_REVOKED');
+    const again = await ok('POST', `/pc-hall/apps/${created.id}/code`, {}, owner);
+    const key2 = (await appCall('POST', '/pair', { code: again.code })).data.key;
+    assert.equal((await appCall('GET', '/me', undefined, key2)).status, 200);
+    assert.equal((await appCall('GET', '/me', undefined, key)).status, 401, 'старый ключ так и не действует');
+  });
 });

@@ -34,6 +34,7 @@ import { deliveryRouter } from './modules/delivery/index.js';
 import { hotelRouter } from './modules/hotel/index.js';
 import { suppliersRouter } from './modules/suppliers/index.js';
 import { fiscalRouter, integrationsRouter, onlinePaymentsRouter, publicPayRouter } from './modules/payments/index.js';
+import { clubAppRouter, pcHallRouter } from './modules/pchall/index.js';
 import { payrollRouter } from './modules/payroll/index.js';
 import { membershipsRouter } from './modules/memberships/index.js';
 import { tournamentsRouter } from './modules/tournaments/index.js';
@@ -134,6 +135,8 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/integrations', integrationsRouter);
   app.use('/api/online-payments', onlinePaymentsRouter);
   app.use('/api/fiscal', fiscalRouter);
+  app.use('/api/pc-hall', pcHallRouter);
+  app.use('/api/club-app', clubAppRouter);
   app.use('/api/customers', customersRouter);
   app.use('/api/debts', debtsRouter);
   app.use('/api/settings', settingsRouter);

@@ -8,6 +8,7 @@ import type { Station } from '../../stations';
 import type { StationIcon } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import { stationsApi, stIcon } from '../../stations';
+import { PcHallCard } from '../../pchall';
 import { intRange, money, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
@@ -249,18 +250,7 @@ export default function StationsTab() {
         ))
       )}
       {/* Компьютеры клуба — не точки сайта: ими управляет отдельное приложение на самих ПК */}
-      <Card className="m-0 flex flex-row items-start gap-3 border-dashed p-[14px]">
-        <span className={cn(stIcon, 'flex-none bg-surface-2 text-muted-foreground')}><Icon name="pc" size={24} /></span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <b className="text-[15px]">ПК-зал</b>
-            <Badge tone="info">скоро</Badge>
-          </div>
-          <span className="text-[13px] text-muted-foreground">
-            Подключается через приложение Tillo для клубов: оно ставится на компьютеры зала, само включает и выключает время, а сессии и выручка приходят сюда, в отчёты.
-          </span>
-        </div>
-      </Card>
+      <PcHallCard manage={manage} />
       {bulk && <BulkSheet zones={zones} onClose={() => setBulk(false)} onDone={() => { setBulk(false); data.refresh(); }} />}
       {edit && <StationSheet st={edit === 'new' ? null : edit} zones={zones} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
     </div>
