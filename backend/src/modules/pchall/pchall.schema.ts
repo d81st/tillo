@@ -48,6 +48,11 @@ export const pcSessionSchema = z.object({
   cash: z.number().int().min(0).optional().default(0),
   card: z.number().int().min(0).optional().default(0),
   other: z.number().int().min(0).optional().default(0),
+  /** Часть сессии, оплаченная с баланса гостя: эти деньги касса уже приняла при пополнении */
+  balance: z.number().int().min(0).optional().default(0),
+  /** Гость приложения, с чьего баланса списано, и его баланс после сессии */
+  guestExtId: extId.optional(),
+  balanceAfter: z.number().int().min(0).max(1_000_000_000_000).optional(),
   customerPhone: z.string().trim().max(30).optional(),
   customerName: z.string().trim().max(80).optional().default(''),
   operator: z.string().trim().max(60).optional().default(''),
@@ -55,6 +60,33 @@ export const pcSessionSchema = z.object({
   note: z.string().trim().max(200).optional().default(''),
 });
 export type PcSessionInput = z.infer<typeof pcSessionSchema>;
+
+/**
+ * Пополнение баланса гостя (или возврат остатка) на кассе приложения. Как и сессии, проверяется по одному:
+ * кривая запись не должна задерживать остальные.
+ */
+export const pcTopupSchema = z.object({
+  extId,
+  kind: z.enum(['topup', 'refund']).optional().default('topup'),
+  guestExtId: extId,
+  guestName: z.string().trim().max(80).optional().default(''),
+  guestPhone: z.string().trim().max(30).optional(),
+  /** Деньги: принято от гостя (topup) или выдано ему (refund) */
+  amount: z.number().int().min(1).max(100_000_000),
+  /** Начислено сверху бесплатно — только при пополнении */
+  bonus: z.number().int().min(0).max(100_000_000).optional().default(0),
+  cash: z.number().int().min(0).optional().default(0),
+  card: z.number().int().min(0).optional().default(0),
+  other: z.number().int().min(0).optional().default(0),
+  at: z.string().datetime({ offset: true }),
+  /** Баланс гостя после операции — облако показывает его владельцу */
+  balanceAfter: z.number().int().min(0).max(1_000_000_000_000).optional(),
+  operator: z.string().trim().max(60).optional().default(''),
+  note: z.string().trim().max(200).optional().default(''),
+});
+export type PcTopupInput = z.infer<typeof pcTopupSchema>;
+
+export const topupsBatchSchema = z.object({ topups: z.array(z.unknown()).min(1).max(200, 'За раз — до 200 пополнений') });
 
 /** Пачка сессий: сам массив проверяется мягко, каждая сессия — отдельно */
 export const sessionsBatchSchema = z.object({ sessions: z.array(z.unknown()).min(1).max(200, 'За раз — до 200 сессий') });

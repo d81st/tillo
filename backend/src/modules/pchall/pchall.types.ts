@@ -26,7 +26,33 @@ export interface PcHostView {
 export interface PcHallView {
   apps: ClubAppView[];
   pcs: PcHostView[];
-  today: { sessions: number; minutes: number; revenue: number };
+  /** revenue — деньги за сегодня: сессии без части с баланса плюс пополнения (минус возвраты остатка) */
+  today: { sessions: number; minutes: number; revenue: number; topups: number };
+  /** Сколько денег гостей лежит на балансах — клуб их уже получил, время ещё не отыграно */
+  balances: { guests: number; total: number };
+}
+
+export interface PcTopupView {
+  id: number;
+  extId: string;
+  kind: 'topup' | 'refund';
+  guestName: string;
+  amount: number;
+  bonus: number;
+  cash: number;
+  card: number;
+  other: number;
+  operator: string;
+  note: string;
+  at: string;
+}
+
+export interface PcGuestView {
+  id: number;
+  name: string;
+  phone: string;
+  balance: number;
+  balanceAt: string | null;
 }
 
 export interface PcSessionView {
@@ -42,6 +68,8 @@ export interface PcSessionView {
   cash: number;
   card: number;
   other: number;
+  /** Оплачено с баланса гостя */
+  balance: number;
   operator: string;
   tariff: string;
 }

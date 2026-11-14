@@ -165,9 +165,18 @@ export default function PcHallCard({ manage }: { manage: boolean }) {
         </>
       )}
 
-      {q.data && q.data.today.sessions > 0 && (
+      {q.data && (q.data.today.sessions > 0 || (q.data.today.topups ?? 0) !== 0) && (
         <div className="text-[13px]">
           Сегодня: {q.data.today.sessions} {plural(q.data.today.sessions, 'сессия', 'сессии', 'сессий')} · <b className="tabular-nums">{formatUZS(q.data.today.revenue)}</b>
+          {(q.data.today.topups ?? 0) !== 0 && <span className="text-muted-foreground"> · из них пополнения баланса {formatUZS(q.data.today.topups ?? 0)}</span>}
+        </div>
+      )}
+      {q.data?.balances && q.data.balances.total > 0 && (
+        <div className="text-[13px]">
+          На балансах гостей: <b className="tabular-nums">{formatUZS(q.data.balances.total)}</b>{' '}
+          <span className="text-muted-foreground">
+            у {q.data.balances.guests} {plural(q.data.balances.guests, 'гостя', 'гостей', 'гостей')} — деньги уже в кассе, время ещё не отыграно
+          </span>
         </div>
       )}
 

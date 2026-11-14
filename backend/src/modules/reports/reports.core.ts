@@ -66,9 +66,16 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     f.kind === 'shift'
       ? Promise.resolve({ rows: [{ n: 0, minutes: 0, amount: 0, cash: 0, card: 0 }] })
       : db.query(
-          `SELECT COUNT(*)::int AS n, COALESCE(SUM(pc.minutes), 0)::int AS minutes, COALESCE(SUM(pc.amount), 0)::bigint AS amount,
-                  COALESCE(SUM(pc.cash), 0)::bigint AS cash, COALESCE(SUM(pc.card), 0)::bigint AS card
-           FROM pc_sessions pc WHERE pc.ended_at >= $1 AND pc.ended_at < $2`,
+          // Деньги гостя считаются в день, когда касса приложения их приняла: пополнение баланса — сразу,
+          // а часть сессии, оплаченная с баланса, второй раз в выручку не идёт. Возврат остатка — минус.
+          `SELECT s.n, s.minutes, (s.amount + t.amount)::bigint AS amount, (s.cash + t.cash)::bigint AS cash, (s.card + t.card)::bigint AS card
+           FROM (SELECT COUNT(*)::int AS n, COALESCE(SUM(pc.minutes), 0)::int AS minutes, COALESCE(SUM(pc.amount - pc.balance), 0) AS amount,
+                        COALESCE(SUM(pc.cash), 0) AS cash, COALESCE(SUM(pc.card), 0) AS card
+                 FROM pc_sessions pc WHERE pc.ended_at >= $1 AND pc.ended_at < $2) s,
+                (SELECT COALESCE(SUM(CASE WHEN tu.kind = 'refund' THEN -tu.amount ELSE tu.amount END), 0) AS amount,
+                        COALESCE(SUM(CASE WHEN tu.kind = 'refund' THEN -tu.cash ELSE tu.cash END), 0) AS cash,
+                        COALESCE(SUM(CASE WHEN tu.kind = 'refund' THEN -tu.card ELSE tu.card END), 0) AS card
+                 FROM pc_topups tu WHERE tu.at >= $1 AND tu.at < $2) t`,
           w.params.slice(0, 2),
         ),
   ]);

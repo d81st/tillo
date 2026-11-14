@@ -3494,6 +3494,38 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     hall = await ok('GET', '/pc-hall', undefined, owner);
     assert.ok(hall.today.revenue >= 37000);
 
+    // Баланс гостя: пополнение — деньги и выручка сразу; часть сессии с баланса второй раз в выручку не идёт
+    const rep0 = await ok('GET', '/reports?period=today', undefined, owner);
+    const t1 = { extId: 'T-1', guestExtId: 'g-1', guestName: 'Азиз', guestPhone: '+998901230001', amount: 50000, bonus: 5000, cash: 30000, card: 20000, at: iso(30), balanceAfter: 55000, operator: 'Кассир ПК' };
+    const tBad = { extId: 'T-2', guestExtId: 'g-1', amount: 10000, cash: 1000, at: iso(20) };
+    const tu = (await appCall('POST', '/topups', { topups: [t1, tBad, { extId: 'T-3' }, t1] }, key)).data;
+    assert.deepEqual([tu.accepted, tu.duplicates, tu.rejected.map((r: any) => r.extId)], [['T-1'], ['T-1'], ['T-2', 'T-3']]);
+    const s6 = { extId: 'S-6', pcExtId: 'pc-1', startedAt: iso(25), endedAt: iso(2), minutes: 23, amount: 20000, cash: 5000, balance: 15000, guestExtId: 'g-1', balanceAfter: 40000, customerName: 'Азиз' };
+    const noGuest = { extId: 'S-7', startedAt: iso(25), endedAt: iso(2), minutes: 23, amount: 5000, balance: 5000 };
+    const up2 = (await appCall('POST', '/sessions', { sessions: [s6, noGuest] }, key)).data;
+    assert.deepEqual(up2.accepted, ['S-6']);
+    assert.match(up2.rejected[0].error, /без гостя/);
+    // Старое событие, пришедшее позже (приложение было без интернета), баланс не перезаписывает
+    await appCall('POST', '/topups', { topups: [{ extId: 'T-4', guestExtId: 'g-1', amount: 1000, cash: 1000, at: iso(40), balanceAfter: 1000 }] }, key);
+    assert.equal(Number((await pool.query(`SELECT balance FROM pc_guests WHERE ext_id = 'g-1'`)).rows[0].balance), 40000);
+    // Возврат остатка гостю — деньги из кассы приложения; бонуса у возврата не бывает
+    assert.match((await appCall('POST', '/topups', { topups: [{ extId: 'T-9', kind: 'refund', guestExtId: 'g-1', amount: 1000, bonus: 1, cash: 1000, at: iso(1) }] }, key)).data.rejected[0].error, /бонуса/);
+    await appCall('POST', '/topups', { topups: [{ extId: 'T-5', kind: 'refund', guestExtId: 'g-1', amount: 10000, cash: 10000, at: iso(1), balanceAfter: 30000 }] }, key);
+    const rep1 = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal(rep1.directions.pcRevenue - rep0.directions.pcRevenue, 50000 + 1000 - 10000 + (20000 - 15000));
+    assert.equal(rep1.cash.pcHall - rep0.cash.pcHall, 30000 + 1000 - 10000 + 5000);
+    assert.equal(rep1.card.pcHall - rep0.card.pcHall, 20000);
+    hall = await ok('GET', '/pc-hall', undefined, owner);
+    assert.deepEqual(hall.balances, { guests: 1, total: 30000 });
+    assert.equal(hall.today.topups, 41000);
+    assert.deepEqual((await ok('GET', '/pc-hall/guests', undefined, owner)).map((g: any) => [g.name, g.phone, g.balance]), [['Азиз', '+998901230001', 30000]]);
+    const tops = await ok('GET', '/pc-hall/topups', undefined, owner);
+    assert.deepEqual(tops.map((x: any) => [x.extId, x.kind, x.amount]), [['T-5', 'refund', 10000], ['T-1', 'topup', 50000], ['T-4', 'topup', 1000]]);
+    assert.equal((await ok('GET', '/pc-hall/sessions', undefined, owner)).find((x: any) => x.extId === 'S-6').balance, 15000);
+    assert.equal((await api('GET', '/pc-hall/topups')).status, 403);
+    // Приложение после переустановки берёт балансы из облака
+    assert.deepEqual((await appCall('GET', '/guests', undefined, key)).data.guests.map((g: any) => [g.extId, g.balance]), [['g-1', 30000]]);
+
     // Отключили — ключ не действует; новый код — подключается заново
     await ok('DELETE', `/pc-hall/apps/${created.id}`, undefined, owner);
     assert.equal((await appCall('GET', '/me', undefined, key)).data.code, 'APP_REVOKED');

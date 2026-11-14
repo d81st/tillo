@@ -187,7 +187,7 @@ export function ReportBody({ r, m, query, prevWord, earnings }: { r: Report; m: 
                   <span className={lineValue}><Money value={(r.cash.prepaid ?? 0) + (r.card.prepaid ?? 0)} tone="in" /></span>
                 </div>
               )}
-              {(r.directions.pcRevenue ?? 0) > 0 && (
+              {(r.directions.pcRevenue ?? 0) !== 0 && (
                 <div {...lineRow()}>
                   <span className={lineLabel}><Icon name="pc" size={16} /> ПК-зал — {r.directions.pcSessionsCount ?? 0} {plural(r.directions.pcSessionsCount ?? 0, 'сессия', 'сессии', 'сессий')}</span>
                   <span className={lineValue}><Money value={r.directions.pcRevenue ?? 0} tone="in" /></span>

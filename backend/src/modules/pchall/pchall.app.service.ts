@@ -5,7 +5,9 @@ import { normalizePhone } from '../../core/phone.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
 import { hash } from './pchall.service.js';
-import { pcSessionSchema, type PcSessionInput } from './pchall.schema.js';
+import type { Db } from '../../core/db.js';
+import { num } from '../../core/db.js';
+import { pcSessionSchema, pcTopupSchema, type PcSessionInput, type PcTopupInput } from './pchall.schema.js';
 import type { AppRef, UploadResult } from './pchall.types.js';
 
 /**
@@ -88,8 +90,45 @@ function checkSession(s: PcSessionInput): string | null {
   if (ended < started) return 'Конец сессии раньше начала';
   if (ended > Date.now() + 5 * 60_000) return 'Сессия из будущего — проверьте часы компьютера';
   if (s.minutes > Math.ceil((ended - started) / 60_000) + 1) return 'Минут больше, чем длилась сессия';
-  if (s.cash + s.card + s.other !== s.amount) return 'Наличные + карта + прочее не равны сумме';
+  if (s.cash + s.card + s.other + s.balance !== s.amount) return 'Наличные + карта + прочее + баланс не равны сумме';
+  if (s.balance > 0 && !s.guestExtId) return 'Списание с баланса без гостя';
   return null;
+}
+
+const phoneOrEmpty = (raw: string | undefined): string => {
+  try {
+    return normalizePhone(raw);
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * Гость приложения: заводим при первом событии и запоминаем баланс, который сообщило приложение.
+ * События приходят пачками и не по порядку (приложение копит их без интернета) — баланс берём
+ * только из события не старше уже записанного.
+ */
+async function touchGuest(
+  db: Db,
+  app: AppRef,
+  g: { extId: string; name?: string; phone?: string; balanceAfter?: number; at: string },
+): Promise<number> {
+  const phone = phoneOrEmpty(g.phone);
+  const customerId = phone ? ((await db.query<{ id: number }>('SELECT id FROM customers WHERE phone = $1 ORDER BY id LIMIT 1', [phone])).rows[0]?.id ?? null) : null;
+  const { rows } = await db.query<{ id: number }>(
+    `INSERT INTO pc_guests (app_id, ext_id, name, phone, customer_id, balance, balance_at)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6, 0), CASE WHEN $6::bigint IS NULL THEN NULL ELSE $7::timestamptz END)
+     ON CONFLICT (business_id, ext_id) DO UPDATE SET
+       app_id = EXCLUDED.app_id,
+       name = COALESCE(NULLIF(EXCLUDED.name, ''), pc_guests.name),
+       phone = COALESCE(NULLIF(EXCLUDED.phone, ''), pc_guests.phone),
+       customer_id = COALESCE(EXCLUDED.customer_id, pc_guests.customer_id),
+       balance = CASE WHEN $6::bigint IS NOT NULL AND (pc_guests.balance_at IS NULL OR $7::timestamptz >= pc_guests.balance_at) THEN $6 ELSE pc_guests.balance END,
+       balance_at = CASE WHEN $6::bigint IS NOT NULL AND (pc_guests.balance_at IS NULL OR $7::timestamptz >= pc_guests.balance_at) THEN $7::timestamptz ELSE pc_guests.balance_at END
+     RETURNING id`,
+    [app.id, g.extId, g.name ?? '', phone, customerId, g.balanceAfter ?? null, g.at],
+  );
+  return rows[0].id;
 }
 
 /**
@@ -128,14 +167,72 @@ export async function uploadSessions(app: AppRef, raw: unknown[]): Promise<Uploa
       }
       if (phone) customerId = (await client.query<{ id: number }>('SELECT id FROM customers WHERE phone = $1 ORDER BY id LIMIT 1', [phone])).rows[0]?.id ?? null;
       const pc = s.pcExtId ? pcBy.get(s.pcExtId) : undefined;
-      const r = await client.query(
-        `INSERT INTO pc_sessions (app_id, ext_id, pc_id, pc_name, customer_id, customer_name, started_at, ended_at, minutes, amount, discount, cash, card, other, operator, tariff, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-         ON CONFLICT (business_id, ext_id) DO NOTHING`,
-        [app.id, s.extId, pc?.id ?? null, s.pcName || pc?.name || '', customerId, s.customerName, s.startedAt, s.endedAt, s.minutes, s.amount, s.discount, s.cash, s.card, s.other, s.operator, s.tariff, s.note],
+      const r = await client.query<{ id: number }>(
+        `INSERT INTO pc_sessions (app_id, ext_id, pc_id, pc_name, customer_id, customer_name, started_at, ended_at, minutes, amount, discount, cash, card, other, balance, operator, tariff, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         ON CONFLICT (business_id, ext_id) DO NOTHING RETURNING id`,
+        [app.id, s.extId, pc?.id ?? null, s.pcName || pc?.name || '', customerId, s.customerName, s.startedAt, s.endedAt, s.minutes, s.amount, s.discount, s.cash, s.card, s.other, s.balance, s.operator, s.tariff, s.note],
       );
+      // Повторная пачка баланс гостя не трогает: он уже учтён с первой
+      if (r.rows[0] && s.guestExtId) {
+        const guestId = await touchGuest(client, app, { extId: s.guestExtId, name: s.customerName, phone: s.customerPhone, balanceAfter: s.balanceAfter, at: s.endedAt });
+        await client.query('UPDATE pc_sessions SET guest_id = $1 WHERE id = $2', [guestId, r.rows[0].id]);
+      }
       (r.rowCount ? out.accepted : out.duplicates).push(s.extId);
     }
   });
   return out;
+}
+
+function checkTopup(t: PcTopupInput): string | null {
+  if (new Date(t.at).getTime() > Date.now() + 5 * 60_000) return 'Пополнение из будущего — проверьте часы компьютера';
+  if (t.cash + t.card + t.other !== t.amount) return 'Наличные + карта + прочее не равны сумме';
+  if (t.kind === 'refund' && t.bonus > 0) return 'У возврата не бывает бонуса';
+  return null;
+}
+
+/**
+ * Пачка пополнений баланса и возвратов остатка. Ответ — как у сессий: принято, уже было, отклонено с причиной.
+ * Деньги пополнения считаются выручкой ПК-зала в день пополнения; сессия с баланса второй раз их не считает.
+ */
+export async function uploadTopups(app: AppRef, raw: unknown[]): Promise<UploadResult> {
+  const out: UploadResult = { accepted: [], duplicates: [], rejected: [] };
+  const valid: PcTopupInput[] = [];
+  for (const item of raw) {
+    const parsed = pcTopupSchema.safeParse(item);
+    const extId = typeof (item as { extId?: unknown })?.extId === 'string' ? String((item as { extId: string }).extId).slice(0, 64) : '';
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      out.rejected.push({ extId, error: `Неверное поле ${issue?.path?.join('.') || ''}`.trim() });
+      continue;
+    }
+    const err = checkTopup(parsed.data);
+    if (err) out.rejected.push({ extId: parsed.data.extId, error: err });
+    else valid.push(parsed.data);
+  }
+  if (!valid.length) return out;
+  await withTx(async (client) => {
+    for (const t of valid) {
+      const r = await client.query<{ id: number }>(
+        `INSERT INTO pc_topups (app_id, ext_id, guest_name, kind, amount, bonus, cash, card, other, operator, note, at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         ON CONFLICT (business_id, ext_id) DO NOTHING RETURNING id`,
+        [app.id, t.extId, t.guestName, t.kind, t.amount, t.bonus, t.cash, t.card, t.other, t.operator, t.note, t.at],
+      );
+      if (r.rows[0]) {
+        const guestId = await touchGuest(client, app, { extId: t.guestExtId, name: t.guestName, phone: t.guestPhone, balanceAfter: t.balanceAfter, at: t.at });
+        await client.query('UPDATE pc_topups SET guest_id = $1 WHERE id = $2', [guestId, r.rows[0].id]);
+      }
+      (r.rowCount ? out.accepted : out.duplicates).push(t.extId);
+    }
+  });
+  return out;
+}
+
+/** Гости и их балансы, как их знает облако: приложению после переустановки есть откуда их восстановить */
+export async function appGuests() {
+  const { rows } = await query<{ ext_id: string; name: string; phone: string; balance: string; balance_at: Date | null }>(
+    'SELECT ext_id, name, phone, balance, balance_at FROM pc_guests WHERE business_id = app_business_id() ORDER BY id LIMIT 5000',
+  );
+  return { guests: rows.map((r) => ({ extId: r.ext_id, name: r.name, phone: r.phone, balance: num(r.balance), balanceAt: r.balance_at?.toISOString() ?? null })) };
 }

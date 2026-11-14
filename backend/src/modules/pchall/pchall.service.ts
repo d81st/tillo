@@ -5,7 +5,7 @@ import { num } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { AuthUser } from '../../middleware/auth.js';
-import type { ClubAppView, PcHallView, PcHostView, PcSessionView } from './pchall.types.js';
+import type { ClubAppView, PcGuestView, PcHallView, PcHostView, PcSessionView, PcTopupView } from './pchall.types.js';
 
 /**
  * ПК-зал глазами CRM: компьютерами клуба управляет отдельное приложение «Tillo для клубов» на самих ПК.
@@ -35,7 +35,7 @@ function appView(r: Record<string, unknown>): ClubAppView {
 }
 
 export async function pcHallOverview(): Promise<PcHallView> {
-  const [apps, pcs, today] = await Promise.all([
+  const [apps, pcs, today, topups, balances] = await Promise.all([
     query('SELECT * FROM club_apps WHERE business_id = app_business_id() ORDER BY (revoked_at IS NOT NULL), created_at DESC'),
     query<{ id: number; ext_id: string; name: string; zone: string; specs: string; status: PcHostView['status']; status_at: Date | null; app_name: string | null; seen: Date | null }>(
       `SELECT h.id, h.ext_id, h.name, h.zone, h.specs, h.status, h.status_at, a.name AS app_name, a.last_seen_at AS seen
@@ -45,11 +45,20 @@ export async function pcHallOverview(): Promise<PcHallView> {
     ),
     // «Сегодня» — по часам клуба
     query<{ n: number; minutes: number; revenue: string }>(
-      `SELECT COUNT(*)::int AS n, COALESCE(SUM(minutes), 0)::int AS minutes, COALESCE(SUM(amount), 0)::bigint AS revenue
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(minutes), 0)::int AS minutes, COALESCE(SUM(amount - balance), 0)::bigint AS revenue
        FROM pc_sessions
        WHERE business_id = app_business_id()
          AND ended_at >= date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1`,
       [config.businessTimezone],
+    ),
+    query<{ total: string }>(
+      `SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount ELSE amount END), 0)::bigint AS total
+       FROM pc_topups
+       WHERE business_id = app_business_id() AND at >= date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1`,
+      [config.businessTimezone],
+    ),
+    query<{ n: number; total: string }>(
+      'SELECT COUNT(*)::int AS n, COALESCE(SUM(balance), 0)::bigint AS total FROM pc_guests WHERE business_id = app_business_id() AND balance > 0',
     ),
   ]);
   return {
@@ -66,7 +75,13 @@ export async function pcHallOverview(): Promise<PcHallView> {
       statusAt: r.status_at?.toISOString() ?? null,
       appName: r.app_name ?? '',
     })),
-    today: { sessions: today.rows[0].n, minutes: today.rows[0].minutes, revenue: num(today.rows[0].revenue) },
+    today: {
+      sessions: today.rows[0].n,
+      minutes: today.rows[0].minutes,
+      revenue: num(today.rows[0].revenue) + num(topups.rows[0].total),
+      topups: num(topups.rows[0].total),
+    },
+    balances: { guests: balances.rows[0].n, total: num(balances.rows[0].total) },
   };
 }
 
@@ -124,7 +139,7 @@ export async function listPcSessions(from?: string, to?: string): Promise<PcSess
   if (from) cond.push(`ended_at >= $${params.push(from)}`);
   if (to) cond.push(`ended_at < $${params.push(to)}`);
   const { rows } = await query<Record<string, unknown>>(
-    `SELECT id, ext_id, pc_name, customer_name, started_at, ended_at, minutes, amount, discount, cash, card, other, operator, tariff
+    `SELECT id, ext_id, pc_name, customer_name, started_at, ended_at, minutes, amount, discount, cash, card, other, balance, operator, tariff
      FROM pc_sessions WHERE ${cond.join(' AND ')} ORDER BY ended_at DESC LIMIT 200`,
     params,
   );
@@ -141,7 +156,43 @@ export async function listPcSessions(from?: string, to?: string): Promise<PcSess
     cash: num(r.cash),
     card: num(r.card),
     other: num(r.other),
+    balance: num(r.balance),
     operator: r.operator as string,
     tariff: r.tariff as string,
   }));
+}
+
+/** Пополнения баланса и возвраты остатка — новые сверху */
+export async function listPcTopups(from?: string, to?: string): Promise<PcTopupView[]> {
+  const params: unknown[] = [];
+  const cond: string[] = ['business_id = app_business_id()'];
+  if (from) cond.push(`at >= $${params.push(from)}`);
+  if (to) cond.push(`at < $${params.push(to)}`);
+  const { rows } = await query<Record<string, unknown>>(
+    `SELECT id, ext_id, kind, guest_name, amount, bonus, cash, card, other, operator, note, at
+     FROM pc_topups WHERE ${cond.join(' AND ')} ORDER BY at DESC LIMIT 200`,
+    params,
+  );
+  return rows.map((r) => ({
+    id: r.id as number,
+    extId: r.ext_id as string,
+    kind: r.kind as PcTopupView['kind'],
+    guestName: r.guest_name as string,
+    amount: num(r.amount),
+    bonus: num(r.bonus),
+    cash: num(r.cash),
+    card: num(r.card),
+    other: num(r.other),
+    operator: r.operator as string,
+    note: r.note as string,
+    at: (r.at as Date).toISOString(),
+  }));
+}
+
+/** Гости с деньгами на балансе — у кого больше, тот выше */
+export async function listPcGuests(): Promise<PcGuestView[]> {
+  const { rows } = await query<{ id: number; name: string; phone: string; balance: string; balance_at: Date | null }>(
+    'SELECT id, name, phone, balance, balance_at FROM pc_guests WHERE business_id = app_business_id() AND balance > 0 ORDER BY balance DESC, id LIMIT 200',
+  );
+  return rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone, balance: num(r.balance), balanceAt: r.balance_at?.toISOString() ?? null }));
 }

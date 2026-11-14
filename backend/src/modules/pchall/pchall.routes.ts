@@ -3,9 +3,9 @@ import rateLimit from 'express-rate-limit';
 import { asSystem, withBusinessContext } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { appNameSchema, heartbeatSchema, pairSchema, pcsSchema, sessionsBatchSchema, sessionsListSchema } from './pchall.schema.js';
-import { createApp, listPcSessions, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
-import { appInfo, claimAppCode, heartbeat, resolveApp, syncPcs, uploadSessions } from './pchall.app.service.js';
+import { appNameSchema, heartbeatSchema, pairSchema, pcsSchema, sessionsBatchSchema, sessionsListSchema, topupsBatchSchema } from './pchall.schema.js';
+import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
+import { appGuests, appInfo, claimAppCode, heartbeat, resolveApp, syncPcs, uploadSessions, uploadTopups } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
 
 /** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
@@ -16,6 +16,12 @@ pcHallRouter.get('/sessions', requirePerm('reports.view'), asyncHandler(async (r
   const q = parseBody(sessionsListSchema, req.query);
   res.json(await listPcSessions(q.from, q.to));
 }));
+// Баланс гостей: пополнения и возвраты остатка, у кого сколько лежит
+pcHallRouter.get('/topups', requirePerm('reports.view'), asyncHandler(async (req, res) => {
+  const q = parseBody(sessionsListSchema, req.query);
+  res.json(await listPcTopups(q.from, q.to));
+}));
+pcHallRouter.get('/guests', requirePerm('reports.view'), asyncHandler(async (_req, res) => res.json(await listPcGuests())));
 const manage = requirePerm('settings.manage');
 pcHallRouter.post('/apps', manage, asyncHandler(async (req, res) => res.status(201).json(await createApp(parseBody(appNameSchema, req.body).name, req.user!))));
 pcHallRouter.post('/apps/:id(\\d+)/code', manage, asyncHandler(async (req, res) => res.json(await newAppCode(parseId(req.params.id), req.user!))));
@@ -58,3 +64,6 @@ clubAppRouter.get('/me', asyncHandler(async (req, res) => res.json(await asApp(r
 clubAppRouter.put('/pcs', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => syncPcs(app, parseBody(pcsSchema, req.body).pcs)))));
 clubAppRouter.post('/heartbeat', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => heartbeat(app, parseBody(heartbeatSchema, req.body))))));
 clubAppRouter.post('/sessions', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadSessions(app, parseBody(sessionsBatchSchema, req.body).sessions)))));
+// Баланс гостя: пополнения и возвраты остатка с кассы приложения; список гостей — чтобы восстановить балансы после переустановки
+clubAppRouter.post('/topups', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadTopups(app, parseBody(topupsBatchSchema, req.body).topups)))));
+clubAppRouter.get('/guests', asyncHandler(async (req, res) => res.json(await asApp(req, () => appGuests()))));

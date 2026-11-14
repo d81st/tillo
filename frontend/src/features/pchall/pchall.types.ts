@@ -27,7 +27,10 @@ export interface PcHost {
 export interface PcHall {
   apps: ClubApp[];
   pcs: PcHost[];
-  today: { sessions: number; minutes: number; revenue: number };
+  /** revenue — деньги за сегодня: сессии без части с баланса плюс пополнения (минус возвраты остатка) */
+  today: { sessions: number; minutes: number; revenue: number; topups?: number };
+  /** Деньги гостей на балансах: клуб их уже получил, время ещё не отыграно */
+  balances?: { guests: number; total: number };
 }
 
 export interface AppCode {
