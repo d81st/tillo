@@ -44,15 +44,20 @@ export function rateAt(t: Tariff, minute: number): number {
   return t.hourlyRate;
 }
 
+/*
+ * Деньги считаются в целых числах: складываем цены часа по минутам (целые сумы) и делим на 60 один раз в конце.
+ * Если складывать дробные «цены минуты», ошибка округления накапливается и час за 19 500 превращается в 19 600.
+ */
+
 /** Сколько стоит minutes минут игры подряд с момента fromMs — без округления */
 export function costOfMinutes(t: Tariff, fromMs: number, minutes: number, tzOffsetMin: number): number {
-  let cost = 0;
+  let rates = 0;
   let minute = minuteOfDay(fromMs, tzOffsetMin);
   for (let i = 0; i < minutes; i++) {
-    cost += rateAt(t, minute) / 60;
+    rates += rateAt(t, minute);
     minute = minute + 1 === DAY_MINUTES ? 0 : minute + 1;
   }
-  return cost;
+  return rates / 60;
 }
 
 /** Цена купленного времени: minutes минут с момента fromMs */
@@ -62,14 +67,16 @@ export function priceForMinutes(t: Tariff, fromMs: number, minutes: number, tzOf
 
 /** Сколько минут можно сыграть на сумму, начиная с fromMs (режим «по сумме»). Не больше maxMinutes */
 export function minutesForAmount(t: Tariff, fromMs: number, amount: number, tzOffsetMin: number, maxMinutes = 3 * DAY_MINUTES): number {
-  let cost = 0;
+  // Сравниваем в «сумах × 60», чтобы не делить
+  const budget = amount * 60;
+  let rates = 0;
   let minute = minuteOfDay(fromMs, tzOffsetMin);
   let n = 0;
+  // Бесплатная минута (цена 0) деньги не тратит, но и вечно играть на них нельзя — её ограничивает maxMinutes
   while (n < maxMinutes) {
-    const step = rateAt(t, minute) / 60;
-    // Бесплатная минута (цена 0) деньги не тратит, но и вечно играть на них нельзя — её ограничивает maxMinutes
-    if (cost + step > amount + 1e-9) break;
-    cost += step;
+    const rate = rateAt(t, minute);
+    if (rates + rate > budget) break;
+    rates += rate;
     n++;
     minute = minute + 1 === DAY_MINUTES ? 0 : minute + 1;
   }
@@ -95,7 +102,7 @@ export function playedMinutes(segments: Segment[], now: number): number {
  */
 export function costOfPlay(t: Tariff, segments: Segment[], now: number, tzOffsetMin: number): number {
   const total = playedMinutes(segments, now);
-  let cost = 0;
+  let rates = 0;
   let k = 0;
   // Сколько игры набежало до текущего отрезка: по нему находим, когда по часам началась k-я минута игры
   let before = 0;
@@ -103,12 +110,12 @@ export function costOfPlay(t: Tariff, segments: Segment[], now: number, tzOffset
     const len = Math.max(0, (s.to ?? now) - s.from);
     while (k < total && k * MINUTE < before + len) {
       const startedAt = s.from + (k * MINUTE - before);
-      cost += rateAt(t, minuteOfDay(startedAt, tzOffsetMin)) / 60;
+      rates += rateAt(t, minuteOfDay(startedAt, tzOffsetMin));
       k++;
     }
     before += len;
   }
-  return cost;
+  return rates / 60;
 }
 
 /**
