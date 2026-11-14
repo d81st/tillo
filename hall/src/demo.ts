@@ -21,6 +21,7 @@ const port = await hub.listen(0, '127.0.0.1');
 const url = `ws://127.0.0.1:${port}/agent`;
 
 hall.setClubName('Arena');
+hall.openShift({ cashStart: 200_000, operator: 'Администратор' });
 // Общий зал: днём 10 000, вечером 12 000, ночью 7 000. VIP — 20 000 в любое время
 hall.setTariff({ hourlyRate: 10_000, bands: [{ from: 18 * 60, to: 23 * 60, hourlyRate: 12_000 }, { from: 23 * 60, to: 8 * 60, hourlyRate: 7_000 }] });
 hall.setTariff({ zone: 'VIP', hourlyRate: 20_000 });
@@ -86,6 +87,8 @@ show(`Продан пакет «Ночь до 08:00»: ${n.plannedMinutes} ми�
 
 const done = db.get<{ n: number; total: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(charge), 0) AS total FROM sessions WHERE status = 'done'`)!;
 console.log(`\nИтог вечера: закрыто сессий ${done.n} на ${money(done.total)}; записей в журнале ${hall.events(1000).length}`);
+const shift = hall.closeShift({ cashCounted: hall.currentShift()!.cashExpected, operator: 'Администратор' });
+console.log(`Смена сдана: наличными ${money(shift.cash.net)} (продажи ${money(shift.cash.sales)}, возвраты ${money(shift.cash.refunds)}), картой ${money(shift.card.net)}; в кассе должно быть ${money(shift.cashExpected)}, расхождение ${money(shift.discrepancy ?? 0)}`);
 
 for (const p of pcs) p.sim.close();
 await hub.close();

@@ -39,6 +39,8 @@ async function setup(path = ':memory:', start = at('12:00')): Promise<Env> {
   const clock = { t: start };
   const db = new Db(path);
   const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: TZ });
+  // Продажа времени идёт через кассу смены — в проверках смена открыта заранее
+  if (!hall.currentShift()) hall.openShift({ cashStart: 0, operator: 'Проверка' });
   const hub = new AgentHub(hall, { ackTimeoutMs: 250, pingMs: 60_000, helloTimeoutMs: 500 });
   const port = await hub.listen(0, '127.0.0.1');
   const url = `ws://127.0.0.1:${port}/agent`;

@@ -164,6 +164,57 @@ const STEPS: string[] = [
   );
   CREATE INDEX idx_events_at ON events (at);
   `,
+  `
+  -- Сотрудники кассы. Пароль — только хешем (scrypt)
+  CREATE TABLE staff (
+    id            INTEGER PRIMARY KEY,
+    login         TEXT NOT NULL UNIQUE,
+    name          TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL CHECK (role IN ('admin', 'operator')),
+    active        INTEGER NOT NULL DEFAULT 1,
+    failed        INTEGER NOT NULL DEFAULT 0,
+    locked_until  INTEGER,
+    created_at    INTEGER NOT NULL
+  );
+
+  -- Входы сотрудников в кассу: в базе хеш ключа входа
+  CREATE TABLE staff_tokens (
+    token_hash TEXT PRIMARY KEY,
+    staff_id   INTEGER NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+
+  -- Смена кассы приложения: наличные на начало, пересчёт при сдаче
+  CREATE TABLE shifts (
+    id           INTEGER PRIMARY KEY,
+    status       TEXT NOT NULL CHECK (status IN ('open', 'closed')),
+    opened_at    INTEGER NOT NULL,
+    opened_by    TEXT NOT NULL,
+    cash_start   INTEGER NOT NULL DEFAULT 0,
+    closed_at    INTEGER,
+    closed_by    TEXT,
+    cash_counted INTEGER,
+    note         TEXT NOT NULL DEFAULT ''
+  );
+  CREATE UNIQUE INDEX uq_shifts_open ON shifts (status) WHERE status = 'open';
+
+  -- Движение денег: продажа времени — плюс, возврат — минус. По этой таблице считается касса смены
+  CREATE TABLE money (
+    id         INTEGER PRIMARY KEY,
+    at         INTEGER NOT NULL,
+    shift_id   INTEGER NOT NULL REFERENCES shifts(id),
+    session_id INTEGER REFERENCES sessions(id),
+    kind       TEXT NOT NULL CHECK (kind IN ('sale', 'refund')),
+    method     TEXT NOT NULL CHECK (method IN ('cash', 'card', 'other')),
+    amount     INTEGER NOT NULL,
+    operator   TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_money_shift ON money (shift_id);
+
+  ALTER TABLE sessions ADD COLUMN shift_id INTEGER REFERENCES shifts(id);
+  `,
 ];
 
 function migrate(db: Db): void {

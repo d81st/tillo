@@ -1,25 +1,34 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AgentHub } from './agents.js';
+import { createHallServer } from './api.js';
 import { Db } from './db.js';
 import { Hall } from './hall.js';
+import { Staff } from './staff.js';
 
 /**
- * Запуск сервера зала. Пока это только связь с компьютерами и расчёт времени — экран кассы
- * появится на следующем этапе и будет работать на этом же порту.
+ * Запуск кассы: сервер зала, связь с компьютерами и экран администратора — на одном порту.
  *
  *   HALL_DB    файл базы (по умолчанию ./hall.db)
- *   HALL_PORT  порт для компьютеров зала (по умолчанию 4780)
+ *   HALL_PORT  порт (по умолчанию 4780): экран кассы — http://<адрес кассы>:4780, компьютеры — ws://…:4780/agent
  */
 const db = new Db(process.env.HALL_DB ?? 'hall.db');
 const hall = new Hall(db);
 const hub = new AgentHub(hall);
-const port = await hub.listen(Number(process.env.HALL_PORT ?? 4780));
+const staff = new Staff(db);
+const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
+const server = createHallServer({ hall, hub, staff, uiDir });
+const port = Number(process.env.HALL_PORT ?? 4780);
 
 // Раз в секунду закрываются сессии, у которых вышло время
 const timer = setInterval(() => {
   for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}, ${s.playedMinutes} мин, ${s.charge} сум`);
 }, 1000);
 
-console.log(`Сервер зала «${hall.clubName}» слушает компьютеры на порту ${port} (адрес для программы ПК: ws://<адрес кассы>:${port}/agent)`);
+server.listen(port, () => {
+  console.log(`Касса «${hall.clubName}»: экран — http://localhost:${port}, компьютеры зала — ws://<адрес кассы>:${port}/agent`);
+  if (staff.isEmpty()) console.log('Сотрудников ещё нет: откройте экран кассы на этом компьютере и пройдите первую настройку.');
+});
 
 const stop = async () => {
   clearInterval(timer);

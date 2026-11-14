@@ -1,0 +1,338 @@
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { extname, join, normalize, sep } from 'node:path';
+import { z, ZodError } from 'zod';
+import type { AgentHub } from './agents.js';
+import { Hall, HallError } from './hall.js';
+import type { Staff, StaffView } from './staff.js';
+
+/**
+ * Адреса кассы: экран администратора (браузер или окно приложения) работает через них.
+ * Сервер слушает локальную сеть — в ней сидят и гости, — поэтому всё, кроме входа и первой настройки,
+ * требует ключа сотрудника, а первая настройка принимается только с самого компьютера кассы.
+ */
+
+type Access = 'public' | 'local' | 'staff' | 'admin';
+
+interface Ctx {
+  params: Record<string, string>;
+  query: URLSearchParams;
+  body: unknown;
+  staff: StaffView;
+  token: string;
+  ip: string;
+}
+
+type Handler = (c: Ctx) => unknown | Promise<unknown>;
+
+interface Route {
+  method: string;
+  re: RegExp;
+  keys: string[];
+  access: Access;
+  handler: Handler;
+}
+
+/** Каким ответом отвечать на код ошибки зала; остальное — 400 */
+const STATUS: Record<string, number> = {
+  AUTH: 401,
+  BAD_CREDENTIALS: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  PC_NOT_FOUND: 404,
+  PC_BUSY: 409,
+  PC_SERVICE: 409,
+  PC_OFFLINE: 409,
+  PC_NO_ANSWER: 409,
+  NO_SHIFT: 409,
+  SHIFT_OPEN: 409,
+  NOT_ACTIVE: 409,
+  DUPLICATE: 409,
+  LAST_ADMIN: 409,
+  SETUP_DONE: 409,
+  LOCKED: 429,
+  RATE_LIMIT: 429,
+};
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json; charset=utf-8',
+};
+
+const id = z.coerce.number().int().positive();
+const money = z.number().int().min(0).max(1_000_000_000);
+const payment = z.object({ cash: money.optional(), card: money.optional(), other: money.optional() }).optional();
+const purchase = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('time'), minutes: z.number().int().min(1).max(4320) }),
+  z.object({ mode: z.literal('amount'), amount: z.number().int().min(1).max(1_000_000_000) }),
+  z.object({ mode: z.literal('package'), packageId: z.number().int().positive() }),
+]);
+const minuteOfDay = z.number().int().min(0).max(1440);
+const band = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: money });
+const text = (max: number) => z.string().trim().max(max);
+
+const S = {
+  setup: z.object({ clubName: text(60).min(1), login: text(30), name: text(60), password: z.string().min(6).max(200) }),
+  login: z.object({ login: text(30), password: z.string().min(1).max(200) }),
+  club: z.object({ clubName: text(60).min(1) }),
+  pc: z.object({ name: text(40).min(1), zone: text(30).default('') }),
+  service: z.object({ on: z.boolean() }),
+  message: z.object({ text: text(300).min(1) }),
+  power: z.object({ action: z.enum(['reboot', 'shutdown']) }),
+  tariff: z.object({ zone: text(30).default(''), hourlyRate: money, bands: z.array(band).max(8).default([]) }),
+  pkg: z.object({
+    name: text(60).min(1),
+    zone: text(30).default(''),
+    minutes: z.number().int().min(1).max(4320).nullable(),
+    untilMinute: minuteOfDay.nullable(),
+    price: money,
+    saleFrom: minuteOfDay.nullable().default(null),
+    saleTo: minuteOfDay.nullable().default(null),
+  }),
+  quote: z.object({ pcId: id.optional(), sessionId: id.optional(), purchase }),
+  start: z.object({ pcId: id, guestName: text(80).default(''), purchase: purchase.optional(), payment }),
+  extend: z.object({ purchase, payment }),
+  move: z.object({ toPcId: id }),
+  stop: z.object({ payment, refundTo: z.enum(['cash', 'card', 'other']).optional() }),
+  shiftOpen: z.object({ cashStart: money }),
+  shiftClose: z.object({ cashCounted: money, note: text(300).default('') }),
+  staffNew: z.object({ login: text(30), name: text(60), password: z.string().min(6).max(200), role: z.enum(['admin', 'operator']) }),
+  staffEdit: z.object({ name: text(60).optional(), role: z.enum(['admin', 'operator']).optional(), active: z.boolean().optional(), password: z.string().min(6).max(200).optional() }),
+};
+
+const isLocal = (ip: string) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+
+export interface HallServerOptions {
+  hall: Hall;
+  hub: AgentHub;
+  staff: Staff;
+  /** Каталог собранного экрана кассы; нет — сервер отдаёт только адреса /api */
+  uiDir?: string;
+}
+
+export function createHallServer(o: HallServerOptions): Server {
+  const { hall, hub, staff } = o;
+  const routes: Route[] = [];
+  const route = (method: string, path: string, access: Access, handler: Handler) => {
+    const keys: string[] = [];
+    const re = new RegExp(`^${path.replace(/:([a-z]+)/gi, (_m, k: string) => (keys.push(k), '(\\d+)'))}$`);
+    routes.push({ method, re, keys, access, handler });
+  };
+  const pcId = (c: Ctx) => Number(c.params.id);
+
+  /* ---------- Вход и первая настройка ---------- */
+
+  route('GET', '/api/status', 'public', () => ({ setup: staff.isEmpty(), club: hall.clubName }));
+
+  // Первый администратор кассы: только пока сотрудников нет и только с самого компьютера кассы —
+  // иначе гость с игрового ПК мог бы успеть назначить администратором себя
+  route('POST', '/api/setup', 'local', (c) => {
+    if (!staff.isEmpty()) throw new HallError('SETUP_DONE', 'Касса уже настроена');
+    const b = S.setup.parse(c.body);
+    hall.setClubName(b.clubName);
+    staff.create({ login: b.login, name: b.name, password: b.password, role: 'admin' });
+    return staff.login(b.login, b.password);
+  });
+
+  const failures = new Map<string, { n: number; until: number }>();
+  route('POST', '/api/login', 'public', (c) => {
+    const b = S.login.parse(c.body);
+    const now = Date.now();
+    const f = failures.get(c.ip);
+    if (f && f.until > now && f.n >= 20) throw new HallError('RATE_LIMIT', 'Слишком много попыток входа — подождите несколько минут');
+    try {
+      const out = staff.login(b.login, b.password);
+      failures.delete(c.ip);
+      return out;
+    } catch (err) {
+      if (err instanceof HallError && err.code === 'BAD_CREDENTIALS') {
+        failures.set(c.ip, { n: f && f.until > now ? f.n + 1 : 1, until: now + 5 * 60_000 });
+      }
+      throw err;
+    }
+  });
+
+  route('POST', '/api/logout', 'staff', (c) => {
+    staff.logout(c.token);
+    return { ok: true };
+  });
+  route('GET', '/api/me', 'staff', (c) => c.staff);
+
+  /* ---------- Зал ---------- */
+
+  route('GET', '/api/hall', 'staff', () => ({
+    now: hall.now(),
+    club: hall.clubName,
+    shift: hall.currentShift(),
+    // Что компьютер показывает на самом деле: расходится с желаемым — касса подсвечивает
+    pcs: hall.snapshot().map((p) => ({ ...p, reported: hub.reported(p.id) })),
+    tariffs: hall.listTariffs(),
+    packages: hall.listPackages(),
+  }));
+
+  route('POST', '/api/pcs', 'admin', (c) => hall.addPc(S.pc.parse(c.body)));
+  route('PUT', '/api/pcs/:id', 'admin', (c) => {
+    hall.renamePc(pcId(c), S.pc.parse(c.body));
+    return { ok: true };
+  });
+  route('POST', '/api/pcs/:id/code', 'admin', (c) => hall.newPairCode(pcId(c)));
+  route('DELETE', '/api/pcs/:id', 'admin', (c) => {
+    hall.removePc(pcId(c), c.staff.name);
+    return { ok: true };
+  });
+  route('POST', '/api/pcs/:id/service', 'staff', (c) => {
+    hall.setService(pcId(c), S.service.parse(c.body).on, c.staff.name);
+    return { ok: true };
+  });
+  route('POST', '/api/pcs/:id/message', 'staff', async (c) => ({ delivered: await hub.sendMessage(pcId(c), S.message.parse(c.body).text) }));
+  route('POST', '/api/pcs/:id/power', 'staff', async (c) => ({ delivered: await hub.power(pcId(c), S.power.parse(c.body).action) }));
+
+  /* ---------- Тарифы и пакеты ---------- */
+
+  route('PUT', '/api/tariffs', 'admin', (c) => {
+    hall.setTariff(S.tariff.parse(c.body));
+    return hall.listTariffs();
+  });
+  route('POST', '/api/tariffs/remove', 'admin', (c) => {
+    hall.removeTariff(z.object({ zone: text(30).min(1) }).parse(c.body).zone);
+    return hall.listTariffs();
+  });
+  route('POST', '/api/packages', 'admin', (c) => ({ id: hall.savePackage(S.pkg.parse(c.body)) }));
+  route('PUT', '/api/packages/:id', 'admin', (c) => ({ id: hall.savePackage({ ...S.pkg.parse(c.body), id: pcId(c) }) }));
+  route('DELETE', '/api/packages/:id', 'admin', (c) => {
+    hall.removePackage(pcId(c));
+    return { ok: true };
+  });
+
+  /* ---------- Сессии ---------- */
+
+  // Сколько минут и денег в покупке: для нового гостя — с этой минуты, для продления — с конца купленного
+  route('POST', '/api/quote', 'staff', (c) => {
+    const b = S.quote.parse(c.body);
+    if (b.sessionId) return hall.quoteExtend(b.sessionId, b.purchase);
+    if (!b.pcId) throw new HallError('VALIDATION', 'Укажите компьютер');
+    return hall.quote(hall.zoneOf(b.pcId), b.purchase);
+  });
+  route('POST', '/api/sessions', 'staff', (c) => hall.startSession({ ...S.start.parse(c.body), operator: c.staff.name }));
+  route('GET', '/api/sessions', 'staff', (c) => hall.closedSessions(100, c.query.get('shift') === 'current' ? (hall.currentShift()?.id ?? -1) : undefined));
+  route('GET', '/api/sessions/:id/stop', 'staff', (c) => hall.previewStop(pcId(c)));
+  route('POST', '/api/sessions/:id/extend', 'staff', (c) => hall.extendSession(pcId(c), { ...S.extend.parse(c.body), operator: c.staff.name }));
+  route('POST', '/api/sessions/:id/pause', 'staff', (c) => hall.pauseSession(pcId(c), c.staff.name));
+  route('POST', '/api/sessions/:id/resume', 'staff', (c) => hall.resumeSession(pcId(c), c.staff.name));
+  route('POST', '/api/sessions/:id/move', 'staff', (c) => hall.moveSession(pcId(c), S.move.parse(c.body).toPcId, c.staff.name));
+  route('POST', '/api/sessions/:id/stop', 'staff', (c) => hall.stopSession(pcId(c), { ...S.stop.parse(c.body ?? {}), operator: c.staff.name }));
+
+  /* ---------- Смена ---------- */
+
+  route('GET', '/api/shifts', 'staff', () => hall.lastShifts(10));
+  route('POST', '/api/shift/open', 'staff', (c) => hall.openShift({ cashStart: S.shiftOpen.parse(c.body).cashStart, operator: c.staff.name }));
+  route('POST', '/api/shift/close', 'staff', (c) => hall.closeShift({ ...S.shiftClose.parse(c.body), operator: c.staff.name }));
+
+  /* ---------- Настройки ---------- */
+
+  route('PUT', '/api/club', 'admin', (c) => {
+    hall.setClubName(S.club.parse(c.body).clubName);
+    return { club: hall.clubName };
+  });
+  route('GET', '/api/staff', 'admin', () => staff.list());
+  route('POST', '/api/staff', 'admin', (c) => staff.create(S.staffNew.parse(c.body)));
+  route('PUT', '/api/staff/:id', 'admin', (c) => staff.update(pcId(c), S.staffEdit.parse(c.body)));
+  route('GET', '/api/journal', 'staff', () => hall.events(200));
+
+  /* ---------- Обработка запроса ---------- */
+
+  const json = (res: ServerResponse, status: number, data: unknown) => {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.end(JSON.stringify(data));
+  };
+
+  const readBody = (req: IncomingMessage): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      let size = 0;
+      const chunks: Buffer[] = [];
+      req.on('data', (ch: Buffer) => {
+        size += ch.length;
+        if (size > 64 * 1024) {
+          reject(new HallError('VALIDATION', 'Слишком большой запрос'));
+          req.destroy();
+          return;
+        }
+        chunks.push(ch);
+      });
+      req.on('end', () => {
+        if (!chunks.length) return resolve(undefined);
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf-8')));
+        } catch {
+          reject(new HallError('VALIDATION', 'Запрос не разобрать'));
+        }
+      });
+      req.on('error', reject);
+    });
+
+  async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    const ip = req.socket.remoteAddress ?? '';
+    try {
+      for (const r of routes) {
+        if (r.method !== req.method) continue;
+        const m = r.re.exec(url.pathname);
+        if (!m) continue;
+        const header = req.headers.authorization ?? '';
+        const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+        const who = staff.byToken(token);
+        if (r.access === 'local' && !isLocal(ip)) throw new HallError('FORBIDDEN', 'Первая настройка — только с компьютера кассы');
+        if ((r.access === 'staff' || r.access === 'admin') && !who) throw new HallError('AUTH', 'Войдите в кассу');
+        if (r.access === 'admin' && who?.role !== 'admin') throw new HallError('FORBIDDEN', 'Это может только администратор кассы');
+        const body = req.method === 'GET' ? undefined : await readBody(req);
+        const params = Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]]));
+        const out = await r.handler({ params, query: url.searchParams, body, staff: who as StaffView, token, ip });
+        json(res, 200, out ?? { ok: true });
+        return;
+      }
+      json(res, 404, { error: 'Нет такого адреса', code: 'NOT_FOUND' });
+    } catch (err) {
+      if (err instanceof HallError) json(res, STATUS[err.code] ?? 400, { error: err.message, code: err.code });
+      else if (err instanceof ZodError) json(res, 400, { error: 'Неверные данные', code: 'VALIDATION', field: String(err.issues[0]?.path?.[0] ?? '') });
+      else {
+        console.error('[hall]', err);
+        json(res, 500, { error: 'Ошибка сервера зала', code: 'INTERNAL' });
+      }
+    }
+  }
+
+  function file(res: ServerResponse, pathname: string): void {
+    const dir = o.uiDir;
+    if (!dir || !existsSync(dir)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Экран кассы не собран');
+      return;
+    }
+    // Адрес не должен выводить за пределы каталога экрана
+    const wanted = normalize(join(dir, pathname));
+    let path = wanted.startsWith(dir + sep) && existsSync(wanted) && statSync(wanted).isFile() ? wanted : join(dir, 'index.html');
+    if (!existsSync(path)) path = join(dir, 'index.html');
+    const html = path.endsWith('index.html');
+    res.writeHead(200, {
+      'Content-Type': MIME[extname(path)] ?? 'application/octet-stream',
+      'Cache-Control': html ? 'no-cache' : 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
+    });
+    createReadStream(path).pipe(res);
+  }
+
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://hall');
+    if (url.pathname.startsWith('/api/')) void api(req, res, url);
+    else if (req.method === 'GET') file(res, url.pathname);
+    else res.writeHead(405).end();
+  });
+  hub.attachTo(server);
+  return server;
+}

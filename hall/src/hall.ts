@@ -120,6 +120,27 @@ interface SessionRow extends Row {
   other: number;
 }
 
+export interface ShiftView {
+  id: number;
+  status: 'open' | 'closed';
+  openedAt: number;
+  openedBy: string;
+  cashStart: number;
+  closedAt: number | null;
+  closedBy: string | null;
+  cashCounted: number | null;
+  note: string;
+  /** Деньги смены по способам: продажи времени, возвраты и итог */
+  cash: { sales: number; refunds: number; net: number };
+  card: { sales: number; refunds: number; net: number };
+  other: { sales: number; refunds: number; net: number };
+  /** Сколько наличных должно быть в кассе: начало смены плюс наличные продажи минус возвраты */
+  cashExpected: number;
+  /** Расхождение при сдаче: пересчитано минус должно быть. null — смена ещё открыта */
+  discrepancy: number | null;
+  sessionsStarted: number;
+}
+
 const MINUTE = 60_000;
 const CODE_MINUTES = 10;
 const MAX_MINUTES = 3 * 1440;
@@ -272,6 +293,22 @@ export class Hall {
       this.db.get<{ zone: string; hourly_rate: number; bands: string }>(`SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ''`);
     if (!r) throw new HallError('NO_TARIFF', zone ? `Для зоны «${zone}» не задан тариф` : 'Не задан тариф');
     return { zone: r.zone, hourlyRate: r.hourly_rate, bands: JSON.parse(r.bands) as Band[] };
+  }
+
+  listTariffs(): Tariff[] {
+    return this.db
+      .all<{ zone: string; hourly_rate: number; bands: string }>('SELECT zone, hourly_rate, bands FROM tariffs ORDER BY zone')
+      .map((r) => ({ zone: r.zone, hourlyRate: r.hourly_rate, bands: JSON.parse(r.bands) as Band[] }));
+  }
+
+  /** Убрать тариф зоны: зона снова считается по общему. Общий тариф не удаляется */
+  removeTariff(zone: string): void {
+    if (!zone.trim()) throw new HallError('VALIDATION', 'Общий тариф не удаляется — измените его цену');
+    this.db.run('DELETE FROM tariffs WHERE zone = ?', zone.trim());
+  }
+
+  zoneOf(pcId: number): string {
+    return this.pcRow(pcId).zone;
   }
 
   savePackage(p: Omit<Package, 'id'> & { id?: number }): number {
@@ -427,6 +464,7 @@ export class Hall {
     if (pc.service) throw new HallError('PC_SERVICE', `«${pc.name}» на обслуживании`);
     if (this.openSession(pc.id)) throw new HallError('PC_BUSY', `«${pc.name}» уже занят`);
     if (!this.link.isOnline(pc.id)) throw new HallError('PC_OFFLINE', `«${pc.name}» не на связи`);
+    const shift = this.requireShift();
     const tariff = this.tariffFor(pc.zone);
     const now = this.now();
     const block = i.purchase ? this.quote(pc.zone, i.purchase, now) : null;
@@ -443,9 +481,9 @@ export class Hall {
     let id: number;
     try {
       id = this.db.run(
-        `INSERT INTO sessions (ext_id, pc_id, pc_name, zone, guest_name, mode, status, tariff, started_at, ends_at, planned_minutes, operator)
-         VALUES (?, ?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
-        randomUUID(), pc.id, pc.name, pc.zone, (i.guestName ?? '').trim().slice(0, 80), mode, JSON.stringify(tariff), now, endsAt, block?.minutes ?? null, i.operator ?? '',
+        `INSERT INTO sessions (ext_id, pc_id, pc_name, zone, guest_name, mode, status, tariff, started_at, ends_at, planned_minutes, operator, shift_id)
+         VALUES (?, ?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?)`,
+        randomUUID(), pc.id, pc.name, pc.zone, (i.guestName ?? '').trim().slice(0, 80), mode, JSON.stringify(tariff), now, endsAt, block?.minutes ?? null, i.operator ?? '', shift.id,
       ).id;
     } catch {
       // Два администратора нажали «старт» на одном компьютере одновременно
@@ -463,6 +501,7 @@ export class Hall {
       this.db.run(`UPDATE sessions SET status = 'active', paid = ?, cash = ?, card = ?, other = ? WHERE id = ?`, block?.amount ?? 0, i.payment?.cash ?? 0, i.payment?.card ?? 0, i.payment?.other ?? 0, id);
       this.db.run('INSERT INTO session_segments (session_id, from_ms) VALUES (?, ?)', id, now);
       if (block && i.purchase) this.addBlock(id, i.purchase.mode, block, i.payment, now);
+      this.takeMoney(shift.id, id, i.payment, i.operator, now);
       this.log('session.start', { pcId: pc.id, sessionId: id, operator: i.operator, data: { mode, minutes: block?.minutes ?? null, amount: block?.amount ?? 0 } });
     });
     return this.session(id);
@@ -479,10 +518,9 @@ export class Hall {
   async extendSession(id: number, i: { purchase: Purchase; payment?: Payment; operator?: string }): Promise<SessionView> {
     const s = this.running(id);
     if (s.ends_at === null) throw new HallError('UNLIMITED', 'Сессия без лимита — продлевать нечего');
+    const shift = this.requireShift();
     const now = this.now();
-    // На паузе конец сдвинется на длину паузы — считаем от того, каким он был бы при продолжении сейчас
-    const from = s.paused_at !== null ? s.ends_at + (now - s.paused_at) : s.ends_at;
-    const block = this.quote(s.zone, i.purchase, Math.max(from, now));
+    const block = this.quote(s.zone, i.purchase, this.extendFrom(s, now));
     if (sumOf(i.payment) !== block.amount) throw new HallError('PAYMENT_MISMATCH', `Оплата ${sumOf(i.payment)} не равна сумме ${block.amount}`);
     if ((s.planned_minutes ?? 0) + block.minutes > MAX_MINUTES) throw new HallError('VALIDATION', 'Сессия — не длиннее 3 суток');
     this.db.tx(() => {
@@ -491,10 +529,24 @@ export class Hall {
         block.minutes * MINUTE, block.minutes, block.amount, i.payment?.cash ?? 0, i.payment?.card ?? 0, i.payment?.other ?? 0, id,
       );
       this.addBlock(id, i.purchase.mode, block, i.payment, now);
+      this.takeMoney(shift.id, id, i.payment, i.operator, now);
       this.log('session.extend', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { minutes: block.minutes, amount: block.amount } });
     });
     await this.sync(s.pc_id);
     return this.session(id);
+  }
+
+  /** С какого момента пойдут добавленные минуты: с конца купленного. На паузе конец сдвинется на длину паузы */
+  private extendFrom(s: SessionRow, now: number): number {
+    const end = s.ends_at ?? now;
+    return Math.max(s.paused_at !== null ? end + (now - s.paused_at) : end, now);
+  }
+
+  /** Сколько минут и денег в продлении — касса показывает это до оплаты */
+  quoteExtend(id: number, purchase: Purchase): { minutes: number; amount: number; title: string } {
+    const s = this.running(id);
+    if (s.ends_at === null) throw new HallError('UNLIMITED', 'Сессия без лимита — продлевать нечего');
+    return this.quote(s.zone, purchase, this.extendFrom(s, this.now()));
   }
 
   /** Пауза: время стоит, экран закрыт */
@@ -549,14 +601,12 @@ export class Hall {
   async stopSession(id: number, i: { payment?: Payment; refundTo?: Method; operator?: string } = {}): Promise<SessionView> {
     const s = this.running(id);
     const now = this.now();
-    // На паузе игра закончилась в момент паузы
-    const until = s.paused_at ?? now;
-    const segments = this.segments(id).map((x) => ({ from: x.from, to: x.to ?? until }));
-    const tariff = JSON.parse(s.tariff) as Tariff;
-    const limited = s.ends_at !== null;
-    const charge = chargeFor({ paid: limited ? s.paid : null, plannedMinutes: limited ? s.planned_minutes : null, tariff, segments, now: until, tzOffsetMin: this.tzOffsetMin });
+    const { until, charge, limited } = this.settle(s, now);
+    // Возврат и оплата «без лимита» проходят через кассу — без открытой смены их некуда записать
+    const shift = this.requireShift();
 
     const parts: Record<Method, number> = { cash: s.cash, card: s.card, other: s.other };
+    const back: Payment = {};
     let refund = 0;
     if (limited) {
       refund = s.paid - charge;
@@ -565,6 +615,7 @@ export class Hall {
         const take = Math.min(left, parts[m]);
         parts[m] -= take;
         left -= take;
+        if (take > 0) back[m] = take;
       }
     } else {
       if (sumOf(i.payment) !== charge) throw new HallError('PAYMENT_MISMATCH', `Оплата ${sumOf(i.payment)} не равна сумме ${charge}`);
@@ -576,6 +627,8 @@ export class Hall {
         `UPDATE sessions SET status = 'done', ended_at = ?, paused_at = NULL, charge = ?, refund = ?, cash = ?, card = ?, other = ? WHERE id = ?`,
         until, charge, refund, parts.cash, parts.card, parts.other, id,
       );
+      if (limited) this.takeMoney(shift.id, id, back, i.operator, now, 'refund');
+      else this.takeMoney(shift.id, id, i.payment, i.operator, now);
       this.log('session.stop', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { charge, refund } });
     });
     await this.sync(s.pc_id);
@@ -600,6 +653,110 @@ export class Hall {
       out.push(this.session(s.id));
     }
     return out;
+  }
+
+  /** Сколько взять, если завершить сейчас: на паузе игра закончилась в момент паузы */
+  private settle(s: SessionRow, now: number): { until: number; charge: number; limited: boolean } {
+    const until = s.paused_at ?? now;
+    const segments = this.segments(s.id).map((x) => ({ from: x.from, to: x.to ?? until }));
+    const tariff = JSON.parse(s.tariff) as Tariff;
+    const limited = s.ends_at !== null;
+    const charge = chargeFor({ paid: limited ? s.paid : null, plannedMinutes: limited ? s.planned_minutes : null, tariff, segments, now: until, tzOffsetMin: this.tzOffsetMin });
+    return { until, charge, limited };
+  }
+
+  /** Что будет при завершении прямо сейчас — касса показывает это до нажатия «Завершить» */
+  previewStop(id: number): { charge: number; refund: number; toPay: number; playedMinutes: number } {
+    const s = this.running(id);
+    const { until, charge, limited } = this.settle(s, this.now());
+    const played = playedMinutes(this.segments(id).map((x) => ({ from: x.from, to: x.to ?? until })), until);
+    return { charge, refund: limited ? s.paid - charge : 0, toPay: limited ? 0 : charge, playedMinutes: played };
+  }
+
+  /** Записать движение денег в кассу смены: продажа — плюс, возврат — минус */
+  private takeMoney(shiftId: number, sessionId: number, p: Payment | undefined, operator: string | undefined, at: number, kind: 'sale' | 'refund' = 'sale'): void {
+    for (const m of METHODS) {
+      const v = p?.[m] ?? 0;
+      if (v > 0) this.db.run('INSERT INTO money (at, shift_id, session_id, kind, method, amount, operator) VALUES (?, ?, ?, ?, ?, ?, ?)', at, shiftId, sessionId, kind, m, kind === 'refund' ? -v : v, operator ?? '');
+    }
+  }
+
+  /** Завершённые сессии — новые сверху */
+  closedSessions(limit = 50, shiftId?: number): SessionView[] {
+    const rows = shiftId
+      ? this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'done' AND shift_id = ? ORDER BY ended_at DESC, id DESC LIMIT ?`, shiftId, limit)
+      : this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'done' ORDER BY ended_at DESC, id DESC LIMIT ?`, limit);
+    return rows.map((r) => this.view(r));
+  }
+
+  /* ============================== Смена ============================== */
+
+  private requireShift(): { id: number } {
+    const s = this.db.get<{ id: number }>(`SELECT id FROM shifts WHERE status = 'open'`);
+    if (!s) throw new HallError('NO_SHIFT', 'Сначала откройте смену');
+    return s;
+  }
+
+  private shiftView(id: number): ShiftView {
+    const r = this.db.get<{ id: number; status: 'open' | 'closed'; opened_at: number; opened_by: string; cash_start: number; closed_at: number | null; closed_by: string | null; cash_counted: number | null; note: string }>(
+      'SELECT * FROM shifts WHERE id = ?', id,
+    );
+    if (!r) throw new HallError('NOT_FOUND', 'Смена не найдена');
+    const sums = this.db.all<{ method: Method; kind: 'sale' | 'refund'; total: number }>('SELECT method, kind, COALESCE(SUM(amount), 0) AS total FROM money WHERE shift_id = ? GROUP BY method, kind', id);
+    const of = (m: Method) => {
+      const sales = sums.find((x) => x.method === m && x.kind === 'sale')?.total ?? 0;
+      const refunds = -(sums.find((x) => x.method === m && x.kind === 'refund')?.total ?? 0);
+      return { sales, refunds, net: sales - refunds };
+    };
+    const cash = of('cash');
+    const cashExpected = r.cash_start + cash.net;
+    return {
+      id: r.id,
+      status: r.status,
+      openedAt: r.opened_at,
+      openedBy: r.opened_by,
+      cashStart: r.cash_start,
+      closedAt: r.closed_at,
+      closedBy: r.closed_by,
+      cashCounted: r.cash_counted,
+      note: r.note,
+      cash,
+      card: of('card'),
+      other: of('other'),
+      cashExpected,
+      discrepancy: r.cash_counted === null ? null : r.cash_counted - cashExpected,
+      sessionsStarted: this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions WHERE shift_id = ? AND status <> 'cancelled'`, id)?.n ?? 0,
+    };
+  }
+
+  currentShift(): ShiftView | null {
+    const s = this.db.get<{ id: number }>(`SELECT id FROM shifts WHERE status = 'open'`);
+    return s ? this.shiftView(s.id) : null;
+  }
+
+  lastShifts(limit = 10): ShiftView[] {
+    return this.db.all<{ id: number }>('SELECT id FROM shifts ORDER BY id DESC LIMIT ?', limit).map((r) => this.shiftView(r.id));
+  }
+
+  openShift(i: { cashStart: number; operator: string }): ShiftView {
+    if (!Number.isInteger(i.cashStart) || i.cashStart < 0) throw new HallError('VALIDATION', 'Наличные на начало смены — целое неотрицательное число');
+    if (this.currentShift()) throw new HallError('SHIFT_OPEN', 'Смена уже открыта');
+    const { id } = this.db.run(`INSERT INTO shifts (status, opened_at, opened_by, cash_start) VALUES ('open', ?, ?, ?)`, this.now(), i.operator, i.cashStart);
+    this.log('shift.open', { operator: i.operator, data: { cashStart: i.cashStart } });
+    return this.shiftView(id);
+  }
+
+  /**
+   * Сдать смену. Идущие сессии не мешают: время куплено заранее и деньги за него уже в этой смене;
+   * если гость уйдёт раньше, возврат пройдёт по кассе следующей смены.
+   */
+  closeShift(i: { cashCounted: number; note?: string; operator: string }): ShiftView {
+    if (!Number.isInteger(i.cashCounted) || i.cashCounted < 0) throw new HallError('VALIDATION', 'Пересчитанные наличные — целое неотрицательное число');
+    const shift = this.requireShift();
+    this.db.run(`UPDATE shifts SET status = 'closed', closed_at = ?, closed_by = ?, cash_counted = ?, note = ? WHERE id = ?`, this.now(), i.operator, i.cashCounted, (i.note ?? '').slice(0, 300), shift.id);
+    const view = this.shiftView(shift.id);
+    this.log('shift.close', { operator: i.operator, data: { cashCounted: i.cashCounted, cashExpected: view.cashExpected, discrepancy: view.discrepancy } });
+    return view;
   }
 
   /* ============================== Карта зала ============================== */

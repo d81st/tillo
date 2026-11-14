@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { after, describe, test } from 'node:test';
+import { AgentHub } from './agents.js';
+import { createHallServer } from './api.js';
+import { Db } from './db.js';
+import { Hall } from './hall.js';
+import { SimPc } from './sim.js';
+import { Staff } from './staff.js';
+
+/** Касса через её адреса — так, как с ней работает экран администратора */
+
+const MIN = 60_000;
+const TZ = 300;
+
+describe('адреса кассы', () => {
+  const clock = { t: Date.UTC(2026, 10, 16, 12, 0) - TZ * MIN };
+  const db = new Db(':memory:');
+  const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: TZ });
+  const hub = new AgentHub(hall, { ackTimeoutMs: 250, pingMs: 60_000 });
+  const staff = new Staff(db, () => clock.t);
+  const server = createHallServer({ hall, hub, staff });
+  const sims: SimPc[] = [];
+  let base = '';
+  let admin = '';
+  let operator = '';
+
+  const call = async (method: string, path: string, body?: unknown, token = admin) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, data: (await res.json().catch(() => ({}))) as any };
+  };
+  const ok = async (method: string, path: string, body?: unknown, token = admin) => {
+    const r = await call(method, path, body, token);
+    assert.ok(r.status < 300, `${method} ${path} → ${r.status} ${JSON.stringify(r.data)}`);
+    return r.data;
+  };
+
+  after(async () => {
+    for (const s of sims) s.close();
+    await hub.close();
+    db.close();
+  });
+
+  test('первая настройка, вход, права', async () => {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    assert.deepEqual(await ok('GET', '/api/status', undefined, ''), { setup: true, club: 'Tillo' });
+    assert.equal((await call('GET', '/api/hall', undefined, '')).status, 401, 'без входа касса ничего не отдаёт');
+    assert.equal((await call('POST', '/api/setup', { clubName: 'Arena', login: 'boss', name: 'Шахзод', password: '123' }, '')).data.code, 'VALIDATION');
+    const first = await ok('POST', '/api/setup', { clubName: 'Arena', login: 'Boss', name: 'Шахзод', password: 'boss-pass' }, '');
+    admin = first.token;
+    assert.deepEqual([first.staff.login, first.staff.role], ['boss', 'admin']);
+    assert.equal((await call('POST', '/api/setup', { clubName: 'X', login: 'evil', name: 'Гость', password: 'evil-pass' }, '')).data.code, 'SETUP_DONE');
+    assert.deepEqual(await ok('GET', '/api/status', undefined, ''), { setup: false, club: 'Arena' });
+
+    // Кассир: работает с залом, но не с настройками
+    const op = await ok('POST', '/api/staff', { login: 'kassir', name: 'Дильшод', password: 'kassir-1', role: 'operator' });
+    assert.equal((await call('POST', '/api/staff', { login: 'kassir', name: 'Дубль', password: 'kassir-2', role: 'operator' })).data.code, 'DUPLICATE');
+    operator = (await ok('POST', '/api/login', { login: 'kassir', password: 'kassir-1' }, '')).token;
+    assert.equal((await ok('GET', '/api/me', undefined, operator)).name, 'Дильшод');
+    for (const [m, p, b] of [['PUT', '/api/tariffs', { hourlyRate: 1 }], ['POST', '/api/pcs', { name: 'Свой ПК' }], ['GET', '/api/staff', undefined], ['PUT', '/api/club', { clubName: 'Моё' }]] as const) {
+      assert.equal((await call(m, p, b, operator)).data.code, 'FORBIDDEN', `${m} ${p}`);
+    }
+
+    // Неверный пароль; после пяти подряд вход на минуту закрыт даже с верным
+    assert.equal((await call('POST', '/api/login', { login: 'kassir', password: 'nope' }, '')).status, 401);
+    for (let i = 0; i < 4; i++) await call('POST', '/api/login', { login: 'kassir', password: 'nope' }, '');
+    assert.equal((await call('POST', '/api/login', { login: 'kassir', password: 'kassir-1' }, '')).data.code, 'LOCKED');
+    clock.t += 61_000;
+    await ok('POST', '/api/login', { login: 'kassir', password: 'kassir-1' }, '');
+    // Пароль в базе — не открытым текстом
+    assert.ok(!JSON.stringify(db.all('SELECT * FROM staff')).includes('kassir-1'));
+
+    // Единственного администратора нельзя отключить; сменили пароль кассиру — его прежний вход закрыт
+    assert.equal((await call('PUT', `/api/staff/${first.staff.id}`, { active: false })).data.code, 'LAST_ADMIN');
+    await ok('PUT', `/api/staff/${op.id}`, { password: 'kassir-new' });
+    assert.equal((await call('GET', '/api/me', undefined, operator)).status, 401);
+    operator = (await ok('POST', '/api/login', { login: 'kassir', password: 'kassir-new' }, '')).token;
+    // Выход закрывает ключ
+    const extra = (await ok('POST', '/api/login', { login: 'boss', password: 'boss-pass' }, '')).token;
+    await ok('POST', '/api/logout', undefined, extra);
+    assert.equal((await call('GET', '/api/me', undefined, extra)).status, 401);
+  });
+
+  test('рабочий день кассира: зал, смена, время, деньги', async () => {
+    // Администратор настраивает зал
+    await ok('PUT', '/api/tariffs', { hourlyRate: 12_000 });
+    await ok('PUT', '/api/tariffs', { zone: 'VIP', hourlyRate: 20_000, bands: [{ from: 1380, to: 480, hourlyRate: 15_000 }] });
+    assert.equal((await call('PUT', '/api/tariffs', { hourlyRate: -1 })).data.code, 'VALIDATION');
+    const pkg = await ok('POST', '/api/packages', { name: '3 часа', zone: '', minutes: 180, untilMinute: null, price: 25_000 });
+    const ids: number[] = [];
+    for (const [name, zone] of [['ПК 1', 'Общий'], ['ПК 2', 'Общий'], ['VIP 1', 'VIP']]) {
+      const pc = await ok('POST', '/api/pcs', { name, zone });
+      assert.match(pc.code, /^\d{6}$/);
+      const sim = new SimPc(`${base.replace('http', 'ws')}/agent`, { now: () => clock.t, statusMs: 60_000 });
+      await sim.pair(pc.code);
+      sims.push(sim);
+      ids.push(pc.id);
+    }
+    let view = await ok('GET', '/api/hall', undefined, operator);
+    assert.deepEqual([view.club, view.shift, view.pcs.map((p: any) => p.status), view.tariffs.length, view.packages.length], ['Arena', null, ['free', 'free', 'free'], 2, 1]);
+
+    // Без смены время не продать
+    const hour = { pcId: ids[0], guestName: 'Азиз', purchase: { mode: 'time', minutes: 60 }, payment: { cash: 12_000 } };
+    assert.equal((await call('POST', '/api/sessions', hour, operator)).data.code, 'NO_SHIFT');
+    const shift = await ok('POST', '/api/shift/open', { cashStart: 100_000 }, operator);
+    assert.deepEqual([shift.status, shift.openedBy, shift.cashExpected], ['open', 'Дильшод', 100_000]);
+    assert.equal((await call('POST', '/api/shift/open', { cashStart: 0 }, operator)).data.code, 'SHIFT_OPEN');
+
+    // Цена до оплаты, старт, продление пакетом
+    assert.deepEqual(await ok('POST', '/api/quote', { pcId: ids[0], purchase: hour.purchase }, operator), { minutes: 60, amount: 12_000, title: '' });
+    assert.equal((await call('POST', '/api/sessions', { ...hour, payment: { cash: 1 } }, operator)).data.code, 'PAYMENT_MISMATCH');
+    assert.equal((await call('POST', '/api/sessions', { ...hour, purchase: { mode: 'time', minutes: 0 } }, operator)).data.code, 'VALIDATION');
+    const s = await ok('POST', '/api/sessions', hour, operator);
+    assert.equal(sims[0].locked, false);
+    assert.deepEqual(await ok('POST', '/api/quote', { sessionId: s.id, purchase: { mode: 'package', packageId: pkg.id } }, operator), { minutes: 180, amount: 25_000, title: '3 часа' });
+    const ext = await ok('POST', `/api/sessions/${s.id}/extend`, { purchase: { mode: 'package', packageId: pkg.id }, payment: { card: 25_000 } }, operator);
+    assert.deepEqual([ext.plannedMinutes, ext.paid], [240, 37_000]);
+
+    // Пауза, продолжение, пересадка, сообщение
+    clock.t += 30 * MIN;
+    assert.equal((await ok('POST', `/api/sessions/${s.id}/pause`, undefined, operator)).status, 'paused');
+    assert.equal(sims[0].locked, true);
+    assert.equal((await ok('POST', `/api/sessions/${s.id}/resume`, undefined, operator)).status, 'active');
+    assert.equal((await call('POST', `/api/sessions/${s.id}/move`, { toPcId: ids[2] }, operator)).data.code, 'WRONG_ZONE');
+    assert.equal((await ok('POST', `/api/sessions/${s.id}/move`, { toPcId: ids[1] }, operator)).pcName, 'ПК 2');
+    assert.deepEqual(await ok('POST', `/api/pcs/${ids[1]}/message`, { text: 'Привет' }, operator), { delivered: true });
+    assert.deepEqual(sims[1].messages, ['Привет']);
+
+    // Гость без лимита в VIP: оплата при завершении
+    const u = await ok('POST', '/api/sessions', { pcId: ids[2] }, operator);
+    clock.t += 30 * MIN;
+    view = await ok('GET', '/api/hall', undefined, operator);
+    assert.deepEqual(view.pcs.map((p: any) => [p.name, p.status, p.session?.guestName ?? null]), [['ПК 1', 'free', null], ['ПК 2', 'busy', 'Азиз'], ['VIP 1', 'busy', '']]);
+    assert.deepEqual(await ok('GET', `/api/sessions/${u.id}/stop`, undefined, operator), { charge: 10_000, refund: 0, toPay: 10_000, playedMinutes: 30 });
+    await ok('POST', `/api/sessions/${u.id}/stop`, { payment: { card: 10_000 } }, operator);
+
+    // Первый гость ушёл через час из четырёх: возврат наличными, сколько есть, остальное картой
+    assert.deepEqual(await ok('GET', `/api/sessions/${s.id}/stop`, undefined, operator), { charge: 12_000, refund: 25_000, toPay: 0, playedMinutes: 60 });
+    const stopped = await ok('POST', `/api/sessions/${s.id}/stop`, { refundTo: 'cash' }, operator);
+    assert.deepEqual([stopped.charge, stopped.refund, stopped.cash, stopped.card], [12_000, 25_000, 0, 12_000]);
+
+    // Касса смены: продажи и возвраты по способам; сдача с расхождением
+    const closedList = await ok('GET', '/api/sessions?shift=current', undefined, operator);
+    assert.deepEqual(closedList.map((x: any) => x.charge).sort(), [10_000, 12_000]);
+    const report = await ok('POST', '/api/shift/close', { cashCounted: 99_000, note: 'не хватает тысячи' }, operator);
+    assert.deepEqual([report.cash, report.card], [{ sales: 12_000, refunds: 12_000, net: 0 }, { sales: 35_000, refunds: 13_000, net: 22_000 }]);
+    assert.deepEqual([report.cashExpected, report.discrepancy, report.sessionsStarted, report.status], [100_000, -1_000, 2, 'closed']);
+    assert.equal((await ok('GET', '/api/hall', undefined, operator)).shift, null);
+    assert.equal((await ok('GET', '/api/shifts', undefined, operator))[0].note, 'не хватает тысячи');
+    const journal = await ok('GET', '/api/journal', undefined, operator);
+    assert.deepEqual(journal.slice(0, 2).map((x: any) => x.kind), ['shift.close', 'session.stop']);
+    assert.equal(journal.find((x: any) => x.kind === 'session.stop').operator, 'Дильшод');
+  });
+
+  test('компьютеры: новый код, обслуживание, удаление; чужой адрес', async () => {
+    const pc = await ok('POST', '/api/pcs', { name: 'ПК 9', zone: 'Общий' });
+    const code = await ok('POST', `/api/pcs/${pc.id}/code`);
+    assert.notEqual(code.code, undefined);
+    await ok('PUT', `/api/pcs/${pc.id}`, { name: 'ПК 10', zone: 'Общий' });
+    await ok('POST', `/api/pcs/${pc.id}/service`, { on: true }, operator);
+    assert.equal((await ok('GET', '/api/hall')).pcs.find((p: any) => p.id === pc.id).status, 'service');
+    assert.deepEqual(await ok('POST', `/api/pcs/${pc.id}/power`, { action: 'reboot' }, operator), { delivered: false });
+    await ok('DELETE', `/api/pcs/${pc.id}`);
+    assert.equal((await ok('GET', '/api/hall')).pcs.some((p: any) => p.id === pc.id), false);
+    assert.equal((await call('DELETE', `/api/pcs/${pc.id}`)).status, 404);
+    assert.equal((await call('GET', '/api/nothing')).status, 404);
+    assert.equal((await call('POST', '/api/sessions/abc/stop')).status, 404);
+    // Общий тариф не удаляется, тариф зоны — можно
+    assert.equal((await call('POST', '/api/tariffs/remove', { zone: '' })).status, 400);
+    assert.deepEqual((await ok('POST', '/api/tariffs/remove', { zone: 'VIP' })).map((t: any) => t.zone), ['']);
+  });
+});
