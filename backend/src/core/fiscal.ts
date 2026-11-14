@@ -16,7 +16,7 @@ export interface FiscalLine {
   amount: number;
 }
 
-export type FiscalSource = 'session' | 'sale' | 'visit' | 'stay' | 'membership' | 'tournament' | 'return';
+export type FiscalSource = 'session' | 'sale' | 'visit' | 'stay' | 'membership' | 'tournament' | 'return' | 'debt';
 
 interface FiscalSettings {
   serviceIkpu: string;
@@ -40,6 +40,7 @@ const TITLES: Record<FiscalSource, string> = {
   membership: 'Абонемент',
   tournament: 'Взнос за турнир',
   return: 'Возврат',
+  debt: 'Погашение долга',
 };
 
 /** Строки чека продажи: товары с их ИКПУ (у товара пусто — ИКПУ товаров из настроек кассы) */
@@ -63,7 +64,7 @@ async function saleLines(db: Db, saleId: number, goodsIkpu: string): Promise<Fis
  */
 export async function queueSettlementReceipt(
   db: Db,
-  a: { source: Exclude<FiscalSource, 'return'>; parts: Array<{ method: string; amount: number }>; saleId?: number | null; sessionId?: number | null; visitId?: number | null; userId: number; title?: string },
+  a: { source: Exclude<FiscalSource, 'return' | 'debt'>; parts: Array<{ method: string; amount: number }>; saleId?: number | null; sessionId?: number | null; visitId?: number | null; userId: number; title?: string },
 ): Promise<number | null> {
   const total = a.parts.reduce((s, p) => s + p.amount, 0);
   if (total <= 0) return null;
@@ -118,6 +119,64 @@ export async function queueSaleRefund(
     // Частичный возврат пробиваем один раз — по первому чеку продажи
     if (a.lines) break;
   }
+}
+
+/**
+ * Чек на погашение долга: одна строка услуги на принятую сумму. paymentIds — платежи этого погашения
+ * (по одному на каждый закрытый долг): по ним отмена платежа находит чек.
+ */
+export async function queueDebtPaymentReceipt(
+  db: Db,
+  a: { paymentIds: number[]; method: 'cash' | 'card'; amount: number; userId: number },
+): Promise<number | null> {
+  if (a.amount <= 0 || !a.paymentIds.length) return null;
+  const cfg = await activeFiscal(db);
+  if (!cfg) return null;
+  const cash = a.method === 'cash' ? a.amount : 0;
+  const lines: FiscalLine[] = [{ name: TITLES.debt, ikpu: cfg.settings.serviceIkpu, qty: 1, price: a.amount, amount: a.amount }];
+  const { rows } = await db.query<{ id: number }>(
+    `INSERT INTO fiscal_receipts (kind, provider, source, title, total, cash, cashless, lines, payment_ids, created_by)
+     VALUES ('sale', $1, 'debt', $2, $3, $4, $5, $6, $7::int[], $8) RETURNING id`,
+    [cfg.provider, TITLES.debt, a.amount, cash, a.amount - cash, JSON.stringify(lines), a.paymentIds, a.userId],
+  );
+  notifyQueued();
+  return rows[0].id;
+}
+
+/**
+ * Платёж погашения отменили. Чек ещё не ушёл в кассу — уменьшаем его на этот платёж (или снимаем совсем).
+ * Ушёл — пробиваем возврат на сумму платежа тем же способом.
+ */
+export async function queueDebtPaymentVoid(db: Db, a: { paymentId: number; amount: number; method: string; userId: number }): Promise<void> {
+  const { rows } = await db.query<{ id: number; status: string; provider: string; total: string; cash: string; cashless: string; lines: FiscalLine[] }>(
+    `SELECT id, status, provider, total, cash, cashless, lines FROM fiscal_receipts
+     WHERE source = 'debt' AND kind = 'sale' AND status <> 'cancelled' AND payment_ids @> ARRAY[$1]::int[] ORDER BY id LIMIT 1 FOR UPDATE`,
+    [a.paymentId],
+  );
+  const r = rows[0];
+  if (!r) return;
+  const ikpu = r.lines[0]?.ikpu ?? '';
+  const isCash = a.method === 'cash';
+  if (r.status === 'pending' || r.status === 'failed') {
+    const total = num(r.total) - a.amount;
+    if (total <= 0) {
+      await db.query(`UPDATE fiscal_receipts SET status = 'cancelled', error = 'Погашение отменено до отправки чека' WHERE id = $1`, [r.id]);
+      return;
+    }
+    await db.query(
+      `UPDATE fiscal_receipts SET total = $2, cash = GREATEST(cash - $3, 0), cashless = GREATEST(cashless - $4, 0), lines = $5,
+              payment_ids = array_remove(payment_ids, $6) WHERE id = $1`,
+      [r.id, total, isCash ? a.amount : 0, isCash ? 0 : a.amount, JSON.stringify([{ name: TITLES.debt, ikpu, qty: 1, price: total, amount: total }]), a.paymentId],
+    );
+    return;
+  }
+  const lines: FiscalLine[] = [{ name: TITLES.debt, ikpu, qty: 1, price: a.amount, amount: a.amount }];
+  await db.query(
+    `INSERT INTO fiscal_receipts (kind, provider, source, title, refund_of, total, cash, cashless, lines, payment_ids, created_by)
+     VALUES ('refund', $1, 'return', 'Отмена погашения долга', $2, $3, $4, $5, $6, ARRAY[$7]::int[], $8)`,
+    [r.provider, r.id, a.amount, isCash ? a.amount : 0, isCash ? 0 : a.amount, JSON.stringify(lines), a.paymentId, a.userId],
+  );
+  notifyQueued();
 }
 
 let onQueued: (() => void) | null = null;

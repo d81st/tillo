@@ -3379,6 +3379,44 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(receipts.find((r: any) => r.saleId === s4.id && r.kind === 'refund')?.status, 'done');
     assert.equal(receipts.find((r: any) => r.saleId === s5.id && r.kind === 'sale')?.status, 'cancelled');
     assert.equal(receipts.some((r: any) => r.saleId === s5.id && r.kind === 'refund'), false);
+    // Погашение долга: долговая часть в чек продажи не входит — чек на неё пробивается, когда клиент платит
+    await setModules([...(await ok('GET', '/auth/me', undefined, owner)).modules, 'debts']);
+    const debtor = { customerName: 'Чек Должник', phone: '+998901119900' };
+    await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 1000 }], debt: debtor } }, admin);
+    await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [], debt: debtor } }, admin);
+    await pay.processFiscalQueue();
+    const debtorId = (await pool.query(`SELECT id FROM customers WHERE business_id = 1 AND phone = '+998901119900'`)).rows[0].id as number;
+    const debtReceipts = async () => (await ok('GET', '/fiscal/receipts', undefined, owner)).filter((r: any) => r.source === 'debt' || r.title === 'Отмена погашения долга');
+    const debtPayments = async () =>
+      (await pool.query(`SELECT p.id, p.amount FROM payments p JOIN debts d ON d.id = p.debt_id WHERE p.source = 'debt' AND d.customer_id = $1 AND p.voided_at IS NULL ORDER BY p.id`, [debtorId])).rows;
+    assert.equal((await debtReceipts()).length, 0, 'пока клиент не платил, чека на долг нет');
+    // Одно погашение закрыло первый долг и часть второго — чек один, на всю сумму
+    await ok('POST', `/debts/customers/${debtorId}/pay`, { amount: 6000, method: 'cash' }, admin);
+    let dp = await debtPayments();
+    assert.deepEqual(dp.map((x: any) => Number(x.amount)), [5000, 1000]);
+    let dr = await debtReceipts();
+    assert.deepEqual([dr.length, dr[0].status, dr[0].title, dr[0].total, dr[0].cash], [1, 'pending', 'Погашение долга', 6000, 6000]);
+    // Часть отменили до отправки — чек уменьшается, а не уходит с лишними деньгами
+    await ok('POST', `/debts/payments/${dp[1].id}/void`, { reason: 'Ошиблись суммой' }, admin);
+    await pay.processFiscalQueue();
+    dr = await debtReceipts();
+    assert.deepEqual([dr.length, dr[0].status, dr[0].total, dr[0].cash, dr[0].cashless], [1, 'done', 5000, 5000, 0]);
+    const debtLine = (await pool.query('SELECT lines FROM fiscal_receipts WHERE id = $1', [dr[0].id])).rows[0].lines[0];
+    assert.deepEqual([debtLine.name, debtLine.ikpu, debtLine.amount], ['Погашение долга', '10305001001000000', 5000]);
+    // Отменили уже пробитое погашение — чек возврата на ту же сумму
+    await ok('POST', `/debts/payments/${dp[0].id}/void`, { reason: 'Вернули деньги' }, admin);
+    await pay.processFiscalQueue();
+    dr = await debtReceipts();
+    const debtRefund = dr.find((r: any) => r.kind === 'refund');
+    assert.deepEqual([dr.length, debtRefund.status, debtRefund.total, debtRefund.cash], [2, 'done', 5000, 5000]);
+    // Погашение отменили целиком до отправки — чек не уходит
+    await ok('POST', `/debts/customers/${debtorId}/pay`, { amount: 3000, method: 'card' }, admin);
+    dp = await debtPayments();
+    for (const x of dp) await ok('POST', `/debts/payments/${x.id}/void`, { reason: 'Не та карта' }, admin);
+    await pay.processFiscalQueue();
+    dr = await debtReceipts();
+    assert.deepEqual(dr.map((r: any) => r.status).sort(), ['cancelled', 'done', 'done']);
+
     // Кассир видеть очередь чеков не может
     assert.equal((await api('GET', '/fiscal/receipts')).status, 403);
 

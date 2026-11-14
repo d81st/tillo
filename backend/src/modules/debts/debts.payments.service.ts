@@ -3,6 +3,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../../core/audit.js';
 import { num, setReason, withTx } from '../../core/db.js';
 import { requireOpenShift } from '../../core/shift.js';
+import { queueDebtPaymentReceipt, queueDebtPaymentVoid } from '../../core/fiscal.js';
 import { lockActiveDebts } from './debts.sql.js';
 import { payDebtSchema, writeOffDebtSchema } from './debts.payments.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
@@ -17,15 +18,19 @@ export async function payDebt(customerId: number, b: z.infer<typeof payDebtSchem
       throw new HttpError(400, `Сумма больше остатка (${totalRemaining})`, 'VALIDATION', 'amount');
     }
     let left = b.amount;
+    const paymentIds: number[] = [];
     for (const d of debts) {
       if (left <= 0) break;
       const part = Math.min(left, d.remaining);
-      await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, debt_id) VALUES ($1, $2, $3, $4, 'debt', $5)`,
+      const p = await client.query<{ id: number }>(
+        `INSERT INTO payments (created_by, shift_id, method, amount, source, debt_id) VALUES ($1, $2, $3, $4, 'debt', $5) RETURNING id`,
         [userId, shift.id, b.method, part, d.id],
       );
+      paymentIds.push(p.rows[0].id);
       left -= part;
     }
+    // Долг в чек продажи не входил — чек на эти деньги пробивается сейчас, один на всё погашение
+    await queueDebtPaymentReceipt(client, { paymentIds, method: b.method, amount: b.amount, userId });
     return { paid: b.amount, remaining: totalRemaining - b.amount, closed: totalRemaining - b.amount === 0 };
   });
   return (out);
@@ -72,6 +77,7 @@ export async function voidPayment(id: number, reason: string, userId: number) {
     }
     await setReason(client, reason ? `Оплата отменена: ${reason}` : 'Оплата отменена');
     await client.query('UPDATE payments SET voided_at = now() WHERE id = $1', [id]);
+    await queueDebtPaymentVoid(client, { paymentId: id, amount: num(cur.rows[0].amount), method: cur.rows[0].method, userId });
     await audit(client, userId, 'debt.payment_void', 'payment', id, { amount: num(cur.rows[0].amount), method: cur.rows[0].method }, null, reason);
   });
   return { ok: true };
