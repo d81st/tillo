@@ -8,6 +8,7 @@ import ErrorBoundary from './ErrorBoundary';
 import DeviceButton from './DeviceButton';
 const GlobalSearch = lazy(() => import('./GlobalSearch'));
 import { BusinessSwitcher } from '../features/platform';
+import { SubscriptionBanner } from '../features/billing';
 import { useIndustry, useTerms } from '../shared/industry';
 import { Icon } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
@@ -303,6 +304,7 @@ export default function AppShell() {
       <main className={appMain}>
         {/* Только прозрачность: сдвиг (transform) сломал бы окна и панели с position: fixed внутри раздела */}
         <div key={location.pathname} className="animate-page motion-reduce:animate-none">
+          <SubscriptionBanner />
           <ErrorBoundary resetKey={location.pathname}>
             <Outlet />
           </ErrorBoundary>

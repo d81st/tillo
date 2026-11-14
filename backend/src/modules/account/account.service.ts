@@ -4,6 +4,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { accountBusinesses, accountMemberships, isManagerRole } from '../../core/account.js';
 import { passwordMatches } from '../../core/password.js';
 import { isolationEnforced } from '../../core/isolation.js';
+import { insertBusiness } from '../../core/business.js';
 import { businessDayRange } from '../../core/period.js';
 import { getOpenShift } from '../../core/shift.js';
 import { config } from '../../config.js';
@@ -139,9 +140,7 @@ export async function createBusiness(u: AuthUser, b: NewBusinessInput): Promise<
       );
       const count = await client.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM users WHERE COALESCE(account_id, id) = $1', [u.accountId]);
       if (count.rows[0].n >= 20) throw new HttpError(400, 'В одном аккаунте — до 20 бизнесов', 'LIMIT');
-      const c = await client.query<{ id: number }>('INSERT INTO businesses (name) VALUES ($1) RETURNING id', [b.name]);
-      const businessId = c.rows[0].id;
-      await client.query('INSERT INTO business_settings (id, business_id, name, industry) VALUES ($1, $1, $2, $3)', [businessId, b.name, b.industry]);
+      const businessId = await insertBusiness(client, { name: b.name, industry: b.industry, source: 'owner' });
       const o = await client.query<{ id: number }>(
         `INSERT INTO users (business_id, account_id, username, password_hash, full_name, role, discount_limit_pct)
          VALUES ($1, $2, $3, NULL, $4, 'owner', 100) RETURNING id`,

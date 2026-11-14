@@ -177,6 +177,8 @@ export async function userPayload(u: AuthUser) {
     onboardingDone: u.onboardingDone,
     // Автовыход при простое — только сотрудникам; у владельца свой телефон
     idleLogoutMin: u.role === 'owner' || u.role === 'superadmin' ? 0 : u.idleLogoutMin,
+    // Подписка: баннер пробного периода и режим «только просмотр»
+    subscription: u.subscription,
     // Все бизнесы этого входа — для переключателя в шапке
     businesses: u.role === 'superadmin' ? [] : await accountBusinesses(u.id),
   };

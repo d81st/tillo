@@ -1,4 +1,4 @@
-import type { Business, Industry } from '../../shared/types';
+import type { Business, Industry, Subscription } from '../../shared/types';
 
 /** Цифры бизнеса за период — «Все мои бизнесы» */
 export interface BusinessNumbers {
@@ -36,4 +36,12 @@ export interface PlatformBusiness {
   industry?: Industry;
   staffCount: number;
   owner: { id: number; username: string; fullName: string; lastSeenAt: string | null; mustChangePassword: boolean } | null;
+  /** Подписка: состояние и срок — денег и клиентов бизнеса администратор системы не видит */
+  subscription: Subscription;
+  trialUntil: string | null;
+  paidUntil: string | null;
+  planId: number | null;
+  /** Кто завёл бизнес: администратор системы, сам владелец при регистрации или владелец из другого своего бизнеса */
+  signupSource: 'platform' | 'self' | 'owner';
+  contactPhone: string;
 }

@@ -2,8 +2,11 @@ import type { QueryResultRow } from 'pg';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
 import { asSystem, query } from '../../db/pool.js';
-import { withTx, type Db } from '../../core/db.js';
+import { withTx } from '../../core/db.js';
+import { auditBusiness as businessAudit } from '../../core/audit.js';
 import { isolationEnforced } from '../../core/isolation.js';
+import { insertBusiness } from '../../core/business.js';
+import { DEFAULT_GRACE_DAYS, subscriptionOf } from '../../core/subscription.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { CreateBusinessInput } from './platform.schema.js';
@@ -16,20 +19,14 @@ export function tempPassword(): string {
   return `${part()}-${part()}`;
 }
 
-/** Запись в аудит конкретного клуба (в системном режиме клуб соединения не задан) */
-async function businessAudit(db: Db, businessId: number, userId: number, action: string, newValue: unknown, note = '') {
-  await db.query(
-    `INSERT INTO audit_log (business_id, user_id, action, entity, entity_id, new_value, note)
-     VALUES ($1, $2, $3, 'business', $1, $4, $5)`,
-    [businessId, userId, action, newValue === null ? null : JSON.stringify(newValue), note],
-  );
-}
-
 /** Клубы: название, отрасль, статус, владелец, число сотрудников — без клиентов и денег */
 export async function listBusinesses() {
   const { rows } = await asSystem(() =>
     query(
       `SELECT c.id, c.name, c.status, c.created_at, c.blocked_at,
+              c.billing_free, c.trial_until, c.paid_until, c.plan_id, c.signup_source, c.contact_phone,
+              (SELECT bp.name FROM billing_plans bp WHERE bp.id = c.plan_id) AS plan_name,
+              (SELECT ps.grace_days FROM platform_settings ps WHERE ps.id = 1) AS grace_days,
               (SELECT bs.industry FROM business_settings bs WHERE bs.business_id = c.id) AS industry,
               o.id AS owner_id, o.username AS owner_username, o.full_name AS owner_name,
               o.last_seen_at AS owner_last_seen,
@@ -49,6 +46,13 @@ export async function listBusinesses() {
       createdAt: r.created_at,
       blockedAt: r.blocked_at,
       staffCount: r.staff_count,
+      // Подписка: состояние, срок и откуда бизнес взялся — денег и клиентов бизнеса здесь по-прежнему нет
+      subscription: subscriptionOf(r as never, r.grace_days ?? DEFAULT_GRACE_DAYS),
+      trialUntil: r.trial_until,
+      paidUntil: r.paid_until,
+      planId: r.plan_id,
+      signupSource: r.signup_source,
+      contactPhone: r.contact_phone,
       owner: r.owner_id
         ? { id: r.owner_id, username: r.owner_username, fullName: r.owner_name, lastSeenAt: r.owner_last_seen, mustChangePassword: r.owner_must_change }
         : null,
@@ -68,9 +72,7 @@ export async function createBusiness(b: CreateBusinessInput, userId: number) {
     withTx(async (client) => {
       const dup = await client.query('SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)', [b.ownerUsername]);
       if (dup.rowCount) throw new HttpError(409, 'Такой логин уже занят', 'DUPLICATE', 'ownerUsername');
-      const c = await client.query<{ id: number }>('INSERT INTO businesses (name) VALUES ($1) RETURNING id', [b.name]);
-      const businessId = c.rows[0].id;
-      await client.query('INSERT INTO business_settings (id, business_id, name, industry) VALUES ($1, $1, $2, $3)', [businessId, b.name, b.industry ?? 'game_club']);
+      const businessId = await insertBusiness(client, { name: b.name, industry: b.industry ?? 'game_club', source: 'platform' });
       const o = await client.query<{ id: number }>(
         `INSERT INTO users (business_id, username, password_hash, full_name, role, discount_limit_pct, must_change_password)
          VALUES ($1, $2, $3, $4, 'owner', 100, TRUE) RETURNING id`,

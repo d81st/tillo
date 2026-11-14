@@ -13,13 +13,16 @@ import ModulesTab from './components/ModulesTab';
 import ServicesTab from './components/ServicesTab';
 import TablesTab from './components/TablesTab';
 import { PayIntegrationsTab } from '../payments';
+import { SubscriptionTab } from '../billing';
 import TelegramBotCard from './components/TelegramBot';
 import { PlanEditor } from '../plan';
 
-type Tab = 'business' | 'modules' | 'services' | 'tables' | 'stations' | 'plan' | 'rates' | 'devices' | 'payments' | 'account';
+type Tab = 'business' | 'modules' | 'services' | 'tables' | 'stations' | 'plan' | 'rates' | 'devices' | 'payments' | 'subscription' | 'account';
 
 export default function SettingsPage() {
-  const { canAny, hasModule } = useAuth();
+  const { canAny, hasModule, user } = useAuth();
+  // Подписку смотрят те, кто управляет бизнесом; у бизнеса «без ограничения» вкладка не нужна
+  const showSubscription = (user?.role === 'owner' || user?.role === 'admin') && !!user.subscription && user.subscription.state !== 'free';
   const [params, setParams] = useSearchParams();
   const tabs: Array<{ value: Tab; label: string }> = [
     ...(canAny('settings.manage', 'reports.view') ? [{ value: 'business' as Tab, label: 'Клуб' }, { value: 'modules' as Tab, label: 'Модули' }] : []),
@@ -27,6 +30,7 @@ export default function SettingsPage() {
     ...(canAny('tables.manage') && hasModule('cafe') ? [{ value: 'tables' as Tab, label: 'Столы' }] : []),
     ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'plan' as Tab, label: 'План зала' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
     ...(canAny('settings.manage') ? [{ value: 'devices' as Tab, label: 'Устройства' }, { value: 'payments' as Tab, label: 'Оплата и чеки' }] : []),
+    ...(showSubscription ? [{ value: 'subscription' as Tab, label: 'Подписка' }] : []),
     { value: 'account', label: 'Аккаунт' },
   ];
   const requested = params.get('tab') as Tab | null;
@@ -56,6 +60,7 @@ export default function SettingsPage() {
       <TabsContent value="rates" className="contents"><RatesTab /></TabsContent>
       <TabsContent value="devices" className="contents"><DevicesTab /></TabsContent>
       <TabsContent value="payments" className="contents"><PayIntegrationsTab /></TabsContent>
+      <TabsContent value="subscription" className="contents">{tab === 'subscription' && <SubscriptionTab />}</TabsContent>
       <TabsContent value="account" className="contents"><AccountTab /></TabsContent>
     </Tabs>
   );

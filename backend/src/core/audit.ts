@@ -25,3 +25,15 @@ export async function audit(
     ],
   );
 }
+
+/**
+ * Запись в аудит конкретного бизнеса из системного режима (администратор системы, регистрация):
+ * бизнес соединения там не задан, поэтому business_id указывается явно.
+ */
+export async function auditBusiness(db: Db, businessId: number, userId: number | null, action: string, newValue: unknown, note = ''): Promise<void> {
+  await db.query(
+    `INSERT INTO audit_log (business_id, user_id, action, entity, entity_id, new_value, note)
+     VALUES ($1, $2, $3, 'business', $1, $4, $5)`,
+    [businessId, userId, action, newValue === null ? null : JSON.stringify(newValue), note],
+  );
+}

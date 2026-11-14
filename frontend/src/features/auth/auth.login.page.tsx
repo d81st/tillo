@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { BRAND } from '../../shared/brand';
 import Logo from '../../shared/Logo';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage, takeLogoutReason } from '../../shared/api';
 import { getDevice, setDevice, type DeviceInfo } from '../../shared/device';
 import { ROLE_LABELS, initials } from '../../shared/format';
@@ -12,6 +12,7 @@ import { loginBrand, loginCard, loginPage } from '../../app/shell';
 import { required } from '../../shared/validate';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import * as authApi from './auth.api';
 
 /**
  * Недавние логины на этом устройстве (без паролей): работнику с отдельными логинами в двух бизнесах
@@ -91,6 +92,18 @@ export default function LoginPage() {
     if (msg) setError(msg);
   };
   const staff = useDeviceStaff(device, forgetDevice);
+  // Регистрацию открывает администратор системы; закрыта — ссылки на неё нет
+  const [signup, setSignup] = useState<{ open: boolean; trialDays: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    authApi
+      .signupInfo<{ open: boolean; trialDays: number }>()
+      .then((d) => alive && setSignup(d))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const form = useFormError([
     ['username', required(username, 'Введите логин')],
     ['password', required(password, 'Введите пароль')],
@@ -208,6 +221,11 @@ export default function LoginPage() {
           <button type="button" className="text-center text-[13px] text-muted-foreground underline-offset-4 hover:underline" onClick={() => navigate('/device')}>
             Подключить это устройство как кассу
           </button>
+        )}
+        {!device && signup?.open && (
+          <Link to="/register" className="text-center text-[14px] font-semibold text-primary no-underline">
+            Зарегистрировать свой бизнес — {signup.trialDays} дн. бесплатно
+          </Link>
         )}
       </form></Card>
     </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { INDUSTRIES, INDUSTRY_LABELS } from '../../../shared/industry';
-import { formatAgo, formatDate } from '../../../shared/format';
+import { formatAgo, formatDate, formatPhone } from '../../../shared/format';
 import { useMediaQuery } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Badge, Button, Chips, EmptyState, Menu, SearchBox, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../../shared/ui';
@@ -9,9 +9,24 @@ import type { PlatformBusiness } from '../../account';
 import type { Industry } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import type { Credentials } from './BusinessSheets';
+import { AccessSheet, PaymentSheet, STATE_LABELS, STATE_TONES, subscriptionLine } from '../../billing';
 import * as platformApi from '../platform.api';
 
-type Filter = 'all' | 'active' | 'blocked' | 'waiting';
+type Filter = 'all' | 'active' | 'blocked' | 'waiting' | 'trial' | 'ending' | 'self';
+
+/** Подписка требует внимания: срок вышел или кончается в ближайшие дни */
+const isEnding = (b: PlatformBusiness) =>
+  b.subscription.state === 'grace' || b.subscription.state === 'expired' || (b.subscription.state === 'paid' && (b.subscription.daysLeft ?? 99) <= 5);
+
+/** Срок подписки одной короткой строкой: «до 28.11.2026 · 7 дн.» */
+function subscriptionShort(b: PlatformBusiness): string {
+  const s = b.subscription;
+  if (s.state === 'free') return '';
+  const until = s.until ? formatDate(s.until) : '';
+  if (s.state === 'expired') return until ? `с ${until}` : 'не оплачена';
+  if (s.state === 'grace') return `вышел ${until} · ещё ${s.daysLeft} дн.`;
+  return `до ${until} · ${s.daysLeft} дн.`;
+}
 
 const ago = (iso: string | null) => (iso ? formatAgo(Date.now() - new Date(iso).getTime()) : null);
 const industryIcon = (i: Industry | undefined) => INDUSTRIES.find((x) => x.value === (i ?? 'game_club'))?.icon ?? 'grid';
@@ -21,6 +36,22 @@ function StatusBadges({ b }: { b: PlatformBusiness }) {
     <span className="flex flex-wrap gap-1.5">
       {b.status === 'blocked' ? <Badge tone="danger">заблокирован</Badge> : <Badge tone="success">работает</Badge>}
       {b.owner?.mustChangePassword && <Badge tone="warning">ждёт смены пароля</Badge>}
+      {b.signupSource === 'self' && <Badge tone="info">сам зарегистрировался</Badge>}
+    </span>
+  );
+}
+
+function SubscriptionCell({ b }: { b: PlatformBusiness }) {
+  const s = b.subscription;
+  return (
+    <span className="min-w-0" title={subscriptionLine(s)}>
+      <Badge tone={STATE_TONES[s.state]}>{STATE_LABELS[s.state]}</Badge>
+      {s.state !== 'free' && (
+        <small className="mt-0.5 block text-[12px] text-muted-foreground tabular-nums">
+          {subscriptionShort(b)}
+          {s.planName ? ` · ${s.planName}` : ''}
+        </small>
+      )}
     </span>
   );
 }
@@ -47,25 +78,35 @@ export default function PlatformBusinesses({
   const { run } = useAction();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [pay, setPay] = useState<PlatformBusiness | null>(null);
+  const [access, setAccess] = useState<PlatformBusiness | null>(null);
 
   const counts = {
     active: businesses.filter((b) => b.status === 'active').length,
     blocked: businesses.filter((b) => b.status === 'blocked').length,
     waiting: businesses.filter((b) => b.owner?.mustChangePassword).length,
+    trial: businesses.filter((b) => b.subscription.state === 'trial').length,
+    ending: businesses.filter(isEnding).length,
+    self: businesses.filter((b) => b.signupSource === 'self').length,
   };
   const needle = q.trim().toLowerCase();
   const shown = businesses.filter((b) => {
     if (filter === 'active' && b.status !== 'active') return false;
     if (filter === 'blocked' && b.status !== 'blocked') return false;
     if (filter === 'waiting' && !b.owner?.mustChangePassword) return false;
+    if (filter === 'trial' && b.subscription.state !== 'trial') return false;
+    if (filter === 'ending' && !isEnding(b)) return false;
+    if (filter === 'self' && b.signupSource !== 'self') return false;
     if (!needle) return true;
-    return [b.name, b.owner?.fullName, b.owner?.username, INDUSTRY_LABELS[b.industry ?? 'game_club']].some((s) => s?.toLowerCase().includes(needle));
+    return [b.name, b.owner?.fullName, b.owner?.username, b.contactPhone, INDUSTRY_LABELS[b.industry ?? 'game_club']].some((s) => s?.toLowerCase().includes(needle));
   });
 
   const actions = (b: PlatformBusiness) => (
     <Menu
       label={b.name}
       items={[
+        { label: 'Принять оплату подписки', icon: 'wallet', onClick: () => setPay(b) },
+        { label: 'Доступ без оплаты', icon: 'gift', onClick: () => setAccess(b) },
         { label: 'Переименовать', icon: 'edit', onClick: () => onRename(b) },
         {
           label: 'Сбросить пароль владельца',
@@ -133,6 +174,9 @@ export default function PlatformBusinesses({
           { value: 'active', label: `Работают · ${counts.active}` },
           ...(counts.blocked ? [{ value: 'blocked' as const, label: `Заблокированы · ${counts.blocked}`, tone: 'danger' as const }] : []),
           ...(counts.waiting ? [{ value: 'waiting' as const, label: `Ждут смены пароля · ${counts.waiting}`, tone: 'warning' as const }] : []),
+          ...(counts.ending ? [{ value: 'ending' as const, label: `Подписка кончается · ${counts.ending}`, tone: 'warning' as const }] : []),
+          ...(counts.trial ? [{ value: 'trial' as const, label: `Пробный период · ${counts.trial}` }] : []),
+          ...(counts.self ? [{ value: 'self' as const, label: `Сами зарегистрировались · ${counts.self}` }] : []),
         ]}
       />
       {businesses.length === 0 ? (
@@ -169,7 +213,10 @@ export default function PlatformBusinesses({
                 b.owner ? (
                   <span className="min-w-0">
                     <span className="block truncate">{b.owner.fullName}</span>
-                    <small className="block font-mono text-[12px] text-muted-foreground">{b.owner.username}</small>
+                    <small className="block truncate text-[12px] text-muted-foreground">
+                      <span className="font-mono">{b.owner.username}</span>
+                      {b.contactPhone ? ` · ${formatPhone(b.contactPhone)}` : ''}
+                    </small>
                   </span>
                 ) : (
                   <span className="text-faint">без владельца</span>
@@ -177,6 +224,7 @@ export default function PlatformBusinesses({
             },
             { key: 'staff', title: 'Сотрудников', width: '110px', align: 'right', render: (b) => <span className="tabular-nums">{b.staffCount}</span> },
             { key: 'status', title: 'Состояние', width: '200px', render: (b) => <StatusBadges b={b} /> },
+            { key: 'subscription', title: 'Подписка', width: '230px', render: (b) => <SubscriptionCell b={b} /> },
             {
               key: 'seen',
               title: 'Владелец заходил',
@@ -196,10 +244,14 @@ export default function PlatformBusinesses({
                 <div className={itemSub}>
                   {INDUSTRY_LABELS[b.industry ?? 'game_club']} · сотрудников: {b.staffCount}
                 </div>
-                <div className={itemSub}>{b.owner ? `${b.owner.fullName} · ${b.owner.username}` : 'без владельца'}</div>
+                <div className={itemSub}>
+                  {b.owner ? `${b.owner.fullName} · ${b.owner.username}` : 'без владельца'}
+                  {b.contactPhone ? ` · ${formatPhone(b.contactPhone)}` : ''}
+                </div>
                 <div className="mt-1.5">
                   <StatusBadges b={b} />
                 </div>
+                <div className={cn(itemSub, 'mt-1')}>Подписка: {subscriptionLine(b.subscription).toLowerCase()}</div>
                 <div className={cn(itemSub, 'mt-1')}>
                   с {formatDate(b.createdAt)}
                   {b.owner?.lastSeenAt ? ` · владелец заходил ${ago(b.owner.lastSeenAt)}` : ' · владелец ещё не входил'}
@@ -209,6 +261,26 @@ export default function PlatformBusinesses({
             </div>
           ))}
         </div>
+      )}
+      {pay && (
+        <PaymentSheet
+          business={pay}
+          onClose={() => setPay(null)}
+          onSaved={() => {
+            setPay(null);
+            onChanged();
+          }}
+        />
+      )}
+      {access && (
+        <AccessSheet
+          business={access}
+          onClose={() => setAccess(null)}
+          onSaved={() => {
+            setAccess(null);
+            onChanged();
+          }}
+        />
       )}
     </section>
   );

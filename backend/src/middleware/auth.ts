@@ -5,6 +5,7 @@ import { HttpError } from './errors.js';
 import { asSystem, query } from '../db/pool.js';
 import { effectivePermissions, type Permission, type Role } from '../core/permissions.js';
 import { PERM_MODULE, type ModuleKey } from '../core/modules.js';
+import { DEFAULT_GRACE_DAYS, subscriptionOf, type Subscription } from '../core/subscription.js';
 
 export interface AuthUser {
   id: number;
@@ -32,6 +33,8 @@ export interface AuthUser {
   sessionEpoch: number;
   /** Автовыход при простое в этом бизнесе, минут; 0 — выключен */
   idleLogoutMin: number;
+  /** Подписка бизнеса: пробный период, оплата, только просмотр */
+  subscription: Subscription;
 }
 
 declare global {
@@ -70,6 +73,11 @@ interface UserRow {
   account_id: number;
   idle_logout_min: number | null;
   session_epoch: number;
+  billing_free: boolean | null;
+  trial_until: Date | null;
+  paid_until: Date | null;
+  plan_name: string | null;
+  grace_days: number | null;
 }
 
 /** Пользователь по id из токена — в системном режиме: клуб ещё не известен */
@@ -79,9 +87,11 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
               u.business_id, c.name AS business_name, c.status AS business_status, a.must_change_password, u.last_seen_at,
               bs.modules, bs.onboarding_done, bs.industry, bs.idle_logout_min, a.id AS account_id,
-              a.session_epoch
+              a.session_epoch, c.billing_free, c.trial_until, c.paid_until, bp.name AS plan_name, ps.grace_days
        FROM users u LEFT JOIN businesses c ON c.id = u.business_id
        LEFT JOIN business_settings bs ON bs.business_id = u.business_id
+       LEFT JOIN billing_plans bp ON bp.id = c.plan_id
+       LEFT JOIN platform_settings ps ON ps.id = 1
        -- Временный пароль — у основной записи аккаунта: он общий для всех бизнесов
        JOIN users a ON a.id = COALESCE(u.account_id, u.id)
        WHERE u.id = $1`,
@@ -108,12 +118,21 @@ export async function loadAuthUser(id: number): Promise<AuthUser | null> {
     accountId: r.account_id,
     sessionEpoch: r.session_epoch ?? 0,
     idleLogoutMin: r.idle_logout_min ?? 0,
+    // У администратора системы бизнеса нет — подписка его не касается
+    subscription: subscriptionOf(r.business_id === null ? { billing_free: true, trial_until: null, paid_until: null } : r, r.grace_days ?? DEFAULT_GRACE_DAYS),
     lastSeenAt: r.last_seen_at,
   } as AuthUser;
 }
 
 /** Пока пароль временный, открыты только эти адреса */
 const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/change-password', '/api/auth/logout'];
+
+/**
+ * Подписка закончилась: данные видны (GET), менять нельзя. Открытыми остаются вход и пароль,
+ * переход в другой свой бизнес и сама подписка — иначе из этого состояния не выйти.
+ */
+const EXPIRED_WRITE_ALLOWED = ['/api/auth/', '/api/account/', '/api/billing/'];
+const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
 export function authRequired(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? '';
@@ -155,6 +174,18 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
       // Суперадмин работает только с регистрацией клубов — данные клубов ему недоступны
       if (user.role === 'superadmin' && !path.startsWith('/api/auth/') && !path.startsWith('/api/platform/')) {
         next(new HttpError(403, 'Администратор системы не имеет доступа к данным клубов', 'PLATFORM_ONLY'));
+        return;
+      }
+      if (user.subscription.readOnly && !READ_METHODS.includes(req.method) && !EXPIRED_WRITE_ALLOWED.some((p) => path.startsWith(p))) {
+        next(
+          new HttpError(
+            402,
+            user.role === 'owner'
+              ? 'Подписка закончилась: данные доступны для просмотра. Продлите подписку в Настройки → Подписка.'
+              : 'Подписка бизнеса закончилась: данные доступны только для просмотра. Обратитесь к владельцу.',
+            'SUBSCRIPTION_EXPIRED',
+          ),
+        );
         return;
       }
       req.user = user;

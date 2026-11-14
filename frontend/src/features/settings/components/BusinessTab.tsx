@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { usePolling } from '../../../shared/hooks';
 import { useAuth } from '../../../shared/auth';
 import { LoyaltySettingsCard } from '../../loyalty';
 import { maskPhone, phoneIsValid } from '../../../shared/format';
@@ -349,33 +348,6 @@ export default function BusinessTab() {
         </section></Card>
       )}
       {(can('settings.manage') || can('reports.view')) && <LoyaltySettingsCard />}
-      <FoundationCard />
     </>
-  );
-}
-
-/** Три будущих подключения: баллы, оплата с телефона, фискальный чек. Кассу не меняют. */
-function FoundationCard() {
-  const { can } = useAuth();
-  const status = usePolling(
-    () => (can('settings.manage') || can('reports.view')
-      ? settingsApi.foundationStatus<{ loyalty: { ready: boolean }; onlinePay: { ready: boolean }; fiscal: { ready: boolean } }>()
-      : Promise.resolve(null)),
-    0,
-  );
-  const s = status.data;
-  if (!s) return null;
-  const line = (ready: boolean, title: string, text: string) => (
-    <div className="text-[14px]">
-      <b>{title}</b>
-      <span className="text-muted-foreground"> — {ready ? 'готово к работе' : text}</span>
-    </div>
-  );
-  return (
-    <Card asChild className={formStack}><section>
-      <CardTitle>Дальше, ещё не подключено</CardTitle>
-      {line(s.onlinePay.ready, 'Онлайн-оплата', 'Click, Payme и Uzum не принимают деньги')}
-      {line(s.fiscal.ready, 'Фискальный чек', 'виртуальная касса не отправляет чек. ИКПУ можно записать в карточке товара')}
-    </section></Card>
   );
 }

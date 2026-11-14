@@ -41,6 +41,8 @@ import { membershipsRouter } from './modules/memberships/index.js';
 import { tournamentsRouter } from './modules/tournaments/index.js';
 import { devicesRouter } from './modules/devices/index.js';
 import { loyaltyRouter } from './modules/loyalty/index.js';
+import { signupRouter } from './modules/signup/index.js';
+import { billingRouter, platformBillingRouter } from './modules/billing/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can } from './middleware/auth.js';
 
@@ -110,6 +112,9 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/signup', signupRouter);
+  app.use('/api/billing', billingRouter);
+  app.use('/api/platform/billing', platformBillingRouter);
   app.use('/api/platform', platformRouter);
   app.use('/api/stations', stationsRouter);
   app.use('/api/sessions', sessionsRouter);

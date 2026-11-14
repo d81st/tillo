@@ -72,6 +72,22 @@ export interface User {
   idleLogoutMin?: number;
   /** Все бизнесы этого входа (один логин — несколько бизнесов) */
   businesses?: Business[];
+  /** Подписка бизнеса на Tillo: пробный период, оплата, только просмотр */
+  subscription?: Subscription;
+}
+
+/**
+ * Подписка бизнеса: без ограничения → оплачено → пробный период → льготные дни (срок вышел, но всё работает)
+ * → только просмотр (данные видны, менять нельзя).
+ */
+export interface Subscription {
+  state: 'free' | 'paid' | 'trial' | 'grace' | 'expired';
+  /** Конец оплаченного или пробного периода */
+  until: string | null;
+  /** Сколько дней осталось работать */
+  daysLeft: number | null;
+  readOnly: boolean;
+  planName: string | null;
 }
 
 /** Бизнес аккаунта: для переключателя в шапке */

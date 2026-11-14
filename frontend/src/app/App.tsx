@@ -9,6 +9,7 @@ import AppShell from './AppShell';
 
 const LoginPage = lazy(() => import('../features/auth/auth.login.page'));
 const DevicePairPage = lazy(() => import('../features/auth/auth.device.page'));
+const RegisterPage = lazy(() => import('../features/auth/auth.register.page'));
 const PultPage = lazy(() => import('../features/pult/pult.page'));
 const SalonPage = lazy(() => import('../features/salon/salon.page'));
 const StationsPage = lazy(() => import('../features/stations/stations.page'));
@@ -102,6 +103,7 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/device" element={<DevicePairPage />} />
+          <Route path="/register" element={<RegisterPage />} />
           <Route path="/m/:token" element={<PublicMenuPage />} />
           <Route path="/pay/test/:token" element={<TestPayPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />

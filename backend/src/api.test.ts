@@ -3464,4 +3464,103 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await appCall('GET', '/me', undefined, key2)).status, 200);
     assert.equal((await appCall('GET', '/me', undefined, key)).status, 401, 'старый ключ так и не действует');
   });
+
+  test('регистрация и подписка: бизнес регистрируется сам, пробный период, после окончания — только просмотр, оплата продлевает', async () => {
+    const post = async (path: string, body: unknown) => {
+      const r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: r.status, data: (await r.json().catch(() => ({}))) as any };
+    };
+    const root = (await post('/auth/login', { username: 'root', password: 'root-password-1' })).data.token as string;
+    const form = { businessName: 'Чайхана Новая', fullName: 'Жасур', phone: '90 123 45 67', username: 'jasur', password: 'jasur-pass-1' };
+    const state = async (t: string) => (await ok('GET', '/auth/me', undefined, t)).subscription.state;
+
+    // По умолчанию регистрация закрыта; открывает её только администратор системы
+    assert.deepEqual(await ok('GET', '/signup', undefined, ''), { open: false, trialDays: 14 });
+    assert.equal((await post('/signup', form)).data.code, 'SIGNUP_CLOSED');
+    const settings = { signupOpen: true, trialDays: 7, graceDays: 2, payContact: 'Telegram @tillo' };
+    assert.equal((await api('PUT', '/platform/billing/settings', settings, owner)).status, 403);
+    await ok('PUT', '/platform/billing/settings', settings, root);
+    assert.deepEqual(await ok('GET', '/signup', undefined, ''), { open: true, trialDays: 7 });
+
+    // Проверки формы: занятый логин, телефон, короткий пароль, ловушка для ботов
+    assert.equal((await post('/signup', { ...form, username: 'owner' })).data.field, 'username');
+    assert.equal((await post('/signup', { ...form, phone: '123' })).data.field, 'phone');
+    assert.equal((await post('/signup', { ...form, password: 'short' })).data.field, 'password');
+    assert.equal((await post('/signup', { ...form, website: 'http://spam' })).status, 400);
+
+    const reg = await post('/signup', form);
+    assert.equal(reg.status, 201, JSON.stringify(reg.data));
+    const tok = reg.data.token as string;
+    const u = reg.data.user;
+    assert.deepEqual([u.role, u.businessName, u.mustChangePassword, u.onboardingDone], ['owner', 'Чайхана Новая', false, false]);
+    assert.deepEqual([u.subscription.state, u.subscription.daysLeft, u.subscription.readOnly], ['trial', 7, false]);
+    const B = u.businessId as number;
+    // Входит своим паролем; бизнес пустой — чужих данных в нём нет
+    assert.equal((await post('/auth/login', { username: 'jasur', password: 'jasur-pass-1' })).status, 200);
+    await ok('POST', '/settings/onboarding', { name: 'Чайхана Новая', modules: ['cafe', 'bar'], industry: 'cafe' }, tok);
+    assert.equal((await ok('GET', '/products', undefined, tok)).length, 0);
+
+    // Администратор системы видит, откуда бизнес и телефон для связи; прежние бизнесы работают без ограничения
+    const row = (await ok('GET', '/platform/businesses', undefined, root)).find((x: any) => x.id === B);
+    assert.deepEqual([row.signupSource, row.contactPhone, row.subscription.state], ['self', '+998901234567', 'trial']);
+    assert.equal(await state(owner), 'free');
+
+    // Тарифы ведёт администратор системы; владелец видит действующие и как оплатить
+    const plan = await ok('POST', '/platform/billing/plans', { name: 'Базовый', price: 150000, description: 'Одна точка' }, root);
+    const hidden = await ok('POST', '/platform/billing/plans', { name: 'Старый', price: 1, isActive: false }, root);
+    let mine = await ok('GET', '/billing', undefined, tok);
+    assert.deepEqual([mine.subscription.state, mine.plans.map((x: any) => x.name), mine.payContact, mine.payments.length], ['trial', ['Базовый'], 'Telegram @tillo', 0]);
+    assert.equal((await api('GET', '/billing')).status, 403, 'кассиру подписка не показывается');
+    assert.equal((await api('GET', '/platform/billing', undefined, tok)).status, 403);
+
+    // Пробный период закончился: льготные дни — работает, дальше — только просмотр
+    await pool.query(`UPDATE businesses SET trial_until = now() - interval '1 day' WHERE id = $1`, [B]);
+    assert.equal(await state(tok), 'grace');
+    await ok('POST', '/products', { name: 'Чай', price: 5000, trackStock: false }, tok);
+    await pool.query(`UPDATE businesses SET trial_until = now() - interval '5 days' WHERE id = $1`, [B]);
+    const me = await ok('GET', '/auth/me', undefined, tok);
+    assert.deepEqual([me.subscription.state, me.subscription.readOnly], ['expired', true]);
+    const denied = await api('POST', '/products', { name: 'Плов', price: 30000, trackStock: false }, tok);
+    assert.deepEqual([denied.status, denied.data.code], [402, 'SUBSCRIPTION_EXPIRED']);
+    assert.equal((await ok('GET', '/products', undefined, tok)).length, 1, 'данные видны');
+    assert.equal((await post('/auth/login', { username: 'jasur', password: 'jasur-pass-1' })).status, 200, 'войти можно');
+    assert.equal((await ok('GET', '/billing', undefined, tok)).subscription.state, 'expired');
+
+    // Оплата: срок от сегодня, тариф и история; повторная оплата продлевает от конца срока
+    assert.equal((await api('POST', `/platform/billing/businesses/${B}/payments`, { planId: 999999, months: 1, amount: 1 }, root)).data.field, 'planId');
+    await ok('POST', `/platform/billing/businesses/${B}/payments`, { planId: plan.id, months: 1, amount: 150000, note: 'наличными' }, root);
+    mine = await ok('GET', '/billing', undefined, tok);
+    assert.deepEqual([mine.subscription.state, mine.subscription.planName, mine.payments.length, mine.payments[0].amount], ['paid', 'Базовый', 1, 150000]);
+    assert.ok(mine.subscription.daysLeft >= 28 && mine.subscription.daysLeft <= 31);
+    await ok('POST', '/products', { name: 'Плов', price: 30000, trackStock: false }, tok);
+    // Сам себе оплату владелец не запишет
+    assert.equal((await api('POST', `/platform/billing/businesses/${B}/payments`, { planId: plan.id, months: 1, amount: 150000 }, tok)).status, 403);
+    await ok('POST', `/platform/billing/businesses/${B}/payments`, { months: 2, amount: 300000 }, root);
+    const days = (await ok('GET', '/auth/me', undefined, tok)).subscription.daysLeft;
+    assert.ok(days >= 88 && days <= 93, `три месяца подряд, а не от сегодня: ${days}`);
+    assert.equal((await ok('GET', `/platform/billing/businesses/${B}/payments`, undefined, root)).length, 2);
+    // Оплаты записаны в журнал бизнеса — владелец их видит
+    assert.equal(Number((await pool.query(`SELECT COUNT(*) FROM audit_log WHERE business_id = $1 AND action = 'platform.subscription_payment'`, [B])).rows[0].count), 2);
+
+    // Продление пробного периода и «без ограничения»
+    await pool.query(`UPDATE businesses SET paid_until = now() - interval '10 days', trial_until = now() - interval '40 days' WHERE id = $1`, [B]);
+    assert.equal(await state(tok), 'expired');
+    const day = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    await ok('PUT', `/platform/billing/businesses/${B}/access`, { trialUntil: day }, root);
+    assert.equal(await state(tok), 'trial');
+    await pool.query(`UPDATE businesses SET trial_until = now() - interval '40 days' WHERE id = $1`, [B]);
+    await ok('PUT', `/platform/billing/businesses/${B}/access`, { free: true }, root);
+    assert.equal(await state(tok), 'free');
+    assert.equal((await api('PUT', `/platform/billing/businesses/${B}/access`, {}, root)).status, 400);
+
+    // Новый бизнес владельца получает свой пробный период; тариф можно удалить — история оплат остаётся
+    const second = await ok('POST', '/account/businesses', { name: 'Чайхана 2', industry: 'cafe' }, tok);
+    assert.equal(second.user.subscription.state, 'trial');
+    await ok('DELETE', `/platform/billing/plans/${plan.id}`, undefined, root);
+    await ok('DELETE', `/platform/billing/plans/${hidden.id}`, undefined, root);
+    assert.equal((await ok('GET', `/platform/billing/businesses/${B}/payments`, undefined, root))[1].planName, 'Базовый');
+    // Закрыли регистрацию — снова нельзя
+    await ok('PUT', '/platform/billing/settings', { signupOpen: false, trialDays: 14, graceDays: 3, payContact: '' }, root);
+    assert.equal((await post('/signup', { ...form, username: 'jasur2' })).data.code, 'SIGNUP_CLOSED');
+  });
 });
