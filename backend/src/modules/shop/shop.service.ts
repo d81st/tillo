@@ -9,6 +9,7 @@ import { resolveCustomer } from '../../core/customers.js';
 import { settle } from '../../core/settlement.js';
 import type { CancelOrderInput, CreateOrderInput, PayOrderInput } from './shop.schema.js';
 import { shopOrderViews, type ShopOrderView } from './shop.views.js';
+import { notifyShopOrder } from '../telegram/index.js';
 
 /** Открытые заказы и закрытые за последнюю неделю */
 export function listOrders(): Promise<ShopOrderView[]> {
@@ -20,8 +21,17 @@ async function orderView(id: number): Promise<ShopOrderView> {
   return order;
 }
 
-/** Заказ из общего каталога. Доставку принимает только включённый модуль «Доставка» */
-export async function createOrder(d: CreateOrderInput, userId: number, deliveryOn: boolean): Promise<ShopOrderView> {
+/**
+ * Заказ из общего каталога. Доставку принимает только включённый модуль «Доставка».
+ * Заказ из Telegram-бота (online) собирает сам клиент: сотрудника у него нет, а остаток проверяется сразу —
+ * клиенту нельзя обещать то, чего нет на полке. Списание, как и у заказа кассира, — при оплате.
+ */
+export async function createOrder(
+  d: CreateOrderInput,
+  userId: number | null,
+  deliveryOn: boolean,
+  online?: { source: 'telegram'; chatId: number },
+): Promise<ShopOrderView> {
   if (d.fulfillment === 'delivery' && !deliveryOn) {
     throw new HttpError(400, 'Доставка выключена. Включите направление «Доставка» или оформите самовывоз.', 'MODULE_OFF', 'fulfillment');
   }
@@ -42,14 +52,20 @@ export async function createOrder(d: CreateOrderInput, userId: number, deliveryO
       if (p.by_weight) throw new HttpError(400, `«${p.name}» продаётся на вес — пробейте его на кассе`, 'VALIDATION', 'items');
       return { productId: p.id, name: p.name, price: p.price, qty: i.qty };
     });
+    if (online) {
+      const stock = await loadForSale(client, ids);
+      const need = new Map<number, number>();
+      for (const l of lines) need.set(l.productId, (need.get(l.productId) ?? 0) + l.qty);
+      for (const [pid, qty] of need) assertSellable(stock.get(pid), qty);
+    }
     const customerId = d.phone.trim()
       ? await resolveCustomer(client, { phone: d.phone, customerName: d.customerName || 'Клиент магазина' }, false)
       : null;
     const { rows } = await client.query<{ id: number }>(
-      `INSERT INTO shop_orders (customer_id, customer_name, phone, fulfillment, address, delivery_status, note, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      `INSERT INTO shop_orders (customer_id, customer_name, phone, fulfillment, address, delivery_status, note, created_by, source, tg_chat_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
       [customerId, customerId ? '' : d.customerName, d.phone.trim(), d.fulfillment, d.fulfillment === 'delivery' ? d.address : '',
-        d.fulfillment === 'delivery' ? 'ready' : null, d.note, userId],
+        d.fulfillment === 'delivery' ? 'ready' : null, d.note, userId, online?.source ?? 'staff', online?.chatId ?? null],
     );
     for (const line of lines) {
       await client.query(
@@ -113,6 +129,8 @@ export async function payOrder(id: number, b: PayOrderInput, user: AuthUser): Pr
     );
     await audit(client, user.id, 'shop.pay', 'shop_order', id, null, { due, method: b.method, fulfillment: o.fulfillment });
   });
+  // Клиенту из бота — что заказ оплачен; ошибка Telegram оплату не отменяет
+  void notifyShopOrder(id, 'paid').catch(() => {});
   return orderView(id);
 }
 
@@ -133,5 +151,6 @@ export async function cancelOrder(id: number, b: CancelOrderInput, userId: numbe
     );
     await audit(client, userId, 'shop.cancel', 'shop_order', id, null, b.reason ? { reason: b.reason } : null);
   });
+  void notifyShopOrder(id, 'cancelled').catch(() => {});
   return orderView(id);
 }

@@ -94,6 +94,7 @@ const ACTIONS: Record<string, string> = {
   'hotel.charge_remove': 'Убран товар из счёта номера',
   'shop.pay': 'Оплата заказа магазина',
   'shop.cancel': 'Заказ магазина отменён',
+  'shop.online_settings': 'Заказы из Telegram: настройка изменена',
   'delivery.advance': 'Статус доставки',
   'supplier.payment': 'Оплата поставщику',
   'sale.return': 'Возврат товара покупателем',

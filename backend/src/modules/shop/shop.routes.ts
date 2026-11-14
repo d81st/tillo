@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { requireModule } from '../../core/modules.js';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { cancelOrderSchema, createOrderSchema, payOrderSchema } from './shop.schema.js';
+import { cancelOrderSchema, createOrderSchema, payOrderSchema, shopOnlineSettingsSchema } from './shop.schema.js';
 import { cancelOrder, createOrder, listOrders, payOrder } from './shop.service.js';
+import { shopOnlineSettings, updateShopOnlineSettings } from './shop.online.service.js';
 
 /**
  * Интернет-магазин: заказы из общего каталога.
@@ -17,6 +18,23 @@ shopRouter.get(
   requirePerm('shop.manage', 'shop.pay', 'reports.view'),
   asyncHandler(async (_req, res) => {
     res.json(await listOrders());
+  }),
+);
+
+// Заказы из Telegram-бота: включены ли и ссылка для клиентов
+shopRouter.get(
+  '/settings',
+  requirePerm('shop.manage', 'settings.manage', 'reports.view'),
+  asyncHandler(async (_req, res) => {
+    res.json(await shopOnlineSettings());
+  }),
+);
+
+shopRouter.put(
+  '/settings',
+  requirePerm('settings.manage'),
+  asyncHandler(async (req, res) => {
+    res.json(await updateShopOnlineSettings(parseBody(shopOnlineSettingsSchema, req.body), req.user!));
   }),
 );
 

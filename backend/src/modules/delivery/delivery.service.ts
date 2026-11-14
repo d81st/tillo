@@ -3,6 +3,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { withTx } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
 import { shopOrderViews, type ShopOrderView } from '../shop/index.js';
+import { notifyShopOrder } from '../telegram/index.js';
 
 /** Заказы с адресом, которые ещё не вручили */
 export function listDeliveries(): Promise<ShopOrderView[]> {
@@ -26,6 +27,10 @@ export async function advanceDelivery(id: number, userId: number): Promise<ShopO
     if (!to) throw new HttpError(409, 'Заказ уже доставлен', 'NOT_ACTIVE');
     await client.query('UPDATE shop_orders SET delivery_status = $1 WHERE id = $2', [to, id]);
     await audit(client, userId, 'delivery.advance', 'shop_order', id, { deliveryStatus: from }, { deliveryStatus: to });
+    return to;
+  }).then((to) => {
+    // Клиенту из бота — что заказ выехал или вручён
+    void notifyShopOrder(id, to).catch(() => {});
   });
   const [order] = await shopOrderViews(pool, 'o.id = $1', [id]);
   return order;

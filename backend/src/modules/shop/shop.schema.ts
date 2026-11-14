@@ -20,3 +20,7 @@ export type PayOrderInput = z.infer<typeof payOrderSchema>;
 
 export const cancelOrderSchema = z.object({ reason: z.string().trim().max(200).optional().default('') });
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
+
+/** Заказы из Telegram-бота: принимает ли их бизнес */
+export const shopOnlineSettingsSchema = z.object({ onlineOrders: z.boolean() });
+export type ShopOnlineSettingsInput = z.infer<typeof shopOnlineSettingsSchema>;

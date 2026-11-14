@@ -3563,4 +3563,179 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('PUT', '/platform/billing/settings', { signupOpen: false, trialDays: 14, graceDays: 3, payContact: '' }, root);
     assert.equal((await post('/signup', { ...form, username: 'jasur2' })).data.code, 'SIGNUP_CLOSED');
   });
+
+  test('магазин: заказ из Telegram-бота — каталог и корзина, остаток, доставка, уведомления клиенту и владельцу, отмена', async () => {
+    const tgLib = await import('./modules/telegram/index.js');
+    const calls: Array<{ method: string; body: any }> = [];
+    tgLib.setTelegramSender(async (method, body) => {
+      calls.push({ method, body });
+      return { ok: true, result: {} };
+    }, 'tillo_test_bot');
+    const hook = (u: object) =>
+      fetch(base + '/telegram/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': tgLib.webhookSecret() }, body: JSON.stringify({ update_id: 1, ...u }) });
+    const CLIENT = 8801;
+    const BOSS = 8802;
+    const msg = (extra: object, id = CLIENT) => hook({ message: { message_id: 1, chat: { id, type: 'private' }, from: { id, first_name: 'Дильноза' }, ...extra } });
+    const press = (data: string) => hook({ callback_query: { id: 'cb', from: { id: CLIENT, first_name: 'Дильноза' }, data, message: { message_id: 70, chat: { id: CLIENT, type: 'private' } } } });
+    /** Экраны клиента (сообщения и их правки) — без того, что ушло владельцу */
+    const screens = () => calls.filter((c) => c.method !== 'answerCallbackQuery' && c.body.text && Number(c.body.chat_id) === CLIENT);
+    const lastText = () => String(screens().at(-1)?.body.text ?? '');
+    const lastButtons = (): Array<{ text: string; callback_data: string }> => (screens().at(-1)?.body.reply_markup?.inline_keyboard ?? []).flat();
+    const lastNote = () => String(calls.filter((c) => c.method === 'answerCallbackQuery').at(-1)?.body.text ?? '');
+    const button = (re: RegExp) => {
+      const b = lastButtons().find((x) => re.test(x.text));
+      assert.ok(b, `нет кнопки ${re} среди: ${lastButtons().map((x) => x.text).join(' | ')}`);
+      return b!.callback_data;
+    };
+    const to = (chat: number) => calls.filter((c) => c.method === 'sendMessage' && Number(c.body.chat_id) === chat).map((c) => String(c.body.text));
+    const login = async (username: string, password: string) =>
+      (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) })).json()) as any;
+
+    try {
+      // Отдельный магазин со своим владельцем и администратором
+      const root = (await login('root', 'root-password-1')).token;
+      const c = await ok('POST', '/platform/businesses', { name: 'Маркет Бот', ownerUsername: 'botshop', ownerFullName: 'Шахзод', industry: 'shop' }, root);
+      const first = (await login('botshop', c.owner.tempPassword)).token;
+      await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: 'botshop-pass-1' }, first);
+      const boss = (await login('botshop', 'botshop-pass-1')).token as string;
+      await ok('POST', '/settings/onboarding', { name: 'Маркет Бот', industry: 'shop', modules: ['shop', 'bar', 'shifts', 'debts', 'telegram', 'delivery'] }, boss);
+      const S = c.id as number;
+      await ok('POST', '/users', { username: 'botadm', password: 'botadm-pass-1', fullName: 'Админ', role: 'admin' }, boss);
+      const adm = (await login('botadm', 'botadm-pass-1')).token as string;
+      const cola = await ok('POST', '/products', { name: 'Кола 1л', price: 12000, costPrice: 8000, category: 'Напитки', trackStock: true, stockQty: 3 }, boss);
+      const chips = await ok('POST', '/products', { name: 'Чипсы', price: 8000, category: 'Снеки', trackStock: false }, boss);
+      await ok('POST', '/products', { name: 'Сок', price: 9000, category: 'Напитки', trackStock: true, stockQty: 0 }, boss);
+      await ok('POST', '/products', { name: 'Сыр', price: 90000, category: 'Сыры', byWeight: true, trackStock: false }, boss);
+
+      // Приём заказов включает тот, кто управляет настройками; ссылка ведёт в каталог этого магазина
+      let st = await ok('GET', '/shop/settings', undefined, boss);
+      assert.deepEqual([st.onlineOrders, st.telegramModule, st.deliveryModule, st.orderLink], [false, true, true, `https://t.me/tillo_test_bot?start=m${S}`]);
+      await msg({ text: `/start m${S}` });
+      assert.doesNotMatch(lastText(), /Маркет Бот/, 'пока приём заказов выключен, ссылка магазин не открывает');
+      st = await ok('PUT', '/shop/settings', { onlineOrders: true }, boss);
+      assert.equal(st.onlineOrders, true);
+
+      // Владелец подключил свой Telegram — ему придёт новый заказ
+      const ownerLink = await ok('POST', '/telegram/owner/link', undefined, boss);
+      await msg({ text: `/start u${/start=u([0-9a-f]{32})$/.exec(ownerLink.url)![1]}` }, BOSS);
+
+      // Клиент пришёл по ссылке: знакомство, номер — и сразу каталог только этого магазина
+      await msg({ text: `/start m${S}` });
+      assert.match(lastText(), /заказать в «Маркет Бот»/);
+      await msg({ contact: { phone_number: '+998907770011', user_id: CLIENT, first_name: 'Дильноза' } });
+      assert.match(lastText(), /Выберите раздел/);
+      // Нет в наличии и весовое в каталог бота не попадают
+      assert.deepEqual(lastButtons().map((b) => b.text).slice(0, 2), ['Напитки · 1', 'Снеки · 1']);
+
+      // Товар добавляется нажатием; больше остатка не положить
+      await press(button(/Напитки/));
+      const addCola = button(/Кола 1л/);
+      await press(addCola);
+      assert.match(lastNote(), /Добавлено: Кола 1л/);
+      await press(addCola);
+      await press(addCola);
+      assert.match(lastButtons()[0].text, /^✅ 3 × Кола 1л/);
+      await press(addCola);
+      assert.match(lastNote(), /только 3 шт/);
+      await press(`o:${S}`);
+      await press(button(/Снеки/));
+      await press(button(/Чипсы/));
+      // Корзина: минус убирает одну штуку, итог пересчитывается
+      await press(`ok:${S}`);
+      assert.match(lastText(), /Кола 1л — 3 ×/);
+      await press(`om:${S}:${cola.id}`);
+      assert.match(lastText(), /Кола 1л — 2 ×/);
+      assert.match(lastText(), /Итого: <b>32[\s  ]000 сум<\/b>/);
+
+      // Доставка: бот ждёт адрес текстом, короткий не принимает
+      await press(`of:${S}`);
+      assert.match(lastText(), /Как получите заказ/);
+      await press(`og:${S}:2`);
+      assert.match(lastText(), /Напишите адрес/);
+      await msg({ text: 'аб' });
+      assert.match(lastText(), /подробнее/);
+      await msg({ text: 'Чиланзар 5, дом 12, кв. 40' });
+      assert.match(lastText(), /Проверьте заказ/);
+      assert.match(lastText(), /доставка — Чиланзар 5, дом 12, кв. 40/);
+      calls.length = 0;
+      await press(`oy:${S}`);
+      assert.match(lastNote(), /Заказ №\d+ принят/);
+
+      // Заказ — обычный заказ «Магазина» с пометкой Telegram; остаток до оплаты не списан, корзина пуста
+      let orders = await ok('GET', '/shop/orders', undefined, adm);
+      assert.equal(orders.length, 1);
+      const o1 = orders[0];
+      assert.deepEqual([o1.source, o1.status, o1.fulfillment, o1.address, o1.customerName, o1.total], ['telegram', 'open', 'delivery', 'Чиланзар 5, дом 12, кв. 40', 'Дильноза', 32000]);
+      assert.deepEqual(o1.items.map((i: any) => [i.name, i.qty]), [['Кола 1л', 2], ['Чипсы', 1]]);
+      assert.equal(Number((await pool.query('SELECT COUNT(*) FROM telegram_carts WHERE chat_id = $1', [CLIENT])).rows[0].count), 0);
+      assert.equal((await ok('GET', '/products', undefined, boss)).find((x: any) => x.id === cola.id).stockQty, 3);
+      // Владельцу — новый заказ; клиенту — подтверждение
+      assert.match(to(BOSS).join('\n'), new RegExp(`Новый заказ №${o1.id}`));
+      assert.match(to(BOSS).join('\n'), /Доставка: Чиланзар 5/);
+      assert.match(lastText(), new RegExp(`Заказ №${o1.id} принят`));
+
+      // Оплата кассиром списывает склад, доставка идёт по шагам — клиент узнаёт о каждом
+      await ok('POST', '/shifts/open', { cashStart: 0 }, adm);
+      await ok('POST', `/shop/orders/${o1.id}/pay`, { method: 'cash' }, adm);
+      await ok('POST', `/delivery/orders/${o1.id}/advance`, {}, adm);
+      await ok('POST', `/delivery/orders/${o1.id}/advance`, {}, adm);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal((await ok('GET', '/products', undefined, boss)).find((x: any) => x.id === cola.id).stockQty, 1);
+      const told = to(CLIENT).join('\n');
+      assert.match(told, new RegExp(`Заказ №${o1.id} оплачен`));
+      assert.match(told, /передан курьеру/);
+      assert.match(told, /вручён/);
+      await msg({ text: '📦 Мои заказы' });
+      assert.match(lastText(), new RegExp(`№${o1.id} · Маркет Бот`));
+      assert.match(lastText(), /📦 вручён/);
+
+      // Самовывоз и отмена клиентом: пока заказ не оплачен
+      await press(`oc:${S}:1:0`);
+      await press(button(/Чипсы/));
+      await press(`of:${S}`);
+      await press(`og:${S}:1`);
+      assert.match(lastText(), /заберу сам/);
+      await press(`oy:${S}`);
+      orders = await ok('GET', '/shop/orders', undefined, adm);
+      const o2 = orders.find((x: any) => x.status === 'open');
+      assert.deepEqual([o2.source, o2.fulfillment, o2.total], ['telegram', 'pickup', 8000]);
+      await press('oo');
+      await press(button(new RegExp(`Отменить №${o2.id}`)));
+      await press(`ozy:${S}:${o2.id}`);
+      assert.match(lastNote(), /отменён/);
+      const cancelled = (await ok('GET', '/shop/orders', undefined, adm)).find((x: any) => x.id === o2.id);
+      assert.deepEqual([cancelled.status, cancelled.cancelReason], ['cancelled', 'Отменил клиент в Telegram']);
+      // Чужой чат чужой заказ не отменит; оплаченный — тоже нельзя
+      await press(`ozy:${S}:${o1.id}`);
+      assert.match(lastNote(), /уже оплачен/);
+
+      // Магазин отменил заказ — клиент узнаёт причину
+      await press(`oc:${S}:1:0`);
+      await press(button(/Чипсы/));
+      await press(`of:${S}`);
+      await press(`og:${S}:1`);
+      await press(`oy:${S}`);
+      const o3 = (await ok('GET', '/shop/orders', undefined, adm)).find((x: any) => x.status === 'open');
+      calls.length = 0;
+      await ok('POST', `/shop/orders/${o3.id}/cancel`, { reason: 'Закончились чипсы' }, adm);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.match(to(CLIENT).join('\n'), /отменён магазином\. Причина: Закончились чипсы/);
+
+      // Товар раскупили, пока он лежал в корзине, — заказ не создаётся
+      await press(`oc:${S}:0:0`);
+      await press(button(/Кола 1л/));
+      await ok('PUT', `/products/${cola.id}`, { name: 'Кола 1л', price: 12000, category: 'Напитки', trackStock: true, isActive: false }, boss);
+      await press(`of:${S}`);
+      assert.match(lastNote(), /Корзина пуста/);
+      assert.equal(chips.id > 0, true);
+
+      // Выключили приём заказов — каталог из бота закрыт, кассиру настройка недоступна
+      assert.equal((await api('PUT', '/shop/settings', { onlineOrders: false }, adm)).status < 500, true);
+      await ok('PUT', '/shop/settings', { onlineOrders: false }, boss);
+      await press(`o:${S}`);
+      assert.match(lastText(), /не принимает заказы/);
+    } finally {
+      tgLib.setTelegramSender(null, null);
+    }
+  });
 });

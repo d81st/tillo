@@ -8,6 +8,7 @@ import type { Product } from '../catalog';
 import { Input } from '@/components/ui/input';
 import { barApi, ShopTools } from '../bar';
 import * as shopApi from './shop.api';
+import TelegramOrdersSheet from './components/TelegramOrdersSheet';
 
 interface ShopItem {
   id: number;
@@ -26,6 +27,8 @@ interface ShopOrder {
   address: string;
   note: string;
   total: number;
+  /** Кто собрал заказ: кассир или клиент в Telegram-боте */
+  source?: 'staff' | 'telegram';
   items: ShopItem[];
 }
 
@@ -37,6 +40,7 @@ export default function ShopPage() {
   const { run, pending } = useAction();
   const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
+  const [telegram, setTelegram] = useState(false);
   const orders = usePolling(() => shopApi.listOrders<ShopOrder[]>(), 15000);
   const delivery = hasModule('delivery');
 
@@ -52,6 +56,8 @@ export default function ShopPage() {
     <div>
       <Toolbar updatedAt={orders.updatedAt} onRefresh={orders.refresh} loading={orders.loading}>
         <ShopTools />
+        {/* Владелец заказы не собирает, но приём заказов из бота включает именно он */}
+        {(can('shop.manage') || can('settings.manage')) && <Button icon="send" onClick={() => setTelegram(true)}>Telegram</Button>}
         {can('shop.manage') && <Button tone="primary" icon="plus" onClick={() => setCreating(true)}>Заказ</Button>}
       </Toolbar>
       {orders.error && <ErrorState message={orders.error} onRetry={orders.refresh} />}
@@ -60,7 +66,11 @@ export default function ShopPage() {
         {(orders.data ?? []).map((o) => (
           <article key={o.id} {...cardItem()}>
             <div className={itemMain}>
-              <div className={itemTitle}>#{o.id} {o.customerName || formatPhone(o.phone) || 'Без имени'}</div>
+              <div className={itemTitle}>
+                #{o.id} {o.customerName || formatPhone(o.phone) || 'Без имени'}
+                {o.source === 'telegram' && <Badge tone="info" className="ml-2">Telegram</Badge>}
+              </div>
+              {o.source === 'telegram' && o.phone && o.customerName && <div className={itemSub}>{formatPhone(o.phone)}</div>}
               <div className={itemSub}>
                 {o.items.map((i) => `${i.name} × ${i.qty}`).join(', ')}
                 {o.fulfillment === 'delivery' ? ` · ${o.address}` : ' · самовывоз'}
@@ -80,6 +90,7 @@ export default function ShopPage() {
           </article>
         ))}
       </div>
+      {telegram && <TelegramOrdersSheet onClose={() => setTelegram(false)} />}
       {creating && <NewShopOrder delivery={delivery} onClose={() => setCreating(false)} onDone={() => { setCreating(false); orders.refresh(); }} />}
     </div>
   );

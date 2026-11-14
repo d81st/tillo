@@ -11,5 +11,11 @@ export const payOrder = <T = unknown>(orderId: string | number, body: unknown) =
 /** POST /api/shop/orders/{orderId}/cancel */
 export const cancelOrder = <T = unknown>(orderId: string | number, body: unknown) => api<T>(`/api/shop/orders/${orderId}/cancel`, { method: 'POST', body });
 
+/** GET /api/shop/settings — заказы из Telegram-бота: включены ли и ссылка для клиентов */
+export const getSettings = <T = unknown>() => api<T>('/api/shop/settings');
+
+/** PUT /api/shop/settings */
+export const saveSettings = <T = unknown>(body: unknown) => api<T>('/api/shop/settings', { method: 'PUT', body });
+
 /** POST /api/shop/orders */
 export const createOrder = <T = unknown>(body: unknown) => api<T>('/api/shop/orders', { method: 'POST', body });

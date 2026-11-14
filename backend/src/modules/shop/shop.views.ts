@@ -15,6 +15,8 @@ export interface ShopOrderView {
   createdAt: Date;
   closedAt: Date | null;
   cancelReason: string;
+  /** Кто собрал заказ: кассир или клиент в Telegram-боте */
+  source: 'staff' | 'telegram';
   items: Array<{ id: number; productId: number; name: string; price: number; qty: number }>;
 }
 
@@ -49,6 +51,7 @@ export async function shopOrderViews(db: Db, where: string, params: unknown[] = 
       createdAt: r.created_at as Date,
       closedAt: (r.closed_at as Date | null) ?? null,
       cancelReason: r.cancel_reason as string,
+      source: (r.source as ShopOrderView['source']) ?? 'staff',
       items,
     };
   });
