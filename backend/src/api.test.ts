@@ -3626,6 +3626,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Новый бизнес владельца получает свой пробный период; тариф можно удалить — история оплат остаётся
     const second = await ok('POST', '/account/businesses', { name: 'Чайхана 2', industry: 'cafe' }, tok);
     assert.equal(second.user.subscription.state, 'trial');
+    // Отрасль «ПК-клуб»: компьютеры ведёт приложение, на сайте — точки (приставки), бар, смены; чужой отрасли в списке нет
+    const pcClub = await ok('POST', '/account/businesses', { name: 'ПК-клуб Тест', industry: 'pc_club' }, tok);
+    assert.equal(pcClub.user.industry, 'pc_club');
+    await ok('POST', '/settings/onboarding', { name: 'ПК-клуб Тест', industry: 'pc_club', modules: ['stations', 'bar', 'shifts', 'debts'] }, pcClub.token);
+    assert.equal((await api('PUT', '/settings/modules', { modules: ['stations', 'bar', 'shifts', 'debts', 'salon'] }, pcClub.token)).data.code, 'OWN_BUSINESS');
+    assert.equal((await api('POST', '/account/businesses', { name: 'Клиника', industry: 'clinic' }, tok)).status, 400);
     await ok('DELETE', `/platform/billing/plans/${plan.id}`, undefined, root);
     await ok('DELETE', `/platform/billing/plans/${hidden.id}`, undefined, root);
     assert.equal((await ok('GET', `/platform/billing/businesses/${B}/payments`, undefined, root))[1].planName, 'Базовый');

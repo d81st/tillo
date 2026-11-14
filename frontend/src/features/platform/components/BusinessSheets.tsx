@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { INDUSTRIES } from '../../../shared/industry';
+import { SPHERES } from '../../../shared/industry';
 import type { Industry } from '../../../shared/types';
 import { Icon } from '../../../shared/icons';
 import { Field, Sheet, SheetActions, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, useToast } from '../../../shared/ui';
@@ -105,10 +105,14 @@ export function BusinessSheet({
         <>
           <Field label="Отрасль" hint="Владелец сможет уточнить при первом входе">
             <NativeSelect value={industry} onChange={(e) => setIndustry(e.target.value as Industry)}>
-              {INDUSTRIES.map((i) => (
-                <option key={i.value} value={i.value}>
-                  {i.label}
-                </option>
+              {SPHERES.map((s) => (
+                <optgroup key={s.key} label={s.label}>
+                  {s.industries.map((i) => (
+                    <option key={i.value} value={i.value}>
+                      {i.label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </NativeSelect>
           </Field>

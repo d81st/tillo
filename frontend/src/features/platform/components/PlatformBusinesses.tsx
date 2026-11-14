@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { INDUSTRIES, INDUSTRY_LABELS } from '../../../shared/industry';
+import { INDUSTRIES, INDUSTRY_LABELS, sphereLabel } from '../../../shared/industry';
 import { formatAgo, formatDate, formatPhone } from '../../../shared/format';
 import { useMediaQuery } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
@@ -98,7 +98,7 @@ export default function PlatformBusinesses({
     if (filter === 'ending' && !isEnding(b)) return false;
     if (filter === 'self' && b.signupSource !== 'self') return false;
     if (!needle) return true;
-    return [b.name, b.owner?.fullName, b.owner?.username, b.contactPhone, INDUSTRY_LABELS[b.industry ?? 'game_club']].some((s) => s?.toLowerCase().includes(needle));
+    return [b.name, b.owner?.fullName, b.owner?.username, b.contactPhone, INDUSTRY_LABELS[b.industry ?? 'game_club'], sphereLabel(b.industry)].some((s) => s?.toLowerCase().includes(needle));
   });
 
   const actions = (b: PlatformBusiness) => (
@@ -160,7 +160,7 @@ export default function PlatformBusinesses({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBox className="min-w-[220px] flex-1" placeholder="Название, владелец или логин" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск бизнеса" />
+        <SearchBox className="min-w-[220px] flex-1" placeholder="Название, владелец, логин или сфера" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск бизнеса" />
         <Button tone="primary" icon="plus" onClick={onCreate}>
           Зарегистрировать бизнес
         </Button>
@@ -200,7 +200,9 @@ export default function PlatformBusinesses({
                   </span>
                   <span className="min-w-0">
                     <b className="block truncate">{b.name}</b>
-                    <small className="block text-[12px] text-muted-foreground">{INDUSTRY_LABELS[b.industry ?? 'game_club']}</small>
+                    <small className="block truncate text-[12px] text-muted-foreground">
+                      {sphereLabel(b.industry)} · {INDUSTRY_LABELS[b.industry ?? 'game_club']}
+                    </small>
                   </span>
                 </span>
               ),
@@ -242,7 +244,7 @@ export default function PlatformBusinesses({
               <div className={itemMain}>
                 <div className={itemTitle}>{b.name}</div>
                 <div className={itemSub}>
-                  {INDUSTRY_LABELS[b.industry ?? 'game_club']} · сотрудников: {b.staffCount}
+                  {sphereLabel(b.industry)} · {INDUSTRY_LABELS[b.industry ?? 'game_club']} · сотрудников: {b.staffCount}
                 </div>
                 <div className={itemSub}>
                   {b.owner ? `${b.owner.fullName} · ${b.owner.username}` : 'без владельца'}

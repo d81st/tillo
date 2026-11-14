@@ -7,9 +7,7 @@ import { loginBrand, loginCard, loginPage } from '../../app/shell';
 import { required } from '../../shared/validate';
 import type { Industry, ModuleKey } from '../../shared/types';
 import { INDUSTRIES } from '../../shared/industry';
-import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
-import { radioText } from '../../shared/ui';
-import { cn } from '@/lib/utils';
+import IndustryPicker from '../../shared/IndustryPicker';
 import { ModulesPicker } from '../settings';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -57,25 +55,14 @@ export default function OnboardingPage() {
               <Input type="text" value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} />
             </Field>
             <Field label="Чем вы занимаетесь">
-              <RadioGroup
+              <IndustryPicker
                 value={industry}
-                onValueChange={(v) => {
-                  const ind = v as Industry;
+                onChange={(ind) => {
                   setIndustry(ind);
                   // Отрасль сразу предлагает нужные модули; на шаге 2 их можно поправить
                   setModules([...INDUSTRIES.find((i) => i.value === ind)!.modules, 'debts']);
                 }}
-              >
-                {INDUSTRIES.map((i) => (
-                  <RadioCard key={i.value} value={i.value}>
-                    <Icon name={i.icon} size={20} />
-                    <span className={cn('min-w-0 flex-1', radioText)}>
-                      {i.label}
-                      <small>{i.desc}</small>
-                    </span>
-                  </RadioCard>
-                ))}
-              </RadioGroup>
+              />
             </Field>
             <Button tone="primary" type="submit" size="lg">
               Дальше

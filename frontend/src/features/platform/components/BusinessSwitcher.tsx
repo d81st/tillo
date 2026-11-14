@@ -5,11 +5,11 @@ import { Icon } from '../../../shared/icons';
 import { INDUSTRIES, INDUSTRY_LABELS } from '../../../shared/industry';
 import { ROLE_LABELS } from '../../../shared/format';
 import { required } from '../../../shared/validate';
-import { Badge, Field, Sheet, SheetActions, radioText, useAction, useFormError, useToast } from '../../../shared/ui';
+import { Badge, Field, Sheet, SheetActions, useAction, useFormError, useToast } from '../../../shared/ui';
+import IndustryPicker from '../../../shared/IndustryPicker';
 import type { Business, Industry, User } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
-import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
 import { accountApi } from '../../account';
 
 const industryIcon = (i: Industry) => INDUSTRIES.find((x) => x.value === i)?.icon ?? 'grid';
@@ -129,17 +129,7 @@ export function AddBusinessSheet({ onClose, onBack }: { onClose: () => void; onB
           <Input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Например: Салон на Чиланзаре" />
         </Field>
         <Field label="Вид бизнеса *" error={form.of('industry')}>
-          <RadioGroup value={industry} onValueChange={(v) => setIndustry(v as Industry)}>
-            {INDUSTRIES.map((i) => (
-              <RadioCard key={i.value} value={i.value}>
-                <Icon name={i.icon} size={20} />
-                <span className={cn('min-w-0 flex-1', radioText)}>
-                  {i.label}
-                  <small>{i.desc}</small>
-                </span>
-              </RadioCard>
-            ))}
-          </RadioGroup>
+          <IndustryPicker value={industry} onChange={setIndustry} />
         </Field>
       </div>
     </Sheet>

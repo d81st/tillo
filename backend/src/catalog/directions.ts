@@ -131,16 +131,42 @@ export const ALWAYS_ON = [
   { label: 'Настройки', description: 'Клуб, модули, тарифы', icon: 'settings' },
 ] as const;
 
-export const INDUSTRY_LIST = [
-  { value: 'game_club', label: 'Игровой клуб', desc: 'Приставки, бильярд и VR по времени, бар, брони', icon: 'gamepad', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
-  { value: 'billiard', label: 'Бильярд', desc: 'Столы по времени, бар, брони', icon: 'billiard', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
-  { value: 'salon', label: 'Салон / парикмахерская', desc: 'Мастера, услуги, запись и живая очередь, товары', icon: 'scissors', modules: ['salon', 'bar', 'shifts', 'expenses'], directions: ['salon'] },
-  { value: 'cafe', label: 'Кафе / ресторан', desc: 'Столы, заказы официантов с телефона, экран кухни, счёт через кассу', icon: 'cup', modules: ['cafe', 'bar', 'shifts', 'expenses', 'debts'], directions: ['cafe', 'shop'] },
-  { value: 'hotel', label: 'Гостиница', desc: 'Номера, заезд и выезд, оплата ночей в общую кассу', icon: 'moon', modules: ['hotel', 'shifts', 'expenses'], directions: ['hotel', 'cafe'] },
-  { value: 'shop', label: 'Магазин', desc: 'Касса, склад и интернет-заказы из того же каталога', icon: 'store', modules: ['bar', 'shop', 'shifts', 'expenses', 'debts'], directions: ['shop'] },
+/**
+ * Сферы — уровень над отраслью: чем бизнес занимается и на чём зарабатывает. Сфера ничего не включает и не
+ * запрещает (это делают направления отрасли) — она группирует отрасли при выборе вида бизнеса и у администратора
+ * системы. Сферы без отраслей (soon) записаны заранее: новая отрасль добавляется одной строкой в INDUSTRY_LIST.
+ */
+export const SPHERE_LIST = [
+  { key: 'entertainment', label: 'Развлечения', earns: 'время на точке', soon: false },
+  { key: 'food', label: 'Общепит', earns: 'заказы за столом', soon: false },
+  { key: 'retail', label: 'Торговля', earns: 'товары', soon: false },
+  { key: 'services', label: 'Услуги', earns: 'запись к мастеру', soon: false },
+  { key: 'lodging', label: 'Проживание', earns: 'ночи', soon: false },
+  { key: 'health', label: 'Здравоохранение', earns: 'запись к врачу, карта пациента', soon: true },
+  { key: 'warehouse', label: 'Склад и производство', earns: 'хранение и выпуск', soon: true },
 ] as const;
 
+export type Sphere = (typeof SPHERE_LIST)[number]['key'];
+
+export const INDUSTRY_LIST = [
+  { value: 'game_club', sphere: 'entertainment', label: 'Игровой клуб', desc: 'Приставки, бильярд и VR по времени, бар, брони', icon: 'gamepad', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
+  // Компьютеры на сайте не заводятся: время на ПК ведёт приложение Tillo на самих компьютерах (карточка «ПК-зал» в «Точках»)
+  { value: 'pc_club', sphere: 'entertainment', label: 'ПК-клуб', desc: 'Компьютеры по времени — через приложение Tillo на ПК; бар, смены, долги', icon: 'pc', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
+  { value: 'billiard', sphere: 'entertainment', label: 'Бильярд', desc: 'Столы по времени, бар, брони', icon: 'billiard', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
+  { value: 'cafe', sphere: 'food', label: 'Кафе / ресторан', desc: 'Столы, заказы официантов с телефона, экран кухни, счёт через кассу', icon: 'cup', modules: ['cafe', 'bar', 'shifts', 'expenses', 'debts'], directions: ['cafe', 'shop'] },
+  { value: 'shop', sphere: 'retail', label: 'Магазин', desc: 'Касса, склад и интернет-заказы из того же каталога', icon: 'store', modules: ['bar', 'shop', 'shifts', 'expenses', 'debts'], directions: ['shop'] },
+  { value: 'salon', sphere: 'services', label: 'Салон / парикмахерская', desc: 'Мастера, услуги, запись и живая очередь, товары', icon: 'scissors', modules: ['salon', 'bar', 'shifts', 'expenses'], directions: ['salon'] },
+  { value: 'hotel', sphere: 'lodging', label: 'Гостиница', desc: 'Номера, заезд и выезд, оплата ночей в общую кассу', icon: 'moon', modules: ['hotel', 'shifts', 'expenses'], directions: ['hotel', 'cafe'] },
+] as const satisfies ReadonlyArray<{ sphere: Sphere; [k: string]: unknown }>;
+
 export type Industry = (typeof INDUSTRY_LIST)[number]['value'];
+
+/** Сфера отрасли; неизвестная отрасль — как у игрового клуба (значение по умолчанию в базе) */
+export function sphereOf(industry: string): Sphere {
+  return INDUSTRY_LIST.find((i) => i.value === industry)?.sphere ?? INDUSTRY_LIST[0].sphere;
+}
+
+export const SPHERE_LABELS = Object.fromEntries(SPHERE_LIST.map((s) => [s.key, s.label])) as Record<Sphere, string>;
 
 /** Направления, которые можно включить внутри бизнеса этой отрасли: основное и то, что бывает с ним в одном заведении */
 export function allowedDirections(industry: string): readonly string[] {
