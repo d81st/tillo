@@ -1,0 +1,23 @@
+{
+  "name": "tillo-hall",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Сервер зала Tillo для ПК-клуба: время, тарифы, компьютеры зала по локальной сети",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test \"src/**/*.test.ts\"",
+    "demo": "node --disable-warning=ExperimentalWarning --import tsx src/demo.ts",
+    "start": "node --disable-warning=ExperimentalWarning --import tsx src/main.ts"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.3"
+  }
+}

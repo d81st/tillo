@@ -1,0 +1,240 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { Hall, PcLink } from './hall.js';
+import { CLOSE, PROTOCOL_VERSION, fromPcSchema, type PcState, type ToPc } from './protocol.js';
+
+/**
+ * Связь сервера зала с программами на игровых компьютерах: WebSocket в локальной сети клуба.
+ * Компьютер подключается сам и держит соединение; касса шлёт ему желаемое состояние и ждёт подтверждения.
+ * Пропал ответ на «пинг» — компьютер считается не на связи, и посадить за него гостя нельзя.
+ */
+
+export interface AgentHubOptions {
+  /** Сколько ждать подтверждения от компьютера */
+  ackTimeoutMs?: number;
+  /** Как часто проверять, что компьютер на связи */
+  pingMs?: number;
+  /** Сколько ждать первого сообщения (код или ключ) после подключения */
+  helloTimeoutMs?: number;
+}
+
+interface Conn {
+  ws: WebSocket;
+  pcId: number;
+  alive: boolean;
+  /** Что компьютер сообщил о себе последний раз */
+  reported: { locked: boolean; sessionId: string | null; at: number } | null;
+}
+
+const MAX_PAIR_TRIES = 5;
+const MAX_BAD_MESSAGES = 3;
+
+export class AgentHub implements PcLink {
+  private readonly wss: WebSocketServer;
+  private readonly conns = new Map<number, Conn>();
+  private readonly pending = new Map<number, (ok: boolean) => void>();
+  private seq = 0;
+  private server: Server | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private readonly ackTimeoutMs: number;
+  private readonly pingMs: number;
+  private readonly helloTimeoutMs: number;
+
+  constructor(
+    private readonly hall: Hall,
+    opts: AgentHubOptions = {},
+  ) {
+    this.ackTimeoutMs = opts.ackTimeoutMs ?? 3000;
+    this.pingMs = opts.pingMs ?? 5000;
+    this.helloTimeoutMs = opts.helloTimeoutMs ?? 10_000;
+    // Сообщения короткие: большой пакет — ошибка или чужая программа в сети
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+    this.wss.on('connection', (ws) => this.onConnection(ws));
+    hall.attach(this);
+  }
+
+  /** Слушать адрес /agent на своём порту. Порт 0 — любой свободный (для проверок) */
+  listen(port: number, host = '0.0.0.0'): Promise<number> {
+    const server = createServer((_req, res) => {
+      res.writeHead(404).end();
+    });
+    this.attachTo(server);
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, () => resolve((server.address() as AddressInfo).port));
+    });
+  }
+
+  /** Принимать подключения компьютеров на уже работающем сервере (у кассы один порт на экран и на компьютеры) */
+  attachTo(server: Server, path = '/agent'): void {
+    this.server = server;
+    server.on('upgrade', (req, socket, head) => {
+      if ((req.url ?? '').split('?')[0] !== path) {
+        socket.destroy();
+        return;
+      }
+      this.wss.handleUpgrade(req, socket, head, (ws) => this.wss.emit('connection', ws, req));
+    });
+    this.timer = setInterval(() => this.heartbeat(), this.pingMs);
+    this.timer.unref();
+  }
+
+  async close(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    for (const c of this.conns.values()) c.ws.terminate();
+    this.conns.clear();
+    for (const done of this.pending.values()) done(false);
+    this.pending.clear();
+    await new Promise<void>((resolve) => this.wss.close(() => resolve()));
+    const server = this.server;
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  /* ============================== PcLink ============================== */
+
+  isOnline(pcId: number): boolean {
+    return this.conns.has(pcId);
+  }
+
+  push(pcId: number, state: PcState): Promise<boolean> {
+    const id = ++this.seq;
+    return this.request(pcId, id, { t: 'state', id, serverTime: this.hall.now(), state });
+  }
+
+  drop(pcId: number): void {
+    const c = this.conns.get(pcId);
+    if (!c) return;
+    this.conns.delete(pcId);
+    c.ws.close(CLOSE.REVOKED, 'revoked');
+  }
+
+  /** Сообщение администратора на экран компьютера */
+  sendMessage(pcId: number, text: string): Promise<boolean> {
+    const id = ++this.seq;
+    return this.request(pcId, id, { t: 'message', id, text: text.slice(0, 300) });
+  }
+
+  /** Перезагрузить или выключить компьютер */
+  power(pcId: number, action: 'reboot' | 'shutdown'): Promise<boolean> {
+    const id = ++this.seq;
+    return this.request(pcId, id, { t: 'power', id, action });
+  }
+
+  /** Что компьютер сообщил о себе последний раз: расходится с желаемым — касса видит это на карте зала */
+  reported(pcId: number): Conn['reported'] {
+    return this.conns.get(pcId)?.reported ?? null;
+  }
+
+  /* ============================== Внутреннее ============================== */
+
+  private request(pcId: number, id: number, msg: ToPc): Promise<boolean> {
+    const c = this.conns.get(pcId);
+    if (!c) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => {
+        this.pending.delete(id);
+        resolve(false);
+      }, this.ackTimeoutMs);
+      this.pending.set(id, (ok) => {
+        clearTimeout(timeout);
+        this.pending.delete(id);
+        resolve(ok);
+      });
+      this.send(c.ws, msg);
+    });
+  }
+
+  private send(ws: WebSocket, msg: ToPc): void {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+  }
+
+  private onConnection(ws: WebSocket): void {
+    let conn: Conn | null = null;
+    let pairTries = 0;
+    let bad = 0;
+    const helloTimer = setTimeout(() => {
+      if (!conn) ws.close(CLOSE.REJECTED, 'no hello');
+    }, this.helloTimeoutMs);
+
+    const welcome = (pcId: number) => {
+      // Тот же компьютер подключился ещё раз (перезапуск программы) — старое соединение закрываем
+      const old = this.conns.get(pcId);
+      if (old && old.ws !== ws) old.ws.close(CLOSE.REPLACED, 'replaced');
+      conn = { ws, pcId, alive: true, reported: null };
+      this.conns.set(pcId, conn);
+      clearTimeout(helloTimer);
+      this.send(ws, { t: 'welcome', protocol: PROTOCOL_VERSION, serverTime: this.hall.now(), state: this.hall.stateFor(pcId) });
+    };
+
+    ws.on('pong', () => {
+      if (conn) conn.alive = true;
+    });
+
+    ws.on('message', (raw) => {
+      let parsed;
+      try {
+        parsed = fromPcSchema.safeParse(JSON.parse(String(raw)));
+      } catch {
+        parsed = null;
+      }
+      if (!parsed?.success) {
+        this.send(ws, { t: 'error', code: 'BAD_MESSAGE', message: 'Непонятное сообщение' });
+        if (++bad >= MAX_BAD_MESSAGES) ws.close(CLOSE.REJECTED, 'bad messages');
+        return;
+      }
+      const m = parsed.data;
+      if (m.t === 'pair') {
+        if (conn) return;
+        const claimed = this.hall.claimPairCode(m.code, m.machine, m.version);
+        if (!claimed) {
+          this.send(ws, { t: 'error', code: 'BAD_CODE', message: 'Код не подошёл или устарел — возьмите в кассе новый' });
+          // Шесть цифр можно перебрать — после нескольких неудач соединение закрывается
+          if (++pairTries >= MAX_PAIR_TRIES) ws.close(CLOSE.REJECTED, 'too many codes');
+          return;
+        }
+        this.send(ws, { t: 'paired', key: claimed.key, pcName: claimed.name });
+        welcome(claimed.pcId);
+        return;
+      }
+      if (m.t === 'hello') {
+        if (conn) return;
+        const pc = this.hall.pcByKey(m.key, m.machine, m.version);
+        if (!pc) {
+          this.send(ws, { t: 'error', code: 'BAD_KEY', message: 'Компьютер отключён от кассы — подключите его заново кодом' });
+          ws.close(CLOSE.REVOKED, 'bad key');
+          return;
+        }
+        welcome(pc.id);
+        return;
+      }
+      // Дальше — только от компьютера, который назвал себя
+      if (!conn) {
+        this.send(ws, { t: 'error', code: 'NO_HELLO', message: 'Сначала код или ключ' });
+        return;
+      }
+      conn.alive = true;
+      if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now() };
+      else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
+    });
+
+    ws.on('close', () => {
+      clearTimeout(helloTimer);
+      // Соединение могли уже заменить новым от того же компьютера — его не трогаем
+      if (conn && this.conns.get(conn.pcId)?.ws === ws) this.conns.delete(conn.pcId);
+    });
+    ws.on('error', () => ws.terminate());
+  }
+
+  private heartbeat(): void {
+    for (const [pcId, c] of this.conns) {
+      if (!c.alive) {
+        this.conns.delete(pcId);
+        c.ws.terminate();
+        continue;
+      }
+      c.alive = false;
+      c.ws.ping();
+    }
+  }
+}

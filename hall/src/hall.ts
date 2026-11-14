@@ -1,0 +1,628 @@
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { chargeFor, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
+import type { Db, Row } from './db.js';
+import type { PcState } from './protocol.js';
+
+/**
+ * Зал: компьютеры, тарифы и сессии. Здесь решается всё про время и деньги; связь с компьютерами
+ * (PcLink) и экран кассы — снаружи. Правило: время считается запущенным, только когда компьютер подтвердил,
+ * что снял блокировку, — до этого деньги не приняты.
+ */
+
+export class HallError extends Error {
+  constructor(
+    /** Машинный код: касса по нему решает, что показать */
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Связь с компьютерами зала. Настоящая — по локальной сети (AgentHub), в проверках — подставная */
+export interface PcLink {
+  isOnline(pcId: number): boolean;
+  /** Прислать компьютеру желаемое состояние; true — компьютер подтвердил */
+  push(pcId: number, state: PcState): Promise<boolean>;
+  /** Разорвать соединение: ключ отозван или компьютер убран */
+  drop(pcId: number): void;
+}
+
+const NO_LINK: PcLink = { isOnline: () => false, push: async () => false, drop: () => {} };
+
+export interface Payment {
+  cash?: number;
+  card?: number;
+  other?: number;
+}
+type Method = 'cash' | 'card' | 'other';
+const METHODS: Method[] = ['cash', 'card', 'other'];
+const sumOf = (p: Payment | undefined) => (p?.cash ?? 0) + (p?.card ?? 0) + (p?.other ?? 0);
+
+export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
+
+/** Что покупает гость: время, сумму или пакет */
+export interface Purchase {
+  mode: Exclude<SessionMode, 'unlimited'>;
+  minutes?: number;
+  amount?: number;
+  packageId?: number;
+}
+
+export interface SessionView {
+  id: number;
+  extId: string;
+  pcId: number;
+  pcName: string;
+  zone: string;
+  guestName: string;
+  mode: SessionMode;
+  status: 'starting' | 'active' | 'paused' | 'done' | 'cancelled';
+  startedAt: number;
+  endsAt: number | null;
+  pausedAt: number | null;
+  endedAt: number | null;
+  plannedMinutes: number | null;
+  /** Сыграно минут на сейчас (начатая минута считается) */
+  playedMinutes: number;
+  /** Сколько осталось, мс; null — без лимита */
+  remainingMs: number | null;
+  paid: number;
+  charge: number | null;
+  refund: number;
+  cash: number;
+  card: number;
+  other: number;
+}
+
+export interface PcView {
+  id: number;
+  extId: string;
+  name: string;
+  zone: string;
+  /** Программа на ПК подключена кодом */
+  paired: boolean;
+  online: boolean;
+  service: boolean;
+  status: 'free' | 'busy' | 'paused' | 'service' | 'offline';
+  session: SessionView | null;
+}
+
+interface PcRow extends Row {
+  id: number;
+  ext_id: string;
+  name: string;
+  zone: string;
+  key_hash: string | null;
+  service: number;
+}
+
+interface SessionRow extends Row {
+  id: number;
+  ext_id: string;
+  pc_id: number;
+  pc_name: string;
+  zone: string;
+  guest_name: string;
+  mode: SessionMode;
+  status: SessionView['status'];
+  tariff: string;
+  started_at: number;
+  ends_at: number | null;
+  paused_at: number | null;
+  ended_at: number | null;
+  planned_minutes: number | null;
+  paid: number;
+  charge: number | null;
+  refund: number;
+  cash: number;
+  card: number;
+  other: number;
+}
+
+const MINUTE = 60_000;
+const CODE_MINUTES = 10;
+const MAX_MINUTES = 3 * 1440;
+const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+
+export interface HallOptions {
+  /** Часы зала; в проверках подставляются свои */
+  now?: () => number;
+  /** Смещение часов клуба от UTC в минутах (Ташкент: +300) */
+  tzOffsetMin?: number;
+}
+
+export class Hall {
+  private link: PcLink = NO_LINK;
+  readonly now: () => number;
+  readonly tzOffsetMin: number;
+
+  constructor(
+    private readonly db: Db,
+    opts: HallOptions = {},
+  ) {
+    this.now = opts.now ?? Date.now;
+    this.tzOffsetMin = opts.tzOffsetMin ?? 300;
+    // Сервер зала выключили посреди старта: компьютер не подтвердил — сессии не было
+    this.db.run(`UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'`);
+  }
+
+  attach(link: PcLink): void {
+    this.link = link;
+  }
+
+  /* ============================== Настройки ============================== */
+
+  get clubName(): string {
+    return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'clubName'`)?.value ?? 'Tillo';
+  }
+
+  setClubName(name: string): void {
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('clubName', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name.trim().slice(0, 60));
+  }
+
+  /* ============================== Компьютеры ============================== */
+
+  private pcRow(pcId: number): PcRow {
+    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
+    if (!pc) throw new HallError('PC_NOT_FOUND', 'Компьютер не найден');
+    return pc;
+  }
+
+  /** Новый компьютер зала и код, который вводят на нём при первом запуске программы */
+  addPc(p: { name: string; zone?: string }): { id: number; code: string; expiresAt: number } {
+    const name = p.name.trim();
+    if (!name) throw new HallError('VALIDATION', 'Укажите название компьютера');
+    if (this.db.get('SELECT 1 FROM pcs WHERE name = ? AND removed_at IS NULL', name)) throw new HallError('DUPLICATE', `Компьютер «${name}» уже есть`);
+    const sort = (this.db.get<{ n: number }>('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM pcs')?.n ?? 1);
+    const { id } = this.db.run('INSERT INTO pcs (ext_id, name, zone, sort, created_at) VALUES (?, ?, ?, ?, ?)', randomUUID(), name, (p.zone ?? '').trim(), sort, this.now());
+    this.log('pc.add', { pcId: id, data: { name } });
+    return { id, ...this.newPairCode(id) };
+  }
+
+  /** Новый код подключения: 6 цифр на 10 минут. Прежний ключ действует, пока новым кодом не воспользовались */
+  newPairCode(pcId: number): { code: string; expiresAt: number } {
+    this.pcRow(pcId);
+    const expiresAt = this.now() + CODE_MINUTES * MINUTE;
+    for (let i = 0; i < 20; i++) {
+      const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      try {
+        this.db.run('UPDATE pcs SET pair_code_hash = ?, pair_expires = ? WHERE id = ?', hash(code), expiresAt, pcId);
+        return { code, expiresAt };
+      } catch {
+        // Такой код уже выдан другому компьютеру — берём следующий
+      }
+    }
+    throw new HallError('CODE_BUSY', 'Не удалось выдать код — попробуйте ещё раз');
+  }
+
+  /** Программа на ПК ввела код: выдаём постоянный ключ. Код одноразовый; прежний ключ этого ПК перестаёт действовать */
+  claimPairCode(code: string, machine: string, version: string): { pcId: number; key: string; name: string } | null {
+    const pc = this.db.get<{ id: number; name: string }>(
+      'SELECT id, name FROM pcs WHERE pair_code_hash = ? AND pair_expires > ? AND removed_at IS NULL',
+      hash(code),
+      this.now(),
+    );
+    if (!pc) return null;
+    const key = randomBytes(32).toString('base64url');
+    this.db.run(
+      'UPDATE pcs SET key_hash = ?, pair_code_hash = NULL, pair_expires = NULL, paired_at = ?, machine = ?, version = ? WHERE id = ?',
+      hash(key), this.now(), machine.slice(0, 100), version.slice(0, 40), pc.id,
+    );
+    this.log('pc.pair', { pcId: pc.id, data: { machine } });
+    return { pcId: pc.id, key, name: pc.name };
+  }
+
+  /** Компьютер по ключу из hello */
+  pcByKey(key: string, machine = '', version = ''): { id: number; name: string } | null {
+    const pc = this.db.get<{ id: number; name: string }>('SELECT id, name FROM pcs WHERE key_hash = ? AND removed_at IS NULL', hash(key));
+    if (!pc) return null;
+    if (version) this.db.run('UPDATE pcs SET machine = ?, version = ? WHERE id = ?', machine.slice(0, 100), version.slice(0, 40), pc.id);
+    return pc;
+  }
+
+  renamePc(pcId: number, p: { name: string; zone?: string }): void {
+    const pc = this.pcRow(pcId);
+    const name = p.name.trim();
+    if (!name) throw new HallError('VALIDATION', 'Укажите название компьютера');
+    if (this.db.get('SELECT 1 FROM pcs WHERE name = ? AND id <> ? AND removed_at IS NULL', name, pcId)) throw new HallError('DUPLICATE', `Компьютер «${name}» уже есть`);
+    const zone = (p.zone ?? pc.zone).trim();
+    if (zone !== pc.zone && this.openSession(pcId)) throw new HallError('PC_BUSY', 'Зону меняют, когда на компьютере нет сессии');
+    this.db.run('UPDATE pcs SET name = ?, zone = ? WHERE id = ?', name, zone, pcId);
+    void this.sync(pcId);
+  }
+
+  /** На обслуживании: гостя не посадить, на экране — пометка */
+  setService(pcId: number, on: boolean, operator = ''): void {
+    this.pcRow(pcId);
+    if (on && this.openSession(pcId)) throw new HallError('PC_BUSY', 'Сначала завершите сессию на этом компьютере');
+    this.db.run('UPDATE pcs SET service = ? WHERE id = ?', on ? 1 : 0, pcId);
+    this.log('pc.service', { pcId, operator, data: { on } });
+    void this.sync(pcId);
+  }
+
+  /** Убрать компьютер из зала: ключ перестаёт действовать, история сессий остаётся */
+  removePc(pcId: number, operator = ''): void {
+    this.pcRow(pcId);
+    if (this.openSession(pcId)) throw new HallError('PC_BUSY', 'Сначала завершите сессию на этом компьютере');
+    this.db.run('UPDATE pcs SET removed_at = ?, key_hash = NULL, pair_code_hash = NULL WHERE id = ?', this.now(), pcId);
+    this.log('pc.remove', { pcId, operator });
+    this.link.drop(pcId);
+  }
+
+  /* ============================== Тарифы и пакеты ============================== */
+
+  /** Тариф зоны. Зона '' — общий тариф: он действует для зон, у которых своего нет */
+  setTariff(t: { zone?: string; hourlyRate: number; bands?: Band[] }): void {
+    if (!Number.isInteger(t.hourlyRate) || t.hourlyRate < 0) throw new HallError('VALIDATION', 'Цена часа — целое число сумов');
+    const bands = t.bands ?? [];
+    for (const b of bands) {
+      const ok = [b.from, b.to].every((m) => Number.isInteger(m) && m >= 0 && m <= 1440) && Number.isInteger(b.hourlyRate) && b.hourlyRate >= 0 && b.from !== b.to;
+      if (!ok) throw new HallError('VALIDATION', 'Промежуток тарифа задан неверно');
+    }
+    this.db.run(
+      'INSERT INTO tariffs (zone, hourly_rate, bands) VALUES (?, ?, ?) ON CONFLICT (zone) DO UPDATE SET hourly_rate = excluded.hourly_rate, bands = excluded.bands',
+      (t.zone ?? '').trim(), t.hourlyRate, JSON.stringify(bands),
+    );
+  }
+
+  tariffFor(zone: string): Tariff {
+    const r =
+      this.db.get<{ zone: string; hourly_rate: number; bands: string }>('SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ?', zone) ??
+      this.db.get<{ zone: string; hourly_rate: number; bands: string }>(`SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ''`);
+    if (!r) throw new HallError('NO_TARIFF', zone ? `Для зоны «${zone}» не задан тариф` : 'Не задан тариф');
+    return { zone: r.zone, hourlyRate: r.hourly_rate, bands: JSON.parse(r.bands) as Band[] };
+  }
+
+  savePackage(p: Omit<Package, 'id'> & { id?: number }): number {
+    if (!p.name.trim()) throw new HallError('VALIDATION', 'Укажите название пакета');
+    if ((p.minutes === null) === (p.untilMinute === null)) throw new HallError('VALIDATION', 'У пакета задаётся либо длительность, либо время окончания');
+    if (p.minutes !== null && (p.minutes < 1 || p.minutes > MAX_MINUTES)) throw new HallError('VALIDATION', 'Длительность пакета — от 1 минуты до 3 суток');
+    const args = [p.name.trim(), p.zone.trim(), p.minutes, p.untilMinute, p.price, p.saleFrom, p.saleTo] as const;
+    if (p.id) {
+      const r = this.db.run('UPDATE packages SET name = ?, zone = ?, minutes = ?, until_minute = ?, price = ?, sale_from = ?, sale_to = ? WHERE id = ? AND active = 1', ...args, p.id);
+      if (!r.changes) throw new HallError('NOT_FOUND', 'Пакет не найден');
+      return p.id;
+    }
+    return this.db.run('INSERT INTO packages (name, zone, minutes, until_minute, price, sale_from, sale_to) VALUES (?, ?, ?, ?, ?, ?, ?)', ...args).id;
+  }
+
+  /** Пакет убирают из продажи; в уже проданных сессиях он остаётся */
+  removePackage(id: number): void {
+    this.db.run('UPDATE packages SET active = 0 WHERE id = ?', id);
+  }
+
+  listPackages(): Package[] {
+    return this.db
+      .all<{ id: number; name: string; zone: string; minutes: number | null; until_minute: number | null; price: number; sale_from: number | null; sale_to: number | null }>(
+        'SELECT id, name, zone, minutes, until_minute, price, sale_from, sale_to FROM packages WHERE active = 1 ORDER BY id',
+      )
+      .map((r) => ({ id: r.id, name: r.name, zone: r.zone, minutes: r.minutes, untilMinute: r.until_minute, price: r.price, saleFrom: r.sale_from, saleTo: r.sale_to }));
+  }
+
+  /**
+   * Сколько минут и денег в покупке, если время пойдёт с момента from: для старта — сейчас,
+   * для продления — с конца уже купленного. Касса показывает это до оплаты.
+   */
+  quote(zone: string, p: Purchase, from = this.now()): { minutes: number; amount: number; title: string } {
+    const tariff = this.tariffFor(zone);
+    if (p.mode === 'time') {
+      const minutes = p.minutes ?? 0;
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) throw new HallError('VALIDATION', 'Время — от 1 минуты до 3 суток');
+      return { minutes, amount: priceForMinutes(tariff, from, minutes, this.tzOffsetMin), title: '' };
+    }
+    if (p.mode === 'amount') {
+      const amount = p.amount ?? 0;
+      if (!Number.isInteger(amount) || amount < 1) throw new HallError('VALIDATION', 'Укажите сумму');
+      const minutes = minutesForAmount(tariff, from, amount, this.tzOffsetMin, MAX_MINUTES);
+      if (minutes < 1) throw new HallError('TOO_LITTLE', 'На эту сумму не хватает и на минуту');
+      return { minutes, amount, title: '' };
+    }
+    const pkg = this.listPackages().find((x) => x.id === p.packageId);
+    if (!pkg) throw new HallError('NOT_FOUND', 'Пакет не найден');
+    if (pkg.zone && pkg.zone !== zone) throw new HallError('WRONG_ZONE', `Пакет «${pkg.name}» — для зоны «${pkg.zone}»`);
+    if (!packageOnSale(pkg, this.now(), this.tzOffsetMin)) throw new HallError('NOT_ON_SALE', `Пакет «${pkg.name}» сейчас не продаётся`);
+    return { minutes: packageMinutes(pkg, from, this.tzOffsetMin), amount: pkg.price, title: pkg.name };
+  }
+
+  /* ============================== Сессии ============================== */
+
+  private openSession(pcId: number): SessionRow | undefined {
+    return this.db.get<SessionRow>(`SELECT * FROM sessions WHERE pc_id = ? AND status IN ('starting', 'active', 'paused')`, pcId);
+  }
+
+  private sessionRow(id: number): SessionRow {
+    const s = this.db.get<SessionRow>('SELECT * FROM sessions WHERE id = ?', id);
+    if (!s) throw new HallError('NOT_FOUND', 'Сессия не найдена');
+    return s;
+  }
+
+  private running(id: number): SessionRow {
+    const s = this.sessionRow(id);
+    if (s.status !== 'active' && s.status !== 'paused') throw new HallError('NOT_ACTIVE', 'Сессия уже завершена');
+    return s;
+  }
+
+  private segments(sessionId: number): Segment[] {
+    return this.db.all<{ from_ms: number; to_ms: number | null }>('SELECT from_ms, to_ms FROM session_segments WHERE session_id = ? ORDER BY id', sessionId).map((r) => ({ from: r.from_ms, to: r.to_ms }));
+  }
+
+  private view(s: SessionRow): SessionView {
+    const now = this.now();
+    const until = s.ended_at ?? now;
+    let remainingMs: number | null = null;
+    if (s.ends_at !== null && (s.status === 'active' || s.status === 'paused' || s.status === 'starting')) {
+      remainingMs = Math.max(0, s.ends_at - (s.paused_at ?? now));
+    }
+    return {
+      id: s.id,
+      extId: s.ext_id,
+      pcId: s.pc_id,
+      pcName: s.pc_name,
+      zone: s.zone,
+      guestName: s.guest_name,
+      mode: s.mode,
+      status: s.status,
+      startedAt: s.started_at,
+      endsAt: s.ends_at,
+      pausedAt: s.paused_at,
+      endedAt: s.ended_at,
+      plannedMinutes: s.planned_minutes,
+      playedMinutes: playedMinutes(this.segments(s.id), until),
+      remainingMs,
+      paid: s.paid,
+      charge: s.charge,
+      refund: s.refund,
+      cash: s.cash,
+      card: s.card,
+      other: s.other,
+    };
+  }
+
+  session(id: number): SessionView {
+    return this.view(this.sessionRow(id));
+  }
+
+  /** Что должно быть на экране компьютера прямо сейчас */
+  stateFor(pcId: number): PcState {
+    const pc = this.pcRow(pcId);
+    const s = this.openSession(pcId);
+    return this.stateOf(pc, s && s.status !== 'starting' ? s : null);
+  }
+
+  private stateOf(pc: PcRow, s: SessionRow | null): PcState {
+    const paused = !!s && s.status === 'paused';
+    return {
+      club: this.clubName,
+      pcName: pc.name,
+      locked: !s || paused,
+      service: !!pc.service,
+      session: s
+        ? {
+            id: s.ext_id,
+            guest: s.guest_name,
+            endsAt: paused ? null : s.ends_at,
+            paused,
+            remainingMs: paused && s.ends_at !== null && s.paused_at !== null ? Math.max(0, s.ends_at - s.paused_at) : null,
+          }
+        : null,
+    };
+  }
+
+  /** Довести до компьютера текущее состояние. Не подтвердил — получит его при следующем подключении */
+  private sync(pcId: number): Promise<boolean> {
+    try {
+      return this.link.push(pcId, this.stateFor(pcId));
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+
+  /**
+   * Посадить гостя. Время пойдёт только после того, как компьютер подтвердит снятие блокировки:
+   * нет связи или компьютер молчит — сессии нет и деньги не приняты.
+   */
+  async startSession(i: { pcId: number; guestName?: string; purchase?: Purchase; payment?: Payment; operator?: string }): Promise<SessionView> {
+    const pc = this.pcRow(i.pcId);
+    if (pc.service) throw new HallError('PC_SERVICE', `«${pc.name}» на обслуживании`);
+    if (this.openSession(pc.id)) throw new HallError('PC_BUSY', `«${pc.name}» уже занят`);
+    if (!this.link.isOnline(pc.id)) throw new HallError('PC_OFFLINE', `«${pc.name}» не на связи`);
+    const tariff = this.tariffFor(pc.zone);
+    const now = this.now();
+    const block = i.purchase ? this.quote(pc.zone, i.purchase, now) : null;
+    const paid = sumOf(i.payment);
+    for (const m of METHODS) {
+      const v = i.payment?.[m] ?? 0;
+      if (!Number.isInteger(v) || v < 0) throw new HallError('VALIDATION', 'Оплата — целые неотрицательные суммы');
+    }
+    if (block && paid !== block.amount) throw new HallError('PAYMENT_MISMATCH', `Оплата ${paid} не равна сумме ${block.amount}`);
+    if (!block && paid !== 0) throw new HallError('PAYMENT_MISMATCH', 'Без лимита оплата принимается при завершении');
+
+    const mode: SessionMode = i.purchase?.mode ?? 'unlimited';
+    const endsAt = block ? now + block.minutes * MINUTE : null;
+    let id: number;
+    try {
+      id = this.db.run(
+        `INSERT INTO sessions (ext_id, pc_id, pc_name, zone, guest_name, mode, status, tariff, started_at, ends_at, planned_minutes, operator)
+         VALUES (?, ?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?)`,
+        randomUUID(), pc.id, pc.name, pc.zone, (i.guestName ?? '').trim().slice(0, 80), mode, JSON.stringify(tariff), now, endsAt, block?.minutes ?? null, i.operator ?? '',
+      ).id;
+    } catch {
+      // Два администратора нажали «старт» на одном компьютере одновременно
+      throw new HallError('PC_BUSY', `«${pc.name}» уже занят`);
+    }
+
+    const row = this.sessionRow(id);
+    const confirmed = await this.link.push(pc.id, this.stateOf(pc, { ...row, status: 'active' }));
+    if (!confirmed) {
+      this.db.run(`UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE id = ?`, id);
+      void this.sync(pc.id);
+      throw new HallError('PC_NO_ANSWER', `«${pc.name}» не ответил — время не запущено, деньги не приняты`);
+    }
+    this.db.tx(() => {
+      this.db.run(`UPDATE sessions SET status = 'active', paid = ?, cash = ?, card = ?, other = ? WHERE id = ?`, block?.amount ?? 0, i.payment?.cash ?? 0, i.payment?.card ?? 0, i.payment?.other ?? 0, id);
+      this.db.run('INSERT INTO session_segments (session_id, from_ms) VALUES (?, ?)', id, now);
+      if (block && i.purchase) this.addBlock(id, i.purchase.mode, block, i.payment, now);
+      this.log('session.start', { pcId: pc.id, sessionId: id, operator: i.operator, data: { mode, minutes: block?.minutes ?? null, amount: block?.amount ?? 0 } });
+    });
+    return this.session(id);
+  }
+
+  private addBlock(sessionId: number, kind: Purchase['mode'], block: { minutes: number; amount: number; title: string }, payment: Payment | undefined, at: number): void {
+    this.db.run(
+      'INSERT INTO session_blocks (session_id, kind, title, minutes, amount, cash, card, other, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      sessionId, kind, block.title, block.minutes, block.amount, payment?.cash ?? 0, payment?.card ?? 0, payment?.other ?? 0, at,
+    );
+  }
+
+  /** Продлить купленное время. Цена — по тарифу того времени суток, когда добавленные минуты будут сыграны */
+  async extendSession(id: number, i: { purchase: Purchase; payment?: Payment; operator?: string }): Promise<SessionView> {
+    const s = this.running(id);
+    if (s.ends_at === null) throw new HallError('UNLIMITED', 'Сессия без лимита — продлевать нечего');
+    const now = this.now();
+    // На паузе конец сдвинется на длину паузы — считаем от того, каким он был бы при продолжении сейчас
+    const from = s.paused_at !== null ? s.ends_at + (now - s.paused_at) : s.ends_at;
+    const block = this.quote(s.zone, i.purchase, Math.max(from, now));
+    if (sumOf(i.payment) !== block.amount) throw new HallError('PAYMENT_MISMATCH', `Оплата ${sumOf(i.payment)} не равна сумме ${block.amount}`);
+    if ((s.planned_minutes ?? 0) + block.minutes > MAX_MINUTES) throw new HallError('VALIDATION', 'Сессия — не длиннее 3 суток');
+    this.db.tx(() => {
+      this.db.run(
+        'UPDATE sessions SET ends_at = ends_at + ?, planned_minutes = planned_minutes + ?, paid = paid + ?, cash = cash + ?, card = card + ?, other = other + ? WHERE id = ?',
+        block.minutes * MINUTE, block.minutes, block.amount, i.payment?.cash ?? 0, i.payment?.card ?? 0, i.payment?.other ?? 0, id,
+      );
+      this.addBlock(id, i.purchase.mode, block, i.payment, now);
+      this.log('session.extend', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { minutes: block.minutes, amount: block.amount } });
+    });
+    await this.sync(s.pc_id);
+    return this.session(id);
+  }
+
+  /** Пауза: время стоит, экран закрыт */
+  async pauseSession(id: number, operator = ''): Promise<SessionView> {
+    const s = this.running(id);
+    if (s.status === 'paused') return this.view(s);
+    const now = this.now();
+    this.db.tx(() => {
+      this.db.run(`UPDATE sessions SET status = 'paused', paused_at = ? WHERE id = ?`, now, id);
+      this.db.run('UPDATE session_segments SET to_ms = ? WHERE session_id = ? AND to_ms IS NULL', now, id);
+      this.log('session.pause', { pcId: s.pc_id, sessionId: id, operator });
+    });
+    await this.sync(s.pc_id);
+    return this.session(id);
+  }
+
+  /** Продолжить после паузы: конец сдвигается на длину паузы */
+  async resumeSession(id: number, operator = ''): Promise<SessionView> {
+    const s = this.running(id);
+    if (s.status !== 'paused' || s.paused_at === null) return this.view(s);
+    const now = this.now();
+    this.db.tx(() => {
+      this.db.run(`UPDATE sessions SET status = 'active', paused_at = NULL, ends_at = CASE WHEN ends_at IS NULL THEN NULL ELSE ends_at + ? END WHERE id = ?`, now - s.paused_at!, id);
+      this.db.run('INSERT INTO session_segments (session_id, from_ms) VALUES (?, ?)', id, now);
+      this.log('session.resume', { pcId: s.pc_id, sessionId: id, operator });
+    });
+    await this.sync(s.pc_id);
+    return this.session(id);
+  }
+
+  /** Пересадить на другой компьютер той же зоны: время и деньги остаются как были */
+  async moveSession(id: number, toPcId: number, operator = ''): Promise<SessionView> {
+    const s = this.running(id);
+    const to = this.pcRow(toPcId);
+    if (to.id === s.pc_id) return this.view(s);
+    if (to.zone !== s.zone) throw new HallError('WRONG_ZONE', 'Пересадка — в пределах одной зоны. В другую зону: завершите сессию и начните новую');
+    if (to.service) throw new HallError('PC_SERVICE', `«${to.name}» на обслуживании`);
+    if (this.openSession(to.id)) throw new HallError('PC_BUSY', `«${to.name}» уже занят`);
+    if (!this.link.isOnline(to.id)) throw new HallError('PC_OFFLINE', `«${to.name}» не на связи`);
+    this.db.tx(() => {
+      this.db.run('UPDATE sessions SET pc_id = ?, pc_name = ? WHERE id = ?', to.id, to.name, id);
+      this.log('session.move', { pcId: to.id, sessionId: id, operator, data: { from: s.pc_id } });
+    });
+    await Promise.all([this.sync(to.id), this.sync(s.pc_id)]);
+    return this.session(id);
+  }
+
+  /**
+   * Завершить. Купленное время сыграно не целиком — берётся сыгранное по тарифу (не дороже купленного),
+   * разница возвращается: сначала способом refundTo, потом остальными. Без лимита — оплата сейчас.
+   */
+  async stopSession(id: number, i: { payment?: Payment; refundTo?: Method; operator?: string } = {}): Promise<SessionView> {
+    const s = this.running(id);
+    const now = this.now();
+    // На паузе игра закончилась в момент паузы
+    const until = s.paused_at ?? now;
+    const segments = this.segments(id).map((x) => ({ from: x.from, to: x.to ?? until }));
+    const tariff = JSON.parse(s.tariff) as Tariff;
+    const limited = s.ends_at !== null;
+    const charge = chargeFor({ paid: limited ? s.paid : null, plannedMinutes: limited ? s.planned_minutes : null, tariff, segments, now: until, tzOffsetMin: this.tzOffsetMin });
+
+    const parts: Record<Method, number> = { cash: s.cash, card: s.card, other: s.other };
+    let refund = 0;
+    if (limited) {
+      refund = s.paid - charge;
+      let left = refund;
+      for (const m of [i.refundTo, ...METHODS].filter((x, k, a): x is Method => !!x && a.indexOf(x) === k)) {
+        const take = Math.min(left, parts[m]);
+        parts[m] -= take;
+        left -= take;
+      }
+    } else {
+      if (sumOf(i.payment) !== charge) throw new HallError('PAYMENT_MISMATCH', `Оплата ${sumOf(i.payment)} не равна сумме ${charge}`);
+      for (const m of METHODS) parts[m] = i.payment?.[m] ?? 0;
+    }
+    this.db.tx(() => {
+      this.db.run('UPDATE session_segments SET to_ms = ? WHERE session_id = ? AND to_ms IS NULL', until, id);
+      this.db.run(
+        `UPDATE sessions SET status = 'done', ended_at = ?, paused_at = NULL, charge = ?, refund = ?, cash = ?, card = ?, other = ? WHERE id = ?`,
+        until, charge, refund, parts.cash, parts.card, parts.other, id,
+      );
+      this.log('session.stop', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { charge, refund } });
+    });
+    await this.sync(s.pc_id);
+    return this.session(id);
+  }
+
+  /**
+   * Раз в секунду: купленное время вышло — сессия закрывается по времени окончания, компьютер блокируется.
+   * Программа на ПК блокируется и сама (время окончания она знает) — это страховка и запись в базу.
+   */
+  tick(): SessionView[] {
+    const now = this.now();
+    const due = this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at <= ?`, now);
+    const out: SessionView[] = [];
+    for (const s of due) {
+      this.db.tx(() => {
+        this.db.run('UPDATE session_segments SET to_ms = ? WHERE session_id = ? AND to_ms IS NULL', s.ends_at, s.id);
+        this.db.run(`UPDATE sessions SET status = 'done', ended_at = ends_at, charge = paid WHERE id = ?`, s.id);
+        this.log('session.expire', { pcId: s.pc_id, sessionId: s.id });
+      });
+      void this.sync(s.pc_id);
+      out.push(this.session(s.id));
+    }
+    return out;
+  }
+
+  /* ============================== Карта зала ============================== */
+
+  snapshot(): PcView[] {
+    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
+    return pcs.map((pc) => {
+      const s = this.openSession(pc.id);
+      const session = s && s.status !== 'starting' ? this.view(s) : null;
+      const online = this.link.isOnline(pc.id);
+      const status: PcView['status'] = session ? (session.status === 'paused' ? 'paused' : 'busy') : pc.service ? 'service' : online ? 'free' : 'offline';
+      return { id: pc.id, extId: pc.ext_id, name: pc.name, zone: pc.zone, paired: !!pc.key_hash, online, service: !!pc.service, status, session };
+    });
+  }
+
+  /** Последние записи журнала — новые сверху */
+  events(limit = 100): Array<{ at: number; kind: string; pcId: number | null; sessionId: number | null; operator: string; data: unknown }> {
+    return this.db
+      .all<{ at: number; kind: string; pc_id: number | null; session_id: number | null; operator: string; data: string }>('SELECT at, kind, pc_id, session_id, operator, data FROM events ORDER BY id DESC LIMIT ?', limit)
+      .map((r) => ({ at: r.at, kind: r.kind, pcId: r.pc_id, sessionId: r.session_id, operator: r.operator, data: JSON.parse(r.data) as unknown }));
+  }
+
+  private log(kind: string, e: { pcId?: number; sessionId?: number; operator?: string; data?: unknown }): void {
+    this.db.run('INSERT INTO events (at, kind, pc_id, session_id, operator, data) VALUES (?, ?, ?, ?, ?, ?)', this.now(), kind, e.pcId ?? null, e.sessionId ?? null, e.operator ?? '', JSON.stringify(e.data ?? {}));
+  }
+}

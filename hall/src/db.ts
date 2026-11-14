@@ -1,0 +1,178 @@
+import { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Локальная база сервера зала — один файл SQLite на компьютере администратора.
+ * Зал должен работать без интернета, поэтому всё, что решает время и деньги, хранится здесь;
+ * в облако уходит копия. Время везде — миллисекунды от эпохи (целые числа), деньги — целые сумы.
+ */
+
+export type Row = Record<string, unknown>;
+type Param = string | number | bigint | null;
+
+export class Db {
+  private readonly db: DatabaseSync;
+
+  constructor(path: string) {
+    this.db = new DatabaseSync(path);
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;');
+    migrate(this);
+  }
+
+  exec(sql: string): void {
+    this.db.exec(sql);
+  }
+
+  run(sql: string, ...params: Param[]): { changes: number; id: number } {
+    const r = this.db.prepare(sql).run(...params);
+    return { changes: Number(r.changes), id: Number(r.lastInsertRowid) };
+  }
+
+  get<T extends Row = Row>(sql: string, ...params: Param[]): T | undefined {
+    return this.db.prepare(sql).get(...params) as T | undefined;
+  }
+
+  all<T extends Row = Row>(sql: string, ...params: Param[]): T[] {
+    return this.db.prepare(sql).all(...params) as T[];
+  }
+
+  /** Всё или ничего. Внутри нельзя ждать (await): соединение одно, и чужой запрос попал бы в эту же транзакцию */
+  tx<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const out = fn();
+      this.db.exec('COMMIT');
+      return out;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}
+
+/** Шаги схемы по порядку: новый шаг добавляется в конец, старые не меняются */
+const STEPS: string[] = [
+  `
+  CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  -- Компьютер зала. key_hash — ключ, по которому программа на ПК узнаётся кассой (в базе только хеш)
+  CREATE TABLE pcs (
+    id             INTEGER PRIMARY KEY,
+    ext_id         TEXT NOT NULL UNIQUE,
+    name           TEXT NOT NULL,
+    zone           TEXT NOT NULL DEFAULT '',
+    key_hash       TEXT UNIQUE,
+    pair_code_hash TEXT UNIQUE,
+    pair_expires   INTEGER,
+    paired_at      INTEGER,
+    machine        TEXT NOT NULL DEFAULT '',
+    version        TEXT NOT NULL DEFAULT '',
+    service        INTEGER NOT NULL DEFAULT 0,
+    sort           INTEGER NOT NULL DEFAULT 0,
+    removed_at     INTEGER,
+    created_at     INTEGER NOT NULL
+  );
+
+  -- Тариф зоны: обычная цена часа и промежутки суток с другой ценой (JSON)
+  CREATE TABLE tariffs (
+    zone        TEXT PRIMARY KEY,
+    hourly_rate INTEGER NOT NULL CHECK (hourly_rate >= 0),
+    bands       TEXT NOT NULL DEFAULT '[]'
+  );
+
+  CREATE TABLE packages (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    zone         TEXT NOT NULL DEFAULT '',
+    minutes      INTEGER,
+    until_minute INTEGER,
+    price        INTEGER NOT NULL CHECK (price >= 0),
+    sale_from    INTEGER,
+    sale_to      INTEGER,
+    active       INTEGER NOT NULL DEFAULT 1,
+    CHECK ((minutes IS NULL) <> (until_minute IS NULL))
+  );
+
+  -- Сессия на компьютере. starting — время ещё не подтверждено компьютером, деньги не приняты
+  CREATE TABLE sessions (
+    id              INTEGER PRIMARY KEY,
+    ext_id          TEXT NOT NULL UNIQUE,
+    pc_id           INTEGER NOT NULL REFERENCES pcs(id),
+    pc_name         TEXT NOT NULL,
+    zone            TEXT NOT NULL,
+    guest_name      TEXT NOT NULL DEFAULT '',
+    mode            TEXT NOT NULL CHECK (mode IN ('unlimited', 'time', 'amount', 'package')),
+    status          TEXT NOT NULL CHECK (status IN ('starting', 'active', 'paused', 'done', 'cancelled')),
+    tariff          TEXT NOT NULL,
+    started_at      INTEGER NOT NULL,
+    ends_at         INTEGER,
+    paused_at       INTEGER,
+    ended_at        INTEGER,
+    planned_minutes INTEGER,
+    paid            INTEGER NOT NULL DEFAULT 0,
+    charge          INTEGER,
+    refund          INTEGER NOT NULL DEFAULT 0,
+    cash            INTEGER NOT NULL DEFAULT 0,
+    card            INTEGER NOT NULL DEFAULT 0,
+    other           INTEGER NOT NULL DEFAULT 0,
+    operator        TEXT NOT NULL DEFAULT '',
+    note            TEXT NOT NULL DEFAULT '',
+    synced_at       INTEGER
+  );
+  CREATE INDEX idx_sessions_open ON sessions (pc_id) WHERE status IN ('starting', 'active', 'paused');
+  -- На одном компьютере — одна идущая сессия
+  CREATE UNIQUE INDEX uq_sessions_one_per_pc ON sessions (pc_id) WHERE status IN ('starting', 'active', 'paused');
+
+  -- Покупка времени внутри сессии: первая при старте, дальше продления
+  CREATE TABLE session_blocks (
+    id         INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('time', 'amount', 'package')),
+    title      TEXT NOT NULL DEFAULT '',
+    minutes    INTEGER NOT NULL,
+    amount     INTEGER NOT NULL,
+    cash       INTEGER NOT NULL DEFAULT 0,
+    card       INTEGER NOT NULL DEFAULT 0,
+    other      INTEGER NOT NULL DEFAULT 0,
+    at         INTEGER NOT NULL
+  );
+
+  -- Отрезки игры: пауза закрывает отрезок, продолжение открывает новый
+  CREATE TABLE session_segments (
+    id         INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    from_ms    INTEGER NOT NULL,
+    to_ms      INTEGER
+  );
+  CREATE INDEX idx_segments_session ON session_segments (session_id);
+
+  -- Журнал: кто, что и когда сделал в зале
+  CREATE TABLE events (
+    id         INTEGER PRIMARY KEY,
+    at         INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    pc_id      INTEGER,
+    session_id INTEGER,
+    operator   TEXT NOT NULL DEFAULT '',
+    data       TEXT NOT NULL DEFAULT '{}'
+  );
+  CREATE INDEX idx_events_at ON events (at);
+  `,
+];
+
+function migrate(db: Db): void {
+  db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');
+  const cur = db.get<{ version: number }>('SELECT COALESCE(MAX(version), 0) AS version FROM schema_version')?.version ?? 0;
+  for (let v = cur; v < STEPS.length; v++) {
+    db.tx(() => {
+      db.exec(STEPS[v]);
+      db.run('INSERT INTO schema_version (version) VALUES (?)', v + 1);
+    });
+  }
+}
