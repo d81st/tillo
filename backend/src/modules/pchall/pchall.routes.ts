@@ -3,9 +3,10 @@ import rateLimit from 'express-rate-limit';
 import { asSystem, withBusinessContext } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { appNameSchema, heartbeatSchema, pairSchema, pcsSchema, sessionsBatchSchema, sessionsListSchema, topupsBatchSchema } from './pchall.schema.js';
+import { config } from '../../config.js';
+import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, sessionsListSchema, topupsBatchSchema } from './pchall.schema.js';
 import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
-import { appGuests, appInfo, claimAppCode, heartbeat, resolveApp, syncPcs, uploadSessions, uploadTopups } from './pchall.app.service.js';
+import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, resolveApp, syncPcs, uploadSessions, uploadTopups } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
 
 /** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
@@ -67,3 +68,11 @@ clubAppRouter.post('/sessions', asyncHandler(async (req, res) => res.json(await 
 // Баланс гостя: пополнения и возвраты остатка с кассы приложения; список гостей — чтобы восстановить балансы после переустановки
 clubAppRouter.post('/topups', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadTopups(app, parseBody(topupsBatchSchema, req.body).topups)))));
 clubAppRouter.get('/guests', asyncHandler(async (req, res) => res.json(await asApp(req, () => appGuests()))));
+
+// Онлайн-пополнение баланса: ссылка на оплату для гостя, список оплаченных и подтверждение зачисления.
+// Адрес страницы оплаты — внешний адрес сервера (как у оплаты по QR на сайте)
+const origin = (req: Request) => config.publicUrl.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`;
+clubAppRouter.post('/online-topups', asyncHandler(async (req, res) => res.status(201).json(await asApp(req, (app) => createOnlineTopup(app, parseBody(onlineTopupSchema, req.body), origin(req))))));
+clubAppRouter.get('/online-topups', asyncHandler(async (req, res) => res.json(await asApp(req, () => paidOnlineTopups()))));
+clubAppRouter.get('/online-topups/:id(\\d+)', asyncHandler(async (req, res) => res.json(await asApp(req, () => getOnlineTopup(parseId(req.params.id))))));
+clubAppRouter.post('/online-topups/:id(\\d+)/applied', asyncHandler(async (req, res) => res.json(await asApp(req, () => markOnlineTopupApplied(parseId(req.params.id))))));

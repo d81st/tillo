@@ -4,6 +4,7 @@ import { withTx } from '../../core/db.js';
 import { normalizePhone } from '../../core/phone.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
+import { createOnlineInvoice, getOnlinePayment, onlineConfig } from '../payments/index.js';
 import { hash } from './pchall.service.js';
 import type { Db } from '../../core/db.js';
 import { num } from '../../core/db.js';
@@ -86,7 +87,77 @@ export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{
       await client.query('UPDATE pc_guests SET balance = $2, balance_at = now() WHERE business_id = app_business_id() AND ext_id = $1', [g.extId, g.balance]);
     }
     return { ok: true, serverTime: new Date().toISOString() };
-  });
+  }).then(async (out) => ({ ...out, online: await onlineConfig() }));
+}
+
+/* ---------- Онлайн-пополнение баланса гостя ---------- */
+
+interface OnlineTopupRow {
+  id: number;
+  online_payment_id: number;
+  guest_ext: string;
+  guest_name: string;
+  applied_at: Date | null;
+}
+
+async function onlineTopupView(r: OnlineTopupRow) {
+  // getOnlinePayment заодно закрывает заявку, у которой вышел срок ссылки
+  const pay = await getOnlinePayment(r.online_payment_id);
+  return {
+    id: r.id,
+    guestExtId: r.guest_ext,
+    guestName: r.guest_name,
+    amount: pay.amount,
+    status: pay.status,
+    payUrl: pay.payUrl,
+    expiresAt: pay.expiresAt,
+    paidAt: pay.paidAt,
+    applied: r.applied_at !== null,
+    provider: pay.provider,
+    test: pay.test,
+  };
+}
+
+/** Ссылка на оплату для гостя. Деньги придут на счёт мерчанта клуба; баланс зачислит касса, когда увидит оплату */
+export async function createOnlineTopup(app: AppRef, b: { guestExtId: string; guestName: string; amount: number }, origin: string) {
+  const description = `Пополнение баланса ПК-зала${b.guestName ? `: ${b.guestName}` : ''}`.slice(0, 200);
+  const pay = await createOnlineInvoice({ amount: b.amount, purpose: 'other', description }, null, origin);
+  const { rows } = await query<OnlineTopupRow>(
+    `INSERT INTO pc_online_topups (app_id, online_payment_id, guest_ext, guest_name, amount) VALUES ($1, $2, $3, $4, $5)
+     RETURNING id, online_payment_id, guest_ext, guest_name, applied_at`,
+    [app.id, pay.id, b.guestExtId, b.guestName, b.amount],
+  );
+  return onlineTopupView(rows[0]);
+}
+
+export async function getOnlineTopup(id: number) {
+  const { rows } = await query<OnlineTopupRow>(
+    'SELECT id, online_payment_id, guest_ext, guest_name, applied_at FROM pc_online_topups WHERE id = $1 AND business_id = app_business_id()',
+    [id],
+  );
+  if (!rows[0]) throw new HttpError(404, 'Пополнение не найдено', 'NOT_FOUND');
+  return onlineTopupView(rows[0]);
+}
+
+/** Оплачено, но касса ещё не зачислила: касса забирает этот список при каждом обмене */
+export async function paidOnlineTopups() {
+  const { rows } = await query<OnlineTopupRow>(
+    `SELECT t.id, t.online_payment_id, t.guest_ext, t.guest_name, t.applied_at
+     FROM pc_online_topups t JOIN online_payments o ON o.id = t.online_payment_id
+     WHERE t.business_id = app_business_id() AND t.applied_at IS NULL AND o.status = 'paid' ORDER BY t.id LIMIT 100`,
+  );
+  return { topups: await Promise.all(rows.map(onlineTopupView)) };
+}
+
+/** Касса зачислила деньги на баланс гостя. Повторное подтверждение — не ошибка */
+export async function markOnlineTopupApplied(id: number) {
+  const r = await query(
+    `UPDATE pc_online_topups t SET applied_at = COALESCE(t.applied_at, now())
+     FROM online_payments o WHERE o.id = t.online_payment_id AND t.id = $1 AND t.business_id = app_business_id() AND o.status = 'paid'`,
+    [id],
+  );
+  if (!r.rowCount) throw new HttpError(409, 'Пополнение не оплачено или не найдено', 'NOT_PAID');
+  return { ok: true };
 }
 
 function checkSession(s: PcSessionInput): string | null {

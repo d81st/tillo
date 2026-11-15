@@ -92,6 +92,13 @@ export const pcTopupSchema = z.object({
 });
 export type PcTopupInput = z.infer<typeof pcTopupSchema>;
 
+/** Касса просит ссылку на оплату: гость пополняет баланс сам, через приложение банка */
+export const onlineTopupSchema = z.object({
+  guestExtId: extId,
+  guestName: z.string().trim().max(80).optional().default(''),
+  amount: z.number().int().min(1000, 'Онлайн — от 1 000 сум').max(10_000_000, 'Онлайн — до 10 000 000 сум'),
+});
+
 export const topupsBatchSchema = z.object({ topups: z.array(z.unknown()).min(1).max(200, 'За раз — до 200 пополнений') });
 
 /** Пачка сессий: сам массив проверяется мягко, каждая сессия — отдельно */

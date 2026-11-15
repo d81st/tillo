@@ -3535,6 +3535,34 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Приложение после переустановки берёт балансы из облака
     assert.deepEqual((await appCall('GET', '/guests', undefined, key)).data.guests.map((g: any) => [g.extId, g.balance]), [['g-1', 30000]]);
 
+    // Онлайн-пополнение: без подключённой онлайн-оплаты ссылки не будет; касса узнаёт об этом из heartbeat
+    assert.deepEqual((await appCall('POST', '/heartbeat', {}, key)).data.online, { on: false, provider: '', title: '', test: false });
+    assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', guestName: 'Азиз', amount: 20000 }, key)).data.code, 'ONLINE_OFF');
+    await ok('PUT', '/integrations/online', { provider: 'test' }, owner);
+    assert.deepEqual((await appCall('POST', '/heartbeat', {}, key)).data.online, { on: true, provider: 'test', title: 'Тестовая оплата', test: true });
+    assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', amount: 500 }, key)).status, 400, 'онлайн — от 1 000 сум');
+    assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', amount: 20000 })).status, 401);
+    const ot = await appCall('POST', '/online-topups', { guestExtId: 'g-1', guestName: 'Азиз', amount: 20000 }, key);
+    assert.equal(ot.status, 201);
+    assert.deepEqual([ot.data.status, ot.data.amount, ot.data.applied, ot.data.guestExtId, ot.data.test], ['pending', 20000, false, 'g-1', true]);
+    // Пока гость не заплатил, зачислять нечего и подтвердить зачисление нельзя
+    assert.deepEqual((await appCall('GET', '/online-topups', undefined, key)).data.topups, []);
+    assert.equal((await appCall('POST', `/online-topups/${ot.data.id}/applied`, {}, key)).data.code, 'NOT_PAID');
+    // Гость оплатил на странице банка
+    await ok('POST', `/public/pay/test/${ot.data.payUrl.split('/pay/test/')[1]}/pay`);
+    assert.deepEqual((await appCall('GET', '/online-topups', undefined, key)).data.topups.map((t: any) => [t.id, t.status, t.amount, t.guestExtId, t.applied]), [[ot.data.id, 'paid', 20000, 'g-1', false]]);
+    assert.equal((await appCall('GET', `/online-topups/${ot.data.id}`, undefined, key)).data.status, 'paid');
+    // Кассир сайта такую оплату «не проведённой» не видит — её проводит касса зала
+    assert.ok(!(await ok('GET', '/online-payments?state=unused', undefined, owner)).some((x: any) => x.description.startsWith('Пополнение баланса ПК-зала')));
+    assert.ok((await ok('GET', '/online-payments', undefined, owner)).some((x: any) => x.description === 'Пополнение баланса ПК-зала: Азиз' && x.status === 'paid'));
+    // Касса зачислила и подтвердила; повторное подтверждение — не ошибка
+    await appCall('POST', `/online-topups/${ot.data.id}/applied`, {}, key);
+    assert.equal((await appCall('POST', `/online-topups/${ot.data.id}/applied`, {}, key)).status, 200);
+    assert.deepEqual((await appCall('GET', '/online-topups', undefined, key)).data.topups, []);
+    assert.equal((await appCall('GET', `/online-topups/${ot.data.id}`, undefined, key)).data.applied, true);
+    assert.equal((await appCall('GET', '/online-topups/999999', undefined, key)).status, 404);
+    await ok('DELETE', '/integrations/online', undefined, owner);
+
     // Отключили — ключ не действует; новый код — подключается заново
     await ok('DELETE', `/pc-hall/apps/${created.id}`, undefined, owner);
     assert.equal((await appCall('GET', '/me', undefined, key)).data.code, 'APP_REVOKED');

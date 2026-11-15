@@ -80,6 +80,14 @@ export async function onlineConfig(): Promise<{ on: boolean; provider: string; t
 }
 
 export async function createOnlinePayment(b: CreateOnlineInput, user: AuthUser, origin: string): Promise<OnlinePaymentView> {
+  return createOnlineInvoice(b, user.id, origin);
+}
+
+/**
+ * Заявка на оплату без сотрудника сайта — её создаёт другая часть системы от имени бизнеса
+ * (касса ПК-зала просит ссылку для пополнения баланса гостя). createdBy = null.
+ */
+export async function createOnlineInvoice(b: CreateOnlineInput, createdBy: number | null, origin: string): Promise<OnlinePaymentView> {
   return withTx(async (client) => {
     const integ = await loadIntegration(client, 'online');
     const prov = integ?.isActive ? onlineProvider(integ.provider) : null;
@@ -89,7 +97,7 @@ export async function createOnlinePayment(b: CreateOnlineInput, user: AuthUser, 
     const { rows } = await client.query<{ id: number }>(
       `INSERT INTO online_payments (provider, amount, purpose, description, public_token, created_by, shift_id, expires_at, session_id, sale_id, visit_id, stay_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(mins => $8), $9, $10, $11, $12) RETURNING id`,
-      [prov.id, b.amount, b.purpose, b.description, publicToken, user.id, shift?.id ?? null, prov.ttlMinutes, b.sessionId ?? null, b.saleId ?? null, b.visitId ?? null, b.stayId ?? null],
+      [prov.id, b.amount, b.purpose, b.description, publicToken, createdBy, shift?.id ?? null, prov.ttlMinutes, b.sessionId ?? null, b.saleId ?? null, b.visitId ?? null, b.stayId ?? null],
     );
     const id = rows[0].id;
     const inv = await prov.createInvoice({ id, amount: b.amount, description: b.description, publicToken, settings: integ.settings, secrets: integ.secrets, origin });
@@ -129,7 +137,13 @@ export async function listOnlinePayments(state: 'all' | 'unused'): Promise<Onlin
     await expireStale(client);
     const { rows } = await client.query<OnlineRow>(
       `${VIEW_SQL} WHERE o.business_id = app_business_id()
-       ${state === 'unused' ? `AND o.status = 'paid' AND (o.payment_id IS NULL OR p.voided_at IS NOT NULL)` : ''}
+       ${
+         // Пополнения баланса ПК-зала «проводит» касса зала, а не кассир сайта — в «не проведённых» им не место
+         state === 'unused'
+           ? `AND o.status = 'paid' AND (o.payment_id IS NULL OR p.voided_at IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM pc_online_topups t WHERE t.online_payment_id = o.id)`
+           : ''
+       }
        ORDER BY o.id DESC LIMIT 50`,
     );
     return rows.map(toView);
