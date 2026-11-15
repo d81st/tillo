@@ -4,6 +4,7 @@ import { minuteClock, moneyInput, parseMinute, sum, toInt, zoneName } from '../.
 import { useHall, zonesOf } from '../../shared/hall';
 import type { Tariff } from '../../shared/types';
 import { Button, Card, Confirm, Empty, Field, Input, MoneyInput, Note, Panel, Select, TimeInput, useAction, useToast } from '../../shared/ui';
+import { BonusCard } from './BonusCard';
 
 /** Цена часа: общая и по зонам; в части суток (вечер, ночь) цена может быть другой */
 
@@ -85,6 +86,7 @@ export function TariffsTab() {
         )}
       </Card>
       <Note>Начатая минута оплачивается, итог округляется вверх до 100 сум. Идущие сессии считаются по цене, которая была при старте, — новая цена действует для новых гостей.</Note>
+      <BonusCard />
 
       {editing && <TariffPanel key={editing.tariff.zone + String(editing.isNew)} {...editing} zones={free} onClose={() => setEditing(null)} />}
       {removing && <Confirm title={`Убрать цену зоны «${removing.zone}»?`} text="Зона будет считаться по общей цене." confirmLabel="Убрать" danger busy={busy} onConfirm={() => void remove(removing)} onCancel={() => setRemoving(null)} />}

@@ -144,7 +144,9 @@ function describe(e: JournalEvent, pc: string): string {
     case 'guest.add':
       return `Новый гость с балансом: ${String(d.guest ?? '')}`;
     case 'guest.topup':
-      return `${String(d.guest ?? 'Гость')}: баланс пополнен на ${sum(n(d.amount))}`;
+      return `${String(d.guest ?? 'Гость')}: баланс пополнен на ${sum(n(d.amount))}${n(d.bonus) > 0 ? `, бонус ${sum(n(d.bonus))}` : ''}`;
+    case 'bonus.rules':
+      return 'Изменены правила бонуса за пополнение';
     case 'guest.payout':
       return `${String(d.guest ?? 'Гость')}: выдан остаток ${sum(n(d.amount))}`;
     case 'guest.access':

@@ -36,6 +36,7 @@ export function GuestPicker({ name, onName, guest, onGuest }: { name: string; on
             <div className="truncate text-sm font-bold">{guest.name}</div>
             <div className="text-[12px] text-muted">
               аккаунт{guest.login ? ` · ${guest.login}` : ''} · на балансе <span className="num text-foreground">{sum(guest.balance)}</span>
+              {guest.bonus > 0 && ` (бонус ${sum(guest.bonus)})`}
             </div>
           </div>
           <button type="button" onClick={() => onGuest(null)} className="shrink-0 rounded-[8px] px-2 py-1 text-[13px] font-semibold text-muted hover:bg-surface-3 hover:text-foreground">

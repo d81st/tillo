@@ -70,5 +70,11 @@ export const moneyInput = (s: string): string => {
   return d.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 };
 
+/** Бонус за пополнение — та же формула, что на сервере зала (hall.ts, bonusOf): касса показывает его заранее */
+export const bonusOf = (tiers: Array<{ from: number; percent: number }>, amount: number): number => {
+  const tier = [...tiers].sort((a, b) => b.from - a.from).find((t) => amount >= t.from);
+  return tier ? Math.floor((amount * tier.percent) / 100 / 100) * 100 : 0;
+};
+
 /** «Общий» вместо пустой зоны */
 export const zoneName = (zone: string): string => zone || 'Общий зал';

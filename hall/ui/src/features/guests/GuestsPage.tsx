@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { get, post, put } from '../../shared/api';
-import { dayClock, moneyInput, signed, sum, toInt } from '../../shared/format';
+import { bonusOf, dayClock, moneyInput, num, signed, sum, toInt } from '../../shared/format';
 import { useHall } from '../../shared/hall';
 import type { GuestCard, GuestOp, GuestView } from '../../shared/types';
 import { Button, Card, Chip, cn, Empty, Field, Input, Line, MoneyInput, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
@@ -206,6 +206,11 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
             <div className={cn('rounded-[14px] border px-4 py-4 text-center', g.balance > 0 ? 'border-in/30 bg-in-soft' : 'border-border bg-surface-2')}>
               <div className="text-[13px] font-semibold text-muted">На балансе</div>
               <div className={cn('num mt-1 text-4xl leading-none font-bold', g.balance > 0 && 'text-in')}>{sum(g.balance)}</div>
+              {g.bonus > 0 && (
+                <div className="mt-2 text-[13px] text-muted">
+                  из них бонус <span className="num font-semibold text-warn">{sum(g.bonus)}</span> — только на время
+                </div>
+              )}
               {card.session && (
                 <div className="mt-2 text-[13px] font-semibold text-accent">
                   играет за {card.session.pcName}
@@ -227,7 +232,7 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
               <Button variant="success" size="lg" className="col-span-2" disabled={!hasShift || !g.active} onClick={() => setView('topup')}>
                 Пополнить баланс
               </Button>
-              <Button disabled={!hasShift || g.balance === 0} onClick={() => setView('payout')}>
+              <Button disabled={!hasShift || g.balance - g.bonus <= 0} onClick={() => setView('payout')}>
                 Выдать остаток
               </Button>
               <Button onClick={() => setView('edit')}>Аккаунт и ПИН</Button>
@@ -241,7 +246,10 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
                   {card.ops.map((o) => (
                     <li key={o.id} className="flex items-center justify-between gap-3 px-3 py-2">
                       <span className="min-w-0">
-                        <span className="block text-sm font-semibold">{OP_LABEL[o.kind]}</span>
+                        <span className="block text-sm font-semibold">
+                          {OP_LABEL[o.kind]}
+                          {o.kind === 'topup' && o.bonus > 0 && <span className="ml-1.5 text-[12px] font-medium text-warn">в т. ч. бонус {num(o.bonus)}</span>}
+                        </span>
                         <span className="block truncate text-[12px] text-muted">{[dayClock(o.at), o.note, o.operator].filter(Boolean).join(' · ')}</span>
                       </span>
                       <span className="shrink-0 text-right">
@@ -266,17 +274,21 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
 const QUICK = [10_000, 20_000, 50_000, 100_000];
 
 function TopupForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () => void; onCancel: () => void }) {
-  const { refresh } = useHall();
+  const { refresh, data } = useHall();
   const toast = useToast();
   const { busy, run } = useAction();
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<'cash' | 'card'>('cash');
   const value = toInt(amount);
+  const tiers = data?.bonusTiers ?? [];
+  const bonus = bonusOf(tiers, value);
+  // Сколько не хватает до следующей ступени бонуса — подсказка кассиру, что сказать гостю
+  const next = tiers.find((t) => t.from > value);
 
   const submit = () =>
     run(async () => {
       await post(`/guests/${guest.id}/topup`, { payment: { [method]: value } });
-      toast.ok(`${guest.name}: баланс пополнен на ${sum(value)}`);
+      toast.ok(bonus > 0 ? `${guest.name}: пополнено на ${sum(value)} и бонус ${sum(bonus)}` : `${guest.name}: баланс пополнен на ${sum(value)}`);
       await refresh();
       onDone();
     });
@@ -303,8 +315,14 @@ function TopupForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () =
       />
       <div className="rounded-[12px] border border-border bg-surface-2 px-4 py-2">
         <Line label="Сейчас на балансе" value={sum(guest.balance)} tone="muted" />
-        <Line label="Станет" value={sum(guest.balance + value)} strong />
+        {bonus > 0 && <Line label="Бонус за пополнение" value={`+${sum(bonus)}`} tone="warn" />}
+        <Line label="Станет" value={sum(guest.balance + value + bonus)} strong />
       </div>
+      {next && value > 0 && (
+        <Note>
+          Если пополнить от {sum(next.from)}, гость получит бонус {next.percent}% — подаренное время.
+        </Note>
+      )}
       <div className="flex gap-2">
         <Button className="flex-1" onClick={onCancel}>
           Назад
@@ -321,10 +339,12 @@ function PayoutForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () 
   const { refresh } = useHall();
   const toast = useToast();
   const { busy, run } = useAction();
-  const [amount, setAmount] = useState(moneyInput(String(guest.balance)));
+  // Бонус — подаренное время: деньгами выдаётся только то, что гость положил сам
+  const cashable = guest.balance - guest.bonus;
+  const [amount, setAmount] = useState(moneyInput(String(cashable)));
   const [method, setMethod] = useState<'cash' | 'card'>('cash');
   const value = toInt(amount);
-  const ok = value > 0 && value <= guest.balance;
+  const ok = value > 0 && value <= cashable;
 
   const submit = () =>
     run(async () => {
@@ -336,8 +356,11 @@ function PayoutForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () 
 
   return (
     <>
-      <Note>Гость забирает деньги с баланса. Сумма уйдёт из кассы смены и запишется как возврат.</Note>
-      <Field label="Сколько выдать" error={value > guest.balance ? `На балансе только ${sum(guest.balance)}` : null}>
+      <Note>
+        Гость забирает деньги с баланса. Сумма уйдёт из кассы смены и запишется как возврат.
+        {guest.bonus > 0 && ` Бонус ${sum(guest.bonus)} деньгами не выдаётся — он останется на балансе.`}
+      </Note>
+      <Field label="Сколько выдать" error={value > cashable ? `Выдать можно до ${sum(cashable)}` : null}>
         <MoneyInput value={amount} onChange={setAmount} placeholder="0" />
       </Field>
       <Segmented

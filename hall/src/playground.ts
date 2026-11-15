@@ -107,6 +107,7 @@ if (!empty) {
   if (left?.session) await hall.stopSession(left.session.id, { refundTo: 'cash', operator: 'Дильшод' });
   // Гости с балансом: кто-то пополнил на кассе, кто-то сел сам по логину и ПИН
   clock.shift = -40 * MIN;
+  hall.setBonusTiers([{ from: 50_000, percent: 10 }, { from: 100_000, percent: 20 }]);
   const guest = (name: string, phone: string, login: string | null, pin: string, topup: number, card = false) => {
     const g = hall.guests.add({ name, phone, login, pin });
     if (topup) hall.topUpGuest(g.id, { payment: card ? { card: topup } : { cash: topup }, operator: 'Дильшод' });

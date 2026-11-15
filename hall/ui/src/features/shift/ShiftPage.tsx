@@ -120,6 +120,7 @@ function OpenShift({ shift }: { shift: ShiftView }) {
                 <Line label="из неё — на баланс гостей" value={sum(shift.topups)} tone="muted" />
                 {shift.payouts > 0 && <Line label="выдано остатков с баланса" value={sum(shift.payouts)} tone="muted" />}
                 <Line label="времени оплачено с баланса" value={sum(shift.fromBalance)} tone="muted" />
+                {shift.bonuses > 0 && <Line label="начислено бонусов (не деньги)" value={sum(shift.bonuses)} tone="muted" />}
               </>
             )}
             <Line label="В кассе должно быть" value={sum(shift.cashExpected)} strong />

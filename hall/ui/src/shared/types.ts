@@ -29,7 +29,10 @@ export interface GuestView {
   login: string | null;
   /** ПИН задан — гость может сам сесть за компьютер */
   hasPin: boolean;
+  /** Всё, что лежит на балансе, вместе с бонусом */
   balance: number;
+  /** Из них бонус: тратится на время, деньгами не выдаётся */
+  bonus: number;
   active: boolean;
   createdAt: number;
   /** За каким компьютером играет сейчас (в списке гостей) */
@@ -41,6 +44,8 @@ export interface GuestOp {
   at: number;
   kind: 'topup' | 'payout' | 'spend' | 'return' | 'import';
   amount: number;
+  /** Сколько из этого изменения — бонус (со знаком) */
+  bonus: number;
   cash: number;
   card: number;
   other: number;
@@ -154,6 +159,8 @@ export interface ShiftView {
   topups: number;
   payouts: number;
   fromBalance: number;
+  /** Начислено бонусов за пополнения */
+  bonuses: number;
 }
 
 /** Коротко о связи с сайтом Tillo; null — в этой кассе она выключена */
@@ -179,6 +186,11 @@ export type CloudInfo =
       rejectedItems: Array<{ key: string; title: string; at: number | null; amount: number; error: string }>;
     });
 
+export interface BonusTier {
+  from: number;
+  percent: number;
+}
+
 export interface HallData {
   now: number;
   tzOffsetMin: number;
@@ -187,6 +199,8 @@ export interface HallData {
   pcs: PcView[];
   tariffs: Tariff[];
   packages: Package[];
+  /** Бонус за пополнение баланса: от суммы from — percent процентов сверху */
+  bonusTiers: BonusTier[];
   cloud: CloudBrief | null;
 }
 
