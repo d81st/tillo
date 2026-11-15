@@ -215,6 +215,12 @@ const STEPS: string[] = [
 
   ALTER TABLE sessions ADD COLUMN shift_id INTEGER REFERENCES shifts(id);
   `,
+  `
+  -- Очередь в облако: завершённая сессия ждёт отправки, пока synced_at пуст. sync_error — сайт её отклонил
+  -- (причина видна администратору); такая сессия не отправляется снова, пока он не нажмёт «отправить ещё раз»
+  ALTER TABLE sessions ADD COLUMN sync_error TEXT;
+  CREATE INDEX idx_sessions_unsynced ON sessions (id) WHERE status = 'done' AND synced_at IS NULL;
+  `,
 ];
 
 function migrate(db: Db): void {

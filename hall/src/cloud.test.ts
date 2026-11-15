@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import { Cloud } from './cloud.js';
+import { Db } from './db.js';
+import { Hall, HallError } from './hall.js';
+
+/**
+ * Связь кассы с сайтом. Сайт здесь — подставной сервер с теми же адресами и ответами, что у настоящего
+ * (backend/src/modules/pchall): он умеет пропадать, терять ответы, отклонять сессии и отзывать ключ.
+ */
+
+const MIN = 60_000;
+const TZ = 300;
+
+interface Site {
+  url: string;
+  codes: Map<string, string>;
+  /** Ключи, которые сайт признаёт */
+  keys: Set<string>;
+  pcs: Array<{ extId: string; name: string; zone: string }>;
+  pcsPuts: number;
+  statuses: Map<string, string>;
+  sessions: Map<string, any>;
+  posts: number;
+  /** Сайт не отвечает */
+  down: boolean;
+  /** Сайт принял пачку, но ответ до кассы не дошёл */
+  loseAnswer: boolean;
+  /** Сессии, которые сайт отклоняет: номер → причина */
+  reject: Map<string, string>;
+  /** Отклонять всё с суммой больше этой — как «сессию из будущего» при сбитых часах */
+  now: () => number;
+  close: () => Promise<void>;
+}
+
+async function fakeSite(now: () => number): Promise<Site> {
+  const site: Site = {
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), sessions: new Map(),
+    posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
+  };
+  const read = async (req: IncomingMessage) => {
+    const chunks: Buffer[] = [];
+    for await (const ch of req) chunks.push(ch as Buffer);
+    return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf-8')) : {};
+  };
+  const server = createServer((req, res) => {
+    void (async () => {
+      const body = await read(req);
+      if (site.down) return req.socket.destroy();
+      const send = (status: number, data: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(data));
+      };
+      const path = (req.url ?? '').replace('/api/club-app', '');
+      if (req.method === 'POST' && path === '/pair') {
+        const key = site.codes.get(body.code);
+        if (!key) return send(400, { error: 'Код не подошёл или устарел — возьмите в CRM новый', code: 'BAD_CODE' });
+        site.codes.delete(body.code);
+        site.keys.add(key);
+        return send(200, { key, app: { id: 1, name: 'ПК-зал', businessName: 'Arena' } });
+      }
+      if (!site.keys.has(String(req.headers['x-app-key'] ?? ''))) return send(401, { error: 'Приложение отключено от CRM — подключите его заново кодом', code: 'APP_REVOKED' });
+      if (req.method === 'PUT' && path === '/pcs') {
+        site.pcs = body.pcs;
+        site.pcsPuts++;
+        return send(200, { pcs: site.pcs.length });
+      }
+      if (req.method === 'POST' && path === '/heartbeat') {
+        for (const p of body.pcs) site.statuses.set(p.extId, p.status);
+        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString() });
+      }
+      if (req.method === 'POST' && path === '/sessions') {
+        site.posts++;
+        const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
+        for (const s of body.sessions) {
+          const why = site.reject.get(s.extId) ?? (s.cash + s.card + s.other !== s.amount ? 'Наличные + карта + прочее + баланс не равны сумме' : null);
+          if (why) out.rejected.push({ extId: s.extId, error: why });
+          else if (site.sessions.has(s.extId)) out.duplicates.push(s.extId);
+          else {
+            site.sessions.set(s.extId, s);
+            out.accepted.push(s.extId);
+          }
+        }
+        if (site.loseAnswer) return req.socket.destroy();
+        return send(200, out);
+      }
+      send(404, { error: 'Нет такого адреса' });
+    })();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  site.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  site.close = () =>
+    new Promise<void>((resolve) => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    });
+  return site;
+}
+
+describe('связь с сайтом', () => {
+  const clock = { t: Date.UTC(2026, 10, 16, 14, 0) - TZ * MIN };
+  const db = new Db(':memory:');
+  const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: TZ });
+  // Компьютеры всегда на связи и подтверждают — здесь проверяется не зал, а обмен с сайтом
+  hall.attach({ isOnline: () => true, push: async () => true, drop: () => {} });
+  let site: Site;
+  let cloud: Cloud;
+  const ids: number[] = [];
+
+  /** Гость сыграл minutes минут из купленного часа и ушёл */
+  const play = async (pc: number, minutes: number, guestName = '') => {
+    const purchase = { mode: 'time' as const, minutes: 60 };
+    const s = await hall.startSession({ pcId: ids[pc], guestName, purchase, payment: { cash: hall.quote('Общий', purchase).amount }, operator: 'Дильшод' });
+    clock.t += minutes * MIN;
+    return hall.stopSession(s.id, { operator: 'Дильшод' });
+  };
+
+  before(async () => {
+    site = await fakeSite(() => clock.t);
+    cloud = new Cloud(db, hall, { url: site.url, version: '0.1.0', machine: 'KASSA', heartbeatMs: 0, timeoutMs: 2000 });
+    hall.setTariff({ hourlyRate: 12_000 });
+    for (const name of ['ПК 1', 'ПК 2', 'ПК 3']) ids.push(hall.addPc({ name, zone: 'Общий' }).id);
+    hall.openShift({ cashStart: 0, operator: 'Дильшод' });
+  });
+  after(async () => {
+    await cloud.stop();
+    await site.close();
+    db.close();
+  });
+
+  test('адрес сайта — только https (http — лишь на этом же компьютере)', () => {
+    assert.throws(() => new Cloud(db, hall, { url: 'http://tillo.example' }), /https/);
+    assert.equal(new Cloud(db, hall, { url: 'https://tillo.example/что-угодно' }).url, 'https://tillo.example');
+    assert.equal(new Cloud(db, hall).url, 'https://tillo.onrender.com');
+  });
+
+  test('без подключения касса работает сама и копит очередь', async () => {
+    await play(0, 60, 'Азиз');
+    const st = await cloud.sync();
+    assert.deepEqual([st.linked, st.pending, st.rejected, st.lastOkAt], [false, 1, 0, null]);
+    assert.equal(site.sessions.size, 0);
+  });
+
+  test('подключение кодом: неверный код, верный код, первый обмен', async () => {
+    await assert.rejects(cloud.pair('000000'), (e: HallError) => e.code === 'BAD_CODE' && /Код не подошёл/.test(e.message));
+    assert.equal(cloud.linked, false);
+
+    site.codes.set('123456', 'key-'.padEnd(43, 'a'));
+    const st = await cloud.pair('123456');
+    assert.deepEqual([st.linked, st.revoked, st.app, st.business, st.pending, st.lastError], [true, false, 'ПК-зал', 'Arena', 0, null]);
+    assert.equal(st.clockSkewMs, 0);
+    // Ключ наружу не отдаётся
+    assert.ok(!JSON.stringify(st).includes('key-'));
+    // Код одноразовый
+    await assert.rejects(cloud.pair('123456'), (e: HallError) => e.code === 'BAD_CODE');
+    assert.equal(cloud.linked, true, 'неудачная попытка с новым кодом действующее подключение не ломает');
+
+    // Сайт получил компьютеры, их статусы и сессию, сыгранную ещё до подключения
+    assert.deepEqual(site.pcs.map((p) => [p.name, p.zone]), [['ПК 1', 'Общий'], ['ПК 2', 'Общий'], ['ПК 3', 'Общий']]);
+    assert.deepEqual([...site.statuses.values()], ['free', 'free', 'free']);
+    const [s] = [...site.sessions.values()];
+    assert.deepEqual([s.pcName, s.minutes, s.amount, s.cash, s.card, s.customerName, s.operator, s.tariff], ['ПК 1', 60, 12_000, 12_000, 0, 'Азиз', 'Дильшод', 'Общий']);
+    assert.equal(s.pcExtId, site.pcs[0].extId);
+    assert.equal(new Date(s.endedAt).getTime() - new Date(s.startedAt).getTime(), 60 * MIN);
+  });
+
+  test('статусы компьютеров и список — сайт видит то же, что касса', async () => {
+    const purchase = { mode: 'time' as const, minutes: 60 };
+    const s = await hall.startSession({ pcId: ids[1], purchase, payment: { card: 12_000 }, operator: 'Дильшод' });
+    await hall.pauseSession(s.id, 'Дильшод');
+    hall.setService(ids[2], true, 'Шахзод');
+    await cloud.sync();
+    // Пауза для сайта — «занят»
+    assert.deepEqual([...site.statuses.values()], ['free', 'busy', 'service']);
+    const puts = site.pcsPuts;
+    await cloud.sync();
+    assert.equal(site.pcsPuts, puts, 'список не менялся — второй раз не отправляется');
+
+    hall.setService(ids[2], false, 'Шахзод');
+    hall.renamePc(ids[2], { name: 'ПК 30', zone: 'VIP' });
+    const extra = hall.addPc({ name: 'ПК 4', zone: 'Общий' }).id;
+    await cloud.sync();
+    assert.deepEqual(site.pcs.map((p) => p.name), ['ПК 1', 'ПК 2', 'ПК 30', 'ПК 4']);
+    hall.removePc(extra, 'Шахзод');
+    await cloud.sync();
+    assert.deepEqual(site.pcs.map((p) => `${p.name}/${p.zone}`), ['ПК 1/Общий', 'ПК 2/Общий', 'ПК 30/VIP']);
+
+    // Сессия с возвратом: сайту уходит то, что осталось в кассе
+    await hall.resumeSession(s.id, 'Дильшод');
+    clock.t += 20 * MIN;
+    await hall.stopSession(s.id, { refundTo: 'card', operator: 'Дильшод' });
+    const st = await cloud.sync();
+    assert.equal(st.pending, 0);
+    const sent = [...site.sessions.values()].at(-1);
+    assert.deepEqual([sent.pcName, sent.minutes, sent.amount, sent.cash, sent.card], ['ПК 2', 20, 4_000, 0, 4_000]);
+  });
+
+  test('без интернета сессии ждут в очереди и доходят по одному разу', async () => {
+    const before = site.sessions.size;
+    site.down = true;
+    await play(0, 30);
+    await play(0, 45);
+    let st = await cloud.sync();
+    assert.deepEqual([st.pending, st.lastError], [2, 'Нет связи с сайтом']);
+    assert.equal(st.linked, true, 'обрыв связи подключение не сбрасывает');
+
+    // Сайт принял пачку, но ответ потерялся: касса считает сессии неотправленными и шлёт снова
+    site.down = false;
+    site.loseAnswer = true;
+    st = await cloud.sync();
+    assert.deepEqual([st.pending, site.sessions.size - before], [2, 2]);
+    site.loseAnswer = false;
+    st = await cloud.sync();
+    assert.deepEqual([st.pending, st.lastError, site.sessions.size - before], [0, null, 2], 'повтор ничего не удвоил');
+    assert.ok(st.lastOkAt);
+
+    // Отправленное второй раз не уходит
+    const posts = site.posts;
+    await cloud.sync();
+    assert.equal(site.posts, posts);
+  });
+
+  test('сайт отклонил сессию: причина видна, остальные проходят, после исправления — повтор', async () => {
+    const bad = await play(0, 10);
+    const good = await play(0, 15);
+    site.reject.set(bad.extId, 'Сессия из будущего — проверьте часы компьютера');
+    let st = await cloud.sync();
+    assert.deepEqual([st.pending, st.rejected], [0, 1]);
+    assert.ok(site.sessions.has(good.extId));
+    assert.deepEqual(hall.rejectedUploads().map((r) => [r.id, r.pcName, r.error]), [[bad.id, 'ПК 1', 'Сессия из будущего — проверьте часы компьютера']]);
+
+    // Отклонённая сама заново не отправляется
+    const posts = site.posts;
+    await cloud.sync();
+    assert.equal(site.posts, posts);
+
+    site.reject.clear();
+    assert.equal(hall.retryRejected(), 1);
+    st = await cloud.sync();
+    assert.deepEqual([st.pending, st.rejected, site.sessions.has(bad.extId)], [0, 0, true]);
+  });
+
+  test('часы кассы спешат — касса это видит', async () => {
+    const real = site.now;
+    site.now = () => clock.t - 7 * MIN;
+    const st = await cloud.sync();
+    assert.equal(st.clockSkewMs, 7 * MIN);
+    site.now = real;
+  });
+
+  test('сайт отключил приложение: очередь остаётся, новое подключение её отправляет', async () => {
+    site.keys.clear();
+    const s = await play(1, 60);
+    let st = await cloud.sync();
+    assert.deepEqual([st.linked, st.revoked, st.pending], [false, true, 1]);
+    assert.match(st.lastError ?? '', /отключено/);
+    // Дальше касса сайт не дёргает
+    const posts = site.posts;
+    await cloud.sync();
+    assert.equal(site.posts, posts);
+
+    site.codes.set('654321', 'key-'.padEnd(43, 'b'));
+    st = await cloud.pair('654321');
+    assert.deepEqual([st.linked, st.revoked, st.pending, site.sessions.has(s.extId)], [true, false, 0, true]);
+
+    // Отключение на самой кассе: ключ забыт, сайт больше ничего не получает
+    cloud.unlink();
+    await play(1, 60);
+    st = await cloud.sync();
+    assert.deepEqual([st.linked, st.revoked, st.app, st.pending], [false, false, '', 1]);
+    assert.ok(!JSON.stringify(db.all(`SELECT * FROM settings WHERE key LIKE 'cloud.%'`)).includes('key-'));
+  });
+});

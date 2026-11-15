@@ -120,6 +120,23 @@ interface SessionRow extends Row {
   other: number;
 }
 
+/** Завершённая сессия в том виде, в каком её принимает сайт (POST /api/club-app/sessions) */
+export interface UploadSession {
+  extId: string;
+  pcExtId: string;
+  pcName: string;
+  startedAt: string;
+  endedAt: string;
+  minutes: number;
+  amount: number;
+  cash: number;
+  card: number;
+  other: number;
+  customerName: string;
+  operator: string;
+  tariff: string;
+}
+
 export interface ShiftView {
   id: number;
   status: 'open' | 'closed';
@@ -687,6 +704,68 @@ export class Hall {
       ? this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'done' AND shift_id = ? ORDER BY ended_at DESC, id DESC LIMIT ?`, shiftId, limit)
       : this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'done' ORDER BY ended_at DESC, id DESC LIMIT ?`, limit);
     return rows.map((r) => this.view(r));
+  }
+
+  /* ============================== Очередь в облако ============================== */
+
+  /** Завершённые сессии, которые сайт ещё не получил, — старые первыми */
+  uploadQueue(limit = 200): UploadSession[] {
+    const rows = this.db.all<SessionRow & { pc_ext_id: string; operator: string }>(
+      `SELECT s.*, p.ext_id AS pc_ext_id FROM sessions s JOIN pcs p ON p.id = s.pc_id
+       WHERE s.status = 'done' AND s.synced_at IS NULL AND s.sync_error IS NULL ORDER BY s.id LIMIT ?`,
+      limit,
+    );
+    return rows.map((s) => ({
+      extId: s.ext_id,
+      pcExtId: s.pc_ext_id,
+      pcName: s.pc_name,
+      startedAt: new Date(s.started_at).toISOString(),
+      endedAt: new Date(s.ended_at ?? s.started_at).toISOString(),
+      minutes: playedMinutes(this.segments(s.id), s.ended_at ?? s.started_at),
+      // Сайт сверяет: сумма сессии = наличные + карта + прочее
+      amount: s.cash + s.card + s.other,
+      cash: s.cash,
+      card: s.card,
+      other: s.other,
+      customerName: s.guest_name,
+      operator: s.operator,
+      tariff: s.mode === 'unlimited' ? `${s.zone} · без лимита`.replace(/^ · /, '') : s.zone,
+    }));
+  }
+
+  /** Сайт принял эти сессии (или они у него уже были) */
+  markUploaded(extIds: string[]): void {
+    const now = this.now();
+    this.db.tx(() => {
+      for (const extId of extIds) this.db.run('UPDATE sessions SET synced_at = ?, sync_error = NULL WHERE ext_id = ?', now, extId);
+    });
+  }
+
+  /** Сайт отклонил сессию: она остаётся в кассе с причиной и сама повторно не отправляется */
+  markRejected(extId: string, error: string): void {
+    this.db.run('UPDATE sessions SET sync_error = ? WHERE ext_id = ? AND synced_at IS NULL', error.slice(0, 200) || 'Отклонено', extId);
+  }
+
+  uploadCounts(): { pending: number; rejected: number } {
+    const r = this.db.get<{ pending: number; rejected: number }>(
+      `SELECT COALESCE(SUM(sync_error IS NULL), 0) AS pending, COALESCE(SUM(sync_error IS NOT NULL), 0) AS rejected
+       FROM sessions WHERE status = 'done' AND synced_at IS NULL`,
+    );
+    return { pending: r?.pending ?? 0, rejected: r?.rejected ?? 0 };
+  }
+
+  rejectedUploads(limit = 50): Array<{ id: number; pcName: string; endedAt: number | null; charge: number; error: string }> {
+    return this.db
+      .all<{ id: number; pc_name: string; ended_at: number | null; charge: number | null; sync_error: string }>(
+        `SELECT id, pc_name, ended_at, charge, sync_error FROM sessions WHERE status = 'done' AND synced_at IS NULL AND sync_error IS NOT NULL ORDER BY id DESC LIMIT ?`,
+        limit,
+      )
+      .map((r) => ({ id: r.id, pcName: r.pc_name, endedAt: r.ended_at, charge: r.charge ?? 0, error: r.sync_error }));
+  }
+
+  /** Отклонённые сессии снова встают в очередь — после того как причину устранили */
+  retryRejected(): number {
+    return this.db.run(`UPDATE sessions SET sync_error = NULL WHERE status = 'done' AND synced_at IS NULL AND sync_error IS NOT NULL`).changes;
   }
 
   /* ============================== Смена ============================== */

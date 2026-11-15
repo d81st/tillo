@@ -5,6 +5,7 @@ import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { z, ZodError } from 'zod';
 import type { AgentHub } from './agents.js';
+import type { Cloud } from './cloud.js';
 import { Hall, HallError } from './hall.js';
 import type { Staff, StaffView } from './staff.js';
 
@@ -54,6 +55,8 @@ const STATUS: Record<string, number> = {
   SETUP_DONE: 409,
   LOCKED: 429,
   RATE_LIMIT: 429,
+  CLOUD_DOWN: 503,
+  NO_CLOUD: 409,
 };
 
 const MIME: Record<string, string> = {
@@ -114,12 +117,14 @@ export interface HallServerOptions {
   hall: Hall;
   hub: AgentHub;
   staff: Staff;
+  /** Связь с сайтом Tillo; нет — касса работает сама по себе (так в живом зале для показа) */
+  cloud?: Cloud;
   /** Каталог собранного экрана кассы; нет — сервер отдаёт только адреса /api */
   uiDir?: string;
 }
 
 export function createHallServer(o: HallServerOptions): Server {
-  const { hall, hub, staff } = o;
+  const { hall, hub, staff, cloud } = o;
   const routes: Route[] = [];
   const route = (method: string, path: string, access: Access, handler: Handler) => {
     const keys: string[] = [];
@@ -177,6 +182,8 @@ export function createHallServer(o: HallServerOptions): Server {
     pcs: hall.snapshot().map((p) => ({ ...p, reported: hub.reported(p.id) })),
     tariffs: hall.listTariffs(),
     packages: hall.listPackages(),
+    // Коротко о связи с сайтом — для значка в шапке; подробности — в /api/cloud
+    cloud: cloud ? cloudBrief() : null,
   }));
 
   route('POST', '/api/pcs', 'admin', (c) => hall.addPc(S.pc.parse(c.body)));
@@ -256,6 +263,29 @@ export function createHallServer(o: HallServerOptions): Server {
   route('POST', '/api/staff', 'admin', (c) => staff.create(S.staffNew.parse(c.body)));
   route('PUT', '/api/staff/:id', 'admin', (c) => staff.update(pcId(c), S.staffEdit.parse(c.body)));
   route('GET', '/api/journal', 'staff', () => hall.events(200));
+
+  /* ---------- Связь с сайтом ---------- */
+
+  const cloudBrief = () => {
+    const s = cloud!.status();
+    return { linked: s.linked, revoked: s.revoked, pending: s.pending, rejected: s.rejected, lastOkAt: s.lastOkAt, lastError: s.lastError, clockSkewMs: s.clockSkewMs };
+  };
+  const needCloud = (): Cloud => {
+    if (!cloud) throw new HallError('NO_CLOUD', 'В этой кассе связь с сайтом выключена');
+    return cloud;
+  };
+  route('GET', '/api/cloud', 'staff', () => (cloud ? { enabled: true, ...cloud.status(), rejectedSessions: hall.rejectedUploads() } : { enabled: false }));
+  route('POST', '/api/cloud/pair', 'admin', (c) => needCloud().pair(z.object({ code: z.string().regex(/^\d{6}$/) }).parse(c.body).code));
+  route('POST', '/api/cloud/unlink', 'admin', () => {
+    needCloud().unlink();
+    return { ok: true };
+  });
+  route('POST', '/api/cloud/sync', 'staff', () => needCloud().sync());
+  // Причину отказа устранили (например, поправили часы) — отклонённые сессии снова встают в очередь
+  route('POST', '/api/cloud/retry', 'admin', () => {
+    hall.retryRejected();
+    return needCloud().sync();
+  });
 
   /* ---------- Обработка запроса ---------- */
 

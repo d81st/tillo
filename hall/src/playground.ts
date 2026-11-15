@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentHub } from './agents.js';
 import { createHallServer } from './api.js';
+import { Cloud } from './cloud.js';
 import { Db } from './db.js';
 import { Hall } from './hall.js';
 import { SimPc } from './sim.js';
@@ -14,6 +15,8 @@ import { Staff } from './staff.js';
  *
  *   npm run playground        → http://localhost:4790, вход: admin / admin-123 или kassir / kassir-123
  *   PLAY_EMPTY=1              → пустая касса: первая настройка с нуля
+ *   HALL_CLOUD_URL=http://…   → включить связь с сайтом. Без этого она выключена нарочно: придуманные сессии
+ *                               живого зала не должны попасть в отчёты настоящего бизнеса
  */
 
 const MIN = 60_000;
@@ -29,7 +32,8 @@ const hall = new Hall(db, { now });
 const hub = new AgentHub(hall);
 const staff = new Staff(db, now);
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
-const server = createHallServer({ hall, hub, staff, uiDir });
+const cloud = process.env.HALL_CLOUD_URL ? new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: 'playground', machine: 'playground' }) : undefined;
+const server = createHallServer({ hall, hub, staff, cloud, uiDir });
 const sims: SimPc[] = [];
 
 await new Promise<void>((resolve) => server.listen(port, resolve));
@@ -105,12 +109,14 @@ if (!empty) {
 setInterval(() => {
   for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}`);
 }, 1000);
+cloud?.start(5000);
 
 console.log(`Живой зал: http://localhost:${port}`);
 console.log(empty ? 'Касса пустая — откройте адрес и пройдите первую настройку.' : `Вход: admin / admin-123 (администратор) или kassir / kassir-123 (кассир). Компьютеров: ${hall.snapshot().length}, имитаторов на связи: ${sims.length}.`);
 
 const stop = async () => {
   for (const s of sims) s.close();
+  await cloud?.stop();
   await hub.close();
   db.close();
   process.exit(0);

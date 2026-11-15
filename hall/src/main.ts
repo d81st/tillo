@@ -1,7 +1,9 @@
+import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentHub } from './agents.js';
 import { createHallServer } from './api.js';
+import { Cloud } from './cloud.js';
 import { Db } from './db.js';
 import { Hall } from './hall.js';
 import { Staff } from './staff.js';
@@ -11,13 +13,15 @@ import { Staff } from './staff.js';
  *
  *   HALL_DB    файл базы (по умолчанию ./hall.db)
  *   HALL_PORT  порт (по умолчанию 4780): экран кассы — http://<адрес кассы>:4780, компьютеры — ws://…:4780/agent
+ *   HALL_CLOUD_URL  адрес сайта Tillo (по умолчанию https://tillo.onrender.com)
  */
 const db = new Db(process.env.HALL_DB ?? 'hall.db');
 const hall = new Hall(db);
 const hub = new AgentHub(hall);
 const staff = new Staff(db);
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
-const server = createHallServer({ hall, hub, staff, uiDir });
+const cloud = new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: '0.1.0', machine: hostname() });
+const server = createHallServer({ hall, hub, staff, cloud, uiDir });
 const port = Number(process.env.HALL_PORT ?? 4780);
 
 // Раз в секунду закрываются сессии, у которых вышло время
@@ -27,11 +31,13 @@ const timer = setInterval(() => {
 
 server.listen(port, () => {
   console.log(`Касса «${hall.clubName}»: экран — http://localhost:${port}, компьютеры зала — ws://<адрес кассы>:${port}/agent`);
+  cloud.start();
   if (staff.isEmpty()) console.log('Сотрудников ещё нет: откройте экран кассы на этом компьютере и пройдите первую настройку.');
 });
 
 const stop = async () => {
   clearInterval(timer);
+  await cloud.stop();
   await hub.close();
   db.close();
   process.exit(0);
