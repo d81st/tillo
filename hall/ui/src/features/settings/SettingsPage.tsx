@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { put } from '../../shared/api';
 import { useHall } from '../../shared/hall';
 import { Button, Card, Field, Input, Note, Segmented, useAction, useToast } from '../../shared/ui';
+import { CloudTab } from './CloudTab';
 import { PackagesTab } from './PackagesTab';
 import { PcsTab } from './PcsTab';
 import { StaffTab } from './StaffTab';
@@ -10,14 +11,16 @@ import { useCashierAddress } from './useCashierAddress';
 
 /** Настройки кассы — только администратору: компьютеры, цены, пакеты, сотрудники */
 
-type Tab = 'pcs' | 'tariffs' | 'packages' | 'staff' | 'club';
+export type SettingsTab = 'pcs' | 'tariffs' | 'packages' | 'staff' | 'cloud' | 'club';
+type Tab = SettingsTab;
 
-export function SettingsPage() {
-  const [tab, setTab] = useState<Tab>('pcs');
+export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
+  const [tab, setTab] = useState<Tab>(initial);
   return (
     <div className="space-y-4">
       <Segmented
-        className="max-w-2xl overflow-x-auto"
+        className="max-w-3xl"
+        scroll
         value={tab}
         onChange={setTab}
         options={[
@@ -25,6 +28,7 @@ export function SettingsPage() {
           { value: 'tariffs' as Tab, label: 'Тарифы' },
           { value: 'packages' as Tab, label: 'Пакеты' },
           { value: 'staff' as Tab, label: 'Сотрудники' },
+          { value: 'cloud' as Tab, label: 'Сайт Tillo' },
           { value: 'club' as Tab, label: 'Клуб' },
         ]}
       />
@@ -32,6 +36,7 @@ export function SettingsPage() {
       {tab === 'tariffs' && <TariffsTab />}
       {tab === 'packages' && <PackagesTab />}
       {tab === 'staff' && <StaffTab />}
+      {tab === 'cloud' && <CloudTab />}
       {tab === 'club' && <ClubTab />}
     </div>
   );

@@ -197,6 +197,25 @@ describe('связь с сайтом', () => {
     assert.deepEqual([sent.pcName, sent.minutes, sent.amount, sent.cash, sent.card], ['ПК 2', 20, 4_000, 0, 4_000]);
   });
 
+  test('статусы уходят сразу при изменении, без изменений — раз в минуту', async () => {
+    const slow = new Cloud(db, hall, { url: site.url, heartbeatMs: 60_000, timeoutMs: 2000 });
+    let beats = 0;
+    const real = site.now;
+    site.now = () => (beats++, clock.t);
+    await slow.sync();
+    await slow.sync();
+    assert.equal(beats, 1, 'ничего не менялось — второй раз статусы не отправлены');
+    hall.setService(ids[2], true, 'Шахзод');
+    await slow.sync();
+    assert.deepEqual([beats, site.statuses.get(site.pcs[2].extId)], [2, 'service']);
+    hall.setService(ids[2], false, 'Шахзод');
+    // «Отправить сейчас» спрашивает сайт, даже когда отправлять нечего
+    await slow.sync();
+    await slow.sync(true);
+    assert.equal(beats, 4);
+    site.now = real;
+  });
+
   test('без интернета сессии ждут в очереди и доходят по одному разу', async () => {
     const before = site.sessions.size;
     site.down = true;
@@ -255,7 +274,7 @@ describe('связь с сайтом', () => {
     const s = await play(1, 60);
     let st = await cloud.sync();
     assert.deepEqual([st.linked, st.revoked, st.pending], [false, true, 1]);
-    assert.match(st.lastError ?? '', /отключено/);
+    assert.equal(st.lastError, 'Кассу отключили на сайте — подключите её заново новым кодом');
     // Дальше касса сайт не дёргает
     const posts = site.posts;
     await cloud.sync();

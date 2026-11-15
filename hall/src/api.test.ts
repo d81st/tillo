@@ -176,6 +176,12 @@ describe('адреса кассы', () => {
     assert.ok(net.port > 0 && Array.isArray(net.addresses));
     assert.equal((await call('GET', '/api/network', undefined, operator)).data.code, 'FORBIDDEN');
     assert.equal(typeof (await ok('GET', '/api/hall')).tzOffsetMin, 'number');
+    // Связь с сайтом в этой кассе не включена: экран это видит, подключение не принимается
+    assert.deepEqual(await ok('GET', '/api/cloud', undefined, operator), { enabled: false });
+    assert.equal((await ok('GET', '/api/hall')).cloud, null);
+    assert.equal((await call('POST', '/api/cloud/pair', { code: '123456' })).data.code, 'NO_CLOUD');
+    assert.equal((await call('POST', '/api/cloud/pair', { code: '123456' }, operator)).data.code, 'FORBIDDEN');
+    assert.equal((await call('POST', '/api/cloud/unlink', undefined, operator)).data.code, 'FORBIDDEN');
     // Общий тариф не удаляется, тариф зоны — можно
     assert.equal((await call('POST', '/api/tariffs/remove', { zone: '' })).status, 400);
     assert.deepEqual((await ok('POST', '/api/tariffs/remove', { zone: 'VIP' })).map((t: any) => t.zone), ['']);

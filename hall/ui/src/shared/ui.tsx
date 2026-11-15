@@ -92,9 +92,9 @@ export function Select({ className, children, ...rest }: React.SelectHTMLAttribu
 const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238b93a5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E")`;
 
 /** Выбор одного из нескольких — кнопками в ряд */
-export function Segmented<T extends string | number>({ value, onChange, options, className }: { value: T; onChange: (v: T) => void; options: Array<{ value: T; label: ReactNode; disabled?: boolean }>; className?: string }) {
+export function Segmented<T extends string | number>({ value, onChange, options, className, scroll }: { value: T; onChange: (v: T) => void; options: Array<{ value: T; label: ReactNode; disabled?: boolean }>; className?: string; /** Много вкладок: не сжимать, а листать вбок */ scroll?: boolean }) {
   return (
-    <div className={cn('flex gap-1 rounded-[12px] border border-border bg-surface-2 p-1', className)} role="tablist">
+    <div className={cn('flex gap-1 rounded-[12px] border border-border bg-surface-2 p-1', scroll && 'overflow-x-auto', className)} role="tablist">
       {options.map((o) => (
         <button
           key={String(o.value)}
@@ -103,7 +103,7 @@ export function Segmented<T extends string | number>({ value, onChange, options,
           aria-selected={o.value === value}
           disabled={o.disabled}
           onClick={() => onChange(o.value)}
-          className={cn('h-9 min-w-0 flex-1 rounded-[8px] px-2 text-[13px] font-semibold whitespace-nowrap transition disabled:opacity-40', o.value === value ? 'bg-accent text-white' : 'text-muted hover:text-foreground')}
+          className={cn('h-9 rounded-[8px] text-[13px] font-semibold whitespace-nowrap transition disabled:opacity-40', scroll ? 'shrink-0 grow px-3.5' : 'min-w-0 flex-1 px-2', o.value === value ? 'bg-accent text-white' : 'text-muted hover:text-foreground')}
         >
           {o.label}
         </button>

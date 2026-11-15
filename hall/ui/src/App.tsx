@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { LoginPage, SetupPage } from './features/auth/AuthPages';
 import { HallPage } from './features/hall/HallPage';
 import { HistoryPage } from './features/history/HistoryPage';
-import { SettingsPage } from './features/settings/SettingsPage';
+import { SKEW_WARN_MS, skewText } from './features/settings/CloudTab';
+import { SettingsPage, type SettingsTab } from './features/settings/SettingsPage';
 import { ShiftPage } from './features/shift/ShiftPage';
 import { get, hasToken, post, setAuthLostHandler, setToken } from './shared/api';
 import { clock, sum } from './shared/format';
@@ -85,6 +86,7 @@ export function App() {
 function Shell({ onLogout }: { onLogout: () => void }) {
   const { data, offline, me } = useHall();
   const [page, setPage] = useState<Page>('hall');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('pcs');
   // Раздел открывается с начала страницы. Скобки обязательны: в новых браузерах scrollTo возвращает значение,
   // а эффект не должен возвращать ничего, кроме функции очистки
   useEffect(() => {
@@ -92,6 +94,27 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   }, [page]);
   const pages = PAGES.filter((p) => !p.admin || me.role === 'admin');
   const shift = data?.shift ?? null;
+  const cloud = data?.cloud ?? null;
+  const skew = cloud?.linked && cloud.clockSkewMs !== null && Math.abs(cloud.clockSkewMs) >= SKEW_WARN_MS ? cloud.clockSkewMs : null;
+  // Значок связи с сайтом: кассиру — только когда что-то не так, администратору — ещё и «не подключено»
+  const cloudChip = !cloud
+    ? null
+    : cloud.revoked
+      ? { tone: 'out', text: 'Сайт отключил кассу' }
+      : !cloud.linked
+        ? me.role === 'admin'
+          ? { tone: 'muted', text: 'Сайт не подключён' }
+          : null
+        : cloud.rejected > 0
+          ? { tone: 'out', text: `Сайт не принял: ${cloud.rejected}` }
+          : cloud.lastError
+            ? { tone: 'warn', text: cloud.pending > 0 ? `Сайт: нет связи, в очереди ${cloud.pending}` : 'Сайт: нет связи' }
+            : { tone: 'in', text: 'Сайт на связи' };
+  const openCloud = () => {
+    if (me.role !== 'admin') return;
+    setSettingsTab('cloud');
+    setPage('settings');
+  };
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -110,7 +133,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               <button
                 key={p.id}
                 type="button"
-                onClick={() => setPage(p.id)}
+                onClick={() => {
+                  setSettingsTab('pcs');
+                  setPage(p.id);
+                }}
                 aria-current={page === p.id ? 'page' : undefined}
                 className={cn('h-10 flex-1 rounded-[10px] px-4 text-sm font-bold whitespace-nowrap transition md:flex-none', page === p.id ? 'bg-surface-3 text-foreground' : 'text-muted hover:bg-surface-2 hover:text-foreground')}
               >
@@ -120,6 +146,27 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
+            {cloudChip && (
+              <button
+                type="button"
+                onClick={openCloud}
+                title={cloudChip.text}
+                aria-label={cloudChip.text}
+                className={cn(
+                  'flex h-10 items-center gap-2 rounded-[10px] border px-3 text-[13px] font-semibold transition',
+                  me.role !== 'admin' && 'cursor-default',
+                  cloudChip.tone === 'in' && 'border-border text-muted',
+                  cloudChip.tone === 'muted' && 'border-dashed border-border text-faint',
+                  cloudChip.tone === 'warn' && 'border-warn/30 bg-warn-soft text-warn',
+                  cloudChip.tone === 'out' && 'border-out/30 bg-out-soft text-out',
+                )}
+              >
+                <svg viewBox="0 0 20 20" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 15.5a3.5 3.5 0 0 1-.6-6.95 4.75 4.75 0 0 1 9.2-.9A3.9 3.9 0 0 1 14.5 15.5H6Z" />
+                </svg>
+                <span className={cn(cloudChip.tone === 'in' || cloudChip.tone === 'muted' ? 'hidden xl:inline' : 'hidden md:inline')}>{cloudChip.text}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPage('shift')}
@@ -147,6 +194,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </div>
         </div>
         {offline && <div className="bg-out-soft px-4 py-1.5 text-center text-[13px] font-semibold text-out">Нет связи с сервером зала — данные на экране могут быть устаревшими</div>}
+        {skew !== null && <div className="bg-warn-soft px-4 py-1.5 text-center text-[13px] font-semibold text-warn">{skewText(skew)} — сайт может не принять сессии. Поправьте время на компьютере кассы.</div>}
       </header>
 
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 lg:px-6 lg:py-5">
@@ -159,7 +207,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         ) : page === 'history' ? (
           <HistoryPage />
         ) : (
-          <SettingsPage />
+          <SettingsPage key={settingsTab} initial={settingsTab} />
         )}
       </main>
     </div>

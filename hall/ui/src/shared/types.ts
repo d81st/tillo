@@ -110,6 +110,28 @@ export interface ShiftView {
   sessionsStarted: number;
 }
 
+/** Коротко о связи с сайтом Tillo; null — в этой кассе она выключена */
+export interface CloudBrief {
+  linked: boolean;
+  revoked: boolean;
+  pending: number;
+  rejected: number;
+  lastOkAt: number | null;
+  lastError: string | null;
+  clockSkewMs: number | null;
+}
+
+export type CloudInfo =
+  | { enabled: false }
+  | (CloudBrief & {
+      enabled: true;
+      url: string;
+      app: string;
+      business: string;
+      pairedAt: number | null;
+      rejectedSessions: Array<{ id: number; pcName: string; endedAt: number | null; charge: number; error: string }>;
+    });
+
 export interface HallData {
   now: number;
   tzOffsetMin: number;
@@ -118,6 +140,7 @@ export interface HallData {
   pcs: PcView[];
   tariffs: Tariff[];
   packages: Package[];
+  cloud: CloudBrief | null;
 }
 
 export interface StopPreview {

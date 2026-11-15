@@ -73,6 +73,9 @@ export class Cloud {
   private timer: NodeJS.Timeout | null = null;
   private busy: Promise<CloudStatus> | null = null;
   private lastHeartbeat = 0;
+  /** Статусы, которые сайт уже знает: изменились — сообщаем сразу, не дожидаясь минуты */
+  private sentStatuses = '';
+  private force = false;
   private lastError: string | null = null;
   private skew: number | null = null;
 
@@ -148,6 +151,7 @@ export class Cloud {
         // Владелец отключил приложение на сайте: ключ больше не действует. Очередь остаётся в кассе
         this.set('key', null);
         this.set('revoked', '1');
+        throw new CloudError('APP_REVOKED', 'Кассу отключили на сайте — подключите её заново новым кодом', 401);
       }
       throw new CloudError(data.code ?? 'ERROR', data.error ?? `Сайт ответил ошибкой ${res.status}`, res.status);
     }
@@ -164,7 +168,9 @@ export class Cloud {
     } catch (err) {
       const e = err as CloudError;
       if (e.code === 'NETWORK') throw new HallError('CLOUD_DOWN', 'Нет связи с сайтом — проверьте интернет и попробуйте ещё раз');
-      throw new HallError(e.code === 'RATE_LIMIT' ? 'RATE_LIMIT' : 'BAD_CODE', e.message);
+      if (e.code === 'RATE_LIMIT') throw new HallError('RATE_LIMIT', 'Слишком много попыток — подождите 15 минут');
+      // Своими словами: сайт называет себя «CRM», а кассиру это слово ничего не говорит
+      throw new HallError('BAD_CODE', e.code === 'BAD_CODE' || e.status === 400 ? 'Код не подошёл или устарел — возьмите на сайте новый' : e.message);
     }
     this.db.tx(() => {
       this.set('key', out.key);
@@ -176,6 +182,7 @@ export class Cloud {
       this.set('lastOkAt', null);
     });
     this.lastHeartbeat = 0;
+    this.sentStatuses = '';
     this.lastError = null;
     return this.sync();
   }
@@ -191,8 +198,13 @@ export class Cloud {
 
   /* ---------- Обмен ---------- */
 
-  /** Один обмен с сайтом: компьютеры, статусы, очередь сессий. Не бросает: итог — в status() */
-  sync(): Promise<CloudStatus> {
+  /**
+   * Один обмен с сайтом: компьютеры, статусы, очередь сессий. Не бросает: итог — в status().
+   * force — спросить сайт, даже если отправлять нечего (кнопка «Отправить сейчас»): так сразу видно,
+   * есть ли связь и не отключили ли кассу на сайте.
+   */
+  sync(force = false): Promise<CloudStatus> {
+    if (force) this.force = true;
     this.busy ??= this.cycle().finally(() => {
       this.busy = null;
     });
@@ -225,13 +237,17 @@ export class Cloud {
     this.lastHeartbeat = 0;
   }
 
-  /** Раз в минуту: касса на связи, статусы компьютеров, сверка часов */
+  /** Касса на связи, статусы компьютеров, сверка часов: раз в минуту и сразу, как только статусы изменились */
   private async heartbeat(): Promise<void> {
     const now = Date.now();
-    if (now - this.lastHeartbeat < this.heartbeatMs) return;
     const pcs = this.hall.snapshot().map((p) => ({ extId: p.extId, status: p.status === 'paused' ? 'busy' : p.status }));
+    const statuses = JSON.stringify(pcs);
+    const force = this.force;
+    this.force = false;
+    if (!force && statuses === this.sentStatuses && now - this.lastHeartbeat < this.heartbeatMs) return;
     const out = await this.call<{ serverTime?: string }>('POST', '/heartbeat', { version: this.version || undefined, pcs });
     this.lastHeartbeat = now;
+    this.sentStatuses = statuses;
     const server = out.serverTime ? Date.parse(out.serverTime) : NaN;
     if (Number.isFinite(server)) this.skew = this.hall.now() - server;
   }

@@ -280,11 +280,11 @@ export function createHallServer(o: HallServerOptions): Server {
     needCloud().unlink();
     return { ok: true };
   });
-  route('POST', '/api/cloud/sync', 'staff', () => needCloud().sync());
+  route('POST', '/api/cloud/sync', 'staff', () => needCloud().sync(true));
   // Причину отказа устранили (например, поправили часы) — отклонённые сессии снова встают в очередь
   route('POST', '/api/cloud/retry', 'admin', () => {
     hall.retryRejected();
-    return needCloud().sync();
+    return needCloud().sync(true);
   });
 
   /* ---------- Обработка запроса ---------- */
