@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { ApiError, errorText, post } from '../../shared/api';
 import { clock, duration, minuteClock, sum, toInt } from '../../shared/format';
 import { useHall } from '../../shared/hall';
-import type { Package, PcView, Purchase, Quote, SessionView } from '../../shared/types';
+import type { GuestView, Package, PcView, Purchase, Quote, SessionView } from '../../shared/types';
 import { Button, Chip, cn, Field, Input, MoneyInput, Note, Segmented, useToast } from '../../shared/ui';
+import { GuestPicker } from '../guests/GuestPicker';
+import { useGuestBalance } from '../guests/useGuestBalance';
 import { PAY_DEFAULT, paymentOf, PaymentPicker, type PayState } from './PaymentPicker';
 
 /**
@@ -31,6 +33,10 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
   const [amount, setAmount] = useState('');
   const [packageId, setPackageId] = useState<number | null>(null);
   const [guest, setGuest] = useState('');
+  // Гость с аккаунтом: у новой сессии его выбирает кассир, у продления он уже записан в сессии
+  const [account, setAccount] = useState<GuestView | null>(null);
+  const sessionBalance = useGuestBalance(session?.guestId);
+  const balance = session ? sessionBalance : (account?.balance ?? 0);
   const [pay, setPay] = useState<PayState>(PAY_DEFAULT);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -66,7 +72,7 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
     };
   }, [key, pc.id, sessionId, again]);
 
-  const payment = quote ? paymentOf(pay, quote.amount) : null;
+  const payment = quote ? paymentOf(pay, quote.amount, balance) : null;
   const unlimited = mode === 'unlimited';
   const ready = unlimited || (!!quote && !!payment);
 
@@ -78,7 +84,10 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
     setBusy(true);
     try {
       if (session) await post(`/sessions/${session.id}/extend`, { purchase, payment });
-      else await post('/sessions', unlimited ? { pcId: pc.id, guestName: guest } : { pcId: pc.id, guestName: guest, purchase, payment });
+      else {
+        const who = account ? { guestId: account.id } : { guestName: guest };
+        await post('/sessions', unlimited ? { pcId: pc.id, ...who } : { pcId: pc.id, ...who, purchase, payment });
+      }
       toast.ok(session ? `${pc.name}: продлено на ${duration(quote?.minutes ?? 0)}` : `${pc.name}: время пошло`);
       await refresh();
       onDone();
@@ -96,11 +105,7 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
 
   return (
     <div className="space-y-4">
-      {!session && (
-        <Field label="Гость" hint="Необязательно: имя или ник — чтобы найти на карте зала">
-          <Input value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="Имя или ник" maxLength={80} />
-        </Field>
-      )}
+      {!session && <GuestPicker name={guest} onName={setGuest} guest={account} onGuest={setAccount} />}
 
       <Segmented
         value={mode}
@@ -182,7 +187,7 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
         </div>
       )}
 
-      {unlimited && <Note>Время идёт, пока гость не уйдёт. Оплата — при завершении, по сыгранным минутам.</Note>}
+      {unlimited && <Note>Время идёт, пока гость не уйдёт. Оплата — при завершении, по сыгранным минутам{account ? ': с баланса или деньгами' : ''}.</Note>}
 
       {!unlimited && (
         <div className="rounded-[12px] border border-border bg-surface-2 px-4 py-3">
@@ -208,7 +213,7 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
         </div>
       )}
 
-      {!unlimited && quote && quote.amount > 0 && <PaymentPicker value={pay} onChange={setPay} amount={quote.amount} />}
+      {!unlimited && quote && quote.amount > 0 && <PaymentPicker value={pay} onChange={setPay} amount={quote.amount} balance={balance} />}
 
       <Button variant="success" size="lg" className="w-full" disabled={!ready} busy={busy} onClick={() => void submit()}>
         {session ? 'Продлить' : 'Запустить время'}

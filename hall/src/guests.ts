@@ -205,6 +205,11 @@ export class Guests {
       .map((r) => ({ id: r.id, at: r.at, kind: r.kind, amount: r.amount, cash: r.cash, card: r.card, other: r.other, balanceAfter: r.balance_after, operator: r.operator, note: r.note }));
   }
 
+  /** Балансы всех гостей на сейчас — касса сообщает сайту изменившиеся */
+  balances(): Array<{ extId: string; balance: number }> {
+    return this.db.all<{ ext_id: string; balance: number }>('SELECT ext_id, balance FROM guests').map((r) => ({ extId: r.ext_id, balance: r.balance }));
+  }
+
   /** Сколько денег лежит на балансах всех гостей */
   totalBalance(): number {
     return this.db.get<{ total: number }>('SELECT COALESCE(SUM(balance), 0) AS total FROM guests')?.total ?? 0;

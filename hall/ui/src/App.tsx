@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LoginPage, SetupPage } from './features/auth/AuthPages';
+import { GuestsPage } from './features/guests/GuestsPage';
 import { HallPage } from './features/hall/HallPage';
 import { HistoryPage } from './features/history/HistoryPage';
 import { SKEW_WARN_MS, skewText } from './features/settings/CloudTab';
@@ -14,11 +15,12 @@ import { cn, ToastProvider } from './shared/ui';
 /** Экран кассы: первая настройка → вход → зал, смена, история, настройки */
 
 type Phase = { at: 'loading' } | { at: 'down' } | { at: 'setup' } | { at: 'login'; club: string } | { at: 'app'; me: StaffView };
-export type Page = 'hall' | 'shift' | 'history' | 'settings';
+export type Page = 'hall' | 'shift' | 'guests' | 'history' | 'settings';
 
 const PAGES: Array<{ id: Page; label: string; admin?: boolean }> = [
   { id: 'hall', label: 'Зал' },
   { id: 'shift', label: 'Смена' },
+  { id: 'guests', label: 'Гости' },
   { id: 'history', label: 'История' },
   { id: 'settings', label: 'Настройки', admin: true },
 ];
@@ -204,6 +206,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <HallPage go={setPage} />
         ) : page === 'shift' ? (
           <ShiftPage />
+        ) : page === 'guests' ? (
+          <GuestsPage goShift={() => setPage('shift')} />
         ) : page === 'history' ? (
           <HistoryPage />
         ) : (

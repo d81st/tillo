@@ -35,6 +35,8 @@ const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
 const cloud = process.env.HALL_CLOUD_URL ? new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: 'playground', machine: 'playground' }) : undefined;
 const server = createHallServer({ hall, hub, staff, cloud, uiDir });
 const sims: SimPc[] = [];
+/** Имитатор по номеру компьютера — чтобы «гость» мог сесть сам */
+const simOf = new Map<number, SimPc>();
 
 await new Promise<void>((resolve) => server.listen(port, resolve));
 
@@ -64,6 +66,7 @@ if (!empty) {
       continue;
     }
     sims.push(sim);
+    simOf.set(i, sim);
   }
   hall.setService(ids[26], true, 'Шахзод');
 
@@ -102,6 +105,25 @@ if (!empty) {
   if (paused?.session) await hall.pauseSession(paused.session.id, 'Дильшод');
   const left = open.find((p) => p.name === 'ПК 18');
   if (left?.session) await hall.stopSession(left.session.id, { refundTo: 'cash', operator: 'Дильшод' });
+  // Гости с балансом: кто-то пополнил на кассе, кто-то сел сам по логину и ПИН
+  clock.shift = -40 * MIN;
+  const guest = (name: string, phone: string, login: string | null, pin: string, topup: number, card = false) => {
+    const g = hall.guests.add({ name, phone, login, pin });
+    if (topup) hall.topUpGuest(g.id, { payment: card ? { card: topup } : { cash: topup }, operator: 'Дильшод' });
+    return g;
+  };
+  guest('Азиз', '+998901230001', 'aziz', '1234', 50_000);
+  const bek = guest('Бек', '+998901230007', 'bek07', '7777', 30_000, true);
+  guest('Камила', '+998935550011', null, '', 20_000);
+  guest('Сардор', '', 'sardor', '2468', 8_000);
+  guest('Мадина', '+998977770022', 'madina', '', 0);
+  clock.shift = -25 * MIN;
+  // Бек платит за два часа с баланса у кассира; Сардор садится сам за ПК 7
+  await hall.startSession({ pcId: ids[9], guestId: bek.id, purchase: { mode: 'time', minutes: 120 }, payment: { balance: hall.quote('Общий', { mode: 'time', minutes: 120 }).amount }, operator: 'Дильшод' }).catch((err: Error) => console.log('Бек:', err.message));
+  clock.shift = -12 * MIN;
+  const self = await simOf.get(7)?.login('sardor', '2468');
+  if (!self?.ok) console.log('Сардор не смог сесть сам:', self?.message);
+
   clock.shift = 0;
   hall.tick();
 }
@@ -112,7 +134,7 @@ setInterval(() => {
 cloud?.start(5000);
 
 console.log(`Живой зал: http://localhost:${port}`);
-console.log(empty ? 'Касса пустая — откройте адрес и пройдите первую настройку.' : `Вход: admin / admin-123 (администратор) или kassir / kassir-123 (кассир). Компьютеров: ${hall.snapshot().length}, имитаторов на связи: ${sims.length}.`);
+console.log(empty ? 'Касса пустая — откройте адрес и пройдите первую настройку.' : `Вход: admin / admin-123 (администратор) или kassir / kassir-123 (кассир). Гости для входа с компьютера: aziz / 1234, bek07 / 7777. Компьютеров: ${hall.snapshot().length}, имитаторов на связи: ${sims.length}.`);
 
 const stop = async () => {
   for (const s of sims) s.close();

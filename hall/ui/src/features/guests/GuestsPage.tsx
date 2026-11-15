@@ -1,0 +1,415 @@
+import { useCallback, useEffect, useState } from 'react';
+import { get, post, put } from '../../shared/api';
+import { dayClock, moneyInput, signed, sum, toInt } from '../../shared/format';
+import { useHall } from '../../shared/hall';
+import type { GuestCard, GuestOp, GuestView } from '../../shared/types';
+import { Button, Card, Chip, cn, Empty, Field, Input, Line, MoneyInput, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
+
+/**
+ * Гости с балансом: гость кладёт деньги на кассе и платит ими за время — у кассира или сам,
+ * садясь за компьютер по логину и ПИН. Несыгранное возвращается на баланс.
+ */
+
+const OP_LABEL: Record<GuestOp['kind'], string> = {
+  topup: 'Пополнение',
+  payout: 'Выдан остаток',
+  spend: 'Оплата времени',
+  return: 'Возврат несыгранного',
+  import: 'Баланс с сайта',
+};
+
+export function GuestsPage({ goShift }: { goShift: () => void }) {
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [list, setList] = useState<GuestView[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [openId, setOpenId] = useState<number | 'new' | null>(null);
+
+  const load = useCallback(
+    () =>
+      get<{ guests: GuestView[]; total: number }>(`/guests?q=${encodeURIComponent(q.trim())}`).then((r) => {
+        setList(r.guests);
+        setTotal(r.total);
+      }),
+    [q],
+  );
+
+  // Балансы меняются и без кассира (гость сел сам, время вышло) — список обновляется сам
+  useEffect(() => {
+    const first = setTimeout(() => void load().catch(toast.error), q ? 200 : 0);
+    const timer = setInterval(() => void load().catch(() => {}), 5000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [load, q, toast]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="max-w-sm flex-1 basis-56" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти: имя, логин или телефон" aria-label="Поиск гостя" autoComplete="off" />
+        <Button variant="primary" onClick={() => setOpenId('new')}>
+          Новый гость
+        </Button>
+        <div className="ml-auto text-right leading-tight">
+          <div className="text-[12px] text-muted">На балансах гостей</div>
+          <div className="num text-base font-bold">{sum(total)}</div>
+        </div>
+      </div>
+
+      <Card>
+        {!list ? (
+          <div className="p-6 text-sm text-muted">Загрузка…</div>
+        ) : list.length === 0 ? (
+          q ? (
+            <Empty title="Никого не нашлось" text="Проверьте написание или заведите нового гостя." />
+          ) : (
+            <Empty title="Гостей с балансом пока нет" text="Заведите гостю аккаунт: он положит деньги на баланс и будет платить ими за время — у кассира или сам, по логину и ПИН на компьютере." />
+          )
+        ) : (
+          <ul className="divide-y divide-border">
+            {list.map((g) => (
+              <li key={g.id}>
+                <button type="button" onClick={() => setOpenId(g.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2">
+                  <span className="min-w-0">
+                    <span className={cn('block truncate text-sm font-bold', !g.active && 'text-faint line-through')}>{g.name}</span>
+                    <span className="block truncate text-[12px] text-muted">
+                      {[g.login ? `логин ${g.login}` : 'без логина', g.phone].filter(Boolean).join(' · ')}
+                      {!g.active && ' · аккаунт закрыт'}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className={cn('num block text-sm font-bold', g.balance > 0 ? 'text-in' : 'text-muted')}>{sum(g.balance)}</span>
+                    {g.pcName && <span className="block text-[12px] font-semibold text-accent">играет · {g.pcName}</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {openId === 'new' && (
+        <NewGuestPanel
+          onClose={() => setOpenId(null)}
+          onDone={(g) => {
+            setOpenId(g.id);
+            void load();
+          }}
+        />
+      )}
+      {typeof openId === 'number' && <GuestPanel key={openId} id={openId} onClose={() => setOpenId(null)} onChanged={() => void load()} goShift={goShift} />}
+    </div>
+  );
+}
+
+/* ---------- Поля аккаунта ---------- */
+
+function AccountFields({ name, setName, phone, setPhone, login, setLogin, pin, setPin, pinHint }: { name: string; setName: (v: string) => void; phone: string; setPhone: (v: string) => void; login: string; setLogin: (v: string) => void; pin: string; setPin: (v: string) => void; pinHint: string }) {
+  return (
+    <>
+      <Field label="Имя">
+        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Как зовут гостя" />
+      </Field>
+      <Field label="Телефон" hint="Необязательно. По нему сайт свяжет гостя с клиентом">
+        <Input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} inputMode="tel" placeholder="+998 90 123 45 67" />
+      </Field>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Логин">
+          <Input value={login} onChange={(e) => setLogin(e.target.value.toLowerCase())} maxLength={20} autoCapitalize="none" autoComplete="off" placeholder="aziz07" />
+        </Field>
+        <Field label="ПИН">
+          <Input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} inputMode="numeric" autoComplete="off" className="num" placeholder="4–8 цифр" />
+        </Field>
+      </div>
+      <div className="-mt-2 text-[13px] text-faint">{pinHint}</div>
+    </>
+  );
+}
+
+const loginOk = (login: string) => login === '' || /^[a-z0-9_.-]{3,20}$/.test(login);
+const pinOk = (pin: string) => pin === '' || /^\d{4,8}$/.test(pin);
+
+function NewGuestPanel({ onClose, onDone }: { onClose: () => void; onDone: (g: GuestView) => void }) {
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [login, setLogin] = useState('');
+  const [pin, setPin] = useState('');
+  const ok = !!name.trim() && loginOk(login) && pinOk(pin) && (pin === '' || login !== '');
+
+  const save = () =>
+    run(async () => {
+      const g = await post<GuestView>('/guests', { name, phone, login: login || null, pin });
+      toast.ok(`Гость «${g.name}» заведён`);
+      onDone(g);
+    });
+
+  return (
+    <Panel
+      title="Новый гость"
+      subtitle="Аккаунт с балансом"
+      onClose={onClose}
+      footer={
+        <Button variant="primary" size="lg" className="w-full" disabled={!ok} busy={busy} onClick={() => void save()}>
+          Завести гостя
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        <AccountFields name={name} setName={setName} phone={phone} setPhone={setPhone} login={login} setLogin={setLogin} pin={pin} setPin={setPin} pinHint="Логин и ПИН нужны, чтобы гость сам садился за компьютер. Можно задать позже — тогда время с баланса продаёт кассир." />
+      </div>
+    </Panel>
+  );
+}
+
+/* ---------- Карточка гостя ---------- */
+
+type View = 'main' | 'topup' | 'payout' | 'edit';
+
+function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: () => void; onChanged: () => void; goShift: () => void }) {
+  const { data } = useHall();
+  const toast = useToast();
+  const [card, setCard] = useState<GuestCard | null>(null);
+  const [view, setView] = useState<View>('main');
+  const hasShift = !!data?.shift;
+
+  const load = useCallback(() => get<GuestCard>(`/guests/${id}`).then(setCard), [id]);
+  useEffect(() => {
+    void load().catch(toast.error);
+    const t = setInterval(() => void load().catch(() => {}), 5000);
+    return () => clearInterval(t);
+  }, [load, toast]);
+
+  const done = () => {
+    setView('main');
+    void load();
+    onChanged();
+  };
+
+  if (!card) {
+    return (
+      <Panel title="Гость" onClose={onClose}>
+        <div className="text-sm text-muted">Загрузка…</div>
+      </Panel>
+    );
+  }
+  const g = card.guest;
+  const title = { main: g.name, topup: `${g.name} · пополнение`, payout: `${g.name} · выдача остатка`, edit: `${g.name} · аккаунт` }[view];
+
+  return (
+    <Panel title={title} subtitle={[g.login ? `логин ${g.login}` : 'без логина', g.phone].filter(Boolean).join(' · ')} onClose={onClose}>
+      <div className="space-y-4">
+        {view === 'main' && (
+          <>
+            <div className={cn('rounded-[14px] border px-4 py-4 text-center', g.balance > 0 ? 'border-in/30 bg-in-soft' : 'border-border bg-surface-2')}>
+              <div className="text-[13px] font-semibold text-muted">На балансе</div>
+              <div className={cn('num mt-1 text-4xl leading-none font-bold', g.balance > 0 && 'text-in')}>{sum(g.balance)}</div>
+              {card.session && (
+                <div className="mt-2 text-[13px] font-semibold text-accent">
+                  играет за {card.session.pcName}
+                  {card.session.balance > 0 && <span className="font-medium text-muted"> · в игре {sum(card.session.balance)}</span>}
+                </div>
+              )}
+            </div>
+            {!g.active && <Note tone="warn">Аккаунт закрыт: пополнять и продавать время с баланса нельзя. Остаток можно выдать.</Note>}
+            {g.active && !g.hasPin && <Note>ПИН не задан — гость не может сесть сам. Время с баланса ему продаёт кассир.</Note>}
+            {!hasShift && (
+              <Note tone="warn">
+                Смена закрыта: пополнение и выдача идут через кассу.{' '}
+                <button type="button" className="font-bold underline" onClick={goShift}>
+                  Открыть смену
+                </button>
+              </Note>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="success" size="lg" className="col-span-2" disabled={!hasShift || !g.active} onClick={() => setView('topup')}>
+                Пополнить баланс
+              </Button>
+              <Button disabled={!hasShift || g.balance === 0} onClick={() => setView('payout')}>
+                Выдать остаток
+              </Button>
+              <Button onClick={() => setView('edit')}>Аккаунт и ПИН</Button>
+            </div>
+            <div>
+              <div className="mb-1 text-[13px] font-medium text-muted">Движение по балансу</div>
+              {card.ops.length === 0 ? (
+                <div className="rounded-[10px] border border-border px-3 py-4 text-center text-[13px] text-muted">Пока ничего не было</div>
+              ) : (
+                <ul className="divide-y divide-border rounded-[10px] border border-border">
+                  {card.ops.map((o) => (
+                    <li key={o.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold">{OP_LABEL[o.kind]}</span>
+                        <span className="block truncate text-[12px] text-muted">{[dayClock(o.at), o.note, o.operator].filter(Boolean).join(' · ')}</span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className={cn('num block text-sm font-bold', o.amount > 0 ? 'text-in' : 'text-foreground')}>{signed(o.amount)}</span>
+                        <span className="num block text-[12px] text-muted">{sum(o.balanceAfter)}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+        {view === 'topup' && <TopupForm guest={g} onDone={done} onCancel={() => setView('main')} />}
+        {view === 'payout' && <PayoutForm guest={g} onDone={done} onCancel={() => setView('main')} />}
+        {view === 'edit' && <EditForm guest={g} onDone={done} onCancel={() => setView('main')} />}
+      </div>
+    </Panel>
+  );
+}
+
+const QUICK = [10_000, 20_000, 50_000, 100_000];
+
+function TopupForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () => void; onCancel: () => void }) {
+  const { refresh } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState<'cash' | 'card'>('cash');
+  const value = toInt(amount);
+
+  const submit = () =>
+    run(async () => {
+      await post(`/guests/${guest.id}/topup`, { payment: { [method]: value } });
+      toast.ok(`${guest.name}: баланс пополнен на ${sum(value)}`);
+      await refresh();
+      onDone();
+    });
+
+  return (
+    <>
+      <Field label="Гость даёт">
+        <MoneyInput value={amount} onChange={setAmount} placeholder="0" autoFocus />
+      </Field>
+      <div className="grid grid-cols-4 gap-2">
+        {QUICK.map((a) => (
+          <Chip key={a} active={value === a} onClick={() => setAmount(moneyInput(String(a)))}>
+            {a / 1000}к
+          </Chip>
+        ))}
+      </div>
+      <Segmented
+        value={method}
+        onChange={setMethod}
+        options={[
+          { value: 'cash' as const, label: 'Наличные' },
+          { value: 'card' as const, label: 'Карта' },
+        ]}
+      />
+      <div className="rounded-[12px] border border-border bg-surface-2 px-4 py-2">
+        <Line label="Сейчас на балансе" value={sum(guest.balance)} tone="muted" />
+        <Line label="Станет" value={sum(guest.balance + value)} strong />
+      </div>
+      <div className="flex gap-2">
+        <Button className="flex-1" onClick={onCancel}>
+          Назад
+        </Button>
+        <Button className="flex-[2]" variant="success" disabled={value <= 0} busy={busy} onClick={() => void submit()}>
+          Пополнить
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function PayoutForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () => void; onCancel: () => void }) {
+  const { refresh } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [amount, setAmount] = useState(moneyInput(String(guest.balance)));
+  const [method, setMethod] = useState<'cash' | 'card'>('cash');
+  const value = toInt(amount);
+  const ok = value > 0 && value <= guest.balance;
+
+  const submit = () =>
+    run(async () => {
+      await post(`/guests/${guest.id}/payout`, { amount: value, method });
+      toast.ok(`${guest.name}: выдано ${sum(value)}`);
+      await refresh();
+      onDone();
+    });
+
+  return (
+    <>
+      <Note>Гость забирает деньги с баланса. Сумма уйдёт из кассы смены и запишется как возврат.</Note>
+      <Field label="Сколько выдать" error={value > guest.balance ? `На балансе только ${sum(guest.balance)}` : null}>
+        <MoneyInput value={amount} onChange={setAmount} placeholder="0" />
+      </Field>
+      <Segmented
+        value={method}
+        onChange={setMethod}
+        options={[
+          { value: 'cash' as const, label: 'Наличными' },
+          { value: 'card' as const, label: 'На карту' },
+        ]}
+      />
+      <div className="rounded-[12px] border border-border bg-surface-2 px-4 py-2">
+        <Line label="Останется на балансе" value={sum(Math.max(0, guest.balance - value))} strong />
+      </div>
+      <div className="flex gap-2">
+        <Button className="flex-1" onClick={onCancel}>
+          Назад
+        </Button>
+        <Button className="flex-[2]" variant="danger" disabled={!ok} busy={busy} onClick={() => void submit()}>
+          Выдать
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function EditForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () => void; onCancel: () => void }) {
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [name, setName] = useState(guest.name);
+  const [phone, setPhone] = useState(guest.phone);
+  const [login, setLogin] = useState(guest.login ?? '');
+  const [pin, setPin] = useState('');
+  const [active, setActive] = useState(guest.active);
+  const ok = !!name.trim() && loginOk(login) && pinOk(pin) && (pin === '' || login !== '');
+
+  const save = (extra: Record<string, unknown> = {}) =>
+    run(async () => {
+      await put(`/guests/${guest.id}`, { name, phone, login: login || null, active, ...(pin ? { pin } : {}), ...extra });
+      toast.ok('Сохранено');
+      onDone();
+    });
+
+  return (
+    <>
+      <AccountFields
+        name={name}
+        setName={setName}
+        phone={phone}
+        setPhone={setPhone}
+        login={login}
+        setLogin={setLogin}
+        pin={pin}
+        setPin={setPin}
+        pinHint={guest.hasPin ? 'ПИН задан. Впишите новый, чтобы сменить; пусто — оставить прежний.' : 'ПИН не задан: гость не может сесть сам. Впишите ПИН, чтобы разрешить.'}
+      />
+      <label className="flex cursor-pointer items-center gap-3 rounded-[10px] border border-border bg-surface-2 px-3 py-2.5">
+        <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={active} onChange={(e) => setActive(e.target.checked)} />
+        <span className="text-sm font-semibold">Аккаунт открыт</span>
+      </label>
+      {guest.hasPin && (
+        <Button size="sm" variant="ghost" busy={busy} onClick={() => void save({ pin: null })}>
+          Убрать ПИН — гость больше не садится сам
+        </Button>
+      )}
+      <div className="flex gap-2">
+        <Button className="flex-1" onClick={onCancel}>
+          Назад
+        </Button>
+        <Button className="flex-[2]" variant="primary" disabled={!ok} busy={busy} onClick={() => void save()}>
+          Сохранить
+        </Button>
+      </div>
+    </>
+  );
+}

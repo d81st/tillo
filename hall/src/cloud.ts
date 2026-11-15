@@ -75,6 +75,8 @@ export class Cloud {
   private lastHeartbeat = 0;
   /** Статусы, которые сайт уже знает: изменились — сообщаем сразу, не дожидаясь минуты */
   private sentStatuses = '';
+  /** Балансы гостей, которые сайт уже знает (номер гостя → баланс) */
+  private readonly sentBalances = new Map<string, number>();
   private force = false;
   private lastError: string | null = null;
   private skew: number | null = null;
@@ -185,6 +187,7 @@ export class Cloud {
     });
     this.lastHeartbeat = 0;
     this.sentStatuses = '';
+    this.sentBalances.clear();
     this.lastError = null;
     return this.sync();
   }
@@ -217,10 +220,11 @@ export class Cloud {
     if (!this.linked) return this.status();
     try {
       await this.syncPcs();
-      await this.heartbeat();
       // Сначала пополнения, потом сессии: так сайт узнаёт гостя раньше, чем его сессию с баланса
       await this.uploadTopups();
       await this.uploadSessions();
+      // Статусы и балансы «на сейчас» — последними: к этому времени сайт уже знает всех гостей из событий
+      await this.heartbeat();
       this.set('lastOkAt', String(this.hall.now()));
       this.lastError = null;
     } catch (err) {
@@ -246,12 +250,16 @@ export class Cloud {
     const now = Date.now();
     const pcs = this.hall.snapshot().map((p) => ({ extId: p.extId, status: p.status === 'paused' ? 'busy' : p.status }));
     const statuses = JSON.stringify(pcs);
+    // Балансы, которые изменились: пока гость играет на деньги с баланса, событий нет — без этого сайт
+    // показывал бы баланс, которого у гостя уже нет. За раз — до 500, остальные уйдут следующим обменом
+    const guests = this.hall.guests.balances().filter((g) => this.sentBalances.get(g.extId) !== g.balance).slice(0, 500);
     const force = this.force;
     this.force = false;
-    if (!force && statuses === this.sentStatuses && now - this.lastHeartbeat < this.heartbeatMs) return;
-    const out = await this.call<{ serverTime?: string }>('POST', '/heartbeat', { version: this.version || undefined, pcs });
+    if (!force && statuses === this.sentStatuses && guests.length === 0 && now - this.lastHeartbeat < this.heartbeatMs) return;
+    const out = await this.call<{ serverTime?: string }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests });
     this.lastHeartbeat = now;
     this.sentStatuses = statuses;
+    for (const g of guests) this.sentBalances.set(g.extId, g.balance);
     const server = out.serverTime ? Date.parse(out.serverTime) : NaN;
     if (Number.isFinite(server)) this.skew = this.hall.now() - server;
   }

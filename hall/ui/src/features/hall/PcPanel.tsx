@@ -97,6 +97,7 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
         {!unlimited && <Line label="Оплачено" value={sum(session.paid)} tone="in" />}
         {unlimited && owed !== null && <Line label="Набежало к оплате" value={sum(owed)} tone="warn" strong />}
         {session.cash > 0 && session.card > 0 && <Line label="из них картой" value={sum(session.card)} tone="muted" />}
+        {session.balance > 0 && <Line label="из них с баланса" value={sum(session.balance)} tone="muted" />}
       </div>
 
       <div className="grid grid-cols-2 gap-2">

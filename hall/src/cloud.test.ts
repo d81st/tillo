@@ -22,6 +22,8 @@ interface Site {
   pcs: Array<{ extId: string; name: string; zone: string }>;
   pcsPuts: number;
   statuses: Map<string, string>;
+  /** Балансы гостей «на сейчас», как их сообщила касса */
+  balances: Map<string, number>;
   sessions: Map<string, any>;
   topups: Map<string, any>;
   /** Гости, которых помнит сайт (для восстановления после переустановки) */
@@ -40,7 +42,7 @@ interface Site {
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), sessions: new Map(), topups: new Map(), guests: [],
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), guests: [],
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -72,6 +74,7 @@ async function fakeSite(now: () => number): Promise<Site> {
       }
       if (req.method === 'POST' && path === '/heartbeat') {
         for (const p of body.pcs) site.statuses.set(p.extId, p.status);
+        for (const g of body.guests ?? []) site.balances.set(g.extId, g.balance);
         return send(200, { ok: true, serverTime: new Date(site.now()).toISOString() });
       }
       if (req.method === 'POST' && path === '/sessions') {
@@ -307,6 +310,16 @@ describe('связь с сайтом', () => {
     assert.deepEqual([sent.amount, sent.balance, sent.cash, sent.guestExtId, sent.balanceAfter, sent.customerPhone, sent.customerName], [6_000, 6_000, 0, g.extId, 24_000, '+998901230001', 'Азиз']);
     // Движения по балансу внутри кассы (списание и возврат несыгранного) сайту не шлются — он видит их по сессии
     assert.equal(site.topups.size, 2);
+    assert.equal(site.balances.get(g.extId), 20_000);
+
+    // Гость сел играть на деньги с баланса: событий для сайта нет, но баланс «на сейчас» уходит сразу
+    const live = await hall.startSession({ pcId: ids[0], guestId: g.id, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 }, operator: 'Дильшод' });
+    await cloud.sync();
+    assert.deepEqual([site.balances.get(g.extId), site.topups.size], [8_000, 2]);
+    clock.t += 60 * MIN;
+    hall.tick();
+    await cloud.sync();
+    assert.deepEqual([site.sessions.get(live.extId).balance, site.sessions.get(live.extId).balanceAfter], [12_000, 8_000]);
 
     // Сайт отклонил пополнение: оно в списке отклонённых, повтор после исправления проходит
     hall.topUpGuest(g.id, { payment: { cash: 5_000 }, operator: 'Дильшод' });
@@ -326,7 +339,7 @@ describe('связь с сайтом', () => {
       { extId: 'site-guest-9', name: 'Сардор', phone: '+998901234567', balance: 7_000 },
     ];
     assert.equal(await cloud.restoreGuests(), 1);
-    assert.deepEqual([hall.guestList('сардор')[0].balance, hall.guests.get(g.id).balance], [7_000, 25_000]);
+    assert.deepEqual([hall.guestList('сардор')[0].balance, hall.guests.get(g.id).balance], [7_000, 13_000]);
     site.down = true;
     await assert.rejects(cloud.restoreGuests(), (e: HallError) => e.code === 'CLOUD_DOWN');
     site.down = false;

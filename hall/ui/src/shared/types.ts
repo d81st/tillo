@@ -14,8 +14,46 @@ export interface Payment {
   cash?: number;
   card?: number;
   other?: number;
+  /** С баланса гостя с аккаунтом */
+  balance?: number;
 }
 export type Method = 'cash' | 'card' | 'other';
+/** Куда вернуть несыгранное: деньгами или гостю на баланс */
+export type RefundTo = Method | 'balance';
+
+/** Гость с балансом */
+export interface GuestView {
+  id: number;
+  name: string;
+  phone: string;
+  login: string | null;
+  /** ПИН задан — гость может сам сесть за компьютер */
+  hasPin: boolean;
+  balance: number;
+  active: boolean;
+  createdAt: number;
+  /** За каким компьютером играет сейчас (в списке гостей) */
+  pcName?: string | null;
+}
+
+export interface GuestOp {
+  id: number;
+  at: number;
+  kind: 'topup' | 'payout' | 'spend' | 'return' | 'import';
+  amount: number;
+  cash: number;
+  card: number;
+  other: number;
+  balanceAfter: number;
+  operator: string;
+  note: string;
+}
+
+export interface GuestCard {
+  guest: GuestView;
+  session: SessionView | null;
+  ops: GuestOp[];
+}
 
 export type Purchase = { mode: 'time'; minutes: number } | { mode: 'amount'; amount: number } | { mode: 'package'; packageId: number };
 
@@ -31,6 +69,8 @@ export interface SessionView {
   pcName: string;
   zone: string;
   guestName: string;
+  /** Гость с аккаунтом; null — разовый гость */
+  guestId: number | null;
   mode: 'unlimited' | 'time' | 'amount' | 'package';
   status: 'starting' | 'active' | 'paused' | 'done' | 'cancelled';
   startedAt: number;
@@ -46,6 +86,8 @@ export interface SessionView {
   cash: number;
   card: number;
   other: number;
+  /** Часть оплаты, списанная с баланса гостя */
+  balance: number;
 }
 
 export type PcStatus = 'free' | 'busy' | 'paused' | 'service' | 'offline';
@@ -108,6 +150,10 @@ export interface ShiftView {
   cashExpected: number;
   discrepancy: number | null;
   sessionsStarted: number;
+  /** Баланс гостей за смену: принято на баланс, выдано остатков, время, оплаченное с баланса */
+  topups: number;
+  payouts: number;
+  fromBalance: number;
 }
 
 /** Коротко о связи с сайтом Tillo; null — в этой кассе она выключена */
@@ -129,7 +175,8 @@ export type CloudInfo =
       app: string;
       business: string;
       pairedAt: number | null;
-      rejectedSessions: Array<{ id: number; pcName: string; endedAt: number | null; charge: number; error: string }>;
+      /** Что сайт не принял: сессии и движения по балансу гостей */
+      rejectedItems: Array<{ key: string; title: string; at: number | null; amount: number; error: string }>;
     });
 
 export interface HallData {

@@ -114,6 +114,12 @@ function Linked({ info, reload }: { info: Extract<CloudInfo, { enabled: true }>;
       await Promise.all([refresh(), reload()]);
     }).finally(() => void reload());
 
+  const restore = () =>
+    run(async () => {
+      const { added } = await post<{ added: number }>('/cloud/guests');
+      toast.ok(added ? `Добавлено гостей: ${added}` : 'Новых гостей на сайте нет');
+    });
+
   const unlink = () =>
     run(async () => {
       await post('/cloud/unlink');
@@ -148,7 +154,7 @@ function Linked({ info, reload }: { info: Extract<CloudInfo, { enabled: true }>;
         </div>
       </Card>
 
-      {info.rejectedSessions.length > 0 && (
+      {info.rejectedItems.length > 0 && (
         <Card
           title="Сайт не принял"
           action={
@@ -158,24 +164,33 @@ function Linked({ info, reload }: { info: Extract<CloudInfo, { enabled: true }>;
           }
         >
           <ul className="divide-y divide-border">
-            {info.rejectedSessions.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+            {info.rejectedItems.map((s) => (
+              <li key={s.key} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="min-w-0">
                   <div className="text-sm font-bold">
-                    {s.pcName}
-                    {s.endedAt && <span className="ml-2 text-[12px] font-medium text-muted">{dayClock(s.endedAt)}</span>}
+                    {s.title}
+                    {s.at && <span className="ml-2 text-[12px] font-medium text-muted">{dayClock(s.at)}</span>}
                   </div>
                   <div className="text-[12px] text-out">{s.error}</div>
                 </div>
-                <div className="num shrink-0 text-sm font-bold">{sum(s.charge)}</div>
+                <div className="num shrink-0 text-sm font-bold">{sum(s.amount)}</div>
               </li>
             ))}
           </ul>
           <div className="border-t border-border p-4">
-            <Note>Эти сессии в кассе и в смене учтены, на сайт не попали. Устраните причину (чаще всего — неверное время на компьютере кассы) и отправьте ещё раз.</Note>
+            <Note>Это в кассе и в смене учтено, на сайт не попало. Устраните причину (чаще всего — неверное время на компьютере кассы) и отправьте ещё раз.</Note>
           </div>
         </Card>
       )}
+
+      <Card title="Гости с сайта">
+        <div className="space-y-3 p-4">
+          <p className="text-sm text-muted">После переустановки кассы или потери её базы гостей и балансы можно взять с сайта. Добавятся только те гости, которых в кассе нет; логин и ПИН им нужно задать заново.</p>
+          <Button size="sm" busy={busy} onClick={() => void restore()}>
+            Загрузить гостей с сайта
+          </Button>
+        </div>
+      </Card>
 
       {unlinking && (
         <Confirm

@@ -141,6 +141,18 @@ function describe(e: JournalEvent, pc: string): string {
       return `${pc}: завершено, ${sum(n(d.charge))}${n(d.refund) > 0 ? `, возврат ${sum(n(d.refund))}` : ''}`;
     case 'session.expire':
       return `${pc}: время вышло`;
+    case 'guest.add':
+      return `Новый гость с балансом: ${String(d.guest ?? '')}`;
+    case 'guest.topup':
+      return `${String(d.guest ?? 'Гость')}: баланс пополнен на ${sum(n(d.amount))}`;
+    case 'guest.payout':
+      return `${String(d.guest ?? 'Гость')}: выдан остаток ${sum(n(d.amount))}`;
+    case 'guest.access':
+      return `${String(d.guest ?? 'Гость')}: ${d.active === false ? 'аккаунт закрыт' : d.pin ? 'изменён ПИН' : 'изменён доступ'}`;
+    case 'guest.login':
+      return `${pc}: ${String(d.guest ?? 'гость')} сел сам, по логину`;
+    case 'guest.logout':
+      return `${pc}: ${String(d.guest ?? 'гость')} закончил сам`;
     case 'shift.open':
       return `Смена открыта, в кассе ${sum(n(d.cashStart))}`;
     case 'shift.close':

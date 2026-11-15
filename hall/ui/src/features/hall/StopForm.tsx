@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError, get, post } from '../../shared/api';
 import { duration, sum } from '../../shared/format';
 import { useHall } from '../../shared/hall';
-import type { Method, PcView, SessionView, StopPreview } from '../../shared/types';
+import type { PcView, RefundTo, SessionView, StopPreview } from '../../shared/types';
+import { useGuestBalance } from '../guests/useGuestBalance';
 import { Button, Line, Note, Segmented, useToast } from '../../shared/ui';
 import { PAY_DEFAULT, paymentOf, PaymentPicker, type PayState } from './PaymentPicker';
 
@@ -14,7 +15,10 @@ export function StopForm({ pc, session, onDone, onCancel }: { pc: PcView; sessio
   const { refresh } = useHall();
   const toast = useToast();
   const [preview, setPreview] = useState<StopPreview | null>(null);
-  const [refundTo, setRefundTo] = useState<Method>(session.cash > 0 ? 'cash' : 'card');
+  // Гостю с аккаунтом несыгранное по умолчанию возвращается на баланс: деньги остаются в клубе
+  const [refundTo, setRefundTo] = useState<RefundTo>(session.guestId ? 'balance' : session.cash > 0 ? 'cash' : 'card');
+  const balance = useGuestBalance(session.guestId);
+  const paidMoney = session.cash + session.card + session.other;
   const [pay, setPay] = useState<PayState>(PAY_DEFAULT);
   const [busy, setBusy] = useState(false);
 
@@ -27,7 +31,7 @@ export function StopForm({ pc, session, onDone, onCancel }: { pc: PcView; sessio
     return () => clearInterval(t);
   }, [load, toast]);
 
-  const payment = preview && preview.toPay > 0 ? paymentOf(pay, preview.toPay) : undefined;
+  const payment = preview && preview.toPay > 0 ? paymentOf(pay, preview.toPay, balance) : undefined;
   const ready = !!preview && (preview.toPay === 0 || !!payment);
   // Возврат идёт сначала выбранным способом; если гость платил и наличными, и картой — остаток вернётся вторым
   const mixed = session.cash > 0 && session.card > 0;
@@ -70,22 +74,26 @@ export function StopForm({ pc, session, onDone, onCancel }: { pc: PcView; sessio
         )}
       </div>
 
-      {preview && preview.refund > 0 && (
+      {preview && preview.refund > 0 && paidMoney === 0 && <Note>Время оплачено с баланса — несыгранное вернётся гостю на баланс.</Note>}
+      {preview && preview.refund > 0 && paidMoney > 0 && (
         <div className="space-y-2">
-          <div className="text-[13px] font-medium text-muted">Чем вернуть</div>
+          <div className="text-[13px] font-medium text-muted">Куда вернуть</div>
           <Segmented
             value={refundTo}
             onChange={setRefundTo}
             options={[
-              { value: 'cash' as Method, label: 'Наличными', disabled: session.cash === 0 },
-              { value: 'card' as Method, label: 'На карту', disabled: session.card === 0 },
+              ...(session.guestId ? [{ value: 'balance' as RefundTo, label: 'На баланс' }] : []),
+              { value: 'cash' as RefundTo, label: 'Наличными', disabled: session.cash === 0 },
+              { value: 'card' as RefundTo, label: 'На карту', disabled: session.card === 0 },
             ]}
           />
-          {mixed && <Note>Гость платил и наличными, и картой: если выбранного не хватит, остальное вернётся вторым способом.</Note>}
+          {refundTo === 'balance' && <Note>Деньги остаются в кассе, сумма возврата ложится гостю на баланс.</Note>}
+          {refundTo !== 'balance' && session.balance > 0 && <Note>Оплаченное с баланса вернётся на баланс, остальное — выбранным способом.</Note>}
+          {refundTo !== 'balance' && mixed && <Note>Гость платил и наличными, и картой: если выбранного не хватит, остальное вернётся вторым способом.</Note>}
         </div>
       )}
 
-      {preview && preview.toPay > 0 && <PaymentPicker value={pay} onChange={setPay} amount={preview.toPay} />}
+      {preview && preview.toPay > 0 && <PaymentPicker value={pay} onChange={setPay} amount={preview.toPay} balance={balance} />}
 
       {preview && preview.refund === 0 && preview.toPay === 0 && <Note>Доплат и возвратов нет — компьютер заблокируется сразу.</Note>}
 
