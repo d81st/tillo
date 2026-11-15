@@ -168,6 +168,7 @@ export function createHallServer(o: HallServerOptions): Server {
 
   route('GET', '/api/hall', 'staff', () => ({
     now: hall.now(),
+    tzOffsetMin: hall.tzOffsetMin,
     club: hall.clubName,
     shift: hall.currentShift(),
     // Что компьютер показывает на самом деле: расходится с желаемым — касса подсвечивает

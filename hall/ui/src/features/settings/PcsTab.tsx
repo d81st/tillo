@@ -1,0 +1,267 @@
+import { useEffect, useState } from 'react';
+import { del, post, put } from '../../shared/api';
+import { clock, toInt, zoneName } from '../../shared/format';
+import { useHall, useTick, zonesOf } from '../../shared/hall';
+import type { PcView } from '../../shared/types';
+import { Button, Card, cn, Confirm, Empty, Field, Input, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
+
+/** Компьютеры зала: добавить, назвать, выдать код подключения программе на ПК, убрать */
+
+interface PairCode {
+  pc: string;
+  code: string;
+  expiresAt: number;
+}
+
+export function PcsTab() {
+  const { data, refresh } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const pcs = data?.pcs ?? [];
+  const zones = zonesOf(pcs).filter(Boolean);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<PcView | null>(null);
+  const [removing, setRemoving] = useState<PcView | null>(null);
+  const [code, setCode] = useState<PairCode | null>(null);
+
+  const newCode = (pc: PcView) =>
+    run(async () => {
+      const out = await post<{ code: string; expiresAt: number }>(`/pcs/${pc.id}/code`);
+      setCode({ pc: pc.name, ...out });
+    });
+
+  const remove = (pc: PcView) =>
+    run(async () => {
+      await del(`/pcs/${pc.id}`);
+      setRemoving(null);
+      toast.ok(`${pc.name} убран из зала`);
+      await refresh();
+    });
+
+  return (
+    <>
+      <Card
+        title={`Компьютеры · ${pcs.length}`}
+        action={
+          <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
+            Добавить
+          </Button>
+        }
+      >
+        {pcs.length === 0 ? (
+          <Empty title="Компьютеров пока нет" text="Добавьте компьютеры зала — по одному или сразу несколько. Потом на каждом вводится код подключения из кассы." />
+        ) : (
+          <ul className="divide-y divide-border">
+            {pcs.map((pc) => (
+              <li key={pc.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
+                <div className="min-w-0 flex-1 basis-40">
+                  <div className="truncate text-sm font-bold">{pc.name}</div>
+                  <div className="text-[12px] text-muted">
+                    {zoneName(pc.zone)} ·{' '}
+                    <span className={cn(pc.online ? 'text-in' : pc.paired ? 'text-warn' : 'text-faint')}>{pc.online ? 'на связи' : pc.paired ? 'подключён, сейчас не на связи' : 'программа не подключена'}</span>
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  <Button size="sm" busy={busy} onClick={() => void newCode(pc)}>
+                    {pc.paired ? 'Новый код' : 'Код'}
+                  </Button>
+                  <Button size="sm" onClick={() => setEditing(pc)}>
+                    Изменить
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setRemoving(pc)}>
+                    Убрать
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {adding && <AddPanel zones={zones} onClose={() => setAdding(false)} onCode={setCode} />}
+      {editing && <EditPanel pc={editing} zones={zones} onClose={() => setEditing(null)} />}
+      {code && <CodePanel code={code} onClose={() => setCode(null)} />}
+      {removing && (
+        <Confirm
+          title={`Убрать ${removing.name}?`}
+          text="Компьютер исчезнет с карты зала, программа на нём отключится от кассы. История его сессий останется."
+          confirmLabel="Убрать"
+          danger
+          busy={busy}
+          onConfirm={() => void remove(removing)}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function ZoneField({ value, onChange, zones }: { value: string; onChange: (v: string) => void; zones: string[] }) {
+  return (
+    <Field label="Зона" hint="Например, «Общий» или «VIP». У зоны может быть своя цена часа">
+      <Input value={value} onChange={(e) => onChange(e.target.value)} maxLength={30} list="hall-zones" placeholder="Без зоны" />
+      <datalist id="hall-zones">
+        {zones.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+    </Field>
+  );
+}
+
+function AddPanel({ zones, onClose, onCode }: { zones: string[]; onClose: () => void; onCode: (c: PairCode) => void }) {
+  const { refresh } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [many, setMany] = useState<'one' | 'many'>('one');
+  const [name, setName] = useState('');
+  const [prefix, setPrefix] = useState('ПК');
+  const [from, setFrom] = useState('1');
+  const [to, setTo] = useState('10');
+  const [zone, setZone] = useState(zones[0] ?? '');
+  const count = Math.max(0, toInt(to) - toInt(from) + 1);
+  const okMany = prefix.trim() && toInt(from) >= 1 && count >= 1 && count <= 100;
+
+  const add = () =>
+    run(async () => {
+      if (many === 'one') {
+        const out = await post<{ code: string; expiresAt: number }>('/pcs', { name, zone });
+        await refresh();
+        onClose();
+        onCode({ pc: name.trim(), ...out });
+        return;
+      }
+      let added = 0;
+      try {
+        for (let i = toInt(from); i <= toInt(to); i++) {
+          await post('/pcs', { name: `${prefix.trim()} ${i}`, zone });
+          added++;
+        }
+      } finally {
+        await refresh();
+        if (added) toast.ok(`Добавлено компьютеров: ${added}`);
+      }
+      onClose();
+    });
+
+  return (
+    <Panel
+      title="Новый компьютер"
+      onClose={onClose}
+      footer={
+        <Button variant="primary" size="lg" className="w-full" disabled={many === 'one' ? !name.trim() : !okMany} busy={busy} onClick={() => void add()}>
+          {many === 'one' ? 'Добавить и показать код' : `Добавить ${count || ''}`}
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        <Segmented
+          value={many}
+          onChange={setMany}
+          options={[
+            { value: 'one' as const, label: 'Один' },
+            { value: 'many' as const, label: 'Несколько сразу' },
+          ]}
+        />
+        {many === 'one' ? (
+          <Field label="Название" hint="Как на табличке у компьютера">
+            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="ПК 1" autoFocus />
+          </Field>
+        ) : (
+          <>
+            <Field label="Название без номера">
+              <Input value={prefix} onChange={(e) => setPrefix(e.target.value)} maxLength={30} />
+            </Field>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Номера с">
+                <Input inputMode="numeric" className="num" value={from} onChange={(e) => setFrom(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+              </Field>
+              <Field label="по">
+                <Input inputMode="numeric" className="num" value={to} onChange={(e) => setTo(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+              </Field>
+            </div>
+            <Note>{okMany ? `Появятся: ${prefix.trim()} ${toInt(from)} … ${prefix.trim()} ${toInt(to)}. Код подключения для каждого берётся здесь же, когда будете ставить программу.` : 'За один раз — от 1 до 100 компьютеров.'}</Note>
+          </>
+        )}
+        <ZoneField value={zone} onChange={setZone} zones={zones} />
+      </div>
+    </Panel>
+  );
+}
+
+function EditPanel({ pc, zones, onClose }: { pc: PcView; zones: string[]; onClose: () => void }) {
+  const { refresh } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [name, setName] = useState(pc.name);
+  const [zone, setZone] = useState(pc.zone);
+
+  const save = () =>
+    run(async () => {
+      await put(`/pcs/${pc.id}`, { name, zone });
+      toast.ok('Сохранено');
+      await refresh();
+      onClose();
+    });
+
+  return (
+    <Panel
+      title={pc.name}
+      subtitle="Название и зона"
+      onClose={onClose}
+      footer={
+        <Button variant="primary" size="lg" className="w-full" disabled={!name.trim()} busy={busy} onClick={() => void save()}>
+          Сохранить
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Название">
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
+        </Field>
+        <ZoneField value={zone} onChange={setZone} zones={zones} />
+        {pc.session && <Note tone="warn">На компьютере идёт сессия: зону можно сменить, когда она закончится.</Note>}
+      </div>
+    </Panel>
+  );
+}
+
+function CodePanel({ code, onClose }: { code: PairCode; onClose: () => void }) {
+  useTick(1000);
+  const { serverNow, data } = useHall();
+  const left = Math.max(0, Math.ceil((code.expiresAt - serverNow()) / 1000));
+  const online = data?.pcs.find((p) => p.name === code.pc)?.online ?? false;
+  // Новый код могли взять для компьютера, который уже на связи, — тогда «подключён» ничего не значит
+  const [wasOnline] = useState(online);
+  const paired = online && !wasOnline;
+
+  // Программа на компьютере подключилась — код больше не нужен
+  useEffect(() => {
+    if (paired) {
+      const t = setTimeout(onClose, 2500);
+      return () => clearTimeout(t);
+    }
+  }, [paired, onClose]);
+
+  return (
+    <Panel title={`Код для ${code.pc}`} subtitle="Подключение программы на компьютере" onClose={onClose}>
+      <div className="space-y-4">
+        <div className={cn('rounded-[14px] border px-4 py-6 text-center', paired ? 'border-in/40 bg-in-soft' : left > 0 ? 'border-accent/30 bg-accent-soft' : 'border-border bg-surface-2')}>
+          {paired ? (
+            <div className="text-xl font-extrabold text-in">Компьютер подключён</div>
+          ) : (
+            <>
+              <div className={cn('num text-5xl leading-none font-bold tracking-[0.12em]', left === 0 && 'text-faint line-through')}>
+                {code.code.slice(0, 3)} {code.code.slice(3)}
+              </div>
+              <div className="mt-3 text-[13px] text-muted">{left > 0 ? `Действует до ${clock(code.expiresAt)} — ещё ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Код устарел — возьмите новый'}</div>
+            </>
+          )}
+        </div>
+        <Note>
+          На компьютере «{code.pc}» запустите программу Tillo, укажите адрес кассы <span className="num font-semibold text-foreground">{location.host}</span> и введите этот код. Код одноразовый: после подключения компьютер запоминает свой ключ.
+        </Note>
+      </div>
+    </Panel>
+  );
+}

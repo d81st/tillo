@@ -1,0 +1,118 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AgentHub } from './agents.js';
+import { createHallServer } from './api.js';
+import { Db } from './db.js';
+import { Hall } from './hall.js';
+import { SimPc } from './sim.js';
+import { Staff } from './staff.js';
+
+/**
+ * Живой зал для показа и проверки экрана кассы без единого настоящего компьютера:
+ * касса на временной базе, 40 имитаторов ПК, тарифы, пакеты, открытая смена и вечер в разгаре.
+ * Ничего не сохраняется — после остановки всё пропадает.
+ *
+ *   npm run playground        → http://localhost:4790, вход: admin / admin-123 или kassir / kassir-123
+ *   PLAY_EMPTY=1              → пустая касса: первая настройка с нуля
+ */
+
+const MIN = 60_000;
+const port = Number(process.env.HALL_PORT ?? 4790);
+const empty = process.env.PLAY_EMPTY === '1';
+
+// Часы зала можно отвести назад: так в зале сразу есть сессии, начатые «полчаса назад»
+const clock = { shift: 0 };
+const now = () => Date.now() + clock.shift;
+
+const db = new Db(':memory:');
+const hall = new Hall(db, { now });
+const hub = new AgentHub(hall);
+const staff = new Staff(db, now);
+const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
+const server = createHallServer({ hall, hub, staff, uiDir });
+const sims: SimPc[] = [];
+
+await new Promise<void>((resolve) => server.listen(port, resolve));
+
+if (!empty) {
+  hall.setClubName('Arena');
+  staff.create({ login: 'admin', name: 'Шахзод', password: 'admin-123', role: 'admin' });
+  staff.create({ login: 'kassir', name: 'Дильшод', password: 'kassir-123', role: 'operator' });
+
+  hall.setTariff({ hourlyRate: 12_000, bands: [{ from: 23 * 60, to: 8 * 60, hourlyRate: 9_000 }] });
+  hall.setTariff({ zone: 'VIP', hourlyRate: 20_000, bands: [{ from: 23 * 60, to: 8 * 60, hourlyRate: 15_000 }] });
+  hall.savePackage({ name: '3 часа', zone: '', minutes: 180, untilMinute: null, price: 30_000, saleFrom: null, saleTo: null });
+  hall.savePackage({ name: '5 часов', zone: '', minutes: 300, untilMinute: null, price: 45_000, saleFrom: null, saleTo: null });
+  hall.savePackage({ name: 'Ночь до 08:00', zone: '', minutes: null, untilMinute: 8 * 60, price: 35_000, saleFrom: 22 * 60, saleTo: 3 * 60 });
+  hall.savePackage({ name: 'VIP 3 часа', zone: 'VIP', minutes: 180, untilMinute: null, price: 50_000, saleFrom: null, saleTo: null });
+
+  const ids: number[] = [];
+  for (let i = 1; i <= 40; i++) {
+    const zone = i <= 30 ? 'Общий' : 'VIP';
+    const pc = hall.addPc({ name: i <= 30 ? `ПК ${i}` : `VIP ${i - 30}`, zone });
+    ids.push(pc.id);
+    // Три компьютера не подключаем: один без программы, два «выключены»
+    if (i === 29 || i === 30) continue;
+    const sim = new SimPc(`ws://127.0.0.1:${port}/agent`, { machine: `SIM-${i}`, version: 'sim', now });
+    await sim.pair(pc.code);
+    if (i === 28) {
+      sim.close();
+      continue;
+    }
+    sims.push(sim);
+  }
+  hall.setService(ids[26], true, 'Шахзод');
+
+  // Вечер: смену открыли полтора часа назад, гости садились в разное время
+  clock.shift = -90 * MIN;
+  hall.openShift({ cashStart: 200_000, operator: 'Дильшод' });
+  const guests = ['Азиз', 'Bek_07', 'Тимур', '', 'Sardor', 'Джавохир', '', 'Камила', 'Rustam', 'Шерзод', '', 'Отабек', 'Nodir', 'Мадина', 'Фаррух', ''];
+  const plan: Array<[pc: number, agoMin: number, minutes: number | 'package' | null, card?: boolean]> = [
+    [1, 85, 60], [2, 80, 120], [3, 70, 120, true], [5, 64, 180], [6, 58, 60], [8, 57, 'package'], [9, 50, 120, true], [11, 44, 60],
+    [12, 40, null], [14, 36, 90], [15, 30, 60, true], [17, 26, 30], [18, 22, 120], [20, 15, 60], [21, 9, 180, true], [23, 4, 60],
+    [31, 75, 120, true], [32, 48, 180], [34, 33, null], [36, 12, 60, true],
+  ];
+  let g = 0;
+  for (const [n, ago, what, card] of plan) {
+    clock.shift = -ago * MIN;
+    hall.tick();
+    const pcId = ids[n - 1];
+    const guestName = guests[g++ % guests.length];
+    try {
+      if (what === null) await hall.startSession({ pcId, guestName, operator: 'Дильшод' });
+      else {
+        const purchase = what === 'package' ? { mode: 'package' as const, packageId: 1 } : { mode: 'time' as const, minutes: what };
+        const { amount } = hall.quote(hall.zoneOf(pcId), purchase);
+        await hall.startSession({ pcId, guestName, purchase, payment: card ? { card: amount } : { cash: amount }, operator: 'Дильшод' });
+      }
+    } catch (err) {
+      console.log(`Не удалось посадить гостя за компьютер №${n}:`, (err as Error).message);
+    }
+  }
+  // Один гость на паузе, один ушёл раньше — в смене уже есть возврат
+  clock.shift = -6 * MIN;
+  hall.tick();
+  const open = hall.snapshot().filter((p) => p.session);
+  const paused = open.find((p) => p.name === 'ПК 14');
+  if (paused?.session) await hall.pauseSession(paused.session.id, 'Дильшод');
+  const left = open.find((p) => p.name === 'ПК 18');
+  if (left?.session) await hall.stopSession(left.session.id, { refundTo: 'cash', operator: 'Дильшод' });
+  clock.shift = 0;
+  hall.tick();
+}
+
+setInterval(() => {
+  for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}`);
+}, 1000);
+
+console.log(`Живой зал: http://localhost:${port}`);
+console.log(empty ? 'Касса пустая — откройте адрес и пройдите первую настройку.' : `Вход: admin / admin-123 (администратор) или kassir / kassir-123 (кассир). Компьютеров: ${hall.snapshot().length}, имитаторов на связи: ${sims.length}.`);
+
+const stop = async () => {
+  for (const s of sims) s.close();
+  await hub.close();
+  db.close();
+  process.exit(0);
+};
+process.on('SIGINT', () => void stop());
+process.on('SIGTERM', () => void stop());
