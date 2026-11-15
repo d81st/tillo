@@ -6,6 +6,7 @@ import { PackagesTab } from './PackagesTab';
 import { PcsTab } from './PcsTab';
 import { StaffTab } from './StaffTab';
 import { TariffsTab } from './TariffsTab';
+import { useCashierAddress } from './useCashierAddress';
 
 /** Настройки кассы — только администратору: компьютеры, цены, пакеты, сотрудники */
 
@@ -41,6 +42,7 @@ function ClubTab() {
   const toast = useToast();
   const { busy, run } = useAction();
   const [name, setName] = useState(data?.club ?? '');
+  const address = useCashierAddress();
 
   const save = () =>
     run(async () => {
@@ -59,7 +61,7 @@ function ClubTab() {
           Сохранить
         </Button>
         <Note>
-          Адрес кассы для программы на компьютерах зала: <span className="num font-semibold text-foreground">{location.host}</span>. Экран кассы можно открыть с любого устройства в сети клуба по этому же адресу — вход только по логину сотрудника.
+          Адрес кассы для программы на компьютерах зала: <span className="num font-semibold text-foreground">{address}</span>. Экран кассы можно открыть с любого устройства в сети клуба по этому же адресу — вход только по логину сотрудника.
         </Note>
       </div>
     </Card>

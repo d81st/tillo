@@ -73,7 +73,8 @@ if (!empty) {
     [31, 75, 120, true], [32, 48, 180], [34, 33, null], [36, 12, 60, true],
   ];
   let g = 0;
-  for (const [n, ago, what, card] of plan) {
+  // По порядку времени — чтобы журнал читался как настоящий вечер
+  for (const [n, ago, what, card] of plan.sort((a, b) => b[1] - a[1])) {
     clock.shift = -ago * MIN;
     hall.tick();
     const pcId = ids[n - 1];

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { del, post, put } from '../../shared/api';
 import { clock, toInt, zoneName } from '../../shared/format';
 import { useHall, useTick, zonesOf } from '../../shared/hall';
 import type { PcView } from '../../shared/types';
+import { useCashierAddress } from './useCashierAddress';
 import { Button, Card, cn, Confirm, Empty, Field, Input, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
 
 /** Компьютеры зала: добавить, назвать, выдать код подключения программе на ПК, убрать */
@@ -228,6 +229,7 @@ function EditPanel({ pc, zones, onClose }: { pc: PcView; zones: string[]; onClos
 
 function CodePanel({ code, onClose }: { code: PairCode; onClose: () => void }) {
   useTick(1000);
+  const address = useCashierAddress();
   const { serverNow, data } = useHall();
   const left = Math.max(0, Math.ceil((code.expiresAt - serverNow()) / 1000));
   const online = data?.pcs.find((p) => p.name === code.pc)?.online ?? false;
@@ -236,12 +238,15 @@ function CodePanel({ code, onClose }: { code: PairCode; onClose: () => void }) {
   const paired = online && !wasOnline;
 
   // Программа на компьютере подключилась — код больше не нужен
+  // onClose у родителя новый на каждую перерисовку (а она — каждые две секунды), поэтому держим его в ref:
+  // иначе отсчёт начинался бы заново и панель не закрылась бы никогда
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    if (paired) {
-      const t = setTimeout(onClose, 2500);
-      return () => clearTimeout(t);
-    }
-  }, [paired, onClose]);
+    if (!paired) return;
+    const t = setTimeout(() => close.current(), 2500);
+    return () => clearTimeout(t);
+  }, [paired]);
 
   return (
     <Panel title={`Код для ${code.pc}`} subtitle="Подключение программы на компьютере" onClose={onClose}>
@@ -259,7 +264,7 @@ function CodePanel({ code, onClose }: { code: PairCode; onClose: () => void }) {
           )}
         </div>
         <Note>
-          На компьютере «{code.pc}» запустите программу Tillo, укажите адрес кассы <span className="num font-semibold text-foreground">{location.host}</span> и введите этот код. Код одноразовый: после подключения компьютер запоминает свой ключ.
+          На компьютере «{code.pc}» запустите программу Tillo, укажите адрес кассы <span className="num font-semibold text-foreground">{address}</span> и введите этот код. Код одноразовый: после подключения компьютер запоминает свой ключ.
         </Note>
       </div>
     </Panel>

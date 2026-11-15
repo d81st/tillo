@@ -171,6 +171,11 @@ describe('адреса кассы', () => {
     assert.equal((await call('DELETE', `/api/pcs/${pc.id}`)).status, 404);
     assert.equal((await call('GET', '/api/nothing')).status, 404);
     assert.equal((await call('POST', '/api/sessions/abc/stop')).status, 404);
+    // Адреса кассы в сети клуба — администратору; кассиру они ни к чему
+    const net = await ok('GET', '/api/network');
+    assert.ok(net.port > 0 && Array.isArray(net.addresses));
+    assert.equal((await call('GET', '/api/network', undefined, operator)).data.code, 'FORBIDDEN');
+    assert.equal(typeof (await ok('GET', '/api/hall')).tzOffsetMin, 'number');
     // Общий тариф не удаляется, тариф зоны — можно
     assert.equal((await call('POST', '/api/tariffs/remove', { zone: '' })).status, 400);
     assert.deepEqual((await ok('POST', '/api/tariffs/remove', { zone: 'VIP' })).map((t: any) => t.zone), ['']);

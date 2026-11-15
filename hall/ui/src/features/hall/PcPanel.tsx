@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { post } from '../../shared/api';
+import { useEffect, useState } from 'react';
+import { get, post } from '../../shared/api';
 import { clock, countdown, duration, sum, zoneName } from '../../shared/format';
 import { remainingOf, useHall, useTick } from '../../shared/hall';
-import type { PcView, SessionView } from '../../shared/types';
+import type { PcView, SessionView, StopPreview } from '../../shared/types';
 import { Button, Chip, cn, Confirm, Field, Input, Line, Note, Panel, useAction, useToast } from '../../shared/ui';
 import { STATUS_LABEL } from './hall.text';
 import { PurchaseForm } from './PurchaseForm';
@@ -61,6 +61,17 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
   const left = remainingOf(session, serverNow());
   const low = left !== null && left <= 5 * 60_000;
 
+  // Без лимита платят в конце — кассир видит, сколько уже набежало
+  const unlimited = session.mode === 'unlimited';
+  const [owed, setOwed] = useState<number | null>(null);
+  useEffect(() => {
+    if (!unlimited) return;
+    const load = () => get<StopPreview>(`/sessions/${session.id}/stop`).then((p) => setOwed(p.toPay)).catch(() => {});
+    void load();
+    const t = setInterval(() => void load(), 5000);
+    return () => clearInterval(t);
+  }, [unlimited, session.id]);
+
   const toggle = () =>
     run(async () => {
       await post(`/sessions/${session.id}/${paused ? 'resume' : 'pause'}`);
@@ -83,7 +94,8 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
         {session.endsAt !== null && !paused && <Line label="Конец" value={clock(session.endsAt)} />}
         {session.plannedMinutes !== null && <Line label="Куплено" value={duration(session.plannedMinutes)} />}
         <Line label="Сыграно" value={duration(session.playedMinutes)} />
-        {session.mode !== 'unlimited' && <Line label="Оплачено" value={sum(session.paid)} tone="in" />}
+        {!unlimited && <Line label="Оплачено" value={sum(session.paid)} tone="in" />}
+        {unlimited && owed !== null && <Line label="Набежало к оплате" value={sum(owed)} tone="warn" strong />}
         {session.cash > 0 && session.card > 0 && <Line label="из них картой" value={sum(session.card)} tone="muted" />}
       </div>
 

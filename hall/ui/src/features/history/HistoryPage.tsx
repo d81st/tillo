@@ -4,6 +4,7 @@ import { clock, dayClock, duration, signed, sum } from '../../shared/format';
 import { useHall } from '../../shared/hall';
 import type { JournalEvent, SessionView } from '../../shared/types';
 import { Card, Empty, Segmented, useToast } from '../../shared/ui';
+import { SessionList } from './SessionList';
 
 /** История: завершённые сессии и журнал действий — кто, что и когда сделал в зале */
 
@@ -44,7 +45,11 @@ export function HistoryPage() {
           ) : sessions.length === 0 ? (
             <Empty title="Сессий ещё не было" />
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <div className="sm:hidden">
+                <SessionList sessions={sessions} />
+              </div>
+              <div className="hidden overflow-x-auto sm:block">
               <table className="w-full min-w-[640px] text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-[12px] text-muted">
@@ -76,7 +81,8 @@ export function HistoryPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </Card>
       )}
@@ -92,8 +98,11 @@ export function HistoryPage() {
               {journal.map((e, i) => (
                 <li key={i} className="flex items-baseline gap-3 px-4 py-2.5 text-sm">
                   <span className="num w-24 shrink-0 text-[12px] text-muted">{dayClock(e.at)}</span>
-                  <span className="min-w-0 flex-1">{describe(e, pcName(e.pcId))}</span>
-                  <span className="max-w-32 shrink-0 truncate text-[12px] text-muted">{e.operator}</span>
+                  <span className="min-w-0 flex-1">
+                    {describe(e, pcName(e.pcId))}
+                    {e.operator && <span className="block text-[12px] text-muted sm:hidden">{e.operator}</span>}
+                  </span>
+                  <span className="hidden max-w-32 shrink-0 truncate text-[12px] text-muted sm:block">{e.operator}</span>
                 </li>
               ))}
             </ul>

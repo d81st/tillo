@@ -3,7 +3,7 @@ import { post, put } from '../../shared/api';
 import { minuteClock, moneyInput, parseMinute, sum, toInt, zoneName } from '../../shared/format';
 import { useHall, zonesOf } from '../../shared/hall';
 import type { Tariff } from '../../shared/types';
-import { Button, Card, Confirm, Empty, Field, Input, MoneyInput, Note, Panel, Select, useAction, useToast } from '../../shared/ui';
+import { Button, Card, Confirm, Empty, Field, Input, MoneyInput, Note, Panel, Select, TimeInput, useAction, useToast } from '../../shared/ui';
 
 /** Цена часа: общая и по зонам; в части суток (вечер, ночь) цена может быть другой */
 
@@ -153,10 +153,10 @@ function TariffPanel({ tariff, isNew, pickZone, zones, onClose }: { tariff: Tari
             {bands.map((b, i) => (
               <div key={i} className="grid grid-cols-[1fr_1fr_1.4fr_auto] items-end gap-2">
                 <Field label={i === 0 ? 'С' : ''}>
-                  <Input type="time" className="num px-2" value={b.from} onChange={(e) => patch(i, { from: e.target.value })} aria-label="С" />
+                  <TimeInput value={b.from} onChange={(v) => patch(i, { from: v })} aria-label="С" />
                 </Field>
                 <Field label={i === 0 ? 'До' : ''}>
-                  <Input type="time" className="num px-2" value={b.to} onChange={(e) => patch(i, { to: e.target.value })} aria-label="До" />
+                  <TimeInput value={b.to} onChange={(v) => patch(i, { to: v })} aria-label="До" />
                 </Field>
                 <Field label={i === 0 ? 'Цена часа' : ''}>
                   <MoneyInput value={b.rate} onChange={(v) => patch(i, { rate: v })} placeholder="0" aria-label="Цена часа" />

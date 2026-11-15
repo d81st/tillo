@@ -3,7 +3,7 @@ import { del, post, put } from '../../shared/api';
 import { duration, minuteClock, moneyInput, parseMinute, sum, toInt } from '../../shared/format';
 import { useHall, zonesOf } from '../../shared/hall';
 import type { Package } from '../../shared/types';
-import { Button, Card, Confirm, Empty, Field, Input, MoneyInput, Panel, Segmented, Select, useAction, useToast } from '../../shared/ui';
+import { Button, Card, Confirm, Empty, Field, Input, MoneyInput, Panel, Segmented, Select, TimeInput, useAction, useToast } from '../../shared/ui';
 
 /** Пакеты: «3 часа за 25 000», «ночь до 08:00 за 30 000» */
 
@@ -140,7 +140,7 @@ function PackagePanel({ pkg, onClose }: { pkg: Package | null; onClose: () => vo
           </div>
         ) : (
           <Field label="Играть до" hint="Ночной пакет: когда бы гость ни сел, время закончится в этот час">
-            <Input type="time" className="num" value={until} onChange={(e) => setUntil(e.target.value)} />
+            <TimeInput value={until} onChange={setUntil} />
           </Field>
         )}
         <Field label="Цена пакета">
@@ -163,10 +163,10 @@ function PackagePanel({ pkg, onClose }: { pkg: Package | null; onClose: () => vo
         {window && (
           <div className="grid grid-cols-2 gap-2">
             <Field label="Продаётся с">
-              <Input type="time" className="num" value={saleFrom} onChange={(e) => setSaleFrom(e.target.value)} />
+              <TimeInput value={saleFrom} onChange={setSaleFrom} />
             </Field>
             <Field label="до">
-              <Input type="time" className="num" value={saleTo} onChange={(e) => setSaleTo(e.target.value)} />
+              <TimeInput value={saleTo} onChange={setSaleTo} />
             </Field>
           </div>
         )}

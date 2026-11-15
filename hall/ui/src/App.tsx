@@ -85,6 +85,11 @@ export function App() {
 function Shell({ onLogout }: { onLogout: () => void }) {
   const { data, offline, me } = useHall();
   const [page, setPage] = useState<Page>('hall');
+  // Раздел открывается с начала страницы. Скобки обязательны: в новых браузерах scrollTo возвращает значение,
+  // а эффект не должен возвращать ничего, кроме функции очистки
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [page]);
   const pages = PAGES.filter((p) => !p.admin || me.role === 'admin');
   const shift = data?.shift ?? null;
 

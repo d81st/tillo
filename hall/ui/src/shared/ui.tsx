@@ -73,6 +73,15 @@ export function MoneyInput({ value, onChange, className, ...rest }: Omit<InputHT
   );
 }
 
+/** Время суток, всегда 24 часа: «2300» само становится «23:00» (браузерное поле в части систем показывает AM/PM) */
+export function TimeInput({ value, onChange, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { value: string; onChange: (v: string) => void }) {
+  const format = (raw: string) => {
+    const d = raw.replace(/\D/g, '').slice(0, 4);
+    return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
+  };
+  return <input inputMode="numeric" autoComplete="off" placeholder="00:00" maxLength={5} value={value} onChange={(e) => onChange(format(e.target.value))} className={cn(INPUT, 'num', className)} {...rest} />;
+}
+
 export function Select({ className, children, ...rest }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select className={cn(INPUT, 'appearance-none bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-9', className)} style={{ backgroundImage: CHEVRON }} {...rest}>

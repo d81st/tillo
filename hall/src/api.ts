@@ -1,5 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { z, ZodError } from 'zod';
 import type { AgentHub } from './agents.js';
@@ -240,6 +242,15 @@ export function createHallServer(o: HallServerOptions): Server {
   route('PUT', '/api/club', 'admin', (c) => {
     hall.setClubName(S.club.parse(c.body).clubName);
     return { club: hall.clubName };
+  });
+  // По каким адресам кассу видят компьютеры зала: их вводят в программе на ПК вместе с кодом
+  route('GET', '/api/network', 'admin', () => {
+    const port = (server.address() as AddressInfo | null)?.port ?? 0;
+    const ips = Object.values(networkInterfaces())
+      .flat()
+      .filter((a) => a && a.family === 'IPv4' && !a.internal)
+      .map((a) => a!.address);
+    return { port, addresses: ips.map((ip) => `${ip}:${port}`) };
   });
   route('GET', '/api/staff', 'admin', () => staff.list());
   route('POST', '/api/staff', 'admin', (c) => staff.create(S.staffNew.parse(c.body)));

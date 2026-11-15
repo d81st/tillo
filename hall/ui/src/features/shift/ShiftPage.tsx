@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { get, post } from '../../shared/api';
-import { clock, dayClock, duration, signed, sum, toInt } from '../../shared/format';
+import { clock, dayClock, signed, sum, toInt } from '../../shared/format';
 import { useHall } from '../../shared/hall';
 import type { SessionView, ShiftView } from '../../shared/types';
+import { SessionList } from '../history/SessionList';
 import { Button, Card, cn, Confirm, Empty, Field, Input, Line, MoneyInput, Note, useAction, useToast } from '../../shared/ui';
 
 /** Смена кассы: открыть, следить за деньгами, сдать с пересчётом наличных */
@@ -160,23 +161,7 @@ function ShiftSessions({ sessions }: { sessions: SessionView[] }) {
       {sessions.length === 0 ? (
         <Empty title="Пока пусто" text="Здесь появятся сессии, завершённые в эту смену." />
       ) : (
-        <ul className="divide-y divide-border">
-          {sessions.map((s) => (
-            <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-              <div className="min-w-0">
-                <div className="truncate text-sm font-bold">
-                  {s.pcName}
-                  {s.guestName && <span className="ml-2 font-medium text-muted">{s.guestName}</span>}
-                </div>
-                <div className="text-[12px] text-muted">
-                  {clock(s.startedAt)}–{s.endedAt ? clock(s.endedAt) : '…'} · {duration(s.playedMinutes)}
-                  {s.refund > 0 && <span className="text-out"> · возврат {sum(s.refund)}</span>}
-                </div>
-              </div>
-              <div className="num shrink-0 text-sm font-bold">{sum(s.charge ?? 0)}</div>
-            </li>
-          ))}
-        </ul>
+        <SessionList sessions={sessions} />
       )}
     </Card>
   );
