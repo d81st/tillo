@@ -64,7 +64,7 @@ function Pairing({ info, reload }: { info: Extract<CloudInfo, { enabled: true }>
           <li className="flex gap-3">
             <span className="num grid size-6 shrink-0 place-items-center rounded-full bg-surface-3 text-[12px] font-bold">1</span>
             <span>
-              Владелец открывает на сайте <span className="font-semibold">Настройки → «Точки» → «ПК-зал»</span> и нажимает «Подключить приложение». Сайт покажет код из шести цифр — он действует 10 минут.
+              Владелец открывает на сайте <span className="font-semibold">Настройки → «ПК-зал»</span> и нажимает «Подключить приложение». Сайт покажет код из шести цифр — он действует 10 минут. Если такой вкладки нет (клуб ещё и с приставками) — карточка «ПК-зал» внизу вкладки «Точки».
             </span>
           </li>
           <li className="flex gap-3">

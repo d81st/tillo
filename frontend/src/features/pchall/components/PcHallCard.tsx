@@ -17,15 +17,15 @@ const STATUS: Record<PcStatus, { label: string; dot: string }> = {
   offline: { label: 'не на связи', dot: 'bg-faint' },
 };
 
-/** Большой код: вводят в приложении «Tillo для клубов» на компьютере администратора */
+/** Большой код: вводят в кассе зала Tillo на компьютере администратора */
 function CodeSheet({ code, name, onClose }: { code: AppCode; name: string; onClose: () => void }) {
   const now = useNow(1000);
   const left = Math.max(0, Math.floor((new Date(code.expiresAt).getTime() - now) / 1000));
   return (
     <Sheet title={`Подключить «${name}»`} onClose={onClose} footer={<SheetActions onCancel={onClose} cancelText="Готово" />}>
       <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-[15px]">
-        <li>Установите приложение «Tillo для клубов» на компьютер администратора зала</li>
-        <li>При первом запуске введите код:</li>
+        <li>На компьютере администратора зала откройте кассу Tillo: «Настройки» → «Сайт Tillo»</li>
+        <li>Введите там код:</li>
       </ol>
       <div className="my-2 text-center font-mono text-[44px] font-bold tracking-[0.25em] tabular-nums" aria-label={`Код ${code.code.split('').join(' ')}`}>
         {code.code}
@@ -34,7 +34,7 @@ function CodeSheet({ code, name, onClose }: { code: AppCode; name: string; onClo
         {left > 0 ? `Код действует ещё ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Код устарел — выдайте новый'}
       </div>
       <div className="text-[13px] text-muted-foreground">
-        Дальше приложение само присылает сюда компьютеры зала, их статусы и завершённые сессии. Без интернета оно продолжает работать и догружает всё, когда связь вернётся.
+        Дальше касса сама присылает сюда компьютеры зала, их статусы и завершённые сессии. Без интернета зал продолжает работать, а касса догружает всё, когда связь вернётся.
       </div>
     </Sheet>
   );
@@ -66,7 +66,7 @@ function appLine(a: ClubApp, now: number): string {
 }
 
 /**
- * ПК-зал в настройках точек: компьютерами клуба управляет приложение «Tillo для клубов» на самих ПК.
+ * ПК-зал в настройках: компьютерами клуба управляет приложение Tillo — касса зала у администратора и программа на самих ПК.
  * Здесь — подключение приложения кодом, живые статусы компьютеров и выручка зала за сегодня.
  */
 export default function PcHallCard({ manage }: { manage: boolean }) {
@@ -122,7 +122,7 @@ export default function PcHallCard({ manage }: { manage: boolean }) {
             {apps.length === 0 ? <Badge tone="info">приложение</Badge> : online ? <Badge tone="success">на связи</Badge> : <Badge tone="warning">не на связи</Badge>}
           </div>
           <span className="text-[13px] text-muted-foreground">
-            Компьютеры клуба работают через приложение «Tillo для клубов»: оно ставится на компьютеры зала, само включает и выключает время, а сессии и выручка приходят сюда, в отчёты.
+            Компьютеры клуба работают через приложение Tillo: касса зала у администратора включает и выключает время на компьютерах, а статусы, сессии и выручка приходят сюда, в отчёты.
           </span>
         </div>
       </div>

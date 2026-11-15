@@ -16,16 +16,21 @@ import { PayIntegrationsTab } from '../payments';
 import { SubscriptionTab } from '../billing';
 import TelegramBotCard from './components/TelegramBot';
 import { PlanEditor } from '../plan';
+import { PcHallCard } from '../pchall';
 
-type Tab = 'business' | 'modules' | 'services' | 'tables' | 'stations' | 'plan' | 'rates' | 'devices' | 'payments' | 'subscription' | 'account';
+type Tab = 'business' | 'modules' | 'pchall' | 'services' | 'tables' | 'stations' | 'plan' | 'rates' | 'devices' | 'payments' | 'subscription' | 'account';
 
 export default function SettingsPage() {
-  const { canAny, hasModule, user } = useAuth();
+  const { can, canAny, hasModule, user } = useAuth();
+  // У ПК-клуба компьютеры ведёт касса зала, а не «точки» сайта: подключение и статусы — на своей вкладке,
+  // которая не зависит от модуля «Точки» (у клуба без приставок он выключен)
+  const pcClub = user?.industry === 'pc_club';
   // Подписку смотрят те, кто управляет бизнесом; у бизнеса «без ограничения» вкладка не нужна
   const showSubscription = (user?.role === 'owner' || user?.role === 'admin') && !!user.subscription && user.subscription.state !== 'free';
   const [params, setParams] = useSearchParams();
   const tabs: Array<{ value: Tab; label: string }> = [
     ...(canAny('settings.manage', 'reports.view') ? [{ value: 'business' as Tab, label: 'Клуб' }, { value: 'modules' as Tab, label: 'Модули' }] : []),
+    ...(pcClub && canAny('settings.manage', 'reports.view') ? [{ value: 'pchall' as Tab, label: 'ПК-зал' }] : []),
     ...(canAny('services.manage') && hasModule('salon') ? [{ value: 'services' as Tab, label: 'Услуги' }] : []),
     ...(canAny('tables.manage') && hasModule('cafe') ? [{ value: 'tables' as Tab, label: 'Столы' }] : []),
     ...(canAny('stations.manage') && hasModule('stations') ? [{ value: 'stations' as Tab, label: 'Точки' }, { value: 'plan' as Tab, label: 'План зала' }, { value: 'rates' as Tab, label: 'Тарифы' }] : []),
@@ -53,6 +58,7 @@ export default function SettingsPage() {
         {hasModule('telegram') && <TelegramBotCard />}
       </TabsContent>
       <TabsContent value="modules" className="contents"><ModulesTab /></TabsContent>
+      <TabsContent value="pchall" className="contents">{tab === 'pchall' && <PcHallCard manage={can('settings.manage')} />}</TabsContent>
       <TabsContent value="services" className="contents"><ServicesTab /></TabsContent>
       <TabsContent value="tables" className="contents"><TablesTab /></TabsContent>
       <TabsContent value="stations" className="contents"><StationsTab /></TabsContent>
