@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { chargeFor, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
+import { ROUND_TO, chargeFor, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
 import { Guests, type GuestOpView, type GuestView } from './guests.js';
@@ -125,6 +125,8 @@ interface SessionRow extends Row {
   other: number;
   guest_id: number | null;
   balance: number;
+  /** Сколько из оплаченного с баланса было бонусом */
+  bonus: number;
   balance_after: number | null;
 }
 
@@ -150,6 +152,18 @@ export interface UploadSession {
   customerPhone?: string;
 }
 
+/** Ступень бонуса: пополнил от from сум — percent процентов сверху */
+export interface BonusTier {
+  from: number;
+  percent: number;
+}
+
+/** Бонус за пополнение по ступеням: самая высокая подходящая; округление вниз до 100 сум */
+export function bonusOf(tiers: BonusTier[], amount: number): number {
+  const tier = [...tiers].sort((a, b) => b.from - a.from).find((t) => amount >= t.from);
+  return tier ? Math.floor((amount * tier.percent) / 100 / ROUND_TO) * ROUND_TO : 0;
+}
+
 export interface ShiftView {
   id: number;
   status: 'open' | 'closed';
@@ -173,6 +187,8 @@ export interface ShiftView {
   topups: number;
   payouts: number;
   fromBalance: number;
+  /** Начислено бонусов за пополнения — это не деньги, а подаренное время */
+  bonuses: number;
 }
 
 const MINUTE = 60_000;
@@ -551,7 +567,7 @@ export class Hall {
         this.db.run('INSERT INTO session_segments (session_id, from_ms) VALUES (?, ?)', id, now);
         if (block && i.purchase) this.addBlock(id, i.purchase.mode, block, i.payment, now);
         if (shift) this.takeMoney(shift.id, id, i.payment, i.operator, now);
-        if (guest && i.payment?.balance) this.guests.move(guest.id, 'spend', -i.payment.balance, { sessionId: id, shiftId: shift?.id, operator: i.operator, note: pc.name, at: now });
+        if (guest && i.payment?.balance) this.spend(guest.id, id, i.payment.balance, { shiftId: shift?.id, operator: i.operator, note: pc.name, at: now });
         this.log('session.start', { pcId: pc.id, sessionId: id, operator: i.operator, data: { mode, minutes: block?.minutes ?? null, amount: block?.amount ?? 0 } });
       });
     } catch (err) {
@@ -560,6 +576,16 @@ export class Hall {
       throw err;
     }
     return this.session(id);
+  }
+
+  /**
+   * Списать с баланса гостя за время. Бонус уходит первым: деньги, которые гость положил сам, остаются
+   * на балансе дольше и их можно забрать. Сколько ушло бонусом — запоминается в сессии (для возврата).
+   */
+  private spend(guestId: number, sessionId: number, amount: number, d: { shiftId?: number | null; operator?: string; note?: string; at?: number }): void {
+    const bonus = Math.min(this.guests.get(guestId).bonus, amount);
+    this.guests.move(guestId, 'spend', -amount, { ...d, sessionId, bonus: -bonus });
+    if (bonus > 0) this.db.run('UPDATE sessions SET bonus = bonus + ? WHERE id = ?', bonus, sessionId);
   }
 
   /** Оплата — целые неотрицательные части; с баланса — только у гостя с аккаунтом и не больше, чем на балансе */
@@ -609,7 +635,7 @@ export class Hall {
       );
       this.addBlock(id, i.purchase.mode, block, i.payment, now);
       if (shift) this.takeMoney(shift.id, id, i.payment, i.operator, now);
-      if (guest && i.payment?.balance) this.guests.move(guest.id, 'spend', -i.payment.balance, { sessionId: id, shiftId: shift?.id, operator: i.operator, note: `Продление, ${s.pc_name}`, at: now });
+      if (guest && i.payment?.balance) this.spend(guest.id, id, i.payment.balance, { shiftId: shift?.id, operator: i.operator, note: `Продление, ${s.pc_name}`, at: now });
       this.log('session.extend', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { minutes: block.minutes, amount: block.amount } });
     });
     await this.sync(s.pc_id);
@@ -717,12 +743,17 @@ export class Hall {
       const ref = { sessionId: id, shiftId: shift?.id, operator: i.operator, at: now };
       if (limited) {
         if (!toBalance && shift) this.takeMoney(shift.id, id, back, i.operator, now, 'refund');
-        if (guest && back.balance > 0) this.guests.move(guest.id, 'return', back.balance, { ...ref, note: s.pc_name });
+        if (guest && back.balance > 0) {
+          // Бонус тратится первым — значит, несыгранное сначала возвращается деньгами, потом бонусом
+          const backBonus = back.balance - Math.min(back.balance, s.balance - s.bonus);
+          this.guests.move(guest.id, 'return', back.balance, { ...ref, bonus: backBonus, note: s.pc_name });
+          if (backBonus > 0) this.db.run('UPDATE sessions SET bonus = bonus - ? WHERE id = ?', backBonus, id);
+        }
         // Наличные остаются в кассе, но теперь лежат на балансе гостя: для учёта это пополнение
         if (guest && toBalance && backDrawer > 0) this.guests.move(guest.id, 'topup', backDrawer, { ...ref, cash: back.cash, card: back.card, other: back.other, note: `Остаток сессии, ${s.pc_name}` });
       } else {
         if (shift) this.takeMoney(shift.id, id, i.payment, i.operator, now);
-        if (guest && parts.balance > 0) this.guests.move(guest.id, 'spend', -parts.balance, { ...ref, note: s.pc_name });
+        if (guest && parts.balance > 0) this.spend(guest.id, id, parts.balance, { shiftId: shift?.id, operator: i.operator, note: s.pc_name, at: now });
       }
       this.db.run(
         `UPDATE sessions SET status = 'done', ended_at = ?, paused_at = NULL, charge = ?, refund = ?, cash = ?, card = ?, other = ?, balance = ?, balance_after = ? WHERE id = ?`,
@@ -855,6 +886,25 @@ export class Hall {
 
   /* ============================== Гости с балансом ============================== */
 
+  /** Правила бонуса за пополнение: «от такой-то суммы — столько-то процентов сверху» */
+  bonusTiers(): BonusTier[] {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'bonusTiers'`)?.value;
+    return raw ? (JSON.parse(raw) as BonusTier[]) : [];
+  }
+
+  setBonusTiers(tiers: BonusTier[]): BonusTier[] {
+    const ok = tiers.length <= 5 && tiers.every((t) => Number.isInteger(t.from) && t.from >= 1 && Number.isInteger(t.percent) && t.percent >= 1 && t.percent <= 100);
+    if (!ok || new Set(tiers.map((t) => t.from)).size !== tiers.length) throw new HallError('VALIDATION', 'Бонус: сумма пополнения — больше нуля и без повторов, процент — от 1 до 100, не больше пяти ступеней');
+    const sorted = [...tiers].sort((a, b) => a.from - b.from).map((t) => ({ from: t.from, percent: t.percent }));
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('bonusTiers', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(sorted));
+    return sorted;
+  }
+
+  /** Бонус за пополнение на amount: по самой высокой подходящей ступени, вниз до 100 сум */
+  bonusFor(amount: number): number {
+    return bonusOf(this.bonusTiers(), amount);
+  }
+
   /** Список гостей и за каким компьютером каждый сейчас играет */
   guestList(q = '', limit = 100): Array<GuestView & { pcName: string | null }> {
     const playing = new Map(this.db.all<{ guest_id: number; pc_name: string }>(`SELECT guest_id, pc_name FROM sessions WHERE guest_id IS NOT NULL AND status IN ('active', 'paused')`).map((r) => [r.guest_id, r.pc_name]));
@@ -877,10 +927,12 @@ export class Hall {
     if (amount <= 0 || i.payment.balance) throw new HallError('VALIDATION', 'Укажите сумму пополнения — наличными или картой');
     const shift = this.requireShift();
     const now = this.now();
+    // Бонус считает касса по правилам клуба — кассир его не вводит
+    const bonus = this.bonusFor(amount);
     this.db.tx(() => {
-      const { opId } = this.guests.move(guestId, 'topup', amount, { cash: i.payment.cash, card: i.payment.card, other: i.payment.other, shiftId: shift.id, operator: i.operator, note: i.note, at: now });
+      const { opId } = this.guests.move(guestId, 'topup', amount + bonus, { bonus, cash: i.payment.cash, card: i.payment.card, other: i.payment.other, shiftId: shift.id, operator: i.operator, note: i.note, at: now });
       this.guestMoney(shift.id, opId, i.payment, i.operator, now, 'sale');
-      this.log('guest.topup', { operator: i.operator, data: { guest: guest.name, amount } });
+      this.log('guest.topup', { operator: i.operator, data: { guest: guest.name, amount, bonus } });
     });
     return this.guests.get(guestId);
   }
@@ -889,7 +941,11 @@ export class Hall {
   payOutGuest(guestId: number, i: { amount: number; method: Method; operator?: string; note?: string }): GuestView {
     const guest = this.guests.get(guestId);
     if (!Number.isInteger(i.amount) || i.amount <= 0) throw new HallError('VALIDATION', 'Укажите сумму выдачи');
-    if (i.amount > guest.balance) throw new HallError('NO_BALANCE', `На балансе ${guest.balance} сум — выдать ${i.amount} нельзя`);
+    // Бонус — подаренное время, а не деньги: выдать можно только то, что гость положил сам
+    const cashable = guest.balance - guest.bonus;
+    if (i.amount > cashable) {
+      throw new HallError('NO_BALANCE', guest.bonus > 0 ? `Выдать можно до ${cashable} сум: бонус ${guest.bonus} сум деньгами не выдаётся` : `На балансе ${guest.balance} сум — выдать ${i.amount} нельзя`);
+    }
     const shift = this.requireShift();
     const now = this.now();
     const payment: Payment = { [i.method]: i.amount };
@@ -975,8 +1031,9 @@ export class Hall {
     };
     const cash = of('cash');
     const cashExpected = r.cash_start + cash.net;
-    const opSums = this.db.all<{ kind: string; total: number }>('SELECT kind, COALESCE(SUM(amount), 0) AS total FROM guest_ops WHERE shift_id = ? GROUP BY kind', id);
+    const opSums = this.db.all<{ kind: string; total: number; bonus: number }>('SELECT kind, COALESCE(SUM(amount), 0) AS total, COALESCE(SUM(bonus), 0) AS bonus FROM guest_ops WHERE shift_id = ? GROUP BY kind', id);
     const ops = (kind: string) => opSums.find((x) => x.kind === kind)?.total ?? 0;
+    const bonuses = opSums.find((x) => x.kind === 'topup')?.bonus ?? 0;
     return {
       id: r.id,
       status: r.status,
@@ -993,9 +1050,11 @@ export class Hall {
       cashExpected,
       discrepancy: r.cash_counted === null ? null : r.cash_counted - cashExpected,
       sessionsStarted: this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions WHERE shift_id = ? AND status <> 'cancelled'`, id)?.n ?? 0,
-      topups: ops('topup'),
+      // Принято на баланс — только деньги; бонус сверху считается отдельно
+      topups: ops('topup') - bonuses,
       payouts: 0 - ops('payout'),
       fromBalance: 0 - (ops('spend') + ops('return')),
+      bonuses,
     };
   }
 

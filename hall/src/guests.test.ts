@@ -242,4 +242,52 @@ describe('гости с балансом', () => {
     assert.ok(!hall.guests.uploadQueue().some((t) => t.guestExtId === 'site-guest-1'));
     assert.equal(hall.guests.importFromSite([{ extId: 'site-guest-1', name: 'Сардор', balance: 15_000 }]), 0);
   });
+
+  test('бонус за пополнение: начисляется по правилам клуба, тратится на время первым, деньгами не выдаётся', async () => {
+    assert.equal(code(() => hall.setBonusTiers([{ from: 0, percent: 10 }])), 'VALIDATION');
+    assert.equal(code(() => hall.setBonusTiers([{ from: 50_000, percent: 101 }])), 'VALIDATION');
+    assert.equal(code(() => hall.setBonusTiers([{ from: 50_000, percent: 10 }, { from: 50_000, percent: 20 }])), 'VALIDATION');
+    hall.setBonusTiers([{ from: 100_000, percent: 20 }, { from: 50_000, percent: 10 }]);
+    assert.deepEqual(hall.bonusTiers(), [{ from: 50_000, percent: 10 }, { from: 100_000, percent: 20 }]);
+    // Ниже первой ступени бонуса нет; бонус округляется вниз до 100 сум
+    assert.deepEqual([49_999, 50_000, 55_550, 100_000].map((a) => hall.bonusFor(a)), [0, 5_000, 5_500, 20_000]);
+
+    const g = hall.guests.add({ name: 'Тимур', login: 'timur', pin: '4321' });
+    const before = hall.currentShift()!;
+    const top = hall.topUpGuest(g.id, { payment: { cash: 50_000 }, operator: 'Дильшод' });
+    assert.deepEqual([top.balance, top.bonus], [55_000, 5_000]);
+    const shift = hall.currentShift()!;
+    // В кассу пришли только деньги; бонус — отдельной строкой смены
+    assert.deepEqual([shift.cashExpected - before.cashExpected, shift.topups - before.topups, shift.bonuses - before.bonuses], [50_000, 50_000, 5_000]);
+    // Сайту: деньги и бонус раздельно, баланс после — вместе с бонусом
+    const sent = hall.guests.uploadQueue().at(-1)!;
+    assert.deepEqual([sent.kind, sent.amount, sent.bonus, sent.cash, sent.balanceAfter], ['topup', 50_000, 5_000, 50_000, 55_000]);
+
+    // Деньгами — только то, что гость положил сам
+    assert.throws(() => hall.payOutGuest(g.id, { amount: 50_001, method: 'cash' }), (e: HallError) => e.code === 'NO_BALANCE' && /бонус 5000 сум деньгами не выдаётся/.test(e.message));
+
+    // Час за 12 000 с баланса: сначала уходит бонус (5 000), потом деньги (7 000)
+    const s = await hall.startSession({ pcId: pcs[1], guestId: g.id, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 }, operator: 'Дильшод' });
+    assert.deepEqual([hall.guests.get(g.id).balance, hall.guests.get(g.id).bonus], [43_000, 0]);
+    // Ушёл через 15 минут: возврат 9 000 — сначала деньгами (7 000), остальное бонусом (2 000)
+    clock.t += 15 * MIN;
+    const done = await hall.stopSession(s.id, { refundTo: 'balance', operator: 'Дильшод' });
+    assert.deepEqual([done.charge, done.refund, hall.guests.get(g.id).balance, hall.guests.get(g.id).bonus], [3_000, 9_000, 52_000, 2_000]);
+    assert.deepEqual(hall.guests.ops(g.id).slice(0, 2).map((o) => [o.kind, o.amount, o.bonus]), [['return', 9_000, 2_000], ['spend', -12_000, -5_000]]);
+
+    // Забрал все свои деньги — на балансе остался только бонус, и его не выдать
+    assert.equal(hall.payOutGuest(g.id, { amount: 50_000, method: 'cash', operator: 'Дильшод' }).balance, 2_000);
+    assert.equal(code(() => hall.payOutGuest(g.id, { amount: 100, method: 'cash' })), 'NO_BALANCE');
+    const out = hall.guests.uploadQueue().at(-1)!;
+    assert.deepEqual([out.kind, out.amount, out.bonus, out.balanceAfter], ['refund', 50_000, 0, 2_000]);
+
+    // А потратить на время — можно: 2 000 сум бонуса — это 10 минут
+    assert.equal((await sims[1].login('timur', '4321')).ok, true);
+    assert.equal(hall.snapshot()[1].session!.plannedMinutes, 10);
+    clock.t += 10 * MIN;
+    hall.tick();
+    assert.deepEqual([hall.guests.get(g.id).balance, hall.guests.get(g.id).bonus], [0, 0]);
+    hall.setBonusTiers([]);
+    assert.equal(hall.bonusFor(1_000_000), 0);
+  });
 });

@@ -18,7 +18,10 @@ export interface GuestView {
   login: string | null;
   /** ПИН задан — гость может сам сесть за компьютер */
   hasPin: boolean;
+  /** Всё, что лежит на балансе, вместе с бонусом */
   balance: number;
+  /** Из них бонус: тратится на время, деньгами не выдаётся */
+  bonus: number;
   active: boolean;
   createdAt: number;
 }
@@ -29,6 +32,8 @@ export interface GuestOpView {
   kind: GuestOpKind;
   /** Изменение баланса со знаком */
   amount: number;
+  /** Сколько из этого изменения — бонус (со знаком) */
+  bonus: number;
   cash: number;
   card: number;
   other: number;
@@ -44,7 +49,10 @@ export interface UploadTopup {
   guestExtId: string;
   guestName: string;
   guestPhone?: string;
+  /** Деньги: принято от гостя или выдано ему */
   amount: number;
+  /** Начислено сверху бесплатно — только при пополнении */
+  bonus: number;
   cash: number;
   card: number;
   other: number;
@@ -62,6 +70,7 @@ interface GuestRow extends Row {
   login: string | null;
   pin_hash: string | null;
   balance: number;
+  bonus: number;
   active: number;
   failed: number;
   locked_until: number | null;
@@ -86,7 +95,7 @@ function pinMatches(stored: string | null, pin: string): boolean {
   return timingSafeEqual(want, scryptSync(pin, Buffer.from(salt, 'base64'), want.length));
 }
 
-const view = (r: GuestRow): GuestView => ({ id: r.id, extId: r.ext_id, name: r.name, phone: r.phone, login: r.login, hasPin: !!r.pin_hash, balance: r.balance, active: !!r.active, createdAt: r.created_at });
+const view = (r: GuestRow): GuestView => ({ id: r.id, extId: r.ext_id, name: r.name, phone: r.phone, login: r.login, hasPin: !!r.pin_hash, balance: r.balance, bonus: r.bonus, active: !!r.active, createdAt: r.created_at });
 
 /** Телефон — как ввели, без лишнего: цифры и плюс. Проверяет и связывает с клиентом сайт */
 const cleanPhone = (raw: string | undefined): string => (raw ?? '').replace(/[^\d+]/g, '').slice(0, 20);
@@ -181,28 +190,32 @@ export class Guests {
    * Движение по балансу. Вызывается внутри транзакции того, кто двигает деньги: запись в журнал баланса и сам
    * баланс меняются вместе с сессией или кассой. Возвращает номер записи и баланс после неё.
    */
-  move(guestId: number, kind: GuestOpKind, amount: number, d: { cash?: number; card?: number; other?: number; shiftId?: number | null; sessionId?: number | null; operator?: string; note?: string; at?: number } = {}): { opId: number; balance: number } {
+  move(guestId: number, kind: GuestOpKind, amount: number, d: { bonus?: number; cash?: number; card?: number; other?: number; shiftId?: number | null; sessionId?: number | null; operator?: string; note?: string; at?: number } = {}): { opId: number; balance: number } {
     if (!Number.isInteger(amount) || amount === 0) throw new HallError('VALIDATION', 'Сумма — целое число сумов, не ноль');
     const g = this.row(guestId);
     const balance = g.balance + amount;
     if (balance < 0) throw new HallError('NO_BALANCE', `На балансе ${g.balance} сум — не хватает ${-balance}`);
-    this.db.run('UPDATE guests SET balance = ? WHERE id = ?', balance, guestId);
+    // Бонус — часть баланса: меняется в ту же сторону, что и баланс, и не выходит за него
+    const bonusDelta = d.bonus ?? 0;
+    const bonus = g.bonus + bonusDelta;
+    if (!Number.isInteger(bonusDelta) || bonusDelta * amount < 0 || Math.abs(bonusDelta) > Math.abs(amount) || bonus < 0 || bonus > balance) throw new HallError('VALIDATION', 'Бонус посчитан неверно');
+    this.db.run('UPDATE guests SET balance = ?, bonus = ? WHERE id = ?', balance, bonus, guestId);
     const { id } = this.db.run(
-      `INSERT INTO guest_ops (ext_id, guest_id, at, kind, amount, cash, card, other, balance_after, shift_id, session_id, operator, note)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      randomUUID(), guestId, d.at ?? this.now(), kind, amount, d.cash ?? 0, d.card ?? 0, d.other ?? 0, balance, d.shiftId ?? null, d.sessionId ?? null, d.operator ?? '', (d.note ?? '').slice(0, 200),
+      `INSERT INTO guest_ops (ext_id, guest_id, at, kind, amount, bonus, cash, card, other, balance_after, shift_id, session_id, operator, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      randomUUID(), guestId, d.at ?? this.now(), kind, amount, bonusDelta, d.cash ?? 0, d.card ?? 0, d.other ?? 0, balance, d.shiftId ?? null, d.sessionId ?? null, d.operator ?? '', (d.note ?? '').slice(0, 200),
     );
     return { opId: id, balance };
   }
 
   ops(guestId: number, limit = 50): GuestOpView[] {
     return this.db
-      .all<{ id: number; at: number; kind: GuestOpKind; amount: number; cash: number; card: number; other: number; balance_after: number; operator: string; note: string }>(
-        'SELECT id, at, kind, amount, cash, card, other, balance_after, operator, note FROM guest_ops WHERE guest_id = ? ORDER BY id DESC LIMIT ?',
+      .all<{ id: number; at: number; kind: GuestOpKind; amount: number; bonus: number; cash: number; card: number; other: number; balance_after: number; operator: string; note: string }>(
+        'SELECT id, at, kind, amount, bonus, cash, card, other, balance_after, operator, note FROM guest_ops WHERE guest_id = ? ORDER BY id DESC LIMIT ?',
         guestId,
         limit,
       )
-      .map((r) => ({ id: r.id, at: r.at, kind: r.kind, amount: r.amount, cash: r.cash, card: r.card, other: r.other, balanceAfter: r.balance_after, operator: r.operator, note: r.note }));
+      .map((r) => ({ id: r.id, at: r.at, kind: r.kind, amount: r.amount, bonus: r.bonus, cash: r.cash, card: r.card, other: r.other, balanceAfter: r.balance_after, operator: r.operator, note: r.note }));
   }
 
   /** Балансы всех гостей на сейчас — касса сообщает сайту изменившиеся */
@@ -219,8 +232,8 @@ export class Guests {
 
   uploadQueue(limit = 200): UploadTopup[] {
     return this.db
-      .all<{ ext_id: string; kind: 'topup' | 'payout'; amount: number; cash: number; card: number; other: number; at: number; balance_after: number; operator: string; note: string; guest_ext: string; name: string; phone: string }>(
-        `SELECT o.ext_id, o.kind, o.amount, o.cash, o.card, o.other, o.at, o.balance_after, o.operator, o.note, g.ext_id AS guest_ext, g.name, g.phone
+      .all<{ ext_id: string; kind: 'topup' | 'payout'; amount: number; bonus: number; cash: number; card: number; other: number; at: number; balance_after: number; operator: string; note: string; guest_ext: string; name: string; phone: string }>(
+        `SELECT o.ext_id, o.kind, o.amount, o.bonus, o.cash, o.card, o.other, o.at, o.balance_after, o.operator, o.note, g.ext_id AS guest_ext, g.name, g.phone
          FROM guest_ops o JOIN guests g ON g.id = o.guest_id
          WHERE o.kind IN ('topup', 'payout') AND o.synced_at IS NULL AND o.sync_error IS NULL ORDER BY o.id LIMIT ?`,
         limit,
@@ -231,7 +244,9 @@ export class Guests {
         guestExtId: r.guest_ext,
         guestName: r.name,
         ...(r.phone ? { guestPhone: r.phone } : {}),
-        amount: Math.abs(r.amount),
+        // Сайту — деньги отдельно, бонус отдельно: он сверяет «наличные + карта = сумма»
+        amount: Math.abs(r.amount) - Math.abs(r.bonus),
+        bonus: r.kind === 'topup' ? r.bonus : 0,
         cash: r.cash,
         card: r.card,
         other: r.other,

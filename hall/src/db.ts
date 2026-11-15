@@ -270,6 +270,14 @@ const STEPS: string[] = [
   -- Один аккаунт — одна идущая сессия: логин нельзя раздать на весь зал
   CREATE UNIQUE INDEX uq_sessions_one_per_guest ON sessions (guest_id) WHERE guest_id IS NOT NULL AND status IN ('starting', 'active', 'paused');
   `,
+  `
+  -- Бонус за пополнение: часть баланса, которую можно потратить на время, но нельзя получить деньгами.
+  -- guests.bonus — сколько бонуса лежит внутри balance; guest_ops.bonus — изменение бонуса этим движением
+  -- (со знаком, входит в amount); sessions.bonus — сколько из оплаченного с баланса было бонусом
+  ALTER TABLE guests ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE guest_ops ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 function migrate(db: Db): void {

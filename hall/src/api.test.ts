@@ -198,6 +198,18 @@ describe('адреса кассы', () => {
     const kinds = (await ok('GET', '/api/journal', undefined, operator)).map((e: any) => e.kind);
     for (const k of ['guest.add', 'guest.topup', 'guest.payout', 'guest.access']) assert.ok(kinds.includes(k), k);
     assert.equal((await call('GET', '/api/guests/999999', undefined, operator)).status, 404);
+    // Правила бонуса меняет только администратор; кассир их видит и бонус сам не вводит
+    assert.equal((await call('PUT', '/api/bonus', { tiers: [{ from: 10_000, percent: 10 }] }, operator)).data.code, 'FORBIDDEN');
+    assert.equal((await call('PUT', '/api/bonus', { tiers: [{ from: 10_000, percent: 0 }] })).data.code, 'VALIDATION');
+    assert.deepEqual(await ok('PUT', '/api/bonus', { tiers: [{ from: 10_000, percent: 10 }] }), { tiers: [{ from: 10_000, percent: 10 }] });
+    assert.deepEqual((await ok('GET', '/api/hall', undefined, operator)).bonusTiers, [{ from: 10_000, percent: 10 }]);
+    const g2 = await ok('POST', '/api/guests', { name: 'Бек' }, operator);
+    const withBonus = await ok('POST', `/api/guests/${g2.id}/topup`, { payment: { card: 20_000 } }, operator);
+    assert.deepEqual([withBonus.balance, withBonus.bonus], [22_000, 2_000]);
+    assert.equal((await call('POST', `/api/guests/${g2.id}/payout`, { amount: 21_000, method: 'card' }, operator)).data.code, 'NO_BALANCE');
+    assert.equal((await ok('POST', `/api/guests/${g2.id}/payout`, { amount: 20_000, method: 'card' }, operator)).balance, 2_000);
+    assert.equal((await ok('GET', '/api/hall', undefined, operator)).shift.bonuses, 2_000);
+    await ok('PUT', '/api/bonus', { tiers: [] });
     await ok('POST', '/api/shift/close', { cashCounted: 16_000 }, operator);
   });
 

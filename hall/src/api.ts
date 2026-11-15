@@ -190,6 +190,7 @@ export function createHallServer(o: HallServerOptions): Server {
     pcs: hall.snapshot().map((p) => ({ ...p, reported: hub.reported(p.id) })),
     tariffs: hall.listTariffs(),
     packages: hall.listPackages(),
+    bonusTiers: hall.bonusTiers(),
     // Коротко о связи с сайтом — для значка в шапке; подробности — в /api/cloud
     cloud: cloud ? cloudBrief() : null,
   }));
@@ -248,6 +249,12 @@ export function createHallServer(o: HallServerOptions): Server {
 
   /* ---------- Гости с балансом ---------- */
 
+  // Правила бонуса за пополнение — деньги клуба, меняет только администратор
+  route('PUT', '/api/bonus', 'admin', (c) => {
+    const tiers = hall.setBonusTiers(z.object({ tiers: z.array(z.object({ from: z.number().int().min(1).max(1_000_000_000), percent: z.number().int().min(1).max(100) })).max(5) }).parse(c.body).tiers);
+    hall.note('bonus.rules', c.staff.name, { tiers });
+    return { tiers };
+  });
   route('GET', '/api/guests', 'staff', (c) => ({ guests: hall.guestList(c.query.get('q') ?? '', 100), total: hall.guests.totalBalance() }));
   route('POST', '/api/guests', 'staff', (c) => {
     const g = hall.guests.add(S.guestNew.parse(c.body));
