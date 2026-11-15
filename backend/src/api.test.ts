@@ -3523,6 +3523,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(tops.map((x: any) => [x.extId, x.kind, x.amount]), [['T-5', 'refund', 10000], ['T-1', 'topup', 50000], ['T-4', 'topup', 1000]]);
     assert.equal((await ok('GET', '/pc-hall/sessions', undefined, owner)).find((x: any) => x.extId === 'S-6').balance, 15000);
     assert.equal((await api('GET', '/pc-hall/topups')).status, 403);
+    // Гость сел играть на деньги с баланса: событий пока нет, но касса сообщает баланс «на сейчас».
+    // Незнакомого облаку гостя такой баланс не заводит
+    await appCall('POST', '/heartbeat', { pcs: [], guests: [{ extId: 'g-1', balance: 18000 }, { extId: 'g-unknown', balance: 5000 }] }, key);
+    assert.deepEqual((await ok('GET', '/pc-hall', undefined, owner)).balances, { guests: 1, total: 18000 });
+    assert.equal((await appCall('POST', '/heartbeat', { guests: [{ extId: 'g-1', balance: -1 }] }, key)).status, 400);
+    // Событие старше этого баланса его не перезаписывает; сессия закончилась позже — её баланс берётся
+    await appCall('POST', '/topups', { topups: [{ extId: 'T-6', guestExtId: 'g-1', amount: 500, cash: 500, at: iso(30), balanceAfter: 77 }] }, key);
+    assert.equal(Number((await pool.query(`SELECT balance FROM pc_guests WHERE ext_id = 'g-1'`)).rows[0].balance), 18000);
+    await appCall('POST', '/heartbeat', { guests: [{ extId: 'g-1', balance: 30000 }] }, key);
     // Приложение после переустановки берёт балансы из облака
     assert.deepEqual((await appCall('GET', '/guests', undefined, key)).data.guests.map((g: any) => [g.extId, g.balance]), [['g-1', 30000]]);
 

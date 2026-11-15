@@ -30,6 +30,12 @@ export const PC_STATUSES = ['free', 'busy', 'offline', 'service'] as const;
 export const heartbeatSchema = z.object({
   version: z.string().trim().max(40).optional(),
   pcs: z.array(z.object({ extId, status: z.enum(PC_STATUSES) })).max(300).optional().default([]),
+  /**
+   * Балансы гостей на эту минуту — только изменившиеся. События (пополнение, конец сессии) сообщают баланс
+   * после себя, но пока гость играет на деньги с баланса, событий нет: без этого облако показывало бы
+   * баланс, которого у гостя уже нет.
+   */
+  guests: z.array(z.object({ extId, balance: z.number().int().min(0).max(1_000_000_000_000) })).max(500).optional().default([]),
 });
 
 /**

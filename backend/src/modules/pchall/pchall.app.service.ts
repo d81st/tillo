@@ -70,7 +70,7 @@ export async function syncPcs(app: AppRef, pcs: Array<{ extId: string; name: str
   });
 }
 
-export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{ extId: string; status: string }> }) {
+export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{ extId: string; status: string }>; guests?: Array<{ extId: string; balance: number }> }) {
   return withTx(async (client) => {
     await client.query('UPDATE club_apps SET last_seen_at = now(), app_version = COALESCE($2, app_version) WHERE id = $1', [app.id, b.version ?? null]);
     for (const p of b.pcs) {
@@ -79,6 +79,11 @@ export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{
          WHERE app_id = $1 AND ext_id = $2`,
         [app.id, p.extId, p.status],
       );
+    }
+    // Баланс «на сейчас» новее любого события: ставим его как есть. Гостя, о котором облако ещё не знает
+    // (ни одного пополнения не дошло), пропускаем — он появится с первым событием
+    for (const g of b.guests ?? []) {
+      await client.query('UPDATE pc_guests SET balance = $2, balance_at = now() WHERE business_id = app_business_id() AND ext_id = $1', [g.extId, g.balance]);
     }
     return { ok: true, serverTime: new Date().toISOString() };
   });
