@@ -33,6 +33,8 @@ export const pcStateSchema = z.object({
       /** Пауза: время стоит, экран закрыт. remainingMs — сколько останется после продолжения */
       paused: z.boolean(),
       remainingMs: z.number().nullable(),
+      /** Гость с аккаунтом: он может закончить сам (logout) — несыгранное вернётся на баланс */
+      account: z.boolean().default(false),
     })
     .nullable(),
 });
@@ -72,7 +74,24 @@ const ackMsg = z.object({
   error: z.string().max(200).optional(),
 });
 
-export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg]);
+/**
+ * Гость садится сам: логин и ПИН своего аккаунта. Касса отвечает result с тем же id; если вход принят,
+ * следом приходит state с идущей сессией — времени ровно на столько, на сколько хватает баланса.
+ */
+const loginMsg = z.object({
+  t: z.literal('login'),
+  id: z.number().int(),
+  login: z.string().trim().min(1).max(30),
+  pin: z.string().min(1).max(20),
+});
+
+/** Гость с аккаунтом закончил сам: сессия завершается, несыгранное возвращается на баланс */
+const logoutMsg = z.object({
+  t: z.literal('logout'),
+  id: z.number().int(),
+});
+
+export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg]);
 export type FromPc = z.infer<typeof fromPcSchema>;
 
 /* ============================== Касса → компьютер ============================== */
@@ -88,6 +107,8 @@ export type ToPc =
   | { t: 'message'; id: number; text: string }
   /** Перезагрузить или выключить */
   | { t: 'power'; id: number; action: 'reboot' | 'shutdown' }
+  /** Ответ на login и logout: принято или нет; message — что показать гостю */
+  | { t: 'result'; id: number; ok: boolean; code?: string; message?: string }
   | { t: 'error'; code: string; message: string };
 
 /** Коды закрытия соединения */

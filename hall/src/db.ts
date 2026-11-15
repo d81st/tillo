@@ -221,6 +221,55 @@ const STEPS: string[] = [
   ALTER TABLE sessions ADD COLUMN sync_error TEXT;
   CREATE INDEX idx_sessions_unsynced ON sessions (id) WHERE status = 'done' AND synced_at IS NULL;
   `,
+  `
+  -- Гость с балансом. Логин и ПИН — чтобы гость сам садился за компьютер; ПИН — только хешем
+  CREATE TABLE guests (
+    id           INTEGER PRIMARY KEY,
+    ext_id       TEXT NOT NULL UNIQUE,
+    name         TEXT NOT NULL,
+    phone        TEXT NOT NULL DEFAULT '',
+    login        TEXT UNIQUE,
+    pin_hash     TEXT,
+    balance      INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    active       INTEGER NOT NULL DEFAULT 1,
+    failed       INTEGER NOT NULL DEFAULT 0,
+    locked_until INTEGER,
+    created_at   INTEGER NOT NULL
+  );
+
+  -- Движение по балансу гостя: каждая запись хранит баланс после неё. amount — изменение баланса со знаком.
+  -- topup — пополнение, payout — выдача остатка (деньги идут через кассу: cash/card/other);
+  -- spend — оплата времени с баланса, return — возврат несыгранного на баланс, import — баланс, взятый с сайта
+  CREATE TABLE guest_ops (
+    id            INTEGER PRIMARY KEY,
+    ext_id        TEXT NOT NULL UNIQUE,
+    guest_id      INTEGER NOT NULL REFERENCES guests(id),
+    at            INTEGER NOT NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('topup', 'payout', 'spend', 'return', 'import')),
+    amount        INTEGER NOT NULL,
+    cash          INTEGER NOT NULL DEFAULT 0,
+    card          INTEGER NOT NULL DEFAULT 0,
+    other         INTEGER NOT NULL DEFAULT 0,
+    balance_after INTEGER NOT NULL,
+    shift_id      INTEGER REFERENCES shifts(id),
+    session_id    INTEGER REFERENCES sessions(id),
+    operator      TEXT NOT NULL DEFAULT '',
+    note          TEXT NOT NULL DEFAULT '',
+    synced_at     INTEGER,
+    sync_error    TEXT
+  );
+  CREATE INDEX idx_guest_ops_guest ON guest_ops (guest_id, id);
+  CREATE INDEX idx_guest_ops_unsynced ON guest_ops (id) WHERE kind IN ('topup', 'payout') AND synced_at IS NULL;
+
+  -- Сессия гостя с аккаунтом: balance — часть оплаты с баланса, balance_after — баланс гостя после сессии
+  ALTER TABLE sessions ADD COLUMN guest_id INTEGER REFERENCES guests(id);
+  ALTER TABLE sessions ADD COLUMN balance INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN balance_after INTEGER;
+  ALTER TABLE session_blocks ADD COLUMN balance INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE money ADD COLUMN guest_op_id INTEGER REFERENCES guest_ops(id);
+  -- Один аккаунт — одна идущая сессия: логин нельзя раздать на весь зал
+  CREATE UNIQUE INDEX uq_sessions_one_per_guest ON sessions (guest_id) WHERE guest_id IS NOT NULL AND status IN ('starting', 'active', 'paused');
+  `,
 ];
 
 function migrate(db: Db): void {

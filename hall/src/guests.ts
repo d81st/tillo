@@ -1,0 +1,290 @@
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { Db, Row } from './db.js';
+import { HallError } from './errors.js';
+
+/**
+ * Гости с балансом: аккаунт, логин и ПИН для входа на компьютере, движение по балансу.
+ * Здесь только учёт: каждая запись движения хранит баланс после неё, баланс не уходит в минус.
+ * Деньги через кассу, смена и сессии — в hall.ts; он вызывает move() внутри своих транзакций.
+ */
+
+export type GuestOpKind = 'topup' | 'payout' | 'spend' | 'return' | 'import';
+
+export interface GuestView {
+  id: number;
+  extId: string;
+  name: string;
+  phone: string;
+  login: string | null;
+  /** ПИН задан — гость может сам сесть за компьютер */
+  hasPin: boolean;
+  balance: number;
+  active: boolean;
+  createdAt: number;
+}
+
+export interface GuestOpView {
+  id: number;
+  at: number;
+  kind: GuestOpKind;
+  /** Изменение баланса со знаком */
+  amount: number;
+  cash: number;
+  card: number;
+  other: number;
+  balanceAfter: number;
+  operator: string;
+  note: string;
+}
+
+/** Пополнение или выдача остатка в том виде, в каком их принимает сайт (POST /api/club-app/topups) */
+export interface UploadTopup {
+  extId: string;
+  kind: 'topup' | 'refund';
+  guestExtId: string;
+  guestName: string;
+  guestPhone?: string;
+  amount: number;
+  cash: number;
+  card: number;
+  other: number;
+  at: string;
+  balanceAfter: number;
+  operator: string;
+  note: string;
+}
+
+interface GuestRow extends Row {
+  id: number;
+  ext_id: string;
+  name: string;
+  phone: string;
+  login: string | null;
+  pin_hash: string | null;
+  balance: number;
+  active: number;
+  failed: number;
+  locked_until: number | null;
+  created_at: number;
+}
+
+const LOGIN_RE = /^[a-z0-9_.-]{3,20}$/;
+const PIN_RE = /^\d{4,8}$/;
+const MAX_FAILED = 5;
+/** Дольше, чем у сотрудников: ПИН короткий, а подбирать его можно прямо с игрового компьютера */
+const LOCK_MS = 5 * 60_000;
+
+function hashPin(pin: string): string {
+  const salt = randomBytes(16);
+  return `s1:${salt.toString('base64')}:${scryptSync(pin, salt, 32).toString('base64')}`;
+}
+
+function pinMatches(stored: string | null, pin: string): boolean {
+  const [v, salt, hash] = (stored ?? '').split(':');
+  if (v !== 's1' || !salt || !hash) return false;
+  const want = Buffer.from(hash, 'base64');
+  return timingSafeEqual(want, scryptSync(pin, Buffer.from(salt, 'base64'), want.length));
+}
+
+const view = (r: GuestRow): GuestView => ({ id: r.id, extId: r.ext_id, name: r.name, phone: r.phone, login: r.login, hasPin: !!r.pin_hash, balance: r.balance, active: !!r.active, createdAt: r.created_at });
+
+/** Телефон — как ввели, без лишнего: цифры и плюс. Проверяет и связывает с клиентом сайт */
+const cleanPhone = (raw: string | undefined): string => (raw ?? '').replace(/[^\d+]/g, '').slice(0, 20);
+
+export class Guests {
+  constructor(
+    private readonly db: Db,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  private row(id: number): GuestRow {
+    const r = this.db.get<GuestRow>('SELECT * FROM guests WHERE id = ?', id);
+    if (!r) throw new HallError('NOT_FOUND', 'Гость не найден');
+    return r;
+  }
+
+  get(id: number): GuestView {
+    return view(this.row(id));
+  }
+
+  /** Поиск по имени, логину или телефону; пустая строка — все, сначала те, кто был недавно */
+  list(q = '', limit = 100): GuestView[] {
+    const needle = q.trim().toLowerCase();
+    const rows = this.db.all<GuestRow>(
+      `SELECT g.* FROM guests g LEFT JOIN (SELECT guest_id, MAX(id) AS last FROM guest_ops GROUP BY guest_id) o ON o.guest_id = g.id
+       ORDER BY g.active DESC, COALESCE(o.last, 0) DESC, g.id DESC`,
+    );
+    // Фильтр в коде: в SQLite LOWER() не знает кириллицы
+    const digits = needle.replace(/\D/g, '');
+    return rows
+      .filter((r) => !needle || r.name.toLowerCase().includes(needle) || (r.login ?? '').includes(needle) || (digits.length >= 3 && r.phone.replace(/\D/g, '').includes(digits)))
+      .slice(0, limit)
+      .map(view);
+  }
+
+  private checkLogin(login: string | null | undefined, exceptId = 0): string | null {
+    const l = (login ?? '').trim().toLowerCase();
+    if (!l) return null;
+    if (!LOGIN_RE.test(l)) throw new HallError('VALIDATION', 'Логин гостя — от 3 до 20 символов: латиница, цифры и _ . -');
+    if (this.db.get('SELECT 1 FROM guests WHERE login = ? AND id <> ?', l, exceptId)) throw new HallError('DUPLICATE', `Логин «${l}» уже занят`);
+    return l;
+  }
+
+  private checkPin(pin: string | undefined): string | null {
+    if (pin === undefined || pin === '') return null;
+    if (!PIN_RE.test(pin)) throw new HallError('VALIDATION', 'ПИН — от 4 до 8 цифр');
+    return hashPin(pin);
+  }
+
+  add(p: { name: string; phone?: string; login?: string | null; pin?: string }): GuestView {
+    const name = p.name.trim().slice(0, 80);
+    if (!name) throw new HallError('VALIDATION', 'Укажите имя гостя');
+    const login = this.checkLogin(p.login);
+    const pin = this.checkPin(p.pin);
+    if (pin && !login) throw new HallError('VALIDATION', 'ПИН задаётся вместе с логином');
+    const { id } = this.db.run('INSERT INTO guests (ext_id, name, phone, login, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)', randomUUID(), name, cleanPhone(p.phone), login, pin, this.now());
+    return this.get(id);
+  }
+
+  /** pin: строка — новый ПИН, null — убрать (гость больше не входит сам), не задан — не менять */
+  update(id: number, p: { name?: string; phone?: string; login?: string | null; pin?: string | null; active?: boolean }): GuestView {
+    const cur = this.row(id);
+    const name = p.name !== undefined ? p.name.trim().slice(0, 80) : cur.name;
+    if (!name) throw new HallError('VALIDATION', 'Укажите имя гостя');
+    const login = p.login !== undefined ? this.checkLogin(p.login, id) : cur.login;
+    const pinHash = p.pin === null ? null : p.pin !== undefined && p.pin !== '' ? this.checkPin(p.pin) : cur.pin_hash;
+    if (pinHash && !login) throw new HallError('VALIDATION', 'ПИН задаётся вместе с логином');
+    this.db.run(
+      'UPDATE guests SET name = ?, phone = ?, login = ?, pin_hash = ?, active = ?, failed = 0, locked_until = NULL WHERE id = ?',
+      name, p.phone !== undefined ? cleanPhone(p.phone) : cur.phone, login, login ? pinHash : null, (p.active ?? !!cur.active) ? 1 : 0, id,
+    );
+    return this.get(id);
+  }
+
+  /** Вход гостя на компьютере: логин и ПИН. Пять неверных ПИН подряд закрывают вход на пять минут */
+  verify(loginRaw: string, pin: string): GuestView {
+    const now = this.now();
+    const r = this.db.get<GuestRow>('SELECT * FROM guests WHERE login = ?', loginRaw.trim().toLowerCase());
+    if (r?.locked_until && r.locked_until > now) throw new HallError('LOCKED', 'Слишком много неверных ПИН — подождите пять минут или подойдите к администратору');
+    if (!r || !r.active || !pinMatches(r.pin_hash, pin)) {
+      if (r) {
+        const failed = r.failed + 1;
+        this.db.run('UPDATE guests SET failed = ?, locked_until = ? WHERE id = ?', failed >= MAX_FAILED ? 0 : failed, failed >= MAX_FAILED ? now + LOCK_MS : null, r.id);
+      }
+      throw new HallError('BAD_LOGIN', 'Неверный логин или ПИН');
+    }
+    if (r.failed || r.locked_until) this.db.run('UPDATE guests SET failed = 0, locked_until = NULL WHERE id = ?', r.id);
+    return view(r);
+  }
+
+  /**
+   * Движение по балансу. Вызывается внутри транзакции того, кто двигает деньги: запись в журнал баланса и сам
+   * баланс меняются вместе с сессией или кассой. Возвращает номер записи и баланс после неё.
+   */
+  move(guestId: number, kind: GuestOpKind, amount: number, d: { cash?: number; card?: number; other?: number; shiftId?: number | null; sessionId?: number | null; operator?: string; note?: string; at?: number } = {}): { opId: number; balance: number } {
+    if (!Number.isInteger(amount) || amount === 0) throw new HallError('VALIDATION', 'Сумма — целое число сумов, не ноль');
+    const g = this.row(guestId);
+    const balance = g.balance + amount;
+    if (balance < 0) throw new HallError('NO_BALANCE', `На балансе ${g.balance} сум — не хватает ${-balance}`);
+    this.db.run('UPDATE guests SET balance = ? WHERE id = ?', balance, guestId);
+    const { id } = this.db.run(
+      `INSERT INTO guest_ops (ext_id, guest_id, at, kind, amount, cash, card, other, balance_after, shift_id, session_id, operator, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      randomUUID(), guestId, d.at ?? this.now(), kind, amount, d.cash ?? 0, d.card ?? 0, d.other ?? 0, balance, d.shiftId ?? null, d.sessionId ?? null, d.operator ?? '', (d.note ?? '').slice(0, 200),
+    );
+    return { opId: id, balance };
+  }
+
+  ops(guestId: number, limit = 50): GuestOpView[] {
+    return this.db
+      .all<{ id: number; at: number; kind: GuestOpKind; amount: number; cash: number; card: number; other: number; balance_after: number; operator: string; note: string }>(
+        'SELECT id, at, kind, amount, cash, card, other, balance_after, operator, note FROM guest_ops WHERE guest_id = ? ORDER BY id DESC LIMIT ?',
+        guestId,
+        limit,
+      )
+      .map((r) => ({ id: r.id, at: r.at, kind: r.kind, amount: r.amount, cash: r.cash, card: r.card, other: r.other, balanceAfter: r.balance_after, operator: r.operator, note: r.note }));
+  }
+
+  /** Сколько денег лежит на балансах всех гостей */
+  totalBalance(): number {
+    return this.db.get<{ total: number }>('SELECT COALESCE(SUM(balance), 0) AS total FROM guests')?.total ?? 0;
+  }
+
+  /* ---------- Очередь на сайт: пополнения и выдачи остатка ---------- */
+
+  uploadQueue(limit = 200): UploadTopup[] {
+    return this.db
+      .all<{ ext_id: string; kind: 'topup' | 'payout'; amount: number; cash: number; card: number; other: number; at: number; balance_after: number; operator: string; note: string; guest_ext: string; name: string; phone: string }>(
+        `SELECT o.ext_id, o.kind, o.amount, o.cash, o.card, o.other, o.at, o.balance_after, o.operator, o.note, g.ext_id AS guest_ext, g.name, g.phone
+         FROM guest_ops o JOIN guests g ON g.id = o.guest_id
+         WHERE o.kind IN ('topup', 'payout') AND o.synced_at IS NULL AND o.sync_error IS NULL ORDER BY o.id LIMIT ?`,
+        limit,
+      )
+      .map((r) => ({
+        extId: r.ext_id,
+        kind: r.kind === 'topup' ? ('topup' as const) : ('refund' as const),
+        guestExtId: r.guest_ext,
+        guestName: r.name,
+        ...(r.phone ? { guestPhone: r.phone } : {}),
+        amount: Math.abs(r.amount),
+        cash: r.cash,
+        card: r.card,
+        other: r.other,
+        at: new Date(r.at).toISOString(),
+        balanceAfter: r.balance_after,
+        operator: r.operator,
+        note: r.note,
+      }));
+  }
+
+  markUploaded(extIds: string[]): void {
+    const now = this.now();
+    this.db.tx(() => {
+      for (const extId of extIds) this.db.run('UPDATE guest_ops SET synced_at = ?, sync_error = NULL WHERE ext_id = ?', now, extId);
+    });
+  }
+
+  markRejected(extId: string, error: string): void {
+    this.db.run('UPDATE guest_ops SET sync_error = ? WHERE ext_id = ? AND synced_at IS NULL', error.slice(0, 200) || 'Отклонено', extId);
+  }
+
+  uploadCounts(): { pending: number; rejected: number } {
+    const r = this.db.get<{ pending: number; rejected: number }>(
+      `SELECT COALESCE(SUM(sync_error IS NULL), 0) AS pending, COALESCE(SUM(sync_error IS NOT NULL), 0) AS rejected
+       FROM guest_ops WHERE kind IN ('topup', 'payout') AND synced_at IS NULL`,
+    );
+    return { pending: r?.pending ?? 0, rejected: r?.rejected ?? 0 };
+  }
+
+  rejectedUploads(limit = 50): Array<{ id: number; guestName: string; at: number; amount: number; kind: 'topup' | 'payout'; error: string }> {
+    return this.db
+      .all<{ id: number; name: string; at: number; amount: number; kind: 'topup' | 'payout'; sync_error: string }>(
+        `SELECT o.id, g.name, o.at, o.amount, o.kind, o.sync_error FROM guest_ops o JOIN guests g ON g.id = o.guest_id
+         WHERE o.kind IN ('topup', 'payout') AND o.synced_at IS NULL AND o.sync_error IS NOT NULL ORDER BY o.id DESC LIMIT ?`,
+        limit,
+      )
+      .map((r) => ({ id: r.id, guestName: r.name, at: r.at, amount: Math.abs(r.amount), kind: r.kind, error: r.sync_error }));
+  }
+
+  retryRejected(): number {
+    return this.db.run(`UPDATE guest_ops SET sync_error = NULL WHERE kind IN ('topup', 'payout') AND synced_at IS NULL AND sync_error IS NOT NULL`).changes;
+  }
+
+  /**
+   * Гости и балансы, как их помнит сайт, — после переустановки кассы. Добавляются только те, кого в кассе нет;
+   * логин и ПИН сайт не хранит — их задают заново.
+   */
+  importFromSite(list: Array<{ extId: string; name: string; phone?: string; balance: number }>): number {
+    let added = 0;
+    this.db.tx(() => {
+      for (const g of list) {
+        if (!g.extId || this.db.get('SELECT 1 FROM guests WHERE ext_id = ?', g.extId)) continue;
+        const balance = Number.isInteger(g.balance) && g.balance > 0 ? g.balance : 0;
+        const { id } = this.db.run('INSERT INTO guests (ext_id, name, phone, created_at) VALUES (?, ?, ?, ?)', g.extId.slice(0, 64), (g.name || 'Гость').slice(0, 80), cleanPhone(g.phone), this.now());
+        if (balance > 0) this.move(id, 'import', balance, { note: 'Баланс с сайта' });
+        added++;
+      }
+    });
+    return added;
+  }
+}

@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import { AgentHub } from './agents.js';
+import { Db } from './db.js';
+import { Hall, HallError } from './hall.js';
+import { SimPc } from './sim.js';
+
+/**
+ * Гости с балансом: аккаунт, пополнение и выдача остатка через кассу смены, оплата времени с баланса,
+ * возврат несыгранного, вход гостя с компьютера своим логином и ПИН. Компьютеры — имитаторы по настоящей связи.
+ */
+
+const TZ = 300;
+const MIN = 60_000;
+
+describe('гости с балансом', () => {
+  const clock = { t: Date.UTC(2026, 10, 16, 13, 0) - TZ * MIN };
+  const db = new Db(':memory:');
+  const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: TZ });
+  const hub = new AgentHub(hall, { ackTimeoutMs: 250, pingMs: 60_000, helloTimeoutMs: 500 });
+  const sims: SimPc[] = [];
+  const pcs: number[] = [];
+  let aziz = 0;
+  let bek = 0;
+
+  const code = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (err) {
+      return (err as HallError).code;
+    }
+    return 'OK';
+  };
+  const rejects = (p: Promise<unknown>, want: string) => assert.rejects(p, (e: HallError) => e.code === want, want);
+  const balance = (id: number) => hall.guests.get(id).balance;
+  const ops = (id: number) => hall.guests.ops(id).map((o) => [o.kind, o.amount, o.balanceAfter]);
+
+  before(async () => {
+    const port = await hub.listen(0, '127.0.0.1');
+    hall.setTariff({ hourlyRate: 12_000 });
+    for (const name of ['ПК 1', 'ПК 2', 'ПК 3']) {
+      const pc = hall.addPc({ name, zone: 'Общий' });
+      const sim = new SimPc(`ws://127.0.0.1:${port}/agent`, { now: () => clock.t, statusMs: 60_000 });
+      await sim.pair(pc.code);
+      sims.push(sim);
+      pcs.push(pc.id);
+    }
+  });
+  after(async () => {
+    for (const s of sims) s.close();
+    await hub.close();
+    db.close();
+  });
+
+  test('аккаунт гостя: имя, телефон, логин и ПИН', () => {
+    const g = hall.guests.add({ name: ' Азиз ', phone: '+998 (90) 123-00-01', login: 'Aziz', pin: '1234' });
+    aziz = g.id;
+    assert.deepEqual([g.name, g.phone, g.login, g.hasPin, g.balance, g.active], ['Азиз', '+998901230001', 'aziz', true, 0, true]);
+    bek = hall.guests.add({ name: 'Бек' }).id;
+    assert.deepEqual([hall.guests.get(bek).login, hall.guests.get(bek).hasPin], [null, false]);
+
+    assert.equal(code(() => hall.guests.add({ name: '' })), 'VALIDATION');
+    assert.equal(code(() => hall.guests.add({ name: 'Двойник', login: 'AZIZ' })), 'DUPLICATE');
+    assert.equal(code(() => hall.guests.add({ name: 'Кириллица', login: 'азиз' })), 'VALIDATION');
+    assert.equal(code(() => hall.guests.add({ name: 'Короткий ПИН', login: 'short', pin: '12' })), 'VALIDATION');
+    assert.equal(code(() => hall.guests.add({ name: 'ПИН без логина', pin: '1234' })), 'VALIDATION');
+    // ПИН в базе — не открытым текстом
+    assert.ok(!JSON.stringify(db.all('SELECT * FROM guests')).includes('1234'));
+
+    // Поиск: по имени (кириллица без учёта регистра), логину и цифрам телефона
+    assert.deepEqual(hall.guestList('ази').map((x) => x.name), ['Азиз']);
+    assert.deepEqual(hall.guestList('AZ').map((x) => x.name), ['Азиз']);
+    assert.deepEqual(hall.guestList('1230001').map((x) => x.name), ['Азиз']);
+    assert.equal(hall.guestList('').length, 2);
+
+    hall.guests.update(bek, { login: 'bek_07', pin: '777777', phone: '901112233' });
+    assert.deepEqual([hall.guests.get(bek).login, hall.guests.get(bek).hasPin], ['bek_07', true]);
+    assert.equal(code(() => hall.guests.update(bek, { login: 'aziz' })), 'DUPLICATE');
+  });
+
+  test('пополнение и выдача остатка идут через кассу смены', () => {
+    // Без смены деньги принять некуда
+    assert.equal(code(() => hall.topUpGuest(aziz, { payment: { cash: 50_000 } })), 'NO_SHIFT');
+    hall.openShift({ cashStart: 100_000, operator: 'Дильшод' });
+
+    assert.equal(hall.topUpGuest(aziz, { payment: { cash: 50_000 }, operator: 'Дильшод' }).balance, 50_000);
+    assert.equal(hall.topUpGuest(aziz, { payment: { cash: 10_000, card: 20_000 }, operator: 'Дильшод' }).balance, 80_000);
+    assert.equal(code(() => hall.topUpGuest(aziz, { payment: {} })), 'VALIDATION');
+    assert.equal(code(() => hall.topUpGuest(aziz, { payment: { balance: 5_000 } })), 'VALIDATION');
+    assert.equal(code(() => hall.topUpGuest(aziz, { payment: { cash: -1 } })), 'VALIDATION');
+
+    assert.equal(code(() => hall.payOutGuest(aziz, { amount: 90_000, method: 'cash' })), 'NO_BALANCE');
+    assert.equal(hall.payOutGuest(aziz, { amount: 20_000, method: 'cash', operator: 'Дильшод' }).balance, 60_000);
+    assert.deepEqual(ops(aziz), [['payout', -20_000, 60_000], ['topup', 30_000, 80_000], ['topup', 50_000, 50_000]]);
+
+    const shift = hall.currentShift()!;
+    assert.deepEqual([shift.cash, shift.card], [{ sales: 60_000, refunds: 20_000, net: 40_000 }, { sales: 20_000, refunds: 0, net: 20_000 }]);
+    assert.deepEqual([shift.cashExpected, shift.topups, shift.payouts, shift.fromBalance], [140_000, 80_000, 20_000, 0]);
+    assert.equal(hall.guests.totalBalance(), 60_000);
+  });
+
+  test('время с баланса: полностью, вместе с наличными, не больше, чем на балансе', async () => {
+    const hour = { mode: 'time' as const, minutes: 60 };
+    // С баланса платит только гость с аккаунтом
+    await rejects(hall.startSession({ pcId: pcs[0], purchase: hour, payment: { balance: 12_000 } }), 'VALIDATION');
+    await rejects(hall.startSession({ pcId: pcs[0], guestId: bek, purchase: hour, payment: { balance: 12_000 } }), 'NO_BALANCE');
+    assert.equal(sims[0].locked, true, 'отказ — компьютер остаётся закрытым');
+
+    const s = await hall.startSession({ pcId: pcs[0], guestId: aziz, purchase: hour, payment: { balance: 12_000 }, operator: 'Дильшод' });
+    assert.deepEqual([s.guestName, s.guestId, s.paid, s.balance, s.cash, balance(aziz)], ['Азиз', aziz, 12_000, 12_000, 0, 48_000]);
+    assert.deepEqual([sims[0].locked, sims[0].state?.session?.account], [false, true]);
+    assert.equal(hall.guestList('азиз')[0].pcName, 'ПК 1');
+    // Один аккаунт — одна идущая сессия
+    await rejects(hall.startSession({ pcId: pcs[1], guestId: aziz, purchase: hour, payment: { balance: 12_000 } }), 'GUEST_BUSY');
+
+    // Продление: часть с баланса, часть наличными
+    const ext = await hall.extendSession(s.id, { purchase: hour, payment: { balance: 5_000, cash: 7_000 }, operator: 'Дильшод' });
+    assert.deepEqual([ext.paid, ext.balance, ext.cash, balance(aziz)], [24_000, 17_000, 7_000, 43_000]);
+    await rejects(hall.extendSession(s.id, { purchase: hour, payment: { balance: 20_000 } }), 'PAYMENT_MISMATCH');
+    await rejects(hall.extendSession(s.id, { purchase: { mode: 'time', minutes: 300 }, payment: { balance: 60_000 } }), 'NO_BALANCE');
+
+    // Ушёл через 30 минут из двух часов. Возврат 18 000: наличные — наличными, остальное — на баланс
+    clock.t += 30 * MIN;
+    const done = await hall.stopSession(s.id, { refundTo: 'cash', operator: 'Дильшод' });
+    assert.deepEqual([done.charge, done.refund, done.cash, done.balance, balance(aziz)], [6_000, 18_000, 0, 6_000, 54_000]);
+    assert.deepEqual(ops(aziz).slice(0, 3), [['return', 11_000, 54_000], ['spend', -5_000, 43_000], ['spend', -12_000, 48_000]]);
+    const shift = hall.currentShift()!;
+    // В кассе: +7 000 наличными за продление и −7 000 возврат; с баланса за смену ушло 6 000
+    assert.deepEqual([shift.cash.net, shift.fromBalance, shift.cashExpected], [40_000, 6_000, 140_000]);
+  });
+
+  test('возврат на баланс: наличные остаются в кассе, гостю — пополнение', async () => {
+    const s = await hall.startSession({ pcId: pcs[0], guestId: aziz, purchase: { mode: 'time', minutes: 120 }, payment: { cash: 24_000 }, operator: 'Дильшод' });
+    clock.t += 60 * MIN;
+    // Без аккаунта на баланс вернуть нельзя
+    const anon = await hall.startSession({ pcId: pcs[1], purchase: { mode: 'time', minutes: 60 }, payment: { cash: 12_000 }, operator: 'Дильшод' });
+    await rejects(hall.stopSession(anon.id, { refundTo: 'balance' }), 'VALIDATION');
+    await hall.stopSession(anon.id, { refundTo: 'cash' });
+
+    const cashBefore = hall.currentShift()!.cashExpected;
+    const done = await hall.stopSession(s.id, { refundTo: 'balance', operator: 'Дильшод' });
+    assert.deepEqual([done.charge, done.refund, done.cash, done.balance, balance(aziz)], [12_000, 12_000, 12_000, 0, 66_000]);
+    assert.deepEqual(ops(aziz)[0], ['topup', 12_000, 66_000]);
+    assert.equal(hall.currentShift()!.cashExpected, cashBefore, 'из кассы ничего не выдано');
+    // Сайту уйдёт: сессия на 12 000 наличными и пополнение на 12 000 наличными — в сумме те же 24 000
+    const up = hall.uploadQueue().find((x) => x.extId === done.extId)!;
+    assert.deepEqual([up.amount, up.cash, up.balance, up.balanceAfter, up.customerPhone], [12_000, 12_000, 0, 66_000, '+998901230001']);
+    const top = hall.guests.uploadQueue().at(-1)!;
+    assert.deepEqual([top.kind, top.amount, top.cash, top.balanceAfter, top.guestPhone, top.note], ['topup', 12_000, 12_000, 66_000, '+998901230001', 'Остаток сессии, ПК 1']);
+  });
+
+  test('без лимита: оплата при завершении — с баланса и наличными', async () => {
+    const s = await hall.startSession({ pcId: pcs[0], guestId: aziz, operator: 'Дильшод' });
+    clock.t += 90 * MIN;
+    assert.equal(hall.previewStop(s.id).toPay, 18_000);
+    await rejects(hall.stopSession(s.id, { payment: { balance: 70_000 } }), 'NO_BALANCE');
+    const done = await hall.stopSession(s.id, { payment: { balance: 10_000, card: 8_000 }, operator: 'Дильшод' });
+    assert.deepEqual([done.charge, done.balance, done.card, balance(aziz)], [18_000, 10_000, 8_000, 56_000]);
+    const up = hall.uploadQueue().find((x) => x.extId === done.extId)!;
+    assert.deepEqual([up.amount, up.card, up.balance, up.balanceAfter], [18_000, 8_000, 10_000, 56_000]);
+  });
+
+  test('гость садится сам: логин и ПИН, времени — на сколько хватает баланса', async () => {
+    hall.topUpGuest(bek, { payment: { cash: 5_050 }, operator: 'Дильшод' });
+    hall.closeShift({ cashCounted: 0, operator: 'Дильшод' });
+
+    // Неверный ПИН, неизвестный логин, закрытый аккаунт — один и тот же ответ
+    assert.deepEqual(await sims[1].login('bek_07', '000000'), { ok: false, code: 'BAD_LOGIN', message: 'Неверный логин или ПИН' });
+    assert.equal((await sims[1].login('nobody', '1234')).code, 'BAD_LOGIN');
+    assert.equal(sims[1].locked, true);
+
+    // Смена закрыта, но время с баланса через кассу не идёт — гость садится
+    const ok = await sims[1].login('BEK_07', '777777');
+    assert.deepEqual(ok, { ok: true, code: undefined, message: undefined });
+    await sims[1].until(() => !sims[1].locked);
+    const s = hall.snapshot()[1].session!;
+    // 5 050 сум при 200 сум за минуту: 25 минут стоят 5 000 — на 26-ю не хватает
+    assert.deepEqual([s.guestName, s.plannedMinutes, s.paid, s.balance, balance(bek)], ['Бек', 25, 5_000, 5_000, 50]);
+    assert.equal(sims[1].state?.session?.account, true);
+
+    // Тот же аккаунт на другом компьютере — нельзя; на своём после перезагрузки — можно
+    assert.equal((await sims[2].login('bek_07', '777777')).code, 'GUEST_BUSY');
+    assert.equal((await sims[1].login('bek_07', '777777')).ok, true);
+    assert.equal(hall.snapshot()[1].session!.id, s.id, 'вторая сессия не появилась');
+
+    // Сам закончил через 10 минут: 3 000 вернулись на баланс, смена для этого не нужна
+    clock.t += 10 * MIN;
+    assert.equal((await sims[1].logout()).ok, true);
+    await sims[1].until(() => sims[1].locked);
+    assert.equal(balance(bek), 3_050);
+    const done = hall.session(s.id);
+    assert.deepEqual([done.status, done.charge, done.refund, done.balance], ['done', 2_000, 3_000, 2_000]);
+    assert.deepEqual(hall.events(4).map((e) => e.kind), ['guest.logout', 'session.stop', 'guest.login', 'session.start']);
+
+    // Обычную сессию (без аккаунта) с компьютера не завершить; пустой баланс — не сесть
+    assert.equal((await sims[2].logout()).code, 'NOT_ACTIVE');
+    hall.openShift({ cashStart: 0, operator: 'Дильшод' });
+    hall.payOutGuest(bek, { amount: 3_000, method: 'cash', operator: 'Дильшод' });
+    assert.deepEqual(await sims[1].login('bek_07', '777777'), { ok: false, code: 'NO_BALANCE', message: 'На балансе не хватает и на минуту — пополните его у администратора' });
+  });
+
+  test('время вышло само: баланс после сессии записан; подбор ПИН закрывает вход', async () => {
+    assert.equal((await sims[0].login('aziz', '1234')).ok, true);
+    const s = hall.snapshot()[0].session!;
+    // 56 000 сум — это 280 минут
+    assert.deepEqual([s.plannedMinutes, balance(aziz)], [280, 0]);
+    clock.t += 280 * MIN;
+    assert.equal(hall.tick().length, 1);
+    const up = hall.uploadQueue().find((x) => x.extId === s.extId)!;
+    assert.deepEqual([up.amount, up.balance, up.minutes, up.balanceAfter], [56_000, 56_000, 280, 0]);
+
+    for (let i = 0; i < 5; i++) assert.equal((await sims[0].login('aziz', '0000')).code, 'BAD_LOGIN');
+    assert.equal((await sims[0].login('aziz', '1234')).code, 'LOCKED', 'после пяти неверных и верный ПИН не проходит');
+    clock.t += 5 * MIN + 1000;
+    hall.topUpGuest(aziz, { payment: { cash: 1_000 }, operator: 'Дильшод' });
+    assert.equal((await sims[0].login('aziz', '1234')).ok, true);
+    await sims[0].logout();
+
+    // Закрытый аккаунт: войти и сесть нельзя, баланс остаётся
+    hall.guests.update(aziz, { active: false });
+    assert.equal((await sims[0].login('aziz', '1234')).code, 'BAD_LOGIN');
+    await rejects(hall.startSession({ pcId: pcs[0], guestId: aziz, purchase: { mode: 'time', minutes: 1 }, payment: { balance: 200 } }), 'GUEST_OFF');
+    assert.equal(code(() => hall.topUpGuest(aziz, { payment: { cash: 1_000 } })), 'GUEST_OFF');
+    hall.guests.update(aziz, { active: true, pin: null });
+    assert.equal(hall.guests.get(aziz).hasPin, false);
+    assert.equal((await sims[0].login('aziz', '1234')).code, 'BAD_LOGIN', 'ПИН убрали — сам гость больше не входит');
+  });
+
+  test('гости с сайта после переустановки: добавляются только незнакомые', () => {
+    const known = hall.guests.get(aziz);
+    const added = hall.guests.importFromSite([
+      { extId: known.extId, name: 'Азиз', balance: 999_999 },
+      { extId: 'site-guest-1', name: 'Сардор', phone: '+998901234567', balance: 15_000 },
+      { extId: 'site-guest-2', name: '', balance: 0 },
+    ]);
+    assert.equal(added, 2);
+    assert.equal(balance(aziz), known.balance, 'баланс знакомого гостя с сайта не перезаписывается');
+    const sardor = hall.guestList('сардор')[0];
+    assert.deepEqual([sardor.balance, sardor.phone, sardor.login], [15_000, '+998901234567', null]);
+    assert.deepEqual(hall.guests.ops(sardor.id).map((o) => [o.kind, o.amount]), [['import', 15_000]]);
+    // Взятое с сайта обратно на сайт не уходит
+    assert.ok(!hall.guests.uploadQueue().some((t) => t.guestExtId === 'site-guest-1'));
+    assert.equal(hall.guests.importFromSite([{ extId: 'site-guest-1', name: 'Сардор', balance: 15_000 }]), 0);
+  });
+});

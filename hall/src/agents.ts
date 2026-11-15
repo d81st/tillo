@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { HallError } from './errors.js';
 import type { Hall, PcLink } from './hall.js';
 import { CLOSE, PROTOCOL_VERSION, fromPcSchema, type PcState, type ToPc } from './protocol.js';
 
@@ -216,6 +217,19 @@ export class AgentHub implements PcLink {
       conn.alive = true;
       if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now() };
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
+      else if (m.t === 'login' || m.t === 'logout') {
+        // Гость входит или выходит сам. Ответ — result; новое состояние компьютер получит отдельным state
+        const pcId = conn.pcId;
+        const work = m.t === 'login' ? this.hall.guestLogin(pcId, m.login, m.pin) : this.hall.guestLogout(pcId);
+        work.then(
+          () => this.send(ws, { t: 'result', id: m.id, ok: true }),
+          (err: unknown) => {
+            const known = err instanceof HallError;
+            if (!known) console.error('[agents]', err);
+            this.send(ws, { t: 'result', id: m.id, ok: false, code: known ? err.code : 'INTERNAL', message: known ? err.message : 'Не получилось — подойдите к администратору' });
+          },
+        );
+      }
     });
 
     ws.on('close', () => {

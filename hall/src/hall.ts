@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { chargeFor, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
+import { HallError } from './errors.js';
+import { Guests, type GuestOpView, type GuestView } from './guests.js';
 import type { PcState } from './protocol.js';
 
 /**
@@ -9,15 +11,7 @@ import type { PcState } from './protocol.js';
  * что снял блокировку, — до этого деньги не приняты.
  */
 
-export class HallError extends Error {
-  constructor(
-    /** Машинный код: касса по нему решает, что показать */
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { HallError };
 
 /** Связь с компьютерами зала. Настоящая — по локальной сети (AgentHub), в проверках — подставная */
 export interface PcLink {
@@ -34,10 +28,17 @@ export interface Payment {
   cash?: number;
   card?: number;
   other?: number;
+  /** С баланса гостя — только у гостя с аккаунтом. Через кассу эти деньги не идут: они приняты при пополнении */
+  balance?: number;
 }
 type Method = 'cash' | 'card' | 'other';
+/** Из чего складывается оплата сессии: деньги через кассу и баланс гостя */
+type Part = Method | 'balance';
 const METHODS: Method[] = ['cash', 'card', 'other'];
-const sumOf = (p: Payment | undefined) => (p?.cash ?? 0) + (p?.card ?? 0) + (p?.other ?? 0);
+const PARTS: Part[] = ['cash', 'card', 'other', 'balance'];
+const sumOf = (p: Payment | undefined) => (p?.cash ?? 0) + (p?.card ?? 0) + (p?.other ?? 0) + (p?.balance ?? 0);
+/** Сколько из оплаты проходит через кассу смены */
+const drawerOf = (p: Payment | undefined) => (p?.cash ?? 0) + (p?.card ?? 0) + (p?.other ?? 0);
 
 export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
@@ -56,6 +57,8 @@ export interface SessionView {
   pcName: string;
   zone: string;
   guestName: string;
+  /** Гость с аккаунтом; null — разовый гость */
+  guestId: number | null;
   mode: SessionMode;
   status: 'starting' | 'active' | 'paused' | 'done' | 'cancelled';
   startedAt: number;
@@ -73,6 +76,8 @@ export interface SessionView {
   cash: number;
   card: number;
   other: number;
+  /** Часть оплаты, списанная с баланса гостя */
+  balance: number;
 }
 
 export interface PcView {
@@ -118,6 +123,9 @@ interface SessionRow extends Row {
   cash: number;
   card: number;
   other: number;
+  guest_id: number | null;
+  balance: number;
+  balance_after: number | null;
 }
 
 /** Завершённая сессия в том виде, в каком её принимает сайт (POST /api/club-app/sessions) */
@@ -135,6 +143,11 @@ export interface UploadSession {
   customerName: string;
   operator: string;
   tariff: string;
+  /** Часть сессии, оплаченная с баланса гостя, сам гость и его баланс после сессии */
+  balance: number;
+  guestExtId?: string;
+  balanceAfter?: number;
+  customerPhone?: string;
 }
 
 export interface ShiftView {
@@ -156,6 +169,10 @@ export interface ShiftView {
   /** Расхождение при сдаче: пересчитано минус должно быть. null — смена ещё открыта */
   discrepancy: number | null;
   sessionsStarted: number;
+  /** Баланс гостей за смену: принято на баланс, выдано остатков и время, оплаченное с баланса */
+  topups: number;
+  payouts: number;
+  fromBalance: number;
 }
 
 const MINUTE = 60_000;
@@ -174,6 +191,8 @@ export class Hall {
   private link: PcLink = NO_LINK;
   readonly now: () => number;
   readonly tzOffsetMin: number;
+  /** Гости с балансом: аккаунты и журнал движений. Деньги через кассу и сессии двигает зал */
+  readonly guests: Guests;
 
   constructor(
     private readonly db: Db,
@@ -181,6 +200,7 @@ export class Hall {
   ) {
     this.now = opts.now ?? Date.now;
     this.tzOffsetMin = opts.tzOffsetMin ?? 300;
+    this.guests = new Guests(db, this.now);
     // Сервер зала выключили посреди старта: компьютер не подтвердил — сессии не было
     this.db.run(`UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'`);
   }
@@ -415,6 +435,7 @@ export class Hall {
       pcName: s.pc_name,
       zone: s.zone,
       guestName: s.guest_name,
+      guestId: s.guest_id,
       mode: s.mode,
       status: s.status,
       startedAt: s.started_at,
@@ -430,6 +451,7 @@ export class Hall {
       cash: s.cash,
       card: s.card,
       other: s.other,
+      balance: s.balance,
     };
   }
 
@@ -458,6 +480,7 @@ export class Hall {
             endsAt: paused ? null : s.ends_at,
             paused,
             remainingMs: paused && s.ends_at !== null && s.paused_at !== null ? Math.max(0, s.ends_at - s.paused_at) : null,
+            account: s.guest_id !== null,
           }
         : null,
     };
@@ -476,20 +499,21 @@ export class Hall {
    * Посадить гостя. Время пойдёт только после того, как компьютер подтвердит снятие блокировки:
    * нет связи или компьютер молчит — сессии нет и деньги не приняты.
    */
-  async startSession(i: { pcId: number; guestName?: string; purchase?: Purchase; payment?: Payment; operator?: string }): Promise<SessionView> {
+  async startSession(i: { pcId: number; guestName?: string; guestId?: number; purchase?: Purchase; payment?: Payment; operator?: string }): Promise<SessionView> {
     const pc = this.pcRow(i.pcId);
     if (pc.service) throw new HallError('PC_SERVICE', `«${pc.name}» на обслуживании`);
     if (this.openSession(pc.id)) throw new HallError('PC_BUSY', `«${pc.name}» уже занят`);
     if (!this.link.isOnline(pc.id)) throw new HallError('PC_OFFLINE', `«${pc.name}» не на связи`);
-    const shift = this.requireShift();
+    const guest = i.guestId ? this.guests.get(i.guestId) : null;
+    if (guest) this.checkGuestFree(guest);
+    this.checkPayment(i.payment, guest);
+    // Наличные, карта и сессия без лимита идут через кассу смены. Время, целиком оплаченное с баланса, — нет:
+    // гость может сесть сам, когда кассир смену ещё не открыл
+    const shift = drawerOf(i.payment) > 0 || !i.purchase ? this.requireShift() : this.openShiftRow();
     const tariff = this.tariffFor(pc.zone);
     const now = this.now();
     const block = i.purchase ? this.quote(pc.zone, i.purchase, now) : null;
     const paid = sumOf(i.payment);
-    for (const m of METHODS) {
-      const v = i.payment?.[m] ?? 0;
-      if (!Number.isInteger(v) || v < 0) throw new HallError('VALIDATION', 'Оплата — целые неотрицательные суммы');
-    }
     if (block && paid !== block.amount) throw new HallError('PAYMENT_MISMATCH', `Оплата ${paid} не равна сумме ${block.amount}`);
     if (!block && paid !== 0) throw new HallError('PAYMENT_MISMATCH', 'Без лимита оплата принимается при завершении');
 
@@ -498,36 +522,72 @@ export class Hall {
     let id: number;
     try {
       id = this.db.run(
-        `INSERT INTO sessions (ext_id, pc_id, pc_name, zone, guest_name, mode, status, tariff, started_at, ends_at, planned_minutes, operator, shift_id)
-         VALUES (?, ?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?)`,
-        randomUUID(), pc.id, pc.name, pc.zone, (i.guestName ?? '').trim().slice(0, 80), mode, JSON.stringify(tariff), now, endsAt, block?.minutes ?? null, i.operator ?? '', shift.id,
+        `INSERT INTO sessions (ext_id, pc_id, pc_name, zone, guest_name, guest_id, mode, status, tariff, started_at, ends_at, planned_minutes, operator, shift_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?)`,
+        randomUUID(), pc.id, pc.name, pc.zone, (i.guestName?.trim() || guest?.name || '').slice(0, 80), guest?.id ?? null, mode, JSON.stringify(tariff), now, endsAt, block?.minutes ?? null, i.operator ?? '', shift?.id ?? null,
       ).id;
     } catch {
-      // Два администратора нажали «старт» на одном компьютере одновременно
+      // Два администратора нажали «старт» одновременно: на одном компьютере или для одного гостя
+      if (guest) this.checkGuestFree(guest);
       throw new HallError('PC_BUSY', `«${pc.name}» уже занят`);
     }
 
+    const cancel = () => {
+      this.db.run(`UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE id = ?`, id);
+      void this.sync(pc.id);
+    };
     const row = this.sessionRow(id);
     const confirmed = await this.link.push(pc.id, this.stateOf(pc, { ...row, status: 'active' }));
     if (!confirmed) {
-      this.db.run(`UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE id = ?`, id);
-      void this.sync(pc.id);
+      cancel();
       throw new HallError('PC_NO_ANSWER', `«${pc.name}» не ответил — время не запущено, деньги не приняты`);
     }
-    this.db.tx(() => {
-      this.db.run(`UPDATE sessions SET status = 'active', paid = ?, cash = ?, card = ?, other = ? WHERE id = ?`, block?.amount ?? 0, i.payment?.cash ?? 0, i.payment?.card ?? 0, i.payment?.other ?? 0, id);
-      this.db.run('INSERT INTO session_segments (session_id, from_ms) VALUES (?, ?)', id, now);
-      if (block && i.purchase) this.addBlock(id, i.purchase.mode, block, i.payment, now);
-      this.takeMoney(shift.id, id, i.payment, i.operator, now);
-      this.log('session.start', { pcId: pc.id, sessionId: id, operator: i.operator, data: { mode, minutes: block?.minutes ?? null, amount: block?.amount ?? 0 } });
-    });
+    try {
+      this.db.tx(() => {
+        this.db.run(
+          `UPDATE sessions SET status = 'active', paid = ?, cash = ?, card = ?, other = ?, balance = ? WHERE id = ?`,
+          block?.amount ?? 0, i.payment?.cash ?? 0, i.payment?.card ?? 0, i.payment?.other ?? 0, i.payment?.balance ?? 0, id,
+        );
+        this.db.run('INSERT INTO session_segments (session_id, from_ms) VALUES (?, ?)', id, now);
+        if (block && i.purchase) this.addBlock(id, i.purchase.mode, block, i.payment, now);
+        if (shift) this.takeMoney(shift.id, id, i.payment, i.operator, now);
+        if (guest && i.payment?.balance) this.guests.move(guest.id, 'spend', -i.payment.balance, { sessionId: id, shiftId: shift?.id, operator: i.operator, note: pc.name, at: now });
+        this.log('session.start', { pcId: pc.id, sessionId: id, operator: i.operator, data: { mode, minutes: block?.minutes ?? null, amount: block?.amount ?? 0 } });
+      });
+    } catch (err) {
+      // Пока компьютер отвечал, баланс гостя успели потратить — сессии нет, компьютер снова закрыт
+      cancel();
+      throw err;
+    }
     return this.session(id);
+  }
+
+  /** Оплата — целые неотрицательные части; с баланса — только у гостя с аккаунтом и не больше, чем на балансе */
+  private checkPayment(p: Payment | undefined, guest: GuestView | null): void {
+    for (const m of PARTS) {
+      const v = p?.[m] ?? 0;
+      if (!Number.isInteger(v) || v < 0) throw new HallError('VALIDATION', 'Оплата — целые неотрицательные суммы');
+    }
+    const fromBalance = p?.balance ?? 0;
+    if (fromBalance > 0 && !guest) throw new HallError('VALIDATION', 'С баланса платит только гость с аккаунтом');
+    if (guest && fromBalance > guest.balance) throw new HallError('NO_BALANCE', `На балансе ${guest.balance} сум — не хватает ${fromBalance - guest.balance}`);
+  }
+
+  private guestSession(guestId: number): SessionRow | undefined {
+    return this.db.get<SessionRow>(`SELECT * FROM sessions WHERE guest_id = ? AND status IN ('starting', 'active', 'paused')`, guestId);
+  }
+
+  /** Один аккаунт — одна идущая сессия */
+  private checkGuestFree(guest: GuestView): void {
+    if (!guest.active) throw new HallError('GUEST_OFF', `Аккаунт гостя «${guest.name}» закрыт`);
+    const s = this.guestSession(guest.id);
+    if (s) throw new HallError('GUEST_BUSY', `«${guest.name}» уже играет за «${s.pc_name}»`);
   }
 
   private addBlock(sessionId: number, kind: Purchase['mode'], block: { minutes: number; amount: number; title: string }, payment: Payment | undefined, at: number): void {
     this.db.run(
-      'INSERT INTO session_blocks (session_id, kind, title, minutes, amount, cash, card, other, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      sessionId, kind, block.title, block.minutes, block.amount, payment?.cash ?? 0, payment?.card ?? 0, payment?.other ?? 0, at,
+      'INSERT INTO session_blocks (session_id, kind, title, minutes, amount, cash, card, other, balance, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      sessionId, kind, block.title, block.minutes, block.amount, payment?.cash ?? 0, payment?.card ?? 0, payment?.other ?? 0, payment?.balance ?? 0, at,
     );
   }
 
@@ -535,18 +595,21 @@ export class Hall {
   async extendSession(id: number, i: { purchase: Purchase; payment?: Payment; operator?: string }): Promise<SessionView> {
     const s = this.running(id);
     if (s.ends_at === null) throw new HallError('UNLIMITED', 'Сессия без лимита — продлевать нечего');
-    const shift = this.requireShift();
+    const guest = s.guest_id ? this.guests.get(s.guest_id) : null;
+    this.checkPayment(i.payment, guest);
+    const shift = drawerOf(i.payment) > 0 ? this.requireShift() : this.openShiftRow();
     const now = this.now();
     const block = this.quote(s.zone, i.purchase, this.extendFrom(s, now));
     if (sumOf(i.payment) !== block.amount) throw new HallError('PAYMENT_MISMATCH', `Оплата ${sumOf(i.payment)} не равна сумме ${block.amount}`);
     if ((s.planned_minutes ?? 0) + block.minutes > MAX_MINUTES) throw new HallError('VALIDATION', 'Сессия — не длиннее 3 суток');
     this.db.tx(() => {
       this.db.run(
-        'UPDATE sessions SET ends_at = ends_at + ?, planned_minutes = planned_minutes + ?, paid = paid + ?, cash = cash + ?, card = card + ?, other = other + ? WHERE id = ?',
-        block.minutes * MINUTE, block.minutes, block.amount, i.payment?.cash ?? 0, i.payment?.card ?? 0, i.payment?.other ?? 0, id,
+        'UPDATE sessions SET ends_at = ends_at + ?, planned_minutes = planned_minutes + ?, paid = paid + ?, cash = cash + ?, card = card + ?, other = other + ?, balance = balance + ? WHERE id = ?',
+        block.minutes * MINUTE, block.minutes, block.amount, i.payment?.cash ?? 0, i.payment?.card ?? 0, i.payment?.other ?? 0, i.payment?.balance ?? 0, id,
       );
       this.addBlock(id, i.purchase.mode, block, i.payment, now);
-      this.takeMoney(shift.id, id, i.payment, i.operator, now);
+      if (shift) this.takeMoney(shift.id, id, i.payment, i.operator, now);
+      if (guest && i.payment?.balance) this.guests.move(guest.id, 'spend', -i.payment.balance, { sessionId: id, shiftId: shift?.id, operator: i.operator, note: `Продление, ${s.pc_name}`, at: now });
       this.log('session.extend', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { minutes: block.minutes, amount: block.amount } });
     });
     await this.sync(s.pc_id);
@@ -613,39 +676,58 @@ export class Hall {
 
   /**
    * Завершить. Купленное время сыграно не целиком — берётся сыгранное по тарифу (не дороже купленного),
-   * разница возвращается: сначала способом refundTo, потом остальными. Без лимита — оплата сейчас.
+   * разница возвращается: сначала способом refundTo, потом остальными. Оплаченное с баланса возвращается
+   * на баланс. refundTo = 'balance' — весь возврат гостю на баланс: наличные остаются в кассе.
+   * Без лимита — оплата сейчас.
    */
-  async stopSession(id: number, i: { payment?: Payment; refundTo?: Method; operator?: string } = {}): Promise<SessionView> {
+  async stopSession(id: number, i: { payment?: Payment; refundTo?: Part; operator?: string } = {}): Promise<SessionView> {
     const s = this.running(id);
     const now = this.now();
     const { until, charge, limited } = this.settle(s, now);
-    // Возврат и оплата «без лимита» проходят через кассу — без открытой смены их некуда записать
-    const shift = this.requireShift();
+    const guest = s.guest_id ? this.guests.get(s.guest_id) : null;
+    const toBalance = i.refundTo === 'balance';
+    if (toBalance && !guest) throw new HallError('VALIDATION', 'Вернуть на баланс можно только гостю с аккаунтом');
 
-    const parts: Record<Method, number> = { cash: s.cash, card: s.card, other: s.other };
-    const back: Payment = {};
+    const parts: Record<Part, number> = { cash: s.cash, card: s.card, other: s.other, balance: s.balance };
+    const back: Record<Part, number> = { cash: 0, card: 0, other: 0, balance: 0 };
     let refund = 0;
     if (limited) {
       refund = s.paid - charge;
       let left = refund;
-      for (const m of [i.refundTo, ...METHODS].filter((x, k, a): x is Method => !!x && a.indexOf(x) === k)) {
+      const order: Part[] = toBalance ? ['balance', ...METHODS] : [...(i.refundTo ? [i.refundTo] : []), ...METHODS, 'balance'];
+      for (const m of order.filter((x, k, a) => a.indexOf(x) === k)) {
         const take = Math.min(left, parts[m]);
         parts[m] -= take;
         left -= take;
-        if (take > 0) back[m] = take;
+        back[m] = take;
       }
     } else {
+      this.checkPayment(i.payment, guest);
       if (sumOf(i.payment) !== charge) throw new HallError('PAYMENT_MISMATCH', `Оплата ${sumOf(i.payment)} не равна сумме ${charge}`);
-      for (const m of METHODS) parts[m] = i.payment?.[m] ?? 0;
+      for (const m of PARTS) parts[m] = i.payment?.[m] ?? 0;
     }
+    // Что из этого идёт через кассу: возврат наличными или картой и оплата «без лимита» не с баланса.
+    // Только тогда нужна открытая смена — гость, игравший с баланса, уйдёт и без неё
+    const backDrawer = back.cash + back.card + back.other;
+    const viaDrawer = limited ? (toBalance ? 0 : backDrawer) : drawerOf(i.payment);
+    const shift = viaDrawer > 0 ? this.requireShift() : this.openShiftRow();
+
     this.db.tx(() => {
       this.db.run('UPDATE session_segments SET to_ms = ? WHERE session_id = ? AND to_ms IS NULL', until, id);
+      const ref = { sessionId: id, shiftId: shift?.id, operator: i.operator, at: now };
+      if (limited) {
+        if (!toBalance && shift) this.takeMoney(shift.id, id, back, i.operator, now, 'refund');
+        if (guest && back.balance > 0) this.guests.move(guest.id, 'return', back.balance, { ...ref, note: s.pc_name });
+        // Наличные остаются в кассе, но теперь лежат на балансе гостя: для учёта это пополнение
+        if (guest && toBalance && backDrawer > 0) this.guests.move(guest.id, 'topup', backDrawer, { ...ref, cash: back.cash, card: back.card, other: back.other, note: `Остаток сессии, ${s.pc_name}` });
+      } else {
+        if (shift) this.takeMoney(shift.id, id, i.payment, i.operator, now);
+        if (guest && parts.balance > 0) this.guests.move(guest.id, 'spend', -parts.balance, { ...ref, note: s.pc_name });
+      }
       this.db.run(
-        `UPDATE sessions SET status = 'done', ended_at = ?, paused_at = NULL, charge = ?, refund = ?, cash = ?, card = ?, other = ? WHERE id = ?`,
-        until, charge, refund, parts.cash, parts.card, parts.other, id,
+        `UPDATE sessions SET status = 'done', ended_at = ?, paused_at = NULL, charge = ?, refund = ?, cash = ?, card = ?, other = ?, balance = ?, balance_after = ? WHERE id = ?`,
+        until, charge, refund, parts.cash, parts.card, parts.other, parts.balance, guest ? this.guests.get(guest.id).balance : null, id,
       );
-      if (limited) this.takeMoney(shift.id, id, back, i.operator, now, 'refund');
-      else this.takeMoney(shift.id, id, i.payment, i.operator, now);
       this.log('session.stop', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { charge, refund } });
     });
     await this.sync(s.pc_id);
@@ -663,7 +745,7 @@ export class Hall {
     for (const s of due) {
       this.db.tx(() => {
         this.db.run('UPDATE session_segments SET to_ms = ? WHERE session_id = ? AND to_ms IS NULL', s.ends_at, s.id);
-        this.db.run(`UPDATE sessions SET status = 'done', ended_at = ends_at, charge = paid WHERE id = ?`, s.id);
+        this.db.run(`UPDATE sessions SET status = 'done', ended_at = ends_at, charge = paid, balance_after = (SELECT balance FROM guests WHERE id = sessions.guest_id) WHERE id = ?`, s.id);
         this.log('session.expire', { pcId: s.pc_id, sessionId: s.id });
       });
       void this.sync(s.pc_id);
@@ -710,8 +792,9 @@ export class Hall {
 
   /** Завершённые сессии, которые сайт ещё не получил, — старые первыми */
   uploadQueue(limit = 200): UploadSession[] {
-    const rows = this.db.all<SessionRow & { pc_ext_id: string; operator: string }>(
-      `SELECT s.*, p.ext_id AS pc_ext_id FROM sessions s JOIN pcs p ON p.id = s.pc_id
+    const rows = this.db.all<SessionRow & { pc_ext_id: string; operator: string; guest_ext: string | null; guest_phone: string | null }>(
+      `SELECT s.*, p.ext_id AS pc_ext_id, g.ext_id AS guest_ext, g.phone AS guest_phone
+       FROM sessions s JOIN pcs p ON p.id = s.pc_id LEFT JOIN guests g ON g.id = s.guest_id
        WHERE s.status = 'done' AND s.synced_at IS NULL AND s.sync_error IS NULL ORDER BY s.id LIMIT ?`,
       limit,
     );
@@ -722,14 +805,16 @@ export class Hall {
       startedAt: new Date(s.started_at).toISOString(),
       endedAt: new Date(s.ended_at ?? s.started_at).toISOString(),
       minutes: playedMinutes(this.segments(s.id), s.ended_at ?? s.started_at),
-      // Сайт сверяет: сумма сессии = наличные + карта + прочее
-      amount: s.cash + s.card + s.other,
+      // Сайт сверяет: сумма сессии = наличные + карта + прочее + баланс
+      amount: s.cash + s.card + s.other + s.balance,
       cash: s.cash,
       card: s.card,
       other: s.other,
       customerName: s.guest_name,
       operator: s.operator,
       tariff: s.mode === 'unlimited' ? `${s.zone} · без лимита`.replace(/^ · /, '') : s.zone,
+      balance: s.balance,
+      ...(s.guest_ext ? { guestExtId: s.guest_ext, ...(s.balance_after !== null ? { balanceAfter: s.balance_after } : {}), ...(s.guest_phone ? { customerPhone: s.guest_phone } : {}) } : {}),
     }));
   }
 
@@ -768,7 +853,107 @@ export class Hall {
     return this.db.run(`UPDATE sessions SET sync_error = NULL WHERE status = 'done' AND synced_at IS NULL AND sync_error IS NOT NULL`).changes;
   }
 
+  /* ============================== Гости с балансом ============================== */
+
+  /** Список гостей и за каким компьютером каждый сейчас играет */
+  guestList(q = '', limit = 100): Array<GuestView & { pcName: string | null }> {
+    const playing = new Map(this.db.all<{ guest_id: number; pc_name: string }>(`SELECT guest_id, pc_name FROM sessions WHERE guest_id IS NOT NULL AND status IN ('active', 'paused')`).map((r) => [r.guest_id, r.pc_name]));
+    return this.guests.list(q, limit).map((g) => ({ ...g, pcName: playing.get(g.id) ?? null }));
+  }
+
+  /** Карточка гостя: баланс, идущая сессия и последние движения */
+  guestCard(id: number): { guest: GuestView; session: SessionView | null; ops: GuestOpView[] } {
+    const guest = this.guests.get(id);
+    const s = this.guestSession(id);
+    return { guest, session: s && s.status !== 'starting' ? this.view(s) : null, ops: this.guests.ops(id) };
+  }
+
+  /** Пополнение баланса на кассе: деньги — в кассу смены, сумма — на баланс */
+  topUpGuest(guestId: number, i: { payment: Payment; operator?: string; note?: string }): GuestView {
+    const guest = this.guests.get(guestId);
+    if (!guest.active) throw new HallError('GUEST_OFF', `Аккаунт гостя «${guest.name}» закрыт`);
+    this.checkPayment({ ...i.payment, balance: 0 }, null);
+    const amount = drawerOf(i.payment);
+    if (amount <= 0 || i.payment.balance) throw new HallError('VALIDATION', 'Укажите сумму пополнения — наличными или картой');
+    const shift = this.requireShift();
+    const now = this.now();
+    this.db.tx(() => {
+      const { opId } = this.guests.move(guestId, 'topup', amount, { cash: i.payment.cash, card: i.payment.card, other: i.payment.other, shiftId: shift.id, operator: i.operator, note: i.note, at: now });
+      this.guestMoney(shift.id, opId, i.payment, i.operator, now, 'sale');
+      this.log('guest.topup', { operator: i.operator, data: { guest: guest.name, amount } });
+    });
+    return this.guests.get(guestId);
+  }
+
+  /** Выдать гостю остаток баланса деньгами (весь или часть) */
+  payOutGuest(guestId: number, i: { amount: number; method: Method; operator?: string; note?: string }): GuestView {
+    const guest = this.guests.get(guestId);
+    if (!Number.isInteger(i.amount) || i.amount <= 0) throw new HallError('VALIDATION', 'Укажите сумму выдачи');
+    if (i.amount > guest.balance) throw new HallError('NO_BALANCE', `На балансе ${guest.balance} сум — выдать ${i.amount} нельзя`);
+    const shift = this.requireShift();
+    const now = this.now();
+    const payment: Payment = { [i.method]: i.amount };
+    this.db.tx(() => {
+      const { opId } = this.guests.move(guestId, 'payout', -i.amount, { ...payment, shiftId: shift.id, operator: i.operator, note: i.note, at: now });
+      this.guestMoney(shift.id, opId, payment, i.operator, now, 'refund');
+      this.log('guest.payout', { operator: i.operator, data: { guest: guest.name, amount: i.amount } });
+    });
+    return this.guests.get(guestId);
+  }
+
+  private guestMoney(shiftId: number, opId: number, p: Payment, operator: string | undefined, at: number, kind: 'sale' | 'refund'): void {
+    for (const m of METHODS) {
+      const v = p[m] ?? 0;
+      if (v > 0) this.db.run('INSERT INTO money (at, shift_id, guest_op_id, kind, method, amount, operator) VALUES (?, ?, ?, ?, ?, ?, ?)', at, shiftId, opId, kind, m, kind === 'refund' ? -v : v, operator ?? '');
+    }
+  }
+
+  /**
+   * Гость сам сел за компьютер: логин и ПИН. Покупается столько минут, на сколько хватает баланса;
+   * уйдёт раньше — несыгранное вернётся на баланс.
+   */
+  async guestLogin(pcId: number, login: string, pin: string): Promise<SessionView> {
+    const pc = this.pcRow(pcId);
+    const guest = this.guests.verify(login, pin);
+    const mine = this.guestSession(guest.id);
+    if (mine) {
+      // Компьютер перезагрузился посреди игры — гость входит снова и продолжает
+      if (mine.pc_id === pcId && mine.status !== 'starting') return this.view(mine);
+      throw new HallError('GUEST_BUSY', `Вы уже играете за «${mine.pc_name}»`);
+    }
+    const tariff = this.tariffFor(pc.zone);
+    const now = this.now();
+    let minutes = minutesForAmount(tariff, now, guest.balance, this.tzOffsetMin, MAX_MINUTES);
+    // Цена округляется вверх до 100 сум — на последние минуты может не хватить нескольких сумов
+    while (minutes > 0 && priceForMinutes(tariff, now, minutes, this.tzOffsetMin) > guest.balance) minutes--;
+    if (minutes < 1) throw new HallError('NO_BALANCE', 'На балансе не хватает и на минуту — пополните его у администратора');
+    const amount = priceForMinutes(tariff, now, minutes, this.tzOffsetMin);
+    const s = await this.startSession({ pcId, guestId: guest.id, purchase: { mode: 'time', minutes }, payment: { balance: amount }, operator: 'гость' });
+    this.log('guest.login', { pcId, sessionId: s.id, data: { guest: guest.name } });
+    return s;
+  }
+
+  /** Гость закончил сам: несыгранное возвращается на баланс */
+  async guestLogout(pcId: number): Promise<SessionView> {
+    const s = this.openSession(pcId);
+    if (!s || !s.guest_id || s.status === 'starting') throw new HallError('NOT_ACTIVE', 'Завершить сессию может администратор');
+    let payment: Payment | undefined;
+    if (s.ends_at === null) {
+      // Сессия без лимита оплачивается в конце: с баланса, если хватает, иначе — у администратора
+      const { charge } = this.settle(s, this.now());
+      if (charge > this.guests.get(s.guest_id).balance) throw new HallError('NO_BALANCE', 'На балансе не хватает — оплатите у администратора');
+      payment = { balance: charge };
+    }
+    const done = await this.stopSession(s.id, { refundTo: 'balance', payment, operator: 'гость' });
+    this.log('guest.logout', { pcId, sessionId: s.id, data: { guest: s.guest_name } });
+    return done;
+  }
+
   /* ============================== Смена ============================== */
+
+  private openShiftRow(): { id: number } | null {
+    return this.db.get<{ id: number }>(`SELECT id FROM shifts WHERE status = 'open'`) ?? null;
+  }
 
   private requireShift(): { id: number } {
     const s = this.db.get<{ id: number }>(`SELECT id FROM shifts WHERE status = 'open'`);
@@ -784,11 +969,14 @@ export class Hall {
     const sums = this.db.all<{ method: Method; kind: 'sale' | 'refund'; total: number }>('SELECT method, kind, COALESCE(SUM(amount), 0) AS total FROM money WHERE shift_id = ? GROUP BY method, kind', id);
     const of = (m: Method) => {
       const sales = sums.find((x) => x.method === m && x.kind === 'sale')?.total ?? 0;
-      const refunds = -(sums.find((x) => x.method === m && x.kind === 'refund')?.total ?? 0);
+      // «0 − …», а не «−(…)»: иначе при нуле получается минус ноль
+      const refunds = 0 - (sums.find((x) => x.method === m && x.kind === 'refund')?.total ?? 0);
       return { sales, refunds, net: sales - refunds };
     };
     const cash = of('cash');
     const cashExpected = r.cash_start + cash.net;
+    const opSums = this.db.all<{ kind: string; total: number }>('SELECT kind, COALESCE(SUM(amount), 0) AS total FROM guest_ops WHERE shift_id = ? GROUP BY kind', id);
+    const ops = (kind: string) => opSums.find((x) => x.kind === kind)?.total ?? 0;
     return {
       id: r.id,
       status: r.status,
@@ -805,6 +993,9 @@ export class Hall {
       cashExpected,
       discrepancy: r.cash_counted === null ? null : r.cash_counted - cashExpected,
       sessionsStarted: this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions WHERE shift_id = ? AND status <> 'cancelled'`, id)?.n ?? 0,
+      topups: ops('topup'),
+      payouts: 0 - ops('payout'),
+      fromBalance: 0 - (ops('spend') + ops('return')),
     };
   }
 

@@ -24,6 +24,8 @@ export class SimPc {
   private ws: WebSocket | null = null;
   private statusTimer: NodeJS.Timeout | null = null;
   private waiters: Array<() => void> = [];
+  private seq = 0;
+  private readonly results = new Map<number, { ok: boolean; code?: string; message?: string }>();
 
   constructor(
     private readonly url: string,
@@ -98,6 +100,8 @@ export class SimPc {
         } else if (m.t === 'power') {
           this.power.push(m.action);
           ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));
+        } else if (m.t === 'result') {
+          this.results.set(m.id, { ok: m.ok, code: m.code, message: m.message });
         } else if (m.t === 'error') {
           this.lastError = { code: m.code, message: m.message };
           done(new Error(m.code));
@@ -123,6 +127,25 @@ export class SimPc {
   private sendStatus(): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ t: 'status', locked: this.locked, sessionId: this.state?.session?.id ?? null }));
+  }
+
+  /** Гость садится сам: логин и ПИН. Ответ кассы — принято или нет и что показать гостю */
+  login(login: string, pin: string): Promise<{ ok: boolean; code?: string; message?: string }> {
+    return this.ask({ t: 'login', login, pin });
+  }
+
+  /** Гость с аккаунтом закончил сам */
+  logout(): Promise<{ ok: boolean; code?: string; message?: string }> {
+    return this.ask({ t: 'logout' });
+  }
+
+  private async ask(msg: Record<string, unknown>): Promise<{ ok: boolean; code?: string; message?: string }> {
+    const id = ++this.seq;
+    this.ws?.send(JSON.stringify({ ...msg, id }));
+    await this.until(() => this.results.has(id));
+    const out = this.results.get(id)!;
+    this.results.delete(id);
+    return out;
   }
 
   /** Отправить произвольное сообщение — проверки шлют так мусор и чужие команды */
