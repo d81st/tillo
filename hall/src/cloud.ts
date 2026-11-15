@@ -23,9 +23,9 @@ export interface CloudStatus {
   /** Когда сайт последний раз ответил на полный обмен */
   lastOkAt: number | null;
   lastError: string | null;
-  /** Завершённые сессии, которые сайт ещё не получил */
+  /** Завершённые сессии и движения по балансу гостей, которые сайт ещё не получил */
   pending: number;
-  /** Сессии, которые сайт отклонил, — причина видна в настройках */
+  /** Что сайт отклонил, — причина видна в настройках */
   rejected: number;
   /** Насколько часы кассы расходятся с часами сайта (плюс — спешат); null — ещё не сверяли */
   clockSkewMs: number | null;
@@ -112,7 +112,9 @@ export class Cloud {
   }
 
   status(): CloudStatus {
-    const counts = this.hall.uploadCounts();
+    const sessions = this.hall.uploadCounts();
+    const topups = this.hall.guests.uploadCounts();
+    const counts = { pending: sessions.pending + topups.pending, rejected: sessions.rejected + topups.rejected };
     const num = (v: string | null) => (v === null ? null : Number(v));
     return {
       linked: this.linked,
@@ -216,6 +218,8 @@ export class Cloud {
     try {
       await this.syncPcs();
       await this.heartbeat();
+      // Сначала пополнения, потом сессии: так сайт узнаёт гостя раньше, чем его сессию с баланса
+      await this.uploadTopups();
       await this.uploadSessions();
       this.set('lastOkAt', String(this.hall.now()));
       this.lastError = null;
@@ -262,6 +266,33 @@ export class Cloud {
       // Сайт не сказал ничего ни про одну сессию из пачки — не крутимся на месте
       if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
     }
+  }
+
+  /** Пополнения баланса и выдачи остатка — той же очередью, что и сессии */
+  private async uploadTopups(): Promise<void> {
+    for (let i = 0; i < MAX_BATCHES; i++) {
+      const batch = this.hall.guests.uploadQueue(BATCH);
+      if (!batch.length) return;
+      const out = await this.call<UploadResult>('POST', '/topups', { topups: batch });
+      this.hall.guests.markUploaded([...(out.accepted ?? []), ...(out.duplicates ?? [])]);
+      for (const r of out.rejected ?? []) this.hall.guests.markRejected(r.extId, r.error);
+      if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
+    }
+  }
+
+  /**
+   * Гости и балансы, как их помнит сайт: после переустановки кассы или потери базы.
+   * Добавляются только те, кого в кассе нет; возвращает, сколько добавлено.
+   */
+  async restoreGuests(): Promise<number> {
+    let out: { guests?: Array<{ extId: string; name: string; phone?: string; balance: number }> };
+    try {
+      out = await this.call('GET', '/guests');
+    } catch (err) {
+      const e = err as CloudError;
+      throw new HallError(e.code === 'NETWORK' ? 'CLOUD_DOWN' : 'CLOUD', e.code === 'NOT_LINKED' ? 'Сначала подключите кассу к сайту' : e.message);
+    }
+    return this.hall.guests.importFromSite(out.guests ?? []);
   }
 
   /** Обмен по расписанию: раз в 15 секунд очередь, раз в минуту статусы */

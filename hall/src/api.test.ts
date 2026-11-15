@@ -158,6 +158,49 @@ describe('адреса кассы', () => {
     assert.equal(journal.find((x: any) => x.kind === 'session.stop').operator, 'Дильшод');
   });
 
+  test('гости с балансом: аккаунт, пополнение, время с баланса, выдача остатка', async () => {
+    await ok('POST', '/api/shift/open', { cashStart: 0 }, operator);
+    assert.equal((await call('GET', '/api/guests', undefined, '')).status, 401);
+    const g = await ok('POST', '/api/guests', { name: 'Азиз', phone: '+998 90 123 00 01', login: 'Aziz', pin: '1234' }, operator);
+    assert.deepEqual([g.name, g.phone, g.login, g.hasPin, g.balance], ['Азиз', '+998901230001', 'aziz', true, 0]);
+    assert.ok(!JSON.stringify(g).includes('1234') && !('pin_hash' in g));
+    assert.equal((await call('POST', '/api/guests', { name: 'Двойник', login: 'aziz' }, operator)).data.code, 'DUPLICATE');
+    assert.equal((await call('POST', '/api/guests', { name: '' }, operator)).data.code, 'VALIDATION');
+
+    assert.equal((await ok('POST', `/api/guests/${g.id}/topup`, { payment: { cash: 20_000 } }, operator)).balance, 20_000);
+    assert.equal((await call('POST', `/api/guests/${g.id}/topup`, { payment: {} }, operator)).data.code, 'VALIDATION');
+    assert.equal((await call('POST', `/api/guests/${g.id}/payout`, { amount: 50_000, method: 'cash' }, operator)).data.code, 'NO_BALANCE');
+    const found = await ok('GET', `/api/guests?q=${encodeURIComponent('ази')}`, undefined, operator);
+    assert.deepEqual([found.guests.map((x: any) => x.name), found.total], [['Азиз'], 20_000]);
+
+    // Час с баланса; ушёл через полчаса — несыгранное вернулось на баланс
+    const pc = (await ok('GET', '/api/hall', undefined, operator)).pcs[0];
+    const start = { pcId: pc.id, guestId: g.id, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 } };
+    assert.equal((await call('POST', '/api/sessions', { ...start, payment: { balance: 30_000 } }, operator)).data.code, 'NO_BALANCE');
+    const s = await ok('POST', '/api/sessions', start, operator);
+    assert.deepEqual([s.guestName, s.guestId, s.balance, s.cash], ['Азиз', g.id, 12_000, 0]);
+    let card = await ok('GET', `/api/guests/${g.id}`, undefined, operator);
+    assert.deepEqual([card.guest.balance, card.session.pcName, card.ops.map((o: any) => o.kind)], [8_000, pc.name, ['spend', 'topup']]);
+    clock.t += 30 * MIN;
+    const done = await ok('POST', `/api/sessions/${s.id}/stop`, { refundTo: 'balance' }, operator);
+    assert.deepEqual([done.charge, done.refund, done.balance], [6_000, 6_000, 6_000]);
+    assert.equal((await ok('POST', `/api/guests/${g.id}/payout`, { amount: 4_000, method: 'cash' }, operator)).balance, 10_000);
+
+    const shift = (await ok('GET', '/api/hall', undefined, operator)).shift;
+    assert.deepEqual([shift.topups, shift.payouts, shift.fromBalance, shift.cashExpected], [20_000, 4_000, 6_000, 16_000]);
+
+    // ПИН убрали, аккаунт закрыли — всё это видно в журнале
+    assert.equal((await ok('PUT', `/api/guests/${g.id}`, { pin: null }, operator)).hasPin, false);
+    assert.equal((await ok('PUT', `/api/guests/${g.id}`, { active: false }, operator)).active, false);
+    assert.equal((await call('POST', `/api/guests/${g.id}/topup`, { payment: { cash: 1_000 } }, operator)).data.code, 'GUEST_OFF');
+    card = await ok('GET', `/api/guests/${g.id}`, undefined, operator);
+    assert.equal(card.session, null);
+    const kinds = (await ok('GET', '/api/journal', undefined, operator)).map((e: any) => e.kind);
+    for (const k of ['guest.add', 'guest.topup', 'guest.payout', 'guest.access']) assert.ok(kinds.includes(k), k);
+    assert.equal((await call('GET', '/api/guests/999999', undefined, operator)).status, 404);
+    await ok('POST', '/api/shift/close', { cashCounted: 16_000 }, operator);
+  });
+
   test('компьютеры: новый код, обслуживание, удаление; чужой адрес', async () => {
     const pc = await ok('POST', '/api/pcs', { name: 'ПК 9', zone: 'Общий' });
     const code = await ok('POST', `/api/pcs/${pc.id}/code`);

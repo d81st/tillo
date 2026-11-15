@@ -48,6 +48,9 @@ const STATUS: Record<string, number> = {
   PC_OFFLINE: 409,
   PC_NO_ANSWER: 409,
   NO_SHIFT: 409,
+  NO_BALANCE: 409,
+  GUEST_BUSY: 409,
+  GUEST_OFF: 409,
   SHIFT_OPEN: 409,
   NOT_ACTIVE: 409,
   DUPLICATE: 409,
@@ -72,7 +75,7 @@ const MIME: Record<string, string> = {
 
 const id = z.coerce.number().int().positive();
 const money = z.number().int().min(0).max(1_000_000_000);
-const payment = z.object({ cash: money.optional(), card: money.optional(), other: money.optional() }).optional();
+const payment = z.object({ cash: money.optional(), card: money.optional(), other: money.optional(), balance: money.optional() }).optional();
 const purchase = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('time'), minutes: z.number().int().min(1).max(4320) }),
   z.object({ mode: z.literal('amount'), amount: z.number().int().min(1).max(1_000_000_000) }),
@@ -101,10 +104,15 @@ const S = {
     saleTo: minuteOfDay.nullable().default(null),
   }),
   quote: z.object({ pcId: id.optional(), sessionId: id.optional(), purchase }),
-  start: z.object({ pcId: id, guestName: text(80).default(''), purchase: purchase.optional(), payment }),
+  start: z.object({ pcId: id, guestName: text(80).default(''), guestId: id.optional(), purchase: purchase.optional(), payment }),
   extend: z.object({ purchase, payment }),
   move: z.object({ toPcId: id }),
-  stop: z.object({ payment, refundTo: z.enum(['cash', 'card', 'other']).optional() }),
+  stop: z.object({ payment, refundTo: z.enum(['cash', 'card', 'other', 'balance']).optional() }),
+  guestNew: z.object({ name: text(80).min(1), phone: text(30).default(''), login: text(20).nullable().default(null), pin: z.string().max(8).default('') }),
+  // pin: строка — новый ПИН, null — убрать, не задан — не менять
+  guestEdit: z.object({ name: text(80).min(1).optional(), phone: text(30).optional(), login: text(20).nullable().optional(), pin: z.string().max(8).nullable().optional(), active: z.boolean().optional() }),
+  topup: z.object({ payment: z.object({ cash: money.optional(), card: money.optional() }), note: text(200).default('') }),
+  payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
   shiftOpen: z.object({ cashStart: money }),
   shiftClose: z.object({ cashCounted: money, note: text(300).default('') }),
   staffNew: z.object({ login: text(30), name: text(60), password: z.string().min(6).max(200), role: z.enum(['admin', 'operator']) }),
@@ -238,6 +246,28 @@ export function createHallServer(o: HallServerOptions): Server {
   route('POST', '/api/sessions/:id/move', 'staff', (c) => hall.moveSession(pcId(c), S.move.parse(c.body).toPcId, c.staff.name));
   route('POST', '/api/sessions/:id/stop', 'staff', (c) => hall.stopSession(pcId(c), { ...S.stop.parse(c.body ?? {}), operator: c.staff.name }));
 
+  /* ---------- Гости с балансом ---------- */
+
+  route('GET', '/api/guests', 'staff', (c) => ({ guests: hall.guestList(c.query.get('q') ?? '', 100), total: hall.guests.totalBalance() }));
+  route('POST', '/api/guests', 'staff', (c) => {
+    const g = hall.guests.add(S.guestNew.parse(c.body));
+    hall.note('guest.add', c.staff.name, { guest: g.name });
+    return g;
+  });
+  route('GET', '/api/guests/:id', 'staff', (c) => hall.guestCard(pcId(c)));
+  route('PUT', '/api/guests/:id', 'staff', (c) => {
+    const b = S.guestEdit.parse(c.body);
+    const g = hall.guests.update(pcId(c), b);
+    // Смена ПИН и закрытие аккаунта — в журнал: баланс гостя — это деньги
+    if (b.pin !== undefined || b.active !== undefined || b.login !== undefined) hall.note('guest.access', c.staff.name, { guest: g.name, pin: b.pin !== undefined, active: g.active });
+    return g;
+  });
+  route('POST', '/api/guests/:id/topup', 'staff', (c) => {
+    const b = S.topup.parse(c.body);
+    return hall.topUpGuest(pcId(c), { payment: b.payment, note: b.note, operator: c.staff.name });
+  });
+  route('POST', '/api/guests/:id/payout', 'staff', (c) => hall.payOutGuest(pcId(c), { ...S.payout.parse(c.body), operator: c.staff.name }));
+
   /* ---------- Смена ---------- */
 
   route('GET', '/api/shifts', 'staff', () => hall.lastShifts(10));
@@ -274,7 +304,14 @@ export function createHallServer(o: HallServerOptions): Server {
     if (!cloud) throw new HallError('NO_CLOUD', 'В этой кассе связь с сайтом выключена');
     return cloud;
   };
-  route('GET', '/api/cloud', 'staff', () => (cloud ? { enabled: true, ...cloud.status(), rejectedSessions: hall.rejectedUploads() } : { enabled: false }));
+  // Что сайт не принял: сессии и движения по балансу гостей — одним списком
+  const rejected = () => [
+    ...hall.rejectedUploads().map((r) => ({ key: `s${r.id}`, title: r.pcName, at: r.endedAt, amount: r.charge, error: r.error })),
+    ...hall.guests.rejectedUploads().map((r) => ({ key: `g${r.id}`, title: `${r.kind === 'topup' ? 'Пополнение' : 'Выдача остатка'} · ${r.guestName}`, at: r.at, amount: r.amount, error: r.error })),
+  ];
+  route('GET', '/api/cloud', 'staff', () => (cloud ? { enabled: true, ...cloud.status(), rejectedItems: rejected() } : { enabled: false }));
+  // После переустановки кассы: гости и балансы, как их помнит сайт
+  route('POST', '/api/cloud/guests', 'admin', async () => ({ added: await needCloud().restoreGuests() }));
   route('POST', '/api/cloud/pair', 'admin', (c) => needCloud().pair(z.object({ code: z.string().regex(/^\d{6}$/) }).parse(c.body).code));
   route('POST', '/api/cloud/unlink', 'admin', () => {
     needCloud().unlink();
@@ -284,6 +321,7 @@ export function createHallServer(o: HallServerOptions): Server {
   // Причину отказа устранили (например, поправили часы) — отклонённые сессии снова встают в очередь
   route('POST', '/api/cloud/retry', 'admin', () => {
     hall.retryRejected();
+    hall.guests.retryRejected();
     return needCloud().sync(true);
   });
 

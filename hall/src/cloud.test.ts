@@ -23,6 +23,9 @@ interface Site {
   pcsPuts: number;
   statuses: Map<string, string>;
   sessions: Map<string, any>;
+  topups: Map<string, any>;
+  /** Гости, которых помнит сайт (для восстановления после переустановки) */
+  guests: Array<{ extId: string; name: string; phone?: string; balance: number }>;
   posts: number;
   /** Сайт не отвечает */
   down: boolean;
@@ -37,7 +40,7 @@ interface Site {
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), sessions: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), sessions: new Map(), topups: new Map(), guests: [],
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -75,7 +78,7 @@ async function fakeSite(now: () => number): Promise<Site> {
         site.posts++;
         const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
         for (const s of body.sessions) {
-          const why = site.reject.get(s.extId) ?? (s.cash + s.card + s.other !== s.amount ? 'Наличные + карта + прочее + баланс не равны сумме' : null);
+          const why = site.reject.get(s.extId) ?? (s.cash + s.card + s.other + (s.balance ?? 0) !== s.amount ? 'Наличные + карта + прочее + баланс не равны сумме' : null);
           if (why) out.rejected.push({ extId: s.extId, error: why });
           else if (site.sessions.has(s.extId)) out.duplicates.push(s.extId);
           else {
@@ -86,6 +89,20 @@ async function fakeSite(now: () => number): Promise<Site> {
         if (site.loseAnswer) return req.socket.destroy();
         return send(200, out);
       }
+      if (req.method === 'POST' && path === '/topups') {
+        const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
+        for (const t of body.topups) {
+          const why = site.reject.get(t.extId) ?? (t.cash + t.card + t.other !== t.amount ? 'Наличные + карта + прочее не равны сумме' : null);
+          if (why) out.rejected.push({ extId: t.extId, error: why });
+          else if (site.topups.has(t.extId)) out.duplicates.push(t.extId);
+          else {
+            site.topups.set(t.extId, t);
+            out.accepted.push(t.extId);
+          }
+        }
+        return send(200, out);
+      }
+      if (req.method === 'GET' && path === '/guests') return send(200, { guests: site.guests });
       send(404, { error: 'Нет такого адреса' });
     })();
   });
@@ -267,6 +284,52 @@ describe('связь с сайтом', () => {
     const st = await cloud.sync();
     assert.equal(st.clockSkewMs, 7 * MIN);
     site.now = real;
+  });
+
+  test('баланс гостей: пополнения, выдачи и сессии с баланса уходят на сайт', async () => {
+    const g = hall.guests.add({ name: 'Азиз', phone: '+998901230001', login: 'aziz', pin: '1234' });
+    hall.topUpGuest(g.id, { payment: { cash: 20_000, card: 10_000 }, operator: 'Дильшод' });
+    const s = await hall.startSession({ pcId: ids[0], guestId: g.id, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 }, operator: 'Дильшод' });
+    clock.t += 30 * MIN;
+    const done = await hall.stopSession(s.id, { refundTo: 'balance', operator: 'Дильшод' });
+    hall.payOutGuest(g.id, { amount: 4_000, method: 'cash', operator: 'Дильшод', note: 'уезжает' });
+    let st = await cloud.sync();
+    assert.deepEqual([st.pending, st.rejected, st.lastError], [0, 0, null]);
+
+    assert.deepEqual(
+      [...site.topups.values()].map((t) => [t.kind, t.guestExtId === g.extId, t.guestName, t.guestPhone, t.amount, t.cash, t.card, t.balanceAfter, t.operator, t.note]),
+      [
+        ['topup', true, 'Азиз', '+998901230001', 30_000, 20_000, 10_000, 30_000, 'Дильшод', ''],
+        ['refund', true, 'Азиз', '+998901230001', 4_000, 4_000, 0, 20_000, 'Дильшод', 'уезжает'],
+      ],
+    );
+    const sent = site.sessions.get(done.extId);
+    assert.deepEqual([sent.amount, sent.balance, sent.cash, sent.guestExtId, sent.balanceAfter, sent.customerPhone, sent.customerName], [6_000, 6_000, 0, g.extId, 24_000, '+998901230001', 'Азиз']);
+    // Движения по балансу внутри кассы (списание и возврат несыгранного) сайту не шлются — он видит их по сессии
+    assert.equal(site.topups.size, 2);
+
+    // Сайт отклонил пополнение: оно в списке отклонённых, повтор после исправления проходит
+    hall.topUpGuest(g.id, { payment: { cash: 5_000 }, operator: 'Дильшод' });
+    const bad = hall.guests.uploadQueue()[0];
+    site.reject.set(bad.extId, 'Пополнение из будущего — проверьте часы компьютера');
+    st = await cloud.sync();
+    assert.deepEqual([st.pending, st.rejected], [0, 1]);
+    assert.deepEqual(hall.guests.rejectedUploads().map((r) => [r.guestName, r.kind, r.amount, r.error]), [['Азиз', 'topup', 5_000, 'Пополнение из будущего — проверьте часы компьютера']]);
+    site.reject.clear();
+    assert.equal(hall.guests.retryRejected(), 1);
+    st = await cloud.sync();
+    assert.deepEqual([st.pending, st.rejected, site.topups.size], [0, 0, 3]);
+
+    // После переустановки кассы: гости с сайта, которых в кассе нет
+    site.guests = [
+      { extId: g.extId, name: 'Азиз', balance: 1 },
+      { extId: 'site-guest-9', name: 'Сардор', phone: '+998901234567', balance: 7_000 },
+    ];
+    assert.equal(await cloud.restoreGuests(), 1);
+    assert.deepEqual([hall.guestList('сардор')[0].balance, hall.guests.get(g.id).balance], [7_000, 25_000]);
+    site.down = true;
+    await assert.rejects(cloud.restoreGuests(), (e: HallError) => e.code === 'CLOUD_DOWN');
+    site.down = false;
   });
 
   test('сайт отключил приложение: очередь остаётся, новое подключение её отправляет', async () => {

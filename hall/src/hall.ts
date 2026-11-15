@@ -1049,6 +1049,11 @@ export class Hall {
       .map((r) => ({ at: r.at, kind: r.kind, pcId: r.pc_id, sessionId: r.session_id, operator: r.operator, data: JSON.parse(r.data) as unknown }));
   }
 
+  /** Запись в журнал действий снаружи — для того, что делается мимо сессий и денег (завели гостя, сменили ПИН) */
+  note(kind: string, operator: string, data: Record<string, unknown> = {}): void {
+    this.log(kind, { operator, data });
+  }
+
   private log(kind: string, e: { pcId?: number; sessionId?: number; operator?: string; data?: unknown }): void {
     this.db.run('INSERT INTO events (at, kind, pc_id, session_id, operator, data) VALUES (?, ?, ?, ?, ?, ?)', this.now(), kind, e.pcId ?? null, e.sessionId ?? null, e.operator ?? '', JSON.stringify(e.data ?? {}));
   }
