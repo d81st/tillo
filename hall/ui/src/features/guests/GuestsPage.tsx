@@ -272,7 +272,17 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
           </>
         )}
         {view === 'topup' && <TopupForm guest={g} onDone={done} onCancel={() => setView('main')} />}
-        {view === 'online' && <OnlineTopupForm guest={g} onDone={done} onCancel={done} />}
+        {/* Оплачено — карточка обновляется, но экран «зачислено» остаётся, пока кассир не нажмёт «Готово» */}
+        {view === 'online' && (
+          <OnlineTopupForm
+            guest={g}
+            onDone={() => {
+              void load();
+              onChanged();
+            }}
+            onCancel={done}
+          />
+        )}
         {view === 'payout' && <PayoutForm guest={g} onDone={done} onCancel={() => setView('main')} />}
         {view === 'edit' && <EditForm guest={g} onDone={done} onCancel={() => setView('main')} />}
       </div>

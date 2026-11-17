@@ -31,11 +31,20 @@ export function OnlineTopupForm({ guest, onDone, onCancel }: { guest: GuestView;
       setTopup(await post<OnlineTopupView>(`/guests/${guest.id}/online-topup`, { amount: value }));
     });
 
-  if (topup) return <Waiting topup={topup} onUpdate={setTopup} onDone={async () => {
-    toast.ok(`${guest.name}: онлайн-пополнение ${sum(topup.amount)} зачислено`);
-    await refresh();
-    onDone();
-  }} onCancel={onCancel} />;
+  if (topup) {
+    return (
+      <Waiting
+        topup={topup}
+        onUpdate={setTopup}
+        onDone={async () => {
+          toast.ok(`${guest.name}: онлайн-пополнение ${sum(topup.amount)} зачислено`);
+          await refresh();
+          onDone();
+        }}
+        onCancel={onCancel}
+      />
+    );
+  }
 
   return (
     <>
