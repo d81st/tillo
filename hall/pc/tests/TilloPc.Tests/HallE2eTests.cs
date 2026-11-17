@@ -19,6 +19,7 @@ public sealed class HallE2eTests : IAsyncLifetime
   private Process? _hall;
   private HttpClient _http = null!;
   private int _port;
+  private int _udpPort;
   private readonly List<HallConnection> _links = [];
 
   public async ValueTask InitializeAsync()
@@ -30,6 +31,7 @@ public sealed class HallE2eTests : IAsyncLifetime
       Assert.Skip("Нет hall/node_modules — выполните npm install в hall/");
     }
     _port = FreePort();
+    _udpPort = FreeUdpPort();
     var psi = new ProcessStartInfo("node", ["--disable-warning=ExperimentalWarning", "--import", "tsx", "src/playground.ts"])
     {
       WorkingDirectory = dir,
@@ -39,6 +41,7 @@ public sealed class HallE2eTests : IAsyncLifetime
     };
     psi.Environment["PLAY_EMPTY"] = "1";
     psi.Environment["HALL_PORT"] = _port.ToString();
+    psi.Environment["HALL_DISCOVERY_PORT"] = _udpPort.ToString();
     _hall = Process.Start(psi)!;
     _hall.OutputDataReceived += (_, _) => { };
     _hall.ErrorDataReceived += (_, e) => { if (e.Data is not null) Console.Error.WriteLine("[hall] " + e.Data); };
@@ -66,6 +69,10 @@ public sealed class HallE2eTests : IAsyncLifetime
     _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", setup["token"]!.GetValue<string>());
     await Call("PUT", "/api/tariffs", new { hourlyRate = 12_000 });
     await Call("POST", "/api/shift/open", new { cashStart = 0 });
+
+    // Программа ПК находит кассу в сети сама: адрес и название клуба
+    var found = await HallDiscovery.FindAsync(TimeSpan.FromSeconds(1.5), _udpPort, TestContext.Current.CancellationToken);
+    Assert.Contains(found, f => f.Address == $"127.0.0.1:{_port}" && f.Club == "Arena e2e");
 
     // Подключение кодом
     var pc = await Call("POST", "/api/pcs", new { name = "ПК 1" });
@@ -195,6 +202,12 @@ public sealed class HallE2eTests : IAsyncLifetime
   {
     if (_hall is { HasExited: false }) _hall.Kill(entireProcessTree: true);
     _hall?.WaitForExit(5000);
+  }
+
+  private static int FreeUdpPort()
+  {
+    using var u = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+    return ((IPEndPoint)u.Client.LocalEndPoint!).Port;
   }
 
   private static int FreePort()

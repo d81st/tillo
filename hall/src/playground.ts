@@ -7,6 +7,7 @@ import { Db } from './db.js';
 import { Hall } from './hall.js';
 import { SimPc } from './sim.js';
 import { Staff } from './staff.js';
+import { startDiscovery } from './discovery.js';
 
 /**
  * Живой зал для показа и проверки экрана кассы без единого настоящего компьютера:
@@ -40,6 +41,8 @@ const sims: SimPc[] = [];
 const simOf = new Map<number, SimPc>();
 
 await new Promise<void>((resolve) => server.listen(port, resolve));
+// Поиск кассы в сети: программа ПК находит её сама. HALL_DISCOVERY_PORT — другой порт (проверки идут параллельно)
+const discovery = await startDiscovery({ httpPort: port, club: () => hall.clubName, udpPort: Number(process.env.HALL_DISCOVERY_PORT ?? 4791) });
 
 if (!empty) {
   hall.setClubName('Arena');
@@ -140,6 +143,7 @@ console.log(empty ? 'Касса пустая — откройте адрес и 
 
 const stop = async () => {
   for (const s of sims) s.close();
+  await discovery.close();
   await cloud?.stop();
   await hub.close();
   db.close();

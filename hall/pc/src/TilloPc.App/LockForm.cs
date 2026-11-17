@@ -63,7 +63,9 @@ internal sealed class LockForm : Form
     _pairPanel = Section(
       Theme.Label("Подключение к кассе", 22, style: FontStyle.Bold),
       Theme.Label("В кассе: Компьютеры → «Добавить компьютер» или «Новый код».", 12, Theme.Muted),
-      _address, _code, PairButton(), _pairNotice);
+      _address, FindButton(), _code, PairButton(), _pairNotice);
+    // Адреса ещё нет — сразу ищем кассу в сети, чтобы администратору осталось ввести только код
+    if (_address.Text.Trim().Length == 0) Shown += async (_, _) => await FindHallAsync();
 
     _loginButton.Click += async (_, _) => await LoginAsync();
     _pin.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await LoginAsync(); } };
@@ -122,7 +124,12 @@ internal sealed class LockForm : Form
         Info("Нет связи с кассой", "Компьютер включится, как только появится связь. Если долго — подойдите к администратору.");
         break;
     }
-    _pairNotice.Text = v.Notice ?? "";
+    // Пояснение от логики (код не подошёл, ключ отозван) — поверх подсказок формы; иначе подсказка формы остаётся
+    if (v.Notice is not null && _pairNotice.Text != v.Notice)
+    {
+      _pairNotice.ForeColor = Theme.Danger;
+      _pairNotice.Text = v.Notice;
+    }
     _pairPanel.Visible = v.Mode == ScreenMode.NotPaired;
     _loginPanel.Visible = v.Mode == ScreenMode.Free && !noHall;
     _infoPanel.Visible = v.Mode is ScreenMode.Service or ScreenMode.Paused or ScreenMode.TimeUp || noHall;
@@ -134,6 +141,48 @@ internal sealed class LockForm : Form
   {
     _infoTitle.Text = title;
     _infoText.Text = text;
+  }
+
+  private readonly Button _find = Theme.Button("Найти кассу в сети", primary: false);
+  private bool _searching;
+
+  private Button FindButton()
+  {
+    _find.Height = 38;
+    _find.Font = Theme.F(11, FontStyle.Bold);
+    _find.Margin = new Padding(0, 0, 0, 6);
+    _find.Click += async (_, _) => await FindHallAsync();
+    return _find;
+  }
+
+  /** Поиск кассы в сети клуба: нашлась одна — подставляем адрес, несколько — показываем, какие */
+  private async Task FindHallAsync()
+  {
+    if (_searching) return;
+    _searching = true;
+    _find.Enabled = false;
+    _find.Text = "Ищем кассу…";
+    try
+    {
+      var found = await HallDiscovery.FindAsync(TimeSpan.FromSeconds(2));
+      if (found.Count == 0)
+      {
+        _pairNotice.ForeColor = Theme.Warn;
+        _pairNotice.Text = "Касса в сети не нашлась. Проверьте, что она запущена, или введите адрес вручную.";
+        return;
+      }
+      _address.Text = found[0].Address;
+      _pairNotice.ForeColor = Theme.Accent;
+      _pairNotice.Text = found.Count == 1
+        ? $"Нашли кассу «{found[0].Club}» — {found[0].Address}. Введите код из кассы."
+        : $"В сети несколько касс: {string.Join(", ", found.Select(f => $"«{f.Club}» {f.Address}"))}. Подставлена первая — проверьте адрес.";
+    }
+    finally
+    {
+      _searching = false;
+      _find.Enabled = true;
+      _find.Text = "Найти кассу в сети";
+    }
   }
 
   private Button PairButton()

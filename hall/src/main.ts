@@ -7,6 +7,7 @@ import { Cloud } from './cloud.js';
 import { Db } from './db.js';
 import { Hall } from './hall.js';
 import { Staff } from './staff.js';
+import { startDiscovery } from './discovery.js';
 
 /**
  * Запуск кассы: сервер зала, связь с компьютерами и экран администратора — на одном порту.
@@ -14,6 +15,7 @@ import { Staff } from './staff.js';
  *   HALL_DB    файл базы (по умолчанию ./hall.db)
  *   HALL_PORT  порт (по умолчанию 4780): экран кассы — http://<адрес кассы>:4780, компьютеры — ws://…:4780/agent
  *   HALL_CLOUD_URL  адрес сайта Tillo (по умолчанию https://tillo.onrender.com)
+ *   Компьютеры зала находят кассу сами: она отвечает на поиск в сети (UDP 4791)
  */
 const db = new Db(process.env.HALL_DB ?? 'hall.db');
 const hall = new Hall(db);
@@ -34,6 +36,8 @@ const timer = setInterval(() => {
 server.listen(port, () => {
   console.log(`Касса «${hall.clubName}»: экран — http://localhost:${port}, компьютеры зала — ws://<адрес кассы>:${port}/agent`);
   cloud.start();
+  // Программы игровых ПК находят кассу в сети сами (UDP 4791)
+  void startDiscovery({ httpPort: port, club: () => hall.clubName });
   if (staff.isEmpty()) console.log('Сотрудников ещё нет: откройте экран кассы на этом компьютере и пройдите первую настройку.');
 });
 
