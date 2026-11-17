@@ -31,6 +31,9 @@ interface Site {
   prices: { version: number; tariffs: any[]; packages: any[] } | null;
   reported: { tariffs: any[]; packages: any[] } | null;
   priceGets: number;
+  /** Каталог бара на сайте и принятые продажи кассы */
+  products: Array<{ id: number; name: string; price: number; category: string; trackStock: boolean; stock: number }>;
+  barSales: Map<string, any>;
   /** Гости, которых помнит сайт (для восстановления после переустановки) */
   guests: Array<{ extId: string; name: string; phone?: string; balance: number }>;
   /** Онлайн-оплата клуба на сайте и выданные ссылки на пополнение */
@@ -50,7 +53,7 @@ interface Site {
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, guests: [], onlineOn: true, online: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), guests: [], onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -84,7 +87,7 @@ async function fakeSite(now: () => number): Promise<Site> {
         for (const p of body.pcs) site.statuses.set(p.extId, p.status);
         for (const g of body.guests ?? []) site.balances.set(g.extId, g.balance);
         if (body.prices) site.reported = body.prices;
-        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0 });
+        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0, productsHash: site.products.length ? JSON.stringify(site.products).length.toString(16) + site.products.map((p) => p.stock).join('.') : undefined });
       }
       if (req.method === 'POST' && path === '/sessions') {
         site.posts++;
@@ -126,6 +129,22 @@ async function fakeSite(now: () => number): Promise<Site> {
         return send(200, out);
       }
       if (req.method === 'GET' && path === '/guests') return send(200, { guests: site.guests });
+      if (req.method === 'GET' && path === '/products') return send(200, { products: site.products });
+      if (req.method === 'POST' && path === '/bar-sales') {
+        const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
+        for (const b of body.sales) {
+          if (site.barSales.has(b.extId)) out.duplicates.push(b.extId);
+          else {
+            site.barSales.set(b.extId, b);
+            for (const it of b.items) {
+              const p = site.products.find((x) => x.id === it.productId);
+              if (p) p.stock -= it.qty;
+            }
+            out.accepted.push(b.extId);
+          }
+        }
+        return send(200, out);
+      }
       if (req.method === 'GET' && path === '/prices') {
         site.priceGets++;
         return site.prices ? send(200, site.prices) : send(404, { error: 'Цены на сайте не заданы', code: 'NO_PRICES' });
@@ -367,6 +386,22 @@ describe('связь с сайтом', () => {
     const ok = await cloud.sync();
     assert.equal(ok.lastError, null);
     assert.deepEqual(hall.listPackages(), []);
+  });
+
+  test('бар: каталог приходит с сайта, продажа уходит на сайт один раз, остаток — как на сайте', async () => {
+    site.products = [{ id: 11, name: 'Кола 0,5', price: 8000, category: 'Напитки', trackStock: true, stock: 5 }];
+    await cloud.sync();
+    assert.deepEqual(hall.bar.products().map((p) => [p.name, p.stock]), [['Кола 0,5', 5]]);
+    const sale = hall.bar.sell({ items: [{ productId: 11, qty: 2 }], payment: { cash: 16000 }, operator: 'Дильшод' });
+    assert.equal(cloud.status().pending, 1);
+    await cloud.sync();
+    assert.deepEqual([...site.barSales.keys()], [sale.extId]);
+    assert.equal(site.barSales.get(sale.extId).total, 16000);
+    // Сайт списал колу — касса забрала свежий остаток, а не вычла проданное второй раз
+    assert.deepEqual(hall.bar.products().map((p) => p.stock), [3]);
+    await cloud.sync();
+    assert.equal(site.barSales.size, 1);
+    assert.equal(cloud.status().pending, 0);
   });
 
   test('сайт отклонил сессию: причина видна, остальные проходят, после исправления — повтор', async () => {

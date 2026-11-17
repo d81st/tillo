@@ -309,6 +309,49 @@ const STEPS: string[] = [
   ALTER TABLE packages ADD COLUMN cloud_key TEXT;
   CREATE UNIQUE INDEX uq_packages_cloud_key ON packages (cloud_key) WHERE cloud_key IS NOT NULL;
   `,
+  `
+  -- Бар: товары с сайта (номер — как на сайте), продажи и их строки. Деньги продажи — в money (bar_sale_id),
+  -- чтобы входили в кассу смены. Очередь на сайт — как у сессий: synced_at пуст, sync_error — отказ сайта
+  CREATE TABLE bar_products (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    price       INTEGER NOT NULL,
+    category    TEXT NOT NULL DEFAULT '',
+    track_stock INTEGER NOT NULL DEFAULT 0,
+    stock       INTEGER NOT NULL DEFAULT 0,
+    active      INTEGER NOT NULL DEFAULT 1,
+    sort        INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE bar_sales (
+    id          INTEGER PRIMARY KEY,
+    ext_id      TEXT NOT NULL UNIQUE,
+    at          INTEGER NOT NULL,
+    shift_id    INTEGER NOT NULL REFERENCES shifts(id),
+    session_id  INTEGER REFERENCES sessions(id),
+    guest_id    INTEGER REFERENCES guests(id),
+    guest_name  TEXT NOT NULL DEFAULT '',
+    pc_name     TEXT NOT NULL DEFAULT '',
+    total       INTEGER NOT NULL,
+    cash        INTEGER NOT NULL DEFAULT 0,
+    card        INTEGER NOT NULL DEFAULT 0,
+    other       INTEGER NOT NULL DEFAULT 0,
+    balance     INTEGER NOT NULL DEFAULT 0,
+    operator    TEXT NOT NULL DEFAULT '',
+    synced_at   INTEGER,
+    sync_error  TEXT
+  );
+  CREATE INDEX idx_bar_sales_shift ON bar_sales (shift_id);
+  CREATE TABLE bar_items (
+    id          INTEGER PRIMARY KEY,
+    sale_id     INTEGER NOT NULL REFERENCES bar_sales(id),
+    product_id  INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    price       INTEGER NOT NULL,
+    qty         INTEGER NOT NULL
+  );
+  CREATE INDEX idx_bar_items_sale ON bar_items (sale_id);
+  ALTER TABLE money ADD COLUMN bar_sale_id INTEGER REFERENCES bar_sales(id);
+  `,
 ];
 
 function migrate(db: Db): void {

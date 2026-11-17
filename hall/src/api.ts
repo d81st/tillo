@@ -116,6 +116,12 @@ const S = {
   topup: z.object({ payment: z.object({ cash: money.optional(), card: money.optional() }), note: text(200).default('') }),
   payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
   shiftOpen: z.object({ cashStart: money }),
+  barSale: z.object({
+    items: z.array(z.object({ productId: id, qty: z.number().int().min(1).max(99) })).min(1).max(50),
+    payment: z.object({ cash: money.optional(), card: money.optional(), other: money.optional(), balance: money.optional() }),
+    sessionId: id.optional(),
+    guestId: id.optional(),
+  }),
   shiftClose: z.object({ cashCounted: money, note: text(300).default('') }),
   staffNew: z.object({ login: text(30), name: text(60), password: z.string().min(6).max(200), role: z.enum(['admin', 'operator']) }),
   staffEdit: z.object({ name: text(60).optional(), role: z.enum(['admin', 'operator']).optional(), active: z.boolean().optional(), password: z.string().min(6).max(200).optional() }),
@@ -260,6 +266,11 @@ export function createHallServer(o: HallServerOptions): Server {
   route('POST', '/api/sessions/:id/move', 'staff', (c) => hall.moveSession(pcId(c), S.move.parse(c.body).toPcId, c.staff.name));
   route('POST', '/api/sessions/:id/stop', 'staff', (c) => hall.stopSession(pcId(c), { ...S.stop.parse(c.body ?? {}), operator: c.staff.name }));
 
+  /* ---------- Бар ---------- */
+
+  route('GET', '/api/bar', 'staff', () => ({ products: hall.bar.products(), sales: hall.bar.recent(30) }));
+  route('POST', '/api/bar/sales', 'staff', (c) => hall.bar.sell({ ...S.barSale.parse(c.body), operator: c.staff.name }));
+
   /* ---------- Гости с балансом ---------- */
 
   // Правила бонуса за пополнение — деньги клуба, меняет только администратор
@@ -333,6 +344,7 @@ export function createHallServer(o: HallServerOptions): Server {
   const rejected = () => [
     ...hall.rejectedUploads().map((r) => ({ key: `s${r.id}`, title: r.pcName, at: r.endedAt, amount: r.charge, error: r.error })),
     ...hall.guests.rejectedUploads().map((r) => ({ key: `g${r.id}`, title: `${r.kind === 'topup' ? 'Пополнение' : 'Выдача остатка'} · ${r.guestName}`, at: r.at, amount: r.amount, error: r.error })),
+    ...hall.bar.recent(200).filter((b) => b.syncError).map((b) => ({ key: `b${b.id}`, title: `Бар · ${b.items.map((i) => i.name).join(', ')}`.slice(0, 80), at: b.at, amount: b.total, error: b.syncError ?? '' })),
   ];
   route('GET', '/api/cloud', 'staff', () => (cloud ? { enabled: true, ...cloud.status(), rejectedItems: rejected() } : { enabled: false }));
   // После переустановки кассы: гости и балансы, как их помнит сайт
@@ -347,6 +359,7 @@ export function createHallServer(o: HallServerOptions): Server {
   route('POST', '/api/cloud/retry', 'admin', () => {
     hall.retryRejected();
     hall.guests.retryRejected();
+    hall.bar.retryRejected();
     return needCloud().sync(true);
   });
 

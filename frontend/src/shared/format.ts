@@ -146,6 +146,7 @@ export const METHOD_LABELS: Record<string, string> = {
   debt: 'В долг',
   mixed: 'Смешанная',
   membership: 'Абонемент',
+  balance: 'С баланса гостя',
 };
 
 export function methodLabel(m: MethodLabel | string | null | undefined): string {

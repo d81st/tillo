@@ -161,6 +161,8 @@ export interface ShiftView {
   fromBalance: number;
   /** Начислено бонусов за пополнения */
   bonuses: number;
+  /** Бар за смену: чеков и сумма (деньги уже входят в способы оплаты) */
+  bar?: { count: number; total: number };
 }
 
 /** Коротко о связи с сайтом Tillo; null — в этой кассе она выключена */
@@ -237,4 +239,32 @@ export interface JournalEvent {
   sessionId: number | null;
   operator: string;
   data: Record<string, unknown>;
+}
+
+/* ---------- Бар: товары с сайта Tillo, продажи кассы ---------- */
+
+export interface BarProduct {
+  id: number;
+  name: string;
+  price: number;
+  category: string;
+  /** Остаток учитывается; нет — продаётся без ограничений */
+  trackStock: boolean;
+  stock: number;
+}
+
+export interface BarSale {
+  id: number;
+  at: number;
+  total: number;
+  cash: number;
+  card: number;
+  other: number;
+  balance: number;
+  guestName: string;
+  pcName: string;
+  operator: string;
+  items: Array<{ productId: number; name: string; price: number; qty: number; amount: number }>;
+  synced: boolean;
+  syncError: string | null;
 }

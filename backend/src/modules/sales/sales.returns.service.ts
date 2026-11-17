@@ -47,7 +47,7 @@ export async function returnableSales(q: string) {
             (SELECT json_agg(json_build_object('name', si.product_name, 'qty', si.qty, 'qtyUnit', si.qty_unit) ORDER BY si.id)
                FROM sale_items si WHERE si.sale_id = s.id) AS items
      FROM sales s JOIN users u ON u.id = s.created_by
-     WHERE s.deleted_at IS NULL AND s.payment_method IS NOT NULL AND s.session_id IS NULL AND s.visit_id IS NULL
+     WHERE s.pc_app_id IS NULL AND s.deleted_at IS NULL AND s.payment_method IS NOT NULL AND s.session_id IS NULL AND s.visit_id IS NULL
        AND s.created_at > now() - make_interval(days => $1) ${cond}
      ORDER BY s.created_at DESC LIMIT 30`,
     params,
@@ -109,12 +109,13 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
   const out = await withTx(async (client) => {
     const shift = await requireOpenShift(client);
     const s = (
-      await client.query<{ id: number; created_at: Date; deleted_at: Date | null; payment_method: string | null; session_id: number | null; visit_id: number | null }>(
-        'SELECT id, created_at, deleted_at, payment_method, session_id, visit_id FROM sales WHERE id = $1 FOR UPDATE',
+      await client.query<{ id: number; created_at: Date; deleted_at: Date | null; payment_method: string | null; session_id: number | null; visit_id: number | null; pc_app_id: number | null }>(
+        'SELECT id, created_at, deleted_at, payment_method, session_id, visit_id, pc_app_id FROM sales WHERE id = $1 FOR UPDATE',
         [id],
       )
     ).rows[0];
     if (!s) throw new HttpError(404, 'Чек не найден');
+    if (s.pc_app_id) throw new HttpError(400, 'Чек кассы ПК-зала — возврат оформляется в кассе зала', 'NOT_RETURNABLE');
     if (Date.now() - new Date(s.created_at).getTime() > RETURN_DAYS * 86400_000) throw new HttpError(400, `Чеку больше ${RETURN_DAYS} дней — возврат не оформить`, 'TOO_OLD');
     const blocker = await returnBlocker(client, s);
     if (blocker) throw new HttpError(400, blocker, 'NOT_RETURNABLE');

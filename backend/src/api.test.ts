@@ -3695,6 +3695,36 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     appP = (await appCall('GET', '/prices', undefined, key)).data;
     assert.deepEqual(appP.packages.map((p: any) => [p.key === nightKey, p.price]), [[true, 45000], [false, 50000]]);
     assert.equal(appP.version, 2);
+    // Бар в кассе зала: каталог с сайта, продажи кассы — обычные продажи бара со списанием склада
+    const cola = await ok('POST', '/products', { name: 'Кола 0,5', price: 8000, costPrice: 5000, trackStock: true, stockQty: 10 }, owner);
+    const chips = await ok('POST', '/products', { name: 'Чипсы', price: 12000, costPrice: 7000, trackStock: true, stockQty: 1 }, owner);
+    const hb1 = (await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.productsHash;
+    assert.match(hb1, /^[0-9a-f]{32}$/);
+    const cat = (await appCall('GET', '/products', undefined, key)).data.products;
+    assert.deepEqual(cat.filter((x: any) => [cola.id, chips.id].includes(x.id)).map((x: any) => [x.name, x.price, x.trackStock, x.stock]), [['Кола 0,5', 8000, true, 10], ['Чипсы', 12000, true, 1]]);
+    assert.equal((await appCall('GET', '/products')).status, 401);
+    const barRep0 = await ok('GET', '/reports?period=today', undefined, owner);
+    // Две колы и две пачки чипсов (на сайте пачка одна — касса продала, значит продано: склад уходит в минус).
+    // 20 000 — наличными, 20 000 — с баланса гостя (эти деньги уже пришли пополнением)
+    const bs = { extId: 'B-1', at: iso(3), operator: 'Дильшод', pcName: 'ПК 1', guestExtId: 'g-1', guestName: 'Азиз', items: [{ productId: cola.id, name: 'Кола 0,5', price: 8000, qty: 2 }, { productId: chips.id, name: 'Чипсы', price: 12000, qty: 2 }], total: 40000, cash: 20000, balance: 20000 };
+    const barOut = (await appCall('POST', '/bar-sales', { sales: [bs, { ...bs, extId: 'B-2', cash: 1 }, { ...bs, extId: 'B-3', items: [{ productId: 999999, name: 'Пропавший', price: 40000, qty: 1 }] }, bs] }, key)).data;
+    assert.deepEqual(barOut.accepted, ['B-1']);
+    assert.deepEqual(barOut.duplicates, ['B-1']);
+    assert.deepEqual(barOut.rejected.map((r: any) => r.extId), ['B-2', 'B-3']);
+    assert.match(barOut.rejected[1].error, /Пропавший/);
+    const prods = await ok('GET', '/products', undefined, owner);
+    assert.deepEqual([prods.find((x: any) => x.id === cola.id).stockQty, prods.find((x: any) => x.id === chips.id).stockQty], [8, -1]);
+    const barRep1 = await ok('GET', '/reports?period=today', undefined, owner);
+    assert.equal(barRep1.directions.barRevenue - barRep0.directions.barRevenue, 20000, 'с баланса — не выручка бара: она пришла пополнением');
+    assert.equal(barRep1.directions.cogs - barRep0.directions.cogs, 2 * 5000 + 2 * 7000);
+    assert.equal(barRep1.cash.bar - barRep0.cash.bar, 20000);
+    const pcSale = (await pool.query(`SELECT id, total, pc_balance, payment_method, shift_id, note FROM sales WHERE pc_ext_id = 'B-1'`)).rows[0];
+    assert.deepEqual([Number(pcSale.total), Number(pcSale.pc_balance), pcSale.payment_method, pcSale.shift_id], [20000, 20000, 'cash', null]);
+    assert.match(pcSale.note, /Касса ПК-зала · ПК 1 · Азиз/);
+    // Деньги — в кассе зала: на сайте такую продажу не удалить и не вернуть
+    assert.equal((await api('DELETE', `/sales/${pcSale.id}`, { reason: 'ошибка' }, admin)).data.code, 'PC_HALL_SALE');
+    // Каталог изменился (остаток) — касса узнаёт по отпечатку
+    assert.notEqual((await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.productsHash, hb1);
     // Гость сел играть на деньги с баланса: событий пока нет, но касса сообщает баланс «на сейчас».
     // Незнакомого облаку гостя такой баланс не заводит
     await appCall('POST', '/heartbeat', { pcs: [], guests: [{ extId: 'g-1', balance: 18000 }, { extId: 'g-unknown', balance: 5000 }] }, key);

@@ -114,12 +114,13 @@ function OpenShift({ shift }: { shift: ShiftView }) {
           <div className="rounded-[12px] border border-border px-4 py-2">
             <Line label="Наличные на начало" value={sum(shift.cashStart)} />
             <Line label="Запущено сессий" value={shift.sessionsStarted} />
+            {shift.bar && shift.bar.count > 0 && <Line label={`Бар: чеков ${shift.bar.count}`} value={sum(shift.bar.total)} />}
             <Line label="Выручка смены" value={sum(shift.cash.net + shift.card.net + shift.other.net)} />
             {(shift.topups > 0 || shift.payouts > 0 || shift.fromBalance > 0) && (
               <>
                 <Line label="из неё — на баланс гостей" value={sum(shift.topups)} tone="muted" />
                 {shift.payouts > 0 && <Line label="выдано остатков с баланса" value={sum(shift.payouts)} tone="muted" />}
-                <Line label="времени оплачено с баланса" value={sum(shift.fromBalance)} tone="muted" />
+                <Line label="оплачено с баланса (время и бар)" value={sum(shift.fromBalance)} tone="muted" />
                 {shift.bonuses > 0 && <Line label="начислено бонусов (не деньги)" value={sum(shift.bonuses)} tone="muted" />}
               </>
             )}

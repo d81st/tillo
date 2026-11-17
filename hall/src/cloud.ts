@@ -130,7 +130,8 @@ export class Cloud {
   status(): CloudStatus {
     const sessions = this.hall.uploadCounts();
     const topups = this.hall.guests.uploadCounts();
-    const counts = { pending: sessions.pending + topups.pending, rejected: sessions.rejected + topups.rejected };
+    const bar = this.hall.bar.uploadCounts();
+    const counts = { pending: sessions.pending + topups.pending + bar.pending, rejected: sessions.rejected + topups.rejected + bar.rejected };
     const num = (v: string | null) => (v === null ? null : Number(v));
     return {
       linked: this.linked,
@@ -202,6 +203,7 @@ export class Cloud {
       // Новое подключение (возможно, к другому бизнесу): цены кассы — сайту заново, прайс сайта — с нуля
       this.set('pricesHash', null);
       this.set('pricesVersion', null);
+      this.set('productsHash', null);
       this.hall.releaseSitePrices();
     });
     this.lastHeartbeat = 0;
@@ -214,7 +216,7 @@ export class Cloud {
   /** Забыть ключ на этой кассе. На сайте приложение остаётся в списке — отключить его там может владелец */
   unlink(): void {
     this.db.tx(() => {
-      for (const k of ['key', 'app', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt', 'pricesVersion', 'pricesHash']) this.set(k, null);
+      for (const k of ['key', 'app', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt', 'pricesVersion', 'pricesHash', 'productsHash']) this.set(k, null);
       this.hall.releaseSitePrices();
     });
     this.lastError = null;
@@ -245,6 +247,7 @@ export class Cloud {
       await this.pullOnlineTopups();
       await this.uploadTopups();
       await this.uploadSessions();
+      await this.uploadBarSales();
       await this.uploadShifts();
       // Статусы и балансы «на сейчас» — последними: к этому времени сайт уже знает всех гостей из событий
       await this.heartbeat();
@@ -283,9 +286,10 @@ export class Cloud {
     const local = { tariffs: this.hall.listTariffs().slice(0, 30), packages: this.hall.listPackages().slice(0, 50).map(({ id: _id, ...p }) => p) };
     const pricesHash = createHash('sha256').update(JSON.stringify(local)).digest('hex');
     const prices = pricesHash === this.get('pricesHash') ? undefined : local;
-    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean }; pricesVersion?: number }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests, prices });
+    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean }; pricesVersion?: number; productsHash?: string }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests, prices });
     if (prices) this.set('pricesHash', pricesHash);
     await this.pullPrices(out.pricesVersion ?? 0);
+    await this.pullProducts(out.productsHash);
     if (out.online) this.online = { on: !!out.online.on, title: out.online.title ?? '', test: !!out.online.test };
     this.lastHeartbeat = now;
     this.sentStatuses = statuses;
@@ -316,6 +320,26 @@ export class Cloud {
       for (const r of out.rejected ?? []) this.hall.guests.markRejected(r.extId, r.error);
       if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
     }
+  }
+
+  /** Продажи бара — той же очередью; сайт списывает склад и считает выручку */
+  private async uploadBarSales(): Promise<void> {
+    for (let i = 0; i < MAX_BATCHES; i++) {
+      const batch = this.hall.bar.uploadQueue(BATCH);
+      if (!batch.length) return;
+      const out = await this.call<UploadResult>('POST', '/bar-sales', { sales: batch });
+      this.hall.bar.markUploaded([...(out.accepted ?? []), ...(out.duplicates ?? [])]);
+      for (const r of out.rejected ?? []) this.hall.bar.markRejected(r.extId, r.error);
+      if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
+    }
+  }
+
+  /** Каталог бара изменился на сайте (или ушли продажи) — забираем товары, цены и остатки */
+  private async pullProducts(hash: string | undefined): Promise<void> {
+    if (!hash || hash === this.get('productsHash')) return;
+    const out = await this.call<{ products: Array<{ id: number; name: string; price: number; category: string; trackStock: boolean; stock: number }> }>('GET', '/products');
+    this.hall.bar.applyCatalog(out.products ?? []);
+    this.set('productsHash', hash);
   }
 
   /** Прайс на сайте новее того, что в кассе, — забираем и применяем целиком */

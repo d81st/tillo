@@ -20,9 +20,9 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
   await withTx(async (client) => {
     const cur = await client.query<{
       created_at: Date; created_by: number; shift_id: number | null; deleted_at: Date | null;
-      session_id: number | null; visit_id: number | null; payment_method: string | null; total: string; shift_status: string | null;
+      session_id: number | null; visit_id: number | null; payment_method: string | null; total: string; shift_status: string | null; pc_app_id: number | null;
     }>(
-      `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.session_id, s.visit_id, s.payment_method, s.total,
+      `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.session_id, s.visit_id, s.payment_method, s.total, s.pc_app_id,
               sh.status AS shift_status
        FROM sales s LEFT JOIN shifts sh ON sh.id = s.shift_id
        WHERE s.id = $1 FOR UPDATE OF s`,
@@ -30,6 +30,8 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
     );
     const s = cur.rows[0];
     if (!s || s.deleted_at) throw new HttpError(404, 'Продажа не найдена');
+    // Деньги такой продажи — в кассе ПК-зала и в её смене; удалять здесь нельзя
+    if (s.pc_app_id) throw new HttpError(400, 'Продажа из кассы ПК-зала — её деньги в кассе зала, здесь она не удаляется', 'PC_HALL_SALE');
 
     if (!can(user, 'session.void')) {
       if (s.created_by !== user.id) throw new HttpError(403, 'Можно удалить только свою продажу');

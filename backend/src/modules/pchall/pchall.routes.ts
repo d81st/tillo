@@ -4,11 +4,12 @@ import { asSystem, withBusinessContext } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { config } from '../../config.js';
-import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, pricesSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
+import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, pricesSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
 import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
 import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, resolveApp, syncPcs, uploadSessions, uploadShifts, uploadTopups } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
 import { appPrices, getPrices, savePrices } from './pchall.prices.service.js';
+import { appProducts, uploadBarSales } from './pchall.bar.service.js';
 
 /** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
 export const pcHallRouter = Router();
@@ -70,6 +71,9 @@ clubAppRouter.post('/heartbeat', asyncHandler(async (req, res) => res.json(await
 clubAppRouter.post('/sessions', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadSessions(app, parseBody(sessionsBatchSchema, req.body).sessions)))));
 // Баланс гостя: пополнения и возвраты остатка с кассы приложения; список гостей — чтобы восстановить балансы после переустановки
 clubAppRouter.post('/topups', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadTopups(app, parseBody(topupsBatchSchema, req.body).topups)))));
+// Бар: каталог для кассы и проданное ею — на сайте это продажи бара со списанием склада
+clubAppRouter.get('/products', asyncHandler(async (req, res) => res.json(await asApp(req, () => appProducts()))));
+clubAppRouter.post('/bar-sales', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadBarSales(app, parseBody(barSalesBatchSchema, req.body).sales)))));
 clubAppRouter.get('/prices', asyncHandler(async (req, res) => res.json(await asApp(req, () => appPrices()))));
 clubAppRouter.post('/shifts', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadShifts(app, parseBody(shiftsBatchSchema, req.body).shifts)))));
 clubAppRouter.get('/guests', asyncHandler(async (req, res) => res.json(await asApp(req, () => appGuests()))));

@@ -3,6 +3,7 @@ import { ROUND_TO, chargeFor, minutesForAmount, packageMinutes, packageOnSale, p
 import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
 import { Guests, type GuestOpView, type GuestView } from './guests.js';
+import { Bar } from './bar.js';
 import type { PcState } from './protocol.js';
 
 /**
@@ -207,6 +208,8 @@ export interface ShiftView {
   fromBalance: number;
   /** Начислено бонусов за пополнения — это не деньги, а подаренное время */
   bonuses: number;
+  /** Бар за смену: чеков и сумма (деньги бара уже входят в способы оплаты выше) */
+  bar: { count: number; total: number };
 }
 
 /** Сданная смена для сайта */
@@ -250,6 +253,8 @@ export class Hall {
   readonly tzOffsetMin: number;
   /** Гости с балансом: аккаунты и журнал движений. Деньги через кассу и сессии двигает зал */
   readonly guests: Guests;
+  /** Бар: товары с сайта и продажи кассы */
+  readonly bar: Bar;
 
   constructor(
     private readonly db: Db,
@@ -258,6 +263,16 @@ export class Hall {
     this.now = opts.now ?? Date.now;
     this.tzOffsetMin = opts.tzOffsetMin ?? 300;
     this.guests = new Guests(db, this.now);
+    this.bar = new Bar(db, {
+      now: () => this.now(),
+      guests: this.guests,
+      shiftId: () => this.requireShift().id,
+      sessionInfo: (id) => {
+        const s = this.db.get<{ pc_name: string; guest_id: number | null; guest_name: string }>('SELECT pc_name, guest_id, guest_name FROM sessions WHERE id = ?', id);
+        return s ? { pcName: s.pc_name, guestId: s.guest_id, guestName: s.guest_name } : null;
+      },
+      log: (kind, e) => this.log(kind, e),
+    });
     // Сервер зала выключили посреди старта: компьютер не подтвердил — сессии не было
     this.db.run(`UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'`);
   }
@@ -1192,6 +1207,7 @@ export class Hall {
       payouts: 0 - ops('payout'),
       fromBalance: 0 - (ops('spend') + ops('return')),
       bonuses,
+      bar: this.bar.shiftTotal(r.id),
     };
   }
 

@@ -128,6 +128,28 @@ export const onlineTopupSchema = z.object({
   amount: z.number().int().min(1000, 'Онлайн — от 1 000 сум').max(10_000_000, 'Онлайн — до 10 000 000 сум'),
 });
 
+/** Продажа бара в кассе приложения: строки по ценам кассы и оплата (баланс гостя — отдельно от денег) */
+export const pcBarSaleSchema = z.object({
+  extId,
+  at: z.string().datetime({ offset: true }),
+  operator: z.string().trim().max(60).optional().default(''),
+  pcName: z.string().trim().max(40).optional().default(''),
+  guestExtId: extId.optional(),
+  guestName: z.string().trim().max(80).optional().default(''),
+  items: z
+    .array(z.object({ productId: z.number().int().positive(), name: z.string().trim().max(80).default(''), price: z.number().int().min(0).max(100_000_000), qty: z.number().int().min(1).max(99) }))
+    .min(1)
+    .max(50),
+  total: z.number().int().min(0).max(1_000_000_000),
+  cash: z.number().int().min(0).optional().default(0),
+  card: z.number().int().min(0).optional().default(0),
+  other: z.number().int().min(0).optional().default(0),
+  balance: z.number().int().min(0).optional().default(0),
+});
+export type PcBarSaleInput = z.infer<typeof pcBarSaleSchema>;
+
+export const barSalesBatchSchema = z.object({ sales: z.array(z.unknown()).min(1).max(200, 'За раз — до 200 продаж') });
+
 export const topupsBatchSchema = z.object({ topups: z.array(z.unknown()).min(1).max(200, 'За раз — до 200 пополнений') });
 
 /** Пачка сессий: сам массив проверяется мягко, каждая сессия — отдельно */
