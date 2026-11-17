@@ -2710,6 +2710,42 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(texts().filter((x) => /Итоги дня/.test(x)).length, 1, 'без повтора');
       // Таблица не видна роли приложения вне системного режима
       assert.equal((await appPool.query('SELECT * FROM owner_telegram')).rowCount, 0);
+
+      // Сессию забыли закрыть: предупреждение после выбранного числа часов и ещё одно — после суток
+      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 6, 'по умолчанию — через 6 часов');
+      assert.equal((await api('PUT', '/telegram/owner', { daily: true, dailyHour: 0, longHours: 1 }, owner)).status, 400);
+      const free = (await ok('GET', '/stations')).find((x: any) => x.isActive !== false && !x.activeSession);
+      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      const long = await ok('POST', '/sessions/start', { stationId: free.id });
+      const longTexts = () => texts().filter((x) => x.startsWith('⏰'));
+      calls.length = 0;
+      await age(long.id, 5 * 60);
+      await tgLib.telegramTick();
+      assert.equal(longTexts().length, 0, 'пять часов — ещё рано');
+      await age(long.id, 6 * 60 + 10);
+      await tgLib.telegramTick();
+      assert.equal(longTexts().length, 1);
+      assert.match(longTexts()[0], /сессия идёт <b>6 ч 9 мин<\/b>/);
+      assert.match(longTexts()[0], new RegExp(free.name));
+      await tgLib.telegramTick();
+      assert.equal(longTexts().length, 1, 'без повтора');
+      await age(long.id, 25 * 60);
+      await tgLib.telegramTick();
+      assert.equal(longTexts().length, 2);
+      assert.match(longTexts()[1], /Больше суток/);
+      await tgLib.telegramTick();
+      assert.equal(longTexts().length, 2, 'после «больше суток» — тишина');
+      // Выключено — не пишет и о новых
+      await ok('PUT', '/telegram/owner', { daily: true, dailyHour: 0, longHours: 0 }, owner);
+      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 0);
+      await pool.query('DELETE FROM session_alerts');
+      await tgLib.telegramTick();
+      assert.equal(longTexts().length, 2);
+      // Настройки без longHours (старая страница) порог не сбрасывают
+      await ok('PUT', '/telegram/owner', { daily: true, dailyHour: 0 }, owner);
+      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 0);
+      assert.equal((await appPool.query('SELECT * FROM session_alerts')).rowCount, 0);
+      await ok('POST', `/sessions/${long.id}/cancel`, { reason: 'Тест' }, admin);
       await ok('DELETE', '/telegram/owner', undefined, owner);
       assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).linked, false);
     } finally {

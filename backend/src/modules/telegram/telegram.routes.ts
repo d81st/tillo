@@ -51,7 +51,12 @@ telegramRouter.get('/info', authRequired, (req, res) => {
 });
 
 /** Telegram владельца: итоги дня по всем его бизнесам. Подключить — одноразовой ссылкой из приложения */
-const ownerSettingsSchema = z.object({ daily: z.boolean(), dailyHour: z.number().int().min(0).max(23) });
+const ownerSettingsSchema = z.object({
+  daily: z.boolean(),
+  dailyHour: z.number().int().min(0).max(23),
+  // Через сколько часов сессии предупреждать; 0 — не предупреждать
+  longHours: z.number().int().refine((h) => h === 0 || (h >= 2 && h <= 24), 'От 2 до 24 часов или 0').optional(),
+});
 const ownerOnly = [authRequired, requirePerm('reports.view')];
 telegramRouter.get('/owner', ...ownerOnly, asyncHandler(async (req, res) => res.json(await ownerStatus(req.user!.id))));
 telegramRouter.post('/owner/link', ...ownerOnly, asyncHandler(async (req, res) => res.json(await ownerLinkUrl(req.user!.id))));

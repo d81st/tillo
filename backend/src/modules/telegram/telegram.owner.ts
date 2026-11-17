@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { asSystem, query } from '../../db/pool.js';
+import { config } from '../../config.js';
 import { businessLocalNow } from '../../core/clock.js';
 import { overviewFor } from '../account/index.js';
+import { accountMemberships, isManagerRole } from '../../core/account.js';
 import { HttpError } from '../../middleware/errors.js';
 import { escapeHtml, telegramBotUsername, telegramEnabled } from './telegram.api.js';
 
@@ -20,11 +22,12 @@ interface OwnerRow {
   first_name: string;
   daily: boolean;
   daily_hour: number;
+  long_hours: number;
   last_daily_on: string | null;
   linked_at: Date | null;
 }
 
-const COLS = 'account_id, chat_id, first_name, daily, daily_hour, last_daily_on::text, linked_at';
+const COLS = 'account_id, chat_id, first_name, daily, daily_hour, long_hours, last_daily_on::text, linked_at';
 
 /** Основная запись аккаунта: у связанных записей других бизнесов — account_id */
 export async function accountIdOf(memberId: number): Promise<number> {
@@ -41,6 +44,7 @@ export async function ownerStatus(memberId: number) {
     firstName: r?.first_name ?? '',
     daily: r?.daily ?? true,
     dailyHour: r?.daily_hour ?? 23,
+    longHours: r?.long_hours ?? 6,
     botUsername: telegramBotUsername(),
   };
 }
@@ -62,13 +66,14 @@ export async function ownerLinkUrl(memberId: number): Promise<{ url: string; exp
   return { url: `https://t.me/${username}?start=u${token}`, expiresAt };
 }
 
-export async function updateOwnerSettings(memberId: number, d: { daily: boolean; dailyHour: number }) {
+export async function updateOwnerSettings(memberId: number, d: { daily: boolean; dailyHour: number; longHours?: number }) {
   const accountId = await accountIdOf(memberId);
   await asSystem(() =>
     query(
-      `INSERT INTO owner_telegram (account_id, daily, daily_hour) VALUES ($1, $2, $3)
-       ON CONFLICT (account_id) DO UPDATE SET daily = EXCLUDED.daily, daily_hour = EXCLUDED.daily_hour`,
-      [accountId, d.daily, d.dailyHour],
+      `INSERT INTO owner_telegram (account_id, daily, daily_hour, long_hours) VALUES ($1, $2, $3, COALESCE($4, 6))
+       ON CONFLICT (account_id) DO UPDATE SET daily = EXCLUDED.daily, daily_hour = EXCLUDED.daily_hour,
+         long_hours = COALESCE($4, owner_telegram.long_hours)`,
+      [accountId, d.daily, d.dailyHour, d.longHours ?? null],
     ),
   );
   return ownerStatus(memberId);
@@ -158,6 +163,69 @@ export async function ownerDailyTick(send: (chatId: string, text: string, extra?
     await asSystem(() => query('UPDATE owner_telegram SET last_daily_on = $1 WHERE account_id = $2', [local.date, r.account_id]));
     const text = await ownerSummaryText(r.account_id, local.date, 'Итоги дня');
     if (text && (await send(r.chat_id!, text, { reply_markup: OWNER_KB }))) sent++;
+  }
+  return sent;
+}
+
+/* ---------- Сессия идёт слишком долго ---------- */
+
+const hm = (minutes: number) => {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? `${h} ч${m ? ` ${m} мин` : ''}` : `${m} мин`;
+};
+
+/**
+ * Сессия на точке идёт дольше, чем выбрал владелец (по умолчанию 6 часов), — похоже, её забыли закрыть.
+ * Владельцу и управляющему с привязанным Telegram — одно сообщение на порог и ещё одно, если идёт больше суток.
+ * Купленное время не тревожит: пакет на 8 часов предупредит только после восьми.
+ */
+export async function ownerLongSessionTick(send: (chatId: string, text: string, extra?: Record<string, unknown>) => Promise<boolean>, now: Date = new Date()): Promise<number> {
+  const owners = await asSystem(() =>
+    query<{ account_id: number; chat_id: string; long_hours: number }>(
+      'SELECT account_id, chat_id, long_hours FROM owner_telegram WHERE chat_id IS NOT NULL AND blocked_at IS NULL AND long_hours > 0',
+    ),
+  );
+  let sent = 0;
+  for (const o of owners.rows) {
+    // Бизнесы, где человек управляет и видит отчёты, и где есть точки
+    const businesses = (await accountMemberships(o.account_id)).filter((m) => m.isActive && !m.blocked && m.canReports && isManagerRole(m.role));
+    if (!businesses.length) continue;
+    const { rows } = await asSystem(() =>
+      query<{ id: number; business: string; station: string; started_at: Date; minutes: number; paused: boolean }>(
+        `SELECT s.id, b.name AS business, COALESCE(st.name, 'точка') AS station, s.started_at, s.paused_at IS NOT NULL AS paused,
+                FLOOR(EXTRACT(EPOCH FROM ($2::timestamptz - s.started_at)) / 60)::int AS minutes
+         FROM sessions s JOIN businesses b ON b.id = s.business_id LEFT JOIN stations st ON st.id = s.station_id
+         WHERE s.status = 'active' AND s.business_id = ANY($1::int[])
+           AND s.started_at < $2::timestamptz - make_interval(hours => $3)
+           AND (s.planned_minutes IS NULL
+                OR s.started_at + make_interval(mins => s.planned_minutes, secs => s.paused_seconds) < $2::timestamptz)
+         ORDER BY s.started_at`,
+        [businesses.map((b) => b.businessId), now.toISOString(), o.long_hours],
+      ),
+    );
+    for (const s of rows) {
+      const kind = s.minutes >= 24 * 60 && o.long_hours < 24 ? 'day' : 'long';
+      // Отметка — до отправки: сбой Telegram не должен слать одно и то же каждые 5 минут.
+      // Сессия, о которой уже сказали «больше суток», второй раз про порог не пишет
+      const fresh = await asSystem(() =>
+        query(
+          `INSERT INTO session_alerts (session_id, account_id, kind)
+           SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM session_alerts WHERE session_id = $1 AND account_id = $2 AND kind = 'day')
+           ON CONFLICT DO NOTHING`,
+          [s.id, o.account_id, kind],
+        ),
+      );
+      if (!fresh.rowCount) continue;
+      const since = new Intl.DateTimeFormat('ru-RU', { timeZone: config.businessTimezone, hour: '2-digit', minute: '2-digit', day: s.minutes >= 20 * 60 ? '2-digit' : undefined, month: s.minutes >= 20 * 60 ? '2-digit' : undefined }).format(s.started_at);
+      const text = [
+        `⏰ <b>${escapeHtml(s.business)}</b>`,
+        `«${escapeHtml(s.station)}»: сессия идёт <b>${hm(s.minutes)}</b> (с ${since})${s.paused ? ', сейчас на паузе' : ''}.`,
+        kind === 'day' ? 'Больше суток — скорее всего, её забыли закрыть.' : 'Не забыли ли её закрыть?',
+        'Если гость ушёл раньше, администратор при закрытии исправит сумму за время.',
+      ].join('\n');
+      if (await send(o.chat_id, text, { reply_markup: OWNER_KB })) sent++;
+    }
   }
   return sent;
 }
