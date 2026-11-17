@@ -16,3 +16,9 @@ export const newAppCode = <T = unknown>(id: number) => api<T>(`/api/pc-hall/apps
 
 /** DELETE /api/pc-hall/apps/{id} */
 export const revokeApp = <T = unknown>(id: number) => api<T>(`/api/pc-hall/apps/${id}`, { method: 'DELETE' });
+
+/** GET /api/pc-hall/prices — прайс на сайте, цены кассы, зоны компьютеров */
+export const prices = <T = unknown>() => api<T>('/api/pc-hall/prices');
+
+/** PUT /api/pc-hall/prices — сохранить прайс: касса заберёт его при следующем обмене */
+export const savePrices = <T = unknown>(body: unknown) => api<T>('/api/pc-hall/prices', { method: 'PUT', body });

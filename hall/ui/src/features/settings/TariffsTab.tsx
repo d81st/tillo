@@ -22,6 +22,7 @@ export function TariffsTab() {
   const zones = zonesOf(data?.pcs ?? []).filter(Boolean);
   const free = zones.filter((z) => !tariffs.some((t) => t.zone === z));
   const general = tariffs.find((t) => t.zone === '');
+  const site = !!data?.pricesFromSite;
   const [editing, setEditing] = useState<{ tariff: Tariff; isNew: boolean; pickZone: boolean } | null>(null);
   const [removing, setRemoving] = useState<Tariff | null>(null);
 
@@ -35,10 +36,14 @@ export function TariffsTab() {
 
   return (
     <>
+      {site && (
+        <Note tone="warn">Цены задаёт владелец на сайте Tillo (Настройки → «ПК-зал» → «Цены зала»). Касса получает их сама при обмене с сайтом; здесь они только для просмотра.</Note>
+      )}
       <Card
         title="Цена часа"
         action={
-          general && (
+          general &&
+          !site && (
             <Button size="sm" variant="primary" onClick={() => setEditing({ tariff: { zone: free[0] ?? '', hourlyRate: general.hourlyRate, bands: [] }, isNew: true, pickZone: true })}>
               Цена для зоны
             </Button>
@@ -50,9 +55,11 @@ export function TariffsTab() {
             title="Цена часа не задана"
             text="Без неё время не продать. Задайте общую цену — она действует для всех зон, у которых нет своей."
             action={
-              <Button variant="primary" onClick={() => setEditing({ tariff: { zone: '', hourlyRate: 0, bands: [] }, isNew: true, pickZone: false })}>
-                Задать цену
-              </Button>
+              !site && (
+                <Button variant="primary" onClick={() => setEditing({ tariff: { zone: '', hourlyRate: 0, bands: [] }, isNew: true, pickZone: false })}>
+                  Задать цену
+                </Button>
+              )
             }
           />
         ) : (
@@ -70,16 +77,18 @@ export function TariffsTab() {
                   {sum(t.hourlyRate)}
                   <span className="ml-1 text-[12px] font-medium text-muted">/ час</span>
                 </div>
-                <div className="flex gap-1.5">
-                  <Button size="sm" onClick={() => setEditing({ tariff: t, isNew: false, pickZone: false })}>
-                    Изменить
-                  </Button>
-                  {t.zone && (
-                    <Button size="sm" variant="ghost" onClick={() => setRemoving(t)}>
-                      Убрать
+                {!site && (
+                  <div className="flex gap-1.5">
+                    <Button size="sm" onClick={() => setEditing({ tariff: t, isNew: false, pickZone: false })}>
+                      Изменить
                     </Button>
-                  )}
-                </div>
+                    {t.zone && (
+                      <Button size="sm" variant="ghost" onClick={() => setRemoving(t)}>
+                        Убрать
+                      </Button>
+                    )}
+                  </div>
+                )}
               </li>
             ))}
           </ul>

@@ -36,6 +36,8 @@ export const heartbeatSchema = z.object({
    * баланс, которого у гостя уже нет.
    */
   guests: z.array(z.object({ extId, balance: z.number().int().min(0).max(1_000_000_000_000) })).max(500).optional().default([]),
+  /** Цены, которые сейчас в кассе — когда изменились: на сайте их можно взять как основу */
+  prices: z.object({ tariffs: z.array(z.unknown()).max(30), packages: z.array(z.unknown()).max(50) }).optional(),
 });
 
 /**
@@ -135,3 +137,40 @@ export const sessionsListSchema = z.object({
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
 });
+
+/* ---------- Цены ПК-зала: задаёт владелец на сайте, касса забирает ---------- */
+
+const minuteOfDay = z.number().int().min(0).max(1440);
+const price = z.number().int().min(0).max(100_000_000);
+
+export const priceBandSchema = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: price }).refine((b) => b.from !== b.to, { message: 'Начало и конец промежутка совпадают', path: ['to'] });
+
+export const priceTariffSchema = z.object({
+  /** '' — общий тариф: для зон, у которых своего нет */
+  zone: z.string().trim().max(30),
+  hourlyRate: price,
+  bands: z.array(priceBandSchema).max(8).default([]),
+});
+
+export const pricePackageSchema = z
+  .object({
+    /** Постоянный номер пакета: по нему касса узнаёт свой пакет. Нет — новый пакет */
+    key: z.string().regex(/^[a-z0-9-]{8,40}$/).optional(),
+    name: z.string().trim().min(1, 'Название пакета').max(60),
+    zone: z.string().trim().max(30).default(''),
+    minutes: z.number().int().min(1).max(4320).nullable().default(null),
+    untilMinute: minuteOfDay.nullable().default(null),
+    price,
+    saleFrom: minuteOfDay.nullable().default(null),
+    saleTo: minuteOfDay.nullable().default(null),
+  })
+  .refine((p) => (p.minutes === null) !== (p.untilMinute === null), { message: 'У пакета — либо длительность, либо «играть до»', path: ['minutes'] });
+
+export const pricesSchema = z
+  .object({
+    tariffs: z.array(priceTariffSchema).min(1, 'Нужен хотя бы общий тариф').max(30),
+    packages: z.array(pricePackageSchema).max(50).default([]),
+  })
+  .refine((p) => p.tariffs.some((t) => t.zone === ''), { message: 'Нужен общий тариф (для всех зон)', path: ['tariffs'] })
+  .refine((p) => new Set(p.tariffs.map((t) => t.zone.toLowerCase())).size === p.tariffs.length, { message: 'Зона указана дважды', path: ['tariffs'] });
+export type PricesInput = z.infer<typeof pricesSchema>;

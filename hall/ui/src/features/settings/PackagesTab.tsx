@@ -3,7 +3,7 @@ import { del, post, put } from '../../shared/api';
 import { duration, minuteClock, moneyInput, parseMinute, sum, toInt } from '../../shared/format';
 import { useHall, zonesOf } from '../../shared/hall';
 import type { Package } from '../../shared/types';
-import { Button, Card, Confirm, Empty, Field, Input, MoneyInput, Panel, Segmented, Select, TimeInput, useAction, useToast } from '../../shared/ui';
+import { Button, Card, Confirm, Empty, Field, Input, MoneyInput, Note, Panel, Segmented, Select, TimeInput, useAction, useToast } from '../../shared/ui';
 
 /** Пакеты: «3 часа за 25 000», «ночь до 08:00 за 30 000» */
 
@@ -12,6 +12,7 @@ export function PackagesTab() {
   const toast = useToast();
   const { busy, run } = useAction();
   const packages = data?.packages ?? [];
+  const site = !!data?.pricesFromSite;
   const [editing, setEditing] = useState<Package | 'new' | null>(null);
   const [removing, setRemoving] = useState<Package | null>(null);
 
@@ -25,12 +26,17 @@ export function PackagesTab() {
 
   return (
     <>
+      {site && (
+        <Note tone="warn">Цены задаёт владелец на сайте Tillo (Настройки → «ПК-зал» → «Цены зала»). Касса получает их сама при обмене с сайтом; здесь они только для просмотра.</Note>
+      )}
       <Card
         title="Пакеты"
         action={
-          <Button variant="primary" size="sm" onClick={() => setEditing('new')}>
-            Добавить
-          </Button>
+          !site && (
+            <Button variant="primary" size="sm" onClick={() => setEditing('new')}>
+              Добавить
+            </Button>
+          )
         }
       >
         {packages.length === 0 ? (
@@ -47,14 +53,16 @@ export function PackagesTab() {
                   </div>
                 </div>
                 <div className="num text-base font-bold">{sum(p.price)}</div>
-                <div className="flex gap-1.5">
-                  <Button size="sm" onClick={() => setEditing(p)}>
-                    Изменить
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setRemoving(p)}>
-                    Убрать
-                  </Button>
-                </div>
+                {!site && (
+                  <div className="flex gap-1.5">
+                    <Button size="sm" onClick={() => setEditing(p)}>
+                      Изменить
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setRemoving(p)}>
+                      Убрать
+                    </Button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

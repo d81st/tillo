@@ -401,6 +401,44 @@ export class Hall {
     this.db.run('DELETE FROM tariffs WHERE zone = ?', zone.trim());
   }
 
+  /** Цены ведёт владелец на сайте: в кассе их не правят, касса забирает прайс при обмене */
+  get pricesFromSite(): boolean {
+    return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'pricesFromSite'`)?.value === '1';
+  }
+
+  /** Правка цен в кассе — только если их не ведёт сайт */
+  assertLocalPrices(): void {
+    if (this.pricesFromSite) throw new HallError('PRICES_FROM_SITE', 'Цены задаёт владелец на сайте Tillo: Настройки → «ПК-зал» → «Цены зала»');
+  }
+
+  /**
+   * Прайс с сайта целиком: тарифы зон заменяются, пакеты — по номеру пакета на сайте (новые добавляются,
+   * изменённые меняются, убранные с сайта и заведённые в кассе вручную уходят из продажи; в уже проданных
+   * сессиях пакет остаётся). Всё или ничего: прайс с ошибкой не трогает действующие цены.
+   */
+  applySitePrices(p: { tariffs: Array<{ zone: string; hourlyRate: number; bands: Band[] }>; packages: Array<Omit<Package, 'id'> & { key: string }> }): void {
+    this.db.tx(() => {
+      this.db.run('DELETE FROM tariffs');
+      for (const t of p.tariffs) this.setTariff(t);
+      const keep = new Set<number>();
+      for (const pkg of p.packages) {
+        const found = this.db.get<{ id: number }>('SELECT id FROM packages WHERE cloud_key = ?', pkg.key);
+        if (found) this.db.run('UPDATE packages SET active = 1 WHERE id = ?', found.id);
+        const id = this.savePackage({ ...pkg, id: found?.id });
+        this.db.run('UPDATE packages SET cloud_key = ? WHERE id = ?', pkg.key, id);
+        keep.add(id);
+      }
+      for (const r of this.db.all<{ id: number }>('SELECT id FROM packages WHERE active = 1')) if (!keep.has(r.id)) this.removePackage(r.id);
+      this.db.run(`INSERT INTO settings (key, value) VALUES ('pricesFromSite', '1') ON CONFLICT (key) DO UPDATE SET value = '1'`);
+    });
+    this.log('prices.site', { data: { tariffs: p.tariffs.length, packages: p.packages.length } });
+  }
+
+  /** Касса отключена от сайта — цены снова ведёт сама (действующий прайс остаётся) */
+  releaseSitePrices(): void {
+    this.db.run(`DELETE FROM settings WHERE key = 'pricesFromSite'`);
+  }
+
   zoneOf(pcId: number): string {
     return this.pcRow(pcId).zone;
   }

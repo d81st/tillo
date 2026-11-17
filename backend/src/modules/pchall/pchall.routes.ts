@@ -4,10 +4,11 @@ import { asSystem, withBusinessContext } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { config } from '../../config.js';
-import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
+import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, pricesSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
 import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
 import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, resolveApp, syncPcs, uploadSessions, uploadShifts, uploadTopups } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
+import { appPrices, getPrices, savePrices } from './pchall.prices.service.js';
 
 /** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
 export const pcHallRouter = Router();
@@ -24,6 +25,8 @@ pcHallRouter.get('/topups', requirePerm('reports.view'), asyncHandler(async (req
 }));
 pcHallRouter.get('/guests', requirePerm('reports.view'), asyncHandler(async (_req, res) => res.json(await listPcGuests())));
 const manage = requirePerm('settings.manage');
+pcHallRouter.get('/prices', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (_req, res) => res.json(await getPrices())));
+pcHallRouter.put('/prices', manage, asyncHandler(async (req, res) => res.json(await savePrices(parseBody(pricesSchema, req.body), req.user!.id))));
 pcHallRouter.post('/apps', manage, asyncHandler(async (req, res) => res.status(201).json(await createApp(parseBody(appNameSchema, req.body).name, req.user!))));
 pcHallRouter.post('/apps/:id(\\d+)/code', manage, asyncHandler(async (req, res) => res.json(await newAppCode(parseId(req.params.id), req.user!))));
 pcHallRouter.put('/apps/:id(\\d+)', manage, asyncHandler(async (req, res) => res.json(await renameApp(parseId(req.params.id), parseBody(appNameSchema, req.body).name, req.user!))));
@@ -67,6 +70,7 @@ clubAppRouter.post('/heartbeat', asyncHandler(async (req, res) => res.json(await
 clubAppRouter.post('/sessions', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadSessions(app, parseBody(sessionsBatchSchema, req.body).sessions)))));
 // Баланс гостя: пополнения и возвраты остатка с кассы приложения; список гостей — чтобы восстановить балансы после переустановки
 clubAppRouter.post('/topups', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadTopups(app, parseBody(topupsBatchSchema, req.body).topups)))));
+clubAppRouter.get('/prices', asyncHandler(async (req, res) => res.json(await asApp(req, () => appPrices()))));
 clubAppRouter.post('/shifts', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadShifts(app, parseBody(shiftsBatchSchema, req.body).shifts)))));
 clubAppRouter.get('/guests', asyncHandler(async (req, res) => res.json(await asApp(req, () => appGuests()))));
 

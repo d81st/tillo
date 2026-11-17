@@ -62,3 +62,26 @@ export interface PcShift {
   payouts: number;
   note: string;
 }
+
+/* ---------- Цены зала: задаёт владелец на сайте, касса забирает при обмене ---------- */
+
+export interface PriceBand { from: number; to: number; hourlyRate: number }
+/** zone '' — общий тариф: для зон без своего */
+export interface PriceTariff { zone: string; hourlyRate: number; bands: PriceBand[] }
+export interface PricePackage {
+  key?: string;
+  name: string;
+  zone: string;
+  minutes: number | null;
+  untilMinute: number | null;
+  price: number;
+  saleFrom: number | null;
+  saleTo: number | null;
+}
+export interface Prices { tariffs: PriceTariff[]; packages: PricePackage[] }
+export interface PricesView {
+  prices: (Prices & { version: number; updatedAt: string }) | null;
+  /** Цены, которые сейчас в кассе зала */
+  reported: Prices | null;
+  zones: string[];
+}

@@ -3670,6 +3670,31 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.match(shOut.rejected[0].error, /из будущего/);
     const withShifts = await ok('GET', '/pc-hall', undefined, owner);
     assert.deepEqual(withShifts.shifts.map((x: any) => [x.closedBy, x.cashExpected, x.cashCounted, x.discrepancy, x.sessions]), [['Дильшод', 180000, 175000, -5000, 7]]);
+    // Цены зала: пока прайса на сайте нет, касса ведёт их сама и сообщает сайту — владелец берёт их за основу
+    assert.equal((await appCall('GET', '/prices', undefined, key)).data.code, 'NO_PRICES');
+    const localPrices = { tariffs: [{ zone: '', hourlyRate: 12000, bands: [] }], packages: [{ name: '3 часа', zone: '', minutes: 180, untilMinute: null, price: 30000, saleFrom: null, saleTo: null }] };
+    assert.equal((await appCall('POST', '/heartbeat', { pcs: [], prices: localPrices }, key)).data.pricesVersion, 0);
+    let pv = await ok('GET', '/pc-hall/prices', undefined, owner);
+    assert.deepEqual([pv.prices, pv.reported, pv.zones], [null, localPrices, ['VIP']]);
+    assert.equal((await api('PUT', '/pc-hall/prices', localPrices)).status, 403, 'цены задаёт владелец или администратор');
+    // Без общего тарифа, с повтором зоны или с пакетом без длительности — не сохраняется
+    assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: 'VIP', hourlyRate: 20000 }] }, owner)).status, 400);
+    assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 1 }, { zone: 'vip', hourlyRate: 2 }, { zone: 'VIP', hourlyRate: 3 }] }, owner)).status, 400);
+    assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 1 }], packages: [{ name: 'Ночь', price: 1 }] }, owner)).status, 400);
+    pv = await ok('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000 }, { zone: 'VIP', hourlyRate: 20000, bands: [{ from: 1320, to: 480, hourlyRate: 16000 }] }], packages: [{ name: 'Ночь', untilMinute: 480, price: 40000, saleFrom: 1320, saleTo: 120 }] }, owner);
+    assert.equal(pv.prices.version, 1);
+    const nightKey = pv.prices.packages[0].key as string;
+    assert.match(nightKey, /^[0-9a-f-]{36}$/, 'пакету — постоянный номер');
+    // Касса узнаёт о новом прайсе из heartbeat и забирает его
+    assert.equal((await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.pricesVersion, 1);
+    let appP = (await appCall('GET', '/prices', undefined, key)).data;
+    assert.deepEqual([appP.version, appP.tariffs.length, appP.packages[0].key, appP.packages[0].zone, appP.packages[0].minutes], [1, 2, nightKey, '', null]);
+    assert.equal((await appCall('GET', '/prices')).status, 401);
+    // Изменённый пакет сохраняет номер — касса поймёт, что это тот же пакет
+    pv = await ok('PUT', '/pc-hall/prices', { tariffs: pv.prices.tariffs, packages: [{ ...pv.prices.packages[0], price: 45000 }, { name: '5 часов', minutes: 300, price: 50000 }] }, owner);
+    appP = (await appCall('GET', '/prices', undefined, key)).data;
+    assert.deepEqual(appP.packages.map((p: any) => [p.key === nightKey, p.price]), [[true, 45000], [false, 50000]]);
+    assert.equal(appP.version, 2);
     // Гость сел играть на деньги с баланса: событий пока нет, но касса сообщает баланс «на сейчас».
     // Незнакомого облаку гостя такой баланс не заводит
     await appCall('POST', '/heartbeat', { pcs: [], guests: [{ extId: 'g-1', balance: 18000 }, { extId: 'g-unknown', balance: 5000 }] }, key);

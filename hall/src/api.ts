@@ -61,6 +61,7 @@ const STATUS: Record<string, number> = {
   CLOUD_DOWN: 503,
   NO_CLOUD: 409,
   ONLINE_OFF: 409,
+  PRICES_FROM_SITE: 409,
 };
 
 const MIME: Record<string, string> = {
@@ -192,6 +193,8 @@ export function createHallServer(o: HallServerOptions): Server {
     tariffs: hall.listTariffs(),
     packages: hall.listPackages(),
     bonusTiers: hall.bonusTiers(),
+    // Цены ведёт владелец на сайте — экран не даёт их править
+    pricesFromSite: hall.pricesFromSite,
     // Коротко о связи с сайтом — для значка в шапке; подробности — в /api/cloud
     cloud: cloud ? cloudBrief() : null,
   }));
@@ -216,16 +219,25 @@ export function createHallServer(o: HallServerOptions): Server {
   /* ---------- Тарифы и пакеты ---------- */
 
   route('PUT', '/api/tariffs', 'admin', (c) => {
+    hall.assertLocalPrices();
     hall.setTariff(S.tariff.parse(c.body));
     return hall.listTariffs();
   });
   route('POST', '/api/tariffs/remove', 'admin', (c) => {
+    hall.assertLocalPrices();
     hall.removeTariff(z.object({ zone: text(30).min(1) }).parse(c.body).zone);
     return hall.listTariffs();
   });
-  route('POST', '/api/packages', 'admin', (c) => ({ id: hall.savePackage(S.pkg.parse(c.body)) }));
-  route('PUT', '/api/packages/:id', 'admin', (c) => ({ id: hall.savePackage({ ...S.pkg.parse(c.body), id: pcId(c) }) }));
+  route('POST', '/api/packages', 'admin', (c) => {
+    hall.assertLocalPrices();
+    return { id: hall.savePackage(S.pkg.parse(c.body)) };
+  });
+  route('PUT', '/api/packages/:id', 'admin', (c) => {
+    hall.assertLocalPrices();
+    return { id: hall.savePackage({ ...S.pkg.parse(c.body), id: pcId(c) }) };
+  });
   route('DELETE', '/api/packages/:id', 'admin', (c) => {
+    hall.assertLocalPrices();
     hall.removePackage(pcId(c));
     return { ok: true };
   });

@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { AppCode, ClubApp, PcHall, PcStatus } from '../pchall.types';
 import * as pchallApi from '../pchall.api';
+import PricesSheet from './PricesSheet';
 
 const STATUS: Record<PcStatus, { label: string; dot: string }> = {
   free: { label: 'свободен', dot: 'bg-money-in' },
@@ -75,6 +76,7 @@ export default function PcHallCard({ manage }: { manage: boolean }) {
   const confirm = useConfirm();
   const now = useNow(30_000);
   const [adding, setAdding] = useState(false);
+  const [pricing, setPricing] = useState(false);
   const [code, setCode] = useState<{ code: AppCode; name: string } | null>(null);
   const refresh = q.refresh;
   const apps = (q.data?.apps ?? []).filter((a) => a.status !== 'revoked');
@@ -202,6 +204,13 @@ export default function PcHallCard({ manage }: { manage: boolean }) {
           </div>
         </div>
       )}
+
+      {manage && apps.length > 0 && (
+        <Button tone="secondary" icon="tag" onClick={() => setPricing(true)} className="self-start">
+          Цены зала: тарифы и пакеты
+        </Button>
+      )}
+      {pricing && <PricesSheet onClose={() => setPricing(false)} />}
 
       {manage && apps.length === 0 && (
         <Button tone="secondary" icon="plus" onClick={() => setAdding(true)} className="self-start">

@@ -218,6 +218,8 @@ export interface HallData {
   packages: Package[];
   /** Бонус за пополнение баланса: от суммы from — percent процентов сверху */
   bonusTiers: BonusTier[];
+  /** Цены ведёт владелец на сайте Tillo — в кассе их не правят */
+  pricesFromSite?: boolean;
   cloud: CloudBrief | null;
 }
 

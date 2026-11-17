@@ -6,6 +6,7 @@ import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
 import { createOnlineInvoice, getOnlinePayment, onlineConfig } from '../payments/index.js';
 import { hash } from './pchall.service.js';
+import { pricesVersion } from './pchall.prices.service.js';
 import type { Db } from '../../core/db.js';
 import { num } from '../../core/db.js';
 import { pcSessionSchema, pcShiftSchema, pcTopupSchema, type PcSessionInput, type PcShiftInput, type PcTopupInput } from './pchall.schema.js';
@@ -71,7 +72,7 @@ export async function syncPcs(app: AppRef, pcs: Array<{ extId: string; name: str
   });
 }
 
-export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{ extId: string; status: string }>; guests?: Array<{ extId: string; balance: number }> }) {
+export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{ extId: string; status: string }>; guests?: Array<{ extId: string; balance: number }>; prices?: { tariffs: unknown[]; packages: unknown[] } }) {
   return withTx(async (client) => {
     await client.query('UPDATE club_apps SET last_seen_at = now(), app_version = COALESCE($2, app_version) WHERE id = $1', [app.id, b.version ?? null]);
     for (const p of b.pcs) {
@@ -86,8 +87,9 @@ export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{
     for (const g of b.guests ?? []) {
       await client.query('UPDATE pc_guests SET balance = $2, balance_at = now() WHERE business_id = app_business_id() AND ext_id = $1', [g.extId, g.balance]);
     }
+    if (b.prices) await client.query('UPDATE club_apps SET reported_prices = $2 WHERE id = $1', [app.id, JSON.stringify(b.prices)]);
     return { ok: true, serverTime: new Date().toISOString() };
-  }).then(async (out) => ({ ...out, online: await onlineConfig() }));
+  }).then(async (out) => ({ ...out, online: await onlineConfig(), pricesVersion: await pricesVersion() }));
 }
 
 /* ---------- Онлайн-пополнение баланса гостя ---------- */

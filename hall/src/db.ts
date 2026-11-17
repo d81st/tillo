@@ -304,6 +304,11 @@ const STEPS: string[] = [
   ALTER TABLE shifts ADD COLUMN synced_at INTEGER;
   ALTER TABLE shifts ADD COLUMN sync_error TEXT;
   `,
+  `
+  -- Цены с сайта: у пакета — номер пакета на сайте; по нему касса узнаёт свой пакет при следующем прайсе
+  ALTER TABLE packages ADD COLUMN cloud_key TEXT;
+  CREATE UNIQUE INDEX uq_packages_cloud_key ON packages (cloud_key) WHERE cloud_key IS NOT NULL;
+  `,
 ];
 
 function migrate(db: Db): void {

@@ -27,6 +27,10 @@ interface Site {
   sessions: Map<string, any>;
   topups: Map<string, any>;
   shifts: Map<string, any>;
+  /** Прайс на сайте и цены, которые сообщила касса */
+  prices: { version: number; tariffs: any[]; packages: any[] } | null;
+  reported: { tariffs: any[]; packages: any[] } | null;
+  priceGets: number;
   /** Гости, которых помнит сайт (для восстановления после переустановки) */
   guests: Array<{ extId: string; name: string; phone?: string; balance: number }>;
   /** Онлайн-оплата клуба на сайте и выданные ссылки на пополнение */
@@ -46,7 +50,7 @@ interface Site {
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), guests: [], onlineOn: true, online: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, guests: [], onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -79,7 +83,8 @@ async function fakeSite(now: () => number): Promise<Site> {
       if (req.method === 'POST' && path === '/heartbeat') {
         for (const p of body.pcs) site.statuses.set(p.extId, p.status);
         for (const g of body.guests ?? []) site.balances.set(g.extId, g.balance);
-        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true } });
+        if (body.prices) site.reported = body.prices;
+        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0 });
       }
       if (req.method === 'POST' && path === '/sessions') {
         site.posts++;
@@ -121,6 +126,10 @@ async function fakeSite(now: () => number): Promise<Site> {
         return send(200, out);
       }
       if (req.method === 'GET' && path === '/guests') return send(200, { guests: site.guests });
+      if (req.method === 'GET' && path === '/prices') {
+        site.priceGets++;
+        return site.prices ? send(200, site.prices) : send(404, { error: 'Цены на сайте не заданы', code: 'NO_PRICES' });
+      }
       const view = (t: { id: number; guestExtId: string; amount: number; status: string; applied: boolean; expiresAt: string }) => ({ ...t, payUrl: `${site.url}/pay/test/tok-${t.id}`, test: true });
       if (req.method === 'POST' && path === '/online-topups') {
         if (!site.onlineOn) return send(400, { error: 'Онлайн-оплата не подключена', code: 'ONLINE_OFF' });
@@ -313,6 +322,53 @@ describe('связь с сайтом', () => {
     assert.equal(site.shifts.size - before, 1);
   });
 
+  test('цены с сайта: касса сообщает свои, забирает прайс по версии, пакеты узнаёт по номеру, сама не правит', async () => {
+    // Свои цены касса сообщает сайту — владелец может взять их за основу
+    const local = hall.savePackage({ name: 'Свой пакет', zone: '', minutes: 120, untilMinute: null, price: 20_000, saleFrom: null, saleTo: null });
+    await cloud.sync();
+    assert.equal(site.reported?.tariffs[0].hourlyRate, 12_000);
+    assert.ok(site.reported?.packages.some((p) => p.name === 'Свой пакет'));
+    assert.equal(hall.pricesFromSite, false);
+
+    // Владелец сохранил прайс — касса применяет его целиком
+    const night = { key: 'night-key-0001', name: 'Ночь', zone: '', minutes: null, untilMinute: 480, price: 30_000, saleFrom: 1320, saleTo: 120 };
+    site.prices = {
+      version: 1,
+      tariffs: [{ zone: '', hourlyRate: 12_000, bands: [] }, { zone: 'VIP', hourlyRate: 20_000, bands: [{ from: 1320, to: 480, hourlyRate: 15_000 }] }],
+      packages: [night],
+    };
+    await cloud.sync();
+    assert.deepEqual(hall.listTariffs().map((t) => [t.zone, t.hourlyRate, t.bands.length]), [['', 12_000, 0], ['VIP', 20_000, 1]]);
+    const pkgs = hall.listPackages();
+    assert.deepEqual(pkgs.map((p) => [p.name, p.untilMinute, p.price]), [['Ночь', 480, 30_000]], 'свой пакет кассы ушёл из продажи');
+    assert.ok(!pkgs.some((p) => p.id === local));
+    assert.equal(hall.pricesFromSite, true);
+    assert.throws(() => hall.assertLocalPrices(), (e: HallError) => e.code === 'PRICES_FROM_SITE');
+    // Та же версия второй раз не скачивается; новые цены кассы уходят на сайт
+    const gets = site.priceGets;
+    await cloud.sync();
+    assert.equal(site.priceGets, gets);
+    assert.deepEqual(site.reported?.packages.map((p) => p.name), ['Ночь']);
+
+    // Изменённый пакет — тот же пакет в кассе (по номеру), новая цена
+    site.prices = { ...site.prices, version: 2, packages: [{ ...night, price: 35_000 }] };
+    await cloud.sync();
+    assert.deepEqual(hall.listPackages().map((p) => [p.id, p.price]), [[pkgs[0].id, 35_000]]);
+
+    // Испорченный прайс не применяется: действующие цены остаются, причина видна
+    site.prices = { ...site.prices, version: 3, tariffs: [{ zone: '', hourlyRate: 12_000, bands: [{ from: 60, to: 60, hourlyRate: 1 }] }] };
+    const st = await cloud.sync();
+    assert.match(st.lastError ?? '', /Цены с сайта не применились/);
+    assert.equal(hall.listTariffs().length, 2);
+    assert.equal(hall.listPackages()[0].price, 35_000);
+
+    // Владелец исправил — дальше всё как было (общая цена прежняя: на ней считают следующие проверки)
+    site.prices = { version: 4, tariffs: [{ zone: '', hourlyRate: 12_000, bands: [] }], packages: [] };
+    const ok = await cloud.sync();
+    assert.equal(ok.lastError, null);
+    assert.deepEqual(hall.listPackages(), []);
+  });
+
   test('сайт отклонил сессию: причина видна, остальные проходят, после исправления — повтор', async () => {
     const bad = await play(0, 10);
     const good = await play(0, 15);
@@ -462,11 +518,17 @@ describe('связь с сайтом', () => {
     assert.equal(site.posts, posts);
 
     site.codes.set('654321', 'key-'.padEnd(43, 'b'));
+    const priceGets = site.priceGets;
     st = await cloud.pair('654321');
     assert.deepEqual([st.linked, st.revoked, st.pending, site.sessions.has(s.extId)], [true, false, 0, true]);
+    // Новое подключение (может, к другому бизнесу): прайс сайта касса берёт заново, с первого обмена
+    assert.equal(site.priceGets, priceGets + 1);
+    assert.equal(hall.pricesFromSite, true);
 
     // Отключение на самой кассе: ключ забыт, сайт больше ничего не получает
     cloud.unlink();
+    // Цены снова ведёт сама касса
+    assert.equal(hall.pricesFromSite, false);
     await play(1, 60);
     st = await cloud.sync();
     assert.deepEqual([st.linked, st.revoked, st.app, st.pending], [false, false, '', 1]);

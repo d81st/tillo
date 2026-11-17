@@ -199,6 +199,10 @@ export class Cloud {
       this.set('revoked', null);
       this.set('pcsHash', null);
       this.set('lastOkAt', null);
+      // Новое подключение (возможно, к другому бизнесу): цены кассы — сайту заново, прайс сайта — с нуля
+      this.set('pricesHash', null);
+      this.set('pricesVersion', null);
+      this.hall.releaseSitePrices();
     });
     this.lastHeartbeat = 0;
     this.sentStatuses = '';
@@ -210,7 +214,8 @@ export class Cloud {
   /** Забыть ключ на этой кассе. На сайте приложение остаётся в списке — отключить его там может владелец */
   unlink(): void {
     this.db.tx(() => {
-      for (const k of ['key', 'app', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt']) this.set(k, null);
+      for (const k of ['key', 'app', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt', 'pricesVersion', 'pricesHash']) this.set(k, null);
+      this.hall.releaseSitePrices();
     });
     this.lastError = null;
     this.skew = null;
@@ -274,7 +279,13 @@ export class Cloud {
     const force = this.force;
     this.force = false;
     if (!force && statuses === this.sentStatuses && guests.length === 0 && now - this.lastHeartbeat < this.heartbeatMs) return;
-    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean } }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests });
+    // Цены кассы — когда изменились: владелец на сайте может взять их за основу своего прайса
+    const local = { tariffs: this.hall.listTariffs().slice(0, 30), packages: this.hall.listPackages().slice(0, 50).map(({ id: _id, ...p }) => p) };
+    const pricesHash = createHash('sha256').update(JSON.stringify(local)).digest('hex');
+    const prices = pricesHash === this.get('pricesHash') ? undefined : local;
+    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean }; pricesVersion?: number }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests, prices });
+    if (prices) this.set('pricesHash', pricesHash);
+    await this.pullPrices(out.pricesVersion ?? 0);
     if (out.online) this.online = { on: !!out.online.on, title: out.online.title ?? '', test: !!out.online.test };
     this.lastHeartbeat = now;
     this.sentStatuses = statuses;
@@ -305,6 +316,21 @@ export class Cloud {
       for (const r of out.rejected ?? []) this.hall.guests.markRejected(r.extId, r.error);
       if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
     }
+  }
+
+  /** Прайс на сайте новее того, что в кассе, — забираем и применяем целиком */
+  private async pullPrices(version: number): Promise<void> {
+    if (!version || version <= Number(this.get('pricesVersion') ?? 0)) return;
+    const p = await this.call<{ version: number; tariffs: Array<{ zone: string; hourlyRate: number; bands: Array<{ from: number; to: number; hourlyRate: number }> }>; packages: Array<{ key: string; name: string; zone: string; minutes: number | null; untilMinute: number | null; price: number; saleFrom: number | null; saleTo: number | null }> }>('GET', '/prices');
+    try {
+      this.hall.applySitePrices(p);
+    } catch (err) {
+      // Касса не приняла прайс — действующие цены остаются, причина видна в кассе
+      throw new CloudError('BAD_PRICES', `Цены с сайта не применились: ${err instanceof HallError ? err.message : 'ошибка'}`);
+    }
+    this.set('pricesVersion', String(p.version));
+    // Цены кассы изменились — следующий обмен сообщит их сайту
+    this.set('pricesHash', null);
   }
 
   /** Сданные смены — после сессий: владелец видит на сайте, кто сдал кассу и сошлась ли она */
