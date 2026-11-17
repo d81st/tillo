@@ -75,6 +75,11 @@ const poolOptions = {
   ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
   // Лучше понятная ошибка, чем вечное ожидание свободного соединения
   connectionTimeoutMillis: 15_000,
+  // Соединение с базой дорогое (TLS и вход через пул Supabase — сотни миллисекунд), а экраны опрашивают сервер
+  // раз в 15–60 секунд. По умолчанию pg закрывает соединение после 10 секунд простоя — и почти каждый опрос
+  // открывал его заново: пульт при входе грузился 1–1,7 с вместо 50–100 мс. Держим соединения 5 минут
+  idleTimeoutMillis: 300_000,
+  keepAlive: true,
 };
 
 /** Рабочие запросы клубов */
@@ -85,7 +90,8 @@ export const pool = new ContextPool({ ...poolOptions, max: 8 });
  * (не переключаются туда-обратно), а вложенный asSystem внутри запроса клуба
  * не ждёт соединения из того же пула, что держит сам запрос.
  */
-const systemPool = new pg.Pool({ ...poolOptions, max: 3 });
+// Через него идёт проверка входа на каждом запросе: при открытии экрана — пачка запросов сразу
+const systemPool = new pg.Pool({ ...poolOptions, max: 5 });
 
 for (const p of [pool, systemPool]) {
   p.on('error', (err) => {

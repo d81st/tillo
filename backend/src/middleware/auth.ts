@@ -81,7 +81,22 @@ interface UserRow {
 }
 
 /** Пользователь по id из токена — в системном режиме: клуб ещё не известен */
-export async function loadAuthUser(id: number): Promise<AuthUser | null> {
+/**
+ * Экран при открытии шлёт 8–10 запросов сразу, и каждый проверяет сотрудника в базе. Одновременные проверки
+ * одного сотрудника делят один запрос: результат тот же (данные на ту же секунду), а запрос к базе — один.
+ * Кэша между запросами нет — заблокированный работник по-прежнему теряет доступ сразу.
+ */
+const inFlight = new Map<number, Promise<AuthUser | null>>();
+
+export function loadAuthUser(id: number): Promise<AuthUser | null> {
+  const running = inFlight.get(id);
+  if (running) return running;
+  const p = loadAuthUserOnce(id).finally(() => inFlight.delete(id));
+  inFlight.set(id, p);
+  return p;
+}
+
+async function loadAuthUserOnce(id: number): Promise<AuthUser | null> {
   const { rows } = await asSystem(() =>
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
