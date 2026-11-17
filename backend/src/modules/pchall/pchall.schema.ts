@@ -92,6 +92,33 @@ export const pcTopupSchema = z.object({
 });
 export type PcTopupInput = z.infer<typeof pcTopupSchema>;
 
+const money = z.number().int().min(-1_000_000_000).max(1_000_000_000);
+
+/** Сданная смена кассы приложения — справка для владельца */
+export const pcShiftSchema = z.object({
+  extId,
+  openedAt: z.string().datetime({ offset: true }),
+  closedAt: z.string().datetime({ offset: true }),
+  openedBy: z.string().trim().max(60).optional().default(''),
+  closedBy: z.string().trim().max(60).optional().default(''),
+  cashStart: money,
+  cashExpected: money,
+  cashCounted: money,
+  discrepancy: money,
+  cashNet: money,
+  cardNet: money,
+  otherNet: money.optional().default(0),
+  refunds: money.optional().default(0),
+  sessions: z.number().int().min(0).max(100_000),
+  topups: money.optional().default(0),
+  payouts: money.optional().default(0),
+  fromBalance: money.optional().default(0),
+  bonuses: money.optional().default(0),
+  note: z.string().trim().max(300).optional().default(''),
+});
+export type PcShiftInput = z.infer<typeof pcShiftSchema>;
+export const shiftsBatchSchema = z.object({ shifts: z.array(z.unknown()).min(1).max(100, 'За раз — до 100 смен') });
+
 /** Касса просит ссылку на оплату: гость пополняет баланс сам, через приложение банка */
 export const onlineTopupSchema = z.object({
   guestExtId: extId,

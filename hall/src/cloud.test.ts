@@ -26,6 +26,7 @@ interface Site {
   balances: Map<string, number>;
   sessions: Map<string, any>;
   topups: Map<string, any>;
+  shifts: Map<string, any>;
   /** Гости, которых помнит сайт (для восстановления после переустановки) */
   guests: Array<{ extId: string; name: string; phone?: string; balance: number }>;
   /** Онлайн-оплата клуба на сайте и выданные ссылки на пополнение */
@@ -45,7 +46,7 @@ interface Site {
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), guests: [], onlineOn: true, online: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), guests: [], onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -104,6 +105,17 @@ async function fakeSite(now: () => number): Promise<Site> {
           else {
             site.topups.set(t.extId, t);
             out.accepted.push(t.extId);
+          }
+        }
+        return send(200, out);
+      }
+      if (req.method === 'POST' && path === '/shifts') {
+        const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
+        for (const sh of body.shifts) {
+          if (site.shifts.has(sh.extId)) out.duplicates.push(sh.extId);
+          else {
+            site.shifts.set(sh.extId, sh);
+            out.accepted.push(sh.extId);
           }
         }
         return send(200, out);
@@ -279,6 +291,26 @@ describe('связь с сайтом', () => {
     const posts = site.posts;
     await cloud.sync();
     assert.equal(site.posts, posts);
+  });
+
+  test('сданная смена уходит на сайт один раз: кто сдал, сколько должно быть и пересчитано', async () => {
+    const before = site.shifts.size;
+    await play(1, 20);
+    const shift = hall.currentShift()!;
+    const closed = hall.closeShift({ cashCounted: shift.cashExpected - 5_000, note: 'не хватает 5 000', operator: 'Дильшод' });
+    await cloud.sync();
+    assert.equal(site.shifts.size - before, 1);
+    const sent = [...site.shifts.values()].at(-1);
+    assert.equal(sent.cashExpected, closed.cashExpected);
+    assert.equal(sent.cashCounted, closed.cashExpected - 5_000);
+    assert.equal(sent.discrepancy, -5_000);
+    assert.equal(sent.closedBy, 'Дильшод');
+    assert.equal(sent.note, 'не хватает 5 000');
+    assert.ok(sent.sessions >= 1);
+    // Повторный обмен смену не дублирует; открытая смена не уходит
+    hall.openShift({ cashStart: 0, operator: 'Дильшод' });
+    await cloud.sync();
+    assert.equal(site.shifts.size - before, 1);
   });
 
   test('сайт отклонил сессию: причина видна, остальные проходят, после исправления — повтор', async () => {

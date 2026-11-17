@@ -3661,6 +3661,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(tops.map((x: any) => [x.extId, x.kind, x.amount]), [['T-5', 'refund', 10000], ['T-1', 'topup', 50000], ['T-4', 'topup', 1000]]);
     assert.equal((await ok('GET', '/pc-hall/sessions', undefined, owner)).find((x: any) => x.extId === 'S-6').balance, 15000);
     assert.equal((await api('GET', '/pc-hall/topups')).status, 403);
+    // Сданная смена кассы приложения: на сайте — кто сдал, сколько должно быть и расхождение; повтор не дублирует
+    const sh = { extId: 'SH-1', openedAt: iso(300), closedAt: iso(5), openedBy: 'Дильшод', closedBy: 'Дильшод', cashStart: 100000, cashExpected: 180000, cashCounted: 175000, discrepancy: -5000, cashNet: 80000, cardNet: 20000, sessions: 7, topups: 50000, note: 'не хватает 5 000' };
+    const shOut = (await appCall('POST', '/shifts', { shifts: [sh, { ...sh, extId: 'SH-2', closedAt: iso(-60) }, { extId: 'SH-3' }, sh] }, key)).data;
+    assert.deepEqual(shOut.accepted, ['SH-1']);
+    assert.deepEqual(shOut.duplicates, ['SH-1']);
+    assert.deepEqual(shOut.rejected.map((r: any) => r.extId), ['SH-2', 'SH-3']);
+    assert.match(shOut.rejected[0].error, /из будущего/);
+    const withShifts = await ok('GET', '/pc-hall', undefined, owner);
+    assert.deepEqual(withShifts.shifts.map((x: any) => [x.closedBy, x.cashExpected, x.cashCounted, x.discrepancy, x.sessions]), [['Дильшод', 180000, 175000, -5000, 7]]);
     // Гость сел играть на деньги с баланса: событий пока нет, но касса сообщает баланс «на сейчас».
     // Незнакомого облаку гостя такой баланс не заводит
     await appCall('POST', '/heartbeat', { pcs: [], guests: [{ extId: 'g-1', balance: 18000 }, { extId: 'g-unknown', balance: 5000 }] }, key);

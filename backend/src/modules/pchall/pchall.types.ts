@@ -30,6 +30,29 @@ export interface PcHallView {
   today: { sessions: number; minutes: number; revenue: number; topups: number };
   /** Сколько денег гостей лежит на балансах — клуб их уже получил, время ещё не отыграно */
   balances: { guests: number; total: number };
+  /** Последние сданные смены кассы приложения */
+  shifts: PcShiftView[];
+}
+
+export interface PcShiftView {
+  id: number;
+  openedAt: string;
+  closedAt: string;
+  openedBy: string;
+  closedBy: string;
+  cashStart: number;
+  cashExpected: number;
+  cashCounted: number;
+  /** Пересчитано минус должно быть: меньше нуля — недостача */
+  discrepancy: number;
+  cashNet: number;
+  cardNet: number;
+  otherNet: number;
+  refunds: number;
+  sessions: number;
+  topups: number;
+  payouts: number;
+  note: string;
 }
 
 export interface PcTopupView {

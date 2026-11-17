@@ -31,10 +31,34 @@ export interface PcHall {
   today: { sessions: number; minutes: number; revenue: number; topups?: number };
   /** Деньги гостей на балансах: клуб их уже получил, время ещё не отыграно */
   balances?: { guests: number; total: number };
+  /** Последние сданные смены кассы приложения */
+  shifts?: PcShift[];
 }
 
 export interface AppCode {
   id: number;
   code: string;
   expiresAt: string;
+}
+
+/** Сданная смена кассы приложения ПК-зала */
+export interface PcShift {
+  id: number;
+  openedAt: string;
+  closedAt: string;
+  openedBy: string;
+  closedBy: string;
+  cashStart: number;
+  cashExpected: number;
+  cashCounted: number;
+  /** Пересчитано минус должно быть: меньше нуля — недостача */
+  discrepancy: number;
+  cashNet: number;
+  cardNet: number;
+  otherNet: number;
+  refunds: number;
+  sessions: number;
+  topups: number;
+  payouts: number;
+  note: string;
 }

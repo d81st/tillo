@@ -295,6 +295,15 @@ const STEPS: string[] = [
   );
   CREATE INDEX idx_online_topups_wait ON online_topups (id) WHERE applied_at IS NULL;
   `,
+  `
+  -- Сданные смены уходят на сайт: ext_id — номер смены для сайта (после переустановки кассы id начнутся
+  -- заново, а номер — нет), synced_at — сайт принял, sync_error — сайт отклонил (причина видна в кассе)
+  ALTER TABLE shifts ADD COLUMN ext_id TEXT;
+  UPDATE shifts SET ext_id = lower(hex(randomblob(16))) WHERE ext_id IS NULL;
+  CREATE UNIQUE INDEX uq_shifts_ext ON shifts (ext_id);
+  ALTER TABLE shifts ADD COLUMN synced_at INTEGER;
+  ALTER TABLE shifts ADD COLUMN sync_error TEXT;
+  `,
 ];
 
 function migrate(db: Db): void {

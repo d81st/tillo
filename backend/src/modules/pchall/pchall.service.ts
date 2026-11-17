@@ -61,6 +61,12 @@ export async function pcHallOverview(): Promise<PcHallView> {
       'SELECT COUNT(*)::int AS n, COALESCE(SUM(balance), 0)::bigint AS total FROM pc_guests WHERE business_id = app_business_id() AND balance > 0',
     ),
   ]);
+  // Последние сданные смены кассы приложения: кто, сколько и сошлась ли касса
+  const shifts = await query(
+    `SELECT id, opened_at, closed_at, opened_by, closed_by, cash_start, cash_expected, cash_counted, discrepancy, cash_net, card_net, other_net,
+            refunds, sessions, topups, payouts, note
+     FROM pc_shifts WHERE business_id = app_business_id() ORDER BY closed_at DESC LIMIT 10`,
+  );
   return {
     apps: apps.rows.map(appView),
     // «ПК 2» раньше «ПК 10»: сортировка по номеру, а не по тексту
@@ -82,6 +88,25 @@ export async function pcHallOverview(): Promise<PcHallView> {
       topups: num(topups.rows[0].total),
     },
     balances: { guests: balances.rows[0].n, total: num(balances.rows[0].total) },
+    shifts: shifts.rows.map((r) => ({
+      id: r.id,
+      openedAt: r.opened_at.toISOString(),
+      closedAt: r.closed_at.toISOString(),
+      openedBy: r.opened_by,
+      closedBy: r.closed_by,
+      cashStart: num(r.cash_start),
+      cashExpected: num(r.cash_expected),
+      cashCounted: num(r.cash_counted),
+      discrepancy: num(r.discrepancy),
+      cashNet: num(r.cash_net),
+      cardNet: num(r.card_net),
+      otherNet: num(r.other_net),
+      refunds: num(r.refunds),
+      sessions: r.sessions,
+      topups: num(r.topups),
+      payouts: num(r.payouts),
+      note: r.note,
+    })),
   };
 }
 

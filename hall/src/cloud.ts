@@ -240,6 +240,7 @@ export class Cloud {
       await this.pullOnlineTopups();
       await this.uploadTopups();
       await this.uploadSessions();
+      await this.uploadShifts();
       // Статусы и балансы «на сейчас» — последними: к этому времени сайт уже знает всех гостей из событий
       await this.heartbeat();
       this.set('lastOkAt', String(this.hall.now()));
@@ -302,6 +303,18 @@ export class Cloud {
       const out = await this.call<UploadResult>('POST', '/topups', { topups: batch });
       this.hall.guests.markUploaded([...(out.accepted ?? []), ...(out.duplicates ?? [])]);
       for (const r of out.rejected ?? []) this.hall.guests.markRejected(r.extId, r.error);
+      if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
+    }
+  }
+
+  /** Сданные смены — после сессий: владелец видит на сайте, кто сдал кассу и сошлась ли она */
+  private async uploadShifts(): Promise<void> {
+    for (let i = 0; i < MAX_BATCHES; i++) {
+      const batch = this.hall.shiftUploadQueue(50);
+      if (!batch.length) return;
+      const out = await this.call<UploadResult>('POST', '/shifts', { shifts: batch });
+      this.hall.markShiftsUploaded([...(out.accepted ?? []), ...(out.duplicates ?? [])]);
+      for (const r of out.rejected ?? []) this.hall.markShiftRejected(r.extId, r.error);
       if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
     }
   }

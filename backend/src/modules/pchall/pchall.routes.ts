@@ -4,9 +4,9 @@ import { asSystem, withBusinessContext } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { config } from '../../config.js';
-import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, sessionsListSchema, topupsBatchSchema } from './pchall.schema.js';
+import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
 import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
-import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, resolveApp, syncPcs, uploadSessions, uploadTopups } from './pchall.app.service.js';
+import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, resolveApp, syncPcs, uploadSessions, uploadShifts, uploadTopups } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
 
 /** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
@@ -67,6 +67,7 @@ clubAppRouter.post('/heartbeat', asyncHandler(async (req, res) => res.json(await
 clubAppRouter.post('/sessions', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadSessions(app, parseBody(sessionsBatchSchema, req.body).sessions)))));
 // Баланс гостя: пополнения и возвраты остатка с кассы приложения; список гостей — чтобы восстановить балансы после переустановки
 clubAppRouter.post('/topups', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadTopups(app, parseBody(topupsBatchSchema, req.body).topups)))));
+clubAppRouter.post('/shifts', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadShifts(app, parseBody(shiftsBatchSchema, req.body).shifts)))));
 clubAppRouter.get('/guests', asyncHandler(async (req, res) => res.json(await asApp(req, () => appGuests()))));
 
 // Онлайн-пополнение баланса: ссылка на оплату для гостя, список оплаченных и подтверждение зачисления.

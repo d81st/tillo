@@ -8,7 +8,7 @@ import { createOnlineInvoice, getOnlinePayment, onlineConfig } from '../payments
 import { hash } from './pchall.service.js';
 import type { Db } from '../../core/db.js';
 import { num } from '../../core/db.js';
-import { pcSessionSchema, pcTopupSchema, type PcSessionInput, type PcTopupInput } from './pchall.schema.js';
+import { pcSessionSchema, pcShiftSchema, pcTopupSchema, type PcSessionInput, type PcShiftInput, type PcTopupInput } from './pchall.schema.js';
 import type { AppRef, UploadResult } from './pchall.types.js';
 
 /**
@@ -300,6 +300,46 @@ export async function uploadTopups(app: AppRef, raw: unknown[]): Promise<UploadR
         await client.query('UPDATE pc_topups SET guest_id = $1 WHERE id = $2', [guestId, r.rows[0].id]);
       }
       (r.rowCount ? out.accepted : out.duplicates).push(t.extId);
+    }
+  });
+  return out;
+}
+
+function checkShift(sh: PcShiftInput): string | null {
+  const opened = new Date(sh.openedAt).getTime();
+  const closed = new Date(sh.closedAt).getTime();
+  if (closed < opened) return 'Смена сдана раньше, чем открыта';
+  if (closed > Date.now() + 5 * 60_000) return 'Смена из будущего — проверьте часы компьютера';
+  return null;
+}
+
+/** Сданные смены кассы приложения: каждая — один раз (номер смены в кассе), неверная — с причиной */
+export async function uploadShifts(app: AppRef, raw: unknown[]): Promise<UploadResult> {
+  const out: UploadResult = { accepted: [], duplicates: [], rejected: [] };
+  const valid: PcShiftInput[] = [];
+  for (const item of raw) {
+    const parsed = pcShiftSchema.safeParse(item);
+    const extId = typeof (item as { extId?: unknown })?.extId === 'string' ? String((item as { extId: string }).extId).slice(0, 64) : '';
+    if (!parsed.success) {
+      out.rejected.push({ extId, error: `Неверное поле ${parsed.error.issues[0]?.path?.join('.') || ''}`.trim() });
+      continue;
+    }
+    const err = checkShift(parsed.data);
+    if (err) out.rejected.push({ extId: parsed.data.extId, error: err });
+    else valid.push(parsed.data);
+  }
+  if (!valid.length) return out;
+  await withTx(async (client) => {
+    for (const sh of valid) {
+      const r = await client.query(
+        `INSERT INTO pc_shifts (app_id, ext_id, opened_at, closed_at, opened_by, closed_by, cash_start, cash_expected, cash_counted, discrepancy,
+                                cash_net, card_net, other_net, refunds, sessions, topups, payouts, from_balance, bonuses, note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+         ON CONFLICT (business_id, ext_id) DO NOTHING`,
+        [app.id, sh.extId, sh.openedAt, sh.closedAt, sh.openedBy, sh.closedBy, sh.cashStart, sh.cashExpected, sh.cashCounted, sh.discrepancy,
+          sh.cashNet, sh.cardNet, sh.otherNet, sh.refunds, sh.sessions, sh.topups, sh.payouts, sh.fromBalance, sh.bonuses, sh.note],
+      );
+      (r.rowCount ? out.accepted : out.duplicates).push(sh.extId);
     }
   });
   return out;

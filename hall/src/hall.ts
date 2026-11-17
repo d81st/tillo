@@ -209,6 +209,29 @@ export interface ShiftView {
   bonuses: number;
 }
 
+/** Сданная смена для сайта */
+export interface ShiftUpload {
+  extId: string;
+  openedAt: string;
+  closedAt: string;
+  openedBy: string;
+  closedBy: string;
+  cashStart: number;
+  cashExpected: number;
+  cashCounted: number;
+  discrepancy: number;
+  cashNet: number;
+  cardNet: number;
+  otherNet: number;
+  refunds: number;
+  sessions: number;
+  topups: number;
+  payouts: number;
+  fromBalance: number;
+  bonuses: number;
+  note: string;
+}
+
 const MINUTE = 60_000;
 const CODE_MINUTES = 10;
 const MAX_MINUTES = 3 * 1440;
@@ -1146,7 +1169,7 @@ export class Hall {
   openShift(i: { cashStart: number; operator: string }): ShiftView {
     if (!Number.isInteger(i.cashStart) || i.cashStart < 0) throw new HallError('VALIDATION', 'Наличные на начало смены — целое неотрицательное число');
     if (this.currentShift()) throw new HallError('SHIFT_OPEN', 'Смена уже открыта');
-    const { id } = this.db.run(`INSERT INTO shifts (status, opened_at, opened_by, cash_start) VALUES ('open', ?, ?, ?)`, this.now(), i.operator, i.cashStart);
+    const { id } = this.db.run(`INSERT INTO shifts (ext_id, status, opened_at, opened_by, cash_start) VALUES (?, 'open', ?, ?, ?)`, randomUUID(), this.now(), i.operator, i.cashStart);
     this.log('shift.open', { operator: i.operator, data: { cashStart: i.cashStart } });
     return this.shiftView(id);
   }
@@ -1162,6 +1185,45 @@ export class Hall {
     const view = this.shiftView(shift.id);
     this.log('shift.close', { operator: i.operator, data: { cashCounted: i.cashCounted, cashExpected: view.cashExpected, discrepancy: view.discrepancy } });
     return view;
+  }
+
+  /** Сданные смены, которые ещё не ушли на сайт: справка для владельца (деньги уже ушли сессиями и пополнениями) */
+  shiftUploadQueue(limit: number): ShiftUpload[] {
+    const rows = this.db.all<{ id: number; ext_id: string }>(
+      `SELECT id, ext_id FROM shifts WHERE status = 'closed' AND synced_at IS NULL AND sync_error IS NULL ORDER BY id LIMIT ?`, limit,
+    );
+    return rows.map((r) => {
+      const v = this.shiftView(r.id);
+      return {
+        extId: r.ext_id,
+        openedAt: new Date(v.openedAt).toISOString(),
+        closedAt: new Date(v.closedAt ?? v.openedAt).toISOString(),
+        openedBy: v.openedBy.slice(0, 60),
+        closedBy: (v.closedBy ?? '').slice(0, 60),
+        cashStart: v.cashStart,
+        cashExpected: v.cashExpected,
+        cashCounted: v.cashCounted ?? 0,
+        discrepancy: v.discrepancy ?? 0,
+        cashNet: v.cash.net,
+        cardNet: v.card.net,
+        otherNet: v.other.net,
+        refunds: v.cash.refunds + v.card.refunds + v.other.refunds,
+        sessions: v.sessionsStarted,
+        topups: v.topups,
+        payouts: v.payouts,
+        fromBalance: v.fromBalance,
+        bonuses: v.bonuses,
+        note: v.note,
+      };
+    });
+  }
+
+  markShiftsUploaded(extIds: string[]): void {
+    for (const e of extIds) this.db.run('UPDATE shifts SET synced_at = ?, sync_error = NULL WHERE ext_id = ?', this.now(), e);
+  }
+
+  markShiftRejected(extId: string, error: string): void {
+    this.db.run('UPDATE shifts SET sync_error = ? WHERE ext_id = ?', error.slice(0, 300), extId);
   }
 
   /* ============================== Карта зала ============================== */

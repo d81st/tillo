@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatAgo, formatUZS, plural } from '../../../shared/format';
+import { formatAgo, formatDateTime, formatUZS, plural } from '../../../shared/format';
 import { useNow, usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Badge, Button, Field, Menu, Sheet, SheetActions, useAction, useConfirm, useFormError } from '../../../shared/ui';
@@ -177,6 +177,29 @@ export default function PcHallCard({ manage }: { manage: boolean }) {
           <span className="text-muted-foreground">
             у {q.data.balances.guests} {plural(q.data.balances.guests, 'гостя', 'гостей', 'гостей')} — деньги уже в кассе, время ещё не отыграно
           </span>
+        </div>
+      )}
+
+      {!!q.data?.shifts?.length && (
+        <div className="flex flex-col gap-1">
+          <div className="text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">Смены кассы ПК-зала</div>
+          <div className="flex flex-col divide-y divide-border rounded-md border border-border">
+            {q.data.shifts.map((sh) => (
+              <div key={sh.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2 text-[13px]">
+                <span className="min-w-0 flex-1">
+                  <b>{formatDateTime(sh.closedAt)}</b> · {sh.closedBy || sh.openedBy}
+                  <span className="block text-muted-foreground">
+                    наличные {formatUZS(sh.cashNet)} · карта {formatUZS(sh.cardNet)} · {sh.sessions} {plural(sh.sessions, 'сессия', 'сессии', 'сессий')}
+                    {sh.topups ? ` · на баланс ${formatUZS(sh.topups)}` : ''}
+                  </span>
+                  {sh.note && <span className="block text-muted-foreground">«{sh.note}»</span>}
+                </span>
+                <Badge tone={sh.discrepancy === 0 ? 'success' : sh.discrepancy < 0 ? 'danger' : 'warning'}>
+                  {sh.discrepancy === 0 ? 'касса сошлась' : sh.discrepancy < 0 ? `недостача ${formatUZS(-sh.discrepancy)}` : `излишек ${formatUZS(sh.discrepancy)}`}
+                </Badge>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
