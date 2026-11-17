@@ -16,6 +16,22 @@ type DbMode = { businessId: number | null; userId: number | null; bypass: boolea
 interface DbContext extends DbMode {
   client: pg.PoolClient | null;
   released: boolean;
+  /**
+   * Очередь запросов соединения. Код часто запускает запросы параллельно (Promise.all), а соединение
+   * у запроса клуба одно: pg и так выполняет их по одному, но предупреждает, что в pg@9 это перестанет
+   * работать. Очередь делает тот же порядок явным
+   */
+  tail: Promise<unknown>;
+}
+
+/** Запрос в соединение контекста — после предыдущего, в порядке вызова */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function serialQuery(ctx: DbContext, args: any[]): Promise<unknown> {
+  const client = ctx.client!;
+  const run = () => (client.query as (...a: unknown[]) => Promise<unknown>)(...args);
+  const result = ctx.tail.then(run, run);
+  ctx.tail = result.catch(() => undefined);
+  return result;
 }
 
 const storage = new AsyncLocalStorage<DbContext>();
@@ -26,7 +42,7 @@ class ContextPool extends pg.Pool {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   query(...args: any[]): any {
     const ctx = storage.getStore();
-    if (ctx?.client && !ctx.released) return (ctx.client.query as (...a: unknown[]) => unknown)(...args);
+    if (ctx?.client && !ctx.released) return serialQuery(ctx, args);
     const mode = ctx ?? NO_BUSINESS;
     return checkout(mode).then(async (client) => {
       try {
@@ -42,7 +58,7 @@ class ContextPool extends pg.Pool {
   connect(...args: any[]): any {
     if (args.length) throw new Error('pool.connect(callback) не поддерживается');
     const ctx = storage.getStore();
-    if (ctx?.client && !ctx.released) return Promise.resolve(borrowed(ctx.client));
+    if (ctx?.client && !ctx.released) return Promise.resolve(borrowed(ctx));
     return checkout(ctx ?? NO_BUSINESS);
   }
 
@@ -99,11 +115,13 @@ async function checkout(mode: DbMode): Promise<pg.PoolClient> {
   return client;
 }
 
-/** Обёртка над соединением контекста: release не возвращает его в пул раньше времени */
-function borrowed(client: pg.PoolClient): pg.PoolClient {
-  return new Proxy(client, {
+/** Обёртка над соединением контекста: release не возвращает его в пул раньше времени, запросы — в общую очередь */
+function borrowed(ctx: DbContext): pg.PoolClient {
+  return new Proxy(ctx.client!, {
     get(target, prop) {
       if (prop === 'release') return () => {};
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      if (prop === 'query') return (...args: any[]) => serialQuery(ctx, args);
       const v = Reflect.get(target, prop, target);
       return typeof v === 'function' ? v.bind(target) : v;
     },
@@ -112,7 +130,7 @@ function borrowed(client: pg.PoolClient): pg.PoolClient {
 
 async function runIn<T>(mode: DbMode, fn: () => Promise<T>): Promise<T> {
   const client = await checkout(mode);
-  const ctx: DbContext = { ...mode, client, released: false };
+  const ctx: DbContext = { ...mode, client, released: false, tail: Promise.resolve() };
   try {
     return await storage.run(ctx, fn);
   } finally {
