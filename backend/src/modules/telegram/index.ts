@@ -7,3 +7,6 @@ export { notifyVisitChanged } from './telegram.booking.js';
 export { notifyShopOrder } from './telegram.shop.js';
 /** Низкоуровневая отправка в Telegram: настройка вебхука при старте, имя бота; подмена отправки — для тестов */
 export { setTelegramSender, setupTelegram, telegramBotUsername, webhookSecret } from './telegram.api.js';
+/** Сообщение по номерам телефонов тем, кто привязал номер в боте (учебный центр — родителям) */
+export { notifyPhones } from './telegram.bot.js';
+export { escapeHtml } from './telegram.api.js';

@@ -103,6 +103,7 @@ export function ReportBody({ r, m, query, prevWord, earnings }: { r: Report; m: 
               {(r.cash.rooms ?? 0) !== 0 && <XLine label="Номера, доплата при выезде" value={r.cash.rooms ?? 0} query={query} details="kind=payments&method=cash&source=stay" sub />}
               {(r.cash.prepaid ?? 0) !== 0 && <XLine label="Предоплата (номера, абонементы)" value={r.cash.prepaid ?? 0} query={query} details="kind=payments&method=cash&source=prepaid" sub />}
               {(r.cash.tournaments ?? 0) !== 0 && <XLine label="Взносы за турниры" value={r.cash.tournaments ?? 0} query={query} details="kind=payments&method=cash&source=tournament" sub />}
+              {(r.cash.tuition ?? 0) !== 0 && <XLine label="Оплата обучения" value={r.cash.tuition ?? 0} query={query} details="kind=payments&method=cash&source=tuition" sub />}
               {(r.cash.tips ?? 0) !== 0 && <XLine label="Чаевые официантам (не выручка)" value={r.cash.tips ?? 0} query={query} details="kind=payments&method=cash&source=tip" sub />}
               {(r.cash.pcHall ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>ПК-зал (касса приложения)</span><span className={lineValue}>{formatUZS(r.cash.pcHall ?? 0)}</span></div>}
               {(m.debts || r.cash.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.cash.debtRepayments} query={query} details="kind=payments&method=cash&source=debt" sub />}
@@ -122,6 +123,7 @@ export function ReportBody({ r, m, query, prevWord, earnings }: { r: Report; m: 
               {(r.card.rooms ?? 0) !== 0 && <XLine label="Номера, доплата при выезде" value={r.card.rooms ?? 0} tone="card" query={query} details="kind=payments&method=card&source=stay" sub />}
               {(r.card.prepaid ?? 0) !== 0 && <XLine label="Предоплата (номера, абонементы)" value={r.card.prepaid ?? 0} tone="card" query={query} details="kind=payments&method=card&source=prepaid" sub />}
               {(r.card.tournaments ?? 0) !== 0 && <XLine label="Взносы за турниры" value={r.card.tournaments ?? 0} tone="card" query={query} details="kind=payments&method=card&source=tournament" sub />}
+              {(r.card.tuition ?? 0) !== 0 && <XLine label="Оплата обучения" value={r.card.tuition ?? 0} tone="card" query={query} details="kind=payments&method=card&source=tuition" sub />}
               {(r.card.tips ?? 0) !== 0 && <XLine label="Чаевые официантам (не выручка)" value={r.card.tips ?? 0} tone="card" query={query} details="kind=payments&method=card&source=tip" sub />}
               {(r.card.pcHall ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>ПК-зал (касса приложения)</span><span className={lineValue}>{formatUZS(r.card.pcHall ?? 0)}</span></div>}
               {(m.debts || r.card.debtRepayments !== 0) && <XLine label="Погашённые долги" value={r.card.debtRepayments} tone="card" query={query} details="kind=payments&method=card&source=debt" sub />}
@@ -192,6 +194,9 @@ export function ReportBody({ r, m, query, prevWord, earnings }: { r: Report; m: 
                   <span className={lineLabel}><Icon name="pc" size={16} /> ПК-зал — {r.directions.pcSessionsCount ?? 0} {plural(r.directions.pcSessionsCount ?? 0, 'сессия', 'сессии', 'сессий')}</span>
                   <span className={lineValue}><Money value={r.directions.pcRevenue ?? 0} tone="in" /></span>
                 </div>
+              )}
+              {(r.directions.tuitionRevenue ?? 0) !== 0 && (
+                <XLine icon="book" label="Обучение — оплаты за месяц" value={r.directions.tuitionRevenue ?? 0} query={query} details="kind=payments&source=tuition" />
               )}
               {(r.directions.tournamentRevenue ?? 0) !== 0 && (
                 <XLine icon="trophy" label="Турниры — взносы" value={r.directions.tournamentRevenue ?? 0} query={query} details="kind=payments&source=tournament" />

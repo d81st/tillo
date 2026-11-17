@@ -22,9 +22,11 @@ export interface PayrollRow {
   perShift: number;
   shifts: number;
   shiftsPay: number;
-  /** Процент мастера с оплаченных визитов */
+  /** Процент мастера с оплаченных визитов и оплата учителю учебного центра */
   commission: number;
   visits: number;
+  /** Проведённые занятия (учебный центр) */
+  lessons: number;
   bonus: number;
   penalty: number;
   /** Начислено: оклад + смены + процент + премии − штрафы */

@@ -1,0 +1,78 @@
+import { z } from 'zod';
+import { paymentPartSchema } from '../../core/settlement.js';
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД');
+const month = z.string().regex(/^\d{4}-\d{2}$/, 'Месяц — ГГГГ-ММ');
+const money = z.number().int().min(0).max(1_000_000_000);
+const text = (max: number) => z.string().trim().max(max);
+
+export const courseSchema = z.object({
+  name: text(80).min(1, 'Название курса'),
+  monthlyPrice: money,
+  description: text(300).default(''),
+});
+
+export const groupSchema = z.object({
+  courseId: z.number().int().positive(),
+  name: text(80).min(1, 'Название группы'),
+  teacherId: z.number().int().positive().nullable().default(null),
+  room: text(40).default(''),
+  days: z.array(z.number().int().min(0).max(6)).min(1, 'Выберите дни занятий').max(7).transform((d) => [...new Set(d)].sort()),
+  startsAt: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Время — ЧЧ:ММ'),
+  durationMin: z.number().int().min(15).max(480),
+  monthlyPrice: money.nullable().default(null),
+  capacity: z.number().int().min(1).max(500).nullable().default(null),
+  payKind: z.enum(['none', 'percent', 'lesson']).default('none'),
+  payValue: money.default(0),
+  startedOn: date,
+}).refine((g) => g.payKind !== 'percent' || g.payValue <= 100, { message: 'Процент — от 0 до 100', path: ['payValue'] });
+
+export const studentSchema = z.object({
+  name: text(100).min(1, 'Имя ученика'),
+  phone: text(30).default(''),
+  parentName: text(100).default(''),
+  parentPhone: text(30).default(''),
+  note: text(500).default(''),
+});
+
+export const enrollSchema = z.object({
+  groupId: z.number().int().positive(),
+  /** Ученик уже есть — его номер; нет — новый ученик */
+  customerId: z.number().int().positive().optional(),
+  student: studentSchema.optional(),
+  joinedOn: date,
+  /** Цена в месяц для этого ученика (скидка); не задана — цена группы */
+  monthlyPrice: money.optional(),
+  note: text(300).default(''),
+}).refine((b) => b.customerId || b.student, { message: 'Укажите ученика', path: ['student'] });
+
+export const leaveSchema = z.object({ leftOn: date });
+
+export const enrollmentEditSchema = z.object({
+  monthlyPrice: money.optional(),
+  note: text(300).optional(),
+});
+
+export const paySchema = z.object({
+  payments: z.array(paymentPartSchema).min(1, 'Укажите оплату').max(4),
+});
+
+export const refundSchema = z.object({
+  amount: z.number().int().positive(),
+  method: z.enum(['cash', 'card']),
+  note: text(200).default(''),
+});
+
+export const chargeEditSchema = z.object({
+  amount: money,
+  note: text(200).min(1, 'Причина — например, «болел две недели»'),
+});
+
+export const attendanceSchema = z.object({
+  date,
+  topic: text(200).default(''),
+  marks: z.array(z.object({ enrollmentId: z.number().int().positive(), status: z.enum(['present', 'late', 'absent', 'excused']) })).max(500),
+});
+
+export const monthQuery = z.object({ month: month.optional() });
+export const dateQuery = z.object({ date: date.optional() });

@@ -41,6 +41,7 @@ const TestPayPage = lazy(() => import('../features/payments/payments.test.page')
 const ShopPage = lazy(() => import('../features/shop/shop.page'));
 const DeliveryPage = lazy(() => import('../features/delivery/delivery.page'));
 const HotelPage = lazy(() => import('../features/hotel/hotel.page'));
+const SchoolPage = lazy(() => import('../features/school/school.page'));
 
 function Screen({ children }: { children: ReactNode }) {
   return (
@@ -133,7 +134,7 @@ export default function App() {
             <Route
               path="/"
               element={
-                user.role === 'master' ? <Navigate to="/salon" replace /> : user.role === 'cook' ? <Navigate to="/kitchen" replace /> : user.role === 'waiter' ? <Navigate to="/cafe" replace /> : <Page><PultPage /></Page>
+                user.role === 'master' ? <Navigate to={user.modules.includes('school') && !user.modules.includes('salon') ? '/school' : '/salon'} replace /> : user.role === 'cook' ? <Navigate to="/kitchen" replace /> : user.role === 'waiter' ? <Navigate to="/cafe" replace /> : <Page><PultPage /></Page>
               }
             />
             <Route path="/cafe" element={<ModuleGuard module="cafe"><Guard perms={['orders.manage', 'orders.pay', 'reports.view']}><Page><CafePage /></Page></Guard></ModuleGuard>} />
@@ -145,6 +146,7 @@ export default function App() {
             <Route path="/stock-count" element={<ModuleGuard module="bar"><Guard perms={['bar.sell', 'bar.manage']}><Page><StockCountPage /></Page></Guard></ModuleGuard>} />
             <Route path="/shop" element={<ModuleGuard module="shop"><Guard perms={['shop.manage', 'shop.pay', 'reports.view']}><Page><ShopPage /></Page></Guard></ModuleGuard>} />
             <Route path="/delivery" element={<ModuleGuard module="delivery"><Guard perms={['delivery.manage', 'shop.manage', 'reports.view']}><Page><DeliveryPage /></Page></Guard></ModuleGuard>} />
+            <Route path="/school" element={<ModuleGuard module="school"><Guard perms={['school.manage', 'school.pay', 'school.own', 'reports.view']}><Page><SchoolPage /></Page></Guard></ModuleGuard>} />
             <Route path="/hotel" element={<ModuleGuard module="hotel"><Guard perms={['hotel.manage', 'hotel.pay', 'reports.view']}><Page><HotelPage /></Page></Guard></ModuleGuard>} />
             <Route path="/shift" element={<ModuleGuard module="shifts"><Page><ShiftPage /></Page></ModuleGuard>} />
             <Route path="/reports" element={<Guard perms={['reports.view']}><Page><ReportsPage /></Page></Guard>} />

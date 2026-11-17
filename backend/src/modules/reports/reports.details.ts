@@ -16,14 +16,16 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
       const conds = [`p.voided_at IS NULL`, w.payments];
       if (opts.method === 'cash') conds.push(`p.method = 'cash'`);
       if (opts.method === 'card') conds.push(`p.method IN ('card', 'transfer')`);
-      if (opts.source === 'refund') conds.push(`p.kind = 'refund'`);
+      // Возврат переплаты за обучение — в строке «Оплата обучения», не в общих возвратах
+      if (opts.source === 'refund') conds.push(`p.kind = 'refund' AND p.source <> 'tuition'`);
+      else if (opts.source === 'tuition') conds.push(`p.source = 'tuition'`);
       else if (opts.source === 'stay_prepaid' || opts.source === 'prepaid') conds.push(`((p.source = 'stay' AND p.sale_id IS NULL) OR p.source = 'membership') AND p.kind <> 'refund'`);
       else if (opts.source === 'stay') conds.push(`p.source = 'stay' AND p.sale_id IS NOT NULL AND p.kind <> 'refund'`);
       else if (opts.source) conds.push(`p.source = ${add(opts.source)} AND p.kind <> 'refund'`);
       const { rows } = await db.query(
         `SELECT p.id, p.created_at, p.amount, p.method, p.source, p.kind, p.session_id, p.sale_id, p.debt_id, p.note,
                 st.name AS station_name, COALESCE(c.name, mc.name, sc.name, gc.name, NULLIF(g.recipient_name, '')) AS customer_name, t.name AS tournament_name,
-                sp.name AS salon_pass_name, g.code AS salon_gift_code,
+                sp.name AS salon_pass_name, g.code AS salon_gift_code, sch.name AS student_name, sg.name AS school_group,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
          FROM payments p
          LEFT JOIN sessions se ON se.id = p.session_id
@@ -37,6 +39,9 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
          LEFT JOIN salon_gift_cards g ON g.id = p.salon_gift_id
          LEFT JOIN customers gc ON gc.id = g.buyer_customer_id
          LEFT JOIN tournaments t ON t.id = p.tournament_id
+         LEFT JOIN school_enrollments se2 ON se2.id = p.school_enrollment_id
+         LEFT JOIN customers sch ON sch.id = se2.customer_id
+         LEFT JOIN school_groups sg ON sg.id = se2.group_id
          LEFT JOIN users u ON u.id = p.created_by
          WHERE ${conds.join(' AND ')}
          ORDER BY p.created_at DESC LIMIT 300`,
@@ -53,6 +58,8 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
               : `${r.kind === 'refund' ? 'Возврат за абонемент' : 'Абонемент'}${r.salon_pass_name ? ` «${r.salon_pass_name}»` : ''} · ${r.customer_name ?? ''}`
             : r.source === 'tip'
               ? `Чаевые, чек #${r.sale_id}`
+              : r.source === 'tuition'
+              ? `${r.kind === 'refund' ? 'Возврат за обучение' : 'Обучение'} · ${r.student_name ?? ''} · ${r.school_group ?? ''}`
               : r.source === 'tournament'
               ? `${r.kind === 'refund' ? 'Возврат взноса' : 'Взнос'} · турнир «${r.tournament_name ?? ''}»`
               : r.kind === 'refund'

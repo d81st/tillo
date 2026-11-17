@@ -27,14 +27,15 @@ export const monthLabel = (month: string) => {
 
 /**
  * Расчёт за месяц: оклад (только у работающих), смены × ставка (смены, которые сотрудник открыл),
- * процент мастера с оплаченных в этом месяце визитов, премии и штрафы, минус авансы и выплаты.
+ * процент мастера с оплаченных в этом месяце визитов, оплата учителю (процент с оплат обучения его групп
+ * или сумма за проведённые занятия), премии и штрафы, минус авансы и выплаты.
  * Владельца в расчёте нет; уволенный попадает, если в этом месяце работал или ему что-то записали.
  */
 export async function payroll(month: string, onlyUserId?: number): Promise<PayrollView> {
   const r = await monthRange(pool, month);
   const { rows } = await query<{
     id: number; username: string; full_name: string; role: string; is_active: boolean;
-    monthly: string; per_shift: string; shifts: number; visits: number; commission: string;
+    monthly: string; per_shift: string; shifts: number; visits: number; commission: string; lessons: number;
     bonus: string; penalty: string; advance: string; payout: string;
   }>(
     `WITH s AS (
@@ -43,6 +44,20 @@ export async function payroll(month: string, onlyUserId?: number): Promise<Payro
      ), v AS (
        SELECT master_id AS uid, COUNT(*)::int AS n, COALESCE(SUM(commission_amount), 0)::bigint AS c FROM visits
        WHERE status = 'done' AND finished_at >= $1 AND finished_at < $2 AND master_id IS NOT NULL GROUP BY 1
+     ), t AS (
+       -- Учебный центр: процент с оплат обучения групп учителя (возвраты вычитаются) и плата за проведённые занятия
+       SELECT uid, SUM(c)::bigint AS c, SUM(n)::int AS n FROM (
+         SELECT g.teacher_id AS uid, ROUND(SUM(p.amount) * g.pay_value / 100.0) AS c, 0 AS n
+         FROM payments p JOIN school_enrollments en ON en.id = p.school_enrollment_id JOIN school_groups g ON g.id = en.group_id
+         WHERE p.source = 'tuition' AND p.voided_at IS NULL AND p.created_at >= $1 AND p.created_at < $2
+           AND g.pay_kind = 'percent' AND g.teacher_id IS NOT NULL
+         GROUP BY g.id, g.teacher_id, g.pay_value
+         UNION ALL
+         SELECT l.teacher_id, SUM(l.pay), COUNT(*)
+         FROM school_lessons l
+         WHERE l.lesson_date >= $3::date AND l.lesson_date < ($3::date + interval '1 month') AND l.teacher_id IS NOT NULL
+         GROUP BY l.teacher_id
+       ) x GROUP BY uid
      ), e AS (
        SELECT user_id AS uid,
               COALESCE(SUM(amount) FILTER (WHERE kind = 'bonus'), 0)::bigint AS bonus,
@@ -53,16 +68,18 @@ export async function payroll(month: string, onlyUserId?: number): Promise<Payro
      )
      SELECT u.id, u.username, u.full_name, u.role, u.is_active,
             COALESCE(p.monthly, 0) AS monthly, COALESCE(p.per_shift, 0) AS per_shift,
-            COALESCE(s.n, 0) AS shifts, COALESCE(v.n, 0) AS visits, COALESCE(v.c, 0) AS commission,
+            COALESCE(s.n, 0) AS shifts, COALESCE(v.n, 0) AS visits, COALESCE(v.c, 0) + COALESCE(t.c, 0) AS commission,
+            COALESCE(t.n, 0) AS lessons,
             COALESCE(e.bonus, 0) AS bonus, COALESCE(e.penalty, 0) AS penalty, COALESCE(e.advance, 0) AS advance, COALESCE(e.payout, 0) AS payout
      FROM users u
      LEFT JOIN staff_pay p ON p.user_id = u.id
      LEFT JOIN s ON s.uid = u.id
      LEFT JOIN v ON v.uid = u.id
+     LEFT JOIN t ON t.uid = u.id
      LEFT JOIN e ON e.uid = u.id
      WHERE u.role NOT IN ('owner', 'superadmin')
        AND ($4::int IS NULL OR u.id = $4)
-       AND (u.is_active OR s.n > 0 OR v.n > 0 OR e.uid IS NOT NULL)
+       AND (u.is_active OR s.n > 0 OR v.n > 0 OR t.c > 0 OR e.uid IS NOT NULL)
      ORDER BY u.is_active DESC, COALESCE(NULLIF(u.full_name, ''), u.username)`,
     [r.from, r.to, r.period, onlyUserId ?? null],
   );
@@ -103,6 +120,7 @@ export async function payroll(month: string, onlyUserId?: number): Promise<Payro
       shiftsPay,
       commission,
       visits: u.visits,
+      lessons: u.lessons,
       bonus,
       penalty,
       accrued,

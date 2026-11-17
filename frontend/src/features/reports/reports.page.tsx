@@ -44,7 +44,8 @@ export default function ReportsPage() {
     st: hasModule('stations'),
     bar: hasModule('bar'),
     exp: hasModule('expenses'),
-    sales: hasModule('stations') || hasModule('bar'),
+    // Деньги в кассе есть у любого направления, которое принимает оплату (у гостиницы и учебного центра бара может не быть)
+    sales: (['stations', 'bar', 'hotel', 'school', 'salon', 'cafe', 'shop'] as const).some((k) => hasModule(k)),
     debts: hasModule('debts'),
   };
   const [preset, setPreset] = useStoredState<Preset>('tillo.reports.preset', 'today');

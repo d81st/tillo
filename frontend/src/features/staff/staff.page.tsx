@@ -87,6 +87,15 @@ const GROUPS: Array<{ title: string; items: PermItem[] }> = [
       { perm: 'hotel.pay', label: 'Оплата проживания', desc: 'Принять оплату ночей в общую кассу при выезде', on: 'Гость выезжает — кассир принимает оплату за ночи, номер становится на уборку.', off: 'Выезд с оплатой делает кассир.', modules: ['hotel'] },
     ],
   },
+  {
+    title: 'Учебный центр',
+    items: [
+      { perm: 'school.manage', label: 'Ученики и группы', desc: 'Записывать учеников, вести группы и курсы, отмечать посещаемость любой группы', on: 'Администратор записывает Азиза в группу «IELTS вечер» с 15-го — начисление считается само.', off: 'Учеников и группы не ведёт.', modules: ['school'] },
+      { perm: 'school.pay', label: 'Оплата обучения', desc: 'Принять оплату за месяц в общую кассу', on: 'Мама Азиза платит за ноябрь — деньги в кассе смены, долг ученика уменьшился.', off: 'Оплату за обучение принимает администратор.', modules: ['school'] },
+      { perm: 'school.own', label: 'Свои группы (учитель)', desc: 'Видеть свои группы и расписание, отмечать посещаемость своих занятий', on: 'Учитель с телефона отмечает, кто пришёл на урок; родителю пропустившего приходит сообщение.', off: 'Своих групп не видит.', modules: ['school'] },
+      { perm: 'school.refund', label: 'Возврат за обучение', desc: 'Вернуть переплату из кассы, когда ученик ушёл', on: 'Ученик ушёл посреди месяца — администратор возвращает переплату наличными.', off: 'Возврат переплаты делает администратор.', modules: ['school'] },
+    ],
+  },
   { title: 'Отчёты', items: [{ perm: 'reports.view', label: 'Отчёты', desc: 'Выручка, прибыль, кассы за любой период', on: 'Видит выручку и прибыль за неделю и месяц, сравнение с прошлым периодом.', off: 'Видит только текущую смену — общие цифры бизнеса скрыты.' }] },
   {
     title: 'Администрирование',
@@ -195,7 +204,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           disabled={u?.role === 'owner'}
         >
           <option value="operator">Кассир</option>
-          {(salon || role === 'master') && <option value="master">Мастер</option>}
+          {(salon || hasModule('school') || role === 'master') && <option value="master">{!salon && hasModule('school') ? 'Учитель' : 'Мастер'}</option>}
           {(cafe || role === 'waiter') && <option value="waiter">Официант</option>}
           {(cafe || role === 'cook') && <option value="cook">Повар</option>}
           {(iAmOwner || role === 'admin') && <option value="admin">Администратор</option>}

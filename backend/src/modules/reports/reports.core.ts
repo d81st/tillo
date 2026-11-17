@@ -89,9 +89,11 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
   const discounts = num(s.disc) + num(vis.rows[0].disc);
   // Взносы за турниры — по платежам (возвраты взносов вычитаются)
   const tournamentRevenue = pays.rows.filter((r) => r.source === 'tournament').reduce((sum, r) => sum + num(r.total), 0);
+  // Обучение — по оплатам в кассу (возвраты переплаты вычитаются): месяц оплачивают вперёд, начисление — не деньги
+  const tuitionRevenue = pays.rows.filter((r) => r.source === 'tuition').reduce((sum, r) => sum + num(r.total), 0);
   const pcRow = pc.rows[0];
   const pcRevenue = num(pcRow.amount);
-  const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue + tournamentRevenue + pcRevenue;
+  const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue + tournamentRevenue + tuitionRevenue + pcRevenue;
   const revenue = grossRevenue - discounts;
   // Себестоимость: проданные товары и блюда, минус возвраты, плюс материалы услуг салона
   const cogsTotal = num(cogs.rows[0].cogs) - num(rets.rows[0].cost) + num(vis.rows[0].materials);
@@ -101,7 +103,8 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
   for (const r of pays.rows) {
     const ch = r.ch === 'cash' ? cash : card;
     const v = num(r.total);
-    if (r.kind === 'refund') ch.refunds += v; // отрицательное число
+    if (r.source === 'tuition') ch.tuition += v; // возврат переплаты — тоже здесь, со знаком минус
+    else if (r.kind === 'refund') ch.refunds += v; // отрицательное число
     else if (r.source === 'session') ch.sessions += v;
     else if (r.source === 'visit') ch.services += v;
     else if (r.source === 'prepaid') ch.prepaid += v;
@@ -115,7 +118,7 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
   cash.pcHall = num(pcRow.cash);
   card.pcHall = num(pcRow.card);
   for (const ch of [cash, card]) {
-    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.tournaments + ch.tips + ch.pcHall + ch.debtRepayments + ch.refunds;
+    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.tournaments + ch.tuition + ch.tips + ch.pcHall + ch.debtRepayments + ch.refunds;
     ch.net = ch.totalIn - ch.expenses;
   }
   const expenses = cash.expenses + card.expenses;
@@ -131,6 +134,7 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     staysCount: stays.rows[0].n,
     roomsRevenue,
     tournamentRevenue,
+    tuitionRevenue,
     pcSessionsCount: pcRow.n,
     pcMinutes: pcRow.minutes,
     pcRevenue,

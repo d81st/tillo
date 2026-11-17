@@ -42,6 +42,12 @@ export const PERMISSIONS = [
   'payroll.manage',
   // Турниры клуба: создать турнир, записать участников, построить сетку, вносить результаты
   'tournaments.manage',
+  // Учебный центр: курсы, группы, ученики и посещаемость; принимать оплату обучения; учитель — свои группы
+  'school.manage',
+  'school.pay',
+  'school.own',
+  // Вернуть переплату за обучение из кассы — по умолчанию только администратор
+  'school.refund',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -66,6 +72,8 @@ export const OWNER_PERMISSIONS: readonly Permission[] = [
   'tables.manage',
   'payroll.manage',
   'tournaments.manage',
+  // Небольшим учебным центром владелец часто управляет сам: курсы, группы, ученики. Деньги — по-прежнему касса
+  'school.manage',
 ];
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
@@ -74,9 +82,10 @@ export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   owner: OWNER_PERMISSIONS,
   // Утверждать погашения и вести зарплату по умолчанию может только владелец (администратору можно выдать отдельно)
   admin: PERMISSIONS.filter((p) => p !== 'debts.approve' && p !== 'payroll.manage'),
-  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay', 'tournaments.manage'],
+  operator: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay', 'tournaments.manage', 'school.manage', 'school.pay'],
   // Мастер со своего телефона: свои записи, «начал / закончил», свой заработок. Деньги — если владелец разрешит (visits.pay)
-  master: ['visits.own'],
+  // В учебном центре та же роль — учитель: свои группы, отметка посещаемости (права открывает включённое направление)
+  master: ['visits.own', 'school.own'],
   // Официант: столы и заказы со своего телефона; принимать оплату — если владелец разрешит (orders.pay)
   waiter: ['orders.manage'],
   // Повар: экран кухни — что готовить и что готово

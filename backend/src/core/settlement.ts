@@ -38,7 +38,7 @@ export type MethodLabel = 'cash' | 'card' | 'online' | 'debt' | 'mixed' | 'membe
 export interface SettleArgs {
   due: number;
   settlement: Settlement;
-  source: 'session' | 'sale' | 'visit' | 'stay' | 'membership' | 'tournament';
+  source: 'session' | 'sale' | 'visit' | 'stay' | 'membership' | 'tournament' | 'tuition';
   kind?: 'payment' | 'prepaid';
   /** Продажа абонемента: к какому абоненту клиента относится оплата */
   membershipId?: number | null;
@@ -48,6 +48,8 @@ export interface SettleArgs {
   salonPassId?: number | null;
   /** Продажа подарочного сертификата салона */
   salonGiftId?: number | null;
+  /** Оплата обучения: запись ученика в группу учебного центра */
+  schoolEnrollmentId?: number | null;
   sessionId?: number | null;
   saleId?: number | null;
   visitId?: number | null;
@@ -138,9 +140,9 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
   for (const p of parts) {
     if (p.method === 'online') await checkOnlinePart(db, p.onlinePaymentId!, p.amount);
     const { rows } = await db.query<{ id: number }>(
-      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id, membership_id, tournament_id, salon_pass_id, salon_gift_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null, a.membershipId ?? null, a.tournamentId ?? null, a.salonPassId ?? null, a.salonGiftId ?? null],
+      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id, membership_id, tournament_id, salon_pass_id, salon_gift_id, school_enrollment_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null, a.membershipId ?? null, a.tournamentId ?? null, a.salonPassId ?? null, a.salonGiftId ?? null, a.schoolEnrollmentId ?? null],
     );
     if (p.method === 'online') await db.query('UPDATE online_payments SET payment_id = $2 WHERE id = $1', [p.onlinePaymentId, rows[0].id]);
   }

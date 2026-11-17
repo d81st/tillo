@@ -181,6 +181,12 @@ export const ROLE_LABELS: Record<Role, string> = {
   cook: 'Повар',
 };
 
+/** Роль словами с учётом отрасли: в учебном центре «мастер» — это учитель */
+export function roleLabel(role: Role, industry?: string | null): string {
+  if (role === 'master' && industry === 'school') return 'Учитель';
+  return ROLE_LABELS[role];
+}
+
 export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
   purchase: 'Закупка',
   salary: 'Зарплата',

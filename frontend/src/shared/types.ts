@@ -47,7 +47,11 @@ export type Permission =
   | 'hotel.manage'
   | 'hotel.pay'
   | 'payroll.manage'
-  | 'tournaments.manage';
+  | 'tournaments.manage'
+  | 'school.manage'
+  | 'school.pay'
+  | 'school.own'
+  | 'school.refund';
 
 export interface User {
   id: number;

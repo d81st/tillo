@@ -440,3 +440,18 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
   if (text && !text.startsWith('/') && (await onShopText(m.chat.id, text))) return;
   await send(m.chat.id, 'Выберите кнопку в меню внизу 👇', { reply_markup: await menuFor(link) });
 }
+
+/**
+ * Сообщение людям по номерам телефонов — тем, кто привязал этот номер в боте (поделился контактом).
+ * Для уведомлений из разделов: учебный центр пишет родителю о пропуске. Возвращает, скольким дошло.
+ */
+export async function notifyPhones(phones: string[], text: string): Promise<number> {
+  const list = [...new Set(phones.filter(Boolean))];
+  if (!list.length) return 0;
+  const links = await asSystem(async () =>
+    (await query<{ chat_id: string }>('SELECT chat_id FROM telegram_links WHERE phone = ANY($1) AND blocked_at IS NULL', [list])).rows,
+  );
+  let sent = 0;
+  for (const l of links) if (await send(l.chat_id, text)) sent++;
+  return sent;
+}

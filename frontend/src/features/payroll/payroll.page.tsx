@@ -128,7 +128,7 @@ export default function PayrollPage() {
               align: 'right',
               render: (r) => (r.shifts || r.perShift ? <span className="whitespace-nowrap tabular-nums">{formatUZS(r.shiftsPay)}<small className="block text-[12px] text-muted-foreground">{r.shifts} × {formatUZS(r.perShift)}</small></span> : '—'),
             },
-            { key: 'pct', title: 'Процент', width: '120px', align: 'right', render: (r) => (r.commission ? <span className="whitespace-nowrap tabular-nums">{formatUZS(r.commission)}</span> : '—') },
+            { key: 'pct', title: 'Процент, занятия', width: '130px', align: 'right', render: (r) => (r.commission ? <span className="whitespace-nowrap tabular-nums">{formatUZS(r.commission)}{r.lessons ? <small className="block text-muted-foreground">занятий: {r.lessons}</small> : null}</span> : '—') },
             {
               key: 'adj',
               title: 'Премии / штрафы',

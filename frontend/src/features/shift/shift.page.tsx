@@ -218,6 +218,7 @@ export default function ShiftPage() {
               {(s.card.rooms ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Номера, доплата при выезде</span><span className={lineValue}>{formatUZS(s.card.rooms ?? 0)}</span></div>}
               {(s.card.prepaid ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Предоплата (номера, абонементы)</span><span className={lineValue}>{formatUZS(s.card.prepaid ?? 0)}</span></div>}
               {(s.card.tournaments ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Взносы за турниры</span><span className={lineValue}>{formatUZS(s.card.tournaments ?? 0)}</span></div>}
+              {(s.card.tuition ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Оплата обучения</span><span className={lineValue}>{formatUZS(s.card.tuition ?? 0)}</span></div>}
               {(s.card.tips ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>Чаевые официантам</span><span className={lineValue}>{formatUZS(s.card.tips ?? 0)}</span></div>}
               {show('debts', s.card.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>Погашения долгов</span><span className={lineValue}>{formatUZS(s.card.debtRepayments)}</span></div>}
               {show('expenses', s.card.expenses) && <div {...lineRow('sub')}><span className={lineLabel}>Расходы картой</span><span className={lineValue}><Money value={-s.card.expenses} tone="out" /></span></div>}

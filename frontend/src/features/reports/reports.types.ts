@@ -48,6 +48,8 @@ export interface Report {
     returnsCount?: number;
     servicesRevenue?: number;
     tournamentRevenue?: number;
+    /** Учебный центр: оплаты обучения за период */
+    tuitionRevenue?: number;
     /** ПК-зал: сессии из приложения на компьютерах зала */
     pcRevenue?: number;
     pcSessionsCount?: number;

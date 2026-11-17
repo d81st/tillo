@@ -99,6 +99,15 @@ export const DIRECTIONS = [
     permissions: ['hotel.manage', 'hotel.pay'],
   },
   {
+    key: 'school',
+    kind: 'direction',
+    label: 'Учебный центр',
+    description: 'Курсы и группы, расписание, оплата за месяц, посещаемость, оплата учителю',
+    icon: 'book',
+    requires: [],
+    permissions: ['school.manage', 'school.pay', 'school.own', 'school.refund'],
+  },
+  {
     key: 'shifts',
     kind: 'tool',
     label: 'Смены и касса',
@@ -142,6 +151,7 @@ export const SPHERE_LIST = [
   { key: 'retail', label: 'Торговля', earns: 'товары', soon: false },
   { key: 'services', label: 'Услуги', earns: 'запись к мастеру', soon: false },
   { key: 'lodging', label: 'Проживание', earns: 'ночи', soon: false },
+  { key: 'education', label: 'Образование', earns: 'оплата за месяц', soon: false },
   { key: 'health', label: 'Здравоохранение', earns: 'запись к врачу, карта пациента', soon: true },
   { key: 'warehouse', label: 'Склад и производство', earns: 'хранение и выпуск', soon: true },
 ] as const;
@@ -156,6 +166,7 @@ export const INDUSTRY_LIST = [
   { value: 'cafe', sphere: 'food', label: 'Кафе / ресторан', desc: 'Столы, заказы официантов с телефона, экран кухни, счёт через кассу', icon: 'cup', modules: ['cafe', 'bar', 'shifts', 'expenses', 'debts'], directions: ['cafe', 'shop'] },
   { value: 'shop', sphere: 'retail', label: 'Магазин', desc: 'Касса, склад и интернет-заказы из того же каталога', icon: 'store', modules: ['bar', 'shop', 'shifts', 'expenses', 'debts'], directions: ['shop'] },
   { value: 'salon', sphere: 'services', label: 'Салон / парикмахерская', desc: 'Мастера, услуги, запись и живая очередь, товары', icon: 'scissors', modules: ['salon', 'bar', 'shifts', 'expenses'], directions: ['salon'] },
+  { value: 'school', sphere: 'education', label: 'Учебный центр', desc: 'Курсы и группы, расписание, оплата за месяц, посещаемость, процент учителю', icon: 'book', modules: ['school', 'shifts', 'expenses'], directions: ['school'] },
   { value: 'hotel', sphere: 'lodging', label: 'Гостиница', desc: 'Номера, заезд и выезд, оплата ночей в общую кассу', icon: 'moon', modules: ['hotel', 'shifts', 'expenses'], directions: ['hotel', 'cafe'] },
 ] as const satisfies ReadonlyArray<{ sphere: Sphere; [k: string]: unknown }>;
 

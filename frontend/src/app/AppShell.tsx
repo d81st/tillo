@@ -12,7 +12,7 @@ import { SubscriptionBanner } from '../features/billing';
 import { useIndustry, useTerms } from '../shared/industry';
 import { Icon } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
-import { formatTime, ROLE_LABELS, initials } from '../shared/format';
+import { formatTime, roleLabel, initials } from '../shared/format';
 import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
 import { Badge, Sheet, useConfirm, useToast } from '../shared/ui';
 import { app, appHeader, appMain, hdrBtn, hdrBusiness, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
@@ -222,7 +222,7 @@ export default function AppShell() {
           <Avatar tone="solid" size="sm"><AvatarFallback>{initials(user?.fullName || user?.username || '?')}</AvatarFallback></Avatar>
           <span className="flex min-w-0 flex-col lg:in-[.side-collapsed]:hidden">
             <span className="truncate font-semibold">{user?.fullName || user?.username}</span>
-            <span className="text-[12px] text-muted-foreground">{user ? ROLE_LABELS[user.role] : ''}</span>
+            <span className="text-[12px] text-muted-foreground">{user ? roleLabel(user.role, user.industry) : ''}</span>
           </span>
         </button>
       </aside>
@@ -349,7 +349,7 @@ export default function AppShell() {
                   <Icon name="chevronDown" size={16} className="shrink-0 text-muted-foreground" />
                 </button>
                 <div className="mt-0.5 text-[13px] text-muted-foreground">
-                  {user?.fullName || user?.username} · {user ? ROLE_LABELS[user.role] : ''}
+                  {user?.fullName || user?.username} · {user ? roleLabel(user.role, user.industry) : ''}
                 </div>
               </div>
               <button type="button" className={hdrBtn} onClick={() => setDrawer(false)} aria-label="Закрыть меню">
@@ -371,7 +371,7 @@ export default function AppShell() {
             <div>
               <div className={userName}>{user.fullName || user.username}</div>
               <div className="text-muted-foreground">
-                {user.username} · {ROLE_LABELS[user.role]}
+                {user.username} · {roleLabel(user.role, user.industry)}
               </div>
             </div>
           </div>

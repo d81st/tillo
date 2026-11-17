@@ -24,6 +24,8 @@ export interface PayrollRow {
   shiftsPay: number;
   commission: number;
   visits: number;
+  /** Проведённые занятия (учебный центр) */
+  lessons?: number;
   bonus: number;
   penalty: number;
   accrued: number;
