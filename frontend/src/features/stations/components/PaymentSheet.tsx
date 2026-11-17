@@ -15,6 +15,9 @@ import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 
+/** Сессия дольше этого — касса предупреждает: скорее всего, её забыли закрыть */
+const LONG_SESSION_MIN = 8 * 60;
+
 interface Preview {
   minutes: number;
   plannedMinutes: number | null;
@@ -230,6 +233,13 @@ export default function PaymentSheet({
         <Field label="Причина остановки *" hint="Попадёт в аудит и в заметку сессии. Время до остановки оплачивается как обычно." error={form.of('emergencyReason')}>
           <Input type="text" value={emergencyReason} maxLength={300} placeholder="Драка, поломка, закрытие клуба…" onChange={(e) => setEmergencyReason(e.target.value)} />
         </Field>
+      )}
+      {/* Сессию, похоже, забыли закрыть: без предупреждения такая сумма уходит в кассу целиком (так было 13.11 — 46 ч) */}
+      {p.minutes >= LONG_SESSION_MIN && !(p.plannedMinutes && p.plannedMinutes >= p.minutes) && (
+        <div role="alert" className="rounded-[10px] border border-money-debt/40 bg-money-debt/10 px-3 py-2.5 text-[14px] leading-snug text-money-debt">
+          Сессия идёт {formatDuration(p.minutes)} — не забыли ли её закрыть вовремя? Проверьте сумму перед оплатой.
+          {isManager ? ' Если гость ушёл раньше, исправьте сумму ниже: «Изменить сумму за время».' : ' Если гость ушёл раньше, позовите администратора — он исправит сумму.'}
+        </div>
       )}
       <div className={lineStack}>
         <div {...lineRow()}>
