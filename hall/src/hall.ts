@@ -152,6 +152,24 @@ export interface UploadSession {
   customerPhone?: string;
 }
 
+/** Заявка на онлайн-пополнение баланса: QR для гостя и её состояние */
+export interface OnlineTopupView {
+  /** Номер заявки на сайте */
+  id: number;
+  guestId: number;
+  guestName: string;
+  amount: number;
+  payUrl: string;
+  /** pending — ждёт оплату, paid — оплачено, expired / cancelled / failed — не будет */
+  status: string;
+  test: boolean;
+  expiresAt: number | null;
+  createdAt: number;
+  /** Деньги зачислены на баланс гостя */
+  applied: boolean;
+  balance: number;
+}
+
 /** Ступень бонуса: пополнил от from сум — percent процентов сверху */
 export interface BonusTier {
   from: number;
@@ -955,6 +973,64 @@ export class Hall {
       this.log('guest.payout', { operator: i.operator, data: { guest: guest.name, amount: i.amount } });
     });
     return this.guests.get(guestId);
+  }
+
+  /**
+   * Гость пополнил баланс сам, онлайн: деньги пришли на счёт клуба у провайдера (Click, Payme), сайт сообщил
+   * об оплате. Касса зачисляет сумму на баланс — с бонусом по правилам клуба, как при пополнении на кассе.
+   * Смена не нужна: через кассу эти деньги не идут; если она открыта, пополнение видно в ней как «прочее».
+   * siteId — номер заявки на сайте: второй раз та же оплата не зачислится. Возвращает false, если уже зачислена.
+   */
+  applyOnlineTopup(i: { siteId: number; guestId: number; amount: number }): boolean {
+    const extId = `online-${i.siteId}`;
+    if (this.guests.hasOp(extId)) return false;
+    const guest = this.guests.get(i.guestId);
+    if (!Number.isInteger(i.amount) || i.amount <= 0) throw new HallError('VALIDATION', 'Сумма онлайн-пополнения — целое число сумов');
+    const shift = this.openShiftRow();
+    const now = this.now();
+    const bonus = this.bonusFor(i.amount);
+    this.db.tx(() => {
+      const { opId } = this.guests.move(i.guestId, 'topup', i.amount + bonus, { extId, bonus, other: i.amount, shiftId: shift?.id, operator: 'онлайн', note: 'Онлайн-оплата', at: now });
+      if (shift) this.guestMoney(shift.id, opId, { other: i.amount }, 'онлайн', now, 'sale');
+      this.log('guest.online', { data: { guest: guest.name, amount: i.amount, bonus } });
+    });
+    return true;
+  }
+
+  /* ---------- Онлайн-пополнение: заявки на оплату, выданные сайтом ---------- */
+
+  /** Запомнить заявку на оплату: по ней касса потом зачислит деньги, когда сайт скажет, что оплачено */
+  saveOnlineTopup(t: { id: number; guestId: number; amount: number; payUrl: string; status: string; test: boolean; expiresAt: number | null; createdBy: string }): void {
+    this.db.run(
+      `INSERT INTO online_topups (id, guest_id, amount, pay_url, status, test, expires_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET status = excluded.status`,
+      t.id, t.guestId, t.amount, t.payUrl.slice(0, 1000), t.status, t.test ? 1 : 0, t.expiresAt, this.now(), t.createdBy,
+    );
+  }
+
+  onlineTopup(id: number): OnlineTopupView {
+    const r = this.db.get<{ id: number; guest_id: number; amount: number; pay_url: string; status: string; test: number; expires_at: number | null; created_at: number; applied_at: number | null }>(
+      'SELECT * FROM online_topups WHERE id = ?', id,
+    );
+    if (!r) throw new HallError('NOT_FOUND', 'Онлайн-пополнение не найдено');
+    const g = this.guests.get(r.guest_id);
+    return { id: r.id, guestId: r.guest_id, guestName: g.name, amount: r.amount, payUrl: r.pay_url, status: r.status, test: !!r.test, expiresAt: r.expires_at, createdAt: r.created_at, applied: r.applied_at !== null, balance: g.balance };
+  }
+
+  /** Сайт сообщил новое состояние заявки; оплачено — зачисляем на баланс (один раз) */
+  updateOnlineTopup(id: number, status: string): { credited: boolean } {
+    const r = this.db.get<{ guest_id: number; amount: number; applied_at: number | null }>('SELECT guest_id, amount, applied_at FROM online_topups WHERE id = ?', id);
+    if (!r) return { credited: false };
+    this.db.run('UPDATE online_topups SET status = ? WHERE id = ?', status, id);
+    if (status !== 'paid' || r.applied_at !== null) return { credited: false };
+    const credited = this.applyOnlineTopup({ siteId: id, guestId: r.guest_id, amount: r.amount });
+    this.db.run('UPDATE online_topups SET applied_at = ? WHERE id = ?', this.now(), id);
+    return { credited };
+  }
+
+  /** Заявки, которые ещё не оплачены и не закрыты, — касса спрашивает о них сайт */
+  waitingOnlineTopups(): number[] {
+    return this.db.all<{ id: number }>(`SELECT id FROM online_topups WHERE applied_at IS NULL AND status = 'pending' ORDER BY id`).map((r) => r.id);
   }
 
   private guestMoney(shiftId: number, opId: number, p: Payment, operator: string | undefined, at: number, kind: 'sale' | 'refund'): void {

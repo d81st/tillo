@@ -116,6 +116,16 @@ export class Guests {
     return view(this.row(id));
   }
 
+  byExtId(extId: string): GuestView | null {
+    const r = this.db.get<GuestRow>('SELECT * FROM guests WHERE ext_id = ?', extId);
+    return r ? view(r) : null;
+  }
+
+  /** Движение с таким номером уже записано — повторно не проводится (онлайн-пополнение приходит с сайта) */
+  hasOp(extId: string): boolean {
+    return !!this.db.get('SELECT 1 FROM guest_ops WHERE ext_id = ?', extId);
+  }
+
   /** Поиск по имени, логину или телефону; пустая строка — все, сначала те, кто был недавно */
   list(q = '', limit = 100): GuestView[] {
     const needle = q.trim().toLowerCase();
@@ -190,7 +200,7 @@ export class Guests {
    * Движение по балансу. Вызывается внутри транзакции того, кто двигает деньги: запись в журнал баланса и сам
    * баланс меняются вместе с сессией или кассой. Возвращает номер записи и баланс после неё.
    */
-  move(guestId: number, kind: GuestOpKind, amount: number, d: { bonus?: number; cash?: number; card?: number; other?: number; shiftId?: number | null; sessionId?: number | null; operator?: string; note?: string; at?: number } = {}): { opId: number; balance: number } {
+  move(guestId: number, kind: GuestOpKind, amount: number, d: { extId?: string; bonus?: number; cash?: number; card?: number; other?: number; shiftId?: number | null; sessionId?: number | null; operator?: string; note?: string; at?: number } = {}): { opId: number; balance: number } {
     if (!Number.isInteger(amount) || amount === 0) throw new HallError('VALIDATION', 'Сумма — целое число сумов, не ноль');
     const g = this.row(guestId);
     const balance = g.balance + amount;
@@ -203,7 +213,7 @@ export class Guests {
     const { id } = this.db.run(
       `INSERT INTO guest_ops (ext_id, guest_id, at, kind, amount, bonus, cash, card, other, balance_after, shift_id, session_id, operator, note)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      randomUUID(), guestId, d.at ?? this.now(), kind, amount, bonusDelta, d.cash ?? 0, d.card ?? 0, d.other ?? 0, balance, d.shiftId ?? null, d.sessionId ?? null, d.operator ?? '', (d.note ?? '').slice(0, 200),
+      d.extId ?? randomUUID(), guestId, d.at ?? this.now(), kind, amount, bonusDelta, d.cash ?? 0, d.card ?? 0, d.other ?? 0, balance, d.shiftId ?? null, d.sessionId ?? null, d.operator ?? '', (d.note ?? '').slice(0, 200),
     );
     return { opId: id, balance };
   }

@@ -60,6 +60,7 @@ const STATUS: Record<string, number> = {
   RATE_LIMIT: 429,
   CLOUD_DOWN: 503,
   NO_CLOUD: 409,
+  ONLINE_OFF: 409,
 };
 
 const MIME: Record<string, string> = {
@@ -273,6 +274,11 @@ export function createHallServer(o: HallServerOptions): Server {
     const b = S.topup.parse(c.body);
     return hall.topUpGuest(pcId(c), { payment: b.payment, note: b.note, operator: c.staff.name });
   });
+  // Онлайн-пополнение: QR для гостя (Click, Payme через сайт) и ожидание оплаты
+  route('POST', '/api/guests/:id/online-topup', 'staff', (c) =>
+    needCloud().createOnlineTopup(pcId(c), z.object({ amount: z.number().int().min(1000).max(10_000_000) }).parse(c.body).amount, c.staff.name),
+  );
+  route('GET', '/api/online-topups/:id', 'staff', (c) => needCloud().checkOnlineTopup(pcId(c)));
   route('POST', '/api/guests/:id/payout', 'staff', (c) => hall.payOutGuest(pcId(c), { ...S.payout.parse(c.body), operator: c.staff.name }));
 
   /* ---------- Смена ---------- */
@@ -305,7 +311,7 @@ export function createHallServer(o: HallServerOptions): Server {
 
   const cloudBrief = () => {
     const s = cloud!.status();
-    return { linked: s.linked, revoked: s.revoked, pending: s.pending, rejected: s.rejected, lastOkAt: s.lastOkAt, lastError: s.lastError, clockSkewMs: s.clockSkewMs };
+    return { linked: s.linked, revoked: s.revoked, pending: s.pending, rejected: s.rejected, lastOkAt: s.lastOkAt, lastError: s.lastError, clockSkewMs: s.clockSkewMs, online: s.online };
   };
   const needCloud = (): Cloud => {
     if (!cloud) throw new HallError('NO_CLOUD', 'В этой кассе связь с сайтом выключена');

@@ -28,6 +28,9 @@ interface Site {
   topups: Map<string, any>;
   /** Гости, которых помнит сайт (для восстановления после переустановки) */
   guests: Array<{ extId: string; name: string; phone?: string; balance: number }>;
+  /** Онлайн-оплата клуба на сайте и выданные ссылки на пополнение */
+  onlineOn: boolean;
+  online: Map<number, { id: number; guestExtId: string; amount: number; status: string; applied: boolean; expiresAt: string }>;
   posts: number;
   /** Сайт не отвечает */
   down: boolean;
@@ -42,7 +45,7 @@ interface Site {
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), guests: [],
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), guests: [], onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -75,7 +78,7 @@ async function fakeSite(now: () => number): Promise<Site> {
       if (req.method === 'POST' && path === '/heartbeat') {
         for (const p of body.pcs) site.statuses.set(p.extId, p.status);
         for (const g of body.guests ?? []) site.balances.set(g.extId, g.balance);
-        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString() });
+        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true } });
       }
       if (req.method === 'POST' && path === '/sessions') {
         site.posts++;
@@ -106,6 +109,23 @@ async function fakeSite(now: () => number): Promise<Site> {
         return send(200, out);
       }
       if (req.method === 'GET' && path === '/guests') return send(200, { guests: site.guests });
+      const view = (t: { id: number; guestExtId: string; amount: number; status: string; applied: boolean; expiresAt: string }) => ({ ...t, payUrl: `${site.url}/pay/test/tok-${t.id}`, test: true });
+      if (req.method === 'POST' && path === '/online-topups') {
+        if (!site.onlineOn) return send(400, { error: 'Онлайн-оплата не подключена', code: 'ONLINE_OFF' });
+        const t = { id: 700 + site.online.size, guestExtId: body.guestExtId, amount: body.amount, status: 'pending', applied: false, expiresAt: new Date(site.now() + 15 * 60_000).toISOString() };
+        site.online.set(t.id, t);
+        return send(201, view(t));
+      }
+      if (req.method === 'GET' && path === '/online-topups') return send(200, { topups: [...site.online.values()].filter((t) => t.status === 'paid' && !t.applied).map(view) });
+      const m = /^\/online-topups\/(\d+)(\/applied)?$/.exec(path);
+      if (m) {
+        const t = site.online.get(Number(m[1]));
+        if (!t) return send(404, { error: 'Пополнение не найдено', code: 'NOT_FOUND' });
+        if (req.method === 'GET') return send(200, view(t));
+        if (t.status !== 'paid') return send(409, { error: 'Не оплачено', code: 'NOT_PAID' });
+        t.applied = true;
+        return send(200, { ok: true });
+      }
       send(404, { error: 'Нет такого адреса' });
     })();
   });
@@ -343,6 +363,59 @@ describe('связь с сайтом', () => {
     site.down = true;
     await assert.rejects(cloud.restoreGuests(), (e: HallError) => e.code === 'CLOUD_DOWN');
     site.down = false;
+  });
+
+  test('онлайн-пополнение: QR для гостя, оплата — на баланс с бонусом, один раз', async () => {
+    const st = await cloud.sync(true);
+    assert.deepEqual(st.online, { on: true, title: 'Тестовая оплата', test: true });
+    const g = hall.guests.add({ name: 'Тимур', phone: '+998901112233' });
+    hall.setBonusTiers([{ from: 50_000, percent: 10 }]);
+
+    const t = await cloud.createOnlineTopup(g.id, 50_000, 'Дильшод');
+    assert.deepEqual([t.status, t.amount, t.applied, t.guestName, t.test], ['pending', 50_000, false, 'Тимур', true]);
+    assert.match(t.payUrl, /\/pay\/test\/tok-/);
+    assert.equal(site.online.get(t.id)!.guestExtId, g.extId);
+    // Не оплачено — баланс не меняется
+    assert.equal((await cloud.checkOnlineTopup(t.id)).applied, false);
+    assert.equal(hall.guests.get(g.id).balance, 0);
+
+    // Гость заплатил: касса, которая ждёт с QR, зачисляет сразу; бонус — по правилам клуба
+    site.online.get(t.id)!.status = 'paid';
+    const paid = await cloud.checkOnlineTopup(t.id);
+    assert.deepEqual([paid.status, paid.applied, paid.balance], ['paid', true, 55_000]);
+    assert.equal(hall.guests.get(g.id).bonus, 5_000);
+    assert.equal(site.online.get(t.id)!.applied, true, 'сайт знает, что касса зачислила');
+    // Повторная проверка и обмен второй раз не зачисляют
+    await cloud.checkOnlineTopup(t.id);
+    site.online.get(t.id)!.applied = false;
+    await cloud.sync();
+    assert.equal(hall.guests.get(g.id).balance, 55_000);
+    assert.equal(site.online.get(t.id)!.applied, true);
+    // На сайт ушло пополнение «прочим» способом — деньги пришли на счёт клуба у провайдера
+    const sent = [...site.topups.values()].find((x) => x.guestExtId === g.extId)!;
+    assert.deepEqual([sent.kind, sent.amount, sent.bonus, sent.other, sent.cash, sent.balanceAfter, sent.operator], ['topup', 50_000, 5_000, 50_000, 0, 55_000, 'онлайн']);
+
+    // Касса закрыта, гость оплатил позже — зачислится при следующем обмене
+    const t2 = await cloud.createOnlineTopup(g.id, 10_000, 'Дильшод');
+    site.online.get(t2.id)!.status = 'paid';
+    await cloud.sync();
+    assert.deepEqual([hall.guests.get(g.id).balance, hall.onlineTopup(t2.id).applied], [65_000, true]);
+
+    // Срок ссылки вышел — касса перестаёт ждать
+    const t3 = await cloud.createOnlineTopup(g.id, 10_000, 'Дильшод');
+    clock.t += 16 * MIN;
+    site.online.get(t3.id)!.status = 'expired';
+    await cloud.sync();
+    assert.deepEqual([hall.onlineTopup(t3.id).status, hall.waitingOnlineTopups().includes(t3.id)], ['expired', false]);
+
+    // Онлайн-оплата клуба не подключена, нет связи — понятные ошибки
+    site.onlineOn = false;
+    await assert.rejects(cloud.createOnlineTopup(g.id, 10_000, 'Дильшод'), (e: HallError) => e.code === 'ONLINE_OFF');
+    site.onlineOn = true;
+    site.down = true;
+    await assert.rejects(cloud.createOnlineTopup(g.id, 10_000, 'Дильшод'), (e: HallError) => e.code === 'CLOUD_DOWN');
+    site.down = false;
+    hall.setBonusTiers([]);
   });
 
   test('сайт отключил приложение: очередь остаётся, новое подключение её отправляет', async () => {

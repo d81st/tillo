@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Db } from './db.js';
-import { HallError, type Hall } from './hall.js';
+import { HallError, type Hall, type OnlineTopupView } from './hall.js';
 
 /**
  * Связь кассы с сайтом Tillo. Зал работает и без интернета: сайт получает копию — список компьютеров,
@@ -29,6 +29,19 @@ export interface CloudStatus {
   rejected: number;
   /** Насколько часы кассы расходятся с часами сайта (плюс — спешат); null — ещё не сверяли */
   clockSkewMs: number | null;
+  /** Онлайн-оплата клуба (Click, Payme), как её сообщил сайт; null — ещё не знаем */
+  online: { on: boolean; title: string; test: boolean } | null;
+}
+
+interface SiteTopup {
+  id: number;
+  guestExtId: string;
+  amount: number;
+  status: string;
+  payUrl: string;
+  expiresAt: string | null;
+  applied: boolean;
+  test: boolean;
 }
 
 export interface CloudOptions {
@@ -80,6 +93,7 @@ export class Cloud {
   private force = false;
   private lastError: string | null = null;
   private skew: number | null = null;
+  private online: CloudStatus['online'] = null;
 
   constructor(
     private readonly db: Db,
@@ -130,6 +144,7 @@ export class Cloud {
       pending: counts.pending,
       rejected: counts.rejected,
       clockSkewMs: this.skew,
+      online: this.linked ? this.online : null,
     };
   }
 
@@ -220,7 +235,9 @@ export class Cloud {
     if (!this.linked) return this.status();
     try {
       await this.syncPcs();
-      // Сначала пополнения, потом сессии: так сайт узнаёт гостя раньше, чем его сессию с баланса
+      // Оплаченные онлайн-пополнения — на баланс; затем пополнения на сайт, потом сессии:
+      // так сайт узнаёт гостя раньше, чем его сессию с баланса
+      await this.pullOnlineTopups();
       await this.uploadTopups();
       await this.uploadSessions();
       // Статусы и балансы «на сейчас» — последними: к этому времени сайт уже знает всех гостей из событий
@@ -256,7 +273,8 @@ export class Cloud {
     const force = this.force;
     this.force = false;
     if (!force && statuses === this.sentStatuses && guests.length === 0 && now - this.lastHeartbeat < this.heartbeatMs) return;
-    const out = await this.call<{ serverTime?: string }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests });
+    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean } }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests });
+    if (out.online) this.online = { on: !!out.online.on, title: out.online.title ?? '', test: !!out.online.test };
     this.lastHeartbeat = now;
     this.sentStatuses = statuses;
     for (const g of guests) this.sentBalances.set(g.extId, g.balance);
@@ -285,6 +303,76 @@ export class Cloud {
       this.hall.guests.markUploaded([...(out.accepted ?? []), ...(out.duplicates ?? [])]);
       for (const r of out.rejected ?? []) this.hall.guests.markRejected(r.extId, r.error);
       if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
+    }
+  }
+
+  /* ---------- Онлайн-пополнение баланса ---------- */
+
+  private siteError(err: unknown): never {
+    const e = err as CloudError;
+    if (e.code === 'NETWORK') throw new HallError('CLOUD_DOWN', 'Нет связи с сайтом — онлайн-оплата сейчас недоступна');
+    if (e.code === 'NOT_LINKED') throw new HallError('NO_CLOUD', 'Касса не подключена к сайту — онлайн-оплата недоступна');
+    if (e.code === 'ONLINE_OFF') throw new HallError('ONLINE_OFF', 'Онлайн-оплата клуба не подключена — владелец включает её на сайте: Настройки → «Оплата и чеки»');
+    throw new HallError(e.code || 'CLOUD', e.message);
+  }
+
+  /** Ссылка на оплату для гостя: он платит по QR в приложении банка, деньги приходят на счёт клуба */
+  async createOnlineTopup(guestId: number, amount: number, operator: string): Promise<OnlineTopupView> {
+    const guest = this.hall.guests.get(guestId);
+    if (!guest.active) throw new HallError('GUEST_OFF', `Аккаунт гостя «${guest.name}» закрыт`);
+    let t: SiteTopup;
+    try {
+      t = await this.call<SiteTopup>('POST', '/online-topups', { guestExtId: guest.extId, guestName: guest.name, amount });
+    } catch (err) {
+      this.siteError(err);
+    }
+    this.hall.saveOnlineTopup({ id: t.id, guestId, amount: t.amount, payUrl: t.payUrl, status: t.status, test: t.test, expiresAt: t.expiresAt ? Date.parse(t.expiresAt) : null, createdBy: operator });
+    this.hall.note('guest.online.link', operator, { guest: guest.name, amount });
+    return this.hall.onlineTopup(t.id);
+  }
+
+  /** Спросить сайт о заявке сейчас (касса показывает QR и ждёт): оплачено — сразу на баланс */
+  async checkOnlineTopup(id: number): Promise<OnlineTopupView> {
+    const local = this.hall.onlineTopup(id);
+    if (local.applied || local.status !== 'pending') return local;
+    try {
+      const t = await this.call<SiteTopup>('GET', `/online-topups/${id}`);
+      await this.settle(t);
+    } catch (err) {
+      // Нет связи — показываем то, что знаем; оплату зачислит следующий обмен
+      if ((err as CloudError).code !== 'NETWORK') throw err;
+    }
+    return this.hall.onlineTopup(id);
+  }
+
+  /** Состояние заявки с сайта → касса; оплачено и зачислено — сообщаем сайту, чтобы не присылал снова */
+  private async settle(t: SiteTopup): Promise<void> {
+    let local: OnlineTopupView | null = null;
+    try {
+      local = this.hall.onlineTopup(t.id);
+    } catch {
+      // Заявку создавали не с этой кассы (переустановка): зачисляем по гостю, если он есть
+      const guest = this.hall.guests.byExtId(t.guestExtId);
+      if (!guest) return;
+      this.hall.saveOnlineTopup({ id: t.id, guestId: guest.id, amount: t.amount, payUrl: t.payUrl, status: 'pending', test: t.test, expiresAt: t.expiresAt ? Date.parse(t.expiresAt) : null, createdBy: '' });
+    }
+    if (local?.applied && t.status === 'paid' && !t.applied) {
+      await this.call('POST', `/online-topups/${t.id}/applied`, {});
+      return;
+    }
+    this.hall.updateOnlineTopup(t.id, t.status);
+    if (t.status === 'paid' && !t.applied) await this.call('POST', `/online-topups/${t.id}/applied`, {});
+  }
+
+  /** Каждый обмен: оплаченные, но не зачисленные пополнения — на баланс */
+  private async pullOnlineTopups(): Promise<void> {
+    const out = await this.call<{ topups?: SiteTopup[] }>('GET', '/online-topups');
+    for (const t of out.topups ?? []) await this.settle(t);
+    // Заявки, которые ждут оплату: истёк срок — сайт скажет «expired», касса перестанет их ждать
+    for (const id of this.hall.waitingOnlineTopups().slice(0, 20)) {
+      const local = this.hall.onlineTopup(id);
+      if (local.expiresAt !== null && local.expiresAt > this.hall.now()) continue;
+      await this.settle(await this.call<SiteTopup>('GET', `/online-topups/${id}`));
     }
   }
 

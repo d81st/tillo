@@ -278,6 +278,23 @@ const STEPS: string[] = [
   ALTER TABLE guest_ops ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE sessions ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- Онлайн-пополнение баланса (Click / Payme через сайт): гость платит по QR, сайт сообщает об оплате,
+  -- касса зачисляет. id — номер заявки на сайте: по нему зачисление не повторится
+  CREATE TABLE online_topups (
+    id         INTEGER PRIMARY KEY,
+    guest_id   INTEGER NOT NULL REFERENCES guests(id),
+    amount     INTEGER NOT NULL CHECK (amount > 0),
+    pay_url    TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    test       INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER,
+    created_at INTEGER NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    applied_at INTEGER
+  );
+  CREATE INDEX idx_online_topups_wait ON online_topups (id) WHERE applied_at IS NULL;
+  `,
 ];
 
 function migrate(db: Db): void {
