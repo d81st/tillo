@@ -1,0 +1,50 @@
+# Программа игрового ПК (hall/pc) на настоящей Windows: сборка, проверки вместе с кассой (hall/),
+# сборка TilloPc.exe и запуск рядом с кассой. Готовый exe и снимки экрана — в артефакте «tillo-pc».
+name: Программа игрового ПК (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths: ['hall/**', '.github/workflows/hall-pc.yml']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Пакеты кассы
+        working-directory: hall
+        run: npm ci
+      - name: Сборка
+        working-directory: hall/pc
+        run: dotnet build TilloPc.sln -c Release
+      - name: Проверки (вместе с настоящей кассой)
+        working-directory: hall/pc
+        env:
+          HALL_E2E: '1'
+        run: dotnet test --project tests/TilloPc.Tests -c Release --no-build
+      - name: Сборка TilloPc.exe
+        working-directory: hall/pc
+        run: dotnet publish src/TilloPc.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out
+      - name: Запуск на Windows — касса и программа ПК
+        working-directory: hall/pc
+        run: ./scripts/smoke.ps1 -Exe out/TilloPc.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tillo-pc
+          path: |
+            hall/pc/out/TilloPc.exe
+            hall/pc/smoke/
+          if-no-files-found: warn

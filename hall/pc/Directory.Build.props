@@ -1,0 +1,14 @@
+<Project>
+  <!-- Общие настройки всех проектов программы игрового ПК -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Программа для Windows собирается и на Linux/macOS: так её проверяют без Windows -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Version>0.4.0</Version>
+    <Company>Tillo</Company>
+    <Product>Tillo PC</Product>
+  </PropertyGroup>
+</Project>

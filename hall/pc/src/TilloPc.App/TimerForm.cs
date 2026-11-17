@@ -1,0 +1,122 @@
+using TilloPc.Core;
+
+namespace TilloPc.App;
+
+/**
+ * Окошко в углу во время сессии: сколько осталось, кто играет, кнопка «Закончить» у гостя с аккаунтом.
+ * За 5 минут до конца становится жёлтым, за минуту — красным.
+ */
+internal sealed class TimerForm : Form
+{
+  private readonly Label _who = Theme.Label("", 10, Theme.Muted);
+  private readonly Label _time = Theme.Label("", 24, style: FontStyle.Bold);
+  private readonly Label _link = Theme.Label("", 9, Theme.Warn);
+  private readonly Button _finish = new()
+  {
+    Text = "Закончить",
+    Font = Theme.F(9, FontStyle.Bold),
+    FlatStyle = FlatStyle.Flat,
+    FlatAppearance = { BorderSize = 0 },
+    BackColor = Theme.Field,
+    ForeColor = Theme.Text,
+    Size = new Size(92, 28),
+    Cursor = Cursors.Hand,
+  };
+
+  public event Action? FinishRequested;
+
+  public TimerForm()
+  {
+    FormBorderStyle = FormBorderStyle.None;
+    ShowInTaskbar = false;
+    TopMost = true;
+    StartPosition = FormStartPosition.Manual;
+    Size = new Size(250, 104);
+    BackColor = Theme.Card;
+    Opacity = 0.94;
+    Padding = new Padding(14, 8, 14, 8);
+    _who.Location = new Point(14, 8);
+    _time.Location = new Point(12, 28);
+    _link.Location = new Point(14, 78);
+    _finish.Location = new Point(144, 66);
+    _finish.Click += (_, _) => FinishRequested?.Invoke();
+    Controls.AddRange([_who, _time, _link, _finish]);
+  }
+
+  /** Окошко не забирает фокус у игры */
+  protected override bool ShowWithoutActivation => true;
+
+  protected override CreateParams CreateParams
+  {
+    get
+    {
+      const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOPMOST = 0x8;
+      var cp = base.CreateParams;
+      cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+      return cp;
+    }
+  }
+
+  /** Поставить в правый верхний угол области */
+  public void PlaceAt(Rectangle area) => Location = new Point(area.Right - Width - 16, area.Top + 16);
+
+  public void Render(ScreenView v)
+  {
+    _who.Text = v.Guest.Length > 0 ? $"{v.PcName} · {v.Guest}" : v.PcName;
+    _time.Text = v.RemainingMs is { } ms ? Theme.Clock(ms) : "Без лимита";
+    _link.Text = v.Online ? "" : "нет связи с кассой";
+    _finish.Visible = v.Account;
+    BackColor = v.Warning switch
+    {
+      TimeWarning.OneMinute => Color.FromArgb(127, 29, 29),
+      TimeWarning.FiveMinutes => Color.FromArgb(120, 74, 6),
+      _ => Theme.Card,
+    };
+  }
+}
+
+/** Всплывающее сообщение поверх всего: предупреждение о времени, сообщение администратора, ответ кассы */
+internal sealed class NoticeForm : Form
+{
+  public NoticeForm(string title, string text, Color accent, TimeSpan? autoClose = null)
+  {
+    FormBorderStyle = FormBorderStyle.None;
+    ShowInTaskbar = false;
+    TopMost = true;
+    StartPosition = FormStartPosition.CenterScreen;
+    BackColor = Theme.Card;
+    AutoSize = true;
+    AutoSizeMode = AutoSizeMode.GrowAndShrink;
+    Padding = new Padding(32, 24, 32, 24);
+    var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
+    var t = Theme.Label(title, 20, accent, FontStyle.Bold);
+    var b = Theme.Label(text, 14);
+    b.MaximumSize = new Size(560, 0);
+    var ok = Theme.Button("Понятно");
+    ok.Width = 200;
+    ok.Click += (_, _) => Close();
+    col.Controls.AddRange([t, b, ok]);
+    Controls.Add(col);
+    AcceptButton = ok;
+    if (autoClose is { } after)
+    {
+      var timer = new System.Windows.Forms.Timer { Interval = (int)after.TotalMilliseconds };
+      timer.Tick += (_, _) => { timer.Dispose(); Close(); };
+      timer.Start();
+    }
+  }
+
+  /** Показать без перехвата фокуса у игры */
+  public static void Toast(string title, string text, Color accent)
+  {
+    var f = new NoticeForm(title, text, accent, TimeSpan.FromSeconds(6)) { StartPosition = FormStartPosition.Manual };
+    f.Load += (_, _) =>
+    {
+      var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+      f.Location = new Point(area.Left + (area.Width - f.Width) / 2, area.Top + 40);
+    };
+    f.Show();
+  }
+
+  protected override bool ShowWithoutActivation => true;
+}

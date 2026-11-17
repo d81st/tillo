@@ -1,0 +1,99 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace TilloPc.Core;
+
+/*
+ * Сообщения между программой ПК и кассой (сервером зала). Образец — hall/src/protocol.ts:
+ * названия полей и типы должны совпадать с ним один в один.
+ */
+
+/** Что должно быть на экране компьютера — касса присылает это состояние целиком */
+public sealed record PcState
+{
+  /** Клуб — для экрана блокировки */
+  public string Club { get; init; } = "";
+  /** Имя компьютера в зале: «ПК 7» */
+  public string PcName { get; init; } = "";
+  /** Экран заблокирован. Во время идущей сессии — false */
+  public bool Locked { get; init; } = true;
+  /** На обслуживании: экран блокировки с пометкой, гость сесть не может */
+  public bool Service { get; init; }
+  public SessionState? Session { get; init; }
+}
+
+public sealed record SessionState
+{
+  /** Номер сессии в зале */
+  public string Id { get; init; } = "";
+  public string Guest { get; init; } = "";
+  /** Когда время закончится (мс, часы сервера зала). null — без лимита */
+  public long? EndsAt { get; init; }
+  /** Пауза: время стоит, экран закрыт. RemainingMs — сколько останется после продолжения */
+  public bool Paused { get; init; }
+  public long? RemainingMs { get; init; }
+  /** Гость с аккаунтом: может закончить сам — несыгранное вернётся на баланс */
+  public bool Account { get; init; }
+}
+
+/** Ответ кассы на login, logout и topup */
+public sealed record RequestResult
+{
+  public bool Ok { get; init; }
+  public string? Code { get; init; }
+  public string? Message { get; init; }
+  /** У topup: ссылка на оплату — показать QR-кодом */
+  public string? PayUrl { get; init; }
+  public long? Amount { get; init; }
+  public long? ExpiresAt { get; init; }
+
+  public static RequestResult Fail(string code, string message) => new() { Ok = false, Code = code, Message = message };
+}
+
+/** Коды закрытия соединения со стороны кассы */
+public static class CloseCodes
+{
+  /** Этот же компьютер подключился ещё раз — старое соединение закрыто */
+  public const int Replaced = 4001;
+  /** Ключ отозван или компьютер убрали из зала */
+  public const int Revoked = 4003;
+  /** Неверный код или ключ, непонятное сообщение */
+  public const int Rejected = 4004;
+}
+
+internal static class Wire
+{
+  public const int ProtocolVersion = 1;
+
+  public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+  {
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+  };
+
+  public static string Write(object message) => JsonSerializer.Serialize(message, Json);
+
+  public static T? Read<T>(JsonNode? node) => node is null ? default : node.Deserialize<T>(Json);
+
+  /* Компьютер → касса */
+  public static string Pair(string code, string machine, string version) => Write(new { t = "pair", code, machine, version });
+  public static string Hello(string key, string machine, string version) => Write(new { t = "hello", key, machine, version });
+  public static string Status(bool locked, string? sessionId) => Write(new StatusMsg(locked, sessionId));
+  public static string Ack(long id, bool ok = true, string? error = null) => Write(new AckMsg(id, ok, error));
+  public static string Login(long id, string login, string pin) => Write(new { t = "login", id, login, pin });
+  public static string Logout(long id) => Write(new { t = "logout", id });
+  public static string Topup(long id, string login, string pin, long amount) => Write(new { t = "topup", id, login, pin, amount });
+
+  // sessionId: null касса ждёт явно — поэтому отдельная запись без пропуска null
+  private sealed record StatusMsg(
+    [property: JsonPropertyName("locked")] bool Locked,
+    [property: JsonPropertyName("sessionId"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? SessionId)
+  {
+    [JsonPropertyName("t")] public string T => "status";
+  }
+
+  private sealed record AckMsg([property: JsonPropertyName("id")] long Id, [property: JsonPropertyName("ok")] bool Ok, [property: JsonPropertyName("error")] string? Error)
+  {
+    [JsonPropertyName("t")] public string T => "ack";
+  }
+}

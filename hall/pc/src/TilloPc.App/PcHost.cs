@@ -1,0 +1,131 @@
+using System.Diagnostics;
+using System.Media;
+using TilloPc.Core;
+
+namespace TilloPc.App;
+
+/**
+ * Один «компьютер» программы: логика (PcAgent), связь с кассой и окна. В рабочем режиме он один;
+ * в учебном их может быть несколько в одной программе — каждый подключён к кассе как отдельный ПК.
+ */
+internal sealed class PcHost : IAsyncDisposable
+{
+  private readonly PcAgent _agent;
+  private readonly HallConnection _link;
+  private readonly LockForm _lock;
+  private readonly TimerForm _timer = new();
+  private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
+  private readonly SynchronizationContext _ui;
+  private readonly bool _kiosk;
+  private readonly Log _log;
+  private readonly string? _pairCode;
+  private readonly string _hall;
+
+  public PcHost(Options o, int index, Log log)
+  {
+    _ui = SynchronizationContext.Current ?? throw new InvalidOperationException("Нужен поток окна");
+    _kiosk = o.Kiosk;
+    _log = log;
+    _pairCode = index == 1 ? o.Pair : null;
+    _hall = o.Hall;
+    var file = o.Kiosk ? "pc.json" : $"pc-{index}.json";
+    var store = new FileSettingsStore(Path.Combine(o.DataPath(), file));
+    var version = typeof(PcHost).Assembly.GetName().Version?.ToString(3) ?? "";
+    var machine = o.Kiosk ? Environment.MachineName : $"{Environment.MachineName} · учебный {index}";
+    _agent = new PcAgent(store, machine: machine, version: version);
+    _link = new HallConnection(_agent);
+    _link.Log += m => _log.Write(m);
+    _lock = new LockForm(_agent, o.Kiosk, o.Hall, index);
+    _lock.TopupRequested += (login, pin) => new TopupForm(_agent, login, pin).Show(_lock.Visible ? _lock : null);
+    _lock.FormClosed += (_, _) => Closed?.Invoke();
+    _timer.FinishRequested += () => _ = FinishAsync();
+
+    // События логики приходят из потока связи — в окна их передаём через поток окна
+    _agent.MessageReceived += text => Post(() => new NoticeForm("Сообщение администратора", text, Theme.Accent).Show());
+    _agent.PowerRequested += action => Post(() => Power(action));
+    _agent.WarningRaised += w => Post(() =>
+    {
+      SystemSounds.Exclamation.Play();
+      NoticeForm.Toast(w == TimeWarning.OneMinute ? "Осталась 1 минута" : "Осталось 5 минут", "Продлить время можно у администратора.", w == TimeWarning.OneMinute ? Theme.Danger : Theme.Warn);
+    });
+    _agent.TimeUp += () => Post(() => SystemSounds.Hand.Play());
+    _agent.Changed += () => Post(Render);
+    _tick.Tick += (_, _) =>
+    {
+      _agent.Tick();
+      Render();
+    };
+  }
+
+  /** Окно «ПК» закрыли (учебный режим) */
+  public event Action? Closed;
+
+  public void Start()
+  {
+    if (!_agent.Paired && _pairCode is { Length: 6 } && PcSettings.AgentUri(_hall) is not null) _agent.BeginPairing(_hall, _pairCode);
+    _lock.Show();
+    Render();
+    _tick.Start();
+    _link.Start();
+  }
+
+  public async ValueTask DisposeAsync()
+  {
+    _tick.Stop();
+    await _link.DisposeAsync();
+    _lock.AllowClose();
+  }
+
+  private void Render()
+  {
+    var v = _agent.View;
+    _lock.Render(v);
+    var playing = v.Mode == ScreenMode.Session;
+    if (_kiosk)
+    {
+      // Во время сессии экрана блокировки нет; в остальное время он поверх всего
+      if (playing && _lock.Visible) _lock.Hide();
+      if (!playing && !_lock.Visible)
+      {
+        _lock.Show();
+        _lock.Activate();
+      }
+    }
+    if (playing)
+    {
+      _timer.PlaceAt(_kiosk ? Screen.PrimaryScreen?.WorkingArea ?? _lock.Bounds : _lock.Bounds);
+      _timer.Render(v);
+      if (!_timer.Visible) _timer.Show();
+    }
+    else if (_timer.Visible) _timer.Hide();
+  }
+
+  private async Task FinishAsync()
+  {
+    var sure = MessageBox.Show("Закончить сессию? Несыгранное время вернётся на баланс.", "Tillo", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2, MessageBoxOptions.DefaultDesktopOnly);
+    if (sure != DialogResult.Yes) return;
+    var r = await _agent.Logout();
+    if (!r.Ok) new NoticeForm("Не получилось", r.Message ?? "Подойдите к администратору", Theme.Danger).Show();
+  }
+
+  private void Power(string action)
+  {
+    _log.Write($"Касса: {action}");
+    if (!_kiosk)
+    {
+      new NoticeForm("Учебный режим", action == "reboot" ? "Касса прислала команду «перезагрузить». В учебном режиме компьютер не перезагружается." : "Касса прислала команду «выключить». В учебном режиме компьютер не выключается.", Theme.Warn).Show();
+      return;
+    }
+    var args = action == "reboot" ? "/r /t 5" : "/s /t 5";
+    try
+    {
+      Process.Start(new ProcessStartInfo("shutdown.exe", $"{args} /c \"Tillo: команда администратора\"") { UseShellExecute = false, CreateNoWindow = true });
+    }
+    catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+    {
+      _log.Write($"Не удалось выполнить {action}: {e.Message}");
+    }
+  }
+
+  private void Post(Action a) => _ui.Post(_ => a(), null);
+}
