@@ -172,6 +172,23 @@ export interface CloudBrief {
   lastOkAt: number | null;
   lastError: string | null;
   clockSkewMs: number | null;
+  /** Онлайн-оплата клуба (Click, Payme), как её сообщил сайт; null — не подключена касса или ещё не знаем */
+  online: { on: boolean; title: string; test: boolean } | null;
+}
+
+/** Заявка на онлайн-пополнение баланса: QR для гостя и её состояние */
+export interface OnlineTopupView {
+  id: number;
+  guestId: number;
+  guestName: string;
+  amount: number;
+  payUrl: string;
+  status: string;
+  test: boolean;
+  expiresAt: number | null;
+  createdAt: number;
+  applied: boolean;
+  balance: number;
 }
 
 export type CloudInfo =

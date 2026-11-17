@@ -6,6 +6,9 @@ import type { PcState, ToPc } from './protocol.js';
  * применяет присланное состояние и подтверждает его. Экрана и блокировки у него нет — только то, что видит касса.
  * Нужен, чтобы проверять зал без единого настоящего компьютера: в проверках и в демонстрации на 40 «ПК».
  */
+/** Ответ кассы на login, logout и topup */
+export type SimResult = { ok: boolean; code?: string; message?: string; payUrl?: string; amount?: number; expiresAt?: number | null };
+
 export class SimPc {
   key: string | null = null;
   name = '';
@@ -25,7 +28,9 @@ export class SimPc {
   private statusTimer: NodeJS.Timeout | null = null;
   private waiters: Array<() => void> = [];
   private seq = 0;
-  private readonly results = new Map<number, { ok: boolean; code?: string; message?: string }>();
+  /** Сколько ошибок прислала касса — непонятое сообщение она отвергает ошибкой, а не ответом result */
+  private errors = 0;
+  private readonly results = new Map<number, SimResult>();
 
   constructor(
     private readonly url: string,
@@ -101,9 +106,11 @@ export class SimPc {
           this.power.push(m.action);
           ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));
         } else if (m.t === 'result') {
-          this.results.set(m.id, { ok: m.ok, code: m.code, message: m.message });
+          const { t: _t, id: _id, ...rest } = m;
+          this.results.set(m.id, rest);
         } else if (m.t === 'error') {
           this.lastError = { code: m.code, message: m.message };
+          this.errors++;
           done(new Error(m.code));
         }
         this.wake();
@@ -129,20 +136,27 @@ export class SimPc {
     this.ws.send(JSON.stringify({ t: 'status', locked: this.locked, sessionId: this.state?.session?.id ?? null }));
   }
 
+  /** Гость пополняет баланс с экрана: ответ — ссылка на оплату для QR */
+  topup(login: string, pin: string, amount: number): Promise<SimResult> {
+    return this.ask({ t: 'topup', login, pin, amount });
+  }
+
   /** Гость садится сам: логин и ПИН. Ответ кассы — принято или нет и что показать гостю */
-  login(login: string, pin: string): Promise<{ ok: boolean; code?: string; message?: string }> {
+  login(login: string, pin: string): Promise<SimResult> {
     return this.ask({ t: 'login', login, pin });
   }
 
   /** Гость с аккаунтом закончил сам */
-  logout(): Promise<{ ok: boolean; code?: string; message?: string }> {
+  logout(): Promise<SimResult> {
     return this.ask({ t: 'logout' });
   }
 
-  private async ask(msg: Record<string, unknown>): Promise<{ ok: boolean; code?: string; message?: string }> {
+  private async ask(msg: Record<string, unknown>): Promise<SimResult> {
     const id = ++this.seq;
+    const errors = this.errors;
     this.ws?.send(JSON.stringify({ ...msg, id }));
-    await this.until(() => this.results.has(id));
+    await this.until(() => this.results.has(id) || this.errors > errors);
+    if (!this.results.has(id)) return { ok: false, code: this.lastError?.code, message: this.lastError?.message };
     const out = this.results.get(id)!;
     this.results.delete(id);
     return out;

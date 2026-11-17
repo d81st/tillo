@@ -3,6 +3,7 @@ import { get, post, put } from '../../shared/api';
 import { bonusOf, dayClock, moneyInput, num, signed, sum, toInt } from '../../shared/format';
 import { useHall } from '../../shared/hall';
 import type { GuestCard, GuestOp, GuestView } from '../../shared/types';
+import { OnlineTopupForm } from './OnlineTopupForm';
 import { Button, Card, Chip, cn, Empty, Field, Input, Line, MoneyInput, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
 
 /**
@@ -166,7 +167,7 @@ function NewGuestPanel({ onClose, onDone }: { onClose: () => void; onDone: (g: G
 
 /* ---------- Карточка гостя ---------- */
 
-type View = 'main' | 'topup' | 'payout' | 'edit';
+type View = 'main' | 'topup' | 'online' | 'payout' | 'edit';
 
 function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: () => void; onChanged: () => void; goShift: () => void }) {
   const { data } = useHall();
@@ -174,6 +175,8 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
   const [card, setCard] = useState<GuestCard | null>(null);
   const [view, setView] = useState<View>('main');
   const hasShift = !!data?.shift;
+  // Онлайн-пополнение — когда касса подключена к сайту и у клуба включена онлайн-оплата
+  const onlineOn = !!data?.cloud?.linked && !!data.cloud.online?.on;
 
   const load = useCallback(() => get<GuestCard>(`/guests/${id}`).then(setCard), [id]);
   useEffect(() => {
@@ -196,7 +199,7 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
     );
   }
   const g = card.guest;
-  const title = { main: g.name, topup: `${g.name} · пополнение`, payout: `${g.name} · выдача остатка`, edit: `${g.name} · аккаунт` }[view];
+  const title = { main: g.name, topup: `${g.name} · пополнение`, online: `${g.name} · онлайн-пополнение`, payout: `${g.name} · выдача остатка`, edit: `${g.name} · аккаунт` }[view];
 
   return (
     <Panel title={title} subtitle={[g.login ? `логин ${g.login}` : 'без логина', g.phone].filter(Boolean).join(' · ')} onClose={onClose}>
@@ -232,6 +235,11 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
               <Button variant="success" size="lg" className="col-span-2" disabled={!hasShift || !g.active} onClick={() => setView('topup')}>
                 Пополнить баланс
               </Button>
+              {onlineOn && (
+                <Button variant="primary" className="col-span-2" disabled={!g.active} onClick={() => setView('online')}>
+                  Онлайн: Click, Payme — QR для гостя
+                </Button>
+              )}
               <Button disabled={!hasShift || g.balance - g.bonus <= 0} onClick={() => setView('payout')}>
                 Выдать остаток
               </Button>
@@ -264,6 +272,7 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
           </>
         )}
         {view === 'topup' && <TopupForm guest={g} onDone={done} onCancel={() => setView('main')} />}
+        {view === 'online' && <OnlineTopupForm guest={g} onDone={done} onCancel={done} />}
         {view === 'payout' && <PayoutForm guest={g} onDone={done} onCancel={() => setView('main')} />}
         {view === 'edit' && <EditForm guest={g} onDone={done} onCancel={() => setView('main')} />}
       </div>

@@ -171,7 +171,7 @@ describe('гости с балансом', () => {
 
     // Смена закрыта, но время с баланса через кассу не идёт — гость садится
     const ok = await sims[1].login('BEK_07', '777777');
-    assert.deepEqual(ok, { ok: true, code: undefined, message: undefined });
+    assert.deepEqual(ok, { ok: true });
     await sims[1].until(() => !sims[1].locked);
     const s = hall.snapshot()[1].session!;
     // 5 050 сум при 200 сум за минуту: 25 минут стоят 5 000 — на 26-ю не хватает
@@ -241,6 +241,30 @@ describe('гости с балансом', () => {
     // Взятое с сайта обратно на сайт не уходит
     assert.ok(!hall.guests.uploadQueue().some((t) => t.guestExtId === 'site-guest-1'));
     assert.equal(hall.guests.importFromSite([{ extId: 'site-guest-1', name: 'Сардор', balance: 15_000 }]), 0);
+  });
+
+  test('гость пополняет баланс с экрана компьютера: логин, ПИН и сумма — ссылка на оплату', async () => {
+    const g = hall.guests.add({ name: 'Жасур', login: 'jasur', pin: '5555' });
+    // Связи с сайтом нет — онлайн-пополнение недоступно, но ПИН проверяется раньше
+    assert.equal((await sims[2].topup('jasur', '0000', 20_000)).code, 'BAD_LOGIN');
+    assert.equal((await sims[2].topup('jasur', '5555', 20_000)).code, 'ONLINE_OFF');
+    const asked: Array<[number, number]> = [];
+    hub.onTopup = async (guestId, amount) => {
+      asked.push([guestId, amount]);
+      return { payUrl: 'https://pay.example/tok-1', amount, expiresAt: clock.t + 15 * MIN };
+    };
+    const r = await sims[2].topup('jasur', '5555', 20_000);
+    assert.deepEqual([r.ok, r.payUrl, r.amount, r.expiresAt], [true, 'https://pay.example/tok-1', 20_000, clock.t + 15 * MIN]);
+    assert.deepEqual(asked, [[g.id, 20_000]]);
+    // Сумма вне пределов — касса такое сообщение не принимает
+    assert.equal((await sims[2].topup('jasur', '5555', 500)).code, 'BAD_MESSAGE');
+    // Ошибка сайта доходит до гостя понятным текстом
+    hub.onTopup = async () => {
+      throw new HallError('CLOUD_DOWN', 'Нет связи с сайтом — онлайн-оплата сейчас недоступна');
+    };
+    assert.deepEqual(await sims[2].topup('jasur', '5555', 20_000), { ok: false, code: 'CLOUD_DOWN', message: 'Нет связи с сайтом — онлайн-оплата сейчас недоступна' });
+    hub.onTopup = null;
+    assert.equal(hall.guests.get(g.id).balance, 0, 'пока не оплачено — баланс не меняется');
   });
 
   test('бонус за пополнение: начисляется по правилам клуба, тратится на время первым, деньгами не выдаётся', async () => {

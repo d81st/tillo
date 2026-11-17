@@ -21,6 +21,8 @@ const hub = new AgentHub(hall);
 const staff = new Staff(db);
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
 const cloud = new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: '0.1.0', machine: hostname() });
+// Гость пополняет баланс с экрана компьютера — ссылку на оплату даёт сайт
+hub.onTopup = (guestId, amount) => cloud.createOnlineTopup(guestId, amount, 'гость с компьютера');
 const server = createHallServer({ hall, hub, staff, cloud, uiDir });
 const port = Number(process.env.HALL_PORT ?? 4780);
 

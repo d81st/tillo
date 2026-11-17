@@ -91,7 +91,20 @@ const logoutMsg = z.object({
   id: z.number().int(),
 });
 
-export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg]);
+/**
+ * Гость пополняет баланс сам, с экрана компьютера: логин, ПИН и сумма. Касса отвечает result со ссылкой
+ * на оплату (payUrl) — программа ПК показывает её QR-кодом; гость платит в приложении банка (Click, Payme).
+ * Деньги касса зачислит сама, когда сайт сообщит об оплате.
+ */
+const topupMsg = z.object({
+  t: z.literal('topup'),
+  id: z.number().int(),
+  login: z.string().trim().min(1).max(30),
+  pin: z.string().min(1).max(20),
+  amount: z.number().int().min(1000).max(10_000_000),
+});
+
+export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg]);
 export type FromPc = z.infer<typeof fromPcSchema>;
 
 /* ============================== Касса → компьютер ============================== */
@@ -108,7 +121,7 @@ export type ToPc =
   /** Перезагрузить или выключить */
   | { t: 'power'; id: number; action: 'reboot' | 'shutdown' }
   /** Ответ на login и logout: принято или нет; message — что показать гостю */
-  | { t: 'result'; id: number; ok: boolean; code?: string; message?: string }
+  | { t: 'result'; id: number; ok: boolean; code?: string; message?: string; payUrl?: string; amount?: number; expiresAt?: number | null }
   | { t: 'error'; code: string; message: string };
 
 /** Коды закрытия соединения */

@@ -38,6 +38,11 @@ export class AgentHub implements PcLink {
   private seq = 0;
   private server: Server | null = null;
   private timer: NodeJS.Timeout | null = null;
+  /**
+   * Онлайн-пополнение с экрана компьютера: задаёт тот, у кого есть связь с сайтом (main.ts). Нет — гостю
+   * отвечают, что онлайн-оплата недоступна
+   */
+  onTopup: ((guestId: number, amount: number) => Promise<{ payUrl: string; amount: number; expiresAt: number | null }>) | null = null;
   private readonly ackTimeoutMs: number;
   private readonly pingMs: number;
   private readonly helloTimeoutMs: number;
@@ -217,7 +222,21 @@ export class AgentHub implements PcLink {
       conn.alive = true;
       if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now() };
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
-      else if (m.t === 'login' || m.t === 'logout') {
+      else if (m.t === 'topup') {
+        const reply = (r: Omit<Extract<ToPc, { t: 'result' }>, 't' | 'id'>) => this.send(ws, { t: 'result', id: m.id, ...r });
+        const fail = (err: unknown) => {
+          const known = err instanceof HallError;
+          if (!known) console.error('[agents]', err);
+          reply({ ok: false, code: known ? err.code : 'INTERNAL', message: known ? err.message : 'Не получилось — подойдите к администратору' });
+        };
+        try {
+          const guest = this.hall.guests.verify(m.login, m.pin);
+          if (!this.onTopup) throw new HallError('ONLINE_OFF', 'Онлайн-пополнение недоступно — пополните баланс у администратора');
+          this.onTopup(guest.id, m.amount).then((t) => reply({ ok: true, payUrl: t.payUrl, amount: t.amount, expiresAt: t.expiresAt }), fail);
+        } catch (err) {
+          fail(err);
+        }
+      } else if (m.t === 'login' || m.t === 'logout') {
         // Гость входит или выходит сам. Ответ — result; новое состояние компьютер получит отдельным state
         const pcId = conn.pcId;
         const work = m.t === 'login' ? this.hall.guestLogin(pcId, m.login, m.pin) : this.hall.guestLogout(pcId);
