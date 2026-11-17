@@ -5,6 +5,7 @@
  */
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 
@@ -3270,9 +3271,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/online-payments', { amount: 5000 })).data.code, 'ONLINE_OFF');
     assert.equal((await api('GET', '/integrations')).status, 403, 'ключи провайдеров — у владельца и администратора');
 
-    // Payme — заготовка: ключи сохраняются заранее (зашифрованными), включить нельзя
+    // Payme: ключи сохраняются зашифрованными; сохранить можно и выключенным
     assert.equal((await api('PUT', '/integrations/online', { provider: 'payme', settings: {} }, owner)).data.field, 'settings.merchantId');
-    const pm = await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-123' }, secrets: { key: 'super-secret-key-1' } }, owner);
+    const pm = await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-123' }, secrets: { key: 'super-secret-key-1' }, isActive: false }, owner);
     assert.equal(pm.isActive, false);
     assert.equal(pm.secretsSet.key, true);
     assert.match(pm.hookUrl, /\/api\/public\/pay\/payme\/hook\/[A-Za-z0-9_-]{24}$/);
@@ -3280,9 +3281,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(stored.startsWith('v1:') && !stored.includes('super-secret-key-1'), 'в базе ключ только зашифрованный');
     assert.ok(!JSON.stringify(await ok('GET', '/integrations', undefined, owner)).includes('super-secret-key-1'), 'ключ не возвращается');
     // Повторное сохранение без ключа — прежний ключ остаётся
-    assert.equal((await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-456' } }, owner)).secretsSet.key, true);
-    const hook = new URL(pm.hookUrl).pathname.replace(/^\/api/, '');
-    assert.equal((await api('POST', hook, { method: 'CheckPerformTransaction' })).status, 501, 'уведомления заготовки не принимаются');
+    assert.equal((await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-456' }, isActive: false }, owner)).secretsSet.key, true);
     assert.equal((await api('POST', '/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', {})).status, 404);
     assert.equal((await ok('GET', '/online-payments/config')).on, false);
 
@@ -3429,6 +3428,109 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(Number((await pool.query('SELECT COUNT(*) FROM fiscal_receipts')).rows[0].count), before);
     const list = await ok('GET', '/products', undefined, owner);
     assert.equal(list.find((x: { id: number; ikpu: string }) => x.id === prod.id).ikpu, '02202001001000000');
+  });
+
+  test('Payme и Click: уведомления провайдеров — проверка, создание, проведение, отмена, подпись, повторы', async () => {
+    const raw = async (path: string, init: RequestInit) => {
+      const res = await fetch(base + path, init);
+      return { status: res.status, data: (await res.json().catch(() => ({}))) as any };
+    };
+
+    /* ---------- Payme Merchant API ---------- */
+    const pm = await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-777', accountField: 'order_id' }, secrets: { key: 'payme-key-1', testKey: 'payme-test-1' } }, owner);
+    assert.equal(pm.isActive, true);
+    const pmHook = new URL(pm.hookUrl).pathname.replace(/^\/api/, '');
+    const rpc = (method: string, params: object, key: string | null = 'payme-key-1') =>
+      raw(pmHook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Basic ' + Buffer.from(`Paycom:${key}`).toString('base64') } : {}) },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 42, method, params }),
+      });
+    const order = await ok('POST', '/online-payments', { amount: 15000, description: 'Payme-проверка' });
+    assert.match(order.payUrl, /^https:\/\/checkout\.paycom\.uz\//);
+    assert.equal(Buffer.from(order.payUrl.split('/').pop(), 'base64').toString(), `m=m-777;ac.order_id=${order.id};a=1500000`);
+    const acc = { order_id: String(order.id) };
+
+    // Без ключа и с чужим ключом — отказ; ответ всегда HTTP 200, ошибка — в поле error
+    let r = await rpc('CheckPerformTransaction', { amount: 1500000, account: acc }, null);
+    assert.deepEqual([r.status, r.data.error.code, r.data.id], [200, -32504, 42]);
+    assert.equal((await rpc('CheckPerformTransaction', { amount: 1500000, account: acc }, 'wrong')).data.error.code, -32504);
+    assert.equal((await rpc('NoSuchMethod', {})).data.error.code, -32601);
+    // Ключ песочницы тоже принимается
+    assert.deepEqual((await rpc('CheckPerformTransaction', { amount: 1500000, account: acc }, 'payme-test-1')).data.result, { allow: true });
+    assert.equal((await rpc('CheckPerformTransaction', { amount: 1400000, account: acc })).data.error.code, -31001, 'сумма не та');
+    assert.equal((await rpc('CheckPerformTransaction', { amount: 1500000, account: { order_id: '999999' } })).data.error.code, -31050);
+
+    const t0 = Date.now();
+    r = await rpc('CreateTransaction', { id: 'pm-tx-1', time: t0, amount: 1500000, account: acc });
+    assert.deepEqual([r.data.result.state, r.data.result.transaction], [1, String(order.id)]);
+    const created = r.data.result.create_time;
+    // Повтор того же — тот же ответ; другая транзакция по этой заявке — нельзя
+    assert.equal((await rpc('CreateTransaction', { id: 'pm-tx-1', time: t0, amount: 1500000, account: acc })).data.result.create_time, created);
+    assert.equal((await rpc('CreateTransaction', { id: 'pm-tx-2', time: t0, amount: 1500000, account: acc })).data.error.code, -31052);
+    assert.equal((await rpc('CheckPerformTransaction', { amount: 1500000, account: acc })).data.error.code, -31052);
+    assert.deepEqual((await rpc('CheckTransaction', { id: 'pm-tx-1' })).data.result, { create_time: created, perform_time: 0, cancel_time: 0, transaction: String(order.id), state: 1, reason: null });
+
+    r = await rpc('PerformTransaction', { id: 'pm-tx-1' });
+    assert.equal(r.data.result.state, 2);
+    const performed = r.data.result.perform_time;
+    assert.equal((await rpc('PerformTransaction', { id: 'pm-tx-1' })).data.result.perform_time, performed, 'повтор проведения — тот же ответ');
+    assert.equal((await ok('GET', `/online-payments/${order.id}`)).status, 'paid');
+    // Проведённую оплату Payme отменить не может — возврат клуб делает сам
+    assert.equal((await rpc('CancelTransaction', { id: 'pm-tx-1', reason: 5 })).data.error.code, -31007);
+    assert.equal((await rpc('PerformTransaction', { id: 'nope' })).data.error.code, -31003);
+    // Оплаченную заявку второй раз не оплатить
+    assert.equal((await rpc('CheckPerformTransaction', { amount: 1500000, account: acc })).data.error.code, -31051);
+
+    // Отмена до проведения
+    const order2 = await ok('POST', '/online-payments', { amount: 5000 });
+    await rpc('CreateTransaction', { id: 'pm-tx-3', time: Date.now(), amount: 500000, account: { order_id: String(order2.id) } });
+    r = await rpc('CancelTransaction', { id: 'pm-tx-3', reason: 3 });
+    assert.equal(r.data.result.state, -1);
+    assert.equal((await rpc('CancelTransaction', { id: 'pm-tx-3', reason: 3 })).data.result.cancel_time, r.data.result.cancel_time);
+    assert.equal((await rpc('PerformTransaction', { id: 'pm-tx-3' })).data.error.code, -31008);
+    assert.equal((await ok('GET', `/online-payments/${order2.id}`)).status, 'cancelled');
+    assert.equal((await rpc('CheckTransaction', { id: 'pm-tx-3' })).data.result.reason, 3);
+
+    // Сверка за период
+    const st = await rpc('GetStatement', { from: t0 - 1000, to: Date.now() + 1000 });
+    assert.deepEqual(st.data.result.transactions.map((x: any) => [x.id, x.amount, x.state, x.account.order_id]), [['pm-tx-1', 1500000, 2, String(order.id)], ['pm-tx-3', 500000, -1, String(order2.id)]]);
+    // Уведомления от имени чужого бизнеса по нашему адресу не пройдут: ключ свой у каждого бизнеса
+    assert.equal((await raw('/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 404);
+
+    /* ---------- Click Shop API ---------- */
+    const ck = await ok('PUT', '/integrations/online', { provider: 'click', settings: { serviceId: '1001', merchantId: '2002' }, secrets: { secretKey: 'click-secret-1' } }, owner);
+    const ckHook = new URL(ck.hookUrl).pathname.replace(/^\/api/, '');
+    const md5 = (x: string) => createHash('md5').update(x).digest('hex');
+    const corder = await ok('POST', '/online-payments', { amount: 20000, description: 'Click-проверка' });
+    assert.match(corder.payUrl, new RegExp(`^https://my\\.click\\.uz/services/pay\\?service_id=1001&merchant_id=2002&amount=20000&transaction_param=${corder.id}$`));
+    const click = (f: Record<string, string>, secret = 'click-secret-1') => {
+      const fields: Record<string, string> = { click_trans_id: '5551', service_id: '1001', click_paydoc_id: '9001', merchant_trans_id: String(corder.id), amount: '20000.00', error: '0', error_note: 'Success', sign_time: '2026-11-17 08:00:00', ...f };
+      const signed = [fields.click_trans_id, fields.service_id, secret, fields.merchant_trans_id, ...(fields.action === '1' ? [fields.merchant_prepare_id] : []), fields.amount, fields.action, fields.sign_time].join('');
+      return raw(ckHook, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ sign_string: md5(signed), ...fields }).toString() });
+    };
+    assert.equal((await click({ action: '0' }, 'wrong-secret')).data.error, -1, 'подпись не сходится');
+    assert.equal((await click({ action: '0', amount: '19000.00' })).data.error, -2);
+    assert.equal((await click({ action: '0', merchant_trans_id: '999999' })).data.error, -5);
+    assert.equal((await click({ action: '7' })).data.error, -3);
+    assert.equal((await click({ action: '0', service_id: '1002' })).data.error, -8, 'чужой сервис');
+    r = await click({ action: '0' });
+    assert.deepEqual([r.data.error, r.data.merchant_prepare_id, r.data.click_trans_id], [0, corder.id, 5551]);
+    // Завершение с чужой подготовкой — нет такой транзакции
+    assert.equal((await click({ action: '1', merchant_prepare_id: String(corder.id), click_trans_id: '5552' })).data.error, -6);
+    r = await click({ action: '1', merchant_prepare_id: String(corder.id) });
+    assert.deepEqual([r.data.error, r.data.merchant_confirm_id], [0, corder.id]);
+    assert.equal((await ok('GET', `/online-payments/${corder.id}`)).status, 'paid');
+    assert.equal((await click({ action: '1', merchant_prepare_id: String(corder.id) })).data.error, -4, 'повтор завершения — «уже оплачено»');
+    assert.equal((await click({ action: '0' })).data.error, -4);
+
+    // Click сообщил, что списать не удалось — заявка отменена
+    const corder2 = await ok('POST', '/online-payments', { amount: 7000 });
+    await click({ action: '0', click_trans_id: '6661', merchant_trans_id: String(corder2.id), amount: '7000' });
+    r = await click({ action: '1', click_trans_id: '6661', merchant_trans_id: String(corder2.id), merchant_prepare_id: String(corder2.id), amount: '7000', error: '-5017', error_note: 'Недостаточно средств' });
+    assert.equal(r.data.error, -9);
+    assert.equal((await ok('GET', `/online-payments/${corder2.id}`)).status, 'cancelled');
+    await ok('DELETE', '/integrations/online', undefined, owner);
   });
 
   test('ПК-зал: приложение подключается кодом из CRM, присылает компьютеры, статусы и сессии без дублей; выручка — в отчёте за период', async () => {

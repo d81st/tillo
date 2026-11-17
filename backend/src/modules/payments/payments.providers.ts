@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { HttpError } from '../../middleware/errors.js';
 import type { FiscalLine } from '../../core/fiscal.js';
 import type { FiscalProviderId, OnlineProviderId, ProviderField, ProviderInfo } from './payments.types.js';
+import { clickNotify } from './payments.click.js';
+import { paymeNotify } from './payments.payme.js';
 
 /**
  * Провайдеры онлайн-оплаты и фискального чека. Каждый — отдельное описание с одним и тем же набором функций,
@@ -38,6 +40,8 @@ export interface OnlineStore {
   update(id: number, patch: { externalId?: string; providerData?: Record<string, unknown> }): Promise<void>;
   markPaid(id: number, providerData?: Record<string, unknown>): Promise<void>;
   markCancelled(id: number, reason: string, providerData?: Record<string, unknown>): Promise<void>;
+  /** Транзакции Payme, созданные в промежутке [from, to] (мс) — для сверки GetStatement */
+  statement(from: number, to: number): Promise<StoredOnline[]>;
 }
 
 export interface NotificationInput {
@@ -104,9 +108,9 @@ const testOnline: OnlineProvider = {
 const payme: OnlineProvider = {
   id: 'payme',
   title: 'Payme',
-  ready: false,
+  ready: true,
   test: false,
-  note: 'Merchant API: Payme сам спрашивает сервер о заявке и сообщает о проведении и отмене. Подключим, когда у клуба будет кабинет мерчанта.',
+  note: 'Merchant API: Payme сам спрашивает сервер о заявке и сообщает о проведении и отмене. В кабинете Payme Business укажите адрес для уведомлений (ниже) и поле счёта. Сначала проверьте в песочнице Payme с тестовым ключом.',
   fields: [
     { key: 'merchantId', label: 'ID мерчанта (кассы)', secret: false, required: true, placeholder: 'из кабинета Payme Business' },
     { key: 'accountField', label: 'Поле счёта', secret: false, required: false, hint: 'Как назван параметр заказа в кабинете Payme, обычно order_id', placeholder: 'order_id' },
@@ -120,14 +124,15 @@ const payme: OnlineProvider = {
     const params = `m=${a.settings.merchantId};ac.${field}=${a.id};a=${a.amount * 100}`;
     return { externalId: '', payUrl: `https://checkout.paycom.uz/${Buffer.from(params).toString('base64')}` };
   },
+  notify: paymeNotify,
 };
 
 const click: OnlineProvider = {
   id: 'click',
   title: 'Click',
-  ready: false,
+  ready: true,
   test: false,
-  note: 'Click Shop API: подготовка и завершение платежа с подписью. Подключим, когда у клуба будет кабинет мерчанта.',
+  note: 'Click Shop API: подготовка и завершение платежа с подписью. В кабинете Click Merchant укажите адрес ниже и как Prepare URL, и как Complete URL.',
   fields: [
     { key: 'serviceId', label: 'Service ID', secret: false, required: true },
     { key: 'merchantId', label: 'Merchant ID', secret: false, required: true },
@@ -139,6 +144,7 @@ const click: OnlineProvider = {
     const q = new URLSearchParams({ service_id: a.settings.serviceId, merchant_id: a.settings.merchantId, amount: String(a.amount), transaction_param: String(a.id) });
     return { externalId: '', payUrl: `https://my.click.uz/services/pay?${q}` };
   },
+  notify: clickNotify,
 };
 
 const uzum: OnlineProvider = {

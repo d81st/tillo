@@ -178,6 +178,15 @@ function storeFor(db: Db): OnlineStore {
         [id, JSON.stringify(providerData ?? {})],
       );
     },
+    async statement(from, to) {
+      const { rows } = await db.query<{ id: number; status: string; amount: string; external_id: string; provider_data: Record<string, unknown>; created_at: Date; expires_at: Date | null }>(
+        `SELECT id, status, amount, external_id, provider_data, created_at, expires_at FROM online_payments
+         WHERE business_id = app_business_id() AND provider = 'payme' AND (provider_data->>'create_time')::bigint BETWEEN $1 AND $2
+         ORDER BY (provider_data->>'create_time')::bigint`,
+        [from, to],
+      );
+      return rows.map((r) => ({ id: r.id, status: r.status, amount: num(r.amount), externalId: r.external_id, providerData: r.provider_data ?? {}, createdAt: r.created_at, expiresAt: r.expires_at }));
+    },
     async markCancelled(id, reason, providerData) {
       await db.query(
         `UPDATE online_payments SET status = 'cancelled', cancelled_at = now(), error = $2, provider_data = provider_data || $3::jsonb WHERE id = $1`,
