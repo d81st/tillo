@@ -40,15 +40,24 @@ export function StaffTab() {
                 </div>
                 <div className="text-[12px] text-muted">
                   {s.login} · {ROLE[s.role]}
-                  {!s.active && ' · доступ закрыт'}
+                  {s.cloud && ' · с сайта Tillo'}
+                  {!s.active && (s.cloud ? ' · отключён на сайте' : ' · доступ закрыт')}
                 </div>
               </div>
-              <Button size="sm" onClick={() => setEditing(s)}>
-                Изменить
-              </Button>
+              {s.cloud ? (
+                <span className="shrink-0 text-[12px] text-muted">правится на сайте</span>
+              ) : (
+                <Button size="sm" onClick={() => setEditing(s)}>
+                  Изменить
+                </Button>
+              )}
             </li>
           ))}
         </ul>
+        <div className="border-t border-border px-4 py-3 text-[12.5px] text-muted">
+          Владелец, администраторы и кассиры с сайта Tillo входят в кассу своим логином сайта — заводить их здесь не нужно.
+          Первый вход — при интернете, дальше касса пускает и без него. Сменили пароль или отключили на сайте — касса узнает при обмене.
+        </div>
       </Card>
       {editing && (
         <StaffPanel

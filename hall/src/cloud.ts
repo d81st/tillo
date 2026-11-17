@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Db } from './db.js';
 import { HallError, type Hall, type OnlineTopupView } from './hall.js';
+import type { CloudStaff, Staff } from './staff.js';
 
 /**
  * Связь кассы с сайтом Tillo. Зал работает и без интернета: сайт получает копию — список компьютеров,
@@ -123,6 +124,24 @@ export class Cloud {
     else this.db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', `cloud.${key}`, value);
   }
 
+  private staff: Staff | null = null;
+
+  /** Сотрудники кассы: вход логином Tillo и список с сайта */
+  attachStaff(staff: Staff): void {
+    this.staff = staff;
+  }
+
+  /**
+   * Проверить логин и пароль Tillo на сайте. Подошли — сотрудник появляется в кассе с сохранённым входом.
+   * Ошибки: NETWORK — сайт недоступен (касса пробует сохранённый вход), BAD_CREDENTIALS, LOCKED, NOT_HALL_STAFF.
+   */
+  async staffLogin(login: string, password: string): Promise<void> {
+    if (!this.staff) throw new CloudError('NO_STAFF', 'Вход логином Tillo в этой кассе выключен');
+    const u = await this.call<CloudStaff>('POST', '/staff/login', { login, password });
+    this.staff.saveCloud(u, password);
+    this.set('staffHash', null);
+  }
+
   get linked(): boolean {
     return !!this.get('key');
   }
@@ -204,6 +223,9 @@ export class Cloud {
       this.set('pricesHash', null);
       this.set('pricesVersion', null);
       this.set('productsHash', null);
+      this.set('staffHash', null);
+      // Сотрудники прежнего подключения (может, другого бизнеса) входят заново через сайт
+      this.staff?.dropCloud();
       this.hall.releaseSitePrices();
     });
     this.lastHeartbeat = 0;
@@ -216,7 +238,8 @@ export class Cloud {
   /** Забыть ключ на этой кассе. На сайте приложение остаётся в списке — отключить его там может владелец */
   unlink(): void {
     this.db.tx(() => {
-      for (const k of ['key', 'app', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt', 'pricesVersion', 'pricesHash', 'productsHash']) this.set(k, null);
+      for (const k of ['key', 'app', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt', 'pricesVersion', 'pricesHash', 'productsHash', 'staffHash']) this.set(k, null);
+      this.staff?.dropCloud();
       this.hall.releaseSitePrices();
     });
     this.lastError = null;
@@ -286,10 +309,11 @@ export class Cloud {
     const local = { tariffs: this.hall.listTariffs().slice(0, 30), packages: this.hall.listPackages().slice(0, 50).map(({ id: _id, ...p }) => p) };
     const pricesHash = createHash('sha256').update(JSON.stringify(local)).digest('hex');
     const prices = pricesHash === this.get('pricesHash') ? undefined : local;
-    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean }; pricesVersion?: number; productsHash?: string }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests, prices });
+    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean }; pricesVersion?: number; productsHash?: string; staffHash?: string }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests, prices });
     if (prices) this.set('pricesHash', pricesHash);
     await this.pullPrices(out.pricesVersion ?? 0);
     await this.pullProducts(out.productsHash);
+    await this.pullStaff(out.staffHash);
     if (out.online) this.online = { on: !!out.online.on, title: out.online.title ?? '', test: !!out.online.test };
     this.lastHeartbeat = now;
     this.sentStatuses = statuses;
@@ -340,6 +364,14 @@ export class Cloud {
     const out = await this.call<{ products: Array<{ id: number; name: string; price: number; category: string; trackStock: boolean; stock: number }> }>('GET', '/products');
     this.hall.bar.applyCatalog(out.products ?? []);
     this.set('productsHash', hash);
+  }
+
+  /** Список сотрудников на сайте изменился — кого отключили или кто сменил пароль, касса больше не пускает */
+  private async pullStaff(hash: string | undefined): Promise<void> {
+    if (!this.staff || !hash || hash === this.get('staffHash')) return;
+    const out = await this.call<{ staff: CloudStaff[] }>('GET', '/staff');
+    this.staff.applyCloudList(out.staff ?? []);
+    this.set('staffHash', hash);
   }
 
   /** Прайс на сайте новее того, что в кассе, — забираем и применяем целиком */

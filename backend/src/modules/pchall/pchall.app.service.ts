@@ -8,6 +8,7 @@ import { createOnlineInvoice, getOnlinePayment, onlineConfig } from '../payments
 import { hash } from './pchall.service.js';
 import { pricesVersion } from './pchall.prices.service.js';
 import { productsHash } from './pchall.bar.service.js';
+import { staffHash } from './pchall.staff.service.js';
 import type { Db } from '../../core/db.js';
 import { num } from '../../core/db.js';
 import { pcSessionSchema, pcShiftSchema, pcTopupSchema, type PcSessionInput, type PcShiftInput, type PcTopupInput } from './pchall.schema.js';
@@ -90,7 +91,7 @@ export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{
     }
     if (b.prices) await client.query('UPDATE club_apps SET reported_prices = $2 WHERE id = $1', [app.id, JSON.stringify(b.prices)]);
     return { ok: true, serverTime: new Date().toISOString() };
-  }).then(async (out) => ({ ...out, online: await onlineConfig(), pricesVersion: await pricesVersion(), productsHash: await productsHash() }));
+  }).then(async (out) => ({ ...out, online: await onlineConfig(), pricesVersion: await pricesVersion(), productsHash: await productsHash(), staffHash: await staffHash(app) }));
 }
 
 /* ---------- Онлайн-пополнение баланса гостя ---------- */

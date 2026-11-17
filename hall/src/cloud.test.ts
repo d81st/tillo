@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
+import { Staff } from './staff.js';
 import { Cloud } from './cloud.js';
 import { Db } from './db.js';
 import { Hall, HallError } from './hall.js';
@@ -34,6 +35,8 @@ interface Site {
   /** Каталог бара на сайте и принятые продажи кассы */
   products: Array<{ id: number; name: string; price: number; category: string; trackStock: boolean; stock: number }>;
   barSales: Map<string, any>;
+  /** Сотрудники сайта: логин → пароль и описание */
+  staff: Map<string, { password: string; userId: number; name: string; role: 'admin' | 'operator'; version: string }>;
   /** Гости, которых помнит сайт (для восстановления после переустановки) */
   guests: Array<{ extId: string; name: string; phone?: string; balance: number }>;
   /** Онлайн-оплата клуба на сайте и выданные ссылки на пополнение */
@@ -53,7 +56,7 @@ interface Site {
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), guests: [], onlineOn: true, online: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -87,7 +90,7 @@ async function fakeSite(now: () => number): Promise<Site> {
         for (const p of body.pcs) site.statuses.set(p.extId, p.status);
         for (const g of body.guests ?? []) site.balances.set(g.extId, g.balance);
         if (body.prices) site.reported = body.prices;
-        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0, productsHash: site.products.length ? JSON.stringify(site.products).length.toString(16) + site.products.map((p) => p.stock).join('.') : undefined });
+        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0, staffHash: [...site.staff.values()].map((u) => `${u.userId}:${u.version}`).join('|') || 'none', productsHash: site.products.length ? JSON.stringify(site.products).length.toString(16) + site.products.map((p) => p.stock).join('.') : undefined });
       }
       if (req.method === 'POST' && path === '/sessions') {
         site.posts++;
@@ -129,6 +132,13 @@ async function fakeSite(now: () => number): Promise<Site> {
         return send(200, out);
       }
       if (req.method === 'GET' && path === '/guests') return send(200, { guests: site.guests });
+      const staffView = (login: string, u: { userId: number; name: string; role: string; version: string }) => ({ userId: u.userId, login, name: u.name, role: u.role, version: u.version });
+      if (req.method === 'GET' && path === '/staff') return send(200, { staff: [...site.staff.entries()].map(([l, u]) => staffView(l, u)) });
+      if (req.method === 'POST' && path === '/staff/login') {
+        const u = site.staff.get(String(body.login).trim().toLowerCase());
+        if (!u || u.password !== body.password) return send(401, { error: 'Неверный логин или пароль', code: 'BAD_CREDENTIALS' });
+        return send(200, staffView(String(body.login).trim().toLowerCase(), u));
+      }
       if (req.method === 'GET' && path === '/products') return send(200, { products: site.products });
       if (req.method === 'POST' && path === '/bar-sales') {
         const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
@@ -404,6 +414,42 @@ describe('связь с сайтом', () => {
     assert.equal(cloud.status().pending, 0);
   });
 
+  test('вход логином Tillo: через сайт, потом и без интернета; сменил пароль или отключён — не пускает', async () => {
+    const staff = new Staff(db, () => clock.t);
+    cloud.attachStaff(staff);
+    site.staff.set('malika', { password: 'tillo-pass-1', userId: 501, name: 'Малика', role: 'operator', version: 'v1' });
+    await assert.rejects(cloud.staffLogin('malika', 'wrong'), (e: Error & { code?: string }) => e.code === 'BAD_CREDENTIALS');
+    await cloud.staffLogin(' Malika ', 'tillo-pass-1');
+    const first = staff.login('malika', 'tillo-pass-1');
+    assert.deepEqual([first.staff.name, first.staff.role, first.staff.cloud], ['Малика', 'operator', true]);
+    // Сотрудника с сайта в кассе не правят
+    assert.throws(() => staff.update(first.staff.id, { role: 'admin' }), (e: HallError) => e.code === 'CLOUD_STAFF');
+    // Без интернета — по сохранённому входу
+    site.down = true;
+    await assert.rejects(cloud.staffLogin('malika', 'tillo-pass-1'), (e: Error & { code?: string }) => e.code === 'NETWORK');
+    assert.ok(staff.canLoginOffline('malika'));
+    assert.ok(staff.login('malika', 'tillo-pass-1').token);
+    site.down = false;
+    // На сайте сменили пароль: касса узнаёт при обмене, забывает вход и выводит сотрудника
+    site.staff.set('malika', { ...site.staff.get('malika')!, password: 'new-pass-22', version: 'v2' });
+    await cloud.sync();
+    assert.equal(staff.byToken(first.token), null);
+    assert.equal(staff.canLoginOffline('malika'), false);
+    assert.throws(() => staff.login('malika', 'tillo-pass-1'), (e: HallError) => e.code === 'BAD_CREDENTIALS');
+    await cloud.staffLogin('malika', 'new-pass-22');
+    const again = staff.login('malika', 'new-pass-22');
+    // Отключили на сайте — не входит
+    site.staff.delete('malika');
+    await cloud.sync();
+    assert.equal(staff.byToken(again.token), null);
+    assert.throws(() => staff.login('malika', 'new-pass-22'), (e: HallError) => e.code === 'BAD_CREDENTIALS');
+    // Логин своего сотрудника кассы важнее: с сайта такой не заводится
+    staff.create({ login: 'kassa1', name: 'Касса', password: 'local-pass', role: 'operator' });
+    site.staff.set('kassa1', { password: 'tillo-pass-9', userId: 502, name: 'Другой', role: 'admin', version: 'v1' });
+    await assert.rejects(cloud.staffLogin('kassa1', 'tillo-pass-9'), (e: HallError) => e.code === 'DUPLICATE');
+    site.staff.delete('kassa1');
+  });
+
   test('сайт отклонил сессию: причина видна, остальные проходят, после исправления — повтор', async () => {
     const bad = await play(0, 10);
     const good = await play(0, 15);
@@ -562,8 +608,9 @@ describe('связь с сайтом', () => {
 
     // Отключение на самой кассе: ключ забыт, сайт больше ничего не получает
     cloud.unlink();
-    // Цены снова ведёт сама касса
+    // Цены снова ведёт сама касса, сотрудники с сайта больше не входят
     assert.equal(hall.pricesFromSite, false);
+    assert.equal(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM staff WHERE cloud_user_id IS NOT NULL AND active = 1')?.n, 0);
     await play(1, 60);
     st = await cloud.sync();
     assert.deepEqual([st.linked, st.revoked, st.app, st.pending], [false, false, '', 1]);

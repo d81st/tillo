@@ -99,10 +99,10 @@ export function LoginPage({ club, onDone }: { club: string; onDone: (me: StaffVi
   };
 
   return (
-    <Frame title={club} text="Войдите под своим логином: продажи и смена записываются на ваше имя.">
+    <Frame title={club} text="Войдите логином кассы или своим логином Tillo: продажи и смена записываются на ваше имя.">
       <form onSubmit={submit} className="space-y-4">
         <Field label="Логин">
-          <Input value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" maxLength={30} required autoFocus />
+          <Input value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" maxLength={60} required autoFocus />
         </Field>
         <Field label="Пароль">
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" maxLength={200} required />

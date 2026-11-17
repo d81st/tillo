@@ -3725,6 +3725,21 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('DELETE', `/sales/${pcSale.id}`, { reason: 'ошибка' }, admin)).data.code, 'PC_HALL_SALE');
     // Каталог изменился (остаток) — касса узнаёт по отпечатку
     assert.notEqual((await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.productsHash, hb1);
+    // Вход в кассу логином Tillo: список тех, кто может работать в кассе, и проверка пароля через сайт
+    const hallStaff = (await appCall('GET', '/staff', undefined, key)).data.staff;
+    const opdRow = hallStaff.find((x: any) => x.login === 'opd');
+    assert.deepEqual([opdRow?.name, opdRow?.role], ['Кассир Д', 'operator']);
+    assert.ok(hallStaff.some((x: any) => x.role === 'admin'), 'владелец и администраторы — администраторы кассы');
+    assert.ok(!hallStaff.some((x: any) => x.login === 'master1'), 'мастер салона кассу не ведёт');
+    assert.ok(!hallStaff.some((x: any) => 'password_hash' in x || 'passwordHash' in x), 'хешей паролей касса не получает');
+    assert.equal((await appCall('GET', '/staff')).status, 401);
+    const hallLogin = (await appCall('POST', '/staff/login', { login: ' OPD ', password: 'opd-password' }, key)).data;
+    assert.deepEqual([hallLogin.userId, hallLogin.role, hallLogin.version], [opdRow.userId, 'operator', opdRow.version]);
+    assert.equal((await appCall('POST', '/staff/login', { login: 'opd', password: 'wrong-pass' }, key)).data.code, 'BAD_CREDENTIALS');
+    assert.equal((await appCall('POST', '/staff/login', { login: 'master1', password: 'master-pass-1' }, key)).data.code, 'NOT_HALL_STAFF');
+    assert.equal((await appCall('POST', '/staff/login', { login: 'op2', password: 'op2-password' }, key)).data.code, 'NOT_HALL_STAFF', 'сотрудник другого бизнеса');
+    const hbStaff = (await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.staffHash;
+    assert.ok(typeof hbStaff === 'string' && hbStaff.includes(String(opdRow.userId)));
     // Гость сел играть на деньги с баланса: событий пока нет, но касса сообщает баланс «на сейчас».
     // Незнакомого облаку гостя такой баланс не заводит
     await appCall('POST', '/heartbeat', { pcs: [], guests: [{ extId: 'g-1', balance: 18000 }, { extId: 'g-unknown', balance: 5000 }] }, key);

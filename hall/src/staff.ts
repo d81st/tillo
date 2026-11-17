@@ -15,6 +15,17 @@ export interface StaffView {
   name: string;
   role: StaffRole;
   active: boolean;
+  /** Сотрудник с сайта Tillo: входит логином сайта, имя, роль и пароль меняются на сайте */
+  cloud: boolean;
+}
+
+/** Сотрудник кассы, как его описывает сайт (GET /api/club-app/staff) */
+export interface CloudStaff {
+  userId: number;
+  login: string;
+  name: string;
+  role: StaffRole;
+  version: string;
 }
 
 const TOKEN_HOURS = 16;
@@ -46,9 +57,11 @@ interface StaffRow extends Record<string, unknown> {
   active: number;
   failed: number;
   locked_until: number | null;
+  cloud_user_id: number | null;
+  cloud_version: string | null;
 }
 
-const view = (r: StaffRow): StaffView => ({ id: r.id, login: r.login, name: r.name, role: r.role, active: !!r.active });
+const view = (r: StaffRow): StaffView => ({ id: r.id, login: r.login, name: r.name, role: r.role, active: !!r.active, cloud: r.cloud_user_id !== null });
 
 export class Staff {
   constructor(
@@ -79,6 +92,7 @@ export class Staff {
   update(id: number, p: { name?: string; role?: StaffRole; active?: boolean; password?: string }): StaffView {
     const cur = this.db.get<StaffRow>('SELECT * FROM staff WHERE id = ?', id);
     if (!cur) throw new HallError('NOT_FOUND', 'Сотрудник не найден');
+    if (cur.cloud_user_id !== null) throw new HallError('CLOUD_STAFF', 'Сотрудник с сайта Tillo: имя, роль, доступ и пароль меняются на сайте');
     const role = p.role ?? cur.role;
     const active = p.active ?? !!cur.active;
     // Последнего администратора нельзя ни понизить, ни отключить — иначе настройки кассы некому открыть
@@ -123,6 +137,75 @@ export class Staff {
       sha(token), this.now(),
     );
     return r ? view(r) : null;
+  }
+
+  /* ---------- Сотрудники с сайта Tillo ---------- */
+
+  /** Как войти этим логином: свой сотрудник кассы, сотрудник с сайта или такого в кассе нет */
+  kindOf(loginRaw: string): 'local' | 'cloud' | 'none' {
+    const r = this.db.get<StaffRow>('SELECT * FROM staff WHERE login = ?', loginRaw.trim().toLowerCase());
+    return !r ? 'none' : r.cloud_user_id === null ? 'local' : 'cloud';
+  }
+
+  /** У сотрудника с сайта есть сохранённый вход — войдёт и без интернета */
+  canLoginOffline(loginRaw: string): boolean {
+    const r = this.db.get<StaffRow>('SELECT * FROM staff WHERE login = ? AND cloud_user_id IS NOT NULL', loginRaw.trim().toLowerCase());
+    return !!r && !!r.active && !!r.password_hash;
+  }
+
+  /**
+   * Сайт подтвердил логин и пароль: сотрудник появляется в кассе (или обновляется) и получает сохранённый вход —
+   * проверочную запись этого пароля в кассе. Логин свой у кассы важнее: такой логин с сайта не заводится.
+   */
+  saveCloud(u: CloudStaff, password: string): void {
+    const login = u.login.trim().toLowerCase();
+    const clash = this.db.get<StaffRow>('SELECT * FROM staff WHERE login = ? AND (cloud_user_id IS NULL OR cloud_user_id <> ?)', login, u.userId);
+    if (clash?.cloud_user_id === null) throw new HallError('DUPLICATE', 'Такой логин уже есть у сотрудника кассы');
+    // Логин когда-то был у другого сотрудника сайта — тот уходит из кассы
+    if (clash) {
+      this.db.run(`UPDATE staff SET login = ?, active = 0, password_hash = '' WHERE id = ?`, `${clash.login}~${clash.id}`.slice(0, 40), clash.id);
+      this.db.run('DELETE FROM staff_tokens WHERE staff_id = ?', clash.id);
+    }
+    const cur = this.db.get<StaffRow>('SELECT * FROM staff WHERE cloud_user_id = ?', u.userId);
+    if (cur) {
+      this.db.run(
+        'UPDATE staff SET login = ?, name = ?, role = ?, active = 1, password_hash = ?, cloud_version = ?, failed = 0, locked_until = NULL WHERE id = ?',
+        login, u.name.slice(0, 60), u.role, hashPassword(password), u.version, cur.id,
+      );
+    } else {
+      this.db.run(
+        'INSERT INTO staff (login, name, password_hash, role, created_at, cloud_user_id, cloud_version) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        login, u.name.slice(0, 60), hashPassword(password), u.role, this.now(), u.userId, u.version,
+      );
+    }
+  }
+
+  /**
+   * Свежий список с сайта: кого там больше нет — не пускать; у кого сменился пароль, роль или доступ —
+   * забыть сохранённый вход (войдёт снова через сайт). Вошедшие такие сотрудники выходят.
+   */
+  applyCloudList(list: CloudStaff[]): void {
+    const by = new Map(list.map((u) => [u.userId, u]));
+    this.db.tx(() => {
+      for (const r of this.db.all<StaffRow>('SELECT * FROM staff WHERE cloud_user_id IS NOT NULL')) {
+        const u = by.get(r.cloud_user_id!);
+        if (!u) {
+          if (r.active) this.db.run(`UPDATE staff SET active = 0, password_hash = '' WHERE id = ?`, r.id);
+          this.db.run('DELETE FROM staff_tokens WHERE staff_id = ?', r.id);
+        } else if (u.version !== r.cloud_version) {
+          this.db.run(`UPDATE staff SET name = ?, role = ?, password_hash = '', cloud_version = ? WHERE id = ?`, u.name.slice(0, 60), u.role, u.version, r.id);
+          this.db.run('DELETE FROM staff_tokens WHERE staff_id = ?', r.id);
+        } else if (u.name !== r.name) {
+          this.db.run('UPDATE staff SET name = ? WHERE id = ?', u.name.slice(0, 60), r.id);
+        }
+      }
+    });
+  }
+
+  /** Касса отключена от сайта: сотрудники с сайта больше не входят. Вызывается внутри транзакции отключения */
+  dropCloud(): void {
+    this.db.run('DELETE FROM staff_tokens WHERE staff_id IN (SELECT id FROM staff WHERE cloud_user_id IS NOT NULL)');
+    this.db.run(`UPDATE staff SET active = 0, password_hash = '' WHERE cloud_user_id IS NOT NULL`);
   }
 
   logout(token: string): void {

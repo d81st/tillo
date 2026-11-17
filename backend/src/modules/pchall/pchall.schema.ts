@@ -150,6 +150,9 @@ export type PcBarSaleInput = z.infer<typeof pcBarSaleSchema>;
 
 export const barSalesBatchSchema = z.object({ sales: z.array(z.unknown()).min(1).max(200, 'За раз — до 200 продаж') });
 
+/** Вход в кассу зала логином Tillo */
+export const staffLoginSchema = z.object({ login: z.string().trim().min(1).max(60), password: z.string().min(1).max(200) });
+
 export const topupsBatchSchema = z.object({ topups: z.array(z.unknown()).min(1).max(200, 'За раз — до 200 пополнений') });
 
 /** Пачка сессий: сам массив проверяется мягко, каждая сессия — отдельно */

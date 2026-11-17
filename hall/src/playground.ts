@@ -34,6 +34,7 @@ const hub = new AgentHub(hall);
 const staff = new Staff(db, now);
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
 const cloud = process.env.HALL_CLOUD_URL ? new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: 'playground', machine: 'playground' }) : undefined;
+cloud?.attachStaff(staff);
 if (cloud) hub.onTopup = (guestId, amount) => cloud.createOnlineTopup(guestId, amount, 'гость с компьютера');
 const server = createHallServer({ hall, hub, staff, cloud, uiDir });
 const sims: SimPc[] = [];

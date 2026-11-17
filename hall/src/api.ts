@@ -89,7 +89,7 @@ const text = (max: number) => z.string().trim().max(max);
 
 const S = {
   setup: z.object({ clubName: text(60).min(1), login: text(30), name: text(60), password: z.string().min(6).max(200) }),
-  login: z.object({ login: text(30), password: z.string().min(1).max(200) }),
+  login: z.object({ login: text(60), password: z.string().min(1).max(200) }),
   club: z.object({ clubName: text(60).min(1) }),
   pc: z.object({ name: text(40).min(1), zone: text(30).default('') }),
   service: z.object({ on: z.boolean() }),
@@ -164,12 +164,36 @@ export function createHallServer(o: HallServerOptions): Server {
   });
 
   const failures = new Map<string, { n: number; until: number }>();
-  route('POST', '/api/login', 'public', (c) => {
+  /**
+   * Вход логином Tillo: свой сотрудник кассы проверяется здесь; иначе — на сайте (касса запоминает вход).
+   * Сайт недоступен — сотрудник с сайта входит по сохранённому входу.
+   */
+  const cloudLogin = async (login: string, password: string): Promise<void> => {
+    if (!cloud?.linked || staff.kindOf(login) === 'local') return;
+    try {
+      await cloud.staffLogin(login, password);
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === 'NETWORK' || code === 'APP_REVOKED') {
+        if (staff.kindOf(login) === 'cloud' && !staff.canLoginOffline(login)) {
+          throw new HallError('NEED_ONLINE', 'Нет связи с сайтом: этот логин Tillo ещё не входил в кассу или сменил пароль — войдите, когда появится интернет');
+        }
+        return;
+      }
+      if (code === 'NOT_HALL_STAFF' || code === 'LOCKED' || code === 'RATE_LIMIT') throw new HallError(code, (err as Error).message);
+      if (code === 'BAD_CREDENTIALS' && staff.kindOf(login) === 'none') throw new HallError('BAD_CREDENTIALS', 'Неверный логин или пароль');
+      if (code !== 'BAD_CREDENTIALS') throw new HallError('CLOUD_ERROR', (err as Error).message);
+      // Неверный пароль: сохранённый вход не проверяем — сайт уже сказал «нет»
+      throw new HallError('BAD_CREDENTIALS', 'Неверный логин или пароль');
+    }
+  };
+  route('POST', '/api/login', 'public', async (c) => {
     const b = S.login.parse(c.body);
     const now = Date.now();
     const f = failures.get(c.ip);
     if (f && f.until > now && f.n >= 20) throw new HallError('RATE_LIMIT', 'Слишком много попыток входа — подождите несколько минут');
     try {
+      await cloudLogin(b.login, b.password);
       const out = staff.login(b.login, b.password);
       failures.delete(c.ip);
       return out;

@@ -8,6 +8,8 @@ export interface StaffView {
   name: string;
   role: Role;
   active: boolean;
+  /** Сотрудник с сайта Tillo: входит логином сайта, правится на сайте */
+  cloud?: boolean;
 }
 
 export interface Payment {

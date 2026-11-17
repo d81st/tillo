@@ -352,6 +352,13 @@ const STEPS: string[] = [
   CREATE INDEX idx_bar_items_sale ON bar_items (sale_id);
   ALTER TABLE money ADD COLUMN bar_sale_id INTEGER REFERENCES bar_sales(id);
   `,
+  `
+  -- Сотрудники с сайта Tillo: вход своим логином сайта. cloud_version меняется на сайте при смене пароля,
+  -- роли или отключении — тогда сохранённый вход забывается до следующего входа через сайт
+  ALTER TABLE staff ADD COLUMN cloud_user_id INTEGER;
+  ALTER TABLE staff ADD COLUMN cloud_version TEXT;
+  CREATE UNIQUE INDEX uq_staff_cloud_user ON staff (cloud_user_id) WHERE cloud_user_id IS NOT NULL;
+  `,
 ];
 
 function migrate(db: Db): void {
