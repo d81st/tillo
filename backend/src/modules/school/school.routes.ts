@@ -4,12 +4,13 @@ import { todayInBusinessTz } from '../../core/clock.js';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, can, requirePerm } from '../../middleware/auth.js';
 import {
-  attendanceSchema, chargeEditSchema, courseSchema, dateQuery, enrollSchema, enrollmentEditSchema, groupSchema, leaveSchema, monthQuery, paySchema, refundSchema, studentSchema,
+  attendanceSchema, chargeEditSchema, courseSchema, settingsSchema, dateQuery, enrollSchema, enrollmentEditSchema, groupSchema, leaveSchema, monthQuery, paySchema, refundSchema, studentSchema,
 } from './school.schema.js';
 import { archiveCourse, archiveGroup, listCourses, listGroups, listTeachers, saveCourse, saveGroup } from './school.courses.service.js';
 import { debtors, editCharge, editEnrollment, enroll, leave, listStudents, pay, refund, studentCard, summary, updateStudent } from './school.students.service.js';
 import { groupCard, lessonSheet, lessonsOn, markAttendance, unmarkLesson } from './school.lessons.service.js';
 import { notifyAbsent } from './school.notify.js';
+import { getSettings, saveSettings } from './school.settings.service.js';
 
 /**
  * Учебный центр: курсы, группы, ученики, оплата за месяц, посещаемость.
@@ -119,4 +120,13 @@ schoolRouter.get('/debtors', requirePerm(...MONEY), asyncHandler(async (_req, re
 schoolRouter.get('/summary', requirePerm(...MONEY), asyncHandler(async (req, res) => {
   const { month } = parseBody(monthQuery, req.query);
   res.json(await summary(month ?? thisMonth()));
+}));
+
+/* ---------- Настройки ---------- */
+
+schoolRouter.get('/settings', requirePerm('school.manage', 'reports.view'), asyncHandler(async (_req, res) => {
+  res.json(await getSettings());
+}));
+schoolRouter.put('/settings', requirePerm('school.manage'), asyncHandler(async (req, res) => {
+  res.json(await saveSettings(parseBody(settingsSchema, req.body), req.user!.id));
 }));

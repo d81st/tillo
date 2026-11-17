@@ -20,6 +20,16 @@ function addDaysIso(iso: string, days: number): string {
 
 let running = false;
 
+/**
+ * Рассылки других разделов (учебный центр — напоминание об оплате) регистрируются здесь сами:
+ * так рассылка не тянет к себе чужие модули, а раздел пользуется общим расписанием раз в 5 минут.
+ */
+const extraTicks: Array<{ name: string; run: (now: Date) => Promise<number> }> = [];
+
+export function registerTelegramTick(name: string, run: (now: Date) => Promise<number>): void {
+  if (!extraTicks.some((t) => t.name === name)) extraTicks.push({ name, run });
+}
+
 export async function telegramTick(now: Date = new Date(), log = console.error): Promise<{ sent: number }> {
   if (!telegramEnabled() || running) return { sent: 0 };
   running = true;
@@ -52,6 +62,13 @@ export async function telegramTick(now: Date = new Date(), log = console.error):
       sent += await ownerLongSessionTick(send, now);
     } catch (err) {
       log('[telegram] уведомления о долгих сессиях не отправлены:', err instanceof Error ? err.message : err);
+    }
+    for (const t of extraTicks) {
+      try {
+        sent += await t.run(now);
+      } catch (err) {
+        log(`[telegram] ${t.name}: не отправлено:`, err instanceof Error ? err.message : err);
+      }
     }
     for (const l of await allActiveLinks()) {
       try {

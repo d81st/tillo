@@ -76,3 +76,8 @@ export const attendanceSchema = z.object({
 
 export const monthQuery = z.object({ month: month.optional() });
 export const dateQuery = z.object({ date: date.optional() });
+
+export const settingsSchema = z.object({
+  remindDay: z.number().int().refine((d) => d === 0 || (d >= 1 && d <= 28), 'Число от 1 до 28 или 0 — не напоминать'),
+  notifyAbsent: z.boolean(),
+});

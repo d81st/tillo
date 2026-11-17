@@ -4012,6 +4012,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(other.monthlyPrice, 500_000);
     assert.equal((await api('POST', '/school/groups', { courseId: course.id, name: 'x', days: [], startsAt: '09:00', durationMin: 60, startedOn: prevMonth }, owner)).status, 400);
     assert.equal((await api('POST', '/school/groups', { courseId: course.id, name: 'x', days: [1], startsAt: '09:00', durationMin: 60, payKind: 'percent', payValue: 150, startedOn: prevMonth }, owner)).status, 400);
+    // Накладки: учитель уже ведёт «IELTS вечер» в Пн 18:00–19:30; кабинет 2 занят тогда же
+    const clash = await api('POST', '/school/groups', { courseId: course.id, name: 'Пересечение', teacherId: teacher.id, days: [0], startsAt: '19:00', durationMin: 60, startedOn: prevMonth }, owner);
+    assert.equal(clash.status, 409);
+    assert.match(clash.data.error, /У учителя в это время уже группа «IELTS вечер»/);
+    const roomClash = await api('POST', '/school/groups', { courseId: course.id, name: 'Кабинет', room: '2', days: [2], startsAt: '17:30', durationMin: 60, startedOn: prevMonth }, owner);
+    assert.equal(roomClash.status, 409);
+    assert.match(roomClash.data.error, /Кабинет 2 в это время занят/);
+    assert.equal((await api('POST', '/school/groups', { courseId: course.id, name: 'Позже', teacherId: teacher.id, room: '2', days: [0], startsAt: '19:30', durationMin: 60, startedOn: prevMonth }, owner)).status < 300, true, 'сразу после — можно');
 
     // Ученик пришёл 15-го прошлого месяца: прошлый месяц — по доле занятий, текущий — полностью
     const joinedOn = `${prevMonth.slice(0, 7)}-15`;
@@ -4055,7 +4063,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Учитель: видит свою группу и занятия, денег и чужих групп не видит
     const groupsT = await ok('GET', '/school/groups', undefined, tToken);
-    assert.deepEqual(groupsT.map((x: any) => x.id), [group.id]);
+    assert.ok(groupsT.some((x: any) => x.id === group.id) && !groupsT.some((x: any) => x.id === other.id), 'только свои группы');
     assert.equal((await api('GET', '/school/students', undefined, tToken)).status, 403);
     assert.equal((await api('GET', `/school/groups/${other.id}`, undefined, tToken)).status, 403);
     assert.equal((await api('POST', '/school/enrollments/' + en.enrollmentId + '/pay', { payments: [{ method: 'cash', amount: 1000 }] }, tToken)).status, 403);
@@ -4063,7 +4071,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     let lessonDate = today;
     while (!MWF.includes(bill.weekday(lessonDate))) lessonDate = new Date(Date.parse(`${lessonDate}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     const day = await ok('GET', `/school/lessons?date=${lessonDate}`, undefined, tToken);
-    assert.deepEqual(day.lessons.map((l: any) => l.groupId), [group.id]);
+    assert.ok(day.lessons.some((l: any) => l.groupId === group.id) && !day.lessons.some((l: any) => l.groupId === other.id));
     assert.equal(day.lessons[0].held, false);
     const sheet = await ok('GET', `/school/groups/${group.id}/lesson?date=${lessonDate}`, undefined, tToken);
     assert.equal(sheet.roster.length, 1);
@@ -4087,6 +4095,41 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Повторная отметка того же пропуска второй раз не пишет
       sent.length = 0;
       assert.equal((await ok('POST', `/school/groups/${group.id}/attendance`, { date: lessonDate, topic: 'Reading', marks: [{ enrollmentId: en.enrollmentId, status: 'absent' }] }, tToken)).notified, 0);
+
+      // Напоминание об оплате раз в месяц: Бек должен за текущий месяц — родителю одно сообщение
+      assert.deepEqual(await ok('GET', '/school/settings', undefined, owner), { remindDay: 5, notifyAbsent: true, botUsername: 'tillo_test_bot' });
+      assert.equal((await api('PUT', '/school/settings', { remindDay: 31, notifyAbsent: true }, owner)).status, 400);
+      await ok('PUT', '/school/settings', { remindDay: 1, notifyAbsent: true }, owner);
+      const noon = new Date(`${today}T07:00:00Z`);
+      sent.length = 0;
+      await tgLib.telegramTick(noon);
+      const reminders = sent.filter((x) => x.method === 'sendMessage' && /Напоминаем об оплате/.test(String(x.body.text)));
+      assert.equal(reminders.length, 1);
+      assert.match(String(reminders[0].body.text), /Бек — «IELTS утро»/);
+      sent.length = 0;
+      await tgLib.telegramTick(noon);
+      assert.equal(sent.filter((x) => /Напоминаем об оплате/.test(String(x.body?.text))).length, 0, 'второй раз за месяц не напоминает');
+
+      // Родитель в боте: «📚 Учёба» — дети, расписание и сколько к оплате
+      const hook = (text: string) =>
+        fetch(base + '/telegram/webhook', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': tgLib.webhookSecret() },
+          body: JSON.stringify({ update_id: 2, message: { message_id: 2, chat: { id: 9901, type: 'private' }, from: { id: 9901, first_name: 'Дилноза' }, text } }),
+        });
+      sent.length = 0;
+      await hook('📚 Учёба');
+      const screen = String(sent.find((x) => x.method === 'sendMessage')?.body.text);
+      assert.match(screen, /Азиз<\/b> — «IELTS вечер»/);
+      assert.match(screen, /Бек<\/b> — «IELTS утро»/);
+      assert.match(screen, /пропустил\(а\) 1/);
+      assert.match(screen, /К оплате: <b>/);
+
+      // Сообщения о пропусках можно выключить
+      await ok('PUT', '/school/settings', { remindDay: 0, notifyAbsent: false }, owner);
+      sent.length = 0;
+      assert.equal((await ok('POST', `/school/groups/${group.id}/attendance`, { date: lessonDate, marks: [{ enrollmentId: en.enrollmentId, status: 'present' }] }, tToken)).notified, 0);
+      assert.equal((await ok('POST', `/school/groups/${group.id}/attendance`, { date: lessonDate, marks: [{ enrollmentId: en.enrollmentId, status: 'absent' }] }, tToken)).notified, 0, 'выключено — не пишет');
     } finally {
       tgLib.setTelegramSender(null, null);
     }

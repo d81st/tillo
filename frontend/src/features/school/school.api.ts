@@ -36,3 +36,6 @@ export const pay = <T = unknown>(id: number, body: unknown) => api<T>(`/api/scho
 export const refund = <T = unknown>(id: number, body: unknown) => api<T>(`/api/school/enrollments/${id}/refund`, { method: 'POST', body });
 export const saveCharge = <T = unknown>(id: number, body: unknown) => api<T>(`/api/school/charges/${id}`, { method: 'PUT', body });
 export const debtors = <T = unknown>() => api<T>('/api/school/debtors');
+
+export const settings = <T = unknown>() => api<T>('/api/school/settings');
+export const saveSettings = <T = unknown>(body: unknown) => api<T>('/api/school/settings', { method: 'PUT', body });

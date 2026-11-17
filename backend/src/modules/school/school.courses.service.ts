@@ -105,9 +105,38 @@ async function checkRefs(db: Db, d: z.infer<typeof groupSchema>) {
   }
 }
 
+const DAY_SHORT = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/**
+ * Накладки расписания: у учителя или в кабинете в те же дни и часы уже идёт другая группа.
+ * Одного учителя в двух местах и два урока в одном кабинете центр замечает сразу, а не на уроке.
+ */
+async function checkOverlap(db: Db, id: number | null, d: z.infer<typeof groupSchema>) {
+  const { rows } = await db.query<{ name: string; teacher_id: number | null; room: string; days: number[]; starts_at: string; duration_min: number }>(
+    `SELECT name, teacher_id, room, days, to_char(starts_at, 'HH24:MI') AS starts_at, duration_min FROM school_groups
+     WHERE archived_at IS NULL AND ($1::int IS NULL OR id <> $1)
+       AND (($2::int IS NOT NULL AND teacher_id = $2) OR ($3 <> '' AND lower(room) = lower($3)))`,
+    [id, d.teacherId, d.room.trim()],
+  );
+  const from = toMin(d.startsAt);
+  const to = from + d.durationMin;
+  for (const g of rows) {
+    const days = g.days.map(Number).filter((x) => d.days.includes(x));
+    const gFrom = toMin(g.starts_at);
+    if (!days.length || !(from < gFrom + g.duration_min && gFrom < to)) continue;
+    const when = `${days.map((x) => DAY_SHORT[x]).join(', ')} ${g.starts_at}`;
+    if (d.teacherId !== null && g.teacher_id === d.teacherId) {
+      throw new HttpError(409, `У учителя в это время уже группа «${g.name}» (${when})`, 'SCHEDULE_CONFLICT', 'teacherId');
+    }
+    throw new HttpError(409, `Кабинет ${d.room.trim()} в это время занят группой «${g.name}» (${when})`, 'SCHEDULE_CONFLICT', 'room');
+  }
+}
+
 export async function saveGroup(id: number | null, d: z.infer<typeof groupSchema>, userId: number): Promise<GroupView> {
   return withTx(async (db) => {
     await checkRefs(db, d);
+    await checkOverlap(db, id, d);
     const v = [d.courseId, d.name, d.teacherId, d.room, d.days, d.startsAt, d.durationMin, d.monthlyPrice, d.capacity, d.payKind, d.payKind === 'none' ? 0 : d.payValue, d.startedOn];
     let gid = id;
     if (gid === null) {

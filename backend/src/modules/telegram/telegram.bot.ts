@@ -66,8 +66,24 @@ const BTN_STAY = '🏨 Моё проживание';
 const BTN_SHOP = '🛒 Заказать';
 const BTN_ORDERS = '📦 Мои заказы';
 
+/**
+ * Разделы других модулей в меню клиента (учебный центр — «📚 Учёба» для родителя): кнопка появляется,
+ * если по номеру клиента в разделе что-то есть. Раздел регистрируется сам — бот не тянет к себе чужие модули.
+ */
+export interface BotSection {
+  button: string;
+  has: (phone: string) => Promise<boolean>;
+  screen: (phone: string) => Promise<string>;
+}
+const sections: BotSection[] = [];
+
+export function registerBotSection(section: BotSection): void {
+  if (!sections.some((x) => x.button === section.button)) sections.push(section);
+}
+
 async function menuFor(link: TelegramLink) {
   const rows: Array<Array<{ text: string }>> = [];
+  for (const sec of sections) if (link.phone && (await sec.has(link.phone).catch(() => false))) rows.push([{ text: sec.button }]);
   if ((await salonsFor(link)).length) rows.push([{ text: BTN_BOOK }, { text: BTN_MY }]);
   if ((await shopsFor(link)).length) rows.push([{ text: BTN_SHOP }, { text: BTN_ORDERS }]);
   if (await hasHotelStay(link.phone)) rows.push([{ text: BTN_STAY }]);
@@ -422,6 +438,11 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
   if (cmd === '/visits' || text === BTN_MY) {
     const s = await myVisitsScreen(link);
     await send(m.chat.id, s.text, { reply_markup: s.kb });
+    return;
+  }
+  const section = sections.find((x) => x.button === text);
+  if (section) {
+    await send(m.chat.id, await section.screen(link.phone));
     return;
   }
   if (cmd === '/debts' || text === BTN_DEBTS) return showDebts(m.chat.id, link);

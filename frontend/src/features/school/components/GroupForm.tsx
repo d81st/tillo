@@ -59,7 +59,7 @@ export default function GroupForm({ group, courses, onClose, onDone }: { group?:
         <Field label="Название группы *" error={form.of('name')}>
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="IELTS вечер" />
         </Field>
-        <Field label="Учитель" hint="Учитель — сотрудник с ролью «Учитель»: видит свои группы и отмечает занятия с телефона">
+        <Field label="Учитель" error={form.of('teacherId')} hint="Учитель — сотрудник с ролью «Учитель»: видит свои группы и отмечает занятия с телефона">
           <NativeSelect value={teacherId ? String(teacherId) : ''} onChange={(e) => setTeacherId(e.target.value ? Number(e.target.value) : null)}>
             <option value="">— не назначен —</option>
             {(teachers.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -84,7 +84,7 @@ export default function GroupForm({ group, courses, onClose, onDone }: { group?:
           <Field label="Длится, мин"><Input value={duration} onChange={(e) => setDuration(e.target.value.replace(/\D/g, ''))} inputMode="numeric" /></Field>
         </div>
         <div className={formRow}>
-          <Field label="Кабинет"><Input value={room} onChange={(e) => setRoom(e.target.value)} maxLength={40} placeholder="2" /></Field>
+          <Field label="Кабинет" error={form.of('room')}><Input value={room} onChange={(e) => setRoom(e.target.value)} maxLength={40} placeholder="2" /></Field>
           <Field label="Мест" hint="Пусто — без ограничения"><Input value={capacity} onChange={(e) => setCapacity(e.target.value.replace(/\D/g, ''))} inputMode="numeric" /></Field>
         </div>
         <Field label="Своя цена в месяц" hint={course ? `Пусто — цена курса: ${formatUZS(course.monthlyPrice)}` : undefined}>

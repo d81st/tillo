@@ -10,9 +10,10 @@ import GroupCardSheet from './components/GroupCardSheet';
 import EnrollSheet from './components/EnrollSheet';
 import StudentCardSheet from './components/StudentCardSheet';
 import { CoursesTab, DebtorsTab, GroupsTab, StudentsTab } from './components/tabs';
+import SettingsTab from './components/SettingsTab';
 import * as schoolApi from './school.api';
 
-type Tab = 'today' | 'groups' | 'students' | 'debtors' | 'courses';
+type Tab = 'today' | 'groups' | 'students' | 'debtors' | 'courses' | 'settings';
 
 /**
  * Учебный центр: занятия дня, группы с журналом, ученики и оплата за месяц, должники, курсы.
@@ -41,7 +42,7 @@ export default function SchoolPage() {
     { value: 'today', label: 'Занятия' },
     { value: 'groups', label: 'Группы' },
     ...(money ? [{ value: 'students' as Tab, label: 'Ученики' }, { value: 'debtors' as Tab, label: 'Должники' }] : []),
-    ...(manage ? [{ value: 'courses' as Tab, label: 'Курсы' }] : []),
+    ...(manage ? [{ value: 'courses' as Tab, label: 'Курсы' }, { value: 'settings' as Tab, label: 'Настройки' }] : []),
   ];
   const s = sum.data;
   const groupList = groups.data ?? [];
@@ -68,6 +69,7 @@ export default function SchoolPage() {
       )}
       {tab === 'students' && <StudentsTab key={rev} onOpen={setStudent} />}
       {tab === 'debtors' && <DebtorsTab key={rev} onOpen={setStudent} />}
+      {tab === 'settings' && <SettingsTab />}
       {tab === 'courses' && <CoursesTab courses={courses.data ?? []} onChanged={() => { courses.refresh(); groups.refresh(); }} />}
 
       {groupOpen !== null && (
