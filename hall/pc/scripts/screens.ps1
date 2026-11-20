@@ -155,7 +155,12 @@ try {
     Api POST '/api/sessions' @{ pcId = $id; guestName = 'Бек'; purchase = @{ mode = 'time'; minutes = 2 }; payment = @{ cash = 400 } } | Out-Null
     Until { (Pc $id).reported.locked -eq $false } 'сессия на 2 минуты' | Out-Null
     Start-Sleep -Seconds 2
-    Shot '09-last-minutes' 'Осталось меньше 5 минут: окошко жёлтое, всплывает предупреждение'
+    $started = Get-Date
+    Shot '09-last-minutes' 'Осталось меньше 5 минут: окошко жёлтое (сессия короче 5 минут — предупреждение «5 минут» не всплывает)'
+    # Через минуту — порог «осталась 1 минута»: окошко красное и всплывает предупреждение
+    $wait = 61 - ((Get-Date) - $started).TotalSeconds
+    if ($wait -gt 0) { Start-Sleep -Seconds $wait }
+    Shot '09b-one-minute' 'Осталась 1 минута: окошко красное, предупреждение сверху'
     Until { (Pc $id).reported.locked -eq $true } 'время вышло — экран закрылся сам' 150 | Out-Null
     Start-Sleep -Seconds 2
     Shot '10-time-up' 'Время вышло'
