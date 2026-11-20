@@ -58,7 +58,12 @@ internal sealed class TopupForm : Form
     _qr.Visible = false;
     var root = Col();
     root.Controls.AddRange([_form, _qr]);
+    root.Location = new Point(Padding.Left, Padding.Top);
     Controls.Add(root);
+    // Длинный ответ кассы переносится по ширине окна, а не вылезает за него
+    _notice.MaximumSize = new Size(Theme.ContentWidth, 0);
+    // Окно закрывает экран блокировки целиком (название клуба не торчит из-под него)
+    MinimumSize = new Size(Theme.ContentWidth + Padding.Horizontal, 760);
   }
 
   private async Task AskAsync()

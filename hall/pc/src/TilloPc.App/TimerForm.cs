@@ -91,11 +91,12 @@ internal sealed class NoticeForm : Form
     var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
     var t = Theme.Label(title, 20, accent, FontStyle.Bold);
     var b = Theme.Label(text, 14);
-    b.MaximumSize = new Size(560, 0);
+    b.MaximumSize = new Size(Theme.ContentWidth + 112, 0);
     var ok = Theme.Button("Понятно");
     ok.Width = 200;
     ok.Click += (_, _) => Close();
     col.Controls.AddRange([t, b, ok]);
+    col.Location = new Point(Padding.Left, Padding.Top);
     Controls.Add(col);
     AcceptButton = ok;
     if (autoClose is { } after)
@@ -155,6 +156,7 @@ internal sealed class ConfirmForm : Form
     no.Click += (_, _) => Answer(false);
     row.Controls.AddRange([ok, no]);
     col.Controls.AddRange([t, b, row]);
+    col.Location = new Point(Padding.Left, Padding.Top);
     Controls.Add(col);
     CancelButton = no;
     var timeout = new System.Windows.Forms.Timer { Interval = 60_000 };
