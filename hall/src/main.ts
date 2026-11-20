@@ -59,7 +59,7 @@ server.listen(port, () => {
   console.log(`Касса «${hall.clubName}»: экран — http://localhost:${port}, компьютеры зала — ws://<адрес кассы>:${port}/agent`);
   cloud.start();
   // Программы игровых ПК находят кассу в сети сами (UDP 4791)
-  void startDiscovery({ httpPort: port, club: () => hall.clubName });
+  void startDiscovery({ httpPort: port, club: () => hall.clubName, hall: () => hall.hallId });
   if (staff.isEmpty()) console.log('Сотрудников ещё нет: откройте экран кассы на этом компьютере и пройдите первую настройку.');
 });
 

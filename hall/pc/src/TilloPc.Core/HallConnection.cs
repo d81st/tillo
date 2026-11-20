@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
@@ -26,6 +27,11 @@ public sealed class HallConnection : IAsyncDisposable
 
   /** Как часто сообщать кассе, что на экране */
   public TimeSpan StatusEvery { get; init; } = TimeSpan.FromSeconds(3);
+  /** Порт поиска кассы в сети (в проверках — свой) */
+  public int DiscoveryPort { get; init; } = HallDiscovery.Port;
+  /** После скольких неудачных подключений подряд искать кассу на новом адресе и как часто */
+  public int SearchAfterFailures { get; init; } = 3;
+  public TimeSpan SearchEvery { get; init; } = TimeSpan.FromSeconds(30);
   /** Что пошло не так — для журнала программы */
   public event Action<string>? Log;
 
@@ -47,9 +53,30 @@ public sealed class HallConnection : IAsyncDisposable
     _stop.Dispose();
   }
 
+  /**
+   * Касса не отвечает по старому адресу (роутер выдал ей другой) — ищем в сети кассу с тем же постоянным номером
+   * и переходим на её новый адрес. Чужую кассу (другой зал в той же сети) не трогаем: номер не совпадёт.
+   */
+  private async Task<bool> SearchHallAsync(CancellationToken ct)
+  {
+    if (!_agent.CanSearchHall) return false;
+    var wanted = _agent.Settings.HallId;
+    var current = _agent.Settings.HallAddress;
+    IReadOnlyList<FoundHall> found;
+    try { found = await HallDiscovery.FindAsync(TimeSpan.FromSeconds(2), DiscoveryPort, ct); }
+    catch (SocketException) { return false; }
+    var mine = found.FirstOrDefault(f => f.HallId == wanted);
+    if (mine is null || string.Equals(mine.Address, current, StringComparison.OrdinalIgnoreCase)) return false;
+    Log?.Invoke($"Касса нашлась на новом адресе: {mine.Address} (был {current})");
+    _agent.MoveHall(mine.Address);
+    return true;
+  }
+
   private async Task RunAsync(CancellationToken ct)
   {
     var attempt = 0;
+    var failures = 0;
+    var lastSearch = DateTime.MinValue;
     while (!ct.IsCancellationRequested)
     {
       if (!_agent.WantsConnection)
@@ -76,6 +103,17 @@ public sealed class HallConnection : IAsyncDisposable
         _agent.Disconnected(closeCode);
       }
       attempt = welcomed ? 0 : Math.Min(attempt + 1, Backoff.Length - 1);
+      failures = welcomed ? 0 : failures + 1;
+      if (failures >= SearchAfterFailures && DateTime.UtcNow - lastSearch >= SearchEvery)
+      {
+        lastSearch = DateTime.UtcNow;
+        if (await SearchHallAsync(ct))
+        {
+          attempt = 0;
+          failures = 0;
+          continue;
+        }
+      }
       // Тот же компьютер уже подключён (вторая копия программы) — не перебивать его каждую секунду
       var pause = closeCode == CloseCodes.Replaced ? TimeSpan.FromSeconds(30) : Backoff[attempt];
       await _wake.WaitAsync(pause, ct);

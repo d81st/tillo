@@ -101,6 +101,26 @@ public sealed class PcAgent
     Changed?.Invoke();
   }
 
+  /** Может ли компьютер искать свою кассу на новом адресе: подключён ключом и знает номер кассы */
+  public bool CanSearchHall
+  {
+    get
+    {
+      lock (_gate) return !string.IsNullOrEmpty(_settings.Key) && _pairCode is null && _settings.HallId.Length > 0;
+    }
+  }
+
+  /** Касса нашлась на новом адресе (тот же номер) — подключаться туда; ключ остаётся прежним */
+  public void MoveHall(string address)
+  {
+    lock (_gate)
+    {
+      _settings = _settings with { HallAddress = address.Trim() };
+      _store.Save(_settings);
+    }
+    Changed?.Invoke();
+  }
+
   /** Забыть кассу: компьютер снова попросит код */
   public void Forget(string? notice = null)
   {
@@ -178,6 +198,15 @@ public sealed class PcAgent
         break;
 
       case "welcome":
+        // Постоянный номер кассы — запоминаем: по нему найдём её, если сменится адрес
+        if (m!["hallId"]?.GetValue<string>() is { Length: > 0 and <= 64 } hallId && hallId != _settings.HallId)
+        {
+          lock (_gate)
+          {
+            _settings = _settings with { HallId = hallId };
+            _store.Save(_settings);
+          }
+        }
         Clock.Sync(m!["serverTime"]!.GetValue<long>());
         Apply(Wire.Read<PcState>(m["state"]));
         lock (_gate) Online = true;

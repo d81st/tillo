@@ -11,6 +11,8 @@ public sealed record PcSettings
   public string? Key { get; init; }
   /** Имя компьютера в зале — чтобы показать его даже до связи с кассой */
   public string PcName { get; init; } = "";
+  /** Постоянный номер кассы: если её адрес сменился, программа ищет в сети именно эту кассу */
+  public string HallId { get; init; } = "";
 
   /**
    * Адрес кассы → адрес подключения компьютеров: ws://host:port/agent.

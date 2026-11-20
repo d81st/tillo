@@ -11,6 +11,8 @@ public sealed record FoundHall(string Address, string Club)
 {
   /** Номер запуска кассы: одна касса с несколькими сетями отвечает с каждого адреса под одним номером */
   internal string Id { get; init; } = "";
+  /** Постоянный номер кассы — по нему компьютер узнаёт свою кассу на новом адресе */
+  public string HallId { get; init; } = "";
   internal IPAddress Host { get; init; } = IPAddress.None;
 }
 
@@ -98,7 +100,8 @@ public static class HallDiscovery
       var club = root.TryGetProperty("club", out var c) ? c.GetString() ?? "" : "";
       var host = from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from;
       var id = root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() ?? "" : "";
-      return new FoundHall($"{host}:{hallPort}", club) { Id = id[..Math.Min(id.Length, 64)], Host = host };
+      var hall = root.TryGetProperty("hall", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() ?? "" : "";
+      return new FoundHall($"{host}:{hallPort}", club) { Id = id[..Math.Min(id.Length, 64)], HallId = hall[..Math.Min(hall.Length, 64)], Host = host };
     }
     catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
     {

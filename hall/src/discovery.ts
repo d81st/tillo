@@ -24,6 +24,8 @@ export interface DiscoveryReply {
    * тогда ответ приходит с каждого адреса, и по номеру ПК понимает, что касса одна
    */
   id: string;
+  /** Постоянный номер кассы: компьютер ищет именно свою кассу, когда её адрес сменился */
+  hall?: string;
 }
 
 export interface Discovery {
@@ -32,7 +34,7 @@ export interface Discovery {
   close(): Promise<void>;
 }
 
-export function startDiscovery(opts: { httpPort: number; club: () => string; udpPort?: number; host?: string }): Promise<Discovery> {
+export function startDiscovery(opts: { httpPort: number; club: () => string; hall?: () => string; udpPort?: number; host?: string }): Promise<Discovery> {
   const sock: Socket = createSocket({ type: 'udp4', reuseAddr: true });
   let windowStart = Date.now();
   let replies = 0;
@@ -45,7 +47,7 @@ export function startDiscovery(opts: { httpPort: number; club: () => string; udp
       replies = 0;
     }
     if (++replies > 20) return;
-    const reply: DiscoveryReply = { t: 'tillo-hall', v: 1, port: opts.httpPort, club: opts.club().slice(0, 60), id };
+    const reply: DiscoveryReply = { t: 'tillo-hall', v: 1, port: opts.httpPort, club: opts.club().slice(0, 60), id, ...(opts.hall ? { hall: opts.hall() } : {}) };
     sock.send(JSON.stringify(reply), from.port, from.address);
   });
   // Касса без сети или порт занят другой программой — работает дальше, адрес на ПК вводят вручную

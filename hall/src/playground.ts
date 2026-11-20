@@ -31,7 +31,8 @@ const empty = process.env.PLAY_EMPTY === '1';
 const clock = { shift: 0 };
 const now = () => Date.now() + clock.shift;
 
-const db = new Db(':memory:');
+// HALL_DB — файл базы (для проверки «касса переехала на другой адрес»); по умолчанию — в памяти
+const db = new Db(process.env.HALL_DB ?? ':memory:');
 const hall = new Hall(db, { now });
 const hub = new AgentHub(hall);
 const staff = new Staff(db, now);
@@ -48,7 +49,7 @@ const simOf = new Map<number, SimPc>();
 
 await new Promise<void>((resolve) => server.listen(port, resolve));
 // Поиск кассы в сети: программа ПК находит её сама. HALL_DISCOVERY_PORT — другой порт (проверки идут параллельно)
-const discovery = await startDiscovery({ httpPort: port, club: () => hall.clubName, udpPort: Number(process.env.HALL_DISCOVERY_PORT ?? 4791) });
+const discovery = await startDiscovery({ httpPort: port, club: () => hall.clubName, hall: () => hall.hallId, udpPort: Number(process.env.HALL_DISCOVERY_PORT ?? 4791) });
 
 if (!empty) {
   hall.setClubName('Arena');

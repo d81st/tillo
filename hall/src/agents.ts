@@ -189,7 +189,7 @@ export class AgentHub implements PcLink {
       this.conns.set(pcId, conn);
       this.lost.delete(pcId);
       clearTimeout(helloTimer);
-      this.send(ws, { t: 'welcome', protocol: PROTOCOL_VERSION, serverTime: this.hall.now(), state: this.hall.stateFor(pcId) });
+      this.send(ws, { t: 'welcome', protocol: PROTOCOL_VERSION, serverTime: this.hall.now(), state: this.hall.stateFor(pcId), hallId: this.hall.hallId });
     };
 
     ws.on('pong', () => {

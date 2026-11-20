@@ -113,7 +113,7 @@ export type ToPc =
   /** Ответ на pair: постоянный ключ. Программа ПК сохраняет его и дальше входит через hello */
   | { t: 'paired'; key: string; pcName: string }
   /** Ответ на hello: время сервера зала (по нему компьютер сверяет свои часы) и желаемое состояние */
-  | { t: 'welcome'; protocol: number; serverTime: number; state: PcState }
+  | { t: 'welcome'; protocol: number; serverTime: number; state: PcState; hallId?: string }
   /** Желаемое состояние. Компьютер применяет его и отвечает ack с тем же id */
   | { t: 'state'; id: number; serverTime: number; state: PcState }
   /** Сообщение администратора на экран */

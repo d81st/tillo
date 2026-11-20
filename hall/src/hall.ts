@@ -289,6 +289,18 @@ export class Hall {
     return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'clubName'`)?.value ?? 'Tillo';
   }
 
+  /**
+   * Постоянный номер этой кассы. Компьютер зала запоминает его и, если адрес кассы сменился, ищет в сети
+   * кассу именно с этим номером — к чужой кассе (другой зал в той же сети) не подключится
+   */
+  get hallId(): string {
+    const cur = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'hallId'`)?.value;
+    if (cur) return cur;
+    const id = randomUUID();
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('hallId', ?) ON CONFLICT (key) DO NOTHING`, id);
+    return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'hallId'`)!.value;
+  }
+
   setClubName(name: string): void {
     this.db.run(`INSERT INTO settings (key, value) VALUES ('clubName', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name.trim().slice(0, 60));
   }
