@@ -344,6 +344,14 @@ export function createHallServer(o: HallServerOptions): Server {
 
   /* ---------- Настройки ---------- */
 
+  /* ---------- ПИН выхода из программы на ПК ---------- */
+
+  route('GET', '/api/exit-pin', 'admin', () => ({ set: hall.exitPin !== null }));
+  route('PUT', '/api/exit-pin', 'admin', (c) => {
+    hall.setExitPin(z.object({ pin: z.string().max(8).nullable() }).parse(c.body).pin, c.staff.name);
+    return { set: hall.exitPin !== null };
+  });
+
   /* ---------- Копии базы ---------- */
 
   const needBackups = (): Backups => {

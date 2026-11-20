@@ -121,6 +121,63 @@ public sealed class PcAgent
     Changed?.Invoke();
   }
 
+  /* ============================== Выход из программы ============================== */
+
+  private int _exitFails;
+  private DateTimeOffset _exitLockedUntil;
+
+  /** В кассе задан ПИН выхода — без него из программы не выйти */
+  public bool HasExitPin
+  {
+    get
+    {
+      lock (_gate) return _settings.ExitPin is { Hash.Length: > 0, Salt.Length: > 0 };
+    }
+  }
+
+  /**
+   * Проверить ПИН выхода. Проверка на самом ПК — работает и без связи с кассой. После 5 неверных подряд —
+   * минута ожидания: подбирать ПИН с клавиатуры бессмысленно.
+   */
+  public RequestResult TryExit(string pin)
+  {
+    ExitPinState? p;
+    lock (_gate)
+    {
+      p = _settings.ExitPin;
+      var now = _time.GetUtcNow();
+      if (now < _exitLockedUntil) return new RequestResult { Ok = false, Code = "LOCKED", Message = "Слишком много неверных ПИНов — подождите минуту" };
+    }
+    if (p is null) return new RequestResult { Ok = true };
+    bool ok;
+    try
+    {
+      var salt = Convert.FromBase64String(p.Salt);
+      var want = Convert.FromBase64String(p.Hash);
+      var iter = Math.Clamp(p.Iter, 10_000, 2_000_000);
+      var got = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(pin.Trim(), salt, iter, System.Security.Cryptography.HashAlgorithmName.SHA256, want.Length);
+      ok = want.Length > 0 && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(got, want);
+    }
+    catch (FormatException)
+    {
+      ok = false;
+    }
+    lock (_gate)
+    {
+      if (ok)
+      {
+        _exitFails = 0;
+        return new RequestResult { Ok = true };
+      }
+      if (++_exitFails >= 5)
+      {
+        _exitFails = 0;
+        _exitLockedUntil = _time.GetUtcNow().AddMinutes(1);
+      }
+    }
+    return new RequestResult { Ok = false, Code = "BAD_PIN", Message = "Неверный ПИН" };
+  }
+
   /** Забыть кассу: компьютер снова попросит код */
   public void Forget(string? notice = null)
   {
@@ -351,6 +408,11 @@ public sealed class PcAgent
       if (state.PcName.Length > 0 && state.PcName != _settings.PcName)
       {
         _settings = _settings with { PcName = state.PcName };
+        _store.Save(_settings);
+      }
+      if (state.ExitPin != _settings.ExitPin)
+      {
+        _settings = _settings with { ExitPin = state.ExitPin };
         _store.Save(_settings);
       }
     }

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, pbkdf2Sync, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { ROUND_TO, chargeFor, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
@@ -301,6 +301,29 @@ export class Hall {
     return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'hallId'`)!.value;
   }
 
+  /** ПИН выхода из программы на ПК: проверочная запись, сам ПИН нигде не хранится */
+  get exitPin(): { salt: string; hash: string; iter: number } | null {
+    const v = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'exitPin'`)?.value;
+    return v ? (JSON.parse(v) as { salt: string; hash: string; iter: number }) : null;
+  }
+
+  /**
+   * Задать (или убрать — null) ПИН выхода из программы на ПК. 6–8 цифр: проверочная запись лежит на каждом ПК,
+   * короткий ПИН слишком легко подобрать. Компьютеры на связи получают его сразу, остальные — при подключении.
+   */
+  setExitPin(pin: string | null, operator: string): void {
+    if (pin === null) this.db.run(`DELETE FROM settings WHERE key = 'exitPin'`);
+    else {
+      if (!/^\d{6,8}$/.test(pin)) throw new HallError('VALIDATION', 'ПИН выхода — от 6 до 8 цифр');
+      const salt = randomBytes(16);
+      const iter = 200_000;
+      const value = JSON.stringify({ salt: salt.toString('base64'), hash: pbkdf2Sync(pin, salt, iter, 32, 'sha256').toString('base64'), iter });
+      this.db.run(`INSERT INTO settings (key, value) VALUES ('exitPin', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, value);
+    }
+    this.log(pin === null ? 'exit_pin.remove' : 'exit_pin.set', { operator });
+    for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
+  }
+
   setClubName(name: string): void {
     this.db.run(`INSERT INTO settings (key, value) VALUES ('clubName', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name.trim().slice(0, 60));
   }
@@ -594,6 +617,7 @@ export class Hall {
     const paused = !!s && s.status === 'paused';
     return {
       club: this.clubName,
+      exitPin: this.exitPin,
       pcName: pc.name,
       locked: !s || paused,
       service: !!pc.service,

@@ -92,6 +92,13 @@ public sealed class HallE2eTests : IAsyncLifetime
     Assert.Equal("ПК 1", v.PcName);
     Assert.Equal("Arena e2e", v.Club);
 
+    // ПИН выхода задаётся в кассе — программа получает проверочную запись и проверяет ПИН сама (Node ↔ C#)
+    Assert.False(agent.HasExitPin);
+    await Call("PUT", "/api/exit-pin", new { pin = "246810" });
+    await Until(() => agent.HasExitPin);
+    Assert.False(agent.TryExit("135790").Ok);
+    Assert.True(agent.TryExit("246810").Ok);
+
     // Касса продаёт час — экран открывается, остаток около часа
     await Call("POST", "/api/sessions", new { pcId, purchase = new { mode = "time", minutes = 60 }, payment = new { cash = 12_000 } });
     await Until(() => agent.View.Mode == ScreenMode.Session);

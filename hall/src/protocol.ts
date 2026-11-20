@@ -37,6 +37,11 @@ export const pcStateSchema = z.object({
       account: z.boolean().default(false),
     })
     .nullable(),
+  /**
+   * ПИН выхода из программы на ПК — не сам ПИН, а проверочная запись (PBKDF2-SHA256): компьютер проверяет ПИН сам,
+   * даже без связи с кассой. null — ПИН в кассе не задан
+   */
+  exitPin: z.object({ salt: z.string(), hash: z.string(), iter: z.number().int() }).nullable().default(null),
 });
 export type PcState = z.infer<typeof pcStateSchema>;
 

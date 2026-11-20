@@ -21,6 +21,16 @@ public sealed record PcState
   /** На обслуживании: экран блокировки с пометкой, гость сесть не может */
   public bool Service { get; init; }
   public SessionState? Session { get; init; }
+  /** ПИН выхода из программы — проверочная запись (сам ПИН касса не присылает); null — ПИН не задан */
+  public ExitPinState? ExitPin { get; init; }
+}
+
+/** Проверочная запись ПИНа выхода: PBKDF2-SHA256 с солью — ПИН проверяется на самом ПК, даже без связи */
+public sealed record ExitPinState
+{
+  public string Salt { get; init; } = "";
+  public string Hash { get; init; } = "";
+  public int Iter { get; init; }
 }
 
 public sealed record SessionState

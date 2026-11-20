@@ -106,7 +106,11 @@ try {
     $pc = StartPc @('--kiosk', '--hall', "127.0.0.1:$Port", '--pair', $added.code, '--data', $data)
     Until { (Pc $id).online -and (Pc $id).reported.locked -eq $true } 'ПК подключился, экран закрыт' | Out-Null
     Start-Sleep -Seconds 2
-    Shot '03-free' 'Свободен: экран блокировки, вход гостя со своим логином'
+    Shot '03-free' 'Свободен: экран блокировки, вход гостя со своим логином (ПИН выхода ещё не задан — предупреждение внизу)'
+    # ПИН выхода из программы — касса рассылает проверочную запись, ПК проверяет сам
+    Api PUT '/api/exit-pin' @{ pin = '246810' } | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '03b-free-protected' 'ПИН выхода задан в кассе — предупреждения внизу больше нет'
 
     Api POST "/api/pcs/$id/service" @{ on = $true } | Out-Null
     Start-Sleep -Seconds 3
@@ -215,6 +219,18 @@ try {
     $pc = StartPc @('--kiosk', '--data', $data)
     Start-Sleep -Seconds 6
     Shot '16-no-hall' 'ПК включили, а касса не отвечает'
+    # Выход для администратора — по ПИНу, и без связи с кассой
+    [System.Windows.Forms.SendKeys]::SendWait('^%+q')
+    Start-Sleep -Seconds 2
+    Shot '16b-exit' 'Ctrl+Alt+Shift+Q — окно ПИНа выхода'
+    Ui $pc.Id -type @('000000')
+    Ui $pc.Id -click 'Выйти из программы'
+    Start-Sleep -Seconds 2
+    Shot '16c-exit-bad' 'Неверный ПИН — программа не закрывается'
+    Ui $pc.Id -type @('246810')
+    Ui $pc.Id -click 'Выйти из программы'
+    Start-Sleep -Seconds 3
+    $notes.Add("- верный ПИН без связи с кассой: программа $(if ($pc.HasExited) { 'закрылась ✓' } else { 'НЕ закрылась ✗' })")
     StopPc $pc
     $pc = $null
 

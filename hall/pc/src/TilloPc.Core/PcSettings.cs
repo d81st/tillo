@@ -13,6 +13,8 @@ public sealed record PcSettings
   public string PcName { get; init; } = "";
   /** Постоянный номер кассы: если её адрес сменился, программа ищет в сети именно эту кассу */
   public string HallId { get; init; } = "";
+  /** ПИН выхода из программы (проверочная запись) — чтобы выйти можно было и без связи с кассой */
+  public ExitPinState? ExitPin { get; init; }
 
   /**
    * Адрес кассы → адрес подключения компьютеров: ws://host:port/agent.

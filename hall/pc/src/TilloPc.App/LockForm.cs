@@ -29,6 +29,9 @@ internal sealed class LockForm : Form
   private readonly Label _loginNotice = Theme.Label("", 12, Theme.Danger);
   private readonly Button _loginButton = Theme.Button("Войти");
   private bool _closing;
+  private bool _askingExit;
+  /** Внизу экрана: без ПИНа выхода — предупреждение администратору; с ПИНом — только название программы */
+  private readonly Label _footer = Theme.Label("Tillo", 9, Color.FromArgb(51, 65, 85));
 
   /** Гость хочет пополнить баланс — открыть окно пополнения */
   public event Action<string, string>? TopupRequested;
@@ -93,7 +96,7 @@ internal sealed class LockForm : Form
     host.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
     host.Controls.Add(_center, 1, 1);
     Controls.Add(host);
-    if (kiosk) Controls.Add(Footer(Theme.Label("Tillo · временный выход для проверки: Ctrl+Alt+Shift+Q", 9, Color.FromArgb(51, 65, 85))));
+    if (kiosk) Controls.Add(Footer(_footer));
   }
 
   /** Программа закрывается целиком — окно можно закрыть */
@@ -103,6 +106,8 @@ internal sealed class LockForm : Form
   public void Render(ScreenView v)
   {
     _club.Text = v.Club.Length > 0 ? v.Club : "Tillo";
+    _footer.Text = _agent.HasExitPin ? "Tillo" : "Tillo · выход для администратора не защищён: задайте ПИН выхода в кассе (Настройки → «Клуб»)";
+    _footer.ForeColor = _agent.HasExitPin ? Color.FromArgb(51, 65, 85) : Theme.Warn;
     _pc.Text = v.PcName.Length > 0 ? v.PcName : (v.Mode == ScreenMode.NotPaired ? "Компьютер не подключён" : "");
     _link.Text = v.Mode == ScreenMode.NotPaired ? "" : v.Online ? "● на связи с кассой" : "● нет связи с кассой";
     _link.ForeColor = v.Online ? Theme.Accent : Theme.Warn;
@@ -240,14 +245,31 @@ internal sealed class LockForm : Form
 
   protected override void OnKeyDown(KeyEventArgs e)
   {
-    // Временный выход для проверки на тестовом компьютере. На этапе 6 его заменит пароль администратора
-    if (_kiosk && e.Control && e.Alt && e.Shift && e.KeyCode == Keys.Q)
+    // Выход для администратора: ПИН выхода из кассы. Пока ПИН не задан — с подтверждением (настройка зала)
+    if (_kiosk && e.Control && e.Alt && e.Shift && e.KeyCode == Keys.Q && !_askingExit)
     {
-      _closing = true;
-      Application.Exit();
+      _ = AskExitAsync();
       return;
     }
     base.OnKeyDown(e);
+  }
+
+  private async Task AskExitAsync()
+  {
+    _askingExit = true;
+    try
+    {
+      var ok = _agent.HasExitPin
+        ? await ExitForm.AskAsync(_agent)
+        : await ConfirmForm.AskAsync("Выйти из программы?", "ПИН выхода в кассе не задан — выйти может любой, кто знает сочетание клавиш. Задайте ПИН: касса → Настройки → «Клуб».", "Выйти");
+      if (!ok) return;
+      _closing = true;
+      Application.Exit();
+    }
+    finally
+    {
+      _askingExit = false;
+    }
   }
 
   private static FlowLayoutPanel Column() => new()
