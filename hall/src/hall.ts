@@ -21,6 +21,8 @@ export interface PcLink {
   push(pcId: number, state: PcState): Promise<boolean>;
   /** Разорвать соединение: ключ отозван или компьютер убран */
   drop(pcId: number): void;
+  /** С какого момента компьютера нет на связи (последний сигнал от него); null — неизвестно или на связи */
+  lostAt?(pcId: number): number | null;
 }
 
 const NO_LINK: PcLink = { isOnline: () => false, push: async () => false, drop: () => {} };
@@ -750,17 +752,53 @@ export class Hall {
   }
 
   /** Пауза: время стоит, экран закрыт */
-  async pauseSession(id: number, operator = ''): Promise<SessionView> {
+  /**
+   * Пауза. at — с какого момента (по умолчанию сейчас): при отключении света — с момента, когда компьютер
+   * пропал со связи, чтобы гость не потерял минуты, пока кассир заметил. Не раньше начала текущего отрезка.
+   */
+  async pauseSession(id: number, operator = '', at?: number): Promise<SessionView> {
     const s = this.running(id);
     if (s.status === 'paused') return this.view(s);
     const now = this.now();
+    const segStart = this.db.get<{ from_ms: number }>('SELECT from_ms FROM session_segments WHERE session_id = ? AND to_ms IS NULL', id)?.from_ms ?? now;
+    const from = Math.min(now, Math.max(at ?? now, segStart));
     this.db.tx(() => {
-      this.db.run(`UPDATE sessions SET status = 'paused', paused_at = ? WHERE id = ?`, now, id);
-      this.db.run('UPDATE session_segments SET to_ms = ? WHERE session_id = ? AND to_ms IS NULL', now, id);
-      this.log('session.pause', { pcId: s.pc_id, sessionId: id, operator });
+      this.db.run(`UPDATE sessions SET status = 'paused', paused_at = ? WHERE id = ?`, from, id);
+      this.db.run('UPDATE session_segments SET to_ms = ? WHERE session_id = ? AND to_ms IS NULL', from, id);
+      this.log('session.pause', { pcId: s.pc_id, sessionId: id, operator, data: from < now ? { from, backMinutes: Math.round((now - from) / 60_000) } : undefined });
     });
     await this.sync(s.pc_id);
     return this.session(id);
+  }
+
+  /**
+   * Компьютеры с идущим временем, которых нет на связи, — кандидаты на паузу при отключении света.
+   * since — когда компьютер пропал (null — касса не знает: например, сама перезапускалась).
+   */
+  offlineSessions(): Array<{ sessionId: number; pcId: number; pcName: string; guestName: string; since: number | null }> {
+    const now = this.now();
+    return this.db
+      .all<SessionRow>(`SELECT * FROM sessions WHERE status = 'active' ORDER BY pc_name`)
+      .filter((s) => !this.link.isOnline(s.pc_id) && (s.ends_at === null || s.ends_at > now))
+      .map((s) => ({ sessionId: s.id, pcId: s.pc_id, pcName: s.pc_name, guestName: s.guest_name, since: this.link.lostAt?.(s.pc_id) ?? null }));
+  }
+
+  /**
+   * «Пауза всем, кто пропал со связи» — для отключения света. Пауза — с момента, когда компьютер пропал;
+   * время, которое к тому моменту уже вышло, не возвращается. Автоматически касса паузу не ставит:
+   * гость мог выдернуть кабель и играть дальше — решает кассир. ids — только эти сессии (из списка, что видел кассир).
+   */
+  async pauseOffline(i: { ids?: number[]; operator: string }): Promise<{ paused: number; sessions: SessionView[] }> {
+    const list = this.offlineSessions().filter((x) => !i.ids || i.ids.includes(x.sessionId));
+    const out: SessionView[] = [];
+    for (const x of list) {
+      const s = this.db.get<SessionRow>('SELECT * FROM sessions WHERE id = ?', x.sessionId)!;
+      // Время вышло ещё до отключения — паузить нечего
+      if (x.since !== null && s.ends_at !== null && s.ends_at <= x.since) continue;
+      out.push(await this.pauseSession(x.sessionId, i.operator, x.since ?? undefined));
+    }
+    if (out.length) this.log('sessions.pause_offline', { operator: i.operator, data: { count: out.length, pcs: out.map((v) => v.pcName) } });
+    return { paused: out.length, sessions: out };
   }
 
   /** Продолжить после паузы: конец сдвигается на длину паузы */

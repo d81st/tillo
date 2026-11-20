@@ -285,6 +285,9 @@ export function createHallServer(o: HallServerOptions): Server {
   route('GET', '/api/sessions', 'staff', (c) => hall.closedSessions(100, c.query.get('shift') === 'current' ? (hall.currentShift()?.id ?? -1) : undefined));
   route('GET', '/api/sessions/:id/stop', 'staff', (c) => hall.previewStop(pcId(c)));
   route('POST', '/api/sessions/:id/extend', 'staff', (c) => hall.extendSession(pcId(c), { ...S.extend.parse(c.body), operator: c.staff.name }));
+  // Отключение света: компьютеры с идущим временем, которых нет на связи, — и пауза им всем с момента, как пропали
+  route('GET', '/api/sessions/offline', 'staff', () => hall.offlineSessions());
+  route('POST', '/api/sessions/pause-offline', 'staff', (c) => hall.pauseOffline({ ids: z.object({ ids: z.array(id).max(500).optional() }).parse(c.body ?? {}).ids, operator: c.staff.name }));
   route('POST', '/api/sessions/:id/pause', 'staff', (c) => hall.pauseSession(pcId(c), c.staff.name));
   route('POST', '/api/sessions/:id/resume', 'staff', (c) => hall.resumeSession(pcId(c), c.staff.name));
   route('POST', '/api/sessions/:id/move', 'staff', (c) => hall.moveSession(pcId(c), S.move.parse(c.body).toPcId, c.staff.name));

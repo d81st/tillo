@@ -26,6 +26,8 @@ interface Conn {
   alive: boolean;
   /** Что компьютер сообщил о себе последний раз */
   reported: { locked: boolean; sessionId: string | null; at: number } | null;
+  /** Когда от компьютера последний раз что-то пришло (сообщение или ответ на пинг) */
+  lastSeen: number;
 }
 
 const MAX_PAIR_TRIES = 5;
@@ -36,6 +38,17 @@ export class AgentHub implements PcLink {
   private readonly conns = new Map<number, Conn>();
   private readonly pending = new Map<number, (ok: boolean) => void>();
   private seq = 0;
+  /** Компьютер пропал со связи: когда от него последний раз что-то приходило */
+  private readonly lost = new Map<number, number>();
+
+  /**
+   * Запомнить, что компьютер пропал. Момент — последний сигнал от него, но не раньше чем за 15 секунд до того,
+   * как касса это заметила (пинг каждые 5 секунд): иначе пауза «с момента пропажи» могла бы уйти далеко назад
+   * и подарить гостю время
+   */
+  private markLost(c: Conn): void {
+    this.lost.set(c.pcId, Math.max(c.lastSeen, this.hall.now() - 15_000));
+  }
   private server: Server | null = null;
   private timer: NodeJS.Timeout | null = null;
   /**
@@ -108,6 +121,11 @@ export class AgentHub implements PcLink {
     return this.request(pcId, id, { t: 'state', id, serverTime: this.hall.now(), state });
   }
 
+  /** С какого момента компьютера нет на связи; null — на связи или с запуска кассы ни разу не подключался */
+  lostAt(pcId: number): number | null {
+    return this.conns.has(pcId) ? null : (this.lost.get(pcId) ?? null);
+  }
+
   drop(pcId: number): void {
     const c = this.conns.get(pcId);
     if (!c) return;
@@ -167,14 +185,18 @@ export class AgentHub implements PcLink {
       // Тот же компьютер подключился ещё раз (перезапуск программы) — старое соединение закрываем
       const old = this.conns.get(pcId);
       if (old && old.ws !== ws) old.ws.close(CLOSE.REPLACED, 'replaced');
-      conn = { ws, pcId, alive: true, reported: null };
+      conn = { ws, pcId, alive: true, reported: null, lastSeen: this.hall.now() };
       this.conns.set(pcId, conn);
+      this.lost.delete(pcId);
       clearTimeout(helloTimer);
       this.send(ws, { t: 'welcome', protocol: PROTOCOL_VERSION, serverTime: this.hall.now(), state: this.hall.stateFor(pcId) });
     };
 
     ws.on('pong', () => {
-      if (conn) conn.alive = true;
+      if (conn) {
+        conn.alive = true;
+        conn.lastSeen = this.hall.now();
+      }
     });
 
     ws.on('message', (raw) => {
@@ -220,6 +242,7 @@ export class AgentHub implements PcLink {
         return;
       }
       conn.alive = true;
+      conn.lastSeen = this.hall.now();
       if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now() };
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
       else if (m.t === 'topup') {
@@ -254,7 +277,10 @@ export class AgentHub implements PcLink {
     ws.on('close', () => {
       clearTimeout(helloTimer);
       // Соединение могли уже заменить новым от того же компьютера — его не трогаем
-      if (conn && this.conns.get(conn.pcId)?.ws === ws) this.conns.delete(conn.pcId);
+      if (conn && this.conns.get(conn.pcId)?.ws === ws) {
+        this.conns.delete(conn.pcId);
+        this.markLost(conn);
+      }
     });
     ws.on('error', () => ws.terminate());
   }
@@ -263,6 +289,7 @@ export class AgentHub implements PcLink {
     for (const [pcId, c] of this.conns) {
       if (!c.alive) {
         this.conns.delete(pcId);
+        this.markLost(c);
         c.ws.terminate();
         continue;
       }

@@ -16,6 +16,7 @@ import { startDiscovery } from './discovery.js';
  *
  *   npm run playground        → http://localhost:4790, вход: admin / admin-123 или kassir / kassir-123
  *   PLAY_EMPTY=1              → пустая касса: первая настройка с нуля
+ *   PLAY_OUTAGE=1             → у пяти занятых компьютеров «пропал свет» — для кнопки «пауза всем отключившимся»
  *   HALL_CLOUD_URL=http://…   → включить связь с сайтом. Без этого она выключена нарочно: придуманные сессии
  *                               живого зала не должны попасть в отчёты настоящего бизнеса
  */
@@ -132,6 +133,8 @@ if (!empty) {
 
   clock.shift = 0;
   hall.tick();
+  // Посмотреть «пауза всем отключившимся»: у части занятых компьютеров «пропал свет»
+  if (process.env.PLAY_OUTAGE === '1') for (const n of [1, 2, 3, 5, 31]) simOf.get(n)?.close();
 }
 
 setInterval(() => {

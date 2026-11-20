@@ -5,6 +5,7 @@ import { remainingOf, useHall, useTick, zonesOf } from '../../shared/hall';
 import type { PcStatus, PcView } from '../../shared/types';
 import { Button, cn, Empty } from '../../shared/ui';
 import { STATUS_LABEL, STATUS_PLURAL } from './hall.text';
+import { OfflinePause } from './OfflinePause';
 import { PcPanel } from './PcPanel';
 
 /** Карта зала: все компьютеры по зонам, время идёт на глазах */
@@ -52,6 +53,7 @@ export function HallPage({ go }: { go: (p: Page) => void }) {
 
   return (
     <div className="space-y-5">
+      <OfflinePause />
       <div className="flex flex-wrap gap-2">
         {ORDER.filter((s) => counts[s] > 0 || s === 'free' || s === 'busy').map((s) => (
           <button
