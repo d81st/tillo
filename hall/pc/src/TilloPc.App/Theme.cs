@@ -14,6 +14,9 @@ internal static class Theme
 
   public const string FontName = "Segoe UI";
 
+  /** Ширина содержимого карточки: поля и кнопки во всю ширину, заголовки помещаются в одну строку */
+  public const int ContentWidth = 448;
+
   public static Font F(float size, FontStyle style = FontStyle.Regular) => new(FontName, size, style, GraphicsUnit.Point);
 
   public static Label Label(string text, float size, Color? color = null, FontStyle style = FontStyle.Regular) => new()
@@ -34,7 +37,7 @@ internal static class Theme
     BackColor = Field,
     ForeColor = Text,
     BorderStyle = BorderStyle.FixedSingle,
-    Width = 320,
+    Width = ContentWidth,
     Margin = new Padding(0, 6, 0, 6),
   };
 
@@ -47,7 +50,7 @@ internal static class Theme
     FlatStyle = FlatStyle.Flat,
     FlatAppearance = { BorderSize = 0 },
     Height = 46,
-    Width = 320,
+    Width = ContentWidth,
     Margin = new Padding(0, 10, 0, 4),
     Cursor = Cursors.Hand,
   };

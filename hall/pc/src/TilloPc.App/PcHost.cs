@@ -102,8 +102,7 @@ internal sealed class PcHost : IAsyncDisposable
 
   private async Task FinishAsync()
   {
-    var sure = MessageBox.Show("Закончить сессию? Несыгранное время вернётся на баланс.", "Tillo", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2, MessageBoxOptions.DefaultDesktopOnly);
-    if (sure != DialogResult.Yes) return;
+    if (!await ConfirmForm.AskAsync("Закончить сессию?", "Несыгранное время вернётся на баланс.", "Да, закончить")) return;
     var r = await _agent.Logout();
     if (!r.Ok) new NoticeForm("Не получилось", r.Message ?? "Подойдите к администратору", Theme.Danger).Show();
   }

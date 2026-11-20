@@ -120,3 +120,60 @@ internal sealed class NoticeForm : Form
 
   protected override bool ShowWithoutActivation => true;
 }
+
+/**
+ * Вопрос «да / нет» поверх всего — в той же теме, что и экран. Не держит окно программы: ответ приходит задачей,
+ * таймер и связь с кассой работают, пока гость думает. Через минуту без ответа — «нет».
+ */
+internal sealed class ConfirmForm : Form
+{
+  private readonly TaskCompletionSource<bool> _answer = new();
+
+  private ConfirmForm(string title, string text, string yes)
+  {
+    FormBorderStyle = FormBorderStyle.None;
+    ShowInTaskbar = false;
+    TopMost = true;
+    StartPosition = FormStartPosition.CenterScreen;
+    BackColor = Theme.Card;
+    AutoSize = true;
+    AutoSizeMode = AutoSizeMode.GrowAndShrink;
+    Padding = new Padding(32, 24, 32, 24);
+    KeyPreview = true;
+    var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
+    var t = Theme.Label(title, 20, Theme.Text, FontStyle.Bold);
+    var b = Theme.Label(text, 14, Theme.Muted);
+    b.MaximumSize = new Size(Theme.ContentWidth, 0);
+    var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(0, 8, 0, 0) };
+    var ok = Theme.Button(yes);
+    ok.Width = 220;
+    ok.Margin = new Padding(0, 0, 8, 0);
+    var no = Theme.Button("Нет", primary: false);
+    no.Width = 220;
+    no.Margin = new Padding(0);
+    ok.Click += (_, _) => Answer(true);
+    no.Click += (_, _) => Answer(false);
+    row.Controls.AddRange([ok, no]);
+    col.Controls.AddRange([t, b, row]);
+    Controls.Add(col);
+    CancelButton = no;
+    var timeout = new System.Windows.Forms.Timer { Interval = 60_000 };
+    timeout.Tick += (_, _) => { timeout.Dispose(); Answer(false); };
+    timeout.Start();
+    FormClosed += (_, _) => _answer.TrySetResult(false);
+  }
+
+  private void Answer(bool yes)
+  {
+    _answer.TrySetResult(yes);
+    Close();
+  }
+
+  public static Task<bool> AskAsync(string title, string text, string yes)
+  {
+    var f = new ConfirmForm(title, text, yes);
+    f.Show();
+    f.Activate();
+    return f._answer.Task;
+  }
+}

@@ -7,7 +7,12 @@ using System.Text.Json;
 namespace TilloPc.Core;
 
 /** Касса, ответившая на поиск: адрес для подключения и название клуба */
-public sealed record FoundHall(string Address, string Club);
+public sealed record FoundHall(string Address, string Club)
+{
+  /** Номер запуска кассы: одна касса с несколькими сетями отвечает с каждого адреса под одним номером */
+  internal string Id { get; init; } = "";
+  internal IPAddress Host { get; init; } = IPAddress.None;
+}
 
 /**
  * Поиск кассы в сети клуба: широковещательный запрос «TILLO-HALL?» на UDP 4791, касса отвечает портом
@@ -27,7 +32,7 @@ public static class HallDiscovery
       try { await udp.SendAsync(ask, new IPEndPoint(target, port), ct); }
       catch (SocketException) { /* сеть без широковещания — пробуем остальные адреса */ }
     }
-    var found = new Dictionary<string, FoundHall>();
+    var found = new List<FoundHall>();
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
     stop.CancelAfter(timeout);
     try
@@ -35,14 +40,50 @@ public static class HallDiscovery
       while (true)
       {
         var r = await udp.ReceiveAsync(stop.Token);
-        if (Parse(r.Buffer, r.RemoteEndPoint.Address) is { } hall) found.TryAdd(hall.Address, hall);
+        if (Parse(r.Buffer, r.RemoteEndPoint.Address) is { } hall && !found.Any(f => f.Address == hall.Address)) found.Add(hall);
       }
     }
     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
     {
       // Время поиска вышло — отдаём, что нашли
     }
-    return found.Values.ToList();
+    return Distinct(found, LocalNets());
+  }
+
+  /**
+   * Одна касса — одна строка: ответы с одним номером сводятся в один, и берётся адрес, по которому этот ПК
+   * точно достучится — из его же сети; иначе любой не «127.0.0.1»; иначе какой есть.
+   */
+  internal static IReadOnlyList<FoundHall> Distinct(IEnumerable<FoundHall> found, IReadOnlyList<(byte[] Net, byte[] Mask)> localNets)
+  {
+    int Rank(FoundHall f)
+    {
+      if (IPAddress.IsLoopback(f.Host)) return 2;
+      var ip = f.Host.GetAddressBytes();
+      return ip.Length == 4 && localNets.Any(n => Enumerable.Range(0, 4).All(i => (ip[i] & n.Mask[i]) == n.Net[i])) ? 0 : 1;
+    }
+    return found
+      .GroupBy(f => f.Id.Length > 0 ? f.Id : f.Address)
+      .Select(g => g.OrderBy(Rank).First())
+      .ToList();
+  }
+
+  /** Сети этого ПК: адрес сети и маска */
+  private static List<(byte[] Net, byte[] Mask)> LocalNets()
+  {
+    var nets = new List<(byte[], byte[])>();
+    foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+    {
+      if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+      foreach (var a in nic.GetIPProperties().UnicastAddresses)
+      {
+        if (a.Address.AddressFamily != AddressFamily.InterNetwork || a.IPv4Mask is null) continue;
+        var ip = a.Address.GetAddressBytes();
+        var mask = a.IPv4Mask.GetAddressBytes();
+        nets.Add((Enumerable.Range(0, 4).Select(i => (byte)(ip[i] & mask[i])).ToArray(), mask));
+      }
+    }
+    return nets;
   }
 
   internal static FoundHall? Parse(byte[] data, IPAddress from)
@@ -56,7 +97,8 @@ public static class HallDiscovery
       if (hallPort is < 1 or > 65535) return null;
       var club = root.TryGetProperty("club", out var c) ? c.GetString() ?? "" : "";
       var host = from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from;
-      return new FoundHall($"{host}:{hallPort}", club);
+      var id = root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() ?? "" : "";
+      return new FoundHall($"{host}:{hallPort}", club) { Id = id[..Math.Min(id.Length, 64)], Host = host };
     }
     catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
     {

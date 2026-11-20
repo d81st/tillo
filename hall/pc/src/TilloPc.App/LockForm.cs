@@ -134,7 +134,16 @@ internal sealed class LockForm : Form
     _loginPanel.Visible = v.Mode == ScreenMode.Free && !noHall;
     _infoPanel.Visible = v.Mode is ScreenMode.Service or ScreenMode.Paused or ScreenMode.TimeUp || noHall;
     _desktopPanel.Visible = v.Mode == ScreenMode.Session;
-    if (v.Mode != ScreenMode.Free) _loginNotice.Text = "";
+    if (v.Mode != ScreenMode.Free)
+    {
+      // Следующий гость не должен видеть логин и ПИН предыдущего
+      _loginNotice.Text = "";
+      if (_login.Text.Length > 0 || _pin.Text.Length > 0)
+      {
+        _login.Text = "";
+        _pin.Text = "";
+      }
+    }
   }
 
   private void Info(string title, string text)
@@ -216,11 +225,10 @@ internal sealed class LockForm : Form
     _loginButton.Enabled = true;
     _loginNotice.ForeColor = Theme.Danger;
     _loginNotice.Text = r.Ok ? "" : r.Message ?? "Не получилось — подойдите к администратору";
-    if (r.Ok)
-    {
-      _login.Text = "";
-      _pin.Text = "";
-    }
+    // ПИН не остаётся в поле ни после входа, ни после ошибки; логин после ошибки — чтобы не набирать заново
+    _pin.Text = "";
+    if (r.Ok) _login.Text = "";
+    else _pin.Focus();
   }
 
   protected override void OnFormClosing(FormClosingEventArgs e)
@@ -258,11 +266,12 @@ internal sealed class LockForm : Form
     p.BackColor = Theme.Card;
     p.Padding = new Padding(36, 28, 36, 28);
     p.Margin = new Padding(0, 24, 0, 0);
-    p.MinimumSize = new Size(460, 0);
-    p.MaximumSize = new Size(640, 0);
+    // Карточка ровно по содержимому: поля и кнопки во всю ширину, текст переносится по той же границе
+    p.MinimumSize = new Size(Theme.ContentWidth + 72, 0);
+    p.MaximumSize = new Size(Theme.ContentWidth + 72, 0);
     foreach (var c in items)
     {
-      if (c is Label l) l.MaximumSize = new Size(560, 0);
+      if (c is Label l) l.MaximumSize = new Size(Theme.ContentWidth, 0);
     }
     p.Controls.AddRange(items);
     return p;

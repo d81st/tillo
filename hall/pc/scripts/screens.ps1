@@ -50,6 +50,15 @@ function Ui($pid_, [string]$click, [string[]]$type, [switch]$all) {
   & powershell.exe @a
   if ($LASTEXITCODE -ne 0) { Write-Host "✗ действие на экране не удалось: $click $type" }
 }
+# Шаги не обрывают весь прогон: ошибка одного видна в журнале и в screens.md, остальные снимки всё равно делаются
+function Fail([string]$name, $err) { Write-Host "✗ шаг «$name» не удался: $err"; $notes.Add("- ✗ шаг «$name» не удался: $($err.Exception.Message)") }
+# Перед шагом — ПК свободен: идущую с прошлого шага сессию (если шаг оборвался) закрываем
+function FreePc() {
+  try {
+    $s = (Pc $script:id).session
+    if ($s) { Api POST "/api/sessions/$($s.id)/stop" @{ refundTo = 'cash' } | Out-Null; Start-Sleep -Seconds 2 }
+  } catch {}
+}
 function Pc($id) { (Api GET '/api/hall' $null).pcs | Where-Object { $_.id -eq $id } }
 function StartPc([string[]]$args_) { Start-Process $Exe -ArgumentList $args_ -PassThru }
 function StopPc($p) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit(5000) | Out-Null } }
@@ -75,120 +84,144 @@ try {
   Api PUT '/api/tariffs' @{ hourlyRate = 12000 } | Out-Null
   Api POST '/api/shift/open' @{ cashStart = 0 } | Out-Null
   $added = Api POST '/api/pcs' @{ name = 'ПК 7'; zone = 'VIP' }
+  $script:id = $added.id
   $id = $added.id
 
   # 1. Новый компьютер: адреса нет — программа сама ищет кассу в сети
-  $fresh = Join-Path $env:RUNNER_TEMP 'tillo-screens-fresh'
-  $pc = StartPc @('--kiosk', '--data', $fresh)
-  Start-Sleep -Seconds 6
-  Shot '01-pairing' 'Новый ПК: подключение к кассе (касса найдена в сети сама, осталось ввести код)'
-  Ui $pc.Id -type @('', '000000')
-  Ui $pc.Id -click 'Подключить'
-  Start-Sleep -Seconds 3
-  Shot '02-pairing-bad-code' 'Неверный код подключения'
-  StopPc $pc
+  try {
+    $fresh = Join-Path $env:RUNNER_TEMP 'tillo-screens-fresh'
+    $pc = StartPc @('--kiosk', '--data', $fresh)
+    Start-Sleep -Seconds 6
+    Shot '01-pairing' 'Новый ПК: подключение к кассе (касса найдена в сети сама, осталось ввести код)'
+    Ui $pc.Id -type @('', '000000')
+    Ui $pc.Id -click 'Подключить'
+    Start-Sleep -Seconds 3
+    Shot '02-pairing-bad-code' 'Неверный код подключения'
+    StopPc $pc
 
+  } catch { Fail '1' $_ }
   # 2. Подключение кодом при установке
-  $data = Join-Path $env:RUNNER_TEMP 'tillo-screens'
-  $pc = StartPc @('--kiosk', '--hall', "127.0.0.1:$Port", '--pair', $added.code, '--data', $data)
-  Until { (Pc $id).online -and (Pc $id).reported.locked -eq $true } 'ПК подключился, экран закрыт' | Out-Null
-  Start-Sleep -Seconds 2
-  Shot '03-free' 'Свободен: экран блокировки, вход гостя со своим логином'
+  try {
+    $data = Join-Path $env:RUNNER_TEMP 'tillo-screens'
+    $pc = StartPc @('--kiosk', '--hall', "127.0.0.1:$Port", '--pair', $added.code, '--data', $data)
+    Until { (Pc $id).online -and (Pc $id).reported.locked -eq $true } 'ПК подключился, экран закрыт' | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '03-free' 'Свободен: экран блокировки, вход гостя со своим логином'
 
-  Api POST "/api/pcs/$id/service" @{ on = $true } | Out-Null
-  Start-Sleep -Seconds 3
-  Shot '04-service' 'На обслуживании'
-  Api POST "/api/pcs/$id/service" @{ on = $false } | Out-Null
-  Start-Sleep -Seconds 2
+    Api POST "/api/pcs/$id/service" @{ on = $true } | Out-Null
+    Start-Sleep -Seconds 3
+    Shot '04-service' 'На обслуживании'
+    Api POST "/api/pcs/$id/service" @{ on = $false } | Out-Null
+    Start-Sleep -Seconds 2
 
+  } catch { Fail '2' $_ }
   # 3. Гость с аккаунтом ошибся ПИНом
-  $guest = Api POST '/api/guests' @{ name = 'Азиз'; login = 'aziz'; pin = '1234' }
-  Api POST "/api/guests/$($guest.id)/topup" @{ payment = @{ cash = 24000 } } | Out-Null
-  Ui $pc.Id -type @('aziz', '0000')
-  Ui $pc.Id -click 'Войти'
-  Start-Sleep -Seconds 2
-  Shot '05-login-error' 'Гость ввёл неверный ПИН'
+  try {
+    $guest = Api POST '/api/guests' @{ name = 'Азиз'; login = 'aziz'; pin = '1234' }
+    Api POST "/api/guests/$($guest.id)/topup" @{ payment = @{ cash = 24000 } } | Out-Null
+    Ui $pc.Id -type @('aziz', '0000')
+    Ui $pc.Id -click 'Войти'
+    Start-Sleep -Seconds 2
+    Shot '05-login-error' 'Гость ввёл неверный ПИН'
 
+  } catch { Fail '3' $_ }
   # 4. Касса продала час
-  Api POST '/api/sessions' @{ pcId = $id; guestName = 'Тимур'; purchase = @{ mode = 'time'; minutes = 60 }; payment = @{ cash = 12000 } } | Out-Null
-  Until { (Pc $id).reported.locked -eq $false } 'касса продала час — экран открыт' | Out-Null
-  Start-Sleep -Seconds 2
-  Shot '06-session' 'Идёт сессия: рабочий стол, в углу остаток времени'
+  try {
+    FreePc
+    Api POST '/api/sessions' @{ pcId = $id; guestName = 'Тимур'; purchase = @{ mode = 'time'; minutes = 60 }; payment = @{ cash = 12000 } } | Out-Null
+    Until { (Pc $id).reported.locked -eq $false } 'касса продала час — экран открыт' | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '06-session' 'Идёт сессия: рабочий стол, в углу остаток времени'
 
-  Api POST "/api/pcs/$id/message" @{ text = 'Тимур, через 10 минут турнир в VIP-зале — подходи к администратору!' } | Out-Null
-  Start-Sleep -Seconds 2
-  Shot '07-message' 'Сообщение администратора'
-  Ui $pc.Id -click 'Понятно' -all
+    Api POST "/api/pcs/$id/message" @{ text = 'Тимур, через 10 минут турнир в VIP-зале — подходи к администратору!' } | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '07-message' 'Сообщение администратора'
+    Ui $pc.Id -click 'Понятно' -all
 
-  $sid = (Pc $id).session.id
-  Api POST "/api/sessions/$sid/pause" @{} | Out-Null
-  Until { (Pc $id).reported.locked -eq $true } 'пауза — экран закрыт' | Out-Null
-  Start-Sleep -Seconds 2
-  Shot '08-paused' 'Пауза'
-  Api POST "/api/sessions/$sid/resume" @{} | Out-Null
-  Until { (Pc $id).reported.locked -eq $false } 'продолжили' | Out-Null
-  Api POST "/api/sessions/$sid/stop" @{ refundTo = 'cash' } | Out-Null
-  Until { (Pc $id).reported.locked -eq $true } 'сессию завершили' | Out-Null
+    $sid = (Pc $id).session.id
+    Api POST "/api/sessions/$sid/pause" @{} | Out-Null
+    Until { (Pc $id).reported.locked -eq $true } 'пауза — экран закрыт' | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '08-paused' 'Пауза'
+    Api POST "/api/sessions/$sid/resume" @{} | Out-Null
+    Until { (Pc $id).reported.locked -eq $false } 'продолжили' | Out-Null
+    Api POST "/api/sessions/$sid/stop" @{ refundTo = 'cash' } | Out-Null
+    Until { (Pc $id).reported.locked -eq $true } 'сессию завершили' | Out-Null
 
+  } catch { Fail '4' $_ }
   # 5. Последние минуты: 5 минут — жёлтое окошко и предупреждение, потом «время вышло»
-  Api POST '/api/sessions' @{ pcId = $id; guestName = 'Бек'; purchase = @{ mode = 'time'; minutes = 2 }; payment = @{ cash = 400 } } | Out-Null
-  Until { (Pc $id).reported.locked -eq $false } 'сессия на 2 минуты' | Out-Null
-  Start-Sleep -Seconds 2
-  Shot '09-last-minutes' 'Осталось меньше 5 минут: окошко жёлтое, всплывает предупреждение'
-  Until { (Pc $id).reported.locked -eq $true } 'время вышло — экран закрылся сам' 150 | Out-Null
-  Start-Sleep -Seconds 2
-  Shot '10-time-up' 'Время вышло'
-  Ui $pc.Id -click 'Понятно' -all
-  Start-Sleep -Seconds 4
+  try {
+    FreePc
+    Api POST '/api/sessions' @{ pcId = $id; guestName = 'Бек'; purchase = @{ mode = 'time'; minutes = 2 }; payment = @{ cash = 400 } } | Out-Null
+    Until { (Pc $id).reported.locked -eq $false } 'сессия на 2 минуты' | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '09-last-minutes' 'Осталось меньше 5 минут: окошко жёлтое, всплывает предупреждение'
+    Until { (Pc $id).reported.locked -eq $true } 'время вышло — экран закрылся сам' 150 | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '10-time-up' 'Время вышло'
+    Ui $pc.Id -click 'Понятно' -all
+    Start-Sleep -Seconds 4
 
+  } catch { Fail '5' $_ }
   # 6. Гость входит сам: время с баланса, кнопка «Закончить»
-  Ui $pc.Id -type @('aziz', '1234')
-  Ui $pc.Id -click 'Войти'
-  Until { (Pc $id).reported.locked -eq $false } 'гость вошёл сам' | Out-Null
-  Start-Sleep -Seconds 2
-  Shot '11-guest-session' 'Гость с аккаунтом вошёл сам: время с баланса, кнопка «Закончить»'
-  Ui $pc.Id -click 'Закончить'
-  Start-Sleep -Seconds 2
-  Shot '12-guest-finish' 'Гость нажал «Закончить» — вопрос'
-  # Окно вопроса — системное: кнопка «Да» или «Yes», смотря на каком языке Windows
-  Ui $pc.Id -click 'Да'
-  if ($LASTEXITCODE -ne 0) { Ui $pc.Id -click 'Yes' }
-  Until { (Pc $id).reported.locked -eq $true } 'гость закончил' | Out-Null
-  Start-Sleep -Seconds 2
+  try {
+    FreePc
+    Ui $pc.Id -type @('aziz', '1234')
+    Ui $pc.Id -click 'Войти'
+    Until { (Pc $id).reported.locked -eq $false } 'гость вошёл сам' | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '11-guest-session' 'Гость с аккаунтом вошёл сам: время с баланса, кнопка «Закончить»'
+    Ui $pc.Id -click 'Закончить'
+    Start-Sleep -Seconds 2
+    Shot '12-guest-finish' 'Гость нажал «Закончить» — вопрос'
+    Ui $pc.Id -click 'Да, закончить'
+    Until { (Pc $id).reported.locked -eq $true } 'гость закончил' | Out-Null
+    Start-Sleep -Seconds 2
 
+  } catch { Fail '6' $_ }
   # 7. Пополнение баланса с ПК: без онлайн-оплаты на сайте — понятный ответ
-  Ui $pc.Id -type @('aziz', '1234')
-  Ui $pc.Id -click 'Пополнить баланс'
-  Start-Sleep -Seconds 2
-  Shot '13-topup' 'Гость пополняет баланс: сумма и «Получить QR»'
-  Ui $pc.Id -click 'Получить QR для оплаты'
-  Start-Sleep -Seconds 3
-  Shot '14-topup-off' 'Онлайн-оплата не подключена — ответ гостю'
-  Ui $pc.Id -click 'Отмена' -all
-  Start-Sleep -Seconds 1
+  try {
+    FreePc
+    Ui $pc.Id -type @('aziz', '1234')
+    Ui $pc.Id -click 'Пополнить баланс'
+    Start-Sleep -Seconds 2
+    Shot '13-topup' 'Гость пополняет баланс: сумма и «Получить QR»'
+    Ui $pc.Id -click 'Получить QR для оплаты'
+    Start-Sleep -Seconds 3
+    Shot '14-topup-off' 'Онлайн-оплата не подключена — ответ гостю'
+    Ui $pc.Id -click 'Отмена' -all
+    Start-Sleep -Seconds 1
 
+  } catch { Fail '7' $_ }
   # 8. Касса пропала посреди сессии: время доигрывается, в окошке «нет связи»
-  Api POST '/api/sessions' @{ pcId = $id; guestName = 'Тимур'; purchase = @{ mode = 'time'; minutes = 30 }; payment = @{ cash = 6000 } } | Out-Null
-  Until { (Pc $id).reported.locked -eq $false } 'сессия на 30 минут' | Out-Null
-  Stop-Process -Id $hall.Id -Force
-  Start-Sleep -Seconds 8
-  Shot '15-offline' 'Касса пропала посреди сессии: время идёт, в окошке «нет связи с кассой»'
-  StopPc $pc
-  $pc = $null
+  try {
+    FreePc
+    Api POST '/api/sessions' @{ pcId = $id; guestName = 'Тимур'; purchase = @{ mode = 'time'; minutes = 30 }; payment = @{ cash = 6000 } } | Out-Null
+    Until { (Pc $id).reported.locked -eq $false } 'сессия на 30 минут' | Out-Null
+    Stop-Process -Id $hall.Id -Force
+    Start-Sleep -Seconds 8
+    Shot '15-offline' 'Касса пропала посреди сессии: время идёт, в окошке «нет связи с кассой»'
+    StopPc $pc
+    $pc = $null
 
+  } catch { Fail '8' $_ }
   # 9. Без кассы после включения ПК
-  $pc = StartPc @('--kiosk', '--data', $data)
-  Start-Sleep -Seconds 6
-  Shot '16-no-hall' 'ПК включили, а касса не отвечает'
-  StopPc $pc
-  $pc = $null
+  try {
+    $pc = StartPc @('--kiosk', '--data', $data)
+    Start-Sleep -Seconds 6
+    Shot '16-no-hall' 'ПК включили, а касса не отвечает'
+    StopPc $pc
+    $pc = $null
 
+  } catch { Fail '9' $_ }
   # 10. Учебный режим: обычные окна «ПК 1», «ПК 2» — для знакомства на любом компьютере
-  $hall = StartHall '1'
-  Until { try { (Invoke-WebRequest "$base/api/status" -UseBasicParsing).StatusCode -eq 200 } catch { $false } } 'касса снова запустилась' 60 | Out-Null
-  $pc = StartPc @('--count', '2', '--data', (Join-Path $env:RUNNER_TEMP 'tillo-screens-training'))
-  Start-Sleep -Seconds 6
-  Shot '17-training' 'Учебный режим: два «ПК» в обычных окнах, ждут подключения к кассе'
+  try {
+    $hall = StartHall '1'
+    Until { try { (Invoke-WebRequest "$base/api/status" -UseBasicParsing).StatusCode -eq 200 } catch { $false } } 'касса снова запустилась' 60 | Out-Null
+    $pc = StartPc @('--count', '2', '--data', (Join-Path $env:RUNNER_TEMP 'tillo-screens-training'))
+    Start-Sleep -Seconds 6
+    Shot '17-training' 'Учебный режим: два «ПК» в обычных окнах, ждут подключения к кассе'
+  } catch { Fail '10' $_ }
 }
 finally {
   StopPc $pc

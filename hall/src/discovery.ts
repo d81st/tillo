@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createSocket, type Socket } from 'node:dgram';
 
 /**
@@ -18,6 +19,11 @@ export interface DiscoveryReply {
   /** Порт кассы: экран — http, компьютеры — ws://…/agent */
   port: number;
   club: string;
+  /**
+   * Номер этого запуска кассы. У компьютера кассы бывает несколько сетей (кабель, Wi-Fi, виртуальные адаптеры) —
+   * тогда ответ приходит с каждого адреса, и по номеру ПК понимает, что касса одна
+   */
+  id: string;
 }
 
 export interface Discovery {
@@ -30,6 +36,7 @@ export function startDiscovery(opts: { httpPort: number; club: () => string; udp
   const sock: Socket = createSocket({ type: 'udp4', reuseAddr: true });
   let windowStart = Date.now();
   let replies = 0;
+  const id = randomUUID();
   sock.on('message', (msg, from) => {
     if (msg.length > 64 || msg.toString('utf8').trim() !== DISCOVERY_ASK) return;
     const now = Date.now();
@@ -38,7 +45,7 @@ export function startDiscovery(opts: { httpPort: number; club: () => string; udp
       replies = 0;
     }
     if (++replies > 20) return;
-    const reply: DiscoveryReply = { t: 'tillo-hall', v: 1, port: opts.httpPort, club: opts.club().slice(0, 60) };
+    const reply: DiscoveryReply = { t: 'tillo-hall', v: 1, port: opts.httpPort, club: opts.club().slice(0, 60), id };
     sock.send(JSON.stringify(reply), from.port, from.address);
   });
   // Касса без сети или порт занят другой программой — работает дальше, адрес на ПК вводят вручную

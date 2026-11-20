@@ -46,7 +46,7 @@ internal sealed class TopupForm : Form
       b.Click += (_, _) => _amount.Text = p.ToString();
       presets.Controls.Add(b);
     }
-    presets.MaximumSize = new Size(340, 0);
+    presets.MaximumSize = new Size(Theme.ContentWidth, 0);
     _go.Click += async (_, _) => await AskAsync();
     var cancel = Theme.Button("Отмена", primary: false);
     cancel.Click += (_, _) => Close();
@@ -91,7 +91,7 @@ internal sealed class TopupForm : Form
     done.Click += (_, _) => Close();
     var until = expiresAt is { } e ? $" Ссылка действует до {DateTimeOffset.FromUnixTimeMilliseconds(e).ToLocalTime():HH:mm}." : "";
     var hint = Theme.Label($"Отсканируйте камерой телефона или в приложении Click / Payme.{until} Деньги придут на баланс сами — через минуту после оплаты.", 12, Theme.Muted);
-    hint.MaximumSize = new Size(340, 0);
+    hint.MaximumSize = new Size(Theme.ContentWidth, 0);
     _qr.Controls.AddRange([Theme.Label($"К оплате {Theme.Sum(amount)}", 22, style: FontStyle.Bold), box, hint, done]);
     _form.Visible = false;
     _qr.Visible = true;

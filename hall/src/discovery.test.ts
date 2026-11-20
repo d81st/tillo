@@ -20,9 +20,14 @@ test('касса отвечает на поиск в сети портом и н
   let club = 'Arena';
   const d = await startDiscovery({ httpPort: 4780, club: () => club, udpPort: 0, host: '127.0.0.1' });
   try {
-    assert.deepEqual(await ask(d.port, DISCOVERY_ASK), [{ t: 'tillo-hall', v: 1, port: 4780, club: 'Arena' }]);
+    const [first] = await ask(d.port, DISCOVERY_ASK);
+    assert.deepEqual({ ...first, id: undefined }, { t: 'tillo-hall', v: 1, port: 4780, club: 'Arena', id: undefined });
+    assert.match(first.id, /^[0-9a-f-]{36}$/);
     club = 'Arena 2';
-    assert.equal((await ask(d.port, `${DISCOVERY_ASK}\n`))[0].club, 'Arena 2', 'название — текущее');
+    const [second] = await ask(d.port, `${DISCOVERY_ASK}\n`);
+    assert.equal(second.club, 'Arena 2', 'название — текущее');
+    // Номер запуска один на все ответы: ПК с несколькими сетями поймёт, что касса одна
+    assert.equal(second.id, first.id);
     assert.deepEqual(await ask(d.port, 'hello'), []);
     assert.deepEqual(await ask(d.port, 'x'.repeat(100)), []);
   } finally {

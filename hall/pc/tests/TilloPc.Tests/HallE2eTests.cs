@@ -72,7 +72,9 @@ public sealed class HallE2eTests : IAsyncLifetime
 
     // Программа ПК находит кассу в сети сама: адрес и название клуба
     var found = await HallDiscovery.FindAsync(TimeSpan.FromSeconds(1.5), _udpPort, TestContext.Current.CancellationToken);
-    Assert.Contains(found, f => f.Address == $"127.0.0.1:{_port}" && f.Club == "Arena e2e");
+    // Касса отвечает с каждой своей сети, но в списке она одна — с адресом, до которого ПК достучится
+    Assert.Single(found, f => f.Club == "Arena e2e");
+    Assert.EndsWith($":{_port}", found.Single(f => f.Club == "Arena e2e").Address);
 
     // Подключение кодом
     var pc = await Call("POST", "/api/pcs", new { name = "ПК 1" });
