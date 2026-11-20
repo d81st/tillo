@@ -1,5 +1,7 @@
 # Программа игрового ПК (hall/pc) на настоящей Windows: сборка, проверки вместе с кассой (hall/),
 # сборка TilloPc.exe и запуск рядом с кассой. Готовый exe и снимки экрана — в артефакте «tillo-pc».
+# Снимки всех экранов (scripts/screens.ps1) ещё и в служебной ссылке репозитория refs/ci/pc-screens —
+# её можно забрать обычным git: git fetch origin refs/ci/pc-screens (это не ветка, в списке веток её нет).
 name: Программа игрового ПК (Windows)
 
 on:
@@ -7,6 +9,9 @@ on:
     branches: [main]
     paths: ['hall/**', '.github/workflows/hall-pc.yml']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -40,6 +45,24 @@ jobs:
       - name: Запуск на Windows — касса и программа ПК
         working-directory: hall/pc
         run: ./scripts/smoke.ps1 -Exe out/TilloPc.exe
+      - name: Снимки всех экранов программы ПК
+        if: always()
+        continue-on-error: true
+        working-directory: hall/pc
+        run: ./scripts/screens.ps1 -Exe out/TilloPc.exe
+      - name: Снимки — в служебную ссылку refs/ci/pc-screens
+        if: always()
+        continue-on-error: true
+        working-directory: hall/pc/screens
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q
+          git config user.name "Tillo CI"
+          git config user.email "ci@tillo.invalid"
+          git add -A
+          git commit -qm "Экраны программы ПК: $env:GITHUB_SHA"
+          git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/pc-screens
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,4 +70,5 @@ jobs:
           path: |
             hall/pc/out/TilloPc.exe
             hall/pc/smoke/
+            hall/pc/screens/
           if-no-files-found: warn
