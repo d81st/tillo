@@ -1,5 +1,5 @@
 import { hostname } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentHub } from './agents.js';
 import { createHallServer } from './api.js';
@@ -8,6 +8,7 @@ import { Db } from './db.js';
 import { Hall } from './hall.js';
 import { Staff } from './staff.js';
 import { startDiscovery } from './discovery.js';
+import { applyPendingRestore, Backups } from './backup.js';
 
 /**
  * Запуск кассы: сервер зала, связь с компьютерами и экран администратора — на одном порту.
@@ -15,9 +16,15 @@ import { startDiscovery } from './discovery.js';
  *   HALL_DB    файл базы (по умолчанию ./hall.db)
  *   HALL_PORT  порт (по умолчанию 4780): экран кассы — http://<адрес кассы>:4780, компьютеры — ws://…:4780/agent
  *   HALL_CLOUD_URL  адрес сайта Tillo (по умолчанию https://tillo.onrender.com)
+ *   HALL_BACKUP_DIR куда класть копии базы (по умолчанию папка backups рядом с базой; лучше — второй диск)
  *   Компьютеры зала находят кассу сами: она отвечает на поиск в сети (UDP 4791)
  */
-const db = new Db(process.env.HALL_DB ?? 'hall.db');
+const dbPath = resolve(process.env.HALL_DB ?? 'hall.db');
+const backupDir = resolve(process.env.HALL_BACKUP_DIR ?? join(dirname(dbPath), 'backups'));
+// Администратор выбрал копию базы — ставим её до открытия базы (текущая перед этим тоже сохраняется)
+const restored = applyPendingRestore(dbPath, backupDir);
+if (restored) console.log(`Поставлена копия базы: ${restored}`);
+const db = new Db(dbPath);
 const hall = new Hall(db);
 const hub = new AgentHub(hall);
 const staff = new Staff(db);
@@ -26,7 +33,21 @@ const cloud = new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: '0
 cloud.attachStaff(staff);
 // Гость пополняет баланс с экрана компьютера — ссылку на оплату даёт сайт
 hub.onTopup = (guestId, amount) => cloud.createOnlineTopup(guestId, amount, 'гость с компьютера');
-const server = createHallServer({ hall, hub, staff, cloud, uiDir });
+const backups = new Backups(db, dbPath, backupDir, Date.now, hall.tzOffsetMin);
+// Копия раз в день: при запуске и потом раз в час проверяем, была ли сегодня
+const daily = () => {
+  try {
+    const made = backups.ensureDaily();
+    if (made) console.log(`Копия базы: ${made.name}`);
+  } catch (err) {
+    console.error('[backup] копия базы не получилась:', (err as Error).message);
+  }
+};
+daily();
+const backupTimer = setInterval(daily, 60 * 60_000);
+backupTimer.unref();
+// Перезапуск ради копии: касса закрывается; установленная службой — запускается сама уже с копией
+const server = createHallServer({ hall, hub, staff, cloud, uiDir, backups, restart: () => void stop() });
 const port = Number(process.env.HALL_PORT ?? 4780);
 
 // Раз в секунду закрываются сессии, у которых вышло время

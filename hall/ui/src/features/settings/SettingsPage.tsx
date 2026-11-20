@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { put } from '../../shared/api';
 import { useHall } from '../../shared/hall';
 import { Button, Card, Field, Input, Note, Segmented, useAction, useToast } from '../../shared/ui';
+import { BackupsCard } from './BackupsCard';
 import { CloudTab } from './CloudTab';
 import { PackagesTab } from './PackagesTab';
 import { PcsTab } from './PcsTab';
@@ -37,7 +38,12 @@ export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
       {tab === 'packages' && <PackagesTab />}
       {tab === 'staff' && <StaffTab />}
       {tab === 'cloud' && <CloudTab />}
-      {tab === 'club' && <ClubTab />}
+      {tab === 'club' && (
+        <>
+          <ClubTab />
+          <BackupsCard />
+        </>
+      )}
     </div>
   );
 }

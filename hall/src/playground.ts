@@ -1,7 +1,9 @@
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentHub } from './agents.js';
 import { createHallServer } from './api.js';
+import { Backups } from './backup.js';
 import { Cloud } from './cloud.js';
 import { Db } from './db.js';
 import { Hall } from './hall.js';
@@ -37,7 +39,9 @@ const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
 const cloud = process.env.HALL_CLOUD_URL ? new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: 'playground', machine: 'playground' }) : undefined;
 cloud?.attachStaff(staff);
 if (cloud) hub.onTopup = (guestId, amount) => cloud.createOnlineTopup(guestId, amount, 'гость с компьютера');
-const server = createHallServer({ hall, hub, staff, cloud, uiDir });
+// Копии базы живого зала — во временной папке; восстановление здесь не перезапускает (база в памяти)
+const backups = new Backups(db, join(tmpdir(), 'tillo-playground.db'), join(tmpdir(), 'tillo-playground-backups'), now, hall.tzOffsetMin);
+const server = createHallServer({ hall, hub, staff, cloud, uiDir, backups });
 const sims: SimPc[] = [];
 /** Имитатор по номеру компьютера — чтобы «гость» мог сесть сам */
 const simOf = new Map<number, SimPc>();

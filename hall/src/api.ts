@@ -6,6 +6,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { z, ZodError } from 'zod';
 import type { AgentHub } from './agents.js';
 import type { Cloud } from './cloud.js';
+import type { Backups } from './backup.js';
 import { Hall, HallError } from './hall.js';
 import type { Staff, StaffView } from './staff.js';
 
@@ -137,6 +138,10 @@ export interface HallServerOptions {
   cloud?: Cloud;
   /** Каталог собранного экрана кассы; нет — сервер отдаёт только адреса /api */
   uiDir?: string;
+  /** Копии базы кассы; нет — раздел копий выключен */
+  backups?: Backups;
+  /** Перезапустить кассу (чтобы поставить копию базы); нет — администратор перезапускает сам */
+  restart?: () => void;
 }
 
 export function createHallServer(o: HallServerOptions): Server {
@@ -338,6 +343,34 @@ export function createHallServer(o: HallServerOptions): Server {
   route('POST', '/api/shift/close', 'staff', (c) => hall.closeShift({ ...S.shiftClose.parse(c.body), operator: c.staff.name }));
 
   /* ---------- Настройки ---------- */
+
+  /* ---------- Копии базы ---------- */
+
+  const needBackups = (): Backups => {
+    if (!o.backups) throw new HallError('NO_BACKUPS', 'В этой кассе копии базы выключены');
+    return o.backups;
+  };
+  const backupsView = () => {
+    const b = needBackups();
+    return { dir: b.dir, items: b.list(), pending: b.pendingRestore(), canRestart: !!o.restart };
+  };
+  route('GET', '/api/backups', 'admin', () => backupsView());
+  route('POST', '/api/backups', 'admin', (c) => {
+    const made = needBackups().make('manual');
+    hall.note('backup.make', c.staff.name, { name: made.name });
+    return backupsView();
+  });
+  route('POST', '/api/backups/restore', 'admin', (c) => {
+    const b = needBackups().requestRestore(z.object({ name: z.string().max(80) }).parse(c.body).name);
+    hall.note('backup.restore', c.staff.name, { name: b.name });
+    // Ответ уходит экрану, потом касса закрывается и (если стоит службой) запускается уже с копией
+    if (o.restart) setTimeout(o.restart, 500);
+    return { ...backupsView(), restarting: !!o.restart };
+  });
+  route('POST', '/api/backups/restore/cancel', 'admin', () => {
+    needBackups().cancelRestore();
+    return backupsView();
+  });
 
   route('PUT', '/api/club', 'admin', (c) => {
     hall.setClubName(S.club.parse(c.body).clubName);
