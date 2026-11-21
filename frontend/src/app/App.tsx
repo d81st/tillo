@@ -66,6 +66,12 @@ function Page({ children }: { children: ReactNode }) {
   );
 }
 
+/** Клиенты с долгами и историей — тем, кто работает с деньгами клиентов (как на сервере) */
+const CUSTOMER_PERMS: Permission[] = [
+  'session.start', 'session.close', 'bar.sell', 'debts.manage', 'debts.approve', 'reports.view', 'settings.manage',
+  'visits.manage', 'visits.pay', 'orders.pay', 'shop.manage', 'shop.pay', 'hotel.manage', 'hotel.pay', 'school.manage', 'school.pay',
+];
+
 function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }) {
   const { canAny } = useAuth();
   if (!canAny(...perms)) return <EmptyState icon="lock" title="Нет доступа" text="Попросите владельца выдать право на этот раздел." />;
@@ -150,12 +156,12 @@ export default function App() {
             <Route path="/hotel" element={<ModuleGuard module="hotel"><Guard perms={['hotel.manage', 'hotel.pay', 'reports.view']}><Page><HotelPage /></Page></Guard></ModuleGuard>} />
             <Route path="/shift" element={<ModuleGuard module="shifts"><Page><ShiftPage /></Page></ModuleGuard>} />
             <Route path="/reports" element={<Guard perms={['reports.view']}><Page><ReportsPage /></Page></Guard>} />
-            <Route path="/history" element={<ModuleGuard module="stations"><Page><HistoryPage /></Page></ModuleGuard>} />
+            <Route path="/history" element={<ModuleGuard module="stations"><Guard perms={['session.start', 'session.close', 'session.void', 'reports.view']}><Page><HistoryPage /></Page></Guard></ModuleGuard>} />
             <Route path="/tournaments" element={<ModuleGuard module="stations"><Guard perms={['tournaments.manage', 'session.start', 'session.close', 'reports.view']}><Page><TournamentsPage /></Page></Guard></ModuleGuard>} />
             <Route path="/bookings" element={<ModuleGuard module="bookings"><Page><BookingsPage /></Page></ModuleGuard>} />
             <Route path="/debtors" element={<ModuleGuard module="debts"><Guard perms={['debts.manage', 'reports.view']}><Page><DebtorsPage /></Page></Guard></ModuleGuard>} />
             <Route path="/expenses" element={<ModuleGuard module="expenses"><Guard perms={['expenses.manage', 'reports.view']}><Page><ExpensesPage /></Page></Guard></ModuleGuard>} />
-            <Route path="/customers" element={<Page><CustomersPage /></Page>} />
+            <Route path="/customers" element={<Guard perms={CUSTOMER_PERMS}><Page><CustomersPage /></Page></Guard>} />
             <Route path="/staff" element={<Guard perms={['staff.manage']}><Page><StaffPage /></Page></Guard>} />
             <Route path="/payroll" element={<Guard perms={['payroll.manage']}><Page><PayrollPage /></Page></Guard>} />
             <Route path="/audit" element={<Guard perms={['audit.view']}><Page><AuditPage /></Page></Guard>} />
