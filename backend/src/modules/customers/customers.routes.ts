@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { authRequired, CUSTOMER_MONEY_PERMS, requirePerm, seesCustomerMoney } from '../../middleware/auth.js';
 import { customerSchema, customerUpdateSchema } from './customers.schema.js';
 import { listCustomers, getCustomerCard, createCustomer, updateCustomer, adoptCustomer } from './customers.service.js';
 
@@ -11,13 +11,16 @@ customersRouter.get(
   '/',
   asyncHandler(async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    const limit = Math.min(Number(req.query.limit ?? 20) || 20, 200);
-    res.json(await listCustomers(q, limit));
+    const limit = Math.min(Math.max(Number(req.query.limit ?? 20) || 20, 1), 200);
+    const list = await listCustomers(q, limit);
+    // Официант, мастер, повар выбирают клиента по имени — долг и лимит им не показываем
+    res.json(seesCustomerMoney(req.user) ? list : list.map((c) => ({ ...c, debt: 0, personalLimit: null })));
   }),
 );
 
 customersRouter.get(
   '/:id(\\d+)',
+  requirePerm(...CUSTOMER_MONEY_PERMS),
   asyncHandler(async (req, res) => {
     const id = parseId(req.params.id);
     res.json(await getCustomerCard(id));

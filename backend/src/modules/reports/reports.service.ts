@@ -5,7 +5,7 @@ import { coreNumbers } from './reports.core.js';
 import { reportDetails } from './reports.details.js';
 import { bookingStats } from '../bookings/index.js';
 import { HttpError } from '../../middleware/errors.js';
-import { can } from '../../middleware/auth.js';
+import { can, seesShiftMoney } from '../../middleware/auth.js';
 import { businessDayRange } from '../../core/period.js';
 import { getOpenShift } from '../../core/shift.js';
 import { getSettings } from '../../core/settings.js';
@@ -42,7 +42,7 @@ export async function resolveFilter(q: Record<string, unknown>): Promise<{ filte
  * Серверного времени в теле нет (оно в заголовке X-Server-Now): тело не меняется,
  * пока не изменились данные, — и опрос получает короткий ответ 304.
  */
-export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[], businessId: number | null) {
+export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[], businessId: number | null, seesShift = true) {
   const on = (m: ModuleKey) => modules.includes(m);
   const [pulse, open, settings, lowStock] = await Promise.all([
     on('stations') ? stationPulse() : Promise.resolve({ stations: { total: 0, busy: 0, timeUp: 0, paused: 0 }, timeUpSessions: [] }),
@@ -74,11 +74,12 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
           id: shiftRow.id,
           openedAt: shiftRow.opened_at,
           openedBy: shiftRow.opened_by,
-          revenue: money.shiftMoney?.revenue ?? 0,
-          expectedCash: money.shiftMoney?.expectedCash ?? 0,
-          cashIn: money.shiftMoney?.cashIn ?? 0,
-          cardIn: money.shiftMoney?.cardIn ?? 0,
-          expenses: money.shiftMoney?.expenses ?? 0,
+          // Суммы смены — только тем, кто ведёт смену или смотрит отчёты
+          revenue: seesShift ? (money.shiftMoney?.revenue ?? 0) : 0,
+          expectedCash: seesShift ? (money.shiftMoney?.expectedCash ?? 0) : 0,
+          cashIn: seesShift ? (money.shiftMoney?.cashIn ?? 0) : 0,
+          cardIn: seesShift ? (money.shiftMoney?.cardIn ?? 0) : 0,
+          expenses: seesShift ? (money.shiftMoney?.expenses ?? 0) : 0,
           // Сколько пунктов чек-листа открытия отмечено (только из тех, что сейчас заданы)
           checklist: {
             done: settings.checklistOpen.filter((i) => (shiftRow.checklist?.open ?? []).includes(i)).length,
@@ -101,7 +102,7 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
 }
 
 export async function todayBrief(user: AuthUser) {
-  return (await buildSummary(can(user, 'reports.view'), user.modules, user.businessId));
+  return (await buildSummary(can(user, 'reports.view'), user.modules, user.businessId, seesShiftMoney(user)));
 }
 
 /** Полный отчёт: KPI, кассы по каналам, долги, направления, срезы; brief — пульту без сравнений */

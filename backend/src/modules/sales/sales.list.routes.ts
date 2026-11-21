@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { asyncHandler, parseId } from '../../middleware/errors.js';
-import { can, requirePerm } from '../../middleware/auth.js';
+import { can, MONEY_PERMS, requirePerm } from '../../middleware/auth.js';
 import { sessionSales, deleteSale, listSales } from './sales.list.service.js';
 
 export const listRouter = Router();
@@ -9,6 +9,7 @@ export const listRouter = Router();
 
 listRouter.get(
   '/',
+  requirePerm(...MONEY_PERMS),
   asyncHandler(async (req, res) => {
     const q = req.query;
     res.json(
@@ -17,7 +18,7 @@ listRouter.get(
         from: typeof q.from === 'string' ? q.from : null,
         to: typeof q.to === 'string' ? q.to : null,
         shiftId: q.shiftId ? Number(q.shiftId) : null,
-        limit: Math.min(Number(q.limit ?? 100) || 100, 300),
+        limit: Math.min(Math.max(Number(q.limit ?? 100) || 100, 1), 300),
       }),
     );
   }),
@@ -27,6 +28,7 @@ listRouter.get(
 
 listRouter.get(
   '/session/:sessionId(\\d+)',
+  requirePerm(...MONEY_PERMS),
   asyncHandler(async (req, res) => {
     const sessionId = parseId(req.params.sessionId);
     res.json(await sessionSales(sessionId));

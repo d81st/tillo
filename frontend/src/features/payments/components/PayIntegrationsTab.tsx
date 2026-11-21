@@ -66,6 +66,15 @@ function ProviderForm({ kind, providers, current, secretsReady, onSaved }: { kin
         />
       </Field>
       <div className="text-[13px] text-muted-foreground">{prov.note}</div>
+      {kind === 'online' && prov.test && (
+        <Alert variant="warning">
+          {same && current?.testUntil && new Date(current.testUntil).getTime() > Date.now()
+            ? `Тестовая оплата «платит» без денег. Выключится сама ${formatDateTime(current.testUntil)} — чтобы продлить на сутки, сохраните ещё раз.`
+            : same && current?.testUntil
+              ? 'Сутки тестовой оплаты прошли — она выключилась. Чтобы проверить ещё раз, сохраните: включится на сутки.'
+              : 'Тестовая оплата «платит» без денег, поэтому работает сутки после сохранения, потом выключается сама.'}
+        </Alert>
+      )}
       {!prov.ready && <Alert variant="info">Подключение ещё не готово: ключи можно сохранить заранее, включить пока нельзя.</Alert>}
       {needsKeys && !secretsReady && <Alert variant="warning">На сервере не задан ключ шифрования (SECRETS_KEY) — ключи провайдера сохранить нельзя. Тестовый провайдер работает без него.</Alert>}
       {prov.fields.map((f) => {
@@ -208,6 +217,7 @@ export default function PayIntegrationsTab() {
   const badge = (v: IntegrationView | null, list: ProviderInfo[]) => {
     if (!v) return <Badge>не подключено</Badge>;
     const p = list.find((x) => x.id === v.provider);
+    if (!v.isActive && v.testUntil) return <Badge>тест закончился</Badge>;
     return <Badge tone={v.isActive ? (p?.test ? 'warning' : 'success') : 'neutral'}>{v.isActive ? `${p?.title ?? v.provider}${p?.test ? ' (тест)' : ''}` : 'выключено'}</Badge>;
   };
   return (

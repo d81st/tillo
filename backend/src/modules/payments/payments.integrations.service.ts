@@ -32,8 +32,21 @@ export interface LoadedIntegration {
 
 const COLS = 'id, business_id, kind, provider, settings, secrets, hook_token, is_active, updated_at';
 
+/**
+ * Тестовая онлайн-оплата «платит» без денег. Чтобы её не забыли включённой на работающей кассе (тогда кассир мог бы
+ * «оплатить» гостю время или заказ сам), она работает сутки после сохранения — дальше выключается, продлить — сохранить ещё раз.
+ */
+export const TEST_ONLINE_HOURS = 24;
+function testUntil(r: Pick<IntegrationRow, 'kind' | 'provider' | 'updated_at'>): Date | null {
+  return r.kind === 'online' && onlineProvider(r.provider)?.test ? new Date(r.updated_at.getTime() + TEST_ONLINE_HOURS * 3_600_000) : null;
+}
+function activeNow(r: IntegrationRow): boolean {
+  const until = testUntil(r);
+  return r.is_active && (!until || until.getTime() > Date.now());
+}
+
 function loaded(r: IntegrationRow): LoadedIntegration {
-  return { businessId: r.business_id, kind: r.kind, provider: r.provider, settings: r.settings ?? {}, secrets: decryptSecrets(r.secrets), hookToken: r.hook_token, isActive: r.is_active };
+  return { businessId: r.business_id, kind: r.kind, provider: r.provider, settings: r.settings ?? {}, secrets: decryptSecrets(r.secrets), hookToken: r.hook_token, isActive: activeNow(r) };
 }
 
 function providerOf(kind: IntegrationKind, id: string): ProviderInfo | null {
@@ -68,7 +81,8 @@ function view(r: IntegrationRow, origin: string): IntegrationView {
   }
   return {
     provider: r.provider,
-    isActive: r.is_active,
+    isActive: activeNow(r),
+    testUntil: r.is_active ? (testUntil(r)?.toISOString() ?? null) : null,
     settings,
     secretsSet,
     hookUrl: r.kind === 'online' && !prov?.test ? `${origin}/api/public/pay/${r.provider}/hook/${r.hook_token}` : '',

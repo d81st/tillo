@@ -4,7 +4,7 @@ import { getOpenShift } from '../../core/shift.js';
 import { randomToken } from '../../core/secrets.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can, type AuthUser } from '../../middleware/auth.js';
-import { integrationByHook, loadIntegration } from './payments.integrations.service.js';
+import { integrationByHook, loadIntegration, TEST_ONLINE_HOURS } from './payments.integrations.service.js';
 import { onlineProvider, type NotificationReply, type OnlineStore, type StoredOnline } from './payments.providers.js';
 import type { CreateOnlineInput } from './payments.schema.js';
 import type { OnlinePaymentView, OnlineStatus } from './payments.types.js';
@@ -71,10 +71,12 @@ async function viewById(db: Db, id: number): Promise<OnlinePaymentView> {
 
 /** Включена ли онлайн-оплата — окну оплаты, чтобы показать «QR» */
 export async function onlineConfig(): Promise<{ on: boolean; provider: string; title: string; test: boolean }> {
-  const { rows } = await query<{ provider: string }>(
-    `SELECT provider FROM integrations WHERE business_id = app_business_id() AND kind = 'online' AND is_active`,
+  const { rows } = await query<{ provider: string; updated_at: Date }>(
+    `SELECT provider, updated_at FROM integrations WHERE business_id = app_business_id() AND kind = 'online' AND is_active`,
   );
-  const prov = rows[0] ? onlineProvider(rows[0].provider) : null;
+  const found = rows[0] ? onlineProvider(rows[0].provider) : null;
+  // Тестовая оплата — только сутки после сохранения (как в loadIntegration)
+  const prov = found?.test && rows[0].updated_at.getTime() + TEST_ONLINE_HOURS * 3_600_000 <= Date.now() ? null : found;
   if (!prov?.ready) return { on: false, provider: '', title: '', test: false };
   return { on: true, provider: prov.id, title: prov.title, test: prov.test };
 }

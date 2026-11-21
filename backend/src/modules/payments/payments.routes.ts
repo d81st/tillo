@@ -1,7 +1,7 @@
 import express, { Router, type Request } from 'express';
 import { config } from '../../config.js';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { authRequired, MONEY_PERMS, requirePerm } from '../../middleware/auth.js';
 import { createOnlineSchema, fiscalListSchema, integrationKindSchema, integrationSaveSchema, onlineListSchema } from './payments.schema.js';
 import { getIntegrations, removeIntegration, saveIntegration } from './payments.integrations.service.js';
 import {
@@ -40,11 +40,13 @@ integrationsRouter.delete(
 /** Онлайн-оплата по QR: заявку создаёт и ждёт тот, кто принимает оплату */
 export const onlinePaymentsRouter = Router();
 onlinePaymentsRouter.use(authRequired);
+/** Выставить и смотреть онлайн-оплаты — тем, кто принимает деньги (официант, мастер, повар без права оплаты — нет) */
+const takesMoney = requirePerm(...MONEY_PERMS);
 onlinePaymentsRouter.get('/config', asyncHandler(async (_req, res) => res.json(await onlineConfig())));
-onlinePaymentsRouter.get('/', asyncHandler(async (req, res) => res.json(await listOnlinePayments(parseBody(onlineListSchema, req.query).state))));
-onlinePaymentsRouter.post('/', asyncHandler(async (req, res) => res.status(201).json(await createOnlinePayment(parseBody(createOnlineSchema, req.body), req.user!, origin(req)))));
-onlinePaymentsRouter.get('/:id(\\d+)', asyncHandler(async (req, res) => res.json(await getOnlinePayment(parseId(req.params.id)))));
-onlinePaymentsRouter.post('/:id(\\d+)/cancel', asyncHandler(async (req, res) => res.json(await cancelOnlinePayment(parseId(req.params.id), req.user!))));
+onlinePaymentsRouter.get('/', takesMoney, asyncHandler(async (req, res) => res.json(await listOnlinePayments(parseBody(onlineListSchema, req.query).state))));
+onlinePaymentsRouter.post('/', takesMoney, asyncHandler(async (req, res) => res.status(201).json(await createOnlinePayment(parseBody(createOnlineSchema, req.body), req.user!, origin(req)))));
+onlinePaymentsRouter.get('/:id(\\d+)', takesMoney, asyncHandler(async (req, res) => res.json(await getOnlinePayment(parseId(req.params.id)))));
+onlinePaymentsRouter.post('/:id(\\d+)/cancel', takesMoney, asyncHandler(async (req, res) => res.json(await cancelOnlinePayment(parseId(req.params.id), req.user!))));
 
 /** Фискальные чеки: очередь и повтор */
 export const fiscalRouter = Router();

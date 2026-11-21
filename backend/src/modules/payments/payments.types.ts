@@ -32,6 +32,8 @@ export interface IntegrationView {
   /** Адрес уведомлений для кабинета провайдера */
   hookUrl: string;
   updatedAt: string;
+  /** Тестовая онлайн-оплата: до какого времени работает (потом выключается сама) */
+  testUntil: string | null;
 }
 
 export interface IntegrationsView {

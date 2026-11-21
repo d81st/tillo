@@ -134,6 +134,11 @@ export default function ShiftPage() {
     </>
   );
 
+  // Деньги смены — у того, кто её ведёт или смотрит отчёты; мастеру и официанту страница смены не нужна
+  if (!canAny('shift.open', 'shift.close', 'shift.confirm', 'reports.view')) {
+    return <EmptyState icon="shift" title="Смену ведёт кассир" text="Открыть и сдать смену может кассир или администратор." />;
+  }
+
   return (
     <div>
       <Toolbar updatedAt={cur.updatedAt} onRefresh={reloadAll}>

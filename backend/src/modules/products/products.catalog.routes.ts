@@ -38,7 +38,7 @@ catalogRouter.put(
 catalogRouter.get(
   '/top',
   asyncHandler(async (req, res) => {
-    const limit = Math.min(Number(req.query.limit ?? 8) || 8, 24);
+    const limit = Math.min(Math.max(Number(req.query.limit ?? 8) || 8, 1), 24);
     res.json(await topProducts(limit));
   }),
 );

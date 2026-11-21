@@ -48,6 +48,8 @@ export interface IntegrationView {
   secretsSet: Record<string, boolean>;
   hookUrl: string;
   updatedAt: string;
+  /** Тестовая онлайн-оплата работает сутки после сохранения — до этого времени */
+  testUntil: string | null;
 }
 
 export interface IntegrationsView {

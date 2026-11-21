@@ -4,6 +4,7 @@ import { withTx, num, type Db } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
 import { todayInBusinessTz } from '../../core/clock.js';
 import { normalizePhone } from '../../core/phone.js';
+import { likeContains } from '../../core/like.js';
 import { requireOpenShift } from '../../core/shift.js';
 import { businessDayRange } from '../../core/period.js';
 import { settle } from '../../core/settlement.js';
@@ -218,9 +219,10 @@ export async function listStudents(q: string): Promise<StudentRow[]> {
     `SELECT s.customer_id, cu.name, cu.phone, s.parent_name, s.parent_phone
      FROM school_students s JOIN customers cu ON cu.id = s.customer_id
      WHERE ($1 = '' AND EXISTS (SELECT 1 FROM school_enrollments e WHERE e.customer_id = s.customer_id AND e.left_on IS NULL))
-        OR ($1 <> '' AND (cu.name ILIKE '%' || $1 || '%' OR cu.phone LIKE '%' || $2 || '%' OR s.parent_phone LIKE '%' || $2 || '%' OR s.parent_name ILIKE '%' || $1 || '%'))
+        OR ($1 <> '' AND (lower(cu.name) LIKE $3 ESCAPE '\\' OR lower(coalesce(s.parent_name, '')) LIKE $3 ESCAPE '\\'
+          OR ($2 <> '' AND (cu.phone LIKE '%' || $2 || '%' OR s.parent_phone LIKE '%' || $2 || '%'))))
      ORDER BY cu.name LIMIT 300`,
-    [term, term.replace(/\D/g, '') || '\u0000'],
+    [term, term.replace(/\D/g, ''), likeContains(term)],
   );
   if (!rows.length) return [];
   const enr = await query<EnrRow>(`${ENROLLMENTS} WHERE e.customer_id = ANY($1) ORDER BY e.left_on IS NOT NULL, e.joined_on DESC`, [rows.map((r) => r.customer_id)]);

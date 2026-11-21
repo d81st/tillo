@@ -55,7 +55,7 @@ export const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { to: '/school', label: 'Учебный центр', icon: 'book', module: 'school', perms: ['school.manage', 'school.pay', 'school.own', 'reports.view'] },
       { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'] },
       { to: '/tournaments', label: 'Турниры', icon: 'trophy', module: 'stations', perms: ['tournaments.manage', 'session.start', 'session.close', 'reports.view'] },
-      { to: '/history', label: 'История', icon: 'history', module: 'stations' },
+      { to: '/history', label: 'История', icon: 'history', module: 'stations', perms: ['session.start', 'session.close', 'session.void', 'reports.view'] },
     ],
   },
   {

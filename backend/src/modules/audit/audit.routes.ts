@@ -14,7 +14,7 @@ auditRouter.get(
     const q = req.query;
     res.json(
       await listAuditLog({
-        limit: Math.min(Number(q.limit ?? 50) || 50, 200),
+        limit: Math.min(Math.max(Number(q.limit ?? 50) || 50, 1), 200),
         offset: Math.max(Number(q.offset ?? 0) || 0, 0),
         entity: str(q.entity),
         userId: str(q.userId) ? Number(q.userId) : undefined,

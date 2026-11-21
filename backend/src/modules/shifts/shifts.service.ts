@@ -1,7 +1,7 @@
 import { lineAmount } from '../products/index.js';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { can } from '../../middleware/auth.js';
+import { can, seesShiftMoney } from '../../middleware/auth.js';
 import { withTx, num } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
 import { getOpenShift, requireOpenShift } from '../../core/shift.js';
@@ -249,7 +249,7 @@ export async function listShifts(limit: number, offset: number, all: boolean, us
 /** Свою прошлую смену работник может посмотреть (без изменений) */
 export async function getShift(id: number, user: AuthUser) {
   const open = await getOpenShift(pool);
-  if (!(open?.id === id || can(user, 'reports.view') || can(user, 'shift.confirm'))) {
+  if (!((open?.id === id && seesShiftMoney(user)) || can(user, 'reports.view') || can(user, 'shift.confirm'))) {
     // Свою прошлую смену работник может посмотреть (без изменений)
     const own = await query(`SELECT 1 FROM shifts WHERE id = $1 AND (opened_by = $2 OR closed_by = $2)`, [id, user.id]);
     if (!own.rowCount) throw new HttpError(403, 'Недостаточно прав', 'FORBIDDEN');

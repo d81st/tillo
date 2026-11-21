@@ -67,7 +67,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return;
   }
   // Неверная дата или число в параметрах запроса — ошибка запроса, а не сервера
-  if (pgCode === '22007' || pgCode === '22008' || pgCode === '22P02' || pgCode === '22003') {
+  if (pgCode === '22007' || pgCode === '22008' || pgCode === '22P02' || pgCode === '22003' || pgCode === '22021' || pgCode === '2201W' || pgCode === '2201X') {
     res.status(400).json({ error: 'Неверный формат данных в запросе', code: 'VALIDATION' });
     return;
   }

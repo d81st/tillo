@@ -230,7 +230,31 @@ export function can(user: AuthUser | undefined, perm: Permission): boolean {
   return !m || user.modules.includes(m);
 }
 
+/** Кто принимает деньги на кассе: видит продажи, сессии и онлайн-оплаты. Официант, мастер и повар без права оплаты — нет */
+export const MONEY_PERMS = [
+  'session.start', 'session.close', 'session.void', 'bar.sell', 'sales.refund', 'debts.manage', 'reports.view', 'settings.manage',
+  'visits.pay', 'orders.pay', 'shop.pay', 'hotel.pay', 'school.pay',
+] as const satisfies readonly Permission[];
+
+/** Права, с которыми сотрудник работает с деньгами клиентов (долг, лимит, история оплат). Без них — только имя и телефон */
+export const CUSTOMER_MONEY_PERMS = [
+  'session.start', 'session.close', 'bar.sell', 'debts.manage', 'debts.approve', 'reports.view', 'settings.manage',
+  'visits.manage', 'visits.pay', 'orders.pay', 'shop.manage', 'shop.pay', 'hotel.manage', 'hotel.pay', 'school.manage', 'school.pay',
+] as const satisfies readonly Permission[];
+
+export function seesCustomerMoney(user: AuthUser | undefined): boolean {
+  return CUSTOMER_MONEY_PERMS.some((p) => can(user, p));
+}
+
 /** Требует хотя бы одно из прав */
+/**
+ * Видит деньги смены (выручка, наличные в кассе): кто ведёт смену или смотрит отчёты. Мастеру, учителю,
+ * официанту и повару сумм не показываем — им достаточно знать, что смена открыта
+ */
+export function seesShiftMoney(user: AuthUser | undefined): boolean {
+  return (['shift.open', 'shift.close', 'shift.confirm', 'reports.view'] as const).some((p) => can(user, p));
+}
+
 export function requirePerm(...perms: Permission[]) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (perms.some((p) => can(req.user, p))) {

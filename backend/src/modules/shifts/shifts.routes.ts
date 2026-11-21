@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireModule } from '../../core/modules.js';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, can, requirePerm } from '../../middleware/auth.js';
+import { authRequired, can, requirePerm, seesShiftMoney } from '../../middleware/auth.js';
 import { openShiftSchema, cashMovementSchema, closeShiftSchema, confirmShiftSchema } from './shifts.schema.js';
 import { handoverInfo, currentShift, openShift, addCashMovement, closeShift, confirmShift, listShifts, getShift } from './shifts.service.js';
 
@@ -25,8 +25,11 @@ shiftsRouter.get(
 
 shiftsRouter.get(
   '/current',
-  asyncHandler(async (_req, res) => {
-    res.json(await currentShift());
+  asyncHandler(async (req, res) => {
+    const out = await currentShift();
+    const s = out.shift;
+    // Без кассовых прав — только то, что смена открыта, и кем: суммы кассы мастеру и официанту не нужны
+    res.json(s && !seesShiftMoney(req.user) ? { shift: { id: s.id, status: s.status, openedAt: s.openedAt, openedBy: s.openedBy } } : out);
   }),
 );
 
@@ -95,7 +98,7 @@ shiftsRouter.post(
 shiftsRouter.get(
   '/',
   asyncHandler(async (req, res) => {
-    const limit = Math.min(Number(req.query.limit ?? 30) || 30, 100);
+    const limit = Math.min(Math.max(Number(req.query.limit ?? 30) || 30, 1), 100);
     const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
     const all = can(req.user, 'reports.view') || can(req.user, 'shift.confirm');
     res.json(await listShifts(limit, offset, all, req.user!.id));

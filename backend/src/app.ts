@@ -45,7 +45,7 @@ import { loyaltyRouter } from './modules/loyalty/index.js';
 import { signupRouter } from './modules/signup/index.js';
 import { billingRouter, platformBillingRouter } from './modules/billing/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
-import { authRequired, can } from './middleware/auth.js';
+import { authRequired, can, seesShiftMoney } from './middleware/auth.js';
 
 export function createApp(opts: { logRequests?: boolean } = {}) {
   const app = express();
@@ -124,7 +124,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
     '/api/summary',
     authRequired,
     asyncHandler(async (req, res) => {
-      res.json(await buildSummary(can(req.user, 'reports.view'), req.user!.modules, req.user!.businessId));
+      res.json(await buildSummary(can(req.user, 'reports.view'), req.user!.modules, req.user!.businessId, seesShiftMoney(req.user)));
     }),
   );
   app.use('/api/users', usersRouter);

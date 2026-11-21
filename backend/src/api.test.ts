@@ -4117,6 +4117,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const brother = await ok('POST', '/school/enrollments', { groupId: other.id, joinedOn: thisMonth, student: { name: 'Бек', parentPhone: '+998905556677' } });
     assert.notEqual(brother.customerId, en.customerId);
     assert.equal((await ok('GET', '/school/students?q=5556677')).length, 2, 'поиск по телефону родителя');
+    assert.deepEqual((await ok('GET', '/school/students?q=азиз')).map((x: any) => x.name), ['Азиз'], 'поиск по имени (без цифр)');
+    assert.equal((await ok('GET', '/school/students?q=дилноза')).length, 1, 'поиск по имени родителя');
+    assert.equal((await ok('GET', '/school/students?q=%25')).length, 0, '% в поиске — обычный символ');
 
     // Оплата — только при открытой смене, в долг не пишется
     if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
@@ -4242,5 +4245,53 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Без направления раздел закрыт
     await setModules(['stations', 'bar', 'shifts', 'expenses']);
     assert.equal((await api('GET', '/school/groups', undefined, owner)).status, 403);
+  });
+
+  test('сотрудник без денежных прав не видит деньги: долги клиентов, смену, продажи, онлайн-оплаты', async () => {
+    const login = async (u: string, pw: string) =>
+      (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+    await ok('POST', '/users', { username: 'waiter-audit', password: 'waiter-pass-9', fullName: 'Официант', role: 'waiter' }, admin);
+    const waiter = await login('waiter-audit', 'waiter-pass-9');
+    const cu = await ok('POST', '/customers', { name: 'Должник Аудит', phone: '+998 90 111 22 99' }, owner);
+    await ok('PUT', `/customers/${cu.id}`, { name: 'Должник Аудит', personalLimit: 500_000 }, owner);
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+
+    const mine = (await ok('GET', '/customers?q=Должник Аудит', undefined, owner))[0];
+    assert.equal(mine.personalLimit, 500_000);
+    const seen = (await ok('GET', '/customers?q=Должник Аудит', undefined, waiter))[0];
+    assert.equal(seen.name, 'Должник Аудит', 'выбрать клиента по имени официант может');
+    assert.equal(seen.personalLimit, null);
+    assert.equal(seen.debt, 0);
+    assert.equal((await api('GET', `/customers/${cu.id}`, undefined, waiter)).status, 403, 'карточка с долгом и историей — нет');
+
+    const cur = await ok('GET', '/shifts/current', undefined, waiter);
+    assert.ok(cur.shift, 'что смена открыта — видно');
+    assert.equal(cur.shift.expectedCash, undefined, 'деньги смены — нет');
+    assert.equal(cur.shift.cashStart, undefined);
+    assert.equal((await api('GET', `/shifts/${cur.shift.id}`, undefined, waiter)).status, 403);
+    for (const path of ['/sales', '/sessions', '/online-payments']) assert.equal((await api('GET', path, undefined, waiter)).status, 403, path);
+    assert.equal((await api('POST', '/online-payments', { amount: 5000 }, waiter)).status, 403);
+
+    // Кривые параметры — ошибка запроса, а не сервера
+    for (const path of ['/customers?limit=-1', '/shifts?limit=-5', '/audit?limit=-1', '/products/top?limit=-1', '/sales?limit=-1']) {
+      assert.ok((await api('GET', path, undefined, owner)).status < 500, path);
+    }
+    assert.equal((await api('POST', '/customers', { name: 'Нуль\u0000байт' }, owner)).status < 500, true);
+  });
+
+  test('тестовая онлайн-оплата сама выключается через сутки — продлить можно повторным сохранением', async () => {
+    await ok('PUT', '/integrations/online', { provider: 'test' }, owner);
+    assert.equal((await ok('GET', '/online-payments/config')).on, true);
+    const v = (await ok('GET', '/integrations', undefined, owner)).online;
+    assert.ok(v.testUntil && new Date(v.testUntil).getTime() > Date.now() + 23 * 3_600_000);
+    await pool.query(`UPDATE integrations SET updated_at = now() - interval '25 hours' WHERE kind = 'online'`);
+    assert.equal((await ok('GET', '/online-payments/config')).on, false);
+    assert.equal((await api('POST', '/online-payments', { amount: 5000 })).data.code, 'ONLINE_OFF', 'тестовая оплата больше не выставляется');
+    const off = (await ok('GET', '/integrations', undefined, owner)).online;
+    assert.equal(off.isActive, false);
+    assert.ok(off.testUntil, 'видно, что сутки теста прошли');
+    await ok('PUT', '/integrations/online', { provider: 'test' }, owner);
+    assert.equal((await ok('GET', '/online-payments/config')).on, true, 'сохранили ещё раз — снова на сутки');
+    await ok('DELETE', '/integrations/online', undefined, owner);
   });
 });
