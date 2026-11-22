@@ -82,9 +82,12 @@ const staffLoginLimiter = rateLimit({
   message: { error: 'Слишком много попыток входа. Подождите 15 минут.', code: 'RATE_LIMIT' },
 });
 clubAppRouter.get('/staff', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => appStaff(app)))));
+// Сначала ключ кассы, потом поля: без ключа — «нет доступа», а не «неверные данные», как у остальных адресов кассы
 clubAppRouter.post('/staff/login', staffLoginLimiter, asyncHandler(async (req, res) => {
-  const b = parseBody(staffLoginSchema, req.body);
-  res.json(await asApp(req, (app) => appStaffLogin(app, b.login, b.password)));
+  res.json(await asApp(req, (app) => {
+    const b = parseBody(staffLoginSchema, req.body);
+    return appStaffLogin(app, b.login, b.password);
+  }));
 }));
 // Бар: каталог для кассы и проданное ею — на сайте это продажи бара со списанием склада
 clubAppRouter.get('/products', asyncHandler(async (req, res) => res.json(await asApp(req, () => appProducts()))));

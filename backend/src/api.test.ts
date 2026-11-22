@@ -3733,6 +3733,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(!hallStaff.some((x: any) => x.login === 'master1'), 'мастер салона кассу не ведёт');
     assert.ok(!hallStaff.some((x: any) => 'password_hash' in x || 'passwordHash' in x), 'хешей паролей касса не получает');
     assert.equal((await appCall('GET', '/staff')).status, 401);
+    assert.equal((await appCall('POST', '/staff/login', {})).status, 401, 'без ключа кассы — нет доступа, поля даже не проверяются');
     const hallLogin = (await appCall('POST', '/staff/login', { login: ' OPD ', password: 'opd-password' }, key)).data;
     assert.deepEqual([hallLogin.userId, hallLogin.role, hallLogin.version], [opdRow.userId, 'operator', opdRow.version]);
     assert.equal((await appCall('POST', '/staff/login', { login: 'opd', password: 'wrong-pass' }, key)).data.code, 'BAD_CREDENTIALS');
