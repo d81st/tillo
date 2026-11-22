@@ -46,10 +46,12 @@ public interface ISettingsStore
 }
 
 /**
- * Настройки в JSON-файле. На игровом ПК — %ProgramData%\Tillo\pc.json; закрыть файл от гостя
- * (права доступа, шифрование ключа) — этап 6, установщик.
+ * Настройки в JSON-файле. На игровом ПК — %ProgramData%\Tillo\pc.json.
+ * Ключ компьютера и проверочная запись ПИН в рабочем режиме закрываются сейфом Windows:
+ * программа на этом компьютере их читает, копия файла на другом — нет.
+ * Старый файл без шифра читается как раньше и при следующем сохранении закрывается.
  */
-public sealed class FileSettingsStore(string path) : ISettingsStore
+public sealed class FileSettingsStore(string path, ISecretBox? secrets = null) : ISettingsStore
 {
   private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -59,7 +61,9 @@ public sealed class FileSettingsStore(string path) : ISettingsStore
   {
     try
     {
-      return File.Exists(Path) ? JsonSerializer.Deserialize<PcSettings>(File.ReadAllText(Path), Options) ?? new PcSettings() : new PcSettings();
+      if (!File.Exists(Path)) return new PcSettings();
+      var raw = JsonSerializer.Deserialize<PcSettings>(File.ReadAllText(Path), Options) ?? new PcSettings();
+      return raw with { Key = SecretBox.Open(raw.Key, secrets), ExitPin = OpenPin(raw.ExitPin) };
     }
     catch (JsonException)
     {
@@ -72,10 +76,56 @@ public sealed class FileSettingsStore(string path) : ISettingsStore
   {
     var dir = System.IO.Path.GetDirectoryName(Path);
     if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+    var stored = settings with { Key = SecretBox.Seal(settings.Key, secrets), ExitPin = SealPin(settings.ExitPin) };
     // Сначала во временный файл, потом подмена: выключение посреди записи не испортит настройки
     var tmp = Path + ".tmp";
-    File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
+    File.WriteAllText(tmp, JsonSerializer.Serialize(stored, Options));
     File.Move(tmp, Path, overwrite: true);
+  }
+
+  private ExitPinState? OpenPin(ExitPinState? pin)
+  {
+    if (pin is null) return null;
+    var salt = SecretBox.Open(pin.Salt, secrets);
+    var hash = SecretBox.Open(pin.Hash, secrets);
+    if (salt is null || hash is null) return null;
+    return pin with { Salt = salt, Hash = hash };
+  }
+
+  private ExitPinState? SealPin(ExitPinState? pin)
+  {
+    if (pin is null) return null;
+    return pin with { Salt = SecretBox.Seal(pin.Salt, secrets) ?? "", Hash = SecretBox.Seal(pin.Hash, secrets) ?? "" };
+  }
+}
+
+/**
+ * Сейф для строк в файле настроек. На Windows — DPAPI текущего пользователя.
+ * В проверках — свой ящик. Без сейфа строки пишутся как есть (учебный режим).
+ */
+public interface ISecretBox
+{
+  string Seal(string plain);
+  /** null — ящик не открылся (другой компьютер, другой пользователь, порча) */
+  string? Open(string sealedText);
+}
+
+public static class SecretBox
+{
+  public const string Prefix = "win:";
+
+  public static string? Open(string? stored, ISecretBox? box)
+  {
+    if (string.IsNullOrEmpty(stored)) return stored;
+    if (!stored.StartsWith(Prefix, StringComparison.Ordinal)) return stored;
+    return box?.Open(stored[Prefix.Length..]);
+  }
+
+  public static string? Seal(string? plain, ISecretBox? box)
+  {
+    if (string.IsNullOrEmpty(plain) || box is null) return plain;
+    if (plain.StartsWith(Prefix, StringComparison.Ordinal)) return plain;
+    return Prefix + box.Seal(plain);
   }
 }
 

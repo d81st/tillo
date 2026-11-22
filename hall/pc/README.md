@@ -47,7 +47,8 @@ TilloPc.exe --kiosk --watch         то же и сторож: после сбо
 ```
 
 Настройки и журнал: рабочий режим — `%ProgramData%\Tillo\` (`pc.json`, `pc.log`), учебный —
-`%LOCALAPPDATA%\Tillo\training\`.
+`%LOCALAPPDATA%\Tillo\training\`. В рабочем режиме ключ компьютера в `pc.json` закрыт сейфом Windows
+(только этот пользователь на этом компьютере). Учебный режим пишет файл открытым.
 
 В рабочем режиме выход администратора — **Ctrl+Alt+Shift+Q** и ПИН из кассы. Клавиша Windows, Alt+Tab,
 Alt+F4, Ctrl+Esc и диспетчер задач гостю не отдаются (политики текущего пользователя Windows).

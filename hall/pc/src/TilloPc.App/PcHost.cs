@@ -30,7 +30,8 @@ internal sealed class PcHost : IAsyncDisposable
     _pairCode = index == 1 ? o.Pair : null;
     _hall = o.Hall;
     var file = o.Kiosk ? "pc.json" : $"pc-{index}.json";
-    var store = new FileSettingsStore(Path.Combine(o.DataPath(), file));
+    // Рабочий режим закрывает ключ сейфом Windows. Учебный оставляет файл открытым — так его читают проверки
+    var store = new FileSettingsStore(Path.Combine(o.DataPath(), file), o.Kiosk ? DpapiSecretBox.TryCreate() : null);
     var version = typeof(PcHost).Assembly.GetName().Version?.ToString(3) ?? "";
     var machine = o.Kiosk ? Environment.MachineName : $"{Environment.MachineName} · учебный {index}";
     _agent = new PcAgent(store, machine: machine, version: version);
