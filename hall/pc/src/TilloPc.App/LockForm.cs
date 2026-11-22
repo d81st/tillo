@@ -254,6 +254,9 @@ internal sealed class LockForm : Form
     base.OnKeyDown(e);
   }
 
+  /** Спросить ПИН и выйти. Вызывается и с клавиатуры окна, и из перехвата, когда окно блокировки скрыто */
+  public void RequestAdminExit() => _ = AskExitAsync();
+
   private async Task AskExitAsync()
   {
     _askingExit = true;

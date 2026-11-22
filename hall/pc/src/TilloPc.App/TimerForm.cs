@@ -46,6 +46,13 @@ internal sealed class TimerForm : Form
   /** Окошко не забирает фокус у игры */
   protected override bool ShowWithoutActivation => true;
 
+  protected override void OnFormClosing(FormClosingEventArgs e)
+  {
+    // Alt+F4 по таймеру не должен снимать остаток времени с экрана
+    if (e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
+    base.OnFormClosing(e);
+  }
+
   protected override CreateParams CreateParams
   {
     get

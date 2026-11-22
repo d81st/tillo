@@ -20,6 +20,7 @@ internal sealed class PcHost : IAsyncDisposable
   private readonly Log _log;
   private readonly string? _pairCode;
   private readonly string _hall;
+  private readonly KioskHook? _hook;
 
   public PcHost(Options o, int index, Log log)
   {
@@ -37,6 +38,11 @@ internal sealed class PcHost : IAsyncDisposable
     _link.Log += m => _log.Write(m);
     _lock = new LockForm(_agent, o.Kiosk, o.Hall, index);
     _lock.TopupRequested += (login, pin) => new TopupForm(_agent, login, pin).Show(_lock.Visible ? _lock : null);
+    if (o.Kiosk)
+    {
+      _hook = new KioskHook();
+      _hook.AdminExit += () => Post(() => _lock.RequestAdminExit());
+    }
     _lock.FormClosed += (_, _) => Closed?.Invoke();
     _timer.FinishRequested += () => _ = FinishAsync();
 
@@ -64,6 +70,12 @@ internal sealed class PcHost : IAsyncDisposable
   {
     if (!_agent.Paired && _pairCode is { Length: 6 } && PcSettings.AgentUri(_hall) is not null) _agent.BeginPairing(_hall, _pairCode);
     _lock.Show();
+    if (_kiosk)
+    {
+      _hook?.Install();
+      GuestPolicies.Apply();
+      KioskAutostart.Ensure();
+    }
     Render();
     _tick.Start();
     _link.Start();
@@ -72,6 +84,8 @@ internal sealed class PcHost : IAsyncDisposable
   public async ValueTask DisposeAsync()
   {
     _tick.Stop();
+    _hook?.Dispose();
+    if (_kiosk) GuestPolicies.Restore();
     await _link.DisposeAsync();
     _lock.AllowClose();
   }

@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using TilloPc.Core;
+
 namespace TilloPc.App;
 
 internal static class Program
@@ -5,6 +8,7 @@ internal static class Program
   [STAThread]
   private static int Main(string[] args)
   {
+    if (args.Any(a => a.Equals("--watch", StringComparison.OrdinalIgnoreCase))) return Watch(args);
     var o = Options.Parse(args);
     var log = new Log(Path.Combine(o.DataPath(), "pc.log"));
     // В рабочем режиме программа одна на компьютер
@@ -17,7 +21,41 @@ internal static class Program
     ApplicationConfiguration.Initialize();
     log.Write($"Запуск {(o.Kiosk ? "в рабочем режиме" : $"в учебном режиме, ПК: {o.Count}")}");
     Application.Run(new HallContext(o, log));
-    return 0;
+    return KioskShield.AdminExitCode;
+  }
+
+  /**
+   * Сторож рабочего режима: программа упала или её сняли — через две секунды она снова на экране.
+   * Выход по ПИН (код 0) сторож не поднимает: администратор чинит компьютер до следующего входа в Windows.
+   */
+  private static int Watch(string[] args)
+  {
+    var childArgs = args.Where(a => !a.Equals("--watch", StringComparison.OrdinalIgnoreCase)).ToList();
+    if (!childArgs.Any(a => a.Equals("--kiosk", StringComparison.OrdinalIgnoreCase))) childArgs.Add("--kiosk");
+    var log = new Log(Path.Combine(Options.Parse(childArgs.ToArray()).DataPath(), "pc.log"));
+    using var single = new Mutex(true, @"Global\TilloPcWatch", out var first);
+    if (!first) return 1;
+    var exe = Environment.ProcessPath;
+    if (string.IsNullOrEmpty(exe)) return 1;
+    while (true)
+    {
+      int code;
+      try
+      {
+        using var child = Process.Start(new ProcessStartInfo(exe, childArgs) { UseShellExecute = false });
+        if (child is null) return 1;
+        child.WaitForExit();
+        code = child.ExitCode;
+      }
+      catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+      {
+        log.Write($"Сторож не запустил программу: {e.Message}");
+        return 1;
+      }
+      log.Write($"Программа завершилась с кодом {code}");
+      if (!KioskShield.RestartAfter(code)) return KioskShield.AdminExitCode;
+      Thread.Sleep(TimeSpan.FromSeconds(2));
+    }
   }
 }
 
