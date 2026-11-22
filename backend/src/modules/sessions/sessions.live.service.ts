@@ -24,6 +24,8 @@ export async function previewClose(id: number) {
   const barAmount = calcBarTotal(barSales);
   return ({
     minutes: view.minutes,
+    startedAt: view.startedAt,
+    pausedSeconds: view.pausedSeconds,
     amount: view.timeAmount,
     mode: view.mode,
     plannedMinutes: view.plannedMinutes,

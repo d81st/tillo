@@ -4,6 +4,26 @@ import type { ActiveSession } from './stations.types';
  * Те же формулы, что на сервере (backend/src/modules/sessions/billing.ts) — только для отображения.
  * Деньги при закрытии всегда считает сервер.
  */
+
+/** Сессия без купленного времени дольше этого — её, скорее всего, забыли закрыть.
+ *  Тот же порог, что у предупреждения владельцу в Telegram по умолчанию. */
+export const FORGOTTEN_AFTER_MIN = 6 * 60;
+
+/**
+ * Стена часов с момента старта, паузы её не уменьшают: стол занят, даже если время стоит.
+ * Купленный пакет не тревожит, пока его окно не кончилось (паузы окно удлиняют).
+ */
+export function sessionForgotten(
+  s: { startedAt: string; plannedMinutes: number | null; pausedSeconds: number },
+  now: number,
+): { forgotten: boolean; overDay: boolean; elapsedMin: number } {
+  const started = new Date(s.startedAt).getTime();
+  const elapsedMin = Math.max(0, Math.floor((now - started) / 60000));
+  const covered = s.plannedMinutes != null && started + (s.plannedMinutes * 60 + s.pausedSeconds) * 1000 >= now;
+  const forgotten = elapsedMin >= FORGOTTEN_AFTER_MIN && !covered;
+  return { forgotten, overDay: forgotten && elapsedMin >= 24 * 60, elapsedMin };
+}
+
 export function calcAmount(minutes: number, hourlyRate: number): number {
   if (minutes <= 0) return 0;
   return Math.ceil((minutes * hourlyRate) / 60 / 100) * 100;

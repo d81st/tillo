@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatDuration, formatUZS, itemQtyLabel } from '../../../shared/format';
-import { liveSession } from '../stations.billing';
+import { liveSession, sessionForgotten } from '../stations.billing';
 import { serverNow } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
@@ -15,11 +15,10 @@ import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 
-/** Сессия дольше этого — касса предупреждает: скорее всего, её забыли закрыть */
-const LONG_SESSION_MIN = 8 * 60;
-
 interface Preview {
   minutes: number;
+  startedAt: string;
+  pausedSeconds: number;
   plannedMinutes: number | null;
   packageName: string | null;
   amount: number;
@@ -43,6 +42,8 @@ function seedPreview(s: ActiveSession & { barSales?: BarSale[] }): Preview {
   const live = liveSession(s, now);
   return {
     minutes: live.minutes,
+    startedAt: s.startedAt,
+    pausedSeconds: s.pausedSeconds,
     plannedMinutes: s.plannedMinutes,
     packageName: s.packageName,
     amount: live.timeAmount,
@@ -109,6 +110,8 @@ export default function PaymentSheet({
   const [membership, setMembership] = useState<Membership | null>(null);
   // Баллы клиента: списание — как скидка «Баллы» на то, что ещё не оплачено (до абонемента — как на сервере)
   const [loyalty, setLoyalty] = useState<LoyaltyChoice>({ customerId: null, redeem: 0 });
+  /** Длинную сессию нельзя закрыть одним нажатием: 13.11 так ушло 1 399 500 сум за 46 часов */
+  const [longOk, setLongOk] = useState(false);
 
   const isManager = user?.role === 'owner' || user?.role === 'admin';
   // Владелец закрывает сессию только как аварийную остановку — с обязательной причиной
@@ -186,11 +189,13 @@ export default function PaymentSheet({
       : calc.discount > 0 && discountPct > (user?.discountLimitPct ?? 0) + 1e-9
         ? `Ваш лимит скидки — ${user?.discountLimitPct ?? 0}%`
         : null;
+  const long = sessionForgotten(p, Date.parse(p.serverNow));
   const payErr = calc.toPay > 0 ? choiceError(choice, calc.toPay, can('debts.manage')) : null;
   const refund = calc.toPay < 0 ? -calc.toPay : 0;
 
   async function submit() {
     if (!p || !calc || !fresh) return;
+    if (sessionForgotten(p, Date.parse(p.serverNow)).forgotten && !longOk) return;
     if (!form.valid()) return;
     const { settlement, payRest } = calc.toPay > 0 ? buildSettlement(choice, calc.toPay) : { settlement: { payments: [] }, payRest: undefined };
     const body = {
@@ -226,7 +231,7 @@ export default function PaymentSheet({
       onClose={onClose}
       locked={pending}
       footer={
-        <SheetActions onCancel={onClose} primaryText={primaryText} tone={debt > 0 && debt === calc.toPay ? 'warning' : 'success'} onPrimary={submit} loading={pending} disabled={!fresh || !!discountErr || !!payErr} />
+        <SheetActions onCancel={onClose} primaryText={primaryText} tone={debt > 0 && debt === calc.toPay ? 'warning' : 'success'} onPrimary={submit} loading={pending} disabled={!fresh || !!discountErr || !!payErr || (long.forgotten && !longOk)} />
       }
     >
       {emergency && (
@@ -234,11 +239,17 @@ export default function PaymentSheet({
           <Input type="text" value={emergencyReason} maxLength={300} placeholder="Драка, поломка, закрытие клуба…" onChange={(e) => setEmergencyReason(e.target.value)} />
         </Field>
       )}
-      {/* Сессию, похоже, забыли закрыть: без предупреждения такая сумма уходит в кассу целиком (так было 13.11 — 46 ч) */}
-      {p.minutes >= LONG_SESSION_MIN && !(p.plannedMinutes && p.plannedMinutes >= p.minutes) && (
-        <div role="alert" className="rounded-[10px] border border-money-debt/40 bg-money-debt/10 px-3 py-2.5 text-[14px] leading-snug text-money-debt">
-          Сессия идёт {formatDuration(p.minutes)} — не забыли ли её закрыть вовремя? Проверьте сумму перед оплатой.
-          {isManager ? ' Если гость ушёл раньше, исправьте сумму ниже: «Изменить сумму за время».' : ' Если гость ушёл раньше, позовите администратора — он исправит сумму.'}
+      {/* Сессию, похоже, забыли закрыть: без подтверждения такая сумма уходит в кассу целиком (так было 13.11 — 46 ч) */}
+      {long.forgotten && (
+        <div role="alert" className="flex flex-col gap-2.5 rounded-[10px] border border-money-debt/40 bg-money-debt/10 px-3 py-2.5 text-[14px] leading-snug text-money-debt">
+          <div>
+            Сессия идёт {formatDuration(long.elapsedMin)} — не забыли ли её закрыть вовремя? Проверьте сумму перед оплатой.
+            {isManager ? ' Если гость ушёл раньше, исправьте сумму ниже: «Изменить сумму за время».' : ' Если гость ушёл раньше, позовите администратора — он исправит сумму.'}
+          </div>
+          <label className="flex items-center justify-between gap-3 font-semibold text-foreground">
+            Сумму проверил, гость был здесь всё это время
+            <Switch checked={longOk} onCheckedChange={setLongOk} aria-label="Сумму проверил, гость был здесь всё это время" />
+          </label>
         </div>
       )}
       <div className={lineStack}>

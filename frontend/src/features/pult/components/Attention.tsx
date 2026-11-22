@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { liveSession } from '../../stations';
+import { liveSession, sessionForgotten } from '../../stations';
 import { formatDuration, formatTime, formatUZS, plural } from '../../../shared/format';
 import type { Station } from '../../stations';
 import type { Summary } from '../../../shared/types';
@@ -40,9 +40,19 @@ export function buildAlerts({ summary: sm, stations, now, can, hasModule, openSt
     const a = st.activeSession;
     if (!a) continue;
     const live = liveSession(a, now);
+    const long = sessionForgotten(a, now);
     if (live.timeUp) {
       const over = Math.floor(-(live.remainingSeconds ?? 0) / 60);
       out.push({ id: `up-${a.id}`, tone: 'danger', title: `Время вышло · ${st.name}`, sub: `+${formatDuration(over)}${a.customerName ? ` · ${a.customerName}` : ''}`, action: 'Открыть', run: () => openStation(st.id) });
+    } else if (long.forgotten) {
+      out.push({
+        id: `long-${a.id}`,
+        tone: 'danger',
+        title: `${long.overDay ? 'Больше суток' : 'Дольше 6 часов'} · ${st.name}`,
+        sub: `сессия идёт ${formatDuration(long.elapsedMin)}${a.customerName ? ` · ${a.customerName}` : ''} — не забыли закрыть?`,
+        action: 'Открыть',
+        run: () => openStation(st.id),
+      });
     } else if (live.warn && !live.paused) {
       const left = Math.ceil((live.remainingSeconds ?? 0) / 60);
       out.push({ id: `end-${a.id}`, tone: 'warning', title: `Скоро конец · ${st.name}`, sub: `осталось ${left} мин${a.customerName ? ` · ${a.customerName}` : ''}`, action: 'Открыть', run: () => openStation(st.id) });

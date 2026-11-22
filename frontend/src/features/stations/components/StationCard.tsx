@@ -1,6 +1,6 @@
 import { memo, useEffect } from 'react';
 import { useAuth } from '../../../shared/auth';
-import { liveSession } from '../stations.billing';
+import { liveSession, sessionForgotten } from '../stations.billing';
 import { formatClock, formatDuration, formatTime, formatUZS } from '../../../shared/format';
 import { Icon, stationIcon } from '../../../shared/icons';
 import { signalTimeUp, useSummary } from '../../../shared/summary';
@@ -8,8 +8,6 @@ import { Badge, Button, useToast } from '../../../shared/ui';
 import type { Booking } from '../../../shared/types';
 import type { Station } from '../stations.types';
 import { cn } from '@/lib/utils';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Сетка карточек точек: колонок столько, сколько влезает (с боковым меню на 1024–1279 — две) */
 export const stationsGrid = 'grid grid-cols-[1fr] gap-2.5 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 lg:max-xl:grid-cols-2 min-[1500px]:grid-cols-4';
@@ -130,6 +128,7 @@ function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend
   const left = Math.max(0, live.totalAmount - a.paidAmount - a.debtAmount);
   const pausedMin = a.pausedAt ? Math.max(0, Math.floor((now - new Date(a.pausedAt).getTime()) / 60000)) : 0;
   const timerValue = limited && !live.timeUp ? live.remainingSeconds! : limited ? -live.remainingSeconds! : live.billableSeconds;
+  const long = sessionForgotten(a, now);
 
   return (
     <div className={card(state)}>
@@ -203,9 +202,9 @@ function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend
         </div>
       </div>
 
-      {now - new Date(a.startedAt).getTime() > DAY_MS && (
+      {long.forgotten && !live.timeUp && (
         <div className="flex items-center gap-1.5 text-[13px] font-semibold text-money-debt">
-          <Icon name="alert" size={16} /> Занята больше суток — проверьте, не забыли ли закрыть
+          <Icon name="alert" size={16} /> {long.overDay ? 'Занята больше суток' : 'Открыта дольше 6 часов'} — проверьте, не забыли ли закрыть
         </div>
       )}
 
