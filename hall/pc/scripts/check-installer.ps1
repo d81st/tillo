@@ -14,7 +14,13 @@ foreach ($f in Get-ChildItem scripts/*.ps1, pc/scripts/*.ps1) {
 $data = Join-Path $env:ProgramData 'Tillo'
 $policy = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System'
 $run = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'
+# Чужие значения в разделах реестра установщик трогать не должен
+$probe = 'TilloCheckForeign'
+Set-ItemProperty -Path $run -Name $probe -Value 'foreign.exe'
+$policyBefore = (Get-Item $policy).Property.Count
 & ./pc/scripts/install-kiosk.ps1
+if ((Get-ItemProperty $run).$probe -ne 'foreign.exe') { throw 'Установщик стёр чужой автозапуск' }
+if ((Get-Item $policy).Property.Count -lt $policyBefore) { throw 'Установщик стёр чужие системные политики' }
 if (Get-Process -Name TilloPc -ErrorAction SilentlyContinue) { throw 'Установщик не должен запускать программу от администратора' }
 if ((Get-ItemProperty $policy).DisableTaskMgr -ne 1) { throw 'Диспетчер задач не выключен' }
 if (-not ((Get-ItemProperty $run).TilloPc -like '*--kiosk --watch')) { throw 'Нет автозапуска' }
@@ -29,4 +35,6 @@ if (Test-Path (Join-Path $data 'pc.json')) { throw '-ResetPairing не забы�
 & ./pc/scripts/install-kiosk.ps1 -Uninstall
 if ((Get-ItemProperty $policy).DisableTaskMgr) { throw 'Запреты не сняты' }
 if ((Get-ItemProperty $run).TilloPc) { throw 'Автозапуск не снят' }
+if ((Get-ItemProperty $run).$probe -ne 'foreign.exe') { throw 'Снятие стёрло чужой автозапуск' }
+Remove-ItemProperty -Path $run -Name $probe
 Write-Output 'Установщик: запреты, автозапуск, папка для гостя, сброс подключения и снятие — в порядке'

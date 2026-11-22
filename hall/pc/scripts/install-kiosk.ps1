@@ -55,9 +55,11 @@ if ($ResetPairing) {
   Write-Output 'Прежнее подключение забыто. В кассе для этого компьютера — «Новый код».'
 }
 
-New-Item -Path $policy -Force | Out-Null
+# Только создать, если раздела нет: New-Item -Force пересоздал бы его и стёр чужие значения
+# (в System — настройки контроля учётных записей, в Run — автозапуск антивируса и драйверов)
+if (-not (Test-Path $policy)) { New-Item -Path $policy | Out-Null }
 foreach ($name in $names) { Set-ItemProperty -Path $policy -Name $name -Type DWord -Value 1 }
-New-Item -Path $run -Force | Out-Null
+if (-not (Test-Path $run)) { New-Item -Path $run | Out-Null }
 Set-ItemProperty -Path $run -Name 'TilloPc' -Value "`"$exe`" --kiosk --watch"
 
 Write-Output 'Запреты на весь компьютер и автозапуск записаны.'
