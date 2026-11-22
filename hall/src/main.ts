@@ -9,6 +9,13 @@ import { Hall } from './hall.js';
 import { Staff } from './staff.js';
 import { startDiscovery } from './discovery.js';
 import { applyPendingRestore, Backups } from './backup.js';
+import { startWatchProcess } from './watch.js';
+
+// Сторож — до открытия базы: сам кассу не держит, только поднимает её заново
+if (process.argv.includes('--watch')) {
+  const r = await startWatchProcess();
+  process.exit(r === 'gave-up' ? 1 : 0);
+}
 
 /**
  * Запуск кассы: сервер зала, связь с компьютерами и экран администратора — на одном порту.
@@ -17,6 +24,7 @@ import { applyPendingRestore, Backups } from './backup.js';
  *   HALL_PORT  порт (по умолчанию 4780): экран кассы — http://<адрес кассы>:4780, компьютеры — ws://…:4780/agent
  *   HALL_CLOUD_URL  адрес сайта Tillo (по умолчанию https://tillo.onrender.com)
  *   HALL_BACKUP_DIR куда класть копии базы (по умолчанию папка backups рядом с базой; лучше — второй диск)
+ *   --watch    сторож: касса поднимается снова после падения, закрытия и постановки копии базы
  *   Компьютеры зала находят кассу сами: она отвечает на поиск в сети (UDP 4791)
  */
 const dbPath = resolve(process.env.HALL_DB ?? 'hall.db');
@@ -46,7 +54,7 @@ const daily = () => {
 daily();
 const backupTimer = setInterval(daily, 60 * 60_000);
 backupTimer.unref();
-// Перезапуск ради копии: касса закрывается; установленная службой — запускается сама уже с копией
+// Перезапуск ради копии: касса закрывается с кодом 0. Сторож (--watch) поднимает её уже с копией
 const server = createHallServer({ hall, hub, staff, cloud, uiDir, backups, restart: () => void stop() });
 const port = Number(process.env.HALL_PORT ?? 4780);
 
