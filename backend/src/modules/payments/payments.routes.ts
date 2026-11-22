@@ -1,4 +1,5 @@
 import express, { Router, type Request } from 'express';
+import rateLimit from 'express-rate-limit';
 import { config } from '../../config.js';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, MONEY_PERMS, requirePerm } from '../../middleware/auth.js';
@@ -60,6 +61,16 @@ fiscalRouter.post('/receipts/:id(\\d+)/retry', requirePerm('settings.manage'), a
  * (по токену бизнеса в адресе; подпись проверяет описание провайдера его ключами).
  */
 export const publicPayRouter = Router();
+// Без входа и без лимита пачка запросов занимает системные соединения (их пять) и пульт ждёт.
+// 60 в минуту с одного адреса хватает гостю и уведомлениям Click/Payme, поток останавливает.
+const publicPayLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Слишком много запросов', code: 'RATE_LIMIT' },
+});
+publicPayRouter.use(publicPayLimiter);
 publicPayRouter.get('/test/:token([A-Za-z0-9_-]{20,40})', asyncHandler(async (req, res) => res.json(await testPaymentPage(req.params.token))));
 publicPayRouter.post('/test/:token([A-Za-z0-9_-]{20,40})/pay', asyncHandler(async (req, res) => res.json(await testPaymentAction(req.params.token, 'pay'))));
 publicPayRouter.post('/test/:token([A-Za-z0-9_-]{20,40})/decline', asyncHandler(async (req, res) => res.json(await testPaymentAction(req.params.token, 'decline'))));

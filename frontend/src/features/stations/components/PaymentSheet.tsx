@@ -211,6 +211,7 @@ export default function PaymentSheet({
       note: note.trim(),
       emergencyReason: emergency ? emergencyReason.trim() : undefined,
       early: calc.early || undefined,
+      longConfirmed: long.forgotten || undefined,
       membershipId: membership?.id,
       loyalty: loyaltyBody(loyalty.customerId ? { customerId: loyalty.customerId, redeem: calc.redeem } : null),
     };

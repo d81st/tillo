@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Alert } from '@/components/ui/alert';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { useMediaQuery, useNow, usePolling, useStoredState } from '../../shared/hooks';
@@ -27,6 +28,7 @@ import { Announcements, ShiftTeam } from './components/Team';
 import { ActivityFeed, BarToday, DayTimeline, DebtsPanel, HourlyChart, MoneyToday, TimelineLegend, businessDayWindow, type ActivityRow, type CallRow } from './components/panels';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { paymentsApi } from '../payments';
 import { bookingsApi } from '../bookings';
 import { debtsApi } from '../debts';
 import * as pultApi from './pult.api';
@@ -73,6 +75,7 @@ export default function PultPage() {
   const dayISO = isoDate(new Date(win.from));
 
   const st = usePolling(() => (withStations ? stationsApi.listStations<Station[]>() : Promise.resolve([] as Station[])), 10000, [withStations]);
+  const payCfg = usePolling(() => paymentsApi.onlineConfig<{ on: boolean; test: boolean }>(), 60_000);
   const planQ = usePolling(() => (withStations ? planApi.loadPlan<FloorPlan>() : none<FloorPlan>()), 60000, [withStations]);
   const rep = usePolling(() => (showMoney ? reportsApi.loadBrief<Report>(today, today) : none<Report>()), 60000, [showMoney, today]);
   const repY = usePolling(
@@ -329,6 +332,11 @@ export default function PultPage() {
   return (
     <div className="flex flex-col gap-3.5 [&_.toolbar]:mb-0">
       <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), rep.refresh(), act.refresh(), salonDay.refresh(), refreshSummary()]); }} />
+      {payCfg.data?.test && (
+        <Alert variant="warning">
+          Тестовая оплата включена: гость может нажать «оплачено», деньги при этом не списываются. Выключится сама через сутки или в Настройки → Оплата и чеки.
+        </Alert>
+      )}
       {shiftBanner}
 
       {desktop ? (

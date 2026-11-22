@@ -29,4 +29,6 @@ export const closeSchema = z.object({
   membershipId: z.number().int().positive().optional(),
   // Баллы клиента: чей счёт (начисление) и сколько баллов списать в счёт оплаты
   loyalty: loyaltyInputSchema.optional(),
+  // Сессия дольше 6 часов без пакета: кассир подтвердил, что сумма верная
+  longConfirmed: z.boolean().optional(),
 });

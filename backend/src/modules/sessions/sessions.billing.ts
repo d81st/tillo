@@ -87,6 +87,18 @@ export function calcTotalDue(timeAmount: number, barAmount: number, discount: nu
   return Math.max(0, timeAmount + barAmount - discount);
 }
 
+/** Сессия без купленного времени дольше этого — касса просит подтвердить сумму. Тот же порог, что у Telegram владельцу. */
+export const FORGOTTEN_AFTER_MIN = 6 * 60;
+
+/** Стена часов с момента старта. Пакет не тревожит, пока его окно не кончилось (паузы окно удлиняют). */
+export function sessionForgotten(s: { started_at: Date | string; planned_minutes: number | null; paused_seconds: number }, now: Date): boolean {
+  const started = new Date(s.started_at).getTime();
+  const elapsedMin = Math.floor((now.getTime() - started) / 60000);
+  if (elapsedMin < FORGOTTEN_AFTER_MIN) return false;
+  if (s.planned_minutes == null) return true;
+  return started + (s.planned_minutes * 60 + s.paused_seconds) * 1000 < now.getTime();
+}
+
 /** Скидка процентом от (время + бар), округление вверх до 100 сум, не больше базы */
 export function discountFromPercent(base: number, percent: number): number {
   if (percent <= 0) return 0;

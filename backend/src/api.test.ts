@@ -4294,4 +4294,33 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/online-payments/config')).on, true, 'сохранили ещё раз — снова на сутки');
     await ok('DELETE', '/integrations/online', undefined, owner);
   });
+
+  test('публичная оплата: с одного адреса слишком частые запросы отсекаются', async () => {
+    let limited = false;
+    for (let i = 0; i < 80; i++) {
+      const r = await api('POST', '/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', {});
+      if (r.status === 429) {
+        limited = true;
+        assert.equal(r.data.code, 'RATE_LIMIT');
+        break;
+      }
+      assert.equal(r.status, 404);
+    }
+    assert.equal(limited, true);
+  });
+
+  test('длинная сессия не закрывается без подтверждения суммы', async () => {
+    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    const free = (await ok('GET', '/stations')).find((x: { isActive?: boolean; activeSession?: unknown; id: number }) => x.isActive !== false && !x.activeSession);
+    const s = await ok('POST', '/sessions/start', { stationId: free.id });
+    await age(s.id, 6 * 60 + 5);
+    const amount = (await ok('GET', `/sessions/${s.id}/preview`)).totalAmount;
+    const body = { settlement: { payments: [{ method: 'cash', amount }] } };
+    const no = await api('POST', `/sessions/${s.id}/close`, body);
+    assert.equal(no.status, 400);
+    assert.equal(no.data.code, 'LONG_SESSION');
+    assert.equal((await ok('GET', '/stations')).find((x: { id: number }) => x.id === free.id).activeSession.id, s.id, 'сессия всё ещё идёт');
+    const yes = await ok('POST', `/sessions/${s.id}/close`, { ...body, longConfirmed: true });
+    assert.equal(yes.totalAmount, amount);
+  });
 });

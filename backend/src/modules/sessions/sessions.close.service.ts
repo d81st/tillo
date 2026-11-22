@@ -5,7 +5,7 @@ import { withTx, num, setReason } from '../../core/db.js';
 import { audit } from '../../core/audit.js';
 import { requireOpenShift } from '../../core/shift.js';
 import { methodLabel, settle } from '../../core/settlement.js';
-import { calcBarTotal, calcEarlyCharge, calcMinutes, calcTimeCharge, calcTotalDue, discountFromPercent } from './sessions.billing.js';
+import { calcBarTotal, calcEarlyCharge, calcMinutes, calcTimeCharge, calcTotalDue, discountFromPercent, sessionForgotten } from './sessions.billing.js';
 import { sessionBarTotal, sessionPaid } from './sessions.service.js';
 import { lockActive } from './sessions.context.js';
 import { applyMembership } from '../memberships/index.js';
@@ -19,6 +19,10 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
   const result = await withTx(async (client) => {
     const shift = await requireOpenShift(client);
     const s = await lockActive(client, id);
+    // Не billAt: сдвигом времени счёта порог не обойти
+    if (sessionForgotten(s, new Date()) && !b.longConfirmed) {
+      throw new HttpError(400, 'Сессия идёт дольше 6 часов. Проверьте сумму и подтвердите, что гость был здесь всё это время', 'LONG_SESSION');
+    }
     let endedAt = new Date();
     if (b.billAt) {
       const t = new Date(b.billAt);
