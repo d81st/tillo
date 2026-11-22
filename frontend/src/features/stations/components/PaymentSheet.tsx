@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../../../shared/api';
+import { api, ApiError } from '../../../shared/api';
 import { useAuth } from '../../../shared/auth';
 import { formatDuration, formatUZS, itemQtyLabel } from '../../../shared/format';
-import { liveSession, sessionForgotten } from '../stations.billing';
+import { FORGOTTEN_AFTER_MIN, liveSession, sessionForgotten } from '../stations.billing';
 import { serverNow } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../shared/ui';
@@ -112,6 +112,8 @@ export default function PaymentSheet({
   const [loyalty, setLoyalty] = useState<LoyaltyChoice>({ customerId: null, redeem: 0 });
   /** Длинную сессию нельзя закрыть одним нажатием: 13.11 так ушло 1 399 500 сум за 46 часов */
   const [longOk, setLongOk] = useState(false);
+  /** Окно открыли до 6 часов, а оплату нажали после: сервер попросил подтверждение — показываем его */
+  const [longByServer, setLongByServer] = useState(false);
 
   const isManager = user?.role === 'owner' || user?.role === 'admin';
   // Владелец закрывает сессию только как аварийную остановку — с обязательной причиной
@@ -189,13 +191,14 @@ export default function PaymentSheet({
       : calc.discount > 0 && discountPct > (user?.discountLimitPct ?? 0) + 1e-9
         ? `Ваш лимит скидки — ${user?.discountLimitPct ?? 0}%`
         : null;
-  const long = sessionForgotten(p, Date.parse(p.serverNow));
+  const sinceOpen = sessionForgotten(p, Date.parse(p.serverNow));
+  const long = longByServer ? { ...sinceOpen, forgotten: true, elapsedMin: Math.max(sinceOpen.elapsedMin, FORGOTTEN_AFTER_MIN) } : sinceOpen;
   const payErr = calc.toPay > 0 ? choiceError(choice, calc.toPay, can('debts.manage')) : null;
   const refund = calc.toPay < 0 ? -calc.toPay : 0;
 
   async function submit() {
     if (!p || !calc || !fresh) return;
-    if (sessionForgotten(p, Date.parse(p.serverNow)).forgotten && !longOk) return;
+    if (long.forgotten && !longOk) return;
     if (!form.valid()) return;
     const { settlement, payRest } = calc.toPay > 0 ? buildSettlement(choice, calc.toPay) : { settlement: { payments: [] }, payRest: undefined };
     const body = {
@@ -217,7 +220,13 @@ export default function PaymentSheet({
     };
     const r = await run(() => api<{ totalAmount: number }>(`/api/sessions/${sessionId}/close`, { method: 'POST', body }), {
       success: `${stationName}: сессия закрыта`,
-      onError: form.handle,
+      onError: (e) => {
+        if (e instanceof ApiError && e.code === 'LONG_SESSION') {
+          setLongByServer(true);
+          return true;
+        }
+        return form.handle(e);
+      },
     });
     if (r) onDone();
   }

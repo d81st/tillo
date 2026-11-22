@@ -4295,10 +4295,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('DELETE', '/integrations/online', undefined, owner);
   });
 
-  test('публичная оплата: с одного адреса слишком частые запросы отсекаются', async () => {
+  test('публичная оплата: тестовую страницу с одного адреса часто не открыть, уведомления провайдеров не режутся', async () => {
+    // Уведомления Payme/Click: 80 подряд с одного адреса — ни одного отказа по лимиту (отказ может отменить платёж)
+    for (let i = 0; i < 80; i++) assert.equal((await api('POST', '/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', {})).status, 404);
     let limited = false;
     for (let i = 0; i < 80; i++) {
-      const r = await api('POST', '/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', {});
+      const r = await api('GET', '/public/pay/test/AAAAAAAAAAAAAAAAAAAAAAAA');
       if (r.status === 429) {
         limited = true;
         assert.equal(r.data.code, 'RATE_LIMIT');

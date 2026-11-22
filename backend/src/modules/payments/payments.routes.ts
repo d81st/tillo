@@ -62,21 +62,20 @@ fiscalRouter.post('/receipts/:id(\\d+)/retry', requirePerm('settings.manage'), a
  */
 export const publicPayRouter = Router();
 // Без входа и без лимита пачка запросов занимает системные соединения (их пять) и пульт ждёт.
-// 60 в минуту с одного адреса хватает гостю и уведомлениям Click/Payme, поток останавливает.
-const publicPayLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: 60,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  message: { error: 'Слишком много запросов', code: 'RATE_LIMIT' },
-});
-publicPayRouter.use(publicPayLimiter);
-publicPayRouter.get('/test/:token([A-Za-z0-9_-]{20,40})', asyncHandler(async (req, res) => res.json(await testPaymentPage(req.params.token))));
-publicPayRouter.post('/test/:token([A-Za-z0-9_-]{20,40})/pay', asyncHandler(async (req, res) => res.json(await testPaymentAction(req.params.token, 'pay'))));
-publicPayRouter.post('/test/:token([A-Za-z0-9_-]{20,40})/decline', asyncHandler(async (req, res) => res.json(await testPaymentAction(req.params.token, 'decline'))));
+const limited = (limit: number) =>
+  rateLimit({ windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Слишком много запросов', code: 'RATE_LIMIT' } });
+// Тестовую страницу открывает гость: 60 в минуту с одного адреса ему с запасом
+const testPageLimiter = limited(60);
+// Уведомления Payme и Click идут с нескольких их серверов сразу за все бизнесы платформы (на одну оплату 3–4
+// запроса). Отказ провайдеру может отменить настоящий платёж гостя, поэтому порог высокий — он только от потока
+const hookLimiter = limited(1200);
+publicPayRouter.get('/test/:token([A-Za-z0-9_-]{20,40})', testPageLimiter, asyncHandler(async (req, res) => res.json(await testPaymentPage(req.params.token))));
+publicPayRouter.post('/test/:token([A-Za-z0-9_-]{20,40})/pay', testPageLimiter, asyncHandler(async (req, res) => res.json(await testPaymentAction(req.params.token, 'pay'))));
+publicPayRouter.post('/test/:token([A-Za-z0-9_-]{20,40})/decline', testPageLimiter, asyncHandler(async (req, res) => res.json(await testPaymentAction(req.params.token, 'decline'))));
 // Click присылает форму (application/x-www-form-urlencoded), Payme и Uzum — JSON
 publicPayRouter.post(
   '/:provider([a-z]{2,20})/hook/:token([A-Za-z0-9_-]{20,64})',
+  hookLimiter,
   express.urlencoded({ extended: false, limit: '50kb' }),
   asyncHandler(async (req, res) => {
     const headers: Record<string, string | undefined> = {};
