@@ -61,6 +61,8 @@ internal sealed class PcHost : IAsyncDisposable
     {
       _agent.Tick();
       Render();
+      // Пока стол закрыт: Windows могла молча снять перехват — ставим снова
+      if (_kiosk && KioskShield.DeskClosed(_agent.View.Mode)) _hook?.EnsureAlive(KioskHook.LastSystemInputMs());
     };
   }
 
@@ -74,7 +76,6 @@ internal sealed class PcHost : IAsyncDisposable
     if (_kiosk)
     {
       _hook?.Install();
-      GuestPolicies.Apply();
       KioskAutostart.Ensure();
     }
     Render();
@@ -86,7 +87,6 @@ internal sealed class PcHost : IAsyncDisposable
   {
     _tick.Stop();
     _hook?.Dispose();
-    if (_kiosk) GuestPolicies.Restore();
     await _link.DisposeAsync();
     _lock.AllowClose();
   }
@@ -96,6 +96,7 @@ internal sealed class PcHost : IAsyncDisposable
     var v = _agent.View;
     _lock.Render(v);
     var playing = v.Mode == ScreenMode.Session;
+    if (_kiosk) _hook?.SetActive(!playing);
     if (_kiosk)
     {
       // Во время сессии экрана блокировки нет; в остальное время он поверх всего
