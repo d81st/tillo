@@ -63,6 +63,10 @@ jobs:
           git add -A
           git commit -qm "Экраны программы ПК: $env:GITHUB_SHA"
           git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/pc-screens
+      - name: Установщик рабочего режима — Windows PowerShell 5.1, как у клуба
+        shell: powershell
+        working-directory: hall
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File pc/scripts/check-installer.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
