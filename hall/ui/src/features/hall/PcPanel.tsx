@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { get, post } from '../../shared/api';
 import { clock, countdown, duration, sum, zoneName } from '../../shared/format';
 import { remainingOf, useHall, useTick } from '../../shared/hall';
-import type { PcView, SessionView, StopPreview } from '../../shared/types';
+import { MANY_DROPS, type PcView, type SessionView, type StopPreview } from '../../shared/types';
 import { Button, Chip, cn, Confirm, Field, Input, Line, Note, Panel, useAction, useToast } from '../../shared/ui';
 import { STATUS_LABEL } from './hall.text';
 import { PurchaseForm } from './PurchaseForm';
@@ -88,6 +88,7 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
       </div>
 
       {!pc.online && <Note tone="warn">Компьютер не на связи. Время в кассе идёт; когда он подключится, получит своё состояние сам.</Note>}
+      <LinkNotes pc={pc} />
 
       <div className="rounded-[12px] border border-border bg-surface-2 px-4 py-2">
         <Line label="Начало" value={clock(session.startedAt)} />
@@ -121,6 +122,16 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
   );
 }
 
+/** Связь компьютера: по Wi-Fi или часто обрывается — подсказка, что проверить */
+function LinkNotes({ pc }: { pc: PcView }) {
+  return (
+    <>
+      {pc.online && pc.net === 'wifi' && <Note>Подключён по Wi-Fi — связь может обрываться. Надёжнее сетевой кабель.</Note>}
+      {pc.drops >= MANY_DROPS && <Note tone="warn">Сегодня связь с компьютером обрывалась {pc.drops} раз — проверьте сетевой кабель и роутер.</Note>}
+    </>
+  );
+}
+
 /* ---------- Сессии нет ---------- */
 
 function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift: boolean; goShift: () => void; go: (v: View) => void; onClose: () => void }) {
@@ -146,6 +157,7 @@ function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift
 
   return (
     <>
+      <LinkNotes pc={pc} />
       {pc.status === 'service' ? (
         <>
           <Note tone="warn">Компьютер на обслуживании: гостям его не продают, пока вы не вернёте его в работу.</Note>
@@ -155,7 +167,11 @@ function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift
         </>
       ) : pc.status === 'offline' ? (
         <Note tone={pc.paired ? 'warn' : 'muted'}>
-          {pc.paired ? 'Компьютер не на связи: он выключен или программа Tillo на нём не запущена. Время продать нельзя, пока он не подключится.' : 'Программа Tillo на этом компьютере ещё не подключена к кассе. Код подключения выдаёт администратор: Настройки → Компьютеры.'}
+          {pc.wifiRefused
+            ? 'Компьютер подключается по Wi-Fi, а касса принимает компьютеры только по кабелю. Подключите сетевой кабель — компьютер подключится сам. Разрешить Wi-Fi может администратор: Настройки → Клуб → «Сеть зала».'
+            : pc.paired
+              ? 'Компьютер не на связи: он выключен или программа Tillo на нём не запущена. Время продать нельзя, пока он не подключится.'
+              : 'Программа Tillo на этом компьютере ещё не подключена к кассе. Код подключения выдаёт администратор: Настройки → Компьютеры.'}
         </Note>
       ) : !hasShift ? (
         <>

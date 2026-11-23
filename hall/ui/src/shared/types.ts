@@ -110,7 +110,16 @@ export interface PcView {
   session: SessionView | null;
   /** Что программа на компьютере сообщила о себе последний раз */
   reported: { locked: boolean; sessionId: string | null; at: number } | null;
+  /** Через что на связи: кабель или Wi-Fi; null — не на связи или старая версия программы */
+  net: 'cable' | 'wifi' | 'other' | null;
+  /** Обрывов связи за сегодня */
+  drops: number;
+  /** Не принят: подключается по Wi-Fi, а Wi-Fi в кассе выключен (Настройки → Клуб → «Сеть зала») */
+  wifiRefused: boolean;
 }
+
+/** Сегодня связь обрывалась столько раз — стоит проверить кабель и сеть */
+export const MANY_DROPS = 3;
 
 export interface Band {
   from: number;

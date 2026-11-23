@@ -384,14 +384,17 @@ export function createHallServer(o: HallServerOptions): Server {
     hall.setClubName(S.club.parse(c.body).clubName);
     return { club: hall.clubName };
   });
-  // По каким адресам кассу видят компьютеры зала: их вводят в программе на ПК вместе с кодом
-  route('GET', '/api/network', 'admin', () => {
+  // Сеть зала: по каким адресам кассу видят компьютеры (их вводят в программе на ПК вместе с кодом),
+  // какой адаптер у самой кассы (по Wi-Fi хуже) и разрешён ли компьютерам Wi-Fi (по умолчанию нет)
+  const networkView = () => {
     const port = (server.address() as AddressInfo | null)?.port ?? 0;
-    const ips = Object.values(networkInterfaces())
-      .flat()
-      .filter((a) => a && a.family === 'IPv4' && !a.internal)
-      .map((a) => a!.address);
-    return { port, addresses: ips.map((ip) => `${ip}:${port}`) };
+    const adapters = cashierAddresses();
+    return { port, addresses: adapters.map((a) => `${a.address}:${port}`), adapters, wifiAllowed: hall.wifiAllowed };
+  };
+  route('GET', '/api/network', 'admin', networkView);
+  route('PUT', '/api/network', 'admin', (c) => {
+    hall.setWifiAllowed(z.object({ wifiAllowed: z.boolean() }).parse(c.body).wifiAllowed, c.staff.name);
+    return networkView();
   });
   route('GET', '/api/staff', 'admin', () => staff.list());
   route('POST', '/api/staff', 'admin', (c) => staff.create(S.staffNew.parse(c.body)));
@@ -521,4 +524,19 @@ export function createHallServer(o: HallServerOptions): Server {
   });
   hub.attachTo(server);
   return server;
+}
+
+/**
+ * Адреса компьютера кассы в локальной сети (IPv4, без внутренних). Wi-Fi или кабель — по имени адаптера:
+ * в Windows «Wi-Fi» / «Беспроводная сеть», в Linux wlan…; точнее Node не скажет
+ */
+export function cashierAddresses(list = networkInterfaces()): { name: string; address: string; wifi: boolean }[] {
+  const out: { name: string; address: string; wifi: boolean }[] = [];
+  for (const [name, addrs] of Object.entries(list)) {
+    for (const a of addrs ?? []) {
+      if (a.family !== 'IPv4' || a.internal || a.address.startsWith('169.254.')) continue;
+      out.push({ name, address: a.address, wifi: /wi-?fi|wlan|wireless|беспровод/i.test(name) });
+    }
+  }
+  return out;
 }

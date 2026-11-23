@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { HallError } from './errors.js';
 import type { Hall, PcLink } from './hall.js';
-import { CLOSE, PROTOCOL_VERSION, fromPcSchema, type PcState, type ToPc } from './protocol.js';
+import { CLOSE, PROTOCOL_VERSION, fromPcSchema, type NetKind, type PcState, type ToPc } from './protocol.js';
 
 /**
  * Связь сервера зала с программами на игровых компьютерах: WebSocket в локальной сети клуба.
@@ -28,6 +28,8 @@ interface Conn {
   reported: { locked: boolean; sessionId: string | null; at: number } | null;
   /** Когда от компьютера последний раз что-то пришло (сообщение или ответ на пинг) */
   lastSeen: number;
+  /** Через что на связи (сообщает сама программа); null — старая версия программы */
+  net: NetKind | null;
 }
 
 const MAX_PAIR_TRIES = 5;
@@ -48,7 +50,20 @@ export class AgentHub implements PcLink {
    */
   private markLost(c: Conn): void {
     this.lost.set(c.pcId, Math.max(c.lastSeen, this.hall.now() - 15_000));
+    const day = this.clubDay();
+    const d = this.drops.get(c.pcId);
+    this.drops.set(c.pcId, { day, n: d?.day === day ? d.n + 1 : 1 });
   }
+  /** Обрывы связи по компьютерам — за день по часам клуба; часто отваливающийся компьютер виден на карте */
+  private readonly drops = new Map<number, { day: string; n: number }>();
+  /** Не приняли по Wi-Fi (Wi-Fi в кассе выключен) — до следующего удачного подключения */
+  private readonly refusedWifi = new Set<number>();
+
+  private clubDay(): string {
+    return new Date(this.hall.now() + this.hall.tzOffsetMin * 60_000).toISOString().slice(0, 10);
+  }
+
+  private static readonly WIFI_OFF = 'Компьютер подключён по Wi-Fi — подключите сетевой кабель. Разрешить Wi-Fi может администратор: в кассе Настройки → «Сеть зала»';
   private server: Server | null = null;
   private timer: NodeJS.Timeout | null = null;
   /**
@@ -121,6 +136,19 @@ export class AgentHub implements PcLink {
     return this.request(pcId, id, { t: 'state', id, serverTime: this.hall.now(), state });
   }
 
+  netOf(pcId: number): NetKind | null {
+    return this.conns.get(pcId)?.net ?? null;
+  }
+
+  dropsToday(pcId: number): number {
+    const d = this.drops.get(pcId);
+    return d?.day === this.clubDay() ? d.n : 0;
+  }
+
+  wifiRefused(pcId: number): boolean {
+    return this.refusedWifi.has(pcId);
+  }
+
   /** С какого момента компьютера нет на связи; null — на связи или с запуска кассы ни разу не подключался */
   lostAt(pcId: number): number | null {
     return this.conns.has(pcId) ? null : (this.lost.get(pcId) ?? null);
@@ -181,13 +209,15 @@ export class AgentHub implements PcLink {
       if (!conn) ws.close(CLOSE.REJECTED, 'no hello');
     }, this.helloTimeoutMs);
 
+    let net: NetKind | null = null;
     const welcome = (pcId: number) => {
       // Тот же компьютер подключился ещё раз (перезапуск программы) — старое соединение закрываем
       const old = this.conns.get(pcId);
       if (old && old.ws !== ws) old.ws.close(CLOSE.REPLACED, 'replaced');
-      conn = { ws, pcId, alive: true, reported: null, lastSeen: this.hall.now() };
+      conn = { ws, pcId, alive: true, reported: null, lastSeen: this.hall.now(), net };
       this.conns.set(pcId, conn);
       this.lost.delete(pcId);
+      this.refusedWifi.delete(pcId);
       clearTimeout(helloTimer);
       this.send(ws, { t: 'welcome', protocol: PROTOCOL_VERSION, serverTime: this.hall.now(), state: this.hall.stateFor(pcId), hallId: this.hall.hallId });
     };
@@ -212,8 +242,16 @@ export class AgentHub implements PcLink {
         return;
       }
       const m = parsed.data;
+      // По Wi-Fi — только если администратор разрешил (Настройки → «Сеть зала»). Код при этом не тратится
+      if ((m.t === 'pair' || m.t === 'hello') && !conn) net = m.net ?? null;
+      const wifiBlocked = net === 'wifi' && !this.hall.wifiAllowed;
       if (m.t === 'pair') {
         if (conn) return;
+        if (wifiBlocked) {
+          this.send(ws, { t: 'error', code: 'WIFI_OFF', message: AgentHub.WIFI_OFF });
+          ws.close(CLOSE.REJECTED, 'wifi');
+          return;
+        }
         const claimed = this.hall.claimPairCode(m.code, m.machine, m.version);
         if (!claimed) {
           this.send(ws, { t: 'error', code: 'BAD_CODE', message: 'Код не подошёл или устарел — возьмите в кассе новый' });
@@ -231,6 +269,12 @@ export class AgentHub implements PcLink {
         if (!pc) {
           this.send(ws, { t: 'error', code: 'BAD_KEY', message: 'Компьютер отключён от кассы — подключите его заново кодом' });
           ws.close(CLOSE.REVOKED, 'bad key');
+          return;
+        }
+        if (wifiBlocked) {
+          this.refusedWifi.add(pc.id);
+          this.send(ws, { t: 'error', code: 'WIFI_OFF', message: AgentHub.WIFI_OFF });
+          ws.close(CLOSE.REJECTED, 'wifi');
           return;
         }
         welcome(pc.id);

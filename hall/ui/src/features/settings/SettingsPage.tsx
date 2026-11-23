@@ -5,6 +5,7 @@ import { Button, Card, Field, Input, Note, Segmented, useAction, useToast } from
 import { BackupsCard } from './BackupsCard';
 import { CloudTab } from './CloudTab';
 import { ExitPinCard } from './ExitPinCard';
+import { NetworkCard } from './NetworkCard';
 import { PackagesTab } from './PackagesTab';
 import { PcsTab } from './PcsTab';
 import { StaffTab } from './StaffTab';
@@ -42,6 +43,7 @@ export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
       {tab === 'club' && (
         <>
           <ClubTab />
+          <NetworkCard />
           <ExitPinCard />
           <BackupsCard />
         </>

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Page } from '../../App';
 import { countdown, duration, zoneName } from '../../shared/format';
 import { remainingOf, useHall, useTick, zonesOf } from '../../shared/hall';
-import type { PcStatus, PcView } from '../../shared/types';
+import { MANY_DROPS, type PcStatus, type PcView } from '../../shared/types';
 import { Button, cn, Empty } from '../../shared/ui';
 import { STATUS_LABEL, STATUS_PLURAL } from './hall.text';
 import { OfflinePause } from './OfflinePause';
@@ -140,7 +140,25 @@ function PcTile({ pc, warn, onClick }: { pc: PcView; warn: boolean; onClick: () 
           <div className="mt-1 truncate text-[12px] leading-tight text-muted">{s.status === 'paused' ? 'пауза' : s.guestName || (left === null ? 'без лимита' : 'гость')}</div>
         </div>
       ) : (
-        <div className={cn('text-[13px] font-semibold', pc.status === 'free' && 'text-in', pc.status === 'service' && 'text-warn', pc.status === 'offline' && 'text-faint')}>{pc.status === 'offline' && !pc.paired ? 'не подключён' : STATUS_LABEL[pc.status]}</div>
+        <div className={cn('text-[13px] font-semibold', pc.status === 'free' && 'text-in', pc.status === 'service' && 'text-warn', pc.status === 'offline' && (pc.wifiRefused ? 'text-warn' : 'text-faint'))}>
+          {pc.status === 'offline' && !pc.paired ? 'не подключён' : pc.wifiRefused ? 'Wi-Fi — не принят' : STATUS_LABEL[pc.status]}
+        </div>
+      )}
+
+      {/* Связь: по Wi-Fi или часто обрывается — видно сразу, чтобы проверить кабель до того, как гость пожалуется */}
+      {(pc.net === 'wifi' || pc.drops >= MANY_DROPS) && (
+        <span className="absolute right-2 bottom-2 flex gap-1">
+          {pc.net === 'wifi' && (
+            <span className="rounded-[6px] bg-black/30 px-1.5 py-0.5 text-[10px] font-bold text-muted" title="Подключён по Wi-Fi — связь может обрываться, надёжнее кабель">
+              Wi-Fi
+            </span>
+          )}
+          {pc.drops >= MANY_DROPS && (
+            <span className="rounded-[6px] bg-warn/20 px-1.5 py-0.5 text-[10px] font-bold text-warn" title={`Сегодня связь обрывалась ${pc.drops} раз — проверьте кабель и сеть`}>
+              обрывов: {pc.drops}
+            </span>
+          )}
+        </span>
       )}
 
       {share !== null && (

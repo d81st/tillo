@@ -69,9 +69,23 @@ if (!empty) {
     const pc = hall.addPc({ name: i <= 30 ? `ПК ${i}` : `VIP ${i - 30}`, zone });
     ids.push(pc.id);
     // Три компьютера не подключаем: один без программы, два «выключены»
-    if (i === 29 || i === 30) continue;
-    const sim = new SimPc(`ws://127.0.0.1:${port}/agent`, { machine: `SIM-${i}`, version: 'sim', now });
+    if (i === 29) continue;
+    const sim = new SimPc(`ws://127.0.0.1:${port}/agent`, { machine: `SIM-${i}`, version: 'sim', now, net: 'cable' });
     await sim.pair(pc.code);
+    // ПК 30: кабель выдернули, программа пробует по Wi-Fi — касса не принимает (Wi-Fi компьютерам выключен)
+    if (i === 30) {
+      sim.close();
+      await new SimPc(`ws://127.0.0.1:${port}/agent`, { machine: `SIM-${i}`, version: 'sim', now, net: 'wifi' }).connect(sim.key!).catch(() => {});
+      continue;
+    }
+    // ПК 7: плохой кабель — за вечер связь обрывалась несколько раз
+    if (i === 7) {
+      for (let k = 0; k < 3; k++) {
+        sim.close();
+        await new Promise((r) => setTimeout(r, 50));
+        await sim.connect();
+      }
+    }
     if (i === 28) {
       sim.close();
       continue;

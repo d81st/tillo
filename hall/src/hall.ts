@@ -23,6 +23,12 @@ export interface PcLink {
   drop(pcId: number): void;
   /** С какого момента компьютера нет на связи (последний сигнал от него); null — неизвестно или на связи */
   lostAt?(pcId: number): number | null;
+  /** Через что компьютер на связи: кабель, Wi-Fi; null — не на связи или старая версия программы */
+  netOf?(pcId: number): 'cable' | 'wifi' | 'other' | null;
+  /** Сколько раз компьютер пропадал со связи за сегодня (по часам клуба) */
+  dropsToday?(pcId: number): number;
+  /** Касса не приняла компьютер, потому что он по Wi-Fi, — с прошлого удачного подключения */
+  wifiRefused?(pcId: number): boolean;
 }
 
 const NO_LINK: PcLink = { isOnline: () => false, push: async () => false, drop: () => {} };
@@ -94,6 +100,12 @@ export interface PcView {
   service: boolean;
   status: 'free' | 'busy' | 'paused' | 'service' | 'offline';
   session: SessionView | null;
+  /** Через что на связи: кабель, Wi-Fi; null — не на связи или старая версия программы */
+  net: 'cable' | 'wifi' | 'other' | null;
+  /** Обрывов связи за сегодня */
+  drops: number;
+  /** Не принят: подключается по Wi-Fi, а Wi-Fi в кассе выключен */
+  wifiRefused: boolean;
 }
 
 interface PcRow extends Row {
@@ -322,6 +334,21 @@ export class Hall {
     }
     this.log(pin === null ? 'exit_pin.remove' : 'exit_pin.set', { operator });
     for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
+  }
+
+  /** Компьютерам можно подключаться по Wi-Fi. По умолчанию нет: кабель надёжнее, Wi-Fi в зале с телефонами обрывается */
+  get wifiAllowed(): boolean {
+    return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'wifiAllowed'`)?.value === '1';
+  }
+
+  /**
+   * Разрешить или запретить Wi-Fi. Уже подключённые по Wi-Fi не обрываются (у гостя может идти игра) —
+   * запрет действует со следующего подключения
+   */
+  setWifiAllowed(on: boolean, operator: string): void {
+    if (on) this.db.run(`INSERT INTO settings (key, value) VALUES ('wifiAllowed', '1') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+    else this.db.run(`DELETE FROM settings WHERE key = 'wifiAllowed'`);
+    this.log('network.wifi', { operator, data: { on } });
   }
 
   setClubName(name: string): void {
@@ -1363,7 +1390,20 @@ export class Hall {
       const session = s && s.status !== 'starting' ? this.view(s) : null;
       const online = this.link.isOnline(pc.id);
       const status: PcView['status'] = session ? (session.status === 'paused' ? 'paused' : 'busy') : pc.service ? 'service' : online ? 'free' : 'offline';
-      return { id: pc.id, extId: pc.ext_id, name: pc.name, zone: pc.zone, paired: !!pc.key_hash, online, service: !!pc.service, status, session };
+      return {
+        id: pc.id,
+        extId: pc.ext_id,
+        name: pc.name,
+        zone: pc.zone,
+        paired: !!pc.key_hash,
+        online,
+        service: !!pc.service,
+        status,
+        session,
+        net: online ? (this.link.netOf?.(pc.id) ?? null) : null,
+        drops: this.link.dropsToday?.(pc.id) ?? 0,
+        wifiRefused: !online && (this.link.wifiRefused?.(pc.id) ?? false),
+      };
     });
   }
 

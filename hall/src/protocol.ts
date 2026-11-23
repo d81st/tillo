@@ -47,12 +47,21 @@ export type PcState = z.infer<typeof pcStateSchema>;
 
 /* ============================== Компьютер → касса ============================== */
 
+/**
+ * Через что компьютер связан с кассой: кабель, Wi-Fi или другое. Программа определяет это сама по сетевому
+ * адаптеру, через который идёт связь. По Wi-Fi касса компьютеры не принимает, пока администратор это не разрешит.
+ * Старые версии программы не присылают — такие принимаются как раньше.
+ */
+const netKind = z.enum(['cable', 'wifi', 'other']).optional();
+export type NetKind = 'cable' | 'wifi' | 'other';
+
 /** Первое подключение: код из кассы меняется на постоянный ключ */
 const pairMsg = z.object({
   t: z.literal('pair'),
   code: z.string().regex(/^\d{6}$/),
   machine: z.string().max(100).default(''),
   version: z.string().max(40).default(''),
+  net: netKind,
 });
 
 /** Каждое следующее подключение: компьютер называет свой ключ */
@@ -61,6 +70,7 @@ const helloMsg = z.object({
   key: z.string().min(20).max(100),
   machine: z.string().max(100).default(''),
   version: z.string().max(40).default(''),
+  net: netKind,
 });
 
 /** Раз в несколько секунд: что на компьютере на самом деле */

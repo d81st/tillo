@@ -34,7 +34,7 @@ export class SimPc {
 
   constructor(
     private readonly url: string,
-    private readonly opts: { machine?: string; version?: string; now?: () => number; statusMs?: number } = {},
+    private readonly opts: { machine?: string; version?: string; now?: () => number; statusMs?: number; net?: 'cable' | 'wifi' | 'other' } = {},
   ) {}
 
   private now(): number {
@@ -54,13 +54,13 @@ export class SimPc {
 
   /** Первое подключение: код из кассы → постоянный ключ */
   pair(code: string): Promise<void> {
-    return this.open({ t: 'pair', code, machine: this.opts.machine ?? 'sim', version: this.opts.version ?? 'sim-1' });
+    return this.open({ t: 'pair', code, machine: this.opts.machine ?? 'sim', version: this.opts.version ?? 'sim-1', net: this.opts.net });
   }
 
   /** Обычное подключение по ключу (после перезапуска программы или обрыва связи) */
   connect(key = this.key): Promise<void> {
     if (!key) return Promise.reject(new Error('Ключа нет — сначала pair(code)'));
-    return this.open({ t: 'hello', key, machine: this.opts.machine ?? 'sim', version: this.opts.version ?? 'sim-1' });
+    return this.open({ t: 'hello', key, machine: this.opts.machine ?? 'sim', version: this.opts.version ?? 'sim-1', net: this.opts.net });
   }
 
   private open(first: object): Promise<void> {

@@ -114,8 +114,13 @@ internal sealed class LockForm : Form
 
     // Подключён, но кассу ещё ни разу не видел (запуск без связи): входить пока некуда
     var noHall = v.Mode == ScreenMode.Free && !v.Online && !_agent.Clock.Synced;
+    // Касса не принимает: связь по Wi-Fi, а компьютеры в этом клубе — только по кабелю
+    var wifi = v.Mode == ScreenMode.Free && v.WifiRefused;
     switch (v.Mode)
     {
+      case ScreenMode.Free when wifi:
+        Info("Подключите сетевой кабель", "Компьютер подключён по Wi-Fi, а касса принимает компьютеры только по кабелю. Как только кабель подключат, компьютер подключится к кассе сам.");
+        break;
       case ScreenMode.Service:
         Info("На обслуживании", "Этот компьютер сейчас не работает — выберите другой или подойдите к администратору.");
         break;
@@ -136,8 +141,8 @@ internal sealed class LockForm : Form
       _pairNotice.Text = v.Notice;
     }
     _pairPanel.Visible = v.Mode == ScreenMode.NotPaired;
-    _loginPanel.Visible = v.Mode == ScreenMode.Free && !noHall;
-    _infoPanel.Visible = v.Mode is ScreenMode.Service or ScreenMode.Paused or ScreenMode.TimeUp || noHall;
+    _loginPanel.Visible = v.Mode == ScreenMode.Free && !noHall && !wifi;
+    _infoPanel.Visible = v.Mode is ScreenMode.Service or ScreenMode.Paused or ScreenMode.TimeUp || noHall || wifi;
     _desktopPanel.Visible = v.Mode == ScreenMode.Session;
     if (v.Mode != ScreenMode.Free)
     {

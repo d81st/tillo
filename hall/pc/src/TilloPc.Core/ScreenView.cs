@@ -45,6 +45,8 @@ public sealed record ScreenView
   public TimeWarning Warning { get; init; }
   /** Пояснение для экрана подключения: почему код не подошёл, почему ключ отозван */
   public string? Notice { get; init; }
+  /** Касса не принимает: связь по Wi-Fi, а Wi-Fi компьютерам выключен — на экране «подключите кабель» */
+  public bool WifiRefused { get; init; }
 
   /** Экран закрыт — это касса видит в status */
   public bool Locked => Mode != ScreenMode.Session;

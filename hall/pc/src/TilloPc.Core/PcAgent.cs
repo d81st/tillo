@@ -20,6 +20,8 @@ public sealed class PcAgent
   private Action<string>? _send;
   private string? _pairCode;
   private string? _notice;
+  /** Касса не приняла: связь по Wi-Fi, а Wi-Fi компьютерам в кассе выключен. Программа пробует снова — вдруг вставят кабель */
+  private bool _wifiRefused;
   private long _seq;
   /** Какие предупреждения уже показаны — для текущего конца времени */
   private (string? session, long? endsAt, TimeWarning shown) _warned;
@@ -79,7 +81,7 @@ public sealed class PcAgent
     {
       lock (_gate)
       {
-        var v = ScreenView.From(_state, Clock.Now, Online, !string.IsNullOrEmpty(_settings.Key), _notice);
+        var v = ScreenView.From(_state, Clock.Now, Online, !string.IsNullOrEmpty(_settings.Key), _notice) with { WifiRefused = _wifiRefused && !Online };
         // До первой связи с кассой показываем имя из настроек
         return v.PcName.Length == 0 ? v with { PcName = _settings.PcName } : v;
       }
@@ -194,13 +196,13 @@ public sealed class PcAgent
 
   /* ============================== Для связи ============================== */
 
-  /** Первое сообщение после подключения: код (pair) или ключ (hello) */
-  public string? Greeting()
+  /** Первое сообщение после подключения: код (pair) или ключ (hello) и через что связь (кабель, Wi-Fi) */
+  public string? Greeting(NetKind net = NetKind.Unknown)
   {
     lock (_gate)
     {
-      if (_pairCode is not null) return Wire.Pair(_pairCode, Machine, Version);
-      if (!string.IsNullOrEmpty(_settings.Key)) return Wire.Hello(_settings.Key, Machine, Version);
+      if (_pairCode is not null) return Wire.Pair(_pairCode, Machine, Version, NetProbe.Wire(net));
+      if (!string.IsNullOrEmpty(_settings.Key)) return Wire.Hello(_settings.Key, Machine, Version, NetProbe.Wire(net));
       return null;
     }
   }
@@ -266,7 +268,11 @@ public sealed class PcAgent
         }
         Clock.Sync(m!["serverTime"]!.GetValue<long>());
         Apply(Wire.Read<PcState>(m["state"]));
-        lock (_gate) Online = true;
+        lock (_gate)
+        {
+          Online = true;
+          _wifiRefused = false;
+        }
         SendStatus();
         Changed?.Invoke();
         break;
@@ -314,6 +320,20 @@ public sealed class PcAgent
           Changed?.Invoke();
         }
         else if (code == "BAD_KEY") Forget(message);
+        else if (code == "WIFI_OFF")
+        {
+          // Подключение кодом по Wi-Fi — объясняем на форме подключения; подключённый ключом ПК — на экране блокировки
+          lock (_gate)
+          {
+            if (_pairCode is not null)
+            {
+              _pairCode = null;
+              _notice = message;
+            }
+            else _wifiRefused = true;
+          }
+          Changed?.Invoke();
+        }
         // Касса не поняла запрос — ждущие ответа узнают это сразу, а не по таймауту
         foreach (var (rid, tcs) in _pending)
         {

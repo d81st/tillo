@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { AgentHub } from './agents.js';
+import { cashierAddresses } from './api.js';
+import { Db } from './db.js';
+import { Hall } from './hall.js';
+import { SimPc } from './sim.js';
+
+/**
+ * Сеть зала: компьютеры по Wi-Fi касса не принимает, пока администратор не разрешит (кабель надёжнее);
+ * старые версии программы (не говорят, чем подключены) принимаются как раньше; обрывы связи считаются за день.
+ */
+
+const until = async (cond: () => boolean, ms = 2000) => {
+  for (let t = 0; t < ms && !cond(); t += 20) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(cond(), 'не дождались');
+};
+
+async function hallWithHub() {
+  const clock = { t: Date.UTC(2026, 10, 23, 10, 0) };
+  const hall = new Hall(new Db(':memory:'), { now: () => clock.t, tzOffsetMin: 300 });
+  const hub = new AgentHub(hall, { ackTimeoutMs: 250, pingMs: 60_000, helloTimeoutMs: 1000 });
+  const port = await hub.listen(0, '127.0.0.1');
+  return { clock, hall, hub, url: `ws://127.0.0.1:${port}/agent` };
+}
+
+test('по Wi-Fi компьютер не принимается, пока Wi-Fi не разрешён; код при этом не тратится', async () => {
+  const { hall, hub, url } = await hallWithHub();
+  try {
+    assert.equal(hall.wifiAllowed, false, 'по умолчанию Wi-Fi выключен');
+    const pc = hall.addPc({ name: 'ПК 1', zone: '' });
+    const wifi = new SimPc(url, { net: 'wifi' });
+    await assert.rejects(wifi.pair(pc.code), /WIFI_OFF/);
+    assert.match(wifi.lastError!.message, /подключите сетевой кабель/);
+    assert.equal(hall.snapshot()[0].paired, false);
+
+    // Тот же код по кабелю подходит — он не сгорел на попытке по Wi-Fi
+    const cable = new SimPc(url, { net: 'cable' });
+    await cable.pair(pc.code);
+    let view = hall.snapshot()[0];
+    assert.deepEqual([view.online, view.net, view.wifiRefused], [true, 'cable', false]);
+    const key = cable.key!;
+    cable.close();
+    await until(() => !hub.isOnline(pc.id));
+
+    // Кабель выдернули, ПК ушёл на Wi-Fi: касса не принимает, на карте пометка
+    const sameOnWifi = new SimPc(url, { net: 'wifi' });
+    await assert.rejects(sameOnWifi.connect(key), /WIFI_OFF/);
+    view = hall.snapshot()[0];
+    assert.deepEqual([view.online, view.wifiRefused, view.paired], [false, true, true], 'ключ не отозван — вернут кабель, и всё заработает');
+
+    // Администратор разрешил Wi-Fi — тот же ПК принимается, на карте видно, что он по Wi-Fi
+    hall.setWifiAllowed(true, 'Админ');
+    await sameOnWifi.connect(key);
+    view = hall.snapshot()[0];
+    assert.deepEqual([view.online, view.net, view.wifiRefused], [true, 'wifi', false]);
+    assert.ok(hall.events(10).some((e) => e.kind === 'network.wifi'));
+
+    // Запрет снова: подключённый по Wi-Fi не обрывается (у гостя может идти игра), действует со следующего раза
+    hall.setWifiAllowed(false, 'Админ');
+    assert.equal(hub.isOnline(pc.id), true);
+    sameOnWifi.close();
+  } finally {
+    await hub.close();
+  }
+});
+
+test('старая версия программы (не говорит, чем подключена) принимается как раньше', async () => {
+  const { hall, hub, url } = await hallWithHub();
+  try {
+    const pc = hall.addPc({ name: 'ПК 1', zone: '' });
+    const old = new SimPc(url);
+    await old.pair(pc.code);
+    assert.deepEqual([hall.snapshot()[0].online, hall.snapshot()[0].net], [true, null]);
+    old.close();
+  } finally {
+    await hub.close();
+  }
+});
+
+test('обрывы связи за день: считаются по компьютеру, с новым днём клуба — заново', async () => {
+  const { clock, hall, hub, url } = await hallWithHub();
+  try {
+    const pc = hall.addPc({ name: 'ПК 1', zone: '' });
+    const sim = new SimPc(url, { net: 'cable' });
+    await sim.pair(pc.code);
+    for (let i = 1; i <= 3; i++) {
+      sim.close();
+      await until(() => !hub.isOnline(pc.id));
+      assert.equal(hall.snapshot()[0].drops, i);
+      await sim.connect();
+    }
+    // Полночь по Ташкенту (UTC+5): новый день — счёт с нуля
+    clock.t = Date.UTC(2026, 10, 23, 19, 1);
+    assert.equal(hall.snapshot()[0].drops, 0);
+    sim.close();
+  } finally {
+    await hub.close();
+  }
+});
+
+test('адреса кассы: только сеть клуба, Wi-Fi у самой кассы виден по имени адаптера', () => {
+  const list = cashierAddresses({
+    'Ethernet': [{ address: '192.168.1.10', family: 'IPv4', internal: false, netmask: '255.255.255.0', mac: '', cidr: null }],
+    'Беспроводная сеть': [{ address: '192.168.1.11', family: 'IPv4', internal: false, netmask: '255.255.255.0', mac: '', cidr: null }],
+    'Loopback': [{ address: '127.0.0.1', family: 'IPv4', internal: true, netmask: '255.0.0.0', mac: '', cidr: null }],
+    'APIPA': [{ address: '169.254.3.4', family: 'IPv4', internal: false, netmask: '255.255.0.0', mac: '', cidr: null }],
+  });
+  assert.deepEqual(list, [
+    { name: 'Ethernet', address: '192.168.1.10', wifi: false },
+    { name: 'Беспроводная сеть', address: '192.168.1.11', wifi: true },
+  ]);
+});

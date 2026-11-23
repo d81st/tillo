@@ -228,8 +228,12 @@ describe('адреса кассы', () => {
     assert.equal((await call('POST', '/api/sessions/abc/stop')).status, 404);
     // Адреса кассы в сети клуба — администратору; кассиру они ни к чему
     const net = await ok('GET', '/api/network');
-    assert.ok(net.port > 0 && Array.isArray(net.addresses));
+    assert.ok(net.port > 0 && Array.isArray(net.addresses) && Array.isArray(net.adapters));
+    assert.equal(net.wifiAllowed, false, 'Wi-Fi компьютерам по умолчанию выключен');
+    assert.equal((await ok('PUT', '/api/network', { wifiAllowed: true })).wifiAllowed, true);
+    assert.equal((await ok('PUT', '/api/network', { wifiAllowed: false })).wifiAllowed, false);
     assert.equal((await call('GET', '/api/network', undefined, operator)).data.code, 'FORBIDDEN');
+    assert.equal((await call('PUT', '/api/network', { wifiAllowed: true }, operator)).data.code, 'FORBIDDEN');
     assert.equal(typeof (await ok('GET', '/api/hall')).tzOffsetMin, 'number');
     // Связь с сайтом в этой кассе не включена: экран это видит, подключение не принимается
     assert.deepEqual(await ok('GET', '/api/cloud', undefined, operator), { enabled: false });

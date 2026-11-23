@@ -124,7 +124,8 @@ public sealed class HallConnection : IAsyncDisposable
   private async Task<(bool welcomed, int? closeCode)> SessionAsync(CancellationToken ct)
   {
     var uri = _agent.HallUri ?? throw new InvalidOperationException("Нет адреса кассы");
-    var greeting = _agent.Greeting() ?? throw new InvalidOperationException("Нет ни ключа, ни кода");
+    // Через какой адаптер пойдёт связь: по Wi-Fi касса может не принять (Настройки → «Сеть зала»)
+    var greeting = _agent.Greeting(NetProbe.For(uri)) ?? throw new InvalidOperationException("Нет ни ключа, ни кода");
     using var ws = new ClientWebSocket();
     ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(10);
     using var connectCt = CancellationTokenSource.CreateLinkedTokenSource(ct);

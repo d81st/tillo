@@ -86,8 +86,9 @@ internal static class Wire
   public static T? Read<T>(JsonNode? node) => node is null ? default : node.Deserialize<T>(Json);
 
   /* Компьютер → касса */
-  public static string Pair(string code, string machine, string version) => Write(new { t = "pair", code, machine, version });
-  public static string Hello(string key, string machine, string version) => Write(new { t = "hello", key, machine, version });
+  // net: «cable» / «wifi» / «other» — через что связь с кассой; null не отправляется (касса примет как старую версию)
+  public static string Pair(string code, string machine, string version, string? net = null) => Write(new { t = "pair", code, machine, version, net });
+  public static string Hello(string key, string machine, string version, string? net = null) => Write(new { t = "hello", key, machine, version, net });
   public static string Status(bool locked, string? sessionId) => Write(new StatusMsg(locked, sessionId));
   public static string Ack(long id, bool ok = true, string? error = null) => Write(new AckMsg(id, ok, error));
   public static string Login(long id, string login, string pin) => Write(new { t = "login", id, login, pin });
