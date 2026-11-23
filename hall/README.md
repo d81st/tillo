@@ -72,7 +72,7 @@ npm run bundle       # касса одним файлом dist/kassa.mjs (для
 
 ## Установка на компьютер кассы
 
-Один файл `Tillo-Kassa-Setup.exe` (артефакт `tillo-pc` сборки GitHub Actions; собирает `win/build-kassa.ps1`,
+Один файл `Tillo-Kassa-Setup.exe` (артефакт `tillo-pc` сборки GitHub Actions: `win/out/Tillo-Kassa-Setup.exe`; собирает `win/build-kassa.ps1`,
 сценарий установщика — `win/kassa.iss`). Внутри своя копия Node.js, касса одним файлом (`npm run bundle` →
 `dist/kassa.mjs`) и экран кассы — ставить ничего заранее не нужно.
 
