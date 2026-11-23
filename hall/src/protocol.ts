@@ -42,6 +42,12 @@ export const pcStateSchema = z.object({
    * даже без связи с кассой. null — ПИН в кассе не задан
    */
   exitPin: z.object({ salt: z.string(), hash: z.string(), iter: z.number().int() }).nullable().default(null),
+  /**
+   * Очистка после гостя (в учётной записи гостя, которую создал установщик программы ПК): браузеры, загрузки,
+   * мессенджеры — всегда. accounts — ещё и выход из игровых аккаунтов (Steam, Epic, Battle.net, Riot…);
+   * выключают клубы, у которых игры на аккаунтах клуба
+   */
+  cleanup: z.object({ accounts: z.boolean() }).default({ accounts: true }),
 });
 export type PcState = z.infer<typeof pcStateSchema>;
 

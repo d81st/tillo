@@ -26,3 +26,18 @@ test('ПИН выхода: проверочная запись уходит на
   assert.equal(hall.stateFor(pc.id).exitPin, null);
   assert.ok(hall.events(5).some((e) => e.kind === 'exit_pin.remove'));
 });
+
+test('очистка после гостя: выход из игровых аккаунтов по умолчанию включён, выключение уходит на ПК сразу', () => {
+  const pushed: PcState[] = [];
+  const link: PcLink = { isOnline: () => true, push: async (_id, s) => (pushed.push(s), true), drop: () => {} };
+  const hall = new Hall(new Db(':memory:'));
+  hall.attach(link);
+  const pc = hall.addPc({ name: 'ПК 1', zone: '' });
+  assert.deepEqual(hall.stateFor(pc.id).cleanup, { accounts: true });
+  hall.setCleanupAccounts(false, 'Админ');
+  assert.deepEqual(hall.stateFor(pc.id).cleanup, { accounts: false });
+  assert.deepEqual(pushed.at(-1)?.cleanup, { accounts: false }, 'компьютеры на связи получили сразу');
+  assert.ok(hall.events(5).some((e) => e.kind === 'cleanup.accounts'));
+  hall.setCleanupAccounts(true, 'Админ');
+  assert.equal(hall.cleanupAccounts, true);
+});

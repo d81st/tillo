@@ -170,8 +170,13 @@ internal static class GuestAccount
     {
       if (system.GetValue("EnableFirstLogonAnimation") is null) system.SetValue("EnableFirstLogonAnimation", 0, RegistryValueKind.DWord);
     }
-    using var oobe = Registry.LocalMachine.CreateSubKey(@"Software\Policies\Microsoft\Windows\OOBE", writable: true);
-    if (oobe.GetValue("DisablePrivacyExperience") is null) oobe.SetValue("DisablePrivacyExperience", 1, RegistryValueKind.DWord);
+    using (var oobe = Registry.LocalMachine.CreateSubKey(@"Software\Policies\Microsoft\Windows\OOBE", writable: true))
+    {
+      if (oobe.GetValue("DisablePrivacyExperience") is null) oobe.SetValue("DisablePrivacyExperience", 1, RegistryValueKind.DWord);
+    }
+    // Очистка после гостя стирает данные Edge — без этого мастер первого запуска встречал бы каждого гостя
+    using var edge = Registry.LocalMachine.CreateSubKey(@"Software\Policies\Microsoft\Edge", writable: true);
+    if (edge.GetValue("HideFirstRunExperience") is null) edge.SetValue("HideFirstRunExperience", 1, RegistryValueKind.DWord);
   }
 
   private static LSA_UNICODE_STRING Unicode(string s) => new()

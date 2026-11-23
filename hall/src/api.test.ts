@@ -234,6 +234,11 @@ describe('адреса кассы', () => {
     assert.equal((await ok('PUT', '/api/network', { wifiAllowed: false })).wifiAllowed, false);
     assert.equal((await call('GET', '/api/network', undefined, operator)).data.code, 'FORBIDDEN');
     assert.equal((await call('PUT', '/api/network', { wifiAllowed: true }, operator)).data.code, 'FORBIDDEN');
+    // Очистка после гостя: выход из игровых аккаунтов — по умолчанию да; меняет только администратор
+    assert.deepEqual(await ok('GET', '/api/cleanup'), { accounts: true });
+    assert.deepEqual(await ok('PUT', '/api/cleanup', { accounts: false }), { accounts: false });
+    assert.equal((await call('PUT', '/api/cleanup', { accounts: true }, operator)).data.code, 'FORBIDDEN');
+    assert.deepEqual(await ok('PUT', '/api/cleanup', { accounts: true }), { accounts: true });
     assert.equal(typeof (await ok('GET', '/api/hall')).tzOffsetMin, 'number');
     // Связь с сайтом в этой кассе не включена: экран это видит, подключение не принимается
     assert.deepEqual(await ok('GET', '/api/cloud', undefined, operator), { enabled: false });

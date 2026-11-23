@@ -37,6 +37,7 @@ public sealed class PcAgent
     _time = time ?? TimeProvider.System;
     _settings = store.Load();
     Clock = new HallClock(_time);
+    _startedTs = _time.GetTimestamp();
     Machine = machine;
     Version = version;
   }
@@ -55,6 +56,8 @@ public sealed class PcAgent
   public event Action<TimeWarning>? WarningRaised;
   /** Купленное время вышло — экран закрыт (true — у гостя аккаунт: подсказать пополнить баланс) */
   public event Action<bool>? TimeUp;
+  /** Гость ушёл — пора убрать за ним (браузеры, загрузки…). По окончании — CleanupDone */
+  public event Action<CleanupRequest>? CleanupDue;
   /** Изменилось состояние или связь — окну стоит перерисоваться */
   public event Action? Changed;
 
@@ -398,12 +401,63 @@ public sealed class PcAgent
       }
       if (v.SessionId is not null) _lastAccount = v.Account;
     }
+    var cleanup = CheckCleanup(v);
     if (raise != TimeWarning.None) WarningRaised?.Invoke(raise);
     if (timeUp)
     {
       SendStatus();
       TimeUp?.Invoke(timeUpAccount);
       Changed?.Invoke();
+    }
+    if (cleanup is not null) CleanupDue?.Invoke(cleanup);
+  }
+
+  /* ============================== Очистка после гостя ============================== */
+
+  private bool _cleaning;
+  private string? _guestSession;
+  private long _guestStart;
+  private readonly long _startedTs;
+
+  /**
+   * Сел гость — запоминаем, с какого момента (в файле настроек). Стол закрыт и не на паузе (время вышло, сессию
+   * закрыли, гость вышел сам) — пора убирать. После запуска программы ждём связи с кассой (или 2 минуты без неё):
+   * ПК могли перезагрузить посреди сессии, и гость вернётся к своей игре.
+   */
+  private CleanupRequest? CheckCleanup(ScreenView v)
+  {
+    lock (_gate)
+    {
+      var nowMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
+      if (v.Mode == ScreenMode.Session && v.SessionId != _guestSession)
+      {
+        _guestSession = v.SessionId;
+        _guestStart = nowMs;
+      }
+      if (v.Mode == ScreenMode.Session && _settings.GuestSince is null)
+      {
+        _settings = _settings with { GuestSince = nowMs };
+        _store.Save(_settings);
+      }
+      if (_settings.GuestSince is not { } since || _cleaning || v.Mode is ScreenMode.Session or ScreenMode.Paused) return null;
+      if (_state is null && _time.GetElapsedTime(_startedTs) < TimeSpan.FromMinutes(2)) return null;
+      _cleaning = true;
+      _guestSession = null;
+      return new CleanupRequest(DateTimeOffset.FromUnixTimeMilliseconds(since), _settings.CleanupAccounts);
+    }
+  }
+
+  /** Очистка закончилась. ok=false — не доделана (сел новый гость): повторится после него */
+  public void CleanupDone(bool ok)
+  {
+    lock (_gate)
+    {
+      _cleaning = false;
+      if (!ok) return;
+      // Пока шла очистка, мог сесть новый гость — его файлы считаем с начала его сессии
+      var next = View.Mode == ScreenMode.Session && _guestSession is not null ? _guestStart : (long?)null;
+      _settings = _settings with { GuestSince = next };
+      _store.Save(_settings);
     }
   }
 
@@ -449,6 +503,11 @@ public sealed class PcAgent
       if (state.ExitPin != _settings.ExitPin)
       {
         _settings = _settings with { ExitPin = state.ExitPin };
+        _store.Save(_settings);
+      }
+      if (state.Cleanup.Accounts != _settings.CleanupAccounts)
+      {
+        _settings = _settings with { CleanupAccounts = state.Cleanup.Accounts };
         _store.Save(_settings);
       }
     }

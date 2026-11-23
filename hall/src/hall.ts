@@ -351,6 +351,21 @@ export class Hall {
     this.log('network.wifi', { operator, data: { on } });
   }
 
+  /**
+   * После гостя выходить из игровых аккаунтов (Steam, Epic, Battle.net, Riot…). По умолчанию да: иначе следующий гость
+   * попадает в чужой аккаунт с картой. Выключают клубы, у которых игры куплены на аккаунтах клуба
+   */
+  get cleanupAccounts(): boolean {
+    return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'cleanupAccounts'`)?.value !== '0';
+  }
+
+  setCleanupAccounts(on: boolean, operator: string): void {
+    if (on) this.db.run(`DELETE FROM settings WHERE key = 'cleanupAccounts'`);
+    else this.db.run(`INSERT INTO settings (key, value) VALUES ('cleanupAccounts', '0') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+    this.log('cleanup.accounts', { operator, data: { on } });
+    for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
+  }
+
   setClubName(name: string): void {
     this.db.run(`INSERT INTO settings (key, value) VALUES ('clubName', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name.trim().slice(0, 60));
   }
@@ -645,6 +660,7 @@ export class Hall {
     return {
       club: this.clubName,
       exitPin: this.exitPin,
+      cleanup: { accounts: this.cleanupAccounts },
       pcName: pc.name,
       locked: !s || paused,
       service: !!pc.service,

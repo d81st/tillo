@@ -90,6 +90,7 @@ function GuestReady([string]$when) {
   if (-not ($id.Groups | Where-Object { $_.Value -eq 'S-1-5-32-545' })) { throw 'Гость не в группе «Пользователи»' }
   # Ставится, только если значения не было: чужую настройку установщик не меняет
   if ($null -eq (Get-ItemProperty $policy).EnableFirstLogonAnimation) { throw 'Экран первого входа не выключен — при автовходе на нём некому отвечать' }
+  if ($null -eq (Get-ItemProperty 'HKLM:\Software\Policies\Microsoft\Edge' -ErrorAction SilentlyContinue).HideFirstRunExperience) { throw 'Мастер первого запуска Edge не выключен' }
   $secret
 }
 

@@ -23,6 +23,13 @@ public sealed record PcState
   public SessionState? Session { get; init; }
   /** ПИН выхода из программы — проверочная запись (сам ПИН касса не присылает); null — ПИН не задан */
   public ExitPinState? ExitPin { get; init; }
+  /** Очистка после гостя: Accounts — выходить ли из игровых аккаунтов. Старая касса не присылает — выходить */
+  public CleanupState Cleanup { get; init; } = new();
+}
+
+public sealed record CleanupState
+{
+  public bool Accounts { get; init; } = true;
 }
 
 /** Проверочная запись ПИНа выхода: PBKDF2-SHA256 с солью — ПИН проверяется на самом ПК, даже без связи */

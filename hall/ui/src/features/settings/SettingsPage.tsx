@@ -4,6 +4,7 @@ import { useHall } from '../../shared/hall';
 import { Button, Card, Field, Input, Note, Segmented, useAction, useToast } from '../../shared/ui';
 import { BackupsCard } from './BackupsCard';
 import { CloudTab } from './CloudTab';
+import { CleanupCard } from './CleanupCard';
 import { ExitPinCard } from './ExitPinCard';
 import { NetworkCard } from './NetworkCard';
 import { PackagesTab } from './PackagesTab';
@@ -45,6 +46,7 @@ export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
           <ClubTab />
           <NetworkCard />
           <ExitPinCard />
+          <CleanupCard />
           <BackupsCard />
         </>
       )}

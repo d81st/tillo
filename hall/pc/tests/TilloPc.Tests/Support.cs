@@ -41,9 +41,9 @@ internal sealed class AgentHarness
   public int TimeUps;
   public bool TimeUpAccount;
 
-  public AgentHarness(string? key = "k-1234567890-1234567890")
+  public AgentHarness(string? key = "k-1234567890-1234567890", MemorySettingsStore? store = null)
   {
-    Store = new MemorySettingsStore(new PcSettings { HallAddress = "127.0.0.1:4780", Key = key });
+    Store = store ?? new MemorySettingsStore(new PcSettings { HallAddress = "127.0.0.1:4780", Key = key });
     Agent = new PcAgent(Store, Time, "TEST-PC", "test");
     Agent.MessageReceived += Messages.Add;
     Agent.PowerRequested += Power.Add;

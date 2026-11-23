@@ -63,6 +63,7 @@ internal sealed class PcHost : IAsyncDisposable
         account ? "Пополните баланс и войдите снова или подойдите к администратору." : "Продлить время можно у администратора.",
         Theme.Danger, TimeSpan.FromMinutes(2)).Show();
     });
+    _agent.CleanupDue += Cleanup;
     _agent.Changed += () => Post(Render);
     _tick.Tick += (_, _) =>
     {
@@ -75,6 +76,40 @@ internal sealed class PcHost : IAsyncDisposable
 
   /** Окно «ПК» закрыли (учебный режим) */
   public event Action? Closed;
+
+  /**
+   * Очистка после гостя — только в рабочем режиме и только в учётной записи «Гость клуба» (её создаёт установщик):
+   * у администратора и в учебном режиме ничего не стирается. Идёт в фоне; сел новый гость — программы не закрываем,
+   * очистка повторится после него.
+   */
+  private void Cleanup(CleanupRequest req)
+  {
+    if (!_kiosk || !Environment.UserName.Equals(KioskInstall.GuestUser, StringComparison.OrdinalIgnoreCase))
+    {
+      _agent.CleanupDone(true);
+      return;
+    }
+    _ = Task.Run(() =>
+    {
+      var ok = true;
+      try
+      {
+        var report = new GuestCleaner(CleanupRoots.Current(), system: true, _log.Write).Run(req, () => _agent.View.Mode is not (ScreenMode.Session or ScreenMode.Paused));
+        ok = report.Ok;
+        if (report.Aborted) _log.Write("Очистка отложена: сел новый гость");
+        Post(() =>
+        {
+          try { Clipboard.Clear(); } catch (System.Runtime.InteropServices.ExternalException) { }
+        });
+      }
+      catch (Exception e)
+      {
+        // Сбой очистки не должен ронять программу и повторяться каждую секунду: запишем и отметим как сделанную
+        _log.Write($"Очистка после гостя не удалась: {e}");
+      }
+      _agent.CleanupDone(ok);
+    });
+  }
 
   public void Start()
   {

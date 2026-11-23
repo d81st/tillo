@@ -352,6 +352,14 @@ export function createHallServer(o: HallServerOptions): Server {
     return { set: hall.exitPin !== null };
   });
 
+  /* ---------- Очистка после гостя ---------- */
+
+  route('GET', '/api/cleanup', 'admin', () => ({ accounts: hall.cleanupAccounts }));
+  route('PUT', '/api/cleanup', 'admin', (c) => {
+    hall.setCleanupAccounts(z.object({ accounts: z.boolean() }).parse(c.body).accounts, c.staff.name);
+    return { accounts: hall.cleanupAccounts };
+  });
+
   /* ---------- Копии базы ---------- */
 
   const needBackups = (): Backups => {
