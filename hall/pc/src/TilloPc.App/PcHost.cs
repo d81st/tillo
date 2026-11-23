@@ -55,7 +55,14 @@ internal sealed class PcHost : IAsyncDisposable
       SystemSounds.Exclamation.Play();
       NoticeForm.Toast(w == TimeWarning.OneMinute ? "Осталась 1 минута" : "Осталось 5 минут", "Продлить время можно у администратора.", w == TimeWarning.OneMinute ? Theme.Danger : Theme.Warn);
     });
-    _agent.TimeUp += () => Post(() => SystemSounds.Hand.Play());
+    // Время вышло: звук и окно поверх экрана блокировки — касса закрывает сессию сразу, и на самом экране уже «свободен»
+    _agent.TimeUp += account => Post(() =>
+    {
+      SystemSounds.Hand.Play();
+      new NoticeForm("Время вышло",
+        account ? "Пополните баланс и войдите снова или подойдите к администратору." : "Продлить время можно у администратора.",
+        Theme.Danger, TimeSpan.FromMinutes(2)).Show();
+    });
     _agent.Changed += () => Post(Render);
     _tick.Tick += (_, _) =>
     {

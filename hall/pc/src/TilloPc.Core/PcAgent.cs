@@ -26,6 +26,10 @@ public sealed class PcAgent
   /** Какие предупреждения уже показаны — для текущего конца времени */
   private (string? session, long? endsAt, TimeWarning shown) _warned;
   private bool _timeUpRaised;
+  /** Гость прошлой сессии — с аккаунтом: «время вышло» ему подсказывает пополнить баланс */
+  private bool _lastAccount;
+  /** Сессия пропала не раньше чем за 2 секунды до конца — закрыта по времени (часы кассы и ПК чуть расходятся) */
+  private const long EndedByTimeSlackMs = 2_000;
 
   public PcAgent(ISettingsStore store, TimeProvider? time = null, string machine = "", string version = "")
   {
@@ -49,8 +53,8 @@ public sealed class PcAgent
   public event Action<string>? PowerRequested;
   /** Пора предупредить: осталось 5 минут или 1 минута */
   public event Action<TimeWarning>? WarningRaised;
-  /** Купленное время вышло — экран закрыт */
-  public event Action? TimeUp;
+  /** Купленное время вышло — экран закрыт (true — у гостя аккаунт: подсказать пополнить баланс) */
+  public event Action<bool>? TimeUp;
   /** Изменилось состояние или связь — окну стоит перерисоваться */
   public event Action? Changed;
 
@@ -362,9 +366,19 @@ public sealed class PcAgent
     var v = View;
     TimeWarning raise = TimeWarning.None;
     var timeUp = false;
+    var timeUpAccount = false;
     lock (_gate)
     {
       var endsAt = _state?.Session?.EndsAt;
+      // Касса закрывает сессию по времени через секунду после конца — раньше, чем экран успел сказать «время вышло».
+      // Сессия пропала, а её время к этому моменту вышло (не закрыта кассиром раньше) — время вышло и для гостя
+      if (_warned.session is not null && v.SessionId is null && !_timeUpRaised
+          && _warned.endsAt is { } lastEnd && Clock.Now >= lastEnd - EndedByTimeSlackMs)
+      {
+        _timeUpRaised = true;
+        timeUp = true;
+        timeUpAccount = _lastAccount;
+      }
       if (_warned.session != v.SessionId || _warned.endsAt != endsAt)
       {
         // Новая сессия или продление: предупреждения заново, но без уже прошедших порогов
@@ -380,13 +394,15 @@ public sealed class PcAgent
       {
         _timeUpRaised = true;
         timeUp = true;
+        timeUpAccount = v.Account;
       }
+      if (v.SessionId is not null) _lastAccount = v.Account;
     }
     if (raise != TimeWarning.None) WarningRaised?.Invoke(raise);
     if (timeUp)
     {
       SendStatus();
-      TimeUp?.Invoke();
+      TimeUp?.Invoke(timeUpAccount);
       Changed?.Invoke();
     }
   }

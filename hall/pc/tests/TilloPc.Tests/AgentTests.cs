@@ -156,6 +156,47 @@ public class AgentTests
   }
 
   [Fact]
+  public void Hall_closing_the_session_by_time_still_tells_the_guest_time_is_up()
+  {
+    // Касса закрыла сессию по времени раньше, чем ПК сам заметил конец: «время вышло» всё равно звучит — один раз
+    var h = new AgentHarness();
+    h.Connect();
+    h.Welcome(AgentHarness.State(session: h.Session("s-1", 2, account: true), locked: false));
+    h.Agent.Tick();
+    h.Time.Advance(TimeSpan.FromMinutes(2) - TimeSpan.FromMilliseconds(500));
+    h.Push(1, AgentHarness.State(session: null, locked: true));
+    h.Agent.Tick();
+    h.Agent.Tick();
+    Assert.Equal(1, h.TimeUps);
+    Assert.True(h.TimeUpAccount);
+    Assert.Equal(ScreenMode.Free, h.Agent.View.Mode);
+
+    // ПК заметил сам, потом касса закрыла — второй раз не звучит
+    h.Push(2, AgentHarness.State(session: h.Session("s-2", 1), locked: false));
+    h.Agent.Tick();
+    h.Time.Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(1));
+    h.Agent.Tick();
+    Assert.Equal(2, h.TimeUps);
+    Assert.False(h.TimeUpAccount);
+    h.Push(3, AgentHarness.State(session: null, locked: true));
+    h.Agent.Tick();
+    Assert.Equal(2, h.TimeUps);
+  }
+
+  [Fact]
+  public void Session_ended_early_by_the_cashier_is_not_time_up()
+  {
+    var h = new AgentHarness();
+    h.Connect();
+    h.Welcome(AgentHarness.State(session: h.Session("s-1", 60), locked: false));
+    h.Agent.Tick();
+    h.Time.Advance(TimeSpan.FromMinutes(10));
+    h.Push(1, AgentHarness.State(session: null, locked: true));
+    h.Agent.Tick();
+    Assert.Equal(0, h.TimeUps);
+  }
+
+  [Fact]
   public void Extension_resets_warnings()
   {
     var h = new AgentHarness();

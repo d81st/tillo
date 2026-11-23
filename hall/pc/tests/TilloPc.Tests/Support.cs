@@ -39,6 +39,7 @@ internal sealed class AgentHarness
   public readonly List<string> Power = [];
   public readonly List<TimeWarning> Warnings = [];
   public int TimeUps;
+  public bool TimeUpAccount;
 
   public AgentHarness(string? key = "k-1234567890-1234567890")
   {
@@ -47,7 +48,7 @@ internal sealed class AgentHarness
     Agent.MessageReceived += Messages.Add;
     Agent.PowerRequested += Power.Add;
     Agent.WarningRaised += Warnings.Add;
-    Agent.TimeUp += () => TimeUps++;
+    Agent.TimeUp += account => { TimeUps++; TimeUpAccount = account; };
   }
 
   public void Connect() => Agent.Connected(json => { lock (Sent) Sent.Add(JsonNode.Parse(json)!); });
