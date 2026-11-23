@@ -4326,4 +4326,23 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const yes = await ok('POST', `/sessions/${s.id}/close`, { ...body, longConfirmed: true });
     assert.equal(yes.totalAmount, amount);
   });
+
+  test('гостиница: номера и сезонные цены заводят владелец и администратор, ресепшн (кассир) — нет', async () => {
+    const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
+    await setModules([...new Set([...oldModules, 'hotel'])]);
+    try {
+      const season = { name: 'Праздники', startsOn: '2027-03-20', endsOn: '2027-03-25', nightlyRate: 400000 };
+      assert.equal((await api('POST', '/hotel/rooms', { name: 'Права-К', nightlyRate: 100000 })).status, 403, 'кассир не меняет номера и цены');
+      assert.equal((await api('POST', '/hotel/seasons', season)).status, 403);
+      // Владелец, который сам открыл гостиницу, настраивает её без администратора
+      const room = await ok('POST', '/hotel/rooms', { name: 'Права-В', nightlyRate: 100000 }, owner);
+      await ok('POST', '/hotel/seasons', season, owner);
+      await ok('POST', '/hotel/rooms', { name: 'Права-А', nightlyRate: 100000 }, admin);
+      // Работа ресепшна у кассира осталась: бронь в новом номере
+      const board = await ok('GET', '/hotel/board');
+      await ok('POST', '/hotel/stays', { roomId: room.id, guestName: 'Проверка прав', arrivesOn: board.today, departsOn: board.today.replace(/\d\d$/, (d: string) => String(Math.min(28, Number(d) + 1)).padStart(2, '0')) });
+    } finally {
+      await setModules(oldModules);
+    }
+  });
 });

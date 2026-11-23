@@ -32,7 +32,8 @@ hotelRouter.get(
 
 hotelRouter.post(
   '/seasons',
-  requirePerm('hotel.manage'),
+  // Номера и сезонные цены — настройка: у владельца и администратора, как столы и тарифы клуба. Ресепшн (кассир) — нет
+  requirePerm('settings.manage'),
   asyncHandler(async (req, res) => {
     res.status(201).json(await saveSeason(parseBody(seasonSchema, req.body)));
   }),
@@ -40,7 +41,8 @@ hotelRouter.post(
 
 hotelRouter.post(
   '/seasons/:id(\\d+)/hide',
-  requirePerm('hotel.manage'),
+  // Номера и сезонные цены — настройка: у владельца и администратора, как столы и тарифы клуба. Ресепшн (кассир) — нет
+  requirePerm('settings.manage'),
   asyncHandler(async (req, res) => {
     res.json(await hideSeason(parseId(req.params.id)));
   }),
@@ -48,7 +50,8 @@ hotelRouter.post(
 
 hotelRouter.post(
   '/rooms',
-  requirePerm('hotel.manage'),
+  // Номера и сезонные цены — настройка: у владельца и администратора, как столы и тарифы клуба. Ресепшн (кассир) — нет
+  requirePerm('settings.manage'),
   asyncHandler(async (req, res) => {
     const d = parseBody(
       createRoomSchema,

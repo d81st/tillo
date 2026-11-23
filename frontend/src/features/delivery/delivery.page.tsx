@@ -41,6 +41,8 @@ export default function DeliveryPage() {
             <div className="flex flex-col items-end gap-2">
               <b className="tabular-nums">{formatUZS(o.total)}</b>
               {o.status !== 'paid' && <Badge tone="warning">Сначала оплата</Badge>}
+              {/* Где оплатить — чтобы курьер или кассир не искал: заказ оплачивают на странице «Магазин» */}
+              {o.status !== 'paid' && <span className="text-right text-[12px] text-muted-foreground">оплата — в разделе «Магазин»</span>}
               {o.status === 'paid' && o.deliveryStatus !== 'out' && <Badge tone="info">Готов</Badge>}
               {o.deliveryStatus === 'out' && <Badge tone="accent">В пути</Badge>}
               {o.status === 'paid' && can('delivery.manage') && (

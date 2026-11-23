@@ -51,9 +51,9 @@ export default function HotelPage() {
     <div>
       <Toolbar updatedAt={board.updatedAt} onRefresh={board.refresh} loading={board.loading}>
         {can('hotel.manage') && <Button tone="secondary" icon="calendar" onClick={() => setGrid((v) => !v)}>{grid ? 'Карточки' : 'Шахматка'}</Button>}
-        {can('hotel.manage') && <Button tone="secondary" icon="tag" onClick={() => setSeasons(true)}>Сезоны</Button>}
+        {can('settings.manage') && <Button tone="secondary" icon="tag" onClick={() => setSeasons(true)}>Сезоны</Button>}
         {can('hotel.manage') && <Button tone="secondary" icon="users" onClick={() => setGroup(true)}>Группа</Button>}
-        {can('hotel.manage') && <Button tone="primary" icon="plus" onClick={() => setRoom(true)}>Номер</Button>}
+        {can('settings.manage') && <Button tone="primary" icon="plus" onClick={() => setRoom(true)}>Номер</Button>}
       </Toolbar>
       {board.data && (
         <div className="mb-3 flex flex-wrap gap-2 text-[13px] text-muted-foreground">
@@ -71,7 +71,7 @@ export default function HotelPage() {
         </div>
       ))}
       {board.error && <ErrorState message={board.error} onRetry={board.refresh} />}
-      {!board.loading && !board.data?.rooms.length && <EmptyState icon="moon" title="Номеров ещё нет" text="Добавьте номер: название, кровати и цена ночи." />}
+      {!board.loading && !board.data?.rooms.length && <EmptyState icon="moon" title="Номеров ещё нет" text={can('settings.manage') ? 'Добавьте номер: название, кровати и цена ночи.' : 'Номера и цены заводит владелец или администратор.'} />}
       {grid && board.data && <Chessboard rooms={board.data.rooms} today={board.data.today} />}
       {!grid && <div className={cn(cardList, cardListCols)}>
         {(board.data?.rooms ?? []).map((r) => {
