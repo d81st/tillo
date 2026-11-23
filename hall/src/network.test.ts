@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { WebSocket } from 'ws';
 import { AgentHub } from './agents.js';
 import { cashierAddresses } from './api.js';
 import { Db } from './db.js';
+import { HallError } from './errors.js';
 import { Hall } from './hall.js';
 import { SimPc } from './sim.js';
 
@@ -110,4 +112,58 @@ test('адреса кассы: только сеть клуба, Wi-Fi у сам
     { name: 'Ethernet', address: '192.168.1.10', wifi: false },
     { name: 'Беспроводная сеть', address: '192.168.1.11', wifi: true },
   ]);
+});
+
+test('снимок экрана: выключен — отказ без запроса к ПК; включён — картинка; выключили — ПК сам перестаёт отвечать снимками', async () => {
+  const { hall, hub, url } = await hallWithHub();
+  try {
+    const pc = hall.addPc({ name: 'ПК 1', zone: '' });
+    const sim = new SimPc(url, { net: 'cable' });
+    await sim.pair(pc.code);
+    assert.equal(hall.screenshotsAllowed, false, 'по умолчанию выключено');
+    await assert.rejects(hub.screenshot(pc.id), (e: HallError) => e.code === 'SHOTS_OFF');
+
+    hall.setScreenshotsAllowed(true, 'Админ');
+    await sim.until(() => sim.state?.screenshots === true);
+    const shot = await hub.screenshot(pc.id);
+    assert.equal(shot.mime, 'image/svg+xml');
+    assert.match(Buffer.from(shot.data, 'base64').toString(), /ПК 1/);
+    assert.ok(hall.events(5).some((e) => e.kind === 'screenshots.allow'));
+
+    // Большой пакет до ключа — чужая программа: соединение закрывается
+    const stranger = new WebSocket(url);
+    const code = await new Promise<number>((resolve) => {
+      stranger.on('open', () => stranger.send('x'.repeat(20_000)));
+      stranger.on('close', (c) => resolve(c));
+    });
+    assert.equal(code, 4004);
+  } finally {
+    await hub.close();
+  }
+});
+
+test('снимок экрана: компьютер не на связи или не ответил — понятная ошибка', async () => {
+  const { hall, hub } = await hallWithHub();
+  try {
+    hall.setScreenshotsAllowed(true, 'Админ');
+    const pc = hall.addPc({ name: 'ПК 1', zone: '' });
+    await assert.rejects(hub.screenshot(pc.id), (e: HallError) => e.code === 'OFFLINE');
+  } finally {
+    await hub.close();
+  }
+  // Старая программа молчит на shot — касса не ждёт вечно
+  const clock = { t: Date.UTC(2026, 10, 23, 10, 0) };
+  const hall2 = new Hall(new Db(':memory:'), { now: () => clock.t, tzOffsetMin: 300 });
+  const hub2 = new AgentHub(hall2, { ackTimeoutMs: 250, pingMs: 60_000, helloTimeoutMs: 1000, shotTimeoutMs: 200 });
+  const port = await hub2.listen(0, '127.0.0.1');
+  try {
+    hall2.setScreenshotsAllowed(true, 'Админ');
+    const pc = hall2.addPc({ name: 'ПК 2', zone: '' });
+    const old = new SimPc(`ws://127.0.0.1:${port}/agent`, { silentShots: true });
+    await old.pair(pc.code);
+    await assert.rejects(hub2.screenshot(pc.id), (e: HallError) => e.code === 'SHOT_TIMEOUT');
+    old.close();
+  } finally {
+    await hub2.close();
+  }
 });

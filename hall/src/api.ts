@@ -230,6 +230,8 @@ export function createHallServer(o: HallServerOptions): Server {
     bonusTiers: hall.bonusTiers(),
     // Цены ведёт владелец на сайте — экран не даёт их править
     pricesFromSite: hall.pricesFromSite,
+    // Снимки экрана компьютеров включены — в панели ПК есть кнопка «Экран»
+    screenshots: hall.screenshotsAllowed,
     // Коротко о связи с сайтом — для значка в шапке; подробности — в /api/cloud
     cloud: cloud ? cloudBrief() : null,
   }));
@@ -250,6 +252,13 @@ export function createHallServer(o: HallServerOptions): Server {
   });
   route('POST', '/api/pcs/:id/message', 'staff', async (c) => ({ delivered: await hub.sendMessage(pcId(c), S.message.parse(c.body).text) }));
   route('POST', '/api/pcs/:id/power', 'staff', async (c) => ({ delivered: await hub.power(pcId(c), S.power.parse(c.body).action) }));
+  // Снимок экрана — если включено в настройках; кто смотрел, остаётся в журнале
+  route('POST', '/api/pcs/:id/screenshot', 'staff', async (c) => {
+    const id = pcId(c);
+    const shot = await hub.screenshot(id);
+    hall.noteScreenshot(id, c.staff.name);
+    return shot;
+  });
 
   /* ---------- Тарифы и пакеты ---------- */
 
@@ -350,6 +359,14 @@ export function createHallServer(o: HallServerOptions): Server {
   route('PUT', '/api/exit-pin', 'admin', (c) => {
     hall.setExitPin(z.object({ pin: z.string().max(8).nullable() }).parse(c.body).pin, c.staff.name);
     return { set: hall.exitPin !== null };
+  });
+
+  /* ---------- Снимки экрана компьютеров ---------- */
+
+  route('GET', '/api/screenshots', 'admin', () => ({ enabled: hall.screenshotsAllowed }));
+  route('PUT', '/api/screenshots', 'admin', (c) => {
+    hall.setScreenshotsAllowed(z.object({ enabled: z.boolean() }).parse(c.body).enabled, c.staff.name);
+    return { enabled: hall.screenshotsAllowed };
   });
 
   /* ---------- Очистка после гостя ---------- */

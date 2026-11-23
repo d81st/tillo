@@ -366,6 +366,26 @@ export class Hall {
     for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
   }
 
+  /**
+   * Снимки экрана компьютеров из кассы. По умолчанию выключено: это экран гостя — включает администратор.
+   * Выключение доходит до компьютеров сразу: они перестают отвечать снимками, даже если касса попросит
+   */
+  get screenshotsAllowed(): boolean {
+    return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'screenshots'`)?.value === '1';
+  }
+
+  setScreenshotsAllowed(on: boolean, operator: string): void {
+    if (on) this.db.run(`INSERT INTO settings (key, value) VALUES ('screenshots', '1') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+    else this.db.run(`DELETE FROM settings WHERE key = 'screenshots'`);
+    this.log('screenshots.allow', { operator, data: { on } });
+    for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
+  }
+
+  /** Кто и когда смотрел экран компьютера — в журнал */
+  noteScreenshot(pcId: number, operator: string): void {
+    this.log('pc.screenshot', { pcId, operator });
+  }
+
   setClubName(name: string): void {
     this.db.run(`INSERT INTO settings (key, value) VALUES ('clubName', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name.trim().slice(0, 60));
   }
@@ -661,6 +681,7 @@ export class Hall {
       club: this.clubName,
       exitPin: this.exitPin,
       cleanup: { accounts: this.cleanupAccounts },
+      screenshots: this.screenshotsAllowed,
       pcName: pc.name,
       locked: !s || paused,
       service: !!pc.service,

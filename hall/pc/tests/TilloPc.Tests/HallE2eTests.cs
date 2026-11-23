@@ -112,6 +112,17 @@ public sealed class HallE2eTests : IAsyncLifetime
     Assert.True(sent["delivered"]!.GetValue<bool>());
     await Until(() => { lock (messages) return messages.Contains("Привет из кассы"); });
 
+    // Снимок экрана: включают в кассе; большой ответ (как настоящий JPEG) доходит до кассы целиком (C# → Node → экран кассы)
+    var picture = Convert.ToBase64String(new byte[200_000]);
+    agent.ShotRequested += id => agent.SendShot(id, "image/jpeg", picture, 1280, 720);
+    await Call("PUT", "/api/screenshots", new { enabled = true });
+    await Until(async () => (await Call("GET", "/api/hall", null))["screenshots"]!.GetValue<bool>());
+    await Task.Delay(300, TestContext.Current.CancellationToken);
+    var shot = await Call("POST", $"/api/pcs/{pcId}/screenshot", new { });
+    Assert.Equal("image/jpeg", shot["mime"]!.GetValue<string>());
+    Assert.Equal(picture, shot["data"]!.GetValue<string>());
+    await Call("PUT", "/api/screenshots", new { enabled = false });
+
     // Пауза и продолжение
     await Call("POST", $"/api/sessions/{sessionId}/pause", new { });
     await Until(() => agent.View.Mode == ScreenMode.Paused);

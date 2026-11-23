@@ -25,6 +25,8 @@ public sealed record PcState
   public ExitPinState? ExitPin { get; init; }
   /** Очистка после гостя: Accounts — выходить ли из игровых аккаунтов. Старая касса не присылает — выходить */
   public CleanupState Cleanup { get; init; } = new();
+  /** Касса может попросить снимок экрана (включает администратор). Выключено — снимков не отдаём */
+  public bool Screenshots { get; init; }
 }
 
 public sealed record CleanupState
@@ -101,6 +103,8 @@ internal static class Wire
   public static string Login(long id, string login, string pin) => Write(new { t = "login", id, login, pin });
   public static string Logout(long id) => Write(new { t = "logout", id });
   public static string Topup(long id, string login, string pin, long amount) => Write(new { t = "topup", id, login, pin, amount });
+  public static string Shot(long id, string mime, string data, int width, int height) => Write(new { t = "shot", id, ok = true, mime, data, width, height });
+  public static string ShotFailed(long id, string error) => Write(new { t = "shot", id, ok = false, error });
 
   // sessionId: null касса ждёт явно — поэтому отдельная запись без пропуска null
   private sealed record StatusMsg(

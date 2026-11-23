@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { HallError } from './errors.js';
 import type { Hall, PcLink } from './hall.js';
-import { CLOSE, PROTOCOL_VERSION, fromPcSchema, type NetKind, type PcState, type ToPc } from './protocol.js';
+import { CLOSE, PROTOCOL_VERSION, SHOT_MAX, fromPcSchema, type FromPc, type NetKind, type PcState, type ToPc } from './protocol.js';
 
 /**
  * Связь сервера зала с программами на игровых компьютерах: WebSocket в локальной сети клуба.
@@ -18,6 +18,8 @@ export interface AgentHubOptions {
   pingMs?: number;
   /** Сколько ждать первого сообщения (код или ключ) после подключения */
   helloTimeoutMs?: number;
+  /** Сколько ждать снимок экрана */
+  shotTimeoutMs?: number;
 }
 
 interface Conn {
@@ -39,6 +41,7 @@ export class AgentHub implements PcLink {
   private readonly wss: WebSocketServer;
   private readonly conns = new Map<number, Conn>();
   private readonly pending = new Map<number, (ok: boolean) => void>();
+  private readonly shots = new Map<number, (m: Extract<FromPc, { t: 'shot' }>) => void>();
   private seq = 0;
   /** Компьютер пропал со связи: когда от него последний раз что-то приходило */
   private readonly lost = new Map<number, number>();
@@ -74,6 +77,7 @@ export class AgentHub implements PcLink {
   private readonly ackTimeoutMs: number;
   private readonly pingMs: number;
   private readonly helloTimeoutMs: number;
+  private readonly shotTimeoutMs: number;
 
   constructor(
     private readonly hall: Hall,
@@ -82,8 +86,9 @@ export class AgentHub implements PcLink {
     this.ackTimeoutMs = opts.ackTimeoutMs ?? 3000;
     this.pingMs = opts.pingMs ?? 5000;
     this.helloTimeoutMs = opts.helloTimeoutMs ?? 10_000;
-    // Сообщения короткие: большой пакет — ошибка или чужая программа в сети
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+    this.shotTimeoutMs = opts.shotTimeoutMs ?? 10_000;
+    // Сообщения короткие, кроме снимка экрана; большой пакет до ключа — чужая программа в сети (проверка ниже)
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: SHOT_MAX + 4096 });
     this.wss.on('connection', (ws) => this.onConnection(ws));
     hall.attach(this);
   }
@@ -173,6 +178,32 @@ export class AgentHub implements PcLink {
     return this.request(pcId, id, { t: 'power', id, action });
   }
 
+  /**
+   * Снимок экрана компьютера (Настройки → Клуб → «Снимок экрана ПК»). Выключено, не на связи, не ответил —
+   * понятная ошибка для экрана кассы
+   */
+  async screenshot(pcId: number): Promise<{ mime: string; data: string; width: number | null; height: number | null; at: number }> {
+    if (!this.hall.screenshotsAllowed) throw new HallError('SHOTS_OFF', 'Снимки экрана выключены. Включить: Настройки → Клуб → «Снимок экрана ПК»');
+    const c = this.conns.get(pcId);
+    if (!c) throw new HallError('OFFLINE', 'Компьютер не на связи');
+    const id = ++this.seq;
+    const reply = await new Promise<Extract<FromPc, { t: 'shot' }> | null>((resolve) => {
+      const timeout = setTimeout(() => {
+        this.shots.delete(id);
+        resolve(null);
+      }, this.shotTimeoutMs);
+      this.shots.set(id, (m) => {
+        clearTimeout(timeout);
+        this.shots.delete(id);
+        resolve(m);
+      });
+      this.send(c.ws, { t: 'shot', id });
+    });
+    if (!reply) throw new HallError('SHOT_TIMEOUT', 'Компьютер не прислал снимок. Возможно, на нём старая версия программы — обновите её');
+    if (!reply.ok || !reply.data || !reply.mime) throw new HallError('SHOT_FAILED', reply.error ?? 'Компьютер не смог сделать снимок');
+    return { mime: reply.mime, data: reply.data, width: reply.width ?? null, height: reply.height ?? null, at: this.hall.now() };
+  }
+
   /** Что компьютер сообщил о себе последний раз: расходится с желаемым — касса видит это на карте зала */
   reported(pcId: number): Conn['reported'] {
     return this.conns.get(pcId)?.reported ?? null;
@@ -229,7 +260,13 @@ export class AgentHub implements PcLink {
       }
     });
 
-    ws.on('message', (raw) => {
+    ws.on('message', (raw, isBinary) => {
+      // Большой пакет — только снимок экрана от компьютера, который уже назвал себя
+      const size = Array.isArray(raw) ? raw.reduce((n, b) => n + b.length, 0) : (raw as Buffer | ArrayBuffer).byteLength;
+      if (isBinary || (!conn && size > 16 * 1024)) {
+        ws.close(CLOSE.REJECTED, 'too big');
+        return;
+      }
       let parsed;
       try {
         parsed = fromPcSchema.safeParse(JSON.parse(String(raw)));
@@ -289,6 +326,7 @@ export class AgentHub implements PcLink {
       conn.lastSeen = this.hall.now();
       if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now() };
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
+      else if (m.t === 'shot') this.shots.get(m.id)?.(m);
       else if (m.t === 'topup') {
         const reply = (r: Omit<Extract<ToPc, { t: 'result' }>, 't' | 'id'>) => this.send(ws, { t: 'result', id: m.id, ...r });
         const fail = (err: unknown) => {

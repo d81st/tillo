@@ -10,13 +10,13 @@ import { StopForm } from './StopForm';
 
 /** Панель компьютера: всё, что кассир делает с одним ПК */
 
-type View = 'main' | 'extend' | 'stop' | 'move' | 'message';
+type View = 'main' | 'extend' | 'stop' | 'move' | 'message' | 'screen';
 
 export function PcPanel({ pc, onClose, goShift }: { pc: PcView; onClose: () => void; goShift: () => void }) {
   const { data, mismatch } = useHall();
   const [view, setView] = useState<View>('main');
   const session = pc.session;
-  const title: Record<View, string> = { main: pc.name, extend: `${pc.name} · продление`, stop: `${pc.name} · завершение`, move: `${pc.name} · пересадка`, message: `${pc.name} · сообщение` };
+  const title: Record<View, string> = { main: pc.name, extend: `${pc.name} · продление`, stop: `${pc.name} · завершение`, move: `${pc.name} · пересадка`, message: `${pc.name} · сообщение`, screen: `${pc.name} · экран` };
 
   return (
     <Panel title={title[view]} subtitle={`${zoneName(pc.zone)} · ${STATUS_LABEL[pc.status]}`} onClose={onClose}>
@@ -34,6 +34,7 @@ export function PcPanel({ pc, onClose, goShift }: { pc: PcView; onClose: () => v
         {view === 'stop' && session && <StopForm pc={pc} session={session} onDone={onClose} onCancel={() => setView('main')} />}
         {view === 'move' && session && <MoveForm pc={pc} session={session} onDone={onClose} onCancel={() => setView('main')} />}
         {view === 'message' && <MessageForm pc={pc} onDone={() => setView('main')} />}
+        {view === 'screen' && <ScreenShot pc={pc} onDone={() => setView('main')} />}
       </div>
     </Panel>
   );
@@ -54,7 +55,8 @@ function BackLink({ onClick }: { onClick: () => void }) {
 
 function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go: (v: View) => void }) {
   useTick();
-  const { refresh, serverNow } = useHall();
+  const { data, refresh, serverNow } = useHall();
+  const screenshots = !!data?.screenshots;
   const toast = useToast();
   const { busy, run } = useAction();
   const paused = session.status === 'paused';
@@ -114,7 +116,12 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
         <Button onClick={() => go('message')} disabled={!pc.online}>
           Сообщение
         </Button>
-        <Button variant="danger" onClick={() => go('stop')}>
+        {screenshots && (
+          <Button onClick={() => go('screen')} disabled={!pc.online}>
+            Экран
+          </Button>
+        )}
+        <Button variant="danger" onClick={() => go('stop')} className={screenshots ? 'col-span-2' : undefined}>
           Завершить
         </Button>
       </div>
@@ -135,7 +142,7 @@ function LinkNotes({ pc }: { pc: PcView }) {
 /* ---------- Сессии нет ---------- */
 
 function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift: boolean; goShift: () => void; go: (v: View) => void; onClose: () => void }) {
-  const { refresh } = useHall();
+  const { data, refresh } = useHall();
   const toast = useToast();
   const { busy, run } = useAction();
   const [power, setPower] = useState<'reboot' | 'shutdown' | null>(null);
@@ -208,6 +215,11 @@ function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift
             <Button size="sm" disabled={!pc.online} onClick={() => setPower('shutdown')}>
               Выключить
             </Button>
+            {data?.screenshots && (
+              <Button size="sm" className="col-span-2" disabled={!pc.online} onClick={() => go('screen')}>
+                Экран
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -307,6 +319,59 @@ function MessageForm({ pc, onDone }: { pc: PcView; onDone: () => void }) {
           Показать
         </Button>
       </div>
+    </>
+  );
+}
+
+/* ---------- Снимок экрана ---------- */
+
+interface Shot {
+  mime: string;
+  data: string;
+  width: number | null;
+  height: number | null;
+  at: number;
+}
+
+/** Что сейчас на экране компьютера: снимок по запросу, «Обновить» — новый. Кто смотрел, остаётся в журнале кассы */
+function ScreenShot({ pc, onDone }: { pc: PcView; onDone: () => void }) {
+  const [shot, setShot] = useState<Shot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setShot(await post<Shot>(`/pcs/${pc.id}/screenshot`));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, [pc.id]);
+
+  return (
+    <>
+      <BackLink onClick={onDone} />
+      <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-[12px] border border-border bg-surface-2">
+        {shot ? (
+          <img src={`data:${shot.mime};base64,${shot.data}`} alt={`Экран ${pc.name}`} className={cn('size-full object-contain', loading && 'opacity-50')} />
+        ) : (
+          <span className="text-sm text-muted">{loading ? 'Снимаем экран…' : 'Снимка нет'}</span>
+        )}
+      </div>
+      {error && <Note tone="warn">{error}</Note>}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[13px] text-muted">{shot ? `Снимок в ${clock(shot.at)}` : ''}</span>
+        <Button busy={loading} disabled={!pc.online} onClick={() => void load()}>
+          Обновить
+        </Button>
+      </div>
+      <Note>Игра на весь экран иногда выходит на снимке чёрной — это ограничение Windows, на компьютере всё в порядке.</Note>
     </>
   );
 }

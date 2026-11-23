@@ -239,6 +239,15 @@ describe('адреса кассы', () => {
     assert.deepEqual(await ok('PUT', '/api/cleanup', { accounts: false }), { accounts: false });
     assert.equal((await call('PUT', '/api/cleanup', { accounts: true }, operator)).data.code, 'FORBIDDEN');
     assert.deepEqual(await ok('PUT', '/api/cleanup', { accounts: true }), { accounts: true });
+    // Снимки экрана: по умолчанию выключены, включает администратор; кассиру без включения — понятный отказ
+    assert.deepEqual(await ok('GET', '/api/screenshots'), { enabled: false });
+    assert.equal((await ok('GET', '/api/hall')).screenshots, false);
+    assert.equal((await call('PUT', '/api/screenshots', { enabled: true }, operator)).data.code, 'FORBIDDEN');
+    const pcs = (await ok('GET', '/api/hall')).pcs;
+    if (pcs.length > 0) assert.equal((await call('POST', `/api/pcs/${pcs[0].id}/screenshot`, undefined, operator)).data.code, 'SHOTS_OFF');
+    assert.deepEqual(await ok('PUT', '/api/screenshots', { enabled: true }), { enabled: true });
+    assert.equal((await ok('GET', '/api/hall')).screenshots, true);
+    assert.deepEqual(await ok('PUT', '/api/screenshots', { enabled: false }), { enabled: false });
     assert.equal(typeof (await ok('GET', '/api/hall')).tzOffsetMin, 'number');
     // Связь с сайтом в этой кассе не включена: экран это видит, подключение не принимается
     assert.deepEqual(await ok('GET', '/api/cloud', undefined, operator), { enabled: false });

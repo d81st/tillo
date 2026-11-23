@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Media;
+using System.Runtime.InteropServices;
 using TilloPc.Core;
 
 namespace TilloPc.App;
@@ -64,6 +65,20 @@ internal sealed class PcHost : IAsyncDisposable
         Theme.Danger, TimeSpan.FromMinutes(2)).Show();
     });
     _agent.CleanupDue += Cleanup;
+    // Снимок экрана для кассы (если она их включила): снимаем и сжимаем в потоке окна — это доли секунды
+    _agent.ShotRequested += id => Post(() =>
+    {
+      try
+      {
+        var (data, w, h) = ScreenShot.Take();
+        _agent.SendShot(id, "image/jpeg", data, w, h);
+      }
+      catch (Exception e) when (e is System.ComponentModel.Win32Exception or ExternalException or ArgumentException or InvalidOperationException)
+      {
+        _log.Write($"Снимок экрана не получился: {e.Message}");
+        _agent.SendShotFailed(id, "Компьютер не смог снять экран");
+      }
+    });
     _agent.Changed += () => Post(Render);
     _tick.Tick += (_, _) =>
     {

@@ -56,6 +56,13 @@ public sealed class PcAgent
   public event Action<TimeWarning>? WarningRaised;
   /** Купленное время вышло — экран закрыт (true — у гостя аккаунт: подсказать пополнить баланс) */
   public event Action<bool>? TimeUp;
+  /** Касса просит снимок экрана (включено в кассе). Ответ — SendShot или SendShotFailed с тем же номером */
+  public event Action<long>? ShotRequested;
+
+  public void SendShot(long id, string mime, string base64, int width, int height) => Send(Wire.Shot(id, mime, base64, width, height));
+
+  public void SendShotFailed(long id, string error) => Send(Wire.ShotFailed(id, error));
+
   /** Гость ушёл — пора убрать за ним (браузеры, загрузки…). По окончании — CleanupDone */
   public event Action<CleanupRequest>? CleanupDue;
   /** Изменилось состояние или связь — окну стоит перерисоваться */
@@ -305,6 +312,17 @@ public sealed class PcAgent
         Send(Wire.Ack(m!["id"]!.GetValue<long>()));
         PowerRequested?.Invoke(m["action"]?.GetValue<string>() ?? "");
         break;
+
+      case "shot":
+      {
+        // Снимок экрана — только если касса его включила; само снятие — в окне программы (ShotRequested)
+        var id = m!["id"]!.GetValue<long>();
+        bool allowed;
+        lock (_gate) allowed = _state?.Screenshots == true;
+        if (!allowed || ShotRequested is null) Send(Wire.ShotFailed(id, "Снимки экрана выключены в кассе"));
+        else ShotRequested(id);
+        break;
+      }
 
       case "result":
       {

@@ -144,6 +144,16 @@ try {
     Until { (Pc $id).reported.locked -eq $false } 'касса продала час — экран открыт' | Out-Null
     Start-Sleep -Seconds 2
     Shot '06-session' 'Идёт сессия: рабочий стол, в углу остаток времени'
+    # Снимок экрана из кассы (включает администратор): касса просит, программа снимает и присылает JPEG
+    try {
+      Api PUT '/api/screenshots' @{ enabled = $true } | Out-Null
+      Start-Sleep -Seconds 1
+      $s = Api POST "/api/pcs/$id/screenshot" @{}
+      [IO.File]::WriteAllBytes((Join-Path $out '06b-kassa-shot.jpg'), [Convert]::FromBase64String($s.data))
+      $notes.Add("- 06b-kassa-shot.jpg — снимок экрана, который касса получила от ПК ($($s.width)×$($s.height))")
+      Write-Host "✓ касса получила снимок экрана $($s.width)×$($s.height)"
+      Api PUT '/api/screenshots' @{ enabled = $false } | Out-Null
+    } catch { Fail 'снимок экрана из кассы' $_ }
 
     Api POST "/api/pcs/$id/message" @{ text = 'Тимур, через 10 минут турнир в VIP-зале — подходи к администратору!' } | Out-Null
     Start-Sleep -Seconds 2

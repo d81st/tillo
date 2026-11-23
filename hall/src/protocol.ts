@@ -48,6 +48,8 @@ export const pcStateSchema = z.object({
    * выключают клубы, у которых игры на аккаунтах клуба
    */
   cleanup: z.object({ accounts: z.boolean() }).default({ accounts: true }),
+  /** Касса может попросить снимок экрана (Настройки → Клуб). Выключено — компьютер на запрос не отвечает снимком */
+  screenshots: z.boolean().default(false),
 });
 export type PcState = z.infer<typeof pcStateSchema>;
 
@@ -60,6 +62,9 @@ export type PcState = z.infer<typeof pcStateSchema>;
  */
 const netKind = z.enum(['cable', 'wifi', 'other']).optional();
 export type NetKind = 'cable' | 'wifi' | 'other';
+
+/** Снимок экрана в base64 — не больше (≈ 750 КБ картинки); остальные сообщения короткие */
+export const SHOT_MAX = 1_000_000;
 
 /** Первое подключение: код из кассы меняется на постоянный ключ */
 const pairMsg = z.object({
@@ -125,7 +130,22 @@ const topupMsg = z.object({
   amount: z.number().int().min(1000).max(10_000_000),
 });
 
-export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg]);
+/**
+ * Снимок экрана — ответ на shot кассы с тем же id. data — картинка в base64 (JPEG до 1280 точек в ширину);
+ * ok: false — компьютер не смог или снимки выключены (error — почему)
+ */
+const shotMsg = z.object({
+  t: z.literal('shot'),
+  id: z.number().int(),
+  ok: z.boolean(),
+  mime: z.enum(['image/jpeg', 'image/png', 'image/svg+xml']).optional(),
+  data: z.string().max(SHOT_MAX).optional(),
+  width: z.number().int().optional(),
+  height: z.number().int().optional(),
+  error: z.string().max(200).optional(),
+});
+
+export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg]);
 export type FromPc = z.infer<typeof fromPcSchema>;
 
 /* ============================== Касса → компьютер ============================== */
@@ -141,6 +161,8 @@ export type ToPc =
   | { t: 'message'; id: number; text: string }
   /** Перезагрузить или выключить */
   | { t: 'power'; id: number; action: 'reboot' | 'shutdown' }
+  /** Снимок экрана: компьютер отвечает shot с тем же id */
+  | { t: 'shot'; id: number }
   /** Ответ на login и logout: принято или нет; message — что показать гостю */
   | { t: 'result'; id: number; ok: boolean; code?: string; message?: string; payUrl?: string; amount?: number; expiresAt?: number | null }
   | { t: 'error'; code: string; message: string };

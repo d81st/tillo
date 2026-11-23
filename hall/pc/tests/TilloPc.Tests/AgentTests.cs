@@ -197,6 +197,38 @@ public class AgentTests
   }
 
   [Fact]
+  public void Screenshot_only_when_the_kassa_allows_it()
+  {
+    var h = new AgentHarness();
+    var asked = new List<long>();
+    h.Agent.ShotRequested += asked.Add;
+    h.Connect();
+    h.Welcome(AgentHarness.State());
+    h.Agent.Receive("""{"t":"shot","id":5}""");
+    Assert.Empty(asked);
+    var refused = h.SentOf("shot").Last();
+    Assert.False(refused["ok"]!.GetValue<bool>());
+    Assert.Equal(5, refused["id"]!.GetValue<long>());
+
+    var on = AgentHarness.State();
+    on["screenshots"] = true;
+    h.Push(1, on);
+    h.Agent.Receive("""{"t":"shot","id":6}""");
+    Assert.Equal([6L], asked);
+    h.Agent.SendShot(6, "image/jpeg", "AAAA", 1280, 720);
+    var sent = h.SentOf("shot").Last();
+    Assert.True(sent["ok"]!.GetValue<bool>());
+    Assert.Equal("AAAA", sent["data"]!.GetValue<string>());
+    Assert.Equal(1280, sent["width"]!.GetValue<int>());
+
+    // Выключили в кассе — снова отказ, даже если касса попросит
+    h.Push(2, AgentHarness.State());
+    h.Agent.Receive("""{"t":"shot","id":7}""");
+    Assert.Equal([6L], asked);
+    Assert.False(h.SentOf("shot").Last()["ok"]!.GetValue<bool>());
+  }
+
+  [Fact]
   public void Extension_resets_warnings()
   {
     var h = new AgentHarness();

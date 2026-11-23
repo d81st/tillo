@@ -233,6 +233,8 @@ export interface HallData {
   bonusTiers: BonusTier[];
   /** Цены ведёт владелец на сайте Tillo — в кассе их не правят */
   pricesFromSite?: boolean;
+  /** Снимки экрана компьютеров включены (Настройки → Клуб) — в панели ПК есть «Экран» */
+  screenshots?: boolean;
   cloud: CloudBrief | null;
 }
 

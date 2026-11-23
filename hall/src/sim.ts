@@ -34,7 +34,7 @@ export class SimPc {
 
   constructor(
     private readonly url: string,
-    private readonly opts: { machine?: string; version?: string; now?: () => number; statusMs?: number; net?: 'cable' | 'wifi' | 'other' } = {},
+    private readonly opts: { machine?: string; version?: string; now?: () => number; statusMs?: number; net?: 'cable' | 'wifi' | 'other'; silentShots?: boolean } = {},
   ) {}
 
   private now(): number {
@@ -105,6 +105,12 @@ export class SimPc {
         } else if (m.t === 'power') {
           this.power.push(m.action);
           ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));
+        } else if (m.t === 'shot') {
+          // Старая версия программы снимков не знает — молчит
+          if (this.opts.silentShots) return;
+          // Снимок — нарисованный «рабочий стол»; выключено в кассе — отказ, как у настоящей программы
+          if (!this.state?.screenshots) ws.send(JSON.stringify({ t: 'shot', id: m.id, ok: false, error: 'Снимки экрана выключены в кассе' }));
+          else ws.send(JSON.stringify({ t: 'shot', id: m.id, ok: true, mime: 'image/svg+xml', data: Buffer.from(this.fakeScreen()).toString('base64'), width: 1280, height: 720 }));
         } else if (m.t === 'result') {
           const { t: _t, id: _id, ...rest } = m;
           this.results.set(m.id, rest);
@@ -123,6 +129,19 @@ export class SimPc {
       });
       ws.on('error', (err) => done(err));
     });
+  }
+
+  /** Картинка «экрана» имитатора: что сейчас на компьютере */
+  private fakeScreen(): string {
+    const s = this.state;
+    const busy = !!s?.session && !s.locked;
+    const title = busy ? `${s!.session!.guest || 'Гость'} — играет` : s?.service ? 'На обслуживании' : 'Экран блокировки';
+    const esc = (t: string) => t.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]!);
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<rect width="1280" height="720" fill="${busy ? '#1d3b5c' : '#0b0f19'}"/>
+${busy ? '<rect x="120" y="90" width="1040" height="520" rx="8" fill="#0f1726" stroke="#3b82f6" stroke-width="2"/><text x="640" y="380" font-family="sans-serif" font-size="56" fill="#93c5fd" text-anchor="middle">CS2</text>' : ''}
+<text x="640" y="${busy ? 670 : 340}" font-family="sans-serif" font-size="36" fill="#f1f5f9" text-anchor="middle">${esc(s?.pcName ?? '')} · ${esc(title)}</text>
+</svg>`;
   }
 
   private apply(state: PcState): void {
