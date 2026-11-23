@@ -153,7 +153,8 @@ $foreignPwd = 'Foreign-Pass-12345!'
 New-LocalUser -Name $guest -Password (ConvertTo-SecureString $foreignPwd -AsPlainText -Force) -Description 'чужая' | Out-Null
 $p = Start-Process -FilePath $Exe -ArgumentList '--install --guest' -Wait -PassThru
 if ($p.ExitCode -ne 3) { throw "Установка поверх чужой учётной записи: код $($p.ExitCode), ожидали 3" }
-if ((Get-Content (Join-Path $data 'install.log') -Tail 1) -notmatch 'создана не установщиком') { throw 'В журнале не сказано, почему не создана учётная запись гостя' }
+$last = Get-Content (Join-Path $data 'install.log') -Tail 1 -Encoding UTF8
+if ($last -notmatch 'создана не установщиком') { throw "В журнале не сказано, почему не создана учётная запись гостя: $last" }
 [TilloLsa]::Logon($guest, $foreignPwd) | Out-Null
 if ((Get-ItemProperty $winlogon).AutoAdminLogon -eq '1') { throw 'Автовход включён в чужую учётную запись' }
 Tillo $installed '--uninstall'
