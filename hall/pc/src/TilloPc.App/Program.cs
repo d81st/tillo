@@ -32,6 +32,11 @@ internal static class Program
     ApplicationConfiguration.Initialize();
     log.Write($"Запуск {(o.Kiosk ? "в рабочем режиме" : $"в учебном режиме, ПК: {o.Count}")}");
     Application.Run(new HallContext(o, log));
+    if (o.Kiosk && SignOut.Requested)
+    {
+      log.Write("Выход из учётной записи Windows по ПИНу администратора");
+      SignOut.Now();
+    }
     return KioskShield.AdminExitCode;
   }
 
@@ -119,4 +124,24 @@ internal sealed class Log(string path)
       // Журнал не должен ронять программу
     }
   }
+}
+
+/**
+ * Выход из учётной записи Windows (администратор выбрал «Выйти и сменить пользователя»): Windows показывает
+ * экран входа, администратор входит своей учётной записью. Автовход в гостя при этом не срабатывает —
+ * он только при включении компьютера.
+ */
+internal static class SignOut
+{
+  public static bool Requested { get; set; }
+
+  public static void Now()
+  {
+    if (!OperatingSystem.IsWindows()) return;
+    // EWX_LOGOFF, причина — «плановое, приложение: обслуживание»
+    ExitWindowsEx(0, 0x80000000 | 0x00040000 | 0x00000001);
+  }
+
+  [System.Runtime.InteropServices.DllImport("user32.dll")]
+  private static extern bool ExitWindowsEx(uint flags, uint reason);
 }

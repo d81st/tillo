@@ -14,6 +14,13 @@ internal sealed class SetupForm : Form
   private readonly Label _state = Theme.Label("", 13, Theme.Muted);
   private readonly Label _result = Theme.Label("", 12);
   private readonly Button _install = Theme.Button("Установить на этот компьютер");
+  private readonly CheckBox _guest = new()
+  {
+    AutoSize = true,
+    Font = Theme.F(11),
+    ForeColor = Theme.Text,
+    Margin = new Padding(0, 6, 0, 10),
+  };
   private readonly Button _reset = Theme.Button("Забыть подключение к кассе", primary: false);
   private readonly Button _uninstall = Theme.Button("Удалить с компьютера", primary: false);
   private readonly Button _training = Theme.Button("Открыть учебный режим", primary: false);
@@ -33,9 +40,15 @@ internal sealed class SetupForm : Form
     var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, BackColor = Color.Transparent };
     var how = Theme.Label(
       "Ставится на каждый игровой компьютер клуба: экран блокировки, остаток времени, вход гостя. "
-      + "Windows спросит пароль администратора. После установки перезагрузите компьютер и войдите "
-      + "учётной записью гостя — программа откроется сама, там введите код из кассы.", 12, Theme.Muted);
+      + "Windows спросит пароль администратора. После установки перезагрузите компьютер — программа откроется "
+      + "у гостя сама, там введите код из кассы.", 12, Theme.Muted);
     foreach (var l in new[] { how, _state, _result }) l.MaximumSize = new Size(Theme.ContentWidth, 0);
+    // Учётная запись гостя: по умолчанию — да, если автовход в другую запись здесь ещё не настроен
+    var other = OperatingSystem.IsWindows() ? GuestAccount.OtherAutologon() : null;
+    _guest.Checked = other is null;
+    _guest.Text = other is null
+      ? $"Создать учётную запись «{KioskInstall.GuestFullName}»\nи входить в неё автоматически при включении"
+      : $"Автовход уже настроен в «{other}». Создать «{KioskInstall.GuestFullName}»\nи входить автоматически в неё?";
     _install.Click += async (_, _) => await RunAsync(SetupCommand.Install);
     _reset.Click += async (_, _) => await RunAsync(SetupCommand.ResetPairing);
     _uninstall.Click += async (_, _) =>
@@ -48,7 +61,7 @@ internal sealed class SetupForm : Form
     col.Controls.AddRange([
       Theme.Label("Tillo PC", 22, style: FontStyle.Bold),
       Theme.Label("Программа игрового компьютера клуба", 13),
-      how, _state, _install, _reset, _uninstall, _training, _result,
+      how, _state, _guest, _install, _reset, _uninstall, _training, _result,
     ]);
     col.Location = new Point(Padding.Left, Padding.Top);
     Controls.Add(col);
@@ -66,10 +79,11 @@ internal sealed class SetupForm : Form
       : $"Установлена{(version.Length > 0 ? $", версия {version}" : "")}: {Installer.InstalledExe}";
     _install.Text = version is null ? "Установить на этот компьютер" : "Обновить установленную программу";
     _install.Visible = !isInstalledCopy;
+    _guest.Visible = !isInstalledCopy;
     _reset.Visible = version is not null;
     _uninstall.Visible = version is not null;
     _result.Text = message ?? "";
-    foreach (var b in new[] { _install, _reset, _uninstall, _training }) b.Enabled = !_busy;
+    foreach (var b in new Control[] { _install, _guest, _reset, _uninstall, _training }) b.Enabled = !_busy;
   }
 
   private async Task RunAsync(SetupCommand command)
@@ -82,22 +96,23 @@ internal sealed class SetupForm : Form
       SetupCommand.Uninstall => "Удаляем…",
       _ => "Забываем подключение…",
     });
-    var code = await ElevatedAsync(command);
+    var guest = command == SetupCommand.Install && _guest.Checked;
+    var code = await ElevatedAsync(command, guest);
     _busy = false;
-    var text = KioskInstall.Describe(command, code);
+    var text = KioskInstall.Describe(command, code, guest);
     if (code is not (KioskInstall.ExitOk or KioskInstall.ExitCancelled) && Installer.LastLogLine() is { } last) text += $"\n{last}";
     _result.ForeColor = code == KioskInstall.ExitOk ? Theme.Accent : code == KioskInstall.ExitCancelled ? Theme.Muted : Theme.Danger;
     UpdateView(text);
   }
 
   /** Тот же TilloPc.exe с командой — от имени администратора; ждём, чем он закончит */
-  private static async Task<int> ElevatedAsync(SetupCommand command)
+  private static async Task<int> ElevatedAsync(SetupCommand command, bool guest)
   {
     var exe = Environment.ProcessPath;
     if (string.IsNullOrEmpty(exe)) return KioskInstall.ExitFailed;
     var arg = command switch
     {
-      SetupCommand.Install => "--install",
+      SetupCommand.Install => guest ? "--install --guest" : "--install",
       SetupCommand.Uninstall => "--uninstall",
       _ => "--reset-pairing",
     };

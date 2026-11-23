@@ -267,10 +267,14 @@ internal sealed class LockForm : Form
     _askingExit = true;
     try
     {
-      var ok = _agent.HasExitPin
+      var choice = _agent.HasExitPin
         ? await ExitForm.AskAsync(_agent)
-        : await ConfirmForm.AskAsync("Выйти из программы?", "ПИН выхода в кассе не задан — выйти может любой, кто знает сочетание клавиш. Задайте ПИН: касса → Настройки → «Клуб».", "Выйти");
-      if (!ok) return;
+        : await ConfirmForm.AskAsync("Выйти из программы?", "ПИН выхода в кассе не задан — выйти может любой, кто знает сочетание клавиш. Задайте ПИН: касса → Настройки → «Клуб».", "Выйти")
+          ? ExitChoice.Exit
+          : ExitChoice.Stay;
+      if (choice == ExitChoice.Stay) return;
+      // Выход из учётной записи — когда программа закроется (Program.Main)
+      if (choice == ExitChoice.SignOut) SignOut.Requested = true;
       _closing = true;
       Application.Exit();
     }

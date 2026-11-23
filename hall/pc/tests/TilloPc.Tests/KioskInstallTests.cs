@@ -51,4 +51,34 @@ public sealed class KioskInstallTests
     Assert.Contains("администратора", KioskInstall.Describe(SetupCommand.Install, KioskInstall.ExitNeedsAdmin));
     Assert.Contains("install.log", KioskInstall.Describe(SetupCommand.Install, KioskInstall.ExitFailed));
   }
+
+  [Fact]
+  public void Guest_account_is_asked_for_and_gets_a_strong_random_password()
+  {
+    Assert.True(KioskInstall.WantsGuest(["--install", "--guest", "--parent", "7"]));
+    Assert.False(KioskInstall.WantsGuest(["--install"]));
+    Assert.Equal(SetupCommand.Install, KioskInstall.Parse(["--install", "--guest"]));
+    // Имя латиницей: путь к профилю без русских букв (игры и античиты)
+    Assert.Matches("^[A-Za-z]+$", KioskInstall.GuestUser);
+    var seen = new HashSet<string>();
+    for (var i = 0; i < 200; i++)
+    {
+      var p = KioskInstall.GuestPassword();
+      Assert.Equal(28, p.Length);
+      Assert.Contains(p, char.IsLower);
+      Assert.Contains(p, char.IsUpper);
+      Assert.Contains(p, char.IsDigit);
+      Assert.Contains(p, c => "-_.!#".Contains(c));
+      Assert.True(seen.Add(p), "пароль каждый раз новый");
+    }
+  }
+
+  [Fact]
+  public void After_install_with_guest_the_window_says_how_the_admin_gets_in()
+  {
+    var text = KioskInstall.Describe(SetupCommand.Install, KioskInstall.ExitOk, guest: true);
+    Assert.Contains("сама войдёт как «Гость клуба»", text);
+    Assert.Contains("Выйти и сменить пользователя", text);
+    Assert.Contains("Учётная запись «Гость клуба», если была, осталась", KioskInstall.Describe(SetupCommand.Uninstall, KioskInstall.ExitOk));
+  }
 }

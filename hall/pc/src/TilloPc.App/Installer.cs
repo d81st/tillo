@@ -41,7 +41,7 @@ internal static class Installer
     {
       switch (command)
       {
-        case SetupCommand.Install: Install(); break;
+        case SetupCommand.Install: Install(KioskInstall.WantsGuest(args)); break;
         case SetupCommand.Uninstall: Uninstall(KioskInstall.ParentPid(args)); break;
         case SetupCommand.ResetPairing: ResetPairing(); break;
         default: return KioskInstall.ExitFailed;
@@ -49,13 +49,14 @@ internal static class Installer
       Write($"{command}: готово");
       return KioskInstall.ExitOk;
     }
-    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException
+      or IdentityNotMappedException or System.ComponentModel.Win32Exception)
     {
       return Fail(command, KioskInstall.ExitFailed, e.Message);
     }
   }
 
-  private static void Install()
+  private static void Install(bool guest)
   {
     var self = Environment.ProcessPath ?? throw new InvalidOperationException("не найден путь к программе");
     var target = InstalledExe;
@@ -93,6 +94,8 @@ internal static class Installer
       entry.SetValue("NoRepair", 1, RegistryValueKind.DWord);
       entry.SetValue("EstimatedSize", (int)(new FileInfo(target).Length / 1024), RegistryValueKind.DWord);
     }
+    // Учётная запись гостя — после программы: если с ней что-то не так, программа уже стоит, окно скажет, что именно
+    if (guest) GuestAccount.Setup(Write);
     Write($"Установлено: {target}, версия {version}");
   }
 
@@ -105,6 +108,7 @@ internal static class Installer
     using (var run = Registry.LocalMachine.OpenSubKey(KioskInstall.RunKey, writable: true)) run?.DeleteValue(KioskInstall.ValueName, false);
     using (var mine = Registry.CurrentUser.OpenSubKey(KioskInstall.RunKey, writable: true)) mine?.DeleteValue(KioskInstall.ValueName, false);
     Registry.LocalMachine.DeleteSubKeyTree(KioskInstall.UninstallKey, throwOnMissingSubKey: false);
+    GuestAccount.Remove(Write);
     StopOthers(parent);
     var dir = Path.GetDirectoryName(InstalledExe)!;
     if (!Directory.Exists(dir)) return;
