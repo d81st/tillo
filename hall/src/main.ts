@@ -1,5 +1,6 @@
+import { mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentHub } from './agents.js';
 import { createHallServer } from './api.js';
@@ -10,6 +11,11 @@ import { Staff } from './staff.js';
 import { startDiscovery } from './discovery.js';
 import { applyPendingRestore, Backups } from './backup.js';
 import { startWatchProcess } from './watch.js';
+import { attachLog, resolveHome } from './home.js';
+
+// Установленная касса работает без окна: база, копии и журнал — в папке --home (home.ts)
+const home = resolveHome(process.argv, process.env);
+if (home.logFile) attachLog(home.logFile);
 
 // Сторож — до открытия базы: сам кассу не держит, только поднимает её заново
 if (process.argv.includes('--watch')) {
@@ -25,11 +31,13 @@ if (process.argv.includes('--watch')) {
  *   HALL_CLOUD_URL  адрес сайта Tillo (по умолчанию https://tillo.onrender.com)
  *   HALL_BACKUP_DIR куда класть копии базы (по умолчанию папка backups рядом с базой; лучше — второй диск)
  *   --watch    сторож: касса поднимается снова после падения, закрытия и постановки копии базы
+ *   --home <папка>  установленная касса: hall.db, копии (или папка из kassa.json) и журнал kassa.log — там
  *   Компьютеры зала находят кассу сами: она отвечает на поиск в сети (UDP 4791)
  */
-const dbPath = resolve(process.env.HALL_DB ?? 'hall.db');
-const backupDir = resolve(process.env.HALL_BACKUP_DIR ?? join(dirname(dbPath), 'backups'));
+const { dbPath, backupDir } = home;
 // Администратор выбрал копию базы — ставим её до открытия базы (текущая перед этим тоже сохраняется)
+// Первый запуск после установки: папки базы ещё нет
+mkdirSync(dirname(dbPath), { recursive: true });
 const restored = applyPendingRestore(dbPath, backupDir);
 if (restored) console.log(`Поставлена копия базы: ${restored}`);
 const db = new Db(dbPath);

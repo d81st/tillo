@@ -7,7 +7,7 @@ $Exe = (Resolve-Path $Exe).Path
 
 # Скрипты открывает стандартный PowerShell Windows: без отметки UTF-8 русские «Г» и «Д» он читает как кавычки.
 # Разбор ниже читает файл как UTF-8 и сам этого не заметит, поэтому отметку проверяем отдельно
-foreach ($f in Get-ChildItem scripts/*.ps1, pc/scripts/*.ps1) {
+foreach ($f in Get-ChildItem scripts/*.ps1, pc/scripts/*.ps1, win/*.ps1) {
   $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
   $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
   if (-not $bom -and ($bytes | Where-Object { $_ -ge 0x80 } | Select-Object -First 1)) { throw "$($f.Name): русский текст без отметки UTF-8 — PowerShell 5.1 прочитает его неверно" }

@@ -1,5 +1,6 @@
 # Программа игрового ПК (hall/pc) на настоящей Windows: сборка, проверки вместе с кассой (hall/),
-# сборка TilloPc.exe и запуск рядом с кассой. Готовый exe и снимки экрана — в артефакте «tillo-pc».
+# сборка TilloPc.exe и запуск рядом с кассой; установщик кассы Tillo-Kassa-Setup.exe и его проверка.
+# Готовые TilloPc.exe, Tillo-Kassa-Setup.exe и снимки экрана — в артефакте «tillo-pc».
 # Снимки всех экранов (scripts/screens.ps1) ещё и в служебной ссылке репозитория refs/ci/pc-screens —
 # её можно забрать обычным git: git fetch origin refs/ci/pc-screens (это не ветка, в списке веток её нет).
 name: Программа игрового ПК (Windows)
@@ -67,6 +68,13 @@ jobs:
         shell: powershell
         working-directory: hall
         run: powershell -NoProfile -ExecutionPolicy Bypass -File pc/scripts/check-installer.ps1 -Exe pc/out/TilloPc.exe
+      - name: Установщик кассы Tillo-Kassa-Setup.exe
+        working-directory: hall/win
+        run: ./build-kassa.ps1 -Version "0.1.${{ github.run_number }}"
+      - name: Установщик кассы — установка, обновление, сторож, удаление
+        shell: powershell
+        working-directory: hall/win
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File check-kassa-setup.ps1 -Setup out/Tillo-Kassa-Setup.exe
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -75,4 +83,5 @@ jobs:
             hall/pc/out/TilloPc.exe
             hall/pc/smoke/
             hall/pc/screens/
+            hall/win/out/Tillo-Kassa-Setup.exe
           if-no-files-found: warn
