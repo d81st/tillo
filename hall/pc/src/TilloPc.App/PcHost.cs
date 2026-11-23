@@ -65,6 +65,9 @@ internal sealed class PcHost : IAsyncDisposable
         Theme.Danger, TimeSpan.FromMinutes(2)).Show();
     });
     _agent.CleanupDue += Cleanup;
+    // Звук — только в рабочем режиме: в учебном несколько «ПК» на одном компьютере, звук у них общий
+    if (o.Kiosk) _agent.Sound = new WindowsSound();
+    _agent.SoundForced += () => Post(() => NoticeForm.Toast("Звук выключил администратор", "Включить звук может администратор клуба.", Theme.Warn));
     // Снимок экрана для кассы (если она их включила): снимаем и сжимаем в потоке окна — это доли секунды
     _agent.ShotRequested += id => Post(() =>
     {

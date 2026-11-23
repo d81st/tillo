@@ -50,6 +50,11 @@ export const pcStateSchema = z.object({
   cleanup: z.object({ accounts: z.boolean() }).default({ accounts: true }),
   /** Касса может попросить снимок экрана (Настройки → Клуб). Выключено — компьютер на запрос не отвечает снимком */
   screenshots: z.boolean().default(false),
+  /**
+   * Звук выключен из кассы: компьютер держит его выключенным (гость включил сам — выключает снова) до конца сессии
+   * или пока касса не включит
+   */
+  muted: z.boolean().default(false),
 });
 export type PcState = z.infer<typeof pcStateSchema>;
 
@@ -90,6 +95,8 @@ const statusMsg = z.object({
   locked: z.boolean(),
   /** Сессия, которую компьютер сейчас показывает */
   sessionId: z.string().nullable().default(null),
+  /** Звук на компьютере: выключен ли и громкость 0–100. null — звукового устройства нет; старые версии не присылают */
+  sound: z.object({ muted: z.boolean(), volume: z.number().int().min(0).max(100) }).nullable().optional(),
 });
 
 /** Подтверждение сообщения кассы с номером id */
@@ -161,6 +168,8 @@ export type ToPc =
   | { t: 'message'; id: number; text: string }
   /** Перезагрузить или выключить */
   | { t: 'power'; id: number; action: 'reboot' | 'shutdown' }
+  /** Громкость 0–100 (один раз — дальше гость меняет сам). Компьютер отвечает ack */
+  | { t: 'volume'; id: number; level: number }
   /** Снимок экрана: компьютер отвечает shot с тем же id */
   | { t: 'shot'; id: number }
   /** Ответ на login и logout: принято или нет; message — что показать гостю */

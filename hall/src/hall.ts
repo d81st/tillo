@@ -106,6 +106,8 @@ export interface PcView {
   drops: number;
   /** Не принят: подключается по Wi-Fi, а Wi-Fi в кассе выключен */
   wifiRefused: boolean;
+  /** Звук выключен из кассы до конца сессии */
+  muted: boolean;
 }
 
 interface PcRow extends Row {
@@ -379,6 +381,26 @@ export class Hall {
     else this.db.run(`DELETE FROM settings WHERE key = 'screenshots'`);
     this.log('screenshots.allow', { operator, data: { on } });
     for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
+  }
+
+  /**
+   * Звук выключен из кассы: компьютер → сессия, у которой выключили. Держится до конца этой сессии: у следующего
+   * гостя звук обычный. Хранится в памяти — после перезапуска кассы звук снова включён
+   */
+  private readonly mutedFor = new Map<number, string>();
+
+  /** Выключить или включить звук на компьютере с идущей сессией */
+  setMuted(pcId: number, on: boolean, operator: string): void {
+    const s = this.openSession(pcId);
+    if (on && (!s || s.status === 'starting')) throw new HallError('NO_SESSION', 'Звук выключают у идущей сессии: компьютер свободен');
+    if (on) this.mutedFor.set(pcId, s!.ext_id);
+    else this.mutedFor.delete(pcId);
+    this.log(on ? 'pc.mute' : 'pc.unmute', { pcId, operator });
+    void this.sync(pcId);
+  }
+
+  private isMuted(pcId: number, s: SessionRow | null | undefined): boolean {
+    return !!s && this.mutedFor.get(pcId) === s.ext_id;
   }
 
   /** Кто и когда смотрел экран компьютера — в журнал */
@@ -682,6 +704,7 @@ export class Hall {
       exitPin: this.exitPin,
       cleanup: { accounts: this.cleanupAccounts },
       screenshots: this.screenshotsAllowed,
+      muted: this.isMuted(pc.id, s),
       pcName: pc.name,
       locked: !s || paused,
       service: !!pc.service,
@@ -1440,6 +1463,7 @@ export class Hall {
         net: online ? (this.link.netOf?.(pc.id) ?? null) : null,
         drops: this.link.dropsToday?.(pc.id) ?? 0,
         wifiRefused: !online && (this.link.wifiRefused?.(pc.id) ?? false),
+        muted: this.isMuted(pc.id, s && s.status !== 'starting' ? s : null),
       };
     });
   }

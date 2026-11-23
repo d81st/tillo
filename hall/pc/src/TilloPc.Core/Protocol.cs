@@ -27,6 +27,8 @@ public sealed record PcState
   public CleanupState Cleanup { get; init; } = new();
   /** Касса может попросить снимок экрана (включает администратор). Выключено — снимков не отдаём */
   public bool Screenshots { get; init; }
+  /** Звук выключен из кассы: держим выключенным до конца сессии или пока касса не включит */
+  public bool Muted { get; init; }
 }
 
 public sealed record CleanupState
@@ -99,6 +101,14 @@ internal static class Wire
   public static string Pair(string code, string machine, string version, string? net = null) => Write(new { t = "pair", code, machine, version, net });
   public static string Hello(string key, string machine, string version, string? net = null) => Write(new { t = "hello", key, machine, version, net });
   public static string Status(bool locked, string? sessionId) => Write(new StatusMsg(locked, sessionId));
+
+  /** Статус со звуком: sound null — звукового устройства нет (касса так и покажет) */
+  public static string Status(bool locked, string? sessionId, SoundState? sound)
+  {
+    var o = new JsonObject { ["t"] = "status", ["locked"] = locked, ["sessionId"] = sessionId };
+    o["sound"] = sound is null ? null : new JsonObject { ["muted"] = sound.Muted, ["volume"] = Math.Clamp(sound.Volume, 0, 100) };
+    return o.ToJsonString();
+  }
   public static string Ack(long id, bool ok = true, string? error = null) => Write(new AckMsg(id, ok, error));
   public static string Login(long id, string login, string pin) => Write(new { t = "login", id, login, pin });
   public static string Logout(long id) => Write(new { t = "logout", id });

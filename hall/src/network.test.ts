@@ -167,3 +167,35 @@ test('снимок экрана: компьютер не на связи или 
     await hub2.close();
   }
 });
+
+test('звук: выключенный держится до конца сессии, у следующего гостя обычный; громкость — командой', async () => {
+  const { hall, hub, url } = await hallWithHub();
+  try {
+    hall.setTariff({ hourlyRate: 12_000 });
+    hall.openShift({ cashStart: 0, operator: 'Админ' });
+    const pc = hall.addPc({ name: 'ПК 1', zone: '' });
+    const sim = new SimPc(url, { net: 'cable', statusMs: 50 });
+    await sim.pair(pc.code);
+    assert.throws(() => hall.setMuted(pc.id, true, 'Админ'), (e: HallError) => e.code === 'NO_SESSION');
+
+    const s = await hall.startSession({ pcId: pc.id, guestName: 'Тимур', purchase: { mode: 'time', minutes: 60 }, payment: { cash: 12_000 }, operator: 'Админ' });
+    hall.setMuted(pc.id, true, 'Админ');
+    await sim.until(() => sim.state?.muted === true);
+    assert.equal(hall.snapshot()[0].muted, true);
+    await until(() => hub.reported(pc.id)?.sound?.muted === true);
+
+    assert.equal(await hub.volume(pc.id, 30), true);
+    assert.equal(sim.volume, 30);
+    await until(() => hub.reported(pc.id)?.sound?.volume === 30);
+
+    // Сессия закончилась — следующий гость со звуком
+    await hall.stopSession(s.id, { refundTo: 'cash', operator: 'Админ' });
+    await sim.until(() => sim.state?.muted === false);
+    await hall.startSession({ pcId: pc.id, guestName: 'Бек', purchase: { mode: 'time', minutes: 60 }, payment: { cash: 12_000 }, operator: 'Админ' });
+    assert.equal(hall.stateFor(pc.id).muted, false);
+    assert.ok(hall.events(10).some((e) => e.kind === 'pc.mute'));
+    sim.close();
+  } finally {
+    await hub.close();
+  }
+});

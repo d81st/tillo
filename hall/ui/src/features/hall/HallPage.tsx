@@ -146,8 +146,13 @@ function PcTile({ pc, warn, onClick }: { pc: PcView; warn: boolean; onClick: () 
       )}
 
       {/* Связь: по Wi-Fi или часто обрывается — видно сразу, чтобы проверить кабель до того, как гость пожалуется */}
-      {(pc.net === 'wifi' || pc.drops >= MANY_DROPS) && (
+      {(pc.net === 'wifi' || pc.drops >= MANY_DROPS || pc.muted) && (
         <span className="absolute right-2 bottom-2 flex gap-1">
+          {pc.muted && (
+            <span className="rounded-[6px] bg-black/30 px-1.5 py-0.5 text-[10px] font-bold text-muted" title="Звук выключен из кассы до конца сессии">
+              без звука
+            </span>
+          )}
           {pc.net === 'wifi' && (
             <span className="rounded-[6px] bg-black/30 px-1.5 py-0.5 text-[10px] font-bold text-muted" title="Подключён по Wi-Fi — связь может обрываться, надёжнее кабель">
               Wi-Fi

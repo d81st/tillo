@@ -302,6 +302,30 @@ public sealed class PcAgent
         break;
       }
 
+      case "volume":
+      {
+        // Громкость из кассы — один раз, дальше гость меняет сам
+        var id = m!["id"]!.GetValue<long>();
+        var level = Math.Clamp(m["level"]?.GetValue<int>() ?? 50, 0, 100);
+        var sound = Sound;
+        if (sound is null)
+        {
+          Send(Wire.Ack(id, false, "Звук на этом компьютере не управляется"));
+          break;
+        }
+        try
+        {
+          sound.SetVolume(level);
+          Send(Wire.Ack(id));
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+          Send(Wire.Ack(id, false, "Нет звукового устройства"));
+        }
+        SendStatus();
+        break;
+      }
+
       case "message":
         Send(Wire.Ack(m!["id"]!.GetValue<long>()));
         MessageReceived?.Invoke(m["text"]?.GetValue<string>() ?? "");
@@ -373,7 +397,19 @@ public sealed class PcAgent
   public string StatusMessage()
   {
     var v = View;
-    return Wire.Status(v.Locked, v.Mode == ScreenMode.Session ? v.SessionId : null);
+    var sessionId = v.Mode == ScreenMode.Session ? v.SessionId : null;
+    var sound = Sound;
+    if (sound is null) return Wire.Status(v.Locked, sessionId);
+    SoundState? now;
+    try
+    {
+      now = sound.Read();
+    }
+    catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
+    {
+      now = null;
+    }
+    return Wire.Status(v.Locked, sessionId, now);
   }
 
   public void SendStatus() => Send(StatusMessage());
@@ -420,6 +456,7 @@ public sealed class PcAgent
       if (v.SessionId is not null) _lastAccount = v.Account;
     }
     var cleanup = CheckCleanup(v);
+    var forced = HoldMute(v);
     if (raise != TimeWarning.None) WarningRaised?.Invoke(raise);
     if (timeUp)
     {
@@ -428,6 +465,52 @@ public sealed class PcAgent
       Changed?.Invoke();
     }
     if (cleanup is not null) CleanupDue?.Invoke(cleanup);
+    if (forced) SoundForced?.Invoke();
+  }
+
+  /* ============================== Звук ============================== */
+
+  /** Управление звуком Windows; null — не управляем (учебный режим, проверки) */
+  public ISoundControl? Sound { get; set; }
+
+  /** Звук выключил администратор: показать гостю (не чаще раза в 10 секунд) */
+  public event Action? SoundForced;
+
+  private bool _muteHeld;
+  private long _lastForcedTs = long.MinValue;
+
+  /**
+   * Касса выключила звук: держим выключенным, пока идёт сессия (гость включил сам — выключаем снова и говорим ему).
+   * Касса включила или сессия закончилась — включаем обратно (если выключали мы). Возвращает: показать гостю
+   */
+  private bool HoldMute(ScreenView v)
+  {
+    var sound = Sound;
+    if (sound is null) return false;
+    bool want;
+    lock (_gate) want = _state?.Muted == true && v.SessionId is not null;
+    try
+    {
+      if (!want)
+      {
+        if (_muteHeld) sound.SetMute(false);
+        _muteHeld = false;
+        return false;
+      }
+      var now = sound.Read();
+      if (now is null) return false;
+      _muteHeld = true;
+      if (now.Muted) return false;
+      sound.SetMute(true);
+      SendStatus();
+      var due = _lastForcedTs == long.MinValue || _time.GetElapsedTime(_lastForcedTs) >= TimeSpan.FromSeconds(10);
+      if (due) _lastForcedTs = _time.GetTimestamp();
+      return due;
+    }
+    catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
+    {
+      return false;
+    }
   }
 
   /* ============================== Очистка после гостя ============================== */

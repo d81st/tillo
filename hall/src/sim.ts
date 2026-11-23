@@ -14,6 +14,8 @@ export class SimPc {
   name = '';
   /** Последнее состояние от кассы */
   state: PcState | null = null;
+  /** Громкость «компьютера» — меняет касса командой volume */
+  volume = 60;
   /** Все состояния по порядку — проверки смотрят, что именно приходило */
   readonly history: PcState[] = [];
   readonly messages: string[] = [];
@@ -105,6 +107,10 @@ export class SimPc {
         } else if (m.t === 'power') {
           this.power.push(m.action);
           ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));
+        } else if (m.t === 'volume') {
+          this.volume = m.level;
+          ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));
+          this.sendStatus();
         } else if (m.t === 'shot') {
           // Старая версия программы снимков не знает — молчит
           if (this.opts.silentShots) return;
@@ -152,7 +158,7 @@ ${busy ? '<rect x="120" y="90" width="1040" height="520" rx="8" fill="#0f1726" s
 
   private sendStatus(): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify({ t: 'status', locked: this.locked, sessionId: this.state?.session?.id ?? null }));
+    this.ws.send(JSON.stringify({ t: 'status', locked: this.locked, sessionId: this.state?.session?.id ?? null, sound: { muted: !!this.state?.muted, volume: this.volume } }));
   }
 
   /** Гость пополняет баланс с экрана: ответ — ссылка на оплату для QR */

@@ -27,7 +27,7 @@ interface Conn {
   pcId: number;
   alive: boolean;
   /** Что компьютер сообщил о себе последний раз */
-  reported: { locked: boolean; sessionId: string | null; at: number } | null;
+  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null } | null;
   /** Когда от компьютера последний раз что-то пришло (сообщение или ответ на пинг) */
   lastSeen: number;
   /** Через что на связи (сообщает сама программа); null — старая версия программы */
@@ -170,6 +170,12 @@ export class AgentHub implements PcLink {
   sendMessage(pcId: number, text: string): Promise<boolean> {
     const id = ++this.seq;
     return this.request(pcId, id, { t: 'message', id, text: text.slice(0, 300) });
+  }
+
+  /** Громкость на компьютере 0–100 */
+  volume(pcId: number, level: number): Promise<boolean> {
+    const id = ++this.seq;
+    return this.request(pcId, id, { t: 'volume', id, level: Math.max(0, Math.min(100, Math.round(level))) });
   }
 
   /** Перезагрузить или выключить компьютер */
@@ -324,7 +330,7 @@ export class AgentHub implements PcLink {
       }
       conn.alive = true;
       conn.lastSeen = this.hall.now();
-      if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now() };
+      if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound };
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
       else if (m.t === 'shot') this.shots.get(m.id)?.(m);
       else if (m.t === 'topup') {

@@ -252,6 +252,12 @@ export function createHallServer(o: HallServerOptions): Server {
   });
   route('POST', '/api/pcs/:id/message', 'staff', async (c) => ({ delivered: await hub.sendMessage(pcId(c), S.message.parse(c.body).text) }));
   route('POST', '/api/pcs/:id/power', 'staff', async (c) => ({ delivered: await hub.power(pcId(c), S.power.parse(c.body).action) }));
+  // Звук: выключить до конца сессии / включить; громкость — один раз, дальше гость меняет сам
+  route('POST', '/api/pcs/:id/sound', 'staff', (c) => {
+    hall.setMuted(pcId(c), z.object({ muted: z.boolean() }).parse(c.body).muted, c.staff.name);
+    return { ok: true };
+  });
+  route('POST', '/api/pcs/:id/volume', 'staff', async (c) => ({ delivered: await hub.volume(pcId(c), z.object({ level: z.number().int().min(0).max(100) }).parse(c.body).level) }));
   // Снимок экрана — если включено в настройках; кто смотрел, остаётся в журнале
   route('POST', '/api/pcs/:id/screenshot', 'staff', async (c) => {
     const id = pcId(c);

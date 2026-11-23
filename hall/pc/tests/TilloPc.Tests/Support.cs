@@ -80,3 +80,12 @@ internal sealed class AgentHarness
     lock (Sent) return Sent.Where(m => m["t"]!.GetValue<string>() == t).ToArray();
   }
 }
+
+/** Подставной звук Windows */
+internal sealed class TestSound : ISoundControl
+{
+  public SoundState? Now = new(false, 60);
+  public SoundState? Read() => Now;
+  public void SetMute(bool muted) => Now = Now! with { Muted = muted };
+  public void SetVolume(int level) => Now = new SoundState(false, level);
+}

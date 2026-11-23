@@ -123,6 +123,18 @@ public sealed class HallE2eTests : IAsyncLifetime
     Assert.Equal(picture, shot["data"]!.GetValue<string>());
     await Call("PUT", "/api/screenshots", new { enabled = false });
 
+    // Звук: касса выключает до конца сессии и ставит громкость; что на ПК — видно в кассе (C# → Node)
+    var sound = new TestSound();
+    agent.Sound = sound;
+    await Call("POST", $"/api/pcs/{pcId}/sound", new { muted = true });
+    await Until(() => { agent.Tick(); return sound.Now!.Muted; });
+    await Until(async () => (await PcOnHall(pcId))["reported"]?["sound"]?["muted"]?.GetValue<bool>() == true);
+    await Call("POST", $"/api/pcs/{pcId}/sound", new { muted = false });
+    await Until(() => { agent.Tick(); return !sound.Now!.Muted; });
+    var vol = await Call("POST", $"/api/pcs/{pcId}/volume", new { level = 25 });
+    Assert.True(vol["delivered"]!.GetValue<bool>());
+    await Until(async () => (await PcOnHall(pcId))["reported"]?["sound"]?["volume"]?.GetValue<int>() == 25);
+
     // Пауза и продолжение
     await Call("POST", $"/api/sessions/{sessionId}/pause", new { });
     await Until(() => agent.View.Mode == ScreenMode.Paused);

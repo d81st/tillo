@@ -103,6 +103,8 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
         {session.balance > 0 && <Line label="из них с баланса" value={sum(session.balance)} tone="muted" />}
       </div>
 
+      <SoundRow pc={pc} />
+
       <div className="grid grid-cols-2 gap-2">
         {session.mode !== 'unlimited' && (
           <Button variant="primary" size="lg" className="col-span-2" onClick={() => go('extend')}>
@@ -320,6 +322,58 @@ function MessageForm({ pc, onDone }: { pc: PcView; onDone: () => void }) {
         </Button>
       </div>
     </>
+  );
+}
+
+/* ---------- Звук ---------- */
+
+const LEVELS = [25, 50, 75, 100];
+
+/**
+ * Звук на компьютере: выключить до конца сессии (гость включит сам — компьютер выключит снова) и громкость —
+ * один раз, дальше гость меняет сам. Видно, что на компьютере сейчас
+ */
+function SoundRow({ pc }: { pc: PcView }) {
+  const { refresh } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const sound = pc.reported?.sound;
+  const now = sound === undefined ? null : sound === null ? 'нет звукового устройства' : sound.muted ? 'выключен' : `${sound.volume}%`;
+
+  const mute = (muted: boolean) =>
+    run(async () => {
+      await post(`/pcs/${pc.id}/sound`, { muted });
+      toast.ok(muted ? `${pc.name}: звук выключен до конца сессии` : `${pc.name}: звук включён`);
+      await refresh();
+    });
+  const level = (value: number) =>
+    run(async () => {
+      const { delivered } = await post<{ delivered: boolean }>(`/pcs/${pc.id}/volume`, { level: value });
+      if (!delivered) throw new Error(`${pc.name} не ответил — громкость не изменилась`);
+      toast.ok(`${pc.name}: громкость ${value}%`);
+      await refresh();
+    });
+
+  return (
+    <div className="space-y-2 rounded-[12px] border border-border bg-surface-2 px-4 py-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[13px] font-semibold text-muted">Звук</span>
+        {now && <span className="text-[13px] text-muted">на компьютере: {now}</span>}
+      </div>
+      <Button size="sm" className="w-full" variant={pc.muted ? 'primary' : undefined} busy={busy} disabled={!pc.online} onClick={() => void mute(!pc.muted)}>
+        {pc.muted ? 'Включить звук' : 'Выключить звук до конца сессии'}
+      </Button>
+      {!pc.muted && (
+        <div className="grid grid-cols-4 gap-2">
+          {LEVELS.map((v) => (
+            <Chip key={v} active={!!sound && !sound.muted && sound.volume === v} onClick={() => (pc.online && !busy ? void level(v) : undefined)}>
+              {v}%
+            </Chip>
+          ))}
+        </div>
+      )}
+      {pc.muted && <div className="text-[12px] text-muted">Выключен до конца сессии: включит гость — компьютер выключит снова.</div>}
+    </div>
   );
 }
 

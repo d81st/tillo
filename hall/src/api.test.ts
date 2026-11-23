@@ -245,6 +245,10 @@ describe('адреса кассы', () => {
     assert.equal((await call('PUT', '/api/screenshots', { enabled: true }, operator)).data.code, 'FORBIDDEN');
     const pcs = (await ok('GET', '/api/hall')).pcs;
     if (pcs.length > 0) assert.equal((await call('POST', `/api/pcs/${pcs[0].id}/screenshot`, undefined, operator)).data.code, 'SHOTS_OFF');
+    // Звук выключают у идущей сессии; громкость — только 0–100
+    const freePc = pcs.find((p: any) => !p.session);
+    if (freePc) assert.equal((await call('POST', `/api/pcs/${freePc.id}/sound`, { muted: true }, operator)).data.code, 'NO_SESSION');
+    if (pcs.length > 0) assert.equal((await call('POST', `/api/pcs/${pcs[0].id}/volume`, { level: 150 }, operator)).status, 400);
     assert.deepEqual(await ok('PUT', '/api/screenshots', { enabled: true }), { enabled: true });
     assert.equal((await ok('GET', '/api/hall')).screenshots, true);
     assert.deepEqual(await ok('PUT', '/api/screenshots', { enabled: false }), { enabled: false });
