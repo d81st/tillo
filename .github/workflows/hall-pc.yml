@@ -63,10 +63,10 @@ jobs:
           git add -A
           git commit -qm "Экраны программы ПК: $env:GITHUB_SHA"
           git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/pc-screens
-      - name: Установщик рабочего режима — Windows PowerShell 5.1, как у клуба
+      - name: Установщик TilloPc.exe — установка, обновление, удаление
         shell: powershell
         working-directory: hall
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File pc/scripts/check-installer.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File pc/scripts/check-installer.ps1 -Exe pc/out/TilloPc.exe
       - uses: actions/upload-artifact@v5
         if: always()
         with:

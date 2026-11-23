@@ -8,8 +8,19 @@ internal static class Program
   [STAThread]
   private static int Main(string[] args)
   {
+    // Установка одним файлом: двойной щелчок — окно установки; команды — сама работа от имени администратора
+    switch (KioskInstall.Parse(args))
+    {
+      case SetupCommand.Setup:
+        ApplicationConfiguration.Initialize();
+        Application.Run(new SetupForm());
+        return 0;
+      case SetupCommand.Install or SetupCommand.Uninstall or SetupCommand.ResetPairing:
+        return Installer.Run(KioskInstall.Parse(args), args);
+    }
     if (args.Any(a => a.Equals("--watch", StringComparison.OrdinalIgnoreCase))) return Watch(args);
     var o = Options.Parse(args);
+    if (o.Kiosk) Installer.CleanupOldExe();
     var log = new Log(Path.Combine(o.DataPath(), "pc.log"));
     // В рабочем режиме программа одна на компьютер
     using var single = new Mutex(true, o.Kiosk ? @"Global\TilloPc" : $@"Local\TilloPcTraining", out var first);
