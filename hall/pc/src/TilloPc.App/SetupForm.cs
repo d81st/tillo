@@ -29,7 +29,8 @@ internal sealed class SetupForm : Form
     AutoSize = true;
     AutoSizeMode = AutoSizeMode.GrowAndShrink;
     Padding = new Padding(36, 28, 36, 28);
-    var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
+    // GrowAndShrink: скрытые кнопки (нет установки — нечего удалять) не оставляют пустого места внизу
+    var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, BackColor = Color.Transparent };
     var how = Theme.Label(
       "Ставится на каждый игровой компьютер клуба: экран блокировки, остаток времени, вход гостя. "
       + "Windows спросит пароль администратора. После установки перезагрузите компьютер и войдите "
