@@ -167,8 +167,14 @@ try {
     Shot '08-paused' 'Пауза'
     Api POST "/api/sessions/$sid/resume" @{} | Out-Null
     Until { (Pc $id).reported.locked -eq $false } 'продолжили' | Out-Null
+    # «Игра» гостя: программа не из папки Windows, запущена во время сессии — после сессии её закроют
+    $gameExe = Join-Path $env:RUNNER_TEMP 'tillo-game.exe'
+    Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') $gameExe -Force
+    $game = Start-Process -FilePath $gameExe -ArgumentList '-n', '300', '127.0.0.1' -WindowStyle Hidden -PassThru
     Api POST "/api/sessions/$sid/stop" @{ refundTo = 'cash' } | Out-Null
     Until { (Pc $id).reported.locked -eq $true } 'сессию завершили' | Out-Null
+    if (Until { $game.HasExited } 'игру гостя закрыли после сессии' 20) { $notes.Add('- ✓ игра гостя закрыта после сессии') }
+    else { $notes.Add('- ✗ игра гостя после сессии не закрыта'); Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue; throw 'игра гостя после сессии не закрыта' }
 
   } catch { Fail '4' $_ }
   # 5. Последние минуты: 5 минут — жёлтое окошко и предупреждение, потом «время вышло»

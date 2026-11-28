@@ -5,7 +5,7 @@ using Microsoft.Win32;
 namespace TilloPc.Core;
 
 /** Когда сессия закончилась и с какого момента считать файлы гостя новыми */
-public sealed record CleanupRequest(DateTimeOffset Since, bool Accounts);
+public sealed record CleanupRequest(DateTimeOffset Since, bool Accounts, bool CloseApps = true);
 
 /** Что получилось: сколько удалено и сколько не удалось (файл занят и т. п.); Aborted — сел новый гость, остальное — после него */
 public sealed record CleanupReport(int Removed, int Failed, bool Aborted, IReadOnlyList<string> Apps)

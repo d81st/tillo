@@ -361,6 +361,18 @@ export class Hall {
     return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'cleanupAccounts'`)?.value !== '0';
   }
 
+  /** После сессии закрывать игры и программы, которые гость запустил. По умолчанию да: иначе игра остаётся следующему */
+  get cleanupApps(): boolean {
+    return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'cleanupApps'`)?.value !== '0';
+  }
+
+  setCleanupApps(on: boolean, operator: string): void {
+    if (on) this.db.run(`DELETE FROM settings WHERE key = 'cleanupApps'`);
+    else this.db.run(`INSERT INTO settings (key, value) VALUES ('cleanupApps', '0') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+    this.log('cleanup.apps', { operator, data: { on } });
+    for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
+  }
+
   setCleanupAccounts(on: boolean, operator: string): void {
     if (on) this.db.run(`DELETE FROM settings WHERE key = 'cleanupAccounts'`);
     else this.db.run(`INSERT INTO settings (key, value) VALUES ('cleanupAccounts', '0') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
@@ -702,7 +714,7 @@ export class Hall {
     return {
       club: this.clubName,
       exitPin: this.exitPin,
-      cleanup: { accounts: this.cleanupAccounts },
+      cleanup: { accounts: this.cleanupAccounts, apps: this.cleanupApps },
       screenshots: this.screenshotsAllowed,
       muted: this.isMuted(pc.id, s),
       pcName: pc.name,

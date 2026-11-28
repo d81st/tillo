@@ -33,10 +33,13 @@ test('очистка после гостя: выход из игровых ак�
   const hall = new Hall(new Db(':memory:'));
   hall.attach(link);
   const pc = hall.addPc({ name: 'ПК 1', zone: '' });
-  assert.deepEqual(hall.stateFor(pc.id).cleanup, { accounts: true });
+  assert.deepEqual(hall.stateFor(pc.id).cleanup, { accounts: true, apps: true });
   hall.setCleanupAccounts(false, 'Админ');
-  assert.deepEqual(hall.stateFor(pc.id).cleanup, { accounts: false });
-  assert.deepEqual(pushed.at(-1)?.cleanup, { accounts: false }, 'компьютеры на связи получили сразу');
+  assert.deepEqual(hall.stateFor(pc.id).cleanup, { accounts: false, apps: true });
+  assert.deepEqual(pushed.at(-1)?.cleanup, { accounts: false, apps: true }, 'компьютеры на связи получили сразу');
+  hall.setCleanupApps(false, 'Админ');
+  assert.deepEqual(pushed.at(-1)?.cleanup, { accounts: false, apps: false });
+  assert.ok(hall.events(5).some((e) => e.kind === 'cleanup.apps'));
   assert.ok(hall.events(5).some((e) => e.kind === 'cleanup.accounts'));
   hall.setCleanupAccounts(true, 'Админ');
   assert.equal(hall.cleanupAccounts, true);

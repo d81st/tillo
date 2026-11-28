@@ -34,6 +34,8 @@ public sealed record PcState
 public sealed record CleanupState
 {
   public bool Accounts { get; init; } = true;
+  /** Закрывать игры и программы, запущенные за сессию. Старая касса не присылает — закрывать */
+  public bool Apps { get; init; } = true;
 }
 
 /** Проверочная запись ПИНа выхода: PBKDF2-SHA256 с солью — ПИН проверяется на самом ПК, даже без связи */

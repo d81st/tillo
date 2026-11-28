@@ -377,10 +377,13 @@ export function createHallServer(o: HallServerOptions): Server {
 
   /* ---------- Очистка после гостя ---------- */
 
-  route('GET', '/api/cleanup', 'admin', () => ({ accounts: hall.cleanupAccounts }));
+  const cleanupView = () => ({ accounts: hall.cleanupAccounts, apps: hall.cleanupApps });
+  route('GET', '/api/cleanup', 'admin', cleanupView);
   route('PUT', '/api/cleanup', 'admin', (c) => {
-    hall.setCleanupAccounts(z.object({ accounts: z.boolean() }).parse(c.body).accounts, c.staff.name);
-    return { accounts: hall.cleanupAccounts };
+    const b = z.object({ accounts: z.boolean().optional(), apps: z.boolean().optional() }).parse(c.body);
+    if (b.accounts !== undefined) hall.setCleanupAccounts(b.accounts, c.staff.name);
+    if (b.apps !== undefined) hall.setCleanupApps(b.apps, c.staff.name);
+    return cleanupView();
   });
 
   /* ---------- Копии базы ---------- */

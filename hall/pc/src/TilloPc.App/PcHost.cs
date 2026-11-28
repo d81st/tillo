@@ -96,13 +96,15 @@ internal sealed class PcHost : IAsyncDisposable
   public event Action? Closed;
 
   /**
-   * Очистка после гостя — только в рабочем режиме и только в учётной записи «Гость клуба» (её создаёт установщик):
-   * у администратора и в учебном режиме ничего не стирается. Идёт в фоне; сел новый гость — программы не закрываем,
-   * очистка повторится после него.
+   * После гостя — только в рабочем режиме (в учебном ничего не закрывается и не стирается):
+   * 1) игры и программы, запущенные за сессию, закрываются (настройка кассы, в любой учётной записи);
+   * 2) стирание браузеров, загрузок и прочего — только в учётной записи «Гость клуба» (её создаёт установщик).
+   * Идёт в фоне; сел новый гость — его программы не трогаем, очистка повторится после него.
    */
   private void Cleanup(CleanupRequest req)
   {
-    if (!_kiosk || !Environment.UserName.Equals(KioskInstall.GuestUser, StringComparison.OrdinalIgnoreCase))
+    var guestAccount = Environment.UserName.Equals(KioskInstall.GuestUser, StringComparison.OrdinalIgnoreCase);
+    if (!_kiosk || (!req.CloseApps && !guestAccount))
     {
       _agent.CleanupDone(true);
       return;
@@ -110,15 +112,20 @@ internal sealed class PcHost : IAsyncDisposable
     _ = Task.Run(() =>
     {
       var ok = true;
+      bool Free() => _agent.View.Mode is not (ScreenMode.Session or ScreenMode.Paused);
       try
       {
-        var report = new GuestCleaner(CleanupRoots.Current(), system: true, _log.Write).Run(req, () => _agent.View.Mode is not (ScreenMode.Session or ScreenMode.Paused));
-        ok = report.Ok;
-        if (report.Aborted) _log.Write("Очистка отложена: сел новый гость");
-        Post(() =>
+        if (req.CloseApps) ok = !GuestApps.Close(req.Since, GuestApps.Protected(), Free, log: _log.Write).Aborted;
+        if (ok && guestAccount)
         {
-          try { Clipboard.Clear(); } catch (System.Runtime.InteropServices.ExternalException) { }
-        });
+          var report = new GuestCleaner(CleanupRoots.Current(), system: true, _log.Write).Run(req, Free);
+          ok = report.Ok;
+          Post(() =>
+          {
+            try { Clipboard.Clear(); } catch (ExternalException) { }
+          });
+        }
+        if (!ok) _log.Write("Очистка отложена: сел новый гость");
       }
       catch (Exception e)
       {

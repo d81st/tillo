@@ -45,9 +45,9 @@ export const pcStateSchema = z.object({
   /**
    * Очистка после гостя (в учётной записи гостя, которую создал установщик программы ПК): браузеры, загрузки,
    * мессенджеры — всегда. accounts — ещё и выход из игровых аккаунтов (Steam, Epic, Battle.net, Riot…);
-   * выключают клубы, у которых игры на аккаунтах клуба
+   * выключают клубы, у которых игры на аккаунтах клуба. apps — закрыть игры и программы, запущенные за сессию
    */
-  cleanup: z.object({ accounts: z.boolean() }).default({ accounts: true }),
+  cleanup: z.object({ accounts: z.boolean(), apps: z.boolean().default(true) }).default({ accounts: true, apps: true }),
   /** Касса может попросить снимок экрана (Настройки → Клуб). Выключено — компьютер на запрос не отвечает снимком */
   screenshots: z.boolean().default(false),
   /**

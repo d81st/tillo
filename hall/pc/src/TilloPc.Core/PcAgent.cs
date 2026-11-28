@@ -544,7 +544,7 @@ public sealed class PcAgent
       if (_state is null && _time.GetElapsedTime(_startedTs) < TimeSpan.FromMinutes(2)) return null;
       _cleaning = true;
       _guestSession = null;
-      return new CleanupRequest(DateTimeOffset.FromUnixTimeMilliseconds(since), _settings.CleanupAccounts);
+      return new CleanupRequest(DateTimeOffset.FromUnixTimeMilliseconds(since), _settings.CleanupAccounts, _settings.CleanupApps);
     }
   }
 
@@ -606,9 +606,9 @@ public sealed class PcAgent
         _settings = _settings with { ExitPin = state.ExitPin };
         _store.Save(_settings);
       }
-      if (state.Cleanup.Accounts != _settings.CleanupAccounts)
+      if (state.Cleanup.Accounts != _settings.CleanupAccounts || state.Cleanup.Apps != _settings.CleanupApps)
       {
-        _settings = _settings with { CleanupAccounts = state.Cleanup.Accounts };
+        _settings = _settings with { CleanupAccounts = state.Cleanup.Accounts, CleanupApps = state.Cleanup.Apps };
         _store.Save(_settings);
       }
     }

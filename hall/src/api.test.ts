@@ -235,10 +235,11 @@ describe('адреса кассы', () => {
     assert.equal((await call('GET', '/api/network', undefined, operator)).data.code, 'FORBIDDEN');
     assert.equal((await call('PUT', '/api/network', { wifiAllowed: true }, operator)).data.code, 'FORBIDDEN');
     // Очистка после гостя: выход из игровых аккаунтов — по умолчанию да; меняет только администратор
-    assert.deepEqual(await ok('GET', '/api/cleanup'), { accounts: true });
-    assert.deepEqual(await ok('PUT', '/api/cleanup', { accounts: false }), { accounts: false });
+    assert.deepEqual(await ok('GET', '/api/cleanup'), { accounts: true, apps: true });
+    assert.deepEqual(await ok('PUT', '/api/cleanup', { accounts: false }), { accounts: false, apps: true });
+    assert.deepEqual(await ok('PUT', '/api/cleanup', { apps: false }), { accounts: false, apps: false });
     assert.equal((await call('PUT', '/api/cleanup', { accounts: true }, operator)).data.code, 'FORBIDDEN');
-    assert.deepEqual(await ok('PUT', '/api/cleanup', { accounts: true }), { accounts: true });
+    assert.deepEqual(await ok('PUT', '/api/cleanup', { accounts: true, apps: true }), { accounts: true, apps: true });
     // Снимки экрана: по умолчанию выключены, включает администратор; кассиру без включения — понятный отказ
     assert.deepEqual(await ok('GET', '/api/screenshots'), { enabled: false });
     assert.equal((await ok('GET', '/api/hall')).screenshots, false);
