@@ -110,6 +110,8 @@ export function GamesTab() {
         )}
       </Card>
 
+      <AppsControl />
+
       <LaunchStats />
 
       <Card title="Найдено на компьютерах">
@@ -323,6 +325,112 @@ function LaunchStats() {
           </table>
         </div>
       )}
+    </Card>
+  );
+}
+
+interface AppsView {
+  allowOnly: boolean;
+  allowedApps: string[];
+  blocked: Array<{ name: string; path: string; pcs: number; count: number; at: number }>;
+}
+
+/** Папка программы: разрешаем её целиком — игры и программы запускают свои вспомогательные файлы оттуда же */
+const folderOf = (path: string) => path.replace(/\\[^\\]+$/, '');
+
+/**
+ * Запуск только из списка: гость запускает игры из списка, их лаунчеры (Steam, Epic) и разрешённые программы;
+ * остальное компьютер закрывает сразу. Что пытались запустить, видно здесь — разрешить можно одной кнопкой
+ */
+function AppsControl() {
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [view, setView] = useState<AppsView | null>(null);
+  const [path, setPath] = useState('');
+  const load = useCallback(() => get<AppsView>('/apps-control').then(setView).catch(() => setView(null)), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const save = (patch: { allowOnly?: boolean; allowedApps?: string[] }, done: string) =>
+    run(async () => {
+      setView(await put<AppsView>('/apps-control', patch));
+      toast.ok(done);
+    });
+
+  if (!view) return null;
+  const okPath = /^[a-zA-Z]:\\/.test(path.trim());
+  return (
+    <Card title="Запуск только из списка">
+      <div className="space-y-3 p-4">
+        <Segmented
+          value={view.allowOnly ? 'on' : 'off'}
+          onChange={(v) =>
+            void (busy ? undefined : save({ allowOnly: v === 'on' }, v === 'on' ? 'Гости запускают только игры из списка и разрешённые программы' : 'Гости запускают что угодно'))
+          }
+          options={[
+            { value: 'off', label: 'Выключено' },
+            { value: 'on', label: 'Включено' },
+          ]}
+        />
+        <Note tone={view.allowOnly ? 'in' : 'muted'}>
+          {view.allowOnly
+            ? 'Гость запускает игры из списка, Steam и Epic Games и программы ниже. Остальное компьютер закрывает сразу и пишет гостю, что программа в клубе не разрешена.'
+            : 'Включите, чтобы гости не запускали свои программы и игры с флешки или из загрузок. Сначала добавьте нужное: браузер, Discord и другие лаунчеры.'}
+        </Note>
+
+        <div className="space-y-1.5">
+          <div className="text-[13px] font-semibold text-muted">Разрешённые программы</div>
+          {view.allowedApps.length === 0 ? (
+            <div className="text-[13px] text-muted">Пока только игры из списка и их лаунчеры.</div>
+          ) : (
+            <ul className="divide-y divide-border rounded-[12px] border border-border">
+              {view.allowedApps.map((a) => (
+                <li key={a} className="flex items-center gap-2 px-3 py-2">
+                  <span className="min-w-0 flex-1 truncate text-sm">{a}</span>
+                  <Button size="sm" variant="ghost" busy={busy} onClick={() => void save({ allowedApps: view.allowedApps.filter((x) => x !== a) }, 'Программа убрана из разрешённых')}>
+                    Убрать
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex gap-2">
+            <Input value={path} onChange={(e) => setPath(e.target.value)} maxLength={260} placeholder="C:\Program Files\Google\Chrome\Application" />
+            <Button
+              disabled={!okPath}
+              busy={busy}
+              onClick={() =>
+                void save({ allowedApps: [...view.allowedApps, path.trim()] }, 'Программа разрешена — компьютеры получили список').then(() => setPath(''))
+              }
+            >
+              Разрешить
+            </Button>
+          </div>
+          <div className="text-[12px] text-muted">Путь к программе или к её папке — одинаковый на всех компьютерах. Папка разрешает всё внутри неё.</div>
+        </div>
+
+        {view.blocked.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[13px] font-semibold text-muted">Закрыто недавно</div>
+            <ul className="divide-y divide-border rounded-[12px] border border-border">
+              {view.blocked.map((b) => (
+                <li key={b.path} className="flex items-center gap-2 px-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold">{b.name}</div>
+                    <div className="truncate text-[12px] text-muted">
+                      {b.path} · {b.count} раз на {b.pcs} ПК
+                    </div>
+                  </div>
+                  <Button size="sm" busy={busy} onClick={() => void save({ allowedApps: [...view.allowedApps, folderOf(b.path)] }, `«${b.name}» разрешена`)}>
+                    Разрешить
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </Card>
   );
 }

@@ -258,6 +258,11 @@ describe('адреса кассы', () => {
     assert.equal((await call('POST', '/api/games', { name: 'Dota 2', kind: 'steam', launch: '570' }, operator)).data.code, 'FORBIDDEN');
     assert.equal((await call('POST', '/api/games', { name: 'Плохая', kind: 'exe', launch: 'game.exe' })).data.code, 'VALIDATION');
     assert.equal((await ok('GET', '/api/games')).games[0].name, 'Counter-Strike 2');
+    // Запуск только из списка: по умолчанию выключен, включает администратор
+    assert.deepEqual(await ok('GET', '/api/apps-control'), { allowOnly: false, allowedApps: [], blocked: [] });
+    assert.equal((await call('PUT', '/api/apps-control', { allowOnly: true }, operator)).data.code, 'FORBIDDEN');
+    assert.equal((await ok('PUT', '/api/apps-control', { allowOnly: true, allowedApps: ['C:\\Program Files\\Discord'] })).allowedApps[0], 'C:\\Program Files\\Discord');
+    assert.equal((await ok('PUT', '/api/apps-control', { allowOnly: false })).allowOnly, false);
     await ok('POST', `/api/games/${game.id}/remove`);
     assert.equal((await ok('GET', '/api/games')).games.length, 0);
     assert.equal(typeof (await ok('GET', '/api/hall')).tzOffsetMin, 'number');

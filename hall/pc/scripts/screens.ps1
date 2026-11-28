@@ -166,6 +166,25 @@ try {
       Write-Host "✓ касса получила снимок экрана $($s.width)×$($s.height)"
       Api PUT '/api/screenshots' @{ enabled = $false } | Out-Null
     } catch { Fail 'снимок экрана из кассы' $_ }
+    # Запуск только из списка: посторонняя программа (копия из временной папки) и командная строка закрываются сразу
+    try {
+      Api PUT '/api/apps-control' @{ allowOnly = $true } | Out-Null
+      Start-Sleep -Seconds 2
+      $cheatExe = Join-Path $env:RUNNER_TEMP 'tillo-cheat.exe'
+      Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') $cheatExe -Force
+      $cheat = Start-Process -FilePath $cheatExe -ArgumentList '-n', '300', '127.0.0.1' -WindowStyle Hidden -PassThru
+      $shell = Start-Process -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -ArgumentList '/c', 'ping -n 300 127.0.0.1' -WindowStyle Hidden -PassThru
+      $okCheat = Until { $cheat.HasExited } 'запуск только из списка: посторонняя программа закрыта' 10
+      $okShell = Until { $shell.HasExited } 'запуск только из списка: командная строка закрыта' 10
+      Start-Sleep -Milliseconds 500
+      Shot '06c-blocked' 'Запуск только из списка: гость запустил постороннюю программу — закрыта, подсказка гостю'
+      $blocked = (Api GET '/api/apps-control').blocked
+      $notes.Add("- запуск только из списка: посторонняя программа $(if ($okCheat) { 'закрыта ✓' } else { 'НЕ закрыта ✗' }), командная строка $(if ($okShell) { 'закрыта ✓' } else { 'НЕ закрыта ✗' }); касса видит: $(($blocked | ForEach-Object name) -join ', ')")
+      if (-not $okCheat) { Stop-Process -Id $cheat.Id -Force -ErrorAction SilentlyContinue }
+      if (-not $okShell) { Stop-Process -Id $shell.Id -Force -ErrorAction SilentlyContinue }
+      Api PUT '/api/apps-control' @{ allowOnly = $false } | Out-Null
+      if (-not ($okCheat -and $okShell)) { throw 'запуск только из списка не закрыл программу' }
+    } catch { Fail 'запуск только из списка' $_ }
 
     Api POST "/api/pcs/$id/message" @{ text = 'Тимур, через 10 минут турнир в VIP-зале — подходи к администратору!' } | Out-Null
     Start-Sleep -Seconds 2

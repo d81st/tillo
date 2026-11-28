@@ -33,6 +33,8 @@ interface Conn {
   /** Через что на связи (сообщает сама программа); null — старая версия программы */
   net: NetKind | null;
   /** Игры: какие из списка установлены и что компьютер нашёл сам; null — ещё не присылал (или старая версия) */
+  /** Что компьютер закрыл недавно (запуск только из списка): путь → название, сколько раз, когда последний */
+  blocked?: Map<string, { name: string; path: string; count: number; at: number }>;
   games?: { installed: number[]; found: Array<{ kind: 'steam' | 'epic' | 'exe'; launch: string; name: string; args: string }>; at: number } | null;
 }
 
@@ -177,6 +179,11 @@ export class AgentHub implements PcLink {
   /** Что компьютер сообщил об играх: установленные из списка и найденные сам; null — не на связи или не присылал */
   gamesOf(pcId: number): Conn['games'] {
     return this.conns.get(pcId)?.games ?? null;
+  }
+
+  /** Что компьютер закрыл недавно (запуск только из списка) */
+  blockedOn(pcId: number): Array<{ name: string; path: string; count: number; at: number }> {
+    return [...(this.conns.get(pcId)?.blocked?.values() ?? [])];
   }
 
   /** Громкость на компьютере 0–100 */
@@ -341,7 +348,16 @@ export class AgentHub implements PcLink {
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
       else if (m.t === 'shot') this.shots.get(m.id)?.(m);
       else if (m.t === 'games') conn.games = { installed: m.installed, found: m.found, at: this.hall.now() };
-      else if (m.t === 'launch') {
+      else if (m.t === 'blocked') {
+        conn.blocked ??= new Map();
+        const key = m.path.toLowerCase();
+        const cur = conn.blocked.get(key);
+        const now = this.hall.now();
+        // В журнал — не чаще раза в минуту на программу и компьютер: гость может жать много раз подряд
+        if (!cur || now - cur.at > 60_000) this.hall.noteBlocked(conn.pcId, m.name, m.path);
+        conn.blocked.set(key, { name: m.name, path: m.path, count: (cur?.count ?? 0) + 1, at: now });
+        if (conn.blocked.size > 50) conn.blocked.delete(conn.blocked.keys().next().value!);
+      } else if (m.t === 'launch') {
         // Время запуска — от компьютера (запуски без связи приходят позже), но не из будущего и не старше недели
         const now = this.hall.now();
         const at = m.at !== undefined && m.at <= now + 60_000 && m.at >= now - 7 * 86_400_000 ? Math.min(m.at, now) : now;

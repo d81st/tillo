@@ -27,6 +27,8 @@ public sealed record GameRoots(string? SteamDir, string? EpicManifests);
  */
 public sealed class GameLibrary(GameRoots roots)
 {
+  public GameRoots Roots => roots;
+
   /** Не игры: распространяемые библиотеки, среды запуска, SteamVR */
   private static readonly HashSet<string> SteamNotGames = ["228980", "250820", "1070560", "1391110", "1628350", "1493710", "1826330", "2180100"];
 
@@ -102,6 +104,36 @@ public sealed class GameLibrary(GameRoots roots)
       "exe" => File.Exists(g.Launch),
       _ => false,
     }).Select(g => g.Id).ToList();
+  }
+
+  /** Папки игр из списка на этом компьютере — для «запуск только из списка»: игры запускают свои помощники оттуда же */
+  public IReadOnlyList<string> AllowedDirs(IEnumerable<GameEntry> games)
+  {
+    var dirs = new List<string>();
+    var libs = SteamLibraries();
+    var epic = EpicGames();
+    foreach (var g in games)
+    {
+      switch (g.Kind)
+      {
+        case "steam":
+          foreach (var lib in libs)
+          {
+            var acf = Path.Combine(lib, "steamapps", $"appmanifest_{g.Launch}.acf");
+            if (!File.Exists(acf)) continue;
+            var dir = Regex.Match(Read(acf), "\"installdir\"\\s+\"([^\"]+)\"").Groups[1].Value;
+            if (dir.Length > 0) dirs.Add(Path.Combine(lib, "steamapps", "common", dir));
+          }
+          break;
+        case "epic":
+          if (epic.TryGetValue(g.Launch, out var e)) dirs.Add(e.Dir);
+          break;
+        case "exe":
+          if (Path.GetDirectoryName(g.Launch) is { Length: > 0 } d) dirs.Add(d);
+          break;
+      }
+    }
+    return dirs;
   }
 
   /** Что установлено в Steam и Epic — для «Найдено на компьютерах» в кассе */

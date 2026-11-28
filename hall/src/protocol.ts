@@ -56,6 +56,12 @@ export const pcStateSchema = z.object({
    */
   muted: z.boolean().default(false),
   /**
+   * Запуск только из списка: гость может запустить игры из списка, их лаунчеры (Steam, Epic) и разрешённые программы
+   * (allowedApps — путь к программе или папке); остальное, запущенное за сессию, компьютер закрывает сразу
+   */
+  allowOnly: z.boolean().default(false),
+  allowedApps: z.array(z.string()).default([]),
+  /**
    * Список игр на экране компьютера (игры его зоны). Компьютер сам проверяет, что установлено, и показывает гостю только это.
    * kind: steam — launch номер игры; epic — имя игры в Epic; exe — путь к программе, args — параметры
    */
@@ -187,7 +193,14 @@ const launchMsg = z.object({
   at: z.number().int().optional(),
 });
 
-export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg, launchMsg]);
+/** Запуск только из списка: гость запустил то, чего в списке нет, — компьютер закрыл. Касса покажет и даст разрешить */
+const blockedMsg = z.object({
+  t: z.literal('blocked'),
+  name: z.string().max(120),
+  path: z.string().max(260),
+});
+
+export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg, launchMsg, blockedMsg]);
 export type FromPc = z.infer<typeof fromPcSchema>;
 
 /* ============================== Касса → компьютер ============================== */

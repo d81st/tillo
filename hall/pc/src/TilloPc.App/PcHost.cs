@@ -17,6 +17,10 @@ internal sealed class PcHost : IAsyncDisposable
   private readonly TimerForm _timer = new();
   private readonly GamesForm _games = new();
   private bool _wasPlaying;
+  /** Запуск только из списка: проверка раз в секунду во время сессии */
+  private readonly System.Windows.Forms.Timer _guard = new() { Interval = 1000 };
+  private int _guarding;
+  private readonly Dictionary<string, DateTime> _blockedShown = new(StringComparer.OrdinalIgnoreCase);
   private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
   private readonly SynchronizationContext _ui;
   private readonly bool _kiosk;
@@ -51,6 +55,11 @@ internal sealed class PcHost : IAsyncDisposable
     _timer.FinishRequested += () => _ = FinishAsync();
     _timer.GamesRequested += () => _games.ShowGames(_agent.AvailableGames, _agent.Library);
     _games.Launched += id => _agent.GameLaunched(id);
+    if (o.Kiosk)
+    {
+      _guard.Tick += (_, _) => Guard();
+      _guard.Start();
+    }
     // Игры этого компьютера: Steam, Epic, программы — для окна «Игры» и для кассы («установлена на N ПК»)
     _agent.Library = new GameLibrary(GameLibrary.CurrentRoots());
 
@@ -100,6 +109,41 @@ internal sealed class PcHost : IAsyncDisposable
 
   /** Окно «ПК» закрыли (учебный режим) */
   public event Action? Closed;
+
+  /**
+   * Запуск только из списка (настройка кассы, только рабочий режим): во время сессии раз в секунду закрываем
+   * запущенное гостем, если этого нет в списке — и говорим гостю и кассе. В фоне: перебор процессов — десятки мс
+   */
+  private void Guard()
+  {
+    if (_agent.View.Mode != ScreenMode.Session || !_agent.AllowOnly || _agent.Guard is not { } guard || _agent.GuestSince is not { } since) return;
+    if (Interlocked.Exchange(ref _guarding, 1) == 1) return;
+    _ = Task.Run(() =>
+    {
+      try
+      {
+        foreach (var (name, path) in GuestApps.Enforce(since, guard.IsAllowed))
+        {
+          _log.Write($"Запуск только из списка: закрыта {path}");
+          _agent.ProgramBlocked(name, path);
+          Post(() =>
+          {
+            if (_blockedShown.TryGetValue(name, out var last) && DateTime.UtcNow - last < TimeSpan.FromSeconds(5)) return;
+            _blockedShown[name] = DateTime.UtcNow;
+            NoticeForm.Toast("Программа не разрешена", $"«{name}» в клубе не запускается. Разрешить может администратор.", Theme.Warn);
+          });
+        }
+      }
+      catch (Exception e)
+      {
+        _log.Write($"Запуск только из списка: сбой проверки — {e.Message}");
+      }
+      finally
+      {
+        Interlocked.Exchange(ref _guarding, 0);
+      }
+    });
+  }
 
   /**
    * После гостя — только в рабочем режиме (в учебном ничего не закрывается и не стирается):

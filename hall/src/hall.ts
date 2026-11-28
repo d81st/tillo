@@ -445,6 +445,34 @@ export class Hall {
     for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
   }
 
+  /**
+   * Запуск только из списка (по умолчанию выключен): игры из списка, их лаунчеры и разрешённые программы —
+   * пути к программам или папкам, одинаковые на всех ПК
+   */
+  get appsControl(): { allowOnly: boolean; allowedApps: string[] } {
+    const v = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'appsControl'`)?.value;
+    const p = v ? (JSON.parse(v) as { allowOnly?: boolean; allowedApps?: string[] }) : {};
+    return { allowOnly: !!p.allowOnly, allowedApps: Array.isArray(p.allowedApps) ? p.allowedApps : [] };
+  }
+
+  setAppsControl(patch: { allowOnly?: boolean; allowedApps?: string[] }, operator: string): { allowOnly: boolean; allowedApps: string[] } {
+    const cur = this.appsControl;
+    const allowedApps = patch.allowedApps
+      ? [...new Set(patch.allowedApps.map((a) => a.trim().replace(/[\\/]+$/, '')).filter(Boolean))]
+      : cur.allowedApps;
+    for (const a of allowedApps) if (!/^[a-zA-Z]:\\/.test(a)) throw new HallError('VALIDATION', `Полный путь к программе или папке: «${a}»`);
+    const next = { allowOnly: patch.allowOnly ?? cur.allowOnly, allowedApps: allowedApps.slice(0, 200) };
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('appsControl', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(next));
+    this.log('apps.control', { operator, data: next });
+    this.syncAll();
+    return next;
+  }
+
+  /** Компьютер закрыл запрещённую программу — в журнал */
+  noteBlocked(pcId: number, name: string, path: string): void {
+    this.log('pc.blocked', { pcId, data: { name, path } });
+  }
+
   /** Кто и когда смотрел экран компьютера — в журнал */
   noteScreenshot(pcId: number, operator: string): void {
     this.log('pc.screenshot', { pcId, operator });
@@ -747,6 +775,7 @@ export class Hall {
       cleanup: { accounts: this.cleanupAccounts, apps: this.cleanupApps },
       screenshots: this.screenshotsAllowed,
       muted: this.isMuted(pc.id, s),
+      ...this.appsControl,
       games: this.games.forZone(pc.zone).map(({ id, name, category, kind, launch, args }) => ({ id, name, category, kind, launch, args })),
       pcName: pc.name,
       locked: !s || paused,

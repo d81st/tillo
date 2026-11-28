@@ -507,6 +507,36 @@ public sealed class PcAgent
     Send(msg);
   }
 
+  /** Запуск только из списка включён в кассе */
+  public bool AllowOnly
+  {
+    get { lock (_gate) return _state?.AllowOnly == true; }
+  }
+
+  /** Начало сессии этого гостя (часы Windows): закрываем только запущенное после него */
+  public DateTimeOffset? GuestSince
+  {
+    get { lock (_gate) return _settings.GuestSince is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null; }
+  }
+
+  /** Правила «запуск только из списка» для этого компьютера — пересчитываются вместе со списком игр */
+  public AppGuard? Guard { get; private set; }
+
+  private readonly Dictionary<string, DateTimeOffset> _blockedSent = new(StringComparer.OrdinalIgnoreCase);
+
+  /** Закрыли запрещённую программу — сказать кассе (не чаще раза в 30 секунд на программу). true — сказали */
+  public bool ProgramBlocked(string name, string path)
+  {
+    var now = _time.GetUtcNow();
+    lock (_gate)
+    {
+      if (_blockedSent.TryGetValue(path, out var last) && now - last < TimeSpan.FromSeconds(30)) return false;
+      _blockedSent[path] = now;
+    }
+    Send(Wire.Blocked(name, path));
+    return true;
+  }
+
   /** Игры из списка кассы, установленные на этом компьютере — их видит гость */
   public IReadOnlyList<GameEntry> AvailableGames
   {
@@ -541,6 +571,9 @@ public sealed class PcAgent
     }
     var report = Wire.Games(installed, found);
     bool send;
+    List<string> allowedApps;
+    lock (_gate) allowedApps = _state?.AllowedApps ?? [];
+    Guard = AppGuard.For(games, allowedApps, lib, lib?.Roots ?? new GameRoots(null, null));
     lock (_gate)
     {
       _available = games.Where(g => installed.Contains(g.Id)).ToList();

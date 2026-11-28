@@ -99,3 +99,27 @@ test('какие игры запускают: по дням клуба (Ташк
     await hub.close();
   }
 });
+
+test('запуск только из списка: настройка уходит на ПК, закрытое компьютером видно в кассе, в журнал — не чаще раза в минуту', async () => {
+  const clock = { t: Date.UTC(2026, 10, 28, 15, 0) };
+  const hall = new Hall(new Db(':memory:'), { now: () => clock.t, tzOffsetMin: 300 });
+  const hub = new AgentHub(hall, { ackTimeoutMs: 250, pingMs: 60_000, helloTimeoutMs: 1000 });
+  const port = await hub.listen(0, '127.0.0.1');
+  try {
+    assert.deepEqual(hall.appsControl, { allowOnly: false, allowedApps: [] });
+    assert.throws(() => hall.setAppsControl({ allowedApps: ['chrome.exe'] }, 'Админ'), (e: HallError) => e.code === 'VALIDATION');
+    const pc = hall.addPc({ name: 'ПК 1', zone: '' });
+    const sim = new SimPc(`ws://127.0.0.1:${port}/agent`, { net: 'cable' });
+    await sim.pair(pc.code);
+    hall.setAppsControl({ allowOnly: true, allowedApps: ['C:\\Program Files\\Google\\Chrome\\Application\\', 'C:\\Program Files\\Google\\Chrome\\Application'] }, 'Админ');
+    await sim.until(() => sim.state?.allowOnly === true);
+    assert.deepEqual(sim.state?.allowedApps, ['C:\\Program Files\\Google\\Chrome\\Application'], 'без повторов и косой черты в конце');
+
+    for (let i = 0; i < 3; i++) sim.sendRaw(JSON.stringify({ t: 'blocked', name: 'hack', path: 'D:\\Downloads\\hack.exe' }));
+    await until(() => hub.blockedOn(pc.id)[0]?.count === 3);
+    assert.equal(hall.events(10).filter((e) => e.kind === 'pc.blocked').length, 1);
+    sim.close();
+  } finally {
+    await hub.close();
+  }
+});

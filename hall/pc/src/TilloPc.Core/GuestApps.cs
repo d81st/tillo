@@ -142,6 +142,39 @@ public static class GuestApps
   [System.Runtime.InteropServices.DllImport("kernel32.dll")]
   private static extern bool CloseHandle(IntPtr handle);
 
+  /**
+   * Запуск только из списка: закрыть сразу то, что запущено за сессию и не разрешено (allowed — по пути к программе).
+   * Возвращает закрытое: название и путь — кассе и гостю
+   */
+  public static IReadOnlyList<(string Name, string Path)> Enforce(DateTimeOffset since, Func<string, bool> allowed, Func<Process, bool>? only = null)
+  {
+    var me = Environment.ProcessId;
+    var session = Process.GetCurrentProcess().SessionId;
+    var sinceUtc = since.UtcDateTime - Slack;
+    var closed = new List<(string, string)>();
+    foreach (var p in Process.GetProcesses())
+    {
+      using (p)
+      {
+        try
+        {
+          if (p.Id == me || p.SessionId != session || (only is not null && !only(p))) continue;
+          if (p.ProcessName.StartsWith("TilloPc", StringComparison.OrdinalIgnoreCase)) continue;
+          if (p.StartTime.ToUniversalTime() < sinceUtc) continue;
+          var path = ImagePath(p);
+          if (path is null || allowed(path)) continue;
+          p.Kill(entireProcessTree: true);
+          closed.Add((p.ProcessName, path));
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+        {
+          // Уже завершилась или не наша
+        }
+      }
+    }
+    return closed;
+  }
+
   private static bool Alive(Process p)
   {
     try { return !p.HasExited; } catch (InvalidOperationException) { return false; }

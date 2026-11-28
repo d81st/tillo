@@ -408,6 +408,33 @@ export function createHallServer(o: HallServerOptions): Server {
     return { ok: true };
   });
 
+  /* ---------- Запуск только из списка ---------- */
+
+  // Что закрыли компьютеры (на связи): по программе — на скольких ПК, сколько раз, когда последний; разрешённые не показываем
+  const appsView = () => {
+    const ctl = hall.appsControl;
+    const allowed = (path: string) => ctl.allowedApps.some((a) => path.toLowerCase() === a.toLowerCase() || path.toLowerCase().startsWith(`${a.toLowerCase()}\\`));
+    const map = new Map<string, { name: string; path: string; pcs: number; count: number; at: number }>();
+    for (const p of hall.snapshot()) {
+      for (const b of hub.blockedOn(p.id)) {
+        if (allowed(b.path)) continue;
+        const k = b.path.toLowerCase();
+        const cur = map.get(k);
+        if (cur) {
+          cur.pcs++;
+          cur.count += b.count;
+          cur.at = Math.max(cur.at, b.at);
+        } else map.set(k, { name: b.name, path: b.path, pcs: 1, count: b.count, at: b.at });
+      }
+    }
+    return { ...ctl, blocked: [...map.values()].sort((a, b) => b.at - a.at) };
+  };
+  route('GET', '/api/apps-control', 'admin', appsView);
+  route('PUT', '/api/apps-control', 'admin', (c) => {
+    hall.setAppsControl(z.object({ allowOnly: z.boolean().optional(), allowedApps: z.array(z.string().max(260)).max(200).optional() }).parse(c.body), c.staff.name);
+    return appsView();
+  });
+
   /* ---------- Снимки экрана компьютеров ---------- */
 
   route('GET', '/api/screenshots', 'admin', () => ({ enabled: hall.screenshotsAllowed }));
