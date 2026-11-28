@@ -54,8 +54,7 @@ public static class GuestApps
       {
         if (p.Id != me && p.SessionId == session && (only is null || only(p)))
         {
-          string? path;
-          try { path = p.MainModule?.FileName; } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException) { path = null; }
+          var path = ImagePath(p);
           keep = ShouldClose(p.ProcessName, path, p.StartTime.ToUniversalTime(), sinceUtc, protectedDirs);
         }
       }
@@ -102,6 +101,46 @@ public static class GuestApps
       foreach (var p in targets) p.Dispose();
     }
   }
+
+  /**
+   * Путь к программе. На Windows — QueryFullProcessImageName: работает сразу после запуска (список модулей,
+   * из которого берёт путь MainModule, в первые миллисекунды ещё не готов) и для программ с повышенными правами
+   */
+  internal static string? ImagePath(Process p)
+  {
+    if (OperatingSystem.IsWindows())
+    {
+      var h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, p.Id);
+      if (h == IntPtr.Zero) return null;
+      try
+      {
+        var buf = new char[1024];
+        var len = buf.Length;
+        return QueryFullProcessImageName(h, 0, buf, ref len) ? new string(buf, 0, len) : null;
+      }
+      finally
+      {
+        CloseHandle(h);
+      }
+    }
+    try
+    {
+      return p.MainModule?.FileName;
+    }
+    catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+    {
+      return null;
+    }
+  }
+
+  [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+  private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+  [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+  private static extern bool QueryFullProcessImageName(IntPtr process, int flags, char[] name, ref int size);
+
+  [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+  private static extern bool CloseHandle(IntPtr handle);
 
   private static bool Alive(Process p)
   {

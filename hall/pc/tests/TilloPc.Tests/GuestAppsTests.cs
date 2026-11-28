@@ -97,6 +97,20 @@ public sealed class GuestAppsTests : IDisposable
   }
 
   [Fact]
+  public void Program_closed_right_after_it_started()
+  {
+    // Сразу после запуска Windows ещё не отдаёт список модулей — путь берётся так, что это не мешает
+    var since = DateTimeOffset.UtcNow;
+    for (var i = 0; i < 3; i++)
+    {
+      var game = StartLongRunning();
+      var report = GuestApps.Close(since, [], () => true, p => p.Id == game.Id, TimeSpan.FromMilliseconds(100));
+      Assert.Equal(1, report.Asked);
+      Assert.True(game.WaitForExit(5000), $"заход {i + 1}: закрыта");
+    }
+  }
+
+  [Fact]
   public void Kassa_setting_reaches_the_cleanup_request()
   {
     var h = new AgentHarness();
