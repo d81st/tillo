@@ -16,7 +16,7 @@ internal sealed class GamesForm : Form
   private readonly TextBox _search = Theme.Input("Поиск игры");
   private readonly FlowLayoutPanel _cats = new() { AutoSize = true, WrapContents = true, BackColor = Color.Transparent, Margin = new Padding(0, 8, 0, 0) };
   private readonly FlowLayoutPanel _tiles = new() { AutoScroll = true, BackColor = Color.Transparent, Padding = new Padding(4) };
-  private readonly Dictionary<int, Image?> _covers = [];
+  private readonly Dictionary<int, (Image? Image, bool Icon)> _covers = [];
   private IReadOnlyList<GameEntry> _games = [];
   private GameLibrary? _library;
   private string _category = "";
@@ -118,8 +118,13 @@ internal sealed class GamesForm : Form
   {
     var tile = new Panel { Size = new Size(TileW, CoverH + 52), Margin = new Padding(8), BackColor = Theme.Card, Cursor = Cursors.Hand };
     var cover = new PictureBox { Size = new Size(TileW, CoverH), Location = Point.Empty, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Theme.Field };
-    var image = CoverOf(g);
-    if (image is not null) cover.Image = image;
+    var (image, icon) = CoverOf(g);
+    if (image is not null)
+    {
+      cover.Image = image;
+      // Значок программы маленький — по центру, не растягивая; обложка Steam — на всю плитку
+      if (icon) cover.SizeMode = PictureBoxSizeMode.CenterImage;
+    }
     else
     {
       // Ни обложки, ни значка — первые буквы названия
@@ -140,24 +145,35 @@ internal sealed class GamesForm : Form
     return tile;
   }
 
-  private Image? CoverOf(GameEntry g)
+  private (Image? Image, bool Icon) CoverOf(GameEntry g)
   {
     if (_covers.TryGetValue(g.Id, out var cached)) return cached;
-    Image? img = null;
+    (Image?, bool) result = (null, false);
     try
     {
-      if (_library?.Cover(g) is { } file) img = Image.FromStream(new MemoryStream(File.ReadAllBytes(file)));
+      if (_library?.Cover(g) is { } file) result = (Image.FromStream(new MemoryStream(File.ReadAllBytes(file))), false);
       else if (_library?.IconSource(g) is { } exe && Icon.ExtractAssociatedIcon(exe) is { } icon)
       {
-        using (icon) img = icon.ToBitmap();
+        using (icon)
+        {
+          // Значок 32 точки — вдвое крупнее, чётко
+          using var small = icon.ToBitmap();
+          var big = new Bitmap(small.Width * 2, small.Height * 2);
+          using (var gr = Graphics.FromImage(big))
+          {
+            gr.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            gr.DrawImage(small, 0, 0, big.Width, big.Height);
+          }
+          result = (big, true);
+        }
       }
     }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or ExternalException)
     {
-      img = null;
+      result = (null, false);
     }
-    _covers[g.Id] = img;
-    return img;
+    _covers[g.Id] = result;
+    return result;
   }
 
   private void Launch(GameEntry g)
