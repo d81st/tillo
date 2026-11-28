@@ -287,12 +287,17 @@ public sealed class PcAgent
         }
         Clock.Sync(m!["serverTime"]!.GetValue<long>());
         Apply(Wire.Read<PcState>(m["state"]));
+        List<string> queued;
         lock (_gate)
         {
           Online = true;
           _wifiRefused = false;
+          queued = [.. _launches];
+          _launches.Clear();
         }
         SendStatus();
+        // Запуски игр, пока не было связи
+        foreach (var q in queued) Send(q);
         Changed?.Invoke();
         break;
 
@@ -482,8 +487,25 @@ public sealed class PcAgent
   public GameLibrary? Library { get; set; }
 
   private IReadOnlyList<GameEntry> _available = [];
+  /** Запуски, которые не ушли (не было связи): уйдут при подключении, со своим временем */
+  private readonly List<string> _launches = [];
   private string? _gamesReport;
   private bool _gamesDirty;
+
+  /** Гость запустил игру из окна «Игры» — для отчёта кассы «какие игры запускают» */
+  public void GameLaunched(int gameId)
+  {
+    var msg = Wire.Launch(gameId, Clock.Now);
+    lock (_gate)
+    {
+      if (_send is null || !Online)
+      {
+        if (_launches.Count < 200) _launches.Add(msg);
+        return;
+      }
+    }
+    Send(msg);
+  }
 
   /** Игры из списка кассы, установленные на этом компьютере — их видит гость */
   public IReadOnlyList<GameEntry> AvailableGames

@@ -78,6 +78,42 @@ export class Games {
     this.db.run('UPDATE games SET removed_at = ? WHERE id = ?', now, id);
   }
 
+  /** Гость запустил игру из окна «Игры» */
+  recordLaunch(gameId: number, pcId: number, at: number): void {
+    if (!this.db.get('SELECT id FROM games WHERE id = ?', gameId)) return;
+    this.db.run('INSERT INTO game_launches (game_id, pc_id, at) VALUES (?, ?, ?)', gameId, pcId, at);
+  }
+
+  /**
+   * Какие игры запускают: за последние days дней клуба (сегодня — последний), по дням и всего, сколько запусков
+   * и на скольких компьютерах. Удалённые из списка игры тоже видны — с их последним названием
+   */
+  stats(days: number, now: number, tzOffsetMin: number): { days: string[]; games: Array<{ id: number; name: string; total: number; pcs: number; byDay: number[] }> } {
+    const DAY = 86_400_000;
+    const off = tzOffsetMin * 60_000;
+    const todayStart = Math.floor((now + off) / DAY) * DAY - off;
+    const from = todayStart - (days - 1) * DAY;
+    const labels = Array.from({ length: days }, (_, i) => new Date(from + i * DAY + off).toISOString().slice(0, 10));
+    const rows = this.db.all<{ game_id: number; name: string; at: number; pc_id: number }>(
+      'SELECT l.game_id, g.name, l.at, l.pc_id FROM game_launches l JOIN games g ON g.id = l.game_id WHERE l.at >= ? ORDER BY l.at',
+      from,
+    );
+    const map = new Map<number, { id: number; name: string; total: number; pcs: Set<number>; byDay: number[] }>();
+    for (const r of rows) {
+      const day = Math.floor((r.at - from) / DAY);
+      if (day < 0 || day >= days) continue;
+      let g = map.get(r.game_id);
+      if (!g) map.set(r.game_id, (g = { id: r.game_id, name: r.name, total: 0, pcs: new Set(), byDay: Array(days).fill(0) as number[] }));
+      g.total++;
+      g.pcs.add(r.pc_id);
+      g.byDay[day]++;
+    }
+    const games = [...map.values()]
+      .map((g) => ({ id: g.id, name: g.name, total: g.total, pcs: g.pcs.size, byDay: g.byDay }))
+      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    return { days: labels, games };
+  }
+
   get(id: number): Game {
     const r = this.db.get<GameRow>('SELECT * FROM games WHERE id = ? AND removed_at IS NULL', id);
     if (!r) throw new HallError('NOT_FOUND', 'Игра не найдена');

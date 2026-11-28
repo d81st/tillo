@@ -114,4 +114,27 @@ public sealed class GameLibraryTests : IDisposable
     h.Agent.Tick();
     Assert.Equal(2, h.SentOf("games").Length);
   }
+
+  [Fact]
+  public void Launch_is_reported_now_or_after_reconnect_with_its_own_time()
+  {
+    var h = new AgentHarness();
+    h.Connect();
+    h.Welcome(AgentHarness.State());
+    h.Agent.GameLaunched(7);
+    var first = Assert.Single(h.SentOf("launch"));
+    Assert.Equal(7, first["gameId"]!.GetValue<int>());
+    var at = first["at"]!.GetValue<long>();
+    Assert.InRange(at, h.ServerNow - 1000, h.ServerNow + 1000);
+
+    // Без связи — запуск запоминается и уходит при подключении, со временем запуска
+    h.Agent.Disconnected(null);
+    h.Agent.GameLaunched(8);
+    h.Time.Advance(TimeSpan.FromMinutes(5));
+    h.Connect();
+    h.Welcome(AgentHarness.State());
+    var late = h.SentOf("launch").Last();
+    Assert.Equal(8, late["gameId"]!.GetValue<int>());
+    Assert.True(h.ServerNow - late["at"]!.GetValue<long>() >= 5 * 60_000 - 1000, "время запуска, а не время отправки");
+  }
 }

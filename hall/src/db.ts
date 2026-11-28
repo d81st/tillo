@@ -373,6 +373,16 @@ const STEPS: string[] = [
   );
   CREATE UNIQUE INDEX uq_games_launch ON games (kind, launch) WHERE removed_at IS NULL;
   `,
+  `
+  -- Запуски игр из окна «Игры» на компьютерах — для отчёта «какие игры запускают»
+  CREATE TABLE game_launches (
+    id       INTEGER PRIMARY KEY,
+    game_id  INTEGER NOT NULL,
+    pc_id    INTEGER NOT NULL,
+    at       INTEGER NOT NULL
+  );
+  CREATE INDEX idx_game_launches_at ON game_launches (at);
+  `,
 ];
 
 function migrate(db: Db): void {

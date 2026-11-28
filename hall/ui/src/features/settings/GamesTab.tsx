@@ -110,6 +110,8 @@ export function GamesTab() {
         )}
       </Card>
 
+      <LaunchStats />
+
       <Card title="Найдено на компьютерах">
         {view.found.length === 0 ? (
           <Empty
@@ -235,5 +237,92 @@ function GamePanel({ game, onClose, onSaved }: { game: Game | null; onClose: () 
         )}
       </div>
     </Panel>
+  );
+}
+
+interface Stats {
+  days: string[];
+  games: Array<{ id: number; name: string; total: number; pcs: number; byDay: number[] }>;
+}
+
+const WEEKDAY = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+/** Какие игры запускают из окна «Игры»: за 7 дней — по дням, за 30 — всего и лучший день */
+function LaunchStats() {
+  const [days, setDays] = useState<7 | 30>(7);
+  const [stats, setStats] = useState<Stats | null>(null);
+  useEffect(() => {
+    void get<Stats>(`/games/stats?days=${days}`)
+      .then(setStats)
+      .catch(() => setStats(null));
+  }, [days]);
+
+  const label = (d: string) => {
+    const date = new Date(`${d}T00:00:00Z`);
+    return `${WEEKDAY[date.getUTCDay()]} ${date.getUTCDate()}`;
+  };
+
+  return (
+    <Card
+      title="Какие игры запускают"
+      action={
+        <Segmented
+          value={days}
+          onChange={setDays}
+          options={[
+            { value: 7 as const, label: '7 дней' },
+            { value: 30 as const, label: '30 дней' },
+          ]}
+        />
+      }
+    >
+      {!stats || stats.games.length === 0 ? (
+        <Empty title="Запусков пока нет" text="Здесь видно, сколько раз гости запускали каждую игру из окна «Игры» — по дням." />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-[12px] text-muted">
+                <th className="px-4 py-2 font-medium">Игра</th>
+                <th className="px-2 py-2 text-right font-medium">Всего</th>
+                <th className="px-2 py-2 text-right font-medium">ПК</th>
+                {days === 7 ? (
+                  stats.days.map((d) => (
+                    <th key={d} className="px-2 py-2 text-right font-medium whitespace-nowrap">
+                      {label(d)}
+                    </th>
+                  ))
+                ) : (
+                  <th className="px-4 py-2 text-right font-medium">Лучший день</th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {stats.games.map((g) => {
+                const best = Math.max(...g.byDay);
+                return (
+                  <tr key={g.id}>
+                    <td className="max-w-56 truncate px-4 py-2 font-semibold">{g.name}</td>
+                    <td className="num px-2 py-2 text-right font-bold">{g.total}</td>
+                    <td className="num px-2 py-2 text-right text-muted">{g.pcs}</td>
+                    {days === 7 ? (
+                      g.byDay.map((n, i) => (
+                        <td key={stats.days[i]} className={`num px-2 py-2 text-right ${n === 0 ? 'text-faint' : ''}`}>
+                          {n}
+                        </td>
+                      ))
+                    ) : (
+                      <td className="num px-4 py-2 text-right text-muted whitespace-nowrap">
+                        {best} · {label(stats.days[g.byDay.indexOf(best)])}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }

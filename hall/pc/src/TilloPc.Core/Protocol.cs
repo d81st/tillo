@@ -119,6 +119,7 @@ internal static class Wire
   public static string Topup(long id, string login, string pin, long amount) => Write(new { t = "topup", id, login, pin, amount });
   public static string Shot(long id, string mime, string data, int width, int height) => Write(new { t = "shot", id, ok = true, mime, data, width, height });
   public static string ShotFailed(long id, string error) => Write(new { t = "shot", id, ok = false, error });
+  public static string Launch(int gameId, long at) => Write(new { t = "launch", gameId, at });
   public static string Games(IEnumerable<int> installed, IEnumerable<FoundGame> found) =>
     Write(new { t = "games", installed, found = found.Select(f => new { kind = f.Kind, launch = f.Launch, name = f.Name, args = f.Args }) });
 

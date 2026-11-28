@@ -63,6 +63,13 @@ if (!empty) {
   hall.savePackage({ name: 'Ночь до 08:00', zone: '', minutes: null, untilMinute: 8 * 60, price: 35_000, saleFrom: 22 * 60, saleTo: 3 * 60 });
   hall.savePackage({ name: 'VIP 3 часа', zone: 'VIP', minutes: 180, untilMinute: null, price: 50_000, saleFrom: null, saleTo: null });
 
+  // Список игр (имитаторы «ставят» CS2, Dota 2 и Minecraft) и запуски за неделю — для отчёта «какие игры запускают»
+  const games = [
+    hall.addGame({ name: 'Counter-Strike 2', category: 'Шутеры', kind: 'steam', launch: '730' }, 'Шахзод'),
+    hall.addGame({ name: 'Dota 2', category: 'MOBA', kind: 'steam', launch: '570' }, 'Шахзод'),
+    hall.addGame({ name: 'Minecraft', category: 'Песочницы', kind: 'exe', launch: 'C:\\Games\\Minecraft\\Minecraft.exe' }, 'Шахзод'),
+  ];
+
   const ids: number[] = [];
   for (let i = 1; i <= 40; i++) {
     const zone = i <= 30 ? 'Общий' : 'VIP';
@@ -94,6 +101,13 @@ if (!empty) {
     simOf.set(i, sim);
   }
   hall.setService(ids[26], true, 'Шахзод');
+  const weights = [9, 6, 2];
+  for (let day = 0; day < 7; day++) {
+    for (let g = 0; g < games.length; g++) {
+      const n = weights[g] + ((day * 7 + g * 3) % 5);
+      for (let k = 0; k < n; k++) hall.games.recordLaunch(games[g].id, ids[(day * 5 + k) % 30], Date.now() - day * 86_400_000 - k * 600_000);
+    }
+  }
 
   // Вечер: смену открыли полтора часа назад, гости садились в разное время
   clock.shift = -90 * MIN;

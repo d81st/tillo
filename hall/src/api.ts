@@ -400,6 +400,8 @@ export function createHallServer(o: HallServerOptions): Server {
     };
   });
   route('POST', '/api/games', 'admin', (c) => hall.addGame(gameInput.parse(c.body), c.staff.name));
+  // Какие игры запускают: за 7 или 30 дней клуба, по дням
+  route('GET', '/api/games/stats', 'admin', (c) => hall.games.stats(c.query.get('days') === '30' ? 30 : 7, hall.now(), hall.tzOffsetMin));
   route('PUT', '/api/games/:id', 'admin', (c) => hall.updateGame(Number(c.params.id), gameInput.parse(c.body), c.staff.name));
   route('POST', '/api/games/:id/remove', 'admin', (c) => {
     hall.removeGame(Number(c.params.id), c.staff.name);

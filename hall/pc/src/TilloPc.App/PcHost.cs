@@ -50,6 +50,7 @@ internal sealed class PcHost : IAsyncDisposable
     _lock.FormClosed += (_, _) => Closed?.Invoke();
     _timer.FinishRequested += () => _ = FinishAsync();
     _timer.GamesRequested += () => _games.ShowGames(_agent.AvailableGames, _agent.Library);
+    _games.Launched += id => _agent.GameLaunched(id);
     // Игры этого компьютера: Steam, Epic, программы — для окна «Игры» и для кассы («установлена на N ПК»)
     _agent.Library = new GameLibrary(GameLibrary.CurrentRoots());
 

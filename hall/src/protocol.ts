@@ -180,7 +180,14 @@ const gamesMsg = z.object({
     .max(500),
 });
 
-export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg]);
+/** Гость запустил игру из окна «Игры». at — время по часам кассы (компьютер сверяет их); запуски без связи приходят позже */
+const launchMsg = z.object({
+  t: z.literal('launch'),
+  gameId: z.number().int(),
+  at: z.number().int().optional(),
+});
+
+export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg, launchMsg]);
 export type FromPc = z.infer<typeof fromPcSchema>;
 
 /* ============================== Касса → компьютер ============================== */

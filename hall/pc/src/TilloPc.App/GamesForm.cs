@@ -21,6 +21,9 @@ internal sealed class GamesForm : Form
   private GameLibrary? _library;
   private string _category = "";
 
+  /** Гость запустил игру (номер из списка кассы) — для отчёта «какие игры запускают» */
+  public event Action<int>? Launched;
+
   public GamesForm()
   {
     Text = "Игры";
@@ -182,6 +185,7 @@ internal sealed class GamesForm : Form
     try
     {
       Process.Start(new ProcessStartInfo(target) { Arguments = args, UseShellExecute = true, WorkingDirectory = dir ?? "" })?.Dispose();
+      Launched?.Invoke(g.Id);
       Hide();
     }
     catch (Exception e) when (e is Win32Exception or InvalidOperationException or FileNotFoundException)

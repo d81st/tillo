@@ -341,6 +341,12 @@ export class AgentHub implements PcLink {
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
       else if (m.t === 'shot') this.shots.get(m.id)?.(m);
       else if (m.t === 'games') conn.games = { installed: m.installed, found: m.found, at: this.hall.now() };
+      else if (m.t === 'launch') {
+        // Время запуска — от компьютера (запуски без связи приходят позже), но не из будущего и не старше недели
+        const now = this.hall.now();
+        const at = m.at !== undefined && m.at <= now + 60_000 && m.at >= now - 7 * 86_400_000 ? Math.min(m.at, now) : now;
+        this.hall.games.recordLaunch(m.gameId, conn.pcId, at);
+      }
       else if (m.t === 'topup') {
         const reply = (r: Omit<Extract<ToPc, { t: 'result' }>, 't' | 'id'>) => this.send(ws, { t: 'result', id: m.id, ...r });
         const fail = (err: unknown) => {

@@ -60,3 +60,42 @@ test('компьютер получает список сразу и сообщ�
     await hub.close();
   }
 });
+
+test('какие игры запускают: по дням клуба (Ташкент), всего и на скольких ПК; запуск без связи — его временем', async () => {
+  const clock = { t: Date.UTC(2026, 10, 28, 15, 0) }; // 20:00 по Ташкенту
+  const hall = new Hall(new Db(':memory:'), { now: () => clock.t, tzOffsetMin: 300 });
+  const hub = new AgentHub(hall, { ackTimeoutMs: 250, pingMs: 60_000, helloTimeoutMs: 1000 });
+  const port = await hub.listen(0, '127.0.0.1');
+  try {
+    const cs = hall.addGame({ name: 'Counter-Strike 2', kind: 'steam', launch: '730' }, 'Админ');
+    const dota = hall.addGame({ name: 'Dota 2', kind: 'steam', launch: '570' }, 'Админ');
+    const a = hall.addPc({ name: 'ПК 1', zone: '' });
+    const b = hall.addPc({ name: 'ПК 2', zone: '' });
+    const simA = new SimPc(`ws://127.0.0.1:${port}/agent`, { net: 'cable' });
+    const simB = new SimPc(`ws://127.0.0.1:${port}/agent`, { net: 'cable' });
+    await simA.pair(a.code);
+    await simB.pair(b.code);
+    const HOUR = 3_600_000;
+    simA.sendRaw(JSON.stringify({ t: 'launch', gameId: cs.id }));
+    simB.sendRaw(JSON.stringify({ t: 'launch', gameId: cs.id }));
+    simA.sendRaw(JSON.stringify({ t: 'launch', gameId: dota.id }));
+    // Вчера в 23:30 по Ташкенту — пришло только сейчас (связи не было)
+    simA.sendRaw(JSON.stringify({ t: 'launch', gameId: cs.id, at: Date.UTC(2026, 10, 27, 18, 30) }));
+    // Из будущего и чужая игра — не ломают отчёт
+    simA.sendRaw(JSON.stringify({ t: 'launch', gameId: dota.id, at: clock.t + 10 * HOUR }));
+    simA.sendRaw(JSON.stringify({ t: 'launch', gameId: 999 }));
+    await until(() => hall.games.stats(7, clock.t, 300).games.reduce((n, g) => n + g.total, 0) === 5);
+    const s = hall.games.stats(7, clock.t, 300);
+    assert.equal(s.days.at(-1), '2026-11-28');
+    assert.equal(s.days.length, 7);
+    const csRow = s.games[0];
+    assert.deepEqual([csRow.name, csRow.total, csRow.pcs, csRow.byDay.at(-1), csRow.byDay.at(-2)], ['Counter-Strike 2', 3, 2, 2, 1]);
+    assert.deepEqual(s.games[1].byDay.at(-1), 2, 'запуск «из будущего» засчитан сейчас');
+    // Через неделю старые запуски не видны
+    assert.equal(hall.games.stats(7, clock.t + 8 * 24 * HOUR, 300).games.length, 0);
+    simA.close();
+    simB.close();
+  } finally {
+    await hub.close();
+  }
+});
