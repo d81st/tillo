@@ -137,13 +137,25 @@ try {
     Shot '05-login-error' 'Гость ввёл неверный ПИН'
 
   } catch { Fail '3' $_ }
-  # 4. Касса продала час
+  # 4. Касса продала час. В списке игр кассы — две программы Windows (есть на любом ПК) и игра Steam, которой тут нет
   try {
     FreePc
+    foreach ($g in @(
+        @{ name = 'Блокнот'; category = 'Программы'; kind = 'exe'; launch = (Join-Path $env:WINDIR 'System32\notepad.exe') },
+        @{ name = 'Таблица символов'; category = 'Программы'; kind = 'exe'; launch = (Join-Path $env:WINDIR 'System32\charmap.exe') },
+        @{ name = 'Counter-Strike 2'; category = 'Шутеры'; kind = 'steam'; launch = '730' })) {
+      try { Api POST '/api/games' $g | Out-Null } catch { Write-Host "Игра $($g.name): $_" }
+    }
+    Start-Sleep -Seconds 2
     Api POST '/api/sessions' @{ pcId = $id; guestName = 'Тимур'; purchase = @{ mode = 'time'; minutes = 60 }; payment = @{ cash = 12000 } } | Out-Null
     Until { (Pc $id).reported.locked -eq $false } 'касса продала час — экран открыт' | Out-Null
-    Start-Sleep -Seconds 2
-    Shot '06-session' 'Идёт сессия: рабочий стол, в углу остаток времени'
+    Start-Sleep -Seconds 3
+    Shot '06a-games' 'Сессия началась — окно «Игры»: установленные на этом ПК игры из списка кассы (CS2 здесь нет — не показана)'
+    $games = Api GET '/api/games'
+    $notes.Add("- касса: Блокнот установлен на $(($games.games | Where-Object name -eq 'Блокнот').installedOn) ПК, CS2 — на $(($games.games | Where-Object name -eq 'Counter-Strike 2').installedOn)")
+    Ui $pc.Id -click 'Свернуть'
+    Start-Sleep -Seconds 1
+    Shot '06-session' 'Идёт сессия: рабочий стол, в углу остаток времени и кнопка «Игры»'
     # Снимок экрана из кассы (включает администратор): касса просит, программа снимает и присылает JPEG
     try {
       Api PUT '/api/screenshots' @{ enabled = $true } | Out-Null

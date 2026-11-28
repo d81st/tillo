@@ -224,7 +224,12 @@ public sealed class PcAgent
   /** Соединение открыто; send — как отправить сообщение кассе */
   public void Connected(Action<string> send)
   {
-    lock (_gate) _send = send;
+    lock (_gate)
+    {
+      _send = send;
+      // Новое соединение — касса снова должна узнать, что установлено
+      _gamesReport = null;
+    }
   }
 
   /** Соединение закрыто. code — код закрытия от кассы, если был */
@@ -455,6 +460,9 @@ public sealed class PcAgent
       }
       if (v.SessionId is not null) _lastAccount = v.Account;
     }
+    bool games;
+    lock (_gate) games = _gamesDirty || (_gamesReport is null && _send is not null && _state is not null);
+    if (games) RefreshGames();
     var cleanup = CheckCleanup(v);
     var forced = HoldMute(v);
     if (raise != TimeWarning.None) WarningRaised?.Invoke(raise);
@@ -466,6 +474,58 @@ public sealed class PcAgent
     }
     if (cleanup is not null) CleanupDue?.Invoke(cleanup);
     if (forced) SoundForced?.Invoke();
+  }
+
+  /* ============================== Игры ============================== */
+
+  /** Игры на этом компьютере (Steam, Epic, программы); null — не проверяем (проверки без файлов) */
+  public GameLibrary? Library { get; set; }
+
+  private IReadOnlyList<GameEntry> _available = [];
+  private string? _gamesReport;
+  private bool _gamesDirty;
+
+  /** Игры из списка кассы, установленные на этом компьютере — их видит гость */
+  public IReadOnlyList<GameEntry> AvailableGames
+  {
+    get { lock (_gate) return _available; }
+  }
+
+  /**
+   * Пересчитать, что установлено, и сообщить кассе, если изменилось (и что найдено в Steam и Epic).
+   * Вызывается после нового списка от кассы и перед открытием окна «Игры»: игру могли поставить только что
+   */
+  public void RefreshGames()
+  {
+    var lib = Library;
+    List<GameEntry> games;
+    lock (_gate)
+    {
+      games = _state?.Games ?? [];
+      _gamesDirty = false;
+    }
+    IReadOnlyList<int> installed = [];
+    IReadOnlyList<FoundGame> found = [];
+    if (lib is not null)
+    {
+      try
+      {
+        installed = lib.Installed(games);
+        found = lib.Detect();
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+      }
+    }
+    var report = Wire.Games(installed, found);
+    bool send;
+    lock (_gate)
+    {
+      _available = games.Where(g => installed.Contains(g.Id)).ToList();
+      send = report != _gamesReport && _send is not null;
+      if (send) _gamesReport = report;
+    }
+    if (send) Send(report);
   }
 
   /* ============================== Звук ============================== */
@@ -606,6 +666,7 @@ public sealed class PcAgent
         _settings = _settings with { ExitPin = state.ExitPin };
         _store.Save(_settings);
       }
+      _gamesDirty = true;
       if (state.Cleanup.Accounts != _settings.CleanupAccounts || state.Cleanup.Apps != _settings.CleanupApps)
       {
         _settings = _settings with { CleanupAccounts = state.Cleanup.Accounts, CleanupApps = state.Cleanup.Apps };

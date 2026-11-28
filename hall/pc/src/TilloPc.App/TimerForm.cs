@@ -23,7 +23,21 @@ internal sealed class TimerForm : Form
     Cursor = Cursors.Hand,
   };
 
+  private readonly Button _games = new()
+  {
+    Text = "Игры",
+    Font = Theme.F(9, FontStyle.Bold),
+    FlatStyle = FlatStyle.Flat,
+    FlatAppearance = { BorderSize = 0 },
+    BackColor = Theme.Field,
+    ForeColor = Theme.Text,
+    Size = new Size(92, 28),
+    Cursor = Cursors.Hand,
+  };
+
   public event Action? FinishRequested;
+  /** Гость хочет открыть окно «Игры» снова */
+  public event Action? GamesRequested;
 
   public TimerForm()
   {
@@ -31,16 +45,18 @@ internal sealed class TimerForm : Form
     ShowInTaskbar = false;
     TopMost = true;
     StartPosition = FormStartPosition.Manual;
-    Size = new Size(250, 104);
+    Size = new Size(250, 128);
     BackColor = Theme.Card;
     Opacity = 0.94;
     Padding = new Padding(14, 8, 14, 8);
     _who.Location = new Point(14, 8);
     _time.Location = new Point(12, 28);
-    _link.Location = new Point(14, 78);
-    _finish.Location = new Point(144, 66);
+    _link.Location = new Point(14, 70);
+    _games.Location = new Point(14, 92);
+    _finish.Location = new Point(144, 92);
     _finish.Click += (_, _) => FinishRequested?.Invoke();
-    Controls.AddRange([_who, _time, _link, _finish]);
+    _games.Click += (_, _) => GamesRequested?.Invoke();
+    Controls.AddRange([_who, _time, _link, _games, _finish]);
   }
 
   /** Окошко не забирает фокус у игры */
@@ -67,8 +83,10 @@ internal sealed class TimerForm : Form
   /** Поставить в правый верхний угол области */
   public void PlaceAt(Rectangle area) => Location = new Point(area.Right - Width - 16, area.Top + 16);
 
-  public void Render(ScreenView v)
+  public void Render(ScreenView v, bool hasGames = false)
   {
+    _games.Visible = hasGames;
+    Height = hasGames || v.Account ? 128 : 96;
     _who.Text = v.Guest.Length > 0 ? $"{v.PcName} · {v.Guest}" : v.PcName;
     _time.Text = v.RemainingMs is { } ms ? Theme.Clock(ms) : "Без лимита";
     _link.Text = v.Online ? "" : "нет связи с кассой";

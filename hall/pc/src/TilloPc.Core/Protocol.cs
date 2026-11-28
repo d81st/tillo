@@ -29,6 +29,8 @@ public sealed record PcState
   public bool Screenshots { get; init; }
   /** Звук выключен из кассы: держим выключенным до конца сессии или пока касса не включит */
   public bool Muted { get; init; }
+  /** Список игр для экрана (игры зоны этого ПК); показываем только установленные */
+  public List<GameEntry> Games { get; init; } = [];
 }
 
 public sealed record CleanupState
@@ -117,6 +119,8 @@ internal static class Wire
   public static string Topup(long id, string login, string pin, long amount) => Write(new { t = "topup", id, login, pin, amount });
   public static string Shot(long id, string mime, string data, int width, int height) => Write(new { t = "shot", id, ok = true, mime, data, width, height });
   public static string ShotFailed(long id, string error) => Write(new { t = "shot", id, ok = false, error });
+  public static string Games(IEnumerable<int> installed, IEnumerable<FoundGame> found) =>
+    Write(new { t = "games", installed, found = found.Select(f => new { kind = f.Kind, launch = f.Launch, name = f.Name, args = f.Args }) });
 
   // sessionId: null касса ждёт явно — поэтому отдельная запись без пропуска null
   private sealed record StatusMsg(
