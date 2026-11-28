@@ -81,7 +81,17 @@ public sealed class GuestAppsTests : IDisposable
 
     var report = GuestApps.Close(since, [], () => true, p => ids.Contains(p.Id), TimeSpan.FromMilliseconds(300));
     Assert.False(report.Aborted);
-    Assert.True(game.WaitForExit(5000), "игра гостя закрыта");
+    string info;
+    try
+    {
+      using var probe = Process.GetProcessById(game.Id);
+      info = $"путь {probe.MainModule?.FileName}, старт {probe.StartTime.ToUniversalTime():O}, сеанс {probe.SessionId}/{Process.GetCurrentProcess().SessionId}, с {since.UtcDateTime:O}";
+    }
+    catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+    {
+      info = e.Message;
+    }
+    Assert.True(game.WaitForExit(5000), $"игра гостя закрыта; отчёт: просили {report.Asked}, принудительно {report.Killed}; {info}");
     Assert.False(before.HasExited, "запущенное до гостя осталось");
     Assert.Equal(1, report.Asked);
   }
