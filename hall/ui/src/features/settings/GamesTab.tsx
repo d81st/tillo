@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useState } from 'react';
+import { get, post, put } from '../../shared/api';
+import { zoneName } from '../../shared/format';
+import { useHall, zonesOf } from '../../shared/hall';
+import { Button, Card, Chip, Confirm, Empty, Field, Input, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
+
+/**
+ * Список игр на экране компьютера: гость запускает игру в один клик. Компьютер показывает только то, что на нём
+ * установлено; игры из Steam и Epic компьютеры находят сами — их можно добавить в список одной кнопкой.
+ */
+
+type Kind = 'steam' | 'epic' | 'exe';
+
+interface Game {
+  id: number;
+  name: string;
+  category: string;
+  kind: Kind;
+  launch: string;
+  args: string;
+  zones: string[];
+  installedOn: number;
+}
+
+interface Found {
+  kind: Kind;
+  launch: string;
+  name: string;
+  args: string;
+  pcs: number;
+}
+
+interface GamesView {
+  games: Game[];
+  reported: number;
+  found: Found[];
+}
+
+const KIND: Record<Kind, string> = { steam: 'Steam', epic: 'Epic Games', exe: 'Программа' };
+
+export function GamesTab() {
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [view, setView] = useState<GamesView | null>(null);
+  const [editing, setEditing] = useState<Game | 'new' | null>(null);
+  const [removing, setRemoving] = useState<Game | null>(null);
+
+  const load = useCallback(() => get<GamesView>('/games').then(setView).catch(() => setView(null)), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const add = (f: Found) =>
+    run(async () => {
+      await post('/games', { name: f.name, kind: f.kind, launch: f.launch, args: f.args });
+      toast.ok(`«${f.name}» — в списке игр`);
+      await load();
+    });
+
+  const remove = (g: Game) =>
+    run(async () => {
+      await post(`/games/${g.id}/remove`);
+      setRemoving(null);
+      toast.ok(`«${g.name}» убрана из списка`);
+      await load();
+    });
+
+  if (!view) return null;
+  const where = (g: Game) => (view.reported === 0 ? 'компьютеры ещё не сообщили' : `установлена на ${g.installedOn} из ${view.reported} ПК`);
+
+  return (
+    <>
+      <Note>
+        С началом сессии на компьютере открывается окно «Игры»: гость запускает игру одним нажатием. Компьютер показывает только то, что на нём установлено.
+      </Note>
+      <Card
+        title="Игры"
+        action={
+          <Button variant="primary" size="sm" onClick={() => setEditing('new')}>
+            Добавить
+          </Button>
+        }
+      >
+        {view.games.length === 0 ? (
+          <Empty title="Игр в списке пока нет" text="Добавьте игры вручную или из найденных на компьютерах ниже." />
+        ) : (
+          <ul className="divide-y divide-border">
+            {view.games.map((g) => (
+              <li key={g.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+                <div className="min-w-0 flex-1 basis-56">
+                  <div className="truncate text-sm font-bold">
+                    {g.name}
+                    {g.category && <span className="ml-2 text-[12px] font-medium text-muted">{g.category}</span>}
+                  </div>
+                  <div className="truncate text-[12px] text-muted">
+                    {KIND[g.kind]} · {g.launch} · {g.zones.length ? g.zones.map(zoneName).join(', ') : 'все зоны'} · {where(g)}
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  <Button size="sm" onClick={() => setEditing(g)}>
+                    Изменить
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setRemoving(g)}>
+                    Убрать
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card title="Найдено на компьютерах">
+        {view.found.length === 0 ? (
+          <Empty
+            title={view.reported === 0 ? 'Компьютеры ещё не сообщили' : 'Нового не найдено'}
+            text="Компьютеры сами находят игры, установленные через Steam и Epic Games, и присылают их сюда после подключения."
+          />
+        ) : (
+          <ul className="divide-y divide-border">
+            {view.found.map((f) => (
+              <li key={`${f.kind}:${f.launch}`} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-bold">{f.name}</div>
+                  <div className="text-[12px] text-muted">
+                    {KIND[f.kind]} · на {f.pcs} ПК
+                  </div>
+                </div>
+                <Button size="sm" busy={busy} onClick={() => void add(f)}>
+                  В список
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {editing && <GamePanel game={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => void load()} />}
+      {removing && (
+        <Confirm
+          title={`Убрать «${removing.name}» из списка?`}
+          text="Гости больше не увидят её в окне «Игры». С компьютеров игра не удаляется."
+          confirmLabel="Убрать"
+          danger
+          busy={busy}
+          onConfirm={() => void remove(removing)}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
+    </>
+  );
+}
+
+function GamePanel({ game, onClose, onSaved }: { game: Game | null; onClose: () => void; onSaved: () => void }) {
+  const { data } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const allZones = zonesOf(data?.pcs ?? []);
+  const [name, setName] = useState(game?.name ?? '');
+  const [category, setCategory] = useState(game?.category ?? '');
+  const [kind, setKind] = useState<Kind>(game?.kind ?? 'steam');
+  const [launch, setLaunch] = useState(game?.launch ?? '');
+  const [args, setArgs] = useState(game?.args ?? '');
+  const [zones, setZones] = useState<string[]>(game?.zones ?? []);
+
+  const ok = !!name.trim() && (kind === 'steam' ? /^\d+$/.test(launch.trim()) : kind === 'exe' ? /^[a-zA-Z]:\\/.test(launch.trim()) : !!launch.trim());
+  const toggleZone = (z: string) => setZones((cur) => (cur.includes(z) ? cur.filter((x) => x !== z) : [...cur, z]));
+
+  const save = () =>
+    run(async () => {
+      const body = { name, category, kind, launch, args: kind === 'exe' ? args : '', zones };
+      if (game) await put(`/games/${game.id}`, body);
+      else await post('/games', body);
+      toast.ok('Игра сохранена — компьютеры получили список');
+      onSaved();
+      onClose();
+    });
+
+  return (
+    <Panel
+      title={game ? game.name : 'Новая игра'}
+      onClose={onClose}
+      footer={
+        <Button variant="primary" size="lg" className="w-full" disabled={!ok} busy={busy} onClick={() => void save()}>
+          Сохранить
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="Название">
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Counter-Strike 2" autoFocus={!game} />
+        </Field>
+        <Field label="Жанр" hint="Необязательно: по нему игры сгруппированы на экране гостя">
+          <Input value={category} onChange={(e) => setCategory(e.target.value)} maxLength={40} placeholder="Шутеры" />
+        </Field>
+        <Segmented
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: 'steam' as const, label: 'Steam' },
+            { value: 'epic' as const, label: 'Epic Games' },
+            { value: 'exe' as const, label: 'Программа' },
+          ]}
+        />
+        {kind === 'steam' && (
+          <Field label="Номер игры в Steam" hint="Число из адреса страницы игры в магазине Steam: store.steampowered.com/app/730 → 730">
+            <Input value={launch} onChange={(e) => setLaunch(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="730" />
+          </Field>
+        )}
+        {kind === 'epic' && (
+          <Field label="Имя игры в Epic Games" hint="Проще добавить из «Найдено на компьютерах» — компьютеры находят его сами">
+            <Input value={launch} onChange={(e) => setLaunch(e.target.value)} maxLength={100} placeholder="Fortnite" />
+          </Field>
+        )}
+        {kind === 'exe' && (
+          <>
+            <Field label="Путь к программе на компьютерах" hint="Одинаковый на всех ПК, где установлена игра">
+              <Input value={launch} onChange={(e) => setLaunch(e.target.value)} maxLength={260} placeholder="C:\Games\Minecraft\Minecraft.exe" />
+            </Field>
+            <Field label="Параметры запуска" hint="Необязательно">
+              <Input value={args} onChange={(e) => setArgs(e.target.value)} maxLength={260} />
+            </Field>
+          </>
+        )}
+        {allZones.length > 1 && (
+          <Field label="Где видна" hint="Ничего не выбрано — во всех зонах">
+            <div className="flex flex-wrap gap-2">
+              {allZones.map((z) => (
+                <Chip key={z} active={zones.includes(z)} onClick={() => toggleZone(z)}>
+                  {zoneName(z)}
+                </Chip>
+              ))}
+            </div>
+          </Field>
+        )}
+      </div>
+    </Panel>
+  );
+}

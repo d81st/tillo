@@ -55,6 +55,22 @@ export const pcStateSchema = z.object({
    * или пока касса не включит
    */
   muted: z.boolean().default(false),
+  /**
+   * Список игр на экране компьютера (игры его зоны). Компьютер сам проверяет, что установлено, и показывает гостю только это.
+   * kind: steam — launch номер игры; epic — имя игры в Epic; exe — путь к программе, args — параметры
+   */
+  games: z
+    .array(
+      z.object({
+        id: z.number().int(),
+        name: z.string(),
+        category: z.string(),
+        kind: z.enum(['steam', 'epic', 'exe']),
+        launch: z.string(),
+        args: z.string(),
+      }),
+    )
+    .default([]),
 });
 export type PcState = z.infer<typeof pcStateSchema>;
 
@@ -152,7 +168,19 @@ const shotMsg = z.object({
   error: z.string().max(200).optional(),
 });
 
-export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg]);
+/**
+ * Игры на компьютере: какие из списка кассы установлены (installed — их номера) и что компьютер нашёл сам
+ * в Steam и Epic (found) — касса предлагает добавить найденное в список. Присылает после подключения и при смене списка
+ */
+const gamesMsg = z.object({
+  t: z.literal('games'),
+  installed: z.array(z.number().int()).max(1000),
+  found: z
+    .array(z.object({ kind: z.enum(['steam', 'epic', 'exe']), launch: z.string().max(260), name: z.string().max(120), args: z.string().max(260).default('') }))
+    .max(500),
+});
+
+export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg]);
 export type FromPc = z.infer<typeof fromPcSchema>;
 
 /* ============================== Касса → компьютер ============================== */

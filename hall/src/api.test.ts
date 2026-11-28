@@ -253,6 +253,13 @@ describe('адреса кассы', () => {
     assert.deepEqual(await ok('PUT', '/api/screenshots', { enabled: true }), { enabled: true });
     assert.equal((await ok('GET', '/api/hall')).screenshots, true);
     assert.deepEqual(await ok('PUT', '/api/screenshots', { enabled: false }), { enabled: false });
+    // Список игр ведёт администратор; кассиру — нет
+    const game = await ok('POST', '/api/games', { name: 'Counter-Strike 2', category: 'Шутеры', kind: 'steam', launch: '730' });
+    assert.equal((await call('POST', '/api/games', { name: 'Dota 2', kind: 'steam', launch: '570' }, operator)).data.code, 'FORBIDDEN');
+    assert.equal((await call('POST', '/api/games', { name: 'Плохая', kind: 'exe', launch: 'game.exe' })).data.code, 'VALIDATION');
+    assert.equal((await ok('GET', '/api/games')).games[0].name, 'Counter-Strike 2');
+    await ok('POST', `/api/games/${game.id}/remove`);
+    assert.equal((await ok('GET', '/api/games')).games.length, 0);
     assert.equal(typeof (await ok('GET', '/api/hall')).tzOffsetMin, 'number');
     // Связь с сайтом в этой кассе не включена: экран это видит, подключение не принимается
     assert.deepEqual(await ok('GET', '/api/cloud', undefined, operator), { enabled: false });

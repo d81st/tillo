@@ -4,6 +4,7 @@ import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
 import { Guests, type GuestOpView, type GuestView } from './guests.js';
 import { Bar } from './bar.js';
+import { Games, type GameInput } from './games.js';
 import type { PcState } from './protocol.js';
 
 /**
@@ -269,6 +270,7 @@ export class Hall {
   readonly tzOffsetMin: number;
   /** Гости с балансом: аккаунты и журнал движений. Деньги через кассу и сессии двигает зал */
   readonly guests: Guests;
+  readonly games: Games;
   /** Бар: товары с сайта и продажи кассы */
   readonly bar: Bar;
 
@@ -279,6 +281,7 @@ export class Hall {
     this.now = opts.now ?? Date.now;
     this.tzOffsetMin = opts.tzOffsetMin ?? 300;
     this.guests = new Guests(db, this.now);
+    this.games = new Games(db);
     this.bar = new Bar(db, {
       now: () => this.now(),
       guests: this.guests,
@@ -413,6 +416,33 @@ export class Hall {
 
   private isMuted(pcId: number, s: SessionRow | null | undefined): boolean {
     return !!s && this.mutedFor.get(pcId) === s.ext_id;
+  }
+
+  /* ---------- Список игр: изменения сразу уходят на компьютеры ---------- */
+
+  addGame(i: GameInput, operator: string) {
+    const g = this.games.add(i);
+    this.log('game.add', { operator, data: { id: g.id, name: g.name } });
+    this.syncAll();
+    return g;
+  }
+
+  updateGame(id: number, i: GameInput, operator: string) {
+    const g = this.games.update(id, i);
+    this.log('game.update', { operator, data: { id, name: g.name } });
+    this.syncAll();
+    return g;
+  }
+
+  removeGame(id: number, operator: string): void {
+    const g = this.games.get(id);
+    this.games.remove(id, this.now());
+    this.log('game.remove', { operator, data: { id, name: g.name } });
+    this.syncAll();
+  }
+
+  private syncAll(): void {
+    for (const pc of this.db.all<{ id: number }>('SELECT id FROM pcs WHERE removed_at IS NULL')) void this.sync(pc.id);
   }
 
   /** Кто и когда смотрел экран компьютера — в журнал */
@@ -717,6 +747,7 @@ export class Hall {
       cleanup: { accounts: this.cleanupAccounts, apps: this.cleanupApps },
       screenshots: this.screenshotsAllowed,
       muted: this.isMuted(pc.id, s),
+      games: this.games.forZone(pc.zone).map(({ id, name, category, kind, launch, args }) => ({ id, name, category, kind, launch, args })),
       pcName: pc.name,
       locked: !s || paused,
       service: !!pc.service,

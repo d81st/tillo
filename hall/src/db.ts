@@ -359,6 +359,20 @@ const STEPS: string[] = [
   ALTER TABLE staff ADD COLUMN cloud_version TEXT;
   CREATE UNIQUE INDEX uq_staff_cloud_user ON staff (cloud_user_id) WHERE cloud_user_id IS NOT NULL;
   `,
+  `
+  -- Список игр на экране компьютера (games.ts): как запускать — Steam (номер игры), Epic (имя игры) или программа
+  CREATE TABLE games (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    category    TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL CHECK (kind IN ('steam', 'epic', 'exe')),
+    launch      TEXT NOT NULL,
+    args        TEXT NOT NULL DEFAULT '',
+    zones       TEXT NOT NULL DEFAULT '',
+    removed_at  INTEGER
+  );
+  CREATE UNIQUE INDEX uq_games_launch ON games (kind, launch) WHERE removed_at IS NULL;
+  `,
 ];
 
 function migrate(db: Db): void {

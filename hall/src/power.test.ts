@@ -95,6 +95,8 @@ test('касса запоминает, когда компьютер пропа�
     const sim = new SimPc(`ws://127.0.0.1:${port}/agent`, { now: () => clock.t, statusMs: 60_000 });
     await sim.pair(pc.code);
     assert.equal(hub.lostAt(pc.id), null, 'на связи');
+    // Первые сообщения после подключения (список игр) дошли — дальше компьютер молчит
+    for (let i = 0; i < 50 && hub.gamesOf(pc.id) === null; i++) await new Promise((r) => setTimeout(r, 20));
     // Последний сигнал был давно (по часам кассы), а пропажу касса заметила сейчас
     clock.t += 10 * 60_000;
     sim.close();

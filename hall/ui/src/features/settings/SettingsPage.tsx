@@ -8,6 +8,7 @@ import { CleanupCard } from './CleanupCard';
 import { ExitPinCard } from './ExitPinCard';
 import { ScreenshotsCard } from './ScreenshotsCard';
 import { NetworkCard } from './NetworkCard';
+import { GamesTab } from './GamesTab';
 import { PackagesTab } from './PackagesTab';
 import { PcsTab } from './PcsTab';
 import { StaffTab } from './StaffTab';
@@ -16,7 +17,7 @@ import { useCashierAddress } from './useCashierAddress';
 
 /** Настройки кассы — только администратору: компьютеры, цены, пакеты, сотрудники */
 
-export type SettingsTab = 'pcs' | 'tariffs' | 'packages' | 'staff' | 'cloud' | 'club';
+export type SettingsTab = 'pcs' | 'tariffs' | 'packages' | 'games' | 'staff' | 'cloud' | 'club';
 type Tab = SettingsTab;
 
 export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
@@ -32,6 +33,7 @@ export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
           { value: 'pcs' as Tab, label: 'Компьютеры' },
           { value: 'tariffs' as Tab, label: 'Тарифы' },
           { value: 'packages' as Tab, label: 'Пакеты' },
+          { value: 'games' as Tab, label: 'Игры' },
           { value: 'staff' as Tab, label: 'Сотрудники' },
           { value: 'cloud' as Tab, label: 'Сайт Tillo' },
           { value: 'club' as Tab, label: 'Клуб' },
@@ -40,6 +42,7 @@ export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
       {tab === 'pcs' && <PcsTab />}
       {tab === 'tariffs' && <TariffsTab />}
       {tab === 'packages' && <PackagesTab />}
+      {tab === 'games' && <GamesTab />}
       {tab === 'staff' && <StaffTab />}
       {tab === 'cloud' && <CloudTab />}
       {tab === 'club' && (

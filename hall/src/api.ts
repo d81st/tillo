@@ -367,6 +367,45 @@ export function createHallServer(o: HallServerOptions): Server {
     return { set: hall.exitPin !== null };
   });
 
+  /* ---------- Список игр на экране компьютеров ---------- */
+
+  const gameInput = z.object({
+    name: z.string().max(80),
+    category: z.string().max(40).optional(),
+    kind: z.enum(['steam', 'epic', 'exe']),
+    launch: z.string().max(260),
+    args: z.string().max(260).optional(),
+    zones: z.array(z.string().max(40)).max(50).optional(),
+  });
+  // Список и что сообщили компьютеры: на скольких установлена каждая игра, что найдено, но ещё не в списке
+  route('GET', '/api/games', 'admin', () => {
+    const games = hall.games.list();
+    const reports = hall.snapshot().map((p) => hub.gamesOf(p.id)).filter((r) => r !== null && r !== undefined);
+    const key = (kind: string, launch: string) => `${kind}:${launch.toLowerCase()}`;
+    const known = new Set(games.map((g) => key(g.kind, g.launch)));
+    const found = new Map<string, { kind: string; launch: string; name: string; args: string; pcs: number }>();
+    for (const r of reports) {
+      for (const f of r.found) {
+        const k = key(f.kind, f.launch);
+        if (known.has(k)) continue;
+        const cur = found.get(k);
+        if (cur) cur.pcs++;
+        else found.set(k, { ...f, pcs: 1 });
+      }
+    }
+    return {
+      games: games.map((g) => ({ ...g, installedOn: reports.filter((r) => r.installed.includes(g.id)).length })),
+      reported: reports.length,
+      found: [...found.values()].sort((a, b) => b.pcs - a.pcs || a.name.localeCompare(b.name)),
+    };
+  });
+  route('POST', '/api/games', 'admin', (c) => hall.addGame(gameInput.parse(c.body), c.staff.name));
+  route('PUT', '/api/games/:id', 'admin', (c) => hall.updateGame(Number(c.params.id), gameInput.parse(c.body), c.staff.name));
+  route('POST', '/api/games/:id/remove', 'admin', (c) => {
+    hall.removeGame(Number(c.params.id), c.staff.name);
+    return { ok: true };
+  });
+
   /* ---------- Снимки экрана компьютеров ---------- */
 
   route('GET', '/api/screenshots', 'admin', () => ({ enabled: hall.screenshotsAllowed }));

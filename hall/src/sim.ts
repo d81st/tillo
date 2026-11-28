@@ -71,6 +71,7 @@ export class SimPc {
     this.closeCode = null;
     const ws = new WebSocket(this.url);
     this.ws = ws;
+    this.lastGames = '';
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       const done = (err?: Error) => {
@@ -150,8 +151,29 @@ ${busy ? '<rect x="120" y="90" width="1040" height="520" rx="8" fill="#0f1726" s
 </svg>`;
   }
 
+  /**
+   * Что «установлено» на имитаторе: игры списка с этими номерами Steam / путями. И что он «нашёл» сам —
+   * касса предложит добавить найденное в список
+   */
+  installedGames: string[] = ['steam:730', 'steam:570', 'exe:C:\\Games\\Minecraft\\Minecraft.exe'];
+  foundGames: Array<{ kind: 'steam' | 'epic' | 'exe'; launch: string; name: string; args: string }> = [
+    { kind: 'steam', launch: '730', name: 'Counter-Strike 2', args: '' },
+    { kind: 'steam', launch: '570', name: 'Dota 2', args: '' },
+    { kind: 'epic', launch: 'Fortnite', name: 'Fortnite', args: '' },
+  ];
+  private lastGames = '';
+
+  private reportGames(state: PcState): void {
+    const installed = state.games.filter((g) => this.installedGames.includes(`${g.kind}:${g.launch}`)).map((g) => g.id);
+    const msg = JSON.stringify({ t: 'games', installed, found: this.foundGames });
+    if (msg === this.lastGames) return;
+    this.lastGames = msg;
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(msg);
+  }
+
   private apply(state: PcState): void {
     this.state = state;
+    this.reportGames(state);
     this.name = state.pcName;
     this.history.push(state);
   }

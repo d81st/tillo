@@ -32,6 +32,8 @@ interface Conn {
   lastSeen: number;
   /** Через что на связи (сообщает сама программа); null — старая версия программы */
   net: NetKind | null;
+  /** Игры: какие из списка установлены и что компьютер нашёл сам; null — ещё не присылал (или старая версия) */
+  games?: { installed: number[]; found: Array<{ kind: 'steam' | 'epic' | 'exe'; launch: string; name: string; args: string }>; at: number } | null;
 }
 
 const MAX_PAIR_TRIES = 5;
@@ -170,6 +172,11 @@ export class AgentHub implements PcLink {
   sendMessage(pcId: number, text: string): Promise<boolean> {
     const id = ++this.seq;
     return this.request(pcId, id, { t: 'message', id, text: text.slice(0, 300) });
+  }
+
+  /** Что компьютер сообщил об играх: установленные из списка и найденные сам; null — не на связи или не присылал */
+  gamesOf(pcId: number): Conn['games'] {
+    return this.conns.get(pcId)?.games ?? null;
   }
 
   /** Громкость на компьютере 0–100 */
@@ -333,6 +340,7 @@ export class AgentHub implements PcLink {
       if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound };
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
       else if (m.t === 'shot') this.shots.get(m.id)?.(m);
+      else if (m.t === 'games') conn.games = { installed: m.installed, found: m.found, at: this.hall.now() };
       else if (m.t === 'topup') {
         const reply = (r: Omit<Extract<ToPc, { t: 'result' }>, 't' | 'id'>) => this.send(ws, { t: 'result', id: m.id, ...r });
         const fail = (err: unknown) => {
