@@ -3,7 +3,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { withTx } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
 import { shopOrderViews, type ShopOrderView } from '../shop/index.js';
-import { notifyShopOrder } from '../../core/telegram/index.js';
+import { notifyShopOrder } from '../shop/index.js';
 
 /** Заказы с адресом, которые ещё не вручили */
 export function listDeliveries(): Promise<ShopOrderView[]> {

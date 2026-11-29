@@ -4,11 +4,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const here = new URL('.', import.meta.url).pathname;
+// Модули читают настройки сервера при загрузке; к базе эти проверки не ходят
+process.env.DATABASE_URL ??= 'postgresql://unused@localhost/unused';
+process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123';
 
 test('части отчётов отраслей подключаются один раз, строки кассы не спорят', async () => {
-  // Модули читают настройки сервера при загрузке; к базе этот тест не ходит
-  process.env.DATABASE_URL ??= 'postgresql://unused@localhost/unused';
-  process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123';
   const { registerModules } = await import('./modules.js');
   const { reportParts } = await import('./core/reports/index.js');
   registerModules();
@@ -25,9 +25,24 @@ test('части отчётов отраслей подключаются оди
   }
 });
 
-test('отчёты ядра не импортируют модули отраслей — отрасли приходят частями через src/modules.ts', () => {
-  const dir = join(here, 'core', 'reports');
-  for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
-    assert.doesNotMatch(readFileSync(join(dir, f), 'utf8'), /from '[^']*industries\//, f);
+test('отчёты и бот ядра не импортируют модули отраслей — отрасли приходят частями через src/modules.ts', () => {
+  for (const part of ['reports', 'telegram']) {
+    const dir = join(here, 'core', part);
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+      assert.doesNotMatch(readFileSync(join(dir, f), 'utf8'), /from '[^']*industries\//, `${part}/${f}`);
+    }
   }
+});
+
+test('разделы бота: у каждого свой модуль, ссылки и кнопки не повторяются', async () => {
+  const { registerModules } = await import('./modules.js');
+  const { botSections } = await import('./core/telegram/index.js');
+  registerModules();
+  const list = botSections();
+  assert.ok(list.length >= 4);
+  assert.equal(new Set(list.map((s) => s.module)).size, list.length);
+  const prefixes = list.flatMap((s) => (s.deepLink ? [s.deepLink.prefix] : []));
+  assert.equal(new Set(prefixes).size, prefixes.length);
+  const buttons = list.flatMap((s) => (s.commands ?? []).flatMap((c) => (c.button ? [c.button] : [])));
+  assert.equal(new Set(buttons).size, buttons.length);
 });

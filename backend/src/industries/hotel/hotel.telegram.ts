@@ -1,9 +1,8 @@
 import { asSystem, query, withBusinessContext } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { todayInBusinessTz } from '../lib/clock.js';
-import { escapeHtml } from './telegram.api.js';
-import { guestCheckIn } from '../../industries/hotel/index.js';
-import type { TelegramLink } from './telegram.bot.js';
+import { todayInBusinessTz } from '../../core/lib/clock.js';
+import { escapeHtml, send, type BotSection, type TelegramLink } from '../../core/telegram/index.js';
+import { guestCheckIn } from './hotel.checkin.js';
 
 type Kb = { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
 
@@ -103,3 +102,30 @@ async function sendDue(rows: StayNote[], send: (chatId: string | number, text: s
   }
   return sent;
 }
+
+const BTN_STAY = '🏨 Моё проживание';
+
+/** Раздел бота «Проживание»: бронь гостя по номеру телефона и «Я на месте» в день заезда */
+export const hotelBot: BotSection = {
+  module: 'hotel',
+  menu: async (link) => ((await hasHotelStay(link.phone)) ? [BTN_STAY] : null),
+  commands: [
+    {
+      cmd: '/stay',
+      button: BTN_STAY,
+      run: async (chatId, link) => {
+        const sc = await myStayScreen(link);
+        await send(chatId, sc.text, { reply_markup: sc.kb });
+      },
+    },
+  ],
+  callback: async (_chatId, _messageId, data, link) => {
+    if (!data.startsWith('hi:')) return null;
+    const [, business, stay] = data.split(':');
+    return confirmHotelArrival(Number(stay), Number(business), link.phone);
+  },
+  help: [`${BTN_STAY} — ваша бронь; в день заезда — кнопка «Я на месте»`],
+};
+
+/** Рассылка раз в 5 минут: утром дня заезда — «Сегодня заезд» */
+export const hotelArrival = () => hotelArrivalTick(send);

@@ -4,3 +4,5 @@ export { SESSION_COLS, activeSessionView, liveNumbers, sessionBarSales, type Ses
 export { calcAmount, calcBarTotal, discountFromPercent, minutesForAmount, type SessionMode } from './sessions.billing.js';
 /** Часть отчёта модуля (подключение — src/modules.ts) */
 export { sessionsReport } from './sessions.report.js';
+/** Владельцу в Telegram: сессия идёт слишком долго (подключение — src/modules.ts) */
+export { longSessionTick } from './sessions.telegram.js';

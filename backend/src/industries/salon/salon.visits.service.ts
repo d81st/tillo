@@ -137,7 +137,7 @@ export async function updateVisit(id: number, d: z.infer<typeof updateSchema>, u
 /** Сообщение клиенту в бот (ошибка отправки не мешает работе кассира) */
 async function notifyClient(businessId: number, visitId: number, kind: 'cancelled' | 'moved') {
   try {
-    const { notifyVisitChanged } = await import('../../core/telegram/index.js');
+    const { notifyVisitChanged } = await import('./salon.telegram.js');
     await notifyVisitChanged(businessId, visitId, kind);
   } catch (err) {
     console.error('[salon] клиенту не сообщили:', err instanceof Error ? err.message : err);

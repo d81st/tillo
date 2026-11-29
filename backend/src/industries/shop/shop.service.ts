@@ -9,7 +9,7 @@ import { resolveCustomer } from '../../core/lib/customers.js';
 import { settle } from '../../core/lib/settlement.js';
 import type { CancelOrderInput, CreateOrderInput, PayOrderInput } from './shop.schema.js';
 import { shopOrderViews, type ShopOrderView } from './shop.views.js';
-import { notifyShopOrder } from '../../core/telegram/index.js';
+import { notifyShopOrder } from './shop.telegram.js';
 
 /** Открытые заказы и закрытые за последнюю неделю */
 export function listOrders(): Promise<ShopOrderView[]> {

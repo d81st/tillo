@@ -3,9 +3,7 @@ import { escapeHtml, telegramEnabled } from './telegram.api.js';
 import { allActiveLinks, send, updateLink, type TelegramLink } from './telegram.bot.js';
 import { changeText, debtsText } from './telegram.copy.js';
 import { debtsByPhone, lastLedgerId, ledgerByPhone, type BusinessDebt } from './telegram.data.js';
-import { salonRemindTick } from './telegram.booking.js';
-import { hotelArrivalTick } from './telegram.hotel.js';
-import { ownerDailyTick, ownerLongSessionTick } from './telegram.owner.js';
+import { ownerDailyTick } from './telegram.owner.js';
 
 /**
  * Рассылка напоминаний клиентам. Запускается раз в несколько минут (и при каждом пробуждении сервера);
@@ -21,8 +19,8 @@ function addDaysIso(iso: string, days: number): string {
 let running = false;
 
 /**
- * Рассылки других разделов (учебный центр — напоминание об оплате) регистрируются здесь сами:
- * так рассылка не тянет к себе чужие модули, а раздел пользуется общим расписанием раз в 5 минут.
+ * Рассылки модулей отраслей (напоминание о записи в салон и о заезде, долгая сессия клуба, оплата обучения)
+ * подключаются здесь (src/modules.ts): рассылка не знает отраслей, модуль пользуется общим расписанием раз в 5 минут.
  */
 const extraTicks: Array<{ name: string; run: (now: Date) => Promise<number> }> = [];
 
@@ -42,26 +40,10 @@ export async function telegramTick(now: Date = new Date(), log = console.error):
     const lastDayOfMonth = tomorrow.slice(5, 7) !== today.slice(5, 7);
     const dow = local.dow + 1; // 1 — понедельник
 
-    // Салоны: напоминания о записи
-    try {
-      sent += await salonRemindTick(send);
-    } catch (err) {
-      log('[telegram] напоминания о записи не отправлены:', err instanceof Error ? err.message : err);
-    }
-    try {
-      sent += await hotelArrivalTick(send);
-    } catch (err) {
-      log('[telegram] напоминания о заезде не отправлены:', err instanceof Error ? err.message : err);
-    }
     try {
       sent += await ownerDailyTick(send, now);
     } catch (err) {
       log('[telegram] итоги дня владельцам не отправлены:', err instanceof Error ? err.message : err);
-    }
-    try {
-      sent += await ownerLongSessionTick(send, now);
-    } catch (err) {
-      log('[telegram] уведомления о долгих сессиях не отправлены:', err instanceof Error ? err.message : err);
     }
     for (const t of extraTicks) {
       try {

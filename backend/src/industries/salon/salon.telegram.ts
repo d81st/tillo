@@ -1,11 +1,10 @@
 import { asSystem, pool, query, withBusinessContext } from '../../db/pool.js';
 import { config } from '../../config.js';
-import { escapeHtml, tg } from './telegram.api.js';
-import { freeSlots, mastersOnDate } from '../../industries/salon/index.js';
-import { businessLocalNow } from '../lib/clock.js';
+import { escapeHtml, placesOf, rememberPlace, send, tg, type BotSection, type TelegramLink } from '../../core/telegram/index.js';
+import { freeSlots, mastersOnDate } from './salon.slots.js';
+import { businessLocalNow } from '../../core/lib/clock.js';
 import { HttpError } from '../../middleware/errors.js';
-import { bookOnline, cancelOnline } from '../../industries/salon/index.js';
-import type { TelegramLink } from './telegram.bot.js';
+import { bookOnline, cancelOnline } from './salon.online.js';
 
 /**
  * Запись в салон через бота. Бот общий для всех бизнесов, поэтому салоны клиента — это те,
@@ -24,7 +23,8 @@ const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сум`;
 const DOW_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 /** Салоны, где принимают запись через бота и куда этот клиент может записаться */
-export async function salonsFor(link: TelegramLink & { salon_ids?: number[] }): Promise<Salon[]> {
+export async function salonsFor(link: TelegramLink): Promise<Salon[]> {
+  const came = await placesOf(link.chat_id, 'salon');
   return asSystem(async () => {
     const { rows } = await query<{ id: number; name: string; salon_days_ahead: number }>(
       `SELECT c.id, COALESCE(NULLIF(bs.name, ''), c.name) AS name, bs.salon_days_ahead
@@ -33,7 +33,7 @@ export async function salonsFor(link: TelegramLink & { salon_ids?: number[] }): 
          AND 'salon' = ANY(bs.modules) AND 'telegram' = ANY(bs.modules)
          AND (c.id = ANY($1::int[]) OR EXISTS (SELECT 1 FROM customers cu WHERE cu.business_id = c.id AND cu.phone = $2))
        ORDER BY c.id`,
-      [link.salon_ids ?? [], link.phone],
+      [came, link.phone],
     );
     return rows.map((r) => ({ id: r.id, name: r.name, daysAhead: r.salon_days_ahead }));
   });
@@ -49,15 +49,6 @@ export async function salonById(id: number): Promise<Salon | null> {
       [id],
     );
     return rows[0] ? { id: rows[0].id, name: rows[0].name, daysAhead: rows[0].salon_days_ahead } : null;
-  });
-}
-
-export async function rememberSalon(chatId: number, salonId: number): Promise<void> {
-  await asSystem(async () => {
-    await query(
-      `UPDATE telegram_links SET salon_ids = array_append(salon_ids, $2) WHERE chat_id = $1 AND NOT ($2 = ANY(salon_ids))`,
-      [chatId, salonId],
-    );
   });
 }
 
@@ -320,7 +311,7 @@ export async function onBookingCallback(chatId: number, messageId: number | unde
         const v = await withBusinessContext(salon.id, () =>
           bookOnline({ serviceId: n[1], masterId: n[2] || null, date, time, phone: link.phone, name: link.first_name, chatId }),
         );
-        await rememberSalon(chatId, salon.id);
+        await rememberPlace(chatId, 'salon', salon.id);
         const remind = await withBusinessContext(salon.id, async () =>
           (await query<{ m: number }>('SELECT salon_remind_min AS m FROM business_settings WHERE business_id = app_business_id()')).rows[0]?.m ?? 0,
         );
@@ -467,3 +458,43 @@ export async function notifyVisitChanged(businessId: number, visitId: number, ki
       : `🔁 <b>${escapeHtml(v.business_name)}</b>\nЗапись перенесена: теперь <b>${fmtWhen(new Date(v.starts_at))}</b>.`;
   await tg('sendMessage', { chat_id: v.chat_id, text, parse_mode: 'HTML' });
 }
+
+const BTN_BOOK = '✂️ Записаться';
+const BTN_MY = '📅 Мои записи';
+
+/** Раздел бота «Запись в салон»: кнопки, ссылка салона t.me/бот?start=s<номер>, выбор услуги, мастера и времени */
+export const salonBot: BotSection = {
+  module: 'salon',
+  menu: async (link) => ((await salonsFor(link)).length ? [BTN_BOOK, BTN_MY] : null),
+  commands: [
+    { cmd: '/book', button: BTN_BOOK, run: (chatId, link) => startBooking(chatId, link) },
+    {
+      cmd: '/visits',
+      button: BTN_MY,
+      run: async (chatId, link) => {
+        const sc = await myVisitsScreen(link);
+        await send(chatId, sc.text, { reply_markup: sc.kb });
+      },
+    },
+  ],
+  deepLink: {
+    prefix: 's',
+    find: salonById,
+    welcome: (name) => [
+      `👋 Здравствуйте! Здесь можно записаться в «${name}» и получить напоминание перед визитом.`,
+      '',
+      'Нажмите «📱 Поделиться номером» внизу — по номеру салон узнает вас и сможет связаться.',
+      'Номер нужен только для этого и никому не передаётся.',
+    ],
+    hello: (name) => `Запись в «${name}».`,
+    unavailable: 'Этот салон сейчас не принимает запись через бота.',
+    remember: (chatId, id) => rememberPlace(chatId, 'salon', id),
+    start: (chatId, link, id) => startBooking(chatId, link, id),
+  },
+  // Выбор услуги, мастера, дня, времени; «Приду» и «Отменить» из напоминания
+  callback: onBookingCallback,
+  help: [`${BTN_BOOK} — запись в салон: услуга, мастер, день и время`, `${BTN_MY} — ваши записи; отменить, если не получается прийти`],
+};
+
+/** Рассылка раз в 5 минут: напоминания о записи */
+export const salonRemind = () => salonRemindTick(send);

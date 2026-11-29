@@ -1,8 +1,8 @@
 import { asSystem, query, withBusinessContext } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
-import { cancelOnlineOrder, createOnlineOrder, onlineCatalog, type OnlineProduct, type ShopOrderView } from '../../industries/shop/index.js';
-import { escapeHtml, tg } from './telegram.api.js';
-import type { TelegramLink } from './telegram.bot.js';
+import { cancelOnlineOrder, createOnlineOrder, onlineCatalog, type OnlineProduct } from './shop.online.service.js';
+import type { ShopOrderView } from './shop.views.js';
+import { escapeHtml, placesOf, rememberPlace, send, tg, type BotSection, type TelegramLink } from '../../core/telegram/index.js';
 
 /**
  * Заказ из каталога через бота. Бот общий для всех бизнесов, поэтому магазины клиента — это те,
@@ -39,13 +39,14 @@ const SHOP_COLS = `c.id, COALESCE(NULLIF(bs.name, ''), c.name) AS name, ('delive
 
 /** Магазины, где принимают заказы через бота и где этот клиент может заказать */
 export async function shopsFor(link: TelegramLink): Promise<Shop[]> {
+  const came = await placesOf(link.chat_id, 'shop');
   return asSystem(async () => {
     const { rows } = await query<Shop>(
       `SELECT ${SHOP_COLS} FROM businesses c JOIN business_settings bs ON bs.business_id = c.id
        WHERE ${SHOP_OPEN}
          AND (c.id = ANY($1::int[]) OR EXISTS (SELECT 1 FROM customers cu WHERE cu.business_id = c.id AND cu.phone = $2))
        ORDER BY c.id`,
-      [link.shop_ids ?? [], link.phone],
+      [came, link.phone],
     );
     return rows;
   });
@@ -59,12 +60,6 @@ export async function shopById(id: number): Promise<Shop | null> {
       [id],
     );
     return rows[0] ?? null;
-  });
-}
-
-export async function rememberShop(chatId: number, shopId: number): Promise<void> {
-  await asSystem(async () => {
-    await query('UPDATE telegram_links SET shop_ids = array_append(shop_ids, $2) WHERE chat_id = $1 AND NOT ($2 = ANY(shop_ids))', [chatId, shopId]);
   });
 }
 
@@ -473,7 +468,7 @@ export async function onShopCallback(chatId: number, messageId: number | undefin
     await edit(chatId, messageId, { text: 'Этот магазин сейчас не принимает заказы через бота.', kb: { inline_keyboard: [] } });
     return '';
   }
-  await rememberShop(chatId, shop.id);
+  await rememberPlace(chatId, 'shop', shop.id);
   const show = async (s: Screen | Promise<Screen>, note = '') => {
     await edit(chatId, messageId, await s);
     return note;
@@ -594,3 +589,42 @@ export async function notifyShopOrder(orderId: number, event: 'paid' | 'out' | '
           : `❌ ${head}Заказ №${orderId} отменён магазином.${o.cancel_reason ? ` Причина: ${escapeHtml(o.cancel_reason)}.` : ''}`;
   await tg('sendMessage', { chat_id: o.chat_id, text, parse_mode: 'HTML' });
 }
+
+const BTN_SHOP = '🛒 Заказать';
+const BTN_ORDERS = '📦 Мои заказы';
+
+/** Раздел бота «Заказ из каталога»: ссылка магазина t.me/бот?start=m<номер>, корзина, самовывоз или доставка */
+export const shopBot: BotSection = {
+  module: 'shop',
+  menu: async (link) => ((await shopsFor(link)).length ? [BTN_SHOP, BTN_ORDERS] : null),
+  commands: [
+    { cmd: '/shop', button: BTN_SHOP, run: (chatId, link) => startShop(chatId, link) },
+    {
+      cmd: '/orders',
+      button: BTN_ORDERS,
+      run: async (chatId, link) => {
+        const sc = await myOrdersScreen(link);
+        await send(chatId, sc.text, { reply_markup: sc.kb });
+      },
+    },
+  ],
+  deepLink: {
+    prefix: 'm',
+    find: shopById,
+    welcome: (name) => [
+      `👋 Здравствуйте! Здесь можно заказать в «${name}»: выбрать товары, самовывоз или доставку.`,
+      '',
+      'Нажмите «📱 Поделиться номером» внизу — по номеру магазин свяжется с вами по заказу.',
+      'Номер нужен только для этого и никому не передаётся.',
+    ],
+    hello: (name) => `Заказ в «${name}».`,
+    unavailable: 'Этот магазин сейчас не принимает заказы через бота.',
+    remember: (chatId, id) => rememberPlace(chatId, 'shop', id),
+    start: (chatId, link, id) => startShop(chatId, link, id),
+  },
+  // Разделы, товары, корзина, оформление, «Мои заказы»
+  callback: onShopCallback,
+  // Бот ждал адрес доставки — этот текст и есть адрес
+  text: onShopText,
+  help: [`${BTN_SHOP} — заказ из каталога магазина или кафе: самовывоз или доставка`, `${BTN_ORDERS} — что с вашими заказами; отменить, пока заказ не оплачен`],
+};

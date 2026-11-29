@@ -5,3 +5,5 @@ export { bookOnline, cancelOnline } from './salon.online.js';
 export { freeSlots, mastersOnDate } from './salon.slots.js';
 /** Часть отчёта модуля (подключение — src/modules.ts) */
 export { salonReport } from './salon.report.js';
+/** Раздел бота «Запись в салон» и напоминания о записи (подключение — src/modules.ts) */
+export { salonBot, salonRemind } from './salon.telegram.js';

@@ -167,65 +167,22 @@ export async function ownerDailyTick(send: (chatId: string, text: string, extra?
   return sent;
 }
 
-/* ---------- Сессия идёт слишком долго ---------- */
-
-const hm = (minutes: number) => {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return h ? `${h} ч${m ? ` ${m} мин` : ''}` : `${m} мин`;
-};
+/* ---------- Тревоги модулей ---------- */
 
 /**
- * Сессия на точке идёт дольше, чем выбрал владелец (по умолчанию 6 часов), — похоже, её забыли закрыть.
- * Владельцу и управляющему с привязанным Telegram — одно сообщение на порог и ещё одно, если идёт больше суток.
- * Купленное время не тревожит: пакет на 8 часов предупредит только после восьми.
+ * Кому слать тревоги модулей (клуб — сессия идёт слишком долго): владельцы и управляющие с привязанным Telegram,
+ * у которых порог включён, и их бизнесы, где они управляют и видят отчёты.
  */
-export async function ownerLongSessionTick(send: (chatId: string, text: string, extra?: Record<string, unknown>) => Promise<boolean>, now: Date = new Date()): Promise<number> {
+export async function ownerAlertTargets(): Promise<Array<{ accountId: number; chatId: string; longHours: number; businessIds: number[] }>> {
   const owners = await asSystem(() =>
     query<{ account_id: number; chat_id: string; long_hours: number }>(
       'SELECT account_id, chat_id, long_hours FROM owner_telegram WHERE chat_id IS NOT NULL AND blocked_at IS NULL AND long_hours > 0',
     ),
   );
-  let sent = 0;
+  const out = [];
   for (const o of owners.rows) {
-    // Бизнесы, где человек управляет и видит отчёты, и где есть точки
     const businesses = (await accountMemberships(o.account_id)).filter((m) => m.isActive && !m.blocked && m.canReports && isManagerRole(m.role));
-    if (!businesses.length) continue;
-    const { rows } = await asSystem(() =>
-      query<{ id: number; business: string; station: string; started_at: Date; minutes: number; paused: boolean }>(
-        `SELECT s.id, b.name AS business, COALESCE(st.name, 'точка') AS station, s.started_at, s.paused_at IS NOT NULL AS paused,
-                FLOOR(EXTRACT(EPOCH FROM ($2::timestamptz - s.started_at)) / 60)::int AS minutes
-         FROM sessions s JOIN businesses b ON b.id = s.business_id LEFT JOIN stations st ON st.id = s.station_id
-         WHERE s.status = 'active' AND s.business_id = ANY($1::int[])
-           AND s.started_at < $2::timestamptz - make_interval(hours => $3)
-           AND (s.planned_minutes IS NULL
-                OR s.started_at + make_interval(mins => s.planned_minutes, secs => s.paused_seconds) < $2::timestamptz)
-         ORDER BY s.started_at`,
-        [businesses.map((b) => b.businessId), now.toISOString(), o.long_hours],
-      ),
-    );
-    for (const s of rows) {
-      const kind = s.minutes >= 24 * 60 && o.long_hours < 24 ? 'day' : 'long';
-      // Отметка — до отправки: сбой Telegram не должен слать одно и то же каждые 5 минут.
-      // Сессия, о которой уже сказали «больше суток», второй раз про порог не пишет
-      const fresh = await asSystem(() =>
-        query(
-          `INSERT INTO session_alerts (session_id, account_id, kind)
-           SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM session_alerts WHERE session_id = $1 AND account_id = $2 AND kind = 'day')
-           ON CONFLICT DO NOTHING`,
-          [s.id, o.account_id, kind],
-        ),
-      );
-      if (!fresh.rowCount) continue;
-      const since = new Intl.DateTimeFormat('ru-RU', { timeZone: config.businessTimezone, hour: '2-digit', minute: '2-digit', day: s.minutes >= 20 * 60 ? '2-digit' : undefined, month: s.minutes >= 20 * 60 ? '2-digit' : undefined }).format(s.started_at);
-      const text = [
-        `⏰ <b>${escapeHtml(s.business)}</b>`,
-        `«${escapeHtml(s.station)}»: сессия идёт <b>${hm(s.minutes)}</b> (с ${since})${s.paused ? ', сейчас на паузе' : ''}.`,
-        kind === 'day' ? 'Больше суток — скорее всего, её забыли закрыть.' : 'Не забыли ли её закрыть?',
-        'Если гость ушёл раньше, администратор при закрытии исправит сумму за время.',
-      ].join('\n');
-      if (await send(o.chat_id, text, { reply_markup: OWNER_KB })) sent++;
-    }
+    if (businesses.length) out.push({ accountId: o.account_id, chatId: o.chat_id, longHours: o.long_hours, businessIds: businesses.map((b) => b.businessId) });
   }
-  return sent;
+  return out;
 }
