@@ -90,11 +90,11 @@ export async function listStations() {
      LEFT JOIN LATERAL (
        SELECT COALESCE(SUM(total), 0)::bigint AS total
        FROM sales
-       WHERE session_id = a.id AND payment_method IS NULL AND deleted_at IS NULL
+       WHERE ref_type = 'session' AND ref_id = a.id AND payment_method IS NULL AND deleted_at IS NULL
      ) bar ON TRUE
      LEFT JOIN LATERAL (
        SELECT COALESCE(SUM(amount), 0)::bigint AS total
-       FROM payments WHERE session_id = a.id AND voided_at IS NULL
+       FROM payments WHERE ref_type = 'session' AND ref_id = a.id AND voided_at IS NULL
      ) paid ON TRUE
      LEFT JOIN LATERAL (
        SELECT MAX(ended_at) AS last_end FROM sessions WHERE station_id = s.id AND status <> 'active'

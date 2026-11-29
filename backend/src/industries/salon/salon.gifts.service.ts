@@ -63,7 +63,7 @@ export async function sellGift(d: z.infer<typeof sellGiftSchema>, user: AuthUser
        RETURNING id`,
       [code, d.amount, customerId, d.recipientName, d.validDays, shift.id, user.id],
     );
-    await settle(client, { due: d.amount, settlement, source: 'membership', salonGiftId: row.rows[0].id, user, shiftId: shift.id, debtReason: 'Сертификат салона' });
+    await settle(client, { due: d.amount, settlement, source: 'membership', ref: { type: 'salon_gift', id: row.rows[0].id }, user, shiftId: shift.id, debtReason: 'Сертификат салона' });
     await audit(client, user.id, 'salon_gift.sell', 'customer', customerId, null, { giftId: row.rows[0].id, code, amount: d.amount });
     return row.rows[0].id;
   });
@@ -97,8 +97,8 @@ export async function cancelGift(id: number, d: z.infer<typeof cancelGiftSchema>
     if (refund > 0) {
       const shift = await requireOpenShift(client);
       await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, salon_gift_id, note)
-         VALUES ($1, $2, $3, $4, 'membership', 'refund', $5, 'Возврат за сертификат салона')`,
+        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
+         VALUES ($1, $2, $3, $4, 'membership', 'refund', 'salon_gift', $5, 'Возврат за сертификат салона')`,
         [user.id, shift.id, d.refundMethod, -refund, id],
       );
     }

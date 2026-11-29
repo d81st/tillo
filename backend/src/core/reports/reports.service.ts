@@ -14,7 +14,7 @@ import { headerMoney, type HeaderShift } from './reports.header-money.js';
 import { loadShift, shiftFilter } from '../shifts/index.js';
 import type { ModuleKey } from '../lib/modules.js';
 import type { AuthUser } from '../../middleware/auth.js';
-import { reportParts, type DetailOpts } from './reports.parts.js';
+import { reportParts, saleStandalone, type DetailOpts } from './reports.parts.js';
 
 /** Фильтр отчёта из query: ?from&to (даты клуба) | ?shiftId=N | ?shift=current */
 export async function resolveFilter(q: Record<string, unknown>): Promise<{ filter: ReportFilter; label: string }> {
@@ -178,11 +178,11 @@ export async function activityFeed(u: AuthUser, limit: number) {
   const parts: string[] = [];
   for (const p of reportParts()) parts.push(...(p.activity?.({ on, can: (perm) => can(u, perm), who, since, tz: config.businessTimezone }) ?? []));
   if (on('bar')) {
-    // Продажа на столе клуба или в номере (session_id, stay_id) — связи отраслей в таблице ядра, до шага 4 плана
+    // Отдельные продажи на кассе: товар на столе клуба или в номере — в событиях своей отрасли
     parts.push(`SELECT 'sale', sa.created_at, NULL, NULL,
                        (SELECT COALESCE(SUM(si.qty), 0)::int FROM sale_items si WHERE si.sale_id = sa.id), sa.total, sa.payment_method, ${who}
                 FROM sales sa LEFT JOIN users u ON u.id = sa.created_by
-                WHERE sa.session_id IS NULL AND sa.stay_id IS NULL AND sa.deleted_at IS NULL AND sa.created_at > ${since}`);
+                WHERE ${saleStandalone('sa')} AND sa.deleted_at IS NULL AND sa.created_at > ${since}`);
   }
   // Долги клиентов (имя и сумма) — только тем, кто и так видит должников
   if (on('debts') && (can(u, 'debts.manage') || can(u, 'reports.view'))) {

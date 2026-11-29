@@ -15,6 +15,8 @@ export interface ReportPart {
   module: string;
   /** Оплаты отрасли в журнале payments: в какую строку кассы они идут */
   payments?: PaymentLine[];
+  /** Продажи бара в чеке отрасли (sales.ref_type): когда они считаются и не входят ли уже в выручку отрасли */
+  sales?: SaleLine;
   /** Строка кассы для денег мимо журнала (direct в numbers) — чтобы она была в отчёте и нулём */
   directChannel?: string;
   /** Деньги отрасли за период или смену */
@@ -50,6 +52,27 @@ export interface PaymentLine {
   detailKey?: string;
   /** Возвраты остаются в этой строке (переплата за обучение), а не уходят в общие «Возвраты» */
   refundsInside?: boolean;
+}
+
+/**
+ * Продажи бара, положенные в чек отрасли. Стол клуба: считаются при закрытии сессии и в её смену, это часть
+ * чека сессии (не отдельный чек). Номер гостиницы: товары уже в сумме проживания — в выручку бара не идут.
+ */
+export interface SaleLine {
+  /** sales.ref_type */
+  type: string;
+  /** LEFT JOIN по s.ref_id — только для своих продаж (s.ref_type = type) */
+  join?: string;
+  /** SQL: когда продажа считается (по присоединённой таблице); NULL — когда пробита */
+  at?: string;
+  /** SQL: в какую смену продажа считается; NULL — в смену продажи */
+  shift?: string;
+  /** SQL: где продажа (стол «PS 1») — в раскрытии строки бара */
+  label?: string;
+  /** Продажа — часть чека отрасли: в счёт чеков не идёт отдельно, в срезах «отдельные продажи» не показывается */
+  inCheck?: boolean;
+  /** Товары уже в выручке отрасли (сумма проживания): в выручку бара не входят */
+  included?: boolean;
 }
 
 export interface NumbersContext {
@@ -168,3 +191,50 @@ export function partChannels(): string[] {
   return [...new Set(paymentLines().map((l) => l.channel).concat(parts.flatMap((p) => p.directChannel ?? [])))];
 }
 
+
+/* ---------- Продажи бара в чеках отраслей: SQL для отчётов (алиас продажи — по умолчанию s) ---------- */
+
+const saleLines = () => parts.flatMap((p) => (p.sales ? [p.sales] : []));
+const typeList = (list: SaleLine[]) => list.map((l) => `'${l.type}'`).join(', ');
+
+/** Присоединения частей к продажам */
+export function salesJoins(): string {
+  return saleLines()
+    .flatMap((l) => (l.join ? [l.join] : []))
+    .join('\n');
+}
+
+/** Когда продажа считается: закрытие сессии для стола клуба, иначе — когда пробита */
+export function saleAt(a = 's'): string {
+  const at = saleLines().flatMap((l) => (l.at ? [l.at] : []));
+  return at.length ? `COALESCE(${at.join(', ')}, ${a}.created_at)` : `${a}.created_at`;
+}
+
+/** В какую смену продажа считается */
+export function saleShift(a = 's'): string {
+  const sh = saleLines().flatMap((l) => (l.shift ? [l.shift] : []));
+  return sh.length ? `COALESCE(${sh.join(', ')}, ${a}.shift_id)` : `${a}.shift_id`;
+}
+
+/** Где продажа (стол) — NULL, если на кассе */
+export function saleLabel(): string {
+  const lb = saleLines().filter((l) => l.label);
+  return lb.length ? `CASE s.ref_type ${lb.map((l) => `WHEN '${l.type}' THEN ${l.label}`).join(' ')} END` : 'NULL::text';
+}
+
+/** Продажа идёт в выручку бара (товары номера гостиницы — уже в проживании) */
+export function saleInBar(a = 's'): string {
+  const inc = saleLines().filter((l) => l.included);
+  return inc.length ? `(${a}.ref_type IS NULL OR ${a}.ref_type NOT IN (${typeList(inc)}))` : 'TRUE';
+}
+
+/** Отдельный чек бара: не часть чека отрасли (стол клуба) */
+export function saleOwnCheck(a = 's'): string {
+  const own = saleLines().filter((l) => l.inCheck);
+  return own.length ? `(${a}.ref_type IS NULL OR ${a}.ref_type NOT IN (${typeList(own)}))` : 'TRUE';
+}
+
+/** Отдельная продажа на кассе: и не в чеке отрасли, и не в выручке отрасли */
+export function saleStandalone(a = 's'): string {
+  return `${saleOwnCheck(a)} AND ${saleInBar(a)}`;
+}

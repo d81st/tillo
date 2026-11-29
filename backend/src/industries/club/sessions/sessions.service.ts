@@ -91,7 +91,7 @@ export async function sessionBarTotal(db: Db, sessionId: number): Promise<number
   const { rows } = await db.query<{ total: string }>(
     `SELECT COALESCE(SUM(total), 0)::bigint AS total
      FROM sales
-     WHERE session_id = $1 AND payment_method IS NULL AND deleted_at IS NULL`,
+     WHERE ref_type = 'session' AND ref_id = $1 AND payment_method IS NULL AND deleted_at IS NULL`,
     [sessionId],
   );
   return num(rows[0]?.total);
@@ -106,7 +106,7 @@ export async function sessionBarSales(db: Db, sessionId: number) {
                      FILTER (WHERE si.id IS NOT NULL), '[]') AS items
      FROM sales s
      LEFT JOIN sale_items si ON si.sale_id = s.id
-     WHERE s.session_id = $1 AND s.payment_method IS NULL AND s.deleted_at IS NULL
+     WHERE s.ref_type = 'session' AND s.ref_id = $1 AND s.payment_method IS NULL AND s.deleted_at IS NULL
      GROUP BY s.id
      ORDER BY s.created_at`,
     [sessionId],
@@ -124,7 +124,7 @@ export async function sessionBarSales(db: Db, sessionId: number) {
 export async function sessionPaid(db: Db, sessionId: number): Promise<number> {
   const { rows } = await db.query<{ total: string }>(
     `SELECT COALESCE(SUM(amount), 0)::bigint AS total FROM payments
-     WHERE session_id = $1 AND voided_at IS NULL`,
+     WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL`,
     [sessionId],
   );
   return num(rows[0]?.total);

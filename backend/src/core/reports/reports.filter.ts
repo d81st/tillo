@@ -1,3 +1,5 @@
+import { saleAt, saleShift } from './reports.parts.js';
+
 /**
  * Единый расчёт денег для всех экранов (шапка, пульт, смена, отчёты).
  *
@@ -13,7 +15,7 @@ export type ReportFilter =
 
 export interface Where {
   params: unknown[];
-  /** Продажи бара по s. Продажа на столе клуба считается при закрытии сессии (se) — до шага 4 плана */
+  /** Продажи бара по s (+ присоединения частей: продажа на столе клуба считается при закрытии сессии) */
   sales: string;
   payments: string; // по p
   expenses: string; // по e
@@ -22,11 +24,12 @@ export interface Where {
   returns: string; // по r (возвраты товара)
 }
 
+
 export function where(f: ReportFilter): Where {
   if (f.kind === 'shift') {
     return {
       params: [f.shiftId, f.from, f.to],
-      sales: `COALESCE(se.shift_id, s.shift_id) = $1`,
+      sales: `${saleShift()} = $1`,
       payments: `p.shift_id = $1`,
       expenses: `e.shift_id = $1`,
       debts: `d.shift_id = $1`,
@@ -36,7 +39,7 @@ export function where(f: ReportFilter): Where {
   }
   return {
     params: [f.from, f.to],
-    sales: `COALESCE(se.ended_at, s.created_at) >= $1 AND COALESCE(se.ended_at, s.created_at) < $2`,
+    sales: `${saleAt()} >= $1 AND ${saleAt()} < $2`,
     payments: `p.created_at >= $1 AND p.created_at < $2`,
     expenses: `e.created_at >= $1 AND e.created_at < $2`,
     debts: `d.created_at >= $1 AND d.created_at < $2`,

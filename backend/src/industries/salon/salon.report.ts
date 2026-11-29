@@ -55,11 +55,11 @@ export const salonReport: ReportPart = {
   },
 
   paymentRows: {
-    joins: `LEFT JOIN customer_salon_passes psp ON psp.id = p.salon_pass_id
+    joins: `LEFT JOIN customer_salon_passes psp ON p.ref_type = 'salon_pass' AND psp.id = p.ref_id
             LEFT JOIN customers pspc ON pspc.id = psp.customer_id
-            LEFT JOIN salon_gift_cards pg ON pg.id = p.salon_gift_id
+            LEFT JOIN salon_gift_cards pg ON p.ref_type = 'salon_gift' AND pg.id = p.ref_id
             LEFT JOIN customers pgc ON pgc.id = pg.buyer_customer_id
-            LEFT JOIN visits pv ON pv.id = p.visit_id
+            LEFT JOIN visits pv ON p.ref_type = 'visit' AND pv.id = p.ref_id
             LEFT JOIN customers pvc ON pvc.id = pv.customer_id`,
     select: `psp.id AS salon_pass_id, psp.name AS salon_pass_name, pg.code AS salon_gift_code, NULLIF(pv.customer_name, '') AS visit_customer`,
     customer: `pspc.name, pgc.name, NULLIF(pg.recipient_name, ''), pvc.name`,

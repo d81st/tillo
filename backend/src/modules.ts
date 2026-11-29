@@ -5,11 +5,12 @@
  */
 import { registerReportPart } from './core/reports/index.js';
 import { registerBotSection, registerTelegramTick } from './core/telegram/index.js';
-import { longSessionTick, sessionsReport } from './industries/club/sessions/index.js';
+import { registerSaleHolder } from './core/sales/index.js';
+import { longSessionTick, sessionSaleHolder, sessionsReport } from './industries/club/sessions/index.js';
 import { bookingsReport } from './industries/club/bookings/index.js';
 import { membershipsReport } from './industries/club/memberships/index.js';
 import { tournamentsReport } from './industries/club/tournaments/index.js';
-import { salonBot, salonRemind, salonReport } from './industries/salon/index.js';
+import { salonBot, salonRemind, salonReport, visitSaleHolder } from './industries/salon/index.js';
 import { hotelArrival, hotelBot, hotelReport } from './industries/hotel/index.js';
 import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/index.js';
 import { shopBot } from './industries/shop/index.js';
@@ -26,6 +27,9 @@ export function registerModules() {
   for (const part of [sessionsReport, bookingsReport, membershipsReport, tournamentsReport, salonReport, hotelReport, schoolReport, cafeReport, pchallReport]) {
     registerReportPart(part);
   }
+  // Касса бара: чеки отраслей, куда кладут товар (стол клуба, визит салона)
+  registerSaleHolder(sessionSaleHolder);
+  registerSaleHolder(visitSaleHolder);
   // Telegram-бот: разделы клиента (порядок — порядок кнопок в меню) и рассылки раз в 5 минут
   for (const section of [schoolBot, salonBot, shopBot, hotelBot]) registerBotSection(section);
   registerTelegramTick('салон: напоминания о записи', salonRemind);

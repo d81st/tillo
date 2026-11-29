@@ -40,7 +40,7 @@ export default function AddItemsSheet({
   async function submit() {
     const r = await run(
       () =>
-        barApi.createSale({ ...(visitId ? { visitId } : { sessionId }), items: lines.map((l) => ({ productId: l.product.id, qty: l.qty })) }),
+        barApi.createSale({ ref: visitId ? { type: 'visit', id: visitId } : { type: 'session', id: sessionId }, items: lines.map((l) => ({ productId: l.product.id, qty: l.qty })) }),
       { success: `Добавлено на ${stationName}: ${formatUZS(total)}` },
     );
     if (r) onDone();

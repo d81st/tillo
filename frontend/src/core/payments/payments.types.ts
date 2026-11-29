@@ -70,8 +70,8 @@ export interface FiscalReceipt {
   cash: number;
   cashless: number;
   saleId: number | null;
-  sessionId: number | null;
-  visitId: number | null;
+  /** За что чек: дело отрасли (сессия клуба, визит салона …) */
+  ref: { type: string; id: number } | null;
   attempts: number;
   nextTryAt: string | null;
   fiscalSign: string;

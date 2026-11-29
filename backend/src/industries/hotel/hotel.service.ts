@@ -225,8 +225,8 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
     // Уехал раньше: предоплата больше счёта — разницу возвращаем гостю тем же способом, что выбран при выезде
     const refund = Math.max(0, prepaid - bill);
     const sale = await client.query<{ id: number }>(
-      `INSERT INTO sales (created_by, payment_method, total, note, shift_id, customer_id, stay_id)
-       VALUES ($1, NULL, $2, $3, $4, $5, $6) RETURNING id`,
+      `INSERT INTO sales (created_by, payment_method, total, note, shift_id, customer_id, ref_type, ref_id)
+       VALUES ($1, NULL, $2, $3, $4, $5, 'hotel_stay', $6) RETURNING id`,
       [user.id, bill, `Гостиница #${id}, ${quote.nights} ноч.${pointsUsed ? `; баллы ${pointsUsed}` : ''}`, shift.id, s.customer_id ?? b.loyalty?.customerId ?? null, id],
     );
     const saleId = sale.rows[0].id;

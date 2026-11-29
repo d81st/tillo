@@ -65,14 +65,14 @@ async function saleLines(db: Db, saleId: number, goodsIkpu: string): Promise<Fis
  */
 export async function queueSettlementReceipt(
   db: Db,
-  a: { source: Exclude<FiscalSource, 'return' | 'debt'>; parts: Array<{ method: string; amount: number }>; saleId?: number | null; sessionId?: number | null; visitId?: number | null; userId: number; title?: string },
+  a: { source: string; parts: Array<{ method: string; amount: number }>; saleId?: number | null; ref?: { type: string; id: number } | null; userId: number; title?: string },
 ): Promise<number | null> {
   const total = a.parts.reduce((s, p) => s + p.amount, 0);
   if (total <= 0) return null;
   const cfg = await activeFiscal(db);
   if (!cfg) return null;
   const cash = a.parts.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0);
-  const title = a.title ?? TITLES[a.source];
+  const title = a.title ?? TITLES[a.source as FiscalSource] ?? 'Оплата';
   let lines: FiscalLine[] = [];
   if (a.source === 'sale' && a.saleId) {
     lines = await saleLines(db, a.saleId, cfg.settings.goodsIkpu);
@@ -80,9 +80,9 @@ export async function queueSettlementReceipt(
   }
   if (lines.length === 0) lines = [{ name: title, ikpu: cfg.settings.serviceIkpu, qty: 1, price: total, amount: total }];
   const { rows } = await db.query<{ id: number }>(
-    `INSERT INTO fiscal_receipts (kind, provider, source, title, sale_id, session_id, visit_id, total, cash, cashless, lines, created_by)
+    `INSERT INTO fiscal_receipts (kind, provider, source, title, sale_id, ref_type, ref_id, total, cash, cashless, lines, created_by)
      VALUES ('sale', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-    [cfg.provider, a.source, title.slice(0, 120), a.saleId ?? null, a.sessionId ?? null, a.visitId ?? null, total, cash, total - cash, JSON.stringify(lines), a.userId],
+    [cfg.provider, a.source, title.slice(0, 120), a.saleId ?? null, a.ref?.type ?? null, a.ref?.id ?? null, total, cash, total - cash, JSON.stringify(lines), a.userId],
   );
   notifyQueued();
   return rows[0].id;

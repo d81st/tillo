@@ -25,12 +25,11 @@ test('части отчётов отраслей подключаются оди
   }
 });
 
-test('отчёты и бот ядра не импортируют модули отраслей — отрасли приходят частями через src/modules.ts', () => {
-  for (const part of ['reports', 'telegram']) {
-    const dir = join(here, 'core', part);
-    for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
-      assert.doesNotMatch(readFileSync(join(dir, f), 'utf8'), /from '[^']*industries\//, `${part}/${f}`);
-    }
+test('ядро не импортирует модули отраслей — отрасли приходят частями через src/modules.ts', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []));
+  for (const f of walk(join(here, 'core'))) {
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /from '[^']*industries\//, f.slice(here.length));
   }
 });
 

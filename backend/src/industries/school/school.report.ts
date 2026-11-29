@@ -10,7 +10,7 @@ export const schoolReport: ReportPart = {
     return { fields: { tuitionRevenue }, revenue: tuitionRevenue, discounts: 0, cogs: 0, checks: 0 };
   },
   paymentRows: {
-    joins: `LEFT JOIN school_enrollments pse2 ON pse2.id = p.school_enrollment_id
+    joins: `LEFT JOIN school_enrollments pse2 ON p.ref_type = 'school_enrollment' AND pse2.id = p.ref_id
             LEFT JOIN customers psch ON psch.id = pse2.customer_id
             LEFT JOIN school_groups psg ON psg.id = pse2.group_id`,
     select: `psch.name AS student_name, psg.name AS school_group`,

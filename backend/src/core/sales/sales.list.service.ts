@@ -8,21 +8,17 @@ import { can } from '../../middleware/auth.js';
 import { withTx, num, setReason } from '../lib/db.js';
 import { restoreSaleStock } from '../products/index.js';
 import { audit } from '../lib/audit.js';
-import { sessionBarSales } from '../../industries/club/sessions/index.js';
+import { saleHolder, saleLabelSql } from './sales.holders.js';
 import type { AuthUser } from '../../middleware/auth.js';
-
-export async function sessionSales(sessionId: number) {
-  return (await sessionBarSales(pool, sessionId));
-}
 
 export async function deleteSale(id: number, user: AuthUser, reason: string) {
 
   await withTx(async (client) => {
     const cur = await client.query<{
       created_at: Date; created_by: number; shift_id: number | null; deleted_at: Date | null;
-      session_id: number | null; visit_id: number | null; payment_method: string | null; total: string; shift_status: string | null; pc_app_id: number | null;
+      ref_type: string | null; payment_method: string | null; total: string; shift_status: string | null; pc_app_id: number | null;
     }>(
-      `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.session_id, s.visit_id, s.payment_method, s.total, s.pc_app_id,
+      `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.ref_type, s.payment_method, s.total, s.pc_app_id,
               sh.status AS shift_status
        FROM sales s LEFT JOIN shifts sh ON sh.id = s.shift_id
        WHERE s.id = $1 FOR UPDATE OF s`,
@@ -43,11 +39,10 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
     if (s.shift_id !== null && s.shift_status !== 'open') {
       throw new HttpError(400, 'Продажа уже вошла в сданную смену');
     }
-    if (s.session_id !== null && s.payment_method !== null) {
-      throw new HttpError(400, 'Продажа оплачена вместе с сессией — удалить нельзя');
-    }
-    if (s.visit_id !== null && s.payment_method !== null) {
-      throw new HttpError(400, 'Товар оплачен вместе с визитом — удалить нельзя');
+    // Товар в чеке отрасли (стол, визит), уже оплаченном вместе с ним
+    const holder = saleHolder(s.ref_type);
+    if (holder && s.payment_method !== null) {
+      throw new HttpError(400, `Продажа оплачена вместе ${holder.together} — удалить нельзя`);
     }
     // По чеку уже был возврат — деньги и товар ушли отдельной операцией, удалить чек целиком нельзя
     const ret = await client.query('SELECT 1 FROM sale_returns WHERE sale_id = $1 LIMIT 1', [id]);
@@ -102,9 +97,9 @@ export async function listSales(f: SalesFilter) {
 
   // Позиции агрегируются внутри своего чека (GROUP BY s.id) — s.total не суммируется
   const { rows } = await query(
-    `SELECT s.id, s.created_at, s.total, s.payment_method, s.session_id, s.note, s.created_by AS created_by_id,
+    `SELECT s.id, s.created_at, s.total, s.payment_method, s.ref_type, s.ref_id, s.note, s.created_by AS created_by_id,
             u.username AS created_by, u.full_name AS created_by_name,
-            st.name AS station_name, c.name AS customer_name, sh.status AS shift_status,
+            ${saleLabelSql()} AS ref_label, c.name AS customer_name, sh.status AS shift_status,
             (SELECT COALESCE(SUM(r.total), 0) FROM sale_returns r WHERE r.sale_id = s.id) AS returned,
             COALESCE(
               json_agg(json_build_object('name', si.product_name, 'qty', si.qty, 'amount', si.amount, 'qtyUnit', si.qty_unit)
@@ -113,13 +108,11 @@ export async function listSales(f: SalesFilter) {
             ) AS items
      FROM sales s
      JOIN users u ON u.id = s.created_by
-     LEFT JOIN sessions se ON se.id = s.session_id
-     LEFT JOIN stations st ON st.id = se.station_id
      LEFT JOIN customers c ON c.id = s.customer_id
      LEFT JOIN shifts sh ON sh.id = s.shift_id
      LEFT JOIN sale_items si ON si.sale_id = s.id
      WHERE ${conditions.join(' AND ')}
-     GROUP BY s.id, u.username, u.full_name, st.name, c.name, sh.status
+     GROUP BY s.id, u.username, u.full_name, c.name, sh.status
      ORDER BY s.created_at DESC
      LIMIT ${p(limit)}`,
     params,
@@ -130,13 +123,14 @@ export async function listSales(f: SalesFilter) {
       createdAt: r.created_at,
       total: num(r.total),
       paymentMethod: r.payment_method,
-      sessionId: r.session_id,
-      stationName: r.station_name,
+      // Чек отрасли, куда положен товар (стол клуба, визит салона), и его имя
+      ref: r.ref_type ? { type: r.ref_type as string, id: r.ref_id as number } : null,
+      refLabel: (r.ref_label as string | null) ?? null,
       customerName: r.customer_name,
       note: r.note,
       createdBy: r.created_by_name || r.created_by,
       createdById: r.created_by_id,
-      editable: r.shift_status === 'open' && (r.session_id === null || r.payment_method === null) && num(r.returned) === 0,
+      editable: r.shift_status === 'open' && (!saleHolder(r.ref_type) || r.payment_method === null) && num(r.returned) === 0,
       // Сколько вернули покупателю по этому чеку
       returned: num(r.returned),
       items: r.items,

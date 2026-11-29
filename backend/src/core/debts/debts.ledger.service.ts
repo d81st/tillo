@@ -17,15 +17,13 @@ export async function customerLedger(id: number) {
   const ledger = await query(
     `SELECT l.id, l.kind, l.amount, l.reason, l.method, l.debt_id, l.payment_id, l.created_at,
             COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name,
-            d.source, d.session_id, d.sale_id, st.name AS station_name,
+            d.source, d.sale_id,
             p.voided_at AS payment_voided_at, sh.status AS payment_shift_status,
             p.review_status, p.review_note, p.reviewed_at,
             COALESCE(NULLIF(rv.full_name, ''), rv.username) AS reviewed_by_name
      FROM debt_ledger l
      LEFT JOIN users u ON u.id = l.created_by
      LEFT JOIN debts d ON d.id = l.debt_id
-     LEFT JOIN sessions se ON se.id = d.session_id
-     LEFT JOIN stations st ON st.id = se.station_id
      LEFT JOIN payments p ON p.id = l.payment_id
      LEFT JOIN shifts sh ON sh.id = p.shift_id
      LEFT JOIN users rv ON rv.id = p.reviewed_by
@@ -43,7 +41,8 @@ export async function customerLedger(id: number) {
     const title =
       l.kind === 'charge'
         ? l.reason ||
-          (l.source === 'session' ? `Сессия #${l.session_id}${l.station_name ? ` · ${l.station_name}` : ''}` : l.source === 'sale' ? `Бар, чек #${l.sale_id}` : 'Долг')
+          // Причина есть у каждого долга из расчёта (сессия, визит, бар) — запасная подпись для старых записей
+          (l.source === 'sale' ? `Бар, чек #${l.sale_id}` : 'Долг')
         : l.kind === 'payment'
           ? l.method === 'card' ? 'Оплата картой' : 'Оплата наличными'
           : l.kind === 'writeoff'

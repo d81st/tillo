@@ -114,7 +114,7 @@ export async function sellPass(d: z.infer<typeof sellPassSchema>, user: AuthUser
        RETURNING id`,
       [customerId, p.id, p.service_id, p.name, p.visits, price, p.valid_days, shift.id, user.id],
     );
-    await settle(client, { due: price, settlement, source: 'membership', salonPassId: row.rows[0].id, user, shiftId: shift.id, debtReason: 'Абонемент салона' });
+    await settle(client, { due: price, settlement, source: 'membership', ref: { type: 'salon_pass', id: row.rows[0].id }, user, shiftId: shift.id, debtReason: 'Абонемент салона' });
     await audit(client, user.id, 'salon_pass.sell', 'customer', customerId, null, { passId: row.rows[0].id, plan: p.name, price, visits: p.visits });
     return row.rows[0].id;
   });
@@ -140,8 +140,8 @@ export async function cancelPass(id: number, d: z.infer<typeof cancelPassSchema>
     if (refund > 0) {
       const shift = await requireOpenShift(client);
       await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, salon_pass_id, note)
-         VALUES ($1, $2, $3, $4, 'membership', 'refund', $5, 'Возврат за абонемент салона')`,
+        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
+         VALUES ($1, $2, $3, $4, 'membership', 'refund', 'salon_pass', $5, 'Возврат за абонемент салона')`,
         [user.id, shift.id, d.refundMethod, -refund, id],
       );
     }

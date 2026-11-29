@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler, parseId } from '../../middleware/errors.js';
 import { can, MONEY_PERMS, requirePerm } from '../../middleware/auth.js';
-import { sessionSales, deleteSale, listSales } from './sales.list.service.js';
+import { deleteSale, listSales } from './sales.list.service.js';
 
 export const listRouter = Router();
 
@@ -21,17 +21,6 @@ listRouter.get(
         limit: Math.min(Math.max(Number(q.limit ?? 100) || 100, 1), 300),
       }),
     );
-  }),
-);
-
-/** Товары, висящие на конкретной активной сессии */
-
-listRouter.get(
-  '/session/:sessionId(\\d+)',
-  requirePerm(...MONEY_PERMS),
-  asyncHandler(async (req, res) => {
-    const sessionId = parseId(req.params.sessionId);
-    res.json(await sessionSales(sessionId));
   }),
 );
 

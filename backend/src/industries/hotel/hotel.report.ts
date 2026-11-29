@@ -8,6 +8,8 @@ export const hotelReport: ReportPart = {
     { source: 'stay', when: 'p.sale_id IS NULL', channel: 'prepaid', detailKey: 'stay_prepaid' },
     { source: 'stay', when: 'p.sale_id IS NOT NULL', channel: 'rooms' },
   ],
+  // Товары в номер — уже в сумме проживания: в выручку бара не идут
+  sales: { type: 'hotel_stay', included: true },
   stamps: [`(SELECT COALESCE(MAX(EXTRACT(EPOCH FROM checked_out_at))::bigint, 0) FROM hotel_stays)`],
 
   async numbers(db, f) {

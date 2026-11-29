@@ -125,7 +125,7 @@ export async function sellMembership(d: z.infer<typeof sellSchema>, user: AuthUs
        RETURNING id`,
       [customerId, p.id, p.name, p.minutes, price, p.zone, p.valid_days, shift.id, user.id],
     );
-    await settle(client, { due: price, settlement, source: 'membership', membershipId: m.rows[0].id, user, shiftId: shift.id, debtReason: 'Абонемент' });
+    await settle(client, { due: price, settlement, source: 'membership', ref: { type: 'membership', id: m.rows[0].id }, user, shiftId: shift.id, debtReason: 'Абонемент' });
     await audit(client, user.id, 'membership.sell', 'customer', customerId, null, { membershipId: m.rows[0].id, plan: p.name, price, minutes: p.minutes });
     return m.rows[0].id;
   });
@@ -153,8 +153,8 @@ export async function cancelMembership(id: number, d: z.infer<typeof cancelSchem
       const shift = await requireOpenShift(client);
       shiftId = shift.id;
       await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, membership_id, note)
-         VALUES ($1, $2, $3, $4, 'membership', 'refund', $5, 'Возврат за абонемент')`,
+        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
+         VALUES ($1, $2, $3, $4, 'membership', 'refund', 'membership', $5, 'Возврат за абонемент')`,
         [user.id, shiftId, d.refundMethod, -refund, id],
       );
     }

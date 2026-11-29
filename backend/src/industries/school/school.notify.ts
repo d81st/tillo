@@ -60,7 +60,7 @@ export async function schoolRemindTick(now: Date): Promise<number> {
       const { rows } = await query<{ id: number; name: string; group_name: string; phone: string; balance: string }>(
         `SELECT * FROM (
            SELECT e.id, cu.name, g.name AS group_name, COALESCE(NULLIF(s.parent_phone, ''), cu.phone) AS phone,
-                  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.school_enrollment_id = e.id AND p.voided_at IS NULL), 0)
+                  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.ref_type = 'school_enrollment' AND p.ref_id = e.id AND p.voided_at IS NULL), 0)
                   - COALESCE((SELECT SUM(ch.amount) FROM school_charges ch WHERE ch.enrollment_id = e.id), 0) AS balance
            FROM school_enrollments e JOIN customers cu ON cu.id = e.customer_id JOIN school_groups g ON g.id = e.group_id
            LEFT JOIN school_students s ON s.customer_id = e.customer_id

@@ -69,7 +69,7 @@ export async function lessonSheet(groupId: number, date: string, user: AuthUser)
   const lesson = await query<{ id: number; topic: string }>('SELECT id, topic FROM school_lessons WHERE group_id = $1 AND lesson_date = $2', [groupId, date]);
   const { rows } = await query(
     `SELECT e.id, e.customer_id, cu.name, a.status,
-            ${money ? `COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.school_enrollment_id = e.id AND p.voided_at IS NULL), 0)
+            ${money ? `COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.ref_type = 'school_enrollment' AND p.ref_id = e.id AND p.voided_at IS NULL), 0)
               - COALESCE((SELECT SUM(c.amount) FROM school_charges c WHERE c.enrollment_id = e.id), 0)` : 'NULL'} AS balance
      FROM school_enrollments e JOIN customers cu ON cu.id = e.customer_id
      LEFT JOIN school_attendance a ON a.enrollment_id = e.id AND a.lesson_id = $3
@@ -156,7 +156,7 @@ export async function groupCard(groupId: number, month: string, user: AuthUser):
   const { first, last } = monthBounds(`${month}-01`);
   const students = await query(
     `SELECT e.id, e.customer_id, cu.name, COALESCE(s.parent_phone, '') AS parent_phone, e.joined_on::text, e.left_on::text, e.monthly_price,
-            ${money ? `COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.school_enrollment_id = e.id AND p.voided_at IS NULL), 0)
+            ${money ? `COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.ref_type = 'school_enrollment' AND p.ref_id = e.id AND p.voided_at IS NULL), 0)
               - COALESCE((SELECT SUM(c.amount) FROM school_charges c WHERE c.enrollment_id = e.id), 0)` : '0'} AS balance
      FROM school_enrollments e JOIN customers cu ON cu.id = e.customer_id LEFT JOIN school_students s ON s.customer_id = e.customer_id
      WHERE e.group_id = $1 AND e.joined_on <= $3 AND (e.left_on IS NULL OR e.left_on >= $2)

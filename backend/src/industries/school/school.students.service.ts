@@ -17,7 +17,7 @@ import type { Debtor, EnrollmentShort, EnrollmentView, Mark, SchoolSummary, Stud
 /** Ученики, записи в группы и деньги за обучение */
 
 const BALANCE = `
-  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.school_enrollment_id = e.id AND p.voided_at IS NULL), 0)
+  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.ref_type = 'school_enrollment' AND p.ref_id = e.id AND p.voided_at IS NULL), 0)
   - COALESCE((SELECT SUM(c.amount) FROM school_charges c WHERE c.enrollment_id = e.id), 0)`;
 
 /** Начисления до сегодняшнего дня — перед любым показом денег */
@@ -140,7 +140,7 @@ export async function pay(id: number, d: z.infer<typeof paySchema>, user: AuthUs
     const e = await lockEnrollment(db, id);
     const due = d.payments.reduce((s, p) => s + p.amount, 0);
     const shift = await requireOpenShift(db);
-    await settle(db, { due, settlement: { payments: d.payments }, source: 'tuition', schoolEnrollmentId: id, user, shiftId: shift.id, debtReason: 'Обучение' });
+    await settle(db, { due, settlement: { payments: d.payments }, source: 'tuition', ref: { type: 'school_enrollment', id }, user, shiftId: shift.id, debtReason: 'Обучение' });
     await audit(db, user.id, 'school.pay', 'school_enrollment', id, null, { amount: due, customerId: e.customer_id });
     return { balance: await balanceOf(db, id) };
   });
@@ -155,8 +155,8 @@ export async function refund(id: number, d: z.infer<typeof refundSchema>, user: 
     if (d.amount > balance) throw new HttpError(400, `Вернуть можно не больше переплаты: ${Math.max(0, balance).toLocaleString('ru-RU')} сум`, 'VALIDATION', 'amount');
     const shift = await requireOpenShift(db);
     await db.query(
-      `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, school_enrollment_id, note)
-       VALUES ($1, $2, $3, $4, 'tuition', 'refund', $5, $6)`,
+      `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
+       VALUES ($1, $2, $3, $4, 'tuition', 'refund', 'school_enrollment', $5, $6)`,
       [user.id, shift.id, d.method, -d.amount, id, d.note || 'Возврат за обучение'],
     );
     await audit(db, user.id, 'school.refund', 'school_enrollment', id, null, { amount: d.amount, method: d.method });
@@ -253,7 +253,8 @@ export async function studentCard(customerId: number): Promise<StudentCard> {
   const ids = enr.rows.map((e) => e.id);
   const [charges, payments, att] = await Promise.all([
     query('SELECT id, enrollment_id, month::text, amount, lessons, total_lessons, manual, note FROM school_charges WHERE enrollment_id = ANY($1) ORDER BY month DESC', [ids]),
-    query('SELECT id, school_enrollment_id, created_at, amount, method, kind FROM payments WHERE school_enrollment_id = ANY($1) AND voided_at IS NULL ORDER BY created_at DESC', [ids]),
+    query(`SELECT id, ref_id AS school_enrollment_id, created_at, amount, method, kind FROM payments
+           WHERE ref_type = 'school_enrollment' AND ref_id = ANY($1) AND voided_at IS NULL ORDER BY created_at DESC`, [ids]),
     query('SELECT enrollment_id, status, COUNT(*)::int AS n FROM school_attendance WHERE enrollment_id = ANY($1) GROUP BY 1, 2', [ids]),
   ]);
   const enrollments: EnrollmentView[] = enr.rows.map((e) => {
@@ -292,7 +293,7 @@ export async function debtors(): Promise<Debtor[]> {
     `SELECT * FROM (
        SELECT e.id, e.customer_id, cu.name, cu.phone, COALESCE(s.parent_name, '') AS parent_name, COALESCE(s.parent_phone, '') AS parent_phone,
               g.name AS group_name, e.left_on::text, ${BALANCE} AS balance,
-              (SELECT MAX(p.created_at) FROM payments p WHERE p.school_enrollment_id = e.id AND p.voided_at IS NULL AND p.amount > 0) AS last_payment_at
+              (SELECT MAX(p.created_at) FROM payments p WHERE p.ref_type = 'school_enrollment' AND p.ref_id = e.id AND p.voided_at IS NULL AND p.amount > 0) AS last_payment_at
        FROM school_enrollments e JOIN customers cu ON cu.id = e.customer_id JOIN school_groups g ON g.id = e.group_id
        LEFT JOIN school_students s ON s.customer_id = e.customer_id
      ) x WHERE balance < 0 ORDER BY balance, name`,

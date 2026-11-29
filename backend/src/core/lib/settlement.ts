@@ -38,25 +38,22 @@ export type MethodLabel = 'cash' | 'card' | 'online' | 'debt' | 'mixed' | 'membe
 export interface SettleArgs {
   due: number;
   settlement: Settlement;
-  source: 'session' | 'sale' | 'visit' | 'stay' | 'membership' | 'tournament' | 'tuition';
+  /** Строка журнала оплат: sale и debt — ядро, остальные — отрасли (session, visit, stay, membership, tournament, tuition …) */
+  source: string;
   kind?: 'payment' | 'prepaid';
-  /** Продажа абонемента: к какому абоненту клиента относится оплата */
-  membershipId?: number | null;
-  /** Взнос за участие в турнире */
-  tournamentId?: number | null;
-  /** Продажа абонемента салона */
-  salonPassId?: number | null;
-  /** Продажа подарочного сертификата салона */
-  salonGiftId?: number | null;
-  /** Оплата обучения: запись ученика в группу учебного центра */
-  schoolEnrollmentId?: number | null;
-  sessionId?: number | null;
+  /** За что платят: дело отрасли (сессия клуба, визит салона, абонемент, взнос, обучение …) — тип и номер */
+  ref?: PaymentRef | null;
   saleId?: number | null;
-  visitId?: number | null;
   user: AuthUser;
   shiftId: number | null;
   debtReason: string;
   at?: Date;
+}
+
+/** «За что платят»: тип дела отрасли и его номер (payments.ref_type + ref_id, то же в долгах и чеках) */
+export interface PaymentRef {
+  type: string;
+  id: number;
 }
 
 export interface SettleResult {
@@ -118,7 +115,7 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
     customerId = await resolveCustomer(db, a.settlement.debt);
     const credit = await assertCanLend(db, a.user, customerId!, debtAmount, a.settlement.debt.overrideReason);
     const { rows } = await db.query<{ id: number }>(
-      `INSERT INTO debts (customer_id, amount, reason, due_date, source, session_id, sale_id, shift_id, created_by, created_at, visit_id)
+      `INSERT INTO debts (customer_id, amount, reason, due_date, source, ref_type, ref_id, sale_id, shift_id, created_by, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
       [
         customerId,
@@ -126,12 +123,12 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
         a.settlement.debt.reason?.trim() || a.debtReason,
         resolveDueDate(a.user, credit.termDays, a.settlement.debt.dueDate),
         a.source,
-        a.sessionId ?? null,
+        a.ref?.type ?? null,
+        a.ref?.id ?? null,
         a.saleId ?? null,
         a.shiftId,
         a.user.id,
         a.at ?? new Date(),
-        a.visitId ?? null,
       ],
     );
     debtId = rows[0].id;
@@ -140,15 +137,15 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
   for (const p of parts) {
     if (p.method === 'online') await checkOnlinePart(db, p.onlinePaymentId!, p.amount);
     const { rows } = await db.query<{ id: number }>(
-      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, sale_id, visit_id, membership_id, tournament_id, salon_pass_id, salon_gift_id, school_enrollment_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.sessionId ?? null, a.saleId ?? null, a.visitId ?? null, a.membershipId ?? null, a.tournamentId ?? null, a.salonPassId ?? null, a.salonGiftId ?? null, a.schoolEnrollmentId ?? null],
+      `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, ref_type, ref_id, sale_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      [a.at ?? new Date(), a.user.id, a.shiftId, p.method, p.amount, a.source, a.kind ?? 'payment', a.ref?.type ?? null, a.ref?.id ?? null, a.saleId ?? null],
     );
     if (p.method === 'online') await db.query('UPDATE online_payments SET payment_id = $2 WHERE id = $1', [p.onlinePaymentId, rows[0].id]);
   }
   // Деньги приняты — чек в налоговую (если касса подключена); долг пробивается при погашении
   if (paid > 0) {
-    await queueSettlementReceipt(db, { source: a.source, parts, saleId: a.saleId, sessionId: a.sessionId, visitId: a.visitId, userId: a.user.id });
+    await queueSettlementReceipt(db, { source: a.source, parts, saleId: a.saleId, ref: a.ref ?? null, userId: a.user.id });
   }
 
   return { label: methodLabel(parts, debtAmount), paid, debtAmount, debtId, customerId };

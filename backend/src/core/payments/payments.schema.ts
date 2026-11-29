@@ -20,10 +20,9 @@ export const createOnlineSchema = z.object({
   amount: z.number().int().min(1000, 'Онлайн — от 1 000 сум').max(100_000_000, 'Слишком большая сумма'),
   purpose: z.enum(ONLINE_PURPOSES).optional().default('other'),
   description: z.string().trim().max(200).optional().default(''),
-  sessionId: z.number().int().positive().optional(),
   saleId: z.number().int().positive().optional(),
-  visitId: z.number().int().positive().optional(),
-  stayId: z.number().int().positive().optional(),
+  /** За что платят: дело отрасли (session, visit, hotel_stay …) */
+  ref: z.object({ type: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/), id: z.number().int().positive() }).optional(),
 });
 export type CreateOnlineInput = z.infer<typeof createOnlineSchema>;
 

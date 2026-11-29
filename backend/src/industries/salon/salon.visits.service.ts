@@ -196,7 +196,7 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
     const servicesAmount = items.rows.reduce((s, i) => s + i.price * i.qty, 0);
 
     const sales = await client.query<{ id: number; total: string }>(
-      `SELECT id, total FROM sales WHERE visit_id = $1 AND payment_method IS NULL AND deleted_at IS NULL FOR UPDATE`,
+      `SELECT id, total FROM sales WHERE ref_type = 'visit' AND ref_id = $1 AND payment_method IS NULL AND deleted_at IS NULL FOR UPDATE`,
       [id],
     );
     const productsAmount = calcBarTotal(sales.rows);
@@ -247,7 +247,7 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
       due: cashDue,
       settlement,
       source: 'visit',
-      visitId: id,
+      ref: { type: 'visit', id },
       user,
       shiftId: shift.id,
       debtReason: 'Салон',
@@ -305,7 +305,7 @@ export async function cancelVisit(id: number, b: z.infer<typeof cancelVisitSchem
     const v = await lockVisit(client, id);
     if (!(OPEN as readonly string[]).includes(v.status)) throw new HttpError(409, 'Визит уже закрыт', 'NOT_ACTIVE');
     assertVisitAccess(user, v.master_id);
-    const goods = await client.query('SELECT 1 FROM sales WHERE visit_id = $1 AND deleted_at IS NULL AND payment_method IS NULL', [id]);
+    const goods = await client.query(`SELECT 1 FROM sales WHERE ref_type = 'visit' AND ref_id = $1 AND deleted_at IS NULL AND payment_method IS NULL`, [id]);
     if (goods.rowCount) throw new HttpError(409, 'В чеке есть товары — оплатите визит или удалите товары', 'HAS_GOODS');
     if (!b.noShow && (v.status === 'in_service' || v.status === 'finished') && b.reason.length < 2) {
       throw new HttpError(400, 'Клиент уже был у мастера — укажите причину отмены', 'VALIDATION', 'reason');

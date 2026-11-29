@@ -48,7 +48,7 @@ export async function parentScreen(phone: string): Promise<string> {
       }>(
         `SELECT cu.name, g.name AS group_name, g.days, to_char(g.starts_at, 'HH24:MI') AS starts_at, g.room,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS teacher,
-                COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.school_enrollment_id = e.id AND p.voided_at IS NULL), 0)
+                COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.ref_type = 'school_enrollment' AND p.ref_id = e.id AND p.voided_at IS NULL), 0)
                 - COALESCE((SELECT SUM(ch.amount) FROM school_charges ch WHERE ch.enrollment_id = e.id), 0) AS balance,
                 (SELECT COUNT(*)::int FROM school_attendance a JOIN school_lessons l ON l.id = a.lesson_id
                  WHERE a.enrollment_id = e.id AND l.lesson_date >= $2 AND a.status IN ('present', 'late')) AS came,

@@ -191,7 +191,7 @@ export async function startSession(b: z.infer<typeof startSchema>, user: AuthUse
         settlement: b.prepay,
         source: 'session',
         kind: 'prepaid',
-        sessionId,
+        ref: { type: 'session', id: sessionId },
         user,
         shiftId: shift.id,
         debtReason: `Предоплата: ${station.name}`,

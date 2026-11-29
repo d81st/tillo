@@ -163,7 +163,7 @@ function Receipts() {
               <div className={itemMain}>
                 <div className={itemTitle}>
                   {r.kind === 'refund' ? 'Возврат · ' : ''}
-                  {r.title || 'Чек'} {r.saleId ? `#${r.saleId}` : r.sessionId ? `· сессия #${r.sessionId}` : ''}
+                  {r.title || 'Чек'} {r.saleId ? `#${r.saleId}` : r.ref ? `· #${r.ref.id}` : ''}
                 </div>
                 <div className={itemSub}>
                   {formatDateTime(r.createdAt)}

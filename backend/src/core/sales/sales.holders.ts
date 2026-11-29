@@ -1,0 +1,43 @@
+import type { Db } from '../lib/db.js';
+import type { AuthUser } from '../../middleware/auth.js';
+
+/**
+ * «Держатель чека» (ядро + модули, шаг 4): дело отрасли, в чек которого кладут товары, а оплачивают потом вместе
+ * с ним — стол клуба (сессия), визит салона. Продажа хранит его в sales.ref_type + ref_id. Касса бара не знает
+ * отраслей: спрашивает держателя, можно ли сейчас добавить товар, и называет его в сообщениях. Подключение — src/modules.ts.
+ */
+export interface SaleHolder {
+  /** ref_type продажи: session, visit … */
+  type: string;
+  module: string;
+  /** Поле старого экрана в POST /api/sales (sessionId, visitId) — пока экран не перешёл на ref (шаг 6) */
+  legacyField?: string;
+  /** Можно ли сейчас добавить товар в этот чек (активная сессия, открытый визит); права проверяет здесь же */
+  attach(db: Db, id: number, user: AuthUser): Promise<void>;
+  /** «с сессией», «с визитом» — в сообщениях «удалить или вернуть нельзя» */
+  together: string;
+  /** SQL по s.ref_id: короткое имя чека в списке продаж (стол «PS 1») */
+  labelSql?: string;
+}
+
+const holders: SaleHolder[] = [];
+
+export function registerSaleHolder(h: SaleHolder): void {
+  if (holders.some((x) => x.type === h.type)) return;
+  holders.push(h);
+}
+
+export function saleHolder(type: string | null | undefined): SaleHolder | undefined {
+  return type ? holders.find((h) => h.type === type) : undefined;
+}
+
+export function saleHolders(): readonly SaleHolder[] {
+  return holders;
+}
+
+/** SQL: имя чека отрасли для продажи s (NULL — продажа на кассе) */
+export function saleLabelSql(): string {
+  const withLabel = holders.filter((h) => h.labelSql);
+  if (!withLabel.length) return 'NULL::text';
+  return `CASE s.ref_type ${withLabel.map((h) => `WHEN '${h.type}' THEN ${h.labelSql}`).join(' ')} END`;
+}

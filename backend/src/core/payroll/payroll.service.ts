@@ -48,7 +48,7 @@ export async function payroll(month: string, onlyUserId?: number): Promise<Payro
        -- Учебный центр: процент с оплат обучения групп учителя (возвраты вычитаются) и плата за проведённые занятия
        SELECT uid, SUM(c)::bigint AS c, SUM(n)::int AS n FROM (
          SELECT g.teacher_id AS uid, ROUND(SUM(p.amount) * g.pay_value / 100.0) AS c, 0 AS n
-         FROM payments p JOIN school_enrollments en ON en.id = p.school_enrollment_id JOIN school_groups g ON g.id = en.group_id
+         FROM payments p JOIN school_enrollments en ON p.ref_type = 'school_enrollment' AND en.id = p.ref_id JOIN school_groups g ON g.id = en.group_id
          WHERE p.source = 'tuition' AND p.voided_at IS NULL AND p.created_at >= $1 AND p.created_at < $2
            AND g.pay_kind = 'percent' AND g.teacher_id IS NOT NULL
          GROUP BY g.id, g.teacher_id, g.pay_value

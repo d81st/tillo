@@ -42,7 +42,7 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
     const body =
       dest === 'kassa'
         ? { items, settlement: payTotal > 0 ? buildFixedSettlement(choice, payTotal) : { payments: [] }, loyalty: loyaltyBody(loyalty.customerId ? { customerId: loyalty.customerId, redeem } : null) }
-        : { items, sessionId: busy.find((s) => s.id === dest)?.activeSession?.id };
+        : { items, ref: { type: 'session', id: busy.find((s) => s.id === dest)?.activeSession?.id } };
     const station = typeof dest === 'number' ? busy.find((s) => s.id === dest) : null;
     const r = await run(() => barApi.createSale(body), {
       success: station ? `Добавлено на ${station.name}` : `Продажа ${formatUZS(payTotal)} записана${redeem ? `, баллами ${formatUZS(redeem)}` : ''}`,

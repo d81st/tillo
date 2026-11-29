@@ -14,7 +14,7 @@ import type { MatchView, PrizeView, TeamView, TournamentDetail, TournamentView }
 const T_SELECT = `
   SELECT t.*, w.name AS winner_name,
     (SELECT COUNT(*)::int FROM tournament_teams tt WHERE tt.tournament_id = t.id AND tt.status = 'active') AS teams_count,
-    (SELECT COALESCE(SUM(p.amount), 0)::bigint FROM payments p WHERE p.tournament_id = t.id AND p.voided_at IS NULL) AS fees,
+    (SELECT COALESCE(SUM(p.amount), 0)::bigint FROM payments p WHERE p.ref_type = 'tournament' AND p.ref_id = t.id AND p.voided_at IS NULL) AS fees,
     (SELECT COALESCE(SUM(e.amount), 0)::bigint FROM expenses e WHERE e.tournament_id = t.id AND e.deleted_at IS NULL) AS prizes_paid
   FROM tournaments t LEFT JOIN tournament_teams w ON w.id = t.winner_team_id`;
 
@@ -209,7 +209,7 @@ async function takeFee(db: Db, t: TournamentRow, teamId: number, d: z.infer<type
   const paid = settlement.payments.reduce((s, x) => s + x.amount, 0);
   if (paid !== due) throw new HttpError(400, `Взнос ${due.toLocaleString('ru-RU')} сум — внесено ${paid.toLocaleString('ru-RU')}`, 'VALIDATION', 'payments');
   const shift = await requireOpenShift(db);
-  await settle(db, { due, settlement, source: 'tournament', tournamentId: t.id, user, shiftId: shift.id, debtReason: 'Турнир' });
+  await settle(db, { due, settlement, source: 'tournament', ref: { type: 'tournament', id: t.id }, user, shiftId: shift.id, debtReason: 'Турнир' });
   await db.query('UPDATE tournament_teams SET fee_paid = fee_paid + $1 WHERE id = $2', [paid, teamId]);
   await audit(db, user.id, 'tournament.fee', 'tournament', t.id, null, { teamId, team: team.rows[0].name, amount: paid });
 }
@@ -219,8 +219,8 @@ async function refundFee(db: Db, tournamentId: number, team: { id: number; fee_p
   const amount = num(team.fee_paid);
   if (amount <= 0) return 0;
   await db.query(
-    `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, tournament_id, note)
-     VALUES ($1, $2, $3, $4, 'tournament', 'refund', $5, 'Возврат взноса за турнир')`,
+    `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
+     VALUES ($1, $2, $3, $4, 'tournament', 'refund', 'tournament', $5, 'Возврат взноса за турнир')`,
     [user.id, shiftId, method, -amount, tournamentId],
   );
   await db.query('UPDATE tournament_teams SET fee_paid = 0 WHERE id = $1', [team.id]);

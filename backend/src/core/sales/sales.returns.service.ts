@@ -8,16 +8,18 @@ import { requireOpenShift } from '../lib/shift.js';
 import { audit } from '../lib/audit.js';
 import { qtyText } from '../products/index.js';
 import { createReturnSchema } from './sales.returns.schema.js';
+import { saleHolder, saleHolders } from './sales.holders.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
 /* ============================== Возврат товара покупателем ============================== */
 
 /** Почему по чеку нельзя оформить возврат (null — можно) */
-async function returnBlocker(db: { query: typeof query }, s: { deleted_at: Date | null; payment_method: string | null; session_id: number | null; visit_id: number | null; id: number }): Promise<string | null> {
+async function returnBlocker(db: { query: typeof query }, s: { deleted_at: Date | null; payment_method: string | null; ref_type: string | null; id: number }): Promise<string | null> {
   if (s.deleted_at) return 'Чек удалён';
   if (s.payment_method === null) return 'Чек ещё не оплачен';
-  if (s.session_id !== null) return 'Товар оплачен вместе с игрой — возврат через администратора';
-  if (s.visit_id !== null) return 'Товар оплачен вместе с визитом — возврат через администратора';
+  // Товар в чеке отрасли (стол клуба, визит салона) оплачен вместе с ним
+  const holder = saleHolder(s.ref_type);
+  if (holder) return `Товар оплачен вместе ${holder.together} — возврат через администратора`;
   // Чек в долг: пока долг не закрыт, деньги из кассы не отдаём — сначала примите оплату долга или спишите его
   const debt = await db.query<{ rem: string }>(
     `SELECT COALESCE(SUM(d.amount - d.written_off - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.debt_id = d.id AND p.voided_at IS NULL), 0)), 0) AS rem
@@ -31,7 +33,7 @@ async function returnBlocker(db: { query: typeof query }, s: { deleted_at: Date 
 const RETURN_DAYS = 30;
 
 export async function returnableSales(q: string) {
-  const params: unknown[] = [RETURN_DAYS];
+  const params: unknown[] = [RETURN_DAYS, saleHolders().map((h) => h.type)];
   let cond = '';
   if (/^\d{1,9}$/.test(q)) {
     params.push(Number(q));
@@ -47,7 +49,7 @@ export async function returnableSales(q: string) {
             (SELECT json_agg(json_build_object('name', si.product_name, 'qty', si.qty, 'qtyUnit', si.qty_unit) ORDER BY si.id)
                FROM sale_items si WHERE si.sale_id = s.id) AS items
      FROM sales s JOIN users u ON u.id = s.created_by
-     WHERE s.pc_app_id IS NULL AND s.deleted_at IS NULL AND s.payment_method IS NOT NULL AND s.session_id IS NULL AND s.visit_id IS NULL
+     WHERE s.pc_app_id IS NULL AND s.deleted_at IS NULL AND s.payment_method IS NOT NULL AND (s.ref_type IS NULL OR s.ref_type <> ALL($2::text[]))
        AND s.created_at > now() - make_interval(days => $1) ${cond}
      ORDER BY s.created_at DESC LIMIT 30`,
     params,
@@ -67,8 +69,8 @@ export async function returnableSales(q: string) {
 
 export async function returnInfo(id: number) {
   const s = (
-    await query<{ id: number; created_at: Date; total: string; payment_method: string | null; session_id: number | null; visit_id: number | null; deleted_at: Date | null }>(
-      'SELECT id, created_at, total, payment_method, session_id, visit_id, deleted_at FROM sales WHERE id = $1',
+    await query<{ id: number; created_at: Date; total: string; payment_method: string | null; ref_type: string | null; deleted_at: Date | null }>(
+      'SELECT id, created_at, total, payment_method, ref_type, deleted_at FROM sales WHERE id = $1',
       [id],
     )
   ).rows[0];
@@ -109,8 +111,8 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
   const out = await withTx(async (client) => {
     const shift = await requireOpenShift(client);
     const s = (
-      await client.query<{ id: number; created_at: Date; deleted_at: Date | null; payment_method: string | null; session_id: number | null; visit_id: number | null; pc_app_id: number | null }>(
-        'SELECT id, created_at, deleted_at, payment_method, session_id, visit_id, pc_app_id FROM sales WHERE id = $1 FOR UPDATE',
+      await client.query<{ id: number; created_at: Date; deleted_at: Date | null; payment_method: string | null; ref_type: string | null; pc_app_id: number | null }>(
+        'SELECT id, created_at, deleted_at, payment_method, ref_type, pc_app_id FROM sales WHERE id = $1 FOR UPDATE',
         [id],
       )
     ).rows[0];

@@ -1,7 +1,7 @@
 import type { Db } from '../lib/db.js';
 import { num } from '../lib/db.js';
 import { where, SETTLED_SALES, type ReportFilter } from './reports.filter.js';
-import { paymentLines, reportParts, type DetailOpts, type DetailRow, type PaymentLine } from './reports.parts.js';
+import { paymentLines, reportParts, saleAt, saleInBar, saleLabel, salesJoins, type DetailOpts, type DetailRow, type PaymentLine } from './reports.parts.js';
 
 const lineCond = (l: PaymentLine) => `(p.source = '${l.source}'${l.when ? ` AND (${l.when})` : ''})`;
 
@@ -89,11 +89,10 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
       }));
     }
     case 'debts': {
-      // Долг из сессии клуба (debts.session_id) — связь отрасли в таблице ядра, уйдёт на шаге 4 плана
       const conds = [`d.voided_at IS NULL`, w.debts];
       if (opts.source) conds.push(`d.source = ${add(opts.source)}`);
       const { rows } = await db.query(
-        `SELECT d.id, d.created_at, d.amount, d.source, d.reason, d.session_id, d.sale_id, c.name AS customer_name,
+        `SELECT d.id, d.created_at, d.amount, d.source, d.reason, d.sale_id, c.name AS customer_name,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
          FROM debts d JOIN customers c ON c.id = d.customer_id LEFT JOIN users u ON u.id = d.created_by
          WHERE ${conds.join(' AND ')} ORDER BY d.created_at DESC LIMIT 300`,
@@ -103,19 +102,18 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
         id: r.id,
         at: r.created_at,
         amount: num(r.amount),
-        title: `${r.customer_name} · ${r.reason || (r.source === 'session' ? `сессия #${r.session_id}` : r.source === 'sale' ? `бар, чек #${r.sale_id}` : 'долг')}`,
+        title: `${r.customer_name} · ${r.reason || (r.source === 'sale' ? `бар, чек #${r.sale_id}` : 'долг')}`,
         subtitle: r.user_name ?? '',
       }));
     }
     case 'bar': {
-      // Продажа на столе клуба (sales.session_id) — связь отрасли в таблице ядра, уйдёт на шаге 4 плана
+      // Продажа на столе клуба считается при закрытии сессии; где она — подпись части отрасли
       const { rows } = await db.query(
-        `SELECT s.id, COALESCE(se.ended_at, s.created_at) AS at, s.total, s.session_id, st.name AS station_name,
+        `SELECT s.id, ${saleAt()} AS at, s.total, s.ref_type, ${saleLabel()} AS ref_label,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name,
                 (SELECT string_agg(si.product_name || CASE WHEN si.qty_unit = 1000 THEN ' ' || TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM TO_CHAR(si.qty / 1000.0, 'FM999990.000'))) || ' кг' ELSE '×' || si.qty END, ', ' ORDER BY si.id) FROM sale_items si WHERE si.sale_id = s.id) AS items
-         FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-         LEFT JOIN stations st ON st.id = se.station_id LEFT JOIN users u ON u.id = s.created_by
-         WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales} ORDER BY at DESC LIMIT 300`,
+         FROM sales s ${salesJoins()} LEFT JOIN users u ON u.id = s.created_by
+         WHERE ${SETTLED_SALES} AND ${saleInBar()} AND ${w.sales} ORDER BY at DESC LIMIT 300`,
         params,
       );
       return rows.map((r) => ({
@@ -123,7 +121,7 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
         at: r.at,
         amount: num(r.total),
         title: r.items ?? `Чек #${r.id}`,
-        subtitle: `${r.session_id ? `на ${r.station_name}` : 'касса'} · ${r.user_name ?? ''}`,
+        subtitle: `${r.ref_label ? `на ${r.ref_label}` : 'касса'} · ${r.user_name ?? ''}`,
       }));
     }
     default:

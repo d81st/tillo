@@ -159,8 +159,8 @@ interface ReceiptRow {
   cash: string;
   cashless: string;
   sale_id: number | null;
-  session_id: number | null;
-  visit_id: number | null;
+  ref_type: string | null;
+  ref_id: number | null;
   attempts: number;
   next_try_at: Date | null;
   fiscal_sign: string;
@@ -171,7 +171,7 @@ interface ReceiptRow {
   done_at: Date | null;
 }
 
-const RECEIPT_COLS = `id, kind, status, provider, source, title, total, cash, cashless, sale_id, session_id, visit_id, attempts, next_try_at,
+const RECEIPT_COLS = `id, kind, status, provider, source, title, total, cash, cashless, sale_id, ref_type, ref_id, attempts, next_try_at,
                       fiscal_sign, receipt_url, receipt_no, error, created_at, done_at`;
 
 function receiptView(r: ReceiptRow): FiscalReceiptView {
@@ -186,8 +186,7 @@ function receiptView(r: ReceiptRow): FiscalReceiptView {
     cash: num(r.cash),
     cashless: num(r.cashless),
     saleId: r.sale_id,
-    sessionId: r.session_id,
-    visitId: r.visit_id,
+    ref: r.ref_type && r.ref_id ? { type: r.ref_type, id: r.ref_id } : null,
     attempts: r.attempts,
     nextTryAt: r.status === 'pending' ? (r.next_try_at?.toISOString() ?? null) : null,
     fiscalSign: r.fiscal_sign,

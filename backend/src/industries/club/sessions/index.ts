@@ -6,3 +6,4 @@ export { calcAmount, calcBarTotal, discountFromPercent, minutesForAmount, type S
 export { sessionsReport } from './sessions.report.js';
 /** Владельцу в Telegram: сессия идёт слишком долго (подключение — src/modules.ts) */
 export { longSessionTick } from './sessions.telegram.js';
+export { sessionSaleHolder } from './sessions.sale.js';

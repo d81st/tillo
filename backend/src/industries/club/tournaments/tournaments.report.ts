@@ -9,7 +9,7 @@ export const tournamentsReport: ReportPart = {
     return { fields: { tournamentRevenue }, revenue: tournamentRevenue, discounts: 0, cogs: 0, checks: 0 };
   },
   paymentRows: {
-    joins: `LEFT JOIN tournaments ptr ON ptr.id = p.tournament_id`,
+    joins: `LEFT JOIN tournaments ptr ON p.ref_type = 'tournament' AND ptr.id = p.ref_id`,
     select: `ptr.name AS tournament_name`,
     title: (r) => (r.source !== 'tournament' ? null : `${r.kind === 'refund' ? 'Возврат взноса' : 'Взнос'} · турнир «${r.tournament_name ?? ''}»`),
   },

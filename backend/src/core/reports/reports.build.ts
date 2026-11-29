@@ -3,7 +3,7 @@ import type { Db } from '../lib/db.js';
 import { num } from '../lib/db.js';
 import { coreNumbers, outstandingDebts } from './reports.core.js';
 import { where, SETTLED_SALES, type CoreNumbers, type ReportFilter } from './reports.filter.js';
-import { reportParts, type ReportBuilder } from './reports.parts.js';
+import { reportParts, saleAt, saleInBar, salesJoins, saleStandalone, type ReportBuilder } from './reports.parts.js';
 
 type Row = Record<string, number | string>;
 
@@ -134,18 +134,18 @@ export async function buildReport(db: Db, f: ReportFilter, opts?: { brief?: bool
       ),
       hourSales(db, w, withTz, tzIdx),
       db.query(
-        `SELECT (COALESCE(se.ended_at, s.created_at) AT TIME ZONE $${tzIdx})::date::text AS day,
+        `SELECT (${saleAt()} AT TIME ZONE $${tzIdx})::date::text AS day,
                 COALESCE(SUM(s.total), 0)::bigint AS revenue
-         FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-         WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
+         FROM sales s ${salesJoins()}
+         WHERE ${SETTLED_SALES} AND ${saleInBar()} AND ${w.sales} GROUP BY 1`,
         withTz,
       ),
       topSold(db, w, p2),
       db.query(
         `SELECT s.created_by AS uid, COALESCE(NULLIF(u.full_name, ''), u.username) AS name,
                 COUNT(*)::int AS n, COALESCE(SUM(s.total), 0)::bigint AS revenue
-         FROM sales s LEFT JOIN sessions se ON se.id = s.session_id JOIN users u ON u.id = s.created_by
-         WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales}
+         FROM sales s ${salesJoins()} JOIN users u ON u.id = s.created_by
+         WHERE ${SETTLED_SALES} AND ${saleStandalone()} AND ${w.sales}
          GROUP BY s.created_by, u.full_name, u.username`,
         p2,
       ),
@@ -219,8 +219,8 @@ function hourSales(db: Db, w: ReturnType<typeof where>, withTz: unknown[], tzIdx
   return db.query(
     `SELECT EXTRACT(HOUR FROM s.created_at AT TIME ZONE $${tzIdx})::int AS h,
             COALESCE(SUM(s.total), 0)::bigint AS revenue
-     FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-     WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
+     FROM sales s ${salesJoins()}
+     WHERE ${SETTLED_SALES} AND ${saleStandalone()} AND ${w.sales} GROUP BY 1`,
     withTz,
   );
 }
@@ -232,7 +232,7 @@ function topSold(db: Db, w: ReturnType<typeof where>, p2: unknown[]) {
             COALESCE(SUM(si.amount), 0)::bigint AS revenue,
             COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
      FROM sale_items si JOIN sales s ON s.id = si.sale_id
-     LEFT JOIN sessions se ON se.id = s.session_id
+     ${salesJoins()}
      WHERE ${SETTLED_SALES} AND ${w.sales}
      GROUP BY si.product_name ORDER BY revenue DESC LIMIT 10`,
     p2,

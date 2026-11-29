@@ -65,7 +65,7 @@ export async function visitView(db: Db, ids: number[] | null, where = '', params
             COALESCE((SELECT json_agg(json_build_object('id', i.id, 'serviceId', i.service_id, 'name', i.name, 'price', i.price,
                                      'qty', i.qty, 'durationMin', i.duration_min, 'commissionAmount', i.commission_amount) ORDER BY i.id)
                       FROM visit_items i WHERE i.visit_id = v.id), '[]') AS items,
-            COALESCE((SELECT SUM(s.total) FROM sales s WHERE s.visit_id = v.id AND s.deleted_at IS NULL), 0)::bigint AS products_total
+            COALESCE((SELECT SUM(s.total) FROM sales s WHERE s.ref_type = 'visit' AND s.ref_id = v.id AND s.deleted_at IS NULL), 0)::bigint AS products_total
      FROM visits v
      LEFT JOIN users m ON m.id = v.master_id
      LEFT JOIN customers c ON c.id = v.customer_id

@@ -1,36 +1,41 @@
 import { z } from 'zod';
 import { HttpError } from '../../middleware/errors.js';
-import { assertPerm, can } from '../../middleware/auth.js';
+import { assertPerm } from '../../middleware/auth.js';
 import { withTx } from '../lib/db.js';
 import { requireOpenShift } from '../lib/shift.js';
 import { settle } from '../lib/settlement.js';
 import { earnPoints, linkLoyaltyEntry, redeemPoints } from '../lib/loyalty.js';
 import { getSettings } from '../lib/settings.js';
 import { assertSellable, lineAmount, loadForSale, takeStock, type SaleProduct } from '../products/index.js';
-import { createSchema } from './sales.checkout.schema.js';
+import { createSchema, saleRefSchema } from './sales.checkout.schema.js';
+import { saleHolder, saleHolders } from './sales.holders.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
+/** Чек отрасли, куда кладут товар: ref или поле старого экрана (sessionId, visitId) */
+function holderRef(b: z.infer<typeof createSchema>): { type: string; id: number } | null {
+  if (b.ref) return b.ref;
+  const raw = b as Record<string, unknown>;
+  for (const h of saleHolders()) {
+    if (h.legacyField && raw[h.legacyField] != null) {
+      const ref = saleRefSchema.safeParse({ type: h.type, id: raw[h.legacyField] });
+      if (!ref.success) throw new HttpError(400, 'Неверный номер чека', 'VALIDATION', h.legacyField);
+      return ref.data;
+    }
+  }
+  return null;
+}
+
 export async function checkout(b: z.infer<typeof createSchema>, user: AuthUser) {
-  // Без визита — обычная продажа бара; в чек визита — администратор салона или мастер в свой визит
-  if (!b.visitId) assertPerm(user, 'bar.sell', 'Недостаточно прав для этого действия');
+  const ref = holderRef(b);
+  const holder = ref ? saleHolder(ref.type) : undefined;
+  if (ref && !holder) throw new HttpError(400, 'Сюда товар добавить нельзя', 'VALIDATION', 'ref');
+  if (!!ref === !!(b.settlement || b.paymentMethod)) throw new HttpError(400, 'Выберите оплату или точку (что-то одно)', 'VALIDATION', 'sessionId');
+  // Обычная продажа бара — право продавать; в чек отрасли — по правилам держателя (мастер — в свой визит)
+  if (!holder) assertPerm(user, 'bar.sell', 'Недостаточно прав для этого действия');
 
   const out = await withTx(async (client) => {
     const shift = await requireOpenShift(client);
-    if (b.sessionId) {
-      const s = await client.query(`SELECT 1 FROM sessions WHERE id = $1 AND status = 'active' FOR UPDATE`, [b.sessionId]);
-      if (!s.rowCount) throw new HttpError(400, 'На этой точке нет активной сессии', 'NOT_ACTIVE');
-    }
-    if (b.visitId) {
-      if (!user.modules.includes('salon')) throw new HttpError(403, 'Модуль «Салон» выключен', 'MODULE_OFF');
-      const v = await client.query<{ master_id: number | null }>(
-        `SELECT master_id FROM visits WHERE id = $1 AND status IN ('booked', 'waiting', 'in_service', 'finished') FOR UPDATE`,
-        [b.visitId],
-      );
-      if (!v.rowCount) throw new HttpError(400, 'Визит уже оплачен или отменён', 'NOT_ACTIVE');
-      if (!can(user, 'visits.manage') && !can(user, 'bar.sell') && v.rows[0].master_id !== user.id) {
-        throw new HttpError(403, 'Можно добавлять товары только в свой визит', 'FORBIDDEN');
-      }
-    }
+    if (ref && holder) await holder.attach(client, ref.id, user);
     const settings = await getSettings(client);
 
     // Цены и себестоимость — из базы (работник не может подменить цену); строки блокируются для склада.
@@ -52,7 +57,7 @@ export async function checkout(b: z.infer<typeof createSchema>, user: AuthUser) 
     }
 
     // Бонусы покупателя — только при оплате сразу; списание — скидка «Баллы», распределённая по позициям
-    const payNow = !b.sessionId && !b.visitId;
+    const payNow = !ref;
     if (b.loyalty && !payNow) throw new HttpError(400, 'Бонусы — при оплате, а не при записи на точку или визит', 'VALIDATION', 'loyalty');
     const gross = total;
     let pointsUsed = 0;
@@ -65,9 +70,9 @@ export async function checkout(b: z.infer<typeof createSchema>, user: AuthUser) 
     }
 
     const sale = await client.query<{ id: number; created_at: Date }>(
-      `INSERT INTO sales (created_by, session_id, payment_method, total, note, shift_id, visit_id)
-       VALUES ($1, $2, NULL, $3, $4, $5, $6) RETURNING id, created_at`,
-      [user.id, b.sessionId ?? null, total, [b.note, pointsUsed ? `Баллы ${pointsUsed}` : ''].filter(Boolean).join('; '), shift.id, b.visitId ?? null],
+      `INSERT INTO sales (created_by, ref_type, ref_id, payment_method, total, note, shift_id)
+       VALUES ($1, $2, $3, NULL, $4, $5, $6) RETURNING id, created_at`,
+      [user.id, ref?.type ?? null, ref?.id ?? null, total, [b.note, pointsUsed ? `Баллы ${pointsUsed}` : ''].filter(Boolean).join('; '), shift.id],
     );
     const saleId = sale.rows[0].id;
     if (redeemEntry) await linkLoyaltyEntry(client, redeemEntry, { saleId });
@@ -88,7 +93,7 @@ export async function checkout(b: z.infer<typeof createSchema>, user: AuthUser) 
     let paymentMethod: string | null = null;
     let debtAmount = 0;
     let pointsEarned = 0;
-    if (!b.sessionId && !b.visitId) {
+    if (payNow) {
       let settlement = b.settlement ?? { payments: [] };
       if (!b.settlement && b.paymentMethod) {
         settlement = { payments: total > 0 ? [{ method: b.paymentMethod === 'transfer' ? 'card' : b.paymentMethod, amount: total }] : [] };

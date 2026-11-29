@@ -1,7 +1,7 @@
 import type { Db } from '../lib/db.js';
 import { num } from '../lib/db.js';
 import { emptyChannel, where, SETTLED_SALES, type CoreNumbers, type ReportFilter } from './reports.filter.js';
-import { partChannels, paymentLines, reportParts } from './reports.parts.js';
+import { partChannels, paymentLines, reportParts, saleInBar, saleOwnCheck, salesJoins } from './reports.parts.js';
 
 /** source оплаты → строка кассы отрасли (SQL CASE по подключённым частям); NULL — оплата ядра */
 function channelCase(): string {
@@ -17,19 +17,19 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
   const w = where(f);
   const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
   const [bar, cogs, pays, exps, rets] = await Promise.all([
-    // Сумма бара — по чекам (sales.total); JOIN с sessions 1:1, позиции не участвуют
+    // Сумма бара — по чекам (sales.total); присоединения частей 1:1, позиции не участвуют
     db.query(
       `SELECT COUNT(*)::int AS n,
-              COUNT(*) FILTER (WHERE s.session_id IS NULL)::int AS standalone_n,
+              COUNT(*) FILTER (WHERE ${saleOwnCheck()})::int AS standalone_n,
               COALESCE(SUM(s.total), 0)::bigint AS total
-       FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales}`,
+       FROM sales s ${salesJoins()}
+       WHERE ${SETTLED_SALES} AND ${saleInBar()} AND ${w.sales}`,
       p2,
     ),
     db.query(
       `SELECT COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
        FROM sale_items si JOIN sales s ON s.id = si.sale_id
-       LEFT JOIN sessions se ON se.id = s.session_id
+       ${salesJoins()}
        WHERE ${SETTLED_SALES} AND ${w.sales}`,
       p2,
     ),

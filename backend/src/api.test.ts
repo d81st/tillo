@@ -395,7 +395,18 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const b = await ok('POST', '/sessions/start', { stationId: 2 });
     const busy = await api('POST', `/sessions/${a.id}/move`, { stationId: 2 });
     assert.equal(busy.status, 409);
-    await ok('POST', '/sales', { sessionId: a.id, items: [{ productId: productIds[2], qty: 2 }] });
+    // Старый экран — номером сессии, новый — общим «за что» (ref): оба кладут товар в чек стола
+    await ok('POST', '/sales', { sessionId: a.id, items: [{ productId: productIds[2], qty: 1 }] });
+    await ok('POST', '/sales', { ref: { type: 'session', id: a.id }, items: [{ productId: productIds[2], qty: 1 }] });
+    // В чек, которого нет у модулей, и в оплату с чеком одновременно — нельзя
+    assert.equal((await api('POST', '/sales', { ref: { type: 'nope', id: a.id }, items: [{ productId: productIds[2], qty: 1 }] })).status, 400);
+    assert.equal(
+      (await api('POST', '/sales', { ref: { type: 'session', id: a.id }, settlement: { payments: [] }, items: [{ productId: productIds[2], qty: 1 }] })).status,
+      400,
+    );
+    const listed = (await ok('GET', '/sales')).filter((x: any) => x.ref?.type === 'session' && x.ref.id === a.id);
+    assert.equal(listed.length, 2);
+    assert.equal(listed[0].refLabel, 'PS 1');
     const moved = await ok('POST', `/sessions/${a.id}/move`, { stationId: 3 });
     assert.equal(moved.stationId, 3);
     assert.equal(moved.barAmount, 10000);
@@ -1361,7 +1372,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(paid.productsAmount, prodPrice);
     assert.equal(paid.totalDue, 80000 + prodPrice);
     assert.equal(paid.commissionAmount, 20000 + 15000);
-    const pay = await pool.query(`SELECT SUM(amount)::int AS s FROM payments WHERE visit_id = $1 AND source = 'visit'`, [q.id]);
+    const pay = await pool.query(`SELECT SUM(amount)::int AS s FROM payments WHERE ref_type = 'visit' AND ref_id = $1 AND source = 'visit'`, [q.id]);
     assert.equal(pay.rows[0].s, 80000 + prodPrice);
     assert.equal((await api('POST', `/salon/visits/${q.id}/close`, { payRest: 'cash' })).data.code, 'NOT_ACTIVE', 'дважды не оплатить');
 
@@ -2995,7 +3006,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const paid = await ok('POST', `/salon/visits/${visit.id}/close`, { giftCardId: card.id, settlement: { payments: [] } }, admin);
     assert.equal(paid.paymentMethod, 'certificate');
     assert.equal(paid.giftAmount, 80000);
-    assert.equal((await pool.query('SELECT count(*)::int AS n FROM payments WHERE visit_id = $1', [visit.id])).rows[0].n, 0);
+    assert.equal((await pool.query(`SELECT count(*)::int AS n FROM payments WHERE ref_type = 'visit' AND ref_id = $1`, [visit.id])).rows[0].n, 0);
     assert.equal((await pool.query('SELECT balance FROM salon_gift_cards WHERE id = $1', [card.id])).rows[0].balance, '20000');
     const again = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [svc.id] }, admin);
     await ok('POST', `/salon/visits/${again.id}/start`, { masterId: adm.id }, admin);
@@ -3003,7 +3014,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const rest = await ok('POST', `/salon/visits/${again.id}/close`, { giftCardId: card.id, payRest: 'cash', settlement: { payments: [] } }, admin);
     assert.equal(rest.paymentMethod, 'mixed');
     assert.equal(rest.giftAmount, 20000);
-    const cash = await pool.query('SELECT amount FROM payments WHERE visit_id = $1', [again.id]);
+    const cash = await pool.query(`SELECT amount FROM payments WHERE ref_type = 'visit' AND ref_id = $1`, [again.id]);
     assert.equal(cash.rows.length, 1);
     assert.equal(Number(cash.rows[0].amount), 60000);
     assert.equal((await pool.query('SELECT balance FROM salon_gift_cards WHERE id = $1', [card.id])).rows[0].balance, '0');
@@ -3379,7 +3390,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await age(ses.id, 30);
     await ok('POST', `/sessions/${ses.id}/close`, { payRest: 'card' });
     await pay.processFiscalQueue();
-    const rs = (await ok('GET', '/fiscal/receipts', undefined, owner)).find((r: any) => r.sessionId === ses.id);
+    const rs = (await ok('GET', '/fiscal/receipts', undefined, owner)).find((r: any) => r.ref?.type === 'session' && r.ref.id === ses.id);
     assert.equal(rs.status, 'done');
     assert.equal((await pool.query('SELECT lines FROM fiscal_receipts WHERE id = $1', [rs.id])).rows[0].lines[0].ikpu, '10305001001000000');
 

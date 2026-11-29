@@ -97,9 +97,9 @@ export async function createOnlineInvoice(b: CreateOnlineInput, createdBy: numbe
     const shift = await getOpenShift(client);
     const publicToken = randomToken(18);
     const { rows } = await client.query<{ id: number }>(
-      `INSERT INTO online_payments (provider, amount, purpose, description, public_token, created_by, shift_id, expires_at, session_id, sale_id, visit_id, stay_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(mins => $8), $9, $10, $11, $12) RETURNING id`,
-      [prov.id, b.amount, b.purpose, b.description, publicToken, createdBy, shift?.id ?? null, prov.ttlMinutes, b.sessionId ?? null, b.saleId ?? null, b.visitId ?? null, b.stayId ?? null],
+      `INSERT INTO online_payments (provider, amount, purpose, description, public_token, created_by, shift_id, expires_at, ref_type, sale_id, ref_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(mins => $8), $9, $10, $11) RETURNING id`,
+      [prov.id, b.amount, b.purpose, b.description, publicToken, createdBy, shift?.id ?? null, prov.ttlMinutes, b.ref?.type ?? null, b.saleId ?? null, b.ref?.id ?? null],
     );
     const id = rows[0].id;
     const inv = await prov.createInvoice({ id, amount: b.amount, description: b.description, publicToken, settings: integ.settings, secrets: integ.secrets, origin });

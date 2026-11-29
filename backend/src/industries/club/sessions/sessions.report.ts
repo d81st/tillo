@@ -10,6 +10,15 @@ const closed = (f: ReportFilter) => periodCond(f, { done: `se.status = 'closed'`
 export const sessionsReport: ReportPart = {
   module: 'stations',
   payments: [{ source: 'session', channel: 'sessions' }],
+  // Бар на столе: считается при закрытии сессии и в её смену, это часть чека сессии
+  sales: {
+    type: 'session',
+    join: `LEFT JOIN sessions se ON s.ref_type = 'session' AND se.id = s.ref_id`,
+    at: 'se.ended_at',
+    shift: 'se.shift_id',
+    label: '(SELECT st.name FROM stations st WHERE st.id = se.station_id)',
+    inCheck: true,
+  },
   headline: ['sessionsCount'],
   stamps: [`(SELECT COALESCE(MAX(EXTRACT(EPOCH FROM ended_at))::bigint, 0) FROM sessions)`],
 
@@ -227,8 +236,8 @@ export const sessionsReport: ReportPart = {
   },
 
   paymentRows: {
-    joins: `LEFT JOIN sessions pse ON pse.id = p.session_id LEFT JOIN stations pst ON pst.id = pse.station_id`,
-    select: `p.session_id, pst.name AS station_name`,
+    joins: `LEFT JOIN sessions pse ON p.ref_type = 'session' AND pse.id = p.ref_id LEFT JOIN stations pst ON pst.id = pse.station_id`,
+    select: `pse.id AS session_id, pst.name AS station_name`,
     title: (r) =>
       r.source !== 'session'
         ? null

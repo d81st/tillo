@@ -261,14 +261,14 @@ export default function BarPage() {
                 {(s.returned ?? 0) > 0 && <Badge tone="warning">возврат {formatUZS(s.returned!)}</Badge>}
                 {s.paymentMethod ? (
                   <Badge tone={s.paymentMethod === 'debt' ? 'warning' : s.paymentMethod === 'card' ? 'info' : 'success'}>
-                    {s.sessionId ? `${s.stationName ?? 'стол'} · ` : ''}
+                    {s.ref ? `${s.refLabel ?? 'стол'} · ` : ''}
                     {methodLabel(s.paymentMethod)}
                   </Badge>
                 ) : (
-                  <Badge tone="accent" icon="clock">на {s.stationName ?? 'столе'}</Badge>
+                  <Badge tone="accent" icon="clock">на {s.refLabel ?? 'чеке'}</Badge>
                 )}
               </div>
-              {refunder && s.paymentMethod && !s.sessionId && (s.returned ?? 0) < s.total && (
+              {refunder && s.paymentMethod && !s.ref && (s.returned ?? 0) < s.total && (
                 <IconButton icon="undo" label={`Возврат по чеку #${s.id}`} onClick={() => setReturning(s.id)} />
               )}
               {!refunder && watcher && (s.returned ?? 0) > 0 && (

@@ -44,7 +44,7 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
     // Бар: блокируем чеки сессии и суммируем только sales.total
     const barSales = await client.query<{ id: number; total: string }>(
       `SELECT id, total FROM sales
-       WHERE session_id = $1 AND payment_method IS NULL AND deleted_at IS NULL
+       WHERE ref_type = 'session' AND ref_id = $1 AND payment_method IS NULL AND deleted_at IS NULL
        FOR UPDATE`,
       [id],
     );
@@ -113,7 +113,7 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
         due: remaining,
         settlement,
         source: 'session',
-        sessionId: id,
+        ref: { type: 'session', id },
         user,
         shiftId: shift.id,
         debtReason: 'Сессия',
@@ -127,7 +127,7 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
       let excess = -remaining;
       if (debtTotal > 0) {
         const debts = await client.query<{ id: number; amount: string }>(
-          `SELECT id, amount FROM debts WHERE session_id = $1 AND voided_at IS NULL ORDER BY id DESC FOR UPDATE`,
+          `SELECT id, amount FROM debts WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL ORDER BY id DESC FOR UPDATE`,
           [id],
         );
         await setReason(client, `Пересчёт сессии #${id}: скидка после предоплаты`);
@@ -143,8 +143,8 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
       if (excess > 0) {
         refund = excess;
         await client.query(
-          `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, session_id, note)
-           VALUES ($1, $2, $3, $4, $5, 'session', 'refund', $6, 'Возврат клиенту')`,
+          `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
+           VALUES ($1, $2, $3, $4, $5, 'session', 'refund', 'session', $6, 'Возврат клиенту')`,
           [endedAt, user.id, shift.id, b.refundMethod, -excess, id],
         );
       }
@@ -162,7 +162,7 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
     // Итоговый способ оплаты сессии — по всем её платежам и долгу
     const methods = await client.query<{ method: string; total: string }>(
       `SELECT method, SUM(amount)::bigint AS total FROM payments
-       WHERE session_id = $1 AND voided_at IS NULL GROUP BY method`,
+       WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL GROUP BY method`,
       [id],
     );
     const label = methodLabel(
@@ -265,8 +265,8 @@ export async function cancelSession(id: number, user: AuthUser, reason: string) 
     }
     // Предоплата возвращается клиенту: платежи и долг сессии аннулируются
     await setReason(client, `Сессия #${id} отменена${reason ? `: ${reason}` : ''}`);
-    await client.query('UPDATE payments SET voided_at = now() WHERE session_id = $1 AND voided_at IS NULL', [id]);
-    await client.query('UPDATE debts SET voided_at = now() WHERE session_id = $1 AND voided_at IS NULL', [id]);
+    await client.query(`UPDATE payments SET voided_at = now() WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL`, [id]);
+    await client.query(`UPDATE debts SET voided_at = now() WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL`, [id]);
     await client.query(
       `UPDATE sessions SET status = 'cancelled', ended_at = now(), closed_by = $1, paused_at = NULL,
               note = CASE WHEN $2 = '' THEN note ELSE $2 END

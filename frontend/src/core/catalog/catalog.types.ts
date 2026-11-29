@@ -67,8 +67,9 @@ export interface SaleRow {
   createdAt: string;
   total: number;
   paymentMethod: MethodLabel | null;
-  sessionId: number | null;
-  stationName: string | null;
+  /** Чек отрасли, куда положен товар (стол клуба, визит салона), и его имя («PS 1») */
+  ref: { type: string; id: number } | null;
+  refLabel: string | null;
   customerName: string | null;
   note: string;
   createdBy: string;
