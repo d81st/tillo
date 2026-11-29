@@ -46,6 +46,10 @@ import { signupRouter } from './core/signup/index.js';
 import { billingRouter, platformBillingRouter } from './core/billing/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can, seesShiftMoney } from './middleware/auth.js';
+import { registerModules } from './modules.js';
+
+// Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
+registerModules();
 
 export function createApp(opts: { logRequests?: boolean } = {}) {
   const app = express();

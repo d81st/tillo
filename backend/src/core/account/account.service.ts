@@ -17,7 +17,7 @@ const MAX_FAILED = 5;
 
 const LOCK_MINUTES = 15;
 
-const checksOf = (c: CoreNumbers) => c.sessionsCount + c.visitsCount + c.standaloneSalesCount;
+const checksOf = (c: CoreNumbers) => c.checksCount;
 
 function brief(c: CoreNumbers) {
   const checks = checksOf(c);

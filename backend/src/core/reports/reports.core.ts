@@ -1,18 +1,22 @@
 import type { Db } from '../lib/db.js';
 import { num } from '../lib/db.js';
 import { emptyChannel, where, SETTLED_SALES, type CoreNumbers, type ReportFilter } from './reports.filter.js';
+import { partChannels, paymentLines, reportParts } from './reports.parts.js';
 
-/** Основные цифры: выручка, прибыль, кассы по каналам */
+/** source оплаты → строка кассы отрасли (SQL CASE по подключённым частям); NULL — оплата ядра */
+function channelCase(): string {
+  // Строки с условием — раньше строк того же source без условия
+  const lines = [...paymentLines()].sort((a, b) => Number(!a.when) - Number(!b.when));
+  if (!lines.length) return 'NULL::text';
+  const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
+  return `CASE ${lines.map((l) => `WHEN p.source = ${q(l.source)}${l.when ? ` AND (${l.when})` : ''} THEN ${q(l.channel)}`).join(' ')} END`;
+}
+
+/** Основные цифры: выручка, прибыль, кассы по каналам. Ядро — бар, расходы, касса; отрасли — своими частями */
 export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers> {
   const w = where(f);
-  const [sess, bar, cogs, pays, exps, vis, rets, stays, pc] = await Promise.all([
-    db.query(
-      `SELECT COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
-              COALESCE(SUM(se.amount_final), 0)::bigint AS time_rev,
-              COALESCE(SUM(se.discount_amount), 0)::bigint AS disc
-       FROM sessions se WHERE ${w.sessions}`,
-      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
-    ),
+  const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
+  const [bar, cogs, pays, exps, rets] = await Promise.all([
     // Сумма бара — по чекам (sales.total); JOIN с sessions 1:1, позиции не участвуют
     db.query(
       `SELECT COUNT(*)::int AS n,
@@ -20,126 +24,90 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
               COALESCE(SUM(s.total), 0)::bigint AS total
        FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
        WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales}`,
-      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
+      p2,
     ),
     db.query(
       `SELECT COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
        FROM sale_items si JOIN sales s ON s.id = si.sale_id
        LEFT JOIN sessions se ON se.id = s.session_id
        WHERE ${SETTLED_SALES} AND ${w.sales}`,
-      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
+      p2,
     ),
     db.query(
       `SELECT CASE WHEN p.method = 'cash' THEN 'cash' ELSE 'card' END AS ch,
-              -- Предоплаты: гостиница до выезда и абонементы (в выручку — когда минуты сыграны)
-              CASE WHEN (p.source = 'stay' AND p.sale_id IS NULL) OR p.source = 'membership' THEN 'prepaid' ELSE p.source END AS source,
-              p.kind, COALESCE(SUM(p.amount), 0)::bigint AS total
+              ${channelCase()} AS channel, p.source, p.kind, COALESCE(SUM(p.amount), 0)::bigint AS total
        FROM payments p WHERE p.voided_at IS NULL AND ${w.payments}
-       GROUP BY 1, 2, 3`,
-      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
+       GROUP BY 1, 2, 3, 4`,
+      p2,
     ),
     db.query(
       `SELECT e.payment_method AS ch, COALESCE(SUM(e.amount), 0)::bigint AS total
        FROM expenses e WHERE e.deleted_at IS NULL AND ${w.expenses}
        GROUP BY 1`,
-      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
-    ),
-    db.query(
-      `SELECT COUNT(*)::int AS n, COALESCE(SUM(v.services_amount), 0)::bigint AS services,
-              COALESCE(SUM(v.discount_amount), 0)::bigint AS disc,
-              COALESCE(SUM(v.materials_cost), 0)::bigint AS materials
-       FROM visits v WHERE ${w.visits}`,
-      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
+      p2,
     ),
     // Возвраты — в день (смену) возврата: уменьшают продажи и себестоимость (товар вернулся на полку)
     db.query(
       `SELECT COUNT(*)::int AS n, COALESCE(SUM(r.total), 0)::bigint AS total, COALESCE(SUM(r.cost), 0)::bigint AS cost
        FROM sale_returns r WHERE ${w.returns}`,
-      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
+      p2,
     ),
-    db.query(
-      `SELECT COUNT(*)::int AS n, COALESCE(SUM(st.total), 0)::bigint AS rooms
-       FROM hotel_stays st WHERE ${w.stays}`,
-      w.params.slice(0, f.kind === 'shift' ? 1 : 2),
-    ),
-    // ПК-зал: у приложения свои смены — в отчёт смены сайта его деньги не входят
-    f.kind === 'shift'
-      ? Promise.resolve({ rows: [{ n: 0, minutes: 0, amount: 0, cash: 0, card: 0 }] })
-      : db.query(
-          // Деньги гостя считаются в день, когда касса приложения их приняла: пополнение баланса — сразу,
-          // а часть сессии, оплаченная с баланса, второй раз в выручку не идёт. Возврат остатка — минус.
-          `SELECT s.n, s.minutes, (s.amount + t.amount)::bigint AS amount, (s.cash + t.cash)::bigint AS cash, (s.card + t.card)::bigint AS card
-           FROM (SELECT COUNT(*)::int AS n, COALESCE(SUM(pc.minutes), 0)::int AS minutes, COALESCE(SUM(pc.amount - pc.balance), 0) AS amount,
-                        COALESCE(SUM(pc.cash), 0) AS cash, COALESCE(SUM(pc.card), 0) AS card
-                 FROM pc_sessions pc WHERE pc.ended_at >= $1 AND pc.ended_at < $2) s,
-                (SELECT COALESCE(SUM(CASE WHEN tu.kind = 'refund' THEN -tu.amount ELSE tu.amount END), 0) AS amount,
-                        COALESCE(SUM(CASE WHEN tu.kind = 'refund' THEN -tu.cash ELSE tu.cash END), 0) AS cash,
-                        COALESCE(SUM(CASE WHEN tu.kind = 'refund' THEN -tu.card ELSE tu.card END), 0) AS card
-                 FROM pc_topups tu WHERE tu.at >= $1 AND tu.at < $2) t`,
-          w.params.slice(0, 2),
-        ),
   ]);
+  const paidBy = new Map<string, number>();
+  for (const r of pays.rows) paidBy.set(r.source, (paidBy.get(r.source) ?? 0) + num(r.total));
+  const ctx = { paid: (source: string) => paidBy.get(source) ?? 0 };
+  const partNums = await Promise.all(reportParts().flatMap((p) => (p.numbers ? [p.numbers(db, f, ctx)] : [])));
 
-  const s = sess.rows[0];
-  const timeRevenue = num(s.time_rev);
   const returns = num(rets.rows[0].total);
   const barRevenue = num(bar.rows[0].total) - returns;
-  const servicesRevenue = num(vis.rows[0].services);
-  const roomsRevenue = num(stays.rows[0].rooms);
-  const discounts = num(s.disc) + num(vis.rows[0].disc);
-  // Взносы за турниры — по платежам (возвраты взносов вычитаются)
-  const tournamentRevenue = pays.rows.filter((r) => r.source === 'tournament').reduce((sum, r) => sum + num(r.total), 0);
-  // Обучение — по оплатам в кассу (возвраты переплаты вычитаются): месяц оплачивают вперёд, начисление — не деньги
-  const tuitionRevenue = pays.rows.filter((r) => r.source === 'tuition').reduce((sum, r) => sum + num(r.total), 0);
-  const pcRow = pc.rows[0];
-  const pcRevenue = num(pcRow.amount);
-  const grossRevenue = timeRevenue + barRevenue + servicesRevenue + roomsRevenue + tournamentRevenue + tuitionRevenue + pcRevenue;
+  const parts: Record<string, number> = {};
+  let partsRevenue = 0;
+  let discounts = 0;
+  let partsCogs = 0;
+  let partsChecks = 0;
+  for (const n of partNums) {
+    Object.assign(parts, n.fields);
+    partsRevenue += n.revenue;
+    discounts += n.discounts;
+    partsCogs += n.cogs;
+    partsChecks += n.checks;
+  }
+  const grossRevenue = partsRevenue + barRevenue;
   const revenue = grossRevenue - discounts;
-  // Себестоимость: проданные товары и блюда, минус возвраты, плюс материалы услуг салона
-  const cogsTotal = num(cogs.rows[0].cogs) - num(rets.rows[0].cost) + num(vis.rows[0].materials);
+  // Себестоимость: проданные товары и блюда, минус возвраты, плюс себестоимость отраслей (материалы салона)
+  const cogsTotal = num(cogs.rows[0].cogs) - num(rets.rows[0].cost) + partsCogs;
 
-  const cash = emptyChannel();
-  const card = emptyChannel();
+  const channels = partChannels();
+  const inside = new Set(paymentLines().filter((l) => l.refundsInside).map((l) => l.channel));
+  const cash = emptyChannel(channels);
+  const card = emptyChannel(channels);
   for (const r of pays.rows) {
     const ch = r.ch === 'cash' ? cash : card;
     const v = num(r.total);
-    if (r.source === 'tuition') ch.tuition += v; // возврат переплаты — тоже здесь, со знаком минус
+    if (r.channel && inside.has(r.channel)) ch[r.channel] += v; // возврат переплаты — в своей строке, со знаком минус
     else if (r.kind === 'refund') ch.refunds += v; // отрицательное число
-    else if (r.source === 'session') ch.sessions += v;
-    else if (r.source === 'visit') ch.services += v;
-    else if (r.source === 'prepaid') ch.prepaid += v;
-    else if (r.source === 'stay') ch.rooms += v;
-    else if (r.source === 'tournament') ch.tournaments += v;
-    else if (r.source === 'tip') ch.tips += v;
+    else if (r.channel) ch[r.channel] += v;
     else if (r.source === 'sale') ch.bar += v;
     else if (r.source === 'debt') ch.debtRepayments += v;
   }
   for (const r of exps.rows) (r.ch === 'cash' ? cash : card).expenses = num(r.total);
-  cash.pcHall = num(pcRow.cash);
-  card.pcHall = num(pcRow.card);
+  for (const n of partNums) {
+    if (!n.direct) continue;
+    cash[n.direct.channel] += n.direct.cash;
+    card[n.direct.channel] += n.direct.card;
+  }
   for (const ch of [cash, card]) {
-    ch.totalIn = ch.sessions + ch.services + ch.bar + ch.rooms + ch.prepaid + ch.tournaments + ch.tuition + ch.tips + ch.pcHall + ch.debtRepayments + ch.refunds;
+    ch.totalIn = Object.entries(ch).reduce((sum, [k, v]) => (k === 'totalIn' || k === 'expenses' || k === 'net' ? sum : sum + v), 0);
     ch.net = ch.totalIn - ch.expenses;
   }
   const expenses = cash.expenses + card.expenses;
   const netProfit = revenue - cogsTotal - expenses;
+  const standaloneSalesCount = bar.rows[0].standalone_n;
 
   return {
-    sessionsCount: s.n,
-    totalMinutes: s.minutes,
-    timeRevenue,
     barRevenue,
-    visitsCount: vis.rows[0].n,
-    servicesRevenue,
-    staysCount: stays.rows[0].n,
-    roomsRevenue,
-    tournamentRevenue,
-    tuitionRevenue,
-    pcSessionsCount: pcRow.n,
-    pcMinutes: pcRow.minutes,
-    pcRevenue,
     barSalesCount: bar.rows[0].n,
-    standaloneSalesCount: bar.rows[0].standalone_n,
+    standaloneSalesCount,
     returns,
     returnsCount: rets.rows[0].n,
     discounts,
@@ -149,6 +117,8 @@ export async function coreNumbers(db: Db, f: ReportFilter): Promise<CoreNumbers>
     expenses,
     netProfit,
     profitabilityPct: revenue > 0 ? Math.round((netProfit / revenue) * 1000) / 10 : 0,
+    checksCount: standaloneSalesCount + partsChecks,
+    parts,
     cash,
     card,
   };

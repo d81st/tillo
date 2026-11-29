@@ -3,11 +3,12 @@ import { num } from '../lib/db.js';
 import { pool, query } from '../../db/pool.js';
 import { coreNumbers, outstandingDebts } from './reports.core.js';
 import { shiftFilter } from '../shifts/index.js';
+import { reportParts } from './reports.parts.js';
 
 /**
  * Деньги шапки. Полный пересчёт — только если с прошлого раза изменились оплаты,
- * их отмена или утверждение, расходы, движения кассы, долги, закрытые сессии,
- * возвраты или выезд из номера. Иначе отдаём уже посчитанное.
+ * их отмена или утверждение, расходы, движения кассы, долги, возвраты — или отметки частей отраслей
+ * (закрытые сессии, выезд из номера, оплаченный визит). Иначе отдаём уже посчитанное.
  * Занятость зала и сигнал «время вышло» сюда не входят: их считают отдельно.
  */
 
@@ -18,7 +19,8 @@ export interface HeaderShift {
 }
 
 export interface HeaderMoney {
-  today: { revenue: number; expenses: number; netProfit: number; sessionsCount: number } | null;
+  /** Сегодня: итоги ядра + поля, которые части отраслей выносят в шапку (сессии клуба) */
+  today: ({ revenue: number; expenses: number; netProfit: number } & Record<string, number>) | null;
   shiftMoney: { revenue: number; expectedCash: number; cashIn: number; cardIn: number; expenses: number } | null;
   debts: { total: number; customers: number; dueCount: number; unapprovedCount: number; unapprovedTotal: number };
 }
@@ -39,11 +41,8 @@ async function moneyStamp(): Promise<string> {
         (SELECT COALESCE(MAX(id), 0) FROM debts),
         (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM voided_at))::bigint, 0) FROM debts),
         (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM written_off_at))::bigint, 0) FROM debts),
-        (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM ended_at))::bigint, 0) FROM sessions),
-        (SELECT COALESCE(MAX(id), 0) FROM sale_returns),
-        (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM checked_out_at))::bigint, 0) FROM hotel_stays),
-        -- Визит, оплаченный абонементом, не создаёт платёж, а выручка услуг уже в отчёте
-        (SELECT COALESCE(MAX(EXTRACT(EPOCH FROM updated_at))::bigint, 0) FROM visits WHERE status = 'done')
+        (SELECT COALESCE(MAX(id), 0) FROM sale_returns)
+        ${reportParts().flatMap((p) => p.stamps ?? []).map((x) => `, ${x}`).join('')}
       ) AS stamp`,
   );
   return rows[0]?.stamp ?? '';
@@ -75,7 +74,12 @@ async function compute(day: { from: Date; to: Date }, canSeeMoney: boolean, debt
   const deposits = moves ? num(moves.rows[0].deposits) : 0;
   return {
     today: todayNums
-      ? { revenue: todayNums.revenue, expenses: todayNums.expenses, netProfit: todayNums.netProfit, sessionsCount: todayNums.sessionsCount }
+      ? {
+          revenue: todayNums.revenue,
+          expenses: todayNums.expenses,
+          netProfit: todayNums.netProfit,
+          ...Object.fromEntries(reportParts().flatMap((p) => p.headline ?? []).map((k) => [k, todayNums.parts[k] ?? 0])),
+        }
       : null,
     shiftMoney: shiftCore
       ? {

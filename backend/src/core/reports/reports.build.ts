@@ -2,7 +2,108 @@ import { config } from '../../config.js';
 import type { Db } from '../lib/db.js';
 import { num } from '../lib/db.js';
 import { coreNumbers, outstandingDebts } from './reports.core.js';
-import { where, SETTLED_SALES, type ReportFilter } from './reports.filter.js';
+import { where, SETTLED_SALES, type CoreNumbers, type ReportFilter } from './reports.filter.js';
+import { reportParts, type ReportBuilder } from './reports.parts.js';
+
+type Row = Record<string, number | string>;
+
+/** Срезы отчёта, в которые ядро и части отраслей складывают свои строки */
+function builder(f: ReportFilter, opts: { days: boolean }) {
+  const keys = { hour: [] as string[], day: [] as string[], employee: [] as string[] };
+  const zero = (row: Row, list: string[]) => {
+    for (const k of list) row[k] ??= 0;
+    return row;
+  };
+  const hours: Array<Record<string, number>> = Array.from({ length: 24 }, (_, h) => ({ hour: h, revenue: 0 }));
+  const days = new Map<string, Row>();
+  const emp = new Map<number, Row>();
+  const checks = new Map<number, number>();
+  const b: ReportBuilder = {
+    hour: (h) => zero(hours[h], keys.hour) as Record<string, number>,
+    day: (d) => {
+      if (!days.has(d)) days.set(d, { day: d, revenue: 0, barRevenue: 0, discounts: 0, totalRevenue: 0 });
+      return zero(days.get(d)!, keys.day);
+    },
+    employee: (uid, name) => {
+      if (!emp.has(uid)) emp.set(uid, { userId: uid, name, sales: 0, revenue: 0, discounts: 0, shortage: 0 });
+      return zero(emp.get(uid)!, keys.employee);
+    },
+    checks: (uid, n) => checks.set(uid, (checks.get(uid) ?? 0) + n),
+    keys: (where, list) => {
+      keys[where].push(...list);
+      if (where === 'hour') for (const h of hours) zero(h, list);
+      if (where === 'day') for (const d of days.values()) zero(d, list);
+      if (where === 'employee') for (const e of emp.values()) zero(e, list);
+    },
+    kpi: {},
+    directions: {},
+    top: {},
+  };
+  // По дням: весь интервал, пустые дни — нулями
+  if (opts.days && f.kind === 'range') {
+    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: config.businessTimezone });
+    for (let t = f.from.getTime(); t < f.to.getTime(); t += 86400000) b.day(fmt.format(new Date(t)));
+  }
+  return {
+    b,
+    hours,
+    findEmployee: (uid: number) => emp.get(uid),
+    days: () => {
+      const list = [...days.values()].sort((x, y) => String(x.day).localeCompare(String(y.day)));
+      for (const d of list) d.totalRevenue = Number(d.revenue) + Number(d.barRevenue) - Number(d.discounts);
+      return list;
+    },
+    employees: () =>
+      [...emp.values()]
+        .map((e) => {
+          const n = Number(e.sales) + (checks.get(Number(e.userId)) ?? 0);
+          return { ...e, avgCheck: n > 0 ? Math.round(Number(e.revenue) / n) : 0 } as Row;
+        })
+        .sort((x, y) => Number(y.revenue) - Number(x.revenue)),
+  };
+}
+
+/** Части отраслей дописывают срезы; numbers — цифры ядра и частей для их KPI */
+async function partSlices(db: Db, f: ReportFilter, b: ReportBuilder, core: CoreNumbers, brief: boolean) {
+  const w = where(f);
+  const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
+  const ctx = { w, p2, withTz: [...p2, config.businessTimezone], tzIdx: p2.length + 1, brief, numbers: { ...core.parts } };
+  for (const part of reportParts()) await part.report?.(db, f, b, ctx);
+}
+
+function kpiOf(core: CoreNumbers, b: ReportBuilder) {
+  const checks = core.checksCount;
+  return {
+    revenue: core.revenue,
+    grossRevenue: core.grossRevenue,
+    netProfit: core.netProfit,
+    profitabilityPct: core.profitabilityPct,
+    cashNet: core.cash.net,
+    cardNet: core.card.net,
+    avgCheck: checks > 0 ? Math.round(core.revenue / checks) : 0,
+    checksCount: checks,
+    barMarginPct: core.barRevenue > 0 ? Math.round(((core.barRevenue - core.cogs) / core.barRevenue) * 1000) / 10 : 0,
+    ...b.kpi,
+  };
+}
+
+function directionsOf(core: CoreNumbers, b: ReportBuilder) {
+  return {
+    ...b.directions,
+    ...core.parts,
+    barRevenue: core.barRevenue,
+    barSalesCount: core.barSalesCount,
+    // Возвраты товара (уже вычтены из barRevenue)
+    returns: core.returns,
+    returnsCount: core.returnsCount,
+    cogs: core.cogs,
+    barMargin: core.barRevenue - core.cogs,
+    discounts: core.discounts,
+    expenses: core.expenses,
+    revenue: core.revenue,
+    netProfit: core.netProfit,
+  };
+}
 
 /** Полный отчёт за период / смену. brief — для пульта: те же итоги, без срезов и без сравнения периодов. */
 export async function buildReport(db: Db, f: ReportFilter, opts?: { brief?: boolean }) {
@@ -12,215 +113,81 @@ export async function buildReport(db: Db, f: ReportFilter, opts?: { brief?: bool
   const tzIdx = p2.length + 1;
   const withTz = [...p2, config.businessTimezone];
 
-  const [
-    core,
-    outstanding,
-    debtsIssued,
-    writeoffs,
-    byZone,
-    byStation,
-    expByCat,
-    byHourSessions,
-    byHourSales,
-    byDaySessions,
-    byDaySales,
-    topProducts,
-    discountReasons,
-    byEmployeeSessions,
-    byEmployeeSales,
-    shortages,
-    stationsCount,
-    repaymentReview,
-  ] = await Promise.all([
-    coreNumbers(db, f),
-    outstandingDebts(db),
-    db.query(
-      `SELECT d.source, COALESCE(SUM(d.amount), 0)::bigint AS total, COUNT(*)::int AS n
-       FROM debts d WHERE d.voided_at IS NULL AND ${w.debts} GROUP BY d.source`,
-      p2,
-    ),
-    db.query(
-      `SELECT COALESCE(SUM(d.written_off), 0)::bigint AS total FROM debts d
-       WHERE d.voided_at IS NULL AND d.written_off > 0 AND ${w.writeoffs}`,
-      [f.from, f.to],
-    ),
-    db.query(
-      `SELECT st.zone, COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
-              COALESCE(SUM(se.amount_final), 0)::bigint AS revenue
-       FROM sessions se JOIN stations st ON st.id = se.station_id
-       WHERE ${w.sessions} GROUP BY st.zone ORDER BY revenue DESC`,
-      p2,
-    ),
-    db.query(
-      `SELECT st.id, st.name, st.zone, COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
-              COALESCE(SUM(se.amount_final), 0)::bigint AS revenue
-       FROM sessions se JOIN stations st ON st.id = se.station_id
-       WHERE ${w.sessions} GROUP BY st.id, st.name, st.zone ORDER BY revenue DESC`,
-      p2,
-    ),
-    db.query(
-      `SELECT e.category, COALESCE(SUM(e.amount), 0)::bigint AS total, COUNT(*)::int AS n
-       FROM expenses e WHERE e.deleted_at IS NULL AND ${w.expenses} GROUP BY e.category ORDER BY total DESC`,
-      p2,
-    ),
-    db.query(
-      `SELECT EXTRACT(HOUR FROM se.ended_at AT TIME ZONE $${tzIdx})::int AS h,
-              COALESCE(SUM(COALESCE(se.total_due, se.amount_final)), 0)::bigint AS revenue, COUNT(*)::int AS n
-       FROM sessions se WHERE ${w.sessions} GROUP BY 1`,
-      withTz,
-    ),
-    db.query(
-      `SELECT EXTRACT(HOUR FROM s.created_at AT TIME ZONE $${tzIdx})::int AS h,
-              COALESCE(SUM(s.total), 0)::bigint AS revenue
-       FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
-      withTz,
-    ),
-    db.query(
-      `SELECT (se.ended_at AT TIME ZONE $${tzIdx})::date::text AS day, COUNT(*)::int AS n,
-              COALESCE(SUM(se.minutes), 0)::int AS minutes,
-              COALESCE(SUM(se.amount_final), 0)::bigint AS time_rev,
-              COALESCE(SUM(se.discount_amount), 0)::bigint AS disc
-       FROM sessions se WHERE ${w.sessions} GROUP BY 1 ORDER BY 1`,
-      withTz,
-    ),
-    db.query(
-      `SELECT (COALESCE(se.ended_at, s.created_at) AT TIME ZONE $${tzIdx})::date::text AS day,
-              COALESCE(SUM(s.total), 0)::bigint AS revenue
-       FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
-      withTz,
-    ),
-    db.query(
-      `SELECT si.product_name AS name, SUM(si.qty)::int AS qty, MAX(si.qty_unit)::int AS qty_unit,
-              COALESCE(SUM(si.amount), 0)::bigint AS revenue,
-              COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
-       FROM sale_items si JOIN sales s ON s.id = si.sale_id
-       LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND ${w.sales}
-       GROUP BY si.product_name ORDER BY revenue DESC LIMIT 10`,
-      p2,
-    ),
-    db.query(
-      `SELECT se.discount_reason AS reason, COUNT(*)::int AS n, COALESCE(SUM(se.discount_amount), 0)::bigint AS total
-       FROM sessions se WHERE ${w.sessions} AND se.discount_amount > 0
-       GROUP BY se.discount_reason ORDER BY total DESC`,
-      p2,
-    ),
-    db.query(
-      `SELECT se.closed_by AS uid, COALESCE(NULLIF(u.full_name, ''), u.username) AS name,
-              COUNT(*)::int AS n, COALESCE(SUM(COALESCE(se.total_due, se.amount_final)), 0)::bigint AS revenue,
-              COALESCE(SUM(se.discount_amount), 0)::bigint AS disc
-       FROM sessions se LEFT JOIN users u ON u.id = se.closed_by
-       WHERE ${w.sessions} GROUP BY se.closed_by, u.full_name, u.username`,
-      p2,
-    ),
-    db.query(
-      `SELECT s.created_by AS uid, COALESCE(NULLIF(u.full_name, ''), u.username) AS name,
-              COUNT(*)::int AS n, COALESCE(SUM(s.total), 0)::bigint AS revenue
-       FROM sales s LEFT JOIN sessions se ON se.id = s.session_id JOIN users u ON u.id = s.created_by
-       WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales}
-       GROUP BY s.created_by, u.full_name, u.username`,
-      p2,
-    ),
-    db.query(
-      f.kind === 'shift'
-        ? `SELECT sh.closed_by AS uid, COALESCE(SUM(sh.discrepancy), 0)::bigint AS diff FROM shifts sh
-           WHERE sh.id = $1 AND sh.discrepancy IS NOT NULL GROUP BY sh.closed_by`
-        : `SELECT sh.closed_by AS uid, COALESCE(SUM(sh.discrepancy), 0)::bigint AS diff FROM shifts sh
-           WHERE sh.closed_at >= $1 AND sh.closed_at < $2 AND sh.discrepancy IS NOT NULL GROUP BY sh.closed_by`,
-      p2,
-    ),
-    db.query(`SELECT COUNT(*)::int AS n FROM stations WHERE is_active`),
-    db.query(
-      `SELECT COALESCE(SUM(p.amount) FILTER (WHERE p.review_status = 'pending'), 0)::bigint AS pending,
-              COALESCE(SUM(p.amount) FILTER (WHERE p.review_status = 'disputed'), 0)::bigint AS disputed
-       FROM payments p WHERE p.source = 'debt' AND p.voided_at IS NULL AND ${w.payments}`,
-      p2,
-    ),
-  ]);
+  const [core, outstanding, debtsIssued, writeoffs, expByCat, byHourSales, byDaySales, topProducts, byEmployeeSales, shortages, repaymentReview] =
+    await Promise.all([
+      coreNumbers(db, f),
+      outstandingDebts(db),
+      db.query(
+        `SELECT d.source, COALESCE(SUM(d.amount), 0)::bigint AS total, COUNT(*)::int AS n
+         FROM debts d WHERE d.voided_at IS NULL AND ${w.debts} GROUP BY d.source`,
+        p2,
+      ),
+      db.query(
+        `SELECT COALESCE(SUM(d.written_off), 0)::bigint AS total FROM debts d
+         WHERE d.voided_at IS NULL AND d.written_off > 0 AND ${w.writeoffs}`,
+        [f.from, f.to],
+      ),
+      db.query(
+        `SELECT e.category, COALESCE(SUM(e.amount), 0)::bigint AS total, COUNT(*)::int AS n
+         FROM expenses e WHERE e.deleted_at IS NULL AND ${w.expenses} GROUP BY e.category ORDER BY total DESC`,
+        p2,
+      ),
+      hourSales(db, w, withTz, tzIdx),
+      db.query(
+        `SELECT (COALESCE(se.ended_at, s.created_at) AT TIME ZONE $${tzIdx})::date::text AS day,
+                COALESCE(SUM(s.total), 0)::bigint AS revenue
+         FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
+         WHERE ${SETTLED_SALES} AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
+        withTz,
+      ),
+      topSold(db, w, p2),
+      db.query(
+        `SELECT s.created_by AS uid, COALESCE(NULLIF(u.full_name, ''), u.username) AS name,
+                COUNT(*)::int AS n, COALESCE(SUM(s.total), 0)::bigint AS revenue
+         FROM sales s LEFT JOIN sessions se ON se.id = s.session_id JOIN users u ON u.id = s.created_by
+         WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales}
+         GROUP BY s.created_by, u.full_name, u.username`,
+        p2,
+      ),
+      db.query(
+        f.kind === 'shift'
+          ? `SELECT sh.closed_by AS uid, COALESCE(SUM(sh.discrepancy), 0)::bigint AS diff FROM shifts sh
+             WHERE sh.id = $1 AND sh.discrepancy IS NOT NULL GROUP BY sh.closed_by`
+          : `SELECT sh.closed_by AS uid, COALESCE(SUM(sh.discrepancy), 0)::bigint AS diff FROM shifts sh
+             WHERE sh.closed_at >= $1 AND sh.closed_at < $2 AND sh.discrepancy IS NOT NULL GROUP BY sh.closed_by`,
+        p2,
+      ),
+      db.query(
+        `SELECT COALESCE(SUM(p.amount) FILTER (WHERE p.review_status = 'pending'), 0)::bigint AS pending,
+                COALESCE(SUM(p.amount) FILTER (WHERE p.review_status = 'disputed'), 0)::bigint AS disputed
+         FROM payments p WHERE p.source = 'debt' AND p.voided_at IS NULL AND ${w.payments}`,
+        p2,
+      ),
+    ]);
+
+  const { b, hours, days, employees, findEmployee } = builder(f, { days: true });
+  // Части отраслей — первыми: их сотрудники и дни идут в общий срез раньше продаж, как было
+  await partSlices(db, f, b, core, false);
+  for (const r of byHourSales.rows) b.hour(r.h).revenue += num(r.revenue);
+  for (const r of byDaySales.rows) b.day(r.day).barRevenue = num(r.revenue);
+  for (const r of byEmployeeSales.rows) {
+    const e = b.employee(r.uid, r.name);
+    e.sales = Number(e.sales) + r.n;
+    e.revenue = Number(e.revenue) + num(r.revenue);
+  }
+  for (const r of shortages.rows) {
+    if (r.uid === null) continue;
+    const e = findEmployee(r.uid);
+    if (e) e.shortage = Number(e.shortage) + num(r.diff);
+  }
 
   const debtsBySource = { session: 0, sale: 0, manual: 0 };
   for (const r of debtsIssued.rows) debtsBySource[r.source as keyof typeof debtsBySource] = num(r.total);
   const debtsIssuedTotal = debtsBySource.session + debtsBySource.sale + debtsBySource.manual;
 
-  // По часам: выручка сессий (по времени закрытия) + отдельные продажи бара
-  const byHour = Array.from({ length: 24 }, (_, h) => ({ hour: h, revenue: 0, sessions: 0 }));
-  for (const r of byHourSessions.rows) {
-    byHour[r.h].revenue += num(r.revenue);
-    byHour[r.h].sessions += r.n;
-  }
-  for (const r of byHourSales.rows) byHour[r.h].revenue += num(r.revenue);
-
-  // По дням: весь интервал, пустые дни — нулями
-  const dayMap = new Map<string, { day: string; sessionsCount: number; totalMinutes: number; revenue: number; barRevenue: number; discounts: number; totalRevenue: number }>();
-  const ensureDay = (day: string) => {
-    if (!dayMap.has(day)) dayMap.set(day, { day, sessionsCount: 0, totalMinutes: 0, revenue: 0, barRevenue: 0, discounts: 0, totalRevenue: 0 });
-    return dayMap.get(day)!;
-  };
-  if (f.kind === 'range') {
-    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: config.businessTimezone });
-    for (let t = f.from.getTime(); t < f.to.getTime(); t += 86400000) ensureDay(fmt.format(new Date(t)));
-  }
-  for (const r of byDaySessions.rows) {
-    const d = ensureDay(r.day);
-    d.sessionsCount = r.n;
-    d.totalMinutes = r.minutes;
-    d.revenue = num(r.time_rev);
-    d.discounts = num(r.disc);
-  }
-  for (const r of byDaySales.rows) ensureDay(r.day).barRevenue = num(r.revenue);
-  const days = [...dayMap.values()].sort((a, b) => a.day.localeCompare(b.day));
-  for (const d of days) d.totalRevenue = d.revenue + d.barRevenue - d.discounts;
-
-  // Срез по работникам
-  const emp = new Map<number, { userId: number; name: string; sessions: number; sales: number; revenue: number; discounts: number; shortage: number }>();
-  const ensureEmp = (uid: number, name: string) => {
-    if (!emp.has(uid)) emp.set(uid, { userId: uid, name, sessions: 0, sales: 0, revenue: 0, discounts: 0, shortage: 0 });
-    return emp.get(uid)!;
-  };
-  for (const r of byEmployeeSessions.rows) {
-    if (r.uid === null) continue;
-    const e = ensureEmp(r.uid, r.name);
-    e.sessions += r.n;
-    e.revenue += num(r.revenue);
-    e.discounts += num(r.disc);
-  }
-  for (const r of byEmployeeSales.rows) {
-    const e = ensureEmp(r.uid, r.name);
-    e.sales += r.n;
-    e.revenue += num(r.revenue);
-  }
-  for (const r of shortages.rows) {
-    if (r.uid === null) continue;
-    const e = emp.get(r.uid);
-    if (e) e.shortage += num(r.diff);
-  }
-
-  // Чеки: закрытые сессии + оплаченные визиты салона + отдельные продажи бара
-  const checks = core.sessionsCount + core.visitsCount + core.standaloneSalesCount + core.staysCount;
-  const periodMinutes = Math.max(1, Math.round((Math.min(f.to.getTime(), Date.now()) - f.from.getTime()) / 60000));
-  const occupancyPct =
-    stationsCount.rows[0].n > 0
-      ? Math.min(100, Math.round((core.totalMinutes / (stationsCount.rows[0].n * periodMinutes)) * 1000) / 10)
-      : 0;
-
   return {
-    kpi: {
-      revenue: core.revenue,
-      grossRevenue: core.grossRevenue,
-      netProfit: core.netProfit,
-      profitabilityPct: core.profitabilityPct,
-      cashNet: core.cash.net,
-      cardNet: core.card.net,
-      sessionsCount: core.sessionsCount,
-      totalMinutes: core.totalMinutes,
-      avgCheck: checks > 0 ? Math.round(core.revenue / checks) : 0,
-      checksCount: checks,
-      avgSessionMinutes: core.sessionsCount > 0 ? Math.round(core.totalMinutes / core.sessionsCount) : 0,
-      occupancyPct,
-      barMarginPct: core.barRevenue > 0 ? Math.round(((core.barRevenue - core.cogs) / core.barRevenue) * 1000) / 10 : 0,
-    },
+    ...b.top,
+    kpi: kpiOf(core, b),
     cash: core.cash,
     card: core.card,
     debts: {
@@ -238,48 +205,38 @@ export async function buildReport(db: Db, f: ReportFilter, opts?: { brief?: bool
       outstandingTotal: outstanding.total,
       outstandingCustomers: outstanding.customers,
     },
-    directions: {
-      byZone: byZone.rows.map((r) => ({ zone: r.zone as string, sessionsCount: r.n, totalMinutes: r.minutes, revenue: num(r.revenue) })),
-      timeRevenue: core.timeRevenue,
-      barRevenue: core.barRevenue,
-      barSalesCount: core.barSalesCount,
-      // Возвраты товара (уже вычтены из barRevenue)
-      returns: core.returns,
-      returnsCount: core.returnsCount,
-      // Салон: оплаченные визиты и выручка за услуги
-      servicesRevenue: core.servicesRevenue,
-      staysCount: core.staysCount,
-      roomsRevenue: core.roomsRevenue,
-      tournamentRevenue: core.tournamentRevenue,
-      tuitionRevenue: core.tuitionRevenue,
-      pcRevenue: core.pcRevenue,
-      pcSessionsCount: core.pcSessionsCount,
-      pcMinutes: core.pcMinutes,
-      visitsCount: core.visitsCount,
-      cogs: core.cogs,
-      barMargin: core.barRevenue - core.cogs,
-      discounts: core.discounts,
-      expenses: core.expenses,
-      revenue: core.revenue,
-      netProfit: core.netProfit,
-    },
+    directions: directionsOf(core, b),
     expensesByCategory: expByCat.rows.map((r) => ({ category: r.category, total: num(r.total), count: r.n })),
-    byStation: byStation.rows.map((r) => ({
-      stationId: r.id,
-      name: r.name,
-      zone: r.zone,
-      sessionsCount: r.n,
-      totalMinutes: r.minutes,
-      revenue: num(r.revenue),
-    })),
-    byHour,
-    days,
+    byHour: hours,
+    days: days(),
     topProducts: topProducts.rows.map((r) => ({ name: r.name, qty: r.qty, qtyUnit: r.qty_unit ?? 1, revenue: num(r.revenue), cogs: num(r.cogs) })),
-    discountReasons: discountReasons.rows.map((r) => ({ reason: r.reason || 'Без причины', count: r.n, total: num(r.total) })),
-    byEmployee: [...emp.values()]
-      .map((e) => ({ ...e, avgCheck: e.sessions + e.sales > 0 ? Math.round(e.revenue / (e.sessions + e.sales)) : 0 }))
-      .sort((a, b) => b.revenue - a.revenue),
+    byEmployee: employees(),
   };
+}
+
+/** Отдельные продажи бара по часам */
+function hourSales(db: Db, w: ReturnType<typeof where>, withTz: unknown[], tzIdx: number) {
+  return db.query(
+    `SELECT EXTRACT(HOUR FROM s.created_at AT TIME ZONE $${tzIdx})::int AS h,
+            COALESCE(SUM(s.total), 0)::bigint AS revenue
+     FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
+     WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
+    withTz,
+  );
+}
+
+/** Топ-10 товаров и блюд */
+function topSold(db: Db, w: ReturnType<typeof where>, p2: unknown[]) {
+  return db.query(
+    `SELECT si.product_name AS name, SUM(si.qty)::int AS qty, MAX(si.qty_unit)::int AS qty_unit,
+            COALESCE(SUM(si.amount), 0)::bigint AS revenue,
+            COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
+     FROM sale_items si JOIN sales s ON s.id = si.sale_id
+     LEFT JOIN sessions se ON se.id = s.session_id
+     WHERE ${SETTLED_SALES} AND ${w.sales}
+     GROUP BY si.product_name ORDER BY revenue DESC LIMIT 10`,
+    p2,
+  );
 }
 
 /** Пульт: прибыль, кассы, выручка по часам и топ товаров. Остальные срезы пустые, чтобы форма ответа не менялась. */
@@ -288,55 +245,13 @@ async function briefReport(db: Db, f: ReportFilter) {
   const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
   const tzIdx = p2.length + 1;
   const withTz = [...p2, config.businessTimezone];
-  const [core, byHourSessions, byHourSales, topProducts] = await Promise.all([
-    coreNumbers(db, f),
-    db.query(
-      `SELECT EXTRACT(HOUR FROM se.ended_at AT TIME ZONE $${tzIdx})::int AS h,
-              COALESCE(SUM(COALESCE(se.total_due, se.amount_final)), 0)::bigint AS revenue, COUNT(*)::int AS n
-       FROM sessions se WHERE ${w.sessions} GROUP BY 1`,
-      withTz,
-    ),
-    db.query(
-      `SELECT EXTRACT(HOUR FROM s.created_at AT TIME ZONE $${tzIdx})::int AS h,
-              COALESCE(SUM(s.total), 0)::bigint AS revenue
-       FROM sales s LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND s.session_id IS NULL AND s.stay_id IS NULL AND ${w.sales} GROUP BY 1`,
-      withTz,
-    ),
-    db.query(
-      `SELECT si.product_name AS name, SUM(si.qty)::int AS qty, MAX(si.qty_unit)::int AS qty_unit,
-              COALESCE(SUM(si.amount), 0)::bigint AS revenue,
-              COALESCE(ROUND(SUM(si.qty::numeric * si.unit_cost / si.qty_unit)), 0)::bigint AS cogs
-       FROM sale_items si JOIN sales s ON s.id = si.sale_id
-       LEFT JOIN sessions se ON se.id = s.session_id
-       WHERE ${SETTLED_SALES} AND ${w.sales}
-       GROUP BY si.product_name ORDER BY revenue DESC LIMIT 10`,
-      p2,
-    ),
-  ]);
-  const byHour = Array.from({ length: 24 }, (_, h) => ({ hour: h, revenue: 0, sessions: 0 }));
-  for (const r of byHourSessions.rows) {
-    byHour[r.h].revenue += num(r.revenue);
-    byHour[r.h].sessions += r.n;
-  }
-  for (const r of byHourSales.rows) byHour[r.h].revenue += num(r.revenue);
-  const checks = core.sessionsCount + core.visitsCount + core.standaloneSalesCount + core.staysCount;
+  const [core, byHourSales, topProducts] = await Promise.all([coreNumbers(db, f), hourSales(db, w, withTz, tzIdx), topSold(db, w, p2)]);
+  const { b, hours } = builder(f, { days: false });
+  await partSlices(db, f, b, core, true);
+  for (const r of byHourSales.rows) b.hour(r.h).revenue += num(r.revenue);
   return {
-    kpi: {
-      revenue: core.revenue,
-      grossRevenue: core.grossRevenue,
-      netProfit: core.netProfit,
-      profitabilityPct: core.profitabilityPct,
-      cashNet: core.cash.net,
-      cardNet: core.card.net,
-      sessionsCount: core.sessionsCount,
-      totalMinutes: core.totalMinutes,
-      avgCheck: checks > 0 ? Math.round(core.revenue / checks) : 0,
-      checksCount: checks,
-      avgSessionMinutes: core.sessionsCount > 0 ? Math.round(core.totalMinutes / core.sessionsCount) : 0,
-      occupancyPct: 0,
-      barMarginPct: core.barRevenue > 0 ? Math.round(((core.barRevenue - core.cogs) / core.barRevenue) * 1000) / 10 : 0,
-    },
+    ...b.top,
+    kpi: kpiOf(core, b),
     cash: core.cash,
     card: core.card,
     debts: {
@@ -353,35 +268,11 @@ async function briefReport(db: Db, f: ReportFilter) {
       outstandingTotal: 0,
       outstandingCustomers: 0,
     },
-    directions: {
-      byZone: [],
-      timeRevenue: core.timeRevenue,
-      barRevenue: core.barRevenue,
-      barSalesCount: core.barSalesCount,
-      returns: core.returns,
-      returnsCount: core.returnsCount,
-      servicesRevenue: core.servicesRevenue,
-      staysCount: core.staysCount,
-      roomsRevenue: core.roomsRevenue,
-      tournamentRevenue: core.tournamentRevenue,
-      tuitionRevenue: core.tuitionRevenue,
-      pcRevenue: core.pcRevenue,
-      pcSessionsCount: core.pcSessionsCount,
-      pcMinutes: core.pcMinutes,
-      visitsCount: core.visitsCount,
-      cogs: core.cogs,
-      barMargin: core.barRevenue - core.cogs,
-      discounts: core.discounts,
-      expenses: core.expenses,
-      revenue: core.revenue,
-      netProfit: core.netProfit,
-    },
+    directions: directionsOf(core, b),
     expensesByCategory: [],
-    byStation: [],
-    byHour,
+    byHour: hours,
     days: [],
     topProducts: topProducts.rows.map((r) => ({ name: r.name, qty: r.qty, qtyUnit: r.qty_unit ?? 1, revenue: num(r.revenue), cogs: num(r.cogs) })),
-    discountReasons: [],
     byEmployee: [],
   };
 }

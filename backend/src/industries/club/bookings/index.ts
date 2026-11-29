@@ -5,3 +5,5 @@ export { bookingStats, upcomingBookings } from './bookings.service.js';
 export { assertNoBookingConflict, businessTime } from './bookings.expiry.js';
 /** Турнир занимает и освобождает точки через обычные брони */
 export { releaseTournamentHolds, releaseTournamentHoldsForTournament, replaceTournamentHolds } from './bookings.service.js';
+/** Часть отчёта модуля (подключение — src/modules.ts) */
+export { bookingsReport } from './bookings.report.js';

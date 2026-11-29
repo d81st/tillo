@@ -1,9 +1,35 @@
 import type { Db } from '../lib/db.js';
 import { num } from '../lib/db.js';
 import { where, SETTLED_SALES, type ReportFilter } from './reports.filter.js';
+import { paymentLines, reportParts, type DetailOpts, type DetailRow, type PaymentLine } from './reports.parts.js';
 
-/** Детализация строки отчёта: операции, из которых состоит сумма */
-export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts: { method?: string; source?: string; category?: string; zone?: string }) {
+const lineCond = (l: PaymentLine) => `(p.source = '${l.source}'${l.when ? ` AND (${l.when})` : ''})`;
+
+/**
+ * Какие оплаты показать в раскрытии строки кассы (?source=): строка отрасли — по её описанию в части отчёта
+ * (ключ раскрытия, source или строка кассы), «Возвраты» — все возвраты, кроме тех, что остаются в своей строке.
+ */
+function sourceCond(source: string, add: (v: unknown) => string): string {
+  const lines = paymentLines();
+  const inside = lines.filter((l) => l.refundsInside);
+  if (source === 'refund') return inside.length ? `p.kind = 'refund' AND NOT (${inside.map(lineCond).join(' OR ')})` : `p.kind = 'refund'`;
+  const own = lines.filter((l) => (l.detailKey ?? l.source) === source || l.channel === source);
+  if (!own.length) return `p.source = ${add(source)} AND p.kind <> 'refund'`;
+  const cond = `(${own.map(lineCond).join(' OR ')})`;
+  return own.every((l) => l.refundsInside) ? cond : `${cond} AND p.kind <> 'refund'`;
+}
+
+/** Подпись оплаты ядра: бар, погашение долга */
+function coreTitle(r: Record<string, any>): string {
+  if (r.source === 'sale') return r.kind === 'refund' ? `Возврат товара, чек #${r.sale_id}` : `Бар, чек #${r.sale_id}`;
+  if (r.source === 'debt') return `Погашение долга · ${r.customer_name ?? ''}`;
+  return `${r.kind === 'refund' ? 'Возврат' : 'Оплата'} #${r.id}`;
+}
+
+/** Детализация строки отчёта: операции, из которых состоит сумма. Строки отраслей раскрывают их части отчёта */
+export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts: DetailOpts): Promise<DetailRow[]> {
+  const own = reportParts().find((p) => p.details?.[kind]);
+  if (own) return own.details![kind](db, f, opts);
   const w = where(f);
   const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
   const params = [...p2];
@@ -16,61 +42,29 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
       const conds = [`p.voided_at IS NULL`, w.payments];
       if (opts.method === 'cash') conds.push(`p.method = 'cash'`);
       if (opts.method === 'card') conds.push(`p.method IN ('card', 'transfer')`);
-      // Возврат переплаты за обучение — в строке «Оплата обучения», не в общих возвратах
-      if (opts.source === 'refund') conds.push(`p.kind = 'refund' AND p.source <> 'tuition'`);
-      else if (opts.source === 'tuition') conds.push(`p.source = 'tuition'`);
-      else if (opts.source === 'stay_prepaid' || opts.source === 'prepaid') conds.push(`((p.source = 'stay' AND p.sale_id IS NULL) OR p.source = 'membership') AND p.kind <> 'refund'`);
-      else if (opts.source === 'stay') conds.push(`p.source = 'stay' AND p.sale_id IS NOT NULL AND p.kind <> 'refund'`);
-      else if (opts.source) conds.push(`p.source = ${add(opts.source)} AND p.kind <> 'refund'`);
+      if (opts.source) conds.push(sourceCond(opts.source, add));
+      const parts = reportParts().flatMap((p) => (p.paymentRows ? [p.paymentRows] : []));
+      const customer = ['c.name', ...parts.flatMap((r) => (r.customer ? [r.customer] : []))].join(', ');
+      const selects = parts.flatMap((r) => (r.select ? [`${r.select},`] : [])).join('\n');
       const { rows } = await db.query(
-        `SELECT p.id, p.created_at, p.amount, p.method, p.source, p.kind, p.session_id, p.sale_id, p.debt_id, p.note,
-                st.name AS station_name, COALESCE(c.name, mc.name, sc.name, gc.name, NULLIF(g.recipient_name, '')) AS customer_name, t.name AS tournament_name,
-                sp.name AS salon_pass_name, g.code AS salon_gift_code, sch.name AS student_name, sg.name AS school_group,
+        `SELECT p.id, p.created_at, p.amount, p.method, p.source, p.kind, p.sale_id, p.debt_id, p.note,
+                COALESCE(${customer}) AS customer_name,
+                ${selects}
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
          FROM payments p
-         LEFT JOIN sessions se ON se.id = p.session_id
-         LEFT JOIN stations st ON st.id = se.station_id
          LEFT JOIN debts d ON d.id = p.debt_id
          LEFT JOIN customers c ON c.id = d.customer_id
-         LEFT JOIN customer_memberships cm ON cm.id = p.membership_id
-         LEFT JOIN customers mc ON mc.id = cm.customer_id
-         LEFT JOIN customer_salon_passes sp ON sp.id = p.salon_pass_id
-         LEFT JOIN customers sc ON sc.id = sp.customer_id
-         LEFT JOIN salon_gift_cards g ON g.id = p.salon_gift_id
-         LEFT JOIN customers gc ON gc.id = g.buyer_customer_id
-         LEFT JOIN tournaments t ON t.id = p.tournament_id
-         LEFT JOIN school_enrollments se2 ON se2.id = p.school_enrollment_id
-         LEFT JOIN customers sch ON sch.id = se2.customer_id
-         LEFT JOIN school_groups sg ON sg.id = se2.group_id
+         ${parts.map((r) => r.joins).join('\n')}
          LEFT JOIN users u ON u.id = p.created_by
          WHERE ${conds.join(' AND ')}
-         ORDER BY p.created_at DESC LIMIT 300`,
+         ORDER BY p.created_at DESC, p.id DESC LIMIT 300`,
         params,
       );
       return rows.map((r) => ({
         id: r.id,
         at: r.created_at,
         amount: num(r.amount),
-        title:
-          r.source === 'membership'
-            ? r.salon_gift_code
-              ? `${r.kind === 'refund' ? 'Возврат сертификата' : 'Сертификат'} ${r.salon_gift_code} · ${r.customer_name ?? ''}`
-              : `${r.kind === 'refund' ? 'Возврат за абонемент' : 'Абонемент'}${r.salon_pass_name ? ` «${r.salon_pass_name}»` : ''} · ${r.customer_name ?? ''}`
-            : r.source === 'tip'
-              ? `Чаевые, чек #${r.sale_id}`
-              : r.source === 'tuition'
-              ? `${r.kind === 'refund' ? 'Возврат за обучение' : 'Обучение'} · ${r.student_name ?? ''} · ${r.school_group ?? ''}`
-              : r.source === 'tournament'
-              ? `${r.kind === 'refund' ? 'Возврат взноса' : 'Взнос'} · турнир «${r.tournament_name ?? ''}»`
-              : r.kind === 'refund'
-            ? `Возврат · ${r.station_name ?? 'сессия'} #${r.session_id}`
-            : r.source === 'session'
-              ? `${r.kind === 'prepaid' ? 'Предоплата' : 'Сессия'} #${r.session_id} · ${r.station_name ?? ''}`
-              : r.source === 'sale'
-                ? `Бар, чек #${r.sale_id}`
-                : r.source === 'stay'
-                  ? `${r.sale_id ? 'Выезд' : 'Предоплата'}, чек гостиницы${r.sale_id ? ` #${r.sale_id}` : ''}`
-                  : `Погашение долга · ${r.customer_name ?? ''}`,
+        title: parts.reduce<string | null>((t, x) => t ?? x.title(r), null) ?? coreTitle(r),
         subtitle: `${r.method === 'cash' ? 'Наличные' : r.method === 'online' ? 'Онлайн' : 'Карта'} · ${r.user_name ?? ''}`,
       }));
     }
@@ -95,6 +89,7 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
       }));
     }
     case 'debts': {
+      // Долг из сессии клуба (debts.session_id) — связь отрасли в таблице ядра, уйдёт на шаге 4 плана
       const conds = [`d.voided_at IS NULL`, w.debts];
       if (opts.source) conds.push(`d.source = ${add(opts.source)}`);
       const { rows } = await db.query(
@@ -112,41 +107,8 @@ export async function reportDetails(db: Db, f: ReportFilter, kind: string, opts:
         subtitle: r.user_name ?? '',
       }));
     }
-    case 'sessions': {
-      const conds = [w.sessions];
-      if (opts.zone !== undefined) conds.push(`st.zone = ${add(opts.zone)}`);
-      const { rows } = await db.query(
-        `SELECT se.id, se.ended_at, se.amount_final, se.minutes, se.discount_amount, se.discount_reason, st.name AS station_name,
-                COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
-         FROM sessions se JOIN stations st ON st.id = se.station_id LEFT JOIN users u ON u.id = se.closed_by
-         WHERE ${conds.join(' AND ')} ORDER BY se.ended_at DESC LIMIT 300`,
-        params,
-      );
-      return rows.map((r) => ({
-        id: r.id,
-        at: r.ended_at,
-        amount: num(r.amount_final),
-        title: `${r.station_name} · сессия #${r.id}`,
-        subtitle: `${r.minutes ?? 0} мин · ${r.user_name ?? ''}`,
-      }));
-    }
-    case 'discounts': {
-      const { rows } = await db.query(
-        `SELECT se.id, se.ended_at, se.discount_amount, se.discount_reason, st.name AS station_name,
-                COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
-         FROM sessions se JOIN stations st ON st.id = se.station_id LEFT JOIN users u ON u.id = se.closed_by
-         WHERE ${w.sessions} AND se.discount_amount > 0 ORDER BY se.ended_at DESC LIMIT 300`,
-        params,
-      );
-      return rows.map((r) => ({
-        id: r.id,
-        at: r.ended_at,
-        amount: -num(r.discount_amount),
-        title: `${r.station_name} #${r.id} · ${r.discount_reason}`,
-        subtitle: r.user_name ?? '',
-      }));
-    }
     case 'bar': {
+      // Продажа на столе клуба (sales.session_id) — связь отрасли в таблице ядра, уйдёт на шаге 4 плана
       const { rows } = await db.query(
         `SELECT s.id, COALESCE(se.ended_at, s.created_at) AS at, s.total, s.session_id, st.name AS station_name,
                 COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name,

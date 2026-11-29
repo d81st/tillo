@@ -1,7 +1,7 @@
 import { HttpError } from '../../middleware/errors.js';
 import type { Db } from '../lib/db.js';
 import { num } from '../lib/db.js';
-import { coreNumbers, type ReportFilter } from '../reports/index.js';
+import { coreNumbers, reportParts, type ReportFilter } from '../reports/index.js';
 
 export interface ShiftRow {
   id: number;
@@ -51,7 +51,7 @@ export function shiftFilter(sh: Pick<ShiftRow, 'id' | 'opened_at' | 'closed_at'>
 /** Живая сводка смены: выручка, кассы по каналам, расходы, инкассация, ожидаемая наличка в кассе */
 export async function shiftSummary(db: Db, id: number) {
   const sh = await loadShift(db, id);
-  const [core, moves, active, debts, movementsList, byStation, byStaff, barNow] = await Promise.all([
+  const [core, moves, debts, movementsList, barNow, ...partRows] = await Promise.all([
     coreNumbers(db, shiftFilter(sh)),
     db.query(
       `SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'withdrawal'), 0)::bigint AS withdrawals,
@@ -59,7 +59,6 @@ export async function shiftSummary(db: Db, id: number) {
        FROM cash_movements WHERE shift_id = $1`,
       [id],
     ),
-    db.query(`SELECT COUNT(*)::int AS n FROM sessions WHERE status = 'active'`),
     db.query(
       `SELECT COALESCE(SUM(amount), 0)::bigint AS total, COUNT(*)::int AS n
        FROM debts WHERE shift_id = $1 AND voided_at IS NULL`,
@@ -72,24 +71,6 @@ export async function shiftSummary(db: Db, id: number) {
        WHERE m.shift_id = $1 ORDER BY m.created_at DESC`,
       [id],
     ),
-    // Отчёт смены: сколько наиграно по точкам и кто открывал время (только закрытые сессии)
-    db.query(
-      `SELECT st.name, COUNT(*)::int AS n, COALESCE(SUM(se.minutes), 0)::int AS minutes,
-              COALESCE(SUM(COALESCE(se.total_due, se.amount_final)), 0)::bigint AS total
-       FROM sessions se JOIN stations st ON st.id = se.station_id
-       WHERE se.shift_id = $1 AND se.status = 'closed'
-       GROUP BY st.id, st.name ORDER BY total DESC, st.name`,
-      [id],
-    ),
-    db.query(
-      `SELECT COALESCE(NULLIF(u.full_name, ''), u.username, '—') AS name, COUNT(*)::int AS n,
-              COALESCE(SUM(se.minutes), 0)::int AS minutes,
-              COALESCE(SUM(COALESCE(se.total_due, se.amount_final)), 0)::bigint AS total
-       FROM sessions se LEFT JOIN users u ON u.id = se.opened_by
-       WHERE se.shift_id = $1 AND se.status = 'closed'
-       GROUP BY u.id, u.full_name, u.username ORDER BY total DESC`,
-      [id],
-    ),
     // Открытая смена: что сейчас должно быть на баре — для ревизии при сдаче
     sh.status === 'open'
       ? db.query(
@@ -97,6 +78,8 @@ export async function shiftSummary(db: Db, id: number) {
            WHERE track_stock AND (is_active OR stock_qty <> 0) ORDER BY sort_order, name`,
         )
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
+    // Срезы отраслей: по точкам и сотрудникам клуба, сейчас за столами …
+    ...reportParts().flatMap((p) => (p.shift ? [p.shift(db, id)] : [])),
   ]);
   const cashStart = num(sh.cash_start);
   const withdrawals = num(moves.rows[0].withdrawals);
@@ -119,16 +102,9 @@ export async function shiftSummary(db: Db, id: number) {
     cashActual: sh.cash_actual === null ? null : num(sh.cash_actual),
     discrepancy: sh.discrepancy === null ? null : num(sh.discrepancy),
     revenue: core.revenue,
-    timeRevenue: core.timeRevenue,
+    ...core.parts,
     barRevenue: core.barRevenue,
-    visitsCount: core.visitsCount,
-    servicesRevenue: core.servicesRevenue,
-    roomsRevenue: core.roomsRevenue,
-    tournamentRevenue: core.tournamentRevenue,
-    staysCount: core.staysCount,
     discounts: core.discounts,
-    sessionsCount: core.sessionsCount,
-    totalMinutes: core.totalMinutes,
     cash: core.cash,
     card: core.card,
     expenses: core.expenses,
@@ -146,9 +122,7 @@ export async function shiftSummary(db: Db, id: number) {
     barRevision: sh.bar_revision ?? null,
     barShortage: sh.bar_shortage === null ? null : num(sh.bar_shortage),
     barExpected: barNow.rows.map((r) => ({ productId: r.id as number, name: r.name as string, price: r.price as number, expected: r.stock_qty as number, byWeight: !!r.by_weight })),
-    byStation: byStation.rows.map((r) => ({ name: r.name as string, sessions: r.n as number, minutes: r.minutes as number, total: num(r.total) })),
-    byStaff: byStaff.rows.map((r) => ({ name: r.name as string, sessions: r.n as number, minutes: r.minutes as number, total: num(r.total) })),
     expectedCash,
-    activeSessions: active.rows[0].n,
+    ...Object.assign({}, ...partRows),
   };
 }
