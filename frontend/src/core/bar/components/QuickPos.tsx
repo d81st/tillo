@@ -8,13 +8,12 @@ import { Icon } from '../../../shared/icons';
 import { useSummary } from '../../../shared/summary';
 import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, productMinus, productName, productPrice, productStock, sectionTitle, sectionLink } from '../../../shared/ui';
 import type { Product } from '../../catalog';
-import type { Station } from '../../../industries/club/stations';
-import { CheckoutSheet } from '../../../industries/club/stations';
+import CheckoutSheet from './CheckoutSheet';
 import { buttonVariants } from '@/components/ui/button';
 import * as barApi from '../bar.api';
 
 /** Быстрая продажа бара с пульта: закреплённые + топ товаров */
-export default function QuickPos({ stations, onSold }: { stations: Station[]; onSold: () => void }) {
+export default function QuickPos({ onSold }: { onSold?: () => void }) {
   const { can } = useAuth();
   const { refresh } = useSummary();
   const top = usePolling(() => barApi.topProducts<Product[]>(), 60000);
@@ -82,13 +81,12 @@ export default function QuickPos({ stations, onSold }: { stations: Station[]; on
       )}
       {checkout && (
         <CheckoutSheet
-          stations={stations}
           onClose={() => setCheckout(false)}
           onDone={() => {
             setCheckout(false);
             top.refresh();
             refresh();
-            onSold();
+            onSold?.();
           }}
         />
       )}

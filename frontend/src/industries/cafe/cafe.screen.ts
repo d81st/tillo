@@ -31,5 +31,15 @@ export const cafeScreen: ScreenModule = {
     { value: 'tables', label: 'Столы', order: 50, visible: (c) => c.canAny('tables.manage') && c.hasModule('cafe'), load: () => import('./components/TablesTab') },
   ],
   sellsWith: ['cafe'],
+  // Размер, мясо, добавки — со своей ценой
+  productActions: [
+    {
+      key: 'options',
+      module: 'cafe',
+      icon: 'tag',
+      label: (p) => (p.options?.length ? `Варианты и добавки (${p.options.length})` : 'Варианты и добавки'),
+      load: () => import('./components/DishOptions'),
+    },
+  ],
   cashLines: [{ channel: 'tips', order: 80, source: 'tip', label: 'Чаевые официантам (не выручка)', shiftLabel: 'Чаевые официантам', cashLabel: 'Чаевые официантам' }],
 };

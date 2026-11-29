@@ -174,3 +174,6 @@ export function DishOptionsPicker({
     </Sheet>
   );
 }
+
+/** Для меню товара в «Баре»: грузится, только когда открыли */
+export default DishOptionsEditor;

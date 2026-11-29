@@ -25,6 +25,11 @@ export const salonScreen: ScreenModule = {
     },
     parts: [{ slot: 'main', order: 80, load: () => import('./components/SalonMastersCard') }],
   },
+  pult: {
+    sells: true,
+    panels: [{ slot: 'top', order: 10, when: (c, on) => on && c.canAny('visits.manage', 'visits.own'), load: () => import('./components/SalonPultPanel') }],
+    money: (r) => ({ label: 'Услуги', value: r.directions.servicesRevenue ?? 0, color: 'bg-pause', show: (r.directions.servicesRevenue ?? 0) > 0 }),
+  },
   shift: { revenue: { order: 30, text: (s) => (s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)}` : null) } },
   customer: {
     actions: [

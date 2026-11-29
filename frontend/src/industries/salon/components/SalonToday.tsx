@@ -1,7 +1,7 @@
 import { formatTime, plural } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { Badge } from '../../../shared/ui';
-import type { SalonMaster, Visit } from '../../../industries/salon';
+import type { SalonMaster, Visit } from '../salon.types';
 import { cn } from '@/lib/utils';
 
 const minsOf = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);

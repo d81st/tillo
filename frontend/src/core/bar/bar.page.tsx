@@ -8,10 +8,11 @@ import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, sectionTitle } from '../../shared/ui';
 import type { BusinessSettings } from '../settings';
 import type { Product, SaleRow } from '../catalog';
-import type { Station } from '../../industries/club/stations';
 import ProductBrowser from './components/ProductBrowser';
 import { canAdd, useBarCart } from './bar.cart';
-import { CheckoutSheet, stationsApi } from '../../industries/club/stations';
+import CheckoutSheet from './components/CheckoutSheet';
+import { ScreenPart } from '../../shared/ScreenPart';
+import { screens, type ProductAction } from '../../shared/screens';
 import { ProductSheet, StockSheet } from './components/ProductSheets';
 import StockOverviewSheet from './components/StockOverviewSheet';
 import BarcodeScanner from './components/BarcodeScanner';
@@ -22,7 +23,6 @@ import SuppliersSheet from './components/SuppliersSheet';
 import ReceiptSheet, { ReceiptsSheet } from './components/ReceiptSheet';
 import ShopTools from './components/ShopTools';
 import { useIndustry } from '../../shared/industry';
-import { DishOptionsEditor } from '../../industries/cafe';
 import * as barApi from './bar.api';
 import { settingsApi } from '../settings';
 
@@ -36,8 +36,8 @@ export default function BarPage() {
   const products = usePolling(() => barApi.listProducts<Product[]>(), 30000);
   const sales = usePolling(() => barApi.listSales<SaleRow[]>(), 30000);
   // Столы нужны только для «на стол» — без модуля точек (салон, магазин) не запрашиваем
-  const withStations = hasModule('stations');
-  const stations = usePolling(() => (withStations ? stationsApi.listStations<Station[]>() : Promise.resolve([] as Station[])), 30000, [withStations]);
+  // Действия модулей в меню товара (кафе: варианты и добавки)
+  const productActions = screens().flatMap((x) => x.productActions ?? []).filter((a) => !a.module || hasModule(a.module));
   const settings = usePolling(() => settingsApi.getBusiness<BusinessSettings>(), 0);
   // Склад отдельно от бара (настройка клуба): продают только с бара, на бар выдают со склада
   const separate = !!settings.data?.separateWarehouse;
@@ -50,7 +50,7 @@ export default function BarPage() {
   const [receipt, setReceipt] = useState(false);
   const [receipts, setReceipts] = useState(false);
   const [newBarcode, setNewBarcode] = useState('');
-  const [optionsFor, setOptionsFor] = useState<Product | null>(null);
+  const [optionsFor, setOptionsFor] = useState<{ action: ProductAction; product: Product } | null>(null);
   // Товар на вес: окно ввода веса
   const [weighFor, setWeighFor] = useState<Product | null>(null);
   // Возврат товара: true — найти чек, число — сразу этот чек
@@ -64,7 +64,7 @@ export default function BarPage() {
   const shop = useIndustry() === 'shop';
 
   const reloadAll = async () => {
-    await Promise.all([products.refresh(), sales.refresh(), stations.refresh(), settings.refresh(), refreshSummary()]);
+    await Promise.all([products.refresh(), sales.refresh(), settings.refresh(), refreshSummary()]);
   };
   usePageRefresh(reloadAll);
 
@@ -215,8 +215,7 @@ export default function BarPage() {
                       ...(manager
                         ? [
                             { label: 'Редактировать', icon: 'edit' as const, onClick: () => setEditing(p) },
-                            // Кафе: размер, мясо, добавки — со своей ценой
-                            ...(hasModule('cafe') ? [{ label: p.options?.length ? `Варианты и добавки (${p.options.length})` : 'Варианты и добавки', icon: 'tag' as const, onClick: () => setOptionsFor(p) }] : []),
+                            ...productActions.map((a) => ({ label: a.label(p), icon: a.icon, onClick: () => setOptionsFor({ action: a, product: p }) })),
                             {
                               label: p.isActive ? 'Скрыть из продажи' : 'Удалить',
                               icon: 'trash' as const,
@@ -308,7 +307,6 @@ export default function BarPage() {
 
       {checkout && (
         <CheckoutSheet
-          stations={stations.data ?? []}
           onClose={() => setCheckout(false)}
           onDone={() => {
             setCheckout(false);
@@ -317,12 +315,15 @@ export default function BarPage() {
         />
       )}
       {optionsFor && (
-        <DishOptionsEditor
-          product={optionsFor}
-          onClose={() => setOptionsFor(null)}
-          onDone={() => {
-            setOptionsFor(null);
-            products.refresh();
+        <ScreenPart
+          load={optionsFor.action.load}
+          props={{
+            product: optionsFor.product,
+            onClose: () => setOptionsFor(null),
+            onDone: () => {
+              setOptionsFor(null);
+              products.refresh();
+            },
           }}
         />
       )}

@@ -22,5 +22,6 @@ export const hotelScreen: ScreenModule = {
       },
     },
   },
+  pult: { money: (r) => ({ label: 'Номера', value: r.directions.roomsRevenue ?? 0, color: 'bg-[var(--muted)]', show: (r.directions.roomsRevenue ?? 0) > 0 }) },
   shift: { revenue: { order: 10, text: (s) => (s.roomsRevenue ? `номера ${formatUZS(s.roomsRevenue)}` : null) } },
 };

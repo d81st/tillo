@@ -38,6 +38,85 @@ export interface ScreenModule {
   shift?: ShiftScreen;
   /** Карточка клиента: разделы «Подробно» и действия (брони клуба, краска и фото салона) */
   customer?: CustomerScreen;
+  /** Пульт: главная панель (зал), плитки, панели, пункты «Требует внимания», доли выручки */
+  pult?: PultScreen;
+  /** Куда ещё можно отправить продажу бара, кроме кассы (на занятый стол — оплата при закрытии) */
+  saleHolders?: SaleHolderScreen[];
+  /** Свои действия в меню товара в «Баре» (кафе: варианты и добавки) */
+  productActions?: ProductAction[];
+}
+
+/** Что модуль может узнать о человеке у экрана */
+export type AccessCtx = SettingsCtx;
+
+/** Пункт «Требует внимания» */
+export interface AlertItem {
+  id: string;
+  tone: 'danger' | 'warning' | 'info';
+  title: string;
+  sub?: string;
+  action: string;
+  run: () => void;
+}
+
+/** Что пульт даёт своим частям */
+export interface PultCtx {
+  /** Тикает раз в 5 секунд */
+  now: number;
+  desktop: boolean;
+  /** Рабочий день: с открытия до закрытия (мс) */
+  window: { from: number; to: number };
+  /** Растёт, когда пульт просят обновить: части с данными перезапрашивают их */
+  refreshKey: number;
+  /** Открыть объект в главной панели (стол из «Требует внимания»); на телефоне — перейти на её вкладку */
+  open(target: string, id: number): void;
+  /** Что главная панель должна открыть */
+  request: { target: string; id: number; n: number } | null;
+  requestHandled(): void;
+}
+
+export interface PultPart<P = PultCtx> {
+  order: number;
+  /** Показать ли часть; по умолчанию — модуль включён */
+  when?(c: AccessCtx, on: boolean): boolean;
+  load: PartLoader<P>;
+}
+
+export interface PultScreen {
+  /** Выручка модуля входит в «Выручку сегодня» сводки: на пульте показываются выручка, деньги и часы */
+  sells?: boolean;
+  /** Главная панель в широкой колонке (зал клуба); на телефоне — своя первая вкладка */
+  main?: PultPart & { tab(summary: Summary | null): { label: string; count?: string } };
+  /** Плитки в ряду показателей после «В кассе» (i — номер плитки для анимации) */
+  kpis?: PultPart<PultCtx & { i: number }>;
+  /** Панели: top — под показателями (салон сегодня), lower — в начале нижней сетки (игры за день) */
+  panels?: Array<PultPart & { slot: 'top' | 'lower' }>;
+  /** Пункты «Требует внимания»: часть ничего не рисует, а сообщает пункты через report */
+  alerts?: PultPart<PultCtx & { report(items: AlertItem[]): void }>;
+  /** Доля выручки в «Деньгах сегодня» (полоса и подпись) */
+  money?(r: Data, on: boolean): { label: string; value: number; color: string; show: boolean } | null;
+}
+
+/** Держатель продажи: продажа уходит на него (ref), оплата — позже вместе с ним */
+export interface SaleHolderScreen {
+  type: string;
+  module?: ModuleKey;
+  icon: IconName;
+  /** Кнопка продажи на держателя («На стол») */
+  action: string;
+  /** Подсказка, когда держателей сейчас нет */
+  empty: string;
+  /** Кто может принять продажу прямо сейчас (занятые столы): id — ref_id, label — пункт выбора, done — сообщение */
+  list(): Promise<Array<{ id: number; label: string; sub: string; done: string }>>;
+}
+
+/** Действие в меню товара (для управляющего) */
+export interface ProductAction {
+  key: string;
+  module?: ModuleKey;
+  icon: IconName;
+  label(p: Data): string;
+  load: PartLoader<{ product: Data; onClose: () => void; onDone: () => void }>;
 }
 
 /** Строка кассы: сумма из ответа сервера по строке (cash[channel], card[channel]) */

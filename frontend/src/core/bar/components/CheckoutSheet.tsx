@@ -1,26 +1,33 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../../../shared/auth';
-import { formatUZS, kgText, lineAmount } from '../../../../shared/format';
-import { Icon } from '../../../../shared/icons';
+import { useAuth } from '../../../shared/auth';
+import { usePolling } from '../../../shared/hooks';
+import { screens } from '../../../shared/screens';
+import { formatUZS, kgText, lineAmount } from '../../../shared/format';
+import { Icon } from '../../../shared/icons';
 import { cn } from '@/lib/utils';
-import { Button, Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioText, useAction, useConfirm, useFormError } from '../../../../shared/ui';
+import { Button, Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTitle, lineStack, qtyBox, radioText, useAction, useConfirm, useFormError } from '../../../shared/ui';
 import { RadioCard, RadioGroup } from '@/components/ui/radio-group';
-import type { Station } from '../stations.types';
-import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../../../core/payments';
-import { barApi, canAdd, type CartItem, useBarCart, WeightSheet } from '../../../../core/bar';
-import { LoyaltyBlock, loyaltyBody, type LoyaltyChoice } from '../../../../core/loyalty';
+import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../payments';
+import { canAdd, type CartItem, useBarCart } from '../bar.cart';
+import WeightSheet from './WeightSheet';
+import * as barApi from '../bar.api';
+import { LoyaltyBlock, loyaltyBody, type LoyaltyChoice } from '../../loyalty';
 
 /**
  * Оформление продажи из общей корзины. По умолчанию — «в общую кассу» наличными: обычная продажа
- * в одно нажатие «Продать». Можно сменить оплату или отправить на занятый стол (оплата при закрытии).
+ * в одно нажатие «Продать». Можно сменить оплату или отправить на держателя из модуля — занятый стол (оплата при закрытии).
  */
-export default function CheckoutSheet({ stations, onClose, onDone }: { stations: Station[]; onClose: () => void; onDone: () => void }) {
-  const { can } = useAuth();
+export default function CheckoutSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { can, hasModule } = useAuth();
+  // Держатели продажи из модулей (занятые столы клуба) — на момент открытия окна
+  const holderTypes = screens().flatMap((x) => x.saleHolders ?? []).filter((h) => !h.module || hasModule(h.module));
+  const held = usePolling(() => Promise.all(holderTypes.map(async (h) => ({ h, rows: await h.list() }))), 0);
+  const holders = (held.data ?? []).flatMap(({ h, rows }) => rows.map((x) => ({ ...x, key: `${h.type}:${x.id}`, type: h.type, icon: h.icon, action: h.action })));
   const { run, pending } = useAction();
   const confirm = useConfirm();
   const form = useFormError();
   const cart = useBarCart();
-  const [dest, setDest] = useState<'kassa' | number>('kassa');
+  const [dest, setDest] = useState<string>('kassa');
   const [choice, setChoice] = useState<PaymentChoice>(initialChoice());
   const { lines, total } = cart;
   const [weigh, setWeigh] = useState<CartItem | null>(null);
@@ -33,7 +40,7 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
     if (!lines.length && !pending) onClose();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines.length]);
-  const busy = stations.filter((s) => s.activeSession);
+  const holder = holders.find((x) => x.key === dest) ?? null;
   const payErr = dest === 'kassa' && payTotal > 0 ? choiceError(choice, payTotal, can('debts.manage')) : null;
 
   async function submit() {
@@ -42,10 +49,9 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
     const body =
       dest === 'kassa'
         ? { items, settlement: payTotal > 0 ? buildFixedSettlement(choice, payTotal) : { payments: [] }, loyalty: loyaltyBody(loyalty.customerId ? { customerId: loyalty.customerId, redeem } : null) }
-        : { items, ref: { type: 'session', id: busy.find((s) => s.id === dest)?.activeSession?.id } };
-    const station = typeof dest === 'number' ? busy.find((s) => s.id === dest) : null;
+        : { items, ref: { type: holder?.type, id: holder?.id } };
     const r = await run(() => barApi.createSale(body), {
-      success: station ? `Добавлено на ${station.name}` : `Продажа ${formatUZS(payTotal)} записана${redeem ? `, баллами ${formatUZS(redeem)}` : ''}`,
+      success: holder ? holder.done : `Продажа ${formatUZS(payTotal)} записана${redeem ? `, баллами ${formatUZS(redeem)}` : ''}`,
       onError: form.handle,
     });
     if (r) {
@@ -62,7 +68,7 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
       footer={
         <SheetActions
           onCancel={onClose}
-          primaryText={dest === 'kassa' ? `Продать · ${formatUZS(payTotal)}` : `На стол · ${formatUZS(total)}`}
+          primaryText={dest === 'kassa' ? `Продать · ${formatUZS(payTotal)}` : `${holder?.action ?? 'Отправить'} · ${formatUZS(total)}`}
           tone="success"
           onPrimary={submit}
           loading={pending}
@@ -128,18 +134,20 @@ export default function CheckoutSheet({ stations, onClose, onDone }: { stations:
       </div>
 
       <Field label="Куда">
-        <RadioGroup value={String(dest)} onValueChange={(v) => setDest(v === 'kassa' ? 'kassa' : Number(v))}>
+        <RadioGroup value={dest} onValueChange={setDest}>
           <RadioCard value="kassa">
             <Icon name="cash" size={20} />
             <span className={cn('min-w-0 flex-1', radioText)}>В общую кассу<small>оплата сейчас</small></span>
           </RadioCard>
-          {busy.map((s) => (
-            <RadioCard key={s.id} value={String(s.id)}>
-              <Icon name="grid" size={20} />
-              <span className={cn('min-w-0 flex-1', radioText)}>На стол «{s.name}»<small>оплата при закрытии</small></span>
+          {holders.map((x) => (
+            <RadioCard key={x.key} value={x.key}>
+              <Icon name={x.icon} size={20} />
+              <span className={cn('min-w-0 flex-1', radioText)}>{x.label}<small>{x.sub}</small></span>
             </RadioCard>
           ))}
-          {busy.length === 0 && <div className="text-muted-foreground" style={{ fontSize: 13 }}>Занятых столов нет — только в общую кассу.</div>}
+          {(held.data ?? []).filter((x) => x.rows.length === 0).map(({ h }) => (
+            <div key={h.type} className="text-muted-foreground" style={{ fontSize: 13 }}>{h.empty}</div>
+          ))}
         </RadioGroup>
       </Field>
 

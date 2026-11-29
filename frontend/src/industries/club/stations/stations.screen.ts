@@ -2,6 +2,8 @@ import type { ScreenModule, SettingsCtx } from '../../../shared/screens';
 import { signalTimeUp } from '../../../shared/summary';
 import { formatDuration, formatUZS, zoneLabel } from '../../../shared/format';
 import type { ClubReport } from './stations.report';
+import type { Station } from './stations.types';
+import * as stationsApi from './stations.api';
 
 const manageStations = (c: SettingsCtx) => c.canAny('stations.manage') && c.hasModule('stations');
 
@@ -80,4 +82,30 @@ export const stationsScreen: ScreenModule = {
     report: { when: (s, on) => on || !!s.sessionsCount, load: () => import('./components/StationsShiftReport') },
   },
   customer: { sections: [{ order: 20, module: 'stations', load: () => import('./components/CustomerVisits') }] },
+  pult: {
+    sells: true,
+    main: {
+      order: 10,
+      tab: (s) => ({ label: 'Столы', count: s ? `${s.stations.busy}/${s.stations.total}` : undefined }),
+      load: () => import('./components/pult/StationsPultBoard'),
+    },
+    kpis: { order: 10, load: () => import('./components/pult/StationsPultKpis') },
+    panels: [{ slot: 'lower', order: 10, load: () => import('./components/pult/StationsPultTimeline') }],
+    alerts: { order: 10, load: () => import('./components/pult/StationsPultAlerts') },
+    money: (r, on) => ({ label: 'Время', value: r.directions.timeRevenue ?? 0, color: 'bg-primary', show: (r.directions.timeRevenue ?? 0) > 0 || on }),
+  },
+  // Бар — на занятый стол: оплата при закрытии сессии
+  saleHolders: [
+    {
+      type: 'session',
+      module: 'stations',
+      icon: 'grid',
+      action: 'На стол',
+      empty: 'Занятых столов нет — только в общую кассу.',
+      list: async () =>
+        (await stationsApi.listStations<Station[]>()).flatMap((s) =>
+          s.activeSession ? [{ id: s.activeSession.id, label: `На стол «${s.name}»`, sub: 'оплата при закрытии', done: `Добавлено на ${s.name}` }] : [],
+        ),
+    },
+  ],
 };

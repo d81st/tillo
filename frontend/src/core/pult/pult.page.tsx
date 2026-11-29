@@ -1,51 +1,44 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
-import { useMediaQuery, useNow, usePolling, useStoredState } from '../../shared/hooks';
-import { addDays, isoDate, todayISO } from '../../shared/format';
+import { useMediaQuery, useNow, usePolling } from '../../shared/hooks';
+import { addDays, todayISO } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
-import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../../shared/ui';
+import { Button, Toolbar } from '../../shared/ui';
 import type { Announcement } from '../settings';
-import type { Booking } from '../../shared/types';
-import type { FloorPlan } from '../../industries/club/plan';
+import type { ModuleKey } from '../../shared/types';
+import { screens, type AccessCtx, type AlertItem, type PultCtx } from '../../shared/screens';
+import { ScreenPart } from '../../shared/ScreenPart';
 import type { Handover } from '../shift';
 import type { Report } from '../reports';
-import type { SalonMaster, Visit } from '../../industries/salon';
-import type { SessionRow, Station } from '../../industries/club/stations';
-import SalonToday from './components/SalonToday';
 import { useIndustry, useTerms } from '../../shared/industry';
-import { StationBoard, stationsApi, stationsGrid } from '../../industries/club/stations';
 import { QuickPos } from '../bar';
 import { OpenShiftSheet, shiftApi } from '../shift';
-import { planApi, stationView } from '../../industries/club/plan';
-import { Panel, legend, panelActions, panelHead, panelTitle, rise } from './components/parts';
+import { Panel, legend } from './components/parts';
 import { PultKpis } from './components/Kpis';
 import { cn } from '@/lib/utils';
 import { AttentionList, buildAlerts } from './components/Attention';
 import { Announcements, ShiftTeam } from './components/Team';
-import { ActivityFeed, BarToday, DayTimeline, DebtsPanel, HourlyChart, MoneyToday, TimelineLegend, businessDayWindow, type ActivityRow, type CallRow } from './components/panels';
-import { Card } from '@/components/ui/card';
+import { ActivityFeed, BarToday, DebtsPanel, HourlyChart, MoneyToday, businessDayWindow, type ActivityRow, type CallRow } from './components/panels';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { paymentsApi } from '../payments';
-import { bookingsApi } from '../../industries/club/bookings';
 import { debtsApi } from '../debts';
 import * as pultApi from './pult.api';
 import { reportsApi } from '../reports';
-import { salonApi } from '../../industries/salon';
 
-type Tab = 'tables' | 'alerts' | 'today';
-type View = 'auto' | 'map' | 'cards';
+type Tab = 'main' | 'alerts' | 'today';
 const none = <T,>() => Promise.resolve(null as T | null);
 
 /**
  * Главный экран — «пульт» бизнеса.
- * Компьютер: всё на одном экране — табло, живой зал, что требует внимания, что только что произошло, деньги, брони, долги, бар.
- * Телефон: те же данные на трёх вкладках «Столы · Важное · Сегодня», без длинной ленты.
+ * Компьютер: всё на одном экране — табло, главная панель модуля (живой зал), что требует внимания, что только что
+ * произошло, деньги, долги, бар. Телефон: те же данные на вкладках «главная панель · Важное · Сегодня».
+ * Части отраслей (зал, плитки, панели, пункты внимания, доли выручки) — из описаний модулей (pult).
  */
 export default function PultPage() {
-  const { can, canAny, hasModule } = useAuth();
+  const { user, can, canAny, hasModule } = useAuth();
   const terms = useTerms();
   const industry = useIndustry();
   const navigate = useNavigate();
@@ -53,30 +46,41 @@ export default function PultPage() {
   // Счётчики, предупреждения и лента — раз в 5 секунд; секундные таймеры столов тикают сами внутри табло
   const now = useNow(5000);
   const { summary: sm, refresh: refreshSummary } = useSummary();
-  const withStations = hasModule('stations');
   const withShifts = hasModule('shifts');
   const withBar = hasModule('bar');
   const withDebts = hasModule('debts');
-  const withBookings = withStations && hasModule('bookings');
-  const withSalon = hasModule('salon') && canAny('visits.manage', 'visits.own');
   const showMoney = can('reports.view');
-  /** Выручка есть только там, где что-то продают: время, услуги салона или бар */
-  const sells = withStations || withBar || hasModule('salon');
   const seeDebts = withDebts && canAny('debts.manage', 'reports.view');
 
-  const [tab, setTab] = useState<Tab>(withStations ? 'tables' : 'alerts');
+  // Части пульта из модулей: показываются, если модуль включён (или по своему условию)
+  const access: AccessCtx = { user, can, canAny, hasModule };
+  const parts = screens().flatMap((x) => (x.pult ? [{ p: x.pult, key: x.module, on: hasModule(x.module as ModuleKey) }] : []));
+  const shown = <T extends { when?(c: AccessCtx, on: boolean): boolean }>(part: T | undefined, on: boolean): part is T => !!part && (part.when ? part.when(access, on) : on);
+  const main = parts.find((x) => shown(x.p.main, x.on));
+  /** Выручка на пульте — там, где её считает сводка за день: бар и модули с pult.sells (время, услуги) */
+  const sells = withBar || parts.some((x) => x.on && x.p.sells);
+  const hasMain = !!main;
+
+  const [tab, setTab] = useState<Tab>(hasMain ? 'main' : 'alerts');
   const [openShift, setOpenShift] = useState(false);
-  const [openReq, setOpenReq] = useState<{ stationId: number; n: number } | null>(null);
-  const [viewPref, setView] = useStoredState<View>('tillo.stations.view', 'auto');
-  const [floorPref, setFloor] = useStoredState<number>('tillo.stations.floor', 0);
+  const [request, setRequest] = useState<PultCtx['request']>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [modAlerts, setModAlerts] = useState<Record<string, AlertItem[]>>({});
+  // Одна постоянная функция на модуль: часть сообщает пункты, когда они меняются
+  const reporters = useRef(new Map<string, (items: AlertItem[]) => void>());
+  const reportAlerts = (key: string) => {
+    let f = reporters.current.get(key);
+    if (!f) {
+      f = (items: AlertItem[]) => setModAlerts((m) => ({ ...m, [key]: items }));
+      reporters.current.set(key, f);
+    }
+    return f;
+  };
 
   const win = businessDayWindow(sm?.business.openTime ?? '10:00', sm?.business.closeTime ?? '02:00', now);
   const today = todayISO();
-  const dayISO = isoDate(new Date(win.from));
 
-  const st = usePolling(() => (withStations ? stationsApi.listStations<Station[]>() : Promise.resolve([] as Station[])), 10000, [withStations]);
   const payCfg = usePolling(() => paymentsApi.onlineConfig<{ on: boolean; test: boolean }>(), 60_000);
-  const planQ = usePolling(() => (withStations ? planApi.loadPlan<FloorPlan>() : none<FloorPlan>()), 60000, [withStations]);
   const rep = usePolling(() => (showMoney ? reportsApi.loadBrief<Report>(today, today) : none<Report>()), 60000, [showMoney, today]);
   const repY = usePolling(
     () => (showMoney ? reportsApi.loadBrief<Report>(addDays(today, -1), addDays(today, -1)) : none<Report>()),
@@ -85,53 +89,39 @@ export default function PultPage() {
   );
   const act = usePolling(() => reportsApi.loadActivity<{ rows: ActivityRow[] }>(), 20000);
   const calls = usePolling(() => (seeDebts ? debtsApi.listCalls<{ rows: CallRow[] }>() : none<{ rows: CallRow[] }>()), 120000, [seeDebts]);
-  const bk = usePolling(() => (withBookings ? bookingsApi.listBookings<{ rows: Booking[] }>(dayISO) : none<{ rows: Booking[] }>()), 60000, [withBookings, dayISO]);
-  const sess = usePolling(
-    () =>
-      withStations
-        ? stationsApi.listClosedSessions<{ rows: SessionRow[] }>(encodeURIComponent(new Date(win.from).toISOString()), encodeURIComponent(new Date(win.to).toISOString()))
-        : none<{ rows: SessionRow[] }>(),
-    60000,
-    [withStations, win.from],
-  );
   const ann = usePolling(() => pultApi.listAnnouncements<{ rows: Announcement[] }>(), 120000);
-  // Салон: записи и очередь на сегодня, мастера с часами работы
-  const salonDay = usePolling(() => (withSalon ? salonApi.listVisitsToday<{ visits: Visit[] }>() : none<{ visits: Visit[] }>()), 20000, [withSalon]);
-  const salonMasters = usePolling(() => (withSalon ? salonApi.listMastersToday<SalonMaster[]>() : none<SalonMaster[]>()), 60000, [withSalon]);
   const shiftId = sm?.shift?.id ?? null;
   const ho = usePolling(() => (withShifts ? shiftApi.getHandover<Handover>() : none<Handover>()), 0, [withShifts, shiftId]);
-  usePageRefresh(async () => {
-    await Promise.all([st.refresh(), planQ.refresh(), rep.refresh(), act.refresh(), calls.refresh(), bk.refresh(), sess.refresh(), ann.refresh(), salonDay.refresh(), salonMasters.refresh()]);
-  });
+  const refreshAll = async () => {
+    setRefreshKey((k) => k + 1);
+    await Promise.all([rep.refresh(), act.refresh(), calls.refresh(), ann.refresh()]);
+  };
+  usePageRefresh(refreshAll);
 
-  const stations = (st.data ?? []).filter((s) => s.isActive);
-  const ordered = [...stations.filter((s) => s.activeSession), ...stations.filter((s) => !s.activeSession)];
   const shift = sm?.shift ?? null;
-  const upcoming = sm?.bookings?.upcoming ?? [];
 
-  const openStation = (id: number) => {
-    if (!desktop) setTab('tables');
-    setOpenReq({ stationId: id, n: Date.now() });
+  const ctx: PultCtx = {
+    now,
+    desktop,
+    window: win,
+    refreshKey,
+    open: (target, id) => {
+      if (!desktop) setTab('main');
+      setRequest({ target, id, n: Date.now() });
+    },
+    request,
+    requestHandled: () => setRequest(null),
   };
   const alerts = buildAlerts({
     summary: sm,
-    stations,
-    now,
+    extra: parts.flatMap((x) => (shown(x.p.alerts, x.on) ? modAlerts[x.key] ?? [] : [])),
     can: (p) => can(p as never),
     hasModule: (m) => hasModule(m as never),
-    openStation,
     go: navigate,
     openShift: () => setOpenShift(true),
   }).filter((a) => a.id !== 'shift');
   const urgent = alerts.filter((a) => a.tone === 'danger').length;
 
-  // ---------- Табло ----------
-  const counts = { busy: 0, up: 0, paused: 0, soon: 0, free: 0 };
-  for (const s of stations) {
-    const v = stationView(s, now, upcoming).status;
-    counts[v === 'ending' ? 'busy' : v]++;
-  }
-  const busyCount = counts.busy + counts.up + counts.paused;
   const hours: number[] = [];
   for (let t = win.from; t < win.to; t += 3600000) hours.push(new Date(t).getHours());
   const nowHour = new Date(now).getHours();
@@ -146,7 +136,6 @@ export default function PultPage() {
     const tSoFar = todayByHour.reduce((s, h) => s + h.revenue, 0);
     if (ySoFar > 0) delta = Math.round((tSoFar / ySoFar - 1) * 100);
   }
-  const bookingsToday = (bk.data?.rows ?? []).filter((b) => b.status === 'booked' || b.status === 'arrived');
 
   const kpis = (
     <PultKpis
@@ -159,95 +148,25 @@ export default function PultPage() {
       todayByHour={todayByHour}
       sm={sm}
       withShifts={withShifts}
-      withStations={withStations}
-      counts={counts}
-      stations={stations}
-      busyCount={busyCount}
-      withBookings={withBookings}
-      upcoming={upcoming}
-      bookingsToday={bookingsToday}
       seeDebts={seeDebts}
+      modules={(i) => parts.map((x) => (shown(x.p.kpis, x.on) ? <ScreenPart key={x.key} load={x.p.kpis.load} props={{ ...ctx, i }} /> : null))}
     />
   );
 
 
-  // ---------- Зал: карта или карточки ----------
-  const plan = planQ.data;
-  const activeIds = new Set(stations.map((s) => s.id));
-  const placements = (plan?.placements ?? []).filter((p) => activeIds.has(p.stationId));
-  const view: 'map' | 'cards' = viewPref === 'auto' ? (desktop && placements.length > 0 ? 'map' : 'cards') : viewPref;
-  const floor = plan?.floors.find((f) => f.id === floorPref) ?? plan?.floors[0];
-  const mapOn = view === 'map' && !!floor && placements.length > 0;
-  const floorCount = (fid: number) => {
-    const ids = placements.filter((p) => p.floorId === fid).map((p) => p.stationId);
-    const xs = stations.filter((s) => ids.includes(s.id));
-    return `${xs.filter((s) => s.activeSession).length}/${xs.length}`;
-  };
-
-  const board = withStations && (
-    <Card asChild className={cn('flex min-w-0 flex-col gap-3', rise)}><section style={{ ['--i' as string]: 2 }}>
-      <div className={panelHead}>
-        <h2 className={panelTitle}>
-          <Icon name="grid" size={16} />
-          Зал
-          <span className="text-muted-foreground text-[12px] font-semibold tracking-normal normal-case">
-            {busyCount} из {stations.length} заняты
-          </span>
-        </h2>
-        {/* min-w-0/max-w-full: ряд этажей прокручивается внутри карточки, а не вылезает за неё */}
-        <div className={cn(panelActions, 'max-w-full min-w-0')}>
-          {mapOn && plan!.floors.length > 1 && (
-            <Chips scroll className="max-w-full min-w-0" value={floor!.id} onChange={setFloor} options={plan!.floors.map((f) => ({ value: f.id, label: `${f.name} · ${floorCount(f.id)}` }))} />
-          )}
-          {placements.length > 0 && (
-            <Segmented
-              value={view}
-              onChange={(v) => setView(v)}
-              options={[
-                { value: 'map', label: 'Карта' },
-                { value: 'cards', label: 'Карточки' },
-              ]}
-            />
-          )}
-        </div>
-      </div>
-      {st.error && <ErrorState message={st.error} onRetry={st.refresh} />}
-      {st.loading && !st.data ? (
-        <SkeletonGrid count={4} className={stationsGrid} />
-      ) : stations.length === 0 ? (
-        <EmptyState
-          icon="grid"
-          title="Точек пока нет"
-          text="Добавьте столы и приставки в настройках."
-          action={can('stations.manage') ? <Button tone="primary" onClick={() => navigate('/settings?tab=stations')}>Добавить точку</Button> : undefined}
-        />
-      ) : (
-        <StationBoard
-          stations={mapOn ? stations : ordered}
-          allStations={st.data ?? []}
-          reload={st.refresh}
-          compact
-          openRequest={openReq}
-          onOpenHandled={() => setOpenReq(null)}
-          map={
-            mapOn
-              ? {
-                  floor: floor!,
-                  placements: placements.filter((p) => p.floorId === floor!.id),
-                  placedIds: new Set(placements.map((p) => p.stationId)),
-                  mode: 'live',
-                }
-              : null
-          }
-        />
-      )}
-    </section></Card>
-  );
-
-  const salonPanel = withSalon && salonDay.data && (
-    <Panel title="Салон сегодня" icon="scissors" i={2} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/salon')}>Записи</Button>}>
-      <SalonToday visits={salonDay.data.visits} masters={salonMasters.data ?? []} now={now} onOpen={() => navigate('/salon')} />
-    </Panel>
+  // Главная панель модуля (зал клуба) и панели модулей
+  const board = main && shown(main.p.main, main.on) && <ScreenPart load={main.p.main.load} props={ctx} />;
+  const mainTab = main?.p.main?.tab(sm ?? null);
+  const panels = (slot: 'top' | 'lower') =>
+    parts
+      .flatMap((x) => (x.p.panels ?? []).filter((pp) => pp.slot === slot && shown(pp, x.on)).map((pp, i) => ({ pp, key: `${x.key}-${slot}-${i}` })))
+      .sort((a, b) => a.pp.order - b.pp.order)
+      .map(({ pp, key }) => <ScreenPart key={key} load={pp.load} props={ctx} />);
+  const topPanels = panels('top');
+  const top = topPanels.length > 0 && <>{topPanels}</>;
+  // Источники пунктов «Требует внимания»: ничего не рисуют
+  const alertSources = parts.map((x) =>
+    shown(x.p.alerts, x.on) ? <ScreenPart key={`alerts-${x.key}`} load={x.p.alerts.load} props={{ ...ctx, report: reportAlerts(x.key) }} /> : null,
   );
 
   const attention = (
@@ -276,11 +195,7 @@ export default function PultPage() {
 
   const lower = (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-flow-row-dense lg:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] lg:items-stretch lg:[&>[data-slot=card]]:m-0">
-      {withStations && stations.length > 0 && (
-        <Panel title={withBookings ? 'Брони и игры за день' : 'Игры за день'} icon="calendar" className="col-span-full" i={5} actions={<TimelineLegend />}>
-          <DayTimeline stations={stations} sessions={sess.data?.rows ?? []} bookings={bk.data?.rows ?? []} window={win} now={now} />
-        </Panel>
-      )}
+      {panels('lower')}
       {desktop && team}
       {desktop && announcements && activityPanel('lg:row-span-2')}
       {showMoney && sells && rep.data && (
@@ -327,11 +242,12 @@ export default function PultPage() {
       </Button>
     </div>
   );
-  const quickPos = withBar && can('bar.sell') && <QuickPos stations={st.data ?? []} onSold={st.refresh} />;
+  const quickPos = withBar && can('bar.sell') && <QuickPos onSold={() => setRefreshKey((k) => k + 1)} />;
 
   return (
     <div className="flex flex-col gap-3.5 [&_.toolbar]:mb-0">
-      <Toolbar updatedAt={st.updatedAt} onRefresh={async () => { await Promise.all([st.refresh(), rep.refresh(), act.refresh(), salonDay.refresh(), refreshSummary()]); }} />
+      <Toolbar updatedAt={act.updatedAt} onRefresh={async () => { await Promise.all([refreshAll(), refreshSummary()]); }} />
+      {alertSources}
       {payCfg.data?.test && (
         <Alert variant="warning">
           Тестовая оплата включена: гость может нажать «оплачено», деньги при этом не списываются. Выключится сама через сутки или в Настройки → Оплата и чеки.
@@ -342,15 +258,15 @@ export default function PultPage() {
       {desktop ? (
         <>
           {kpis}
-          {salonPanel}
+          {top}
           <div
             className={cn(
               'grid items-start gap-3.5',
-              withStations ? 'grid-cols-[minmax(0,1fr)_340px] lg:max-xl:grid-cols-[minmax(0,1fr)]' : 'grid-cols-[repeat(auto-fit,minmax(320px,1fr))]',
+              hasMain ? 'grid-cols-[minmax(0,1fr)_340px] lg:max-xl:grid-cols-[minmax(0,1fr)]' : 'grid-cols-[repeat(auto-fit,minmax(320px,1fr))]',
             )}
           >
             {board}
-            <aside className={cn('min-w-0 flex-col gap-3.5', withStations ? 'flex lg:max-xl:grid lg:max-xl:grid-cols-2' : 'contents')}>
+            <aside className={cn('min-w-0 flex-col gap-3.5', hasMain ? 'flex lg:max-xl:grid lg:max-xl:grid-cols-2' : 'contents')}>
               {announcements}
               {attention}
               {!announcements && activity}
@@ -363,9 +279,9 @@ export default function PultPage() {
         <>
           <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="contents">
             <TabsList aria-label="Пульт">
-              {withStations && (
-                <TabsTrigger value="tables">
-                  Столы <span className="text-[12px] text-muted-foreground tabular-nums">{busyCount}/{stations.length}</span>
+              {hasMain && mainTab && (
+                <TabsTrigger value="main">
+                  {mainTab.label} {mainTab.count && <span className="text-[12px] text-muted-foreground tabular-nums">{mainTab.count}</span>}
                 </TabsTrigger>
               )}
               <TabsTrigger value="alerts">
@@ -374,14 +290,14 @@ export default function PultPage() {
               </TabsTrigger>
               <TabsTrigger value="today">Сегодня</TabsTrigger>
             </TabsList>
-            {withStations && (
-              <TabsContent value="tables" className="contents">
+            {hasMain && (
+              <TabsContent value="main" className="contents">
                 {board}
                 {quickPos}
               </TabsContent>
             )}
             <TabsContent value="alerts" className="flex flex-col gap-2.5">
-              {salonPanel}
+              {top}
               {announcements}
               {attention}
               {team}
@@ -390,7 +306,7 @@ export default function PultPage() {
             <TabsContent value="today" className="flex flex-col gap-2.5">
               {kpis}
               {lower}
-              {!withStations && quickPos}
+              {!hasMain && quickPos}
             </TabsContent>
           </Tabs>
         </>

@@ -1,28 +1,19 @@
 import { useRef } from 'react';
-import { liveSession, sessionForgotten } from '../../../industries/club/stations';
-import { formatDuration, formatTime, formatUZS, plural } from '../../../shared/format';
-import type { Station } from '../../../industries/club/stations';
+import { formatUZS, plural } from '../../../shared/format';
 import type { Summary } from '../../../shared/types';
+import type { AlertItem } from '../../../shared/screens';
 import { cn } from '@/lib/utils';
 import { calm } from './parts';
 import { buttonVariants } from '@/components/ui/button';
 
-export interface AlertItem {
-  id: string;
-  tone: 'danger' | 'warning' | 'info';
-  title: string;
-  sub?: string;
-  action: string;
-  run: () => void;
-}
+export type { AlertItem };
 
 interface Ctx {
   summary: Summary | null;
-  stations: Station[];
-  now: number;
+  /** Пункты модулей (время вышло, брони) — встают по срочности среди пунктов ядра */
+  extra: AlertItem[];
   can: (p: string) => boolean;
   hasModule: (m: string) => boolean;
-  openStation: (id: number) => void;
   go: (to: string) => void;
   openShift: () => void;
 }
@@ -30,50 +21,13 @@ interface Ctx {
 /** Что требует внимания прямо сейчас — от срочного к спокойному */
 const TONE: Record<AlertItem['tone'], string> = { danger: 'before:bg-money-out', warning: 'before:bg-money-debt', info: 'before:bg-primary' };
 
-export function buildAlerts({ summary: sm, stations, now, can, hasModule, openStation, go, openShift }: Ctx): AlertItem[] {
+export function buildAlerts({ summary: sm, extra, can, hasModule, go, openShift }: Ctx): AlertItem[] {
   const out: AlertItem[] = [];
   if (!sm) return out;
   if (hasModule('shifts') && !sm.shift && can('shift.open')) {
     out.push({ id: 'shift', tone: 'info', title: 'Смена не открыта', sub: 'Старт сессий и продажи недоступны', action: 'Открыть', run: openShift });
   }
-  for (const st of stations) {
-    const a = st.activeSession;
-    if (!a) continue;
-    const live = liveSession(a, now);
-    const long = sessionForgotten(a, now);
-    if (live.timeUp) {
-      const over = Math.floor(-(live.remainingSeconds ?? 0) / 60);
-      out.push({ id: `up-${a.id}`, tone: 'danger', title: `Время вышло · ${st.name}`, sub: `+${formatDuration(over)}${a.customerName ? ` · ${a.customerName}` : ''}`, action: 'Открыть', run: () => openStation(st.id) });
-    } else if (long.forgotten) {
-      out.push({
-        id: `long-${a.id}`,
-        tone: 'danger',
-        title: `${long.overDay ? 'Больше суток' : 'Дольше 6 часов'} · ${st.name}`,
-        sub: `сессия идёт ${formatDuration(long.elapsedMin)}${a.customerName ? ` · ${a.customerName}` : ''} — не забыли закрыть?`,
-        action: 'Открыть',
-        run: () => openStation(st.id),
-      });
-    } else if (live.warn && !live.paused) {
-      const left = Math.ceil((live.remainingSeconds ?? 0) / 60);
-      out.push({ id: `end-${a.id}`, tone: 'warning', title: `Скоро конец · ${st.name}`, sub: `осталось ${left} мин${a.customerName ? ` · ${a.customerName}` : ''}`, action: 'Открыть', run: () => openStation(st.id) });
-    }
-  }
-  for (const b of sm.bookings?.upcoming ?? []) {
-    const mins = Math.ceil((new Date(b.startsAt).getTime() - now) / 60000);
-    const busy = stations.some((s) => s.id === b.stationId && s.activeSession);
-    if (b.late) {
-      out.push({ id: `bk-${b.id}`, tone: 'danger', title: `Опаздывает · ${b.stationName}`, sub: `${b.customerName}, бронь на ${formatTime(b.startsAt)}`, action: 'Брони', run: () => go('/bookings') });
-    } else if (b.waiting || mins <= 30) {
-      out.push({
-        id: `bk-${b.id}`,
-        tone: busy ? 'danger' : 'warning',
-        title: `Бронь в ${formatTime(b.startsAt)} · ${b.stationName}`,
-        sub: `${b.customerName}${b.waiting ? ' · ждём клиента' : ` · через ${Math.max(0, mins)} мин`}${busy ? ' · стол ещё занят' : ''}`,
-        action: 'Открыть',
-        run: () => openStation(b.stationId),
-      });
-    }
-  }
+  out.push(...extra);
   if (hasModule('debts')) {
     if (sm.debts.unapprovedCount > 0 && can('debts.approve')) {
       out.push({
