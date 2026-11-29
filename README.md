@@ -43,7 +43,7 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 
 Как устроен код, чтобы направления не расходились:
 
-- Экраны лежат в `frontend/src/features`, оболочка в `frontend/src/app`, кнопки и шторки в `components/ui`.
+- Экраны лежат в `frontend/src/core` (ядро) и `frontend/src/industries` (отрасли), оболочка в `frontend/src/app`, кнопки и шторки в `components/ui`.
   Каждый экран подгружается при открытии маршрута: касса не тянет план зала и отчёты. Поиск (Ctrl+K)
   подгружается в момент открытия.
 - Список направлений один: `backend/src/catalog/directions.ts`. Типы сессий лежат рядом с экраном точек,
@@ -98,7 +98,7 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 - Тариф фиксируется на старте (тарифные планы по времени суток выбираются на момент старта).
 - Итого к оплате = время + бар − скидка. Сумма бара берётся только из чеков (`sales.total`).
 - Каждое поступление денег пишется в журнал `payments` с методом. Все кассы (шапка, смена, отчёты)
-  считаются одной функцией `backend/src/modules/reports/service.ts`, поэтому совпадают везде.
+  считаются одной функцией `backend/src/core/reports/reports.service.ts`, поэтому совпадают везде.
 
 ## Supabase
 
@@ -366,15 +366,19 @@ health-check `/api/health`. Переменные: `DATABASE_URL`, `DATABASE_SSL=
 ```text
 backend/src/
   app.ts, index.ts          # приложение, старт, миграции, остановка
-  catalog/directions.ts     # единственный список направлений: ключ, подпись, связи, права
-  db/migrations/            # нумерованные миграции, сейчас по 037
-  lib/                      # права, аудит, смена, расчёт оплаты, тарифы, уведомления
-  modules/                  # auth, stations, sessions, sales, products, shifts, expenses,
-                            # customers, debts, reports, users, settings, audit, salon, cafe,
-                            # shop, delivery, hotel, telegram, bookings, plan
+  catalog/                  # реестр модулей (описания) и права ядра — общий с экраном
+  db/migrations/            # нумерованные миграции
+  core/                     # ЯДРО — нужное любому бизнесу
+    lib/                    # права, аудит, смена, расчёт оплаты, клиенты, время
+    auth, users, sales, products, shifts, expenses, customers, debts, reports, settings,
+    payments, telegram, billing, groups, platform …   # модули ядра
+  industries/               # ОТРАСЛИ
+    club/                   # клуб: stations, sessions, bookings, memberships, tournaments
+    pchall, cafe, salon, shop, delivery, hotel, school
 frontend/src/
   app/                      # маршруты, оболочка, меню. Экраны подгружаются по маршруту
-  features/                 # экраны по направлениям: page, ui, types
+  core/                     # экраны ядра: касса и бар, смена, клиенты, отчёты, настройки, пульт …
+  industries/               # экраны отраслей — те же папки, что на сервере
   shared/                   # api, auth, оплата, иконки, форматирование, опрос
   components/ui/            # кнопки, шторки и прочие общие элементы
 ```

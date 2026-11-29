@@ -31,6 +31,7 @@
   "include": [
     "src",
     "../backend/src/catalog/*.ts",
-    "../backend/src/modules/*/*.manifest.ts"
+    "../backend/src/core/*/*.manifest.ts",
+    "../backend/src/industries/**/*.manifest.ts"
   ]
 }

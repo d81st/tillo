@@ -1,6 +1,6 @@
 /**
  * Единый каталог направлений Tillo — реестр модулей. Сервер и интерфейс читают этот файл.
- * Каждый модуль описывает себя сам (`modules/<модуль>/<модуль>.manifest.ts`: ключ, подпись, связи, права
+ * Каждый модуль описывает себя сам (`<папка модуля>/<модуль>.manifest.ts`: ключ, подпись, связи, права
  * и роли по умолчанию); новый модуль добавляется сюда одной строкой. Ядро берёт отраслевое только отсюда.
  *
  * kind: 'direction' — целая отрасль (точки, кафе, салон, гостиница, магазин): внутри бизнеса — только те,
@@ -10,19 +10,19 @@
 
 import { CORE_PERMISSIONS } from './core.manifest.js';
 import type { PermissionSpec, StaffRole } from './manifest.js';
-import { BOOKINGS_MODULE } from '../modules/bookings/bookings.manifest.js';
-import { CAFE_MODULE } from '../modules/cafe/cafe.manifest.js';
-import { DEBTS_MODULE } from '../modules/debts/debts.manifest.js';
-import { DELIVERY_MODULE } from '../modules/delivery/delivery.manifest.js';
-import { EXPENSES_MODULE } from '../modules/expenses/expenses.manifest.js';
-import { HOTEL_MODULE } from '../modules/hotel/hotel.manifest.js';
-import { BAR_MODULE } from '../modules/sales/bar.manifest.js';
-import { SALON_MODULE } from '../modules/salon/salon.manifest.js';
-import { SCHOOL_MODULE } from '../modules/school/school.manifest.js';
-import { SHIFTS_MODULE } from '../modules/shifts/shifts.manifest.js';
-import { SHOP_MODULE } from '../modules/shop/shop.manifest.js';
-import { STATIONS_MODULE } from '../modules/stations/stations.manifest.js';
-import { TELEGRAM_MODULE } from '../modules/telegram/telegram.manifest.js';
+import { BOOKINGS_MODULE } from '../industries/club/bookings/bookings.manifest.js';
+import { CAFE_MODULE } from '../industries/cafe/cafe.manifest.js';
+import { DEBTS_MODULE } from '../core/debts/debts.manifest.js';
+import { DELIVERY_MODULE } from '../industries/delivery/delivery.manifest.js';
+import { EXPENSES_MODULE } from '../core/expenses/expenses.manifest.js';
+import { HOTEL_MODULE } from '../industries/hotel/hotel.manifest.js';
+import { BAR_MODULE } from '../core/sales/bar.manifest.js';
+import { SALON_MODULE } from '../industries/salon/salon.manifest.js';
+import { SCHOOL_MODULE } from '../industries/school/school.manifest.js';
+import { SHIFTS_MODULE } from '../core/shifts/shifts.manifest.js';
+import { SHOP_MODULE } from '../industries/shop/shop.manifest.js';
+import { STATIONS_MODULE } from '../industries/club/stations/stations.manifest.js';
+import { TELEGRAM_MODULE } from '../core/telegram/telegram.manifest.js';
 
 /** Модули в порядке показа при выборе (плитки настроек) */
 export const DIRECTIONS = [

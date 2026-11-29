@@ -1,0 +1,238 @@
+import { pool, query } from '../../db/pool.js';
+import { config } from '../../config.js';
+import { buildReport } from './reports.build.js';
+import { coreNumbers } from './reports.core.js';
+import { reportDetails } from './reports.details.js';
+import { bookingStats } from '../../industries/club/bookings/index.js';
+import { HttpError } from '../../middleware/errors.js';
+import { can, seesShiftMoney } from '../../middleware/auth.js';
+import { businessDayRange } from '../lib/period.js';
+import { getOpenShift } from '../lib/shift.js';
+import { getSettings } from '../lib/settings.js';
+import { todayInBusinessTz } from '../lib/clock.js';
+import type { ReportFilter } from './reports.filter.js';
+import { headerMoney, type HeaderShift } from './reports.header-money.js';
+import { loadShift, shiftFilter } from '../shifts/index.js';
+import { stationPulse } from '../../industries/club/stations/index.js';
+import type { ModuleKey } from '../lib/modules.js';
+import { upcomingBookings } from '../../industries/club/bookings/index.js';
+import type { AuthUser } from '../../middleware/auth.js';
+
+/** Фильтр отчёта из query: ?from&to (даты клуба) | ?shiftId=N | ?shift=current */
+export async function resolveFilter(q: Record<string, unknown>): Promise<{ filter: ReportFilter; label: string }> {
+  if (q.shift === 'current' || q.shiftId) {
+    let id = Number(q.shiftId);
+    if (q.shift === 'current') {
+      const open = await getOpenShift(pool);
+      if (!open) throw new HttpError(404, 'Смена не открыта', 'NO_SHIFT');
+      id = open.id;
+    }
+    const sh = await loadShift(pool, id);
+    return { filter: shiftFilter(sh), label: `Смена #${sh.id}` };
+  }
+  const from = typeof q.from === 'string' ? q.from : todayInBusinessTz();
+  const to = typeof q.to === 'string' ? q.to : from;
+  const r = await businessDayRange(pool, from, to);
+  return { filter: { kind: 'range', ...r }, label: from === to ? from : `${from} — ${to}` };
+}
+
+/**
+ * Сводка для шапки и пульта. Считаем только включённые модули: клубу «только долги»
+ * не нужны ни точки, ни смена, ни склад — и база их не трогает.
+ * Серверного времени в теле нет (оно в заголовке X-Server-Now): тело не меняется,
+ * пока не изменились данные, — и опрос получает короткий ответ 304.
+ */
+export async function buildSummary(canSeeMoney: boolean, modules: readonly ModuleKey[], businessId: number | null, seesShift = true) {
+  const on = (m: ModuleKey) => modules.includes(m);
+  const [pulse, open, settings, lowStock] = await Promise.all([
+    on('stations') ? stationPulse() : Promise.resolve({ stations: { total: 0, busy: 0, timeUp: 0, paused: 0 }, timeUpSessions: [] }),
+    on('shifts')
+      ? query<HeaderShift & { checklist: { open?: string[] } | null; opened_by: string | null }>(
+          `SELECT sh.id, sh.opened_at, sh.cash_start, sh.checklist,
+                  COALESCE(NULLIF(u.full_name, ''), u.username) AS opened_by
+           FROM shifts sh LEFT JOIN users u ON u.id = sh.opened_by
+           WHERE sh.status = 'open' LIMIT 1`,
+        )
+      : Promise.resolve({ rows: [] }),
+    getSettings(pool),
+    on('bar')
+      ? query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM products WHERE is_active AND track_stock AND stock_qty <= low_stock_threshold`)
+      : Promise.resolve({ rows: [{ n: 0 }] }),
+  ]);
+  const today = todayInBusinessTz();
+  const range = await businessDayRange(pool, today, today);
+  // Брони ближайших часов: что скоро начнётся и кто опаздывает. Это время, не деньги — считаем каждый опрос
+  const upcoming = on('stations') && on('bookings') ? await upcomingBookings(pool) : null;
+  const shiftRow = open.rows[0] ?? null;
+  const money = await headerMoney({ businessId, day: today, range, canSeeMoney, debtsOn: on('debts'), shift: shiftRow });
+  return {
+    business: { name: settings.name, openTime: settings.openTime, closeTime: settings.closeTime },
+    stations: pulse.stations,
+    timeUpSessions: pulse.timeUpSessions,
+    shift: shiftRow
+      ? {
+          id: shiftRow.id,
+          openedAt: shiftRow.opened_at,
+          openedBy: shiftRow.opened_by,
+          // Суммы смены — только тем, кто ведёт смену или смотрит отчёты
+          revenue: seesShift ? (money.shiftMoney?.revenue ?? 0) : 0,
+          expectedCash: seesShift ? (money.shiftMoney?.expectedCash ?? 0) : 0,
+          cashIn: seesShift ? (money.shiftMoney?.cashIn ?? 0) : 0,
+          cardIn: seesShift ? (money.shiftMoney?.cardIn ?? 0) : 0,
+          expenses: seesShift ? (money.shiftMoney?.expenses ?? 0) : 0,
+          // Сколько пунктов чек-листа открытия отмечено (только из тех, что сейчас заданы)
+          checklist: {
+            done: settings.checklistOpen.filter((i) => (shiftRow.checklist?.open ?? []).includes(i)).length,
+            total: settings.checklistOpen.length,
+          },
+        }
+      : null,
+    today: money.today,
+    debts: {
+      total: money.debts.total,
+      customers: money.debts.customers,
+      dueCount: money.debts.dueCount,
+      // Погашения, которые ждут утверждения владельцем
+      unapprovedCount: money.debts.unapprovedCount,
+      unapprovedTotal: money.debts.unapprovedTotal,
+    },
+    lowStock: lowStock.rows[0].n,
+    bookings: upcoming ? { upcoming, late: upcoming.filter((b) => b.late).length } : null,
+  };
+}
+
+export async function todayBrief(user: AuthUser) {
+  return (await buildSummary(can(user, 'reports.view'), user.modules, user.businessId, seesShiftMoney(user)));
+}
+
+/** Полный отчёт: KPI, кассы по каналам, долги, направления, срезы; brief — пульту без сравнений */
+export async function fullReport(q: Record<string, unknown>, brief: boolean, mods: ModuleKey[]) {
+  const { filter, label } = await resolveFilter(q);
+  const report = await buildReport(pool, filter, { brief });
+  // Пульту достаточно итогов и часов: сравнение с прошлыми периодами там не показывают
+  if (brief) {
+    return ({ label, from: filter.from, to: filter.to, shiftId: filter.kind === 'shift' ? filter.shiftId : null, ...report, compare: null, history: null, bookings: null });
+  }
+  // Сравнение с предыдущим периодом той же длины (вчера, прошлая неделя, прошлый месяц)
+  // и короткая история: несколько прошлых таких же периодов — для столбиков «как идёт торговля»
+  let compare = null;
+  let history: Array<{ from: Date; to: Date; revenue: number; netProfit: number; checks: number }> | null = null;
+  if (filter.kind === 'range') {
+    const len = filter.to.getTime() - filter.from.getTime();
+    const days = Math.round(len / 86_400_000);
+    const n = days <= 1 ? 7 : days <= 7 ? 4 : 6;
+    const periods = Array.from({ length: n }, (_, i) => ({
+      from: new Date(filter.from.getTime() - (n - 1 - i) * len),
+      to: new Date(filter.to.getTime() - (n - 1 - i) * len),
+    }));
+    const nums = await Promise.all(periods.slice(0, -1).map((p) => coreNumbers(pool, { kind: 'range', ...p })));
+    const checksOf = (c: { sessionsCount: number; visitsCount: number; standaloneSalesCount: number }) =>
+      c.sessionsCount + c.visitsCount + c.standaloneSalesCount;
+    history = periods.map((p, i) => {
+      const c = i < nums.length ? nums[i] : null;
+      return {
+        ...p,
+        revenue: c ? c.revenue : report.kpi.revenue,
+        netProfit: c ? c.netProfit : report.kpi.netProfit,
+        checks: c ? checksOf(c) : report.kpi.checksCount,
+      };
+    });
+    const prev = nums[nums.length - 1];
+    const prevChecks = checksOf(prev);
+    const pct = (cur: number, was: number) => (was > 0 ? Math.round(((cur - was) / was) * 1000) / 10 : null);
+    compare = {
+      revenue: prev.revenue,
+      netProfit: prev.netProfit,
+      revenueDeltaPct: pct(report.kpi.revenue, prev.revenue),
+      cashNet: prev.cash.net,
+      cardNet: prev.card.net,
+      expenses: prev.expenses,
+      checks: prevChecks,
+      avgCheck: prevChecks > 0 ? Math.round(prev.revenue / prevChecks) : 0,
+    };
+  }
+  // Брони за период — только если модуль включён
+  const bookings = mods.includes('stations') && mods.includes('bookings') ? await bookingStats(pool, filter.from, filter.to) : null;
+  return ({ label, from: filter.from, to: filter.to, shiftId: filter.kind === 'shift' ? filter.shiftId : null, ...report, compare, history, bookings });
+}
+
+/** Детализация строки отчёта (раскрываемые строки) */
+export async function reportLines(q: Record<string, unknown>, kind: string, opts: { method?: string; source?: string; category?: string; zone?: string }) {
+  const { filter } = await resolveFilter(q);
+  return reportDetails(pool, filter, kind, opts);
+}
+
+/** «Только что» на пульте: последние события клуба за 12 часов */
+export async function activityFeed(u: AuthUser, limit: number) {
+  const on = (m: ModuleKey) => u.modules.includes(m);
+  const who = `COALESCE(NULLIF(u.full_name, ''), u.username)`;
+  const since = `now() - interval '12 hours'`;
+  const parts: string[] = [];
+  if (on('stations')) {
+    parts.push(`SELECT 'start' AS kind, se.started_at AS at, st.name AS place, COALESCE(NULLIF(se.customer_name, ''), c.name) AS client,
+                       se.planned_minutes AS minutes, NULL::bigint AS amount, NULL::text AS method, ${who} AS by
+                FROM sessions se JOIN stations st ON st.id = se.station_id
+                LEFT JOIN customers c ON c.id = se.customer_id LEFT JOIN users u ON u.id = se.opened_by
+                WHERE se.started_at > ${since}`);
+    parts.push(`SELECT CASE WHEN se.status = 'cancelled' THEN 'cancel' ELSE 'close' END, se.ended_at, st.name,
+                       COALESCE(NULLIF(se.customer_name, ''), c.name), se.minutes, se.total_due, se.payment_method, ${who}
+                FROM sessions se JOIN stations st ON st.id = se.station_id
+                LEFT JOIN customers c ON c.id = se.customer_id LEFT JOIN users u ON u.id = se.closed_by
+                WHERE se.status <> 'active' AND se.ended_at > ${since}`);
+  }
+  if (on('bar')) {
+    parts.push(`SELECT 'sale', sa.created_at, NULL, NULL,
+                       (SELECT COALESCE(SUM(si.qty), 0)::int FROM sale_items si WHERE si.sale_id = sa.id), sa.total, sa.payment_method, ${who}
+                FROM sales sa LEFT JOIN users u ON u.id = sa.created_by
+                WHERE sa.session_id IS NULL AND sa.stay_id IS NULL AND sa.deleted_at IS NULL AND sa.created_at > ${since}`);
+  }
+  // Долги клиентов (имя и сумма) — только тем, кто и так видит должников
+  if (on('debts') && (can(u, 'debts.manage') || can(u, 'reports.view'))) {
+    parts.push(`SELECT 'repay', p.created_at, NULL, c.name, NULL, p.amount, p.method, ${who}
+                FROM payments p JOIN debts d ON d.id = p.debt_id JOIN customers c ON c.id = d.customer_id
+                LEFT JOIN users u ON u.id = p.created_by
+                WHERE p.source = 'debt' AND p.voided_at IS NULL AND p.created_at > ${since}`);
+    parts.push(`SELECT 'debt', d.created_at, NULL, c.name, NULL, d.amount, NULL, ${who}
+                FROM debts d JOIN customers c ON c.id = d.customer_id LEFT JOIN users u ON u.id = d.created_by
+                WHERE d.source = 'manual' AND d.voided_at IS NULL AND d.created_at > ${since}`);
+  }
+  // Салон: новые записи клиентов через Telegram, отмены клиентом, оплаченные визиты
+  if (on('salon') && (can(u, 'visits.manage') || can(u, 'reports.view'))) {
+    const master = `COALESCE(NULLIF(m.full_name, ''), m.username)`;
+    const client = `COALESCE(c.name, NULLIF(v.customer_name, ''))`;
+    parts.push(`SELECT 'visit_online', v.created_at, to_char(v.starts_at AT TIME ZONE '${config.businessTimezone}', 'DD.MM HH24:MI') || ' · ' || ${master},
+                       ${client}, NULL, NULL, NULL, 'Telegram'
+                FROM visits v LEFT JOIN users m ON m.id = v.master_id LEFT JOIN customers c ON c.id = v.customer_id
+                WHERE v.source = 'telegram' AND v.created_at > ${since}`);
+    parts.push(`SELECT 'visit_cancel', v.updated_at, to_char(v.starts_at AT TIME ZONE '${config.businessTimezone}', 'DD.MM HH24:MI') || ' · ' || ${master},
+                       ${client}, NULL, NULL, NULL, 'клиент в Telegram'
+                FROM visits v LEFT JOIN users m ON m.id = v.master_id LEFT JOIN customers c ON c.id = v.customer_id
+                WHERE v.status = 'cancelled' AND v.cancel_reason = 'Клиент отменил в Telegram' AND v.updated_at > ${since}`);
+    parts.push(`SELECT 'visit_paid', v.updated_at, ${master}, ${client}, NULL, v.total_due, v.payment_method, ${who}
+                FROM visits v LEFT JOIN users m ON m.id = v.master_id LEFT JOIN customers c ON c.id = v.customer_id
+                LEFT JOIN users u ON u.id = v.closed_by
+                WHERE v.status = 'done' AND v.updated_at > ${since}`);
+  }
+  if (on('expenses') && (can(u, 'reports.view') || can(u, 'expenses.manage'))) {
+    parts.push(`SELECT 'expense', e.created_at, e.category, NULL, NULL, e.amount, e.payment_method, ${who}
+                FROM expenses e LEFT JOIN users u ON u.id = e.created_by
+                WHERE e.deleted_at IS NULL AND e.created_at > ${since}`);
+  }
+  if (!parts.length) {
+    return ({ rows: [] });
+    return;
+  }
+  const { rows } = await query(`SELECT * FROM (${parts.map((x) => `(${x})`).join(' UNION ALL ')}) ev(kind, at, place, client, minutes, amount, method, by) ORDER BY at DESC LIMIT $1`, [limit]);
+  return ({
+    rows: rows.map((r) => ({
+      kind: r.kind,
+      at: r.at,
+      place: r.place ?? null,
+      client: r.client ?? null,
+      minutes: r.minutes === null ? null : Number(r.minutes),
+      amount: r.amount === null ? null : Number(r.amount),
+      method: r.method ?? null,
+      by: r.by ?? null,
+    })),
+  });
+}

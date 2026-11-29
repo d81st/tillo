@@ -74,7 +74,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     process.env.SUPERADMIN_PASSWORD = 'root-password-1';
     const db = await import('./db/pool.js');
     appPool = db.pool;
-    await (await import('./core/isolation.js')).ensureSuperadmin(() => {});
+    await (await import('./core/lib/isolation.js')).ensureSuperadmin(() => {});
 
     const bcrypt = (await import('bcryptjs')).default;
     const hash = await bcrypt.hash('secret1', 4);
@@ -1111,8 +1111,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('telegram-бот: привязка по своему номеру, долги, история, уведомления без дублей', async () => {
-    const tgLib = await import('./modules/telegram/index.js');
-    const { telegramTick } = await import('./modules/telegram/index.js');
+    const tgLib = await import('./core/telegram/index.js');
+    const { telegramTick } = await import('./core/telegram/index.js');
     const calls: Array<{ method: string; body: any }> = [];
     let blockChat: number | null = null;
     tgLib.setTelegramSender(async (method, body) => {
@@ -1555,8 +1555,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('салон: график мастеров, свободное время, запись через Telegram, напоминание и отмена', async () => {
-    const tgLib = await import('./modules/telegram/index.js');
-    const { telegramTick } = await import('./modules/telegram/index.js');
+    const tgLib = await import('./core/telegram/index.js');
+    const { telegramTick } = await import('./core/telegram/index.js');
     const me = await ok('GET', '/auth/me', undefined, owner);
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'salon', 'telegram', 'shifts'])]);
@@ -2665,7 +2665,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/stations/bulk', { prefix: 'ПК', from: 1, count: 2, hourlyRate: 15000, icon: 'pc' }, owner)).status, 400);
     assert.equal((await api('POST', '/stations', { name: 'ПК 1', hourlyRate: 15000, icon: 'pc' }, owner)).status, 400);
 
-    const tgLib = await import('./modules/telegram/index.js');
+    const tgLib = await import('./core/telegram/index.js');
     const calls: Array<{ method: string; body: any }> = [];
     tgLib.setTelegramSender(async (method, body) => {
       calls.push({ method, body });
@@ -3359,7 +3359,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/online-payments?state=unused')).find((x: any) => x.id === op.id)?.voided, true);
 
     // Фискальный чек: тестовая касса, ИКПУ — 17 цифр
-    const pay = await import('./modules/payments/index.js');
+    const pay = await import('./core/payments/index.js');
     assert.equal((await api('PUT', '/integrations/fiscal', { provider: 'test', settings: { serviceIkpu: '123' } }, owner)).data.field, 'settings.serviceIkpu');
     const ikpu = { serviceIkpu: '10305001001000000', goodsIkpu: '02202001001000099' };
     await ok('PUT', '/integrations/fiscal', { provider: 'test', settings: ikpu }, owner);
@@ -3897,7 +3897,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('магазин: заказ из Telegram-бота — каталог и корзина, остаток, доставка, уведомления клиенту и владельцу, отмена', async () => {
-    const tgLib = await import('./modules/telegram/index.js');
+    const tgLib = await import('./core/telegram/index.js');
     const calls: Array<{ method: string; body: any }> = [];
     tgLib.setTelegramSender(async (method, body) => {
       calls.push({ method, body });
@@ -4072,8 +4072,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
   test('учебный центр: курс и группа, ученик с родителем, начисления по доле занятий, оплата, посещаемость, учитель, должники, зарплата учителя', async () => {
     await setModules(['school', 'shifts', 'expenses']);
-    const bill = await import('./modules/school/school.billing.js');
-    const { todayInBusinessTz } = await import('./core/clock.js');
+    const bill = await import('./industries/school/school.billing.js');
+    const { todayInBusinessTz } = await import('./core/lib/clock.js');
     const today = todayInBusinessTz();
     const thisMonth = bill.monthBounds(today).first;
     const prevMonth = bill.monthBounds(new Date(Date.parse(`${thisMonth}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)).first;
@@ -4162,7 +4162,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(sheet.roster[0].balance, null, 'учителю баланс ученика не показывается');
 
     // Пропуск — родителю в Telegram (родитель привязал свой номер в боте)
-    const tgLib = await import('./modules/telegram/index.js');
+    const tgLib = await import('./core/telegram/index.js');
     const sent: any[] = [];
     tgLib.setTelegramSender(async (method, body) => {
       sent.push({ method, body });

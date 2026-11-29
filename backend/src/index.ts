@@ -3,10 +3,10 @@ import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
 import { createApp } from './app.js';
-import { ensureSuperadmin, isolationEnforced } from './core/isolation.js';
-import { setupTelegram } from './modules/telegram/index.js';
-import { startTelegramScheduler } from './modules/telegram/index.js';
-import { startFiscalWorker } from './modules/payments/index.js';
+import { ensureSuperadmin, isolationEnforced } from './core/lib/isolation.js';
+import { setupTelegram } from './core/telegram/index.js';
+import { startTelegramScheduler } from './core/telegram/index.js';
+import { startFiscalWorker } from './core/payments/index.js';
 
 /**
  * Старый адрес после переезда: REDIRECT_TO=https://новый-адрес — сервис ничего не делает с базой

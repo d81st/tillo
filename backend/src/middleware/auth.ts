@@ -3,9 +3,9 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { HttpError } from './errors.js';
 import { asSystem, query } from '../db/pool.js';
-import { effectivePermissions, type Permission, type Role } from '../core/permissions.js';
-import { PERM_MODULE, type ModuleKey } from '../core/modules.js';
-import { DEFAULT_GRACE_DAYS, subscriptionOf, type Subscription } from '../core/subscription.js';
+import { effectivePermissions, type Permission, type Role } from '../core/lib/permissions.js';
+import { PERM_MODULE, type ModuleKey } from '../core/lib/modules.js';
+import { DEFAULT_GRACE_DAYS, subscriptionOf, type Subscription } from '../core/lib/subscription.js';
 
 export interface AuthUser {
   id: number;
