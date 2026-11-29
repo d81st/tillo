@@ -9,23 +9,15 @@ import type { AuditRow } from './audit.types';
 import DataTable from '../../shared/DataTable';
 import { cn } from '@/lib/utils';
 import * as auditApi from './audit.api';
+import { screens } from '../../shared/screens';
+import type { ModuleKey } from '../../shared/types';
 
 /** Значение «было/стало» как JSON */
 const json = 'rounded-[8px] bg-surface-2 p-2 font-[family-name:ui-monospace,SFMono-Regular,Menlo,monospace] text-[12px] [word-break:break-word] whitespace-pre-wrap text-muted-foreground';
 
 const ACTIONS: Record<string, string> = {
-  'session.move': 'Перенос сессии',
-  'session.cancel': 'Отмена сессии',
-  'session.late_start': 'Старт с опозданием',
-  'plan.update': 'План зала изменён',
   'announcement.create': 'Новое объявление',
   'announcement.delete': 'Объявление снято',
-  'session.amount_override': 'Изменение суммы сессии',
-  'session.discount': 'Скидка',
-  'session.emergency_stop': 'Аварийная остановка',
-  'session.extend': 'Продление сессии',
-  'session.unextend': 'Продление убрано',
-  'session.early_finish': 'Досрочное завершение',
   'sale.delete': 'Удаление продажи',
   'shift.open': 'Открытие смены',
   'shift.close': 'Сдача смены',
@@ -47,16 +39,7 @@ const ACTIONS: Record<string, string> = {
   'staff.password_reset': 'Сброс пароля',
   'staff.activate': 'Включение сотрудника',
   'staff.deactivate': 'Отключение сотрудника',
-  'station.create': 'Новая точка',
-  'station.rate_change': 'Изменение тарифа точки',
-  'station.deactivate': 'Отключение точки',
-  'station.delete': 'Удаление точки',
   'staff.delete': 'Удаление сотрудника',
-  'booking.create': 'Новая бронь',
-  'booking.update': 'Бронь изменена',
-  'booking.cancel': 'Бронь отменена',
-  'booking.arrive': 'Клиент пришёл по брони',
-  'booking.no_show': 'Клиент не пришёл по брони',
   'data.reset': 'Очистка тестовых данных',
   'product.price_change': 'Изменение цены товара',
   'stock.writeoff': 'Списание товара',
@@ -65,12 +48,6 @@ const ACTIONS: Record<string, string> = {
   'stock.to_warehouse': 'Возврат товара на склад',
   'stock.inventory': 'Инвентаризация',
   'settings.update': 'Настройки бизнеса',
-  'rate_plan.create': 'Новый тарифный план',
-  'rate_plan.update': 'Изменение тарифного плана',
-  'rate_plan.delete': 'Удаление тарифного плана',
-  'package.create': 'Новый пакет',
-  'package.update': 'Изменение пакета',
-  'package.delete': 'Удаление пакета',
   'customer.update': 'Изменение клиента',
   'customer.trust_change': 'Статус или лимит клиента',
   'settings.modules': 'Модули бизнеса',
@@ -84,37 +61,11 @@ const ACTIONS: Record<string, string> = {
   'platform.business_unblock': 'Бизнес разблокирован',
   'settings.owner_works': 'Владелец за кассой (старая настройка)',
   'staff.attach_admin': 'Админ подключён из другого бизнеса',
-  'staff.master': 'Настройки мастера',
   'stock.receipt': 'Приход от поставщика',
   'supplier.create': 'Новый поставщик',
-  'hotel.room': 'Новый номер гостиницы',
-  'hotel.prepay': 'Предоплата за проживание',
-  'hotel.checkout': 'Выезд гостя',
-  'hotel.cancel': 'Бронь номера отменена',
-  'hotel.charge_remove': 'Убран товар из счёта номера',
-  'shop.pay': 'Оплата заказа магазина',
-  'shop.cancel': 'Заказ магазина отменён',
-  'shop.online_settings': 'Заказы из Telegram: настройка изменена',
-  'delivery.advance': 'Статус доставки',
   'supplier.payment': 'Оплата поставщику',
   'sale.return': 'Возврат товара покупателем',
   'product.by_weight': 'Товар на вес / поштучно',
-  'product.options': 'Добавки к блюду',
-  'cafe.settings': 'Настройки кафе',
-  'cafe.discount': 'Скидка на заказ',
-  'cafe.item_cancel': 'Отмена позиции заказа',
-  'cafe.order_cancel': 'Отмена заказа',
-  'cafe.table_create': 'Новый стол',
-  'salon.settings': 'Настройки салона',
-  'salon.schedule': 'График мастера',
-  'salon.day_off': 'Выходной мастера',
-  'salon.day_off_remove': 'Выходной отменён',
-  'service.create': 'Новая услуга',
-  'service.price_change': 'Изменение цены услуги',
-  'visit.cancel': 'Запись отменена',
-  'visit.discount': 'Скидка на визит',
-  'visit.online_booking': 'Запись через Telegram',
-  'visit.online_cancel': 'Клиент отменил запись в Telegram',
   'platform.owner_password_reset': 'Пароль владельца сброшен администратором системы',
 };
 
@@ -133,7 +84,6 @@ const TONE: Record<string, string> = {
 };
 
 const KIND: Record<string, { icon: IconName; label: string; tone: string }> = {
-  session: { icon: 'timer', label: 'Сессия', tone: 'accent' },
   sale: { icon: 'cup', label: 'Продажа', tone: 'card' },
   shift: { icon: 'shift', label: 'Смена', tone: 'in' },
   user: { icon: 'users', label: 'Сотрудник', tone: 'pause' },
@@ -141,25 +91,17 @@ const KIND: Record<string, { icon: IconName; label: string; tone: string }> = {
   debt: { icon: 'debt', label: 'Долг', tone: 'debt' },
   payment: { icon: 'cash', label: 'Оплата', tone: 'in' },
   expense: { icon: 'wallet', label: 'Расход', tone: 'out' },
-  station: { icon: 'grid', label: 'Точка', tone: 'accent' },
-  booking: { icon: 'calendar', label: 'Бронь', tone: 'card' },
   product: { icon: 'box', label: 'Товар', tone: 'card' },
-  plan: { icon: 'map', label: 'План зала', tone: 'accent' },
   announcement: { icon: 'bell', label: 'Объявление', tone: 'pause' },
   business: { icon: 'settings', label: 'Настройки', tone: 'muted' },
-  cafe_order: { icon: 'receipt', label: 'Заказ', tone: 'card' },
-  hotel_room: { icon: 'moon', label: 'Номер', tone: 'accent' },
-  hotel_stay: { icon: 'moon', label: 'Проживание', tone: 'card' },
-  shop_order: { icon: 'store', label: 'Заказ магазина', tone: 'card' },
-  cafe_table: { icon: 'grid', label: 'Стол', tone: 'accent' },
-  visit: { icon: 'scissors', label: 'Запись', tone: 'card' },
-  service: { icon: 'tag', label: 'Услуга', tone: 'accent' },
   supplier: { icon: 'truck', label: 'Поставщик', tone: 'out' },
   receipt: { icon: 'truck', label: 'Приход', tone: 'card' },
-  rate_plan: { icon: 'clock', label: 'Тариф', tone: 'accent' },
-  package: { icon: 'gift', label: 'Пакет', tone: 'accent' },
 };
-const kindOf = (e: string) => KIND[e] ?? { icon: 'shield' as IconName, label: e, tone: 'muted' };
+/** Подписи ядра и всех модулей (старые записи выключенного модуля тоже подписаны) */
+const MOD_ACTIONS: Record<string, string> = Object.assign({}, ...screens().map((x) => x.audit?.actions ?? {}));
+const MOD_KINDS: Record<string, { icon: IconName; label: string; tone: string }> = Object.assign({}, ...screens().map((x) => x.audit?.kinds ?? {}));
+const actionLabel = (a: string) => ACTIONS[a] ?? MOD_ACTIONS[a] ?? a;
+const kindOf = (e: string) => KIND[e] ?? MOD_KINDS[e] ?? { icon: 'shield' as IconName, label: e, tone: 'muted' };
 
 function dayLabel(day: string): string {
   if (day === todayISO()) return 'Сегодня';
@@ -208,15 +150,18 @@ export default function AuditPage() {
           className="lg:m-0 lg:min-w-0 lg:flex-1 lg:flex-nowrap lg:overflow-x-auto lg:py-0.5 lg:[scrollbar-width:none] lg:[mask-image:linear-gradient(90deg,#000_calc(100%-32px),transparent)] lg:[&>*]:flex-none"
           options={[
             { value: '', label: 'Всё' },
-            { value: 'session', label: 'Сессии' },
-            { value: 'sale', label: 'Продажи' },
-            { value: 'shift', label: 'Смены' },
-            { value: 'user', label: 'Сотрудники' },
-            { value: 'customer', label: 'Долги' },
-            { value: 'expense', label: 'Расходы' },
-            { value: 'station', label: 'Точки' },
-            ...(hasModule('bookings') ? [{ value: 'booking', label: 'Брони' }] : []),
-            { value: 'product', label: 'Товары' },
+            // Записи ядра и модулей (сессии, точки, брони) — по порядку
+            ...[
+              { value: 'sale', label: 'Продажи', order: 20 },
+              { value: 'shift', label: 'Смены', order: 30 },
+              { value: 'user', label: 'Сотрудники', order: 40 },
+              { value: 'customer', label: 'Долги', order: 50 },
+              { value: 'expense', label: 'Расходы', order: 60 },
+              { value: 'product', label: 'Товары', order: 90 },
+              ...screens().flatMap((x) => (hasModule(x.module as ModuleKey) ? x.audit?.filters ?? [] : [])),
+            ]
+              .sort((a, b) => a.order - b.order)
+              .map(({ value, label }) => ({ value, label })),
           ]}
           value={entity}
           onChange={(v) => { setEntity(v); setLimit(PAGE); }}
@@ -250,7 +195,7 @@ export default function AuditPage() {
                           <span className={`grid size-7 flex-none place-items-center rounded-[8px] ${TONE[k.tone] ?? TONE.muted}`} aria-hidden>
                             <Icon name={k.icon} size={16} />
                           </span>
-                          <b>{ACTIONS[r.action] ?? r.action}</b>
+                          <b>{actionLabel(r.action)}</b>
                         </span>
                       );
                     },
@@ -276,7 +221,7 @@ export default function AuditPage() {
           rows.map((r) => (
             <button key={r.id} type="button" {...cardItem({ button: true })} onClick={() => setOpen(r)}>
               <div className={itemMain}>
-                <div className={itemTitle}>{ACTIONS[r.action] ?? r.action}</div>
+                <div className={itemTitle}>{actionLabel(r.action)}</div>
                 <div className={itemSub}>
                   {formatDateTime(r.createdAt)} · {r.user ?? 'система'}
                   {r.entityId ? ` · ${kindOf(r.entity).label.toLowerCase()} №${r.entityId}` : ''}
@@ -294,7 +239,7 @@ export default function AuditPage() {
         )}
       </div>
       {open && (
-        <Sheet title={ACTIONS[open.action] ?? open.action} onClose={() => setOpen(null)}>
+        <Sheet title={actionLabel(open.action)} onClose={() => setOpen(null)}>
           <dl className={kvGrid}>
             <dt>Когда</dt><dd>{formatDateTime(open.createdAt)}</dd>
             <dt>Кто</dt><dd>{open.user ?? 'система'}</dd>

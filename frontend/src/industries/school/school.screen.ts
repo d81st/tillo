@@ -10,6 +10,14 @@ export const schoolScreen: ScreenModule = {
   home: (u) => (u.role === 'master' && u.modules.includes('school') && !u.modules.includes('salon') ? '/school' : null),
   customerPerms: ['school.manage', 'school.pay'],
   sellsWith: ['school'],
+  // Учитель — та же роль «мастер»; если салон тоже включён, роль называется «Мастер»
+  staff: {
+    perms: [
+      { perm: 'school.manage', label: 'Ученики и группы', desc: 'Записывать учеников, вести группы и курсы, отмечать посещаемость любой группы', on: 'Администратор записывает Азиза в группу «IELTS вечер» с 15-го — начисление считается само.', off: 'Учеников и группы не ведёт.', group: 'Учебный центр', groupOrder: 70, order: 10 },
+      { perm: 'school.pay', label: 'Оплата обучения', desc: 'Принять оплату за месяц в общую кассу', on: 'Мама Азиза платит за ноябрь — деньги в кассе смены, долг ученика уменьшился.', off: 'Оплату за обучение принимает администратор.', group: 'Учебный центр', groupOrder: 70, order: 20 },
+      { perm: 'school.own', label: 'Свои группы (учитель)', desc: 'Видеть свои группы и расписание, отмечать посещаемость своих занятий', on: 'Учитель с телефона отмечает, кто пришёл на урок; родителю пропустившего приходит сообщение.', off: 'Своих групп не видит.', group: 'Учебный центр', groupOrder: 70, order: 30 },
+      { perm: 'school.refund', label: 'Возврат за обучение', desc: 'Вернуть переплату из кассы, когда ученик ушёл', on: 'Ученик ушёл посреди месяца — администратор возвращает переплату наличными.', off: 'Возврат переплаты делает администратор.', group: 'Учебный центр', groupOrder: 70, order: 40 },
+    ], roles: [{ role: 'master', label: 'Учитель', when: (c) => !c.hasModule('salon') }] },
   cashLines: [{ channel: 'tuition', order: 70, source: 'tuition', label: 'Оплата обучения' }],
   report: {
     directions: {

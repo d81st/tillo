@@ -44,6 +44,75 @@ export interface ScreenModule {
   saleHolders?: SaleHolderScreen[];
   /** Свои действия в меню товара в «Баре» (кафе: варианты и добавки) */
   productActions?: ProductAction[];
+  /** Сотрудники: свои роли, поля в карточке (мастер и процент), подписи групп прав */
+  staff?: StaffScreen;
+  /** Журнал аудита: названия своих действий и разделов записей, фильтры по своим записям */
+  audit?: AuditScreen;
+  /** Подписи своих событий в ленте «Только что» (старт и оплата сессии, запись из Telegram) */
+  activity?: Record<string, (r: ActivityItem) => { title: string; detail: string; color?: string }>;
+  /** Часы работы бизнеса нужны модулю (ночные тарифы): в настройках — поля и эта подсказка */
+  workHours?: string;
+  /** В модуле дают скидки (право «Скидки» в карточке сотрудника) */
+  discounts?: boolean;
+  /** Сводку обновлять чаще — раз в 10 секунд (идёт время на столах) */
+  fastSummary?: boolean;
+}
+
+export interface AuditScreen {
+  /** Действие → подпись («session.move» → «Перенос сессии»); видны и при выключенном модуле — для старых записей */
+  actions?: Record<string, string>;
+  /** Раздел записи (entity) → значок, подпись, цвет (accent, card, in, out, debt, pause, muted) */
+  kinds?: Record<string, { icon: IconName; label: string; tone: string }>;
+  /** Фильтры над журналом (модуль включён): записи ядра — продажи 20, смены 30, сотрудники 40, долги 50, расходы 60, товары 90 */
+  filters?: Array<{ value: string; label: string; order: number }>;
+}
+
+/** Событие ленты «Только что» (поля — как отдаёт сервер) */
+export interface ActivityItem {
+  kind: string;
+  at: string;
+  place: string | null;
+  client: string | null;
+  minutes: number | null;
+  amount: number | null;
+  method: string | null;
+  by: string | null;
+}
+
+export interface StaffFieldsProps {
+  role: Role;
+  isMaster: boolean;
+  setIsMaster(v: boolean): void;
+  commission: string;
+  setCommission(v: string): void;
+  error?: string;
+}
+
+/**
+ * Право в карточке сотрудника: что даёт и на примере — что будет включённым и выключенным. modules — право имеет
+ * смысл, только если включён один из них; discounts — если в бизнесе дают скидки (бар или модуль с discounts)
+ */
+export interface PermItem {
+  perm: Permission;
+  label: string;
+  desc: string;
+  on: string;
+  off: string;
+  modules?: ModuleKey[];
+  discounts?: boolean;
+  /** Место в области (меньше — выше) */
+  order: number;
+}
+
+export interface StaffScreen {
+  /** Права модуля: в свою область или в область ядра (Смены 10, Бар 20, Деньги 30, Отчёты 80, Администрирование 90) */
+  perms?: Array<PermItem & { group: string; groupOrder: number }>;
+  /** Роли сотрудников модуля в списке «Роль» */
+  roles?: Array<{ role: Role; label: string; when?(c: AccessCtx): boolean }>;
+  /** Поля в карточке сотрудника — мастер и процент от услуг (их значения сохраняет ядро) */
+  fields?: PartLoader<StaffFieldsProps>;
+  /** Другие подписи групп прав при включённом модуле: «Смены» → «Смены и сессии» */
+  groupTitles?: Record<string, string>;
 }
 
 /** Что модуль может узнать о человеке у экрана */
@@ -209,6 +278,12 @@ export interface ShiftScreen {
 }
 
 export interface CustomerScreen {
+  /** Колонки списка клиентов на компьютере (визиты, когда был): значение или «—» */
+  columns?: Array<{ key: string; title: string; align?: 'right'; width?: string; value(c: Data): string | null }>;
+  /** Хвост строки клиента в списке на телефоне (« · визитов: 3 · был 12.11») */
+  listSub?(c: Data): string;
+  /** Скидка по умолчанию у клиента нужна модулю (подставится при оплате сессии): поле и значок */
+  discount?: { hint: string };
   /** Разделы листа «Подробно о клиенте» между поручителем и данными: брони 10, визиты 20 */
   sections?: Array<{ order: number; module?: ModuleKey; load: PartLoader<{ detail: Data }> }>;
   /** Плитки действий после «Истории долгов» и лист, который они открывают */

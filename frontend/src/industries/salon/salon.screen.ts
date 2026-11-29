@@ -1,5 +1,6 @@
 import type { ScreenModule } from '../../shared/screens';
 import { formatUZS, plural } from '../../shared/format';
+import { activityPaid } from '../../shared/activity';
 
 /** Салон: записи; мастер сразу попадает в свои записи */
 export const salonScreen: ScreenModule = {
@@ -12,6 +13,7 @@ export const salonScreen: ScreenModule = {
     { value: 'services', label: 'Услуги', order: 40, visible: (c) => c.canAny('services.manage') && c.hasModule('salon'), load: () => import('./components/ServicesTab') },
   ],
   sellsWith: ['salon'],
+  discounts: true,
   cashLines: [{ channel: 'services', order: 20, module: 'salon', label: 'Салон', cashLabel: 'Салон (услуги и товары визитов)' }],
   report: {
     directions: {
@@ -30,10 +32,44 @@ export const salonScreen: ScreenModule = {
     panels: [{ slot: 'top', order: 10, when: (c, on) => on && c.canAny('visits.manage', 'visits.own'), load: () => import('./components/SalonPultPanel') }],
     money: (r) => ({ label: 'Услуги', value: r.directions.servicesRevenue ?? 0, color: 'bg-pause', show: (r.directions.servicesRevenue ?? 0) > 0 }),
   },
+  activity: {
+    visit_online: (r) => ({ title: 'Запись из Telegram', detail: [r.client, r.place].filter(Boolean).join(' · '), color: 'text-primary' }),
+    visit_cancel: (r) => ({ title: 'Отмена записи', detail: [r.client, r.place].filter(Boolean).join(' · '), color: 'text-money-out' }),
+    visit_paid: (r) => ({ title: 'Визит оплачен', detail: [r.place, activityPaid(r), r.client].filter(Boolean).join(' · '), color: 'text-money-in' }),
+  },
+  staff: {
+    perms: [
+      { perm: 'visits.manage', label: 'Запись и очередь', desc: 'Записывать клиентов ко всем мастерам, вести живую очередь, передавать клиента другому мастеру', on: 'Администратор салона записывает клиента к Азизу на 15:00 и ставит гостя без записи в очередь.', off: 'Запись ко всем мастерам недоступна — только свои клиенты, если есть право мастера.', group: 'Салон', groupOrder: 40, order: 10 },
+      { perm: 'visits.own', label: 'Свои клиенты (мастер)', desc: 'Видеть свои записи и общую очередь, отмечать «начал / закончил», свой заработок', on: 'Мастер с телефона видит, кто к нему записан, и отмечает «начал» и «закончил».', off: 'Мастер не видит своих записей в приложении — всё ведёт администратор салона.', group: 'Салон', groupOrder: 40, order: 20 },
+      { perm: 'visits.pay', label: 'Оплата визитов', desc: 'Принимать деньги за услуги; мастеру — только за своих клиентов', on: 'Мастер сам принимает оплату за стрижку, деньги идут в кассу смены.', off: 'Клиент платит на кассе — администратору или кассиру.', group: 'Салон', groupOrder: 40, order: 30 },
+      { perm: 'services.manage', label: 'Услуги и цены', desc: 'Справочник услуг, цены, длительность, процент мастеру', on: 'Может добавить услугу «Детская стрижка» за 40 000 и поменять процент мастеру.', off: 'Услуги и цены не меняет — работает по готовому прайсу.', group: 'Салон', groupOrder: 40, order: 40 },
+    ],
+    roles: [{ role: 'master', label: 'Мастер' }],
+    fields: () => import('./components/SalonStaffFields'),
+  },
   shift: { revenue: { order: 30, text: (s) => (s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)}` : null) } },
   customer: {
     actions: [
       { key: 'color', module: 'salon', icon: 'camera', label: 'Краска и фото', sub: 'формула окрашивания и снимки', title: 'Краска и фото', load: () => import('./components/ClientHistory') },
     ],
+  },
+  audit: {
+    actions: {
+      'staff.master': 'Настройки мастера',
+      'salon.settings': 'Настройки салона',
+      'salon.schedule': 'График мастера',
+      'salon.day_off': 'Выходной мастера',
+      'salon.day_off_remove': 'Выходной отменён',
+      'service.create': 'Новая услуга',
+      'service.price_change': 'Изменение цены услуги',
+      'visit.cancel': 'Запись отменена',
+      'visit.discount': 'Скидка на визит',
+      'visit.online_booking': 'Запись через Telegram',
+      'visit.online_cancel': 'Клиент отменил запись в Telegram',
+    },
+    kinds: {
+      visit: { icon: 'scissors', label: 'Запись', tone: 'card' },
+      service: { icon: 'tag', label: 'Услуга', tone: 'accent' },
+    },
   },
 };

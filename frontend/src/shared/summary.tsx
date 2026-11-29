@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, type ReactNo
 import { api } from './api';
 import { useAuth } from './auth';
 import { usePolling } from './hooks';
-import type { Summary } from './types';
+import { screens } from './screens';
+import type { ModuleKey, Summary } from './types';
 
 interface SummaryState {
   summary: Summary | null;
@@ -19,7 +20,7 @@ const SummaryContext = createContext<SummaryState | null>(null);
  */
 export function SummaryProvider({ children }: { children: ReactNode }) {
   const { hasModule } = useAuth();
-  const polled = usePolling(() => api<Summary>('/api/summary'), hasModule('stations') ? 10000 : 30000);
+  const polled = usePolling(() => api<Summary>('/api/summary'), screens().some((s) => s.fastSummary && hasModule(s.module as ModuleKey)) ? 10000 : 30000);
   return (
     <SummaryContext.Provider value={{ summary: polled.data, refresh: polled.refresh, updatedAt: polled.updatedAt }}>
       {children}

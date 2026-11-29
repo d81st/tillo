@@ -19,4 +19,9 @@ export const tournamentsScreen: ScreenModule = {
     },
   },
   shift: { revenue: { order: 20, text: (s) => (s.tournamentRevenue ? `турниры ${formatUZS(s.tournamentRevenue)}` : null) } },
+  staff: {
+    perms: [
+      { perm: 'tournaments.manage', label: 'Турниры', desc: 'Создавать турниры, записывать участников, строить сетку и вносить результаты', on: 'Вечером кассир проводит турнир по FIFA: записывает игроков, принимает взносы, вносит счёт матчей.', off: 'Турниры только смотрит — проводит администратор.', modules: ['stations'], group: 'Смены', groupOrder: 10, order: 60 },
+    ],
+  },
 };

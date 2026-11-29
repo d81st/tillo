@@ -24,4 +24,23 @@ export const hotelScreen: ScreenModule = {
   },
   pult: { money: (r) => ({ label: 'Номера', value: r.directions.roomsRevenue ?? 0, color: 'bg-[var(--muted)]', show: (r.directions.roomsRevenue ?? 0) > 0 }) },
   shift: { revenue: { order: 10, text: (s) => (s.roomsRevenue ? `номера ${formatUZS(s.roomsRevenue)}` : null) } },
+  audit: {
+    actions: {
+      'hotel.room': 'Новый номер гостиницы',
+      'hotel.prepay': 'Предоплата за проживание',
+      'hotel.checkout': 'Выезд гостя',
+      'hotel.cancel': 'Бронь номера отменена',
+      'hotel.charge_remove': 'Убран товар из счёта номера',
+    },
+    kinds: {
+      hotel_room: { icon: 'moon', label: 'Номер', tone: 'accent' },
+      hotel_stay: { icon: 'moon', label: 'Проживание', tone: 'card' },
+    },
+  },
+  staff: {
+    perms: [
+      { perm: 'hotel.manage', label: 'Номера и заезд', desc: 'Заводить номера, бронировать и заселять гостей', on: 'Администратор селит гостя в 204 с 12 по 15 мая.', off: 'Номера и брони не ведёт.', group: 'Магазин и доставка', groupOrder: 60, order: 40 },
+      { perm: 'hotel.pay', label: 'Оплата проживания', desc: 'Принять оплату ночей в общую кассу при выезде', on: 'Гость выезжает — кассир принимает оплату за ночи, номер становится на уборку.', off: 'Выезд с оплатой делает кассир.', group: 'Магазин и доставка', groupOrder: 60, order: 50 },
+    ],
+  },
 };

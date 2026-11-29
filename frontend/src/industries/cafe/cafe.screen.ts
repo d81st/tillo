@@ -31,6 +31,19 @@ export const cafeScreen: ScreenModule = {
     { value: 'tables', label: 'Столы', order: 50, visible: (c) => c.canAny('tables.manage') && c.hasModule('cafe'), load: () => import('./components/TablesTab') },
   ],
   sellsWith: ['cafe'],
+  discounts: true,
+  staff: {
+    perms: [
+      { perm: 'orders.manage', label: 'Заказы (официант)', desc: 'Открывать заказы на столы и с собой, добавлять блюда, отправлять на кухню, отмечать «подано»', on: 'Официант с телефона принимает заказ за столом 3 и отправляет его на кухню.', off: 'Заказы не принимает — только смотрит зал.', group: 'Кафе', groupOrder: 50, order: 10 },
+      { perm: 'orders.pay', label: 'Счёт и оплата', desc: 'Принимать оплату заказа, отменять блюда, ушедшие на кухню', on: 'Официант сам закрывает счёт стола и принимает оплату.', off: 'Официант зовёт кассира — счёт закрывает тот, у кого право есть.', group: 'Кафе', groupOrder: 50, order: 20 },
+      { perm: 'kitchen.view', label: 'Экран кухни (повар)', desc: 'Видеть заказы кухни, отмечать «готовлю» и «готово»', on: 'Повар видит новые блюда со звуком и отмечает «готово» — официант сразу знает.', off: 'Экран кухни недоступен.', group: 'Кафе', groupOrder: 50, order: 30 },
+      { perm: 'tables.manage', label: 'Столы зала', desc: 'Добавлять и менять столы, процент обслуживания', on: 'Может добавить «Топчан 3» на террасе и поставить обслуживание 10%.', off: 'Столы и обслуживание не меняет.', group: 'Кафе', groupOrder: 50, order: 40 },
+    ],
+    roles: [
+      { role: 'waiter', label: 'Официант' },
+      { role: 'cook', label: 'Повар' },
+    ],
+  },
   // Размер, мясо, добавки — со своей ценой
   productActions: [
     {
@@ -42,4 +55,18 @@ export const cafeScreen: ScreenModule = {
     },
   ],
   cashLines: [{ channel: 'tips', order: 80, source: 'tip', label: 'Чаевые официантам (не выручка)', shiftLabel: 'Чаевые официантам', cashLabel: 'Чаевые официантам' }],
+  audit: {
+    actions: {
+      'product.options': 'Добавки к блюду',
+      'cafe.settings': 'Настройки кафе',
+      'cafe.discount': 'Скидка на заказ',
+      'cafe.item_cancel': 'Отмена позиции заказа',
+      'cafe.order_cancel': 'Отмена заказа',
+      'cafe.table_create': 'Новый стол',
+    },
+    kinds: {
+      cafe_order: { icon: 'receipt', label: 'Заказ', tone: 'card' },
+      cafe_table: { icon: 'grid', label: 'Стол', tone: 'accent' },
+    },
+  },
 };

@@ -9,6 +9,7 @@ import CustomerPicker, { emptyCustomer, type CustomerValue } from './CustomerPic
 import { intRange, phone as phoneRule, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
 import * as customersApi from '../customers.api';
+import { useCustomerModules } from '../customers.modules';
 
 interface Detail extends Customer {
   limit: number;
@@ -19,7 +20,9 @@ interface Detail extends Customer {
 /** Новый клиент или изменение данных: имя, телефон, доверие и лимит, поручитель, скидка, заметка */
 export default function CustomerEditSheet({ customer, onClose, onDone }: { customer: Customer | null; onClose: () => void; onDone: () => void }) {
   const { can, user, hasModule } = useAuth();
-  const withSessions = hasModule('stations');
+  // Скидка по умолчанию — если её подставляет модуль (клуб: при оплате сессии)
+  const discountMod = useCustomerModules().find((m) => m.discount)?.discount ?? null;
+  const withDiscount = !!discountMod;
   // Без модуля «Долги» — ни доверия с лимитом, ни поручителя: только данные клиента
   const withDebts = hasModule('debts');
   const { run, pending } = useAction();
@@ -49,7 +52,7 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
   const form = useFormError([
     ['name', required(name, 'Укажите имя клиента')],
     ['phone', phoneRule(phone)],
-    ['defaultDiscountPct', withSessions && intRange(discount, 0, 100, 'Скидка — целое число от 0 до 100', { optional: true })],
+    ['defaultDiscountPct', withDiscount && intRange(discount, 0, 100, 'Скидка — целое число от 0 до 100', { optional: true })],
     ['statusReason', statusChanged && statusReason.trim().length < 3 && 'Укажите причину смены статуса — минимум 3 символа'],
     ['guarantorId', !!customer && guarantor.customerId === customer.id && 'Клиент не может быть поручителем сам себе'],
   ]);
@@ -123,8 +126,8 @@ export default function CustomerEditSheet({ customer, onClose, onDone }: { custo
       )}
       </FormStep>
       )}
-      <MoreFields label="Дополнительно" summary={withSessions ? 'скидка, заметка' : 'заметка'} defaultOpen={!!note || Number(discount) > 0 || (!!customer && !active)}>
-      {withSessions && <Field label="Скидка по умолчанию, %" hint={can('discount.apply') ? 'Подставится при оплате сессии этого клиента' : 'Назначает сотрудник с правом скидок'} error={form.of('defaultDiscountPct')}>
+      <MoreFields label="Дополнительно" summary={withDiscount ? 'скидка, заметка' : 'заметка'} defaultOpen={!!note || Number(discount) > 0 || (!!customer && !active)}>
+      {withDiscount && <Field label="Скидка по умолчанию, %" hint={can('discount.apply') ? discountMod?.hint : 'Назначает сотрудник с правом скидок'} error={form.of('defaultDiscountPct')}>
         <NumberStepper value={discount} onChange={setDiscount} min={0} max={100} step={5} suffix="%" disabled={!can('discount.apply')} label="Скидка по умолчанию" />
       </Field>}
       <Field label="Заметка">

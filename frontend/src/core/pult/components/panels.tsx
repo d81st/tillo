@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
-import { formatDuration, formatNumber, formatTime, formatUZS, kgText, plural } from '../../../shared/format';
+import { formatNumber, formatTime, formatUZS, kgText, plural } from '../../../shared/format';
 import type { Summary } from '../../../shared/types';
 import type { Report } from '../../reports';
 import type { ModuleKey } from '../../../shared/types';
-import { screens } from '../../../shared/screens';
+import { screens, type ActivityItem } from '../../../shared/screens';
+import { activityPaid } from '../../../shared/activity';
 import { useAuth } from '../../../shared/auth';
 import { useTerms, type Terms } from '../../../shared/industry';
 import { cn } from '@/lib/utils';
@@ -13,56 +14,27 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 /* ==================== «Только что» ==================== */
 
-export interface ActivityRow {
-  kind: 'start' | 'close' | 'cancel' | 'sale' | 'repay' | 'debt' | 'expense' | 'visit_online' | 'visit_cancel' | 'visit_paid';
-  at: string;
-  place: string | null;
-  client: string | null;
-  minutes: number | null;
-  amount: number | null;
-  method: string | null;
-  by: string | null;
-}
+/** Событие ленты: виды ядра — продажа, погашение, долг, расход; остальные (сессии, записи) подписывают модули */
+export type ActivityRow = ActivityItem;
 
-const METHOD: Record<string, string> = { cash: 'наличными', card: 'картой', online: 'онлайн по QR', transfer: 'переводом', debt: 'в долг', mixed: 'частями', membership: 'абонементом' };
-
-function describe(r: ActivityRow, t: Terms): { title: string; detail: string } {
+function describe(r: ActivityRow, t: Terms): { title: string; detail: string; color?: string } {
   const money = r.amount !== null ? formatUZS(r.amount) : '';
-  const how = r.method ? METHOD[r.method] ?? '' : '';
   switch (r.kind) {
-    case 'start':
-      return { title: 'Старт', detail: [r.place, r.minutes ? formatDuration(r.minutes) : 'без лимита', r.client].filter(Boolean).join(' · ') };
-    case 'close':
-      return { title: 'Оплата', detail: [r.place, [money, how].filter(Boolean).join(' '), r.client].filter(Boolean).join(' · ') };
-    case 'cancel':
-      return { title: 'Отмена', detail: [r.place, r.client].filter(Boolean).join(' · ') };
     case 'sale':
-      return { title: t.sales, detail: [r.minutes ? `${r.minutes} ${plural(r.minutes, 'позиция', 'позиции', 'позиций')}` : '', [money, how].filter(Boolean).join(' ')].filter(Boolean).join(' · ') };
+      return { title: t.sales, detail: [r.minutes ? `${r.minutes} ${plural(r.minutes, 'позиция', 'позиции', 'позиций')}` : '', activityPaid(r)].filter(Boolean).join(' · ') };
     case 'repay':
-      return { title: 'Погашение долга', detail: [r.client, [money, how].filter(Boolean).join(' ')].filter(Boolean).join(' · ') };
+      return { title: 'Погашение долга', detail: [r.client, activityPaid(r)].filter(Boolean).join(' · '), color: 'text-money-in' };
     case 'debt':
-      return { title: 'Новый долг', detail: [r.client, money].filter(Boolean).join(' · ') };
+      return { title: 'Новый долг', detail: [r.client, money].filter(Boolean).join(' · '), color: 'text-money-debt' };
     case 'expense':
-      return { title: 'Расход', detail: [r.place, money].filter(Boolean).join(' · ') };
-    case 'visit_online':
-      return { title: 'Запись из Telegram', detail: [r.client, r.place].filter(Boolean).join(' · ') };
-    case 'visit_cancel':
-      return { title: 'Отмена записи', detail: [r.client, r.place].filter(Boolean).join(' · ') };
-    case 'visit_paid':
-      return { title: 'Визит оплачен', detail: [r.place, [money, how].filter(Boolean).join(' '), r.client].filter(Boolean).join(' · ') };
+      return { title: 'Расход', detail: [r.place, money].filter(Boolean).join(' · '), color: 'text-money-out' };
   }
+  for (const x of screens()) {
+    const f = x.activity?.[r.kind];
+    if (f) return f(r);
+  }
+  return { title: r.kind, detail: [r.place, money, r.client].filter(Boolean).join(' · ') };
 }
-
-const KIND_COLOR: Partial<Record<ActivityRow['kind'], string>> = {
-  close: 'text-money-in',
-  repay: 'text-money-in',
-  cancel: 'text-money-out',
-  expense: 'text-money-out',
-  debt: 'text-money-debt',
-  visit_online: 'text-primary',
-  visit_cancel: 'text-money-out',
-  visit_paid: 'text-money-in',
-};
 
 export function ActivityFeed({ rows }: { rows: ActivityRow[] | null }) {
   const t = useTerms();
@@ -76,7 +48,7 @@ export function ActivityFeed({ rows }: { rows: ActivityRow[] | null }) {
           <li key={`${r.kind}-${r.at}-${i}`} className="grid grid-cols-[44px_minmax(0,1fr)] gap-2.5 border-t border-border py-2 text-[13px] first:border-t-0 first:pt-0">
             <time className="pt-px font-mono text-[12px] font-bold tracking-[-0.01em] text-faint tabular-nums">{formatTime(r.at)}</time>
             <span>
-              <b className={KIND_COLOR[r.kind]}>{d.title}</b>
+              <b className={d.color}>{d.title}</b>
               {d.detail ? ` · ${d.detail}` : ''}
               {r.by && <small className="text-faint"> — {r.by}</small>}
             </span>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, useMediaQuery, usePolling } from '../../shared/hooks';
-import { formatDate, formatPhone, formatUZS } from '../../shared/format';
+import { formatPhone, formatUZS } from '../../shared/format';
 import { usePageRefresh } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle } from '../../shared/ui';
 import type { Customer } from './customers.types';
@@ -12,11 +12,14 @@ import CustomerEditSheet from './components/CustomerEditSheet';
 import DataTable from '../../shared/DataTable';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { useCustomerModules } from './customers.modules';
 import * as customersApi from './customers.api';
 
 export default function CustomersPage() {
   const { canAny, hasModule } = useAuth();
-  const withSessions = hasModule('stations');
+  // Колонки и значки модулей: визиты клуба, скидка по умолчанию
+  const mods = useCustomerModules();
+  const withDiscount = mods.some((m) => m.discount);
   const withDebts = hasModule('debts');
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 300);
@@ -67,12 +70,18 @@ export default function CustomersPage() {
                 ),
               },
               { key: 'phone', title: 'Телефон', width: '200px', render: (c) => (c.phone ? <span className="tabular-nums">{formatPhone(c.phone)}</span> : <span className="text-faint">—</span>) },
-              ...(withSessions
-                ? [
-                    { key: 'visits', title: 'Визиты', align: 'right' as const, width: '110px', render: (c: Customer) => <span className="tabular-nums">{c.visits || '—'}</span> },
-                    { key: 'last', title: 'Был', width: '140px', render: (c: Customer) => (c.lastVisit ? formatDate(c.lastVisit) : <span className="text-faint">—</span>) },
-                  ]
-                : []),
+              ...mods.flatMap((m) =>
+                (m.columns ?? []).map((col) => ({
+                  key: col.key,
+                  title: col.title,
+                  align: col.align,
+                  width: col.width,
+                  render: (c: Customer) => {
+                    const v = col.value(c);
+                    return v === null ? <span className="text-faint">—</span> : <span className="tabular-nums">{v}</span>;
+                  },
+                })),
+              ),
               ...(withDebts
                 ? [
                     { key: 'debt', title: 'Долг', align: 'right' as const, width: '160px', render: (c: Customer) => (c.debt > 0 ? <b className="tabular-nums text-money-debt print:text-black">{formatUZS(c.debt)}</b> : <span className="text-faint">—</span>) },
@@ -84,7 +93,7 @@ export default function CustomersPage() {
                 render: (c) => (
                   <span className="flex items-center gap-2 flex-wrap" style={{ gap: 4 }}>
                     {withDebts && c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
-                    {withSessions && c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
+                    {withDiscount && c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
                   </span>
                 ),
               },
@@ -111,15 +120,14 @@ export default function CustomersPage() {
                 <div className={itemTitle}>{c.name}</div>
                 <div className={itemSub}>
                   {c.phone ? formatPhone(c.phone) : 'без телефона'}
-                  {withSessions && c.visits ? ` · визитов: ${c.visits}` : ''}
-                  {withSessions && c.lastVisit ? ` · был ${formatDate(c.lastVisit)}` : ''}
+                  {mods.map((m) => m.listSub?.(c) ?? '').join('')}
                   {c.fromGroup ? ` · из «${c.fromGroup}» — нажмите, чтобы завести карточку` : ''}
                 </div>
               </div>
               <div className={itemSide}>
                 {withDebts && c.trustStatus !== 'normal' && <TrustBadge status={c.trustStatus} />}
                 {withDebts && c.debt > 0 && <Badge tone="warning">долг {formatUZS(c.debt)}</Badge>}
-                {withSessions && c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
+                {withDiscount && c.defaultDiscountPct > 0 && <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>}
               </div>
             </button>
           ))

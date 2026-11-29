@@ -14,6 +14,8 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Alert } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { screens, type AccessCtx, type PermItem } from '../../shared/screens';
+import { ScreenPart } from '../../shared/ScreenPart';
 import * as staffApi from './staff.api';
 
 interface Resp {
@@ -22,88 +24,52 @@ interface Resp {
   presets: Record<Role, Permission[]>;
 }
 
-/**
- * Права сгруппированы по областям. У каждого: что даёт, и на примере — что будет, если включить и если выключить.
- * modules — право имеет смысл, только если включён хотя бы один из модулей.
- */
-type PermItem = { perm: Permission; label: string; desc: string; on: string; off: string; modules?: ModuleKey[] };
-const GROUPS: Array<{ title: string; items: PermItem[] }> = [
+/** Права ядра по областям; права отраслей приносят модули (staff.perms) — в свои или в эти же области */
+const GROUPS: Array<{ title: string; order: number; items: PermItem[] }> = [
   {
-    title: 'Смены и сессии',
+    title: 'Смены',
+    order: 10,
     items: [
-      { perm: 'session.start', label: 'Старт сессий', desc: 'Запуск времени на точках, продление, пауза, перенос на другую точку', on: 'Гость пришёл — кассир сам запускает PS 5 на час, продлевает на 30 минут, ставит на паузу.', off: 'Кассир не может запустить время — только смотрит на табло. Запускает тот, у кого право есть.', modules: ['stations'] },
-      { perm: 'session.close', label: 'Закрытие и приём оплаты', desc: 'Завершать сессии и принимать деньги за игру', on: 'Гость уходит — кассир завершает время и принимает оплату наличными или картой.', off: 'Кассир не закроет сессию и не примет деньги — завершает другой сотрудник смены.', modules: ['stations'] },
-      { perm: 'shift.open', label: 'Открытие смены', desc: 'Начинать смену и вносить наличные на начало', on: 'Утром кассир открывает смену: «в кассе 200 000» — и начинает работать.', off: 'Сам смену не откроет. Без открытой смены продажи и игры недоступны — смену открывает другой.', modules: ['shifts'] },
-      { perm: 'shift.close', label: 'Сдача смены', desc: 'Закрывать смену со сверкой кассы, инкассация', on: 'Вечером кассир пересчитывает наличные, вписывает «по факту» и сдаёт смену.', off: 'Смену не сдаст — это сделает администратор или сменщик.', modules: ['shifts'] },
-      { perm: 'shift.confirm', label: 'Подтверждение смен', desc: 'Проверять сданные смены и принимать их', on: 'Видит недостачу 5 000 в сданной смене, разбирается и принимает смену.', off: 'Сданные смены только просматривает — принимает владелец или администратор.', modules: ['shifts'] },
-      { perm: 'tournaments.manage', label: 'Турниры', desc: 'Создавать турниры, записывать участников, строить сетку и вносить результаты', on: 'Вечером кассир проводит турнир по FIFA: записывает игроков, принимает взносы, вносит счёт матчей.', off: 'Турниры только смотрит — проводит администратор.', modules: ['stations'] },
-      { perm: 'bookings.manage', label: 'Брони', desc: 'Записывать, переносить и отменять брони, отмечать «пришёл» и «не пришёл»', on: 'Звонит клиент: «на 20:00 PS 5» — кассир сам ставит бронь, потом отмечает, что пришёл.', off: 'Брони только видит в расписании — записывает другой сотрудник.', modules: ['bookings'] },
+      { perm: 'shift.open', label: 'Открытие смены', desc: 'Начинать смену и вносить наличные на начало', on: 'Утром кассир открывает смену: «в кассе 200 000» — и начинает работать.', off: 'Сам смену не откроет. Без открытой смены продажи и игры недоступны — смену открывает другой.', modules: ['shifts'], order: 30 },
+      { perm: 'shift.close', label: 'Сдача смены', desc: 'Закрывать смену со сверкой кассы, инкассация', on: 'Вечером кассир пересчитывает наличные, вписывает «по факту» и сдаёт смену.', off: 'Смену не сдаст — это сделает администратор или сменщик.', modules: ['shifts'], order: 40 },
+      { perm: 'shift.confirm', label: 'Подтверждение смен', desc: 'Проверять сданные смены и принимать их', on: 'Видит недостачу 5 000 в сданной смене, разбирается и принимает смену.', off: 'Сданные смены только просматривает — принимает владелец или администратор.', modules: ['shifts'], order: 50 },
     ],
   },
   {
     title: 'Бар',
+    order: 20,
     items: [
-      { perm: 'bar.sell', label: 'Продажа бара', desc: 'Продавать товары в общую кассу и на столы; приход и пересчёт товара', on: 'Гость купил колу — кассир пробивает её в кассу или записывает на стол. Принимает приход от поставщика.', off: 'Касса товаров для него закрыта: продать и принять товар нельзя.', modules: ['bar'] },
-      { perm: 'bar.manage', label: 'Товары и склад', desc: 'Добавлять товары, менять цены и себестоимость, вести склад', on: 'Может завести новый товар и поднять цену колы с 9 000 до 10 000.', off: 'Цены и список товаров не меняет — продаёт по тем, что задал владелец или администратор.', modules: ['bar'] },
+      { perm: 'bar.sell', label: 'Продажа бара', desc: 'Продавать товары в общую кассу и на столы; приход и пересчёт товара', on: 'Гость купил колу — кассир пробивает её в кассу или записывает на стол. Принимает приход от поставщика.', off: 'Касса товаров для него закрыта: продать и принять товар нельзя.', modules: ['bar'], order: 10 },
+      { perm: 'bar.manage', label: 'Товары и склад', desc: 'Добавлять товары, менять цены и себестоимость, вести склад', on: 'Может завести новый товар и поднять цену колы с 9 000 до 10 000.', off: 'Цены и список товаров не меняет — продаёт по тем, что задал владелец или администратор.', modules: ['bar'], order: 20 },
     ],
   },
   {
     title: 'Деньги',
+    order: 30,
     items: [
-      { perm: 'sales.refund', label: 'Возврат товара', desc: 'Принимать товар обратно от покупателя и отдавать деньги из кассы', on: 'Покупатель вернул бракованный сок — кассир оформляет возврат и отдаёт деньги из кассы.', off: 'Возврат не оформит — зовёт администратора. Так никто не «вернёт» деньги себе в карман.', modules: ['bar'] },
-      { perm: 'session.void', label: 'Отмена операций', desc: 'Отменять сессии, продажи и ошибочные оплаты долгов — аннулирует выручку', on: 'Пробили продажу дважды — кассир сам удаляет лишний чек в любой момент смены.', off: 'Удалить может только свою продажу в первые 5 минут. Позже — только администратор.' },
-      { perm: 'discount.apply', label: 'Скидки', desc: 'Давать скидку в пределах лимита (ниже — «лимит скидки»)', on: 'Постоянному гостю кассир делает скидку 10% — с причиной, она попадёт в отчёт.', off: 'Скидку дать нельзя — все платят полную цену.', modules: ['stations', 'bar', 'salon', 'cafe', 'shop'] },
-      { perm: 'debts.manage', label: 'Долги', desc: 'Записывать долги, принимать их оплату, списывать (ниже — «лимит списания»)', on: 'Гостю не хватило 20 000 — кассир записывает долг на его телефон, потом принимает оплату.', off: 'Кнопки «В долг» нет — гость платит сразу полностью.', modules: ['debts'] },
-      { perm: 'debts.approve', label: 'Утверждение погашений', desc: 'Сверять кассу и утверждать принятые оплаты долгов (обычно — только владелец)', on: 'Кассир принял 50 000 в счёт долга — этот человек проверяет, что деньги в кассе, и утверждает.', off: 'Погашения утверждает владелец — пока он не подтвердил, оплата ждёт проверки.', modules: ['debts'] },
-      { perm: 'payroll.manage', label: 'Зарплата сотрудников', desc: 'Ставки, премии и штрафы, авансы и выплаты (обычно — только владелец)', on: 'Видит оклады и ставки всех сотрудников, выдаёт аванс из кассы и выплачивает остаток в конце месяца.', off: 'Чужие зарплаты не видит — только свою, в аккаунте.' },
-      { perm: 'expenses.manage', label: 'Расходы', desc: 'Записывать и удалять расходы, платить поставщикам', on: 'Купили воду за 4 000 из кассы — кассир записывает расход, касса сходится.', off: 'Расход не запишет — деньги из кассы на покупки берёт администратор.', modules: ['expenses'] },
+      { perm: 'sales.refund', label: 'Возврат товара', desc: 'Принимать товар обратно от покупателя и отдавать деньги из кассы', on: 'Покупатель вернул бракованный сок — кассир оформляет возврат и отдаёт деньги из кассы.', off: 'Возврат не оформит — зовёт администратора. Так никто не «вернёт» деньги себе в карман.', modules: ['bar'], order: 10 },
+      { perm: 'session.void', label: 'Отмена операций', desc: 'Отменять сессии, продажи и ошибочные оплаты долгов — аннулирует выручку', on: 'Пробили продажу дважды — кассир сам удаляет лишний чек в любой момент смены.', off: 'Удалить может только свою продажу в первые 5 минут. Позже — только администратор.', order: 20 },
+      { perm: 'discount.apply', label: 'Скидки', desc: 'Давать скидку в пределах лимита (ниже — «лимит скидки»)', on: 'Постоянному гостю кассир делает скидку 10% — с причиной, она попадёт в отчёт.', off: 'Скидку дать нельзя — все платят полную цену.', discounts: true, order: 30 },
+      { perm: 'debts.manage', label: 'Долги', desc: 'Записывать долги, принимать их оплату, списывать (ниже — «лимит списания»)', on: 'Гостю не хватило 20 000 — кассир записывает долг на его телефон, потом принимает оплату.', off: 'Кнопки «В долг» нет — гость платит сразу полностью.', modules: ['debts'], order: 40 },
+      { perm: 'debts.approve', label: 'Утверждение погашений', desc: 'Сверять кассу и утверждать принятые оплаты долгов (обычно — только владелец)', on: 'Кассир принял 50 000 в счёт долга — этот человек проверяет, что деньги в кассе, и утверждает.', off: 'Погашения утверждает владелец — пока он не подтвердил, оплата ждёт проверки.', modules: ['debts'], order: 50 },
+      { perm: 'payroll.manage', label: 'Зарплата сотрудников', desc: 'Ставки, премии и штрафы, авансы и выплаты (обычно — только владелец)', on: 'Видит оклады и ставки всех сотрудников, выдаёт аванс из кассы и выплачивает остаток в конце месяца.', off: 'Чужие зарплаты не видит — только свою, в аккаунте.', order: 60 },
+      { perm: 'expenses.manage', label: 'Расходы', desc: 'Записывать и удалять расходы, платить поставщикам', on: 'Купили воду за 4 000 из кассы — кассир записывает расход, касса сходится.', off: 'Расход не запишет — деньги из кассы на покупки берёт администратор.', modules: ['expenses'], order: 70 },
     ],
   },
   {
-    title: 'Салон',
+    title: 'Отчёты',
+    order: 80,
     items: [
-      { perm: 'visits.manage', label: 'Запись и очередь', desc: 'Записывать клиентов ко всем мастерам, вести живую очередь, передавать клиента другому мастеру', on: 'Администратор салона записывает клиента к Азизу на 15:00 и ставит гостя без записи в очередь.', off: 'Запись ко всем мастерам недоступна — только свои клиенты, если есть право мастера.', modules: ['salon'] },
-      { perm: 'visits.own', label: 'Свои клиенты (мастер)', desc: 'Видеть свои записи и общую очередь, отмечать «начал / закончил», свой заработок', on: 'Мастер с телефона видит, кто к нему записан, и отмечает «начал» и «закончил».', off: 'Мастер не видит своих записей в приложении — всё ведёт администратор салона.', modules: ['salon'] },
-      { perm: 'visits.pay', label: 'Оплата визитов', desc: 'Принимать деньги за услуги; мастеру — только за своих клиентов', on: 'Мастер сам принимает оплату за стрижку, деньги идут в кассу смены.', off: 'Клиент платит на кассе — администратору или кассиру.', modules: ['salon'] },
-      { perm: 'services.manage', label: 'Услуги и цены', desc: 'Справочник услуг, цены, длительность, процент мастеру', on: 'Может добавить услугу «Детская стрижка» за 40 000 и поменять процент мастеру.', off: 'Услуги и цены не меняет — работает по готовому прайсу.', modules: ['salon'] },
+      { perm: 'reports.view', label: 'Отчёты', desc: 'Выручка, прибыль, кассы за любой период', on: 'Видит выручку и прибыль за неделю и месяц, сравнение с прошлым периодом.', off: 'Видит только текущую смену — общие цифры бизнеса скрыты.', order: 10 },
     ],
   },
-  {
-    title: 'Кафе',
-    items: [
-      { perm: 'orders.manage', label: 'Заказы (официант)', desc: 'Открывать заказы на столы и с собой, добавлять блюда, отправлять на кухню, отмечать «подано»', on: 'Официант с телефона принимает заказ за столом 3 и отправляет его на кухню.', off: 'Заказы не принимает — только смотрит зал.', modules: ['cafe'] },
-      { perm: 'orders.pay', label: 'Счёт и оплата', desc: 'Принимать оплату заказа, отменять блюда, ушедшие на кухню', on: 'Официант сам закрывает счёт стола и принимает оплату.', off: 'Официант зовёт кассира — счёт закрывает тот, у кого право есть.', modules: ['cafe'] },
-      { perm: 'kitchen.view', label: 'Экран кухни (повар)', desc: 'Видеть заказы кухни, отмечать «готовлю» и «готово»', on: 'Повар видит новые блюда со звуком и отмечает «готово» — официант сразу знает.', off: 'Экран кухни недоступен.', modules: ['cafe'] },
-      { perm: 'tables.manage', label: 'Столы зала', desc: 'Добавлять и менять столы, процент обслуживания', on: 'Может добавить «Топчан 3» на террасе и поставить обслуживание 10%.', off: 'Столы и обслуживание не меняет.', modules: ['cafe'] },
-    ],
-  },
-  {
-    title: 'Магазин и доставка',
-    items: [
-      { perm: 'shop.manage', label: 'Заказы магазина', desc: 'Собирать заказ из общего каталога: самовывоз или доставка', on: 'Клиент написал список — кассир собирает заказ из тех же товаров, что на кассе.', off: 'Заказы магазина не собирает.', modules: ['shop'] },
-      { perm: 'shop.pay', label: 'Оплата заказа магазина', desc: 'Принять деньги в общую кассу и списать товар со склада', on: 'Заказ оплачен наличными — чек и склад те же, что у обычной продажи.', off: 'Оплату заказа принимает кассир.', modules: ['shop'] },
-      { perm: 'delivery.manage', label: 'Доставка', desc: 'Отмечать заказ магазина: у курьера и вручили', on: 'Курьер забрал заказ — на экране доставки он «в пути», потом «вручили».', off: 'Статус доставки не меняет.', modules: ['delivery'] },
-      { perm: 'hotel.manage', label: 'Номера и заезд', desc: 'Заводить номера, бронировать и заселять гостей', on: 'Администратор селит гостя в 204 с 12 по 15 мая.', off: 'Номера и брони не ведёт.', modules: ['hotel'] },
-      { perm: 'hotel.pay', label: 'Оплата проживания', desc: 'Принять оплату ночей в общую кассу при выезде', on: 'Гость выезжает — кассир принимает оплату за ночи, номер становится на уборку.', off: 'Выезд с оплатой делает кассир.', modules: ['hotel'] },
-    ],
-  },
-  {
-    title: 'Учебный центр',
-    items: [
-      { perm: 'school.manage', label: 'Ученики и группы', desc: 'Записывать учеников, вести группы и курсы, отмечать посещаемость любой группы', on: 'Администратор записывает Азиза в группу «IELTS вечер» с 15-го — начисление считается само.', off: 'Учеников и группы не ведёт.', modules: ['school'] },
-      { perm: 'school.pay', label: 'Оплата обучения', desc: 'Принять оплату за месяц в общую кассу', on: 'Мама Азиза платит за ноябрь — деньги в кассе смены, долг ученика уменьшился.', off: 'Оплату за обучение принимает администратор.', modules: ['school'] },
-      { perm: 'school.own', label: 'Свои группы (учитель)', desc: 'Видеть свои группы и расписание, отмечать посещаемость своих занятий', on: 'Учитель с телефона отмечает, кто пришёл на урок; родителю пропустившего приходит сообщение.', off: 'Своих групп не видит.', modules: ['school'] },
-      { perm: 'school.refund', label: 'Возврат за обучение', desc: 'Вернуть переплату из кассы, когда ученик ушёл', on: 'Ученик ушёл посреди месяца — администратор возвращает переплату наличными.', off: 'Возврат переплаты делает администратор.', modules: ['school'] },
-    ],
-  },
-  { title: 'Отчёты', items: [{ perm: 'reports.view', label: 'Отчёты', desc: 'Выручка, прибыль, кассы за любой период', on: 'Видит выручку и прибыль за неделю и месяц, сравнение с прошлым периодом.', off: 'Видит только текущую смену — общие цифры бизнеса скрыты.' }] },
   {
     title: 'Администрирование',
+    order: 90,
     items: [
-      { perm: 'stations.manage', label: 'Точки и тарифы', desc: 'Добавлять точки, менять цены и тарифы', on: 'Может добавить PS 5 №2 и поставить ночной тариф 20 000 в час.', off: 'Точки и цены за час не меняет.', modules: ['stations'] },
-      { perm: 'staff.manage', label: 'Сотрудники', desc: 'Добавлять сотрудников и менять их права', on: 'Может завести нового кассира и выдать ему права — но не больше, чем есть у самого себя.', off: 'Раздел «Сотрудники» скрыт.' },
-      { perm: 'settings.manage', label: 'Настройки бизнеса', desc: 'Название, часы работы, лимиты и сроки долгов, модули', on: 'Может поменять часы работы и лимит долга для клиентов.', off: 'Настройки бизнеса только просматривает.' },
-      { perm: 'audit.view', label: 'Аудит', desc: 'Журнал всех изменений: кто, что и когда сделал', on: 'Видит, кто удалил продажу, поменял цену или дал скидку.', off: 'Журнал изменений скрыт.' },
+      { perm: 'staff.manage', label: 'Сотрудники', desc: 'Добавлять сотрудников и менять их права', on: 'Может завести нового кассира и выдать ему права — но не больше, чем есть у самого себя.', off: 'Раздел «Сотрудники» скрыт.', order: 20 },
+      { perm: 'settings.manage', label: 'Настройки бизнеса', desc: 'Название, часы работы, лимиты и сроки долгов, модули', on: 'Может поменять часы работы и лимит долга для клиентов.', off: 'Настройки бизнеса только просматривает.', order: 30 },
+      { perm: 'audit.view', label: 'Аудит', desc: 'Журнал всех изменений: кто, что и когда сделал', on: 'Видит, кто удалил продажу, поменял цену или дал скидку.', off: 'Журнал изменений скрыт.', order: 40 },
     ],
   },
 ];
@@ -132,8 +98,30 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
   const [writeoff, setWriteoff] = useState<number | null>(u?.writeoffLimit ?? 0);
   const [isMaster, setIsMaster] = useState(u?.isMaster ?? false);
   const [commission, setCommission] = useState(String(u?.commissionPct ?? 40));
-  const salon = hasModule('salon');
-  const cafe = hasModule('cafe');
+  // Роли, поля и подписи прав от включённых модулей (мастер салона, учитель, официант и повар кафе)
+  const access: AccessCtx = { user: me ?? null, can: () => false, canAny: () => false, hasModule };
+  const staffMods = screens().flatMap((x) => (x.staff && hasModule(x.module as ModuleKey) ? [x.staff] : []));
+  const moduleRoles = staffMods
+    .flatMap((m) => (m.roles ?? []).filter((r) => !r.when || r.when(access)))
+    .filter((r, i, all) => all.findIndex((x) => x.role === r.role) === i);
+  const staffFields = staffMods.find((m) => m.fields)?.fields ?? null;
+  const groupTitle = (t: string) => staffMods.map((m) => m.groupTitles?.[t]).find(Boolean) ?? t;
+  // Права ядра и включённых модулей по областям; скидки — если их где-то дают (бар, столы, салон, кафе, магазин)
+  const discounts = hasModule('bar') || screens().some((x) => x.discounts && hasModule(x.module as ModuleKey));
+  const modPerms = screens().flatMap((x) =>
+    (x.staff?.perms ?? []).filter((it) => (it.modules ? it.modules.some(hasModule) : hasModule(x.module as ModuleKey))),
+  );
+  const permGroups = [
+    ...GROUPS,
+    ...modPerms.filter((it) => !GROUPS.some((g) => g.title === it.group)).map((it) => ({ title: it.group, order: it.groupOrder, items: [] as PermItem[] })),
+  ]
+    .filter((g, i, all) => all.findIndex((x) => x.title === g.title) === i)
+    .map((g) => ({
+      ...g,
+      items: [...g.items.filter((it) => (it.discounts ? discounts : !it.modules || it.modules.some(hasModule))), ...modPerms.filter((it) => it.group === g.title)].sort((a, b) => a.order - b.order),
+    }))
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => a.order - b.order);
 
   const isOwner = role === 'owner';
   const preset = presets[role] ?? [];
@@ -145,7 +133,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
     ['username', !u && login(username)],
     ['password', !u && passwordRule(password)],
     ['discountLimitPct', !isOwner && perms.includes('discount.apply') && intRange(discountLimit, 0, 100, 'Лимит скидки — целое число от 0 до 100')],
-    ['commissionPct', salon && (isMaster || role === 'master') && intRange(commission, 0, 100, 'Процент — целое число от 0 до 100')],
+    ['commissionPct', !!staffFields && (isMaster || role === 'master') && intRange(commission, 0, 100, 'Процент — целое число от 0 до 100')],
   ]);
 
   async function submit() {
@@ -156,7 +144,7 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       permissions: isOwner ? undefined : perms,
       discountLimitPct: Number(discountLimit) || 0,
       writeoffLimit: writeoff ?? 0,
-      ...(salon ? { isMaster: role === 'master' || isMaster, commissionPct: Number(commission) || 0 } : {}),
+      ...(staffFields ? { isMaster: role === 'master' || isMaster, commissionPct: Number(commission) || 0 } : {}),
       ...(u ? {} : { username: username.trim(), password }),
     };
     const r = await run(() => staffApi.saveUser(u?.id, body), {
@@ -204,25 +192,16 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
           disabled={u?.role === 'owner'}
         >
           <option value="operator">Кассир</option>
-          {(salon || hasModule('school') || role === 'master') && <option value="master">{!salon && hasModule('school') ? 'Учитель' : 'Мастер'}</option>}
-          {(cafe || role === 'waiter') && <option value="waiter">Официант</option>}
-          {(cafe || role === 'cook') && <option value="cook">Повар</option>}
+          {moduleRoles.map((r) => <option key={r.role} value={r.role}>{r.label}</option>)}
+          {/* Роль из выключенного модуля у сотрудника остаётся видна */}
+          {!['operator', 'admin', 'owner'].includes(role) && !moduleRoles.some((r) => r.role === role) && <option value={role}>{ROLE_LABELS[role]}</option>}
           {(iAmOwner || role === 'admin') && <option value="admin">Администратор</option>}
           {role === 'owner' && <option value="owner">Владелец</option>}
         </NativeSelect>
       </Field>
 
-      {salon && (
-        <div className="rounded-md border border-border px-3 pt-1 pb-2">
-          {role !== 'master' && (
-            <Switch checked={isMaster} onChange={setIsMaster} label="Работает мастером" description="Появится в списке мастеров при записи; процент считается с его услуг" />
-          )}
-          {(role === 'master' || isMaster) && (
-            <Field label="Процент мастеру от услуг" hint="Если у услуги свой процент — берётся он" error={form.of('commissionPct')}>
-              <NumberStepper value={commission} onChange={setCommission} min={0} max={100} step={5} suffix="%" label="Процент мастеру" />
-            </Field>
-          )}
-        </div>
+      {staffFields && (
+        <ScreenPart load={staffFields} props={{ role, isMaster, setIsMaster, commission, setCommission, error: form.of('commissionPct') }} />
       )}
       </FormStep>
 
@@ -235,13 +214,12 @@ function StaffSheet({ u, presets, onClose, onDone }: { u: StaffUser | null; pres
       ) : (
         <>
           {form.of('permissions') && <div className={fieldMsg}>{form.of('permissions')}</div>}
-          {GROUPS.map((g) => ({ ...g, items: g.items.filter((it) => !it.modules || it.modules.some(hasModule)) }))
-            .filter((g) => g.items.length > 0)
+          {permGroups
             .map((g) => (
             <div className="rounded-md border border-border px-3 pt-1 pb-2" key={g.title}>
               <div className="pt-2.5 pb-0.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">
                 {/* Подписи по отрасли: без точек — просто «Смены», «Бар» в магазине — «Касса» */}
-                {g.title === 'Смены и сессии' && !hasModule('stations') ? 'Смены' : g.title === 'Бар' ? terms.bar : g.title}
+                {g.title === 'Бар' ? terms.bar : groupTitle(g.title)}
               </div>
               {g.items.map((it) => (
                 <Switch key={it.perm} checked={perms.includes(it.perm)} onChange={(v) => toggle(it.perm, v)} label={it.perm === 'bar.sell' && terms.bar !== 'Бар' ? 'Продажа товаров' : it.label} description={<PermHint it={it} />} />

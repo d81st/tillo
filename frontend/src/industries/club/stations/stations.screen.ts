@@ -1,6 +1,7 @@
 import type { ScreenModule, SettingsCtx } from '../../../shared/screens';
 import { signalTimeUp } from '../../../shared/summary';
-import { formatDuration, formatUZS, zoneLabel } from '../../../shared/format';
+import { formatDate, formatDuration, formatUZS, zoneLabel } from '../../../shared/format';
+import { activityPaid as paid } from '../../../shared/activity';
 import type { ClubReport } from './stations.report';
 import type { Station } from './stations.types';
 import * as stationsApi from './stations.api';
@@ -31,6 +32,7 @@ export const stationsScreen: ScreenModule = {
     { value: 'plan', label: 'План зала', order: 61, visible: manageStations, load: () => import('../plan/components/PlanEditor') },
     { value: 'rates', label: 'Тарифы', order: 62, visible: manageStations, load: () => import('./components/RatesTab') },
   ],
+  settingsCards: [{ tab: 'business', visible: (c) => c.hasModule('stations'), load: () => import('./components/StationsSettingsCard') }],
   tabTitle: (s) => (s.timeUpSessions.length ? `⏰ ${s.timeUpSessions.map((u) => u.stationName).join(', ')}` : null),
   sellsWith: ['stations'],
   cashLines: [{ channel: 'sessions', order: 10, module: 'stations', source: 'session', label: 'Сессии (время и бар на столе)', shiftLabel: 'Сессии' }],
@@ -81,7 +83,30 @@ export const stationsScreen: ScreenModule = {
     openHint: 'Откройте смену, чтобы стартовать сессии и продавать. Касса начнёт считаться с этого момента.',
     report: { when: (s, on) => on || !!s.sessionsCount, load: () => import('./components/StationsShiftReport') },
   },
-  customer: { sections: [{ order: 20, module: 'stations', load: () => import('./components/CustomerVisits') }] },
+  customer: {
+    sections: [{ order: 20, module: 'stations', load: () => import('./components/CustomerVisits') }],
+    columns: [
+      { key: 'visits', title: 'Визиты', align: 'right', width: '110px', value: (c) => (c.visits ? String(c.visits) : null) },
+      { key: 'last', title: 'Был', width: '140px', value: (c) => (c.lastVisit ? formatDate(c.lastVisit) : null) },
+    ],
+    listSub: (c) => `${c.visits ? ` · визитов: ${c.visits}` : ''}${c.lastVisit ? ` · был ${formatDate(c.lastVisit)}` : ''}`,
+    discount: { hint: 'Подставится при оплате сессии этого клиента' },
+  },
+  // Ночные тарифы считаются по часам работы клуба
+  workHours: 'Часы работы нужны для ночных тарифов.',
+  fastSummary: true,
+  discounts: true,
+  activity: {
+    start: (r) => ({ title: 'Старт', detail: [r.place, r.minutes ? formatDuration(r.minutes) : 'без лимита', r.client].filter(Boolean).join(' · ') }),
+    close: (r) => ({ title: 'Оплата', detail: [r.place, paid(r), r.client].filter(Boolean).join(' · '), color: 'text-money-in' }),
+    cancel: (r) => ({ title: 'Отмена', detail: [r.place, r.client].filter(Boolean).join(' · '), color: 'text-money-out' }),
+  },
+  staff: {
+    perms: [
+      { perm: 'session.start', label: 'Старт сессий', desc: 'Запуск времени на точках, продление, пауза, перенос на другую точку', on: 'Гость пришёл — кассир сам запускает PS 5 на час, продлевает на 30 минут, ставит на паузу.', off: 'Кассир не может запустить время — только смотрит на табло. Запускает тот, у кого право есть.', group: 'Смены', groupOrder: 10, order: 10 },
+      { perm: 'session.close', label: 'Закрытие и приём оплаты', desc: 'Завершать сессии и принимать деньги за игру', on: 'Гость уходит — кассир завершает время и принимает оплату наличными или картой.', off: 'Кассир не закроет сессию и не примет деньги — завершает другой сотрудник смены.', group: 'Смены', groupOrder: 10, order: 20 },
+      { perm: 'stations.manage', label: 'Точки и тарифы', desc: 'Добавлять точки, менять цены и тарифы', on: 'Может добавить PS 5 №2 и поставить ночной тариф 20 000 в час.', off: 'Точки и цены за час не меняет.', group: 'Администрирование', groupOrder: 90, order: 10 },
+    ], groupTitles: { 'Смены': 'Смены и сессии' } },
   pult: {
     sells: true,
     main: {
@@ -108,4 +133,39 @@ export const stationsScreen: ScreenModule = {
         ),
     },
   ],
+  audit: {
+    actions: {
+      'session.move': 'Перенос сессии',
+      'session.cancel': 'Отмена сессии',
+      'session.late_start': 'Старт с опозданием',
+      'plan.update': 'План зала изменён',
+      'session.amount_override': 'Изменение суммы сессии',
+      'session.discount': 'Скидка',
+      'session.emergency_stop': 'Аварийная остановка',
+      'session.extend': 'Продление сессии',
+      'session.unextend': 'Продление убрано',
+      'session.early_finish': 'Досрочное завершение',
+      'station.create': 'Новая точка',
+      'station.rate_change': 'Изменение тарифа точки',
+      'station.deactivate': 'Отключение точки',
+      'station.delete': 'Удаление точки',
+      'rate_plan.create': 'Новый тарифный план',
+      'rate_plan.update': 'Изменение тарифного плана',
+      'rate_plan.delete': 'Удаление тарифного плана',
+      'package.create': 'Новый пакет',
+      'package.update': 'Изменение пакета',
+      'package.delete': 'Удаление пакета',
+    },
+    kinds: {
+      session: { icon: 'timer', label: 'Сессия', tone: 'accent' },
+      station: { icon: 'grid', label: 'Точка', tone: 'accent' },
+      plan: { icon: 'map', label: 'План зала', tone: 'accent' },
+      rate_plan: { icon: 'clock', label: 'Тариф', tone: 'accent' },
+      package: { icon: 'gift', label: 'Пакет', tone: 'accent' },
+    },
+    filters: [
+      { value: 'session', label: 'Сессии', order: 10 },
+      { value: 'station', label: 'Точки', order: 70 },
+    ],
+  },
 };
