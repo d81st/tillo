@@ -13,13 +13,14 @@ import { useIndustry, useTerms } from '../shared/industry';
 import { Icon } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
 import { formatTime, roleLabel, initials } from '../shared/format';
-import { signalTimeUp, unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
+import { unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
 import { Badge, Sheet, useConfirm, useToast } from '../shared/ui';
 import { app, appHeader, appMain, hdrBtn, hdrBusiness, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { BADGE_TONE, DESKTOP_QUERY, NAV_GROUPS, NavList, SECTION_TITLES, SIDE_KEY, TAB_FILLERS, TABS, menuItem, short, tabBadge, type NavItem } from './nav';
+import { BADGE_TONE, DESKTOP_QUERY, NavList, SIDE_KEY, menuItem, navFillers, navGroups, navTabs, sectionTitle, short, tabBadge, type NavItem } from './nav';
+import { screens } from '../shared/screens';
 
 export default function AppShell() {
   const { user, canAny, logout, hasModule } = useAuth();
@@ -79,26 +80,28 @@ export default function AppShell() {
     !(user && i.hideFor?.includes(user.role)) &&
     (!i.multi || multi);
   // На телефоне в нижней панели не больше пяти вкладок: иначе подписи обрезаются. Остальное — в меню «☰»
-  const allTabs = TABS.filter(allowed).map(relabel);
+  const allTabs = navTabs().filter(allowed).map(relabel);
   const reportsTab = allTabs.find((t) => t.to === '/reports');
   const baseTabs = allTabs.length > 5 ? [...allTabs.filter((t) => t !== reportsTab).slice(0, reportsTab ? 4 : 5), ...(reportsTab ? [reportsTab] : [])] : allTabs;
   const tabs = [...baseTabs];
-  for (const f of TAB_FILLERS.filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
-  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(allowed).map(relabel) })).filter((g) => g.items.length > 0);
+  for (const f of navFillers().filter(allowed)) if (tabs.length < 5) tabs.splice(tabs.length - (tabs.at(-1)?.to === '/reports' ? 1 : 0), 0, f);
+  const groups = navGroups().map((g) => ({ ...g, items: g.items.filter(allowed).map(relabel) })).filter((g) => g.items.length > 0);
   // Мастеру салона касса и выручка смены не показываются — только его записи и заработок
   const showShift = hasModule('shifts') && !['master', 'waiter', 'cook'].includes(user?.role ?? '');
-  const showStations = hasModule('stations');
-  const title = location.pathname === '/bar' ? terms.bar : SECTION_TITLES[location.pathname] ?? BRAND.name;
+  const title = location.pathname === '/bar' ? terms.bar : (sectionTitle(location.pathname) ?? BRAND.name);
+  // Модули включённые и доступные этому сотруднику: их значки, строки сводки и сигналы
+  const liveScreens = screens().filter((s) => s.module === 'core' || hasModule(s.module as never));
+  const statusLines = summary ? liveScreens.flatMap((s) => (s.status ? [s.status(summary)] : [])).filter((x) => x !== null) : [];
 
-  // Сигнал «время вышло» из сводки (подстраховка к локальному отсчёту на карточках)
+  // Сигналы модулей по сводке («время вышло» на столе клуба — подстраховка к отсчёту на карточках)
   useEffect(() => {
-    summary?.timeUpSessions.forEach((t) => signalTimeUp(t.sessionId, t.stationName, toast.error));
+    if (summary) for (const s of liveScreens) s.onSummary?.(summary, toast.error);
   }, [summary, toast]);
 
-  // Заголовок вкладки браузера: «⏰ PS 3» пока есть столы с истёкшим временем
+  // Заголовок вкладки браузера: «⏰ PS 3», пока модулю нужно внимание, иначе — раздел и бизнес
   useEffect(() => {
-    const up = summary?.timeUpSessions ?? [];
-    document.title = up.length ? `⏰ ${up.map((u) => u.stationName).join(', ')} — ${BRAND.name}` : `${title} — ${summary?.business.name ?? BRAND.name}`;
+    const alert = summary ? liveScreens.map((s) => s.tabTitle?.(summary)).find((x): x is string => !!x) : null;
+    document.title = alert ? `${alert} — ${BRAND.name}` : `${title} — ${summary?.business.name ?? BRAND.name}`;
   }, [summary, title]);
 
   useEffect(() => {
@@ -154,8 +157,10 @@ export default function AppShell() {
     // В корзине бара что-то лежит — видно с любой страницы
     if (to === '/bar' && barCart.count > 0) return { n: barCart.count, tone: 'accent' };
     if (!summary) return null;
-    if (to === '/stations' && summary.stations.busy > 0)
-      return summary.stations.timeUp > 0 ? { n: summary.stations.timeUp, tone: 'danger' } : { n: summary.stations.busy, tone: 'accent' };
+    for (const s of liveScreens) {
+      const b = s.badges?.[to]?.(summary);
+      if (b) return b;
+    }
     if (to === '/bar' && summary.lowStock > 0) return { n: summary.lowStock, tone: 'warning' };
     if (to === '/debtors' && summary.debts.unapprovedCount > 0 && canAny('debts.approve')) return { n: summary.debts.unapprovedCount, tone: 'warning' };
     if (to === '/debtors' && summary.debts.dueCount > 0) return { n: summary.debts.dueCount, tone: 'danger' };
@@ -185,21 +190,21 @@ export default function AppShell() {
           <Icon name="chevronDown" size={16} className="shrink-0 text-muted-foreground lg:in-[.side-collapsed]:hidden" />
         </button>
         <NavList groups={groups} badgeFor={badgeFor} />
-        {summary && (showStations || showShift) && (
+        {summary && (statusLines.length > 0 || showShift) && (
           <div className="mx-3 mb-2.5 flex flex-none flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-2 p-3 in-[.side-collapsed]:hidden [@media(max-height:760px)]:hidden" aria-label="Коротко о клубе">
-            {showStations && summary.stations.total > 0 && (
-              <div className="flex flex-col gap-1.5">
+            {statusLines.map((l) => (
+              <div key={l.label} className="flex flex-col gap-1.5">
                 <span className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
-                  Зал занят
-                  <b className="text-[13px] text-foreground tabular-nums">
-                    {summary.stations.busy}/{summary.stations.total}
-                  </b>
+                  {l.label}
+                  <b className="text-[13px] text-foreground tabular-nums">{l.value}</b>
                 </span>
-                <span className="block h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
-                  <i className="block h-full rounded-[inherit] bg-[linear-gradient(90deg,var(--accent),var(--card))] transition-[width] duration-600 ease-[var(--ease,ease)]" style={{ width: `${(summary.stations.busy / summary.stations.total) * 100}%` }} />
-                </span>
+                {l.progress !== undefined && (
+                  <span className="block h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+                    <i className="block h-full rounded-[inherit] bg-[linear-gradient(90deg,var(--accent),var(--card))] transition-[width] duration-600 ease-[var(--ease,ease)]" style={{ width: `${l.progress * 100}%` }} />
+                  </span>
+                )}
               </div>
-            )}
+            ))}
             {canAny('reports.view') && summary.today && (
               <div className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
                 Выручка сегодня <b className="text-[13px] text-money-in tabular-nums">{short(summary.today.revenue)}</b>

@@ -1,4 +1,4 @@
-import { api } from '../../shared/api';
+import { api } from '../../../shared/api';
 
 /** Запросы раздела к серверу. Тип ответа задаёт экран: planApi.fn<Тип>(…) */
 

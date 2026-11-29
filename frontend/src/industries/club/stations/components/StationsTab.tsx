@@ -1,15 +1,14 @@
 import { useState } from 'react';
-import { useAuth } from '../../../shared/auth';
-import { usePolling } from '../../../shared/hooks';
-import { formatUZS, plural } from '../../../shared/format';
-import { Icon, STATION_ICONS, stationIcon } from '../../../shared/icons';
-import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../../shared/ui';
-import type { Station } from '../../../industries/club/stations';
-import type { StationIcon } from '../../../shared/types';
+import { useAuth } from '../../../../shared/auth';
+import { usePolling } from '../../../../shared/hooks';
+import { formatUZS, plural } from '../../../../shared/format';
+import { Icon, STATION_ICONS, stationIcon } from '../../../../shared/icons';
+import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../../../shared/ui';
+import type { Station } from '..';
+import type { StationIcon } from '../../../../shared/types';
 import { cn } from '@/lib/utils';
-import { stationsApi, stIcon } from '../../../industries/club/stations';
-import { PcHallCard } from '../../../industries/pchall';
-import { intRange, money, required } from '../../../shared/validate';
+import { stationsApi, stIcon } from '..';
+import { intRange, money, required } from '../../../../shared/validate';
 import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
@@ -154,7 +153,7 @@ function BulkSheet({ zones, onClose, onDone }: { zones: string[]; onClose: () =>
 
 /** Управление точками — только здесь; на рабочих экранах карточка открывает сессию */
 export default function StationsTab() {
-  const { can, user } = useAuth();
+  const { can } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
   const data = usePolling(() => stationsApi.listStations<Station[]>(), 0);
@@ -249,8 +248,6 @@ export default function StationsTab() {
           </section>
         ))
       )}
-      {/* Компьютеры клуба — не точки сайта: ими управляет отдельное приложение на самих ПК. У ПК-клуба для этого своя вкладка */}
-      {user?.industry !== 'pc_club' && <PcHallCard manage={can('settings.manage')} />}
       {bulk && <BulkSheet zones={zones} onClose={() => setBulk(false)} onDone={() => { setBulk(false); data.refresh(); }} />}
       {edit && <StationSheet st={edit === 'new' ? null : edit} zones={zones} onClose={() => setEdit(null)} onDone={() => { setEdit(null); data.refresh(); }} />}
     </div>

@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { Badge, Button, EmptyState, Field, NumberStepper, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError } from '../../../shared/ui';
-import type { CafeTable } from '../../../industries/cafe';
+import type { CafeTable } from '..';
 import { intRange, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
-import { QrMenuCard, cafeApi } from '../../../industries/cafe';
+import { QrMenuCard, cafeApi } from '..';
 
 function TableSheet({ t, zones, onClose, onDone }: { t: CafeTable | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();

@@ -1,20 +1,20 @@
 import { useState } from 'react';
-import { useAuth } from '../../../shared/auth';
-import { usePolling } from '../../../shared/hooks';
-import { formatDuration, formatUZS } from '../../../shared/format';
-import { Icon } from '../../../shared/icons';
-import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError, sectionTitle } from '../../../shared/ui';
-import type { Package, RatePlan } from '../settings.types';
-import type { Station } from '../../../industries/club/stations';
-import { intRange, money, required, time } from '../../../shared/validate';
+import { useAuth } from '../../../../shared/auth';
+import { usePolling } from '../../../../shared/hooks';
+import { formatDuration, formatUZS } from '../../../../shared/format';
+import { Icon } from '../../../../shared/icons';
+import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError, sectionTitle } from '../../../../shared/ui';
+import type { Package, RatePlan } from '../../../../core/settings/settings.types';
+import type { Station } from '..';
+import { intRange, money, required, time } from '../../../../shared/validate';
 import { cn } from '@/lib/utils';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
-import TimePicker from '../../../shared/TimePicker';
-import * as settingsApi from '../settings.api';
-import { stationsApi } from '../../../industries/club/stations';
-import { MembershipPlansCard } from '../../../industries/club/memberships';
+import TimePicker from '../../../../shared/TimePicker';
+import * as settingsApi from '../../../../core/settings/settings.api';
+import { stationsApi } from '..';
+import { MembershipPlansCard } from '../../memberships';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 

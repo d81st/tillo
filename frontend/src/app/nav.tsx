@@ -1,83 +1,50 @@
 import { NavLink } from 'react-router-dom';
-import { Icon, type IconName } from '../shared/icons';
+import { Icon } from '../shared/icons';
 import { formatNumber } from '../shared/format';
-import type { ModuleKey, Permission, Role } from '../shared/types';
+import { NAV_TITLES, screens, type NavGroup, type NavItem, type ScreenNav } from '../shared/screens';
 import { cn } from '@/lib/utils';
 
-export interface NavItem {
-  to: string;
-  label: string;
-  icon: IconName;
-  perms?: Permission[];
-  module?: ModuleKey;
-  /** Не показывать этим ролям (мастеру салона пульт не нужен) */
-  hideFor?: Role[];
-  /** Только если у входа несколько бизнесов */
-  multi?: boolean;
+export type { NavItem };
+
+/* Меню, вкладки и заголовки — из описаний модулей (shared/screens.ts, подключение — app/modules.ts) */
+
+const navItems = (): ScreenNav[] => screens().flatMap((s) => s.nav ?? []);
+const plain = ({ to, label, icon, perms, module, hideFor, multi }: ScreenNav): NavItem => ({ to, label, icon, perms, module, hideFor, multi });
+
+/** Нижняя панель на телефоне: вкладки модулей по порядку; подпись, права и роли вкладки — если заданы свои */
+export function navTabs(): NavItem[] {
+  return navItems()
+    .filter((i) => i.tab)
+    .sort((a, b) => a.tab!.order - b.tab!.order)
+    .map((i) => ({ ...plain(i), label: i.tab!.label ?? i.label, perms: i.tab!.perms ?? i.perms, hideFor: i.tab!.hideFor ?? i.hideFor }));
 }
 
-export const TABS: NavItem[] = [
-  { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master', 'waiter', 'cook'] },
-  { to: '/cafe', label: 'Зал', icon: 'grid', module: 'cafe', perms: ['orders.manage', 'orders.pay', 'reports.view'] },
-  { to: '/kitchen', label: 'Кухня', icon: 'timer', module: 'cafe', perms: ['kitchen.view', 'orders.manage'], hideFor: ['owner', 'admin', 'operator'] },
-  { to: '/salon', label: 'Записи', icon: 'scissors', module: 'salon' },
-  { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
-  { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master', 'waiter', 'cook'] },
-  { to: '/shop', label: 'Магазин', icon: 'store', module: 'shop', perms: ['shop.manage', 'shop.pay', 'reports.view'] },
-  { to: '/hotel', label: 'Гостиница', icon: 'moon', module: 'hotel', perms: ['hotel.manage', 'hotel.pay', 'reports.view'] },
-  { to: '/school', label: 'Учёба', icon: 'book', module: 'school', perms: ['school.manage', 'school.pay', 'school.own', 'reports.view'] },
-  { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'] },
-  { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
-];
-
 /** Если модулей мало, нижняя панель добирается разделами про долги и клиентов */
-export const TAB_FILLERS: NavItem[] = [
-  { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts' },
-  { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master', 'waiter', 'cook'] },
-];
+export function navFillers(): NavItem[] {
+  return navItems()
+    .filter((i) => i.filler)
+    .sort((a, b) => a.filler! - b.filler!)
+    .map(plain);
+}
 
 /** Все разделы по группам: боковое меню на компьютере и выдвижное меню на телефоне */
-export const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
-  {
-    title: 'Работа',
-    items: [
-      { to: '/', label: 'Пульт', icon: 'home', hideFor: ['master', 'waiter', 'cook'] },
-      { to: '/cafe', label: 'Зал', icon: 'grid', module: 'cafe', perms: ['orders.manage', 'orders.pay', 'reports.view'] },
-      { to: '/kitchen', label: 'Кухня', icon: 'timer', module: 'cafe', perms: ['kitchen.view', 'orders.manage', 'reports.view'] },
-      { to: '/waiters', label: 'Официанты', icon: 'users', module: 'cafe', perms: ['reports.view', 'orders.manage'] },
-      { to: '/salon', label: 'Записи', icon: 'scissors', module: 'salon' },
-      { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations' },
-      { to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings' },
-      { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: ['master', 'waiter', 'cook'] },
-      { to: '/shop', label: 'Магазин', icon: 'store', module: 'shop', perms: ['shop.manage', 'shop.pay', 'reports.view'] },
-      { to: '/delivery', label: 'Доставка', icon: 'truck', module: 'delivery', perms: ['delivery.manage', 'shop.manage', 'reports.view'] },
-      { to: '/hotel', label: 'Гостиница', icon: 'moon', module: 'hotel', perms: ['hotel.manage', 'hotel.pay', 'reports.view'] },
-      { to: '/school', label: 'Учебный центр', icon: 'book', module: 'school', perms: ['school.manage', 'school.pay', 'school.own', 'reports.view'] },
-      { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'] },
-      { to: '/tournaments', label: 'Турниры', icon: 'trophy', module: 'stations', perms: ['tournaments.manage', 'session.start', 'session.close', 'reports.view'] },
-      { to: '/history', label: 'История', icon: 'history', module: 'stations', perms: ['session.start', 'session.close', 'session.void', 'reports.view'] },
-    ],
-  },
-  {
-    title: 'Клиенты и деньги',
-    items: [
-      { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts' },
-      { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: ['master', 'waiter', 'cook'] },
-      { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses' },
-      { to: '/reports', label: 'Отчёты', icon: 'chart', perms: ['reports.view'] },
-      { to: '/businesses', label: 'Все мои бизнесы', icon: 'store', multi: true },
-    ],
-  },
-  {
-    title: 'Управление',
-    items: [
-      { to: '/staff', label: 'Сотрудники', icon: 'users', perms: ['staff.manage'] },
-      { to: '/payroll', label: 'Зарплата', icon: 'wallet', perms: ['payroll.manage'] },
-      { to: '/audit', label: 'Аудит', icon: 'shield', perms: ['audit.view'] },
-      { to: '/settings', label: 'Настройки', icon: 'settings' },
-    ],
-  },
-];
+export function navGroups(): Array<{ title: string; items: NavItem[] }> {
+  return (Object.keys(NAV_TITLES) as NavGroup[]).map((g) => ({
+    title: NAV_TITLES[g],
+    items: navItems()
+      .filter((i) => i.group === g)
+      .sort((a, b) => a.order - b.order)
+      .map(plain),
+  }));
+}
+
+/** Заголовок раздела в шапке: из страниц модулей */
+export function sectionTitle(path: string): string | undefined {
+  if (path === '/') return 'Пульт';
+  return screens()
+    .flatMap((s) => s.pages ?? [])
+    .find((p) => p.path === path)?.title;
+}
 
 /** Широкий экран: вместо нижних вкладок — боковое меню, его сворачивает кнопка «☰» */
 export const menuItem = 'flex min-h-[52px] items-center gap-3 rounded-md px-3 text-left font-medium active:bg-surface-2 disabled:opacity-45';
@@ -127,33 +94,6 @@ export function NavList({ groups, badgeFor }: { groups: Array<{ title: string; i
     </nav>
   );
 }
-
-export const SECTION_TITLES: Record<string, string> = {
-  '/': 'Пульт',
-  '/salon': 'Записи',
-  '/stations': 'Столы',
-  '/bar': 'Бар',
-  '/stock-count': 'Ревизия склада',
-  '/shift': 'Смена',
-  '/reports': 'Отчёты',
-  '/history': 'История',
-  '/tournaments': 'Турниры',
-  '/bookings': 'Брони',
-  '/debtors': 'Должники',
-  '/expenses': 'Расходы',
-  '/customers': 'Клиенты',
-  '/staff': 'Сотрудники',
-  '/payroll': 'Зарплата',
-  '/audit': 'Аудит',
-  '/settings': 'Настройки',
-  '/businesses': 'Все мои бизнесы',
-  '/cafe': 'Зал',
-  '/kitchen': 'Кухня',
-  '/waiters': 'Официанты',
-  '/shop': 'Магазин',
-  '/delivery': 'Доставка',
-  '/hotel': 'Гостиница',
-};
 
 export function short(n: number): string {
   if (Math.abs(n) >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + ' млн';

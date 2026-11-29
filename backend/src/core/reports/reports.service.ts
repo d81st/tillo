@@ -200,7 +200,13 @@ export async function activityFeed(u: AuthUser, limit: number) {
                 WHERE e.deleted_at IS NULL AND e.created_at > ${since}`);
   }
   if (!parts.length) return { rows: [] };
-  const { rows } = await query(`SELECT * FROM (${parts.map((x) => `(${x})`).join(' UNION ALL ')}) ev(kind, at, place, client, minutes, amount, method, by) ORDER BY at DESC LIMIT $1`, [limit]);
+  // Типы колонок задаёт первая ветка UNION: пустая ветка с явными типами — иначе часть отрасли с NULL в начале
+  // (салон без бара) делает колонку текстовой, и сумма следующей части уже не сходится по типу
+  const typed = `SELECT NULL::text, NULL::timestamptz, NULL::text, NULL::text, NULL::int, NULL::bigint, NULL::text, NULL::text WHERE FALSE`;
+  const { rows } = await query(
+    `SELECT * FROM (${[typed, ...parts].map((x) => `(${x})`).join(' UNION ALL ')}) ev(kind, at, place, client, minutes, amount, method, by) ORDER BY at DESC LIMIT $1`,
+    [limit],
+  );
   return {
     rows: rows.map((r) => ({
       kind: r.kind,

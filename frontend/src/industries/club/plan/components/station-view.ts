@@ -1,8 +1,8 @@
-import type { Booking } from '../../../shared/types';
-import { formatClock, formatNumber, formatTime } from '../../../shared/format';
-import type { Station } from '../../../industries/club/stations';
+import type { Booking } from '../../../../shared/types';
+import { formatClock, formatNumber, formatTime } from '../../../../shared/format';
+import type { Station } from '../../stations';
 // Не через вход раздела: «stations» отдаёт карту, а карта пользуется этим расчётом — иначе круг загрузки
-import { liveSession } from '../../../industries/club/stations/stations.billing';
+import { liveSession } from '../../stations/stations.billing';
 import type { MapStatus } from './PlanShapes';
 
 interface View {

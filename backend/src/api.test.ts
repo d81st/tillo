@@ -1430,6 +1430,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const staffB = await ok('GET', '/users', undefined, b.token);
     assert.equal(staffB.users.length, 1);
     assert.equal(staffB.users[0].sharedLogin, true);
+    // Лента «Только что» у бизнеса без бара и столов: первой в ней идёт часть салона — типы колонок не спорят
+    assert.ok(Array.isArray((await ok('GET', '/reports/activity?limit=12', undefined, b.token)).rows));
 
     // Следующий вход открывает последний бизнес; переключение — только в свои бизнесы
     const again = (await login('multi', 'multi-pass-1')).data;

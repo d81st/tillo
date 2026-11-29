@@ -23,7 +23,7 @@ import { auditRouter } from './core/audit/index.js';
 import { bookingsRouter } from './industries/club/bookings/index.js';
 import { platformRouter } from './core/platform/index.js';
 import { telegramRouter } from './core/telegram/index.js';
-import { planRouter } from './core/plan/index.js';
+import { planRouter } from './industries/club/plan/index.js';
 import { searchRouter } from './core/search/index.js';
 import { announcementsRouter } from './core/announcements/index.js';
 import { salonRouter } from './industries/salon/index.js';

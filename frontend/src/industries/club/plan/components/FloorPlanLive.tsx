@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { formatClock, formatTime, formatUZS } from '../../../shared/format';
+import { formatClock, formatTime, formatUZS } from '../../../../shared/format';
 // Не через вход раздела: карта сама входит в «stations», вход замкнул бы круг загрузки
-import { liveSession } from '../../../industries/club/stations/stations.billing';
-import { signalTimeUp } from '../../../shared/summary';
-import { useToast } from '../../../shared/ui';
-import type { Booking } from '../../../shared/types';
+import { liveSession } from '../../stations/stations.billing';
+import { signalTimeUp } from '../../../../shared/summary';
+import { useToast } from '../../../../shared/ui';
+import type { Booking } from '../../../../shared/types';
 import type { PlanFloor, PlanPlacement } from '../plan.types';
-import type { Station } from '../../../industries/club/stations';
+import type { Station } from '../../stations';
 import { cn } from '@/lib/utils';
 import { FloorBase, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape, type MapStatus } from './PlanShapes';
 import { stationView } from './station-view';

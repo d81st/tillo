@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { requireModule } from '../lib/modules.js';
-import { asyncHandler, parseBody } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { requireModule } from '../../../core/lib/modules.js';
+import { asyncHandler, parseBody } from '../../../middleware/errors.js';
+import { authRequired, requirePerm } from '../../../middleware/auth.js';
 import { planSchema } from './plan.schema.js';
 import { getPlan, savePlan } from './plan.service.js';
 

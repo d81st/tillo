@@ -3,12 +3,12 @@ import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
 import { formatDuration, formatUZS, plural } from '../../../shared/format';
 import { Badge, Button, EmptyState, Field, MoneyInput, MoreFields, NumberStepper, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError } from '../../../shared/ui';
-import type { SalonService } from '../../../industries/salon';
+import type { SalonService } from '..';
 import { intRange, money, required } from '../../../shared/validate';
 import { Input } from '@/components/ui/input';
-import { OnlineBookingCard, salonApi } from '../../../industries/salon';
-import { RecipeEditor, barApi, recipeError, recipeTotal, type RecipeLine } from '../../bar';
-import type { Product } from '../../catalog';
+import { OnlineBookingCard, salonApi } from '..';
+import { RecipeEditor, barApi, recipeError, recipeTotal, type RecipeLine } from '../../../core/bar';
+import type { Product } from '../../../core/catalog';
 
 function ServiceSheet({ s, categories, onClose, onDone }: { s: SalonService | null; categories: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();

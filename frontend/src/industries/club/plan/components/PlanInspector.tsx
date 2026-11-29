@@ -1,7 +1,7 @@
-import { Icon } from '../../../shared/icons';
-import { Button, Field, useToast } from '../../../shared/ui';
+import { Icon } from '../../../../shared/icons';
+import { Button, Field, useToast } from '../../../../shared/ui';
 import type { PlanItem, PlanItemKind, PlanRect, PlanRoom, RoomType } from '../plan.types';
-import type { Station } from '../../../industries/club/stations';
+import type { Station } from '../../stations';
 import { ITEM_LABELS, ROOM_LABELS } from './PlanShapes';
 import { STEP, fmtM, type Draft, type DraftFloor } from './draft';
 import { Input } from '@/components/ui/input';

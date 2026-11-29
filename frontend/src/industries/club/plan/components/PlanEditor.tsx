@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { usePolling } from '../../../shared/hooks';
-import { Button, Chips, EmptyState, ErrorState, Skeleton, useAction, useConfirm } from '../../../shared/ui';
+import { usePolling } from '../../../../shared/hooks';
+import { Button, Chips, EmptyState, ErrorState, Skeleton, useAction, useConfirm } from '../../../../shared/ui';
 import type { FloorPlan, PlanItemKind, PlanRect, RoomType } from '../plan.types';
-import type { Station } from '../../../industries/club/stations';
+import type { Station } from '../../stations';
 import { FloorBase, ITEM_LABELS, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape } from './PlanShapes';
 import { planBox } from './FloorPlanLive';
 import { STEP, clamp, extents, fromPlan, newId, snap, stationSize, type Draft, type Sel } from './draft';
 import PlanInspector from './PlanInspector';
 import { Card } from '@/components/ui/card';
 import * as planApi from '../plan.api';
-import { stationsApi } from '../../../industries/club/stations';
+import { stationsApi } from '../../stations';
 
 /**
  * Редактор плана зала: этажи, комнаты, двери, касса, барная стойка, лестница и место каждой точки.
