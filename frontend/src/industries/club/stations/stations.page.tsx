@@ -5,7 +5,7 @@ import { useMediaQuery, usePolling, useStoredState } from '../../../shared/hooks
 import { usePageRefresh, useSummary } from '../../../shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '../../../shared/ui';
 import type { FloorPlan } from '../plan';
-import type { Report } from '../../../core/reports';
+import type { ClubReport } from './stations.report';
 import type { Station } from './stations.types';
 import StationBoard from './components/StationBoard';
 import { stationsGrid } from './components/StationCard';
@@ -39,7 +39,7 @@ export default function StationsPage() {
   const canHeat = can('reports.view');
   const heatOn = mode === 'heat' && canHeat;
   const heatQ = usePolling(
-    () => (heatOn ? reportsApi.loadReport<Report>(addDays(todayISO(), -6), todayISO()) : Promise.resolve(null)),
+    () => (heatOn ? reportsApi.loadReport<ClubReport>(addDays(todayISO(), -6), todayISO()) : Promise.resolve(null)),
     heatOn ? 300000 : 0,
     [heatOn],
   );

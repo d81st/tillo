@@ -5,7 +5,11 @@ import { Money, fieldMsg, lineLabel, lineRow, lineValue } from '../../../shared/
 import type { DetailRow, Report } from '../reports.types';
 import type { ExpenseCategory } from '../../../shared/types';
 import { cn } from '@/lib/utils';
+import type { ReportScreen } from '../../../shared/screens';
+import type { useCashLines } from '../../shift/shift.lines';
 import * as reportsApi from '../reports.api';
+
+type CashLinesApi = ReturnType<typeof useCashLines>;
 
 /** Строка отчёта, которая раскрывается до операций, из которых состоит сумма */
 export function XLine({
@@ -100,16 +104,19 @@ export function trend(r: Report): number[] {
 
 /** Что показывать в отчёте: только разделы включённых модулей */
 export interface ReportModules {
-  st: boolean;
   bar: boolean;
   exp: boolean;
   sales: boolean;
   debts: boolean;
 }
 
-export function exportCsv(r: Report, m: ReportModules) {
+/** Выгрузка отчёта: колонки ядра и колонки включённых модулей */
+export function exportCsv(r: Report, m: ReportModules, mods: ReportScreen[], cash: CashLinesApi) {
+  type Col<T> = Array<[string, (x: T) => unknown]>;
+  const csvOf = (k: 'debts' | 'days' | 'employees'): Col<never> => mods.flatMap((x) => x.csv?.[k] ?? []);
   const rows: unknown[][] = [['Отчёт', r.label], []];
   if (m.sales) {
+    const lines = cash.visible(r.cash, r.card);
     rows.push(
       ['Показатель', 'Сумма, сум'],
       ['Выручка', r.kpi.revenue],
@@ -118,33 +125,33 @@ export function exportCsv(r: Report, m: ReportModules) {
       ['Чистые наличные', r.kpi.cashNet],
       ['Баланс по карте', r.kpi.cardNet],
       [],
-      ['Наличные', 'Сессии', 'Бар', 'Номера', 'Предоплата', 'Турниры', 'Погашения долгов', 'Возвраты', 'Итого приход', 'Расходы', 'Чистая касса'],
-      ['', r.cash.sessions, r.cash.bar, r.cash.rooms ?? 0, r.cash.prepaid ?? 0, r.cash.tournaments ?? 0, r.cash.debtRepayments, r.cash.refunds, r.cash.totalIn, r.cash.expenses, r.cash.net],
-      ['Карта', r.card.sessions, r.card.bar, r.card.rooms ?? 0, r.card.prepaid ?? 0, r.card.tournaments ?? 0, r.card.debtRepayments, r.card.refunds, r.card.totalIn, r.card.expenses, r.card.net],
+      ['Наличные', ...lines.map((l) => l.shiftLabel ?? l.label), 'Погашения долгов', 'Возвраты', 'Итого приход', 'Расходы', 'Чистая касса'],
+      ...([['', r.cash], ['Карта', r.card]] as const).map(([name, ch]) => [name, ...lines.map((l) => cash.value(ch, l)), ch.debtRepayments, ch.refunds, ch.totalIn, ch.expenses, ch.net]),
       [],
     );
   }
-  const debtCols: Array<[string, number, boolean]> = [
-    ['Выдано', r.debts.issued, true],
-    ['Из сессий', r.debts.issuedFromSessions, m.st],
-    ['Из бара', r.debts.issuedFromBar, m.bar],
-    ['Погашено', r.debts.repaid, true],
-    ['Наличными', r.debts.repaidCash, true],
-    ['Картой', r.debts.repaidCard, true],
-    ['Ждёт утверждения', r.debts.repaidPending + r.debts.repaidDisputed, true],
-    ['Списано', r.debts.writtenOff, true],
-    ['Всего непогашено', r.debts.outstandingTotal, true],
-  ];
   if (m.debts) {
-    const shown = debtCols.filter((c) => c[2]);
-    rows.push(['Долги', ...shown.map((c) => c[0])], ['', ...shown.map((c) => c[1])]);
+    const cols: Array<[string, (r: Report) => unknown]> = [
+      ['Выдано', (x) => x.debts.issued],
+      ...(csvOf('debts') as Col<Report>),
+      ...(m.bar ? ([['Из бара', (x) => x.debts.issuedFromBar]] as Array<[string, (r: Report) => unknown]>) : []),
+      ['Погашено', (x) => x.debts.repaid],
+      ['Наличными', (x) => x.debts.repaidCash],
+      ['Картой', (x) => x.debts.repaidCard],
+      ['Ждёт утверждения', (x) => x.debts.repaidPending + x.debts.repaidDisputed],
+      ['Списано', (x) => x.debts.writtenOff],
+      ['Всего непогашено', (x) => x.debts.outstandingTotal],
+    ];
+    rows.push(['Долги', ...cols.map((c) => c[0])], ['', ...cols.map((c) => c[1](r))]);
   }
   if (m.sales) {
-    rows.push([], ['День', 'Сессий', 'Минут', 'Время', 'Бар', 'Скидки', 'Итого'], ...r.days.map((d) => [d.day, d.sessionsCount, d.totalMinutes, d.revenue, d.barRevenue, d.discounts, d.totalRevenue]));
+    const days = csvOf('days') as Col<Report['days'][number]>;
+    rows.push([], ['День', ...days.map((c) => c[0]), 'Бар', 'Скидки', 'Итого'], ...r.days.map((d) => [d.day, ...days.map((c) => c[1](d)), d.barRevenue, d.discounts, d.totalRevenue]));
   }
-  if (m.st) rows.push([], ['Точка', 'Зона', 'Сессий', 'Минут', 'Выручка'], ...r.byStation.map((x) => [x.name, x.zone, x.sessionsCount, x.totalMinutes, x.revenue]));
+  for (const x of mods) if (x.csv?.rows) rows.push(...x.csv.rows(r));
   if (m.sales) {
-    rows.push([], ['Сотрудник', 'Сессий', 'Продаж', 'Выручка', 'Средний чек', 'Скидки', 'Недостача'], ...r.byEmployee.map((e) => [e.name, e.sessions, e.sales, e.revenue, e.avgCheck, e.discounts, e.shortage]));
+    const emp = csvOf('employees') as Col<Report['byEmployee'][number]>;
+    rows.push([], ['Сотрудник', ...emp.map((c) => c[0]), 'Продаж', 'Выручка', 'Средний чек', 'Скидки', 'Недостача'], ...r.byEmployee.map((e) => [e.name, ...emp.map((c) => c[1](e)), e.sales, e.revenue, e.avgCheck, e.discounts, e.shortage]));
   }
   const csv = '﻿' + rows.map((row) => row.map(csvCell).join(';')).join('\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));

@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
-import { formatDate, formatDateTime, formatPhone, formatUZS, initials, methodLabel, TRUST_LABELS } from '../../../shared/format';
+import { formatDate, formatPhone, formatUZS, initials, TRUST_LABELS } from '../../../shared/format';
 import { Icon, type IconName } from '../../../shared/icons';
 import { Badge, ErrorState, IconButton, Sheet, Skeleton, lineLabel, lineRow, lineStack, lineValue, miniStat, statGrid, useToast } from '../../../shared/ui';
-import type { Booking } from '../../../shared/types';
 import type { BusinessSettings } from '../../settings';
 import type { Customer, CustomerDetail } from '../customers.types';
 import type { DebtHistory } from '../../debts';
@@ -14,27 +13,11 @@ import { botInvite, settingsApi, useTelegramInfo } from '../../settings';
 import { cn } from '@/lib/utils';
 import { Alert } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { bookingsApi } from '../../../industries/club/bookings';
-import { ClientHistory } from '../../../industries/salon';
+import { screens } from '../../../shared/screens';
+import { ScreenPart } from '../../../shared/ScreenPart';
+import { infoSection, infoTitle } from './InfoSection';
 import { CustomerPoints } from '../../loyalty';
 import * as customersApi from '../customers.api';
-
-/** Брони клиента: сколько раз бронировал, приходил и не приходил */
-function CustomerBookings({ customerId }: { customerId: number }) {
-  const data = usePolling(() => bookingsApi.customerBookings<{ total: number; arrived: number; noShow: number; cancelled: number; rows: Booking[] }>(customerId), 0, [customerId]);
-  const d = data.data;
-  if (!d) return <Skeleton lines={1} />;
-  if (d.total === 0) return <div className="text-muted-foreground">Броней не было</div>;
-  return (
-    <div className={lineStack}>
-      <div {...lineRow()}><span className={lineLabel}>Бронировал</span><span className={lineValue}>{d.total} раз</span></div>
-      <div {...lineRow()}><span className={lineLabel}>Пришёл</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{d.arrived}</span></div>
-      <div {...lineRow()}><span className={lineLabel}>Не пришёл</span><span className={cn(lineValue, d.noShow > 0 ? 'text-money-out print:text-black' : '')}>{d.noShow}</span></div>
-      <div {...lineRow()}><span className={lineLabel}>Отменено</span><span className={lineValue}>{d.cancelled}</span></div>
-      {d.rows[0] && <div {...lineRow()}><span className={lineLabel}>Последняя</span><span className={lineValue}>{formatDateTime(d.rows[0].startsAt)}</span></div>}
-    </div>
-  );
-}
 
 /** «ⓘ Подробнее»: уровень доверия по цветам, как возвращает, поручитель, брони, визиты, данные */
 function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClose: () => void }) {
@@ -86,41 +69,9 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
         </section>
       )}
 
-      {hasModule('bookings') && (
-        <section className={infoSection}>
-          <h3 className={infoTitle}>
-            <Icon name="calendar" size={20} /> Брони
-          </h3>
-          <CustomerBookings customerId={detail.id} />
-        </section>
-      )}
-
-      {hasModule('stations') && (
-        <section className={infoSection}>
-          <h3 className={infoTitle}>
-            <Icon name="gamepad" size={20} /> Последние визиты
-          </h3>
-          {detail.sessions.length === 0 ? (
-            <div className="text-muted-foreground">Визитов пока нет</div>
-          ) : (
-            <div className={lineStack}>
-              {detail.sessions.slice(0, 10).map((v) => (
-                <div {...lineRow()} key={v.id}>
-                  <span className={lineLabel}>
-                    <span>
-                      {v.stationName}
-                      <small style={{ display: 'block' }}>
-                        {formatDateTime(v.startedAt)} · {methodLabel(v.paymentMethod)}
-                      </small>
-                    </span>
-                  </span>
-                  <span className={lineValue}>{formatUZS(v.total)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+      {(screens().flatMap((x) => x.customer?.sections ?? []).filter((x) => !x.module || hasModule(x.module)).sort((a, b) => a.order - b.order)).map((x, i) => (
+        <ScreenPart key={i} load={x.load} props={{ detail }} />
+      ))}
 
       <section className={infoSection}>
         <h3 className={infoTitle}>
@@ -133,7 +84,7 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
             <span className={lineLabel}>Согласие на хранение данных</span>
             <span className={lineValue}>{detail.consentAt ? formatDate(detail.consentAt) : 'нет'}</span>
           </div>
-          {hasModule('stations') && detail.defaultDiscountPct > 0 && (
+          {detail.defaultDiscountPct > 0 && (
             <div {...lineRow()}><span className={lineLabel}>Скидка по умолчанию</span><span className={lineValue}>{detail.defaultDiscountPct}%</span></div>
           )}
           {detail.note && <div {...lineRow()}><span className={lineLabel}>Заметка</span><span className={lineValue} style={{ whiteSpace: 'normal', textAlign: 'right' }}>{detail.note}</span></div>}
@@ -143,9 +94,6 @@ function CustomerInfoSheet({ detail, onClose }: { detail: CustomerDetail; onClos
   );
 }
 
-/** Разделы «Подробно»: заголовок со значком, между разделами — линия */
-const infoSection = 'flex flex-col gap-2.5 [section+&]:border-t [section+&]:border-border [section+&]:pt-3.5';
-const infoTitle = 'flex items-center gap-2 text-[15px] font-bold [&_.icon]:text-muted-foreground';
 
 function ActionTile({ icon, label, sub, tone, onClick }: { icon: IconName; label: string; sub?: string; tone?: 'success' | 'primary'; onClick: () => void }) {
   return (
@@ -191,7 +139,10 @@ export default function CustomerCard({
   const canEdit = canAny('session.start', 'debts.manage', 'settings.manage');
   const detail = usePolling(() => customersApi.getCustomer<CustomerDetail>(customerId), 0, [customerId]);
   const debt = usePolling(() => (canDebts ? debtsApi.customerLedger<DebtHistory>(customerId) : Promise.resolve(null)), 0, [customerId, canDebts]);
-  const [open, setOpen] = useState<'info' | 'history' | 'edit' | 'pay' | 'debt' | 'color' | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  // Действия модулей (салон: краска и фото) — плитка и лист
+  const actions = screens().flatMap((x) => x.customer?.actions ?? []).filter((x) => !x.module || hasModule(x.module));
+  const action = actions.find((x) => `action:${x.key}` === open);
   const bot = useTelegramInfo().data;
   const toast = useToast();
   const copyInvite = async () => {
@@ -311,7 +262,7 @@ export default function CustomerCard({
 
           <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
             {canDebts && <ActionTile icon="history" label="История долгов" sub={h ? `${h.events.length} записей` : undefined} onClick={() => setOpen('history')} />}
-            {hasModule('salon') && <ActionTile icon="camera" label="Краска и фото" sub="формула окрашивания и снимки" onClick={() => setOpen('color')} />}
+            {actions.map((x) => <ActionTile key={x.key} icon={x.icon} label={x.label} sub={x.sub} onClick={() => setOpen(`action:${x.key}`)} />)}
             <ActionTile icon="info" label="Подробно о клиенте" sub={withDebts ? 'доверие, как возвращает, визиты' : 'визиты, брони, данные'} onClick={() => setOpen('info')} />
             {canEdit && <ActionTile icon="edit" label="Изменить данные" sub={withDebts ? 'имя, телефон, уровень, лимит' : 'имя, телефон, заметка'} onClick={() => setOpen('edit')} />}
             {bot?.enabled && d.phone && <ActionTile icon="send" label="Telegram-бот для клиента" sub="скопировать приглашение: долг и напоминания в Telegram" onClick={copyInvite} />}
@@ -322,9 +273,9 @@ export default function CustomerCard({
   const nested = (
     <>
       {d && open === 'info' && <CustomerInfoSheet detail={d} onClose={() => setOpen(null)} />}
-      {d && open === 'color' && (
-        <Sheet title={`Краска и фото · ${d.name}`} onClose={() => setOpen(null)}>
-          <ClientHistory customerId={d.id} />
+      {d && action && (
+        <Sheet title={`${action.title} · ${d.name}`} onClose={() => setOpen(null)}>
+          <ScreenPart load={action.load} props={{ customerId: d.id }} fallback={<Skeleton lines={3} />} />
         </Sheet>
       )}
       {open === 'history' && <HistorySheet customerId={customerId} onClose={() => setOpen(null)} onChanged={changed} />}

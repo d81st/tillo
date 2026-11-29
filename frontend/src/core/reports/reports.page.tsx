@@ -5,14 +5,14 @@ import { usePolling, useStoredState } from '../../shared/hooks';
 import { addDays, isoDate, todayISO } from '../../shared/format';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Button, Chips, ErrorState, Field, SkeletonGrid, Toolbar, periodPanel } from '../../shared/ui';
-import type { MasterEarning } from '../../industries/salon';
 import type { Report } from './reports.types';
 import { period } from '../../shared/validate';
 import DatePicker from '../../shared/DatePicker';
 import { exportCsv, type ReportModules } from './components/parts';
-import { ReportBody } from './components/ReportBody';
+import { ReportBody, useReportScreens } from './components/ReportBody';
+import { screens } from '../../shared/screens';
+import { useCashLines } from '../shift/shift.lines';
 import * as reportsApi from './reports.api';
-import { salonApi } from '../../industries/salon';
 
 type Preset = 'shift' | 'today' | 'yesterday' | '7d' | 'month' | 'prev_month' | 'custom';
 
@@ -41,11 +41,10 @@ export default function ReportsPage() {
   const { summary } = useSummary();
   const { hasModule } = useAuth();
   const m: ReportModules = {
-    st: hasModule('stations'),
     bar: hasModule('bar'),
     exp: hasModule('expenses'),
     // Деньги в кассе есть у любого направления, которое принимает оплату (у гостиницы и учебного центра бара может не быть)
-    sales: (['stations', 'bar', 'hotel', 'school', 'salon', 'cafe', 'shop'] as const).some((k) => hasModule(k)),
+    sales: screens().some((s) => (s.sellsWith ?? []).some((k) => hasModule(k))),
     debts: hasModule('debts'),
   };
   const [preset, setPreset] = useStoredState<Preset>('tillo.reports.preset', 'today');
@@ -53,12 +52,8 @@ export default function ReportsPage() {
   const effective: Preset = preset === 'shift' && summary && !summary.shift ? 'today' : preset;
   const query = presetRange(effective, custom);
   const rep = usePolling(() => reportsApi.loadReportByQuery<Report>(query), 60000, [query]);
-  // Салон: заработок мастеров за тот же период
-  const earnings = usePolling(
-    () => (hasModule('salon') ? salonApi.listEarningsFor<MasterEarning[]>(query) : Promise.resolve([] as MasterEarning[])),
-    60000,
-    [query],
-  );
+  const mods = useReportScreens();
+  const cashLines = useCashLines();
   usePageRefresh(rep.refresh);
   const r = rep.data;
   // С чем сравниваем: «вчера», «позавчера» или «прошлые 7 дн.»
@@ -78,7 +73,7 @@ export default function ReportsPage() {
         <Button tone="secondary" size="sm" icon="printer" onClick={() => window.print()} disabled={!r}>
           Печать
         </Button>
-        <Button tone="secondary" size="sm" icon="download" onClick={() => r && exportCsv(r, m)} disabled={!r}>
+        <Button tone="secondary" size="sm" icon="download" onClick={() => r && exportCsv(r, m, mods.filter((x) => x.on).map((x) => x.rep), cashLines)} disabled={!r}>
           CSV
         </Button>
       </Toolbar>
@@ -116,7 +111,7 @@ export default function ReportsPage() {
       {rep.loading && !r ? (
         <div className="mt-3"><SkeletonGrid count={4} className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4" /></div>
       ) : r ? (
-        <ReportBody r={r} m={m} query={query} prevWord={prevWord} earnings={earnings.data ?? []} />
+        <ReportBody r={r} m={m} query={query} prevWord={prevWord} />
       ) : null}
     </div>
   );

@@ -28,6 +28,112 @@ export interface ScreenModule {
   settingsTabs?: SettingsTab[];
   /** Карточка модуля внутри чужой вкладки настроек (ПК-зал — во вкладке «Точки» клуба) */
   settingsCards?: SettingsCard[];
+  /** Строки кассы модуля (наличные и карта): в отчёте, на странице смены и при сдаче смены */
+  cashLines?: CashLine[];
+  /** Модуль принимает деньги, если включён один из этих модулей: в отчёте показываются кассы и выручка */
+  sellsWith?: ModuleKey[];
+  /** Части отчёта: строки направлений, метрики, долги, свои карточки; подписи и колонки выгрузки */
+  report?: ReportScreen;
+  /** Части смены: выручка направления, шапка открытой смены, запрет сдачи, прошлые смены, свой отчёт смены */
+  shift?: ShiftScreen;
+  /** Карточка клиента: разделы «Подробно» и действия (брони клуба, краска и фото салона) */
+  customer?: CustomerScreen;
+}
+
+/** Строка кассы: сумма из ответа сервера по строке (cash[channel], card[channel]) */
+export interface CashLine {
+  channel: string;
+  /** Место среди строк: бар ядра — 30 */
+  order: number;
+  /** Строка видна при включённом модуле и нулём; без модуля — только если сумма не ноль */
+  module?: ModuleKey;
+  /** Раскрытие строки в отчёте (?source=); без него строка не раскрывается */
+  source?: string;
+  /** Подпись в отчёте */
+  label: string;
+  /** Подпись на карте смены, если короче */
+  shiftLabel?: string;
+  /** Подпись в движении наличных смены («+ …»), если длиннее */
+  cashLabel?: string;
+}
+
+export type PartLoader<P> = () => Promise<{ default: ComponentType<P> }>;
+
+/* Отчёт и смена приходят с сервера с полями частей отраслей — у ядра для них нет типов */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Data = any;
+
+export interface ReportPartProps {
+  r: Data;
+  query: string;
+}
+
+/** Строка отчёта: с details раскрывается до операций (?kind=…), без него — просто сумма */
+export interface ReportLine {
+  key: string;
+  icon?: IconName;
+  label: string;
+  value: number;
+  tone?: 'in' | 'out' | 'debt' | 'card';
+  details?: string;
+  sub?: boolean;
+}
+
+/** Строки модуля среди строк ядра; on — модуль включён (для старых данных строку можно показать и без него) */
+export interface ReportLines {
+  order: number;
+  lines(r: Data, on: boolean): ReportLine[];
+}
+
+export interface ReportScreen {
+  /** Строки «Выручки по направлениям»: зоны 10, номера 20, предоплата ядра 25, ПК-зал 30, обучение 40, турниры 50, салон 60; дальше продажи ядра */
+  directions?: ReportLines;
+  /** Строки «Новых долгов»: из сессий 10, из продаж ядра 20, вручную 30 */
+  debts?: ReportLines;
+  /** Плитки «Метрик» между средним чеком и маржой продаж (модуль включён) */
+  metrics?(r: Data): Array<{ label: string; value: string }>;
+  /**
+   * Свои карточки: side — рядом с долгами (брони 10, долги ядра 20), main — в ленте (ядро: направления 10, расходы 20,
+   * метрики 30, по дням 40, по часам 50, сотрудники 70, топ товаров 90, причины скидок 100). Код части грузится, только
+   * если when() вернул true (по умолчанию — модуль включён)
+   */
+  parts?: Array<{ slot: 'side' | 'main'; order: number; when?(r: Data, on: boolean): boolean; load: PartLoader<ReportPartProps> }>;
+  /** Значок у «Выручки по направлениям» («12 сесс.»; модуль включён) */
+  badge?(r: Data): string | null;
+  /** Начало подписи сотрудника в срезе «По сотрудникам» («3 сесс. · »; модуль включён) */
+  employeeSub?(e: Data): string;
+  /** Выгрузка CSV (модуль включён): свои колонки долгов, дней и сотрудников, свои таблицы */
+  csv?: {
+    debts?: Array<[string, (r: Data) => unknown]>;
+    days?: Array<[string, (d: Data) => unknown]>;
+    employees?: Array<[string, (e: Data) => unknown]>;
+    rows?(r: Data): unknown[][];
+  };
+}
+
+/** Части смены; on — модуль включён */
+export interface ShiftScreen {
+  /** Выручка направления в итогах смены («время 120 000»): номера 10, турниры 20, услуги 30, время 40; продажи ядра — последними */
+  revenue?: { order: number; text(s: Data, on: boolean): string | null };
+  /** Хвост шапки открытой смены (« · 3 сесс. · 2 ч») */
+  header?(s: Data, on: boolean): string | null;
+  /** Хвост строки прошлой смены на телефоне (« · 3 сесс.») */
+  pastSub?(r: Data, on: boolean): string | null;
+  /** Строки в раскрытой прошлой смене */
+  pastRows?(r: Data, on: boolean): Array<[string, string]>;
+  /** Что мешает сдать смену (идут сессии): текст и куда перейти */
+  closeBlock?(s: Data): { text: string; to: string; button: string } | null;
+  /** Подсказка у закрытой смены для того, кто может её открыть (модуль включён) */
+  openHint?: string;
+  /** Свой отчёт смены (по точкам, кто открывал время) — в открытой смене и в окне прошлой */
+  report?: { when(s: Data, on: boolean): boolean; load: PartLoader<{ s: Data }> };
+}
+
+export interface CustomerScreen {
+  /** Разделы листа «Подробно о клиенте» между поручителем и данными: брони 10, визиты 20 */
+  sections?: Array<{ order: number; module?: ModuleKey; load: PartLoader<{ detail: Data }> }>;
+  /** Плитки действий после «Истории долгов» и лист, который они открывают */
+  actions?: Array<{ key: string; module?: ModuleKey; icon: IconName; label: string; sub: string; title: string; load: PartLoader<{ customerId: number }> }>;
 }
 
 /** Что знает вкладка настроек о сотруднике */

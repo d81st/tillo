@@ -30,4 +30,6 @@ export const cafeScreen: ScreenModule = {
   settingsTabs: [
     { value: 'tables', label: 'Столы', order: 50, visible: (c) => c.canAny('tables.manage') && c.hasModule('cafe'), load: () => import('./components/TablesTab') },
   ],
+  sellsWith: ['cafe'],
+  cashLines: [{ channel: 'tips', order: 80, source: 'tip', label: 'Чаевые официантам (не выручка)', shiftLabel: 'Чаевые официантам', cashLabel: 'Чаевые официантам' }],
 };

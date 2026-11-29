@@ -3,10 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { money } from '../../../shared/validate';
 import { useAuth } from '../../../shared/auth';
 import { usePolling } from '../../../shared/hooks';
-import { formatDateTime, formatDuration, formatUZS, kgText, lineAmount, parseKg, plural } from '../../../shared/format';
+import { formatDateTime, formatUZS, kgText, lineAmount, parseKg, plural } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { Badge, Button, ErrorState, Field, Money, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, cartLine, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError, kvGrid } from '../../../shared/ui';
-import type { BarRevisionRow, Handover, ShiftBreakdownRow, ShiftListRow, ShiftSummary } from '../shift.types';
+import type { BarRevisionRow, Handover, ShiftListRow, ShiftSummary } from '../shift.types';
 import type { ModuleKey } from '../../../shared/types';
 import { Checklist, HandoverNote } from './ShiftHandover';
 import { useTerms } from '../../../shared/industry';
@@ -15,6 +15,9 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
+import { screens } from '../../../shared/screens';
+import { ScreenPart } from '../../../shared/ScreenPart';
+import { useCashLines } from '../shift.lines';
 import * as shiftApi from '../shift.api';
 
 export function Diff({ value }: { value: number | null }) {
@@ -32,7 +35,7 @@ export function useModuleLine() {
 /** Движение наличных в кассе смены — из чего складывается ожидаемая сумма */
 export function CashBlock({ s }: { s: ShiftSummary }) {
   const show = useModuleLine();
-  const t = useTerms();
+  const cash = useCashLines();
   return (
     <Card className="border-l-[3px] border-l-money-in">
       <CardTitle>
@@ -40,14 +43,9 @@ export function CashBlock({ s }: { s: ShiftSummary }) {
       </CardTitle>
       <div className={lineStack}>
         <div {...lineRow()}><span className={lineLabel}>На начало смены</span><span className={lineValue}>{formatUZS(s.cashStart)}</span></div>
-        {show('stations', s.cash.sessions) && <div {...lineRow('sub')}><span className={lineLabel}>+ Сессии (время и бар на столе)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.sessions)}</span></div>}
-        {show('salon', s.cash.services ?? 0) && <div {...lineRow('sub')}><span className={lineLabel}>+ Салон (услуги и товары визитов)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.services ?? 0)}</span></div>}
-        {show('bar', s.cash.bar) && <div {...lineRow('sub')}><span className={lineLabel}>+ {t.salesLine}</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.bar)}</span></div>}
-        {(s.cash.rooms ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>+ Номера, доплата при выезде</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.rooms ?? 0)}</span></div>}
-        {(s.cash.prepaid ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>+ Предоплата (номера, абонементы)</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.prepaid ?? 0)}</span></div>}
-        {(s.cash.tournaments ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>+ Взносы за турниры</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.tournaments ?? 0)}</span></div>}
-        {(s.cash.tuition ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>+ Оплата обучения</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.tuition ?? 0)}</span></div>}
-        {(s.cash.tips ?? 0) !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>+ Чаевые официантам</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.tips ?? 0)}</span></div>}
+        {cash.visible(s.cash).map((l) => (
+          <div {...lineRow('sub')} key={l.channel}><span className={lineLabel}>+ {l.cashLabel ?? l.label}</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(cash.value(s.cash, l))}</span></div>
+        ))}
         {show('debts', s.cash.debtRepayments) && <div {...lineRow('sub')}><span className={lineLabel}>+ Погашения долгов</span><span className={cn(lineValue, 'text-money-in print:text-black')}>{formatUZS(s.cash.debtRepayments)}</span></div>}
         {s.cash.refunds !== 0 && <div {...lineRow('sub')}><span className={lineLabel}>− Возвраты клиентам</span><span className={cn(lineValue, 'text-money-out print:text-black')}>{formatUZS(s.cash.refunds)}</span></div>}
         {show('expenses', s.cash.expenses) && <div {...lineRow('sub')}><span className={lineLabel}>− Расходы наличными</span><span className={lineValue}><Money value={-s.cash.expenses} tone="out" /></span></div>}
@@ -68,7 +66,9 @@ export function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClo
   const [done, setDone] = useState<string[]>([]);
   const handover = usePolling(() => shiftApi.getHandover<Handover>(), 0);
   const diff = cash === null ? null : cash - s.expectedCash;
-  const blocked = s.activeSessions > 0;
+  // Модуль может запретить сдачу: идут сессии — сначала закрыть их
+  const block = screens().map((x) => x.shift?.closeBlock?.(s)).find(Boolean) ?? null;
+  const blocked = !!block;
   // Ревизия бара: пересчитать, сколько каждого товара осталось на баре
   const { hasModule } = useAuth();
   const t = useTerms();
@@ -101,11 +101,11 @@ export function CloseShiftSheet({ s, onClose, onDone }: { s: ShiftSummary; onClo
       locked={pending}
       footer={<SheetActions onCancel={onClose} primaryText="Сдать смену" tone="danger" onPrimary={submit} loading={pending} disabled={blocked} />}
     >
-      {blocked && (
+      {block && (
         <Alert variant="danger">
           <Icon name="alert" size={20} />
-          <span className="min-w-0 flex-1">Идут активные сессии: {s.activeSessions}. Закройте их перед сдачей смены.</span>
-          <Button tone="secondary" size="sm" onClick={() => navigate('/stations')}>К столам</Button>
+          <span className="min-w-0 flex-1">{block.text}</span>
+          <Button tone="secondary" size="sm" onClick={() => navigate(block.to)}>{block.button}</Button>
         </Alert>
       )}
       <div className={lineStack}>
@@ -276,55 +276,16 @@ export function BarRevisionView({ rows, shortage }: { rows: BarRevisionRow[] | n
   );
 }
 
-/** Таблица отчёта: точка или сотрудник — сессий, наиграно, сумма */
-export function BreakdownTable({ title, rows }: { title: string; rows: ShiftBreakdownRow[] }) {
-  if (!rows.length) return null;
-  return (
-    <div>
-      <div className="mb-1 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">{title}</div>
-      <div className={lineStack}>
-        {rows.map((r) => (
-          <div {...lineRow('sub')} key={r.name}>
-            <span className={lineLabel}>
-              <span>
-                {r.name}
-                <small style={{ display: 'block' }}>{r.sessions} сесс. · {formatDuration(r.minutes)}</small>
-              </span>
-            </span>
-            <span className={lineValue}>{formatUZS(r.total)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Отчёт смены только для просмотра: сколько наиграно, по точкам и кто открывал время */
-export function ShiftReport({ s }: { s: ShiftSummary }) {
-  const navigate = useNavigate();
+/** Свои отчёты смены модулей (клуб: по точкам и кто открывал время) */
+export function ShiftModuleReports({ s }: { s: ShiftSummary }) {
   const { hasModule } = useAuth();
-  const t = useTerms();
-  // Сессии, «наиграно» и точки — только там, где время продают по точкам (клуб, бильярд)
-  if (!hasModule('stations') && !s.sessionsCount) return null;
   return (
-    <Card>
-      <CardTitle><Icon name="chart" size={20} /> Отчёт смены</CardTitle>
-      <div className="mb-2.5 text-[14px] text-muted-foreground">
-        {s.sessionsCount} сесс. · наиграно {formatDuration(s.totalMinutes)} · время {formatUZS(s.timeRevenue)} · {t.sales.toLowerCase()} {formatUZS(s.barRevenue)}
-        {s.discounts > 0 ? ` · скидки ${formatUZS(s.discounts)}` : ''}
-      </div>
-      {(s.byStation?.length ?? 0) === 0 ? (
-        <div className="text-[14px] text-muted-foreground">Закрытых сессий пока нет</div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <BreakdownTable title="По точкам" rows={s.byStation ?? []} />
-          {(s.byStaff?.length ?? 0) > 1 && <BreakdownTable title="Кто открывал время" rows={s.byStaff ?? []} />}
-        </div>
-      )}
-      <Button tone="ghost" size="sm" icon="history" className="mt-2" onClick={() => navigate(`/history?shiftId=${s.id}`)}>
-        Все сессии смены
-      </Button>
-    </Card>
+    <>
+      {screens().map((x) => {
+        const rep = x.shift?.report;
+        return rep && rep.when(s, hasModule(x.module as ModuleKey)) ? <ScreenPart key={x.module} load={rep.load} props={{ s }} /> : null;
+      })}
+    </>
   );
 }
 
@@ -349,7 +310,7 @@ export function ShiftReportSheet({ id, onClose }: { id: number; onClose: () => v
             {s.discrepancy !== null && (<><dt>Касса</dt><dd><Diff value={s.discrepancy} /></dd></>)}
           </dl>
           <BarRevisionView rows={s.barRevision} shortage={s.barShortage} />
-          <ShiftReport s={s} />
+          <ShiftModuleReports s={s} />
         </div>
       )}
     </Sheet>

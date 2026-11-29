@@ -9,4 +9,15 @@ export const schoolScreen: ScreenModule = {
   nav: [{ to: '/school', label: 'Учебный центр', icon: 'book', module: 'school', perms: [...PERMS], group: 'work', order: 80, tab: { order: 80, label: 'Учёба' } }],
   home: (u) => (u.role === 'master' && u.modules.includes('school') && !u.modules.includes('salon') ? '/school' : null),
   customerPerms: ['school.manage', 'school.pay'],
+  sellsWith: ['school'],
+  cashLines: [{ channel: 'tuition', order: 70, source: 'tuition', label: 'Оплата обучения' }],
+  report: {
+    directions: {
+      order: 40,
+      lines: (r) =>
+        (r.directions.tuitionRevenue ?? 0) !== 0
+          ? [{ key: 'tuition', icon: 'book', label: 'Обучение — оплаты за месяц', value: r.directions.tuitionRevenue, details: 'kind=payments&source=tuition' }]
+          : [],
+    },
+  },
 };

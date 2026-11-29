@@ -36,4 +36,6 @@ export const coreScreen: ScreenModule = {
     { to: '/settings', label: 'Настройки', icon: 'settings', group: 'manage', order: 40 },
   ],
   customerPerms: ['session.start', 'session.close', 'bar.sell', 'debts.manage', 'debts.approve', 'reports.view', 'settings.manage'],
+  // Продажи ядра принимают деньги, если включён бар
+  sellsWith: ['bar'],
 };

@@ -1,28 +1,24 @@
-export interface Channel {
-  sessions: number;
-  /** Салон: оплаты визитов */
-  services?: number;
+/** Поля частей отраслей приходят в ответе как есть: ядро их не описывает, их читают части модулей */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type PartFields = Record<string, any>;
+
+/**
+ * Строки кассы (наличные или карта). У ядра — продажи, предоплата, погашения долгов и возвраты; строки отраслей
+ * (сессии, салон, номера, турниры, обучение, чаевые, ПК-зал) — по имени строки модуля (CashLine.channel)
+ */
+export type Channel = Record<string, number | undefined> & {
   bar: number;
-  /** Гостиница: доплата при выезде */
-  rooms?: number;
   /** Предоплата: гостиница до выезда и абонементы клуба */
   prepaid?: number;
-  /** Клуб: взносы за турниры */
-  tournaments?: number;
-  /** Оплата обучения (учебный центр), минус возвраты переплаты */
-  tuition?: number;
-  /** Кафе: чаевые официантам — в кассе, но не выручка */
-  tips?: number;
-  /** ПК-зал: деньги кассы приложения (только отчёты за период) */
-  pcHall?: number;
   debtRepayments: number;
   refunds: number;
   totalIn: number;
   expenses: number;
   net: number;
-}
+};
 
-export interface ShiftSummary {
+/** Смена: поля ядра; поля отраслей (сессии, время, номера …) — как есть, их читают части модулей */
+export interface ShiftSummary extends PartFields {
   id: number;
   status: 'open' | 'closed' | 'confirmed';
   openedAt: string | null;
@@ -40,16 +36,8 @@ export interface ShiftSummary {
   cashActual: number | null;
   discrepancy: number | null;
   revenue: number;
-  timeRevenue: number;
   barRevenue: number;
-  /** Салон */
-  servicesRevenue?: number;
-  tournamentRevenue?: number;
-  roomsRevenue?: number;
-  visitsCount?: number;
   discounts: number;
-  sessionsCount: number;
-  totalMinutes: number;
   cash: Channel;
   card: Channel;
   expenses: number;
@@ -58,10 +46,6 @@ export interface ShiftSummary {
   movements: Array<{ id: number; kind: 'withdrawal' | 'deposit'; amount: number; comment: string; createdAt: string; user: string | null }>;
   debtsIssued: number;
   expectedCash: number;
-  activeSessions: number;
-  /** Отчёт смены: закрытые сессии по точкам и по тем, кто открывал время */
-  byStation?: ShiftBreakdownRow[];
-  byStaff?: ShiftBreakdownRow[];
   /** Ревизия бара при сдаче: ждали / по факту; недостача в деньгах (минус — излишек) */
   barRevision?: BarRevisionRow[] | null;
   barShortage?: number | null;
@@ -79,14 +63,7 @@ export interface BarRevisionRow {
   byWeight?: boolean;
 }
 
-export interface ShiftBreakdownRow {
-  name: string;
-  sessions: number;
-  minutes: number;
-  total: number;
-}
-
-export interface ShiftListRow {
+export interface ShiftListRow extends PartFields {
   id: number;
   status: 'open' | 'closed' | 'confirmed';
   openedAt: string | null;
@@ -98,8 +75,6 @@ export interface ShiftListRow {
   confirmedBy: string | null;
   confirmedAt: string | null;
   cashStart: number;
-  sessionsCount: number;
-  totalMinutes: number;
   cashExpected: number;
   cardExpected: number;
   cashActual: number | null;

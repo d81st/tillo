@@ -1,4 +1,5 @@
 import type { ScreenModule } from '../../shared/screens';
+import { formatUZS, plural } from '../../shared/format';
 
 /** Салон: записи; мастер сразу попадает в свои записи */
 export const salonScreen: ScreenModule = {
@@ -10,4 +11,24 @@ export const salonScreen: ScreenModule = {
   settingsTabs: [
     { value: 'services', label: 'Услуги', order: 40, visible: (c) => c.canAny('services.manage') && c.hasModule('salon'), load: () => import('./components/ServicesTab') },
   ],
+  sellsWith: ['salon'],
+  cashLines: [{ channel: 'services', order: 20, module: 'salon', label: 'Салон', cashLabel: 'Салон (услуги и товары визитов)' }],
+  report: {
+    directions: {
+      order: 60,
+      lines: (r) => {
+        const n = r.directions.visitsCount ?? 0;
+        return (r.directions.servicesRevenue ?? 0) > 0
+          ? [{ key: 'services', icon: 'scissors', label: `Услуги салона — ${n} ${plural(n, 'визит', 'визита', 'визитов')}`, value: r.directions.servicesRevenue, tone: 'in' }]
+          : [];
+      },
+    },
+    parts: [{ slot: 'main', order: 80, load: () => import('./components/SalonMastersCard') }],
+  },
+  shift: { revenue: { order: 30, text: (s) => (s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)}` : null) } },
+  customer: {
+    actions: [
+      { key: 'color', module: 'salon', icon: 'camera', label: 'Краска и фото', sub: 'формула окрашивания и снимки', title: 'Краска и фото', load: () => import('./components/ClientHistory') },
+    ],
+  },
 };
