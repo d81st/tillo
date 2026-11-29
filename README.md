@@ -367,7 +367,8 @@ health-check `/api/health`. Переменные: `DATABASE_URL`, `DATABASE_SSL=
 backend/src/
   app.ts, index.ts          # приложение, старт, миграции, остановка
   catalog/                  # реестр модулей (описания) и права ядра — общий с экраном
-  db/migrations/            # нумерованные миграции
+  db/migrations/            # нумерованные миграции ядра (и все прошлые 001–076);
+                            # таблицы отрасли — industries/<модуль>/migrations, нумерация общая
   core/                     # ЯДРО — нужное любому бизнесу
     lib/                    # права, аудит, смена, расчёт оплаты, клиенты, время
     auth, users, sales, products, shifts, expenses, customers, debts, reports, settings,

@@ -1,19 +1,57 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import type pg from 'pg';
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** Миграции ядра (и все прошлые, до перехода на модули — 001…076) */
 export const MIGRATIONS_DIR = join(here, 'migrations');
+/** Модули отраслей: у каждого свои миграции в <папка модуля>/migrations (ядро + модули, шаг 5) */
+const INDUSTRIES_DIR = join(here, '..', 'industries');
 
 /** Произвольный ключ advisory-lock: два инстанса не накатят миграции одновременно */
 const LOCK_KEY = 727_001;
 
-export function listMigrations(): Array<{ name: string; sql: string }> {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((f) => /^\d+_.+\.sql$/.test(f))
-    .sort()
-    .map((name) => ({ name, sql: readFileSync(join(MIGRATIONS_DIR, name), 'utf8') }));
+const FILE = /^(\d+)_.+\.sql$/;
+
+/** Папки миграций: ядро и папки migrations модулей отраслей (с подмодулями: club/sessions …) */
+export function migrationDirs(roots = { core: MIGRATIONS_DIR, industries: INDUSTRIES_DIR }): string[] {
+  const dirs = [roots.core];
+  const walk = (dir: string) => {
+    if (!existsSync(dir)) return;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      if (e.name === 'migrations') dirs.push(join(dir, e.name));
+      else walk(join(dir, e.name));
+    }
+  };
+  walk(roots.industries);
+  return dirs;
+}
+
+/**
+ * Все миграции по порядку номеров. Нумерация общая для ядра и модулей: новая миграция берёт следующий свободный
+ * номер, где бы ни лежала, — поэтому порядок номеров и есть порядок зависимостей (модуль опирается на таблицы ядра
+ * и модулей из своих requires, созданные раньше). Имя в _migrations — имя файла, как и раньше.
+ */
+export function listMigrations(roots = { core: MIGRATIONS_DIR, industries: INDUSTRIES_DIR }): Array<{ name: string; sql: string; where: string }> {
+  const found: Array<{ name: string; n: number; path: string; where: string }> = [];
+  for (const dir of migrationDirs(roots)) {
+    for (const name of readdirSync(dir)) {
+      const m = FILE.exec(name);
+      if (!m) continue;
+      found.push({ name, n: Number(m[1]), path: join(dir, name), where: dir === roots.core ? 'ядро' : relative(roots.industries, dirname(dir)) });
+    }
+  }
+  const byNumber = new Map<number, string>();
+  for (const f of found) {
+    const other = byNumber.get(f.n);
+    if (other) throw new Error(`Миграции с одним номером ${f.n}: ${other} и ${f.where}/${f.name} — дайте новой следующий свободный номер`);
+    byNumber.set(f.n, `${f.where}/${f.name}`);
+  }
+  return found
+    .sort((x, y) => x.n - y.n)
+    .map((f) => ({ name: f.name, sql: readFileSync(f.path, 'utf8'), where: f.where }));
 }
 
 /**
@@ -39,7 +77,7 @@ export async function runMigrations(pool: pg.Pool, log = console.log): Promise<s
       (await client.query<{ name: string }>('SELECT name FROM _migrations')).rows.map((r) => r.name),
     );
     const pending = listMigrations().filter((m) => !done.has(m.name));
-    if (pending.length) log(`Pending migrations: ${pending.map((m) => m.name).join(', ')}`);
+    if (pending.length) log(`Pending migrations: ${pending.map((m) => (m.where === 'ядро' ? m.name : `${m.where}/${m.name}`)).join(', ')}`);
     for (const m of pending) {
       try {
         await client.query('BEGIN');
