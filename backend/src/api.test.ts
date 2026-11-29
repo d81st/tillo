@@ -514,7 +514,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const r = await api('PUT', `/users/${me.id}`, { fullName: 'Владелец', role: 'admin', permissions: [] }, owner);
     assert.equal(r.status, 400);
     const opUser = list.users.find((u: any) => u.username === 'op');
-    assert.deepEqual(opUser.permissions, ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay', 'tournaments.manage', 'school.manage', 'school.pay']);
+    // Состав прав кассира по умолчанию (порядок — «ядро, потом модули», экран смотрит только «есть или нет»)
+    assert.deepEqual([...opUser.permissions].sort(), ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay', 'tournaments.manage', 'school.manage', 'school.pay'].sort());
 
     // Администратор не выдаёт больше, чем есть у него, и не меняет администраторов (в том числе себя)
     const admUser = list.users.find((u: any) => u.username === 'adm');
@@ -4340,7 +4341,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('POST', '/hotel/rooms', { name: 'Права-А', nightlyRate: 100000 }, admin);
       // Работа ресепшна у кассира осталась: бронь в новом номере
       const board = await ok('GET', '/hotel/board');
-      await ok('POST', '/hotel/stays', { roomId: room.id, guestName: 'Проверка прав', arrivesOn: board.today, departsOn: board.today.replace(/\d\d$/, (d: string) => String(Math.min(28, Number(d) + 1)).padStart(2, '0')) });
+      await ok('POST', '/hotel/stays', { roomId: room.id, guestName: 'Проверка прав', arrivesOn: board.today, departsOn: new Date(Date.parse(`${board.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) });
     } finally {
       await setModules(oldModules);
     }

@@ -30,6 +30,7 @@
   },
   "include": [
     "src",
-    "../backend/src/catalog/directions.ts"
+    "../backend/src/catalog/*.ts",
+    "../backend/src/modules/*/*.manifest.ts"
   ]
 }

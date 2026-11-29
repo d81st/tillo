@@ -13,45 +13,9 @@ export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'w
 export type { Industry, ModuleKey };
 export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
-export type Permission =
-  | 'session.start'
-  | 'session.close'
-  | 'session.void'
-  | 'bar.sell'
-  | 'bar.manage'
-  | 'stations.manage'
-  | 'shift.open'
-  | 'shift.close'
-  | 'shift.confirm'
-  | 'reports.view'
-  | 'expenses.manage'
-  | 'debts.manage'
-  | 'debts.approve'
-  | 'bookings.manage'
-  | 'discount.apply'
-  | 'staff.manage'
-  | 'settings.manage'
-  | 'audit.view'
-  | 'visits.manage'
-  | 'visits.own'
-  | 'visits.pay'
-  | 'services.manage'
-  | 'orders.manage'
-  | 'orders.pay'
-  | 'kitchen.view'
-  | 'tables.manage'
-  | 'sales.refund'
-  | 'shop.manage'
-  | 'shop.pay'
-  | 'delivery.manage'
-  | 'hotel.manage'
-  | 'hotel.pay'
-  | 'payroll.manage'
-  | 'tournaments.manage'
-  | 'school.manage'
-  | 'school.pay'
-  | 'school.own'
-  | 'school.refund';
+/** Права — из описаний ядра и модулей (backend/src/catalog/core.manifest.ts и <модуль>.manifest.ts) */
+import type { Permission } from '@catalog';
+export type { Permission };
 
 export interface User {
   id: number;

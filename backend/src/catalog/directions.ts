@@ -1,130 +1,44 @@
 /**
- * Единый каталог направлений Tillo. Сервер и интерфейс читают этот файл.
- * Новый модуль добавляется сюда: ключ, подпись, связи и права.
+ * Единый каталог направлений Tillo — реестр модулей. Сервер и интерфейс читают этот файл.
+ * Каждый модуль описывает себя сам (`modules/<модуль>/<модуль>.manifest.ts`: ключ, подпись, связи, права
+ * и роли по умолчанию); новый модуль добавляется сюда одной строкой. Ядро берёт отраслевое только отсюда.
  *
  * kind: 'direction' — целая отрасль (точки, кафе, салон, гостиница, магазин): внутри бизнеса — только те,
  * что бывают в одном заведении с одной кассой (INDUSTRY_LIST.directions), остальное — отдельный бизнес.
  * kind: 'tool' — инструмент (долги, бот, брони, смены, расходы, склад, доставка): включается в любом бизнесе.
  */
 
+import { CORE_PERMISSIONS } from './core.manifest.js';
+import type { PermissionSpec, StaffRole } from './manifest.js';
+import { BOOKINGS_MODULE } from '../modules/bookings/bookings.manifest.js';
+import { CAFE_MODULE } from '../modules/cafe/cafe.manifest.js';
+import { DEBTS_MODULE } from '../modules/debts/debts.manifest.js';
+import { DELIVERY_MODULE } from '../modules/delivery/delivery.manifest.js';
+import { EXPENSES_MODULE } from '../modules/expenses/expenses.manifest.js';
+import { HOTEL_MODULE } from '../modules/hotel/hotel.manifest.js';
+import { BAR_MODULE } from '../modules/sales/bar.manifest.js';
+import { SALON_MODULE } from '../modules/salon/salon.manifest.js';
+import { SCHOOL_MODULE } from '../modules/school/school.manifest.js';
+import { SHIFTS_MODULE } from '../modules/shifts/shifts.manifest.js';
+import { SHOP_MODULE } from '../modules/shop/shop.manifest.js';
+import { STATIONS_MODULE } from '../modules/stations/stations.manifest.js';
+import { TELEGRAM_MODULE } from '../modules/telegram/telegram.manifest.js';
+
+/** Модули в порядке показа при выборе (плитки настроек) */
 export const DIRECTIONS = [
-  {
-    key: 'debts',
-    kind: 'tool',
-    label: 'Долги',
-    description: 'Запись в долг, лимиты и уровни доверия, кредитная история, «Позвонить», утверждение погашений',
-    icon: 'debt',
-    requires: [],
-    permissions: ['debts.manage', 'debts.approve'],
-  },
-  {
-    key: 'telegram',
-    kind: 'tool',
-    label: 'Telegram-бот для клиентов',
-    description: 'Клиент видит свой долг и историю, получает напоминания',
-    icon: 'send',
-    requires: ['debts'],
-    permissions: [],
-  },
-  {
-    key: 'cafe',
-    kind: 'direction',
-    label: 'Кафе',
-    description: 'Столы зала, заказы официантов, экран кухни, счёт через кассу смены',
-    icon: 'cup',
-    requires: ['bar'],
-    permissions: ['orders.manage', 'orders.pay', 'kitchen.view', 'tables.manage'],
-  },
-  {
-    key: 'salon',
-    kind: 'direction',
-    label: 'Салон',
-    description: 'Мастера и услуги, запись по времени и живая очередь, процент мастеру',
-    icon: 'scissors',
-    requires: [],
-    permissions: ['visits.manage', 'visits.own', 'visits.pay', 'services.manage'],
-  },
-  {
-    key: 'stations',
-    kind: 'direction',
-    label: 'Точки',
-    description: 'Столы и приставки с таймерами, тарифы, пакеты, история сессий',
-    icon: 'grid',
-    requires: [],
-    permissions: ['tournaments.manage'],
-  },
-  {
-    key: 'bookings',
-    kind: 'tool',
-    label: 'Бронирование',
-    description: 'Бронь точек на время: расписание дня, «Клиент пришёл», неявки',
-    icon: 'calendar',
-    requires: ['stations'],
-    permissions: ['bookings.manage'],
-  },
-  {
-    key: 'bar',
-    kind: 'tool',
-    label: 'Каталог и склад',
-    description: 'Общие товары: касса, кафе и интернет-магазин продают отсюда',
-    icon: 'cup',
-    requires: [],
-    permissions: ['bar.sell', 'sales.refund'],
-  },
-  {
-    key: 'shop',
-    kind: 'direction',
-    label: 'Интернет-магазин',
-    description: 'Заказы из каталога: самовывоз или доставка. Оплата идёт в общую кассу',
-    icon: 'store',
-    requires: ['bar'],
-    permissions: ['shop.manage', 'shop.pay'],
-  },
-  {
-    key: 'delivery',
-    kind: 'tool',
-    label: 'Доставка',
-    description: 'Курьер ведёт заказы магазина с адресом: готов, в пути, вручили',
-    icon: 'truck',
-    requires: ['shop'],
-    permissions: ['delivery.manage'],
-  },
-  {
-    key: 'hotel',
-    kind: 'direction',
-    label: 'Гостиница',
-    description: 'Номера и ночи. Гость в общей базе, оплата в общую кассу, выручка отдельно от бара',
-    icon: 'moon',
-    requires: [],
-    permissions: ['hotel.manage', 'hotel.pay'],
-  },
-  {
-    key: 'school',
-    kind: 'direction',
-    label: 'Учебный центр',
-    description: 'Курсы и группы, расписание, оплата за месяц, посещаемость, оплата учителю',
-    icon: 'book',
-    requires: [],
-    permissions: ['school.manage', 'school.pay', 'school.own', 'school.refund'],
-  },
-  {
-    key: 'shifts',
-    kind: 'tool',
-    label: 'Смены и касса',
-    description: 'Открытие и сдача смены, сверка наличных. Без модуля деньги принимаются без смены',
-    icon: 'shift',
-    requires: [],
-    permissions: [],
-  },
-  {
-    key: 'expenses',
-    kind: 'tool',
-    label: 'Расходы',
-    description: 'Закупки, зарплата, аренда — в отчётах и прибыли',
-    icon: 'wallet',
-    requires: [],
-    permissions: ['expenses.manage'],
-  },
+  DEBTS_MODULE,
+  TELEGRAM_MODULE,
+  CAFE_MODULE,
+  SALON_MODULE,
+  STATIONS_MODULE,
+  BOOKINGS_MODULE,
+  BAR_MODULE,
+  SHOP_MODULE,
+  DELIVERY_MODULE,
+  HOTEL_MODULE,
+  SCHOOL_MODULE,
+  SHIFTS_MODULE,
+  EXPENSES_MODULE,
 ] as const;
 
 export type ModuleKey = (typeof DIRECTIONS)[number]['key'];
@@ -203,9 +117,25 @@ export const MODULE_REQUIRES = Object.fromEntries(
   DIRECTIONS.filter((d) => d.requires.length > 0).map((d) => [d.key, [...d.requires]]),
 ) as Partial<Record<ModuleKey, ModuleKey[]>>;
 
+/* ---------- Права: ядро + модули ---------- */
+
+/** Все права Tillo: ядра и включённых в каталог модулей — с ролями по умолчанию */
+export const PERMISSION_SPECS: readonly PermissionSpec[] = [...CORE_PERMISSIONS, ...DIRECTIONS.flatMap((d): readonly PermissionSpec[] => d.permissions)];
+
+export type Permission = (typeof CORE_PERMISSIONS)[number]['key'] | (typeof DIRECTIONS)[number]['permissions'][number]['key'];
+
+/** Список ключей прав (для проверки ввода: z.enum) */
+export const PERMISSIONS = PERMISSION_SPECS.map((p) => p.key) as unknown as readonly [Permission, ...Permission[]];
+
+/** Права роли по умолчанию — из того, что объявили ядро и модули */
+export function rolePermissions(role: StaffRole): Permission[] {
+  return PERMISSION_SPECS.filter((p) => p.roles.includes(role)).map((p) => p.key as Permission);
+}
+
+/** Право → модуль, без которого оно не действует (выключили модуль — право погасло) */
 export const PERM_MODULE = Object.fromEntries(
-  DIRECTIONS.flatMap((d) => d.permissions.map((p) => [p, d.key])),
-) as Record<string, ModuleKey>;
+  DIRECTIONS.flatMap((d) => (d.permissions as readonly PermissionSpec[]).filter((p) => p.gated !== false).map((p) => [p.key, d.key])),
+) as Partial<Record<Permission, ModuleKey>>;
 
 /**
  * Общие функции группы бизнесов — «интерфейсы связи». Бизнесы одного владельца по умолчанию отдельные;
