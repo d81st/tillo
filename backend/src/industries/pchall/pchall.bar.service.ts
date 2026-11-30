@@ -96,7 +96,7 @@ export async function uploadBarSales(app: AppRef, raw: unknown[]): Promise<Uploa
   await withTx(async (db) => {
     const userId = await actor(db, app);
     for (const s of valid) {
-      const dup = await db.query('SELECT 1 FROM sales WHERE pc_ext_id = $1', [s.extId]);
+      const dup = await db.query('SELECT 1 FROM pc_bar_sales WHERE ext_id = $1', [s.extId]);
       if (dup.rowCount) {
         out.duplicates.push(s.extId);
         continue;
@@ -121,11 +121,13 @@ export async function uploadBarSales(app: AppRef, raw: unknown[]): Promise<Uploa
       ];
       const label = money === 0 ? 'balance' : methodLabel(parts, 0);
       const sale = await db.query<{ id: number }>(
-        `INSERT INTO sales (created_at, created_by, payment_method, total, note, pc_app_id, pc_ext_id, pc_balance)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-        [s.at, userId, label, money, note.slice(0, 300), app.id, s.extId, s.balance],
+        `INSERT INTO sales (created_at, created_by, payment_method, total, note, kept_by)
+         VALUES ($1, $2, $3, $4, $5, 'pchall') RETURNING id`,
+        [s.at, userId, label, money, note.slice(0, 300)],
       );
       const saleId = sale.rows[0].id;
+      // Из какой кассы и под каким номером — в таблице модуля (повтор не дублирует), с баланса гостя — там же
+      await db.query('INSERT INTO pc_bar_sales (sale_id, app_id, ext_id, balance) VALUES ($1, $2, $3, $4)', [saleId, app.id, s.extId, s.balance]);
       let left = s.balance;
       for (const [k, it] of s.items.entries()) {
         const p = products.get(it.productId)!;
@@ -152,3 +154,10 @@ export async function uploadBarSales(app: AppRef, raw: unknown[]): Promise<Uploa
   });
   return out;
 }
+
+/** Чек кассы зала на сайте не удаляют и не возвращают: его деньги и смена — в кассе зала (подключение — src/modules.ts) */
+export const pchallSaleKeeper = {
+  module: 'pchall',
+  deleteError: 'Продажа из кассы ПК-зала — её деньги в кассе зала, здесь она не удаляется',
+  returnError: 'Чек кассы ПК-зала — возврат оформляется в кассе зала',
+};

@@ -10,15 +10,16 @@ import { restoreSaleStock } from '../products/index.js';
 import { audit } from '../lib/audit.js';
 import { saleHolder, saleLabelSql } from './sales.holders.js';
 import type { AuthUser } from '../../middleware/auth.js';
+import { saleKeeper } from './sales.holders.js';
 
 export async function deleteSale(id: number, user: AuthUser, reason: string) {
 
   await withTx(async (client) => {
     const cur = await client.query<{
       created_at: Date; created_by: number; shift_id: number | null; deleted_at: Date | null;
-      ref_type: string | null; payment_method: string | null; total: string; shift_status: string | null; pc_app_id: number | null;
+      ref_type: string | null; payment_method: string | null; total: string; shift_status: string | null; kept_by: string | null;
     }>(
-      `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.ref_type, s.payment_method, s.total, s.pc_app_id,
+      `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.ref_type, s.payment_method, s.total, s.kept_by,
               sh.status AS shift_status
        FROM sales s LEFT JOIN shifts sh ON sh.id = s.shift_id
        WHERE s.id = $1 FOR UPDATE OF s`,
@@ -26,8 +27,9 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
     );
     const s = cur.rows[0];
     if (!s || s.deleted_at) throw new HttpError(404, 'Продажа не найдена');
-    // Деньги такой продажи — в кассе ПК-зала и в её смене; удалять здесь нельзя
-    if (s.pc_app_id) throw new HttpError(400, 'Продажа из кассы ПК-зала — её деньги в кассе зала, здесь она не удаляется', 'PC_HALL_SALE');
+    // Деньги такой продажи — в кассе модуля и в её смене (касса ПК-зала); удалять здесь нельзя
+    const keeper = saleKeeper(s.kept_by);
+    if (keeper) throw new HttpError(400, keeper.deleteError, 'KEPT_SALE');
 
     if (!can(user, 'session.void')) {
       if (s.created_by !== user.id) throw new HttpError(403, 'Можно удалить только свою продажу');

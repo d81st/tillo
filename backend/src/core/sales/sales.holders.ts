@@ -41,3 +41,26 @@ export function saleLabelSql(): string {
   if (!withLabel.length) return 'NULL::text';
   return `CASE s.ref_type ${withLabel.map((h) => `WHEN '${h.type}' THEN ${h.labelSql}`).join(' ')} END`;
 }
+
+/**
+ * «Чужая касса» (ядро + модули, шаг 7): продажи, которые пришли из кассы модуля (касса ПК-зала) — их деньги и смена
+ * в той кассе. В продаже — sales.kept_by = ключ модуля; на сайте такой чек не удаляют и не возвращают, а говорят где.
+ */
+export interface SaleKeeper {
+  /** sales.kept_by */
+  module: string;
+  /** Почему нельзя удалить здесь */
+  deleteError: string;
+  /** Почему нельзя оформить возврат здесь */
+  returnError: string;
+}
+
+const keepers: SaleKeeper[] = [];
+
+export function registerSaleKeeper(k: SaleKeeper): void {
+  if (!keepers.some((x) => x.module === k.module)) keepers.push(k);
+}
+
+export function saleKeeper(module: string | null | undefined): SaleKeeper | undefined {
+  return module ? keepers.find((k) => k.module === module) ?? { module, deleteError: 'Продажа из кассы другого модуля — здесь она не удаляется', returnError: 'Чек другой кассы — возврат оформляется там' } : undefined;
+}

@@ -10,6 +10,7 @@ import { qtyText } from '../products/index.js';
 import { createReturnSchema } from './sales.returns.schema.js';
 import { saleHolder, saleHolders } from './sales.holders.js';
 import type { AuthUser } from '../../middleware/auth.js';
+import { saleKeeper } from './sales.holders.js';
 
 /* ============================== Возврат товара покупателем ============================== */
 
@@ -49,7 +50,7 @@ export async function returnableSales(q: string) {
             (SELECT json_agg(json_build_object('name', si.product_name, 'qty', si.qty, 'qtyUnit', si.qty_unit) ORDER BY si.id)
                FROM sale_items si WHERE si.sale_id = s.id) AS items
      FROM sales s JOIN users u ON u.id = s.created_by
-     WHERE s.pc_app_id IS NULL AND s.deleted_at IS NULL AND s.payment_method IS NOT NULL AND (s.ref_type IS NULL OR s.ref_type <> ALL($2::text[]))
+     WHERE s.kept_by IS NULL AND s.deleted_at IS NULL AND s.payment_method IS NOT NULL AND (s.ref_type IS NULL OR s.ref_type <> ALL($2::text[]))
        AND s.created_at > now() - make_interval(days => $1) ${cond}
      ORDER BY s.created_at DESC LIMIT 30`,
     params,
@@ -111,13 +112,14 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
   const out = await withTx(async (client) => {
     const shift = await requireOpenShift(client);
     const s = (
-      await client.query<{ id: number; created_at: Date; deleted_at: Date | null; payment_method: string | null; ref_type: string | null; pc_app_id: number | null }>(
-        'SELECT id, created_at, deleted_at, payment_method, ref_type, pc_app_id FROM sales WHERE id = $1 FOR UPDATE',
+      await client.query<{ id: number; created_at: Date; deleted_at: Date | null; payment_method: string | null; ref_type: string | null; kept_by: string | null }>(
+        'SELECT id, created_at, deleted_at, payment_method, ref_type, kept_by FROM sales WHERE id = $1 FOR UPDATE',
         [id],
       )
     ).rows[0];
     if (!s) throw new HttpError(404, 'Чек не найден');
-    if (s.pc_app_id) throw new HttpError(400, 'Чек кассы ПК-зала — возврат оформляется в кассе зала', 'NOT_RETURNABLE');
+    const keeper = saleKeeper(s.kept_by);
+    if (keeper) throw new HttpError(400, keeper.returnError, 'NOT_RETURNABLE');
     if (Date.now() - new Date(s.created_at).getTime() > RETURN_DAYS * 86400_000) throw new HttpError(400, `Чеку больше ${RETURN_DAYS} дней — возврат не оформить`, 'TOO_OLD');
     const blocker = await returnBlocker(client, s);
     if (blocker) throw new HttpError(400, blocker, 'NOT_RETURNABLE');

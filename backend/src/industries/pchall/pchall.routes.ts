@@ -1,8 +1,9 @@
 import { Router, type Request } from 'express';
 import rateLimit from 'express-rate-limit';
-import { asSystem, withBusinessContext } from '../../db/pool.js';
+import { asSystem, query, withBusinessContext } from '../../db/pool.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
+import { requireModule } from '../../core/lib/modules.js';
 import { config } from '../../config.js';
 import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, staffLoginSchema, pricesSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
 import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
@@ -14,7 +15,7 @@ import { appStaff, appStaffLogin } from './pchall.staff.service.js';
 
 /** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
 export const pcHallRouter = Router();
-pcHallRouter.use(authRequired);
+pcHallRouter.use(authRequired, requireModule('pchall'));
 pcHallRouter.get('/', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (_req, res) => res.json(await pcHallOverview())));
 pcHallRouter.get('/sessions', requirePerm('reports.view'), asyncHandler(async (req, res) => {
   const q = parseBody(sessionsListSchema, req.query);
@@ -62,7 +63,12 @@ clubAppRouter.post(
 function asApp<T>(req: Request, fn: (app: AppRef) => Promise<T>): Promise<T> {
   return asSystem(() => resolveApp(String(req.headers['x-app-key'] ?? ''))).then((app) => {
     if (!app) throw new HttpError(401, 'Приложение отключено от CRM — подключите его заново кодом', 'APP_REVOKED');
-    return withBusinessContext(app.businessId, () => fn(app));
+    return withBusinessContext(app.businessId, async () => {
+      // Модуль «ПК-зал» выключен — касса не обменивается с сайтом (ключ не отзывается: включат — продолжит с очереди)
+      const on = await query<{ on: boolean }>(`SELECT 'pchall' = ANY(modules) AS on FROM business_settings WHERE business_id = app_business_id()`);
+      if (!on.rows[0]?.on) throw new HttpError(403, 'Модуль «ПК-зал» выключен в настройках бизнеса на сайте', 'MODULE_OFF');
+      return fn(app);
+    });
   });
 }
 

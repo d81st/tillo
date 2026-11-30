@@ -17,6 +17,7 @@ import { DELIVERY_MODULE } from '../industries/delivery/delivery.manifest.js';
 import { EXPENSES_MODULE } from '../core/expenses/expenses.manifest.js';
 import { HOTEL_MODULE } from '../industries/hotel/hotel.manifest.js';
 import { BAR_MODULE } from '../core/sales/bar.manifest.js';
+import { PCHALL_MODULE } from '../industries/pchall/pchall.manifest.js';
 import { SALON_MODULE } from '../industries/salon/salon.manifest.js';
 import { SCHOOL_MODULE } from '../industries/school/school.manifest.js';
 import { SHIFTS_MODULE } from '../core/shifts/shifts.manifest.js';
@@ -31,6 +32,7 @@ export const DIRECTIONS = [
   CAFE_MODULE,
   SALON_MODULE,
   STATIONS_MODULE,
+  PCHALL_MODULE,
   BOOKINGS_MODULE,
   BAR_MODULE,
   SHOP_MODULE,
@@ -73,9 +75,9 @@ export const SPHERE_LIST = [
 export type Sphere = (typeof SPHERE_LIST)[number]['key'];
 
 export const INDUSTRY_LIST = [
-  { value: 'game_club', sphere: 'entertainment', label: 'Игровой клуб', desc: 'Приставки, бильярд и VR по времени, бар, брони', icon: 'gamepad', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
+  { value: 'game_club', sphere: 'entertainment', label: 'Игровой клуб', desc: 'Приставки, бильярд и VR по времени, бар, брони', icon: 'gamepad', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe', 'pchall'] },
   // Компьютеры на сайте не заводятся: время на ПК ведёт приложение Tillo на самих компьютерах (карточка «ПК-зал» в «Точках»)
-  { value: 'pc_club', sphere: 'entertainment', label: 'ПК-клуб', desc: 'Компьютеры по времени — через приложение Tillo на ПК; бар, смены, долги', icon: 'pc', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
+  { value: 'pc_club', sphere: 'entertainment', label: 'ПК-клуб', desc: 'Компьютеры по времени — через приложение Tillo на ПК; бар, смены, долги', icon: 'pc', modules: ['pchall', 'stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe', 'pchall'] },
   { value: 'billiard', sphere: 'entertainment', label: 'Бильярд', desc: 'Столы по времени, бар, брони', icon: 'billiard', modules: ['stations', 'bar', 'shifts', 'expenses'], directions: ['stations', 'cafe'] },
   { value: 'cafe', sphere: 'food', label: 'Кафе / ресторан', desc: 'Столы, заказы официантов с телефона, экран кухни, счёт через кассу', icon: 'cup', modules: ['cafe', 'bar', 'shifts', 'expenses', 'debts'], directions: ['cafe', 'shop'] },
   { value: 'shop', sphere: 'retail', label: 'Магазин', desc: 'Касса, склад и интернет-заказы из того же каталога', icon: 'store', modules: ['bar', 'shop', 'shifts', 'expenses', 'debts'], directions: ['shop'] },

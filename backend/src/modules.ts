@@ -5,7 +5,7 @@
  */
 import { registerReportPart } from './core/reports/index.js';
 import { registerBotSection, registerTelegramTick } from './core/telegram/index.js';
-import { registerSaleHolder } from './core/sales/index.js';
+import { registerSaleHolder, registerSaleKeeper } from './core/sales/index.js';
 import { longSessionTick, sessionSaleHolder, sessionsReport } from './industries/club/sessions/index.js';
 import { bookingsReport } from './industries/club/bookings/index.js';
 import { membershipsReport } from './industries/club/memberships/index.js';
@@ -15,7 +15,7 @@ import { hotelArrival, hotelBot, hotelReport } from './industries/hotel/index.js
 import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/index.js';
 import { shopBot } from './industries/shop/index.js';
 import { cafeReport } from './industries/cafe/index.js';
-import { pchallReport } from './industries/pchall/index.js';
+import { pchallReport, pchallSaleKeeper } from './industries/pchall/index.js';
 
 let done = false;
 
@@ -30,6 +30,7 @@ export function registerModules() {
   // Касса бара: чеки отраслей, куда кладут товар (стол клуба, визит салона)
   registerSaleHolder(sessionSaleHolder);
   registerSaleHolder(visitSaleHolder);
+  registerSaleKeeper(pchallSaleKeeper);
   // Telegram-бот: разделы клиента (порядок — порядок кнопок в меню) и рассылки раз в 5 минут
   for (const section of [schoolBot, salonBot, shopBot, hotelBot]) registerBotSection(section);
   registerTelegramTick('салон: напоминания о записи', salonRemind);

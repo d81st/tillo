@@ -2,8 +2,8 @@ import type { ScreenModule } from '../../shared/screens';
 import { plural } from '../../shared/format';
 
 /**
- * ПК-зал: компьютеры клуба — не точки сайта, ими управляет приложение на самих ПК. У ПК-клуба — своя вкладка
- * настроек (от модуля «Точки» не зависит), у клуба с приставками — карточка в конце вкладки «Точки».
+ * ПК-зал: компьютеры клуба — не точки сайта, ими управляет приложение на самих ПК. Подключаемый модуль «ПК-зал»
+ * (облачная часть и приложение — один продукт): включён — своя вкладка настроек (подключение кассы, цены, выручка).
  */
 export const pchallScreen: ScreenModule = {
   module: 'pchall',
@@ -12,11 +12,10 @@ export const pchallScreen: ScreenModule = {
       value: 'pchall',
       label: 'ПК-зал',
       order: 30,
-      visible: (c) => c.user?.industry === 'pc_club' && c.canAny('settings.manage', 'reports.view'),
+      visible: (c) => c.hasModule('pchall') && c.canAny('settings.manage', 'reports.view'),
       load: () => import('./components/PcHallSettings'),
     },
   ],
-  settingsCards: [{ tab: 'stations', visible: (c) => c.user?.industry !== 'pc_club', load: () => import('./components/PcHallSettings') }],
   // Деньги кассы приложения приходят в отчёты за период
   cashLines: [{ channel: 'pcHall', order: 90, label: 'ПК-зал (касса приложения)' }],
   report: {

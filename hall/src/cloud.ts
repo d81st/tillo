@@ -199,7 +199,7 @@ export class Cloud {
 
   /* ---------- Подключение ---------- */
 
-  /** Код из сайта (Настройки → «Точки» → «ПК-зал») меняется на постоянный ключ приложения */
+  /** Код из сайта (Настройки → «ПК-зал») меняется на постоянный ключ приложения */
   async pair(code: string): Promise<CloudStatus> {
     let out: { key: string; app: { name: string; businessName: string } };
     try {

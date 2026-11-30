@@ -3592,6 +3592,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       });
       return { status: res.status, data: (await res.json().catch(() => ({}))) as any };
     };
+    // ПК-зал — модуль: пока выключен, адреса сайта для зала не работают
+    const mods0 = (await pool.query('SELECT modules FROM business_settings WHERE business_id = 1')).rows[0].modules as string[];
+    await setModules(mods0.filter((m) => m !== 'pchall'));
+    assert.equal((await api('GET', '/pc-hall', undefined, owner)).data.code, 'MODULE_OFF');
+    await setModules([...mods0, 'pchall']);
     assert.equal((await api('POST', '/pc-hall/apps', { name: 'Зал' })).status, 403, 'подключает владелец или администратор');
     const created = await ok('POST', '/pc-hall/apps', { name: 'ПК-зал Tillo' }, owner);
     assert.match(created.code, /^\d{6}$/);
@@ -3606,6 +3611,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(stored.length === 64 && stored !== key, 'в базе — только хеш ключа');
     assert.equal((await appCall('GET', '/me')).status, 401);
     assert.equal((await appCall('GET', '/me', undefined, key)).data.app.name, 'ПК-зал Tillo');
+    // Модуль выключили — касса получает «модуль выключен», ключ не отзывается; включили — работает дальше
+    await setModules(mods0.filter((m) => m !== 'pchall'));
+    const off = await appCall('GET', '/me', undefined, key);
+    assert.deepEqual([off.status, off.data.code], [403, 'MODULE_OFF']);
+    await setModules([...mods0, 'pchall']);
+    assert.equal((await appCall('GET', '/me', undefined, key)).status, 200);
 
     // Компьютеры: список целиком; убранный из приложения пропадает из CRM
     assert.equal((await appCall('PUT', '/pcs', { pcs: [{ extId: 'pc-1', name: 'ПК 1', zone: 'VIP', specs: 'RTX 4070' }, { extId: 'pc-2', name: 'ПК 2' }, { extId: 'pc-3', name: 'ПК 3' }] }, key)).data.pcs, 3);
@@ -3732,11 +3743,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(barRep1.directions.barRevenue - barRep0.directions.barRevenue, 20000, 'с баланса — не выручка бара: она пришла пополнением');
     assert.equal(barRep1.directions.cogs - barRep0.directions.cogs, 2 * 5000 + 2 * 7000);
     assert.equal(barRep1.cash.bar - barRep0.cash.bar, 20000);
-    const pcSale = (await pool.query(`SELECT id, total, pc_balance, payment_method, shift_id, note FROM sales WHERE pc_ext_id = 'B-1'`)).rows[0];
-    assert.deepEqual([Number(pcSale.total), Number(pcSale.pc_balance), pcSale.payment_method, pcSale.shift_id], [20000, 20000, 'cash', null]);
+    // Из какой кассы и под каким номером — в таблице модуля; в продаже — только «чек ведёт касса ПК-зала»
+    const pcSale = (await pool.query(`SELECT s.id, s.total, b.balance, s.payment_method, s.shift_id, s.note, s.kept_by FROM sales s JOIN pc_bar_sales b ON b.sale_id = s.id WHERE b.ext_id = 'B-1'`)).rows[0];
+    assert.deepEqual([Number(pcSale.total), Number(pcSale.balance), pcSale.payment_method, pcSale.shift_id, pcSale.kept_by], [20000, 20000, 'cash', null, 'pchall']);
     assert.match(pcSale.note, /Касса ПК-зала · ПК 1 · Азиз/);
     // Деньги — в кассе зала: на сайте такую продажу не удалить и не вернуть
-    assert.equal((await api('DELETE', `/sales/${pcSale.id}`, { reason: 'ошибка' }, admin)).data.code, 'PC_HALL_SALE');
+    const del = (await api('DELETE', `/sales/${pcSale.id}`, { reason: 'ошибка' }, admin)).data;
+    assert.deepEqual([del.code, del.error], ['KEPT_SALE', 'Продажа из кассы ПК-зала — её деньги в кассе зала, здесь она не удаляется']);
     // Каталог изменился (остаток) — касса узнаёт по отпечатку
     assert.notEqual((await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.productsHash, hb1);
     // Вход в кассу логином Tillo: список тех, кто может работать в кассе, и проверка пароля через сайт
