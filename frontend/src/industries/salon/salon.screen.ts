@@ -55,6 +55,11 @@ export const salonScreen: ScreenModule = {
   },
   audit: {
     actions: {
+      'salon_gift.sell': 'Продан подарочный сертификат',
+      'salon_gift.cancel': 'Сертификат отменён',
+      'salon_pass.sell': 'Продан абонемент салона',
+      'salon_pass.cancel': 'Абонемент салона отменён',
+      'service.materials': 'Расход материалов на услугу',
       'staff.master': 'Настройки мастера',
       'salon.settings': 'Настройки салона',
       'salon.schedule': 'График мастера',

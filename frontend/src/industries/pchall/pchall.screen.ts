@@ -29,4 +29,17 @@ export const pchallScreen: ScreenModule = {
       },
     },
   },
+  audit: {
+    actions: {
+      'pchall.app.create': 'Касса ПК-зала добавлена',
+      'pchall.app.code': 'Код подключения кассы ПК-зала',
+      'pchall.app.rename': 'Касса ПК-зала переименована',
+      'pchall.app.revoke': 'Касса ПК-зала отключена',
+      'pchall.prices': 'Цены ПК-зала',
+    },
+    kinds: {
+      club_app: { icon: 'pc', label: 'Касса ПК-зала', tone: 'accent' },
+      pc_prices: { icon: 'tag', label: 'Цены ПК-зала', tone: 'accent' },
+    },
+  },
 };

@@ -57,6 +57,12 @@ export const cafeScreen: ScreenModule = {
   cashLines: [{ channel: 'tips', order: 80, source: 'tip', label: 'Чаевые официантам (не выручка)', shiftLabel: 'Чаевые официантам', cashLabel: 'Чаевые официантам' }],
   audit: {
     actions: {
+      'cafe.menu_link_reset': 'Новая ссылка на меню по QR',
+      'cafe.reservation_create': 'Бронь стола кафе',
+      'cafe.reservation_update': 'Бронь стола изменена',
+      'cafe.reservation_arrive': 'Гость пришёл по брони стола',
+      'cafe.reservation_cancel': 'Бронь стола отменена',
+      'cafe.tips_payout': 'Чаевые выданы официанту',
       'product.options': 'Добавки к блюду',
       'cafe.settings': 'Настройки кафе',
       'cafe.discount': 'Скидка на заказ',
@@ -65,6 +71,7 @@ export const cafeScreen: ScreenModule = {
       'cafe.table_create': 'Новый стол',
     },
     kinds: {
+      cafe_reservation: { icon: 'calendar', label: 'Бронь стола', tone: 'card' },
       cafe_order: { icon: 'receipt', label: 'Заказ', tone: 'card' },
       cafe_table: { icon: 'grid', label: 'Стол', tone: 'accent' },
     },

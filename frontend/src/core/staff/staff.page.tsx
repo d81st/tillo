@@ -4,7 +4,7 @@ import { usePolling } from '../../shared/hooks';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh } from '../../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, FormStep, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, FormStep, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, Toolbar, cardItem, cardList, cardListCols, fieldMsg, formRow, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError, sectionTitle } from '../../shared/ui';
 import { intRange, login, password as passwordRule, required } from '../../shared/validate';
 import type { ModuleKey, Permission, Role } from '../../shared/types';
 import type { StaffUser } from './staff.types';
@@ -25,6 +25,16 @@ interface Resp {
 }
 
 /** Права ядра по областям; права отраслей приносят модули (staff.perms) — в свои или в эти же области */
+/** Группы списка сотрудников */
+const STAFF_GROUPS: Array<{ key: string; title: string; roles: string[] }> = [
+  { key: 'owner', title: 'Владелец', roles: ['owner'] },
+  { key: 'admin', title: 'Администраторы', roles: ['admin'] },
+  { key: 'operator', title: 'Кассиры', roles: ['operator'] },
+  { key: 'master', title: 'Мастера и учителя', roles: ['master'] },
+  { key: 'hall', title: 'Официанты и повара', roles: ['waiter', 'cook'] },
+  { key: 'off', title: 'Отключены', roles: [] },
+];
+
 const GROUPS: Array<{ title: string; order: number; items: PermItem[] }> = [
   {
     title: 'Смены',
@@ -278,26 +288,8 @@ export default function StaffPage() {
   );
   const d = data.data;
 
-  return (
-    <div>
-      <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
-        {(attachable.data ?? []).length > 0 && (
-          <Button tone="secondary" size="sm" icon="users" onClick={() => setAttach(true)}>
-            Админ из другого бизнеса
-          </Button>
-        )}
-        <Button tone="primary" size="sm" icon="plus" onClick={() => setEdit('new')} disabled={!d}>
-          Сотрудник
-        </Button>
-      </Toolbar>
-      {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
-      <div className={cn(cardList, cardListCols)}>
-        {data.loading && !d ? (
-          <Skeleton lines={5} />
-        ) : !d || d.users.length === 0 ? (
-          <EmptyState icon="users" title="Сотрудников нет" />
-        ) : (
-          d.users.map((u) => {
+  /** Карточка сотрудника: роль, смена, права, когда заходил; меню — права, пароль, отключить */
+  const userCard = (u: StaffUser) => {
             const editable = u.role !== 'owner' || me?.role === 'owner';
             return (
               <div key={u.id} {...cardItem()} style={{ opacity: u.isActive ? 1 : 0.6 }}>
@@ -349,9 +341,42 @@ export default function StaffPage() {
                 )}
               </div>
             );
-          })
+  };
+
+  return (
+    <div>
+      <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
+        {(attachable.data ?? []).length > 0 && (
+          <Button tone="secondary" size="sm" icon="users" onClick={() => setAttach(true)}>
+            Админ из другого бизнеса
+          </Button>
         )}
-      </div>
+        <Button tone="primary" size="sm" icon="plus" onClick={() => setEdit('new')} disabled={!d}>
+          Сотрудник
+        </Button>
+      </Toolbar>
+      {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
+      {data.loading && !d ? (
+        <Skeleton lines={5} />
+      ) : !d || d.users.length === 0 ? (
+        <EmptyState icon="users" title="Сотрудников нет" />
+      ) : (
+        // По ролям: владелец, администраторы, кассиры, мастера, официанты и повара; отключённые — в конце
+        <div className="flex flex-col gap-1">
+          {STAFF_GROUPS.map((g) => {
+            const list = d.users.filter((u) => (g.key === 'off' ? !u.isActive : u.isActive && g.roles.includes(u.role)));
+            if (!list.length) return null;
+            return (
+              <section key={g.key}>
+                <div className={sectionTitle}>
+                  {g.title} <span className="text-[13px] font-semibold tracking-normal text-muted-foreground normal-case">{list.length}</span>
+                </div>
+                <div className={cn(cardList, cardListCols)}>{list.map((u) => userCard(u))}</div>
+              </section>
+            );
+          })}
+        </div>
+      )}
       {attach && (
         <Sheet title="Администратор из другого бизнеса" onClose={() => setAttach(false)}>
           <div className="text-[14px] text-muted-foreground">

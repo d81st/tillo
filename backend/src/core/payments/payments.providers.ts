@@ -181,7 +181,7 @@ const testFiscal: FiscalProvider = {
   note: 'Чеки никуда не уходят: касса отвечает выдуманным фискальным признаком. Видно, какие чеки и с какими ИКПУ ушли бы в налоговую.',
   fields: [
     ...ikpuFields,
-    { key: 'simulate', label: 'Имитация сбоя', secret: false, required: false, hint: 'Впишите fail — касса «не отвечает», чеки встают в повтор' },
+    { key: 'simulate', label: 'Имитация сбоя', secret: false, required: false, hint: 'Впишите fail — касса «не отвечает», чеки встают в повтор', check: true },
   ],
   async send(a) {
     if (a.settings.simulate === 'fail') throw new Error('Касса не отвечает (имитация сбоя)');

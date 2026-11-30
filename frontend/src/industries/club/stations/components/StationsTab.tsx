@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../../../../shared/auth';
-import { usePolling } from '../../../../shared/hooks';
+import { useMediaQuery, usePolling } from '../../../../shared/hooks';
 import { formatUZS, plural } from '../../../../shared/format';
 import { Icon, STATION_ICONS, stationIcon } from '../../../../shared/icons';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '../../../../shared/ui';
@@ -12,6 +12,7 @@ import { intRange, money, required } from '../../../../shared/validate';
 import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
+import DataTable from '../../../../shared/DataTable';
 
 function StationSheet({ st, zones, onClose, onDone }: { st: Station | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -157,6 +158,7 @@ export default function StationsTab() {
   const confirm = useConfirm();
   const { run } = useAction();
   const data = usePolling(() => stationsApi.listStations<Station[]>(), 0);
+  const desktop = useMediaQuery('(min-width: 1024px)');
   const [edit, setEdit] = useState<Station | 'new' | null>(null);
   const [bulk, setBulk] = useState(false);
   const zones = [...new Set((data.data ?? []).map((x) => x.zone).filter(Boolean))];
@@ -209,6 +211,35 @@ export default function StationsTab() {
         <Skeleton lines={5} />
       ) : all.length === 0 ? (
         <EmptyState icon="grid" title="Точек нет" text="Добавьте столы и приставки — потом их можно расставить на плане зала." />
+      ) : desktop ? (
+        // Компьютер: одна таблица по зонам — все точки на одном экране
+        <DataTable
+          caption="Точки клуба"
+          rows={[...all].sort((a, b) => (a.zone || '').localeCompare(b.zone || '') || a.name.localeCompare(b.name))}
+          rowKey={(s) => s.id}
+          onOpen={manage ? (s) => setEdit(s) : undefined}
+          rowClass={(s) => (!s.isActive ? '[&>td]:opacity-55' : '')}
+          columns={[
+            {
+              key: 'n',
+              title: 'Точка',
+              render: (s) => (
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className={cn(stIcon, 'size-8 flex-none bg-surface-2 text-primary')}><Icon name={stationIcon(s.icon)} size={16} /></span>
+                  <span className="flex min-w-0 flex-col">
+                    <b className="truncate">{s.name}</b>
+                    {s.specs && <small className="truncate text-[12px] text-muted-foreground">{s.specs}</small>}
+                  </span>
+                </span>
+              ),
+            },
+            { key: 'z', title: 'Зона', width: '160px', render: (s) => (s.zone ? s.zone : <span className="text-faint">без зоны</span>) },
+            { key: 'r', title: 'Цена в час', align: 'right', width: '140px', render: (s) => <b className="whitespace-nowrap tabular-nums">{formatUZS(s.hourlyRate)}</b> },
+            { key: 'g', title: 'Тариф', width: '170px', render: (s) => (s.groupEnabled && s.groupRate ? <Badge tone="info">3+ чел.: {formatUZS(s.groupRate)}</Badge> : <span className="text-faint">один тариф</span>) },
+            { key: 's', title: 'Состояние', width: '120px', render: (s) => (s.activeSession ? <Badge tone="success">занята</Badge> : !s.isActive ? <Badge tone="danger">выключена</Badge> : <Badge>свободна</Badge>) },
+            ...(manage ? [{ key: 'm', title: '', width: '52px', align: 'right' as const, render: (s: Station) => <span onClick={(e) => e.stopPropagation()}>{menu(s)}</span> }] : []),
+          ]}
+        />
       ) : (
         groups.map((g) => (
           <section key={g.zone} className="flex flex-col gap-2.5">

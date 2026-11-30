@@ -21,12 +21,12 @@ export default function ModulesTab() {
       <div className="text-muted-foreground flex-[1_1_320px] text-[13px]">
         Выключенный модуль пропадает из меню у всех сотрудников. Его данные остаются — после включения всё будет на месте.
       </div>
-      {editable && (
+      {/* Кнопка — только когда что-то изменили */}
+      {editable && changed && (
         <Button
           tone="primary"
           className="max-[600px]:w-full"
           loading={pending}
-          disabled={!changed}
           onClick={async () => {
             const r = await run(() => settingsApi.updateModules({ modules }), { success: 'Модули сохранены' });
             if (r) {

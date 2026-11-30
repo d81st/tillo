@@ -3,7 +3,7 @@ import { Alert } from '@/components/ui/alert';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { useMediaQuery, useNow, usePolling } from '../../shared/hooks';
-import { addDays, todayISO } from '../../shared/format';
+import { addDays, formatUZS, todayISO } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Button, Toolbar } from '../../shared/ui';
@@ -81,6 +81,9 @@ export default function PultPage() {
   const today = todayISO();
 
   const payCfg = usePolling(() => paymentsApi.onlineConfig<{ on: boolean; test: boolean }>(), 60_000);
+  // Оплачено по QR, но в расчёт не попало — деньги гостя надо провести или вернуть (видно тем, кто принимает деньги)
+  // Опрос и при выключенной оплате: тестовая выключается сама через сутки, а деньги гостя остаются непроведёнными
+  const qrUnused = usePolling(() => paymentsApi.listOnlinePayments<Array<{ id: number; amount: number }>>('unused').catch(() => []), 60_000);
   const rep = usePolling(() => (showMoney ? reportsApi.loadBrief<Report>(today, today) : none<Report>()), 60000, [showMoney, today]);
   const repY = usePolling(
     () => (showMoney ? reportsApi.loadBrief<Report>(addDays(today, -1), addDays(today, -1)) : none<Report>()),
@@ -114,7 +117,21 @@ export default function PultPage() {
   };
   const alerts = buildAlerts({
     summary: sm,
-    extra: parts.flatMap((x) => (shown(x.p.alerts, x.on) ? modAlerts[x.key] ?? [] : [])),
+    extra: [
+      ...parts.flatMap((x) => (shown(x.p.alerts, x.on) ? modAlerts[x.key] ?? [] : [])),
+      ...((qrUnused.data ?? []).length > 0
+        ? [
+            {
+              id: 'qr-unused',
+              tone: 'warning' as const,
+              title: `Оплачено по QR, но не проведено: ${qrUnused.data!.length}`,
+              sub: `на ${formatUZS(qrUnused.data!.reduce((sum, x) => sum + x.amount, 0))} — проведите или верните гостю`,
+              action: can('settings.manage') ? 'Открыть' : 'Понятно',
+              run: () => (can('settings.manage') ? navigate('/settings?tab=payments') : undefined),
+            },
+          ]
+        : []),
+    ],
     can: (p) => can(p as never),
     hasModule: (m) => hasModule(m as never),
     go: navigate,

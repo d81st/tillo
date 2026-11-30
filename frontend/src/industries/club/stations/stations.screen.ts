@@ -135,6 +135,11 @@ export const stationsScreen: ScreenModule = {
   ],
   audit: {
     actions: {
+      'membership.plan_create': 'Новый вид абонемента',
+      'membership.sell': 'Продан абонемент',
+      'membership.cancel': 'Абонемент отменён',
+      'session.membership': 'Сессия оплачена абонементом',
+      'station.bulk_create': 'Добавлено несколько точек',
       'session.move': 'Перенос сессии',
       'session.cancel': 'Отмена сессии',
       'session.late_start': 'Старт с опозданием',

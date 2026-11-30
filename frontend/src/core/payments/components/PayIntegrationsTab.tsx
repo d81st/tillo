@@ -77,7 +77,7 @@ function ProviderForm({ kind, providers, current, secretsReady, onSaved }: { kin
       )}
       {!prov.ready && <Alert variant="info">Подключение ещё не готово: ключи можно сохранить заранее, включить пока нельзя.</Alert>}
       {needsKeys && !secretsReady && <Alert variant="warning">На сервере не задан ключ шифрования (SECRETS_KEY) — ключи провайдера сохранить нельзя. Тестовый провайдер работает без него.</Alert>}
-      {prov.fields.map((f) => {
+      {prov.fields.filter((f) => !f.check).map((f) => {
         const err = form.of(f.secret ? `secrets.${f.key}` : `settings.${f.key}`);
         return f.secret ? (
           <Field key={f.key} label={`${f.label}${f.required ? ' *' : ''}`} hint={same && current?.secretsSet[f.key] ? 'Сохранён. Оставьте пустым, чтобы не менять' : f.hint} error={err}>
@@ -95,6 +95,17 @@ function ProviderForm({ kind, providers, current, secretsReady, onSaved }: { kin
           </Field>
         );
       })}
+      {/* Поля для проверки (имитация сбоя) — не на виду у владельца */}
+      {prov.fields.some((f) => f.check) && (
+        <details className="rounded-md border border-border px-3 py-2 text-[14px] [&[open]>summary]:mb-2">
+          <summary className="cursor-pointer text-muted-foreground">Для проверки</summary>
+          {prov.fields.filter((f) => f.check).map((f) => (
+            <Field key={f.key} label={f.label} hint={f.hint} error={form.of(`settings.${f.key}`)}>
+              <Input type="text" value={settings[f.key] ?? ''} placeholder={f.placeholder} onChange={(e) => setSettings({ ...settings, [f.key]: e.target.value })} />
+            </Field>
+          ))}
+        </details>
+      )}
       {same && current?.hookUrl && (
         <Field label="Адрес уведомлений" hint="Вставьте в кабинет провайдера — сюда он сообщает об оплате">
           <div className="flex gap-2">

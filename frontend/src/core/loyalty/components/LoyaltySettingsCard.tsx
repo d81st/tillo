@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../shared/auth';
 import { formatNumber, plural } from '../../../shared/format';
 import { usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
-import { Button, Field, NumberStepper, Skeleton, Switch, formRow, useAction, useFormError } from '../../../shared/ui';
+import { Field, NumberStepper, Skeleton, Switch, formRow, useAction, useFormError } from '../../../shared/ui';
 import { Card, CardTitle } from '@/components/ui/card';
 import * as loyaltyApi from '../loyalty.api';
 
@@ -38,11 +38,23 @@ export default function LoyaltySettingsCard() {
     ['earnPct', on && (!(earnN > 0) || earnN > 30) && 'Процент — от 0,1 до 30'],
     ['maxRedeemPct', (Number(max) < 0 || Number(max) > 100) && 'Доля — от 0 до 100%'],
   ]);
-  async function save() {
-    if (!form.valid()) return;
-    const r = await run(() => loyaltyApi.saveSettings<Settings>({ on, earnPct: earnN || 0, maxRedeemPct: Number(max) || 0 }), { success: on ? 'Программа лояльности включена' : 'Сохранено', onError: form.handle });
-    if (r) q.setData(r);
-  }
+  // Сохраняется само, как остальные настройки на вкладке: через секунду после изменения, если всё верно
+  const dirty = useRef(false);
+  const change = <T,>(set: (v: T) => void) => (v: T) => {
+    dirty.current = true;
+    set(v);
+  };
+  useEffect(() => {
+    if (!dirty.current || !edit) return;
+    const t = setTimeout(async () => {
+      if (!form.valid()) return;
+      dirty.current = false;
+      const r = await run(() => loyaltyApi.saveSettings<Settings>({ on, earnPct: earnN || 0, maxRedeemPct: Number(max) || 0 }), { success: 'Настройки сохранены', onError: form.handle });
+      if (r) q.setData(r);
+    }, 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, earn, max]);
   const d = q.data;
   return (
     <Card asChild className="flex flex-col gap-2.5">
@@ -62,14 +74,14 @@ export default function LoyaltySettingsCard() {
                 Баллы общие в группе «{d.group}»: клиент копит и тратит их во всех её бизнесах (по телефону). Правила одни на группу — меняет владелец.
               </div>
             )}
-            <Switch checked={on} onChange={setOn} disabled={!edit} label="Начислять и списывать баллы" />
+            <Switch checked={on} onChange={change(setOn)} disabled={!edit} label="Начислять и списывать баллы" />
             {on && (
               <div className={formRow}>
                 <Field label="Начислять, % от оплаты" error={form.of('earnPct')} hint={earnN > 0 ? `С чека 100 000 — ${formatNumber(Math.floor(1000 * earnN))} баллов` : undefined}>
-                  <NumberStepper value={earn} onChange={setEarn} min={0} max={30} step={1} suffix="%" label="Процент начисления" disabled={!edit} />
+                  <NumberStepper value={earn} onChange={change(setEarn)} min={0} max={30} step={1} suffix="%" label="Процент начисления" disabled={!edit} />
                 </Field>
                 <Field label="Оплатить баллами, до % счёта" error={form.of('maxRedeemPct')}>
-                  <NumberStepper value={max} onChange={setMax} min={0} max={100} step={10} suffix="%" label="Доля счёта баллами" disabled={!edit} />
+                  <NumberStepper value={max} onChange={change(setMax)} min={0} max={100} step={10} suffix="%" label="Доля счёта баллами" disabled={!edit} />
                 </Field>
               </div>
             )}
@@ -78,11 +90,7 @@ export default function LoyaltySettingsCard() {
                 Сейчас у {d.customers} {plural(d.customers, 'клиента', 'клиентов', 'клиентов')} {formatNumber(d.outstanding)} баллов — это будущие скидки.
               </div>
             )}
-            {edit && (
-              <Button tone="primary" className="self-start" onClick={save} loading={pending}>
-                Сохранить
-              </Button>
-            )}
+            {pending && <div className="text-[13px] text-muted-foreground">Сохраняем…</div>}
           </>
         )}
       </section>

@@ -11,6 +11,8 @@ export interface ProviderField {
   required: boolean;
   hint?: string;
   placeholder?: string;
+  /** Поле для проверки (имитация сбоя): на сайте — в свёрнутом блоке «Для проверки» */
+  check?: boolean;
 }
 
 export interface ProviderInfo {

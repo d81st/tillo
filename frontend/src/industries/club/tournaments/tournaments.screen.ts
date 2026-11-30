@@ -24,4 +24,23 @@ export const tournamentsScreen: ScreenModule = {
       { perm: 'tournaments.manage', label: 'Турниры', desc: 'Создавать турниры, записывать участников, строить сетку и вносить результаты', on: 'Вечером кассир проводит турнир по FIFA: записывает игроков, принимает взносы, вносит счёт матчей.', off: 'Турниры только смотрит — проводит администратор.', modules: ['stations'], group: 'Смены', groupOrder: 10, order: 60 },
     ],
   },
+  audit: {
+    actions: {
+      'tournament.create': 'Новый турнир',
+      'tournament.update': 'Турнир изменён',
+      'tournament.schedule': 'Расписание турнира',
+      'tournament.start': 'Турнир начат',
+      'tournament.cancel': 'Турнир отменён',
+      'tournament.fee': 'Взнос за турнир',
+      'tournament.prize': 'Приз турнира',
+      'tournament.result': 'Результат матча',
+      'tournament.result_reset': 'Результат матча сброшен',
+      'tournament.team_add': 'Участник турнира добавлен',
+      'tournament.team_update': 'Участник турнира изменён',
+      'tournament.team_withdraw': 'Участник снят с турнира',
+    },
+    kinds: {
+      tournament: { icon: 'trophy', label: 'Турнир', tone: 'accent' },
+    },
+  },
 };

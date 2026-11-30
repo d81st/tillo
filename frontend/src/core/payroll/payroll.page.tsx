@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { formatUZS, ROLE_LABELS, todayISO } from '../../shared/format';
+import { formatUZS, plural, ROLE_LABELS, todayISO } from '../../shared/format';
 import { useMediaQuery, usePolling } from '../../shared/hooks';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui';
 import DataTable from '../../shared/DataTable';
@@ -35,7 +35,12 @@ export default function PayrollPage() {
   const [rates, setRates] = useState<PayrollRow | null>(null);
   const [entry, setEntry] = useState<{ r: PayrollRow; kind: EntryKind } | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
-  const rows = data.data?.rows ?? [];
+  const allRows = data.data?.rows ?? [];
+  // У кого оплата не задана и за месяц ничего нет — не строка прочерков, а одна строка внизу
+  const idle = (x: PayrollRow) => !x.monthly && !x.perShift && !x.accrued && !x.advance && !x.payout && !x.commission && x.entries.length === 0;
+  const idleCount = allRows.filter(idle).length;
+  const [showIdle, setShowIdle] = useState(false);
+  const rows = showIdle ? allRows : allRows.filter((x) => !idle(x));
   const totals = data.data?.totals;
   const go = (m: string) => setParams(m === current ? {} : { month: m }, { replace: true });
 
@@ -81,8 +86,10 @@ export default function PayrollPage() {
       {data.error && <ErrorState message={data.error} onRetry={data.refresh} />}
       {data.loading && !data.data ? (
         <Skeleton lines={6} />
-      ) : rows.length === 0 ? (
+      ) : allRows.length === 0 ? (
         <EmptyState icon="users" title="Сотрудников нет" text="Добавьте сотрудников в разделе «Сотрудники» — здесь появится их зарплата." />
+      ) : rows.length === 0 ? (
+        <EmptyState icon="wallet" title="Оплата пока никому не задана" text="Задайте оклад, ставку за смену или процент — тогда здесь появится начисление." />
       ) : desktop ? (
         <DataTable
           rows={rows}
@@ -172,6 +179,14 @@ export default function PayrollPage() {
               )}
             </div>
           ))}
+        </div>
+      )}
+      {idleCount > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-[14px] text-muted-foreground">
+          {showIdle ? 'Показаны все сотрудники' : `Оплата не задана: ${idleCount} ${plural(idleCount, 'сотрудник', 'сотрудника', 'сотрудников')}`}
+          <Button tone="ghost" size="sm" onClick={() => setShowIdle(!showIdle)}>
+            {showIdle ? 'Скрыть без оплаты' : 'Показать и настроить'}
+          </Button>
         </div>
       )}
       {rows.some((r) => r.due < 0) && <Badge tone="warning">Есть переплата — она уменьшит выплату, когда начислится следующая часть</Badge>}
