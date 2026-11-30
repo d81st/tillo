@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, useMediaQuery, usePolling } from '../../shared/hooks';
-import { formatPhone, formatUZS } from '../../shared/format';
+import { formatPhone, formatUZS, plural } from '../../shared/format';
 import { usePageRefresh } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle } from '../../shared/ui';
 import type { Customer } from './customers.types';
@@ -43,7 +43,17 @@ export default function CustomersPage() {
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
         {canEdit && <Button tone="primary" size="sm" icon="plus" onClick={() => setCreating(true)}>Клиент</Button>}
       </Toolbar>
-      <SearchBox type="search" className="lg:max-w-[420px]" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-4">
+        <SearchBox type="search" className="lg:max-w-[420px] lg:flex-1" value={q} placeholder="Имя или телефон" onChange={(e) => setQ(e.target.value)}/>
+        {data.data && (
+          <span className="text-[14px] text-muted-foreground">
+            {/* Список приходит не больше 200 строк — тогда честно говорим, что показаны первые */}
+            {data.data.length >= 200
+              ? 'Показаны первые 200 — уточните поиск'
+              : `${dq ? 'Нашли' : 'Всего'}: ${data.data.length} ${plural(data.data.length, 'клиент', 'клиента', 'клиентов')}`}
+          </span>
+        )}
+      </div>
       {data.error && <div className="mt-3"><ErrorState message={data.error} onRetry={data.refresh} /></div>}
       <div className={cn('mt-3', card !== null && 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)] lg:items-start lg:gap-4')}>
       <div className={cn(card !== null && 'max-lg:hidden', desktop ? '' : cn(cardList, cardListCols))}>
@@ -69,7 +79,7 @@ export default function CustomersPage() {
                   </span>
                 ),
               },
-              { key: 'phone', title: 'Телефон', width: '200px', render: (c) => (c.phone ? <span className="tabular-nums">{formatPhone(c.phone)}</span> : <span className="text-faint">—</span>) },
+              { key: 'phone', title: 'Телефон', width: '170px', render: (c) => (c.phone ? <span className="tabular-nums">{formatPhone(c.phone)}</span> : <span className="text-faint">—</span>) },
               ...mods.flatMap((m) =>
                 (m.columns ?? []).map((col) => ({
                   key: col.key,
@@ -84,7 +94,7 @@ export default function CustomersPage() {
               ),
               ...(withDebts
                 ? [
-                    { key: 'debt', title: 'Долг', align: 'right' as const, width: '160px', render: (c: Customer) => (c.debt > 0 ? <b className="tabular-nums text-money-debt print:text-black">{formatUZS(c.debt)}</b> : <span className="text-faint">—</span>) },
+                    { key: 'debt', title: 'Долг', align: 'right' as const, width: '130px', render: (c: Customer) => (c.debt > 0 ? <b className="tabular-nums text-money-debt print:text-black">{formatUZS(c.debt)}</b> : <span className="text-faint">—</span>) },
                   ]
                 : []),
               {

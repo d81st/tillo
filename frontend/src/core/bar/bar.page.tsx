@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../../shared/auth';
 import { useBarcodeWedge, useMediaQuery, usePolling } from '../../shared/hooks';
 import { formatTime, formatUZS, itemQtyLabel, kgText, methodLabel, plural } from '../../shared/format';
-import { Icon } from '../../shared/icons';
+import { Icon, type IconName } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, sectionTitle } from '../../shared/ui';
 import type { BusinessSettings } from '../settings';
@@ -135,6 +135,21 @@ export default function BarPage() {
   const canDeleteSale = (s: SaleRow) =>
     s.editable && (can('session.void') || (seller && s.createdById === user?.id && Date.now() - new Date(s.createdAt).getTime() <= 5 * 60 * 1000));
 
+  /** Кнопки склада и возврата над товарами */
+  const stockActions: Array<{ label: string; icon: IconName; onClick: () => void }> = [
+    ...((seller || manager) && list.length > 0
+      ? [watcher ? { label: 'Приходы', icon: 'history' as IconName, onClick: () => setReceipts(true) } : { label: 'Приход', icon: 'plus' as IconName, onClick: () => setReceipt(true) }]
+      : []),
+    ...((seller || manager) && list.some((p) => p.trackStock)
+      ? [
+          { label: separate ? 'Склад и бар' : 'Остатки', icon: 'box' as IconName, onClick: () => setOverview(true) },
+          { label: 'Ревизия', icon: 'check' as IconName, onClick: () => navigate('/stock-count') },
+        ]
+      : []),
+    ...(seesSuppliers && list.length > 0 ? [{ label: 'Поставщики', icon: 'truck' as IconName, onClick: () => setSuppliersOpen(true) }] : []),
+    ...(refunder && list.length > 0 ? [{ label: 'Возврат', icon: 'undo' as IconName, onClick: () => setReturning(true) }] : []),
+  ];
+
   /** Возврат и удаление чека — одни и те же в таблице и в карточках */
   const saleActions = (s: SaleRow) => (
     <>
@@ -173,35 +188,21 @@ export default function BarPage() {
             Сканер
           </Button>
         )}
-        {(seller || manager) && list.length > 0 && (watcher ? (
-          <Button tone="secondary" size="sm" icon="history" onClick={() => setReceipts(true)}>
-            Приходы
-          </Button>
+        {/* Склад и возвраты: на компьютере — кнопками, на телефоне — в «Ещё», чтобы товары были на первом экране */}
+        {desktop ? (
+          <>
+            {stockActions.map((x) => (
+              <Button key={x.label} tone="secondary" size="sm" icon={x.icon} onClick={x.onClick}>
+                {x.label}
+              </Button>
+            ))}
+            {shop && <ShopTools />}
+          </>
         ) : (
-          <Button tone="secondary" size="sm" icon="plus" onClick={() => setReceipt(true)}>
-            Приход
-          </Button>
-        ))}
-        {(seller || manager) && list.some((p) => p.trackStock) && (
-          <Button tone="secondary" size="sm" icon="box" onClick={() => setOverview(true)}>
-            {separate ? 'Склад и бар' : 'Остатки'}
-          </Button>
-        )}
-        {(seller || manager) && list.some((p) => p.trackStock) && (
-          <Button tone="secondary" size="sm" icon="check" onClick={() => navigate('/stock-count')}>
-            Ревизия
-          </Button>
-        )}
-        {shop && <ShopTools />}
-        {seesSuppliers && list.length > 0 && (
-          <Button tone="secondary" size="sm" icon="truck" onClick={() => setSuppliersOpen(true)}>
-            Поставщики
-          </Button>
-        )}
-        {refunder && list.length > 0 && (
-          <Button tone="secondary" size="sm" icon="undo" onClick={() => setReturning(true)}>
-            Возврат
-          </Button>
+          <>
+            {shop && <ShopTools />}
+            {stockActions.length > 0 && <Menu label="Ещё" items={stockActions} />}
+          </>
         )}
         {manager && (
           <Button tone="primary" size="sm" icon="plus" onClick={() => setEditing('new')}>

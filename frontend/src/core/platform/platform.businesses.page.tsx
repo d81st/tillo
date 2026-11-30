@@ -83,14 +83,14 @@ export default function BusinessesPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Toolbar updatedAt={ov.updatedAt} onRefresh={ov.refresh} />
+      {/* Кнопка — в строке «обновлено», как на других страницах */}
+      <Toolbar updatedAt={ov.updatedAt} onRefresh={ov.refresh}>
         {isOwner && (
-          <Button tone="secondary" icon="plus" onClick={() => setAdding(true)}>
+          <Button tone="secondary" size="sm" icon="plus" onClick={() => setAdding(true)}>
             Новый бизнес
           </Button>
         )}
-      </div>
+      </Toolbar>
       <Chips
         scroll
         options={[

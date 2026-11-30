@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, useMediaQuery, usePolling, useStoredState } from '../../shared/hooks';
-import { addDays, formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO } from '../../shared/format';
+import { addDays, formatAgeDays, formatAgo, formatDate, formatPhone, formatUZS, todayISO, plural } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, kpi, kpiLabel, kpiValue } from '../../shared/ui';
+import { Badge, Button, Chips, EmptyState, ErrorState, Menu, SearchBox, Segmented, Skeleton, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast } from '../../shared/ui';
 import type { CallRow } from './debts.types';
 import type { Debtor } from './debts.types';
 import { TrustBadge } from './components/Credit';
@@ -16,7 +16,6 @@ import { useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton as SkeletonBar } from '@/components/ui/skeleton';
-import { Alert } from '@/components/ui/alert';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Progress } from '@/components/ui/progress';
@@ -213,16 +212,21 @@ export default function DebtorsPage() {
           </Button>
         )}
       </Toolbar>
-      <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-3">
-        <div className={cn(kpi('out'), 'col-span-2 min-[720px]:col-span-1')}><span className={kpiLabel}>Всего активного долга</span>{k ? <span className={kpiValue}>{formatUZS(k.activeTotal)}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
-        <div className={kpi()}><span className={kpiLabel}>Должников</span>{k ? <span className={kpiValue}>{k.debtorsCount}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
-        <div className={kpi('debt')}><span className={kpiLabel}>Срок наступил</span>{summary ? <span className={kpiValue}>{summary.debts.dueCount}</span> : <SkeletonBar style={{ height: 24 }} />}</div>
-      </div>
-      {k && k.activeTotal > 0 && (
-        <Alert variant="warning" className="mt-3">
-          <Icon name="alert" size={20} />
-          <span>Всего непогашено по системе: <b className="text-money-debt print:text-black">{formatUZS(k.activeTotal)}</b> ({k.debtorsCount} клиентов)</span>
-        </Alert>
+      {/* Итог одной строкой: сколько должны, сколько людей, кому пора звонить (нажимается — список «Позвонить») */}
+      {!k ? (
+        <SkeletonBar style={{ height: 28, maxWidth: 420 }} />
+      ) : (
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <b className={cn('font-mono text-[24px] leading-[1.15] font-extrabold tabular-nums', k.activeTotal > 0 ? 'text-money-out' : 'text-money-in')}>{formatUZS(k.activeTotal)}</b>
+          <span className="text-muted-foreground">
+            {k.debtorsCount} {plural(k.debtorsCount, 'должник', 'должника', 'должников')}
+          </span>
+          {(summary?.debts.dueCount ?? 0) > 0 && (
+            <button type="button" className="font-semibold text-money-debt underline-offset-4 hover:underline" onClick={() => setTab('calls')}>
+              · {summary!.debts.dueCount} пора позвонить
+            </button>
+          )}
+        </div>
       )}
 
       <div className="mt-3 flex flex-col gap-2.5">

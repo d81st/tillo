@@ -49,6 +49,17 @@ const byOrder = (items: Array<{ order: number; node: ReactNode }>) =>
     .sort((a, b) => a.order - b.order)
     .map((x) => <Fragment key={`${x.order}.${x.i}`}>{x.node}</Fragment>);
 
+/** Лента отчёта: широкие карточки (направления 10, по дням 40, по часам 50) — во всю ширину, остальные на компьютере — двумя колонками */
+const WIDE = new Set([10, 40, 50]);
+const mainLayout = (items: Array<{ order: number; node: ReactNode }>) => (
+  <>
+    {byOrder(items.filter((x) => WIDE.has(x.order)))}
+    <div className="flex flex-col gap-2.5 [&>[data-slot=card]]:m-0 min-[1200px]:block min-[1200px]:columns-2 min-[1200px]:gap-x-2.5 min-[1200px]:[&>[data-slot=card]]:mb-2.5 min-[1200px]:[&>[data-slot=card]]:break-inside-avoid">
+      {byOrder(items.filter((x) => !WIDE.has(x.order)))}
+    </div>
+  </>
+);
+
 export function ReportBody({ r, m, query, prevWord }: { r: Report; m: ReportModules; query: string; prevWord: string }) {
   const t = useTerms();
   const mods = useReportScreens();
@@ -142,7 +153,8 @@ export function ReportBody({ r, m, query, prevWord }: { r: Report; m: ReportModu
               />
             </div>
           )}
-          {m.sales && r.history && r.history.length > 1 && <PeriodCompare key={`${r.from}-${r.history.length}`} history={r.history} />}
+          {/* Сравнивать не с чем (прошлые периоды пустые) — графика нет */}
+          {m.sales && r.history && r.history.length > 1 && r.history.slice(0, -1).some((h) => h.revenue !== 0) && <PeriodCompare key={`${r.from}-${r.history.length}`} history={r.history} />}
 
           {(r.kpi.checksCount ?? 0) === 0 && r.directions.barRevenue === 0 && r.cash.totalIn === 0 && r.card.totalIn === 0 && r.debts.issued === 0 ? (
             <Card>
@@ -205,7 +217,7 @@ export function ReportBody({ r, m, query, prevWord }: { r: Report; m: ReportModu
           ])}
           </div>
 
-          {byOrder([
+          {mainLayout([
             ...parts('main'),
             { order: 10, node: m.sales && <Card>
             <CardTitle><Icon name="grid" size={20} /> Выручка по направлениям {badge && <Badge>{badge}</Badge>}</CardTitle>
@@ -253,8 +265,7 @@ export function ReportBody({ r, m, query, prevWord }: { r: Report; m: ReportModu
 
             { order: 30, node: m.sales && <Card>
             <CardTitle><Icon name="timer" size={20} /> Метрики</CardTitle>
-            <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
-              <div className={metric}><div className={metricLabel}>Средний чек</div><div className={metricValue}>{formatUZS(r.kpi.avgCheck)}</div></div>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2.5">
               {mods.flatMap(({ rep, on }) => (on && rep.metrics ? rep.metrics(r) : [])).map((x) => (
                 <div className={metric} key={x.label}><div className={metricLabel}>{x.label}</div><div className={metricValue}>{x.value}</div></div>
               ))}
