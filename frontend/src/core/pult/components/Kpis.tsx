@@ -1,11 +1,11 @@
 import { useNavigate } from 'react-router-dom';
-import { formatTime, formatUZS, plural } from '../../../shared/format';
+import { formatTime, formatUZS } from '../../../shared/format';
 import type { ReactNode } from 'react';
 import type { Summary } from '../../../shared/types';
 import { CountUp, DashKpi, Sparkline } from './parts';
 
 export function PultKpis({
-  showMoney, sells, delta, shift, hours, elapsedIdx, todayByHour, sm, withShifts, seeDebts, modules,
+  showMoney, sells, delta, shift, hours, elapsedIdx, todayByHour, sm, withShifts, modules,
 }: {
   showMoney: boolean;
   sells: boolean;
@@ -16,7 +16,6 @@ export function PultKpis({
   todayByHour: Array<{ hour: number; revenue: number }>;
   sm: Summary | null | undefined;
   withShifts: boolean;
-  seeDebts: boolean;
   /** Плитки модулей после «В кассе» (точки, брони): i — номер первой плитки */
   modules: (i: number) => ReactNode;
 }) {
@@ -66,25 +65,6 @@ export function PultKpis({
         </DashKpi>
       )}
       {mods()}
-      {seeDebts && (
-        <DashKpi
-          i={ki++}
-          icon="debt"
-          label="Долги клиентов"
-          tone="debt"
-          onClick={() => navigate('/debtors')}
-          sub={
-            sm ? (
-              <>
-                {sm.debts.customers} {plural(sm.debts.customers, 'клиент', 'клиента', 'клиентов')}
-                {sm.debts.dueCount > 0 && <b className="text-money-out"> · {sm.debts.dueCount} позвонить</b>}
-              </>
-            ) : undefined
-          }
-        >
-          {sm ? <CountUp value={sm.debts.total} suffix="сум" /> : '—'}
-        </DashKpi>
-      )}
       {!showMoney && withShifts && (
         <DashKpi i={ki++} icon="card" label="Карта за смену" onClick={() => navigate('/shift')}>
           {shift ? <CountUp value={shift.cardIn} suffix="сум" /> : '—'}

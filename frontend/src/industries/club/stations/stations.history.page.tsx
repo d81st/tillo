@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../shared/auth';
 import { useDebounced, useMediaQuery } from '../../../shared/hooks';
-import { addDays, formatDateTime, formatDuration, formatTime, formatUZS, methodLabel, todayISO } from '../../../shared/format';
+import { addDays, formatDateTime, formatDuration, formatTime, formatUZS, methodLabel, plural, todayISO } from '../../../shared/format';
 import { usePageRefresh } from '../../../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions } from '../../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Switch, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions } from '../../../shared/ui';
 import type { SessionRow, Station } from './stations.types';
 import { period } from '../../../shared/validate';
 import DataTable from '../../../shared/DataTable';
@@ -133,9 +133,19 @@ export default function HistoryPage() {
         )}
         </div>
         {(!full || urlParams.get('shiftId')) && <div className="text-muted-foreground" style={{ fontSize: 13 }}>{urlParams.get('shiftId') ? `Сессии смены #${urlParams.get('shiftId')}` : 'Показаны сессии за сегодня и вашей текущей смены'}</div>}
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-muted-foreground">{loading && !rows.length ? 'Загрузка…' : `Сессий: ${total}`}</span>
-          {!loading || rows.length ? <b className="tabular-nums">{formatUZS(sum)}</b> : null}
+        {/* Итог одной строкой с подписью; отменённые (0 минут) можно скрыть одним нажатием */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="text-muted-foreground">
+            {loading && !rows.length ? (
+              'Загрузка…'
+            ) : (
+              <>
+                Итого за период: {total} {plural(total, 'сессия', 'сессии', 'сессий')} · <b className="text-foreground tabular-nums">{formatUZS(sum)}</b>
+              </>
+            )}
+          </span>
+          <span className="flex-1" />
+          <Switch checked={status === 'closed'} onChange={(v) => setStatus(v ? 'closed' : 'all')} label="Скрыть отменённые" />
         </div>
       </div>
 

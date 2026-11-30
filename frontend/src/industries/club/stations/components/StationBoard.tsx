@@ -11,7 +11,7 @@ import { AddItemsSheet } from '../../../../core/bar';
 import PaymentSheet from './PaymentSheet';
 import SessionSheet from './SessionSheet';
 import StartSessionSheet from './StartSessionSheet';
-import StationCard, { stationsGrid } from './StationCard';
+import StationCard, { stationsGrid, stationsGridCompact } from './StationCard';
 import * as stationsApi from '../stations.api';
 
 export interface BoardMap {
@@ -154,7 +154,7 @@ export default function StationBoard({
         />
       )}
       {map && gridStations.length > 0 && <div className={sectionTitle}>Не на плане</div>}
-      <div className={stationsGrid}>
+      <div className={compact ? stationsGridCompact : stationsGrid}>
         {gridStations.map((s) => (
           <StationCard
             key={s.id}

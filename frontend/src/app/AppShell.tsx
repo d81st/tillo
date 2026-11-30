@@ -12,7 +12,7 @@ import { SubscriptionBanner } from '../core/billing';
 import { useIndustry, useTerms } from '../shared/industry';
 import { Icon } from '../shared/icons';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
-import { formatTime, roleLabel, initials } from '../shared/format';
+import { roleLabel, initials } from '../shared/format';
 import { unlockAudio, usePageRefreshRunner, useSummary } from '../shared/summary';
 import { Badge, Sheet, useConfirm, useToast } from '../shared/ui';
 import { app, appHeader, appMain, hdrBtn, hdrBusiness, hdrRow, hdrSection, hdrSub, hdrTitle, userCard, userName } from './shell';
@@ -190,31 +190,22 @@ export default function AppShell() {
           <Icon name="chevronDown" size={16} className="shrink-0 text-muted-foreground lg:in-[.side-collapsed]:hidden" />
         </button>
         <NavList groups={groups} badgeFor={badgeFor} />
-        {summary && (statusLines.length > 0 || showShift) && (
-          <div className="mx-3 mb-2.5 flex flex-none flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-2 p-3 in-[.side-collapsed]:hidden [@media(max-height:760px)]:hidden" aria-label="Коротко о клубе">
-            {statusLines.map((l) => (
-              <div key={l.label} className="flex flex-col gap-1.5">
-                <span className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
-                  {l.label}
-                  <b className="text-[13px] text-foreground tabular-nums">{l.value}</b>
+        {/* Коротко о бизнесе — одной строкой: зал и выручка. Смена уже видна в шапке («Смена открыта»).
+            На невысоком экране строка прячется, чтобы пункты меню («Аудит», «Настройки») были видны без прокрутки */}
+        {summary && (statusLines.length > 0 || (canAny('reports.view') && summary.today)) && (
+          <div className="mx-3 mb-2.5 flex flex-none flex-col gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-2 px-3 py-2 in-[.side-collapsed]:hidden [@media(max-height:960px)]:hidden" aria-label="Коротко о клубе">
+            <div className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
+              {statusLines.map((l) => (
+                <span key={l.label} className="truncate">
+                  {l.label} <b className="text-[13px] text-foreground tabular-nums">{l.value}</b>
                 </span>
-                {l.progress !== undefined && (
-                  <span className="block h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
-                    <i className="block h-full rounded-[inherit] bg-[linear-gradient(90deg,var(--accent),var(--card))] transition-[width] duration-600 ease-[var(--ease,ease)]" style={{ width: `${l.progress * 100}%` }} />
-                  </span>
-                )}
-              </div>
-            ))}
-            {canAny('reports.view') && summary.today && (
-              <div className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
-                Выручка сегодня <b className="text-[13px] text-money-in tabular-nums">{short(summary.today.revenue)}</b>
-              </div>
-            )}
-            {showShift && (
-              <div className="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
-                Смена
-                <b className={`text-[13px] tabular-nums ${summary.shift ? 'text-money-in' : 'text-foreground'}`}>{summary.shift ? `с ${formatTime(summary.shift.openedAt)}` : 'закрыта'}</b>
-              </div>
+              ))}
+              {canAny('reports.view') && summary.today && <b className="ml-auto text-[13px] text-money-in tabular-nums" title="Выручка сегодня">{short(summary.today.revenue)}</b>}
+            </div>
+            {statusLines.find((l) => l.progress !== undefined) && (
+              <span className="block h-1 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+                <i className="block h-full rounded-[inherit] bg-[linear-gradient(90deg,var(--accent),var(--card))] transition-[width] duration-600 ease-[var(--ease,ease)]" style={{ width: `${(statusLines.find((l) => l.progress !== undefined)!.progress ?? 0) * 100}%` }} />
+              </span>
             )}
           </div>
         )}

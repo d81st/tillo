@@ -95,7 +95,7 @@ function CountList({ onOpen }: { onOpen: (id: number) => void }) {
   const list = counts.data ?? [];
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-3">
+    <div className="flex w-full flex-col gap-3">
       <Toolbar updatedAt={counts.updatedAt} onRefresh={counts.refresh}>
         {counter && (
           <Button tone="primary" size="sm" icon="plus" onClick={() => setStarting(true)}>
@@ -225,7 +225,7 @@ function CountView({ id, onBack }: { id: number; onBack: () => void }) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-3">
+    <div className="flex w-full flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <Button tone="ghost" size="sm" icon="chevronLeft" onClick={onBack}>
           Все ревизии

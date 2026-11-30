@@ -13,6 +13,7 @@ import { HandoverNote } from './components/ShiftHandover';
 import { expensesApi, ExpenseSheet } from '../expenses';
 import { useTerms } from '../../shared/industry';
 import { Card, CardTitle } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 import { BarRevisionView, CashBlock, CashMoveSheet, CloseShiftSheet, ConfirmShiftSheet, Diff, ShiftModuleReports, ShiftReportSheet, useModuleLine } from './components/sheets';
 import { screens } from '../../shared/screens';
 import type { ModuleKey } from '../../shared/types';
@@ -26,6 +27,12 @@ export default function ShiftPage() {
   const cash = useCashLines();
   // Части смены модулей: выручка направления, шапка, прошлые смены; on — модуль включён
   const mods = screens().flatMap((x) => (x.shift ? [{ sh: x.shift, on: hasModule(x.module as ModuleKey) }] : []));
+  // Из чего выручка: направления модулей и продажи — одной строкой (полностью — в подсказке)
+  const revenueText = (x: ShiftSummary) =>
+    [
+      ...mods.flatMap((m) => (m.sh.revenue ? [{ order: m.sh.revenue.order, text: m.sh.revenue.text(x, m.on) }] : [])).sort((a, b) => a.order - b.order).flatMap((m) => (m.text ? [m.text] : [])),
+      `${t.sales.toLowerCase()} ${formatUZS(x.barRevenue)}`,
+    ].join(' · ');
   const openHint = mods.find((x) => x.on && x.sh.openHint)?.sh.openHint ?? 'Откройте смену, чтобы принимать оплату. Касса начнёт считаться с этого момента.';
   const withExpenses = hasModule('expenses');
   const { refresh: refreshSummary } = useSummary();
@@ -189,18 +196,12 @@ export default function ShiftPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-2.5">
-          <Card>
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <CardTitle style={{ marginBottom: 2 }}>
-                  Смена #{s.id} <Badge tone="success">открыта</Badge>
-                </CardTitle>
-                <div className="text-muted-foreground" style={{ fontSize: 14 }}>
-                  с {formatTime(s.openedAt)} · {s.openedBy ?? '—'}{mods.map((x) => x.sh.header?.(s, x.on) ?? '').join('')}
-                </div>
-              </div>
-            </div>
-          </Card>
+          {/* Кто и с какого времени ведёт смену — одной строкой, без отдельной карточки */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-muted-foreground">
+            <b className="text-foreground">Смена #{s.id}</b>
+            <Badge tone="success">открыта</Badge>
+            <span>с {formatTime(s.openedAt)} · {s.openedBy ?? '—'}{mods.map((x) => x.sh.header?.(s, x.on) ?? '').join('')}</span>
+          </div>
 
           {handover.data?.note && <HandoverNote note={handover.data.note} />}
           {(handover.data?.checklistOpen.length ?? 0) > 0 && (
@@ -211,7 +212,7 @@ export default function ShiftPage() {
           )}
 
           <div className="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4">
-            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={kpiSub}>{[...mods.flatMap((x) => (x.sh.revenue ? [{ order: x.sh.revenue.order, text: x.sh.revenue.text(s, x.on) }] : [])).sort((a, b) => a.order - b.order).flatMap((x) => (x.text ? [x.text] : [])), `${t.sales.toLowerCase()} ${formatUZS(s.barRevenue)}`].join(' · ')}</span></div>
+            <div className={kpi('in')}><span className={kpiLabel}><Icon name="chart" size={16} />Выручка</span><span className={kpiValue}>{formatUZS(s.revenue)}</span><span className={cn(kpiSub, 'truncate')} title={revenueText(s)}>{revenueText(s)}</span></div>
             <div className={kpi()}><span className={kpiLabel}><Icon name="cash" size={16} />В кассе (ожид.)</span><span className={kpiValue}>{formatUZS(s.expectedCash)}</span></div>
             <div className={kpi('card')}><span className={kpiLabel}><Icon name="card" size={16} />Карта</span><span className={kpiValue}>{formatUZS(s.card.totalIn)}</span></div>
             {show('debts', s.debtsIssued) && <div className={kpi('debt')}><span className={kpiLabel}><Icon name="debt" size={16} />Выдано в долг</span><span className={kpiValue}>{formatUZS(s.debtsIssued)}</span></div>}

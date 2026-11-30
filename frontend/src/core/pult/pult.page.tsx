@@ -16,7 +16,7 @@ import type { Report } from '../reports';
 import { useIndustry, useTerms } from '../../shared/industry';
 import { QuickPos } from '../bar';
 import { OpenShiftSheet, shiftApi } from '../shift';
-import { Panel, legend } from './components/parts';
+import { Panel, calm, legend } from './components/parts';
 import { PultKpis } from './components/Kpis';
 import { cn } from '@/lib/utils';
 import { AttentionList, buildAlerts } from './components/Attention';
@@ -148,7 +148,6 @@ export default function PultPage() {
       todayByHour={todayByHour}
       sm={sm}
       withShifts={withShifts}
-      seeDebts={seeDebts}
       modules={(i) => parts.map((x) => (shown(x.p.kpis, x.on) ? <ScreenPart key={x.key} load={x.p.kpis.load} props={{ ...ctx, i }} /> : null))}
     />
   );
@@ -193,11 +192,15 @@ export default function PultPage() {
   );
   const activity = activityPanel();
 
+  // Продаж по часам ещё нет ни сегодня, ни вчера — вместо пустого графика одна строка
+  const hasHourly = todayByHour.some((h) => h.revenue > 0) || (ydayByHour ?? []).some((h) => h.revenue > 0);
   const lower = (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-flow-row-dense lg:grid-cols-[repeat(auto-fill,minmax(340px,1fr))] lg:items-stretch lg:[&>[data-slot=card]]:m-0">
+    <div className="flex flex-col gap-3.5">
       {panels('lower')}
+      {/* Панели разной высоты встают колонками без дыр (на компьютере) */}
+      <div className="flex flex-col gap-3.5 [&>[data-slot=card]]:m-0 lg:block lg:columns-[3_320px] lg:gap-x-3.5 lg:[&>[data-slot=card]]:mb-3.5 lg:[&>[data-slot=card]]:break-inside-avoid">
       {desktop && team}
-      {desktop && announcements && activityPanel('lg:row-span-2')}
+      {desktop && announcements && activityPanel()}
       {showMoney && sells && rep.data && (
         <Panel title="Деньги сегодня" icon="cash" i={6} actions={<Button tone="ghost" size="sm" onClick={() => navigate('/reports')}>Отчёт</Button>}>
           <MoneyToday r={rep.data} />
@@ -209,13 +212,15 @@ export default function PultPage() {
           icon="chart"
           i={7}
           actions={
-            <span className={legend}>
-              <span><i className="inline-block size-3 rounded-[4px] bg-primary" />сегодня</span>
-              {ydayByHour && <span><i className="inline-block h-[3px] w-3 rounded-[2px] bg-money-debt" />вчера</span>}
-            </span>
+            hasHourly ? (
+              <span className={legend}>
+                <span><i className="inline-block size-3 rounded-[4px] bg-primary" />сегодня</span>
+                {ydayByHour && <span><i className="inline-block h-[3px] w-3 rounded-[2px] bg-money-debt" />вчера</span>}
+              </span>
+            ) : undefined
           }
         >
-          <HourlyChart today={todayByHour} yesterday={ydayByHour} hours={hours} nowHour={nowHour} />
+          {hasHourly ? <HourlyChart today={todayByHour} yesterday={ydayByHour} hours={hours} nowHour={nowHour} /> : <div className={calm}>Продаж по часам пока нет — график появится с первой оплатой.</div>}
         </Panel>
       )}
       {seeDebts && sm && (
@@ -228,6 +233,7 @@ export default function PultPage() {
           <BarToday top={rep.data.topProducts} lowStock={sm?.lowStock ?? 0} />
         </Panel>
       )}
+      </div>
     </div>
   );
 

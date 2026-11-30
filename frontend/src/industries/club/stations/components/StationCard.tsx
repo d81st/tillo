@@ -8,9 +8,12 @@ import { Badge, Button, useToast } from '../../../../shared/ui';
 import type { Booking } from '../../../../shared/types';
 import type { Station } from '../stations.types';
 import { cn } from '@/lib/utils';
+import { useMediaQuery } from '../../../../shared/hooks';
 
 /** Сетка карточек точек: колонок столько, сколько влезает (с боковым меню на 1024–1279 — две) */
 export const stationsGrid = 'grid grid-cols-[1fr] gap-2.5 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 lg:max-xl:grid-cols-2 min-[1500px]:grid-cols-4';
+/** Пульт на телефоне: занятые точки — во всю ширину, свободные — плитками по две в ряд */
+export const stationsGridCompact = 'grid grid-cols-2 gap-2.5 min-[900px]:grid-cols-3 lg:max-xl:grid-cols-2 min-[1500px]:grid-cols-4';
 /** Значок точки в квадрате; цвет карточки задаёт состояние */
 export const stIcon = 'grid size-10 flex-shrink-0 place-items-center rounded-[12px]';
 
@@ -79,6 +82,7 @@ export default memo(StationCard);
 function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend, onBar, onPause }: Props) {
   const { can, user, hasModule } = useAuth();
   const toast = useToast();
+  const narrow = useMediaQuery('(max-width: 559px)');
   const a = station.activeSession;
   const live = a ? liveSession(a, now) : null;
   const { summary } = useSummary();
@@ -92,6 +96,21 @@ function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend
 
   if (!a || !live) {
     const idleMin = station.idleSince ? Math.floor((now - new Date(station.idleSince).getTime()) / 60000) : null;
+    // Пульт на телефоне: свободная точка — маленькая плитка, нажатие — старт
+    if (compact && narrow) {
+      const startable = can('session.start');
+      return (
+        <button type="button" className={cn(card('free'), 'gap-1 p-2.5 text-left')} onClick={() => startable && onStart(station)} disabled={!startable} aria-label={startable ? `Старт: ${station.name}` : station.name}>
+          <div className="truncate text-[15px] leading-[1.25] font-bold">{station.name}</div>
+          <div className={cn(meta, 'whitespace-nowrap')}>{formatUZS(station.hourlyRate)}/час</div>
+          {nextBooking ? (
+            <div className="truncate text-[12px] font-semibold text-money-card">Бронь {formatTime(nextBooking.startsAt)}</div>
+          ) : (
+            <div className="truncate text-[12px] text-money-in">{idleMin !== null && idleMin >= 1 ? `свободен ${formatDuration(idleMin)}` : 'свободен'}</div>
+          )}
+        </button>
+      );
+    }
     return (
       <div className={card('free')}>
         <div className={head}>
@@ -131,7 +150,7 @@ function StationCard({ station, now, compact, onStart, onOpen, onClose, onExtend
   const long = sessionForgotten(a, now);
 
   return (
-    <div className={card(state)}>
+    <div className={cn(card(state), compact && 'max-[559px]:col-span-2')}>
       <div className={head}>
         <div className={cn(stIcon, ICON[state], '@max-[291px]:[grid-area:icon]')}>
           <Icon name={stationIcon(station.icon)} size={24} />

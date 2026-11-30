@@ -2,26 +2,26 @@ import { useNavigate } from 'react-router-dom';
 import { formatDuration, formatUZS } from '../../../../shared/format';
 import { Icon } from '../../../../shared/icons';
 import { useTerms } from '../../../../shared/industry';
-import { Button, lineLabel, lineRow, lineStack, lineValue } from '../../../../shared/ui';
+import { Button, barFill, barList, barRow, barTrack } from '../../../../shared/ui';
 import { Card, CardTitle } from '@/components/ui/card';
 import type { ClubShift, ShiftBreakdownRow } from '../stations.report';
 
-/** Таблица отчёта: точка или сотрудник — сессий, наиграно, сумма */
+/** Точка или сотрудник: полоса — доля выручки смены, рядом сессии, наиграно и сумма */
 function BreakdownTable({ title, rows }: { title: string; rows: ShiftBreakdownRow[] }) {
   if (!rows.length) return null;
+  const max = Math.max(...rows.map((r) => r.total), 1);
   return (
     <div>
       <div className="mb-1 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">{title}</div>
-      <div className={lineStack}>
+      <div className={barList}>
         {rows.map((r) => (
-          <div {...lineRow('sub')} key={r.name}>
-            <span className={lineLabel}>
-              <span>
-                {r.name}
-                <small style={{ display: 'block' }}>{r.sessions} сесс. · {formatDuration(r.minutes)}</small>
-              </span>
+          <div className={barRow} key={r.name}>
+            <span style={{ overflowWrap: 'anywhere' }}>
+              {r.name}
+              <div className="text-faint" style={{ fontSize: 12 }}>{r.sessions} сесс. · {formatDuration(r.minutes)}</div>
             </span>
-            <span className={lineValue}>{formatUZS(r.total)}</span>
+            <span className={barTrack}><span className={barFill} style={{ display: 'block', width: `${(r.total / max) * 100}%` }} /></span>
+            <b className="tabular-nums">{formatUZS(r.total)}</b>
           </div>
         ))}
       </div>

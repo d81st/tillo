@@ -65,7 +65,7 @@ export default function PayrollPage() {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-3">
+    <div className="flex w-full flex-col gap-3">
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
         <div className="flex items-center gap-1">
           <IconButton icon="chevronLeft" label="Прошлый месяц" onClick={() => go(shiftMonth(month, -1))} />

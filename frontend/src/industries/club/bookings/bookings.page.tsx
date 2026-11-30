@@ -4,7 +4,7 @@ import { useMediaQuery, usePolling } from '../../../shared/hooks';
 import { addDays, formatDate, formatPhone, plural, todayISO } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { usePageRefresh, useSummary } from '../../../shared/summary';
-import { Button, Chips, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction, sectionTitle } from '../../../shared/ui';
+import { Button, Chips, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction } from '../../../shared/ui';
 import type { Booking } from '../../../shared/types';
 import type { BookingDay } from './bookings.types';
 import type { Station } from '../stations';
@@ -13,7 +13,6 @@ import { StartSessionSheet, stationsApi } from '../stations';
 import MiniCalendar from './components/MiniCalendar';
 import { BookingBadge, DayBar, bookingRange } from './components/day';
 import BookingDetail from './components/BookingDetail';
-import DataTable from '../../../shared/DataTable';
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
@@ -79,6 +78,37 @@ export default function BookingsPage() {
           <Card className="px-3 py-2.5">
             <MiniCalendar value={date} onChange={setDate} month={month} onMonth={setMonth} rev={rev} />
           </Card>
+          {/* Брони выбранного дня — сразу под календарём, а не под доской */}
+          {d && (
+            <Card className="mt-3 flex max-h-[calc(100dvh-var(--header-h,64px)-400px)] min-h-40 flex-col gap-1 overflow-y-auto px-3 py-2.5">
+              <div className="flex items-center gap-1.5 pb-1 text-[13px] font-bold">
+                <Icon name="calendar" size={16} /> Брони на {formatDate(`${d.date}T12:00:00`)}
+              </div>
+              {d.rows.length === 0 ? (
+                <div className="text-[13px] text-muted-foreground">Броней нет.{manage ? ' Нажмите «+» в строке стола или «Бронь» вверху.' : ''}</div>
+              ) : (
+                [...d.rows]
+                  .sort((x, y) => x.startsAt.localeCompare(y.startsAt))
+                  .map((b) => (
+                    <button
+                      type="button"
+                      key={b.id}
+                      onClick={() => setDetail(b)}
+                      className={cn('flex w-full flex-col gap-0.5 rounded-md border-b border-border px-1 py-1.5 text-left last:border-b-0 hover:bg-surface-2', b.status === 'cancelled' && 'opacity-55')}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <b className="text-[13px] tabular-nums">{bookingRange(b)}</b>
+                        <BookingBadge b={b} />
+                      </span>
+                      <span className="truncate text-[12.5px] text-muted-foreground">
+                        {b.stationName} · {b.customerName}
+                        {b.customerPhone ? ` · ${formatPhone(b.customerPhone)}` : ''}
+                      </span>
+                    </button>
+                  ))
+              )}
+            </Card>
+          )}
         </aside>
       )}
       <div>
@@ -131,7 +161,11 @@ export default function BookingsPage() {
                 <div className="flex min-w-0 flex-col">
                   <b title={st.name} className="truncate text-[14px]">{st.name}</b>
                   <span className="text-muted-foreground text-[12px]">
-                    {st.zone || 'без зоны'} · {rowsOf(st.id).filter((b) => b.status !== 'cancelled').length || 'нет'} {plural(rowsOf(st.id).filter((b) => b.status !== 'cancelled').length, 'бронь', 'брони', 'броней')}
+                    {st.zone || 'без зоны'}
+                    {(() => {
+                      const n = rowsOf(st.id).filter((b) => b.status !== 'cancelled').length;
+                      return n ? ` · ${n} ${plural(n, 'бронь', 'брони', 'броней')}` : '';
+                    })()}
                   </span>
                 </div>
                 <DayBar day={d} rows={rowsOf(st.id)} onPick={setDetail} axis={false} />
@@ -146,36 +180,6 @@ export default function BookingsPage() {
               <span><i className="h-3.5 w-0.5 rounded-[2px] bg-money-out" />сейчас</span>
             </div>
           </section></Card>
-          <div className={sectionTitle}>
-            <Icon name="calendar" size={20} /> Брони на {formatDate(`${d.date}T12:00:00`)}
-          </div>
-          {d.rows.length === 0 ? (
-            <EmptyState icon="calendar" title="Броней на этот день нет" text={manage ? 'Нажмите «+» в строке стола или «Бронь» вверху.' : undefined} />
-          ) : (
-            <DataTable
-              rows={[...d.rows].sort((x, y) => x.startsAt.localeCompare(y.startsAt))}
-              rowKey={(b) => b.id}
-              caption="Брони дня"
-              onOpen={setDetail}
-              rowClass={(b) => (b.status === 'cancelled' ? '[&>td]:opacity-55' : '')}
-              columns={[
-                { key: 't', title: 'Время', width: '170px', render: (b) => <b className="tabular-nums">{bookingRange(b)}</b> },
-                { key: 's', title: 'Точка', width: '22%', render: (b) => b.stationName },
-                {
-                  key: 'c',
-                  title: 'Клиент',
-                  render: (b) => (
-                    <span className="flex min-w-0 flex-col [&_small]:truncate [&_small]:text-[12px] [&_small]:text-muted-foreground">
-                      {b.customerName}
-                      {b.note && <small>{b.note}</small>}
-                    </span>
-                  ),
-                },
-                { key: 'p', title: 'Телефон', width: '170px', render: (b) => (b.customerPhone ? formatPhone(b.customerPhone) : <span className="text-faint">—</span>) },
-                { key: 'st', title: 'Статус', align: 'right', width: '150px', render: (b) => <BookingBadge b={b} /> },
-              ]}
-            />
-          )}
         </>
       )}
 

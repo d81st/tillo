@@ -1,8 +1,8 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../shared/auth';
-import { useBarcodeWedge, usePolling } from '../../shared/hooks';
-import { formatTime, formatUZS, itemQtyLabel, kgText, methodLabel } from '../../shared/format';
+import { useBarcodeWedge, useMediaQuery, usePolling } from '../../shared/hooks';
+import { formatTime, formatUZS, itemQtyLabel, kgText, methodLabel, plural } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh, useSummary } from '../../shared/summary';
 import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, cartBar, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useToast, sectionTitle } from '../../shared/ui';
@@ -23,6 +23,7 @@ import SuppliersSheet from './components/SuppliersSheet';
 import ReceiptSheet, { ReceiptsSheet } from './components/ReceiptSheet';
 import ShopTools from './components/ShopTools';
 import { useIndustry } from '../../shared/industry';
+import DataTable from '../../shared/DataTable';
 import * as barApi from './bar.api';
 import { settingsApi } from '../settings';
 
@@ -30,6 +31,7 @@ export default function BarPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { user, can, hasModule } = useAuth();
+  const desktop = useMediaQuery('(min-width: 1024px)');
   const { refresh: refreshSummary } = useSummary();
   const confirm = useConfirm();
   const { run } = useAction();
@@ -132,6 +134,36 @@ export default function BarPage() {
 
   const canDeleteSale = (s: SaleRow) =>
     s.editable && (can('session.void') || (seller && s.createdById === user?.id && Date.now() - new Date(s.createdAt).getTime() <= 5 * 60 * 1000));
+
+  /** Возврат и удаление чека — одни и те же в таблице и в карточках */
+  const saleActions = (s: SaleRow) => (
+    <>
+      {refunder && s.paymentMethod && !s.ref && (s.returned ?? 0) < s.total && (
+        <IconButton icon="undo" label={`Возврат по чеку #${s.id}`} onClick={() => setReturning(s.id)} />
+      )}
+      {!refunder && watcher && (s.returned ?? 0) > 0 && (
+        <IconButton icon="undo" label={`Возврат по чеку #${s.id} — подробности`} onClick={() => setReturning(s.id)} />
+      )}
+      {canDeleteSale(s) && (
+        <IconButton
+          icon="trash"
+          label="Удалить продажу"
+          onClick={async () => {
+            const c = await confirm({
+              title: `Удалить продажу на ${formatUZS(s.total)}?`,
+              message: 'Товар вернётся на склад, оплата будет аннулирована.',
+              confirmText: 'Удалить',
+              danger: true,
+              reason: can('session.void') ? { label: 'Причина', required: true } : undefined,
+            });
+            if (!c.ok) return;
+            const r = await run(() => barApi.removeSale(s.id, { reason: c.reason }), { success: 'Продажа удалена' });
+            if (r) reloadAll();
+          }}
+        />
+      )}
+    </>
+  );
 
   return (
     <div style={{ paddingBottom: count ? 70 : 0 }}>
@@ -239,11 +271,31 @@ export default function BarPage() {
 
       <div className={sectionTitle}>
         <Icon name="receipt" size={20} /> Продажи за сегодня
+        {(sales.data ?? []).length > 0 && (
+          <span className="ml-1 text-[13px] font-semibold tracking-normal text-muted-foreground normal-case">
+            {(sales.data ?? []).length} {plural((sales.data ?? []).length, 'продажа', 'продажи', 'продаж')} на {formatUZS((sales.data ?? []).reduce((sum, x) => sum + x.total - (x.returned ?? 0), 0))}
+          </span>
+        )}
       </div>
       {sales.loading && !sales.data ? (
         <Skeleton lines={3} />
       ) : (sales.data ?? []).length === 0 ? (
         <EmptyState icon="receipt" title="Продаж пока нет" text={seller ? 'Нажмите на товар — он попадёт в корзину; «−» на плитке убирает одну штуку.' : undefined} />
+      ) : desktop ? (
+        // Компьютер: таблица — время, что продано, кто, оплата, сумма; одна строка на чек
+        <DataTable
+          rows={sales.data ?? []}
+          rowKey={(x) => x.id}
+          caption="Продажи за сегодня"
+          columns={[
+            { key: 't', title: 'Время', width: '80px', render: (x) => <span className="tabular-nums">{formatTime(x.createdAt)}</span> },
+            { key: 'i', title: 'Что продано', render: (x) => <span className="[overflow-wrap:anywhere]">{x.items.map((i) => itemQtyLabel(i.name, i.qty, i.qtyUnit)).join(', ') || '—'}</span> },
+            { key: 'w', title: 'Кто', width: '200px', render: (x) => <span className="text-muted-foreground">{x.createdBy}{x.customerName ? ` · ${x.customerName}` : ''}</span> },
+            { key: 'p', title: 'Оплата', width: '190px', render: (x) => <SaleBadges s={x} start /> },
+            { key: 's', title: 'Сумма', align: 'right', width: '130px', render: (x) => <b className="whitespace-nowrap tabular-nums">{formatUZS(x.total)}</b> },
+            { key: 'a', title: '', align: 'right', width: '96px', render: (x) => <span className="inline-flex">{saleActions(x)}</span> },
+          ]}
+        />
       ) : (
         <div className={cardList}>
           {(sales.data ?? []).map((s) => (
@@ -257,40 +309,9 @@ export default function BarPage() {
               </div>
               <div className={itemSide}>
                 <b className="tabular-nums">{formatUZS(s.total)}</b>
-                {(s.returned ?? 0) > 0 && <Badge tone="warning">возврат {formatUZS(s.returned!)}</Badge>}
-                {s.paymentMethod ? (
-                  <Badge tone={s.paymentMethod === 'debt' ? 'warning' : s.paymentMethod === 'card' ? 'info' : 'success'}>
-                    {s.ref ? `${s.refLabel ?? 'стол'} · ` : ''}
-                    {methodLabel(s.paymentMethod)}
-                  </Badge>
-                ) : (
-                  <Badge tone="accent" icon="clock">на {s.refLabel ?? 'чеке'}</Badge>
-                )}
+                <SaleBadges s={s} />
               </div>
-              {refunder && s.paymentMethod && !s.ref && (s.returned ?? 0) < s.total && (
-                <IconButton icon="undo" label={`Возврат по чеку #${s.id}`} onClick={() => setReturning(s.id)} />
-              )}
-              {!refunder && watcher && (s.returned ?? 0) > 0 && (
-                <IconButton icon="undo" label={`Возврат по чеку #${s.id} — подробности`} onClick={() => setReturning(s.id)} />
-              )}
-              {canDeleteSale(s) && (
-                <IconButton
-                  icon="trash"
-                  label="Удалить продажу"
-                  onClick={async () => {
-                    const c = await confirm({
-                      title: `Удалить продажу на ${formatUZS(s.total)}?`,
-                      message: 'Товар вернётся на склад, оплата будет аннулирована.',
-                      confirmText: 'Удалить',
-                      danger: true,
-                      reason: can('session.void') ? { label: 'Причина', required: true } : undefined,
-                    });
-                    if (!c.ok) return;
-                    const r = await run(() => barApi.removeSale(s.id, { reason: c.reason }), { success: 'Продажа удалена' });
-                    if (r) reloadAll();
-                  }}
-                />
-              )}
+              {saleActions(s)}
             </div>
           ))}
         </div>
@@ -404,5 +425,22 @@ export default function BarPage() {
         />
       )}
     </div>
+  );
+}
+
+/** Оплата чека: способ (или «на столе»), возврат */
+function SaleBadges({ s, start }: { s: SaleRow; start?: boolean }) {
+  return (
+    <span className={`inline-flex flex-wrap items-center gap-1 ${start ? 'justify-start' : 'justify-end'}`}>
+      {(s.returned ?? 0) > 0 && <Badge tone="warning">возврат {formatUZS(s.returned!)}</Badge>}
+      {s.paymentMethod ? (
+        <Badge tone={s.paymentMethod === 'debt' ? 'warning' : s.paymentMethod === 'card' ? 'info' : 'success'}>
+          {s.ref ? `${s.refLabel ?? 'стол'} · ` : ''}
+          {methodLabel(s.paymentMethod)}
+        </Badge>
+      ) : (
+        <Badge tone="accent" icon="clock">на {s.refLabel ?? 'чеке'}</Badge>
+      )}
+    </span>
   );
 }

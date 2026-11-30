@@ -297,7 +297,7 @@ export default function TournamentsPage() {
   const open = (tid: number | null) => setParams(tid ? { id: String(tid) } : {}, { replace: false });
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-3">
+    <div className="flex w-full flex-col gap-3">
       {id ? (
         <Detail id={id} onBack={() => open(null)} />
       ) : (
