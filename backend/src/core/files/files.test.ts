@@ -47,6 +47,7 @@ test('склад Supabase: запрос с ключом сервиса, адре
     assert.equal(calls[0].method, 'POST');
     assert.equal(calls[0].headers.Authorization, 'Bearer service-key-for-test');
     assert.equal(calls[0].headers['Content-Type'], 'image/jpeg');
+    assert.equal(calls[0].headers.apikey, 'service-key-for-test');
     assert.equal(calls[0].headers['x-upsert'], 'false');
     assert.equal(calls[0].size, 300);
     assert.equal((await store.get(key)).toString('utf8'), 'байты');

@@ -40,7 +40,9 @@ class SupabaseStore implements FileStore {
     return `${config.supabaseUrl}/storage/v1/object/${encodeURIComponent(config.filesBucket)}/${key.split('/').map(encodeURIComponent).join('/')}`;
   }
   private headers(extra: Record<string, string> = {}) {
-    return { Authorization: `Bearer ${config.supabaseServiceKey}`, apikey: config.supabaseServiceKey, ...extra };
+    // Новый секретный ключ (sb_secret_…) — не JWT: его кладут только в apikey. Старый service_role — JWT, идёт и в Authorization.
+    const key = config.supabaseServiceKey;
+    return key.startsWith('sb_') ? { apikey: key, ...extra } : { Authorization: `Bearer ${key}`, apikey: key, ...extra };
   }
   async put(key: string, bytes: Buffer, mime: string): Promise<void> {
     checkKey(key);
