@@ -25,6 +25,9 @@
       ],
       "@catalog": [
         "../backend/src/catalog/directions.ts"
+      ],
+      "@expertise-valuation": [
+        "../backend/src/industries/expertise/valuation/index.ts"
       ]
     }
   },
@@ -32,6 +35,11 @@
     "src",
     "../backend/src/catalog/*.ts",
     "../backend/src/core/*/*.manifest.ts",
-    "../backend/src/industries/**/*.manifest.ts"
+    "../backend/src/industries/**/*.manifest.ts",
+    "../backend/src/industries/expertise/valuation/*.ts"
+  ],
+  "exclude": [
+    "../backend/src/industries/expertise/valuation/*.test.ts",
+    "../backend/src/industries/expertise/valuation/valuation.server.ts"
   ]
 }

@@ -1,0 +1,398 @@
+{
+  "source": "15-сон МБС «Транспорт воситалари қийматини баҳолаш» методикаси (Адлия вазирлиги, 05.06.2025, 3487-2-сон), 88–100-бандлар ва 13-илова, 1-жадвал (енгил автомобиллар)",
+  "formula": "СУТС = СКТС × ΣКУТСi / 100%",
+  "elements": [
+    {
+      "code": "1",
+      "zone": "front",
+      "name": "Капот",
+      "replace": null,
+      "repair2": 0.2,
+      "repair34": 0.4
+    },
+    {
+      "code": "2",
+      "zone": "front",
+      "name": "Йиғимдаги олд панел (радиатор рамкаси) (олинадиган панеллар учун ТҚЙ алмаштиришда - 0)",
+      "replace": 0.3,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "2.1",
+      "zone": "front",
+      "name": "Юқори олд кўндаланг темир (радиатор рамкаси)",
+      "replace": 0.1,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "2.2",
+      "zone": "front",
+      "name": "Пастки олд кўндаланг темир (радиатор рамкаси)",
+      "replace": 0.2,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "3",
+      "zone": "front",
+      "name": "Олинадиган радиатор қопламаси сачранди тўсқичи",
+      "replace": 0.1,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "4",
+      "zone": "front",
+      "name": "Олинмайдиган радиатор қопламаси сачранди тўсқичи",
+      "replace": 0.2,
+      "repair2": 0.1,
+      "repair34": 0.3
+    },
+    {
+      "code": "5",
+      "zone": "front",
+      "name": "Олинадиган қанот",
+      "replace": null,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "6",
+      "zone": "front",
+      "name": "Олинмайдиган қанот",
+      "replace": 0.2,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "7",
+      "zone": "front",
+      "name": "Лонжеронсиз олд қанот сачранди тўсқичи (ш.ж. юқори кучайтиргичлар билан йиғимда)",
+      "replace": 1.0,
+      "repair2": 0.4,
+      "repair34": 0.6
+    },
+    {
+      "code": "8",
+      "zone": "front",
+      "name": "Қанот сачранди тўсқичисиз олд лонжерон",
+      "replace": 0.5,
+      "repair2": 0.3,
+      "repair34": 0.4
+    },
+    {
+      "code": "9",
+      "zone": "front",
+      "name": "Олдинги шчит (ш.ж. устқўйма билан йиғимда)",
+      "replace": 0.5,
+      "repair2": 0.2,
+      "repair34": 0.5
+    },
+    {
+      "code": "9.1",
+      "zone": "front",
+      "name": "Олдинги шчит устқўймаси",
+      "replace": 0.2,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "10",
+      "zone": "front",
+      "name": "Ҳаво оқими қутиси",
+      "replace": 0.2,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "11",
+      "zone": "front",
+      "name": "Шамол тўсиш ойнасининг рамаси панели",
+      "replace": 0.6,
+      "repair2": 0.2,
+      "repair34": 0.4
+    },
+    {
+      "code": "11.1",
+      "zone": "front",
+      "name": "Шамол тўсиш ойнаси рамаси панелининг пастки қисми",
+      "replace": 0.3,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "12",
+      "zone": "middle",
+      "name": "Ён томон эшик",
+      "replace": null,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "13",
+      "zone": "middle",
+      "name": "Том панели (ш.ж. кўндаланг темирли)",
+      "replace": 1.2,
+      "repair2": 0.4,
+      "repair34": 0.7
+    },
+    {
+      "code": "14",
+      "zone": "middle",
+      "name": "Ён томон том панели (тузилмали-алоҳида элемент)",
+      "replace": 0.3,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "15",
+      "zone": "middle",
+      "name": "Орқа қанотли кузов ён томони (тузилмали-ягона элемент)",
+      "replace": 2.0,
+      "repair2": null,
+      "repair34": null
+    },
+    {
+      "code": "15.1",
+      "zone": "middle",
+      "name": "Орқа қанотсиз кузов ён томони (тузилмали-алоҳида элементлар)",
+      "replace": 1.5,
+      "repair2": null,
+      "repair34": null
+    },
+    {
+      "code": "15.2",
+      "zone": "middle",
+      "name": "Ён томоннинг юқори қисми (олдинги тиргакдан орқа тиргаккача)",
+      "replace": 0.3,
+      "repair2": 0.2,
+      "repair34": 0.5
+    },
+    {
+      "code": "15.3",
+      "zone": "middle",
+      "name": "Олдинги ён томон тиргаги (томдан остонагача)",
+      "replace": 0.5,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "15.4",
+      "zone": "middle",
+      "name": "Орқа ён томон тиргаги (томдан остонагача)",
+      "replace": 0.5,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "15.5",
+      "zone": "middle",
+      "name": "Шамол тўсгич ойна ёки орқа ойна тиргаклари (ён томоннинг олдинги ёки орқа тиргаги қисми ёки ойна рамкалари)",
+      "replace": 0.2,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "15.6",
+      "zone": "middle",
+      "name": "Марказий ён томон тиргаги",
+      "replace": 0.4,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "15.7",
+      "zone": "middle",
+      "name": "Ён томон пастки қисми (остона)",
+      "replace": 0.2,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "16",
+      "zone": "middle",
+      "name": "Салон поли",
+      "replace": 1.0,
+      "repair2": 0.5,
+      "repair34": 0.9
+    },
+    {
+      "code": "17",
+      "zone": "middle",
+      "name": "Лонжерон, салон поли кўндаланг темири",
+      "replace": 0.2,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "18",
+      "zone": "rear",
+      "name": "Орқа эшик, багажник қопқоғи",
+      "replace": null,
+      "repair2": 0.2,
+      "repair34": 0.6
+    },
+    {
+      "code": "19",
+      "zone": "rear",
+      "name": "Орқа панел (ш.ж. кучайтиргич ёки кўндаланг темир билан йиғимда)",
+      "replace": 0.3,
+      "repair2": 0.1,
+      "repair34": 0.4
+    },
+    {
+      "code": "20",
+      "zone": "rear",
+      "name": "Қанот (тузилмали-алоҳида элемент)",
+      "replace": 0.3,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "21",
+      "zone": "rear",
+      "name": "Қанот – орқадаги ташқи ён томон панели (кузов ён томонили тузилмали-ягона элемент)",
+      "replace": 0.5,
+      "repair2": 0.2,
+      "repair34": 0.5
+    },
+    {
+      "code": "22",
+      "zone": "rear",
+      "name": "Йиғимда орқа ғилдирак арки (ташқи ва ички қисми)",
+      "replace": 0.3,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "22.1",
+      "zone": "rear",
+      "name": "Ташқи орқа ғилдирак арки",
+      "replace": 0.2,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "22.2",
+      "zone": "rear",
+      "name": "Ён томоннинг ички панели – орқа қисм (тузилмали-алоҳида элемент)",
+      "replace": 0.2,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "23",
+      "zone": "rear",
+      "name": "Багаж бўлинмаси поли (ш.ж. устқўймали)",
+      "replace": 0.3,
+      "repair2": 0.1,
+      "repair34": 0.3
+    },
+    {
+      "code": "23.1",
+      "zone": "rear",
+      "name": "Багаж бўлинмаси поли устқўймаси ён томони ва орқадаги",
+      "replace": 0.2,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "24",
+      "zone": "rear",
+      "name": "Орқа лонжерон",
+      "replace": 0.5,
+      "repair2": 0.3,
+      "repair34": 0.7
+    },
+    {
+      "code": "25",
+      "zone": "rear",
+      "name": "Орқа полнинг олд кўндаланг темири устқўймаси (ёки устқўймали кўндаланг темир)",
+      "replace": 0.2,
+      "repair2": 0.2,
+      "repair34": 0.3
+    },
+    {
+      "code": "26",
+      "zone": "rear",
+      "name": "Орқа ойна рамаси панели",
+      "replace": 0.4,
+      "repair2": 0.2,
+      "repair34": 0.4
+    },
+    {
+      "code": "26.1",
+      "zone": "rear",
+      "name": "Орқа ойна рамаси пастки кўндаланг темири (ш.ж. орқа полкали)",
+      "replace": 0.1,
+      "repair2": 0.1,
+      "repair34": 0.2
+    },
+    {
+      "code": "27.1",
+      "zone": "frame",
+      "name": "Рама олдинги кўндаланг элементи, олинмайдиган",
+      "replace": 0.3,
+      "repair2": 0.15,
+      "repair34": 0.3
+    },
+    {
+      "code": "27.2",
+      "zone": "frame",
+      "name": "Рама марказий ёки орқа қисмининг кўндаланг элементи, олинмайдиган",
+      "replace": 0.3,
+      "repair2": 0.15,
+      "repair34": 0.3
+    },
+    {
+      "code": "27.3",
+      "zone": "frame",
+      "name": "Олинмайдиган рама кронштейни",
+      "replace": 0.3,
+      "repair2": null,
+      "repair34": null
+    },
+    {
+      "code": "27.4",
+      "zone": "frame",
+      "name": "Рама лонжерони",
+      "replace": 0.3,
+      "repair2": 0.2,
+      "repair34": 0.4
+    },
+    {
+      "code": "27.5",
+      "zone": "frame",
+      "name": "Рамани тўғрилаш",
+      "replace": null,
+      "repair2": 0.5,
+      "repair34": 1.0
+    }
+  ],
+  "painting": {
+    "fullOrExterior": 5.0,
+    "firstElement": 0.5,
+    "eachNextElement": 0.35
+  },
+  "disassembly": {
+    "full": 1.0,
+    "front": 0.4,
+    "rear": 0.2
+  },
+  "geometry": {
+    "opening": 0.5,
+    "simple": 1.0,
+    "medium": 1.5,
+    "complex": 3.0,
+    "veryComplex": 4.0
+  },
+  "weldedReplacementReductionPct": 20,
+  "conditions": {
+    "maxAgeYears": 5,
+    "maxWearPct": 35,
+    "paintingMaxAgeYearsLocalCis": 3,
+    "paintingMaxAgeYearsForeign": 5
+  }
+}
