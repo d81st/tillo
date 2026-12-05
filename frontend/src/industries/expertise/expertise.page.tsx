@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, usePolling } from '../../shared/hooks';
 import { formatDate, formatPhone, formatUZS, todayISO } from '../../shared/format';
@@ -20,6 +21,7 @@ const TONES: Record<ExpertiseStatus, 'info' | 'warning' | 'accent' | 'success' |
  */
 export default function ExpertisePage() {
   const { can } = useAuth();
+  const navigate = useNavigate();
   const manage = can('expertise.manage');
   const payRight = can('expertise.pay');
   const [status, setStatus] = useState<ExpertiseStatus | ''>('');
@@ -38,9 +40,11 @@ export default function ExpertisePage() {
   };
   const menu = (c: ExpertiseCase): MenuItem[] => {
     const photos: MenuItem = { label: 'Фото и документы', icon: 'camera', onClick: () => setFilesFor(c) };
-    if (c.status === 'issued' || c.status === 'cancelled') return [photos, ...(manage ? [{ label: 'Данные дела', icon: 'info' as const, onClick: () => setEdit(c) }] : [])];
+    const open: MenuItem = { label: 'Заключение', icon: 'scan', onClick: () => navigate(`/expertise/${c.id}`) };
+    if (c.status === 'issued' || c.status === 'cancelled') return [open, photos, ...(manage ? [{ label: 'Данные дела', icon: 'info' as const, onClick: () => setEdit(c) }] : [])];
     const steps: Array<[ExpertiseStatus, MenuItem['icon']]> = [['inspection', 'eye'], ['in_work', 'edit'], ['ready', 'check']];
     return [
+      open,
       photos,
       ...(manage ? [{ label: 'Изменить', icon: 'edit' as const, onClick: () => setEdit(c) }] : []),
       ...steps.filter(([s]) => s !== c.status && (manage || EXPERT_STATUSES.includes(s))).map(([s, icon]) => ({ label: EXPERTISE_STATUS_LABELS[s], icon, onClick: () => change(c, s) })),
@@ -82,9 +86,11 @@ export default function ExpertisePage() {
                   <div {...cardItem()} key={c.id}>
                     <div className={itemMain}>
                       <div className={itemTitle}>
-                        {c.carModel}
-                        {c.carYear ? `, ${c.carYear}` : ''}
-                        {c.plate ? ` · ${c.plate}` : ''}
+                        <Link to={`/expertise/${c.id}`} className="text-inherit no-underline hover:underline">
+                          {c.carModel}
+                          {c.carYear ? `, ${c.carYear}` : ''}
+                          {c.plate ? ` · ${c.plate}` : ''}
+                        </Link>
                       </div>
                       <div className={itemSub}>
                         {c.number ? `№ ${c.number} · ` : ''}

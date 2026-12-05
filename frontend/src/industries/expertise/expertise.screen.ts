@@ -5,7 +5,10 @@ const PERMS = ['expertise.manage', 'expertise.pay', 'expertise.own', 'reports.vi
 /** Автоэкспертиза: страница в меню «Работа»; эксперт (роль «мастер») без салона и учёбы сразу попадает сюда */
 export const expertiseScreen: ScreenModule = {
   module: 'expertise',
-  pages: [{ path: '/expertise', load: () => import('./expertise.page'), module: 'expertise', perms: [...PERMS], title: 'Автоэкспертиза' }],
+  pages: [
+    { path: '/expertise', load: () => import('./expertise.page'), module: 'expertise', perms: [...PERMS], title: 'Автоэкспертиза' },
+    { path: '/expertise/:id', load: () => import('./case.page'), module: 'expertise', perms: [...PERMS], title: 'Автоэкспертиза' },
+  ],
   nav: [{ to: '/expertise', label: 'Автоэкспертиза', icon: 'scan', module: 'expertise', perms: [...PERMS], group: 'work', order: 90, tab: { order: 90, label: 'Дела' } }],
   home: (u) => (u.role === 'master' && u.modules.includes('expertise') && !u.modules.includes('salon') && !u.modules.includes('school') ? '/expertise' : null),
   customerPerms: ['expertise.manage', 'expertise.pay'],

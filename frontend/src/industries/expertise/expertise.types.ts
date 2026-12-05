@@ -1,3 +1,5 @@
+import type { CaseDetails, NormColumn, ReportTotals } from '@expertise-valuation';
+
 export type ExpertiseStatus = 'new' | 'inspection' | 'in_work' | 'ready' | 'issued' | 'cancelled';
 
 export const EXPERTISE_STATUS_LABELS: Record<ExpertiseStatus, string> = {
@@ -47,4 +49,35 @@ export interface ExpertiseList {
 export interface ExpertiseExpert {
   id: number;
   name: string;
+}
+
+/** Дело с данными заключения и итогами (GET /api/expertise/cases/:id) */
+export interface ExpertiseDetail {
+  case: ExpertiseCase;
+  details: CaseDetails;
+  totals: ReportTotals;
+  canEdit: boolean;
+}
+
+export type NormKind = 'removal' | 'repair' | 'geometry' | 'paint' | 'polish';
+
+export interface NormItem {
+  n: number;
+  section: string;
+  group: string;
+  part: string;
+  operation: string;
+  kind: NormKind;
+  titleUz: string;
+  hours: number;
+}
+
+export interface NormsResponse {
+  column: NormColumn | null;
+  label: string | null;
+  byAnalog: boolean;
+  manual: boolean;
+  suggested: { column: NormColumn; label: string; byAnalog: boolean } | null;
+  source: string;
+  items: NormItem[];
 }

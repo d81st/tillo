@@ -1,5 +1,6 @@
 import { api } from '../../shared/api';
-import type { ExpertiseCase, ExpertiseExpert, ExpertiseList, ExpertiseStatus } from './expertise.types';
+import type { CarClass, NormColumn } from '@expertise-valuation';
+import type { ExpertiseCase, ExpertiseDetail, ExpertiseExpert, ExpertiseList, ExpertiseStatus, NormsResponse } from './expertise.types';
 
 /** Запросы раздела к серверу (/api/expertise) */
 
@@ -12,3 +13,11 @@ export const save = (id: number | null | undefined, body: unknown) =>
   api<ExpertiseCase>(id ? `/api/expertise/cases/${id}` : '/api/expertise/cases', { method: id ? 'PUT' : 'POST', body });
 export const setStatus = (id: number, status: ExpertiseStatus) => api<ExpertiseCase>(`/api/expertise/cases/${id}/status`, { method: 'POST', body: { status } });
 export const pay = (id: number, body: unknown) => api<ExpertiseCase>(`/api/expertise/cases/${id}/pay`, { method: 'POST', body });
+
+export const detail = (id: number) => api<ExpertiseDetail>(`/api/expertise/cases/${id}`);
+/** Автосохранение: уходит только изменённое; списки заменяются целиком */
+export const saveDetails = (id: number, patch: { basics?: object; details?: object }) => api<ExpertiseDetail>(`/api/expertise/cases/${id}/details`, { method: 'PATCH', body: patch });
+export const norms = (q: { model?: string; carClass?: CarClass | null; column?: NormColumn | null }) => {
+  const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])).toString();
+  return api<NormsResponse>(`/api/expertise/norms${s ? `?${s}` : ''}`);
+};

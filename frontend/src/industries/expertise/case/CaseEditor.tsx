@@ -1,0 +1,96 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { formatDate, formatPhone, formatUZS } from '../../../shared/format';
+import { useMediaQuery } from '../../../shared/hooks';
+import { Icon } from '../../../shared/icons';
+import { Badge, Chips } from '../../../shared/ui';
+import { FileGallery } from '../../../core/files';
+import { EXPERTISE_STATUS_LABELS, type ExpertiseDetail } from '../expertise.types';
+import PartsSection from './PartsSection';
+import TotalsPanel from './TotalsPanel';
+import TqySection from './TqySection';
+import ValuationSection from './ValuationSection';
+import VehicleSection from './VehicleSection';
+import WorksSection from './WorksSection';
+import { useCaseDraft } from './useCaseDraft';
+
+type Tab = 'car' | 'valuation' | 'works' | 'parts' | 'tqy' | 'photos' | 'totals';
+
+const STATE_TEXT = { saved: 'Сохранено', saving: 'Сохраняем…', error: 'Не сохранено' } as const;
+
+/**
+ * Заключение по делу: автомобиль → оценка → работы → запчасти и материалы → УТС → фото. Правки сохраняются сами,
+ * итоги пересчитываются на глазах (на компьютере — справа, на телефоне — вкладка «Итоги» и строка с суммой наверху).
+ */
+export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
+  const c = initial.case;
+  const ro = !initial.canEdit;
+  const draft = useCaseDraft(initial);
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const [tab, setTab] = useState<Tab>('car');
+  const tabs: Array<{ value: Tab; label: string }> = [
+    { value: 'car', label: 'Автомобиль' },
+    { value: 'valuation', label: 'Оценка' },
+    { value: 'works', label: 'Работы' },
+    { value: 'parts', label: 'Запчасти' },
+    { value: 'tqy', label: 'УТС' },
+    { value: 'photos', label: 'Фото' },
+    ...(wide ? [] : [{ value: 'totals' as Tab, label: 'Итоги' }]),
+  ];
+  const active: Tab = tab === 'totals' && wide ? 'car' : tab;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <Link to="/expertise" className="inline-flex min-h-9 items-center gap-1 text-[14px] text-primary no-underline">
+            <Icon name="chevronLeft" size={16} /> Все дела
+          </Link>
+          <h1 className="m-0 text-[20px] leading-tight font-bold [overflow-wrap:anywhere]">
+            {draft.basics.carModel || c.carModel}
+            {draft.basics.carYear ? `, ${draft.basics.carYear}` : ''}
+            {draft.basics.plate ? ` · ${draft.basics.plate}` : ''}
+          </h1>
+          <div className="text-[13px] text-muted-foreground">
+            {c.number ? `№ ${c.number} · ` : ''}
+            {c.customerName ? `${c.customerName}${c.customerPhone ? ` · ${formatPhone(c.customerPhone)}` : ''} · ` : ''}
+            принято {formatDate(c.receivedOn)}
+            {c.expertName ? ` · эксперт ${c.expertName}` : ''}
+          </div>
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          <Badge tone={c.status === 'issued' ? 'success' : c.status === 'cancelled' ? 'neutral' : 'info'}>{EXPERTISE_STATUS_LABELS[c.status]}</Badge>
+          {!ro && (
+            <span className={draft.state === 'error' ? 'text-[13px] text-money-out' : 'text-[13px] text-muted-foreground'} role="status">
+              {STATE_TEXT[draft.state]}
+            </span>
+          )}
+        </div>
+      </div>
+      {ro && <div className="rounded-md bg-surface-2 px-3 py-2 text-[13px] text-muted-foreground">{c.status === 'issued' || c.status === 'cancelled' ? 'Дело закрыто — данные только для просмотра.' : 'Менять данные может офис или назначенный эксперт.'}</div>}
+      {draft.error && <div className="rounded-md border border-[color-mix(in_srgb,var(--out)_50%,transparent)] bg-[var(--out-soft)] px-3 py-2 text-[14px]">Не сохранилось: {draft.error}. Исправьте значение — следующая правка сохранит всё.</div>}
+      {!wide && (
+        <div className="flex items-baseline justify-between gap-2 rounded-md bg-surface-2 px-3 py-2">
+          <span className="text-muted-foreground">Общая сумма ущерба</span>
+          <b className="tabular-nums">{formatUZS(draft.totals.grandTotal)}</b>
+        </div>
+      )}
+      <Chips scroll value={active} onChange={setTab} options={tabs} />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0">
+          {active === 'car' && <VehicleSection draft={draft} ro={ro} />}
+          {active === 'valuation' && <ValuationSection draft={draft} ro={ro} receivedOn={c.receivedOn} />}
+          {active === 'works' && <WorksSection draft={draft} ro={ro} />}
+          {active === 'parts' && <PartsSection draft={draft} ro={ro} />}
+          {active === 'tqy' && <TqySection draft={draft} ro={ro} />}
+          {active === 'photos' && <FileGallery refType="expertise_case" refId={c.id} canEdit={!ro} title="Снимки и документы по делу" />}
+          {active === 'totals' && <TotalsPanel draft={draft} />}
+        </div>
+        {wide && (
+          <div className="sticky top-[calc(var(--header-h,64px)+12px)]">
+            <TotalsPanel draft={draft} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
