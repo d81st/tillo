@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, usePolling } from '../../shared/hooks';
@@ -9,6 +9,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../core/customers';
 import { FileGallery } from '../../core/files';
+import { numberingApi } from '../../core/numbering';
 import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../core/payments';
 import { EXPERTISE_STATUS_LABELS, EXPERT_STATUSES, type ExpertiseCase, type ExpertiseExpert, type ExpertiseStatus } from './expertise.types';
 import * as expertiseApi from './expertise.api';
@@ -164,6 +165,16 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
   const [purpose, setPurpose] = useState(item?.purpose ?? '');
   const [number, setNumber] = useState(item?.number ?? '');
   const [receivedOn, setReceivedOn] = useState(item?.receivedOn ?? todayISO());
+  // Новому делу номер ставит система: показываем, какой выйдет (если оставить поле пустым)
+  const [nextNo, setNextNo] = useState('');
+  useEffect(() => {
+    if (item || !/^\d{4}-\d{2}-\d{2}$/.test(receivedOn)) return;
+    let off = false;
+    numberingApi.next('expertise_case', receivedOn).then((r) => !off && setNextNo(r.number), () => !off && setNextNo(''));
+    return () => {
+      off = true;
+    };
+  }, [item, receivedOn]);
   const [expertId, setExpertId] = useState(item?.expertId ? String(item.expertId) : '');
   const [fee, setFee] = useState<number | null>(item?.fee ?? null);
   const [note, setNote] = useState(item?.note ?? '');
@@ -233,8 +244,8 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
           <Field label="Цель экспертизы">
             <Input type="text" value={purpose} maxLength={120} placeholder="ДТП, оценка, страховая" onChange={(e) => setPurpose(e.target.value)} />
           </Field>
-          <Field label="Номер дела" error={form.of('number')}>
-            <Input type="text" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} />
+          <Field label="Номер дела" error={form.of('number')} hint={!item && nextNo ? 'Оставьте пустым — поставим сами' : undefined}>
+            <Input type="text" value={number} maxLength={40} placeholder={!item ? nextNo : undefined} onChange={(e) => setNumber(e.target.value)} />
           </Field>
         </div>
         <div className={formRow}>

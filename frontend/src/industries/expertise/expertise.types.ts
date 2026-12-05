@@ -1,4 +1,4 @@
-import type { CaseDetails, NormColumn, ReportTotals } from '@expertise-valuation';
+import type { CaseDetails, Missing, NormColumn, ReportTotals } from '@expertise-valuation';
 
 export type ExpertiseStatus = 'new' | 'inspection' | 'in_work' | 'ready' | 'issued' | 'cancelled';
 
@@ -56,6 +56,8 @@ export interface ExpertiseDetail {
   case: ExpertiseCase;
   details: CaseDetails;
   totals: ReportTotals;
+  /** Что ещё не заполнено; пусто — заключение полное */
+  missing: Missing[];
   canEdit: boolean;
 }
 

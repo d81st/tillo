@@ -38,6 +38,11 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
     ...(wide ? [] : [{ value: 'totals' as Tab, label: 'Итоги' }]),
   ];
   const active: Tab = tab === 'totals' && wide ? 'car' : tab;
+  // Вернулись с вкладки «Фото» — перечитываем, что осталось заполнить (там могли загрузить или удалить снимки)
+  const goTab = (t: Tab) => {
+    if (active === 'photos' && t !== 'photos') void draft.refreshMissing();
+    setTab(t);
+  };
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -74,7 +79,20 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
           <b className="tabular-nums">{formatUZS(draft.totals.grandTotal)}</b>
         </div>
       )}
-      <Chips scroll value={active} onChange={setTab} options={tabs} />
+      {!ro && draft.missing.length > 0 && (
+        <div className="rounded-md border border-border bg-surface-2 px-3 py-2 text-[14px]">
+          <div className="mb-1 font-semibold">Что осталось заполнить ({draft.missing.length})</div>
+          <div className="flex flex-wrap gap-1.5">
+            {draft.missing.map((m) => (
+              <button key={m.key} type="button" onClick={() => goTab(m.tab)} className="min-h-8 cursor-pointer rounded-full border border-border bg-background px-3 text-[13px] text-foreground">
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-1 text-[12px] text-muted-foreground">Пока всё не заполнено, дело нельзя отметить «Готово к выдаче».</div>
+        </div>
+      )}
+      <Chips scroll value={active} onChange={goTab} options={tabs} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">
           {active === 'car' && <VehicleSection draft={draft} ro={ro} />}

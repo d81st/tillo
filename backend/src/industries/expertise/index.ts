@@ -3,3 +3,5 @@ export { expertiseRouter } from './expertise.routes.js';
 export { expertiseReport } from './expertise.report.js';
 /** Вложения дела — фото и документы (подключение — src/modules.ts) */
 export { expertiseFiles } from './expertise.files.js';
+/** Ряд номеров дел (подключение — src/modules.ts) */
+export { expertiseNumbers } from './expertise.numbering.js';

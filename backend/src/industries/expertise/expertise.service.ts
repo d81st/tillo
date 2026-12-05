@@ -6,10 +6,15 @@ import { resolveCustomer } from '../../core/lib/customers.js';
 import { likeContains } from '../../core/lib/like.js';
 import { requireOpenShift } from '../../core/lib/shift.js';
 import { settle } from '../../core/lib/settlement.js';
+import { caseMissing } from './expertise.completeness.js';
+import { checkManualNumber, nextNumber } from '../../core/numbering/index.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can, type AuthUser } from '../../middleware/auth.js';
 import type { caseSchema, listQuery, payCaseSchema } from './expertise.schema.js';
 import { EXPERT_STATUSES, type ExpertiseCase, type ExpertiseExpert, type ExpertiseList, type ExpertiseStatus } from './expertise.types.js';
+
+/** Ряд номеров дел (core/numbering; объявлен в expertise.numbering.ts) */
+const NUMBER_SERIES = 'expertise_case';
 
 /** Автоэкспертиза: дела и оплата заключения. Деньги идут в общую кассу через settle(), «за что» — expertise_case + номер дела */
 
@@ -134,23 +139,31 @@ function numberTaken(e: unknown): never | void {
 }
 
 export async function createCase(d: z.infer<typeof caseSchema>, user: AuthUser): Promise<ExpertiseCase> {
-  const id = await withTx(async (db) => {
-    await checkExpert(db, d.expertId);
-    const customerId = await resolveCustomer(db, d, false);
+  // Номер не введён — ставим следующий по ряду. Два дела, созданные одновременно, могут взять один номер:
+  // уникальный индекс не даст записать второе, и оно просто берёт следующий
+  const auto = d.number === '';
+  for (let attempt = 0; ; attempt++) {
     try {
-      const { rows } = await db.query<{ id: number }>(
-        `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-        [customerId, d.expertId, d.number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id],
-      );
-      await audit(db, user.id, 'expertise.create', 'expertise_case', rows[0].id, null, { car: d.carModel, plate: d.plate, fee: d.fee });
-      return rows[0].id;
+      const id = await withTx(async (db) => {
+        await checkExpert(db, d.expertId);
+        const customerId = await resolveCustomer(db, d, false);
+        const number = auto ? (await nextNumber(db, NUMBER_SERIES, d.receivedOn)).number : d.number;
+        if (!auto) await checkManualNumber(db, NUMBER_SERIES, number, d.receivedOn);
+        const { rows } = await db.query<{ id: number }>(
+          `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+          [customerId, d.expertId, number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id],
+        );
+        await audit(db, user.id, 'expertise.create', 'expertise_case', rows[0].id, null, { car: d.carModel, plate: d.plate, fee: d.fee, number });
+        return rows[0].id;
+      });
+      return getCase(id, user);
     } catch (e) {
+      if (auto && attempt < 4 && (e as { code?: string; constraint?: string }).code === '23505' && (e as { constraint?: string }).constraint === 'uq_expertise_cases_number') continue;
       numberTaken(e);
       throw e;
     }
-  });
-  return getCase(id, user);
+  }
 }
 
 export async function updateCase(id: number, d: z.infer<typeof caseSchema>, user: AuthUser): Promise<ExpertiseCase> {
@@ -163,6 +176,7 @@ export async function updateCase(id: number, d: z.infer<typeof caseSchema>, user
     if (d.fee < num(c.settled)) throw new HttpError(400, `Уже оплачено ${num(c.settled).toLocaleString('ru-RU')} сум — сумма не может быть меньше`, 'VALIDATION', 'fee');
     await checkExpert(db, d.expertId);
     const customerId = await resolveCustomer(db, d, false);
+    await checkManualNumber(db, NUMBER_SERIES, d.number, d.receivedOn);
     try {
       await db.query(
         `UPDATE expertise_cases SET customer_id = $2, expert_id = $3, number = $4, received_on = $5, car_model = $6, car_year = $7, plate = $8, vin = $9,
@@ -201,6 +215,14 @@ export async function setCaseStatus(id: number, status: ExpertiseStatus, user: A
     }
     if (status === 'issued' && num(c.fee) > num(c.settled)) {
       throw new HttpError(400, `Заключение выдают после оплаты: осталось ${(num(c.fee) - num(c.settled)).toLocaleString('ru-RU')} сум`, 'UNPAID_ISSUE', 'status');
+    }
+    // «Готово» и «выдано» — только когда заключение заполнено: иначе клиенту уйдёт документ с пустыми местами
+    if ((status === 'ready' || status === 'issued') && status !== c.status) {
+      const missing = await caseMissing(db, id);
+      if (missing.length) {
+        const shown = missing.slice(0, 6).map((m) => m.label).join(', ');
+        throw new HttpError(409, `Заключение заполнено не полностью: ${shown}${missing.length > 6 ? ` и ещё ${missing.length - 6}` : ''}`, 'NOT_COMPLETE', 'status');
+      }
     }
     await db.query(`UPDATE expertise_cases SET status = $2, issued_at = CASE WHEN $2 = 'issued' THEN now() ELSE issued_at END, updated_at = now() WHERE id = $1`, [id, status]);
     await audit(db, user.id, 'expertise.status', 'expertise_case', id, { status: c.status }, { status });

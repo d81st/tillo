@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
-import { withTx } from '../lib/db.js';
+import { withTx, type Db } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { AuthUser } from '../../middleware/auth.js';
@@ -146,4 +146,13 @@ export async function deleteFile(id: number, user: AuthUser): Promise<void> {
   await access(getFileOwner(row.ref_type), user, row.ref_id, 'write');
   await query('UPDATE files SET deleted_at = now(), deleted_by = $2 WHERE id = $1', [id, user.id]);
   await audit(pool, user.id, 'file.delete', 'file', id, { name: row.name, refType: row.ref_type, refId: row.ref_id });
+}
+
+/** Сколько файлов приложено (для отраслевых проверок «заполнено»); `images` — только фотографии, без PDF */
+export async function countFiles(db: Db, refType: string, refId: number, images = false): Promise<number> {
+  const { rows } = await db.query<{ n: string }>(
+    `SELECT count(*) AS n FROM files WHERE ref_type = $1 AND ref_id = $2 AND deleted_at IS NULL ${images ? "AND mime LIKE 'image/%'" : ''}`,
+    [refType, refId],
+  );
+  return Number(rows[0].n);
 }

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { query } from '../../db/pool.js';
+import { pool, query } from '../../db/pool.js';
 import { withTx } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -7,8 +7,9 @@ import { can, type AuthUser } from '../../middleware/auth.js';
 import { getCase, seesAll } from './expertise.service.js';
 import type { ExpertiseCase } from './expertise.types.js';
 import type { detailsPatchSchema, normsQuery } from './expertise.details.schema.js';
-import { NORM_COLUMN_LABELS, fillDetails, normColumnFor, normKind, repriceDetails, totalsOf, type CaseDetails, type NormColumn, type ReportTotals } from './valuation/index.js';
+import { NORM_COLUMN_LABELS, fillDetails, normColumnFor, normKind, repriceDetails, totalsOf, type CaseDetails, type NormColumn, type Missing, type ReportTotals } from './valuation/index.js';
 import { normTitleUz, normsBook } from './valuation/valuation.server.js';
+import { caseMissing } from './expertise.completeness.js';
 
 /** Данные заключения по делу: автомобиль, оценка, повреждения, работы, запчасти, материалы. Суммы считает общий код (valuation) */
 
@@ -16,6 +17,8 @@ export interface ExpertiseDetail {
   case: ExpertiseCase;
   details: CaseDetails;
   totals: ReportTotals;
+  /** Что ещё не заполнено; пусто — заключение полное */
+  missing: Missing[];
   /** Можно ли менять данные: офис — всегда, эксперт — по своему делу; закрытое дело — только смотреть */
   canEdit: boolean;
 }
@@ -31,6 +34,7 @@ export async function getCaseDetail(id: number, user: AuthUser): Promise<Experti
     case: base,
     details,
     totals: totalsOf({ carYear: base.carYear, mileage: base.mileage, receivedOn: base.receivedOn }, details),
+    missing: await caseMissing(pool, id),
     canEdit: canEditDetails(user, { expert_id: base.expertId, status: base.status }),
   };
 }

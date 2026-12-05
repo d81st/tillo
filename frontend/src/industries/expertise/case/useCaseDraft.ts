@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { EMPTY_DETAILS, repriceDetails, totalsOf, type CaseDetails } from '@expertise-valuation';
+import { EMPTY_DETAILS, repriceDetails, totalsOf, type CaseDetails, type Missing } from '@expertise-valuation';
 import { errorMessage } from '../../../shared/api';
 import * as expertiseApi from '../expertise.api';
 import type { ExpertiseCase, ExpertiseDetail } from '../expertise.types';
@@ -27,6 +27,8 @@ export function useCaseDraft(initial: ExpertiseDetail) {
   const [basics, setBasics] = useState<Basics>(basicsOf(initial.case));
   const [state, setState] = useState<SaveState>('saved');
   const [error, setError] = useState('');
+  /** Что не заполнено — ответ сервера (он знает и про фото); обновляется после каждого сохранения */
+  const [missing, setMissing] = useState<Missing[]>(initial.missing);
   const dirtyD = useRef(new Set<keyof CaseDetails>());
   const dirtyB = useRef(new Set<keyof Basics>());
   const latest = useRef({ details, basics });
@@ -48,7 +50,8 @@ export function useCaseDraft(initial: ExpertiseDetail) {
     setState('saving');
     chain.current = chain.current.then(async () => {
       try {
-        await expertiseApi.saveDetails(id, patch);
+        const saved = await expertiseApi.saveDetails(id, patch);
+        if (!dirtyD.current.size && !dirtyB.current.size) setMissing(saved.missing);
         setError('');
         setState(dirtyD.current.size || dirtyB.current.size ? 'saving' : 'saved');
       } catch (e) {
@@ -94,7 +97,16 @@ export function useCaseDraft(initial: ExpertiseDetail) {
   const view = useMemo(() => repriceDetails(details), [details]);
   const totals = useMemo(() => totalsOf({ carYear: basics.carYear, mileage: basics.mileage, receivedOn: initial.case.receivedOn }, details), [basics.carYear, basics.mileage, details, initial.case.receivedOn]);
 
-  return { details, view, basics, totals, setD, setB, state, error, flush };
+  /** Перечитать список «что не заполнено» (например, после загрузки фото) */
+  const refreshMissing = useCallback(async () => {
+    try {
+      setMissing((await expertiseApi.detail(id)).missing);
+    } catch {
+      /* список подскажет при следующем сохранении */
+    }
+  }, [id]);
+
+  return { details, view, basics, totals, missing, refreshMissing, setD, setB, state, error, flush };
 }
 
 export type Draft = ReturnType<typeof useCaseDraft>;
