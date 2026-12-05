@@ -186,20 +186,20 @@ async function authed(path: string, method: string, body: BodyInit | undefined, 
 }
 
 /** Файл, не JSON: фото клиента. Тот же вход и обновление токена, что у api(). */
-export async function apiBinary<T>(path: string, body: Blob, contentType: string, headers?: Record<string, string>): Promise<T> {
+export async function apiBinary<T>(path: string, body: Blob, contentType: string, headers?: Record<string, string>, method = 'POST'): Promise<T> {
   let res: Response;
   try {
-    res = await authed(path, 'POST', body, contentType, headers);
+    res = await authed(path, method, body, contentType, headers);
   } catch {
     throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
   }
-  if (res.status === 401 && (await refreshToken())) res = await authed(path, 'POST', body, contentType, headers);
+  if (res.status === 401 && (await refreshToken())) res = await authed(path, method, body, contentType, headers);
   const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string; field?: string };
   if (!res.ok) throw new ApiError(res.status, data.error ?? 'Ошибка запроса', data.code, data.field);
   return data as T;
 }
 
-/** Картинка с сервера. Адрес в <img> не подходит: туда не встаёт токен входа. */
+/** Файл с сервера (картинка, документ). Адрес в <img> не подходит: туда не встаёт токен входа. */
 export async function apiBlob(path: string): Promise<Blob> {
   let res: Response;
   try {
@@ -208,7 +208,10 @@ export async function apiBlob(path: string): Promise<Blob> {
     throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
   }
   if (res.status === 401 && (await refreshToken())) res = await authed(path, 'GET', undefined);
-  if (!res.ok) throw new ApiError(res.status, 'Не удалось открыть фото');
+  if (!res.ok) {
+    const d = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    throw new ApiError(res.status, d.error ?? 'Не удалось открыть файл', d.code);
+  }
   return res.blob();
 }
 

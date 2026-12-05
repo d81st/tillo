@@ -46,6 +46,7 @@ import { loyaltyRouter } from './core/loyalty/index.js';
 import { trustRouter } from './core/trust/index.js';
 import { filesRouter } from './core/files/index.js';
 import { numberingRouter } from './core/numbering/index.js';
+import { documentsRouter } from './core/documents/index.js';
 import { signupRouter } from './core/signup/index.js';
 import { billingRouter, platformBillingRouter } from './core/billing/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
@@ -151,6 +152,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/trust', trustRouter);
   app.use('/api/files', filesRouter);
   app.use('/api/numbering', numberingRouter);
+  app.use('/api/documents', documentsRouter);
   app.use('/api/public/menu', publicMenuRouter);
   app.use('/api/public/pay', publicPayRouter);
   app.use('/api/integrations', integrationsRouter);

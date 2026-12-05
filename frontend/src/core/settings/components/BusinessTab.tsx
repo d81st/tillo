@@ -3,6 +3,7 @@ import { useAuth } from '../../../shared/auth';
 import { LoyaltySettingsCard } from '../../loyalty';
 import { TrustSettingsCard } from '../../trust';
 import { NumberingSettingsCard } from '../../numbering';
+import { DocumentTemplatesCard } from '../../documents';
 import { maskPhone, phoneIsValid } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { useSummary } from '../../../shared/summary';
@@ -287,6 +288,7 @@ export default function BusinessTab() {
       {(can('settings.manage') || can('reports.view')) && <LoyaltySettingsCard />}
       {hasModule('debts') && (can('settings.manage') || can('reports.view')) && <TrustSettingsCard />}
       {can('settings.manage') && <NumberingSettingsCard />}
+      {can('settings.manage') && <DocumentTemplatesCard />}
     </>
   );
 }

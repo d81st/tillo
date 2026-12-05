@@ -946,6 +946,87 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await setModules(mods);
     }
   });
+  test('документы по шаблону: свой шаблон бизнеса, проверка загрузки, пробный документ, сборка с кэшем, «изменено после выдачи»', async () => {
+    const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    await setModules([...mods, 'expertise']);
+    const { registerDocumentKind, renderDocument, issueState } = await import('./core/documents/index.js');
+    const { contentHash } = await import('./core/lib/content-hash.js');
+    const { makeDocx, docxText } = await import('./core/documents/documents.testkit.js');
+    const { withBusinessContext } = await import('./db/pool.js');
+    const sample = { number: 'Т-1', owner: 'Иванов Иван', items: [{ idx: 1, name: 'Бампер' }] };
+    const defaultTpl = makeDocx(['Стандартный № {number}']);
+    registerDocumentKind({
+      key: 'test_doc',
+      label: 'Тестовый документ',
+      module: 'expertise',
+      fields: [{ key: 'number', label: 'Номер' }, { key: 'owner', label: 'Владелец' }, { key: 'items', label: 'Строки', rows: [{ key: 'idx', label: '№' }, { key: 'name', label: 'Название' }] }],
+      sample,
+      defaultTemplate: async () => defaultTpl,
+    });
+    const raw = (method: string, path: string, token: string, body?: Buffer, name = 'tpl.docx') =>
+      fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'X-File-Name': encodeURIComponent(name), 'Content-Type': 'application/octet-stream' }, body: body as never });
+    try {
+      // Видят и меняют только владелец и администратор
+      assert.equal((await api('GET', '/documents', undefined, operator)).status, 403);
+      const kinds = await ok('GET', '/documents', undefined, owner);
+      const k = kinds.find((x: { kind: string }) => x.kind === 'test_doc');
+      assert.deepEqual([k.source, k.version, k.fields.length], ['default', 0, 3]);
+      assert.equal((await api('GET', '/documents/net_takogo/sample', undefined, owner)).status, 404);
+
+      // Пока шаблон стандартный: пробный документ собирается по образцу
+      const s0 = Buffer.from(await (await raw('GET', '/documents/test_doc/sample', owner)).arrayBuffer());
+      assert.equal(docxText(s0), 'Стандартный № Т-1');
+
+      // Загрузка: не Word, макросы, неизвестная метка, неисправная разметка — отказ с причиной; шаблон не меняется
+      const bad = async (buf: Buffer) => (await raw('PUT', '/documents/test_doc/template', owner, buf)).json() as Promise<{ error: string; code: string }>;
+      assert.equal((await bad(Buffer.from('просто текст'.repeat(20)))).code, 'TEMPLATE_INVALID');
+      assert.match((await bad(makeDocx(['x'], { 'word/vbaProject.bin': 'm' }))).error, /макросы/);
+      const typo = await bad(makeDocx(['Номер {nomer}, владелец {owner}']));
+      assert.equal(typo.code, 'TEMPLATE_UNKNOWN_FIELDS');
+      assert.match(typo.error, /\{nomer\}/);
+      assert.equal((await bad(makeDocx(['{#items}{name}']))).code, 'TEMPLATE_INVALID');
+      assert.equal((await raw('PUT', '/documents/test_doc/template', operator, makeDocx(['{number}']))).status, 403);
+      assert.equal((await ok('GET', '/documents', undefined, owner)).find((x: { kind: string }) => x.kind === 'test_doc').source, 'default');
+
+      // Свой шаблон: загрузился, версия 1, пробный документ уже по нему
+      const own = makeDocx(['Заключение № {number} — {owner}', '{#items}', '{idx}) {name}', '{/items}']);
+      const up = await (await raw('PUT', '/documents/test_doc/template', owner, own, 'Мой бланк.docx')).json() as { source: string; name: string; version: number; uploadedBy: string };
+      assert.deepEqual([up.source, up.name, up.version, up.uploadedBy], ['custom', 'Мой бланк.docx', 1, 'Владелец']);
+      assert.equal(docxText(Buffer.from(await (await raw('GET', '/documents/test_doc/sample', owner)).arrayBuffer())), 'Заключение № Т-1 — Иванов Иван\n1) Бампер');
+      assert.equal(Buffer.compare(Buffer.from(await (await raw('GET', '/documents/test_doc/template', owner)).arrayBuffer()), own), 0, 'скачивается тот же файл');
+
+      // Сборка по данным дела: из памяти, пока данные те же; выдача запоминается, правка после выдачи видна
+      const me = await ok('GET', '/auth/me', undefined, owner);
+      const user = { ...me, id: me.id, businessId: me.businessId ?? 1, modules: me.modules } as never;
+      const data = { number: '5-1/12/26', owner: 'Сидоров', items: [{ idx: 1, name: 'Капот' }, { idx: 2, name: 'Дверь' }] };
+      const hash1 = contentHash(data);
+      const run = (d: typeof data, h: string, markIssued: boolean) => withBusinessContext(1, () => renderDocument({ kind: 'test_doc', refId: 777, hash: h, data: d, markIssued }, user));
+      const r1 = await run(data, hash1, false);
+      assert.equal(docxText(r1.buffer), 'Заключение № 5-1/12/26 — Сидоров\n1) Капот\n2) Дверь');
+      assert.equal((await run(data, hash1, false)).cached, true);
+      assert.deepEqual(await withBusinessContext(1, () => issueState(pool as never, 'test_doc', 777, hash1)), { issued: false, issuedAt: null, issuedBy: null, editedAfterIssue: false });
+      await run(data, hash1, true);
+      const st1 = await withBusinessContext(1, () => issueState(appPool, 'test_doc', 777, hash1));
+      assert.deepEqual([st1.issued, st1.editedAfterIssue, st1.issuedBy], [true, false, 'Владелец']);
+      const data2 = { ...data, owner: 'Сидоров С.' };
+      assert.equal((await withBusinessContext(1, () => issueState(appPool, 'test_doc', 777, contentHash(data2)))).editedAfterIssue, true, 'после выдачи данные изменились');
+      assert.equal((await withBusinessContext(1, () => issueState(appPool, 'test_doc', 778, hash1))).issued, false, 'у другого дела выдачи нет');
+      assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'document.issue' AND entity_id = 777`)).rowCount);
+
+      // Новый шаблон сбрасывает готовые документы; возврат стандартного — тоже
+      await raw('PUT', '/documents/test_doc/template', owner, makeDocx(['Новый бланк {number}']));
+      assert.equal(docxText((await run(data, hash1, false)).buffer), 'Новый бланк 5-1/12/26');
+      const back = await (await raw('DELETE', '/documents/test_doc/template', owner)).json() as { source: string };
+      assert.equal(back.source, 'default');
+      assert.equal(docxText((await run(data, hash1, false)).buffer), 'Стандартный № 5-1/12/26');
+      assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'document.template_reset'`)).rowCount);
+      // Журнал выдач не стирается вместе с шаблоном
+      assert.equal((await pool.query(`SELECT count(*)::int AS n FROM document_issues WHERE kind = 'test_doc'`)).rows[0].n, 1);
+    } finally {
+      await pool.query(`DELETE FROM document_templates WHERE kind = 'test_doc'`);
+      await setModules(mods);
+    }
+  });
   test('вложения: фото и PDF к делу — тип по содержимому, дубли, порядок, права эксперта, чужой бизнес, закрытое дело', async () => {
     const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
     await setModules([...mods, 'expertise']);
