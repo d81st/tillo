@@ -7,3 +7,5 @@ export { assertNoBookingConflict, businessTime } from './bookings.expiry.js';
 export { releaseTournamentHolds, releaseTournamentHoldsForTournament, replaceTournamentHolds } from './bookings.service.js';
 /** Часть отчёта модуля (подключение — src/modules.ts) */
 export { bookingsReport } from './bookings.report.js';
+/** Условия баллов доверия (подключение — src/modules.ts) */
+export { bookingsTrust } from './bookings.trust.js';

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../shared/auth';
 import { LoyaltySettingsCard } from '../../loyalty';
+import { TrustSettingsCard } from '../../trust';
 import { maskPhone, phoneIsValid } from '../../../shared/format';
 import { Icon } from '../../../shared/icons';
 import { useSummary } from '../../../shared/summary';
@@ -283,6 +284,7 @@ export default function BusinessTab() {
       )}
 
       {(can('settings.manage') || can('reports.view')) && <LoyaltySettingsCard />}
+      {hasModule('debts') && (can('settings.manage') || can('reports.view')) && <TrustSettingsCard />}
     </>
   );
 }

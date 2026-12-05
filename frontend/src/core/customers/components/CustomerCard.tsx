@@ -17,6 +17,7 @@ import { screens } from '../../../shared/screens';
 import { ScreenPart } from '../../../shared/ScreenPart';
 import { infoSection, infoTitle } from './InfoSection';
 import { CustomerPoints } from '../../loyalty';
+import { CustomerTrust } from '../../trust';
 import * as customersApi from '../customers.api';
 
 /** «ⓘ Подробнее»: уровень доверия по цветам, как возвращает, поручитель, брони, визиты, данные */
@@ -257,6 +258,8 @@ export default function CustomerCard({
               {balance > 0 && <ActionTile icon="cash" tone="success" label="Оплата" sub={formatUZS(balance)} onClick={() => setOpen('pay')} />}
             </div>
           )}
+
+          {canDebts && <CustomerTrust customerId={d.id} />}
 
           <CustomerPoints customerId={d.id} />
 

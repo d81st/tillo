@@ -42,6 +42,7 @@ import { tournamentsRouter } from './industries/club/tournaments/index.js';
 import { schoolRouter } from './industries/school/index.js';
 import { devicesRouter } from './core/devices/index.js';
 import { loyaltyRouter } from './core/loyalty/index.js';
+import { trustRouter } from './core/trust/index.js';
 import { signupRouter } from './core/signup/index.js';
 import { billingRouter, platformBillingRouter } from './core/billing/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
@@ -142,6 +143,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/school', schoolRouter);
   app.use('/api/devices', devicesRouter);
   app.use('/api/loyalty', loyaltyRouter);
+  app.use('/api/trust', trustRouter);
   app.use('/api/public/menu', publicMenuRouter);
   app.use('/api/public/pay', publicPayRouter);
   app.use('/api/integrations', integrationsRouter);

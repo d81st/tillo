@@ -5,3 +5,5 @@ export { pchallReport } from './pchall.report.js';
 export { pchallSaleKeeper } from './pchall.bar.service.js';
 /** Описание модуля для каталога */
 export { PCHALL_MODULE } from './pchall.manifest.js';
+/** Условия баллов доверия (подключение — src/modules.ts) */
+export { pchallTrust } from './pchall.trust.js';

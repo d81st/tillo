@@ -80,7 +80,7 @@ export function suggestStatus(h: Omit<CreditHistory, 'suggestedStatus' | 'sugges
 }
 
 /** Долги клиентов с оплатами, остатком и сроком (если срок не указан — дата долга + срок клуба) */
-const DEBTS_WITH_DUE = `
+export const DEBTS_WITH_DUE = `
   SELECT d.id, d.customer_id, d.amount, d.written_off, d.created_at,
          COALESCE(d.due_date, (d.created_at AT TIME ZONE $1)::date + $2::int) AS due,
          COALESCE(p.paid, 0) AS paid, p.last_paid,
@@ -145,6 +145,16 @@ export async function creditHistory(db: Db, customerId: number): Promise<CreditH
  * Стоп-лист и превышение лимита — кассиру нельзя; администратор и владелец могут,
  * но только с причиной (она уходит в аудит). «Под наблюдением» — долг только через администратора.
  */
+/**
+ * Дополнительное условие записи в долг от другой части ядра (баллы доверия). Сам модуль подключает проверку при
+ * запуске: здесь о нём ничего не знаем. Бросает HttpError, если долг нельзя; причину исключения обрабатывает сам.
+ */
+export type LendGuard = (db: Db, user: AuthUser, customerId: number, overrideReason?: string) => Promise<void>;
+const lendGuards: LendGuard[] = [];
+export function registerLendGuard(g: LendGuard): void {
+  lendGuards.push(g);
+}
+
 export async function assertCanLend(db: Db, user: AuthUser, customerId: number, amount: number, overrideReason?: string) {
   const { rows } = await db.query<{ name: string; trust_status: TrustStatus; credit_limit: string | null }>(
     'SELECT name, trust_status, credit_limit FROM customers WHERE id = $1 FOR UPDATE',
@@ -165,6 +175,7 @@ export async function assertCanLend(db: Db, user: AuthUser, customerId: number, 
       throw new HttpError(400, `«${c.name}» в стоп-листе. Укажите причину, чтобы всё равно записать долг`, 'DEBT_STOP_LIST', 'overrideReason');
     }
   }
+  for (const g of lendGuards) await g(db, user, customerId, overrideReason);
   if (c.trust_status === 'watch' && !manager) {
     throw new HttpError(403, `«${c.name}» под наблюдением — долг записывает только администратор`, 'DEBT_WATCH', 'debt');
   }

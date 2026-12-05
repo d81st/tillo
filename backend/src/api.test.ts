@@ -678,6 +678,108 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'cash' }, admin);
     assert.equal(closed.totalAmount, 20000);
   });
+  test('баллы доверия: по умолчанию выключены, порог закрывает долг, баллы по истории и вручную, веса, неизменяемый журнал', async () => {
+    await ok('POST', '/users', { username: 'opt', password: 'opt-password', fullName: 'Кассир Т', role: 'operator', permissions: ['session.start', 'bar.sell', 'debts.manage'] }, owner);
+    const opt = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opt', password: 'opt-password' }) })).json()).token;
+    const tz = process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent';
+    const settings = await ok('GET', '/trust/settings', undefined, owner);
+    assert.equal(settings.on, false);
+    assert.ok(settings.rules.some((r: { key: string }) => r.key === 'debt_on_time'));
+    const save = (patch: object) => api('PUT', '/trust/settings', { ...Object.fromEntries(['on', 'debtMin', 'levels', 'presets', 'weights', 'longSessionMin', 'offpeakFrom', 'offpeakTo'].map((k) => [k, settings[k]])), ...patch }, owner);
+    try {
+      // Выключено — долг пишется как раньше
+      const c1 = await ok('POST', '/customers', { name: 'Доверов Новый', phone: '+998 90 700 00 01', consent: true }, owner);
+      await ok('POST', '/debts', { customerId: c1.id, amount: 1000, reason: 'Игра' }, opt);
+      assert.equal((await ok('GET', `/trust/customers/${c1.id}`, undefined, owner)).on, false);
+
+      // Настройки: уровни обязаны начинаться с 0, вес — в пределах, права — владелец и администратор
+      assert.equal((await save({ levels: [{ name: 'А', min: 10 }, { name: 'Б', min: 50 }] })).status, 400);
+      assert.equal((await save({ weights: { session_paid: 5000 } })).status, 400);
+      assert.equal((await api('PUT', '/trust/settings', settings, opt)).status, 403);
+      const on = await save({ on: true, debtMin: 20 });
+      assert.equal(on.status, 200, JSON.stringify(on.data));
+      assert.equal(on.data.on, true);
+
+      // Включено: 0 баллов — кассиру отказ, администратору — только с причиной, она уходит в аудит
+      const c2 = await ok('POST', '/customers', { name: 'Доверов Ноль', phone: '+998 90 700 00 02', consent: true }, owner);
+      const denied = await api('POST', '/debts', { customerId: c2.id, amount: 1000 }, opt);
+      assert.equal(denied.status, 403);
+      assert.equal(denied.data.code, 'DEBT_TRUST');
+      assert.match(denied.data.error, /не хватает 20/);
+      const needReason = await api('POST', '/debts', { customerId: c2.id, amount: 1000 }, admin);
+      assert.equal(needReason.data.code, 'DEBT_TRUST');
+      assert.equal(needReason.data.field, 'overrideReason');
+      await ok('POST', '/debts', { customerId: c2.id, amount: 1000, overrideReason: 'Знакомый владельца' }, admin);
+      const ov = await pool.query(`SELECT note FROM audit_log WHERE action = 'debt.trust_override' AND entity_id = $1`, [c2.id]);
+      assert.equal(ov.rows[0]?.note, 'Знакомый владельца');
+
+      // Ручная поправка: нужна причина, баллы растут, долг открывается; журнал не меняется и не удаляется
+      const c3 = await ok('POST', '/customers', { name: 'Доверов Друг', phone: '+998 90 700 00 03', consent: true }, owner);
+      assert.equal((await api('POST', `/trust/customers/${c3.id}/adjust`, { delta: 25 }, opt)).status, 400);
+      assert.equal((await api('POST', `/trust/customers/${c3.id}/adjust`, { delta: 25, reason: 'Привёл друга' }, operator)).status, 403);
+      const adj = await ok('POST', `/trust/customers/${c3.id}/adjust`, { delta: 25, reason: 'Привёл друга' }, opt);
+      assert.equal(adj.points, 25);
+      assert.equal(adj.level, 'Новичок');
+      assert.equal(adj.toNext, 25);
+      assert.equal(adj.debtOpen, true);
+      assert.equal(adj.entries[0].reason, 'Привёл друга');
+      await ok('POST', '/debts', { customerId: c3.id, amount: 1000, reason: 'Игра' }, opt);
+      await assert.rejects(pool.query(`UPDATE trust_entries SET delta = 99 WHERE customer_id = $1`, [c3.id]), /не меняются/);
+      await assert.rejects(pool.query(`DELETE FROM trust_entries WHERE customer_id = $1`, [c3.id]), /не меняются/);
+      assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'trust.adjust' AND entity_id = $1`, [c3.id])).rowCount);
+
+      // Баллы по истории: оплаченная длинная сессия в непиковые часы даёт 2 + 3 + 5 + 2 + 3 = 15
+      const c4 = await ok('POST', '/customers', { name: 'Доверов Игрок', phone: '+998 90 700 00 04', consent: true }, owner);
+      const ownerId = (await pool.query(`SELECT id FROM users WHERE username = 'owner'`)).rows[0].id;
+      await pool.query(
+        `INSERT INTO sessions (business_id, station_id, status, started_at, ended_at, hourly_rate, minutes, amount, amount_final, opened_by, customer_id)
+         SELECT 1, (SELECT id FROM stations WHERE business_id = 1 ORDER BY id LIMIT 1), 'closed', t, t + interval '200 minutes', 30000, 200, 100000, 100000, $1, $2
+         FROM (SELECT (date_trunc('day', now() AT TIME ZONE $3) + interval '10 hours') AT TIME ZONE $3 AS t) x`,
+        [ownerId, c4.id, tz],
+      );
+      const hist = await ok('GET', `/trust/customers/${c4.id}`, undefined, owner);
+      assert.equal(hist.points, 15);
+      const byKey = Object.fromEntries(hist.parts.map((p: { key: string; points: number }) => [p.key, p.points]));
+      assert.deepEqual([byKey.session_paid, byKey.session_hours, byKey.session_long, byKey.session_offpeak, byKey.visit_weeks], [2, 3, 5, 2, 3]);
+      assert.equal(hist.debtOpen, false);
+
+      // Свой вес условия меняет баллы; вес по умолчанию в базе не хранится
+      assert.equal((await save({ on: true, debtMin: 20, weights: { session_paid: 10 } })).status, 200);
+      assert.equal((await ok('GET', `/trust/customers/${c4.id}`, undefined, owner)).points, 23);
+      assert.equal((await save({ on: true, debtMin: 20, weights: { session_paid: 2 } })).status, 200);
+      assert.deepEqual((await pool.query(`SELECT weights FROM trust_config WHERE business_id = 1`)).rows[0].weights, {});
+
+      // Условия всех отраслей выполняются без ошибок; ПК-зал считает свои сессии и пополнения
+      const mods0 = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+      await setModules([...mods0, 'bookings', 'pchall', 'stations']);
+      try {
+        await pool.query(
+          `INSERT INTO pc_sessions (business_id, ext_id, started_at, ended_at, minutes, amount, cash, customer_id)
+           VALUES (1, 'trust-1', now() - interval '3 hours', now() - interval '1 hour', 120, 20000, 20000, $1)`,
+          [c4.id],
+        );
+        const all = await ok('GET', `/trust/customers/${c4.id}`, undefined, owner);
+        const keys = all.parts.map((p: { key: string }) => p.key);
+        for (const k of ['session_paid', 'membership', 'tournament', 'booking_arrived', 'booking_no_show', 'pc_session', 'pc_topup', 'bar_purchase', 'debt_on_time']) assert.ok(keys.includes(k), `нет условия ${k}`);
+        assert.equal(all.parts.find((p: { key: string }) => p.key === 'pc_session').count, 1);
+        assert.equal(all.parts.find((p: { key: string }) => p.key === 'pc_hour').count, 2);
+      } finally {
+        await setModules(mods0);
+        await pool.query(`DELETE FROM pc_sessions WHERE ext_id = 'trust-1'`);
+      }
+
+      // Модуль «Долги» выключен — баллов доверия нет совсем
+      const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+      await setModules(mods.filter((m) => m !== 'debts'));
+      try {
+        assert.equal((await api('GET', '/trust/settings', undefined, owner)).data.code, 'MODULE_OFF');
+      } finally {
+        await setModules(mods);
+      }
+    } finally {
+      await save({ on: false });
+    }
+  });
   test('долги: журнал неизменяем, балансы сходятся, лимиты, стоп-лист, исправление, «кому позвонить»', async () => {
     // Кассир с правом на долги
     await ok('POST', '/users', { username: 'opd', password: 'opd-password', fullName: 'Кассир Д', role: 'operator', permissions: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'debts.manage'] }, owner);

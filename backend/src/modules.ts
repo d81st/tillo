@@ -4,18 +4,19 @@
  * ядро не меняется. Каталог модулей (права, связи) — catalog/directions.ts.
  */
 import { registerReportPart } from './core/reports/index.js';
+import { registerTrustSource } from './core/trust/index.js';
 import { registerBotSection, registerTelegramTick } from './core/telegram/index.js';
 import { registerSaleHolder, registerSaleKeeper } from './core/sales/index.js';
-import { longSessionTick, sessionSaleHolder, sessionsReport } from './industries/club/sessions/index.js';
-import { bookingsReport } from './industries/club/bookings/index.js';
-import { membershipsReport } from './industries/club/memberships/index.js';
-import { tournamentsReport } from './industries/club/tournaments/index.js';
+import { longSessionTick, sessionSaleHolder, sessionsReport, sessionsTrust } from './industries/club/sessions/index.js';
+import { bookingsReport, bookingsTrust } from './industries/club/bookings/index.js';
+import { membershipsReport, membershipsTrust } from './industries/club/memberships/index.js';
+import { tournamentsReport, tournamentsTrust } from './industries/club/tournaments/index.js';
 import { salonBot, salonRemind, salonReport, visitSaleHolder } from './industries/salon/index.js';
 import { hotelArrival, hotelBot, hotelReport } from './industries/hotel/index.js';
 import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/index.js';
 import { shopBot } from './industries/shop/index.js';
 import { cafeReport } from './industries/cafe/index.js';
-import { pchallReport, pchallSaleKeeper } from './industries/pchall/index.js';
+import { pchallReport, pchallSaleKeeper, pchallTrust } from './industries/pchall/index.js';
 
 let done = false;
 
@@ -27,6 +28,8 @@ export function registerModules() {
   for (const part of [sessionsReport, bookingsReport, membershipsReport, tournamentsReport, salonReport, hotelReport, schoolReport, cafeReport, pchallReport]) {
     registerReportPart(part);
   }
+  // Баллы доверия: условия отраслей (сессии, брони, абонементы, турниры, ПК-зал)
+  for (const src of [sessionsTrust, bookingsTrust, membershipsTrust, tournamentsTrust, pchallTrust]) registerTrustSource(src);
   // Касса бара: чеки отраслей, куда кладут товар (стол клуба, визит салона)
   registerSaleHolder(sessionSaleHolder);
   registerSaleHolder(visitSaleHolder);

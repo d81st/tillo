@@ -7,3 +7,5 @@ export { sessionsReport } from './sessions.report.js';
 /** Владельцу в Telegram: сессия идёт слишком долго (подключение — src/modules.ts) */
 export { longSessionTick } from './sessions.telegram.js';
 export { sessionSaleHolder } from './sessions.sale.js';
+/** Условия баллов доверия (подключение — src/modules.ts) */
+export { sessionsTrust } from './sessions.trust.js';
