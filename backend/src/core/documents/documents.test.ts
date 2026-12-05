@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { documentCache, RENDER_LIMIT } from './documents.cache.js';
-import { openDocx, renderDocx, unknownTags } from './documents.docx.js';
-import { docxText, makeDocx } from './documents.testkit.js';
+import { fitInBox, openDocx, renderDocx, unknownTags } from './documents.docx.js';
+import { docxText, makeDocx, makePng } from './documents.testkit.js';
+import PizZip from 'pizzip';
 
 const sample = { number: '5-1/12/26', owner: 'Иванов Иван', items: [{ idx: 1, name: 'Бампер' }, { idx: 2, name: 'Капот' }], paid: true };
 
@@ -63,4 +64,20 @@ test('кэш: тот же документ отдаётся готовым, но
   await assert.rejects(() => documentCache.getOrRender('2:k:99:h:t', 'u3', render), (e: Error & { code?: string }) => e.code === 'RATE_LIMIT');
   assert.equal((await documentCache.getOrRender('2:k:0:h:t', 'u3', render)).cached, true);
   await documentCache.getOrRender('2:k:99:h:t', 'u4', render);
+});
+
+test('картинки: метка {%имя} вставляет изображение, пустое значение — ничего; размер вписывается без увеличения', () => {
+  const tpl = makeDocx(['Фото: {%photo_1}', 'Подпись: {caption_1}', 'Второе: {%photo_2}']);
+  const box = [300, 200] as const;
+  const out = renderDocx(tpl, { photo_1: makePng(600, 100), photo_2: '', caption_1: 'Бампер' }, { imageBox: box });
+  const zip = new PizZip(out);
+  const media = Object.keys(zip.files).filter((n) => n.startsWith('word/media/'));
+  assert.equal(media.length, 1, 'вставлена одна картинка, пустое место — без картинки');
+  const xml = zip.file('word/document.xml')!.asText();
+  assert.match(xml, /<wp:extent cx="2857500" cy="476250"/, '600×100 вписано в 300×200 → 300×50 px');
+  assert.match(docxText(out), /Подпись: Бампер/);
+  assert.deepEqual(unknownTags(tpl, { photo_1: '', photo_2: '', caption_1: '' }, { imageBox: box }), []);
+  assert.deepEqual(fitInBox(100, 50, box), [100, 50], 'маленькая не растягивается');
+  assert.deepEqual(fitInBox(0, 0, box), [300, 200], 'размер неизвестен — вся рамка');
+  assert.deepEqual(fitInBox(3000, 1500, box), [300, 150]);
 });

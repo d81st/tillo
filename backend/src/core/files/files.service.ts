@@ -156,3 +156,29 @@ export async function countFiles(db: Db, refType: string, refId: number, images 
   );
   return Number(rows[0].n);
 }
+
+/** Фото, которые можно вставить в Word-документ (JPEG и PNG), в порядке показа. Права на дело проверяет вызывающий */
+export interface EmbeddableImage {
+  id: number;
+  caption: string;
+  sha256: string;
+  storageKey: string;
+}
+export async function listEmbeddable(db: Db, refType: string, refId: number, limit: number): Promise<EmbeddableImage[]> {
+  const { rows } = await db.query<{ id: number; caption: string; sha256: string; storage_key: string }>(
+    `SELECT id, caption, sha256, storage_key FROM files
+     WHERE ref_type = $1 AND ref_id = $2 AND deleted_at IS NULL AND mime IN ('image/jpeg', 'image/png') ORDER BY position, id LIMIT $3`,
+    [refType, refId, limit],
+  );
+  return rows.map((r) => ({ id: r.id, caption: r.caption, sha256: r.sha256, storageKey: r.storage_key }));
+}
+
+/** Байты файла со склада; null — файл недоступен (документ соберётся без него, а не упадёт) */
+export async function readStoredBytes(storageKey: string): Promise<Buffer | null> {
+  try {
+    return await getStore().get(storageKey);
+  } catch (e) {
+    console.error(`Склад не отдал ${storageKey}: ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
+}

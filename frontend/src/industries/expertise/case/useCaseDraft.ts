@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY_DETAILS, repriceDetails, totalsOf, type CaseDetails, type Missing } from '@expertise-valuation';
 import { errorMessage } from '../../../shared/api';
 import * as expertiseApi from '../expertise.api';
-import type { ExpertiseCase, ExpertiseDetail } from '../expertise.types';
+import type { ConclusionState, ExpertiseCase, ExpertiseDetail } from '../expertise.types';
 
 export interface Basics {
   carModel: string;
@@ -29,6 +29,7 @@ export function useCaseDraft(initial: ExpertiseDetail) {
   const [error, setError] = useState('');
   /** Что не заполнено — ответ сервера (он знает и про фото); обновляется после каждого сохранения */
   const [missing, setMissing] = useState<Missing[]>(initial.missing);
+  const [conclusion, setConclusion] = useState<ConclusionState>(initial.conclusion);
   const dirtyD = useRef(new Set<keyof CaseDetails>());
   const dirtyB = useRef(new Set<keyof Basics>());
   const latest = useRef({ details, basics });
@@ -51,7 +52,10 @@ export function useCaseDraft(initial: ExpertiseDetail) {
     chain.current = chain.current.then(async () => {
       try {
         const saved = await expertiseApi.saveDetails(id, patch);
-        if (!dirtyD.current.size && !dirtyB.current.size) setMissing(saved.missing);
+        if (!dirtyD.current.size && !dirtyB.current.size) {
+          setMissing(saved.missing);
+          setConclusion(saved.conclusion);
+        }
         setError('');
         setState(dirtyD.current.size || dirtyB.current.size ? 'saving' : 'saved');
       } catch (e) {
@@ -100,13 +104,15 @@ export function useCaseDraft(initial: ExpertiseDetail) {
   /** Перечитать список «что не заполнено» (например, после загрузки фото) */
   const refreshMissing = useCallback(async () => {
     try {
-      setMissing((await expertiseApi.detail(id)).missing);
+      const d = await expertiseApi.detail(id);
+      setMissing(d.missing);
+      setConclusion(d.conclusion);
     } catch {
       /* список подскажет при следующем сохранении */
     }
   }, [id]);
 
-  return { details, view, basics, totals, missing, refreshMissing, setD, setB, state, error, flush };
+  return { details, view, basics, totals, missing, conclusion, refreshMissing, setD, setB, state, error, flush };
 }
 
 export type Draft = ReturnType<typeof useCaseDraft>;

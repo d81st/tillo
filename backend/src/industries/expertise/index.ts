@@ -5,3 +5,5 @@ export { expertiseReport } from './expertise.report.js';
 export { expertiseFiles } from './expertise.files.js';
 /** Ряд номеров дел (подключение — src/modules.ts) */
 export { expertiseNumbers } from './expertise.numbering.js';
+/** Вид документа «заключение» (подключение — src/modules.ts) */
+export { conclusionKind } from './conclusion/conclusion.kind.js';

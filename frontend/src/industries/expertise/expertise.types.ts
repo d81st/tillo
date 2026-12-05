@@ -51,6 +51,14 @@ export interface ExpertiseExpert {
   name: string;
 }
 
+export interface ConclusionState {
+  ready: boolean;
+  issued: boolean;
+  issuedAt: string | null;
+  issuedBy: string | null;
+  editedAfterIssue: boolean;
+}
+
 /** Дело с данными заключения и итогами (GET /api/expertise/cases/:id) */
 export interface ExpertiseDetail {
   case: ExpertiseCase;
@@ -58,6 +66,8 @@ export interface ExpertiseDetail {
   totals: ReportTotals;
   /** Что ещё не заполнено; пусто — заключение полное */
   missing: Missing[];
+  /** Заключение в Word: можно ли скачать, выдавали ли, менялось ли после */
+  conclusion: ConclusionState;
   canEdit: boolean;
 }
 

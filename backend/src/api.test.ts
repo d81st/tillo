@@ -1027,6 +1027,70 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await setModules(mods);
     }
   });
+  test('заключение в Word: только по заполненному делу, выдача запоминается, правка после выдачи видна, права', async () => {
+    const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    await setModules([...mods, 'expertise']);
+    const made: number[] = [];
+    try {
+      const { docxText } = await import('./core/documents/documents.testkit.js');
+      const loginAs = async (u: string, pw: string) => (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      const exA = await ok('POST', '/users', { username: 'concl1', password: 'expert-pass-1', fullName: 'Эксперт Заключений', role: 'master' }, admin);
+      await ok('POST', '/users', { username: 'concl2', password: 'expert-pass-2', fullName: 'Эксперт Чужой', role: 'master' }, admin);
+      const tokA = await loginAs('concl1', 'expert-pass-1');
+      const tokB = await loginAs('concl2', 'expert-pass-2');
+      const c = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Nexia', carYear: 2012, plate: `Z${Date.now() % 1000000}`, vin: 'KL1SF69YD7B123456', mileage: 142000, fee: 0, customerName: 'Клиент Word', phone: '+998 90 800 00 03', receivedOn: '2026-12-05', expertId: exA.id }, admin);
+      made.push(c.id);
+      const get = (token: string, q = '') => fetch(`${base}/expertise/cases/${c.id}/conclusion${q}`, { headers: { Authorization: `Bearer ${token}` } });
+      // Пустое дело: 409 и список, чего не хватает
+      const empty = await get(admin);
+      assert.equal(empty.status, 409);
+      const body = (await empty.json()) as { code: string; error: string };
+      assert.equal(body.code, 'NOT_COMPLETE');
+      assert.match(body.error, /заполнено не полностью/);
+      assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion.ready, false);
+
+      // Заполнили: файл Word, номер и данные в тексте, выдача записана
+      const details = { carColor: 'Белый', bodyType: 'Седан', techPassport: 'AAF 0123456', techPassportPlace: 'ГАИ Ташкент', odometerStatus: 'Исправен', productionStatus: 'В производстве', analogs: [1, 2, 3].map((i) => ({ mileage: 100_000 + i, price: 80_000_000 + i, source: 'olx.uz' })), factoryPrice: 150_000_000, bargainPct: 95, carClass: 'B', hourlyRate: 120_000, damages: [{ part: 'Бампер', damage: 'Трещина' }], works: [{ name: 'Ремонт бампера', kind: 'repair', hours: 1, qty: 1, normN: null, price: 120_000 }] };
+      await pool.query(`UPDATE expertise_cases SET details = $2::jsonb, owner_name = 'Иванов Иван' WHERE id = $1`, [c.id, JSON.stringify(details)]);
+      await pool.query(`INSERT INTO files (business_id, ref_type, ref_id, name, mime, size, sha256, storage_key) SELECT business_id, 'expertise_case', id, 'f.jpg', 'image/jpeg', 1000, repeat('b', 64), 'test/none' FROM expertise_cases WHERE id = $1`, [c.id]);
+      const st0 = (await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion;
+      assert.deepEqual([st0.ready, st0.issued, st0.editedAfterIssue], [true, false, false]);
+
+      // Проверка (check=1) не считается выдачей; фото на складе нет — документ собирается без него, а не падает
+      const chk = await get(admin, '?check=1');
+      assert.equal(chk.status, 200);
+      assert.match(chk.headers.get('content-type') ?? '', /wordprocessingml/);
+      assert.match(decodeURIComponent(chk.headers.get('content-disposition') ?? ''), /Заключение_.*\.docx/);
+      assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion.issued, false);
+      const text = docxText(Buffer.from(await chk.arrayBuffer()));
+      assert.match(text, new RegExp(c.number.replace(/[/-]/g, '.')));
+      assert.match(text, /Chevrolet Nexia/);
+      assert.match(text, /Иванов Иван/);
+      assert.match(text, /Эксперт Заключений/);
+
+      // Скачивание экспертом — выдача: запомнилось; данные те же — «изменено» нет; потом правка — «изменено после скачивания»
+      assert.equal((await get(tokA)).status, 200);
+      const st1 = (await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion;
+      assert.deepEqual([st1.issued, st1.editedAfterIssue, st1.issuedBy], [true, false, 'Эксперт Заключений']);
+      await ok('PATCH', `/expertise/cases/${c.id}/details`, { details: { carColor: 'Чёрный' } }, tokA);
+      const st2 = (await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion;
+      assert.deepEqual([st2.issued, st2.editedAfterIssue], [true, true]);
+      assert.match(docxText(Buffer.from(await (await get(admin, '?check=1')).arrayBuffer())), /Чёрный/, 'после правки документ собран заново');
+
+      // Права: чужому эксперту дело не видно, кассиру без прав на дела — отказ; сломанное заполнение возвращает 409
+      assert.equal((await get(tokB)).status, 404);
+      assert.equal((await get(operator)).status, 200, 'кассир-оператор ведёт дела по умолчанию');
+      await pool.query(`UPDATE expertise_cases SET vin = '' WHERE id = $1`, [c.id]);
+      assert.equal((await get(admin)).status, 409);
+      assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'document.issue' AND entity_id = $1`, [c.id])).rowCount);
+    } finally {
+      if (made.length) {
+        await pool.query(`DELETE FROM files WHERE ref_type = 'expertise_case' AND ref_id = ANY($1::int[])`, [made]);
+        await pool.query(`DELETE FROM expertise_cases WHERE id = ANY($1::int[])`, [made]);
+      }
+      await setModules(mods);
+    }
+  });
   test('вложения: фото и PDF к делу — тип по содержимому, дубли, порядок, права эксперта, чужой бизнес, закрытое дело', async () => {
     const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
     await setModules([...mods, 'expertise']);

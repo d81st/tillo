@@ -10,6 +10,7 @@ import type { detailsPatchSchema, normsQuery } from './expertise.details.schema.
 import { NORM_COLUMN_LABELS, fillDetails, normColumnFor, normKind, repriceDetails, totalsOf, type CaseDetails, type NormColumn, type Missing, type ReportTotals } from './valuation/index.js';
 import { normTitleUz, normsBook } from './valuation/valuation.server.js';
 import { caseMissing } from './expertise.completeness.js';
+import { conclusionState, type ConclusionState } from './conclusion/conclusion.service.js';
 
 /** Данные заключения по делу: автомобиль, оценка, повреждения, работы, запчасти, материалы. Суммы считает общий код (valuation) */
 
@@ -19,6 +20,8 @@ export interface ExpertiseDetail {
   totals: ReportTotals;
   /** Что ещё не заполнено; пусто — заключение полное */
   missing: Missing[];
+  /** Заключение в Word: можно ли скачать, выдавали ли, менялось ли после */
+  conclusion: ConclusionState;
   /** Можно ли менять данные: офис — всегда, эксперт — по своему делу; закрытое дело — только смотреть */
   canEdit: boolean;
 }
@@ -30,11 +33,13 @@ export async function getCaseDetail(id: number, user: AuthUser): Promise<Experti
   const base = await getCase(id, user);
   const { rows } = await query<{ details: Partial<CaseDetails> }>('SELECT details FROM expertise_cases WHERE id = $1', [id]);
   const details = repriceDetails(fillDetails(rows[0].details));
+  const missing = await caseMissing(pool, id);
   return {
     case: base,
     details,
     totals: totalsOf({ carYear: base.carYear, mileage: base.mileage, receivedOn: base.receivedOn }, details),
-    missing: await caseMissing(pool, id),
+    missing,
+    conclusion: await conclusionState(pool, id, missing.length),
     canEdit: canEditDetails(user, { expert_id: base.expertId, status: base.status }),
   };
 }

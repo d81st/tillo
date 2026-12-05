@@ -72,7 +72,7 @@ export const listTemplates = (user: AuthUser): Promise<TemplateView[]> => Promis
 export async function saveTemplate(kindKey: string, name: string, bytes: Buffer, user: AuthUser): Promise<TemplateView> {
   const k = ownKind(user, kindKey);
   if (bytes.length > MAX_TEMPLATE_BYTES) throw new HttpError(400, `Шаблон больше ${MAX_TEMPLATE_BYTES / 1024 / 1024} МБ`, 'TEMPLATE_INVALID');
-  const unknown = await asHttp(() => unknownTags(bytes, k.sample));
+  const unknown = await asHttp(() => unknownTags(bytes, k.sample, { imageBox: k.imageBox }));
   if (unknown.length) {
     const shown = unknown.slice(0, 8).map((t) => `{${t}}`).join(', ');
     throw new HttpError(400, `В шаблоне есть метки, которых документ не знает: ${shown}${unknown.length > 8 ? ` и ещё ${unknown.length - 8}` : ''}. Проверьте написание по списку полей`, 'TEMPLATE_UNKNOWN_FIELDS');
@@ -116,7 +116,7 @@ export async function renderSample(kindKey: string, user: AuthUser): Promise<Buf
   const c = await currentTemplate(pool, kindKey);
   if (!c.bytes) throw new HttpError(404, 'Шаблона пока нет — загрузите свой');
   const key = `${user.businessId}:${kindKey}:sample:${c.sha}`;
-  return (await asHttp(() => documentCache.getOrRender(key, `u${user.id}`, async () => renderDocx(c.bytes!, k.sample)))).buffer;
+  return (await asHttp(() => documentCache.getOrRender(key, `u${user.id}`, async () => renderDocx(c.bytes!, k.sample, { imageBox: k.imageBox })))).buffer;
 }
 
 export interface RenderInput {
@@ -125,8 +125,8 @@ export interface RenderInput {
   refId: number;
   /** Отпечаток содержимого (`contentHash`) — по нему документ берётся из памяти и сверяется выдача */
   hash: string;
-  /** Метки шаблона → значения */
-  data: Record<string, unknown>;
+  /** Метки шаблона → значения; функция вызывается только когда документ собирается заново (тяжёлое — например, загрузка фото — делайте в ней) */
+  data: Record<string, unknown> | (() => Promise<Record<string, unknown>>);
   /** Выдача клиенту (запоминается) или проверка внутри офиса (не запоминается) */
   markIssued: boolean;
 }
@@ -136,11 +136,11 @@ export interface RenderInput {
  * Каждая сборка — в аудит; выдача — ещё и в `document_issues`, чтобы потом увидеть «изменено после выдачи».
  */
 export async function renderDocument(input: RenderInput, user: AuthUser): Promise<{ buffer: Buffer; cached: boolean }> {
-  ownKind(user, input.kind);
+  const k = ownKind(user, input.kind);
   const c = await currentTemplate(pool, input.kind);
   if (!c.bytes) throw new HttpError(409, 'Шаблон документа не загружен', 'NO_TEMPLATE');
   const key = `${user.businessId}:${input.kind}:${input.refId}:${input.hash}:${c.sha}`;
-  const out = await asHttp(() => documentCache.getOrRender(key, `u${user.id}`, async () => renderDocx(c.bytes!, input.data)));
+  const out = await asHttp(() => documentCache.getOrRender(key, `u${user.id}`, async () => renderDocx(c.bytes!, typeof input.data === 'function' ? await input.data() : input.data, { imageBox: k.imageBox })));
   if (input.markIssued) {
     await query('INSERT INTO document_issues (kind, ref_id, content_hash, template_sha, issued_by) VALUES ($1, $2, $3, $4, $5)', [input.kind, input.refId, input.hash, c.sha, user.id]);
   }

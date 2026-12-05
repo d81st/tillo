@@ -15,7 +15,7 @@ export async function caseMissing(db: Db, id: number): Promise<Missing[]> {
     owner_name: string;
     expert_id: number | null;
     details: Parameters<typeof fillDetails>[0];
-  }>('SELECT number, received_on, car_model, car_year, plate, vin, mileage, owner_name, expert_id, details FROM expertise_cases WHERE id = $1', [id]);
+  }>("SELECT number, to_char(received_on, 'YYYY-MM-DD') AS received_on, car_model, car_year, plate, vin, mileage, owner_name, expert_id, details FROM expertise_cases WHERE id = $1", [id]);
   const r = rows[0];
   if (!r) return [];
   const photos = filesEnabled() ? await countFiles(db, 'expertise_case', id, true) : null;

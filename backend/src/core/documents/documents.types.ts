@@ -22,6 +22,8 @@ export interface DocumentKind {
   fields: DocumentField[];
   /** Образец данных: по нему проверяется загруженный шаблон и собирается «пробный» документ */
   sample: Record<string, unknown>;
+  /** Размеры места под картинку, px (метки `{%имя}` в шаблоне); нет — картинок в документе нет */
+  imageBox?: readonly [number, number];
   /** Шаблон по умолчанию, пока бизнес не загрузил свой (null — шаблона нет, документ собрать нельзя) */
   defaultTemplate?: () => Promise<Buffer | null>;
 }

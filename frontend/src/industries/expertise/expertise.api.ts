@@ -1,4 +1,4 @@
-import { api } from '../../shared/api';
+import { api, apiBlob } from '../../shared/api';
 import type { CarClass, NormColumn } from '@expertise-valuation';
 import type { ExpertiseCase, ExpertiseDetail, ExpertiseExpert, ExpertiseList, ExpertiseStatus, NormsResponse } from './expertise.types';
 
@@ -21,3 +21,6 @@ export const norms = (q: { model?: string; carClass?: CarClass | null; column?: 
   const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])).toString();
   return api<NormsResponse>(`/api/expertise/norms${s ? `?${s}` : ''}`);
 };
+
+/** Заключение в Word. `check` — скачать для проверки: выдачей не считается */
+export const conclusion = (id: number, check = false) => apiBlob(`/api/expertise/cases/${id}/conclusion${check ? '?check=1' : ''}`);

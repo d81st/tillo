@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../../shared/auth';
 import { formatDate, formatPhone, formatUZS } from '../../../shared/format';
 import { useMediaQuery } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
-import { Badge, Chips } from '../../../shared/ui';
+import { Badge, Button, Chips, useAction } from '../../../shared/ui';
+import { documentsApi } from '../../../core/documents';
+import * as expertiseApi from '../expertise.api';
 import { FileGallery } from '../../../core/files';
 import { EXPERTISE_STATUS_LABELS, type ExpertiseDetail } from '../expertise.types';
 import PartsSection from './PartsSection';
@@ -26,6 +29,17 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
   const c = initial.case;
   const ro = !initial.canEdit;
   const draft = useCaseDraft(initial);
+  const { can } = useAuth();
+  const { run, pending } = useAction();
+  const canDownload = can('expertise.manage') || can('expertise.own');
+  const fileName = `Заключение_${(c.number || String(c.id)).replace(/[^\p{L}\p{N}.-]+/gu, '_')}.docx`;
+  // Скачивание — выдача заключения (запоминается); «для проверки» выдачей не считается
+  const download = (check: boolean) =>
+    void run(async () => {
+      await draft.flush();
+      documentsApi.saveFile(await expertiseApi.conclusion(c.id, check), fileName);
+      await draft.refreshMissing();
+    });
   const wide = useMediaQuery('(min-width: 1024px)');
   const [tab, setTab] = useState<Tab>('car');
   const tabs: Array<{ value: Tab; label: string }> = [
@@ -73,6 +87,30 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
       </div>
       {ro && <div className="rounded-md bg-surface-2 px-3 py-2 text-[13px] text-muted-foreground">{c.status === 'issued' || c.status === 'cancelled' ? 'Дело закрыто — данные только для просмотра.' : 'Менять данные может офис или назначенный эксперт.'}</div>}
       {draft.error && <div className="rounded-md border border-[color-mix(in_srgb,var(--out)_50%,transparent)] bg-[var(--out-soft)] px-3 py-2 text-[14px]">Не сохранилось: {draft.error}. Исправьте значение — следующая правка сохранит всё.</div>}
+      {canDownload && (
+        <div className="flex flex-col gap-1.5 rounded-md border border-border bg-surface-2 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => download(false)} disabled={pending || !draft.conclusion.ready}>
+              Скачать заключение (Word)
+            </Button>
+            <Button tone="ghost" onClick={() => download(true)} disabled={pending || !draft.conclusion.ready}>
+              Скачать для проверки
+            </Button>
+            {!draft.conclusion.ready && <span className="text-[13px] text-muted-foreground">Станет доступно, когда всё будет заполнено</span>}
+          </div>
+          {draft.conclusion.issued && !draft.conclusion.editedAfterIssue && (
+            <div className="text-[13px] text-muted-foreground">
+              Выдано {formatDate(draft.conclusion.issuedAt)}
+              {draft.conclusion.issuedBy ? ` · ${draft.conclusion.issuedBy}` : ''}
+            </div>
+          )}
+          {draft.conclusion.issued && draft.conclusion.editedAfterIssue && (
+            <div className="rounded-md border border-[color-mix(in_srgb,var(--warn,#d99a00)_50%,transparent)] px-2 py-1.5 text-[14px]">
+              <b>Изменено после скачивания</b> ({formatDate(draft.conclusion.issuedAt)}). Выданный файл устарел — скачайте заключение заново.
+            </div>
+          )}
+        </div>
+      )}
       {!wide && (
         <div className="flex items-baseline justify-between gap-2 rounded-md bg-surface-2 px-3 py-2">
           <span className="text-muted-foreground">Общая сумма ущерба</span>

@@ -5,6 +5,7 @@ import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { caseSchema, listQuery, payCaseSchema, statusSchema } from './expertise.schema.js';
 import { detailsPatchSchema, normsQuery } from './expertise.details.schema.js';
 import { getCaseDetail, listNorms, saveCaseDetails } from './expertise.details.service.js';
+import { downloadConclusion } from './conclusion/conclusion.service.js';
 import { createCase, listCases, listExperts, payCase, setCaseStatus, updateCase } from './expertise.service.js';
 
 /**
@@ -28,3 +29,19 @@ expertiseRouter.get('/cases/:id(\\d+)', requirePerm(...VIEW), asyncHandler(async
 expertiseRouter.patch('/cases/:id(\\d+)/details', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await saveCaseDetails(parseId(req.params.id), parseBody(detailsPatchSchema, req.body), req.user!))));
 // Нормы времени для подбора работ: сборник большой, браузер хранит копию по ETag
 expertiseRouter.get('/norms', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await listNorms(parseBody(normsQuery, req.query)))));
+// Заключение в Word: офис и назначенный эксперт; по неполному делу — 409 со списком, чего не хватает. ?check=1 — проверка, не выдача
+expertiseRouter.get(
+  '/cases/:id(\\d+)/conclusion',
+  requirePerm('expertise.manage', 'expertise.own'),
+  asyncHandler(async (req, res) => {
+    const f = await downloadConclusion(parseId(req.params.id), req.user!, { check: req.query.check === '1' });
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'Content-Length': String(f.bytes.length),
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(f.bytes);
+  }),
+);

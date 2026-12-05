@@ -1,4 +1,6 @@
 import Docxtemplater from 'docxtemplater';
+import ImageModule from 'docxtemplater-image-module-free';
+import { imageSize } from 'image-size';
 import PizZip from 'pizzip';
 import { DocError } from './documents.error.js';
 
@@ -46,19 +48,69 @@ function friendly(e: unknown): DocError {
   return new DocError('В шаблоне ошибка в метках: проверьте, что каждая { закрыта } и каждый {#список} закрыт {/список}', 'TEMPLATE_INVALID');
 }
 
-function make(zip: PizZip, nullGetter: (part: { value?: string }) => string): Docxtemplater {
+/** Сборка: что умеет шаблон сверх текста */
+export interface RenderOptions {
+  /**
+   * Размеры места под картинку, px: `{%метка}` в шаблоне вставляет картинку (значение метки — байты изображения,
+   * пустая строка — «нет картинки»). Картинка вписывается в это место с сохранением пропорций и без увеличения.
+   */
+  imageBox?: readonly [number, number];
+}
+
+/** Вписать картинку в рамку: пропорции сохраняются, маленькая не растягивается */
+export function fitInBox(w: number, h: number, box: readonly [number, number]): [number, number] {
+  const [bw, bh] = [Math.max(1, box[0]), Math.max(1, box[1])];
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return [bw, bh];
+  if (Math.round(w) <= bw && Math.round(h) <= bh) return [Math.max(1, Math.round(w)), Math.max(1, Math.round(h))];
+  const k = Math.min(bw / w, bh / h);
+  return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))];
+}
+
+function imageModule(box: readonly [number, number], pool: Map<string, Buffer>): ImageModule {
+  return new ImageModule({
+    centered: false,
+    fileType: 'docx',
+    getImage: (token: string) => pool.get(token) ?? null,
+    getSize: (img) => {
+      try {
+        const { width, height } = imageSize(img as Uint8Array);
+        return fitInBox(width ?? 0, height ?? 0, box);
+      } catch {
+        return [box[0], box[1]];
+      }
+    },
+  });
+}
+
+/**
+ * Модуль картинок принимает в метке строку, а байты (объект) читает как уже готовую вставку — поэтому байты в данных
+ * заменяются метками-ключами, а сами лежат в `pool` на время сборки.
+ */
+function tokenize(value: unknown, pool: Map<string, Buffer>): unknown {
+  if (Buffer.isBuffer(value)) {
+    const token = `img:${pool.size}`;
+    pool.set(token, value);
+    return token;
+  }
+  if (Array.isArray(value)) return value.map((v) => tokenize(v, pool));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, tokenize(v, pool)]));
+  return value;
+}
+
+function make(zip: PizZip, nullGetter: (part: { value?: string }) => string, opts: RenderOptions = {}, pool = new Map<string, Buffer>()): Docxtemplater {
   try {
-    return new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true, nullGetter });
+    return new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true, nullGetter, ...(opts.imageBox ? { modules: [imageModule(opts.imageBox, pool)] } : {}) });
   } catch (e) {
     throw friendly(e);
   }
 }
 
 /** Собрать документ: данные подставляются в метки; чего в данных нет — пустое место */
-export function renderDocx(template: Buffer, data: Record<string, unknown>): Buffer {
-  const doc = make(openDocx(template), () => '');
+export function renderDocx(template: Buffer, data: Record<string, unknown>, opts: RenderOptions = {}): Buffer {
+  const pool = new Map<string, Buffer>();
+  const doc = make(openDocx(template), () => '', opts, pool);
   try {
-    doc.render(data);
+    doc.render(tokenize(data, pool) as Record<string, unknown>);
   } catch (e) {
     throw friendly(e);
   }
@@ -69,12 +121,12 @@ export function renderDocx(template: Buffer, data: Record<string, unknown>): Buf
  * Какие метки шаблона неизвестны. Шаблон собирается на образце данных; метка, которой в образце нет, — опечатка
  * или поле, которого документ не знает. Так опечатка находится при загрузке, а не в готовом документе клиента.
  */
-export function unknownTags(template: Buffer, sample: Record<string, unknown>): string[] {
+export function unknownTags(template: Buffer, sample: Record<string, unknown>, opts: RenderOptions = {}): string[] {
   const unknown = new Set<string>();
   const doc = make(openDocx(template), (part) => {
     if (part.value) unknown.add(part.value);
     return '';
-  });
+  }, opts);
   try {
     doc.render(sample);
   } catch (e) {
