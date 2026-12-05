@@ -33,6 +33,21 @@ export const config = {
    * утечка базы не раскрывает ключи провайдеров. Пусто — ключи провайдеров сохранить нельзя (тестовый провайдер работает).
    */
   secretsKey: (process.env.SECRETS_KEY ?? '').trim(),
+  /**
+   * Хранилище файлов (фото и документы дел). supabase — приватный бакет Supabase Storage: нужны SUPABASE_URL и
+   * SUPABASE_SERVICE_ROLE_KEY (вводятся на Render, в репозитории их нет). local — папка FILES_DIR, только для разработки и
+   * проверок. Без настроек на проде загрузка выключена (off): диск Render стирается при каждой выкатке, а молча терять файлы нельзя.
+   */
+  filesDriver: ((): 'supabase' | 'local' | 'off' => {
+    const set = (process.env.FILES_DRIVER ?? '').trim();
+    if (set === 'local' || set === 'off' || set === 'supabase') return set;
+    if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) return 'supabase';
+    return (process.env.NODE_ENV ?? 'development') === 'production' ? 'off' : 'local';
+  })(),
+  filesDir: process.env.FILES_DIR ?? '',
+  filesBucket: (process.env.FILES_BUCKET ?? 'tillo-files').trim(),
+  supabaseUrl: (process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, ''),
+  supabaseServiceKey: (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim(),
 };
 
 if (config.jwtSecret.length < 32) {

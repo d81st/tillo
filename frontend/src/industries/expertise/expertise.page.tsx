@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../core/customers';
+import { FileGallery } from '../../core/files';
 import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../core/payments';
 import { EXPERTISE_STATUS_LABELS, EXPERT_STATUSES, type ExpertiseCase, type ExpertiseExpert, type ExpertiseStatus } from './expertise.types';
 import * as expertiseApi from './expertise.api';
@@ -27,6 +28,7 @@ export default function ExpertisePage() {
   const data = usePolling(() => expertiseApi.list(status || undefined, q || undefined), 0, [status, q]);
   const [edit, setEdit] = useState<ExpertiseCase | 'new' | null>(null);
   const [payFor, setPayFor] = useState<ExpertiseCase | null>(null);
+  const [filesFor, setFilesFor] = useState<ExpertiseCase | null>(null);
   const { run } = useAction();
   const d = data.data;
 
@@ -35,9 +37,11 @@ export default function ExpertisePage() {
     if (r) data.refresh();
   };
   const menu = (c: ExpertiseCase): MenuItem[] => {
-    if (c.status === 'issued' || c.status === 'cancelled') return manage ? [{ label: 'Данные дела', icon: 'info' as const, onClick: () => setEdit(c) }] : [];
+    const photos: MenuItem = { label: 'Фото и документы', icon: 'camera', onClick: () => setFilesFor(c) };
+    if (c.status === 'issued' || c.status === 'cancelled') return [photos, ...(manage ? [{ label: 'Данные дела', icon: 'info' as const, onClick: () => setEdit(c) }] : [])];
     const steps: Array<[ExpertiseStatus, MenuItem['icon']]> = [['inspection', 'eye'], ['in_work', 'edit'], ['ready', 'check']];
     return [
+      photos,
       ...(manage ? [{ label: 'Изменить', icon: 'edit' as const, onClick: () => setEdit(c) }] : []),
       ...steps.filter(([s]) => s !== c.status && (manage || EXPERT_STATUSES.includes(s))).map(([s, icon]) => ({ label: EXPERTISE_STATUS_LABELS[s], icon, onClick: () => change(c, s) })),
       ...(manage && c.fee <= c.settled ? [{ label: 'Выдать заключение', icon: 'send' as const, onClick: () => change(c, 'issued') }] : []),
@@ -119,6 +123,11 @@ export default function ExpertisePage() {
             data.refresh();
           }}
         />
+      )}
+      {filesFor && (
+        <Sheet title={`Фото и документы · ${filesFor.carModel}`} onClose={() => setFilesFor(null)} footer={<SheetActions onCancel={() => setFilesFor(null)} cancelText="Закрыть" />}>
+          <FileGallery refType="expertise_case" refId={filesFor.id} canEdit={filesFor.status !== 'issued' && filesFor.status !== 'cancelled'} title="Снимки и бумаги по делу" />
+        </Sheet>
       )}
       {payFor && (
         <PaySheet

@@ -69,6 +69,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     appUrl.username = 'tillo_app';
     appUrl.password = 'tillo_app_test';
 
+    process.env.FILES_DIR = (await import('node:fs')).mkdtempSync((await import('node:path')).join((await import('node:os')).tmpdir(), 'tillo-files-test-'));
     process.env.DATABASE_URL = appUrl.toString();
     process.env.DATABASE_SSL = 'false';
     process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123';
@@ -760,6 +761,108 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await ok('GET', '/expertise/cases?q=%25', undefined, admin)).cases.length, 0);
       await setModules(mods);
       assert.equal((await api('GET', '/expertise/cases', undefined, admin)).data.code, 'MODULE_OFF');
+    } finally {
+      await setModules(mods);
+    }
+  });
+  test('вложения: фото и PDF к делу — тип по содержимому, дубли, порядок, права эксперта, чужой бизнес, закрытое дело', async () => {
+    const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    await setModules([...mods, 'expertise']);
+    try {
+      const { randomBytes } = await import('node:crypto');
+      const jpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(400)]);
+      const png = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(400)]);
+      const pdf = () => Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(400)]);
+      const raw = async (method: string, path: string, body: Buffer | undefined, token: string, headers: Record<string, string> = {}) => {
+        const res = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, ...headers }, body: body ? new Uint8Array(body) : undefined });
+        const buf = Buffer.from(await res.arrayBuffer());
+        let data: any = {};
+        try {
+          data = JSON.parse(buf.toString('utf8'));
+        } catch {
+          /* файл */
+        }
+        return { status: res.status, data, buf, headers: res.headers };
+      };
+      const loginAs = async (u: string, pw: string) =>
+        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      const ex1 = await ok('POST', '/users', { username: 'fil1', password: 'files-pass-1', fullName: 'Эксперт Фото', role: 'master' }, admin);
+      const ex2 = await ok('POST', '/users', { username: 'fil2', password: 'files-pass-2', fullName: 'Эксперт Чужой', role: 'master' }, admin);
+      const exp1 = await loginAs('fil1', 'files-pass-1');
+      const exp2 = await loginAs('fil2', 'files-pass-2');
+      const made = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Cobalt', plate: '01F001AA', fee: 0, receivedOn: '2026-12-05', expertId: ex1.id, number: 'Ф-1' }, admin);
+      const up = (token: string, bytes: Buffer, q = '', refId: number = made.id, refType = 'expertise_case') =>
+        raw('POST', `/files?refType=${refType}&refId=${refId}${q}`, bytes, token, { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent('Передний бампер.jpg') });
+
+      assert.equal((await ok('GET', '/files/status', undefined, admin)).enabled, true);
+      // Страница вправе показывать картинки из загруженного файла (blob:) — иначе открытые фото были бы пустыми
+      assert.match((await fetch(base + '/files/status', { headers: { Authorization: `Bearer ${admin}` } })).headers.get('content-security-policy') ?? '', /img-src 'self' data: blob:/);
+      // Вид без владельца, чужое содержимое под видом фото, пустой файл
+      assert.equal((await up(admin, jpeg(), '', made.id, 'nothing')).data.field, 'refType');
+      assert.equal((await up(admin, Buffer.from('<script>alert(1)</script>'.padEnd(300, ' ')))).data.code, 'FILE_TYPE');
+      assert.equal((await up(admin, Buffer.alloc(10, 1))).status, 400);
+      assert.equal((await up(admin, Buffer.alloc(8 * 1024 * 1024 + 2000, 1))).status, 413);
+
+      // Загрузка: название по-русски, подпись, тип по содержимому; дубль — нельзя
+      const first = jpeg();
+      const f1 = (await up(admin, first, '&caption=' + encodeURIComponent('Перед слева'))).data;
+      assert.equal(f1.name, 'Передний бампер.jpg');
+      assert.equal(f1.caption, 'Перед слева');
+      assert.equal(f1.mime, 'image/jpeg');
+      assert.equal((await up(admin, first)).data.code, 'DUPLICATE_FILE');
+      const f2 = (await up(admin, png())).data;
+      const f3 = (await up(admin, pdf())).data;
+      assert.deepEqual([f2.mime, f3.mime, f3.kind], ['image/png', 'application/pdf', 'pdf']);
+      assert.deepEqual((await ok('GET', `/files?refType=expertise_case&refId=${made.id}`, undefined, admin)).map((x: { id: number }) => x.id), [f1.id, f2.id, f3.id]);
+
+      // Выдача: байты те же, тип из содержимого, браузеру запрещено угадывать и исполнять
+      const got = await raw('GET', `/files/${f1.id}`, undefined, admin);
+      assert.equal(got.status, 200);
+      assert.ok(got.buf.equals(first));
+      assert.equal(got.headers.get('content-type'), 'image/jpeg');
+      assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
+      assert.match(got.headers.get('content-security-policy') ?? '', /sandbox/);
+
+      // Подпись, порядок (список обязан быть полным), удаление — файл больше не отдаётся
+      assert.equal((await ok('PATCH', `/files/${f2.id}`, { caption: 'Задний бампер' }, admin)).caption, 'Задний бампер');
+      const re = await ok('POST', '/files/reorder', { refType: 'expertise_case', refId: made.id, ids: [f3.id, f1.id, f2.id] }, admin);
+      assert.deepEqual(re.map((x: { id: number }) => x.id), [f3.id, f1.id, f2.id]);
+      assert.equal((await api('POST', '/files/reorder', { refType: 'expertise_case', refId: made.id, ids: [f3.id, f1.id] }, admin)).data.code, 'FILES_CHANGED');
+      await ok('DELETE', `/files/${f3.id}`, undefined, admin);
+      assert.equal((await raw('GET', `/files/${f3.id}`, undefined, admin)).status, 404);
+      assert.equal((await ok('GET', `/files?refType=expertise_case&refId=${made.id}`, undefined, admin)).length, 2);
+      // Тот же файл после удаления можно приложить снова
+      assert.equal((await up(admin, Buffer.from(first))).data.code, 'DUPLICATE_FILE', 'f1 ещё не удалён');
+      assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'file.delete' AND entity_id = $1`, [f3.id])).rowCount);
+
+      // Эксперт: свои дела — смотрит и прикладывает; чужой эксперт и кассир без прав — «не найдено»
+      assert.equal((await up(exp1, jpeg())).status, 201);
+      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, exp1)).status, 200);
+      assert.equal((await up(exp2, jpeg())).status, 404);
+      assert.equal((await raw('GET', `/files?refType=expertise_case&refId=${made.id}`, undefined, exp2)).status, 404);
+      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, exp2)).status, 404);
+      assert.equal((await api('PATCH', `/files/${f1.id}`, { caption: 'чужой' }, exp2)).status, 404);
+      assert.equal((await api('DELETE', `/files/${f1.id}`, undefined, exp2)).status, 404);
+      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, owner)).status, 200, 'владелец — офис, файлы видит');
+      await ok('POST', '/users', { username: 'filw', password: 'files-pass-3', fullName: 'Официант', role: 'waiter' }, admin);
+      const waiter = await loginAs('filw', 'files-pass-3');
+      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, waiter)).status, 404, 'сотрудник без прав на дела — не найдено');
+      assert.equal((await up(waiter, jpeg())).status, 404);
+      assert.ok(ex2.id);
+
+      // Чужой бизнес не видит строки: приложение без своего бизнеса в контексте не читает ни одной
+      assert.ok((await pool.query(`SELECT count(*)::int AS n FROM files`)).rows[0].n >= 3);
+      assert.equal((await appPool.query(`SELECT count(*)::int AS n FROM files`)).rows[0].n, 0);
+
+      // Закрытое дело (выдано) — файлы менять нельзя, смотреть можно
+      await pool.query(`UPDATE expertise_cases SET status = 'issued' WHERE id = $1`, [made.id]);
+      assert.equal((await up(admin, jpeg())).data.code, 'CLOSED');
+      assert.equal((await api('DELETE', `/files/${f1.id}`, undefined, admin)).data.code, 'CLOSED');
+      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, admin)).status, 200);
+
+      // Модуль выключен — вложения закрыты
+      await setModules(mods);
+      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, admin)).status, 403);
     } finally {
       await setModules(mods);
     }

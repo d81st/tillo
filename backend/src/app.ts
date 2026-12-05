@@ -44,6 +44,7 @@ import { expertiseRouter } from './industries/expertise/index.js';
 import { devicesRouter } from './core/devices/index.js';
 import { loyaltyRouter } from './core/loyalty/index.js';
 import { trustRouter } from './core/trust/index.js';
+import { filesRouter } from './core/files/index.js';
 import { signupRouter } from './core/signup/index.js';
 import { billingRouter, platformBillingRouter } from './core/billing/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
@@ -64,7 +65,8 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
         useDefaults: true,
         directives: {
           'script-src': ["'self'"],
-          'img-src': ["'self'", 'data:'],
+          // blob: — фото и вложения открываются из загруженного браузером файла (адрес с токеном в <img> не встанет)
+          'img-src': ["'self'", 'data:', 'blob:'],
           'connect-src': ["'self'"],
         },
       },
@@ -146,6 +148,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/devices', devicesRouter);
   app.use('/api/loyalty', loyaltyRouter);
   app.use('/api/trust', trustRouter);
+  app.use('/api/files', filesRouter);
   app.use('/api/public/menu', publicMenuRouter);
   app.use('/api/public/pay', publicPayRouter);
   app.use('/api/integrations', integrationsRouter);

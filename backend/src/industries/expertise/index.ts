@@ -1,3 +1,5 @@
 export { expertiseRouter } from './expertise.routes.js';
 /** Часть отчёта модуля (подключение — src/modules.ts) */
 export { expertiseReport } from './expertise.report.js';
+/** Вложения дела — фото и документы (подключение — src/modules.ts) */
+export { expertiseFiles } from './expertise.files.js';

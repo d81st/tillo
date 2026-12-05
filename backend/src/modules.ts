@@ -5,6 +5,7 @@
  */
 import { registerReportPart } from './core/reports/index.js';
 import { registerTrustSource } from './core/trust/index.js';
+import { registerFileOwner } from './core/files/index.js';
 import { registerBotSection, registerTelegramTick } from './core/telegram/index.js';
 import { registerSaleHolder, registerSaleKeeper } from './core/sales/index.js';
 import { longSessionTick, sessionSaleHolder, sessionsReport, sessionsTrust } from './industries/club/sessions/index.js';
@@ -17,7 +18,7 @@ import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/i
 import { shopBot } from './industries/shop/index.js';
 import { cafeReport } from './industries/cafe/index.js';
 import { pchallReport, pchallSaleKeeper, pchallTrust } from './industries/pchall/index.js';
-import { expertiseReport } from './industries/expertise/index.js';
+import { expertiseFiles, expertiseReport } from './industries/expertise/index.js';
 
 let done = false;
 
@@ -31,6 +32,8 @@ export function registerModules() {
   }
   // Баллы доверия: условия отраслей (сессии, брони, абонементы, турниры, ПК-зал)
   for (const src of [sessionsTrust, bookingsTrust, membershipsTrust, tournamentsTrust, pchallTrust]) registerTrustSource(src);
+  // Вложения: к чему отрасли разрешают прикладывать фото и документы
+  registerFileOwner(expertiseFiles);
   // Касса бара: чеки отраслей, куда кладут товар (стол клуба, визит салона)
   registerSaleHolder(sessionSaleHolder);
   registerSaleHolder(visitSaleHolder);
