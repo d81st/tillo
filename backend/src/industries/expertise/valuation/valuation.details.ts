@@ -78,6 +78,8 @@ export interface CaseDetails {
   engineCylinders: number | null;
   paintType: string;
   transmissionType: string;
+  /** Фотоаппарат, которым сняты повреждения (печатается в акте осмотра) */
+  cameraModel: string;
   passportMatch: boolean | null;
   // Оценка
   /** Дата оценки; пусто — дата приёма дела */
@@ -127,6 +129,7 @@ export const EMPTY_DETAILS: CaseDetails = {
   engineCylinders: null,
   paintType: '',
   transmissionType: '',
+  cameraModel: '',
   passportMatch: null,
   valuationOn: null,
   productionStatus: '',

@@ -2,20 +2,26 @@ import { z } from 'zod';
 import { customerRefSchema } from '../../core/lib/customers.js';
 import { settlementSchema } from '../../core/lib/settlement.js';
 import { EXPERTISE_STATUSES } from './expertise.types.js';
+import { VIN_RE, maxCarYear, ownerNameError } from './valuation/index.js';
 
 const text = (max: number) => z.string().trim().max(max);
 const money = z.number().int().min(0, 'Сумма не может быть отрицательной').max(1_000_000_000, 'Слишком большая сумма');
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД');
+/** Дело принимают не позже завтрашнего дня (запас: в Узбекистане «сегодня» наступает раньше, чем по серверу) */
+const receivedDate = date.refine((d) => d >= '2000-01-01' && Date.parse(`${d}T00:00:00Z`) <= Date.now() + 36 * 3600_000, 'Дата приёма не может быть в будущем');
 
 export const caseSchema = customerRefSchema.extend({
   number: text(40).default(''),
-  receivedOn: date,
+  receivedOn: receivedDate,
   carModel: text(120).min(1, 'Укажите автомобиль'),
-  carYear: z.number().int().min(1950, 'Год — от 1950').max(2100, 'Год — до 2100').nullable().default(null),
+  carYear: z.number().int().min(1950, 'Год — от 1950').refine((y) => y <= maxCarYear(), 'Год выпуска не может быть в будущем').nullable().default(null),
   plate: text(20).transform((v) => v.toUpperCase().replace(/\s+/g, '')).default(''),
-  vin: text(17).transform((v) => v.toUpperCase()).refine((v) => v === '' || /^[A-HJ-NPR-Z0-9]{17}$/.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q').default(''),
+  vin: text(17).transform((v) => v.toUpperCase()).refine((v) => v === '' || VIN_RE.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q').default(''),
   mileage: z.number().int().min(0, 'Пробег не может быть отрицательным').max(5_000_000).nullable().default(null),
-  ownerName: text(120).default(''),
+  ownerName: text(120).superRefine((v, ctx) => {
+    const problem = ownerNameError(v);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  }).default(''),
   purpose: text(120).default(''),
   note: text(500).default(''),
   expertId: z.number().int().positive().nullable().default(null),

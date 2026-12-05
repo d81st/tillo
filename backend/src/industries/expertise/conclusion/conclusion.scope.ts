@@ -257,7 +257,7 @@ export function buildScope(c: ConclusionCase, d: CaseDetails, t: ReportTotals, p
     vin_code: c.vin,
     engine_number: d.engineNumber,
     transmission_type: TRANSMISSION_UZ[d.transmissionType] ?? d.transmissionType,
-    camera_model: '',
+    camera_model: d.cameraModel,
     production_status: PRODUCTION_STATUS_UZ[d.productionStatus] ?? d.productionStatus,
     hourly_rate: formatMoney(d.hourlyRate),
     damages: damagesRows(d),

@@ -1,9 +1,9 @@
 /**
  * Нумерация документов: шаблон номера, разбор чужого номера по шаблону и «следующий свободный». Чистые функции без базы.
  *
- * Шаблон — обычный текст с метками: `{DD}` день, `{MM}` месяц, `{YY}` год из двух цифр, `{YYYY}` год из четырёх, `{N}`
- * порядковый номер (`{NN}`, `{NNN}` — с нулями слева до 2, 3 знаков). Всё остальное — постоянные знаки: «ДД-N/ММ/07» в
- * AvtoExpert Pro — это `{DD}-{N}/{MM}/07`. Порядковый номер начинается заново каждый день, месяц, год или никогда (`reset`).
+ * Шаблон — обычный текст с метками: `{DD}` день из двух цифр (05), `{D}` день без нуля (5), `{MM}` месяц из двух цифр, `{YY}` год из
+ * двух цифр, `{YYYY}` год из четырёх, `{N}` порядковый номер (`{NN}`, `{NNN}` — с нулями слева до 2, 3 знаков). Всё остальное —
+ * постоянные знаки: номер заключения AvtoExpert Pro «05-1/08/07» — это `{DD}-{N}/{MM}/07` (07 — постоянный код). Порядковый номер начинается заново каждый день, месяц, год или никогда (`reset`).
  */
 
 export const RESET_PERIODS = ['day', 'month', 'year', 'never'] as const;
@@ -25,9 +25,9 @@ export function dateParts(iso: string): DateParts | null {
   return real.getUTCFullYear() === y && real.getUTCMonth() === mo - 1 && real.getUTCDate() === d ? { y, m: mo, d } : null;
 }
 
-type Token = { kind: 'DD' | 'MM' | 'YY' | 'YYYY' | 'N'; width: number } | { kind: 'text'; text: string };
+type Token = { kind: 'DD' | 'D' | 'MM' | 'YY' | 'YYYY' | 'N'; width: number } | { kind: 'text'; text: string };
 
-const TOKEN = /\{(DD|MM|YYYY|YY|N+)\}/g;
+const TOKEN = /\{(DD|D|MM|YYYY|YY|N+)\}/g;
 const MAX_PATTERN = 40;
 
 /** Шаблон → части. Бросает Error с понятным текстом, если шаблон негодный */
@@ -39,11 +39,11 @@ export function compilePattern(pattern: string): Token[] {
   let last = 0;
   for (const m of p.matchAll(TOKEN)) {
     if (m.index > last) tokens.push({ kind: 'text', text: p.slice(last, m.index) });
-    tokens.push(m[1].startsWith('N') ? { kind: 'N', width: m[1].length } : { kind: m[1] as 'DD' | 'MM' | 'YY' | 'YYYY', width: 0 });
+    tokens.push(m[1].startsWith('N') ? { kind: 'N', width: m[1].length } : { kind: m[1] as 'DD' | 'D' | 'MM' | 'YY' | 'YYYY', width: 0 });
     last = m.index + m[0].length;
   }
   if (last < p.length) tokens.push({ kind: 'text', text: p.slice(last) });
-  if (tokens.some((t) => t.kind === 'text' && /[{}]/.test(t.text))) throw new Error('Неизвестная метка в шаблоне: допустимы {DD}, {MM}, {YY}, {YYYY}, {N}');
+  if (tokens.some((t) => t.kind === 'text' && /[{}]/.test(t.text))) throw new Error('Неизвестная метка в шаблоне: допустимы {DD}, {D}, {MM}, {YY}, {YYYY}, {N}');
   if (tokens.filter((t) => t.kind === 'N').length !== 1) throw new Error('В шаблоне должна быть одна метка порядкового номера {N}');
   // Два числа подряд без знака между ними разобрать нельзя: «{DD}{N}» — это 1-2 или 12-?
   for (let i = 1; i < tokens.length; i++) if (tokens[i].kind !== 'text' && tokens[i - 1].kind !== 'text') throw new Error('Между метками нужен знак: дефис, косая черта, точка');
@@ -57,7 +57,8 @@ export function formatNumber(pattern: string, date: DateParts, n: number): strin
   return compilePattern(pattern)
     .map((t) => {
       if (t.kind === 'text') return t.text;
-      if (t.kind === 'DD') return pad(date.d, 1);
+      if (t.kind === 'DD') return pad(date.d, 2);
+      if (t.kind === 'D') return String(date.d);
       if (t.kind === 'MM') return pad(date.m, 2);
       if (t.kind === 'YY') return pad(date.y % 100, 2);
       if (t.kind === 'YYYY') return String(date.y);
@@ -79,7 +80,7 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Разобрать номер по шаблону; null — номер не по шаблону */
 export function parseNumber(pattern: string, text: string): ParsedNumber | null {
   const tokens = compilePattern(pattern);
-  const order: Array<'DD' | 'MM' | 'YY' | 'YYYY' | 'N'> = [];
+  const order: Array<'DD' | 'D' | 'MM' | 'YY' | 'YYYY' | 'N'> = [];
   const re = new RegExp(
     `^${tokens
       .map((t) => {
@@ -95,7 +96,7 @@ export function parseNumber(pattern: string, text: string): ParsedNumber | null 
   order.forEach((k, i) => {
     const v = Number(m[i + 1]);
     if (k === 'N') out.n = v;
-    else if (k === 'DD') out.d = v;
+    else if (k === 'DD' || k === 'D') out.d = v;
     else if (k === 'MM') out.m = v;
     else if (k === 'YY') out.y = 2000 + v;
     else out.y = v;

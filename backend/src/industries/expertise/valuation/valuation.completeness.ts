@@ -7,6 +7,7 @@
  */
 import type { CaseDetails } from './valuation.details.js';
 import { minAnalogs } from './valuation.mbs15.js';
+import { ENGINE_NUMBER_RE, TECH_PASSPORT_RE, VIN_RE } from './valuation.ids.js';
 import { ODOMETER_FAULTY, PRODUCTION_STOPPED } from './valuation.totals.js';
 import { type TqyData } from './valuation.tqy.js';
 
@@ -33,11 +34,6 @@ export interface CaseFacts {
 
 /** Фото повреждений: без них заключение не согласуют */
 export const PHOTO_MIN = 1;
-
-export const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
-/** Техпаспорт: серия из 2–3 букв, пробел, номер из 6–7 цифр (AAF 0123456) */
-export const TECH_PASSPORT_RE = /^[A-Z]{2,3} \d{6,7}$/;
-export const ENGINE_NUMBER_RE = /^[A-Z0-9][A-Z0-9 *./-]{2,24}$/;
 
 const filled = (v: unknown) => v !== null && v !== undefined && v !== '';
 const positive = (v: unknown) => filled(v) && Number(v) > 0;

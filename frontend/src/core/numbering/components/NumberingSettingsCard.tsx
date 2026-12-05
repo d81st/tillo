@@ -39,7 +39,7 @@ function SeriesForm({ view, onSaved }: { view: NumberingView; onSaved: (v: Numbe
         <Input type="text" value={pattern} maxLength={40} onChange={(e) => setPattern(e.target.value)} />
       </Field>
       <div className="text-[13px] text-muted-foreground">
-        Метки: <b>{'{DD}'}</b> день, <b>{'{MM}'}</b> месяц, <b>{'{YY}'}</b> год из двух цифр, <b>{'{YYYY}'}</b> год полностью, <b>{'{N}'}</b> порядковый номер ({'{NN}'}, {'{NNN}'} — с нулями слева). Остальное — как есть. Например, <b>{'{DD}-{N}/{MM}/{YY}'}</b> → 30-4/09/26.
+        Метки: <b>{'{DD}'}</b> день из двух цифр (05), <b>{'{D}'}</b> день без нуля (5), <b>{'{MM}'}</b> месяц, <b>{'{YY}'}</b> год из двух цифр, <b>{'{YYYY}'}</b> год полностью, <b>{'{N}'}</b> порядковый номер ({'{NN}'}, {'{NNN}'} — с нулями слева). Остальное — как есть. Например, <b>{'{DD}-{N}/{MM}/07'}</b> → 05-2/08/07.
       </div>
       <Field label="Порядковый номер начинается заново">
         <Chips value={reset} onChange={setReset} options={RESET_OPTIONS} />

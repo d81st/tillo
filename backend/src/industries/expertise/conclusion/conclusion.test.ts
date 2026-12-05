@@ -19,6 +19,7 @@ test('стандартный бланк: все метки известны, д�
   assert.match(text, /Бампер передний/);
   assert.match(text, /Трещина \(слева\)/);
   assert.match(text, /Эксперт Образцов/);
+  assert.match(text, /“Canon EOS 250D” русумли рақамли фотоаппарат/, 'модель фотоаппарата печатается в акте осмотра');
   assert.doesNotMatch(text, /undefined|\[object|NaN/);
   assert.doesNotMatch(text, /\{[a-z_#/%^]+\}/, 'нетронутых меток нет');
 });

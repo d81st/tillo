@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CAR_CLASSES, CONDITION_SCALE, GEOMETRY_LEVELS, NORM_COLUMNS, REGION_TYPES, TQY_ACTIONS, USAGE_TYPES, WORK_KINDS } from './valuation/index.js';
+import { ENGINE_NUMBER_RE, TECH_PASSPORT_RE, VIN_RE, maxCarYear, ownerNameError, CAR_CLASSES, CONDITION_SCALE, GEOMETRY_LEVELS, NORM_COLUMNS, REGION_TYPES, TQY_ACTIONS, USAGE_TYPES, WORK_KINDS } from './valuation/index.js';
 
 /**
  * Проверка данных заключения. Правила — как в форме AvtoExpert Pro: диапазоны чисел, «цена аналога — не меньше миллиона сум»
@@ -34,10 +34,11 @@ export const detailsSchema = z.object({
   // Автомобиль
   carColor: text(100),
   bodyType: text(100),
-  techPassport: text(255),
+  // Пустое — черновик; непустое поднимается в верхний регистр и проверяется (как в форме AvtoExpert Pro)
+  techPassport: text(255).transform((v) => v.toUpperCase()).refine((v) => v === '' || TECH_PASSPORT_RE.test(v), 'Техпаспорт: 2–3 латинские буквы и 6–7 цифр, например AAF 1234567'),
   techPassportPlace: text(255),
   odometerStatus: z.enum(['', 'Исправен', 'Неисправен']),
-  engineNumber: text(255),
+  engineNumber: text(255).transform((v) => v.toUpperCase()).refine((v) => v === '' || ENGINE_NUMBER_RE.test(v), 'Номер двигателя: латинские буквы и цифры, как в техпаспорте'),
   manufacturer: text(100),
   modification: text(100),
   equipment: text(100),
@@ -48,6 +49,7 @@ export const detailsSchema = z.object({
   engineCylinders: ranged(1, 16, 'От 1', 'Не больше 16'),
   paintType: text(50),
   transmissionType: text(100),
+  cameraModel: text(255),
   passportMatch: z.boolean().nullable(),
   // Оценка
   valuationOn: date.nullable(),
@@ -82,11 +84,14 @@ export const detailsSchema = z.object({
 /** Основные поля дела, которые эксперт правит вместе с данными (остальное — офис: клиент, сумма, эксперт, номер) */
 export const basicsSchema = z.object({
   carModel: text(120).min(1, 'Укажите автомобиль'),
-  carYear: z.number().int().min(1950, 'Год — от 1950').max(2100, 'Год — до 2100').nullable(),
+  carYear: z.number().int().min(1950, 'Год — от 1950').refine((y) => y <= maxCarYear(), 'Год выпуска не может быть в будущем').nullable(),
   plate: text(20).transform((v) => v.toUpperCase().replace(/\s+/g, '')),
-  vin: text(17).transform((v) => v.toUpperCase()).refine((v) => v === '' || /^[A-HJ-NPR-Z0-9]{17}$/.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q'),
+  vin: text(17).transform((v) => v.toUpperCase()).refine((v) => v === '' || VIN_RE.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q'),
   mileage: z.number().int().min(0, 'Пробег не может быть отрицательным').max(5_000_000).nullable(),
-  ownerName: text(120),
+  ownerName: text(120).superRefine((v, ctx) => {
+    const problem = ownerNameError(v);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  }),
 });
 
 export const detailsPatchSchema = z.object({

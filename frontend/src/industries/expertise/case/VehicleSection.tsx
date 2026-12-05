@@ -8,7 +8,7 @@ import type { Draft } from './useCaseDraft';
 /** Автомобиль: основные данные (в списке дел) и подробности для заключения — документы, двигатель, комплектация, цвет */
 export default function VehicleSection({ draft, ro }: { draft: Draft; ro: boolean }) {
   const { basics: b, details: d, setB, setD } = draft;
-  const text = (key: 'carColor' | 'techPassport' | 'techPassportPlace' | 'engineNumber' | 'manufacturer' | 'modification' | 'equipment' | 'paintType', max = 255) => (
+  const text = (key: 'carColor' | 'techPassport' | 'techPassportPlace' | 'engineNumber' | 'manufacturer' | 'modification' | 'equipment' | 'paintType' | 'cameraModel', max = 255) => (
     <Input type="text" value={d[key]} maxLength={max} disabled={ro} onChange={(e) => setD(key, e.target.value)} />
   );
   return (
@@ -89,6 +89,9 @@ export default function VehicleSection({ draft, ro }: { draft: Draft; ro: boolea
             ))}
           </NativeSelect>
         </Field>
+      </div>
+      <div className={formRow}>
+        <Field label="Фотоаппарат" hint="Модель, которой сняты повреждения: печатается в акте осмотра">{text('cameraModel')}</Field>
       </div>
       <div className={formRow}>
         <Field label="Производитель">

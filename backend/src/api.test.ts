@@ -894,18 +894,18 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const mk = (extra: Record<string, unknown>) => api('POST', '/expertise/cases', { carModel: 'Nexia', plate: `N${made.length}${Math.floor(Math.random() * 1e6)}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', ...extra }, admin);
       const next = async (date: string, token = admin) => (await ok('GET', `/numbering/expertise_case/next?date=${date}`, undefined, token)).number;
       // Умолчание — как в заключениях AvtoExpert: «день-порядок/месяц/год», счёт заново каждый день
-      assert.equal(await next('2026-09-30'), '30-1/09/26');
-      for (const want of ['30-1/09/26', '30-2/09/26']) {
+      assert.equal(await next('2026-09-30'), '30-1/09/07');
+      for (const want of ['30-1/09/07', '30-2/09/07']) {
         const c = await ok('POST', '/expertise/cases', { carModel: 'Nexia', plate: `N${made.length}A${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30' }, admin);
         made.push(c.id);
         assert.equal(c.number, want);
       }
-      assert.equal(await next('2026-09-30'), '30-3/09/26');
-      assert.equal(await next('2026-10-01'), '1-1/10/26', 'новый день — счёт заново');
+      assert.equal(await next('2026-09-30'), '30-3/09/07');
+      assert.equal(await next('2026-10-01'), '01-1/10/07', 'новый день — счёт заново, день из двух цифр');
       // Номер, введённый руками, не по шаблону, в обычном режиме принимается и счёт не сбивает
       const manual = await ok('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NM${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', number: 'Ручной-7' }, admin);
       made.push(manual.id);
-      assert.equal(await next('2026-09-30'), '30-3/09/26');
+      assert.equal(await next('2026-09-30'), '30-3/09/07');
       // Два дела одновременно получают разные номера (уникальный индекс + повтор)
       const twin = await Promise.all([1, 2].map((i) => mk({ plate: `T${i}${Date.now() % 100000}` })));
       assert.ok(twin.every((r) => r.status === 201));
@@ -1024,6 +1024,36 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await pool.query(`SELECT count(*)::int AS n FROM document_issues WHERE kind = 'test_doc'`)).rows[0].n, 1);
     } finally {
       await pool.query(`DELETE FROM document_templates WHERE kind = 'test_doc'`);
+      await setModules(mods);
+    }
+  });
+  test('проверки при сохранении дела: ФИО, техпаспорт, номер двигателя, год, дата приёма — как в AvtoExpert Pro', async () => {
+    const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    await setModules([...mods, 'expertise']);
+    const made: number[] = [];
+    try {
+      const body = { carModel: 'Chevrolet Nexia', plate: `V${Date.now() % 1000000}`, fee: 0, customerName: 'Клиент Проверка', phone: '+998 90 800 00 04', receivedOn: '2026-12-05' };
+      const bad = async (extra: Record<string, unknown>, field: string) => {
+        const r = await api('POST', '/expertise/cases', { ...body, plate: `V${Math.floor(Math.random() * 1e8)}`, ...extra }, admin);
+        assert.equal(r.status, 400, field);
+        assert.equal(r.data.field, field);
+      };
+      await bad({ ownerName: 'Иванов' }, 'ownerName');
+      await bad({ ownerName: 'Иванов 123 <b>' }, 'ownerName');
+      await bad({ carYear: new Date().getFullYear() + 2 }, 'carYear');
+      await bad({ receivedOn: '2999-01-01' }, 'receivedOn');
+      const c = await ok('POST', '/expertise/cases', { ...body, ownerName: 'Иванов Иван', carYear: new Date().getFullYear() + 1 }, admin);
+      made.push(c.id);
+      const patch = (details: object, basics: object = {}) => api('PATCH', `/expertise/cases/${c.id}/details`, { details, basics }, admin);
+      assert.equal((await patch({ techPassport: 'FFFFY66554' })).data.error.length > 0, true);
+      assert.equal((await patch({ engineNumber: '!!' })).status, 400);
+      assert.equal((await patch({}, { ownerName: 'Один' })).status, 400);
+      const good = await patch({ techPassport: 'aaf 0123456', engineNumber: 'f16d3 1234567', cameraModel: 'Canon EOS 250D' });
+      assert.equal(good.status, 200);
+      assert.deepEqual([good.data.details.techPassport, good.data.details.engineNumber, good.data.details.cameraModel], ['AAF 0123456', 'F16D3 1234567', 'Canon EOS 250D']);
+      assert.equal((await patch({ techPassport: '' , engineNumber: '' })).status, 200, 'пустое — черновик, можно');
+    } finally {
+      if (made.length) await pool.query(`DELETE FROM expertise_cases WHERE id = ANY($1::int[])`, [made]);
       await setModules(mods);
     }
   });

@@ -8,7 +8,8 @@ const d = (iso: string) => dateParts(iso)!;
 
 test('номер по шаблону: день без нуля, месяц с нулём, постоянные знаки как есть', () => {
   assert.equal(formatNumber(OFFICE, d('2026-09-30'), 4), '30-4/09/07');
-  assert.equal(formatNumber(OFFICE, d('2026-01-05'), 12), '5-12/01/07');
+  assert.equal(formatNumber(OFFICE, d('2026-01-05'), 12), '05-12/01/07', 'день из двух цифр, как в настоящих заключениях (05-1/08/07)');
+  assert.equal(formatNumber('{D}-{N}', d('2026-01-05'), 2), '5-2', '{D} — день без нуля');
   assert.equal(formatNumber('{N}/{YYYY}', d('2026-12-05'), 7), '7/2026');
   assert.equal(formatNumber('Э-{YY}{NNN}'.replace('{YY}{NNN}', '{YY}-{NNN}'), d('2026-12-05'), 7), 'Э-26-007');
 });
@@ -16,6 +17,7 @@ test('номер по шаблону: день без нуля, месяц с н
 test('разбор номера по шаблону', () => {
   assert.deepEqual(parseNumber(OFFICE, '30-4/09/07'), { n: 4, d: 30, m: 9 });
   assert.deepEqual(parseNumber(OFFICE, ' 5-12/01/07 '), { n: 12, d: 5, m: 1 });
+  assert.deepEqual(parseNumber(OFFICE, '05-1/08/07'), { n: 1, d: 5, m: 8 }, 'номер из настоящего заключения читается');
   assert.equal(parseNumber(OFFICE, '30-4/09/08'), null);
   assert.equal(parseNumber(OFFICE, 'Э-1'), null);
   assert.deepEqual(parseNumber('{N}/{YYYY}', '7/2026'), { n: 7, y: 2026 });
@@ -59,6 +61,7 @@ test('негодные шаблоны отклоняются понятным т
   bad('{DD}/{MM}', /порядкового номера/);
   bad('{N}-{N}', /одна метка/);
   bad('{DD}{N}', /нужен знак/);
+  bad('{D}{N}', /нужен знак/);
   bad('{X}-{N}', /Неизвестная метка/);
   bad('{N}'.repeat(2).replace('}{', '}-{') + 'x'.repeat(40), /длиннее/);
   assert.doesNotThrow(() => compilePattern('{N}'));
