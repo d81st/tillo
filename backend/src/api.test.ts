@@ -765,6 +765,107 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await setModules(mods);
     }
   });
+  test('автоэкспертиза: данные заключения — частичное сохранение, суммы по нормам считает сервер, итоги из общих формул, права эксперта, нормы времени', async () => {
+    const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    await setModules([...mods, 'expertise']);
+    try {
+      const loginAs = async (u: string, pw: string) =>
+        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      const ex = await ok('POST', '/users', { username: 'det1', password: 'detail-pass-1', fullName: 'Эксперт Данные', role: 'master' }, admin);
+      await ok('POST', '/users', { username: 'det2', password: 'detail-pass-2', fullName: 'Эксперт Чужой Д', role: 'master' }, admin);
+      const exp1 = await loginAs('det1', 'detail-pass-1');
+      const exp2 = await loginAs('det2', 'detail-pass-2');
+      const made = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Malibu', carYear: 2022, plate: '01D001AA', fee: 0, receivedOn: '2026-12-05', expertId: ex.id, number: 'Д-1' }, admin);
+      const patch = (token: string, body: unknown, id: number = made.id) => api('PATCH', `/expertise/cases/${id}/details`, body, token);
+
+      // Пустое дело: данные по умолчанию, итог нулевой, править можно
+      const empty = await ok('GET', `/expertise/cases/${made.id}`, undefined, admin);
+      assert.equal(empty.canEdit, true);
+      assert.equal(empty.details.hourlyRate, null);
+      assert.deepEqual(empty.details.works, []);
+      assert.equal(empty.totals.grandTotal, 0);
+
+      // Проверка ввода: диапазоны, «цена не в сумах», нормо-час, неизвестная колонка сборника
+      assert.equal((await patch(admin, { details: { seats: 100 } })).status, 400);
+      assert.equal((await patch(admin, { details: { analogs: [{ mileage: 1000, price: 5000, source: '' }] } })).status, 400);
+      assert.equal((await patch(admin, { details: { hourlyRate: 50 } })).status, 400);
+      assert.equal((await patch(admin, { details: { normColumn: 'тачка' } })).status, 400);
+      assert.equal((await patch(admin, { basics: { vin: 'BADVIN' } })).status, 400);
+
+      // Работы по нормам: цену с часами считает сервер, присланная игнорируется; итоги — из общих формул
+      const saved = await ok('PATCH', `/expertise/cases/${made.id}/details`, {
+        details: {
+          hourlyRate: 100_000,
+          works: [
+            { name: 'Капот — ремонт №2', kind: 'repair', hours: 2, qty: 1, normN: 658, price: 1 },
+            { name: 'Ручная работа', kind: 'removal', hours: null, qty: 1, normN: null, price: 70_000 },
+          ],
+          paint: [{ name: 'Капот — окраска', paintHours: 1, polishHours: null, paintPrice: 3, polishPrice: 0 }],
+          parts: [{ name: 'Фара левая', qty: 2, price: 1_000_000 }],
+          materials: [{ name: 'Грунтовка', qty: 0.5, unit: 'кг', price: 100_000 }],
+          damages: [{ part: 'Капот', damage: 'Вмятина', note: 'слева' }],
+        },
+      }, admin);
+      assert.deepEqual(saved.details.works.map((w: { price: number }) => w.price), [200_000, 70_000]);
+      assert.equal(saved.details.paint[0].paintPrice, 100_000);
+      // Машине 4 года: надбавки нет; оценка не заполнена — износ запчастей 0
+      assert.equal(saved.totals.repairTotal, 270_000);
+      assert.equal(saved.totals.laborMarkupPct, 0);
+      assert.equal(saved.totals.worksTotal, 370_000);
+      assert.equal(saved.totals.sparePartsWithWear, 2_000_000);
+      assert.equal(saved.totals.materialsTotal, 50_000);
+      assert.equal(saved.totals.grandTotal, 370_000 + 2_000_000 + 50_000);
+
+      // Частичное сохранение: список заменяется целиком, остальное остаётся; нормо-час меняется — суммы пересчитываются
+      const again = await ok('PATCH', `/expertise/cases/${made.id}/details`, { details: { hourlyRate: 120_000 } }, admin);
+      assert.deepEqual(again.details.works.map((w: { price: number }) => w.price), [240_000, 70_000]);
+      assert.equal(again.details.parts.length, 1);
+      assert.equal(again.details.damages[0].damage, 'Вмятина');
+      const replaced = await ok('PATCH', `/expertise/cases/${made.id}/details`, { details: { parts: [] } }, admin);
+      assert.deepEqual(replaced.details.parts, []);
+      assert.equal(replaced.details.works.length, 2);
+
+      // Оценка: снятая с производства — износ автомобиля и запчастей считается по общим формулам
+      const val = await ok('PATCH', `/expertise/cases/${made.id}/details`, {
+        basics: { carYear: 2016, mileage: 150_000 },
+        details: { productionStatus: 'Снят с производства', productionStopYear: 2016, carClass: 'E', carLengthM: 4.86, isLocal: true, usageType: 'private', regionType: '200k_1m', economicWearPct: 0, parts: [{ name: 'Бампер', qty: 1, price: 1_000_000 }] },
+      }, admin);
+      assert.equal(val.case.carYear, 2016);
+      assert.equal(val.case.mileage, 150_000);
+      assert.equal(val.totals.valuation.wearMethod, 'combined');
+      assert.ok(val.totals.valuation.vehicleWearPct > 50);
+      assert.equal(val.totals.valuation.partsWearPct, 50, 'износ запчастей не больше 50% (п. 86)');
+      assert.equal(val.totals.sparePartsWithWear, 500_000);
+      assert.equal(val.totals.laborMarkupPct, 20, 'машине 10 лет — надбавка 20% к ремонту, не к окраске');
+
+      // Права: эксперт правит своё дело (и основные поля), чужой эксперт и сотрудник без прав — нет, офис-поля эксперту недоступны
+      assert.equal((await patch(exp1, { details: { carColor: 'Белый' }, basics: { mileage: 151_000 } })).status, 200);
+      assert.equal((await ok('GET', `/expertise/cases/${made.id}`, undefined, exp1)).canEdit, true);
+      assert.equal((await patch(exp2, { details: { carColor: 'Чёрный' } })).status, 404);
+      assert.equal((await api('GET', `/expertise/cases/${made.id}`, undefined, exp2)).status, 404);
+      assert.equal((await patch(exp1, { basics: { plate: 'X' }, details: {} })).status, 200);
+      assert.equal((await ok('GET', `/expertise/cases/${made.id}`, undefined, exp1)).case.fee, 0);
+      assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'expertise.details' AND entity_id = $1`, [made.id])).rowCount);
+
+      // Нормы времени: колонка по модели и классу (аналог), выбранная вручную, неизвестная модель без класса
+      const norms = await ok('GET', '/expertise/norms?model=Chevrolet%20Cobalt&carClass=D', undefined, admin);
+      assert.deepEqual([norms.column, norms.byAnalog, norms.manual], ['lacetti', true, false]);
+      assert.ok(norms.items.length > 300 && norms.items.every((i: { hours: number; titleUz: string }) => i.hours > 0 && i.titleUz));
+      const manual = await ok('GET', '/expertise/norms?model=Cobalt&carClass=D&column=epica', undefined, admin);
+      assert.deepEqual([manual.column, manual.manual], ['epica', true]);
+      assert.deepEqual((await ok('GET', '/expertise/norms?model=Unknown', undefined, admin)).items, []);
+      assert.equal((await api('GET', '/expertise/norms?column=zzz', undefined, admin)).status, 400);
+
+      // Закрытое дело — данные только для просмотра
+      await pool.query(`UPDATE expertise_cases SET status = 'issued' WHERE id = $1`, [made.id]);
+      assert.equal((await patch(admin, { details: { carColor: 'Красный' } })).data.code, 'CLOSED');
+      const closed = await ok('GET', `/expertise/cases/${made.id}`, undefined, admin);
+      assert.equal(closed.canEdit, false);
+      assert.equal(closed.details.carColor, 'Белый');
+    } finally {
+      await setModules(mods);
+    }
+  });
   test('вложения: фото и PDF к делу — тип по содержимому, дубли, порядок, права эксперта, чужой бизнес, закрытое дело', async () => {
     const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
     await setModules([...mods, 'expertise']);

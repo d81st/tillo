@@ -69,9 +69,9 @@ const view = (r: Row): ExpertiseCase => ({
 });
 
 /** Офис (дела, касса, отчёты) видит все дела; эксперт — только назначенные ему */
-const seesAll = (user: AuthUser) => can(user, 'expertise.manage') || can(user, 'expertise.pay') || can(user, 'reports.view');
+export const seesAll = (user: AuthUser) => can(user, 'expertise.manage') || can(user, 'expertise.pay') || can(user, 'reports.view');
 
-async function getCase(id: number, user: AuthUser): Promise<ExpertiseCase> {
+export async function getCase(id: number, user: AuthUser): Promise<ExpertiseCase> {
   const { rows } = await query<Row>(`${SELECT} WHERE x.id = $1`, [id]);
   const r = rows[0];
   // Чужое дело эксперту не показываем даже по номеру: «не найдено», как будто его нет

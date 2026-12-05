@@ -32,6 +32,7 @@ export const expertiseScreen: ScreenModule = {
       'expertise.create': 'Автоэкспертиза: новое дело',
       'expertise.update': 'Автоэкспертиза: дело изменено',
       'expertise.status': 'Автоэкспертиза: статус дела',
+      'expertise.details': 'Автоэкспертиза: данные заключения',
       'expertise.pay': 'Автоэкспертиза: оплата заключения',
     },
     kinds: {

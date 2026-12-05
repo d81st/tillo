@@ -11,3 +11,8 @@ export function workAmount(hours: number, qty: number | null | undefined, hourly
   // Пустое поле в форме — 0. Для обычного числа это часы × количество × ставка.
   return Math.round((hours || 0) * (qty ?? 1) * (hourlyRate || 0));
 }
+
+/** Сумма окраски или полировки: нормо-часы × нормо-час, до сума (количество здесь не участвует). */
+export function paintAmount(hours: number | null | undefined, hourlyRate: number | null | undefined): number {
+  return Math.round((hours || 0) * (hourlyRate || 0));
+}
