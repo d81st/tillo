@@ -17,9 +17,10 @@ import { shopScreen } from '../industries/shop/shop.screen';
 import { deliveryScreen } from '../industries/delivery/delivery.screen';
 import { hotelScreen } from '../industries/hotel/hotel.screen';
 import { pchallScreen } from '../industries/pchall/pchall.screen';
+import { expertiseScreen } from '../industries/expertise/expertise.screen';
 
 export function registerScreens() {
-  for (const s of [coreScreen, stationsScreen, bookingsScreen, tournamentsScreen, schoolScreen, salonScreen, cafeScreen, shopScreen, deliveryScreen, hotelScreen, pchallScreen]) {
+  for (const s of [coreScreen, stationsScreen, bookingsScreen, tournamentsScreen, schoolScreen, salonScreen, cafeScreen, shopScreen, deliveryScreen, hotelScreen, pchallScreen, expertiseScreen]) {
     registerScreen(s);
   }
 }

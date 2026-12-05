@@ -40,6 +40,7 @@ import { payrollRouter } from './core/payroll/index.js';
 import { membershipsRouter } from './industries/club/memberships/index.js';
 import { tournamentsRouter } from './industries/club/tournaments/index.js';
 import { schoolRouter } from './industries/school/index.js';
+import { expertiseRouter } from './industries/expertise/index.js';
 import { devicesRouter } from './core/devices/index.js';
 import { loyaltyRouter } from './core/loyalty/index.js';
 import { trustRouter } from './core/trust/index.js';
@@ -141,6 +142,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
   app.use('/api/memberships', membershipsRouter);
   app.use('/api/tournaments', tournamentsRouter);
   app.use('/api/school', schoolRouter);
+  app.use('/api/expertise', expertiseRouter);
   app.use('/api/devices', devicesRouter);
   app.use('/api/loyalty', loyaltyRouter);
   app.use('/api/trust', trustRouter);

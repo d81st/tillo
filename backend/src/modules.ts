@@ -17,6 +17,7 @@ import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/i
 import { shopBot } from './industries/shop/index.js';
 import { cafeReport } from './industries/cafe/index.js';
 import { pchallReport, pchallSaleKeeper, pchallTrust } from './industries/pchall/index.js';
+import { expertiseReport } from './industries/expertise/index.js';
 
 let done = false;
 
@@ -25,7 +26,7 @@ export function registerModules() {
   if (done) return;
   done = true;
   // Отчёты: каждая отрасль приносит свои цифры, срезы, строки кассы и раскрытия
-  for (const part of [sessionsReport, bookingsReport, membershipsReport, tournamentsReport, salonReport, hotelReport, schoolReport, cafeReport, pchallReport]) {
+  for (const part of [sessionsReport, bookingsReport, membershipsReport, tournamentsReport, salonReport, hotelReport, schoolReport, cafeReport, pchallReport, expertiseReport]) {
     registerReportPart(part);
   }
   // Баллы доверия: условия отраслей (сессии, брони, абонементы, турниры, ПК-зал)

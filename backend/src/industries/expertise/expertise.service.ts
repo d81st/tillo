@@ -1,0 +1,237 @@
+import type { z } from 'zod';
+import { query } from '../../db/pool.js';
+import { num, withTx, type Db } from '../../core/lib/db.js';
+import { audit } from '../../core/lib/audit.js';
+import { resolveCustomer } from '../../core/lib/customers.js';
+import { likeContains } from '../../core/lib/like.js';
+import { requireOpenShift } from '../../core/lib/shift.js';
+import { settle } from '../../core/lib/settlement.js';
+import { HttpError } from '../../middleware/errors.js';
+import { can, type AuthUser } from '../../middleware/auth.js';
+import type { caseSchema, listQuery, payCaseSchema } from './expertise.schema.js';
+import { EXPERT_STATUSES, type ExpertiseCase, type ExpertiseExpert, type ExpertiseList, type ExpertiseStatus } from './expertise.types.js';
+
+/** Автоэкспертиза: дела и оплата заключения. Деньги идут в общую кассу через settle(), «за что» — expertise_case + номер дела */
+
+interface Row {
+  id: number;
+  number: string;
+  received_on: string;
+  car_model: string;
+  car_year: number | null;
+  plate: string;
+  vin: string;
+  mileage: number | null;
+  owner_name: string;
+  purpose: string;
+  note: string;
+  fee: string;
+  settled: string;
+  status: ExpertiseStatus;
+  customer_id: number | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  expert_id: number | null;
+  expert_name: string | null;
+  issued_at: Date | null;
+  created_at: Date;
+}
+
+const SELECT = `SELECT x.id, x.number, x.received_on::text AS received_on, x.car_model, x.car_year, x.plate, x.vin, x.mileage, x.owner_name, x.purpose, x.note,
+                       x.fee, x.settled, x.status, x.customer_id, c.name AS customer_name, c.phone AS customer_phone,
+                       x.expert_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS expert_name, x.issued_at, x.created_at
+                FROM expertise_cases x
+                LEFT JOIN customers c ON c.id = x.customer_id
+                LEFT JOIN users u ON u.id = x.expert_id`;
+
+const view = (r: Row): ExpertiseCase => ({
+  id: r.id,
+  number: r.number,
+  receivedOn: r.received_on,
+  carModel: r.car_model,
+  carYear: r.car_year,
+  plate: r.plate,
+  vin: r.vin,
+  mileage: r.mileage,
+  ownerName: r.owner_name,
+  purpose: r.purpose,
+  note: r.note,
+  fee: num(r.fee),
+  settled: num(r.settled),
+  status: r.status,
+  customerId: r.customer_id,
+  customerName: r.customer_name,
+  customerPhone: r.customer_phone,
+  expertId: r.expert_id,
+  expertName: r.expert_name,
+  issuedAt: r.issued_at ? r.issued_at.toISOString() : null,
+  createdAt: r.created_at.toISOString(),
+});
+
+/** Офис (дела, касса, отчёты) видит все дела; эксперт — только назначенные ему */
+const seesAll = (user: AuthUser) => can(user, 'expertise.manage') || can(user, 'expertise.pay') || can(user, 'reports.view');
+
+async function getCase(id: number, user: AuthUser): Promise<ExpertiseCase> {
+  const { rows } = await query<Row>(`${SELECT} WHERE x.id = $1`, [id]);
+  const r = rows[0];
+  // Чужое дело эксперту не показываем даже по номеру: «не найдено», как будто его нет
+  if (!r || (!seesAll(user) && r.expert_id !== user.id)) throw new HttpError(404, 'Дело не найдено');
+  return view(r);
+}
+
+export async function listCases(f: z.infer<typeof listQuery>, user: AuthUser): Promise<ExpertiseList> {
+  const mineOnly = !seesAll(user);
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (mineOnly) {
+    params.push(user.id);
+    where.push(`x.expert_id = $${params.length}`);
+  }
+  if (f.status) {
+    params.push(f.status);
+    where.push(`x.status = $${params.length}`);
+  }
+  if (f.q) {
+    params.push(likeContains(f.q));
+    const p = `$${params.length}`;
+    where.push(
+      `(LOWER(x.car_model) LIKE ${p} ESCAPE '\\' OR LOWER(x.plate) LIKE ${p} ESCAPE '\\' OR LOWER(x.vin) LIKE ${p} ESCAPE '\\'
+        OR LOWER(x.number) LIKE ${p} ESCAPE '\\' OR LOWER(x.owner_name) LIKE ${p} ESCAPE '\\' OR LOWER(COALESCE(c.name, '')) LIKE ${p} ESCAPE '\\')`,
+    );
+  }
+  const { rows } = await query<Row>(`${SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY x.id DESC LIMIT 500`, params);
+  const totals = await query<{ open: number; ready: number; unpaid: string }>(
+    `SELECT COUNT(*) FILTER (WHERE status IN ('new', 'inspection', 'in_work'))::int AS open,
+            COUNT(*) FILTER (WHERE status = 'ready')::int AS ready,
+            COALESCE(SUM(fee - settled) FILTER (WHERE status <> 'cancelled' AND fee > settled), 0) AS unpaid
+     FROM expertise_cases ${mineOnly ? 'WHERE expert_id = $1' : ''}`,
+    mineOnly ? [user.id] : [],
+  );
+  const t = totals.rows[0];
+  return { cases: rows.map(view), open: t.open, ready: t.ready, unpaid: mineOnly ? 0 : num(t.unpaid), mineOnly };
+}
+
+/** Эксперты для списка «Кто делает»: сотрудники с ролью «мастер», не отключённые */
+export async function listExperts(): Promise<ExpertiseExpert[]> {
+  const { rows } = await query<{ id: number; name: string }>(
+    `SELECT id, COALESCE(NULLIF(full_name, ''), username) AS name FROM users WHERE role = 'master' AND is_active ORDER BY name`,
+  );
+  return rows;
+}
+
+/** Эксперт — только сотрудник этого бизнеса с ролью «мастер» */
+async function checkExpert(db: Db, expertId: number | null): Promise<void> {
+  if (expertId === null) return;
+  const { rows } = await db.query(`SELECT 1 FROM users WHERE id = $1 AND role = 'master' AND is_active`, [expertId]);
+  if (!rows[0]) throw new HttpError(400, 'Эксперт не найден среди сотрудников (роль «Эксперт»)', 'VALIDATION', 'expertId');
+}
+
+/** Номер дела уникален в бизнесе: понятная ошибка вместо ошибки базы */
+function numberTaken(e: unknown): never | void {
+  if ((e as { code?: string; constraint?: string }).code === '23505' && (e as { constraint?: string }).constraint === 'uq_expertise_cases_number') {
+    throw new HttpError(409, 'Дело с таким номером уже есть', 'DUPLICATE', 'number');
+  }
+}
+
+export async function createCase(d: z.infer<typeof caseSchema>, user: AuthUser): Promise<ExpertiseCase> {
+  const id = await withTx(async (db) => {
+    await checkExpert(db, d.expertId);
+    const customerId = await resolveCustomer(db, d, false);
+    try {
+      const { rows } = await db.query<{ id: number }>(
+        `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+        [customerId, d.expertId, d.number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id],
+      );
+      await audit(db, user.id, 'expertise.create', 'expertise_case', rows[0].id, null, { car: d.carModel, plate: d.plate, fee: d.fee });
+      return rows[0].id;
+    } catch (e) {
+      numberTaken(e);
+      throw e;
+    }
+  });
+  return getCase(id, user);
+}
+
+export async function updateCase(id: number, d: z.infer<typeof caseSchema>, user: AuthUser): Promise<ExpertiseCase> {
+  await withTx(async (db) => {
+    const cur = await db.query<{ settled: string; fee: string; status: string }>('SELECT settled, fee, status FROM expertise_cases WHERE id = $1 FOR UPDATE', [id]);
+    const c = cur.rows[0];
+    if (!c) throw new HttpError(404, 'Дело не найдено');
+    if (c.status === 'issued' || c.status === 'cancelled') throw new HttpError(400, 'Дело закрыто — менять нельзя', 'CLOSED');
+    // Сумма не меньше уже оплаченного: иначе оплата «уйдёт в минус»
+    if (d.fee < num(c.settled)) throw new HttpError(400, `Уже оплачено ${num(c.settled).toLocaleString('ru-RU')} сум — сумма не может быть меньше`, 'VALIDATION', 'fee');
+    await checkExpert(db, d.expertId);
+    const customerId = await resolveCustomer(db, d, false);
+    try {
+      await db.query(
+        `UPDATE expertise_cases SET customer_id = $2, expert_id = $3, number = $4, received_on = $5, car_model = $6, car_year = $7, plate = $8, vin = $9,
+                mileage = $10, owner_name = $11, purpose = $12, note = $13, fee = $14, updated_at = now() WHERE id = $1`,
+        [id, customerId, d.expertId, d.number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee],
+      );
+    } catch (e) {
+      numberTaken(e);
+      throw e;
+    }
+    await audit(db, user.id, 'expertise.update', 'expertise_case', id, { fee: num(c.fee) }, { car: d.carModel, plate: d.plate, fee: d.fee });
+  });
+  return getCase(id, user);
+}
+
+/**
+ * Статус дела. Офис — любой; эксперт — только ход работы по своему делу (осмотр, заключение, готово).
+ * Выдать можно после оплаты (деньгами или записью в долг); отменить — пока денег по делу не принято.
+ */
+export async function setCaseStatus(id: number, status: ExpertiseStatus, user: AuthUser): Promise<ExpertiseCase> {
+  await withTx(async (db) => {
+    const cur = await db.query<{ status: ExpertiseStatus; settled: string; fee: string; expert_id: number | null }>(
+      'SELECT status, settled, fee, expert_id FROM expertise_cases WHERE id = $1 FOR UPDATE',
+      [id],
+    );
+    const c = cur.rows[0];
+    if (!c) throw new HttpError(404, 'Дело не найдено');
+    const office = can(user, 'expertise.manage');
+    if (!office) {
+      if (!can(user, 'expertise.own') || c.expert_id !== user.id) throw new HttpError(404, 'Дело не найдено');
+      if (!EXPERT_STATUSES.includes(status)) throw new HttpError(403, 'Выдачу и отмену дела делает офис', 'FORBIDDEN', 'status');
+    }
+    if (c.status === 'issued' || c.status === 'cancelled') throw new HttpError(400, 'Дело закрыто — статус менять нельзя', 'CLOSED');
+    if (status === 'cancelled' && num(c.settled) > 0) {
+      throw new HttpError(400, 'По делу уже приняты деньги — отменить нельзя, сначала верните оплату', 'HAS_PAYMENTS');
+    }
+    if (status === 'issued' && num(c.fee) > num(c.settled)) {
+      throw new HttpError(400, `Заключение выдают после оплаты: осталось ${(num(c.fee) - num(c.settled)).toLocaleString('ru-RU')} сум`, 'UNPAID_ISSUE', 'status');
+    }
+    await db.query(`UPDATE expertise_cases SET status = $2, issued_at = CASE WHEN $2 = 'issued' THEN now() ELSE issued_at END, updated_at = now() WHERE id = $1`, [id, status]);
+    await audit(db, user.id, 'expertise.status', 'expertise_case', id, { status: c.status }, { status });
+  });
+  return getCase(id, user);
+}
+
+/** Принять оплату заключения: в смену, в общую кассу; больше остатка принять нельзя */
+export async function payCase(id: number, d: z.infer<typeof payCaseSchema>, user: AuthUser): Promise<ExpertiseCase> {
+  await withTx(async (db) => {
+    const cur = await db.query<{ car_model: string; plate: string; fee: string; settled: string; status: string }>(
+      'SELECT car_model, plate, fee, settled, status FROM expertise_cases WHERE id = $1 FOR UPDATE',
+      [id],
+    );
+    const c = cur.rows[0];
+    if (!c) throw new HttpError(404, 'Дело не найдено');
+    if (c.status === 'cancelled') throw new HttpError(400, 'Дело отменено — оплату принять нельзя', 'CANCELLED');
+    const left = num(c.fee) - num(c.settled);
+    if (d.amount > left) throw new HttpError(400, `К оплате осталось ${Math.max(0, left).toLocaleString('ru-RU')} сум`, 'VALIDATION', 'amount');
+    const shift = await requireOpenShift(db);
+    await settle(db, {
+      due: d.amount,
+      settlement: { payments: d.payments, debt: d.debt },
+      source: 'expertise',
+      ref: { type: 'expertise_case', id },
+      user,
+      shiftId: shift.id,
+      debtReason: `Автоэкспертиза: ${c.car_model} ${c.plate}`.trim(),
+    });
+    await db.query('UPDATE expertise_cases SET settled = settled + $2, updated_at = now() WHERE id = $1', [id, d.amount]);
+    await audit(db, user.id, 'expertise.pay', 'expertise_case', id, null, { amount: d.amount });
+  });
+  return getCase(id, user);
+}

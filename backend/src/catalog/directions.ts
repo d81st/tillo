@@ -24,6 +24,7 @@ import { SHIFTS_MODULE } from '../core/shifts/shifts.manifest.js';
 import { SHOP_MODULE } from '../industries/shop/shop.manifest.js';
 import { STATIONS_MODULE } from '../industries/club/stations/stations.manifest.js';
 import { TELEGRAM_MODULE } from '../core/telegram/telegram.manifest.js';
+import { EXPERTISE_MODULE } from '../industries/expertise/expertise.manifest.js';
 
 /** Модули в порядке показа при выборе (плитки настроек) */
 export const DIRECTIONS = [
@@ -39,6 +40,7 @@ export const DIRECTIONS = [
   DELIVERY_MODULE,
   HOTEL_MODULE,
   SCHOOL_MODULE,
+  EXPERTISE_MODULE,
   SHIFTS_MODULE,
   EXPENSES_MODULE,
 ] as const;
@@ -84,6 +86,7 @@ export const INDUSTRY_LIST = [
   { value: 'salon', sphere: 'services', label: 'Салон / парикмахерская', desc: 'Мастера, услуги, запись и живая очередь, товары', icon: 'scissors', modules: ['salon', 'bar', 'shifts', 'expenses'], directions: ['salon'] },
   { value: 'school', sphere: 'education', label: 'Учебный центр', desc: 'Курсы и группы, расписание, оплата за месяц, посещаемость, процент учителю', icon: 'book', modules: ['school', 'shifts', 'expenses'], directions: ['school'] },
   { value: 'hotel', sphere: 'lodging', label: 'Гостиница', desc: 'Номера, заезд и выезд, оплата ночей в общую кассу', icon: 'moon', modules: ['hotel', 'shifts', 'expenses'], directions: ['hotel', 'cafe'] },
+  { value: 'expertise', sphere: 'services', label: 'Автоэкспертиза', desc: 'Дела автоэкспертизы: автомобиль, эксперт, статусы, оплата заключения в общую кассу', icon: 'scan', modules: ['expertise', 'shifts', 'expenses', 'debts'], directions: ['expertise'] },
 ] as const satisfies ReadonlyArray<{ sphere: Sphere; [k: string]: unknown }>;
 
 export type Industry = (typeof INDUSTRY_LIST)[number]['value'];

@@ -9,6 +9,16 @@ import { ROLE_PRESETS } from './permissions.js';
  * роли по умолчанию осознанно — поправьте и этот список.
  */
 
+/**
+ * Модули, которые были до перехода: их права зафиксированы ниже. Новая отрасль сюда не вписывается — проверки смотрят
+ * только на «прошлое» (права ядра и этих модулей), права новых модулей проверяются их описанием (`<модуль>.manifest.ts`).
+ */
+const LEGACY_MODULES = new Set(['debts', 'telegram', 'cafe', 'salon', 'stations', 'pchall', 'bookings', 'bar', 'shop', 'delivery', 'hotel', 'school', 'shifts', 'expenses']);
+const isLegacy = (perm: string) => {
+  const m = (PERM_MODULE as Record<string, string | undefined>)[perm];
+  return m === undefined || LEGACY_MODULES.has(m);
+};
+
 const PRESETS: Record<string, string[]> = {
   "superadmin": [],
   "owner": [
@@ -125,12 +135,12 @@ const PERM_MODULE_BEFORE: Record<string, string> = {
 
 test('пресеты ролей — как до перехода на модули', () => {
   for (const [role, perms] of Object.entries(PRESETS)) {
-    assert.deepEqual([...ROLE_PRESETS[role as keyof typeof ROLE_PRESETS]].sort(), perms, role);
+    assert.deepEqual([...ROLE_PRESETS[role as keyof typeof ROLE_PRESETS]].filter(isLegacy).sort(), perms, role);
   }
 });
 
 test('права модулей гаснут при выключенном модуле — как до перехода', () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(PERM_MODULE).sort()), PERM_MODULE_BEFORE);
+  assert.deepEqual(Object.fromEntries(Object.entries(PERM_MODULE).filter(([, m]) => LEGACY_MODULES.has(m)).sort()), PERM_MODULE_BEFORE);
 });
 
 test('каждое право объявлено один раз, ключи модулей не повторяются', () => {

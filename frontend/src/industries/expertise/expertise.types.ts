@@ -1,0 +1,50 @@
+export type ExpertiseStatus = 'new' | 'inspection' | 'in_work' | 'ready' | 'issued' | 'cancelled';
+
+export const EXPERTISE_STATUS_LABELS: Record<ExpertiseStatus, string> = {
+  new: 'Принято',
+  inspection: 'Осмотр',
+  in_work: 'Готовим заключение',
+  ready: 'Готово к выдаче',
+  issued: 'Выдано',
+  cancelled: 'Отменено',
+};
+
+/** Что может отметить эксперт сам; остальное — офис */
+export const EXPERT_STATUSES: ExpertiseStatus[] = ['inspection', 'in_work', 'ready'];
+
+export interface ExpertiseCase {
+  id: number;
+  number: string;
+  receivedOn: string;
+  carModel: string;
+  carYear: number | null;
+  plate: string;
+  vin: string;
+  mileage: number | null;
+  ownerName: string;
+  purpose: string;
+  note: string;
+  fee: number;
+  settled: number;
+  status: ExpertiseStatus;
+  customerId: number | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  expertId: number | null;
+  expertName: string | null;
+  issuedAt: string | null;
+  createdAt: string;
+}
+
+export interface ExpertiseList {
+  cases: ExpertiseCase[];
+  open: number;
+  ready: number;
+  unpaid: number;
+  mineOnly: boolean;
+}
+
+export interface ExpertiseExpert {
+  id: number;
+  name: string;
+}

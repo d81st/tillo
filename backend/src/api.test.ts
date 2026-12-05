@@ -44,6 +44,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   async function setModules(modules: string[]) {
     await pool.query('UPDATE business_settings SET modules = $1 WHERE business_id = 1', [[...new Set(modules)]]);
   }
+  /** Права «как до новых отраслей»: тесты фиксируют прошлое, права добавленных отраслей смотрит их описание */
+  const LEGACY_PERM_PREFIX = /^(debts|bar|bookings|cafe|delivery|expenses|hotel|kitchen|orders|payroll|reports|sales|salon|school|services|session|settings|shift|shop|staff|stations|tables|tournaments|visits|audit|discount)\./;
+  const legacyPerm = (p: string) => LEGACY_PERM_PREFIX.test(p);
   /** Сдвинуть старт сессии в прошлое, чтобы «наиграть» минуты */
   async function age(sessionId: number, minutes: number) {
     // +5 секунд запаса: иначе миллисекунды до закрытия дают ещё одну «начатую» минуту
@@ -526,7 +529,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(r.status, 400);
     const opUser = list.users.find((u: any) => u.username === 'op');
     // Состав прав кассира по умолчанию (порядок — «ядро, потом модули», экран смотрит только «есть или нет»)
-    assert.deepEqual([...opUser.permissions].sort(), ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay', 'tournaments.manage', 'school.manage', 'school.pay'].sort());
+    assert.deepEqual([...opUser.permissions].filter(legacyPerm).sort(), ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'bookings.manage', 'visits.manage', 'visits.pay', 'orders.manage', 'orders.pay', 'shop.manage', 'shop.pay', 'delivery.manage', 'hotel.manage', 'hotel.pay', 'tournaments.manage', 'school.manage', 'school.pay'].sort());
 
     // Администратор не выдаёт больше, чем есть у него, и не меняет администраторов (в том числе себя)
     const admUser = list.users.find((u: any) => u.username === 'adm');
@@ -677,6 +680,89 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/products/receipts', { items: [{ productId: productIds[2], qty: 1, unitCost: 1000 }] }, owner)).data.code, 'OWNER_HANDS_OFF');
     const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'cash' }, admin);
     assert.equal(closed.totalAmount, 20000);
+  });
+  test('автоэкспертиза: новая отрасль подключается без правок ядра — дела, эксперт видит своё, оплата в кассу и выручку, выдача после оплаты', async () => {
+    const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    // Модуль включается прямо в настройках бизнеса: список модулей в базе больше не переписывается под каждую отрасль
+    await setModules([...mods, 'expertise']);
+    try {
+      assert.ok((await ok('GET', '/auth/me', undefined, admin)).modules.includes('expertise'));
+      const loginAs = async (u: string, pw: string) =>
+        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      const ex1 = await ok('POST', '/users', { username: 'exp1', password: 'expert-pass-1', fullName: 'Эксперт Один', role: 'master' }, admin);
+      const ex2 = await ok('POST', '/users', { username: 'exp2', password: 'expert-pass-2', fullName: 'Эксперт Два', role: 'master' }, admin);
+      const exp1 = await loginAs('exp1', 'expert-pass-1');
+      const exp2 = await loginAs('exp2', 'expert-pass-2');
+      const me1 = await ok('GET', '/auth/me', undefined, exp1);
+      assert.ok(me1.permissions.includes('expertise.own') && !me1.permissions.includes('expertise.manage') && !me1.permissions.includes('expertise.pay'));
+      assert.deepEqual((await ok('GET', '/expertise/experts', undefined, admin)).map((e: { id: number }) => e.id).sort(), [ex1.id, ex2.id].filter((x) => typeof x === 'number').sort());
+
+      const body = { carModel: 'Chevrolet Malibu', carYear: 2019, plate: 'o 123 aa', vin: 'KL1ZA11AAKB000123'.slice(0, 17), mileage: 84000, purpose: 'ДТП', fee: 100_000, receivedOn: '2026-12-05', number: 'Э-1', customerName: 'Клиент Эксперт', phone: '+998 90 800 00 01', expertId: ex1.id };
+      // Проверка ввода: VIN, эксперт — не мастер, права
+      assert.equal((await api('POST', '/expertise/cases', { ...body, vin: 'BADVIN' }, admin)).data.field, 'vin');
+      assert.equal((await api('POST', '/expertise/cases', { ...body, expertId: (await pool.query(`SELECT id FROM users WHERE username = 'adm'`)).rows[0].id }, admin)).data.field, 'expertId');
+      assert.equal((await api('POST', '/expertise/cases', body, exp1)).status, 403);
+      const made = await ok('POST', '/expertise/cases', body, admin);
+      assert.equal(made.plate, 'O123AA');
+      assert.equal(made.expertName, 'Эксперт Один');
+      assert.equal(made.status, 'new');
+      assert.equal((await api('POST', '/expertise/cases', body, admin)).data.code, 'DUPLICATE');
+
+      // Эксперт видит только свои дела; чужой эксперт — ни списком, ни статусом
+      const mine = await ok('GET', '/expertise/cases', undefined, exp1);
+      assert.equal(mine.mineOnly, true);
+      assert.deepEqual(mine.cases.map((c: { id: number }) => c.id), [made.id]);
+      assert.equal(mine.unpaid, 0, 'деньги эксперту не показываем');
+      assert.equal((await ok('GET', '/expertise/cases', undefined, exp2)).cases.length, 0);
+      assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'inspection' }, exp2)).status, 404);
+      assert.equal((await api('PUT', `/expertise/cases/${made.id}`, body, exp1)).status, 403);
+      assert.equal((await api('POST', `/expertise/cases/${made.id}/pay`, { amount: 1000, payments: [{ method: 'cash', amount: 1000 }] }, exp1)).status, 403);
+      // Эксперт отмечает ход работы, но не выдачу
+      assert.equal((await ok('POST', `/expertise/cases/${made.id}/status`, { status: 'inspection' }, exp1)).status, 'inspection');
+      assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'issued' }, exp1)).status, 403);
+      await ok('POST', `/expertise/cases/${made.id}/status`, { status: 'ready' }, exp1);
+      // Выдать без оплаты нельзя
+      assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'issued' }, admin)).data.code, 'UNPAID_ISSUE');
+
+      // Оплата — в смену, в общую кассу и в выручку отрасли; больше остатка нельзя; сумма дела не меньше оплаченного
+      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      const before = await ok('GET', '/reports?period=today', undefined, owner);
+      const p1 = await ok('POST', `/expertise/cases/${made.id}/pay`, { amount: 40_000, payments: [{ method: 'cash', amount: 40_000 }] }, admin);
+      assert.equal(p1.settled, 40_000);
+      assert.equal((await api('POST', `/expertise/cases/${made.id}/pay`, { amount: 70_000, payments: [{ method: 'cash', amount: 70_000 }] }, admin)).data.field, 'amount');
+      assert.equal((await api('PUT', `/expertise/cases/${made.id}`, { ...body, fee: 30_000 }, admin)).data.field, 'fee');
+      assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'cancelled' }, admin)).data.code, 'HAS_PAYMENTS');
+      await ok('POST', `/expertise/cases/${made.id}/pay`, { amount: 60_000, payments: [{ method: 'card', amount: 60_000 }] }, admin);
+      const after = await ok('GET', '/reports?period=today', undefined, owner);
+      assert.equal((after.cash.expertise ?? 0) - (before.cash.expertise ?? 0), 40_000, 'наличные — строка кассы отрасли');
+      assert.equal((after.card.expertise ?? 0) - (before.card.expertise ?? 0), 60_000, 'карта — тоже по строке отрасли');
+      assert.equal((after.directions.expertiseRevenue ?? 0) - (before.directions.expertiseRevenue ?? 0), 100_000);
+      const pay = (await pool.query(`SELECT source, ref_type, ref_id, SUM(amount)::int AS total FROM payments WHERE ref_type = 'expertise_case' AND ref_id = $1 GROUP BY 1, 2, 3`, [made.id])).rows[0];
+      assert.deepEqual([pay.source, pay.ref_type, pay.total], ['expertise', 'expertise_case', 100_000]);
+
+      // Часть суммы — в долг: клиенту записывается долг дела, дело считается оплаченным, выдать можно
+      const withDebt = await ok('POST', '/expertise/cases', { ...body, number: 'Э-2', plate: 'O456AA', fee: 50_000 }, admin);
+      const pd = await ok('POST', `/expertise/cases/${withDebt.id}/pay`, { amount: 50_000, payments: [{ method: 'cash', amount: 10_000 }], debt: { customerId: withDebt.customerId, reason: 'Заключение' } }, admin);
+      assert.equal(pd.settled, 50_000);
+      const dbt = (await pool.query(`SELECT amount::int AS amount, source, ref_type FROM debts WHERE ref_type = 'expertise_case' AND ref_id = $1`, [withDebt.id])).rows[0];
+      assert.deepEqual([dbt.amount, dbt.source, dbt.ref_type], [40_000, 'expertise', 'expertise_case']);
+      assert.equal((await ok('POST', `/expertise/cases/${withDebt.id}/status`, { status: 'issued' }, admin)).status, 'issued');
+
+      // Теперь выдать можно; закрытое дело не меняется
+      const issued = await ok('POST', `/expertise/cases/${made.id}/status`, { status: 'issued' }, admin);
+      assert.equal(issued.status, 'issued');
+      assert.ok(issued.issuedAt);
+      assert.equal((await api('PUT', `/expertise/cases/${made.id}`, body, admin)).data.code, 'CLOSED');
+      assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'expertise.pay' AND entity_id = $1`, [made.id])).rowCount);
+
+      // Поиск по госномеру и клиенту; чужой бизнес и выключенный модуль
+      assert.equal((await ok('GET', '/expertise/cases?q=o123', undefined, admin)).cases.length, 1);
+      assert.equal((await ok('GET', '/expertise/cases?q=%25', undefined, admin)).cases.length, 0);
+      await setModules(mods);
+      assert.equal((await api('GET', '/expertise/cases', undefined, admin)).data.code, 'MODULE_OFF');
+    } finally {
+      await setModules(mods);
+    }
   });
   test('баллы доверия: по умолчанию выключены, порог закрывает долг, баллы по истории и вручную, веса, неизменяемый журнал', async () => {
     await ok('POST', '/users', { username: 'opt', password: 'opt-password', fullName: 'Кассир Т', role: 'operator', permissions: ['session.start', 'bar.sell', 'debts.manage'] }, owner);
