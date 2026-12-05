@@ -9,6 +9,7 @@ import { documentsApi } from '../../../core/documents';
 import * as expertiseApi from '../expertise.api';
 import { FileGallery } from '../../../core/files';
 import { EXPERTISE_STATUS_LABELS, type ExpertiseDetail } from '../expertise.types';
+import { FIELD_LABELS } from './constants';
 import PartsSection from './PartsSection';
 import TotalsPanel from './TotalsPanel';
 import TqySection from './TqySection';
@@ -86,6 +87,21 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
         </div>
       </div>
       {ro && <div className="rounded-md bg-surface-2 px-3 py-2 text-[13px] text-muted-foreground">{c.status === 'issued' || c.status === 'cancelled' ? 'Дело закрыто — данные только для просмотра.' : 'Менять данные может офис или назначенный эксперт.'}</div>}
+      {draft.conflict && (
+        <div role="alert" className="flex flex-col gap-2 rounded-md border border-[color-mix(in_srgb,var(--out)_50%,transparent)] bg-[var(--out-soft)] px-3 py-2 text-[14px]">
+          <div>
+            <b>{draft.conflict.message}.</b> Затронуто: {draft.conflict.keys.map((k) => FIELD_LABELS[k] ?? k).join(', ')}.
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => void draft.takeTheirs()}>
+              Взять чужое
+            </Button>
+            <Button size="sm" tone="ghost" onClick={() => void draft.keepMine()}>
+              Оставить моё
+            </Button>
+          </div>
+        </div>
+      )}
       {draft.error && <div className="rounded-md border border-[color-mix(in_srgb,var(--out)_50%,transparent)] bg-[var(--out-soft)] px-3 py-2 text-[14px]">Не сохранилось: {draft.error}. Исправьте значение — следующая правка сохранит всё.</div>}
       {canDownload && (
         <div className="flex flex-col gap-1.5 rounded-md border border-border bg-surface-2 px-3 py-2">

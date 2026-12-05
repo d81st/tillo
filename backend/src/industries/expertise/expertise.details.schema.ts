@@ -94,9 +94,16 @@ export const basicsSchema = z.object({
   }),
 });
 
+/**
+ * Защита от одновременной правки: вместе с правкой экран присылает, какими он видел эти поля (`base`). Если с тех пор поле
+ * изменил кто-то другой, сервер не затирает чужое, а отвечает 409 EDIT_CONFLICT со списком таких полей. Нет `base` — как раньше.
+ */
+const baseValues = z.record(z.string().max(40), z.unknown());
+
 export const detailsPatchSchema = z.object({
   basics: basicsSchema.partial().optional(),
   details: detailsSchema.partial().optional(),
+  base: z.object({ basics: baseValues.optional(), details: baseValues.optional() }).optional(),
 });
 
 export const normsQuery = z.object({

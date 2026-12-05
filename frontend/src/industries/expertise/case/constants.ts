@@ -78,3 +78,33 @@ export const PAINT_TYPES: Array<{ value: string; label: string }> = [
 ];
 
 export const WORK_KIND_LABELS = { removal: 'Снятие, замена', repair: 'Ремонт', geometry: 'Геометрия кузова' } as const;
+
+/** Названия полей для сообщения о конфликте правок */
+export const FIELD_LABELS: Record<string, string> = {
+  carModel: 'Автомобиль',
+  carYear: 'Год выпуска',
+  plate: 'Госномер',
+  vin: 'VIN',
+  mileage: 'Пробег',
+  ownerName: 'Владелец',
+  carColor: 'Цвет',
+  bodyType: 'Тип кузова',
+  techPassport: 'Техпаспорт',
+  techPassportPlace: 'Кем выдан техпаспорт',
+  odometerStatus: 'Одометр',
+  engineNumber: 'Номер двигателя',
+  transmissionType: 'Коробка передач',
+  cameraModel: 'Фотоаппарат',
+  productionStatus: 'Выпускается ли модель',
+  analogs: 'Аналоги',
+  factoryPrice: 'Цена нового',
+  bargainPct: 'Торг',
+  carClass: 'Класс автомобиля',
+  hourlyRate: 'Нормо-час',
+  damages: 'Повреждения',
+  works: 'Работы',
+  paint: 'Окраска',
+  parts: 'Запчасти',
+  materials: 'Материалы',
+  tqy: 'УТС',
+};

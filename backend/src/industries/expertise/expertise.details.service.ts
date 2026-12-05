@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import type { Db } from '../../core/lib/db.js';
 import { pool, query } from '../../db/pool.js';
 import { withTx } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
@@ -10,6 +11,7 @@ import type { detailsPatchSchema, normsQuery } from './expertise.details.schema.
 import { NORM_COLUMN_LABELS, fillDetails, normColumnFor, normKind, repriceDetails, totalsOf, type CaseDetails, type NormColumn, type Missing, type ReportTotals } from './valuation/index.js';
 import { normTitleUz, normsBook } from './valuation/valuation.server.js';
 import { caseMissing } from './expertise.completeness.js';
+import { contentHash } from '../../core/lib/content-hash.js';
 import { conclusionState, type ConclusionState } from './conclusion/conclusion.service.js';
 
 /** Данные заключения по делу: автомобиль, оценка, повреждения, работы, запчасти, материалы. Суммы считает общий код (valuation) */
@@ -48,14 +50,65 @@ export async function getCaseDetail(id: number, user: AuthUser): Promise<Experti
  * Сохранить данные заключения (автосохранение: приходит только изменённое). Списки заменяются целиком; суммы работ с
  * нормо-часами пересчитывает сервер. Правят офис и назначенный эксперт, пока дело не закрыто.
  */
+interface CaseRow {
+  expert_id: number | null;
+  status: string;
+  details: Partial<CaseDetails>;
+  car_model: string;
+  car_year: number | null;
+  plate: string;
+  vin: string;
+  mileage: number | null;
+  owner_name: string;
+}
+
+const same = (a: unknown, b: unknown) => contentHash({ v: a ?? null }) === contentHash({ v: b ?? null });
+
+/** Поля основных данных дела: ключ экрана → колонка */
+const BASICS_COLUMN = { carModel: 'car_model', carYear: 'car_year', plate: 'plate', vin: 'vin', mileage: 'mileage', ownerName: 'owner_name' } as const;
+
+/**
+ * Какие из присылаемых полей с момента, когда их видел экран, изменил кто-то другой. Сравнивается значение в базе с тем,
+ * что экран считал текущим (`base`): совпало — правок между не было. Поля без `base` не проверяются.
+ */
+async function editConflicts(db: Db, id: number, user: AuthUser, c: CaseRow, patch: z.infer<typeof detailsPatchSchema>): Promise<string[] & { who?: string }> {
+  const out: string[] & { who?: string } = [];
+  const base = patch.base;
+  if (!base) return out;
+  const current = repriceDetails(fillDetails(c.details)) as unknown as Record<string, unknown>;
+  for (const key of Object.keys(patch.details ?? {})) {
+    if (base.details && key in base.details && !same(current[key], base.details[key])) out.push(key);
+  }
+  for (const key of Object.keys(patch.basics ?? {}) as Array<keyof typeof BASICS_COLUMN>) {
+    if (base.basics && key in base.basics && !same((c as unknown as Record<string, unknown>)[BASICS_COLUMN[key]], base.basics[key])) out.push(key);
+  }
+  if (out.length) {
+    // Кто менял последним (для понятного сообщения); если не нашли — «другой пользователь»
+    const { rows } = await db.query<{ full_name: string; same: boolean }>(
+      `SELECT u.full_name, (a.user_id = $2) AS same FROM audit_log a JOIN users u ON u.id = a.user_id
+       WHERE a.action = 'expertise.details' AND a.entity = 'expertise_case' AND a.entity_id = $1 ORDER BY a.id DESC LIMIT 1`,
+      [id, user.id],
+    );
+    out.who = !rows[0] ? 'Эти данные уже изменил(а) другой пользователь' : rows[0].same ? 'Эти данные уже изменены с другого вашего устройства' : `Эти данные уже изменил(а) ${rows[0].full_name || 'другой пользователь'}`;
+  }
+  return out;
+}
+
 export async function saveCaseDetails(id: number, patch: z.infer<typeof detailsPatchSchema>, user: AuthUser): Promise<ExpertiseDetail> {
   await withTx(async (db) => {
-    const cur = await db.query<{ expert_id: number | null; status: string; details: Partial<CaseDetails> }>('SELECT expert_id, status, details FROM expertise_cases WHERE id = $1 FOR UPDATE', [id]);
+    const cur = await db.query<CaseRow>(
+      'SELECT expert_id, status, details, car_model, car_year, plate, vin, mileage, owner_name FROM expertise_cases WHERE id = $1 FOR UPDATE',
+      [id],
+    );
     const c = cur.rows[0];
     // Чужое дело эксперту — «не найдено», как в списке; закрытое — понятный отказ
     if (!c || (!seesAll(user) && c.expert_id !== user.id)) throw new HttpError(404, 'Дело не найдено');
     if (c.status === 'issued' || c.status === 'cancelled') throw new HttpError(400, 'Дело закрыто — менять нельзя', 'CLOSED');
     if (!canEditDetails(user, c)) throw new HttpError(403, 'Менять данные дела может офис или назначенный эксперт', 'FORBIDDEN');
+    const conflicts = await editConflicts(db, id, user, c, patch);
+    if (conflicts.length) {
+      throw new HttpError(409, `${conflicts.who}: правка не сохранена, чтобы не затереть чужую`, 'EDIT_CONFLICT', [...conflicts].join(','));
+    }
     const b = patch.basics ?? {};
     const cols = { car_model: b.carModel, car_year: b.carYear, plate: b.plate, vin: b.vin, mileage: b.mileage, owner_name: b.ownerName };
     const set = Object.entries(cols).filter(([, v]) => v !== undefined);

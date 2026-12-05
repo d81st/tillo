@@ -1057,6 +1057,46 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await setModules(mods);
     }
   });
+  test('одновременная правка дела: чужое не затирается, разные поля не мешают, «оставить моё» и «взять чужое» работают', async () => {
+    const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    await setModules([...mods, 'expertise']);
+    const made: number[] = [];
+    try {
+      const c = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Nexia', plate: `K${Date.now() % 1000000}`, fee: 0, customerName: 'Клиент Конфликт', phone: '+998 90 800 00 05', receivedOn: '2026-12-05' }, admin);
+      made.push(c.id);
+      const patch = (token: string, body: object) => api('PATCH', `/expertise/cases/${c.id}/details`, body, token);
+      // Двое открыли дело: оба видят цвет пустым и работы без строк
+      const seen = await ok('GET', `/expertise/cases/${c.id}`, undefined, admin);
+      const base = { details: { carColor: seen.details.carColor, works: seen.details.works }, basics: { mileage: seen.case.mileage } };
+      // Первый сохранил цвет
+      assert.equal((await patch(admin, { details: { carColor: 'Белый' }, base: { details: { carColor: '' } } })).status, 200);
+      // Второй правит ТОТ ЖЕ цвет, считая его пустым: отказ с названием поля, чужое не затёрто
+      const clash = await patch(operator, { details: { carColor: 'Чёрный' }, base: { details: { carColor: base.details.carColor } } });
+      assert.equal(clash.status, 409);
+      assert.equal(clash.data.code, 'EDIT_CONFLICT');
+      assert.equal(clash.data.field, 'carColor');
+      assert.match(clash.data.error, /Админ/);
+      assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).details.carColor, 'Белый');
+      // Другое поле тем же человеком не мешает
+      const row = { name: 'Капот — ремонт', kind: 'repair', hours: 2, qty: 1, normN: null, price: 0 };
+      assert.equal((await patch(operator, { details: { works: [row] }, base: { details: { works: base.details.works } } })).status, 200);
+      // Пробег (основные данные): первый поменял, второй с устаревшим «был» — конфликт; без base — как раньше, перезапись
+      assert.equal((await patch(admin, { basics: { mileage: 100000 }, base: { basics: { mileage: null } } })).status, 200);
+      const m = await patch(operator, { basics: { mileage: 120000 }, base: { basics: { mileage: null } } });
+      assert.deepEqual([m.status, m.data.field], [409, 'mileage']);
+      // «Оставить моё»: второй перечитал, увидел 100000 и отправляет с новым base
+      assert.equal((await patch(operator, { basics: { mileage: 120000 }, base: { basics: { mileage: 100000 } } })).status, 200);
+      // Работы: значение с пересчитанной суммой совпадает с тем, что отдаёт сервер, — лишних конфликтов нет
+      const now = await ok('GET', `/expertise/cases/${c.id}`, undefined, admin);
+      assert.equal((await patch(admin, { details: { works: [...now.details.works, { ...row, name: 'Дверь — ремонт' }] }, base: { details: { works: now.details.works } } })).status, 200);
+      // Без base — прежнее поведение (перезапись)
+      assert.equal((await patch(operator, { details: { carColor: 'Серый' } })).status, 200);
+      assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).details.carColor, 'Серый');
+    } finally {
+      if (made.length) await pool.query(`DELETE FROM expertise_cases WHERE id = ANY($1::int[])`, [made]);
+      await setModules(mods);
+    }
+  });
   test('заключение в Word: только по заполненному делу, выдача запоминается, правка после выдачи видна, права', async () => {
     const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
     await setModules([...mods, 'expertise']);
