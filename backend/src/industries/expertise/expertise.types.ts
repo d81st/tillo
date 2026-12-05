@@ -8,6 +8,8 @@ export interface ExpertiseCase {
   id: number;
   number: string;
   receivedOn: string;
+  /** Дата заключения; null — день приёма */
+  reportedOn: string | null;
   carModel: string;
   carYear: number | null;
   plate: string;
@@ -38,6 +40,8 @@ export interface ExpertiseList {
   unpaid: number;
   /** Эксперт видит только свои дела */
   mineOnly: boolean;
+  /** Нагрузка по экспертам (только офису): в работе и выдано в этом месяце */
+  byExpert: Array<{ name: string; open: number; issuedMonth: number }>;
 }
 
 export interface ExpertiseExpert {

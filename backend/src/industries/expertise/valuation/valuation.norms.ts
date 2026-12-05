@@ -25,6 +25,38 @@ const OWN_COLUMN: readonly [RegExp, NormColumn][] = [
   [/nexia(?!\s*3)/i, 'nexia_sohc'],
 ];
 
+/** Класс автомобиля для моделей из сборника (по описаниям классов в приложении 8: A — Spark, Matiz, Tico, Damas; D — Nexia, Lacetti, Cobalt; E — Epica, Malibu, Camry; SUV2 — Captiva) */
+const CLASS_OF_COLUMN: Record<NormColumn, CarClass> = {
+  nexia_sohc: 'D',
+  nexia_dohc: 'D',
+  damas: 'A',
+  tico: 'A',
+  matiz: 'A',
+  matiz_best: 'A',
+  spark: 'A',
+  lacetti: 'D',
+  captiva: 'SUV2',
+  tacuma: 'MPV',
+  epica: 'E',
+};
+/** Модели, которых нет в сборнике норм, но класс которых определён однозначно */
+const EXTRA_CLASS: readonly [RegExp, CarClass][] = [
+  [/cobalt|kobalt/i, 'D'],
+  [/malibu|malibo/i, 'E'],
+  [/camry|kamri/i, 'E'],
+];
+
+/**
+ * Подсказка класса автомобиля по названию модели; null — не знаем (эксперт выберет сам). Только подсказка: класс
+ * определяет износ по приложению 8, поэтому ставит его эксперт, а не программа.
+ */
+export function suggestCarClass(carModel: string | null | undefined): CarClass | null {
+  const text = carModel ?? '';
+  const own = OWN_COLUMN.find(([re]) => re.test(text));
+  if (own) return CLASS_OF_COLUMN[own[1]];
+  return EXTRA_CLASS.find(([re]) => re.test(text))?.[1] ?? null;
+}
+
 /** Аналог по классу для моделей, которых нет в сборнике. */
 const CLASS_ANALOG: Record<CarClass, NormColumn> = {
   A: 'spark',

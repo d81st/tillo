@@ -10,6 +10,7 @@ import * as expertiseApi from '../expertise.api';
 import { FileGallery } from '../../../core/files';
 import { EXPERTISE_STATUS_LABELS, type ExpertiseDetail } from '../expertise.types';
 import { FIELD_LABELS } from './constants';
+import SummaryView from './SummaryView';
 import PartsSection from './PartsSection';
 import TotalsPanel from './TotalsPanel';
 import TqySection from './TqySection';
@@ -18,7 +19,7 @@ import VehicleSection from './VehicleSection';
 import WorksSection from './WorksSection';
 import { useCaseDraft } from './useCaseDraft';
 
-type Tab = 'car' | 'valuation' | 'works' | 'parts' | 'tqy' | 'photos' | 'totals';
+type Tab = 'car' | 'valuation' | 'works' | 'parts' | 'tqy' | 'photos' | 'summary' | 'totals';
 
 const STATE_TEXT = { saved: 'Сохранено', saving: 'Сохраняем…', error: 'Не сохранено' } as const;
 
@@ -50,6 +51,7 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
     { value: 'parts', label: 'Запчасти' },
     { value: 'tqy', label: 'УТС' },
     { value: 'photos', label: 'Фото' },
+    { value: 'summary', label: 'Сводка' },
     ...(wide ? [] : [{ value: 'totals' as Tab, label: 'Итоги' }]),
   ];
   const active: Tab = tab === 'totals' && wide ? 'car' : tab;
@@ -134,17 +136,18 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
         </div>
       )}
       {!ro && draft.missing.length > 0 && (
-        <div className="rounded-md border border-border bg-surface-2 px-3 py-2 text-[14px]">
-          <div className="mb-1 font-semibold">Что осталось заполнить ({draft.missing.length})</div>
-          <div className="flex flex-wrap gap-1.5">
+        // На телефоне список свёрнут (занимает полэкрана), на компьютере раскрыт
+        <details open={wide} key={wide ? 'wide' : 'narrow'} className="rounded-md border border-border bg-surface-2 px-3 py-1 text-[14px]">
+          <summary className="min-h-10 cursor-pointer py-2 font-semibold">Что осталось заполнить ({draft.missing.length})</summary>
+          <div className="flex flex-wrap gap-1.5 pb-1">
             {draft.missing.map((m) => (
               <button key={m.key} type="button" onClick={() => goTab(m.tab)} className="min-h-8 cursor-pointer rounded-full border border-border bg-background px-3 text-[13px] text-foreground">
                 {m.label}
               </button>
             ))}
           </div>
-          <div className="mt-1 text-[12px] text-muted-foreground">Пока всё не заполнено, дело нельзя отметить «Готово к выдаче».</div>
-        </div>
+          <div className="pb-2 text-[12px] text-muted-foreground">Пока всё не заполнено, дело нельзя отметить «Готово к выдаче».</div>
+        </details>
       )}
       <Chips scroll value={active} onChange={goTab} options={tabs} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -155,6 +158,7 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
           {active === 'parts' && <PartsSection draft={draft} ro={ro} />}
           {active === 'tqy' && <TqySection draft={draft} ro={ro} />}
           {active === 'photos' && <FileGallery refType="expertise_case" refId={c.id} canEdit={!ro} title="Снимки и документы по делу" />}
+          {active === 'summary' && <SummaryView draft={draft} />}
           {active === 'totals' && <TotalsPanel draft={draft} />}
         </div>
         {wide && (

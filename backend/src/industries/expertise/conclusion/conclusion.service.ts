@@ -24,15 +24,15 @@ interface Loaded {
  */
 async function load(db: Db, id: number): Promise<Loaded> {
   const { rows } = await db.query<{
-    number: string; received_on: string; car_model: string; car_year: number | null; plate: string; vin: string; mileage: number | null; owner_name: string; details: unknown; expert_name: string | null;
+    number: string; received_on: string; reported_on: string | null; car_model: string; car_year: number | null; plate: string; vin: string; mileage: number | null; owner_name: string; details: unknown; expert_name: string | null;
   }>(
-    `SELECT c.number, to_char(c.received_on, 'YYYY-MM-DD') AS received_on, c.car_model, c.car_year, c.plate, c.vin, c.mileage, c.owner_name, c.details, u.full_name AS expert_name
+    `SELECT c.number, to_char(c.received_on, 'YYYY-MM-DD') AS received_on, to_char(c.reported_on, 'YYYY-MM-DD') AS reported_on, c.car_model, c.car_year, c.plate, c.vin, c.mileage, c.owner_name, c.details, u.full_name AS expert_name
      FROM expertise_cases c LEFT JOIN users u ON u.id = c.expert_id WHERE c.id = $1`,
     [id],
   );
   const r = rows[0];
   if (!r) throw new HttpError(404, 'Дело не найдено');
-  const facts = { number: r.number, receivedOn: r.received_on, carModel: r.car_model, carYear: r.car_year, plate: r.plate, vin: r.vin, mileage: r.mileage, ownerName: r.owner_name, expertName: r.expert_name ?? '' };
+  const facts = { number: r.number, receivedOn: r.received_on, reportedOn: r.reported_on, carModel: r.car_model, carYear: r.car_year, plate: r.plate, vin: r.vin, mileage: r.mileage, ownerName: r.owner_name, expertName: r.expert_name ?? '' };
   const details = repriceDetails(fillDetails(r.details as never));
   const totals = totalsOf({ carYear: facts.carYear, mileage: facts.mileage, receivedOn: facts.receivedOn }, details);
   const images = await listEmbeddable(db, 'expertise_case', id, PHOTO_SLOTS);

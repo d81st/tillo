@@ -175,3 +175,30 @@ export async function listNorms(q: z.infer<typeof normsQuery>) {
   if (!choice) return { column: null, label: null, byAnalog: false, manual: false, suggested: null, source: book.source, items: [] as NormItem[] };
   return { ...choice, suggested, source: book.source, items: await normItems(choice.column) };
 }
+
+/* ---------- Подсказки запчастей по прошлым делам ---------- */
+
+export interface PartSuggestion {
+  name: string;
+  /** Последняя цена: по этой модели, если такая запчасть уже была, иначе по любой */
+  price: number;
+  uses: number;
+}
+
+/**
+ * Названия запчастей из прошлых заключений бизнеса — частые сверху — и цена: в первую очередь по той же модели, иначе
+ * последняя по любой. Только подсказка: цену эксперт всё равно проверяет. Пока дел нет, список пуст.
+ */
+export async function listPartSuggestions(model: string): Promise<PartSuggestion[]> {
+  const { rows } = await query<{ name: string; price: string; uses: string }>(
+    `SELECT name, price, uses FROM (
+       SELECT btrim(p->>'name') AS name, (p->>'price')::numeric AS price,
+              count(*) OVER (PARTITION BY lower(btrim(p->>'name'))) AS uses,
+              row_number() OVER (PARTITION BY lower(btrim(p->>'name')) ORDER BY (lower(c.car_model) = lower($1)) DESC, c.id DESC) AS rn
+       FROM expertise_cases c, jsonb_array_elements(c.details->'parts') p
+       WHERE btrim(coalesce(p->>'name', '')) <> '' AND (p->>'price') ~ '^[0-9]+$' AND (p->>'price')::numeric > 0
+     ) t WHERE rn = 1 ORDER BY uses DESC, name LIMIT 40`,
+    [model.trim()],
+  );
+  return rows.map((r) => ({ name: r.name, price: Number(r.price), uses: Number(r.uses) }));
+}

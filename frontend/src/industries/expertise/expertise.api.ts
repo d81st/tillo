@@ -24,3 +24,6 @@ export const norms = (q: { model?: string; carClass?: CarClass | null; column?: 
 
 /** Заключение в Word. `check` — скачать для проверки: выдачей не считается */
 export const conclusion = (id: number, check = false) => apiBlob(`/api/expertise/cases/${id}/conclusion${check ? '?check=1' : ''}`);
+
+/** Названия и цены запчастей из прошлых дел бизнеса (по модели — в первую очередь) */
+export const partSuggestions = (model: string) => api<Array<{ name: string; price: number; uses: number }>>(`/api/expertise/part-suggestions?model=${encodeURIComponent(model)}`);

@@ -77,6 +77,18 @@ export default function ExpertisePage() {
             <span>Готово к выдаче: <b className="text-foreground">{d.ready}</b></span>
             {!d.mineOnly && <span>К оплате: <b className="text-foreground tabular-nums">{formatUZS(d.unpaid)}</b></span>}
           </div>
+          {!d.mineOnly && d.byExpert.length > 0 && (
+            <details className="mt-1 text-[13px] text-muted-foreground">
+              <summary className="min-h-9 cursor-pointer py-1.5">По экспертам</summary>
+              <div className="flex flex-col gap-0.5 pb-1">
+                {d.byExpert.map((x) => (
+                  <div key={x.name}>
+                    <b className="text-foreground">{x.name}</b> — в работе {x.open}, выдано в этом месяце {x.issuedMonth}
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
           <div className={cardList}>
             {d.cases.length === 0 ? (
               <EmptyState icon="inbox" title={d.mineOnly ? 'Вам пока не назначено дел' : 'Дел нет'} text={manage ? 'Примите первое дело кнопкой «+ Дело».' : undefined} />
@@ -165,16 +177,19 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
   const [purpose, setPurpose] = useState(item?.purpose ?? '');
   const [number, setNumber] = useState(item?.number ?? '');
   const [receivedOn, setReceivedOn] = useState(item?.receivedOn ?? todayISO());
+  // Дата заключения: пусто — день приёма. Номер дела строится по ней
+  const [reportedOn, setReportedOn] = useState(item?.reportedOn ?? '');
+  const numberDate = reportedOn || receivedOn;
   // Новому делу номер ставит система: показываем, какой выйдет (если оставить поле пустым)
   const [nextNo, setNextNo] = useState('');
   useEffect(() => {
-    if (item || !/^\d{4}-\d{2}-\d{2}$/.test(receivedOn)) return;
+    if (item || !/^\d{4}-\d{2}-\d{2}$/.test(numberDate)) return;
     let off = false;
-    numberingApi.next('expertise_case', receivedOn).then((r) => !off && setNextNo(r.number), () => !off && setNextNo(''));
+    numberingApi.next('expertise_case', numberDate).then((r) => !off && setNextNo(r.number), () => !off && setNextNo(''));
     return () => {
       off = true;
     };
-  }, [item, receivedOn]);
+  }, [item, numberDate]);
   const [expertId, setExpertId] = useState(item?.expertId ? String(item.expertId) : '');
   const [fee, setFee] = useState<number | null>(item?.fee ?? null);
   const [note, setNote] = useState(item?.note ?? '');
@@ -184,6 +199,7 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
     ['carModel', !carModel.trim() && 'Укажите автомобиль'],
     ['carYear', year !== null && !(year >= 1950 && year <= 2100) && 'Год — от 1950 до 2100'],
     ['vin', vin.trim() !== '' && !/^[A-HJ-NPR-Z0-9]{17}$/i.test(vin.trim()) && 'VIN — 17 знаков, латиница и цифры без I, O, Q'],
+    ['reportedOn', reportedOn !== '' && reportedOn < receivedOn && 'Дата заключения не может быть раньше даты приёма'],
     ['fee', fee === null && 'Укажите сумму за заключение (0 — бесплатно)'],
   ]);
   async function submit() {
@@ -198,6 +214,7 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
       purpose: purpose.trim(),
       number: number.trim(),
       receivedOn,
+      reportedOn: reportedOn || null,
       expertId: expertId ? Number(expertId) : null,
       fee: fee ?? 0,
       note: note.trim(),
@@ -251,6 +268,9 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
         <div className={formRow}>
           <Field label="Принято">
             <Input type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} />
+          </Field>
+          <Field label="Дата заключения" error={form.of('reportedOn')} hint="Пусто — день приёма. По ней строится номер дела">
+            <Input type="date" value={reportedOn} min={receivedOn} onChange={(e) => setReportedOn(e.target.value)} />
           </Field>
           <Field label="Эксперт" error={form.of('expertId')} hint={experts.data && experts.data.length === 0 ? 'Нет сотрудников с ролью «Эксперт» — добавьте в «Сотрудниках»' : undefined}>
             <NativeSelect value={expertId} onChange={(e) => setExpertId(e.target.value)}>

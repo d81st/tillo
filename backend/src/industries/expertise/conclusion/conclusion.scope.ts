@@ -22,6 +22,8 @@ import {
 export interface ConclusionCase {
   number: string;
   receivedOn: string;
+  /** Дата заключения; null — день приёма */
+  reportedOn: string | null;
   carModel: string;
   carYear: number | null;
   plate: string;
@@ -231,7 +233,7 @@ export interface ConclusionPhoto {
 
 /** Все метки бланка. Ключи совпадают с метками шаблона (см. список полей в настройках) */
 export function buildScope(c: ConclusionCase, d: CaseDetails, t: ReportTotals, photos: ConclusionPhoto[]): Row {
-  const reportDate = d.valuationOn ?? c.receivedOn;
+  const reportDate = c.reportedOn ?? d.valuationOn ?? c.receivedOn;
   const slots: Row = {};
   for (let i = 1; i <= PHOTO_SLOTS; i++) {
     slots[`photo_${i}`] = photos[i - 1]?.bytes ?? '';

@@ -72,8 +72,8 @@ const CONDITIONS =
 FIELDS.push({ key: 'has_wear', label: `Условия: ${CONDITIONS}` });
 
 /** Образец данных: по нему проверяется загруженный шаблон и собирается пробный документ */
-function sample() {
-  const c: ConclusionCase = { number: '5-1/12/26', receivedOn: '2026-12-05', carModel: 'Chevrolet Nexia', carYear: 2012, plate: '01A123BC', vin: 'KL1SF69YD7B123456', mileage: 142_000, ownerName: 'Иванов Иван', expertName: 'Эксперт Образцов' };
+export function sampleParts() {
+  const c: ConclusionCase = { number: '5-1/12/26', receivedOn: '2026-12-05', reportedOn: null, carModel: 'Chevrolet Nexia', carYear: 2012, plate: '01A123BC', vin: 'KL1SF69YD7B123456', mileage: 142_000, ownerName: 'Иванов Иван', expertName: 'Эксперт Образцов' };
   const analog = (price: number, mileage: number) => ({ price, mileage, source: 'olx.uz' });
   const d: CaseDetails = repriceDetails(
     fillDetails({
@@ -113,7 +113,12 @@ function sample() {
     }),
   );
   const t = totalsOf({ carYear: c.carYear, mileage: c.mileage, receivedOn: c.receivedOn }, d);
-  return buildScope(c, d, t, Array.from({ length: PHOTO_SLOTS }, (_, i) => ({ caption: i === 0 ? 'Вид спереди' : '', bytes: null })));
+  return { c, d, t, photos: Array.from({ length: PHOTO_SLOTS }, (_, i) => ({ caption: i === 0 ? 'Вид спереди' : '', bytes: null })) };
+}
+
+function sample() {
+  const { c, d, t, photos } = sampleParts();
+  return buildScope(c, d, t, photos);
 }
 
 export const conclusionKind: DocumentKind = {

@@ -95,3 +95,18 @@ test('«деталь — операция» и готовый заголовок
   const roof = book.norms.find((n) => n.n === 756);
   assert.equal(roof && (await normTitleUz(roof)), 'Том — силлиқлаш');
 });
+
+test('подсказка класса по модели: известные модели — класс, неизвестные — null', async () => {
+  const { suggestCarClass } = await import('./valuation.norms.js');
+  assert.equal(suggestCarClass('Chevrolet Nexia 3'), null, 'Nexia 3 — другая машина');
+  assert.equal(suggestCarClass('Daewoo Nexia'), 'D');
+  assert.equal(suggestCarClass('Chevrolet Lacetti'), 'D');
+  assert.equal(suggestCarClass('Chevrolet Spark'), 'A');
+  assert.equal(suggestCarClass('Damas'), 'A');
+  assert.equal(suggestCarClass('Chevrolet Captiva'), 'SUV2');
+  assert.equal(suggestCarClass('Chevrolet Malibu 2'), 'E');
+  assert.equal(suggestCarClass('Chevrolet Cobalt'), 'D');
+  assert.equal(suggestCarClass('Toyota Camry'), 'E');
+  assert.equal(suggestCarClass('Tesla Model 3'), null);
+  assert.equal(suggestCarClass(''), null);
+});

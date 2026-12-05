@@ -111,3 +111,5 @@ export const normsQuery = z.object({
   carClass: z.enum(CAR_CLASSES).optional(),
   column: z.enum(NORM_COLUMNS).optional(),
 });
+
+export const partsQuery = z.object({ model: z.string().trim().max(120).default('') });

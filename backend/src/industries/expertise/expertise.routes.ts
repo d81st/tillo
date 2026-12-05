@@ -3,8 +3,8 @@ import { requireModule } from '../../core/lib/modules.js';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { caseSchema, listQuery, payCaseSchema, statusSchema } from './expertise.schema.js';
-import { detailsPatchSchema, normsQuery } from './expertise.details.schema.js';
-import { getCaseDetail, listNorms, saveCaseDetails } from './expertise.details.service.js';
+import { detailsPatchSchema, normsQuery, partsQuery } from './expertise.details.schema.js';
+import { getCaseDetail, listNorms, listPartSuggestions, saveCaseDetails } from './expertise.details.service.js';
 import { downloadConclusion } from './conclusion/conclusion.service.js';
 import { createCase, listCases, listExperts, payCase, setCaseStatus, updateCase } from './expertise.service.js';
 
@@ -29,6 +29,8 @@ expertiseRouter.get('/cases/:id(\\d+)', requirePerm(...VIEW), asyncHandler(async
 expertiseRouter.patch('/cases/:id(\\d+)/details', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await saveCaseDetails(parseId(req.params.id), parseBody(detailsPatchSchema, req.body), req.user!))));
 // Нормы времени для подбора работ: сборник большой, браузер хранит копию по ETag
 expertiseRouter.get('/norms', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await listNorms(parseBody(normsQuery, req.query)))));
+// Подсказки названий и цен запчастей по прошлым делам
+expertiseRouter.get('/part-suggestions', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await listPartSuggestions(parseBody(partsQuery, req.query).model))));
 // Заключение в Word: офис и назначенный эксперт; по неполному делу — 409 со списком, чего не хватает. ?check=1 — проверка, не выдача
 expertiseRouter.get(
   '/cases/:id(\\d+)/conclusion',

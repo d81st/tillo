@@ -10,9 +10,12 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ
 /** Дело принимают не позже завтрашнего дня (запас: в Узбекистане «сегодня» наступает раньше, чем по серверу) */
 const receivedDate = date.refine((d) => d >= '2000-01-01' && Date.parse(`${d}T00:00:00Z`) <= Date.now() + 36 * 3600_000, 'Дата приёма не может быть в будущем');
 
-export const caseSchema = customerRefSchema.extend({
+export const caseSchema = customerRefSchema
+  .extend({
   number: text(40).default(''),
   receivedOn: receivedDate,
+  /** Дата заключения; пусто — день приёма. Не раньше приёма и не в будущем */
+  reportedOn: receivedDate.nullable().default(null),
   carModel: text(120).min(1, 'Укажите автомобиль'),
   carYear: z.number().int().min(1950, 'Год — от 1950').refine((y) => y <= maxCarYear(), 'Год выпуска не может быть в будущем').nullable().default(null),
   plate: text(20).transform((v) => v.toUpperCase().replace(/\s+/g, '')).default(''),
@@ -26,7 +29,8 @@ export const caseSchema = customerRefSchema.extend({
   note: text(500).default(''),
   expertId: z.number().int().positive().nullable().default(null),
   fee: money,
-});
+  })
+  .refine((d) => d.reportedOn === null || d.reportedOn >= d.receivedOn, { message: 'Дата заключения не может быть раньше даты приёма', path: ['reportedOn'] });
 
 export const statusSchema = z.object({ status: z.enum(EXPERTISE_STATUSES) });
 

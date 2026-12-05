@@ -47,6 +47,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   /** Права «как до новых отраслей»: тесты фиксируют прошлое, права добавленных отраслей смотрит их описание */
   const LEGACY_PERM_PREFIX = /^(debts|bar|bookings|cafe|delivery|expenses|hotel|kitchen|orders|payroll|reports|sales|salon|school|services|session|settings|shift|shop|staff|stations|tables|tournaments|visits|audit|discount)\./;
   const legacyPerm = (p: string) => LEGACY_PERM_PREFIX.test(p);
+  /**
+   * Первые полтора часа после полуночи по Ташкенту проверки «за сегодня» с событиями «40 минут назад» попадают во вчера:
+   * это свойство теста, а не сервера. В это время такие проверки пропускаются, а не падают.
+   */
+  const nearMidnight = (() => {
+    const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':').map(Number);
+    return h * 60 + m < 90 ? 'сразу после полуночи по Ташкенту проверка «за сегодня» с событиями в прошлом нестабильна' : false;
+  })();
   /** Сдвинуть старт сессии в прошлое, чтобы «наиграть» минуты */
   async function age(sessionId: number, minutes: number) {
     // +5 секунд запаса: иначе миллисекунды до закрытия дают ещё одну «начатую» минуту
@@ -906,6 +914,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const manual = await ok('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NM${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', number: 'Ручной-7' }, admin);
       made.push(manual.id);
       assert.equal(await next('2026-09-30'), '30-3/09/07');
+      // Номер строится по дате заключения, а не приёма: принято 30.09, заключение 02.10 → номер от 2 октября
+      const late = await ok('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NL${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', reportedOn: '2026-10-02' }, admin);
+      made.push(late.id);
+      assert.equal(late.number, '02-1/10/07');
+      assert.equal(late.reportedOn, '2026-10-02');
+      const early = await api('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NE${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', reportedOn: '2026-09-29' }, admin);
+      assert.deepEqual([early.status, early.data.field], [400, 'reportedOn']);
+      assert.equal(await next('2026-09-30'), '30-3/09/07', 'номер от другой даты счёт 30 сентября не сдвигает');
       // Два дела одновременно получают разные номера (уникальный индекс + повтор)
       const twin = await Promise.all([1, 2].map((i) => mk({ plate: `T${i}${Date.now() % 100000}` })));
       assert.ok(twin.every((r) => r.status === 201));
@@ -1092,6 +1108,32 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Без base — прежнее поведение (перезапись)
       assert.equal((await patch(operator, { details: { carColor: 'Серый' } })).status, 200);
       assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).details.carColor, 'Серый');
+    } finally {
+      if (made.length) await pool.query(`DELETE FROM expertise_cases WHERE id = ANY($1::int[])`, [made]);
+      await setModules(mods);
+    }
+  });
+  test('подсказки запчастей: частые сверху, цена по той же модели в первую очередь, нули и пустые названия не попадают', async () => {
+    const mods = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    await setModules([...mods, 'expertise']);
+    const made: number[] = [];
+    try {
+      const mk = async (model: string, parts: object[]) => {
+        const c = await ok('POST', '/expertise/cases', { carModel: model, plate: `P${Math.floor(Math.random() * 1e8)}`, fee: 0, customerName: 'Клиент Запчасти', phone: '+998 90 800 00 06', receivedOn: '2026-12-05' }, admin);
+        made.push(c.id);
+        await ok('PATCH', `/expertise/cases/${c.id}/details`, { details: { parts } }, admin);
+      };
+      await mk('Chevrolet Nexia', [{ name: 'Бампер передний', qty: 1, price: 1_800_000 }]);
+      await mk('Chevrolet Lacetti', [{ name: 'бампер передний ', qty: 1, price: 2_000_000 }, { name: 'Фара левая', qty: 1, price: 500_000 }, { name: 'Бесплатная деталь', qty: 1, price: 0 }]);
+      const nexia = await ok('GET', '/expertise/part-suggestions?model=chevrolet%20nexia', undefined, admin);
+      const bumper = nexia.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер'));
+      assert.deepEqual([bumper.price, bumper.uses], [1_800_000, 2], 'по Nexia — её цена; названия с разным регистром и пробелами — одна запчасть');
+      assert.equal(nexia[0].uses >= nexia[1].uses, true, 'частые сверху');
+      const lacetti = await ok('GET', '/expertise/part-suggestions?model=Chevrolet%20Lacetti', undefined, admin);
+      assert.equal(lacetti.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер')).price, 2_000_000);
+      assert.equal(lacetti.some((x: { name: string }) => x.name === 'Бесплатная деталь'), false, 'нулевая цена — не подсказка');
+      const other = await ok('GET', '/expertise/part-suggestions?model=Toyota', undefined, admin);
+      assert.ok(other.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер')).price > 0, 'другая модель — последняя цена по любой');
     } finally {
       if (made.length) await pool.query(`DELETE FROM expertise_cases WHERE id = ANY($1::int[])`, [made]);
       await setModules(mods);
@@ -1659,7 +1701,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(log.rows.map((r) => r.business_id), [created.id]);
   });
 
-  test('брони: пересечения запрещены, стол держится под бронь, «пришёл» превращает бронь в сессию, неявки', async () => {
+  test('брони: пересечения запрещены, стол держится под бронь, «пришёл» превращает бронь в сессию, неявки', { skip: nearMidnight }, async () => {
     // Модуль включает владелец; бронируют кассир и администратор, владелец только смотрит
     const mods = (await ok('GET', '/auth/me', undefined, owner)).modules as string[];
     assert.equal((await api('GET', '/bookings', undefined, owner)).data.code, 'MODULE_OFF');
@@ -4283,7 +4325,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('DELETE', '/integrations/online', undefined, owner);
   });
 
-  test('ПК-зал: приложение подключается кодом из CRM, присылает компьютеры, статусы и сессии без дублей; выручка — в отчёте за период', async () => {
+  test('ПК-зал: приложение подключается кодом из CRM, присылает компьютеры, статусы и сессии без дублей; выручка — в отчёте за период', { skip: nearMidnight }, async () => {
     const appCall = async (method: string, path: string, body?: unknown, key?: string) => {
       const res = await fetch(base + '/club-app' + path, {
         method,

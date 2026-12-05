@@ -18,6 +18,8 @@ export interface ExpertiseCase {
   id: number;
   number: string;
   receivedOn: string;
+  /** Дата заключения; null — день приёма */
+  reportedOn: string | null;
   carModel: string;
   carYear: number | null;
   plate: string;
@@ -44,6 +46,8 @@ export interface ExpertiseList {
   ready: number;
   unpaid: number;
   mineOnly: boolean;
+  /** Нагрузка по экспертам (только офису) */
+  byExpert: Array<{ name: string; open: number; issuedMonth: number }>;
 }
 
 export interface ExpertiseExpert {

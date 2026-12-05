@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import PizZip from 'pizzip';
 import { renderDocx, unknownTags } from '../../../core/documents/documents.docx.js';
 import { docxText, makePng } from '../../../core/documents/documents.testkit.js';
-import { CONCLUSION_KIND, conclusionKind } from './conclusion.kind.js';
-import { PHOTO_BOX } from './conclusion.scope.js';
+import { CONCLUSION_KIND, conclusionKind, sampleParts } from './conclusion.kind.js';
+import { PHOTO_BOX, buildScope } from './conclusion.scope.js';
 
 const opts = { imageBox: PHOTO_BOX };
 
@@ -35,4 +35,14 @@ test('фото попадают в документ, пустые места —
   assert.match(total, /^\d{1,3}( \d{3})*$/);
   assert.ok(String(conclusionKind.sample.grand_total_words).length > 5);
   assert.equal(CONCLUSION_KIND, 'expertise_conclusion');
+});
+
+test('дата заключения в бланке: своя, иначе дата оценки, иначе дата приёма', () => {
+  const { c, d, t, photos } = sampleParts();
+  const at = (reportedOn: string | null, valuationOn: string | null) => buildScope({ ...c, reportedOn }, { ...d, valuationOn }, t, photos);
+  assert.equal(at(null, null).report_date, '2026 йил 05-декабрь');
+  assert.equal(at(null, '2026-12-03').report_date, '2026 йил 03-декабрь', 'дата оценки, если даты заключения нет');
+  assert.equal(at('2026-12-07', '2026-12-03').report_date, '2026 йил 07-декабрь', 'своя дата заключения главнее');
+  assert.equal(at('2026-12-07', null).application_date, '2026 йил 05-декабрь', 'дата приёма остаётся датой приёма');
+  assert.equal(at('2026-12-07', null).report_year, 2026);
 });

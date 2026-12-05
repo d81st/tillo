@@ -1,4 +1,4 @@
-import { CONDITION_SCALE, minAnalogs } from '@expertise-valuation';
+import { CONDITION_SCALE, minAnalogs, suggestCarClass } from '@expertise-valuation';
 import { formatDate, formatNumber, formatUZS } from '../../../shared/format';
 import { Field, MoneyInput, Segmented, Switch, formRow, lineLabel, lineRow, lineStack, lineValue } from '../../../shared/ui';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,7 @@ import type { Draft } from './useCaseDraft';
  */
 export default function ValuationSection({ draft, ro, receivedOn }: { draft: Draft; ro: boolean; receivedOn: string }) {
   const { details: d, totals, setD } = draft;
+  const suggested = suggestCarClass(draft.basics.carModel);
   const v = totals.valuation;
   const stopped = d.productionStatus === 'Снят с производства';
   const needed = minAnalogs(stopped, d.isLocal !== false);
@@ -39,7 +40,7 @@ export default function ValuationSection({ draft, ro, receivedOn }: { draft: Dra
         </Field>
       )}
       <div className={formRow}>
-        <Field label="Класс автомобиля" hint="Определяет износ в год (прил. 8)">
+        <Field label="Класс автомобиля" hint={suggested && !d.carClass ? undefined : 'Определяет износ в год (прил. 8)'}>
           <NativeSelect value={d.carClass ?? ''} disabled={ro} onChange={(e) => setD('carClass', (e.target.value || null) as typeof d.carClass)}>
             <option value="">Не выбран</option>
             {CAR_CLASS_OPTIONS.map((o) => (
@@ -48,6 +49,11 @@ export default function ValuationSection({ draft, ro, receivedOn }: { draft: Dra
               </option>
             ))}
           </NativeSelect>
+          {!ro && suggested && d.carClass !== suggested && (
+            <button type="button" className="min-h-9 cursor-pointer self-start text-left text-[13px] text-primary" onClick={() => setD('carClass', suggested)}>
+              По модели «{draft.basics.carModel}» похоже на класс {suggested}. Поставить
+            </button>
+          )}
         </Field>
         <Field label="Длина кузова, м" hint="Для среднего пробега (прил. 9)">
           <NumField value={d.carLengthM} onChange={(v2) => setD('carLengthM', v2)} decimal max={12} disabled={ro} placeholder="4,48" />

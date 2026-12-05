@@ -22,6 +22,7 @@ interface Row {
   id: number;
   number: string;
   received_on: string;
+  reported_on: string | null;
   car_model: string;
   car_year: number | null;
   plate: string;
@@ -42,7 +43,7 @@ interface Row {
   created_at: Date;
 }
 
-const SELECT = `SELECT x.id, x.number, x.received_on::text AS received_on, x.car_model, x.car_year, x.plate, x.vin, x.mileage, x.owner_name, x.purpose, x.note,
+const SELECT = `SELECT x.id, x.number, x.received_on::text AS received_on, x.reported_on::text AS reported_on, x.car_model, x.car_year, x.plate, x.vin, x.mileage, x.owner_name, x.purpose, x.note,
                        x.fee, x.settled, x.status, x.customer_id, c.name AS customer_name, c.phone AS customer_phone,
                        x.expert_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS expert_name, x.issued_at, x.created_at
                 FROM expertise_cases x
@@ -53,6 +54,7 @@ const view = (r: Row): ExpertiseCase => ({
   id: r.id,
   number: r.number,
   receivedOn: r.received_on,
+  reportedOn: r.reported_on,
   carModel: r.car_model,
   carYear: r.car_year,
   plate: r.plate,
@@ -113,7 +115,21 @@ export async function listCases(f: z.infer<typeof listQuery>, user: AuthUser): P
     mineOnly ? [user.id] : [],
   );
   const t = totals.rows[0];
-  return { cases: rows.map(view), open: t.open, ready: t.ready, unpaid: mineOnly ? 0 : num(t.unpaid), mineOnly };
+  // Нагрузка по экспертам — офису: кто сколько ведёт сейчас и сколько выдал в этом месяце (месяц по ташкентскому времени)
+  const byExpert = mineOnly
+    ? []
+    : (
+        await query<{ name: string; open: number; issued_month: number }>(
+          `SELECT COALESCE(NULLIF(u.full_name, ''), u.username, 'Без эксперта') AS name,
+                  COUNT(*) FILTER (WHERE x.status IN ('new', 'inspection', 'in_work', 'ready'))::int AS open,
+                  COUNT(*) FILTER (WHERE x.status = 'issued' AND x.issued_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent')::int AS issued_month
+           FROM expertise_cases x LEFT JOIN users u ON u.id = x.expert_id
+           WHERE x.status <> 'cancelled' GROUP BY 1 HAVING COUNT(*) FILTER (WHERE x.status IN ('new', 'inspection', 'in_work', 'ready')) > 0
+              OR COUNT(*) FILTER (WHERE x.status = 'issued' AND x.issued_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent') > 0
+           ORDER BY open DESC, issued_month DESC, name`,
+        )
+      ).rows.map((r) => ({ name: r.name, open: r.open, issuedMonth: r.issued_month }));
+  return { cases: rows.map(view), open: t.open, ready: t.ready, unpaid: mineOnly ? 0 : num(t.unpaid), mineOnly, byExpert };
 }
 
 /** Эксперты для списка «Кто делает»: сотрудники с ролью «мастер», не отключённые */
@@ -147,12 +163,13 @@ export async function createCase(d: z.infer<typeof caseSchema>, user: AuthUser):
       const id = await withTx(async (db) => {
         await checkExpert(db, d.expertId);
         const customerId = await resolveCustomer(db, d, false);
-        const number = auto ? (await nextNumber(db, NUMBER_SERIES, d.receivedOn)).number : d.number;
-        if (!auto) await checkManualNumber(db, NUMBER_SERIES, number, d.receivedOn);
+        const numberDate = d.reportedOn ?? d.receivedOn;
+        const number = auto ? (await nextNumber(db, NUMBER_SERIES, numberDate)).number : d.number;
+        if (!auto) await checkManualNumber(db, NUMBER_SERIES, number, numberDate);
         const { rows } = await db.query<{ id: number }>(
-          `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-          [customerId, d.expertId, number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id],
+          `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, reported_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by)
+           VALUES ($1, $2, $3, $4, $15, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+          [customerId, d.expertId, number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id, d.reportedOn],
         );
         await audit(db, user.id, 'expertise.create', 'expertise_case', rows[0].id, null, { car: d.carModel, plate: d.plate, fee: d.fee, number });
         return rows[0].id;
@@ -176,12 +193,12 @@ export async function updateCase(id: number, d: z.infer<typeof caseSchema>, user
     if (d.fee < num(c.settled)) throw new HttpError(400, `Уже оплачено ${num(c.settled).toLocaleString('ru-RU')} сум — сумма не может быть меньше`, 'VALIDATION', 'fee');
     await checkExpert(db, d.expertId);
     const customerId = await resolveCustomer(db, d, false);
-    await checkManualNumber(db, NUMBER_SERIES, d.number, d.receivedOn);
+    await checkManualNumber(db, NUMBER_SERIES, d.number, d.reportedOn ?? d.receivedOn);
     try {
       await db.query(
         `UPDATE expertise_cases SET customer_id = $2, expert_id = $3, number = $4, received_on = $5, car_model = $6, car_year = $7, plate = $8, vin = $9,
-                mileage = $10, owner_name = $11, purpose = $12, note = $13, fee = $14, updated_at = now() WHERE id = $1`,
-        [id, customerId, d.expertId, d.number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee],
+                mileage = $10, owner_name = $11, purpose = $12, note = $13, fee = $14, reported_on = $15, updated_at = now() WHERE id = $1`,
+        [id, customerId, d.expertId, d.number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, d.reportedOn],
       );
     } catch (e) {
       numberTaken(e);

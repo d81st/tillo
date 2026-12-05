@@ -1,5 +1,7 @@
 import { defaultMaterials } from '@expertise-valuation';
 import { formatUZS } from '../../../shared/format';
+import { usePolling } from '../../../shared/hooks';
+import * as expertiseApi from '../expertise.api';
 import { Button, MoneyInput } from '../../../shared/ui';
 import { Input } from '@/components/ui/input';
 import { NumField } from './fields';
@@ -10,12 +12,27 @@ import type { Draft } from './useCaseDraft';
 export default function PartsSection({ draft, ro }: { draft: Draft; ro: boolean }) {
   const { details: d, totals, setD } = draft;
   const wear = totals.valuation.partsWearPct;
+  // Названия и цены из прошлых дел: выбрал знакомую запчасть — цена подставляется, если ещё не введена
+  const model = draft.basics.carModel;
+  const sug = usePolling(() => expertiseApi.partSuggestions(model), 0, [model]);
+  const known = new Map((sug.data ?? []).map((x) => [x.name.toLowerCase(), x]));
+  const setName = (i: number, name: string) => {
+    const hit = known.get(name.trim().toLowerCase());
+    setD('parts', patchAt(d.parts, i, hit && d.parts[i].price === 0 ? { name, price: hit.price } : { name }));
+  };
   const addDefaults = () => {
     const have = new Set(d.materials.map((m) => m.name));
     setD('materials', [...d.materials, ...defaultMaterials().materials.filter((m) => !have.has(m.name)).map((m) => ({ name: m.name, qty: m.qty, unit: m.unit, price: m.price }))]);
   };
   return (
     <div className="flex flex-col gap-4">
+      <datalist id="exp-part-names">
+        {(sug.data ?? []).map((x) => (
+          <option key={x.name} value={x.name}>
+            {formatUZS(x.price)}
+          </option>
+        ))}
+      </datalist>
       <section className="flex flex-col gap-2">
         <b>Запчасти</b>
         <div className="text-[13px] text-muted-foreground">
@@ -24,7 +41,7 @@ export default function PartsSection({ draft, ro }: { draft: Draft; ro: boolean 
         {d.parts.map((p, i) => (
           <RowCard key={i} label={p.name} disabled={ro} onRemove={() => setD('parts', removeAt(d.parts, i))}>
             <div className="col-span-2">
-              <Input type="text" value={p.name} maxLength={255} disabled={ro} placeholder="Название запчасти" aria-label="Название запчасти" onChange={(e) => setD('parts', patchAt(d.parts, i, { name: e.target.value }))} />
+              <Input type="text" value={p.name} maxLength={255} disabled={ro} placeholder="Название запчасти" aria-label="Название запчасти" list="exp-part-names" onChange={(e) => setName(i, e.target.value)} />
             </div>
             <NumField value={p.qty} max={1000} disabled={ro} placeholder="Кол-во" label="Количество" onChange={(q) => setD('parts', patchAt(d.parts, i, { qty: q ?? 1 }))} />
             <MoneyInput value={p.price} onChange={(x) => setD('parts', patchAt(d.parts, i, { price: x ?? 0 }))} disabled={ro} />
