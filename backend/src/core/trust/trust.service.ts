@@ -5,7 +5,9 @@ import { pool, query } from '../../db/pool.js';
 import { audit } from '../lib/audit.js';
 import { num, withTx, type Db } from '../lib/db.js';
 import type { ModuleKey } from '../lib/modules.js';
-import { registerLendGuard } from '../lib/credit.js';
+import { DEBTS_WITH_DUE, registerLendGuard } from '../lib/credit.js';
+import { getSettings } from '../lib/settings.js';
+import { config } from '../../config.js';
 import { DEFAULT_LEVELS, DEFAULT_PRESETS, getTrustConfig, levelOf } from './trust.config.js';
 import { activeRules, activeSources } from './trust.sources.js';
 import type { TrustConfig } from './trust.types.js';
@@ -96,6 +98,46 @@ export async function customerTrust(customerId: number, user: AuthUser) {
     parts: sc.parts.filter((p) => p.count !== 0 || p.weight !== 0),
     presets: cfg.presets,
     entries: entries.rows.map((e) => ({ id: e.id, delta: e.delta, reason: e.reason, createdAt: e.created_at, by: e.user_name })),
+  };
+}
+
+/**
+ * Сводка по всем клиентам: сколько баллов у кого и кто окажется ниже порога. Работает и при выключенной программе —
+ * чтобы посмотреть на цифры до включения. Клиентов с долгом — наверх: им порог важнее всего.
+ */
+export async function trustOverview(user: AuthUser) {
+  const cfg = await getTrustConfig(pool);
+  const customers = await query<{ id: number; name: string; phone: string | null }>(
+    `SELECT id, name, phone FROM customers WHERE is_active ORDER BY id LIMIT 5000`,
+  );
+  const ids = customers.rows.map((c) => c.id);
+  const s = await getSettings(pool);
+  const [scores, debts] = await Promise.all([
+    computeTrust(pool, ids, user.modules, cfg),
+    ids.length
+      ? query<{ customer_id: number; debt: string }>(
+          `SELECT x.customer_id, SUM(GREATEST(x.remaining, 0)) AS debt FROM (${DEBTS_WITH_DUE}) x
+           WHERE x.customer_id = ANY($3::int[]) GROUP BY x.customer_id HAVING SUM(GREATEST(x.remaining, 0)) > 0`,
+          [config.businessTimezone, s.debtTermDays, ids],
+        )
+      : Promise.resolve({ rows: [] as Array<{ customer_id: number; debt: string }> }),
+  ]);
+  const debtBy = new Map(debts.rows.map((r) => [r.customer_id, num(r.debt)]));
+  const rows = customers.rows.map((c) => {
+    const points = scores.get(c.id)?.points ?? 0;
+    const lv = levelOf(cfg, points);
+    return { id: c.id, name: c.name, phone: c.phone, points, level: lv.level.name, levelIndex: lv.index, debtOpen: points >= cfg.debtMin, debt: debtBy.get(c.id) ?? 0 };
+  });
+  rows.sort((a, b) => Number(b.debt > 0) - Number(a.debt > 0) || b.points - a.points || a.name.localeCompare(b.name, 'ru'));
+  const byLevel = cfg.levels.map((l, i) => ({ name: l.name, count: rows.filter((r) => r.levelIndex === i).length }));
+  return {
+    on: cfg.on,
+    debtMin: cfg.debtMin,
+    total: rows.length,
+    below: rows.filter((r) => !r.debtOpen).length,
+    debtorsBelow: rows.filter((r) => !r.debtOpen && r.debt > 0).length,
+    byLevel,
+    rows,
   };
 }
 

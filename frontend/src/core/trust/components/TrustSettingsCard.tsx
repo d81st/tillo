@@ -6,6 +6,7 @@ import { Icon } from '../../../shared/icons';
 import { Button, Field, NumberStepper, Skeleton, Switch, formRow, useAction, useFormError } from '../../../shared/ui';
 import { Input } from '@/components/ui/input';
 import { Card, CardTitle } from '@/components/ui/card';
+import TrustOverviewSheet from './TrustOverviewSheet';
 import * as trustApi from '../trust.api';
 import type { TrustLevel, TrustPreset, TrustSettings } from '../trust.types';
 
@@ -29,6 +30,7 @@ export default function TrustSettingsCard() {
   const [longMin, setLongMin] = useState('180');
   const [from, setFrom] = useState('6');
   const [to, setTo] = useState('16');
+  const [overview, setOverview] = useState(false);
   useEffect(() => {
     const s = q.data;
     if (!s) return;
@@ -103,6 +105,9 @@ export default function TrustSettingsCard() {
               Клиент зарабатывает баллы: оплачивает игру без долга, приходит регулярно, возвращает долги вовремя. Пока их меньше порога, записать в долг нельзя — кассиру. Администратор может с причиной (она попадает в аудит). Баллы не сгорают.
             </div>
             <Switch checked={on} onChange={change(setOn)} disabled={!edit} label="Долг — только после порога доверия" />
+            <Button tone="ghost" size="sm" className="self-start" onClick={() => setOverview(true)}>
+              У кого сколько баллов
+            </Button>
             {on && (
               <>
                 <Field label="Порог для долга, баллов" error={form.of('debtMin')} hint={atDebt ? `Это уровень «${atDebt.name}»` : undefined}>
@@ -213,6 +218,7 @@ export default function TrustSettingsCard() {
             {pending && <div className="text-[13px] text-muted-foreground">Сохраняем…</div>}
           </>
         )}
+        {overview && <TrustOverviewSheet onClose={() => setOverview(false)} />}
       </section>
     </Card>
   );

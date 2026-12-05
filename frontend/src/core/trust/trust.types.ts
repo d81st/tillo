@@ -49,3 +49,22 @@ export interface TrustSettings {
   rules: TrustRuleInfo[];
   defaults: { levels: TrustLevel[]; presets: TrustPreset[] };
 }
+export interface TrustOverviewRow {
+  id: number;
+  name: string;
+  phone: string | null;
+  points: number;
+  level: string;
+  levelIndex: number;
+  debtOpen: boolean;
+  debt: number;
+}
+export interface TrustOverview {
+  on: boolean;
+  debtMin: number;
+  total: number;
+  below: number;
+  debtorsBelow: number;
+  byLevel: Array<{ name: string; count: number }>;
+  rows: TrustOverviewRow[];
+}

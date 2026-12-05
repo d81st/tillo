@@ -749,6 +749,19 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await save({ on: true, debtMin: 20, weights: { session_paid: 2 } })).status, 200);
       assert.deepEqual((await pool.query(`SELECT weights FROM trust_config WHERE business_id = 1`)).rows[0].weights, {});
 
+      // Сводка: у кого сколько баллов, кто с долгом ниже порога; кассиру без прав на долги — нельзя
+      const ovw = await ok('GET', '/trust/overview', undefined, owner);
+      const row = (id: number) => ovw.rows.find((r: { id: number }) => r.id === id);
+      assert.equal(row(c2.id).debtOpen, false);
+      assert.equal(row(c2.id).debt, 1000);
+      assert.equal(row(c3.id).points, 25);
+      assert.equal(row(c3.id).debtOpen, true);
+      assert.equal(row(c4.id).points, 15);
+      assert.ok(ovw.debtorsBelow >= 2 && ovw.below >= ovw.debtorsBelow && ovw.total >= 4);
+      assert.equal(ovw.byLevel.reduce((a: number, l: { count: number }) => a + l.count, 0), ovw.total);
+      assert.ok(ovw.rows[0].debt > 0, 'должники — первыми');
+      assert.equal((await api('GET', '/trust/overview', undefined, operator)).status, 403);
+
       // Условия всех отраслей выполняются без ошибок; ПК-зал считает свои сессии и пополнения
       const mods0 = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
       await setModules([...mods0, 'bookings', 'pchall', 'stations']);
