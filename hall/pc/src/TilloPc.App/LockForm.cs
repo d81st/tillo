@@ -11,10 +11,36 @@ internal sealed class LockForm : Form
 {
   private readonly PcAgent _agent;
   private readonly bool _kiosk;
-  private readonly Label _club = Theme.Label("", 40, style: FontStyle.Bold);
-  private readonly Label _pc = Theme.Label("", 20, Theme.Muted);
+  private readonly Label _club = Theme.Label("", 44, style: FontStyle.Bold);
+  private readonly Label _pc = Theme.Label("", 22, Theme.Muted);
+  private readonly Label _zone = Theme.Label("", 12, Theme.Accent, FontStyle.Bold);
   private readonly Label _link = Theme.Label("", 11, Theme.Muted);
+  private readonly Label _time = new()
+  {
+    AutoSize = true,
+    Font = new Font("Segoe UI Light", 78, FontStyle.Regular, GraphicsUnit.Point),
+    ForeColor = Theme.Text,
+    BackColor = Color.Transparent,
+    Margin = new Padding(0, 18, 0, 0),
+  };
+  private readonly Label _date = Theme.Label("", 18, Theme.Muted);
+  private readonly Badge _badge = new();
+  private readonly FlowLayoutPanel _brand = Column();
+  private readonly TableLayoutPanel _host = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent };
   private readonly FlowLayoutPanel _center = Column();
+  private readonly FlowLayoutPanel _priceCard = Column();
+  private readonly TableLayoutPanel _priceRows = new()
+  {
+    AutoSize = true,
+    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+    ColumnCount = 2,
+    BackColor = Color.Transparent,
+    Margin = new Padding(0, Theme.Px(6), 0, 0),
+  };
+  private string _priceKey = "";
+  private int _tzOffsetMin;
+  private bool _narrow;
+  private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
   private readonly Panel _pairPanel;
   private readonly Panel _loginPanel;
   private readonly Panel _infoPanel;
@@ -84,22 +110,32 @@ internal sealed class LockForm : Form
       Theme.Label("Экран открыт — гость играет", 24, style: FontStyle.Bold),
       Theme.Label("Так выглядит рабочий стол в учебном режиме. Остаток времени — в окошке в углу.", 13, Theme.Muted));
 
-    var header = Column();
-    header.Controls.AddRange([_club, _pc, _link]);
-    _center.Controls.AddRange([header, _pairPanel, _loginPanel, _infoPanel, _desktopPanel]);
-    var host = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3, BackColor = Theme.Back };
-    host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-    host.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-    host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-    host.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-    host.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-    host.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-    host.Controls.Add(_center, 1, 1);
-    _stage.Controls.Add(host);
+    // Слева — бренд зала и часы, справа — то, что делает гость. На узком экране (учебное окно) бренд уходит наверх правой колонки
+    _brand.Controls.AddRange([_badge, _club, _pc, _zone, _time, _date, _link]);
+    _brand.Padding = new Padding(Theme.Px(24), 0, 0, 0);
+    _badge.Margin = new Padding(Theme.Px(4), 0, 0, Theme.Px(12));
+    _badge.Size = new Size(Theme.Px(72), Theme.Px(72));
+    _zone.Margin = new Padding(Theme.Px(2), 0, 0, 0);
+    BuildPriceCard();
+    _center.Controls.AddRange([_pairPanel, _loginPanel, _infoPanel, _desktopPanel, _priceCard]);
+    _host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
+    _host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
+    _host.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+    _brand.Anchor = AnchorStyles.Left;
+    _center.Anchor = AnchorStyles.None;
+    _host.Controls.Add(_brand, 0, 0);
+    _host.Controls.Add(_center, 1, 0);
+    _stage.Controls.Add(_host);
     if (kiosk) _stage.Controls.Add(Footer(_footer));
     Controls.Add(_stage);
     PlaceStage();
-    Resize += (_, _) => PlaceStage();
+    ApplyLayout();
+    Resize += (_, _) => { PlaceStage(); ApplyLayout(); };
+    _stage.Resize += (_, _) => ApplyLayout();
+    _tick.Tick += (_, _) => UpdateClock();
+    _tick.Start();
+    UpdateClock();
+    FormClosed += (_, _) => _tick.Dispose();
     if (kiosk)
     {
       // Монитор подключили или отключили, сменили разрешение: экран снова закрывает все мониторы, содержимое — на основном
@@ -109,7 +145,7 @@ internal sealed class LockForm : Form
   }
 
   /** Сцена с содержимым. Экран закрывает все мониторы сразу, но по центру всей области оказался бы стык между мониторами — */
-  private readonly Panel _stage = new() { BackColor = Theme.Back };
+  private readonly StagePanel _stage = new();
 
   /** содержимое показываем на основном мониторе: в учебном режиме сцена — всё окно */
   private void PlaceStage()
@@ -151,7 +187,12 @@ internal sealed class LockForm : Form
     _club.Text = v.Club.Length > 0 ? v.Club : "Tillo";
     _footer.Text = _agent.HasExitPin ? "Tillo" : "Tillo · выход для администратора не защищён: задайте ПИН выхода в кассе (Настройки → «Клуб»)";
     _footer.ForeColor = _agent.HasExitPin ? Color.FromArgb(51, 65, 85) : Theme.Warn;
+    _badge.Letter = _club.Text.Trim().Length > 0 ? _club.Text.Trim()[..1].ToUpperInvariant() : "T";
     _pc.Text = v.PcName.Length > 0 ? v.PcName : (v.Mode == ScreenMode.NotPaired ? "Компьютер не подключён" : "");
+    _zone.Text = v.Zone.Length > 0 ? v.Zone : "";
+    _zone.Visible = v.Zone.Length > 0;
+    _tzOffsetMin = v.TzOffsetMin;
+    UpdateClock();
     _link.Text = v.Mode == ScreenMode.NotPaired ? "" : v.Online ? "● на связи с кассой" : "● нет связи с кассой";
     _link.ForeColor = v.Online ? Theme.Accent : Theme.Warn;
 
@@ -187,6 +228,7 @@ internal sealed class LockForm : Form
     _loginPanel.Visible = v.Mode == ScreenMode.Free && !noHall && !wifi;
     _infoPanel.Visible = v.Mode is ScreenMode.Service or ScreenMode.Paused or ScreenMode.TimeUp || noHall || wifi;
     _desktopPanel.Visible = v.Mode == ScreenMode.Session;
+    ShowPrices(v);
     if (v.Mode != ScreenMode.Free)
     {
       // Следующий гость не должен видеть логин и ПИН предыдущего
@@ -197,6 +239,95 @@ internal sealed class LockForm : Form
         _pin.Text = "";
       }
     }
+  }
+
+  /** Часы зала: время кассы плюс пояс зала; пока кассу не видели — часы Windows (ничего по ним не решается) */
+  private void UpdateClock()
+  {
+    var local = _agent.Clock.Synced ? HallTime.Local(_agent.Clock.Now, _tzOffsetMin) : DateTime.Now;
+    var t = HallTime.Clock(local);
+    var d = HallTime.Date(local);
+    if (_time.Text != t) _time.Text = t;
+    if (_date.Text != d) _date.Text = d;
+  }
+
+  /** Цены по зоне этого компьютера: видны, пока компьютер свободен или время вышло */
+  private void ShowPrices(ScreenView v)
+  {
+    var show = v.Prices.Count > 0 && (v.Mode == ScreenMode.TimeUp || (v.Mode == ScreenMode.Free && !_infoPanel.Visible));
+    _priceCard.Visible = show;
+    if (!show) return;
+    var key = string.Join("|", v.Prices.Select(p => p.Title + "\u0001" + p.Price));
+    if (key == _priceKey) return;
+    _priceKey = key;
+    _priceRows.SuspendLayout();
+    _priceRows.Controls.Clear();
+    _priceRows.RowStyles.Clear();
+    _priceRows.RowCount = v.Prices.Count;
+    var w = Theme.ContentWidth;
+    _priceRows.ColumnStyles.Clear();
+    _priceRows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, w * 0.58f));
+    _priceRows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, w * 0.42f));
+    for (var i = 0; i < v.Prices.Count; i++)
+    {
+      _priceRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+      var title = Theme.Label(v.Prices[i].Title, 14, Theme.Muted);
+      var price = Theme.Label(v.Prices[i].Price, 14, Theme.Text, FontStyle.Bold);
+      title.AutoSize = false;
+      title.Size = new Size((int)(w * 0.58f), Theme.Px(30));
+      price.AutoSize = false;
+      price.Size = new Size((int)(w * 0.42f), Theme.Px(30));
+      price.TextAlign = ContentAlignment.MiddleRight;
+      title.TextAlign = ContentAlignment.MiddleLeft;
+      _priceRows.Controls.Add(title, 0, i);
+      _priceRows.Controls.Add(price, 1, i);
+    }
+    _priceRows.ResumeLayout();
+  }
+
+  private void BuildPriceCard()
+  {
+    _priceCard.BackColor = Theme.Card;
+    _priceCard.Padding = new Padding(Theme.Px(36), Theme.Px(22), Theme.Px(36), Theme.Px(24));
+    _priceCard.Margin = new Padding(0, Theme.Px(24), 0, 0);
+    _priceCard.MinimumSize = new Size(Theme.ContentWidth + Theme.Px(72), 0);
+    _priceCard.MaximumSize = new Size(Theme.ContentWidth + Theme.Px(72), 0);
+    _priceCard.Controls.Add(Theme.Label("Цены", 16, Theme.Text, FontStyle.Bold));
+    _priceCard.Controls.Add(_priceRows);
+    _priceCard.Visible = false;
+  }
+
+  /** Широкий экран — бренд слева, узкий (учебное окно, маленький монитор) — бренд над карточками */
+  private void ApplyLayout()
+  {
+    var narrow = _stage.Width < Theme.Px(1300);
+    if (narrow == _narrow && _brand.Parent is not null) return;
+    _narrow = narrow;
+    _host.SuspendLayout();
+    if (narrow)
+    {
+      _host.Controls.Remove(_brand);
+      _center.Controls.Add(_brand);
+      _center.Controls.SetChildIndex(_brand, 0);
+      _brand.Padding = new Padding(0);
+      _brand.Anchor = AnchorStyles.Left;
+      _time.Font = new Font("Segoe UI Light", 36, FontStyle.Regular, GraphicsUnit.Point);
+      _club.Font = Theme.F(28, FontStyle.Bold);
+      _host.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, 0);
+      _host.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
+    }
+    else
+    {
+      _center.Controls.Remove(_brand);
+      _host.Controls.Add(_brand, 0, 0);
+      _brand.Padding = new Padding(Theme.Px(24), 0, 0, 0);
+      _brand.Anchor = AnchorStyles.Left;
+      _time.Font = new Font("Segoe UI Light", 78, FontStyle.Regular, GraphicsUnit.Point);
+      _club.Font = Theme.F(44, FontStyle.Bold);
+      _host.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 56);
+      _host.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 44);
+    }
+    _host.ResumeLayout(true);
   }
 
   private void Info(string title, string text)
@@ -361,5 +492,78 @@ internal sealed class LockForm : Form
     l.Height = Theme.Px(22);
     l.TextAlign = ContentAlignment.MiddleCenter;
     return l;
+  }
+
+  /** Сцена: тёмный фон с мягким свечением — не плоская заливка */
+  private sealed class StagePanel : Panel
+  {
+    public StagePanel()
+    {
+      DoubleBuffered = true;
+      ResizeRedraw = true;
+      BackColor = Theme.Back;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+      var g = e.Graphics;
+      var r = ClientRectangle;
+      if (r.Width < 2 || r.Height < 2) return;
+      using (var lg = new System.Drawing.Drawing2D.LinearGradientBrush(r, Color.FromArgb(10, 14, 24), Color.FromArgb(17, 25, 46), 35f))
+        g.FillRectangle(lg, r);
+      // Свечение акцентным цветом слева внизу — под часами
+      using var path = new System.Drawing.Drawing2D.GraphicsPath();
+      var gw = (int)(r.Width * 0.7);
+      var gh = (int)(r.Height * 0.9);
+      path.AddEllipse(-gw / 4, r.Height - gh / 2, gw, gh);
+      using var pg = new System.Drawing.Drawing2D.PathGradientBrush(path)
+      {
+        CenterColor = Color.FromArgb(34, 34, 197, 94),
+        SurroundColors = [Color.FromArgb(0, 34, 197, 94)],
+      };
+      g.FillRectangle(pg, r);
+    }
+  }
+
+  /** Знак клуба: скруглённый квадрат с первой буквой названия (своего логотипа касса пока не присылает) */
+  private sealed class Badge : Control
+  {
+    private string _letter = "T";
+
+    public Badge()
+    {
+      SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+      BackColor = Color.Transparent;
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string Letter
+    {
+      get => _letter;
+      set
+      {
+        if (_letter == value) return;
+        _letter = value;
+        Invalidate();
+      }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+      var g = e.Graphics;
+      g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+      var r = new Rectangle(0, 0, Width - 1, Height - 1);
+      using var path = new System.Drawing.Drawing2D.GraphicsPath();
+      var d = Math.Max(8, Height / 3);
+      path.AddArc(r.X, r.Y, d, d, 180, 90);
+      path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+      path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+      path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+      path.CloseFigure();
+      using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Color.FromArgb(52, 211, 110), Color.FromArgb(21, 128, 61), 45f))
+        g.FillPath(b, path);
+      using var f = new Font(Theme.FontName, Height * 0.42f, FontStyle.Bold, GraphicsUnit.Pixel);
+      TextRenderer.DrawText(g, _letter, f, r, Color.FromArgb(5, 46, 22), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
   }
 }

@@ -29,11 +29,24 @@ public sealed record PcState
   public bool Screenshots { get; init; }
   /** Звук выключен из кассы: держим выключенным до конца сессии или пока касса не включит */
   public bool Muted { get; init; }
+  /** Зона этого компьютера («VIP-1»); пусто — без зоны */
+  public string Zone { get; init; } = "";
+  /** Цены для экрана блокировки: что гость увидит, пока компьютер свободен */
+  public List<PriceLine> Prices { get; init; } = [];
+  /** Сдвиг местного времени зала от UTC, минут (Ташкент — 300): часы на экране показывают время зала, а не Windows */
+  public int TzOffsetMin { get; init; }
   /** Список игр для экрана (игры зоны этого ПК); показываем только установленные */
   public List<GameEntry> Games { get; init; } = [];
   /** Запуск только из списка: игры, их лаунчеры и разрешённые программы (пути к программам или папкам) */
   public bool AllowOnly { get; init; }
   public List<string> AllowedApps { get; init; } = [];
+}
+
+/** Строка цен на экране: «1 час» — «15 000 сум» */
+public sealed record PriceLine
+{
+  public string Title { get; init; } = "";
+  public string Price { get; init; } = "";
 }
 
 public sealed record CleanupState

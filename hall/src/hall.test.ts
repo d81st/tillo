@@ -272,6 +272,30 @@ describe('зал', () => {
     assert.deepEqual([afterPause.playedMinutes, afterPause.charge, afterPause.refund, afterPause.card], [10, 2_000, 10_000, 2_000]);
   });
 
+  test('экран компьютера получает зону, цены зоны и пояс зала; правка цен доходит сразу', async () => {
+    const e = await setup(':memory:', at('20:00'));
+    e.hall.setTariff({ hourlyRate: 10_000, bands: [{ from: 23 * 60, to: 8 * 60, hourlyRate: 6_000 }] });
+    e.hall.setTariff({ zone: 'VIP', hourlyRate: 20_000 });
+    const vip = await e.pc('VIP 1', 'VIP');
+    const gen = await e.pc('ПК 1', 'Общий');
+    const st = (id: number) => e.hall.stateFor(id);
+    assert.equal(st(vip.id).zone, 'VIP');
+    assert.equal(st(vip.id).tzOffsetMin, TZ);
+    assert.deepEqual(st(vip.id).prices, [{ title: '1 час', price: '20 000 сум' }]);
+    assert.deepEqual(st(gen.id).prices, [
+      { title: '1 час', price: '10 000 сум' },
+      { title: '23:00–08:00', price: '6 000 сум/час' },
+    ]);
+    // Пакет только для VIP — виден на VIP-компьютере и не виден на общем
+    e.hall.savePackage({ name: '3 часа', zone: 'VIP', minutes: 180, untilMinute: null, price: 45_000, saleFrom: null, saleTo: null });
+    assert.deepEqual(st(vip.id).prices.at(-1), { title: '3 часа', price: '45 000 сум' });
+    assert.equal(st(gen.id).prices.some((p) => p.title === '3 часа'), false);
+    // Правка тарифа доходит до компьютера без ожидания следующей сессии
+    e.hall.setTariff({ zone: 'VIP', hourlyRate: 25_000 });
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(vip.sim.state?.prices[0].price, '25 000 сум');
+  });
+
   test('тарифы по зонам и времени суток, покупка на сумму и пакеты', async () => {
     const e = await setup(':memory:', at('22:30'));
     e.hall.setTariff({ hourlyRate: 10_000, bands: [{ from: 23 * 60, to: 8 * 60, hourlyRate: 6_000 }] });

@@ -34,6 +34,10 @@ public sealed record ScreenView
   public ScreenMode Mode { get; init; }
   public string Club { get; init; } = "";
   public string PcName { get; init; } = "";
+  public string Zone { get; init; } = "";
+  public IReadOnlyList<PriceLine> Prices { get; init; } = [];
+  /** Сдвиг местного времени зала от UTC, минут */
+  public int TzOffsetMin { get; init; }
   /** Есть связь с кассой прямо сейчас */
   public bool Online { get; init; }
   public string? SessionId { get; init; }
@@ -64,7 +68,7 @@ public sealed record ScreenView
     // Подключён, но кассу ещё не видел (запуск без связи): закрыто
     if (state is null) return new ScreenView { Mode = ScreenMode.Free, Online = online, Notice = notice };
 
-    var view = new ScreenView { Club = state.Club, PcName = state.PcName, Online = online, Notice = notice };
+    var view = new ScreenView { Club = state.Club, PcName = state.PcName, Zone = state.Zone, Prices = state.Prices, TzOffsetMin = state.TzOffsetMin, Online = online, Notice = notice };
     if (state.Service) return view with { Mode = ScreenMode.Service };
     var s = state.Session;
     if (s is null) return view with { Mode = ScreenMode.Free };

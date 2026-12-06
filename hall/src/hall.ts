@@ -610,6 +610,7 @@ export class Hall {
       'INSERT INTO tariffs (zone, hourly_rate, bands) VALUES (?, ?, ?) ON CONFLICT (zone) DO UPDATE SET hourly_rate = excluded.hourly_rate, bands = excluded.bands',
       (t.zone ?? '').trim(), t.hourlyRate, JSON.stringify(bands),
     );
+    this.syncAll();
   }
 
   tariffFor(zone: string): Tariff {
@@ -630,6 +631,7 @@ export class Hall {
   removeTariff(zone: string): void {
     if (!zone.trim()) throw new HallError('VALIDATION', 'Общий тариф не удаляется — измените его цену');
     this.db.run('DELETE FROM tariffs WHERE zone = ?', zone.trim());
+    this.syncAll();
   }
 
   /** Цены ведёт владелец на сайте: в кассе их не правят, касса забирает прайс при обмене */
@@ -682,14 +684,18 @@ export class Hall {
     if (p.id) {
       const r = this.db.run('UPDATE packages SET name = ?, zone = ?, minutes = ?, until_minute = ?, price = ?, sale_from = ?, sale_to = ? WHERE id = ? AND active = 1', ...args, p.id);
       if (!r.changes) throw new HallError('NOT_FOUND', 'Пакет не найден');
+      this.syncAll();
       return p.id;
     }
-    return this.db.run('INSERT INTO packages (name, zone, minutes, until_minute, price, sale_from, sale_to) VALUES (?, ?, ?, ?, ?, ?, ?)', ...args).id;
+    const id = this.db.run('INSERT INTO packages (name, zone, minutes, until_minute, price, sale_from, sale_to) VALUES (?, ?, ?, ?, ?, ?, ?)', ...args).id;
+    this.syncAll();
+    return id;
   }
 
   /** Пакет убирают из продажи; в уже проданных сессиях он остаётся */
   removePackage(id: number): void {
     this.db.run('UPDATE packages SET active = 0 WHERE id = ?', id);
+    this.syncAll();
   }
 
   listPackages(): Package[] {
@@ -792,6 +798,30 @@ export class Hall {
     return this.stateOf(pc, s && s.status !== 'starting' ? s : null);
   }
 
+  /**
+   * Цены зоны для экрана блокировки: час, промежутки суток с другой ценой, пакеты, которые можно купить сейчас.
+   * Готовые строки (деньги по-русски), не больше восьми
+   */
+  priceLines(zone: string): Array<{ title: string; price: string }> {
+    const money = (n: number) => `${n.toLocaleString('ru-RU').replace(/[\u00a0\u202f]/g, ' ')} сум`;
+    const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    const lines: Array<{ title: string; price: string }> = [];
+    try {
+      const t = this.tariffFor(zone);
+      lines.push({ title: '1 час', price: money(t.hourlyRate) });
+      for (const b of t.bands) lines.push({ title: `${hhmm(b.from)}–${hhmm(b.to)}`, price: `${money(b.hourlyRate)}/час` });
+    } catch {
+      return [];
+    }
+    const now = this.now();
+    for (const p of this.listPackages()) {
+      if (p.zone && p.zone !== zone) continue;
+      if (!packageOnSale(p, now, this.tzOffsetMin)) continue;
+      lines.push({ title: p.name, price: money(p.price) });
+    }
+    return lines.slice(0, 8);
+  }
+
   private stateOf(pc: PcRow, s: SessionRow | null): PcState {
     const paused = !!s && s.status === 'paused';
     return {
@@ -803,6 +833,9 @@ export class Hall {
       ...this.appsControl,
       games: this.games.forZone(pc.zone).map(({ id, name, category, kind, launch, args }) => ({ id, name, category, kind, launch, args })),
       pcName: pc.name,
+      zone: pc.zone,
+      prices: this.priceLines(pc.zone),
+      tzOffsetMin: this.tzOffsetMin,
       locked: !s || paused,
       service: !!pc.service,
       session: s
