@@ -365,7 +365,8 @@ export class AgentHub implements PcLink {
       }
       conn.alive = true;
       conn.lastSeen = this.hall.now();
-      if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound };
+      if (m.t === 'call') this.hall.callAdmin(conn.pcId);
+      else if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound };
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
       else if (m.t === 'shot') this.shots.get(m.id)?.(m);
       else if (m.t === 'games') conn.games = { installed: m.installed, found: m.found, at: this.hall.now() };

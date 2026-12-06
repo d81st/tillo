@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { post } from '../../shared/api';
 import type { Page } from '../../App';
 import { countdown, duration, zoneName } from '../../shared/format';
 import { remainingOf, useHall, useTick, zonesOf } from '../../shared/hall';
 import { MANY_DROPS, type PcStatus, type PcView } from '../../shared/types';
-import { Button, cn, Empty } from '../../shared/ui';
+import { Button, cn, Empty, useToast } from '../../shared/ui';
 import { STATUS_LABEL, STATUS_PLURAL } from './hall.text';
 import { OfflinePause } from './OfflinePause';
 import { PcPanel } from './PcPanel';
@@ -34,6 +35,29 @@ export function HallPage({ go }: { go: (p: Page) => void }) {
     return c;
   }, [pcs]);
   const zones = useMemo(() => zonesOf(pcs), [pcs]);
+  const calling = pcs.filter((p) => p.callAt !== null);
+
+  // Новый вызов — короткий звуковой сигнал (браузер может не разрешить звук, пока на странице не было нажатий: тогда просто тихо)
+  const known = useRef(new Set<number>());
+  useEffect(() => {
+    const fresh = calling.filter((p) => !known.current.has(p.id));
+    known.current = new Set(calling.map((p) => p.id));
+    if (fresh.length === 0) return;
+    try {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.5);
+      osc.onended = () => void ctx.close();
+    } catch {
+      // без звука
+    }
+  }, [calling]);
 
   if (pcs.length === 0) {
     return (
@@ -54,6 +78,7 @@ export function HallPage({ go }: { go: (p: Page) => void }) {
   return (
     <div className="space-y-5">
       <OfflinePause />
+      <CallBanner calling={calling} onOpen={setOpenId} />
       <div className="flex flex-wrap gap-2">
         {ORDER.filter((s) => counts[s] > 0 || s === 'free' || s === 'busy').map((s) => (
           <button
@@ -120,7 +145,7 @@ function PcTile({ pc, warn, onClick }: { pc: PcView; warn: boolean; onClick: () 
     <button
       type="button"
       onClick={onClick}
-      className={cn('relative flex h-[92px] flex-col justify-between overflow-hidden rounded-[12px] border px-3 py-2.5 text-left transition', low ? 'border-warn/60 bg-warn-soft hover:border-warn' : TILE[pc.status])}
+      className={cn('relative flex h-[92px] flex-col justify-between overflow-hidden rounded-[12px] border px-3 py-2.5 text-left transition', low ? 'border-warn/60 bg-warn-soft hover:border-warn' : TILE[pc.status], pc.callAt !== null && 'animate-blink border-accent ring-2 ring-accent')}
       aria-label={`${pc.name}, ${STATUS_LABEL[pc.status]}`}
     >
       <div className="flex items-start justify-between gap-1">
@@ -172,5 +197,34 @@ function PcTile({ pc, warn, onClick }: { pc: PcView; warn: boolean; onClick: () 
         </span>
       )}
     </button>
+  );
+}
+
+/** Гость позвал администратора: плашка над картой зала, «Иду» отвечает и гасит вызов (гость увидит «администратор идёт») */
+function CallBanner({ calling, onOpen }: { calling: PcView[]; onOpen: (id: number) => void }) {
+  const { refresh } = useHall();
+  const toast = useToast();
+  if (calling.length === 0) return null;
+  const ack = (pc: PcView) =>
+    post(`/pcs/${pc.id}/call/ack`)
+      .then(() => refresh())
+      .catch(toast.error);
+  return (
+    <div className="space-y-2" role="alert">
+      {calling.map((pc) => (
+        <div key={pc.id} className="flex flex-wrap items-center gap-3 rounded-[12px] border border-accent bg-accent-soft px-4 py-2.5">
+          <span className="text-sm font-bold">{pc.name} зовёт администратора</span>
+          <span className="text-[13px] text-muted">{pc.session ? `играет ${pc.session.guestName || 'гость'}` : 'компьютер свободен'}</span>
+          <span className="ml-auto flex gap-2">
+            <Button size="sm" onClick={() => onOpen(pc.id)}>
+              Открыть
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => void ack(pc)}>
+              Иду
+            </Button>
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }

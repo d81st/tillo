@@ -46,4 +46,30 @@ public sealed class LockScreenTests
     Assert.Equal("00:05", HallTime.Clock(late));
     Assert.Equal("понедельник, 7 декабря", HallTime.Date(late));
   }
+
+  [Fact]
+  public void Call_admin_is_sent_once_in_thirty_seconds_and_the_answer_reaches_the_screen()
+  {
+    var h = new AgentHarness();
+    // Нет связи — позвать нельзя
+    Assert.False(h.Agent.CallAdmin());
+    h.Connect();
+    h.Welcome(AgentHarness.State());
+    Assert.True(h.Agent.CallAdmin());
+    Assert.Single(h.SentOf("call"));
+    // Заспамить кнопку нельзя: в течение 30 секунд второй вызов не уходит
+    Assert.False(h.Agent.CallAdmin());
+    h.Time.Advance(TimeSpan.FromSeconds(31));
+    Assert.True(h.Agent.CallAdmin());
+    Assert.Equal(2, h.SentOf("call").Count());
+    // Касса отвечает через состояние: «зовём» → «администратор идёт»
+    var wait = AgentHarness.State();
+    wait["call"] = "wait";
+    h.Agent.Receive(new System.Text.Json.Nodes.JsonObject { ["t"] = "state", ["id"] = 5, ["serverTime"] = h.ServerNow, ["state"] = wait }.ToJsonString());
+    Assert.Equal("wait", h.Agent.View.Call);
+    var coming = AgentHarness.State();
+    coming["call"] = "coming";
+    h.Agent.Receive(new System.Text.Json.Nodes.JsonObject { ["t"] = "state", ["id"] = 6, ["serverTime"] = h.ServerNow, ["state"] = coming }.ToJsonString());
+    Assert.Equal("coming", h.Agent.View.Call);
+  }
 }

@@ -35,6 +35,20 @@ internal sealed class TimerForm : Form
     Cursor = Cursors.Hand,
   };
 
+  private readonly Button _call = new()
+  {
+    Text = "Позвать",
+    Font = Theme.F(9, FontStyle.Bold),
+    FlatStyle = FlatStyle.Flat,
+    FlatAppearance = { BorderSize = 0 },
+    BackColor = Theme.Field,
+    ForeColor = Theme.Text,
+    Size = new Size(Theme.Px(92), Theme.Px(28)),
+    Cursor = Cursors.Hand,
+  };
+
+  /** Гость зовёт администратора */
+  public event Action? CallRequested;
   public event Action? FinishRequested;
   /** Гость хочет открыть окно «Игры» снова */
   public event Action? GamesRequested;
@@ -55,8 +69,9 @@ internal sealed class TimerForm : Form
     _games.Location = new Point(Theme.Px(14), Theme.Px(92));
     _finish.Location = new Point(Theme.Px(144), Theme.Px(92));
     _finish.Click += (_, _) => FinishRequested?.Invoke();
+    _call.Click += (_, _) => CallRequested?.Invoke();
     _games.Click += (_, _) => GamesRequested?.Invoke();
-    Controls.AddRange([_who, _time, _link, _games, _finish]);
+    Controls.AddRange([_who, _time, _link, _games, _finish, _call]);
   }
 
   /** Окошко не забирает фокус у игры */
@@ -86,7 +101,18 @@ internal sealed class TimerForm : Form
   public void Render(ScreenView v, bool hasGames = false)
   {
     _games.Visible = hasGames;
-    Height = Theme.Px(hasGames || v.Account ? 128 : 96);
+    Height = Theme.Px(128);
+    // Кнопки в ряд: «Игры», «Закончить» (у гостя с аккаунтом) и «Позвать» — поровну на всю ширину окошка
+    var buttons = new[] { (Button?)(hasGames ? _games : null), v.Account ? _finish : null, _call }.Where(b => b is not null).Select(b => b!).ToList();
+    var gap = Theme.Px(6);
+    var width = (Width - Theme.Px(28) - gap * (buttons.Count - 1)) / buttons.Count;
+    for (var i = 0; i < buttons.Count; i++)
+    {
+      buttons[i].Width = width;
+      buttons[i].Location = new Point(Theme.Px(14) + i * (width + gap), Theme.Px(92));
+    }
+    _call.Enabled = v.Call == "";
+    _call.Text = v.Call switch { "wait" => "Зовём…", "coming" => "Идёт", _ => "Позвать" };
     _who.Text = v.Guest.Length > 0 ? $"{v.PcName} · {v.Guest}" : v.PcName;
     _time.Text = v.RemainingMs is { } ms ? Theme.Clock(ms) : "Без лимита";
     _link.Text = v.Online ? "" : "нет связи с кассой";

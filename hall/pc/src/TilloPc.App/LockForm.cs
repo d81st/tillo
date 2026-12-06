@@ -77,6 +77,11 @@ internal sealed class LockForm : Form
   /** Внизу экрана: без ПИНа выхода — предупреждение администратору; с ПИНом — только название программы */
   private readonly Label _footer = Theme.Label("Tillo", 9, Color.FromArgb(51, 65, 85));
 
+  /** Гость зовёт администратора */
+  public event Action? CallRequested;
+
+  private readonly Button _callButton = Theme.Button("Позвать администратора", primary: false);
+
   /** Гость хочет пополнить баланс — открыть окно пополнения */
   public event Action<string, string>? TopupRequested;
 
@@ -120,10 +125,11 @@ internal sealed class LockForm : Form
     _pin.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await LoginAsync(); } };
     var topup = Theme.Button("Пополнить баланс", primary: false);
     topup.Click += (_, _) => TopupRequested?.Invoke(_login.Text, _pin.Text);
+    _callButton.Click += (_, _) => CallRequested?.Invoke();
     _loginPanel = Section(
       Theme.Label("Компьютер свободен", 26, style: FontStyle.Bold),
       Theme.Label("Время включит администратор. Есть аккаунт — войдите сами:", 13, Theme.Muted),
-      _login, _pin, _loginButton, topup, _loginNotice);
+      _login, _pin, _loginButton, topup, _callButton, _loginNotice);
 
     var agree = Theme.Button("Согласен, войти");
     agree.Click += async (_, _) => await AcceptRulesAsync();
@@ -232,6 +238,8 @@ internal sealed class LockForm : Form
     _link.Text = v.Mode == ScreenMode.NotPaired ? "" : v.Online ? "● на связи с кассой" : "● нет связи с кассой";
     _link.ForeColor = v.Online ? Theme.Accent : Theme.Warn;
 
+    _callButton.Enabled = v.Call == "";
+    _callButton.Text = v.Call switch { "wait" => "Администратор вызван — ожидайте", "coming" => "Администратор идёт к вам", _ => "Позвать администратора" };
     // Подключён, но кассу ещё ни разу не видел (запуск без связи): входить пока некуда
     var noHall = v.Mode == ScreenMode.Free && !v.Online && !_agent.Clock.Synced;
     // Касса не принимает: связь по Wi-Fi, а компьютеры в этом клубе — только по кабелю

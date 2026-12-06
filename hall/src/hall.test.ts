@@ -296,6 +296,37 @@ describe('зал', () => {
     assert.equal(vip.sim.state?.prices[0].price, '25 000 сум');
   });
 
+  test('«Позвать администратора»: гость жмёт на экране, в кассе горит компьютер, кассир отвечает «иду», надпись гаснет сама', async () => {
+    const e = await setup(':memory:', at('20:00'));
+    const pc = await e.pc('ПК 1');
+    const wait = () => new Promise((r) => setTimeout(r, 100));
+    assert.equal(e.hall.snapshot()[0].callAt, null);
+    pc.sim.callAdmin();
+    await wait();
+    assert.equal(e.hall.snapshot()[0].callAt, at('20:00'));
+    assert.equal(pc.sim.state?.call, 'wait', 'гость видит, что администратора позвали');
+    // Повторное нажатие ничего не меняет (время вызова прежнее)
+    e.clock.t += 5_000;
+    pc.sim.callAdmin();
+    await wait();
+    assert.equal(e.hall.snapshot()[0].callAt, at('20:00'));
+    assert.equal(e.hall.events(20).filter((x) => x.kind === 'pc.call').length, 1);
+    // Кассир нажал «Иду»
+    e.hall.ackCall(pc.id, 'Дильшод');
+    await wait();
+    assert.equal(e.hall.snapshot()[0].callAt, null);
+    assert.equal(pc.sim.state?.call, 'coming');
+    // Через 15 секунд «администратор идёт» гаснет
+    e.clock.t += 16_000;
+    e.hall.tick();
+    await wait();
+    assert.equal(pc.sim.state?.call, '');
+    // Снова можно позвать
+    pc.sim.callAdmin();
+    await wait();
+    assert.equal(pc.sim.state?.call, 'wait');
+  });
+
   test('включение по сети: выключенный ПК с MAC будится при продаже времени; без MAC или без ответа — отказ', async () => {
     const woken: string[] = [];
     let sim: SimPc | null = null;

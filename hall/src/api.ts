@@ -271,6 +271,10 @@ export function createHallServer(o: HallServerOptions): Server {
     return { ok: true };
   });
   // Включить компьютер по сети (нужен MAC в карточке ПК)
+  route('POST', '/api/pcs/:id/call/ack', 'staff', (c) => {
+    hall.ackCall(pcId(c), c.staff.name);
+    return { ok: true };
+  });
   route('POST', '/api/pcs/:id/wake', 'staff', (c) => hall.wakePc(pcId(c), c.staff.name));
   route('POST', '/api/pcs/:id/code', 'admin', (c) => hall.newPairCode(pcId(c)));
   route('DELETE', '/api/pcs/:id', 'admin', (c) => {

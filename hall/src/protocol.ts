@@ -70,6 +70,8 @@ export const pcStateSchema = z.object({
   prices: z.array(z.object({ title: z.string().max(60), price: z.string().max(40) })).max(8).default([]),
   /** Часовой пояс клуба (минуты к UTC): по нему программа показывает время клуба, а не часы Windows, которые гость мог перевести */
   tzOffsetMin: z.number().int().min(-720).max(840).default(0),
+  /** «Позвать администратора»: '' — не звали, 'wait' — позвали, ждём, 'coming' — администратор идёт (несколько секунд) */
+  call: z.enum(['', 'wait', 'coming']).default(''),
   /** Правила клуба для согласия гостя при первом входе; пусто — не показываем */
   rulesText: z.string().max(4000).default(''),
   /** Очищать экран входа, если гость ничего не делает столько секунд; 0 — не очищать */
@@ -217,7 +219,10 @@ const blockedMsg = z.object({
   path: z.string().max(260),
 });
 
-export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg, launchMsg, blockedMsg]);
+/** Гость нажал «Позвать администратора» */
+const callMsg = z.object({ t: z.literal('call') });
+
+export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, callMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg, launchMsg, blockedMsg]);
 export type FromPc = z.infer<typeof fromPcSchema>;
 
 /* ============================== Касса → компьютер ============================== */

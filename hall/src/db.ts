@@ -411,6 +411,11 @@ const STEPS: string[] = [
   ALTER TABLE guests ADD COLUMN cloud_limit INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE guests ADD COLUMN cloud_level TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- «Позвать администратора» с экрана компьютера: call_at — когда позвали (пока не принято), call_ack_at — когда администратор ответил «иду»
+  ALTER TABLE pcs ADD COLUMN call_at INTEGER;
+  ALTER TABLE pcs ADD COLUMN call_ack_at INTEGER;
+  `,
 ];
 
 function migrate(db: Db): void {

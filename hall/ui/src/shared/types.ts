@@ -150,6 +150,8 @@ export interface PcView {
   zone: string;
   /** Сетевой адрес платы для включения по сети; пусто — не указан */
   mac: string;
+  /** Гость позвал администратора, ответа ещё нет (мс, когда позвали) */
+  callAt: number | null;
   paired: boolean;
   online: boolean;
   service: boolean;

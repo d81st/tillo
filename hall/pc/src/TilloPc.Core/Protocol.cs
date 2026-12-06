@@ -35,6 +35,8 @@ public sealed record PcState
   public List<PriceLine> Prices { get; init; } = [];
   /** Сдвиг местного времени зала от UTC, минут (Ташкент — 300): часы на экране показывают время зала, а не Windows */
   public int TzOffsetMin { get; init; }
+  /** «Позвать администратора»: пусто — не звали, "wait" — позвали и ждём ответа, "coming" — администратор идёт */
+  public string Call { get; init; } = "";
   /** Правила клуба: показываются гостю при первом входе с аккаунтом; пусто — экран правил не нужен */
   public string RulesText { get; init; } = "";
   /** Экран входа очищается, если гость ничего не делает столько секунд; 0 — не очищается. Старая касса не присылает — минута */
@@ -138,6 +140,8 @@ internal static class Wire
   public static string Ack(long id, bool ok = true, string? error = null) => Write(new AckMsg(id, ok, error));
   public static string Login(long id, string login, string pin, bool acceptRules = false) =>
     acceptRules ? Write(new { t = "login", id, login, pin, acceptRules = true }) : Write(new { t = "login", id, login, pin });
+  /** Гость нажал «Позвать администратора» */
+  public static string Call() => Write(new { t = "call" });
   public static string Logout(long id) => Write(new { t = "logout", id });
   public static string Topup(long id, string login, string pin, long amount) => Write(new { t = "topup", id, login, pin, amount });
   public static string Shot(long id, string mime, string data, int width, int height) => Write(new { t = "shot", id, ok = true, mime, data, width, height });

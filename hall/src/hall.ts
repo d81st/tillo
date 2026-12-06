@@ -157,6 +157,8 @@ export interface PcView {
   zone: string;
   /** Сетевой адрес платы («AA:BB:CC:DD:EE:FF») — для включения по сети; пусто — не указан */
   mac: string;
+  /** Гость позвал администратора и тот ещё не ответил (мс, когда позвали) */
+  callAt: number | null;
   /** Программа на ПК подключена кодом */
   paired: boolean;
   online: boolean;
@@ -181,6 +183,8 @@ interface PcRow extends Row {
   key_hash: string | null;
   service: number;
   mac: string;
+  call_at: number | null;
+  call_ack_at: number | null;
 }
 
 interface SessionRow extends Row {
@@ -582,7 +586,7 @@ export class Hall {
   /* ============================== Компьютеры ============================== */
 
   private pcRow(pcId: number): PcRow {
-    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
+    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
     if (!pc) throw new HallError('PC_NOT_FOUND', 'Компьютер не найден');
     return pc;
   }
@@ -658,6 +662,37 @@ export class Hall {
       await new Promise((r) => setTimeout(r, Math.min(500, this.wakeWaitMs)));
     }
     return this.link.isOnline(pc.id);
+  }
+
+  /* ---------- «Позвать администратора» ---------- */
+
+  /** Сколько экран гостя показывает «администратор идёт» после ответа кассира */
+  private static readonly COMING_MS = 15_000;
+
+  /** Гость нажал кнопку на экране: в кассе загорается компьютер. Повторное нажатие, пока не ответили, ничего не меняет */
+  callAdmin(pcId: number): void {
+    const pc = this.db.get<{ call_at: number | null }>('SELECT call_at FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
+    if (!pc || pc.call_at !== null) return;
+    this.db.run('UPDATE pcs SET call_at = ?, call_ack_at = NULL WHERE id = ?', this.now(), pcId);
+    this.log('pc.call', { pcId });
+    void this.sync(pcId);
+  }
+
+  /** Кассир нажал «Иду»: вызов снят, гость видит «Администратор идёт» несколько секунд */
+  ackCall(pcId: number, operator = ''): void {
+    this.pcRow(pcId);
+    this.db.run('UPDATE pcs SET call_at = NULL, call_ack_at = ? WHERE id = ?', this.now(), pcId);
+    this.log('pc.call.ack', { pcId, operator });
+    void this.sync(pcId);
+  }
+
+  /** «Администратор идёт» на экране гостя гаснет само */
+  private clearComing(): void {
+    const stale = this.db.all<{ id: number }>('SELECT id FROM pcs WHERE call_ack_at IS NOT NULL AND call_ack_at <= ?', this.now() - Hall.COMING_MS);
+    for (const p of stale) {
+      this.db.run('UPDATE pcs SET call_ack_at = NULL WHERE id = ?', p.id);
+      void this.sync(p.id);
+    }
   }
 
   /** MAC из ввода: пусто — «не указан», неверный — ошибка */
@@ -983,6 +1018,7 @@ export class Hall {
       games: this.games.forZone(pc.zone).map(({ id, name, category, kind, launch, args }) => ({ id, name, category, kind, launch, args })),
       pcName: pc.name,
       zone: pc.zone,
+      call: pc.call_at !== null ? 'wait' : pc.call_ack_at !== null ? 'coming' : '',
       rulesText: this.guestRules.rulesText,
       loginIdleSec: this.guestRules.loginIdleSec,
       monitorOffMin: this.guestRules.monitorOffMin,
@@ -1312,6 +1348,7 @@ export class Hall {
    */
   tick(): SessionView[] {
     const now = this.now();
+    this.clearComing();
     const due = this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at <= ?`, now);
     const out: SessionView[] = [];
     for (const s of due) {
@@ -1969,7 +2006,7 @@ export class Hall {
   /* ============================== Карта зала ============================== */
 
   snapshot(): PcView[] {
-    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
+    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
     return pcs.map((pc) => {
       const s = this.openSession(pc.id);
       const session = s && s.status !== 'starting' ? this.view(s) : null;
@@ -1981,6 +2018,7 @@ export class Hall {
         name: pc.name,
         zone: pc.zone,
         mac: pc.mac,
+        callAt: pc.call_at,
         paired: !!pc.key_hash,
         online,
         service: !!pc.service,

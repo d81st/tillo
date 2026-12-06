@@ -724,6 +724,23 @@ public sealed class PcAgent
 
   /* ============================== Гость ============================== */
 
+  private long _lastCall = long.MinValue;
+
+  /** Гость зовёт администратора. Не чаще раза в 30 секунд (чтобы кнопку нельзя было «заспамить»); false — только что звали или нет связи */
+  public bool CallAdmin()
+  {
+    Action<string>? send;
+    lock (_gate)
+    {
+      send = Online ? _send : null;
+      var now = _time.GetTimestamp();
+      if (send is null || (_lastCall != long.MinValue && _time.GetElapsedTime(_lastCall, now) < TimeSpan.FromSeconds(30))) return false;
+      _lastCall = now;
+    }
+    send(Wire.Call());
+    return true;
+  }
+
   /** Гость садится сам: логин и ПИН своего аккаунта */
   public Task<RequestResult> Login(string login, string pin, bool acceptRules = false) => Ask(id => Wire.Login(id, login.Trim(), pin, acceptRules));
 

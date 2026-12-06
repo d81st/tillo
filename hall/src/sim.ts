@@ -193,6 +193,11 @@ ${busy ? '<rect x="120" y="90" width="1040" height="520" rx="8" fill="#0f1726" s
     return this.ask({ t: 'login', login, pin, ...(acceptRules ? { acceptRules: true } : {}) });
   }
 
+  /** Гость нажал «Позвать администратора» */
+  callAdmin(): void {
+    this.sendRaw(JSON.stringify({ t: 'call' }));
+  }
+
   /** Гость с аккаунтом закончил сам */
   logout(): Promise<SimResult> {
     return this.ask({ t: 'logout' });

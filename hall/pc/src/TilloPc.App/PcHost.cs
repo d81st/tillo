@@ -53,6 +53,8 @@ internal sealed class PcHost : IAsyncDisposable
     }
     _lock.FormClosed += (_, _) => Closed?.Invoke();
     _timer.FinishRequested += () => _ = FinishAsync();
+    _timer.CallRequested += () => _agent.CallAdmin();
+    _lock.CallRequested += () => _agent.CallAdmin();
     _timer.GamesRequested += () => _games.ShowGames(_agent.AvailableGames, _agent.Library);
     _games.Launched += id => _agent.GameLaunched(id);
     if (o.Kiosk)
