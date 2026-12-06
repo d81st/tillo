@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { query } from '../../db/pool.js';
+import { pool, query } from '../../db/pool.js';
 import { num, withTx, type Db } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
 import { resolveCustomer } from '../../core/lib/customers.js';
@@ -7,6 +7,8 @@ import { likeContains } from '../../core/lib/like.js';
 import { requireOpenShift } from '../../core/lib/shift.js';
 import { settle } from '../../core/lib/settlement.js';
 import { caseMissing } from './expertise.completeness.js';
+import { resolveExpert } from './expertise.experts.js';
+import { currentHash } from './conclusion/conclusion.service.js';
 import { newCaseDefaults } from './valuation/index.js';
 import { checkManualNumber, nextNumber } from '../../core/numbering/index.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -39,17 +41,19 @@ interface Row {
   customer_name: string | null;
   customer_phone: string | null;
   expert_id: number | null;
+  signer_id: number | null;
   expert_name: string | null;
   issued_at: Date | null;
   created_at: Date;
+  updated_at: Date;
 }
 
 const SELECT = `SELECT x.id, x.number, x.received_on::text AS received_on, x.reported_on::text AS reported_on, x.car_model, x.car_year, x.plate, x.vin, x.mileage, x.owner_name, x.purpose, x.note,
                        x.fee, x.settled, x.status, x.customer_id, c.name AS customer_name, c.phone AS customer_phone,
-                       x.expert_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS expert_name, x.issued_at, x.created_at
+                       x.expert_id, x.signer_id, ex.name AS expert_name, x.issued_at, x.created_at, x.updated_at
                 FROM expertise_cases x
                 LEFT JOIN customers c ON c.id = x.customer_id
-                LEFT JOIN users u ON u.id = x.expert_id`;
+                LEFT JOIN expertise_experts ex ON ex.id = x.signer_id`;
 
 const view = (r: Row): ExpertiseCase => ({
   id: r.id,
@@ -70,8 +74,9 @@ const view = (r: Row): ExpertiseCase => ({
   customerId: r.customer_id,
   customerName: r.customer_name,
   customerPhone: r.customer_phone,
-  expertId: r.expert_id,
+  expertId: r.signer_id,
   expertName: r.expert_name,
+  expertUserId: r.expert_id,
   issuedAt: r.issued_at ? r.issued_at.toISOString() : null,
   createdAt: r.created_at.toISOString(),
 });
@@ -85,6 +90,28 @@ export async function getCase(id: number, user: AuthUser): Promise<ExpertiseCase
   // Чужое дело эксперту не показываем даже по номеру: «не найдено», как будто его нет
   if (!r || (!seesAll(user) && r.expert_id !== user.id)) throw new HttpError(404, 'Дело не найдено');
   return view(r);
+}
+
+/**
+ * Для списка дел: выдавали ли заключение (скачивали) и менялось ли дело после. Отпечаток считаем только у дел, которые трогали после
+ * последней выдачи (`updated_at` позже выдачи) — таких единицы; остальные заведомо не менялись.
+ */
+async function withIssueState(rows: Row[]): Promise<Map<number, { conclusionIssued: boolean; editedAfterIssue: boolean }>> {
+  const out = new Map<number, { conclusionIssued: boolean; editedAfterIssue: boolean }>();
+  if (!rows.length) return out;
+  const issues = await query<{ ref_id: number; content_hash: string; issued_at: Date }>(
+    `SELECT DISTINCT ON (ref_id) ref_id, content_hash, issued_at FROM document_issues WHERE kind = 'expertise_conclusion' AND ref_id = ANY($1::int[]) ORDER BY ref_id, id DESC`,
+    [rows.map((r) => r.id)],
+  );
+  const byId = new Map(issues.rows.map((i) => [i.ref_id, i]));
+  for (const r of rows) {
+    const i = byId.get(r.id);
+    if (!i) continue;
+    // Дело трогали после выдачи — сверяем отпечаток; иначе точно не менялось
+    const touched = r.updated_at.getTime() > i.issued_at.getTime();
+    out.set(r.id, { conclusionIssued: true, editedAfterIssue: touched ? (await currentHash(pool, r.id)) !== i.content_hash : false });
+  }
+  return out;
 }
 
 export async function listCases(f: z.infer<typeof listQuery>, user: AuthUser): Promise<ExpertiseList> {
@@ -124,31 +151,16 @@ export async function listCases(f: z.infer<typeof listQuery>, user: AuthUser): P
     ? []
     : (
         await query<{ name: string; open: number; issued_month: number }>(
-          `SELECT COALESCE(NULLIF(u.full_name, ''), u.username, 'Без эксперта') AS name,
+          `SELECT COALESCE(ex.name, 'Без эксперта') AS name,
                   COUNT(*) FILTER (WHERE x.status IN ('new', 'inspection', 'in_work', 'ready'))::int AS open,
                   COUNT(*) FILTER (WHERE x.status = 'issued' AND x.issued_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent')::int AS issued_month
-           FROM expertise_cases x LEFT JOIN users u ON u.id = x.expert_id
+           FROM expertise_cases x LEFT JOIN expertise_experts ex ON ex.id = x.signer_id
            WHERE x.status <> 'cancelled' GROUP BY 1 HAVING COUNT(*) FILTER (WHERE x.status IN ('new', 'inspection', 'in_work', 'ready')) > 0
               OR COUNT(*) FILTER (WHERE x.status = 'issued' AND x.issued_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent') > 0
            ORDER BY open DESC, issued_month DESC, name`,
         )
       ).rows.map((r) => ({ name: r.name, open: r.open, issuedMonth: r.issued_month }));
-  return { cases: rows.map(view), open: t.open, ready: t.ready, unpaid: mineOnly ? 0 : num(t.unpaid), mineOnly, byExpert };
-}
-
-/** Эксперты для списка «Кто делает»: сотрудники с ролью «мастер», не отключённые */
-export async function listExperts(): Promise<ExpertiseExpert[]> {
-  const { rows } = await query<{ id: number; name: string }>(
-    `SELECT id, COALESCE(NULLIF(full_name, ''), username) AS name FROM users WHERE role = 'master' AND is_active ORDER BY name`,
-  );
-  return rows;
-}
-
-/** Эксперт — только сотрудник этого бизнеса с ролью «мастер» */
-async function checkExpert(db: Db, expertId: number | null): Promise<void> {
-  if (expertId === null) return;
-  const { rows } = await db.query(`SELECT 1 FROM users WHERE id = $1 AND role = 'master' AND is_active`, [expertId]);
-  if (!rows[0]) throw new HttpError(400, 'Эксперт не найден среди сотрудников (роль «Эксперт»)', 'VALIDATION', 'expertId');
+  return { cases: await withIssueState(rows).then((m) => rows.map((r) => ({ ...view(r), ...m.get(r.id) }))), open: t.open, ready: t.ready, unpaid: mineOnly ? 0 : num(t.unpaid), mineOnly, byExpert };
 }
 
 /** Номер дела уникален в бизнесе: понятная ошибка вместо ошибки базы */
@@ -165,15 +177,15 @@ export async function createCase(d: z.infer<typeof caseSchema>, user: AuthUser):
   for (let attempt = 0; ; attempt++) {
     try {
       const id = await withTx(async (db) => {
-        await checkExpert(db, d.expertId);
+        const expert = await resolveExpert(db, d.expertId);
         const customerId = await resolveCustomer(db, d, false);
         const numberDate = d.reportedOn ?? d.receivedOn;
         const number = auto ? (await nextNumber(db, NUMBER_SERIES, numberDate)).number : d.number;
         if (!auto) await checkManualNumber(db, NUMBER_SERIES, number, numberDate);
         const { rows } = await db.query<{ id: number }>(
-          `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, reported_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by, details)
-           VALUES ($1, $2, $3, $4, $15, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $16::jsonb) RETURNING id`,
-          [customerId, d.expertId, number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id, d.reportedOn, JSON.stringify(newCaseDefaults(d.carModel))],
+          `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, reported_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by, details, signer_id)
+           VALUES ($1, $2, $3, $4, $15, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $16::jsonb, $17) RETURNING id`,
+          [customerId, expert.userId, number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id, d.reportedOn, JSON.stringify(newCaseDefaults(d.carModel)), expert.signerId],
         );
         await audit(db, user.id, 'expertise.create', 'expertise_case', rows[0].id, null, { car: d.carModel, plate: d.plate, fee: d.fee, number });
         return rows[0].id;
@@ -195,14 +207,14 @@ export async function updateCase(id: number, d: z.infer<typeof caseSchema>, user
     if (c.status === 'issued' || c.status === 'cancelled') throw new HttpError(400, 'Дело закрыто — менять нельзя', 'CLOSED');
     // Сумма не меньше уже оплаченного: иначе оплата «уйдёт в минус»
     if (d.fee < num(c.settled)) throw new HttpError(400, `Уже оплачено ${num(c.settled).toLocaleString('ru-RU')} сум — сумма не может быть меньше`, 'VALIDATION', 'fee');
-    await checkExpert(db, d.expertId);
+    const expert = await resolveExpert(db, d.expertId);
     const customerId = await resolveCustomer(db, d, false);
     await checkManualNumber(db, NUMBER_SERIES, d.number, d.reportedOn ?? d.receivedOn);
     try {
       await db.query(
         `UPDATE expertise_cases SET customer_id = $2, expert_id = $3, number = $4, received_on = $5, car_model = $6, car_year = $7, plate = $8, vin = $9,
-                mileage = $10, owner_name = $11, purpose = $12, note = $13, fee = $14, reported_on = $15, updated_at = now() WHERE id = $1`,
-        [id, customerId, d.expertId, d.number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, d.reportedOn],
+                mileage = $10, owner_name = $11, purpose = $12, note = $13, fee = $14, reported_on = $15, signer_id = $16, updated_at = now() WHERE id = $1`,
+        [id, customerId, expert.userId, d.number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, d.reportedOn, expert.signerId],
       );
     } catch (e) {
       numberTaken(e);

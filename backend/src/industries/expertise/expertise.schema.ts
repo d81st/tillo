@@ -52,3 +52,6 @@ export const listQuery = z.object({
 export const payCaseSchema = settlementSchema.extend({
   amount: money.refine((v) => v > 0, 'Укажите сумму оплаты'),
 });
+
+/** Эксперт в списке: имя и признак «действует» */
+export const expertSchema = z.object({ name: z.string().trim().min(1, 'Укажите имя эксперта').max(100, 'Имя — до 100 знаков'), active: z.boolean().default(true) });

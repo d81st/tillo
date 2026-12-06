@@ -26,8 +26,14 @@ export interface ExpertiseCase {
   customerId: number | null;
   customerName: string | null;
   customerPhone: string | null;
+  /** Эксперт-подписант (запись в списке экспертов) */
   expertId: number | null;
   expertName: string | null;
+  /** Сотрудник, который видит дело как «своё» (у эксперта «по имени» его нет) */
+  expertUserId: number | null;
+  /** Только в списке дел: заключение выдавали (скачивали), и с тех пор дело менялось */
+  conclusionIssued?: boolean;
+  editedAfterIssue?: boolean;
   issuedAt: string | null;
   createdAt: string;
 }
@@ -47,4 +53,9 @@ export interface ExpertiseList {
 export interface ExpertiseExpert {
   id: number;
   name: string;
+  /** Привязан к сотруднику с ролью «Эксперт» (видит свои дела); иначе — просто имя */
+  userLinked: boolean;
+  active: boolean;
+  /** Сколько дел подписано этим экспертом */
+  cases: number;
 }

@@ -11,6 +11,7 @@ import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../core/cu
 import { FileGallery } from '../../core/files';
 import { NumberSeqField } from '../../core/numbering';
 import { OwnerNameField, PlateField, VinField } from './case/idFields';
+import ExpertsSheet from './ExpertsSheet';
 import { CAR_MODELS, detectPlateKind, ownerNameError, plateError } from '@expertise-valuation';
 import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../core/payments';
 import { EXPERTISE_STATUS_LABELS, EXPERT_STATUSES, type ExpertiseCase, type ExpertiseExpert, type ExpertiseStatus } from './expertise.types';
@@ -119,6 +120,7 @@ export default function ExpertisePage() {
                       {!d.mineOnly && <b className="tabular-nums">{formatUZS(c.fee)}</b>}
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
                         <Badge tone={TONES[c.status]}>{EXPERTISE_STATUS_LABELS[c.status]}</Badge>
+                        {c.editedAfterIssue ? <Badge tone="warning">изменено после скачивания</Badge> : c.conclusionIssued ? <Badge tone="neutral">заключение скачано</Badge> : null}
                         {!d.mineOnly && c.status !== 'cancelled' && (left > 0 ? <Badge tone="warning">осталось {formatUZS(left)}</Badge> : c.fee > 0 ? <Badge tone="success">оплачено</Badge> : null)}
                       </div>
                     </div>
@@ -169,6 +171,7 @@ const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(/\s+/g, ''
 function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const experts = usePolling(() => expertiseApi.experts(), 0);
+  const [expertsOpen, setExpertsOpen] = useState(false);
   const closed = item?.status === 'issued' || item?.status === 'cancelled';
   const [carModel, setCarModel] = useState(item?.carModel ?? '');
   const [carYear, setCarYear] = useState(item?.carYear ? String(item.carYear) : '');
@@ -263,15 +266,20 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
           <Field label="Дата заключения" error={form.of('reportedOn')} hint="Пусто — день приёма. По ней строится номер дела">
             <Input type="date" value={reportedOn} min={receivedOn} onChange={(e) => setReportedOn(e.target.value)} />
           </Field>
-          <Field label="Эксперт" error={form.of('expertId')} hint={experts.data && experts.data.length === 0 ? 'Нет сотрудников с ролью «Эксперт» — добавьте в «Сотрудниках»' : undefined}>
-            <NativeSelect value={expertId} onChange={(e) => setExpertId(e.target.value)}>
-              <option value="">Не назначен</option>
-              {(experts.data ?? ([] as ExpertiseExpert[])).map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </NativeSelect>
+          <Field label="Эксперт" error={form.of('expertId')} hint={experts.data && experts.data.length === 0 ? 'Список пуст — добавьте эксперта по имени кнопкой ниже' : undefined}>
+            <div className="flex flex-col gap-1.5">
+              <NativeSelect value={expertId} onChange={(e) => setExpertId(e.target.value)}>
+                <option value="">Не назначен</option>
+                {(experts.data ?? ([] as ExpertiseExpert[])).map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </NativeSelect>
+              <button type="button" className="min-h-9 cursor-pointer self-start text-left text-[13px] text-primary" onClick={() => setExpertsOpen(true)}>
+                + Добавить эксперта по имени / список экспертов
+              </button>
+            </div>
           </Field>
         </div>
         <Field label="Сумма за заключение *" error={form.of('fee')} hint={item && item.settled > 0 ? `Уже оплачено ${formatUZS(item.settled)} — меньше нельзя` : undefined}>
@@ -281,6 +289,7 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
           <Textarea rows={3} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
         </Field>
       </fieldset>
+      {expertsOpen && <ExpertsSheet onClose={() => setExpertsOpen(false)} onChanged={() => experts.refresh()} onAdded={(e) => setExpertId(String(e.id))} />}
     </Sheet>
   );
 }

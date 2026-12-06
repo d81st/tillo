@@ -8,7 +8,10 @@ export const list = (status?: ExpertiseStatus, q?: string) => {
   const s = new URLSearchParams(Object.entries({ status, q }).filter((e): e is [string, string] => !!e[1])).toString();
   return api<ExpertiseList>(`/api/expertise/cases${s ? `?${s}` : ''}`);
 };
-export const experts = () => api<ExpertiseExpert[]>('/api/expertise/experts');
+export const experts = (all = false) => api<ExpertiseExpert[]>(`/api/expertise/experts${all ? '?all=1' : ''}`);
+export const addExpert = (name: string) => api<ExpertiseExpert>('/api/expertise/experts', { method: 'POST', body: { name } });
+export const saveExpert = (id: number, body: { name: string; active: boolean }) => api<ExpertiseExpert>(`/api/expertise/experts/${id}`, { method: 'PUT', body });
+export const removeExpert = (id: number) => api<{ ok: true }>(`/api/expertise/experts/${id}`, { method: 'DELETE' });
 export const save = (id: number | null | undefined, body: unknown) =>
   api<ExpertiseCase>(id ? `/api/expertise/cases/${id}` : '/api/expertise/cases', { method: id ? 'PUT' : 'POST', body });
 export const setStatus = (id: number, status: ExpertiseStatus) => api<ExpertiseCase>(`/api/expertise/cases/${id}/status`, { method: 'POST', body: { status } });

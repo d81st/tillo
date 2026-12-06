@@ -42,7 +42,7 @@ export async function getCaseDetail(id: number, user: AuthUser): Promise<Experti
     totals: totalsOf({ carYear: base.carYear, mileage: base.mileage, receivedOn: base.receivedOn }, details),
     missing,
     conclusion: await conclusionState(pool, id, missing.length),
-    canEdit: canEditDetails(user, { expert_id: base.expertId, status: base.status }),
+    canEdit: canEditDetails(user, { expert_id: base.expertUserId, status: base.status }),
   };
 }
 

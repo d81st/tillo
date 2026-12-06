@@ -2,11 +2,12 @@ import { Router } from 'express';
 import { requireModule } from '../../core/lib/modules.js';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { caseSchema, listQuery, payCaseSchema, statusSchema } from './expertise.schema.js';
+import { caseSchema, expertSchema, listQuery, payCaseSchema, statusSchema } from './expertise.schema.js';
 import { detailsPatchSchema, normsQuery, partsQuery } from './expertise.details.schema.js';
 import { getCaseDetail, listCaseEvents, listNorms, listPartSuggestions, saveCaseDetails } from './expertise.details.service.js';
 import { downloadConclusion } from './conclusion/conclusion.service.js';
-import { createCase, listCases, listExperts, payCase, setCaseStatus, updateCase } from './expertise.service.js';
+import { createExpert, deleteExpert, listExperts, updateExpert } from './expertise.experts.js';
+import { createCase, listCases, payCase, setCaseStatus, updateCase } from './expertise.service.js';
 
 /**
  * Автоэкспертиза: дела ведёт офис («expertise.manage»), деньги принимает «expertise.pay»,
@@ -32,7 +33,10 @@ function parseDetailsPatch(body: unknown) {
 const VIEW = ['expertise.manage', 'expertise.pay', 'expertise.own', 'reports.view'] as const;
 
 expertiseRouter.get('/cases', requirePerm(...VIEW), asyncHandler(async (req, res) => res.json(await listCases(parseBody(listQuery, req.query), req.user!))));
-expertiseRouter.get('/experts', requirePerm('expertise.manage'), asyncHandler(async (_req, res) => res.json(await listExperts())));
+expertiseRouter.get('/experts', requirePerm('expertise.manage'), asyncHandler(async (req, res) => res.json(await listExperts(req.query.all === '1'))));
+expertiseRouter.post('/experts', requirePerm('expertise.manage'), asyncHandler(async (req, res) => res.status(201).json(await createExpert(parseBody(expertSchema, req.body), req.user!))));
+expertiseRouter.put('/experts/:id(\\d+)', requirePerm('expertise.manage'), asyncHandler(async (req, res) => res.json(await updateExpert(parseId(req.params.id), parseBody(expertSchema, req.body), req.user!))));
+expertiseRouter.delete('/experts/:id(\\d+)', requirePerm('expertise.manage'), asyncHandler(async (req, res) => (await deleteExpert(parseId(req.params.id), req.user!), res.json({ ok: true }))));
 expertiseRouter.post('/cases', requirePerm('expertise.manage'), asyncHandler(async (req, res) => res.status(201).json(await createCase(parseBody(caseSchema, req.body), req.user!))));
 expertiseRouter.put('/cases/:id(\\d+)', requirePerm('expertise.manage'), asyncHandler(async (req, res) => res.json(await updateCase(parseId(req.params.id), parseBody(caseSchema, req.body), req.user!))));
 expertiseRouter.post('/cases/:id(\\d+)/status', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await setCaseStatus(parseId(req.params.id), parseBody(statusSchema, req.body).status, req.user!))));

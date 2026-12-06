@@ -36,10 +36,14 @@ export const expertiseScreen: ScreenModule = {
       'expertise.update': 'Автоэкспертиза: дело изменено',
       'expertise.status': 'Автоэкспертиза: статус дела',
       'expertise.details': 'Автоэкспертиза: данные заключения',
+      'expertise.expert_add': 'Автоэкспертиза: эксперт добавлен',
+      'expertise.expert_edit': 'Автоэкспертиза: эксперт изменён',
+      'expertise.expert_delete': 'Автоэкспертиза: эксперт удалён',
       'expertise.pay': 'Автоэкспертиза: оплата заключения',
     },
     kinds: {
       expertise_case: { icon: 'scan', label: 'Дело автоэкспертизы', tone: 'card' },
+      expertise_expert: { icon: 'user', label: 'Эксперт автоэкспертизы', tone: 'card' },
     },
   },
 };

@@ -11,6 +11,10 @@ export const expertiseFiles: FileOwner = {
   refType: 'expertise_case',
   module: 'expertise',
   maxFiles: 80,
+  // Фото входят в заключение: любое изменение файлов — дело изменено (для «изменено после скачивания»)
+  async touch(db, refId) {
+    await db.query('UPDATE expertise_cases SET updated_at = now() WHERE id = $1', [refId]);
+  },
   async access(db, user, refId, mode) {
     const { rows } = await db.query<{ expert_id: number | null; status: string }>('SELECT expert_id, status FROM expertise_cases WHERE id = $1', [refId]);
     const c = rows[0];

@@ -26,8 +26,8 @@ async function load(db: Db, id: number): Promise<Loaded> {
   const { rows } = await db.query<{
     number: string; received_on: string; reported_on: string | null; car_model: string; car_year: number | null; plate: string; vin: string; mileage: number | null; owner_name: string; details: unknown; expert_name: string | null;
   }>(
-    `SELECT c.number, to_char(c.received_on, 'YYYY-MM-DD') AS received_on, to_char(c.reported_on, 'YYYY-MM-DD') AS reported_on, c.car_model, c.car_year, c.plate, c.vin, c.mileage, c.owner_name, c.details, u.full_name AS expert_name
-     FROM expertise_cases c LEFT JOIN users u ON u.id = c.expert_id WHERE c.id = $1`,
+    `SELECT c.number, to_char(c.received_on, 'YYYY-MM-DD') AS received_on, to_char(c.reported_on, 'YYYY-MM-DD') AS reported_on, c.car_model, c.car_year, c.plate, c.vin, c.mileage, c.owner_name, c.details, u.name AS expert_name
+     FROM expertise_cases c LEFT JOIN expertise_experts u ON u.id = c.signer_id WHERE c.id = $1`,
     [id],
   );
   const r = rows[0];
@@ -77,4 +77,9 @@ export async function downloadConclusion(id: number, user: AuthUser, opts: { che
   const l = await load(pool, id);
   const out = await renderDocument({ kind: CONCLUSION_KIND, refId: id, hash: l.hash, data: l.scope, markIssued: !opts.check }, user);
   return { bytes: out.buffer, name: fileName(l.number, id) };
+}
+
+/** Отпечаток содержимого заключения сейчас (по данным дела и составу фото) — для «изменено после скачивания» в списке дел */
+export async function currentHash(db: Db, id: number): Promise<string> {
+  return (await load(db, id)).hash;
 }

@@ -97,6 +97,7 @@ export async function uploadFile(a: { refType: string; refId: number; name: stri
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
       [a.refType, a.refId, name, mime, a.bytes.length, sha, key, a.caption, pos.rows[0].next, user.id],
     );
+    await getFileOwner(a.refType).touch?.(db, a.refId);
     await audit(db, user.id, 'file.upload', 'file', ins.rows[0].id, null, { refType: a.refType, refId: a.refId, name, size: a.bytes.length });
     const { rows } = await db.query<Row>(`${SELECT} WHERE f.id = $1`, [ins.rows[0].id]);
     return view(rows[0]);
@@ -121,6 +122,7 @@ export async function setCaption(id: number, d: z.infer<typeof captionSchema>, u
   const row = await loadRow(id);
   await access(getFileOwner(row.ref_type), user, row.ref_id, 'write');
   await query('UPDATE files SET caption = $2 WHERE id = $1', [id, d.caption]);
+  await getFileOwner(row.ref_type).touch?.(pool, row.ref_id);
   await audit(pool, user.id, 'file.caption', 'file', id, { caption: row.caption }, { caption: d.caption });
   return view({ ...row, caption: d.caption });
 }
@@ -135,6 +137,7 @@ export async function reorderFiles(d: z.infer<typeof reorderSchema>, user: AuthU
     const want = [...d.ids].sort((a, b) => a - b);
     if (have.length !== want.length || have.some((x, i) => x !== want[i])) throw new HttpError(409, 'Список файлов изменился — обновите страницу', 'FILES_CHANGED');
     for (const [i, fid] of d.ids.entries()) await db.query('UPDATE files SET position = $2 WHERE id = $1', [fid, i + 1]);
+    await getFileOwner(d.refType).touch?.(db, d.refId);
     await audit(db, user.id, 'file.reorder', 'file', null, null, { refType: d.refType, refId: d.refId });
   });
   return listFiles(d.refType, d.refId, user);
@@ -145,6 +148,7 @@ export async function deleteFile(id: number, user: AuthUser): Promise<void> {
   const row = await loadRow(id);
   await access(getFileOwner(row.ref_type), user, row.ref_id, 'write');
   await query('UPDATE files SET deleted_at = now(), deleted_by = $2 WHERE id = $1', [id, user.id]);
+  await getFileOwner(row.ref_type).touch?.(pool, row.ref_id);
   await audit(pool, user.id, 'file.delete', 'file', id, { name: row.name, refType: row.ref_type, refId: row.ref_id });
 }
 

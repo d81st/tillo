@@ -34,8 +34,13 @@ export interface ExpertiseCase {
   customerId: number | null;
   customerName: string | null;
   customerPhone: string | null;
+  /** Эксперт-подписант из списка экспертов */
   expertId: number | null;
   expertName: string | null;
+  expertUserId: number | null;
+  /** Только в списке дел: заключение выдавали (скачивали) и менялось ли дело после этого */
+  conclusionIssued?: boolean;
+  editedAfterIssue?: boolean;
   issuedAt: string | null;
   createdAt: string;
 }
@@ -53,6 +58,10 @@ export interface ExpertiseList {
 export interface ExpertiseExpert {
   id: number;
   name: string;
+  /** Привязан к сотруднику с ролью «Эксперт» (видит свои дела); иначе — просто имя */
+  userLinked: boolean;
+  active: boolean;
+  cases: number;
 }
 
 export interface ConclusionState {

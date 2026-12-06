@@ -42,4 +42,6 @@ export interface FileOwner {
   maxFiles?: number;
   /** Какие файлы допустимы (по умолчанию — фото и PDF) */
   kinds?: readonly FileKind[];
+  /** Вызывается после любого изменения файлов дела (приложили, подпись, порядок, удалили): отрасль отмечает дело изменённым */
+  touch?(db: Db, refId: number): Promise<void>;
 }
