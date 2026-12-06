@@ -115,7 +115,17 @@ const S = {
   guestNew: z.object({ name: text(80).min(1), phone: text(30).default(''), login: text(20).nullable().default(null), pin: z.string().max(8).default('') }),
   // pin: строка — новый ПИН, null — убрать, не задан — не менять
   guestEdit: z.object({ name: text(80).min(1).optional(), phone: text(30).optional(), login: text(20).nullable().optional(), pin: z.string().max(8).nullable().optional(), active: z.boolean().optional() }),
-  topup: z.object({ payment: z.object({ cash: money.optional(), card: money.optional() }), note: text(200).default('') }),
+  topup: z.object({ payment: z.object({ cash: money.optional(), card: money.optional() }), note: text(200).default(''), confirmed: z.boolean().default(false) }),
+  guestRules: z
+    .object({
+      minTopup: z.number().int().min(0).max(10_000_000),
+      confirmTopup: z.number().int().min(0).max(100_000_000),
+      expireDays: z.number().int().min(0).max(3650),
+      loginIdleSec: z.number().int().min(0).max(3600),
+      monitorOffMin: z.number().int().min(0).max(720),
+      rulesText: z.string().max(4000),
+    })
+    .partial(),
   payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
   shiftOpen: z.object({ cashStart: money }),
   barSale: z.object({
@@ -347,12 +357,22 @@ export function createHallServer(o: HallServerOptions): Server {
   });
   route('POST', '/api/guests/:id/topup', 'staff', (c) => {
     const b = S.topup.parse(c.body);
-    return hall.topUpGuest(pcId(c), { payment: b.payment, note: b.note, operator: c.staff.name });
+    return hall.topUpGuest(pcId(c), { payment: b.payment, note: b.note, operator: c.staff.name, confirmed: b.confirmed });
   });
   // Онлайн-пополнение: QR для гостя (Click, Payme через сайт) и ожидание оплаты
-  route('POST', '/api/guests/:id/online-topup', 'staff', (c) =>
-    needCloud().createOnlineTopup(pcId(c), z.object({ amount: z.number().int().min(1000).max(10_000_000) }).parse(c.body).amount, c.staff.name),
-  );
+  route('POST', '/api/guests/:id/online-topup', 'staff', (c) => {
+    const amount = z.object({ amount: z.number().int().min(1000).max(10_000_000) }).parse(c.body).amount;
+    hall.assertTopupAmount(amount);
+    return needCloud().createOnlineTopup(pcId(c), amount, c.staff.name);
+  });
+  // Правила гостей: минимальное пополнение, подтверждение крупной суммы, срок аккаунта, автовыход, гашение монитора, правила клуба
+  route('GET', '/api/guest-rules', 'staff', () => hall.guestRules);
+  route('PUT', '/api/guest-rules', 'admin', (c) => hall.setGuestRules(S.guestRules.parse(c.body), c.staff.name));
+  route('POST', '/api/guests/:id/renew', 'staff', (c) => {
+    const g = hall.guests.renew(pcId(c));
+    hall.note('guest.renew', c.staff.name, { guest: g.name });
+    return g;
+  });
   route('GET', '/api/online-topups/:id', 'staff', (c) => needCloud().checkOnlineTopup(pcId(c)));
   route('POST', '/api/guests/:id/payout', 'staff', (c) => hall.payOutGuest(pcId(c), { ...S.payout.parse(c.body), operator: c.staff.name }));
 

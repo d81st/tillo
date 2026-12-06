@@ -189,8 +189,8 @@ ${busy ? '<rect x="120" y="90" width="1040" height="520" rx="8" fill="#0f1726" s
   }
 
   /** Гость садится сам: логин и ПИН. Ответ кассы — принято или нет и что показать гостю */
-  login(login: string, pin: string): Promise<SimResult> {
-    return this.ask({ t: 'login', login, pin });
+  login(login: string, pin: string, acceptRules = false): Promise<SimResult> {
+    return this.ask({ t: 'login', login, pin, ...(acceptRules ? { acceptRules: true } : {}) });
   }
 
   /** Гость с аккаунтом закончил сам */

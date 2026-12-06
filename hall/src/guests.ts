@@ -24,6 +24,12 @@ export interface GuestView {
   bonus: number;
   active: boolean;
   createdAt: number;
+  /** Когда гость последний раз что-то делал: играл, пополнял баланс, его продлили (или завели) */
+  lastActiveAt: number;
+  /** Аккаунт неактивен дольше срока из правил клуба: войти нельзя, пока администратор не продлит или гость не пополнит баланс */
+  expired: boolean;
+  /** Согласие с правилами клуба: когда гость согласился; null — не соглашался (или правила клуба сменились) */
+  rulesAcceptedAt: number | null;
 }
 
 export interface GuestOpView {
@@ -75,6 +81,12 @@ interface GuestRow extends Row {
   failed: number;
   locked_until: number | null;
   created_at: number;
+  renewed_at: number | null;
+  rules_hash: string | null;
+  rules_at: number | null;
+  /** Последняя запись баланса и последняя сессия (из запроса) */
+  last_op?: number | null;
+  last_session?: number | null;
 }
 
 const LOGIN_RE = /^[a-z0-9_.-]{3,20}$/;
@@ -95,7 +107,36 @@ function pinMatches(stored: string | null, pin: string): boolean {
   return timingSafeEqual(want, scryptSync(pin, Buffer.from(salt, 'base64'), want.length));
 }
 
-const view = (r: GuestRow): GuestView => ({ id: r.id, extId: r.ext_id, name: r.name, phone: r.phone, login: r.login, hasPin: !!r.pin_hash, balance: r.balance, bonus: r.bonus, active: !!r.active, createdAt: r.created_at });
+const DAY_MS = 86_400_000;
+
+/** Правила клуба, нужные учёту гостей; остальное (экран ПК, минимальная сумма) знает касса */
+export interface GuestPolicy {
+  /** Через сколько дней без активности аккаунт закрывается для входа; 0 — не закрывается */
+  expireDays: number;
+  /** Подпись действующей версии правил клуба; пусто — правил нет и согласие не требуется */
+  rulesHash: string;
+}
+
+const view = (r: GuestRow, policy: GuestPolicy, now: number): GuestView => {
+  const lastActiveAt = Math.max(r.created_at, r.renewed_at ?? 0, r.last_op ?? 0, r.last_session ?? 0);
+  return {
+    id: r.id,
+    extId: r.ext_id,
+    name: r.name,
+    phone: r.phone,
+    login: r.login,
+    hasPin: !!r.pin_hash,
+    balance: r.balance,
+    bonus: r.bonus,
+    active: !!r.active,
+    createdAt: r.created_at,
+    lastActiveAt,
+    expired: policy.expireDays > 0 && now - lastActiveAt > policy.expireDays * DAY_MS,
+    rulesAcceptedAt: policy.rulesHash && r.rules_hash === policy.rulesHash ? r.rules_at : null,
+  };
+};
+
+const SELECT_GUEST = `SELECT g.*, (SELECT MAX(at) FROM guest_ops WHERE guest_id = g.id AND kind <> 'import') AS last_op, (SELECT MAX(started_at) FROM sessions WHERE guest_id = g.id) AS last_session FROM guests g`;
 
 /** Телефон — как ввели, без лишнего: цифры и плюс. Проверяет и связывает с клиентом сайт */
 const cleanPhone = (raw: string | undefined): string => (raw ?? '').replace(/[^\d+]/g, '').slice(0, 20);
@@ -104,21 +145,26 @@ export class Guests {
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
+    private readonly policy: () => GuestPolicy = () => ({ expireDays: 0, rulesHash: '' }),
   ) {}
 
+  private view(r: GuestRow): GuestView {
+    return view(r, this.policy(), this.now());
+  }
+
   private row(id: number): GuestRow {
-    const r = this.db.get<GuestRow>('SELECT * FROM guests WHERE id = ?', id);
+    const r = this.db.get<GuestRow>(`${SELECT_GUEST} WHERE g.id = ?`, id);
     if (!r) throw new HallError('NOT_FOUND', 'Гость не найден');
     return r;
   }
 
   get(id: number): GuestView {
-    return view(this.row(id));
+    return this.view(this.row(id));
   }
 
   byExtId(extId: string): GuestView | null {
-    const r = this.db.get<GuestRow>('SELECT * FROM guests WHERE ext_id = ?', extId);
-    return r ? view(r) : null;
+    const r = this.db.get<GuestRow>(`${SELECT_GUEST} WHERE g.ext_id = ?`, extId);
+    return r ? this.view(r) : null;
   }
 
   /** Движение с таким номером уже записано — повторно не проводится (онлайн-пополнение приходит с сайта) */
@@ -130,7 +176,8 @@ export class Guests {
   list(q = '', limit = 100): GuestView[] {
     const needle = q.trim().toLowerCase();
     const rows = this.db.all<GuestRow>(
-      `SELECT g.* FROM guests g LEFT JOIN (SELECT guest_id, MAX(id) AS last FROM guest_ops GROUP BY guest_id) o ON o.guest_id = g.id
+      `SELECT g.*, (SELECT MAX(at) FROM guest_ops WHERE guest_id = g.id AND kind <> 'import') AS last_op, (SELECT MAX(started_at) FROM sessions WHERE guest_id = g.id) AS last_session
+       FROM guests g LEFT JOIN (SELECT guest_id, MAX(id) AS last FROM guest_ops GROUP BY guest_id) o ON o.guest_id = g.id
        ORDER BY g.active DESC, COALESCE(o.last, 0) DESC, g.id DESC`,
     );
     // Фильтр в коде: в SQLite LOWER() не знает кириллицы
@@ -138,7 +185,7 @@ export class Guests {
     return rows
       .filter((r) => !needle || r.name.toLowerCase().includes(needle) || (r.login ?? '').includes(needle) || (digits.length >= 3 && r.phone.replace(/\D/g, '').includes(digits)))
       .slice(0, limit)
-      .map(view);
+      .map((r) => this.view(r));
   }
 
   private checkLogin(login: string | null | undefined, exceptId = 0): string | null {
@@ -183,7 +230,7 @@ export class Guests {
   /** Вход гостя на компьютере: логин и ПИН. Пять неверных ПИН подряд закрывают вход на пять минут */
   verify(loginRaw: string, pin: string): GuestView {
     const now = this.now();
-    const r = this.db.get<GuestRow>('SELECT * FROM guests WHERE login = ?', loginRaw.trim().toLowerCase());
+    const r = this.db.get<GuestRow>(`${SELECT_GUEST} WHERE g.login = ?`, loginRaw.trim().toLowerCase());
     if (r?.locked_until && r.locked_until > now) throw new HallError('LOCKED', 'Слишком много неверных ПИН — подождите пять минут или подойдите к администратору');
     if (!r || !r.active || !pinMatches(r.pin_hash, pin)) {
       if (r) {
@@ -193,7 +240,19 @@ export class Guests {
       throw new HallError('BAD_LOGIN', 'Неверный логин или ПИН');
     }
     if (r.failed || r.locked_until) this.db.run('UPDATE guests SET failed = 0, locked_until = NULL WHERE id = ?', r.id);
-    return view(r);
+    return this.view(r);
+  }
+
+  /** Администратор продлил аккаунт: срок действия считается заново */
+  renew(id: number): GuestView {
+    this.row(id);
+    this.db.run('UPDATE guests SET renewed_at = ? WHERE id = ?', this.now(), id);
+    return this.get(id);
+  }
+
+  /** Гость согласился с правилами клуба этой версии */
+  acceptRules(id: number, rulesHash: string): void {
+    this.db.run('UPDATE guests SET rules_hash = ?, rules_at = ? WHERE id = ?', rulesHash, this.now(), id);
   }
 
   /**

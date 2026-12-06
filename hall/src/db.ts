@@ -387,6 +387,13 @@ const STEPS: string[] = [
   -- Сетевой адрес платы (MAC) компьютера: нужен, чтобы включать ПК по сети. Пусто — не указан
   ALTER TABLE pcs ADD COLUMN mac TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- Правила гостевых аккаунтов: renewed_at — администратор продлил аккаунт (срок действия считается от последней
+  -- активности), rules_hash / rules_at — с какой версией правил клуба гость согласился и когда
+  ALTER TABLE guests ADD COLUMN renewed_at INTEGER;
+  ALTER TABLE guests ADD COLUMN rules_hash TEXT;
+  ALTER TABLE guests ADD COLUMN rules_at INTEGER;
+  `,
 ];
 
 function migrate(db: Db): void {

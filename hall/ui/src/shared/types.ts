@@ -37,6 +37,11 @@ export interface GuestView {
   bonus: number;
   active: boolean;
   createdAt: number;
+  /** Последняя активность гостя; аккаунт закрывается, если её не было дольше срока из правил */
+  lastActiveAt: number;
+  /** Срок действия аккаунта вышел: войти нельзя, пока не продлят или гость не пополнит баланс */
+  expired: boolean;
+  rulesAcceptedAt: number | null;
   /** За каким компьютером играет сейчас (в списке гостей) */
   pcName?: string | null;
 }
@@ -301,4 +306,14 @@ export interface PcImportResult {
   added: number;
   updated: number;
   problems: number;
+}
+
+/** Правила гостей и экрана входа (Настройки → «Клуб») */
+export interface GuestRules {
+  minTopup: number;
+  confirmTopup: number;
+  expireDays: number;
+  loginIdleSec: number;
+  monitorOffMin: number;
+  rulesText: string;
 }

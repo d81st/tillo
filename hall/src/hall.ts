@@ -92,6 +92,24 @@ export interface SessionView {
   balance: number;
 }
 
+/** Правила гостей и экрана входа — Hall.guestRules */
+export interface GuestRules {
+  /** Минимальная сумма пополнения на кассе и онлайн; 0 — без минимума */
+  minTopup: number;
+  /** С этой суммы кассир подтверждает пополнение отдельно; 0 — не спрашивать */
+  confirmTopup: number;
+  /** Через сколько дней без активности аккаунт закрывается для входа; 0 — без срока */
+  expireDays: number;
+  /** Экран входа на ПК очищается, если гость ничего не делает столько секунд; 0 — не очищать */
+  loginIdleSec: number;
+  /** Свободный ПК гасит монитор после столько минут простоя; 0 — не гасит */
+  monitorOffMin: number;
+  /** Правила клуба: показываются гостю при первом входе (и после смены текста) с кнопкой «Согласен». Пусто — не показываются */
+  rulesText: string;
+}
+
+export const DEFAULT_GUEST_RULES: GuestRules = { minTopup: 0, confirmTopup: 0, expireDays: 0, loginIdleSec: 60, monitorOffMin: 0, rulesText: '' };
+
 export interface PcView {
   id: number;
   extId: string;
@@ -285,7 +303,7 @@ export class Hall {
   ) {
     this.now = opts.now ?? Date.now;
     this.tzOffsetMin = opts.tzOffsetMin ?? 300;
-    this.guests = new Guests(db, this.now);
+    this.guests = new Guests(db, this.now, () => ({ expireDays: this.guestRules.expireDays, rulesHash: this.rulesHash }));
     this.games = new Games(db);
     this.bar = new Bar(db, {
       now: () => this.now(),
@@ -886,6 +904,9 @@ export class Hall {
       games: this.games.forZone(pc.zone).map(({ id, name, category, kind, launch, args }) => ({ id, name, category, kind, launch, args })),
       pcName: pc.name,
       zone: pc.zone,
+      rulesText: this.guestRules.rulesText,
+      loginIdleSec: this.guestRules.loginIdleSec,
+      monitorOffMin: this.guestRules.monitorOffMin,
       prices: this.priceLines(pc.zone),
       tzOffsetMin: this.tzOffsetMin,
       locked: !s || paused,
@@ -1323,6 +1344,42 @@ export class Hall {
 
   /* ============================== Гости с балансом ============================== */
 
+  /* ---------- Правила гостей ---------- */
+
+  /** Правила клуба для гостевых аккаунтов и экрана входа на ПК. Нули — «не действует» */
+  get guestRules(): GuestRules {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'guestRules'`)?.value;
+    return { ...DEFAULT_GUEST_RULES, ...(raw ? (JSON.parse(raw) as Partial<GuestRules>) : {}) };
+  }
+
+  setGuestRules(p: Partial<GuestRules>, operator = ''): GuestRules {
+    const next = { ...this.guestRules, ...p };
+    const int = (v: number, min: number, max: number) => Number.isInteger(v) && v >= min && v <= max;
+    if (!int(next.minTopup, 0, 10_000_000) || !int(next.confirmTopup, 0, 100_000_000)) throw new HallError('VALIDATION', 'Суммы пополнения — целое число сумов');
+    if (next.confirmTopup > 0 && next.confirmTopup < next.minTopup) throw new HallError('VALIDATION', 'Сумма для подтверждения не может быть меньше минимальной');
+    if (!int(next.expireDays, 0, 3650)) throw new HallError('VALIDATION', 'Срок действия аккаунта — от 1 до 3650 дней, 0 — без срока');
+    if (!int(next.loginIdleSec, 0, 3600)) throw new HallError('VALIDATION', 'Автовыход с экрана входа — до 3600 секунд, 0 — выключен');
+    if (!int(next.monitorOffMin, 0, 720)) throw new HallError('VALIDATION', 'Гашение монитора — до 720 минут, 0 — выключено');
+    next.rulesText = next.rulesText.replace(/\r\n/g, '\n').trim();
+    if (next.rulesText.length > 4000) throw new HallError('VALIDATION', 'Правила клуба — не длиннее 4000 знаков');
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('guestRules', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(next));
+    this.log('guest.rules', { operator, data: { ...next, rulesText: next.rulesText ? `${next.rulesText.length} знаков` : '' } });
+    this.syncAll();
+    return next;
+  }
+
+  /** Подпись действующей версии правил клуба: сменился текст — гости соглашаются заново; пусто — правил нет */
+  get rulesHash(): string {
+    const t = this.guestRules.rulesText;
+    return t ? createHash('sha256').update(t).digest('hex').slice(0, 16) : '';
+  }
+
+  /** Минимальная сумма пополнения — для кассы и онлайн-пополнения */
+  assertTopupAmount(amount: number): void {
+    const min = this.guestRules.minTopup;
+    if (min > 0 && amount < min) throw new HallError('TOPUP_MIN', `Минимальная сумма пополнения — ${min.toLocaleString('ru-RU').replace(/[\u00a0\u202f]/g, ' ')} сум`);
+  }
+
   /** Правила бонуса за пополнение: «от такой-то суммы — столько-то процентов сверху» */
   bonusTiers(): BonusTier[] {
     const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'bonusTiers'`)?.value;
@@ -1356,12 +1413,16 @@ export class Hall {
   }
 
   /** Пополнение баланса на кассе: деньги — в кассу смены, сумма — на баланс */
-  topUpGuest(guestId: number, i: { payment: Payment; operator?: string; note?: string }): GuestView {
+  topUpGuest(guestId: number, i: { payment: Payment; operator?: string; note?: string; confirmed?: boolean }): GuestView {
     const guest = this.guests.get(guestId);
     if (!guest.active) throw new HallError('GUEST_OFF', `Аккаунт гостя «${guest.name}» закрыт`);
     this.checkPayment({ ...i.payment, balance: 0 }, null);
     const amount = drawerOf(i.payment);
     if (amount <= 0 || i.payment.balance) throw new HallError('VALIDATION', 'Укажите сумму пополнения — наличными или картой');
+    this.assertTopupAmount(amount);
+    // Крупная сумма — защита от лишнего нуля: кассир подтверждает её отдельно
+    const big = this.guestRules.confirmTopup;
+    if (big > 0 && amount >= big && !i.confirmed) throw new HallError('CONFIRM_LARGE', `Сумма ${amount.toLocaleString('ru-RU').replace(/[\u00a0\u202f]/g, ' ')} сум крупная — подтвердите пополнение`);
     const shift = this.requireShift();
     const now = this.now();
     // Бонус считает касса по правилам клуба — кассир его не вводит
@@ -1463,9 +1524,16 @@ export class Hall {
    * Гость сам сел за компьютер: логин и ПИН. Покупается столько минут, на сколько хватает баланса;
    * уйдёт раньше — несыгранное вернётся на баланс.
    */
-  async guestLogin(pcId: number, login: string, pin: string): Promise<SessionView> {
+  async guestLogin(pcId: number, login: string, pin: string, acceptRules = false): Promise<SessionView> {
     const pc = this.pcRow(pcId);
     const guest = this.guests.verify(login, pin);
+    if (guest.expired) throw new HallError('EXPIRED', `Аккаунт не использовался больше ${this.guestRules.expireDays} дн. и закрыт — подойдите к администратору`);
+    // Правила клуба: гость соглашается один раз; сменился текст — снова
+    if (this.rulesHash && guest.rulesAcceptedAt === null) {
+      if (!acceptRules) throw new HallError('RULES_REQUIRED', 'Нужно согласие с правилами клуба');
+      this.guests.acceptRules(guest.id, this.rulesHash);
+      this.log('guest.rules.accept', { pcId, data: { guest: guest.name } });
+    }
     const mine = this.guestSession(guest.id);
     if (mine) {
       // Компьютер перезагрузился посреди игры — гость входит снова и продолжает

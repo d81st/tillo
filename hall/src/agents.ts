@@ -393,6 +393,7 @@ export class AgentHub implements PcLink {
         };
         try {
           const guest = this.hall.guests.verify(m.login, m.pin);
+          this.hall.assertTopupAmount(m.amount);
           if (!this.onTopup) throw new HallError('ONLINE_OFF', 'Онлайн-пополнение недоступно — пополните баланс у администратора');
           this.onTopup(guest.id, m.amount).then((t) => reply({ ok: true, payUrl: t.payUrl, amount: t.amount, expiresAt: t.expiresAt }), fail);
         } catch (err) {
@@ -401,7 +402,7 @@ export class AgentHub implements PcLink {
       } else if (m.t === 'login' || m.t === 'logout') {
         // Гость входит или выходит сам. Ответ — result; новое состояние компьютер получит отдельным state
         const pcId = conn.pcId;
-        const work = m.t === 'login' ? this.hall.guestLogin(pcId, m.login, m.pin) : this.hall.guestLogout(pcId);
+        const work = m.t === 'login' ? this.hall.guestLogin(pcId, m.login, m.pin, m.acceptRules) : this.hall.guestLogout(pcId);
         work.then(
           () => this.send(ws, { t: 'result', id: m.id, ok: true }),
           (err: unknown) => {

@@ -314,4 +314,68 @@ describe('гости с балансом', () => {
     hall.setBonusTiers([]);
     assert.equal(hall.bonusFor(1_000_000), 0);
   });
+
+  test('правила гостей: минимум пополнения, подтверждение крупной суммы, срок аккаунта', async () => {
+    const g = hall.guests.add({ name: 'Правила', login: 'rules', pin: '1234' });
+    assert.equal(hall.guestRules.loginIdleSec, 60, 'автовыход с экрана входа по умолчанию — минута');
+    hall.setGuestRules({ minTopup: 10_000, confirmTopup: 100_000, expireDays: 30 }, 'Админ');
+    assert.equal(code(() => hall.topUpGuest(g.id, { payment: { cash: 5_000 }, operator: 'К' })), 'TOPUP_MIN');
+    hall.topUpGuest(g.id, { payment: { cash: 10_000 }, operator: 'К' });
+    // Крупная сумма — только с подтверждением кассира
+    assert.equal(code(() => hall.topUpGuest(g.id, { payment: { cash: 100_000 }, operator: 'К' })), 'CONFIRM_LARGE');
+    assert.equal(hall.guests.get(g.id).balance, 10_000, 'без подтверждения деньги не приняты');
+    hall.topUpGuest(g.id, { payment: { cash: 100_000 }, operator: 'К', confirmed: true });
+    assert.equal(hall.guests.get(g.id).balance, 110_000);
+    // Онлайн-пополнение с экрана ПК тоже не ниже минимума
+    assert.equal((await sims[0].topup('rules', '1234', 5_000)).code, 'TOPUP_MIN');
+    // Неверные правила
+    assert.equal(code(() => hall.setGuestRules({ minTopup: 50_000, confirmTopup: 10_000 })), 'VALIDATION');
+    assert.equal(code(() => hall.setGuestRules({ expireDays: -1 })), 'VALIDATION');
+
+    // Срок аккаунта: месяц без активности — вход закрыт, продление или пополнение возвращают
+    assert.equal(hall.guests.get(g.id).expired, false);
+    clock.t += 31 * 24 * 60 * MIN;
+    assert.equal(hall.guests.get(g.id).expired, true);
+    assert.equal((await sims[0].login('rules', '1234')).code, 'EXPIRED');
+    assert.equal(hall.guests.get(g.id).balance, 110_000, 'деньги на балансе остались');
+    hall.guests.renew(g.id);
+    assert.equal(hall.guests.get(g.id).expired, false);
+    clock.t += 31 * 24 * 60 * MIN;
+    assert.equal(hall.guests.get(g.id).expired, true);
+    hall.topUpGuest(g.id, { payment: { cash: 10_000 }, operator: 'К' });
+    assert.equal(hall.guests.get(g.id).expired, false, 'пополнение — это тоже активность');
+    // Срок 0 — без ограничения
+    clock.t += 400 * 24 * 60 * MIN;
+    hall.setGuestRules({ expireDays: 0 });
+    assert.equal(hall.guests.get(g.id).expired, false);
+    hall.setGuestRules({ minTopup: 0, confirmTopup: 0 });
+  });
+
+  test('правила клуба: гость соглашается при первом входе, после смены текста — снова', async () => {
+    const g = hall.guests.add({ name: 'Согласие', login: 'agree', pin: '1234' });
+    hall.topUpGuest(g.id, { payment: { cash: 6_000 }, operator: 'К' });
+    hall.setGuestRules({ rulesText: '1. Не курить.\r\n2. Не шуметь.' });
+    assert.equal(hall.guestRules.rulesText, '1. Не курить.\n2. Не шуметь.');
+    // Правила доходят до экрана ПК
+    assert.equal(hall.stateFor(pcs[0]).rulesText, '1. Не курить.\n2. Не шуметь.');
+    // Без согласия — сессии нет и баланс не тронут
+    assert.equal((await sims[0].login('agree', '1234')).code, 'RULES_REQUIRED');
+    assert.equal(hall.snapshot()[0].session, null);
+    assert.equal(hall.guests.get(g.id).balance, 6_000);
+    // Согласился — вошёл, согласие запомнено
+    assert.equal((await sims[0].login('agree', '1234', true)).ok, true);
+    assert.notEqual(hall.guests.get(g.id).rulesAcceptedAt, null);
+    await hall.guestLogout(pcs[0]);
+    // Второй вход — без вопросов
+    assert.equal((await sims[0].login('agree', '1234')).ok, true);
+    await hall.guestLogout(pcs[0]);
+    // Текст сменился — согласие нужно заново
+    hall.setGuestRules({ rulesText: '1. Не курить.\n2. Не шуметь.\n3. Беречь технику.' });
+    assert.equal(hall.guests.get(g.id).rulesAcceptedAt, null);
+    assert.equal((await sims[0].login('agree', '1234')).code, 'RULES_REQUIRED');
+    // Правил нет — никто ничего не подтверждает
+    hall.setGuestRules({ rulesText: '' });
+    assert.equal((await sims[0].login('agree', '1234')).ok, true);
+    await hall.guestLogout(pcs[0]);
+  });
 });

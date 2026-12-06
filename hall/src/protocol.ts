@@ -70,6 +70,12 @@ export const pcStateSchema = z.object({
   prices: z.array(z.object({ title: z.string().max(60), price: z.string().max(40) })).max(8).default([]),
   /** Часовой пояс клуба (минуты к UTC): по нему программа показывает время клуба, а не часы Windows, которые гость мог перевести */
   tzOffsetMin: z.number().int().min(-720).max(840).default(0),
+  /** Правила клуба для согласия гостя при первом входе; пусто — не показываем */
+  rulesText: z.string().max(4000).default(''),
+  /** Очищать экран входа, если гость ничего не делает столько секунд; 0 — не очищать */
+  loginIdleSec: z.number().int().min(0).max(3600).default(60),
+  /** Гасить монитор свободного ПК после столько минут простоя; 0 — не гасить */
+  monitorOffMin: z.number().int().min(0).max(720).default(0),
   /**
    * Список игр на экране компьютера (игры его зоны). Компьютер сам проверяет, что установлено, и показывает гостю только это.
    * kind: steam — launch номер игры; epic — имя игры в Epic; exe — путь к программе, args — параметры
@@ -147,6 +153,8 @@ const loginMsg = z.object({
   id: z.number().int(),
   login: z.string().trim().min(1).max(30),
   pin: z.string().min(1).max(20),
+  /** Гость нажал «Согласен» на экране правил клуба */
+  acceptRules: z.boolean().default(false),
 });
 
 /** Гость с аккаунтом закончил сам: сессия завершается, несыгранное возвращается на баланс */

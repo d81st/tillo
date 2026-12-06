@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { get, post, put } from '../../shared/api';
+import { ApiError, get, post, put } from '../../shared/api';
 import { bonusOf, dayClock, moneyInput, num, signed, sum, toInt } from '../../shared/format';
 import { useHall } from '../../shared/hall';
-import type { GuestCard, GuestOp, GuestView } from '../../shared/types';
+import type { GuestCard, GuestOp, GuestRules, GuestView } from '../../shared/types';
 import { OnlineTopupForm } from './OnlineTopupForm';
-import { Button, Card, Chip, cn, Empty, Field, Input, Line, MoneyInput, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
+import { Button, Card, Chip, Confirm, cn, Empty, Field, Input, Line, MoneyInput, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
 
 /**
  * Гости с балансом: гость кладёт деньги на кассе и платит ими за время — у кассира или сам,
@@ -221,6 +221,26 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
                 </div>
               )}
             </div>
+            {g.active && g.expired && (
+              <Note tone="warn">
+                Аккаунт не использовался дольше срока, указанного в правилах клуба, — гость не может войти сам. Деньги на балансе целы.{' '}
+                <button
+                  type="button"
+                  className="font-bold underline"
+                  onClick={() =>
+                    void post(`/guests/${g.id}/renew`)
+                      .then(() => {
+                        toast.ok('Аккаунт продлён');
+                        void load();
+                        onChanged();
+                      })
+                      .catch(toast.error)
+                  }
+                >
+                  Продлить
+                </button>
+              </Note>
+            )}
             {!g.active && <Note tone="warn">Аккаунт закрыт: пополнять и продавать время с баланса нельзя. Остаток можно выдать.</Note>}
             {g.active && !g.hasPin && <Note>ПИН не задан — гость не может сесть сам. Время с баланса ему продаёт кассир.</Note>}
             {!hasShift && (
@@ -298,15 +318,31 @@ function TopupForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () =
   const { busy, run } = useAction();
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<'cash' | 'card'>('cash');
+  const [rules, setRules] = useState<GuestRules | null>(null);
+  const [askLarge, setAskLarge] = useState(false);
+  useEffect(() => {
+    void get<GuestRules>('/guest-rules').then(setRules).catch(() => setRules(null));
+  }, []);
   const value = toInt(amount);
+  const tooLittle = !!rules && rules.minTopup > 0 && value > 0 && value < rules.minTopup;
   const tiers = data?.bonusTiers ?? [];
   const bonus = bonusOf(tiers, value);
   // Сколько не хватает до следующей ступени бонуса — подсказка кассиру, что сказать гостю
   const next = tiers.find((t) => t.from > value);
 
-  const submit = () =>
+  const submit = (confirmed = false) =>
     run(async () => {
-      await post(`/guests/${guest.id}/topup`, { payment: { [method]: value } });
+      try {
+        await post(`/guests/${guest.id}/topup`, { payment: { [method]: value }, confirmed });
+      } catch (e) {
+        // Крупная сумма: касса просит подтвердить — защита от лишнего нуля
+        if (e instanceof ApiError && e.code === 'CONFIRM_LARGE') {
+          setAskLarge(true);
+          return;
+        }
+        throw e;
+      }
+      setAskLarge(false);
       toast.ok(bonus > 0 ? `${guest.name}: пополнено на ${sum(value)} и бонус ${sum(bonus)}` : `${guest.name}: баланс пополнен на ${sum(value)}`);
       await refresh();
       onDone();
@@ -346,10 +382,21 @@ function TopupForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () =
         <Button className="flex-1" onClick={onCancel}>
           Назад
         </Button>
-        <Button className="flex-[2]" variant="success" disabled={value <= 0} busy={busy} onClick={() => void submit()}>
+        <Button className="flex-[2]" variant="success" disabled={value <= 0 || tooLittle} busy={busy} onClick={() => void submit()}>
           Пополнить
         </Button>
       </div>
+      {tooLittle && rules && <div className="text-[13px] text-out">Минимальная сумма пополнения — {sum(rules.minTopup)}.</div>}
+      {askLarge && (
+        <Confirm
+          title={`Принять ${sum(value)}?`}
+          text="Это крупная сумма. Проверьте, что в сумме нет лишнего нуля и гость действительно дал столько."
+          confirmLabel="Да, пополнить"
+          busy={busy}
+          onConfirm={() => void submit(true)}
+          onCancel={() => setAskLarge(false)}
+        />
+      )}
     </>
   );
 }
