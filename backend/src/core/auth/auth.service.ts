@@ -6,8 +6,18 @@ import { loadAuthUser, type AuthUser } from '../../middleware/auth.js';
 import { accountBusinesses, isManagerRole, pickLoginMember } from '../lib/account.js';
 import { passwordMatches } from '../lib/password.js';
 
-const MAX_FAILED = 5;
-const LOCK_MINUTES = 15;
+/** Неудачи старше этого срока забываются: опечатки утром не копятся к вечеру */
+const FAIL_MEMORY_MS = 30 * 60 * 1000;
+
+/**
+ * Пауза после неверного пароля — по числу неудач подряд (по логину, с любого адреса): первые четыре без паузы, дальше
+ * 30 секунд, минута, 2 минуты и не больше 5 минут. Кассир с опечаткой ждёт полминуты; перебор пароля — не больше
+ * 12 попыток в час, а не тысячи. Долгой блокировки нет: иначе чужой человек мог бы закрыть кассиру вход на вечерний пик.
+ */
+export function loginPauseSeconds(failed: number): number {
+  if (failed < 5) return 0;
+  return [30, 60, 120][failed - 5] ?? 300;
+}
 
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 
@@ -45,7 +55,7 @@ export async function revokeRefresh(token: string, reason: 'logout' | 'switch') 
 }
 
 /**
- * Проверка логина и пароля с блокировкой после MAX_FAILED неудач подряд.
+ * Проверка логина и пароля с короткой паузой после пяти неудач подряд (`loginPauseSeconds`).
  * Возвращает запись сотрудника, в которую входим: несколько бизнесов — последний, где он активен и бизнес не заблокирован.
  */
 export async function verifyCredentials(username: string, password: string): Promise<number> {
@@ -56,32 +66,33 @@ export async function verifyCredentials(username: string, password: string): Pro
     role: string;
     failed_logins: number;
     locked_until: Date | null;
+    last_failed_at: Date | null;
   }>(
     // Пароль — только у основной записи аккаунта; связанные записи в других бизнесах без пароля
-    `SELECT id, password_hash, role, failed_logins, locked_until FROM users
+    `SELECT id, password_hash, role, failed_logins, locked_until, last_failed_at FROM users
      WHERE LOWER(username) = LOWER($1) AND account_id IS NULL`,
     [username.trim()],
   );
   const user = rows[0];
   if (user?.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
-    const mins = Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 60000);
-    throw new HttpError(429, `Слишком много неудачных попыток. Попробуйте через ${mins} мин.`, 'LOCKED');
+    const secs = Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 1000);
+    throw new HttpError(429, `Слишком много неверных паролей. Подождите ${secs < 60 ? `${secs} сек.` : `${Math.ceil(secs / 60)} мин.`}`, 'LOCKED');
   }
   if (!(await passwordMatches(user?.password_hash, password)) || !user) {
     if (user) {
-      const failed = user.failed_logins + 1;
-      // После MAX_FAILED неудач подряд — блокировка на LOCK_MINUTES, счётчик обнуляется
-      const lock = failed >= MAX_FAILED;
+      const recent = user.last_failed_at && Date.now() - new Date(user.last_failed_at).getTime() < FAIL_MEMORY_MS;
+      const failed = (recent ? user.failed_logins : 0) + 1;
+      const pause = loginPauseSeconds(failed);
       await query(
-        `UPDATE users SET failed_logins = $1,
-                locked_until = CASE WHEN $2 THEN now() + interval '${LOCK_MINUTES} minutes' ELSE NULL END
+        `UPDATE users SET failed_logins = $1, last_failed_at = now(),
+                locked_until = CASE WHEN $2::int > 0 THEN now() + make_interval(secs => $2::int) ELSE NULL END
          WHERE id = $3`,
-        [lock ? 0 : failed, lock, user.id],
+        [failed, pause, user.id],
       );
     }
     throw new HttpError(401, 'Неверный логин или пароль', 'BAD_CREDENTIALS');
   }
-  await query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [user.id]);
+  await query('UPDATE users SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = $1', [user.id]);
   // Доступного бизнеса нет — вход основной записи объяснит причину (сотрудник отключён / бизнес заблокирован)
   return user.role === 'superadmin' ? user.id : ((await pickLoginMember(user.id)) ?? user.id);
 }

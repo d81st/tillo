@@ -5425,4 +5425,39 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await setModules(oldModules);
     }
   });
+  test('безопасность: неверные пароли по логину — короткая пауза, а не долгая блокировка; успех и время сбрасывают счёт', async () => {
+    const { loginPauseSeconds } = await import('./core/auth/auth.service.js');
+    assert.deepEqual([1, 4, 5, 6, 7, 8, 20].map(loginPauseSeconds), [0, 0, 30, 60, 120, 300, 300]);
+    const bcrypt = (await import('bcryptjs')).default;
+    await pool.query(`INSERT INTO users (business_id, username, password_hash, full_name, role) VALUES (1, 'pause_user', $1, 'Пауза', 'operator')`, [await bcrypt.hash('right-pass-1', 4)]);
+    const login = async (password: string) => {
+      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'Pause_User', password }) });
+      return { status: r.status, data: (await r.json()) as any };
+    };
+    const row = async () => (await pool.query(`SELECT failed_logins, locked_until, last_failed_at FROM users WHERE username = 'pause_user'`)).rows[0];
+    for (let i = 0; i < 5; i++) assert.equal((await login('wrong')).status, 401);
+    // Пятая неудача — пауза около 30 секунд; правильный пароль в паузу тоже ждёт, при этом ожидание — секунды, не минуты
+    const paused = await login('right-pass-1');
+    assert.equal(paused.status, 429);
+    assert.equal(paused.data.code, 'LOCKED');
+    assert.match(paused.data.error, /\d+ сек\./);
+    const left = ((await row()).locked_until as Date).getTime() - Date.now();
+    assert.ok(left > 0 && left <= 31_000, `пауза ${left} мс`);
+    // Попытки во время паузы счёт не увеличивают (чужой не продлит её, нажимая снова)
+    assert.equal((await row()).failed_logins, 5);
+    // Пауза прошла: правильный пароль входит и всё сбрасывает
+    await pool.query(`UPDATE users SET locked_until = now() - interval '1 second' WHERE username = 'pause_user'`);
+    assert.equal((await login('right-pass-1')).status, 200);
+    assert.deepEqual([(await row()).failed_logins, (await row()).locked_until, (await row()).last_failed_at], [0, null, null]);
+    // Следующая неудача после паузы — дольше (счёт не сброшен, пока не было успеха или 30 минут тишины)
+    await pool.query(`UPDATE users SET failed_logins = 5, last_failed_at = now(), locked_until = NULL WHERE username = 'pause_user'`);
+    assert.equal((await login('wrong')).status, 401);
+    const second = await row();
+    assert.equal(second.failed_logins, 6);
+    assert.ok(((second.locked_until as Date).getTime() - Date.now()) > 40_000, 'вторая пауза около минуты');
+    // Старые неудачи забываются: через час тишины опечатка снова «первая»
+    await pool.query(`UPDATE users SET failed_logins = 4, last_failed_at = now() - interval '1 hour', locked_until = NULL WHERE username = 'pause_user'`);
+    assert.equal((await login('wrong')).status, 401);
+    assert.deepEqual([(await row()).failed_logins, (await row()).locked_until], [1, null]);
+  });
 });
