@@ -343,6 +343,7 @@ public sealed class PcAgent
         SendStatus();
         // Запуски игр, пока не было связи
         foreach (var q in queued) Send(q);
+        ReportWindows();
         Changed?.Invoke();
         break;
 
@@ -723,6 +724,23 @@ public sealed class PcAgent
   }
 
   /* ============================== Гость ============================== */
+
+  /** Откуда взять версию Windows и дату последнего обновления; задаёт программа на Windows. null — не сообщаем */
+  public Func<WindowsInfo?>? WindowsInfoSource { get; set; }
+
+  /** Сообщить кассе о Windows (в фоне: чтение занимает несколько секунд и не должно задерживать вход) */
+  private void ReportWindows()
+  {
+    var source = WindowsInfoSource;
+    if (source is null) return;
+    _ = Task.Run(() =>
+    {
+      WindowsInfo? info;
+      try { info = source(); }
+      catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException) { return; }
+      if (info is not null) Send(Wire.WindowsInfo(info));
+    });
+  }
 
   /** Гость садится сам: логин и ПИН своего аккаунта */
   public Task<RequestResult> Login(string login, string pin, bool acceptRules = false) => Ask(id => Wire.Login(id, login.Trim(), pin, acceptRules));

@@ -110,6 +110,9 @@ export interface PcView {
   zone: string;
   /** Сетевой адрес платы для включения по сети; пусто — не указан */
   mac: string;
+  /** Windows на ПК: версия и когда ставились обновления (мс); null — не сообщал */
+  winVersion: string;
+  winUpdateAt: number | null;
   paired: boolean;
   online: boolean;
   service: boolean;
@@ -244,6 +247,8 @@ export interface HallData {
   bonusTiers: BonusTier[];
   /** Цены ведёт владелец на сайте Tillo — в кассе их не правят */
   pricesFromSite?: boolean;
+  /** Через сколько дней без обновлений Windows касса напоминает */
+  updateReminderDays?: number;
   /** Снимки экрана компьютеров включены (Настройки → Клуб) — в панели ПК есть «Экран» */
   screenshots?: boolean;
   cloud: CloudBrief | null;

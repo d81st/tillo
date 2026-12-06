@@ -330,3 +330,29 @@ internal static class WindowsFactsReader
     }
   }
 }
+
+/** Версия Windows и дата последнего установленного обновления — для напоминания в кассе */
+[SupportedOSPlatform("windows")]
+internal static class WindowsInfoReader
+{
+  public static WindowsInfo? Read()
+  {
+    using var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+    using var cv = b.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+    var version = cv?.GetValue("DisplayVersion") as string ?? "";
+    var build = int.TryParse(cv?.GetValue("CurrentBuildNumber") as string, out var n) ? n : 0;
+    long? last = null;
+    // Самое свежее установленное исправление; на любом выпуске читается без прав администратора
+    var psi = new ProcessStartInfo("powershell.exe",
+      "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$d=(Get-HotFix -ErrorAction SilentlyContinue | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1).InstalledOn; if($d){ [DateTimeOffset]::new($d.Date, [TimeSpan]::Zero).ToUnixTimeMilliseconds() }\"")
+    { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+    using var p = Process.Start(psi);
+    if (p is not null)
+    {
+      var output = p.StandardOutput.ReadToEnd();
+      if (!p.WaitForExit(60_000)) p.Kill();
+      else if (long.TryParse(output.Trim(), out var ms) && ms > 0) last = ms;
+    }
+    return new WindowsInfo(version, build, last);
+  }
+}

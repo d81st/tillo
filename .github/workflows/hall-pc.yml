@@ -72,6 +72,9 @@ jobs:
           New-Item -ItemType Directory -Force profile | Out-Null
           "exit=$code" | Out-File profile/status.txt -Encoding utf8
           exit $code
+      - name: Замер FPS — проверка расчёта на готовой записи
+        working-directory: hall/pc
+        run: ./scripts/check-fps-math.ps1
       - name: Отчёты профиля — в служебную ссылку refs/ci/pc-profile
         if: always()
         continue-on-error: true

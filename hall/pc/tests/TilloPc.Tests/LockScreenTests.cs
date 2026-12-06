@@ -46,4 +46,26 @@ public sealed class LockScreenTests
     Assert.Equal("00:05", HallTime.Clock(late));
     Assert.Equal("понедельник, 7 декабря", HallTime.Date(late));
   }
+
+  [Fact]
+  public async Task Windows_version_and_last_update_are_reported_after_connecting()
+  {
+    var h = new AgentHarness();
+    h.Agent.WindowsInfoSource = () => new WindowsInfo("25H2", 26200, 1_790_000_000_000);
+    h.Connect();
+    h.Welcome(AgentHarness.State());
+    // Чтение идёт в фоне — ждём сообщение
+    for (var i = 0; i < 50 && h.SentOf("winfo").Count() == 0; i++) await Task.Delay(50, TestContext.Current.CancellationToken);
+    var m = h.SentOf("winfo").Single();
+    Assert.Equal(("25H2", 26200, 1_790_000_000_000), (m["version"]!.GetValue<string>(), m["build"]!.GetValue<int>(), m["lastUpdate"]!.GetValue<long>()));
+  }
+
+  [Fact]
+  public void Without_a_source_nothing_is_reported()
+  {
+    var h = new AgentHarness();
+    h.Connect();
+    h.Welcome(AgentHarness.State());
+    Assert.Empty(h.SentOf("winfo"));
+  }
 }

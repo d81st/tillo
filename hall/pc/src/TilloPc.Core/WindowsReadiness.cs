@@ -90,3 +90,6 @@ public static class WindowsReadiness
     return sb.ToString();
   }
 }
+
+/** Что ПК сообщает кассе о своей Windows: версия («25H2»), номер сборки и когда ставились обновления */
+public sealed record WindowsInfo(string Version, int Build, long? LastUpdateAt);

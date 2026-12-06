@@ -42,6 +42,7 @@ internal sealed class PcHost : IAsyncDisposable
     var version = typeof(PcHost).Assembly.GetName().Version?.ToString(3) ?? "";
     var machine = o.Kiosk ? Environment.MachineName : $"{Environment.MachineName} · учебный {index}";
     _agent = new PcAgent(store, machine: machine, version: version);
+    if (OperatingSystem.IsWindows()) _agent.WindowsInfoSource = WindowsInfoReader.Read;
     _link = new HallConnection(_agent);
     _link.Log += m => _log.Write(m);
     _lock = new LockForm(_agent, o.Kiosk, o.Hall, index);

@@ -138,6 +138,8 @@ internal static class Wire
   public static string Ack(long id, bool ok = true, string? error = null) => Write(new AckMsg(id, ok, error));
   public static string Login(long id, string login, string pin, bool acceptRules = false) =>
     acceptRules ? Write(new { t = "login", id, login, pin, acceptRules = true }) : Write(new { t = "login", id, login, pin });
+  /** Сведения о Windows этого ПК: версия и когда последний раз ставились обновления (мс; null — не определить) */
+  public static string WindowsInfo(WindowsInfo i) => Write(new { t = "winfo", version = i.Version, build = i.Build, lastUpdate = i.LastUpdateAt });
   public static string Logout(long id) => Write(new { t = "logout", id });
   public static string Topup(long id, string login, string pin, long amount) => Write(new { t = "topup", id, login, pin, amount });
   public static string Shot(long id, string mime, string data, int width, int height) => Write(new { t = "shot", id, ok = true, mime, data, width, height });

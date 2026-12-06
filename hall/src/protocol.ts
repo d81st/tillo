@@ -136,6 +136,17 @@ const statusMsg = z.object({
   sound: z.object({ muted: z.boolean(), volume: z.number().int().min(0).max(100) }).nullable().optional(),
 });
 
+/**
+ * Сведения о Windows на компьютере — после подключения: версия и когда последний раз ставились обновления
+ * (lastUpdate — мс; null — не удалось определить). Касса напоминает, если обновлений давно не было.
+ */
+const winfoMsg = z.object({
+  t: z.literal('winfo'),
+  version: z.string().max(40).default(''),
+  build: z.number().int().min(0).max(999_999).default(0),
+  lastUpdate: z.number().int().min(0).nullable().default(null),
+});
+
 /** Подтверждение сообщения кассы с номером id */
 const ackMsg = z.object({
   t: z.literal('ack'),
@@ -217,7 +228,7 @@ const blockedMsg = z.object({
   path: z.string().max(260),
 });
 
-export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg, launchMsg, blockedMsg]);
+export const fromPcSchema = z.discriminatedUnion('t', [pairMsg, helloMsg, statusMsg, winfoMsg, ackMsg, loginMsg, logoutMsg, topupMsg, shotMsg, gamesMsg, launchMsg, blockedMsg]);
 export type FromPc = z.infer<typeof fromPcSchema>;
 
 /* ============================== Касса → компьютер ============================== */

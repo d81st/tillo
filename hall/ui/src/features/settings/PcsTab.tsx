@@ -26,6 +26,10 @@ export function PcsTab() {
   const [editing, setEditing] = useState<PcView | null>(null);
   const [removing, setRemoving] = useState<PcView | null>(null);
   const [code, setCode] = useState<PairCode | null>(null);
+  const { serverNow } = useHall();
+  const limit = data?.updateReminderDays ?? 75;
+  const daysSince = (at: number | null) => (at === null ? null : Math.floor((serverNow() - at) / 86_400_000));
+  const stale = pcs.filter((p) => (daysSince(p.winUpdateAt) ?? 0) > limit);
 
   const newCode = (pc: PcView) =>
     run(async () => {
@@ -43,6 +47,12 @@ export function PcsTab() {
 
   return (
     <>
+      {stale.length > 0 && (
+        <Note tone="warn">
+          Пора обновить Windows: {stale.length === 1 ? `${stale[0].name} не обновлялся` : `${stale.length} компьютеров не обновлялись`} больше {limit} дней ({stale.slice(0, 5).map((p) => `${p.name} — ${daysSince(p.winUpdateAt)} дн.`).join(', ')}
+          {stale.length > 5 ? '…' : ''}). Обновления ставятся ночью, когда открыто окно обновления (на ПК: TilloPc.exe --updates window, утром --updates hold); сначала — на одном ПК с играми и античитом.
+        </Note>
+      )}
       <Card
         title={`Компьютеры · ${pcs.length}`}
         action={
@@ -66,7 +76,8 @@ export function PcsTab() {
                   <div className="truncate text-sm font-bold">{pc.name}</div>
                   <div className="text-[12px] text-muted">
                     {zoneName(pc.zone)}
-                    {pc.mac ? ` · ${pc.mac}` : ''} ·{' '}
+                    {pc.mac ? ` · ${pc.mac}` : ''}
+                    {pc.winVersion ? ` · Windows ${pc.winVersion}${pc.winUpdateAt !== null ? `, обновлён ${daysSince(pc.winUpdateAt)} дн. назад` : ''}` : ''} ·{' '}
                     <span className={cn(pc.online ? 'text-in' : pc.paired ? 'text-warn' : 'text-faint')}>{pc.online ? 'на связи' : pc.paired ? 'подключён, сейчас не на связи' : 'программа не подключена'}</span>
                   </div>
                 </div>
