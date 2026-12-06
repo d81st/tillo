@@ -161,6 +161,16 @@ export async function countFiles(db: Db, refType: string, refId: number, images 
   return Number(rows[0].n);
 }
 
+/** Сколько фотографий приложено сразу к нескольким делам (один запрос на список); дел без фото в ответе нет */
+export async function countImagesMany(db: Db, refType: string, refIds: number[]): Promise<Map<number, number>> {
+  if (!refIds.length) return new Map();
+  const { rows } = await db.query<{ ref_id: number; n: string }>(
+    "SELECT ref_id, count(*) AS n FROM files WHERE ref_type = $1 AND ref_id = ANY($2::int[]) AND deleted_at IS NULL AND mime LIKE 'image/%' GROUP BY ref_id",
+    [refType, refIds],
+  );
+  return new Map(rows.map((r) => [r.ref_id, Number(r.n)]));
+}
+
 /** Фото, которые можно вставить в Word-документ (JPEG и PNG), в порядке показа. Права на дело проверяет вызывающий */
 export interface EmbeddableImage {
   id: number;

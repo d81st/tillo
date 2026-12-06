@@ -1255,6 +1255,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(body.code, 'NOT_COMPLETE');
       assert.match(body.error, /заполнено не полностью/);
       assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion.ready, false);
+      const listed = async () => (await ok('GET', '/expertise/cases', undefined, admin)).cases.find((x: { id: number }) => x.id === c.id);
+      assert.ok((await listed()).missingCount > 0, 'в списке видно, сколько пунктов не заполнено');
 
       // Заполнили: файл Word, номер и данные в тексте, выдача записана
       const details = { carColor: 'Белый', bodyType: 'Седан', techPassport: 'AAF 0123456', techPassportPlace: 'ГАИ Ташкент', odometerStatus: 'Исправен', transmissionType: 'МКПП', productionStatus: 'В производстве', analogs: [1, 2, 3].map((i) => ({ mileage: 100_000 + i, price: 80_000_000 + i, source: 'olx.uz' })), factoryPrice: 150_000_000, bargainPct: 95, carClass: 'B', hourlyRate: 120_000, damages: [{ part: 'Бампер', damage: 'Трещина' }], works: [{ name: 'Ремонт бампера', kind: 'repair', hours: 1, qty: 1, normN: null, price: 120_000 }] };
@@ -1262,6 +1264,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await pool.query(`INSERT INTO files (business_id, ref_type, ref_id, name, mime, size, sha256, storage_key) SELECT business_id, 'expertise_case', id, 'f.jpg', 'image/jpeg', 1000, repeat('b', 64), 'test/none' FROM expertise_cases WHERE id = $1`, [c.id]);
       const st0 = (await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion;
       assert.deepEqual([st0.ready, st0.issued, st0.editedAfterIssue], [true, false, false]);
+      assert.equal((await listed()).missingCount, 0, 'всё заполнено — в списке «заполнено»');
 
       // Проверка (check=1) не считается выдачей; фото на складе нет — документ собирается без него, а не падает
       const chk = await get(admin, '?check=1');

@@ -34,6 +34,8 @@ export interface ExpertiseCase {
   /** Только в списке дел: заключение выдавали (скачивали), и с тех пор дело менялось */
   conclusionIssued?: boolean;
   editedAfterIssue?: boolean;
+  /** Только в списке, у дел в работе: сколько пунктов заключения не заполнено (0 — всё заполнено) */
+  missingCount?: number;
   issuedAt: string | null;
   createdAt: string;
 }

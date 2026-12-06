@@ -6,7 +6,7 @@ import { resolveCustomer } from '../../core/lib/customers.js';
 import { likeContains } from '../../core/lib/like.js';
 import { requireOpenShift } from '../../core/lib/shift.js';
 import { settle } from '../../core/lib/settlement.js';
-import { caseMissing } from './expertise.completeness.js';
+import { caseMissing, missingCounts } from './expertise.completeness.js';
 import { resolveExpert } from './expertise.experts.js';
 import { currentHash } from './conclusion/conclusion.service.js';
 import { newCaseDefaults } from './valuation/index.js';
@@ -114,6 +114,9 @@ async function withIssueState(rows: Row[]): Promise<Map<number, { conclusionIssu
   return out;
 }
 
+/** Дела, у которых ещё есть что заполнять (в списке показываем, сколько пунктов осталось) */
+const ACTIVE_STATUSES: ExpertiseStatus[] = ['new', 'inspection', 'in_work', 'ready'];
+
 export async function listCases(f: z.infer<typeof listQuery>, user: AuthUser): Promise<ExpertiseList> {
   const mineOnly = !seesAll(user);
   const where: string[] = [];
@@ -160,7 +163,10 @@ export async function listCases(f: z.infer<typeof listQuery>, user: AuthUser): P
            ORDER BY open DESC, issued_month DESC, name`,
         )
       ).rows.map((r) => ({ name: r.name, open: r.open, issuedMonth: r.issued_month }));
-  return { cases: await withIssueState(rows).then((m) => rows.map((r) => ({ ...view(r), ...m.get(r.id) }))), open: t.open, ready: t.ready, unpaid: mineOnly ? 0 : num(t.unpaid), mineOnly, byExpert };
+  const issue = await withIssueState(rows);
+  const active = rows.filter((r) => ACTIVE_STATUSES.includes(r.status));
+  const missing = await missingCounts(pool, active.map((r) => r.id));
+  return { cases: rows.map((r) => ({ ...view(r), ...issue.get(r.id), ...(missing.has(r.id) ? { missingCount: missing.get(r.id) } : {}) })), open: t.open, ready: t.ready, unpaid: mineOnly ? 0 : num(t.unpaid), mineOnly, byExpert };
 }
 
 /** Номер дела уникален в бизнесе: понятная ошибка вместо ошибки базы */

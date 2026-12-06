@@ -42,11 +42,11 @@ test('один номер в ядре и в модуле — ошибка с п�
   assert.throws(() => listMigrations(roots), /одним номером 5.*hotel\/005_hotel\.sql/);
 });
 
-test('настоящие миграции: прошлые 001…086 на месте, номера не повторяются, порядок — по номерам', () => {
+test('настоящие миграции: прошлые 001…087 на месте, номера не повторяются, порядок — по номерам', () => {
   const list = listMigrations();
   const nums = list.map((m) => Number(m.name.split('_')[0]));
   // Ни один номер не пропал (часть лежит в папках модулей — ПК-зал), порядок по номерам, повторов нет
-  for (let n = 1; n <= 86; n++) assert.ok(nums.includes(n), `нет миграции ${String(n).padStart(3, '0')}`);
+  for (let n = 1; n <= 87; n++) assert.ok(nums.includes(n), `нет миграции ${String(n).padStart(3, '0')}`);
   assert.equal(list[0].name, '001_base.sql');
   assert.deepEqual(nums, [...nums].sort((a, b) => a - b));
   assert.equal(new Set(nums).size, nums.length);

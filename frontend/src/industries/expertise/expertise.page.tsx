@@ -120,6 +120,7 @@ export default function ExpertisePage() {
                       {!d.mineOnly && <b className="tabular-nums">{formatUZS(c.fee)}</b>}
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
                         <Badge tone={TONES[c.status]}>{EXPERTISE_STATUS_LABELS[c.status]}</Badge>
+                        {c.missingCount === undefined ? null : c.missingCount === 0 ? <Badge tone="success">заполнено</Badge> : <Badge tone="neutral">не заполнено: {c.missingCount}</Badge>}
                         {c.editedAfterIssue ? <Badge tone="warning">изменено после скачивания</Badge> : c.conclusionIssued ? <Badge tone="neutral">заключение скачано</Badge> : null}
                         {!d.mineOnly && c.status !== 'cancelled' && (left > 0 ? <Badge tone="warning">осталось {formatUZS(left)}</Badge> : c.fee > 0 ? <Badge tone="success">оплачено</Badge> : null)}
                       </div>
