@@ -108,7 +108,7 @@ const S = {
     saleFrom: minuteOfDay.nullable().default(null),
     saleTo: minuteOfDay.nullable().default(null),
   }),
-  quote: z.object({ pcId: id.optional(), sessionId: id.optional(), purchase }),
+  quote: z.object({ pcId: id.optional(), sessionId: id.optional(), guestId: id.optional(), purchase }),
   start: z.object({ pcId: id, guestName: text(80).default(''), guestId: id.optional(), purchase: purchase.optional(), payment }),
   extend: z.object({ purchase, payment }),
   move: z.object({ toPcId: id }),
@@ -127,6 +127,7 @@ const S = {
       rulesText: z.string().max(4000),
     })
     .partial(),
+  discounts: z.object({ tiers: z.array(z.object({ from: z.number().int().min(1).max(1_000_000_000), percent: z.number().int().min(1).max(50) })).max(8), packages: z.boolean(), since: z.number().int().min(0).nullable() }).partial(),
   rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean() }).partial(),
   adjust: z.object({ minutes: z.number().int().min(-240).max(240), reason: text(200) }),
   payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
@@ -230,6 +231,8 @@ export function createHallServer(o: HallServerOptions): Server {
   });
   route('GET', '/api/me', 'staff', (c) => ({ ...c.staff, rights: c.staff.role === 'admin' ? ALL_RIGHTS : hall.operatorRights }));
   route('GET', '/api/rights', 'staff', () => hall.operatorRights);
+  route('GET', '/api/discounts', 'staff', () => hall.discountRules);
+  route('PUT', '/api/discounts', 'admin', (c) => hall.setDiscountRules(S.discounts.parse(c.body), c.staff.name));
   route('PUT', '/api/rights', 'admin', (c) => hall.setOperatorRights(S.rights.parse(c.body), c.staff.name));
 
   /* ---------- Зал ---------- */
@@ -321,7 +324,7 @@ export function createHallServer(o: HallServerOptions): Server {
     const b = S.quote.parse(c.body);
     if (b.sessionId) return hall.quoteExtend(b.sessionId, b.purchase);
     if (!b.pcId) throw new HallError('VALIDATION', 'Укажите компьютер');
-    return hall.quote(hall.zoneOf(b.pcId), b.purchase);
+    return hall.quote(hall.zoneOf(b.pcId), b.purchase, undefined, b.guestId);
   });
   route('POST', '/api/sessions', 'staff', (c) => hall.startSession({ ...S.start.parse(c.body), operator: c.staff.name }));
   // Бесплатное время и штраф в минутах — по праву, с причиной в журнал

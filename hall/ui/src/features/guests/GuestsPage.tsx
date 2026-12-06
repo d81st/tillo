@@ -244,6 +244,17 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
                 </button>
               </Note>
             )}
+            {card.discount && card.discount.percent > 0 && (
+              <Note tone="in">
+                Скидка гостя {card.discount.percent}%: потрачено {sum(card.discount.spent)}
+                {card.discount.next ? `, до скидки ${card.discount.next.percent}% — ещё ${sum(card.discount.next.from - card.discount.spent)}` : ' — выше ступеней нет'}.
+              </Note>
+            )}
+            {card.discount && card.discount.percent === 0 && card.discount.next && (
+              <Note>
+                Потрачено {sum(card.discount.spent)}; до скидки {card.discount.next.percent}% — ещё {sum(card.discount.next.from - card.discount.spent)}.
+              </Note>
+            )}
             {!g.active && <Note tone="warn">Аккаунт закрыт: пополнять и продавать время с баланса нельзя. Остаток можно выдать.</Note>}
             {g.active && !g.hasPin && <Note>ПИН не задан — гость не может сесть сам. Время с баланса ему продаёт кассир.</Note>}
             {!hasShift && (

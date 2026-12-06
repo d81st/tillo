@@ -56,13 +56,14 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
   // Цена покупки — с небольшой задержкой, чтобы не спрашивать сервер на каждую цифру
   const key = purchase ? JSON.stringify(purchase) : '';
   const sessionId = session?.id;
+  const accountId = account?.id;
   useEffect(() => {
     setQuote(null);
     setQuoteError(null);
     if (!key) return;
     let live = true;
     const t = setTimeout(() => {
-      post<Quote>('/quote', { ...(sessionId ? { sessionId } : { pcId: pc.id }), purchase: JSON.parse(key) as Purchase })
+      post<Quote>('/quote', { ...(sessionId ? { sessionId } : { pcId: pc.id, ...(accountId ? { guestId: accountId } : {}) }), purchase: JSON.parse(key) as Purchase })
         .then((q) => live && setQuote(q))
         .catch((err) => live && setQuoteError(errorText(err)));
     }, 200);
@@ -70,7 +71,7 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
       live = false;
       clearTimeout(t);
     };
-  }, [key, pc.id, sessionId, again]);
+  }, [key, pc.id, sessionId, accountId, again]);
 
   const payment = quote ? paymentOf(pay, quote.amount, balance) : null;
   const unlimited = mode === 'unlimited';

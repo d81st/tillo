@@ -71,10 +71,25 @@ export interface GuestOp {
   note: string;
 }
 
+/** Скидка гостя по накопленным тратам */
+export interface GuestDiscount {
+  percent: number;
+  /** Потрачено на время с даты правил */
+  spent: number;
+  next: { from: number; percent: number } | null;
+}
+
+export interface DiscountRules {
+  tiers: BonusTier[];
+  packages: boolean;
+  since: number | null;
+}
+
 export interface GuestCard {
   guest: GuestView;
   session: SessionView | null;
   ops: GuestOp[];
+  discount?: GuestDiscount;
 }
 
 export type Purchase = { mode: 'time'; minutes: number } | { mode: 'amount'; amount: number } | { mode: 'package'; packageId: number };

@@ -21,7 +21,12 @@ export interface Tariff {
   zone: string;
   hourlyRate: number;
   bands: Band[];
+  /** Скидка гостя, % (0–100), по накопленным тратам; запоминается в сессии вместе с тарифом. Нет — без скидки */
+  discountPct?: number;
 }
+
+/** Доля цены, которую платит гость: без скидки 100, со скидкой 10 % — 90 */
+const payShare = (t: Tariff): number => 100 - Math.min(100, Math.max(0, t.discountPct ?? 0));
 
 /** Отрезок игры: от и до (мс). Пауза закрывает отрезок, продолжение открывает новый */
 export interface Segment {
@@ -86,7 +91,7 @@ export function costOfMinutes(t: Tariff, fromMs: number, minutes: number, tzOffs
     const { minute, dow } = slotOf(start + i);
     rates += rateAt(t, minute, dow);
   }
-  return rates / 60;
+  return (rates * payShare(t)) / 6000;
 }
 
 /** Цена купленного времени: minutes минут с момента fromMs */
@@ -96,15 +101,16 @@ export function priceForMinutes(t: Tariff, fromMs: number, minutes: number, tzOf
 
 /** Сколько минут можно сыграть на сумму, начиная с fromMs (режим «по сумме»). Не больше maxMinutes */
 export function minutesForAmount(t: Tariff, fromMs: number, amount: number, tzOffsetMin: number, maxMinutes = 3 * DAY_MINUTES): number {
-  // Сравниваем в «сумах × 60», чтобы не делить
-  const budget = amount * 60;
+  // Сравниваем в «сумах × 60 × 100», чтобы не делить; скидка уменьшает цену минуты
+  const budget = amount * 60 * 100;
+  const share = payShare(t);
   let rates = 0;
   const start = localMinuteOf(fromMs, tzOffsetMin);
   let n = 0;
   // Бесплатная минута (цена 0) деньги не тратит, но и вечно играть на них нельзя — её ограничивает maxMinutes
   while (n < maxMinutes) {
     const { minute, dow } = slotOf(start + n);
-    const rate = rateAt(t, minute, dow);
+    const rate = rateAt(t, minute, dow) * share;
     if (rates + rate > budget) break;
     rates += rate;
     n++;
@@ -144,7 +150,7 @@ export function costOfPlay(t: Tariff, segments: Segment[], now: number, tzOffset
     }
     before += len;
   }
-  return rates / 60;
+  return (rates * payShare(t)) / 6000;
 }
 
 /**

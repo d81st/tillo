@@ -1,6 +1,6 @@
 import { createHash, pbkdf2Sync, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { normalizeMac, parsePcList, type PcImportLine } from './pcimport.js';
-import { ROUND_TO, chargeFor, daysLabel, normalizeDays, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
+import { ROUND_TO, chargeFor, roundUp, daysLabel, normalizeDays, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
 import { Guests, type GuestOpView, type GuestView } from './guests.js';
@@ -91,6 +91,17 @@ export interface SessionView {
   /** Часть оплаты, списанная с баланса гостя */
   balance: number;
 }
+
+/** Скидки гостям по накопленным тратам: от суммы from — percent процентов от цены времени */
+export interface DiscountRules {
+  tiers: BonusTier[];
+  /** Скидка действует и на пакеты (иначе — только на время по тарифу и «по сумме») */
+  packages: boolean;
+  /** Траты считаются с этой даты (мс); null — за всё время. Пересчёт — новая дата */
+  since: number | null;
+}
+
+export const DEFAULT_DISCOUNT_RULES: DiscountRules = { tiers: [], packages: false, since: null };
 
 /** Права кассира (роль operator); администратор может всё. Настраивает владелец: Настройки → «Клуб» → «Права кассира» */
 export interface OperatorRights {
@@ -699,7 +710,14 @@ export class Hall {
     this.syncAll();
   }
 
-  tariffFor(zone: string): Tariff {
+  /** Тариф зоны; guestId — гость с аккаунтом: к тарифу добавляется его скидка по накопленным тратам */
+  tariffFor(zone: string, guestId?: number | null): Tariff {
+    const t = this.baseTariff(zone);
+    const d = this.discountFor(guestId);
+    return d > 0 ? { ...t, discountPct: d } : t;
+  }
+
+  private baseTariff(zone: string): Tariff {
     const r =
       this.db.get<{ zone: string; hourly_rate: number; bands: string }>('SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ?', zone) ??
       this.db.get<{ zone: string; hourly_rate: number; bands: string }>(`SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ''`);
@@ -796,8 +814,8 @@ export class Hall {
    * Сколько минут и денег в покупке, если время пойдёт с момента from: для старта — сейчас,
    * для продления — с конца уже купленного. Касса показывает это до оплаты.
    */
-  quote(zone: string, p: Purchase, from = this.now()): { minutes: number; amount: number; title: string } {
-    const tariff = this.tariffFor(zone);
+  quote(zone: string, p: Purchase, from = this.now(), guestId?: number | null): { minutes: number; amount: number; title: string } {
+    const tariff = this.tariffFor(zone, guestId);
     if (p.mode === 'time') {
       const minutes = p.minutes ?? 0;
       if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) throw new HallError('VALIDATION', 'Время — от 1 минуты до 3 суток');
@@ -814,7 +832,9 @@ export class Hall {
     if (!pkg) throw new HallError('NOT_FOUND', 'Пакет не найден');
     if (pkg.zone && pkg.zone !== zone) throw new HallError('WRONG_ZONE', `Пакет «${pkg.name}» — для зоны «${pkg.zone}»`);
     if (!packageOnSale(pkg, this.now(), this.tzOffsetMin)) throw new HallError('NOT_ON_SALE', `Пакет «${pkg.name}» сейчас не продаётся`);
-    return { minutes: packageMinutes(pkg, from, this.tzOffsetMin), amount: pkg.price, title: pkg.name };
+    // Скидка на пакеты — только если клуб так решил
+    const d = this.discountRules.packages ? this.discountFor(guestId) : 0;
+    return { minutes: packageMinutes(pkg, from, this.tzOffsetMin), amount: d > 0 ? roundUp((pkg.price * (100 - d)) / 100) : pkg.price, title: pkg.name };
   }
 
   /* ============================== Сессии ============================== */
@@ -964,9 +984,9 @@ export class Hall {
     // Наличные, карта и сессия без лимита идут через кассу смены. Время, целиком оплаченное с баланса, — нет:
     // гость может сесть сам, когда кассир смену ещё не открыл
     const shift = drawerOf(i.payment) > 0 || !i.purchase ? this.requireShift() : this.openShiftRow();
-    const tariff = this.tariffFor(pc.zone);
+    const tariff = this.tariffFor(pc.zone, guest?.id);
     const now = this.now();
-    const block = i.purchase ? this.quote(pc.zone, i.purchase, now) : null;
+    const block = i.purchase ? this.quote(pc.zone, i.purchase, now, guest?.id) : null;
     const paid = sumOf(i.payment);
     if (block && paid !== block.amount) throw new HallError('PAYMENT_MISMATCH', `Оплата ${paid} не равна сумме ${block.amount}`);
     if (!block && paid !== 0) throw new HallError('PAYMENT_MISMATCH', 'Без лимита оплата принимается при завершении');
@@ -1063,7 +1083,7 @@ export class Hall {
     this.checkPayment(i.payment, guest);
     const shift = drawerOf(i.payment) > 0 ? this.requireShift() : this.openShiftRow();
     const now = this.now();
-    const block = this.quote(s.zone, i.purchase, this.extendFrom(s, now));
+    const block = this.quote(s.zone, i.purchase, this.extendFrom(s, now), s.guest_id);
     if (sumOf(i.payment) !== block.amount) throw new HallError('PAYMENT_MISMATCH', `Оплата ${sumOf(i.payment)} не равна сумме ${block.amount}`);
     if ((s.planned_minutes ?? 0) + block.minutes > MAX_MINUTES) throw new HallError('VALIDATION', 'Сессия — не длиннее 3 суток');
     this.db.tx(() => {
@@ -1090,7 +1110,7 @@ export class Hall {
   quoteExtend(id: number, purchase: Purchase): { minutes: number; amount: number; title: string } {
     const s = this.running(id);
     if (s.ends_at === null) throw new HallError('UNLIMITED', 'Сессия без лимита — продлевать нечего');
-    return this.quote(s.zone, purchase, this.extendFrom(s, this.now()));
+    return this.quote(s.zone, purchase, this.extendFrom(s, this.now()), s.guest_id);
   }
 
   /** Пауза: время стоит, экран закрыт */
@@ -1360,6 +1380,44 @@ export class Hall {
 
   /* ============================== Гости с балансом ============================== */
 
+  /* ---------- Скидки по накопленным тратам ---------- */
+
+  get discountRules(): DiscountRules {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'discountRules'`)?.value;
+    return { ...DEFAULT_DISCOUNT_RULES, ...(raw ? (JSON.parse(raw) as Partial<DiscountRules>) : {}) };
+  }
+
+  setDiscountRules(p: Partial<DiscountRules>, operator = ''): DiscountRules {
+    const next = { ...this.discountRules, ...p };
+    const ok = next.tiers.length <= 8 && next.tiers.every((t) => Number.isInteger(t.from) && t.from >= 1 && Number.isInteger(t.percent) && t.percent >= 1 && t.percent <= 50);
+    if (!ok || new Set(next.tiers.map((t) => t.from)).size !== next.tiers.length) throw new HallError('VALIDATION', 'Скидки: потрачено — больше нуля и без повторов, процент — от 1 до 50, не больше восьми ступеней');
+    next.tiers = [...next.tiers].sort((a, b) => a.from - b.from).map((t) => ({ from: t.from, percent: t.percent }));
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('discountRules', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(next));
+    this.log('discount.rules', { operator, data: { tiers: next.tiers, packages: next.packages, since: next.since } });
+    return next;
+  }
+
+  /** Сколько гость потратил на время (завершённые сессии) с даты правил скидок */
+  spentBy(guestId: number): number {
+    const since = this.discountRules.since ?? 0;
+    return this.db.get<{ n: number }>(`SELECT COALESCE(SUM(charge), 0) AS n FROM sessions WHERE guest_id = ? AND status = 'done' AND started_at >= ?`, guestId, since)?.n ?? 0;
+  }
+
+  /** Скидка гостя сейчас, %: по самой высокой ступени, до которой он дотратил */
+  discountFor(guestId: number | null | undefined): number {
+    if (!guestId) return 0;
+    const tiers = this.discountRules.tiers;
+    if (tiers.length === 0) return 0;
+    const spent = this.spentBy(guestId);
+    return tiers.filter((t) => spent >= t.from).reduce((best, t) => Math.max(best, t.percent), 0);
+  }
+
+  /** Скидка, спущенная на сколько-то сумов до следующей ступени: для карточки гостя */
+  discountCard(guestId: number): { percent: number; spent: number; next: { from: number; percent: number } | null } {
+    const spent = this.spentBy(guestId);
+    return { percent: this.discountFor(guestId), spent, next: this.discountRules.tiers.find((t) => t.from > spent) ?? null };
+  }
+
   /* ---------- Права кассира ---------- */
 
   get operatorRights(): OperatorRights {
@@ -1469,10 +1527,10 @@ export class Hall {
   }
 
   /** Карточка гостя: баланс, идущая сессия и последние движения */
-  guestCard(id: number): { guest: GuestView; session: SessionView | null; ops: GuestOpView[] } {
+  guestCard(id: number): { guest: GuestView; session: SessionView | null; ops: GuestOpView[]; discount: { percent: number; spent: number; next: { from: number; percent: number } | null } } {
     const guest = this.guests.get(id);
     const s = this.guestSession(id);
-    return { guest, session: s && s.status !== 'starting' ? this.view(s) : null, ops: this.guests.ops(id) };
+    return { guest, session: s && s.status !== 'starting' ? this.view(s) : null, ops: this.guests.ops(id), discount: this.discountCard(id) };
   }
 
   /** Пополнение баланса на кассе: деньги — в кассу смены, сумма — на баланс */
@@ -1603,7 +1661,7 @@ export class Hall {
       if (mine.pc_id === pcId && mine.status !== 'starting') return this.view(mine);
       throw new HallError('GUEST_BUSY', `Вы уже играете за «${mine.pc_name}»`);
     }
-    const tariff = this.tariffFor(pc.zone);
+    const tariff = this.tariffFor(pc.zone, guest.id);
     const now = this.now();
     let minutes = minutesForAmount(tariff, now, guest.balance, this.tzOffsetMin, MAX_MINUTES);
     // Цена округляется вверх до 100 сум — на последние минуты может не хватить нескольких сумов

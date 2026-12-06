@@ -378,4 +378,56 @@ describe('гости с балансом', () => {
     assert.equal((await sims[0].login('agree', '1234')).ok, true);
     await hall.guestLogout(pcs[0]);
   });
+
+  test('скидка по накопленным тратам: ступени, цена, «по сумме», вход гостя, пакеты — по настройке', async () => {
+    const g = hall.guests.add({ name: 'Постоянный', login: 'regular', pin: '1234' });
+    hall.topUpGuest(g.id, { payment: { cash: 200_000 }, operator: 'К' });
+    const price = (m: number) => hall.quote('Общий', { mode: 'time', minutes: m }, undefined, g.id).amount;
+    const play = async (minutes: number) => {
+      const amount = price(minutes);
+      const s = await hall.startSession({ pcId: pcs[2], guestId: g.id, purchase: { mode: 'time', minutes }, payment: { balance: amount }, operator: 'К' });
+      clock.t += minutes * MIN;
+      hall.tick();
+      return { id: s.id, amount };
+    };
+    // Скидок нет: час стоит 12 000
+    assert.equal(hall.discountFor(g.id), 0);
+    assert.equal(price(60), 12_000);
+    hall.setDiscountRules({ tiers: [{ from: 50_000, percent: 10 }, { from: 20_000, percent: 5 }], packages: false, since: null }, 'Админ');
+    assert.deepEqual(hall.discountRules.tiers, [{ from: 20_000, percent: 5 }, { from: 50_000, percent: 10 }], 'ступени сортируются');
+    assert.equal(hall.discountCard(g.id).next?.from, 20_000);
+    // Первый час — полная цена; потрачено 12 000 — до первой ступени (20 000) ещё далеко
+    assert.equal((await play(60)).amount, 12_000);
+    assert.equal(hall.spentBy(g.id), 12_000);
+    assert.equal(price(60), 12_000);
+    // Второй час тоже без скидки; потрачено 24 000 → ступень 5 %
+    assert.equal((await play(60)).amount, 12_000);
+    assert.equal(hall.spentBy(g.id), 24_000);
+    assert.equal(hall.discountFor(g.id), 5);
+    assert.equal(price(60), 11_400);
+    // «По сумме»: на 11 400 со скидкой — ровно час
+    assert.equal(hall.quote('Общий', { mode: 'amount', amount: 11_400 }, undefined, g.id).minutes, 60);
+    // Скидка видна и в карточке, и в сессии: час за 11 400, потрачено 35 400 — ещё 5 %
+    const third = await play(60);
+    assert.equal(third.amount, 11_400);
+    assert.deepEqual(hall.discountCard(g.id), { percent: 5, spent: 35_400, next: { from: 50_000, percent: 10 } });
+    // Ушёл раньше: считается по тарифу со скидкой (30 минут из 60 — 5 700)
+    const s4 = await hall.startSession({ pcId: pcs[2], guestId: g.id, purchase: { mode: 'time', minutes: 60 }, payment: { balance: price(60) }, operator: 'К' });
+    clock.t += 30 * MIN;
+    const done = await hall.stopSession(s4.id, { refundTo: 'balance', operator: 'К' });
+    assert.equal(done.charge, 5_700);
+    // Пакеты: по умолчанию без скидки, по настройке — со скидкой
+    const pkg = hall.savePackage({ name: 'Скидочный пакет', zone: '', minutes: 180, untilMinute: null, price: 30_000, saleFrom: null, saleTo: null });
+    assert.equal(hall.quote('Общий', { mode: 'package', packageId: pkg }, undefined, g.id).amount, 30_000);
+    hall.setDiscountRules({ packages: true });
+    assert.equal(hall.quote('Общий', { mode: 'package', packageId: pkg }, undefined, g.id).amount, 28_500);
+    assert.equal(hall.quote('Общий', { mode: 'package', packageId: pkg }).amount, 30_000, 'гостю без аккаунта скидки нет');
+    // Пересчёт «с даты»: траты до неё не считаются
+    hall.setDiscountRules({ since: clock.t + 1 });
+    assert.equal(hall.discountFor(g.id), 0);
+    // Неверные ступени
+    assert.equal(code(() => hall.setDiscountRules({ tiers: [{ from: 1000, percent: 60 }] })), 'VALIDATION');
+    assert.equal(code(() => hall.setDiscountRules({ tiers: [{ from: 1000, percent: 5 }, { from: 1000, percent: 7 }] })), 'VALIDATION');
+    hall.setDiscountRules({ tiers: [], packages: false, since: null });
+  });
 });
