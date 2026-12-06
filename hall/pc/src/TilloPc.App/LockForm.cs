@@ -311,7 +311,10 @@ internal sealed class LockForm : Form
       _center.Controls.SetChildIndex(_brand, 0);
       _brand.Padding = new Padding(0);
       _brand.Anchor = AnchorStyles.Left;
-      _time.Font = new Font("Segoe UI Light", 36, FontStyle.Regular, GraphicsUnit.Point);
+      // В небольшом окне места на часы нет: остаются название клуба, имя ПК и связь
+      _badge.Visible = false;
+      _time.Visible = false;
+      _date.Visible = false;
       _club.Font = Theme.F(28, FontStyle.Bold);
       _host.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, 0);
       _host.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
@@ -322,7 +325,9 @@ internal sealed class LockForm : Form
       _host.Controls.Add(_brand, 0, 0);
       _brand.Padding = new Padding(Theme.Px(110), 0, 0, 0);
       _brand.Anchor = AnchorStyles.Left;
-      _time.Font = new Font("Segoe UI Light", 78, FontStyle.Regular, GraphicsUnit.Point);
+      _badge.Visible = true;
+      _time.Visible = true;
+      _date.Visible = true;
       _club.Font = Theme.F(44, FontStyle.Bold);
       _host.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 56);
       _host.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 44);
