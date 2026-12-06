@@ -54,7 +54,11 @@ export interface CloudOptions {
   timeoutMs?: number;
   /** Как часто слать статусы компьютеров; в проверках — 0, чтобы каждый обмен был полным */
   heartbeatMs?: number;
+  /** Чем закрывать ключ приложения в базе; нет — как есть (проверки, живой зал) */
+  sealer?: Sealer;
 }
+
+import { isSealed, type Sealer } from './secrets.js';
 
 const DEFAULT_URL = 'https://tillo.onrender.com';
 const BATCH = 200;
@@ -111,15 +115,25 @@ export class Cloud {
     this.machine = (opts.machine ?? '').slice(0, 100);
     this.timeoutMs = opts.timeoutMs ?? 30_000;
     this.heartbeatMs = opts.heartbeatMs ?? 55_000;
+    this.sealer = opts.sealer ?? null;
+    // Ключ, записанный до закрытия секретов, закрываем при первом запуске
+    const raw = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', 'cloud.key')?.value;
+    if (this.sealer && raw && !isSealed(raw)) this.set('key', raw);
   }
+
+  private readonly sealer: Sealer | null;
 
   /* ---------- Настройки связи в базе кассы ---------- */
 
   private get(key: string): string | null {
-    return this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', `cloud.${key}`)?.value ?? null;
+    const v = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', `cloud.${key}`)?.value ?? null;
+    // Ключ приложения лежит закрытым: без файла ключа (копия базы на другом компьютере) касса считается не подключённой к сайту
+    if (key === 'key' && v) return isSealed(v) ? (this.sealer?.open(v) ?? null) : v;
+    return v;
   }
 
   private set(key: string, value: string | null): void {
+    if (key === 'key' && value && this.sealer) value = this.sealer.seal(value);
     if (value === null) this.db.run('DELETE FROM settings WHERE key = ?', `cloud.${key}`);
     else this.db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', `cloud.${key}`, value);
   }

@@ -10,6 +10,7 @@ import { Hall } from './hall.js';
 import { Staff } from './staff.js';
 import { startDiscovery } from './discovery.js';
 import { listenMux } from './transport.js';
+import { fileSealer } from './secrets.js';
 import { applyPendingRestore, Backups } from './backup.js';
 import { startWatchProcess } from './watch.js';
 import { attachLog, resolveHome } from './home.js';
@@ -46,7 +47,8 @@ const hall = new Hall(db);
 const hub = new AgentHub(hall);
 const staff = new Staff(db);
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
-const cloud = new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: '0.1.0', machine: hostname() });
+// Ключ кассы для сайта в базе закрыт ключом из файла рядом с базой: копия базы без файла его не раскрывает
+const cloud = new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: '0.1.0', machine: hostname(), sealer: fileSealer(join(dirname(dbPath), 'kassa.secret')) });
 cloud.attachStaff(staff);
 // Гость пополняет баланс с экрана компьютера — ссылку на оплату даёт сайт
 hub.onTopup = (guestId, amount) => cloud.createOnlineTopup(guestId, amount, 'гость с компьютера');
