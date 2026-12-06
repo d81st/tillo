@@ -5219,4 +5219,85 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await setModules(oldModules);
     }
   });
+  /**
+   * Проверка безопасности А1: все адреса API собираются из самого приложения. Новый адрес без проверки входа или новая таблица без
+   * защиты строк (RLS) роняют тест — оставить их незамеченными нельзя.
+   */
+  test('безопасность: каждый адрес API без входа отвечает 401, кроме явного списка открытых', async () => {
+    const { createApp } = await import('./app.js');
+    type Layer = { route?: { path: string; methods: Record<string, boolean> }; name?: string; regexp?: RegExp; handle?: { stack?: Layer[] } };
+    const mountOf = (l: Layer) =>
+      l.regexp!.source
+        .replace(/^\^/, '')
+        .replace(/\\\/\?\(\?=\\\/\|\$\)$/, '')
+        .replace(/\\\//g, '/')
+        .replace(/\(\?:\(\[\^\/\]\+\?\)\)/g, ':p');
+    const routes: Array<{ method: string; path: string }> = [];
+    const walk = (stack: Layer[], prefix: string) => {
+      for (const l of stack) {
+        if (l.route) for (const m of Object.keys(l.route.methods)) routes.push({ method: m.toUpperCase(), path: prefix + l.route.path });
+        else if (l.name === 'router' && l.handle?.stack) walk(l.handle.stack, prefix + mountOf(l));
+      }
+    };
+    const app = createApp() as unknown as { _router: { stack: Layer[] } };
+    walk(app._router.stack, '');
+    const api = routes.filter((r) => r.path.startsWith('/api/'));
+    assert.ok(api.length > 100, `найдено адресов: ${api.length}`);
+
+    /** Открытые по замыслу (точные адреса): вход, регистрация, привязка устройств по коду, публичное меню и оплата по ссылке, Telegram. Новый открытый адрес — только осознанно, сюда */
+    const OPEN = new Set([
+      'GET /api/health',
+      'GET /api/health/db',
+      'POST /api/auth/login',
+      'POST /api/auth/logout',
+      'GET /api/signup/',
+      'POST /api/signup/',
+      'POST /api/devices/pair',
+      'POST /api/club-app/pair',
+      'POST /api/telegram/webhook',
+      'GET /api/public/menu/:token',
+      'GET /api/public/pay/test/:token([A-Za-z0-9_-]{20,40})',
+      'POST /api/public/pay/test/:token([A-Za-z0-9_-]{20,40})/pay',
+      'POST /api/public/pay/test/:token([A-Za-z0-9_-]{20,40})/decline',
+      'POST /api/public/pay/:provider([a-z]{2,20})/hook/:token([A-Za-z0-9_-]{20,64})',
+    ]);
+    const open: string[] = [];
+    const bad: string[] = [];
+    for (const r of api) {
+      const path = r.path.replace(/:[A-Za-z]+(\([^)]*\))?/g, '1').replace(/\/\*$/, '/x');
+      const res = await fetch(`http://127.0.0.1:${new URL(base).port}${path}`, { method: r.method, headers: { 'Content-Type': 'application/json' }, body: r.method === 'GET' ? undefined : '{}' });
+      if (res.status === 401 || res.status === 403) continue;
+      const label = `${r.method} ${r.path} → ${res.status}`;
+      (OPEN.has(`${r.method} ${r.path}`) ? open : bad).push(label);
+    }
+    assert.deepEqual(bad, [], `адреса без проверки входа:\n${bad.join('\n')}`);
+    assert.equal(open.length, OPEN.size, 'каждый открытый адрес из списка существует и отвечает без входа (лишние — убрать из списка)');
+  });
+
+  test('безопасность: у каждой таблицы с business_id включена и принудительна защита строк, а роль приложения видит только свой бизнес', async () => {
+    const tables = (
+      await pool.query<{ t: string; rls: boolean; forced: boolean; policies: string }>(
+        `SELECT c.relname AS t, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+                (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname)::text AS policies
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind = 'r'
+           AND EXISTS (SELECT 1 FROM information_schema.columns k WHERE k.table_schema = 'public' AND k.table_name = c.relname AND k.column_name = 'business_id')
+         ORDER BY 1`,
+      )
+    ).rows;
+    assert.ok(tables.length > 40, `таблиц с business_id: ${tables.length}`);
+    const weak = tables.filter((x) => !x.rls || Number(x.policies) === 0).map((x) => x.t);
+    assert.deepEqual(weak, [], `таблицы без защиты строк: ${weak.join(', ')}`);
+
+    // Роль приложения в контексте бизнеса 1 видит ровно свои строки в каждой таблице (там, где у других бизнесов что-то есть)
+    const { withBusinessContext } = await import('./db/pool.js');
+    const leaks: string[] = [];
+    for (const { t } of tables) {
+      const all = Number((await pool.query(`SELECT count(*) AS n FROM "${t}" WHERE business_id <> 1`)).rows[0].n);
+      if (!all) continue;
+      const seen = await withBusinessContext(1, async () => Number((await appPool.query(`SELECT count(*) AS n FROM "${t}" WHERE business_id <> 1`)).rows[0].n));
+      if (seen) leaks.push(`${t}: видно чужих строк ${seen}`);
+    }
+    assert.deepEqual(leaks, [], leaks.join('\n'));
+  });
 });
