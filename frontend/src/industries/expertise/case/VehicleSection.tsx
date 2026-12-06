@@ -3,12 +3,13 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { BODY_TYPES, CAR_COLORS, EQUIPMENT_LEVELS, MANUFACTURERS, PAINT_TYPES, TRANSMISSION_TYPES } from './constants';
 import { NumField } from './fields';
+import { EngineNumberField, OwnerNameField, PlateField, TechPassportField, VinField } from './idFields';
 import type { Draft } from './useCaseDraft';
 
 /** Автомобиль: основные данные (в списке дел) и подробности для заключения — документы, двигатель, комплектация, цвет */
 export default function VehicleSection({ draft, ro }: { draft: Draft; ro: boolean }) {
   const { basics: b, details: d, setB, setD } = draft;
-  const text = (key: 'carColor' | 'techPassport' | 'techPassportPlace' | 'engineNumber' | 'manufacturer' | 'modification' | 'equipment' | 'paintType' | 'cameraModel', max = 255) => (
+  const text = (key: 'carColor' | 'techPassportPlace' | 'manufacturer' | 'modification' | 'equipment' | 'paintType' | 'cameraModel', max = 255) => (
     <Input type="text" value={d[key]} maxLength={max} disabled={ro} onChange={(e) => setD(key, e.target.value)} />
   );
   return (
@@ -20,19 +21,15 @@ export default function VehicleSection({ draft, ro }: { draft: Draft; ro: boolea
         <Field label="Год выпуска">
           <NumField value={b.carYear} onChange={(v) => setB('carYear', v)} max={2100} disabled={ro} />
         </Field>
-        <Field label="Госномер">
-          <Input type="text" value={b.plate} maxLength={20} disabled={ro} placeholder="01 A 123 AA" onChange={(e) => setB('plate', e.target.value)} />
-        </Field>
+        <PlateField value={b.plate} onChange={(v) => setB('plate', v)} disabled={ro} />
       </div>
       <div className={formRow}>
-        <Field label="VIN" hint="17 знаков, без I, O, Q">
-          <Input type="text" value={b.vin} maxLength={17} disabled={ro} onChange={(e) => setB('vin', e.target.value.toUpperCase())} />
-        </Field>
-        <Field label="Номер двигателя">{text('engineNumber')}</Field>
+        <VinField value={b.vin} onChange={(v) => setB('vin', v)} disabled={ro} carYear={b.carYear} />
+        <EngineNumberField value={d.engineNumber} onChange={(v) => setD('engineNumber', v)} disabled={ro} />
       </div>
       <div className={formRow}>
         <Field label="Пробег по одометру, км">
-          <NumField value={b.mileage} onChange={(v) => setB('mileage', v)} max={5_000_000} disabled={ro} />
+          <NumField value={b.mileage} onChange={(v) => setB('mileage', v)} max={5_000_000} disabled={ro} group />
         </Field>
         <Field label="Одометр">
           <NativeSelect value={d.odometerStatus} disabled={ro} onChange={(e) => setD('odometerStatus', e.target.value as typeof d.odometerStatus)}>
@@ -42,11 +39,9 @@ export default function VehicleSection({ draft, ro }: { draft: Draft; ro: boolea
           </NativeSelect>
         </Field>
       </div>
-      <Field label="Владелец автомобиля" hint="Если не совпадает с заказчиком">
-        <Input type="text" value={b.ownerName} maxLength={120} disabled={ro} onChange={(e) => setB('ownerName', e.target.value)} />
-      </Field>
+      <OwnerNameField value={b.ownerName} onChange={(v) => setB('ownerName', v)} disabled={ro} />
       <div className={formRow}>
-        <Field label="Техпаспорт">{text('techPassport')}</Field>
+        <TechPassportField value={d.techPassport} onChange={(v) => setD('techPassport', v)} disabled={ro} />
         <Field label="Кем и когда выдан">{text('techPassportPlace')}</Field>
       </div>
       <Switch checked={d.passportMatch === true} onChange={(v) => setD('passportMatch', v)} disabled={ro} label="Данные автомобиля совпадают с техпаспортом" />

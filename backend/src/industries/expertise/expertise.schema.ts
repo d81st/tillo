@@ -2,13 +2,22 @@ import { z } from 'zod';
 import { customerRefSchema } from '../../core/lib/customers.js';
 import { settlementSchema } from '../../core/lib/settlement.js';
 import { EXPERTISE_STATUSES } from './expertise.types.js';
-import { VIN_RE, maxCarYear, ownerNameError } from './valuation/index.js';
+import { VIN_RE, latinUpper, maxCarYear, normalizePlate, ownerNameError } from './valuation/index.js';
 
 const text = (max: number) => z.string().trim().max(max);
 const money = z.number().int().min(0, 'Сумма не может быть отрицательной').max(1_000_000_000, 'Слишком большая сумма');
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД');
 /** Дело принимают не позже завтрашнего дня (запас: в Узбекистане «сегодня» наступает раньше, чем по серверу) */
 const receivedDate = date.refine((d) => d >= '2000-01-01' && Date.parse(`${d}T00:00:00Z`) <= Date.now() + 36 * 3600_000, 'Дата приёма не может быть в будущем');
+
+/**
+ * Госномер: латиница (русские буквы-двойники заменяются), формат по виду номера, как в техпаспорте — «30/A407KB».
+ * Пустой — черновик. Номер не по форматам Узбекистана принимается как «другой формат» (до 15 знаков).
+ */
+export const plateSchema = text(40).superRefine((v, ctx) => {
+  const { error } = normalizePlate(v);
+  if (error) ctx.addIssue({ code: 'custom', message: error });
+}).transform((v) => normalizePlate(v).plate);
 
 export const caseSchema = customerRefSchema
   .extend({
@@ -18,8 +27,8 @@ export const caseSchema = customerRefSchema
   reportedOn: receivedDate.nullable().default(null),
   carModel: text(120).min(1, 'Укажите автомобиль'),
   carYear: z.number().int().min(1950, 'Год — от 1950').refine((y) => y <= maxCarYear(), 'Год выпуска не может быть в будущем').nullable().default(null),
-  plate: text(20).transform((v) => v.toUpperCase().replace(/\s+/g, '')).default(''),
-  vin: text(17).transform((v) => v.toUpperCase()).refine((v) => v === '' || VIN_RE.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q').default(''),
+  plate: plateSchema.default(''),
+  vin: text(40).transform(latinUpper).refine((v) => v === '' || VIN_RE.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q').default(''),
   mileage: z.number().int().min(0, 'Пробег не может быть отрицательным').max(5_000_000).nullable().default(null),
   ownerName: text(120).superRefine((v, ctx) => {
     const problem = ownerNameError(v);

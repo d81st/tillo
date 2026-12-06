@@ -721,7 +721,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await api('POST', '/expertise/cases', { ...body, expertId: (await pool.query(`SELECT id FROM users WHERE username = 'adm'`)).rows[0].id }, admin)).data.field, 'expertId');
       assert.equal((await api('POST', '/expertise/cases', body, exp1)).status, 403);
       const made = await ok('POST', '/expertise/cases', body, admin);
-      assert.equal(made.plate, 'O123AA');
+      assert.equal(made.plate, 'O 123 AA', 'не по форматам Узбекистана — «другой формат»: заглавные, пробелы как ввели');
       assert.equal(made.expertName, 'Эксперт Один');
       assert.equal(made.status, 'new');
       assert.equal((await api('POST', '/expertise/cases', body, admin)).data.code, 'DUPLICATE');
@@ -871,7 +871,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await ok('GET', `/expertise/cases/${made.id}`, undefined, exp1)).canEdit, true);
       assert.equal((await patch(exp2, { details: { carColor: 'Чёрный' } })).status, 404);
       assert.equal((await api('GET', `/expertise/cases/${made.id}`, undefined, exp2)).status, 404);
-      assert.equal((await patch(exp1, { basics: { plate: 'X' }, details: {} })).status, 200);
+      assert.equal((await patch(exp1, { basics: { plate: 'X123' }, details: {} })).status, 200);
       assert.equal((await ok('GET', `/expertise/cases/${made.id}`, undefined, exp1)).case.fee, 0);
       assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'expertise.details' AND entity_id = $1`, [made.id])).rowCount);
 
@@ -1054,6 +1054,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
         assert.equal(r.status, 400, field);
         assert.equal(r.data.field, field);
       };
+      // Госномер: русские буквы-двойники → латиница, формат по виду номера «30/A407KB», мусор и длинное — отказ
+      const plateOf = async (plate: string) => {
+        const r = await api('POST', '/expertise/cases', { ...body, plate }, admin);
+        if (r.status === 201) made.push(r.data.id);
+        return r;
+      };
+      assert.equal((await plateOf('30 а407кв')).data.plate, '30/A407KB', 'кириллические А, К, В заменены на латиницу');
+      assert.equal((await plateOf('01-123-abc')).data.plate, '01/123ABC');
+      assert.equal((await plateOf('01h123456')).data.plate, '01/H123456');
+      await bad({ plate: 'ЭТО-СЛИШКОМ-ДЛИННЫЙ-НОМЕР-123456' }, 'plate');
+      await bad({ plate: '!!!' }, 'plate');
+      assert.equal((await ok('GET', '/expertise/cases?q=30a407', undefined, admin)).cases.length >= 1, true, 'ищут без «/» и в любом регистре');
+      await bad({ vin: 'KL1SF69YD7B1234567890' }, 'vin');
+      assert.equal((await api('POST', '/expertise/cases', { ...body, plate: `V${Math.floor(Math.random() * 1e8)}`, vin: 'кl1sf69yd7b123456' }, admin)).data.vin, 'KL1SF69YD7B123456', 'VIN: русские К и другие двойники заменены');
       await bad({ ownerName: 'Иванов' }, 'ownerName');
       await bad({ ownerName: 'Иванов 123 <b>' }, 'ownerName');
       await bad({ carYear: new Date().getFullYear() + 2 }, 'carYear');

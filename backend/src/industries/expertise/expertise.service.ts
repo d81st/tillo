@@ -101,8 +101,11 @@ export async function listCases(f: z.infer<typeof listQuery>, user: AuthUser): P
   if (f.q) {
     params.push(likeContains(f.q));
     const p = `$${params.length}`;
+    // Госномер хранится как «30/A407KB», а ищут «30a407»: сравниваем ещё и без «/», пробелов и дефисов
+    params.push(likeContains(f.q.replace(/[\s/-]/g, '')));
+    const pc = `$${params.length}`;
     where.push(
-      `(LOWER(x.car_model) LIKE ${p} ESCAPE '\\' OR LOWER(x.plate) LIKE ${p} ESCAPE '\\' OR LOWER(x.vin) LIKE ${p} ESCAPE '\\'
+      `(LOWER(x.car_model) LIKE ${p} ESCAPE '\\' OR LOWER(x.plate) LIKE ${p} ESCAPE '\\' OR REGEXP_REPLACE(LOWER(x.plate), '[\\s/-]', '', 'g') LIKE ${pc} ESCAPE '\\' OR LOWER(x.vin) LIKE ${p} ESCAPE '\\'
         OR LOWER(x.number) LIKE ${p} ESCAPE '\\' OR LOWER(x.owner_name) LIKE ${p} ESCAPE '\\' OR LOWER(COALESCE(c.name, '')) LIKE ${p} ESCAPE '\\')`,
     );
   }

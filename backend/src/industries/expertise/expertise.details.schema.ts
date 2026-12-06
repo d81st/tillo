@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { ENGINE_NUMBER_RE, TECH_PASSPORT_RE, VIN_RE, maxCarYear, ownerNameError, CAR_CLASSES, CONDITION_SCALE, GEOMETRY_LEVELS, NORM_COLUMNS, REGION_TYPES, TQY_ACTIONS, USAGE_TYPES, WORK_KINDS } from './valuation/index.js';
+import { plateSchema } from './expertise.schema.js';
+import { ENGINE_NUMBER_RE, latinUpper, TECH_PASSPORT_RE, VIN_RE, maxCarYear, ownerNameError, CAR_CLASSES, CONDITION_SCALE, GEOMETRY_LEVELS, NORM_COLUMNS, REGION_TYPES, TQY_ACTIONS, USAGE_TYPES, WORK_KINDS } from './valuation/index.js';
 
 /**
  * Проверка данных заключения. Правила — как в форме AvtoExpert Pro: диапазоны чисел, «цена аналога — не меньше миллиона сум»
@@ -35,10 +36,10 @@ export const detailsSchema = z.object({
   carColor: text(100),
   bodyType: text(100),
   // Пустое — черновик; непустое поднимается в верхний регистр и проверяется (как в форме AvtoExpert Pro)
-  techPassport: text(255).transform((v) => v.toUpperCase()).refine((v) => v === '' || TECH_PASSPORT_RE.test(v), 'Техпаспорт: 2–3 латинские буквы и 6–7 цифр, например AAF 1234567'),
+  techPassport: text(255).transform(latinUpper).refine((v) => v === '' || TECH_PASSPORT_RE.test(v), 'Техпаспорт: 2–3 латинские буквы и 6–7 цифр, например AAF 1234567'),
   techPassportPlace: text(255),
   odometerStatus: z.enum(['', 'Исправен', 'Неисправен']),
-  engineNumber: text(255).transform((v) => v.toUpperCase()).refine((v) => v === '' || ENGINE_NUMBER_RE.test(v), 'Номер двигателя: латинские буквы и цифры, как в техпаспорте'),
+  engineNumber: text(255).transform(latinUpper).refine((v) => v === '' || ENGINE_NUMBER_RE.test(v), 'Номер двигателя: латинские буквы и цифры, как в техпаспорте'),
   manufacturer: text(100),
   modification: text(100),
   equipment: text(100),
@@ -85,8 +86,8 @@ export const detailsSchema = z.object({
 export const basicsSchema = z.object({
   carModel: text(120).min(1, 'Укажите автомобиль'),
   carYear: z.number().int().min(1950, 'Год — от 1950').refine((y) => y <= maxCarYear(), 'Год выпуска не может быть в будущем').nullable(),
-  plate: text(20).transform((v) => v.toUpperCase().replace(/\s+/g, '')),
-  vin: text(17).transform((v) => v.toUpperCase()).refine((v) => v === '' || VIN_RE.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q'),
+  plate: plateSchema,
+  vin: text(40).transform(latinUpper).refine((v) => v === '' || VIN_RE.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q'),
   mileage: z.number().int().min(0, 'Пробег не может быть отрицательным').max(5_000_000).nullable(),
   ownerName: text(120).superRefine((v, ctx) => {
     const problem = ownerNameError(v);

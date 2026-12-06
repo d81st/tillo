@@ -10,6 +10,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../core/customers';
 import { FileGallery } from '../../core/files';
 import { numberingApi } from '../../core/numbering';
+import { OwnerNameField, PlateField, VinField } from './case/idFields';
+import { detectPlateKind, ownerNameError, plateError } from '@expertise-valuation';
 import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../core/payments';
 import { EXPERTISE_STATUS_LABELS, EXPERT_STATUSES, type ExpertiseCase, type ExpertiseExpert, type ExpertiseStatus } from './expertise.types';
 import * as expertiseApi from './expertise.api';
@@ -199,6 +201,8 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
     ['carModel', !carModel.trim() && 'Укажите автомобиль'],
     ['carYear', year !== null && !(year >= 1950 && year <= 2100) && 'Год — от 1950 до 2100'],
     ['vin', vin.trim() !== '' && !/^[A-HJ-NPR-Z0-9]{17}$/i.test(vin.trim()) && 'VIN — 17 знаков, латиница и цифры без I, O, Q'],
+    ['plate', plate.trim() !== '' && plateError(plate, detectPlateKind(plate)) !== null && plateError(plate, detectPlateKind(plate))],
+    ['ownerName', ownerName.trim() !== '' && ownerNameError(ownerName)],
     ['reportedOn', reportedOn !== '' && reportedOn < receivedOn && 'Дата заключения не может быть раньше даты приёма'],
     ['fee', fee === null && 'Укажите сумму за заключение (0 — бесплатно)'],
   ]);
@@ -241,22 +245,16 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
           <Field label="Год" error={form.of('carYear')}>
             <Input type="text" inputMode="numeric" value={carYear} maxLength={4} onChange={(e) => setCarYear(e.target.value.replace(/\D/g, ''))} />
           </Field>
-          <Field label="Госномер">
-            <Input type="text" value={plate} maxLength={20} placeholder="01 A 123 AA" onChange={(e) => setPlate(e.target.value)} />
-          </Field>
+          <PlateField value={plate} onChange={setPlate} />
         </div>
         <div className={formRow}>
-          <Field label="VIN" error={form.of('vin')}>
-            <Input type="text" value={vin} maxLength={17} onChange={(e) => setVin(e.target.value.toUpperCase())} />
-          </Field>
+          <VinField value={vin} onChange={setVin} carYear={year} />
           <Field label="Пробег, км">
             <Input type="text" inputMode="numeric" value={mileage} maxLength={7} onChange={(e) => setMileage(e.target.value.replace(/\D/g, ''))} />
           </Field>
         </div>
         <CustomerPicker value={customer} onChange={setCustomer} label="Клиент (заказчик)" error={form.of('customerName')} />
-        <Field label="Владелец автомобиля" hint="Если не совпадает с заказчиком">
-          <Input type="text" value={ownerName} maxLength={120} onChange={(e) => setOwnerName(e.target.value)} />
-        </Field>
+        <OwnerNameField value={ownerName} onChange={setOwnerName} />
         <div className={formRow}>
           <Field label="Цель экспертизы">
             <Input type="text" value={purpose} maxLength={120} placeholder="ДТП, оценка, страховая" onChange={(e) => setPurpose(e.target.value)} />

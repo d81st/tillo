@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { EMPTY_DETAILS, repriceDetails, totalsOf, type CaseDetails, type Missing } from '@expertise-valuation';
+import { ENGINE_NUMBER_RE, EMPTY_DETAILS, TECH_PASSPORT_RE, VIN_RE, detectPlateKind, ownerNameError, plateError, repriceDetails, totalsOf, type CaseDetails, type Missing } from '@expertise-valuation';
 import { ApiError, errorMessage } from '../../../shared/api';
 import * as expertiseApi from '../expertise.api';
+import { FIELD_LABELS } from './constants';
 import type { ConclusionState, ExpertiseCase, ExpertiseDetail } from '../expertise.types';
 
 export interface Basics {
@@ -19,6 +20,26 @@ export interface EditConflict {
   keys: string[];
   message: string;
 }
+
+/**
+ * Поле с недописанным или неверным значением: на сервер не уходит (иначе одно поле на середине набора — «AAF 12» — не давало бы
+ * сохранить остальные), остаётся на экране и подсвечивается; сервер всё равно проверяет сам.
+ */
+const badBasic = (key: keyof Basics, v: unknown): boolean => {
+  const t = String(v ?? '').trim();
+  if (!t) return false;
+  if (key === 'plate') return plateError(t, detectPlateKind(t)) !== null;
+  if (key === 'vin') return !VIN_RE.test(t);
+  if (key === 'ownerName') return ownerNameError(t) !== null;
+  return false;
+};
+const badDetail = (key: keyof CaseDetails, v: unknown): boolean => {
+  const t = String(v ?? '').trim();
+  if (!t) return false;
+  if (key === 'techPassport') return !TECH_PASSPORT_RE.test(t);
+  if (key === 'engineNumber') return !ENGINE_NUMBER_RE.test(t);
+  return false;
+};
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -77,8 +98,19 @@ export function useCaseDraft(initial: ExpertiseDetail) {
     clearTimeout(timer.current);
     // Пока конфликт не решён, ничего не отправляем: иначе тот же отказ повторялся бы после каждой правки
     if (conflictRef.current || (!dirtyD.current.size && !dirtyB.current.size)) return chain.current;
-    const dk = [...dirtyD.current];
-    const bk = [...dirtyB.current];
+    const allD = [...dirtyD.current];
+    const allB = [...dirtyB.current];
+    const holdD = allD.filter((k) => badDetail(k, latest.current.details[k]));
+    const holdB = allB.filter((k) => badBasic(k, latest.current.basics[k]));
+    const dk = allD.filter((k) => !holdD.includes(k));
+    const bk = allB.filter((k) => !holdB.includes(k));
+    const held = () => [...holdD, ...holdB].map((k) => FIELD_LABELS[k] ?? k);
+    if (!dk.length && !bk.length) {
+      // Всё, что ждёт сохранения, — недописанные поля: ничего не отправляем, подсказываем, что поправить
+      setError(`недописаны поля: ${held().join(', ')}`);
+      setState('error');
+      return chain.current;
+    }
     const patch = {
       details: Object.fromEntries(dk.map((k) => [k, latest.current.details[k]])),
       basics: Object.fromEntries(bk.map((k) => [k, latest.current.basics[k]])),
@@ -89,6 +121,8 @@ export function useCaseDraft(initial: ExpertiseDetail) {
     };
     dirtyD.current.clear();
     dirtyB.current.clear();
+    holdD.forEach((k) => dirtyD.current.add(k));
+    holdB.forEach((k) => dirtyB.current.add(k));
     setState('saving');
     chain.current = chain.current.then(async () => {
       try {
@@ -98,8 +132,8 @@ export function useCaseDraft(initial: ExpertiseDetail) {
           setMissing(saved.missing);
           setConclusion(saved.conclusion);
         }
-        setError('');
-        setState(dirtyD.current.size || dirtyB.current.size ? 'saving' : 'saved');
+        setError(holdD.length + holdB.length ? `недописаны поля: ${held().join(', ')}` : '');
+        setState(holdD.length + holdB.length ? 'error' : dirtyD.current.size || dirtyB.current.size ? 'saving' : 'saved');
       } catch (e) {
         dk.forEach((k) => dirtyD.current.add(k));
         bk.forEach((k) => dirtyB.current.add(k));
