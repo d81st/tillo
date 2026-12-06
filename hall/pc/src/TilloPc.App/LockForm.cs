@@ -56,9 +56,9 @@ internal sealed class LockForm : Form
     else
     {
       StartPosition = FormStartPosition.Manual;
-      Size = new Size(980, 640);
+      Size = new Size(Theme.Px(980), Theme.Px(640));
       Location = new Point(40 + (index - 1) * 60, 40 + (index - 1) * 50);
-      MinimumSize = new Size(760, 560);
+      MinimumSize = new Size(Theme.Px(760), Theme.Px(560));
     }
 
     _address.Text = string.IsNullOrEmpty(agent.Settings.HallAddress) ? hallAddress : agent.Settings.HallAddress;
@@ -95,8 +95,51 @@ internal sealed class LockForm : Form
     host.RowStyles.Add(new RowStyle(SizeType.AutoSize));
     host.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
     host.Controls.Add(_center, 1, 1);
-    Controls.Add(host);
-    if (kiosk) Controls.Add(Footer(_footer));
+    _stage.Controls.Add(host);
+    if (kiosk) _stage.Controls.Add(Footer(_footer));
+    Controls.Add(_stage);
+    PlaceStage();
+    Resize += (_, _) => PlaceStage();
+    if (kiosk)
+    {
+      // Монитор подключили или отключили, сменили разрешение: экран снова закрывает все мониторы, содержимое — на основном
+      Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+      FormClosed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+    }
+  }
+
+  /** Сцена с содержимым. Экран закрывает все мониторы сразу, но по центру всей области оказался бы стык между мониторами — */
+  private readonly Panel _stage = new() { BackColor = Theme.Back };
+
+  /** содержимое показываем на основном мониторе: в учебном режиме сцена — всё окно */
+  private void PlaceStage()
+  {
+    if (!_kiosk)
+    {
+      _stage.Dock = DockStyle.Fill;
+      return;
+    }
+    var all = SystemInformation.VirtualScreen;
+    var main = Screen.PrimaryScreen?.Bounds ?? all;
+    _stage.Dock = DockStyle.None;
+    _stage.Bounds = new Rectangle(main.X - all.X, main.Y - all.Y, main.Width, main.Height);
+  }
+
+  private void OnDisplayChanged(object? sender, EventArgs e)
+  {
+    if (IsDisposed) return;
+    try
+    {
+      BeginInvoke(() =>
+      {
+        Bounds = SystemInformation.VirtualScreen;
+        PlaceStage();
+      });
+    }
+    catch (InvalidOperationException)
+    {
+      // окно уже закрывается
+    }
   }
 
   /** Программа закрывается целиком — окно можно закрыть */
@@ -167,7 +210,7 @@ internal sealed class LockForm : Form
 
   private Button FindButton()
   {
-    _find.Height = 38;
+    _find.Height = Theme.Px(38);
     _find.Font = Theme.F(11, FontStyle.Bold);
     _find.Margin = new Padding(0, 0, 0, 6);
     _find.Click += async (_, _) => await FindHallAsync();
@@ -298,11 +341,11 @@ internal sealed class LockForm : Form
   {
     var p = Column();
     p.BackColor = Theme.Card;
-    p.Padding = new Padding(36, 28, 36, 28);
-    p.Margin = new Padding(0, 24, 0, 0);
+    p.Padding = new Padding(Theme.Px(36), Theme.Px(28), Theme.Px(36), Theme.Px(28));
+    p.Margin = new Padding(0, Theme.Px(24), 0, 0);
     // Карточка ровно по содержимому: поля и кнопки во всю ширину, текст переносится по той же границе
-    p.MinimumSize = new Size(Theme.ContentWidth + 72, 0);
-    p.MaximumSize = new Size(Theme.ContentWidth + 72, 0);
+    p.MinimumSize = new Size(Theme.ContentWidth + Theme.Px(72), 0);
+    p.MaximumSize = new Size(Theme.ContentWidth + Theme.Px(72), 0);
     foreach (var c in items)
     {
       if (c is Label l) l.MaximumSize = new Size(Theme.ContentWidth, 0);
@@ -315,7 +358,7 @@ internal sealed class LockForm : Form
   {
     l.Dock = DockStyle.Bottom;
     l.AutoSize = false;
-    l.Height = 22;
+    l.Height = Theme.Px(22);
     l.TextAlign = ContentAlignment.MiddleCenter;
     return l;
   }

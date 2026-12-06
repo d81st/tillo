@@ -15,7 +15,28 @@ internal static class Theme
   public const string FontName = "Segoe UI";
 
   /** Ширина содержимого карточки: поля и кнопки во всю ширину, заголовки помещаются в одну строку */
-  public const int ContentWidth = 448;
+  public static int ContentWidth => Px(448);
+
+  /**
+   * Масштаб экрана этого компьютера (Windows: 100 %, 125 %, 150 %, 175 %…). Шрифты в пунктах растут сами, а размеры в точках — нет:
+   * без пересчёта подсказка в поле и кнопки не помещаются на экранах с масштабом. Все размеры окон — через Px.
+   */
+  public static float Scale { get; } = Math.Max(1f, ReadDpi() / 96f);
+
+  public static int Px(int v) => (int)Math.Round(v * Scale);
+
+  private static int ReadDpi()
+  {
+    try
+    {
+      using var probe = new Control();
+      return probe.DeviceDpi;
+    }
+    catch (Exception e) when (e is InvalidOperationException or PlatformNotSupportedException)
+    {
+      return 96;
+    }
+  }
 
   public static Font F(float size, FontStyle style = FontStyle.Regular) => new(FontName, size, style, GraphicsUnit.Point);
 
@@ -49,7 +70,7 @@ internal static class Theme
     ForeColor = primary ? Color.FromArgb(5, 46, 22) : Text,
     FlatStyle = FlatStyle.Flat,
     FlatAppearance = { BorderSize = 0 },
-    Height = 46,
+    Height = Px(46),
     Width = ContentWidth,
     Margin = new Padding(0, 10, 0, 4),
     Cursor = Cursors.Hand,

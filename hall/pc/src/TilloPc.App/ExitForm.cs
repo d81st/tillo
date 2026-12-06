@@ -33,7 +33,7 @@ internal sealed class ExitForm : Form
     BackColor = Theme.Card;
     AutoSize = true;
     AutoSizeMode = AutoSizeMode.GrowAndShrink;
-    Padding = new Padding(36, 28, 36, 28);
+    Padding = new Padding(Theme.Px(36), Theme.Px(28), Theme.Px(36), Theme.Px(28));
     var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
     var hint = Theme.Label("Для администратора: ПИН выхода из кассы (Настройки → «Клуб»).", 12, Theme.Muted);
     hint.MaximumSize = new Size(Theme.ContentWidth, 0);

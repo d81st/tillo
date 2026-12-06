@@ -30,7 +30,7 @@ internal sealed class TopupForm : Form
     BackColor = Theme.Card;
     AutoSize = true;
     AutoSizeMode = AutoSizeMode.GrowAndShrink;
-    Padding = new Padding(36, 28, 36, 28);
+    Padding = new Padding(Theme.Px(36), Theme.Px(28), Theme.Px(36), Theme.Px(28));
     _login.Text = login;
     _pin.Text = pin;
     _amount.Text = "50000";
@@ -39,8 +39,8 @@ internal sealed class TopupForm : Form
     foreach (var p in Presets)
     {
       var b = Theme.Button(Theme.Sum(p), primary: false);
-      b.Width = 152;
-      b.Height = 38;
+      b.Width = Theme.Px(152);
+      b.Height = Theme.Px(38);
       b.Font = Theme.F(11, FontStyle.Bold);
       b.Margin = new Padding(0, 0, 8, 8);
       b.Click += (_, _) => _amount.Text = p.ToString();
@@ -63,8 +63,11 @@ internal sealed class TopupForm : Form
     // Длинный ответ кассы переносится по ширине окна, а не вылезает за него
     _notice.MaximumSize = new Size(Theme.ContentWidth, 0);
     // Окно закрывает экран блокировки целиком (название клуба не торчит из-под него)
-    MinimumSize = new Size(Theme.ContentWidth + Padding.Horizontal, 760);
+    MinimumSize = new Size(Theme.ContentWidth + Padding.Horizontal, Math.Min(Theme.Px(760), (Screen.PrimaryScreen?.WorkingArea.Height ?? 1080) - Theme.Px(20)));
   }
+
+  /** Сторона QR-кода: 300 точек, но не больше трети высоты экрана — на мониторах с большим масштабом окно должно помещаться */
+  private static int QrSide() => Math.Min(Theme.Px(300), (Screen.PrimaryScreen?.WorkingArea.Height ?? 1080) / 3);
 
   private async Task AskAsync()
   {
@@ -91,7 +94,7 @@ internal sealed class TopupForm : Form
     using var data = gen.CreateQrCode(url, QRCodeGenerator.ECCLevel.M);
     var png = new PngByteQRCode(data).GetGraphic(10, [15, 23, 42], [255, 255, 255]);
     var image = Image.FromStream(new MemoryStream(png));
-    var box = new PictureBox { Image = image, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(300, 300), Margin = new Padding(0, 12, 0, 12) };
+    var box = new PictureBox { Image = image, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(QrSide(), QrSide()), Margin = new Padding(0, Theme.Px(12), 0, Theme.Px(12)) };
     var done = Theme.Button("Готово");
     done.Click += (_, _) => Close();
     var until = expiresAt is { } e ? $" Ссылка действует до {DateTimeOffset.FromUnixTimeMilliseconds(e).ToLocalTime():HH:mm}." : "";

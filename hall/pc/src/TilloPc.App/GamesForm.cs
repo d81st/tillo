@@ -12,7 +12,8 @@ namespace TilloPc.App;
  */
 internal sealed class GamesForm : Form
 {
-  private const int TileW = 168, CoverH = 224;
+  private static int TileW => Theme.Px(168);
+  private static int CoverH => Theme.Px(224);
   private readonly TextBox _search = Theme.Input("Поиск игры");
   private readonly FlowLayoutPanel _cats = new() { AutoSize = true, WrapContents = true, BackColor = Color.Transparent, Margin = new Padding(0, 8, 0, 0) };
   private readonly FlowLayoutPanel _tiles = new() { AutoScroll = true, BackColor = Color.Transparent, Padding = new Padding(4) };
@@ -31,21 +32,23 @@ internal sealed class GamesForm : Form
     FormBorderStyle = FormBorderStyle.FixedSingle;
     MaximizeBox = false;
     BackColor = Theme.Back;
-    ClientSize = new Size(1120, 720);
+    // Окно не больше рабочей области экрана: на мониторах с масштабом 150–175 % логический экран меньше 1120×720
+    var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+    ClientSize = new Size(Math.Min(Theme.Px(1120), area.Width - Theme.Px(40)), Math.Min(Theme.Px(720), area.Height - Theme.Px(80)));
     var title = Theme.Label("Игры", 22, style: FontStyle.Bold);
-    title.Location = new Point(28, 20);
-    _search.Location = new Point(28, 70);
-    _search.Width = 360;
+    title.Location = new Point(Theme.Px(28), Theme.Px(20));
+    _search.Location = new Point(Theme.Px(28), Theme.Px(70));
+    _search.Width = Theme.Px(360);
     _search.TextChanged += (_, _) => Fill();
     var hide = Theme.Button("Свернуть", primary: false);
-    hide.Width = 160;
-    hide.Location = new Point(ClientSize.Width - hide.Width - 28, 20);
+    hide.Width = Theme.Px(160);
+    hide.Location = new Point(ClientSize.Width - hide.Width - Theme.Px(28), Theme.Px(20));
     hide.Anchor = AnchorStyles.Top | AnchorStyles.Right;
     hide.Click += (_, _) => Hide();
-    _cats.Location = new Point(410, 70);
-    _cats.MaximumSize = new Size(ClientSize.Width - 440, 90);
-    _tiles.Location = new Point(24, 130);
-    _tiles.Size = new Size(ClientSize.Width - 48, ClientSize.Height - 150);
+    _cats.Location = new Point(Theme.Px(410), Theme.Px(70));
+    _cats.MaximumSize = new Size(ClientSize.Width - Theme.Px(440), Theme.Px(90));
+    _tiles.Location = new Point(Theme.Px(24), Theme.Px(130));
+    _tiles.Size = new Size(ClientSize.Width - Theme.Px(48), ClientSize.Height - Theme.Px(150));
     _tiles.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
     Controls.AddRange([title, _search, hide, _cats, _tiles]);
   }
@@ -89,9 +92,9 @@ internal sealed class GamesForm : Form
       var b = Theme.Button(c.Length == 0 ? "Все" : c, primary: c == _category);
       b.AutoSize = true;
       b.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-      b.Height = 36;
-      b.Padding = new Padding(10, 0, 10, 0);
-      b.Margin = new Padding(0, 0, 8, 8);
+      b.Height = Theme.Px(36);
+      b.Padding = new Padding(Theme.Px(10), 0, Theme.Px(10), 0);
+      b.Margin = new Padding(0, 0, Theme.Px(8), Theme.Px(8));
       b.Click += (_, _) =>
       {
         _category = c;
@@ -119,7 +122,7 @@ internal sealed class GamesForm : Form
 
   private Control Tile(GameEntry g)
   {
-    var tile = new Panel { Size = new Size(TileW, CoverH + 52), Margin = new Padding(8), BackColor = Theme.Card, Cursor = Cursors.Hand };
+    var tile = new Panel { Size = new Size(TileW, CoverH + Theme.Px(52)), Margin = new Padding(Theme.Px(8)), BackColor = Theme.Card, Cursor = Cursors.Hand };
     var cover = new PictureBox { Size = new Size(TileW, CoverH), Location = Point.Empty, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Theme.Field };
     var (image, icon) = CoverOf(g);
     if (image is not null)
@@ -141,8 +144,8 @@ internal sealed class GamesForm : Form
     var name = Theme.Label(g.Name, 11, style: FontStyle.Bold);
     name.AutoSize = false;
     name.AutoEllipsis = true;
-    name.Size = new Size(TileW - 16, 40);
-    name.Location = new Point(8, CoverH + 6);
+    name.Size = new Size(TileW - Theme.Px(16), Theme.Px(40));
+    name.Location = new Point(Theme.Px(8), CoverH + Theme.Px(6));
     tile.Controls.AddRange([cover, name]);
     foreach (Control c in new Control[] { tile, cover, name }) c.Click += (_, _) => Launch(g);
     return tile;

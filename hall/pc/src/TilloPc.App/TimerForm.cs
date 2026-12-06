@@ -19,7 +19,7 @@ internal sealed class TimerForm : Form
     FlatAppearance = { BorderSize = 0 },
     BackColor = Theme.Field,
     ForeColor = Theme.Text,
-    Size = new Size(92, 28),
+    Size = new Size(Theme.Px(92), Theme.Px(28)),
     Cursor = Cursors.Hand,
   };
 
@@ -31,7 +31,7 @@ internal sealed class TimerForm : Form
     FlatAppearance = { BorderSize = 0 },
     BackColor = Theme.Field,
     ForeColor = Theme.Text,
-    Size = new Size(92, 28),
+    Size = new Size(Theme.Px(92), Theme.Px(28)),
     Cursor = Cursors.Hand,
   };
 
@@ -45,15 +45,15 @@ internal sealed class TimerForm : Form
     ShowInTaskbar = false;
     TopMost = true;
     StartPosition = FormStartPosition.Manual;
-    Size = new Size(250, 128);
+    Size = new Size(Theme.Px(250), Theme.Px(128));
     BackColor = Theme.Card;
     Opacity = 0.94;
-    Padding = new Padding(14, 8, 14, 8);
-    _who.Location = new Point(14, 8);
-    _time.Location = new Point(12, 28);
-    _link.Location = new Point(14, 70);
-    _games.Location = new Point(14, 92);
-    _finish.Location = new Point(144, 92);
+    Padding = new Padding(Theme.Px(14), Theme.Px(8), Theme.Px(14), Theme.Px(8));
+    _who.Location = new Point(Theme.Px(14), Theme.Px(8));
+    _time.Location = new Point(Theme.Px(12), Theme.Px(28));
+    _link.Location = new Point(Theme.Px(14), Theme.Px(70));
+    _games.Location = new Point(Theme.Px(14), Theme.Px(92));
+    _finish.Location = new Point(Theme.Px(144), Theme.Px(92));
     _finish.Click += (_, _) => FinishRequested?.Invoke();
     _games.Click += (_, _) => GamesRequested?.Invoke();
     Controls.AddRange([_who, _time, _link, _games, _finish]);
@@ -81,12 +81,12 @@ internal sealed class TimerForm : Form
   }
 
   /** Поставить в правый верхний угол области */
-  public void PlaceAt(Rectangle area) => Location = new Point(area.Right - Width - 16, area.Top + 16);
+  public void PlaceAt(Rectangle area) => Location = new Point(area.Right - Width - Theme.Px(16), area.Top + Theme.Px(16));
 
   public void Render(ScreenView v, bool hasGames = false)
   {
     _games.Visible = hasGames;
-    Height = hasGames || v.Account ? 128 : 96;
+    Height = Theme.Px(hasGames || v.Account ? 128 : 96);
     _who.Text = v.Guest.Length > 0 ? $"{v.PcName} · {v.Guest}" : v.PcName;
     _time.Text = v.RemainingMs is { } ms ? Theme.Clock(ms) : "Без лимита";
     _link.Text = v.Online ? "" : "нет связи с кассой";
@@ -112,13 +112,13 @@ internal sealed class NoticeForm : Form
     BackColor = Theme.Card;
     AutoSize = true;
     AutoSizeMode = AutoSizeMode.GrowAndShrink;
-    Padding = new Padding(32, 24, 32, 24);
+    Padding = new Padding(Theme.Px(32), Theme.Px(24), Theme.Px(32), Theme.Px(24));
     var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
     var t = Theme.Label(title, 20, accent, FontStyle.Bold);
     var b = Theme.Label(text, 14);
-    b.MaximumSize = new Size(Theme.ContentWidth + 112, 0);
+    b.MaximumSize = new Size(Theme.ContentWidth + Theme.Px(112), 0);
     var ok = Theme.Button("Понятно");
-    ok.Width = 200;
+    ok.Width = Theme.Px(200);
     ok.Click += (_, _) => Close();
     col.Controls.AddRange([t, b, ok]);
     col.Location = new Point(Padding.Left, Padding.Top);
@@ -139,7 +139,7 @@ internal sealed class NoticeForm : Form
     f.Load += (_, _) =>
     {
       var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-      f.Location = new Point(area.Left + (area.Width - f.Width) / 2, area.Top + 40);
+      f.Location = new Point(area.Left + (area.Width - f.Width) / 2, area.Top + Theme.Px(40));
     };
     f.Show();
   }
@@ -164,7 +164,7 @@ internal sealed class ConfirmForm : Form
     BackColor = Theme.Card;
     AutoSize = true;
     AutoSizeMode = AutoSizeMode.GrowAndShrink;
-    Padding = new Padding(32, 24, 32, 24);
+    Padding = new Padding(Theme.Px(32), Theme.Px(24), Theme.Px(32), Theme.Px(24));
     KeyPreview = true;
     var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Color.Transparent };
     var t = Theme.Label(title, 20, Theme.Text, FontStyle.Bold);
@@ -172,10 +172,10 @@ internal sealed class ConfirmForm : Form
     b.MaximumSize = new Size(Theme.ContentWidth, 0);
     var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(0, 8, 0, 0) };
     var ok = Theme.Button(yes);
-    ok.Width = 220;
+    ok.Width = Theme.Px(220);
     ok.Margin = new Padding(0, 0, 8, 0);
     var no = Theme.Button("Нет", primary: false);
-    no.Width = 220;
+    no.Width = Theme.Px(220);
     no.Margin = new Padding(0);
     ok.Click += (_, _) => Answer(true);
     no.Click += (_, _) => Answer(false);
