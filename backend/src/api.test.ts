@@ -5300,4 +5300,129 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     }
     assert.deepEqual(leaks, [], leaks.join('\n'));
   });
+  test('безопасность: бизнес B не читает по номерам объекты бизнеса A ни по одному GET-адресу с номером', async () => {
+    const { createApp } = await import('./app.js');
+    type Layer = { route?: { path: string; methods: Record<string, boolean> }; name?: string; regexp?: RegExp; handle?: { stack?: Layer[] } };
+    const mountOf = (l: Layer) => l.regexp!.source.replace(/^\^/, '').replace(/\\\/\?\(\?=\\\/\|\$\)$/, '').replace(/\\\//g, '/').replace(/\(\?:\(\[\^\/\]\+\?\)\)/g, ':p');
+    const gets: string[] = [];
+    const walk = (stack: Layer[], prefix: string) => {
+      for (const l of stack) {
+        if (l.route && l.route.methods.get) gets.push(prefix + l.route.path);
+        else if (l.name === 'router' && l.handle?.stack) walk(l.handle.stack, prefix + mountOf(l));
+      }
+    };
+    walk((createApp() as unknown as { _router: { stack: Layer[] } })._router.stack, '');
+    const byId = gets.filter((g) => g.startsWith('/api/') && /:[A-Za-z]*id\b/i.test(g) && !/\/public\//.test(g));
+    assert.ok(byId.length > 20, `адресов с номером: ${byId.length}`);
+
+    // Чужой бизнес B: свой владелец, те же включённые модули, что у бизнеса A
+    const bId = (await pool.query(`SELECT id FROM businesses WHERE id <> 1 ORDER BY id LIMIT 1`)).rows[0]?.id;
+    assert.ok(bId, 'нужен второй бизнес');
+    const bcrypt = (await import('bcryptjs')).default;
+    const alienUser = (await pool.query<{ username: string }>(`UPDATE users SET password_hash = $2, is_active = TRUE WHERE business_id = $1 AND role = 'owner' RETURNING username`, [bId, await bcrypt.hash('secret1', 4)])).rows[0].username;
+    await pool.query(`UPDATE business_settings SET modules = (SELECT modules FROM business_settings WHERE business_id = 1) WHERE business_id = $1`, [bId]);
+    await pool.query(`UPDATE businesses SET status = 'active' WHERE id = $1`, [bId]);
+    const loginRes = await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: alienUser, password: 'secret1' }) })).json();
+    const alien = loginRes.token as string;
+    assert.ok(alien, `владелец чужого бизнеса вошёл: ${JSON.stringify(loginRes)}`);
+
+    const empty = (v: unknown) => v === null || (Array.isArray(v) ? v.length === 0 : typeof v === 'object' ? Object.keys(v as object).length === 0 : false);
+    const get = async (path: string, token: string) => {
+      const r = await fetch(`http://127.0.0.1:${new URL(base).port}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+      const text = await r.text();
+      let json: unknown = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        /* не JSON (файлы, документы) — сравниваем текстом */
+      }
+      return { status: r.status, json, text };
+    };
+    const leaks: string[] = [];
+    const throttled: string[] = [];
+    let compared = 0;
+    for (const route of byId) {
+      for (let id = 1; id <= 30; id++) {
+        const path = route.replace(/:[A-Za-z]*id\b(\([^)]*\))?/gi, String(id)).replace(/:[A-Za-z]+(\([^)]*\))?/g, '1');
+        if (/\/(download|file|raw|print|export)\b/.test(path)) continue;
+        const a = await get(path, owner);
+        if (a.status === 429) throttled.push(path);
+        if (a.status !== 200) continue;
+        if (!empty(a.json)) compared++;
+        const b = await get(path, alien);
+        if (b.status === 429) throttled.push(path);
+        if (b.status === 200 && !empty(b.json) && b.text === a.text) leaks.push(path);
+      }
+    }
+    assert.ok(compared > 30, `проверка не пустая: у владельца A найдено объектов — ${compared}`);
+    assert.deepEqual(throttled, [], 'проверку не должен был остановить ограничитель запросов');
+    assert.deepEqual([...new Set(leaks)], [], `чужой бизнес получил те же данные:\n${[...new Set(leaks)].join('\n')}`);
+  });
+  test('безопасность: матрица прав — роль без нужного права получает 403 на каждом адресе, а адреса без проверки права — в списке допустимых', async () => {
+    const { createApp } = await import('./app.js');
+    const { ROLE_PRESETS } = await import('./core/lib/permissions.js');
+    const { MODULES } = await import('./catalog/directions.js');
+    type Layer = { route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: { requiredPerms?: string[] } }> }; name?: string; regexp?: RegExp; handle?: { stack?: Layer[]; requiredPerms?: string[] } };
+    const mountOf = (l: Layer) => l.regexp!.source.replace(/^\^/, '').replace(/\\\/\?\(\?=\\\/\|\$\)$/, '').replace(/\\\//g, '/').replace(/\(\?:\(\[\^\/\]\+\?\)\)/g, ':p');
+    const routes: Array<{ method: string; path: string; perms: string[] | null }> = [];
+    const walk = (stack: Layer[], prefix: string, inherited: string[] | null) => {
+      let inh = inherited;
+      for (const l of stack) {
+        if (l.route) {
+          const own = l.route.stack.map((h) => h.handle.requiredPerms).find(Boolean) ?? null;
+          for (const m of Object.keys(l.route.methods)) routes.push({ method: m.toUpperCase(), path: prefix + l.route.path, perms: own ?? inh });
+        } else if (l.name === 'router' && l.handle?.stack) walk(l.handle.stack, prefix + mountOf(l), inh);
+        else if (l.handle?.requiredPerms) inh = l.handle.requiredPerms;
+      }
+    };
+    walk((createApp() as unknown as { _router: { stack: Layer[] } })._router.stack, '', null);
+    const api = routes.filter((r) => r.path.startsWith('/api/'));
+
+    // Все модули включены — иначе проверка права упрётся в «модуль выключен» раньше времени
+    const oldModules = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
+    await setModules([...MODULES]);
+    const bcrypt = (await import('bcryptjs')).default;
+    const hash = await bcrypt.hash('secret1', 4);
+    try {
+      const tokens: Record<string, string> = {};
+      const perms: Record<string, string[]> = {};
+      for (const role of Object.keys(ROLE_PRESETS).filter((r) => r !== 'superadmin' && r !== 'owner')) {
+        await pool.query(`INSERT INTO users (business_id, username, password_hash, full_name, role) VALUES (1, $1, $2, $1, $3) ON CONFLICT DO NOTHING`, [`perm_${role}`, hash, role]);
+        const res = await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: `perm_${role}`, password: 'secret1' }) })).json();
+        assert.ok(res.token, `роль ${role} вошла: ${JSON.stringify(res)}`);
+        tokens[role] = res.token;
+        perms[role] = (await ok('GET', '/auth/me', undefined, res.token)).permissions;
+      }
+      const port = new URL(base).port;
+      const bad: string[] = [];
+      let checked = 0;
+      for (const r of api.filter((x) => x.perms)) {
+        for (const [role, token] of Object.entries(tokens)) {
+          const has = r.perms!.some((p) => perms[role].includes(p));
+          if (has) continue;
+          const path = r.path.replace(/:[A-Za-z]+(\([^)]*\))?/g, '1');
+          const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: r.method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: r.method === 'GET' ? undefined : '{}' });
+          checked++;
+          if (res.status !== 403) bad.push(`${role}: ${r.method} ${r.path} → ${res.status} (нужно одно из: ${r.perms!.join(', ')})`);
+        }
+      }
+      assert.ok(checked > 300, `проверок «роль × адрес»: ${checked}`);
+      assert.deepEqual(bad, [], bad.join('\n'));
+
+      // Себестоимость товаров видна только тем, кто ведёт товары и отчёты: у роли без этих прав — нули
+      const cost = (rows: Array<{ costPrice: number }>) => rows.map((p) => p.costPrice);
+      assert.ok(cost(await ok('GET', '/products', undefined, owner)).some((c) => c > 0), 'владелец видит себестоимость');
+      for (const role of Object.keys(tokens)) {
+        const seen = cost(await ok('GET', '/products', undefined, tokens[role]));
+        const sees = perms[role].some((p) => ['bar.manage', 'reports.view', 'shop.manage'].includes(p));
+        assert.equal(seen.some((c) => c > 0), sees, `роль ${role}: себестоимость ${sees ? 'видна' : 'скрыта'}`);
+      }
+
+      // Адреса, где вход есть, а права на действие не требуется: список — для разбора и осознанных исключений
+      const open = api.filter((r) => !r.perms && !/^\/api\/(public|signup|devices\/pair|club-app\/pair|telegram\/webhook|auth\/(login|logout))/.test(r.path) && !/^\/api\/health/.test(r.path));
+      console.log(`# адресов без проверки права (только вход): ${open.length}\n${open.map((r) => `# ${r.method} ${r.path}`).join('\n')}`);
+    } finally {
+      await setModules(oldModules);
+    }
+  });
 });

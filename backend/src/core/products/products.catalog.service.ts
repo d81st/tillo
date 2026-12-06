@@ -19,15 +19,19 @@ export async function listProducts(user: AuthUser) {
     recipesByProduct(pool),
     groupPrices(),
   ]);
+  // Себестоимость и закупочные цены видят те, кто ведёт товары, склад и отчёты; официант, кассир и повар — только цену продажи
+  const seesCost = can(user, 'bar.manage') || can(user, 'reports.view') || can(user, 'shop.manage');
   return rows.map((r) => {
     const recipe = recipes.get(r.id as number);
     // Блюдо по техкарте: себестоимость — из продуктов, своего остатка нет
+    const shownRecipe = recipe && !seesCost ? { cost: 0, items: recipe.items.map((i) => ({ ...i, costPrice: 0 })) } : (recipe ?? null);
     return {
       ...productView(r),
       groupPrice: r.card_id ? (prices.get(r.card_id as number) ?? null) : null,
       options: opts.get(r.id as number) ?? [],
-      recipe: recipe ?? null,
-      ...(recipe ? { costPrice: recipe.cost } : {}),
+      recipe: shownRecipe,
+      ...(recipe ? { costPrice: shownRecipe!.cost } : {}),
+      ...(seesCost ? {} : { costPrice: 0 }),
     };
   });
 }

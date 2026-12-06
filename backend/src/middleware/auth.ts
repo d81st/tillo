@@ -256,13 +256,15 @@ export function seesShiftMoney(user: AuthUser | undefined): boolean {
 }
 
 export function requirePerm(...perms: Permission[]) {
-  return (req: Request, _res: Response, next: NextFunction) => {
+  const guard = (req: Request, _res: Response, next: NextFunction) => {
     if (perms.some((p) => can(req.user, p))) {
       next();
       return;
     }
     next(new HttpError(403, 'Недостаточно прав для этого действия', 'FORBIDDEN'));
   };
+  // Какие права требует адрес — читает проверка безопасности (api.test.ts), чтобы пройти по всем адресам и ролям
+  return Object.assign(guard, { requiredPerms: perms });
 }
 
 export function assertPerm(user: AuthUser | undefined, perm: Permission, message?: string) {
