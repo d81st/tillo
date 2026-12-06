@@ -202,3 +202,12 @@ export const pricesSchema = z
   .refine((p) => p.tariffs.some((t) => t.zone === ''), { message: 'Нужен общий тариф (для всех зон)', path: ['tariffs'] })
   .refine((p) => new Set(p.tariffs.map((t) => t.zone.toLowerCase())).size === p.tariffs.length, { message: 'Зона указана дважды', path: ['tariffs'] });
 export type PricesInput = z.infer<typeof pricesSchema>;
+
+/** Лимиты долга по уровням доверия клиента: название уровня и сумма (0 — долг не даём) */
+export const creditLimitsSchema = z.object({
+  limits: z
+    .array(z.object({ level: z.string().trim().min(1).max(40), limit: z.number().int().min(0).max(100_000_000) }))
+    .max(12)
+    .refine((l) => new Set(l.map((x) => x.level.toLowerCase())).size === l.length, { message: 'Уровень указан дважды' }),
+});
+export type CreditLimitsInput = z.infer<typeof creditLimitsSchema>;

@@ -37,6 +37,9 @@ interface Site {
   barSales: Map<string, any>;
   /** Сотрудники сайта: логин → пароль и описание */
   staff: Map<string, { password: string; userId: number; name: string; role: 'admin' | 'operator'; version: string }>;
+  /** Лимиты долга по уровням доверия, которые сайт отдаёт кассе */
+  credit: Array<{ extId: string; level: string; limit: number }>;
+  creditGets: number;
   /** Гости, которых помнит сайт (для восстановления после переустановки) */
   guests: Array<{ extId: string; name: string; phone?: string; balance: number }>;
   /** Онлайн-оплата клуба на сайте и выданные ссылки на пополнение */
@@ -56,7 +59,7 @@ interface Site {
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], onlineOn: true, online: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], credit: [], creditGets: 0, onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -132,6 +135,10 @@ async function fakeSite(now: () => number): Promise<Site> {
         return send(200, out);
       }
       if (req.method === 'GET' && path === '/guests') return send(200, { guests: site.guests });
+      if (req.method === 'GET' && path === '/credit') {
+        site.creditGets++;
+        return send(200, { guests: site.credit });
+      }
       const staffView = (login: string, u: { userId: number; name: string; role: string; version: string }) => ({ userId: u.userId, login, name: u.name, role: u.role, version: u.version });
       if (req.method === 'GET' && path === '/staff') return send(200, { staff: [...site.staff.entries()].map(([l, u]) => staffView(l, u)) });
       if (req.method === 'POST' && path === '/staff/login') {
@@ -209,7 +216,7 @@ describe('связь с сайтом', () => {
 
   before(async () => {
     site = await fakeSite(() => clock.t);
-    cloud = new Cloud(db, hall, { url: site.url, version: '0.1.0', machine: 'KASSA', heartbeatMs: 0, timeoutMs: 2000 });
+    cloud = new Cloud(db, hall, { url: site.url, version: '0.1.0', machine: 'KASSA', heartbeatMs: 0, creditEveryMs: 0, timeoutMs: 2000 });
     hall.setTariff({ hourlyRate: 12_000 });
     for (const name of ['ПК 1', 'ПК 2', 'ПК 3']) ids.push(hall.addPc({ name, zone: 'Общий' }).id);
     hall.openShift({ cashStart: 0, operator: 'Дильшод' });
@@ -532,6 +539,37 @@ describe('связь с сайтом', () => {
     site.down = true;
     await assert.rejects(cloud.restoreGuests(), (e: HallError) => e.code === 'CLOUD_DOWN');
     site.down = false;
+  });
+
+  test('постоплата по уровню доверия: сайт отдаёт лимиты, касса применяет; ручной лимит важнее; потеря уровня сбрасывает', async () => {
+    const g = hall.guests.add({ name: 'Проверенный Гость', phone: '+998901230077', login: 'proven', pin: '1234' });
+    assert.equal(hall.guests.get(g.id).creditLimit, 0);
+    site.credit = [{ extId: g.extId, level: 'Проверенный', limit: 50_000 }, { extId: 'нет-такого', level: 'VIP', limit: 150_000 }];
+    await cloud.sync();
+    assert.ok(site.creditGets >= 1);
+    let v = hall.guests.get(g.id);
+    assert.deepEqual([v.creditLimit, v.creditSource, v.creditLevel, hall.guests.availableCredit(g.id)], [50_000, 'site', 'Проверенный', 50_000]);
+    // Администратор назначил свой лимит — он важнее
+    hall.guests.setCreditLimit(g.id, 20_000);
+    v = hall.guests.get(g.id);
+    assert.deepEqual([v.creditLimit, v.creditSource, v.creditLevel], [20_000, 'manual', '']);
+    hall.guests.setCreditLimit(g.id, 0);
+    // Клиент потерял уровень (сайт больше его не отдаёт) — лимит сбрасывается; идущий долг остаётся и гасится как обычно
+    hall.lendToGuest(g.id, { amount: 10_000, operator: 'К' });
+    site.credit = [];
+    await cloud.sync();
+    v = hall.guests.get(g.id);
+    assert.deepEqual([v.creditLimit, v.creditSource, v.debt, hall.guests.availableCredit(g.id)], [0, null, 10_000, 0]);
+    // Сайт без этого адреса (старый) или недоступен — прежние лимиты не пропадают и обмен не ломается
+    site.credit = [{ extId: g.extId, level: 'VIP', limit: 150_000 }];
+    await cloud.sync();
+    assert.equal(hall.guests.get(g.id).creditLimit, 150_000);
+    const before = site.creditGets;
+    site.down = true;
+    await cloud.sync().catch(() => {});
+    site.down = false;
+    assert.equal(hall.guests.get(g.id).creditLimit, 150_000);
+    assert.ok(site.creditGets >= before);
   });
 
   test('онлайн-пополнение: QR для гостя, оплата — на баланс с бонусом, один раз', async () => {

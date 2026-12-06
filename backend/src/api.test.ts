@@ -4661,6 +4661,34 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await appCall('GET', '/online-topups/999999', undefined, key)).status, 404);
     await ok('DELETE', '/integrations/online', undefined, owner);
 
+    // Постоплата по уровню доверия: гость зала связан с клиентом по телефону, лимит долга зависит от уровня клиента
+    let credit = await ok('GET', '/pc-hall/credit', undefined, owner);
+    assert.deepEqual([credit.configured, credit.levels.map((l: any) => l.name), credit.levels.map((l: any) => l.suggested)], [false, ['Новичок', 'Постоянный', 'Проверенный', 'VIP'], [0, 0, 50000, 150000]]);
+    assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, [], 'пока лимиты не заданы — долга нет');
+    const opt = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opt', password: 'opt-password' }) })).json()).token;
+    const trustCfg = await ok('GET', '/trust/settings', undefined, owner);
+    const saveTrust = (patch: object) => api('PUT', '/trust/settings', { ...Object.fromEntries(['on', 'debtMin', 'levels', 'presets', 'weights', 'longSessionMin', 'offpeakFrom', 'offpeakTo'].map((k) => [k, trustCfg[k]])), ...patch }, owner);
+    const gc = await ok('POST', '/customers', { name: 'Азиз из клуба', phone: '+998 90 123 00 01', consent: true }, owner);
+    assert.equal((await api('PUT', '/pc-hall/credit', { limits: [{ level: 'Волшебник', limit: 1000 }] }, owner)).status, 400);
+    assert.equal((await api('PUT', '/pc-hall/credit', { limits: [{ level: 'VIP', limit: 5 }, { level: 'vip', limit: 6 }] }, owner)).status, 400);
+    assert.equal((await api('PUT', '/pc-hall/credit', { limits: [] }, '')).status, 401);
+    credit = await ok('PUT', '/pc-hall/credit', { limits: [{ level: 'Проверенный', limit: 50000 }, { level: 'VIP', limit: 150000 }] }, owner);
+    assert.deepEqual(credit.levels.map((l: any) => l.limit), [0, 0, 50000, 150000]);
+    // Программа баллов доверия выключена — лимитов нет, даже если они заданы
+    assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, []);
+    assert.equal((await saveTrust({ on: true })).status, 200);
+    // Включена, но у клиента мало баллов (Новичок) — лимита нет; дали 160 баллов — «Проверенный»
+    assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, []);
+    await ok('POST', `/trust/customers/${gc.id}/adjust`, { delta: 160, reason: 'Проверка постоплаты' }, opt);
+    assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, [{ extId: 'g-1', level: 'Проверенный', limit: 50000 }]);
+    await ok('POST', `/trust/customers/${gc.id}/adjust`, { delta: 300, reason: 'Ещё' }, opt);
+    assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, [{ extId: 'g-1', level: 'VIP', limit: 150000 }]);
+    // «Под наблюдением» — долга нет, как бы ни были высоки баллы
+    await ok('PUT', `/customers/${gc.id}`, { name: 'Азиз из клуба', phone: '+998 90 123 00 01', consent: true, trustStatus: 'watch', statusReason: 'Проверка постоплаты' }, owner);
+    assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, []);
+    assert.equal((await appCall('GET', '/credit')).status, 401);
+    await saveTrust({ on: false });
+
     // Отключили — ключ не действует; новый код — подключается заново
     await ok('DELETE', `/pc-hall/apps/${created.id}`, undefined, owner);
     assert.equal((await appCall('GET', '/me', undefined, key)).data.code, 'APP_REVOKED');

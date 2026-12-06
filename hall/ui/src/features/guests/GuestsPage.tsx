@@ -278,10 +278,10 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
             )}
             {g.debt > 0 && (
               <Note tone="warn">
-                Долг клубу: {sum(g.debt)} (лимит {sum(g.creditLimit)}). Он погасится сам из денег на балансе после игры и при пополнении — бонус долг не гасит.
+                Долг клубу: {sum(g.debt)} (лимит {sum(g.creditLimit)}{g.creditSource === 'site' ? `, по уровню «${g.creditLevel}»` : ''}). Он погасится сам из денег на балансе после игры и при пополнении — бонус долг не гасит.
               </Note>
             )}
-            {g.active && g.creditLimit > 0 && g.debt === 0 && <Note>Постоплата открыта: до {sum(g.creditLimit)} в долг. Гость садится в долг сам — за вход берётся время на 4 часа, неиспользованное возвращается и гасит долг.</Note>}
+            {g.active && g.creditLimit > 0 && g.debt === 0 && <Note>Постоплата открыта: до {sum(g.creditLimit)} в долг{g.creditSource === 'site' ? ` — по уровню доверия «${g.creditLevel}» (сайт)` : ' — назначил администратор'}. Гость садится в долг сам — за вход берётся время на 4 часа, неиспользованное возвращается и гасит долг.</Note>}
             {card.discount && card.discount.percent > 0 && (
               <Note tone="in">
                 Скидка гостя {card.discount.percent}%: потрачено {sum(card.discount.spent)}
@@ -521,7 +521,7 @@ function EditForm({ guest, referral, onDone, onCancel }: { guest: GuestView; ref
   const [active, setActive] = useState(guest.active);
   const [referrer, setReferrer] = useState('');
   const { me } = useHall();
-  const [limit, setLimit] = useState(guest.creditLimit ? moneyInput(String(guest.creditLimit)) : '');
+  const [limit, setLimit] = useState(guest.creditSource === 'manual' ? moneyInput(String(guest.creditLimit)) : '');
   const ok = !!name.trim() && loginOk(login) && pinOk(pin) && (pin === '' || login !== '');
 
   const save = (extra: Record<string, unknown> = {}) =>
@@ -545,7 +545,7 @@ function EditForm({ guest, referral, onDone, onCancel }: { guest: GuestView; ref
         pinHint={guest.hasPin ? 'ПИН задан. Впишите новый, чтобы сменить; пусто — оставить прежний.' : 'ПИН не задан: гость не может сесть сам. Впишите ПИН, чтобы разрешить.'}
       />
       {me.role === 'admin' && (
-        <Field label="Лимит долга (постоплата)" hint="Сколько клуб готов дать этому гостю в долг. Пусто — не даёт. Только для проверенных гостей">
+        <Field label="Лимит долга (постоплата)" hint={guest.creditSource === 'site' ? `Сейчас действует лимит уровня «${guest.creditLevel}» с сайта (${sum(guest.creditLimit)}). Впишите свой, чтобы заменить; пусто — вернуться к лимиту уровня` : 'Сколько клуб готов дать этому гостю в долг. Пусто — не даёт; лимит по уровню доверия приходит с сайта сам'}>
           <MoneyInput value={limit} onChange={setLimit} placeholder="0" />
         </Field>
       )}

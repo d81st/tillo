@@ -55,6 +55,9 @@ export interface GuestView {
   rulesAcceptedAt: number | null;
   /** Сколько клуб даёт гостю в долг (постоплата); 0 — не даёт */
   creditLimit: number;
+  /** Откуда лимит: назначил администратор или уровень доверия клиента на сайте */
+  creditSource: 'manual' | 'site' | null;
+  creditLevel: string;
   /** Сколько гость должен клубу: гасится из денег на балансе */
   debt: number;
   /** За каким компьютером играет сейчас (в списке гостей) */

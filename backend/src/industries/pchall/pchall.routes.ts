@@ -5,13 +5,14 @@ import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/er
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { requireModule } from '../../core/lib/modules.js';
 import { config } from '../../config.js';
-import { appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, staffLoginSchema, pricesSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
+import { creditLimitsSchema, appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, staffLoginSchema, pricesSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
 import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
 import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, resolveApp, syncPcs, uploadSessions, uploadShifts, uploadTopups } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
 import { appPrices, getPrices, savePrices } from './pchall.prices.service.js';
 import { appProducts, uploadBarSales } from './pchall.bar.service.js';
 import { appStaff, appStaffLogin } from './pchall.staff.service.js';
+import { appCredit, getCredit, saveCredit } from './pchall.credit.service.js';
 
 /** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
 export const pcHallRouter = Router();
@@ -29,6 +30,8 @@ pcHallRouter.get('/topups', requirePerm('reports.view'), asyncHandler(async (req
 pcHallRouter.get('/guests', requirePerm('reports.view'), asyncHandler(async (_req, res) => res.json(await listPcGuests())));
 const manage = requirePerm('settings.manage');
 pcHallRouter.get('/prices', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (_req, res) => res.json(await getPrices())));
+pcHallRouter.get('/credit', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (_req, res) => res.json(await getCredit())));
+pcHallRouter.put('/credit', manage, asyncHandler(async (req, res) => res.json(await saveCredit(parseBody(creditLimitsSchema, req.body), req.user!.id))));
 pcHallRouter.put('/prices', manage, asyncHandler(async (req, res) => res.json(await savePrices(parseBody(pricesSchema, req.body), req.user!.id))));
 pcHallRouter.post('/apps', manage, asyncHandler(async (req, res) => res.status(201).json(await createApp(parseBody(appNameSchema, req.body).name, req.user!))));
 pcHallRouter.post('/apps/:id(\\d+)/code', manage, asyncHandler(async (req, res) => res.json(await newAppCode(parseId(req.params.id), req.user!))));
@@ -100,6 +103,7 @@ clubAppRouter.get('/products', asyncHandler(async (req, res) => res.json(await a
 clubAppRouter.post('/bar-sales', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadBarSales(app, parseBody(barSalesBatchSchema, req.body).sales)))));
 clubAppRouter.get('/prices', asyncHandler(async (req, res) => res.json(await asApp(req, () => appPrices()))));
 clubAppRouter.post('/shifts', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadShifts(app, parseBody(shiftsBatchSchema, req.body).shifts)))));
+clubAppRouter.get('/credit', asyncHandler(async (req, res) => res.json(await asApp(req, () => appCredit()))));
 clubAppRouter.get('/guests', asyncHandler(async (req, res) => res.json(await asApp(req, () => appGuests()))));
 
 // Онлайн-пополнение баланса: ссылка на оплату для гостя, список оплаченных и подтверждение зачисления.

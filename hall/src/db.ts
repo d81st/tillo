@@ -405,6 +405,12 @@ const STEPS: string[] = [
   ALTER TABLE guests ADD COLUMN credit_limit INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE guests ADD COLUMN debt INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- Лимит долга по уровню доверия с сайта (cloud_limit, cloud_level — название уровня): касса обновляет его раз в несколько минут.
+  -- Лимит, назначенный администратором вручную (credit_limit), важнее
+  ALTER TABLE guests ADD COLUMN cloud_limit INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE guests ADD COLUMN cloud_level TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 function migrate(db: Db): void {

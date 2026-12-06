@@ -86,3 +86,10 @@ export interface PricesView {
   reported: Prices | null;
   zones: string[];
 }
+
+/** Постоплата по уровням доверия: сколько в долг можно давать клиенту на каждом уровне */
+export interface CreditView {
+  trustOn: boolean;
+  configured: boolean;
+  levels: Array<{ name: string; min: number; limit: number; suggested: number }>;
+}

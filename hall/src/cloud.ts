@@ -54,6 +54,8 @@ export interface CloudOptions {
   timeoutMs?: number;
   /** Как часто слать статусы компьютеров; в проверках — 0, чтобы каждый обмен был полным */
   heartbeatMs?: number;
+  /** Как часто спрашивать сайт о лимитах долга (по умолчанию раз в десять минут) */
+  creditEveryMs?: number;
   /** Чем закрывать ключ приложения в базе; нет — как есть (проверки, живой зал) */
   sealer?: Sealer;
 }
@@ -63,6 +65,8 @@ import { isSealed, type Sealer } from './secrets.js';
 const DEFAULT_URL = 'https://tillo.onrender.com';
 const BATCH = 200;
 /** За один обмен — не больше стольких пачек: остальное уйдёт в следующий */
+/** Как часто касса спрашивает сайт о лимитах долга по уровням доверия */
+const CREDIT_EVERY_MS = 10 * 60_000;
 const MAX_BATCHES = 10;
 
 class CloudError extends Error {
@@ -88,9 +92,11 @@ export class Cloud {
   private readonly machine: string;
   private readonly timeoutMs: number;
   private readonly heartbeatMs: number;
+  private readonly creditEveryMs: number;
   private timer: NodeJS.Timeout | null = null;
   private busy: Promise<CloudStatus> | null = null;
   private lastHeartbeat = 0;
+  private lastCredit = 0;
   /** Статусы, которые сайт уже знает: изменились — сообщаем сразу, не дожидаясь минуты */
   private sentStatuses = '';
   /** Балансы гостей, которые сайт уже знает (номер гостя → баланс) */
@@ -115,6 +121,7 @@ export class Cloud {
     this.machine = (opts.machine ?? '').slice(0, 100);
     this.timeoutMs = opts.timeoutMs ?? 30_000;
     this.heartbeatMs = opts.heartbeatMs ?? 55_000;
+    this.creditEveryMs = opts.creditEveryMs ?? CREDIT_EVERY_MS;
     this.sealer = opts.sealer ?? null;
     // Ключ, записанный до закрытия секретов, закрываем при первом запуске
     const raw = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', 'cloud.key')?.value;
@@ -328,6 +335,7 @@ export class Cloud {
     await this.pullPrices(out.pricesVersion ?? 0);
     await this.pullProducts(out.productsHash);
     await this.pullStaff(out.staffHash);
+    await this.pullCredit(now);
     if (out.online) this.online = { on: !!out.online.on, title: out.online.title ?? '', test: !!out.online.test };
     this.lastHeartbeat = now;
     this.sentStatuses = statuses;
@@ -369,6 +377,21 @@ export class Cloud {
       this.hall.bar.markUploaded([...(out.accepted ?? []), ...(out.duplicates ?? [])]);
       for (const r of out.rejected ?? []) this.hall.bar.markRejected(r.extId, r.error);
       if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
+    }
+  }
+
+  /**
+   * Лимиты долга по уровню доверия клиента: раз в десять минут (и после подключения). Старый сайт без этого адреса или ошибка
+   * сети постоплату не ломают — действуют прежние лимиты.
+   */
+  private async pullCredit(now: number): Promise<void> {
+    if (now - this.lastCredit < this.creditEveryMs) return;
+    try {
+      const out = await this.call<{ guests?: Array<{ extId: string; level: string; limit: number }> }>('GET', '/credit');
+      this.hall.guests.applyCloudCredit(out.guests ?? []);
+      this.lastCredit = now;
+    } catch {
+      // Попробуем при следующем обмене
     }
   }
 

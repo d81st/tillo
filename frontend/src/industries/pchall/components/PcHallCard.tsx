@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { AppCode, ClubApp, PcHall, PcStatus } from '../pchall.types';
 import * as pchallApi from '../pchall.api';
+import CreditSheet from './CreditSheet';
 import PricesSheet from './PricesSheet';
 
 const STATUS: Record<PcStatus, { label: string; dot: string }> = {
@@ -77,6 +78,7 @@ export default function PcHallCard({ manage }: { manage: boolean }) {
   const now = useNow(30_000);
   const [adding, setAdding] = useState(false);
   const [pricing, setPricing] = useState(false);
+  const [crediting, setCrediting] = useState(false);
   const [code, setCode] = useState<{ code: AppCode; name: string } | null>(null);
   const refresh = q.refresh;
   const apps = (q.data?.apps ?? []).filter((a) => a.status !== 'revoked');
@@ -210,7 +212,13 @@ export default function PcHallCard({ manage }: { manage: boolean }) {
           Цены зала: тарифы и пакеты
         </Button>
       )}
+      {manage && apps.length > 0 && (
+        <Button tone="secondary" icon="shield" onClick={() => setCrediting(true)} className="self-start">
+          Постоплата: лимиты долга по уровням доверия
+        </Button>
+      )}
       {pricing && <PricesSheet onClose={() => setPricing(false)} />}
+      {crediting && <CreditSheet onClose={() => setCrediting(false)} />}
 
       {manage && apps.length === 0 && (
         <Button tone="secondary" icon="plus" onClick={() => setAdding(true)} className="self-start">

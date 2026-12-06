@@ -42,11 +42,11 @@ test('один номер в ядре и в модуле — ошибка с п�
   assert.throws(() => listMigrations(roots), /одним номером 5.*hotel\/005_hotel\.sql/);
 });
 
-test('настоящие миграции: прошлые 001…089 на месте, номера не повторяются, порядок — по номерам', () => {
+test('настоящие миграции: прошлые 001…090 на месте, номера не повторяются, порядок — по номерам', () => {
   const list = listMigrations();
   const nums = list.map((m) => Number(m.name.split('_')[0]));
   // Ни один номер не пропал (часть лежит в папках модулей — ПК-зал), порядок по номерам, повторов нет
-  for (let n = 1; n <= 89; n++) assert.ok(nums.includes(n), `нет миграции ${String(n).padStart(3, '0')}`);
+  for (let n = 1; n <= 90; n++) assert.ok(nums.includes(n), `нет миграции ${String(n).padStart(3, '0')}`);
   assert.equal(list[0].name, '001_base.sql');
   assert.deepEqual(nums, [...nums].sort((a, b) => a - b));
   assert.equal(new Set(nums).size, nums.length);
@@ -54,6 +54,6 @@ test('настоящие миграции: прошлые 001…089 на мес�
   // Миграции ПК-зала — в папке модуля
   assert.deepEqual(
     list.filter((m) => m.where === 'pchall').map((m) => m.name.slice(0, 3)),
-    ['058', '066', '068', '072', '073', '074', '077'],
+    ['058', '066', '068', '072', '073', '074', '077', '090'],
   );
 });

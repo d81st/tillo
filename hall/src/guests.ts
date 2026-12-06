@@ -30,8 +30,11 @@ export interface GuestView {
   expired: boolean;
   /** Согласие с правилами клуба: когда гость согласился; null — не соглашался (или правила клуба сменились) */
   rulesAcceptedAt: number | null;
-  /** Сколько клуб даёт гостю в долг (постоплата); 0 — не даёт */
+  /** Сколько клуб даёт гостю в долг (постоплата); 0 — не даёт. Вручную от администратора или по уровню доверия с сайта */
   creditLimit: number;
+  /** Откуда лимит: назначил администратор или уровень доверия клиента на сайте (creditLevel — название уровня) */
+  creditSource: 'manual' | 'site' | null;
+  creditLevel: string;
   /** Сколько гость должен клубу сейчас; гасится из денег на балансе */
   debt: number;
 }
@@ -92,6 +95,8 @@ interface GuestRow extends Row {
   referral_paid_at: number | null;
   credit_limit: number;
   debt: number;
+  cloud_limit: number;
+  cloud_level: string;
   /** Последняя запись баланса и последняя сессия (из запроса) */
   last_op?: number | null;
   last_session?: number | null;
@@ -125,6 +130,9 @@ export interface GuestPolicy {
   rulesHash: string;
 }
 
+/** Лимит долга: назначенный вручную важнее уровня с сайта */
+const effectiveLimit = (r: GuestRow): number => (r.credit_limit > 0 ? r.credit_limit : r.cloud_limit);
+
 const view = (r: GuestRow, policy: GuestPolicy, now: number): GuestView => {
   const lastActiveAt = Math.max(r.created_at, r.renewed_at ?? 0, r.last_op ?? 0, r.last_session ?? 0);
   return {
@@ -141,7 +149,9 @@ const view = (r: GuestRow, policy: GuestPolicy, now: number): GuestView => {
     lastActiveAt,
     expired: policy.expireDays > 0 && now - lastActiveAt > policy.expireDays * DAY_MS,
     rulesAcceptedAt: policy.rulesHash && r.rules_hash === policy.rulesHash ? r.rules_at : null,
-    creditLimit: r.credit_limit,
+    creditLimit: effectiveLimit(r),
+    creditSource: r.credit_limit > 0 ? 'manual' : r.cloud_limit > 0 ? 'site' : null,
+    creditLevel: r.credit_limit > 0 ? '' : r.cloud_level,
     debt: r.debt,
   };
 };
@@ -261,10 +271,26 @@ export class Guests {
     this.db.run('UPDATE guests SET credit_limit = ? WHERE id = ?', limit, id);
   }
 
+  /**
+   * Лимиты долга по уровню доверия с сайта: у кого они есть, тем ставятся, у остальных сбрасываются
+   * (потерял уровень, стал «под наблюдением», сменил телефон). Идущие долги не трогаются — они гасятся как обычно.
+   */
+  applyCloudCredit(list: Array<{ extId: string; level: string; limit: number }>): number {
+    let set = 0;
+    this.db.tx(() => {
+      this.db.run("UPDATE guests SET cloud_limit = 0, cloud_level = '' WHERE cloud_limit <> 0");
+      for (const g of list) {
+        if (!Number.isInteger(g.limit) || g.limit <= 0) continue;
+        set += this.db.run('UPDATE guests SET cloud_limit = ?, cloud_level = ? WHERE ext_id = ?', Math.min(g.limit, 100_000_000), g.level.slice(0, 40), g.extId).changes;
+      }
+    });
+    return set;
+  }
+
   /** Сколько ещё можно дать в долг: лимит минус текущий долг; закрытому аккаунту — ничего */
   availableCredit(id: number): number {
     const g = this.row(id);
-    return g.active ? Math.max(0, g.credit_limit - g.debt) : 0;
+    return g.active ? Math.max(0, effectiveLimit(g) - g.debt) : 0;
   }
 
   /**

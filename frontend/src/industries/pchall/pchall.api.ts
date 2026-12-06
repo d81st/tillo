@@ -22,3 +22,9 @@ export const prices = <T = unknown>() => api<T>('/api/pc-hall/prices');
 
 /** PUT /api/pc-hall/prices — сохранить прайс: касса заберёт его при следующем обмене */
 export const savePrices = <T = unknown>(body: unknown) => api<T>('/api/pc-hall/prices', { method: 'PUT', body });
+
+/** GET /api/pc-hall/credit — лимиты долга по уровням доверия */
+export const credit = <T = unknown>() => api<T>('/api/pc-hall/credit');
+
+/** PUT /api/pc-hall/credit — сохранить лимиты: касса зала получит их при следующем обмене */
+export const saveCredit = <T = unknown>(body: unknown) => api<T>('/api/pc-hall/credit', { method: 'PUT', body });
