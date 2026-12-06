@@ -67,6 +67,8 @@ internal sealed class LockForm : Form
     Margin = new Padding(0, 6, 0, 6),
   };
   private ScreenView _view = new();
+  /** Когда гость последний раз что-то вводил или нажимал в окне (кроме системного простоя): ввод через автоматизацию Windows не двигает мышь */
+  private long _touched = Environment.TickCount64;
   private bool _monitorOff;
   /** Логин и ПИН ждут согласия с правилами клуба: после «Согласен» вход повторяется */
   private (string Login, string Pin)? _pendingRules;
@@ -112,6 +114,8 @@ internal sealed class LockForm : Form
     // Адреса ещё нет — сразу ищем кассу в сети, чтобы администратору осталось ввести только код
     if (_address.Text.Trim().Length == 0) Shown += async (_, _) => await FindHallAsync();
 
+    _login.TextChanged += (_, _) => _touched = Environment.TickCount64;
+    _pin.TextChanged += (_, _) => _touched = Environment.TickCount64;
     _loginButton.Click += async (_, _) => await LoginAsync();
     _pin.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await LoginAsync(); } };
     var topup = Theme.Button("Пополнить баланс", primary: false);
@@ -469,7 +473,7 @@ internal sealed class LockForm : Form
   private void CheckIdle()
   {
     if (!_kiosk) return;
-    var idle = SystemIdle.IdleMs();
+    var idle = Math.Min(SystemIdle.IdleMs(), Environment.TickCount64 - _touched);
     var pending = _pendingRules is not null || _login.Text.Length > 0 || _pin.Text.Length > 0 || _loginNotice.Text.Length > 0;
     if (pending && _view.Mode == ScreenMode.Free && IdlePolicy.LoginExpired(idle, _view.LoginIdleSec)) ResetLogin();
     if (_monitorOff)
@@ -500,6 +504,7 @@ internal sealed class LockForm : Form
     // Первый вход (или правила изменились): показываем правила, логин и ПИН ждут согласия здесь, в памяти окна
     if (!r.Ok && r.Code == "RULES_REQUIRED" && _view.RulesText.Length > 0)
     {
+      _touched = Environment.TickCount64;
       _pendingRules = (_login.Text, _pin.Text);
       _rulesText.Text = _view.RulesText.Replace("\n", "\r\n");
       _pin.Text = "";

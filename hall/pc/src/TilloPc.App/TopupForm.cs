@@ -63,10 +63,12 @@ internal sealed class TopupForm : Form
     // Длинный ответ кассы переносится по ширине окна, а не вылезает за него
     _notice.MaximumSize = new Size(Theme.ContentWidth, 0);
     // Гость начал пополнять и ушёл: форма с логином и ПИН закрывается сама (экран с QR живёт дольше — гость платит с телефона)
+    var touched = Environment.TickCount64;
+    foreach (var box in new[] { _login, _pin, _amount }) box.TextChanged += (_, _) => touched = Environment.TickCount64;
     var idle = new System.Windows.Forms.Timer { Interval = 1000 };
     idle.Tick += (_, _) =>
     {
-      if (_form.Visible && IdlePolicy.LoginExpired(SystemIdle.IdleMs(), idleSec)) Close();
+      if (_form.Visible && IdlePolicy.LoginExpired(Math.Min(SystemIdle.IdleMs(), Environment.TickCount64 - touched), idleSec)) Close();
     };
     idle.Start();
     FormClosed += (_, _) => idle.Dispose();
