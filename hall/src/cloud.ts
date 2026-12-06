@@ -391,7 +391,7 @@ export class Cloud {
   /** Прайс на сайте новее того, что в кассе, — забираем и применяем целиком */
   private async pullPrices(version: number): Promise<void> {
     if (!version || version <= Number(this.get('pricesVersion') ?? 0)) return;
-    const p = await this.call<{ version: number; tariffs: Array<{ zone: string; hourlyRate: number; bands: Array<{ from: number; to: number; hourlyRate: number }> }>; packages: Array<{ key: string; name: string; zone: string; minutes: number | null; untilMinute: number | null; price: number; saleFrom: number | null; saleTo: number | null }> }>('GET', '/prices');
+    const p = await this.call<{ version: number; tariffs: Array<{ zone: string; hourlyRate: number; bands: Array<{ from: number; to: number; hourlyRate: number; days?: number[] }> }>; packages: Array<{ key: string; name: string; zone: string; minutes: number | null; untilMinute: number | null; price: number; saleFrom: number | null; saleTo: number | null }> }>('GET', '/prices');
     try {
       this.hall.applySitePrices(p);
     } catch (err) {

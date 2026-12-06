@@ -127,6 +127,8 @@ export interface Band {
   from: number;
   to: number;
   hourlyRate: number;
+  /** Дни недели (0 — воскресенье … 6 — суббота); нет — каждый день */
+  days?: number[];
 }
 
 export interface Tariff {

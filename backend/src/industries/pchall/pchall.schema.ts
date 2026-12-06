@@ -168,7 +168,10 @@ export const sessionsListSchema = z.object({
 const minuteOfDay = z.number().int().min(0).max(1440);
 const price = z.number().int().min(0).max(100_000_000);
 
-export const priceBandSchema = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: price }).refine((b) => b.from !== b.to, { message: 'Начало и конец промежутка совпадают', path: ['to'] });
+/** Дни недели промежутка: 0 — воскресенье … 6 — суббота; нет или пусто — каждый день */
+const bandDays = z.array(z.number().int().min(0).max(6)).max(7).optional();
+
+export const priceBandSchema = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: price, days: bandDays }).refine((b) => b.from !== b.to, { message: 'Начало и конец промежутка совпадают', path: ['to'] });
 
 export const priceTariffSchema = z.object({
   /** '' — общий тариф: для зон, у которых своего нет */

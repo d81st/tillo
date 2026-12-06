@@ -1,5 +1,5 @@
 import { createHash, pbkdf2Sync, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { ROUND_TO, chargeFor, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
+import { ROUND_TO, chargeFor, daysLabel, normalizeDays, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
 import { Guests, type GuestOpView, type GuestView } from './guests.js';
@@ -601,11 +601,15 @@ export class Hall {
   /** Тариф зоны. Зона '' — общий тариф: он действует для зон, у которых своего нет */
   setTariff(t: { zone?: string; hourlyRate: number; bands?: Band[] }): void {
     if (!Number.isInteger(t.hourlyRate) || t.hourlyRate < 0) throw new HallError('VALIDATION', 'Цена часа — целое число сумов');
-    const bands = t.bands ?? [];
+    const bands: Band[] = (t.bands ?? []).map((b) => {
+      const days = normalizeDays(b.days);
+      return days ? { from: b.from, to: b.to, hourlyRate: b.hourlyRate, days } : { from: b.from, to: b.to, hourlyRate: b.hourlyRate };
+    });
     for (const b of bands) {
       const ok = [b.from, b.to].every((m) => Number.isInteger(m) && m >= 0 && m <= 1440) && Number.isInteger(b.hourlyRate) && b.hourlyRate >= 0 && b.from !== b.to;
       if (!ok) throw new HallError('VALIDATION', 'Промежуток тарифа задан неверно');
     }
+    for (const b of t.bands ?? []) if (b.days && !b.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) throw new HallError('VALIDATION', 'Дни недели в тарифе заданы неверно');
     this.db.run(
       'INSERT INTO tariffs (zone, hourly_rate, bands) VALUES (?, ?, ?) ON CONFLICT (zone) DO UPDATE SET hourly_rate = excluded.hourly_rate, bands = excluded.bands',
       (t.zone ?? '').trim(), t.hourlyRate, JSON.stringify(bands),
@@ -809,7 +813,7 @@ export class Hall {
     try {
       const t = this.tariffFor(zone);
       lines.push({ title: '1 час', price: money(t.hourlyRate) });
-      for (const b of t.bands) lines.push({ title: `${hhmm(b.from)}–${hhmm(b.to)}`, price: `${money(b.hourlyRate)}/час` });
+      for (const b of t.bands) lines.push({ title: `${daysLabel(b.days) ? daysLabel(b.days) + ' ' : ''}${hhmm(b.from)}–${hhmm(b.to)}`, price: `${money(b.hourlyRate)}/час` });
     } catch {
       return [];
     }

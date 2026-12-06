@@ -65,7 +65,8 @@ export interface PcShift {
 
 /* ---------- Цены зала: задаёт владелец на сайте, касса забирает при обмене ---------- */
 
-export interface PriceBand { from: number; to: number; hourlyRate: number }
+/** days — дни недели (0 — воскресенье … 6 — суббота); нет — каждый день */
+export interface PriceBand { from: number; to: number; hourlyRate: number; days?: number[] }
 /** zone '' — общий тариф: для зон без своего */
 export interface PriceTariff { zone: string; hourlyRate: number; bands: PriceBand[] }
 export interface PricePackage {

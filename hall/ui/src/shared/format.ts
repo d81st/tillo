@@ -78,3 +78,24 @@ export const bonusOf = (tiers: Array<{ from: number; percent: number }>, amount:
 
 /** «Общий» вместо пустой зоны */
 export const zoneName = (zone: string): string => zone || 'Общий зал';
+
+const DAY_NAMES = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+/** Порядок дней в строке выбора: неделя с понедельника */
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+export const dayName = (d: number): string => DAY_NAMES[d] ?? '';
+
+/** «Пн–Пт», «Сб, Вс»; пусто — каждый день */
+export function daysLabel(days: number[] | undefined): string {
+  if (!days || days.length === 0 || days.length === 7) return '';
+  const set = new Set(days);
+  const order = WEEK_ORDER.filter((d) => set.has(d));
+  const parts: string[] = [];
+  let i = 0;
+  while (i < order.length) {
+    let j = i;
+    while (j + 1 < order.length && order[j + 1] === (order[j] + 1) % 7) j++;
+    parts.push(j - i >= 2 ? `${dayName(order[i])}–${dayName(order[j])}` : order.slice(i, j + 1).map(dayName).join(', '));
+    i = j + 1;
+  }
+  return parts.join(', ');
+}

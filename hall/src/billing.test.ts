@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { chargeFor, costOfPlay, minuteOfDay, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, rateAt, roundUp, type Package, type Tariff } from './billing.js';
+import { chargeFor, costOfPlay, minuteOfDay, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, rateAt, rateAtMs, daysLabel, normalizeDays, roundUp, type Package, type Tariff } from './billing.js';
 
 const TZ = 300; // Ташкент
 const MIN = 60_000;
@@ -123,5 +123,45 @@ describe('расчёт времени и денег', () => {
     // Купили в 23:00 — до 08:00 девять часов; в 01:30 — шесть с половиной
     assert.equal(packageMinutes(night, at('23:00'), TZ), 9 * 60);
     assert.equal(packageMinutes(night, at('01:30', 1), TZ), 6 * 60 + 30);
+  });
+
+  test('цена по дням недели: вечер выходных дороже, ночь с пятницы на субботу — пятничная', () => {
+    // at(.., 0) — понедельник 16.11.2026
+    const week: Tariff = {
+      zone: 'VIP',
+      hourlyRate: 10_000,
+      bands: [
+        { from: 18 * 60, to: 23 * 60, hourlyRate: 14_000, days: [5, 6, 0] },
+        { from: 22 * 60, to: 8 * 60, hourlyRate: 6_000, days: [5] },
+        { from: 18 * 60, to: 23 * 60, hourlyRate: 12_000 },
+      ],
+    };
+    const rate = (hhmm: string, day: number) => rateAtMs(week, at(hhmm, day), TZ);
+    assert.equal(rate('19:00', 0), 12_000, 'понедельник — общая вечерняя');
+    assert.equal(rate('19:00', 4), 14_000, 'пятница вечером — выходная');
+    assert.equal(rate('19:00', 5), 14_000, 'суббота');
+    assert.equal(rate('19:00', 6), 14_000, 'воскресенье');
+    assert.equal(rate('12:00', 5), 10_000, 'в субботу днём — обычная');
+    // Пятница 22:30 — выходная вечерняя (она первая в списке); ночная пятничная начинается после, ночь на субботу — её
+    assert.equal(rate('23:30', 4), 6_000, 'пятница 23:30 — ночь пятницы');
+    assert.equal(rate('03:00', 5), 6_000, 'суббота 03:00 — ещё ночь пятницы');
+    assert.equal(rate('03:00', 6), 10_000, 'воскресенье 03:00 — ночь субботы цены не имеет');
+    assert.equal(rate('03:00', 4), 10_000, 'пятница 03:00 — это ночь четверга');
+    // Покупка через границу дней: суббота 22:30 → воскресенье: полчаса вечерних выходных и полчаса обычных
+    assert.equal(priceForMinutes(week, at('22:30', 5), 60, TZ), 7_000 + 5_000);
+    // Те же деньги «по сумме»
+    assert.equal(minutesForAmount(week, at('22:30', 5), 12_000, TZ), 60);
+  });
+
+  test('подпись дней: диапазоны подряд, неделя с понедельника; все дни — без подписи', () => {
+    assert.equal(daysLabel([1, 2, 3, 4, 5]), 'Пн–Пт');
+    assert.equal(daysLabel([6, 0]), 'Сб, Вс');
+    assert.equal(daysLabel([5, 6, 0]), 'Пт–Вс');
+    assert.equal(daysLabel([1, 3, 5]), 'Пн, Ср, Пт');
+    assert.equal(daysLabel([0, 1, 2, 3, 4, 5, 6]), '');
+    assert.equal(daysLabel(undefined), '');
+    assert.deepEqual(normalizeDays([6, 6, 0]), [0, 6]);
+    assert.equal(normalizeDays([]), undefined);
+    assert.equal(normalizeDays([0, 1, 2, 3, 4, 5, 6]), undefined);
   });
 });

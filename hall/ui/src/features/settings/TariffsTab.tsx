@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { post, put } from '../../shared/api';
-import { minuteClock, moneyInput, parseMinute, sum, toInt, zoneName } from '../../shared/format';
+import { WEEK_ORDER, dayName, daysLabel, minuteClock, moneyInput, parseMinute, sum, toInt, zoneName } from '../../shared/format';
 import { useHall, zonesOf } from '../../shared/hall';
 import type { Tariff } from '../../shared/types';
 import { Button, Card, Confirm, Empty, Field, Input, MoneyInput, Note, Panel, Select, TimeInput, useAction, useToast } from '../../shared/ui';
@@ -12,6 +12,7 @@ interface BandDraft {
   from: string;
   to: string;
   rate: string;
+  days: number[];
 }
 
 export function TariffsTab() {
@@ -69,7 +70,7 @@ export function TariffsTab() {
                 <div className="min-w-0 flex-1 basis-48">
                   <div className="text-sm font-bold">{t.zone ? `Зона «${t.zone}»` : 'Общая цена'}</div>
                   <div className="text-[12px] text-muted">
-                    {t.bands.length === 0 ? 'одна цена весь день' : t.bands.map((b) => `${minuteClock(b.from)}–${minuteClock(b.to)} — ${sum(b.hourlyRate)}`).join(' · ')}
+                    {t.bands.length === 0 ? 'одна цена весь день' : t.bands.map((b) => `${daysLabel(b.days) ? `${daysLabel(b.days)} ` : ''}${minuteClock(b.from)}–${minuteClock(b.to)} — ${sum(b.hourlyRate)}`).join(' · ')}
                     {!t.zone && zones.length > 0 && free.length > 0 && ` · действует для: ${free.map(zoneName).join(', ')}`}
                   </div>
                 </div>
@@ -109,9 +110,9 @@ function TariffPanel({ tariff, isNew, pickZone, zones, onClose }: { tariff: Tari
   const { busy, run } = useAction();
   const [zone, setZone] = useState(tariff.zone);
   const [rate, setRate] = useState(tariff.hourlyRate ? moneyInput(String(tariff.hourlyRate)) : '');
-  const [bands, setBands] = useState<BandDraft[]>(tariff.bands.map((b) => ({ from: minuteClock(b.from), to: minuteClock(b.to), rate: moneyInput(String(b.hourlyRate)) })));
+  const [bands, setBands] = useState<BandDraft[]>(tariff.bands.map((b) => ({ from: minuteClock(b.from), to: minuteClock(b.to), rate: moneyInput(String(b.hourlyRate)), days: b.days ?? [] })));
 
-  const parsed = bands.map((b) => ({ from: parseMinute(b.from), to: parseMinute(b.to), hourlyRate: toInt(b.rate) }));
+  const parsed = bands.map((b) => ({ from: parseMinute(b.from), to: parseMinute(b.to), hourlyRate: toInt(b.rate), days: b.days }));
   const bandsOk = parsed.every((b) => b.from !== null && b.to !== null && b.from !== b.to && b.hourlyRate > 0);
   const ok = toInt(rate) > 0 && bandsOk && (!pickZone || !!zone.trim());
   const patch = (i: number, p: Partial<BandDraft>) => setBands((cur) => cur.map((b, k) => (k === i ? { ...b, ...p } : b)));
@@ -159,10 +160,11 @@ function TariffPanel({ tariff, isNew, pickZone, zones, onClose }: { tariff: Tari
 
         <div>
           <div className="mb-2 text-[13px] font-medium text-muted">Другая цена в часть суток</div>
-          {bands.length === 0 && <Note>Например, ночью с 23:00 до 08:00 час дешевле. Промежуток может переходить через полночь.</Note>}
+          {bands.length === 0 && <Note>Например, ночью с 23:00 до 08:00 час дешевле, а по пятницам и субботам вечером — дороже. Промежуток может переходить через полночь; ночная часть принадлежит дню, когда он начался. Дни не выбраны — цена каждый день.</Note>}
           <div className="space-y-2">
             {bands.map((b, i) => (
-              <div key={i} className="grid grid-cols-[1fr_1fr_1.4fr_auto] items-end gap-2">
+              <div key={i} className="space-y-2 rounded-lg border border-border p-2.5">
+              <div className="grid grid-cols-[1fr_1fr_1.4fr_auto] items-end gap-2">
                 <Field label={i === 0 ? 'С' : ''}>
                   <TimeInput value={b.from} onChange={(v) => patch(i, { from: v })} aria-label="С" />
                 </Field>
@@ -176,10 +178,28 @@ function TariffPanel({ tariff, isNew, pickZone, zones, onClose }: { tariff: Tari
                   ✕
                 </Button>
               </div>
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Дни недели">
+                {WEEK_ORDER.map((d) => {
+                  const on = b.days.includes(d);
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => patch(i, { days: on ? b.days.filter((x) => x !== d) : [...b.days, d] })}
+                      className={`min-h-9 min-w-10 rounded-md border px-2 text-[13px] font-semibold ${on ? 'border-accent bg-accent text-white' : 'border-border text-muted'}`}
+                    >
+                      {dayName(d)}
+                    </button>
+                  );
+                })}
+                <span className="text-[12px] text-muted">{b.days.length === 0 || b.days.length === 7 ? 'каждый день' : daysLabel(b.days)}</span>
+              </div>
+              </div>
             ))}
           </div>
           {bands.length < 8 && (
-            <Button size="sm" className="mt-3" onClick={() => setBands((cur) => [...cur, { from: '23:00', to: '08:00', rate: '' }])}>
+            <Button size="sm" className="mt-3" onClick={() => setBands((cur) => [...cur, { from: '23:00', to: '08:00', rate: '', days: [] }])}>
               Добавить промежуток
             </Button>
           )}

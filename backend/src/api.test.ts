@@ -4567,6 +4567,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     appP = (await appCall('GET', '/prices', undefined, key)).data;
     assert.deepEqual(appP.packages.map((p: any) => [p.key === nightKey, p.price]), [[true, 45000], [false, 50000]]);
     assert.equal(appP.version, 2);
+    // Дни недели промежутка: сохраняются и доходят до кассы; день вне 0…6 — отказ
+    assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [7] }] }], packages: [] }, owner)).status, 400);
+    pv = await ok('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [5, 6, 0] }] }], packages: pv.prices.packages }, owner);
+    appP = (await appCall('GET', '/prices', undefined, key)).data;
+    assert.deepEqual(appP.tariffs[0].bands[0].days, [5, 6, 0]);
+    assert.equal(appP.version, 3);
     // Бар в кассе зала: каталог с сайта, продажи кассы — обычные продажи бара со списанием склада
     const cola = await ok('POST', '/products', { name: 'Кола 0,5', price: 8000, costPrice: 5000, trackStock: true, stockQty: 10 }, owner);
     const chips = await ok('POST', '/products', { name: 'Чипсы', price: 12000, costPrice: 7000, trackStock: true, stockQty: 1 }, owner);

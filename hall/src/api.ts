@@ -85,7 +85,7 @@ const purchase = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('package'), packageId: z.number().int().positive() }),
 ]);
 const minuteOfDay = z.number().int().min(0).max(1440);
-const band = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: money });
+const band = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: money, days: z.array(z.number().int().min(0).max(6)).max(7).optional() });
 const text = (max: number) => z.string().trim().max(max);
 
 const S = {

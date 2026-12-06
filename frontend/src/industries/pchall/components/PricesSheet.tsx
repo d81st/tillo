@@ -14,6 +14,9 @@ const minuteOf = (s: string): number | null => {
   const v = Number(m[1]) * 60 + Number(m[2]);
   return v >= 0 && v <= 1440 && Number(m[2]) < 60 ? v : null;
 };
+const DAY_NAMES = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+/** Неделя с понедельника */
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const hoursText = (min: number) => (min % 60 ? `${Math.floor(min / 60)} ч ${min % 60} мин` : `${min / 60} ч`);
 
 /** Пусто — общий тариф и ни одного пакета */
@@ -72,6 +75,24 @@ function TariffRow({ t, zones, onChange, onRemove }: { t: PriceTariff; zones: st
           <div className="flex items-end gap-2">
             <Field label="Цена часа в эти часы" className="flex-1"><MoneyInput value={b.hourlyRate} onChange={(v) => setBand(i, { hourlyRate: v ?? 0 })} /></Field>
             <Button tone="ghost" icon="trash" aria-label="Убрать промежуток" onClick={() => onChange({ ...t, bands: t.bands.filter((_, j) => j !== i) })} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Дни недели">
+            {WEEK_ORDER.map((d) => {
+              const days = b.days ?? [];
+              const on = days.includes(d);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setBand(i, { days: on ? days.filter((x) => x !== d) : [...days, d] })}
+                  className="h-10 min-w-11 rounded-md border border-border px-2 text-[13px] font-semibold text-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-white"
+                >
+                  {DAY_NAMES[d]}
+                </button>
+              );
+            })}
+            <span className="text-[12.5px] text-muted">{(b.days ?? []).length === 0 ? 'каждый день' : 'только в выбранные дни'}</span>
           </div>
         </div>
       ))}
