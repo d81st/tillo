@@ -35,6 +35,12 @@ public sealed record PcState
   public List<PriceLine> Prices { get; init; } = [];
   /** Сдвиг местного времени зала от UTC, минут (Ташкент — 300): часы на экране показывают время зала, а не Windows */
   public int TzOffsetMin { get; init; }
+  /** Правила клуба: показываются гостю при первом входе с аккаунтом; пусто — экран правил не нужен */
+  public string RulesText { get; init; } = "";
+  /** Экран входа очищается, если гость ничего не делает столько секунд; 0 — не очищается. Старая касса не присылает — минута */
+  public int LoginIdleSec { get; init; } = 60;
+  /** Свободный ПК гасит монитор после столько минут простоя; 0 — не гасит */
+  public int MonitorOffMin { get; init; }
   /** Список игр для экрана (игры зоны этого ПК); показываем только установленные */
   public List<GameEntry> Games { get; init; } = [];
   /** Запуск только из списка: игры, их лаунчеры и разрешённые программы (пути к программам или папкам) */
@@ -130,7 +136,8 @@ internal static class Wire
     return o.ToJsonString();
   }
   public static string Ack(long id, bool ok = true, string? error = null) => Write(new AckMsg(id, ok, error));
-  public static string Login(long id, string login, string pin) => Write(new { t = "login", id, login, pin });
+  public static string Login(long id, string login, string pin, bool acceptRules = false) =>
+    acceptRules ? Write(new { t = "login", id, login, pin, acceptRules = true }) : Write(new { t = "login", id, login, pin });
   public static string Logout(long id) => Write(new { t = "logout", id });
   public static string Topup(long id, string login, string pin, long amount) => Write(new { t = "topup", id, login, pin, amount });
   public static string Shot(long id, string mime, string data, int width, int height) => Write(new { t = "shot", id, ok = true, mime, data, width, height });

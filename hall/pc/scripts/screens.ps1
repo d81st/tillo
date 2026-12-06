@@ -231,6 +231,22 @@ try {
     Start-Sleep -Seconds 4
 
   } catch { Fail '5' $_ }
+  # 5b. Правила клуба: при первом входе с аккаунтом — экран с согласием
+  try {
+    FreePc
+    Api PUT '/api/guest-rules' @{ rulesText = "1. В зале не курить и не приносить алкоголь.`n2. Технику беречь: за повреждение отвечает гость.`n3. Администратор вправе остановить игру при нарушении правил.`n4. Деньги на балансе возвращаются по окончании игры." } | Out-Null
+    Start-Sleep -Seconds 2
+    Ui $pc.Id -type @('aziz', '1234')
+    Ui $pc.Id -click 'Войти'
+    Start-Sleep -Seconds 2
+    Shot '10-rules' 'Первый вход с аккаунтом: правила клуба, кнопка «Согласен, войти»'
+    Ui $pc.Id -click 'Согласен, войти'
+    Until { (Pc $id).reported.locked -eq $false } 'гость согласился с правилами и вошёл' | Out-Null
+    Start-Sleep -Seconds 2
+    FreePc
+    Api PUT '/api/guest-rules' @{ rulesText = '' } | Out-Null
+    Start-Sleep -Seconds 2
+  } catch { Fail '5b' $_ }
   # 6. Гость входит сам: время с баланса, кнопка «Закончить»
   try {
     FreePc

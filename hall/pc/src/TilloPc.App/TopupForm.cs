@@ -19,7 +19,7 @@ internal sealed class TopupForm : Form
   private readonly FlowLayoutPanel _form = Col();
   private readonly FlowLayoutPanel _qr = Col();
 
-  public TopupForm(PcAgent agent, string login, string pin)
+  public TopupForm(PcAgent agent, string login, string pin, int idleSec = 60)
   {
     _agent = agent;
     Text = "Пополнить баланс";
@@ -62,6 +62,14 @@ internal sealed class TopupForm : Form
     Controls.Add(root);
     // Длинный ответ кассы переносится по ширине окна, а не вылезает за него
     _notice.MaximumSize = new Size(Theme.ContentWidth, 0);
+    // Гость начал пополнять и ушёл: форма с логином и ПИН закрывается сама (экран с QR живёт дольше — гость платит с телефона)
+    var idle = new System.Windows.Forms.Timer { Interval = 1000 };
+    idle.Tick += (_, _) =>
+    {
+      if (_form.Visible && IdlePolicy.LoginExpired(SystemIdle.IdleMs(), idleSec)) Close();
+    };
+    idle.Start();
+    FormClosed += (_, _) => idle.Dispose();
     // Окно закрывает экран блокировки целиком (название клуба не торчит из-под него)
     MinimumSize = new Size(Theme.ContentWidth + Padding.Horizontal, Math.Min(Theme.Px(760), (Screen.PrimaryScreen?.WorkingArea.Height ?? 1080) - Theme.Px(20)));
   }

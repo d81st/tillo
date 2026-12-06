@@ -725,7 +725,7 @@ public sealed class PcAgent
   /* ============================== Гость ============================== */
 
   /** Гость садится сам: логин и ПИН своего аккаунта */
-  public Task<RequestResult> Login(string login, string pin) => Ask(id => Wire.Login(id, login.Trim(), pin));
+  public Task<RequestResult> Login(string login, string pin, bool acceptRules = false) => Ask(id => Wire.Login(id, login.Trim(), pin, acceptRules));
 
   /** Гость с аккаунтом заканчивает сам */
   public Task<RequestResult> Logout() => Ask(Wire.Logout);

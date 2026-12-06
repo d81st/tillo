@@ -45,7 +45,7 @@ internal sealed class PcHost : IAsyncDisposable
     _link = new HallConnection(_agent);
     _link.Log += m => _log.Write(m);
     _lock = new LockForm(_agent, o.Kiosk, o.Hall, index);
-    _lock.TopupRequested += (login, pin) => new TopupForm(_agent, login, pin).Show(_lock.Visible ? _lock : null);
+    _lock.TopupRequested += (login, pin) => new TopupForm(_agent, login, pin, _agent.View.LoginIdleSec).Show(_lock.Visible ? _lock : null);
     if (o.Kiosk)
     {
       _hook = new KioskHook();

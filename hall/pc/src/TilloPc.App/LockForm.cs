@@ -54,6 +54,22 @@ internal sealed class LockForm : Form
   private readonly TextBox _pin = Theme.Input("ПИН", secret: true);
   private readonly Label _loginNotice = Theme.Label("", 12, Theme.Danger);
   private readonly Button _loginButton = Theme.Button("Войти");
+  private readonly Panel _rulesPanel;
+  private readonly TextBox _rulesText = new()
+  {
+    Multiline = true,
+    ReadOnly = true,
+    ScrollBars = ScrollBars.Vertical,
+    BackColor = Theme.Field,
+    ForeColor = Theme.Text,
+    BorderStyle = BorderStyle.None,
+    Font = Theme.F(12),
+    Margin = new Padding(0, 6, 0, 6),
+  };
+  private ScreenView _view = new();
+  private bool _monitorOff;
+  /** Логин и ПИН ждут согласия с правилами клуба: после «Согласен» вход повторяется */
+  private (string Login, string Pin)? _pendingRules;
   private bool _closing;
   private bool _askingExit;
   /** Внизу экрана: без ПИНа выхода — предупреждение администратору; с ПИНом — только название программы */
@@ -105,6 +121,17 @@ internal sealed class LockForm : Form
       Theme.Label("Время включит администратор. Есть аккаунт — войдите сами:", 13, Theme.Muted),
       _login, _pin, _loginButton, topup, _loginNotice);
 
+    var agree = Theme.Button("Согласен, войти");
+    agree.Click += async (_, _) => await AcceptRulesAsync();
+    var decline = Theme.Button("Отмена", primary: false);
+    decline.Click += (_, _) => ResetLogin();
+    _rulesText.Width = Theme.ContentWidth;
+    _rulesText.Height = Theme.Px(260);
+    _rulesPanel = Section(
+      Theme.Label("Правила клуба", 24, style: FontStyle.Bold),
+      Theme.Label("Прочитайте и подтвердите, что согласны. Это один раз — спросим снова, только если правила изменятся.", 12, Theme.Muted),
+      _rulesText, agree, decline);
+    _rulesPanel.Visible = false;
     _infoPanel = Section(_infoTitle, _infoText);
     _desktopPanel = Section(
       Theme.Label("Экран открыт — гость играет", 24, style: FontStyle.Bold),
@@ -117,7 +144,7 @@ internal sealed class LockForm : Form
     _badge.Size = new Size(Theme.Px(72), Theme.Px(72));
     _zone.Margin = new Padding(Theme.Px(2), 0, 0, 0);
     BuildPriceCard();
-    _center.Controls.AddRange([_pairPanel, _loginPanel, _infoPanel, _desktopPanel, _priceCard]);
+    _center.Controls.AddRange([_pairPanel, _loginPanel, _rulesPanel, _infoPanel, _desktopPanel, _priceCard]);
     _host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
     _host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
     _host.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -132,7 +159,11 @@ internal sealed class LockForm : Form
     ApplyLayout();
     Resize += (_, _) => { PlaceStage(); ApplyLayout(); };
     _stage.Resize += (_, _) => ApplyLayout();
-    _tick.Tick += (_, _) => UpdateClock();
+    _tick.Tick += (_, _) =>
+    {
+      UpdateClock();
+      CheckIdle();
+    };
     _tick.Start();
     UpdateClock();
     FormClosed += (_, _) => _tick.Dispose();
@@ -184,6 +215,7 @@ internal sealed class LockForm : Form
   /** Нарисовать снимок экрана */
   public void Render(ScreenView v)
   {
+    _view = v;
     _club.Text = v.Club.Length > 0 ? v.Club : "Tillo";
     _footer.Text = _agent.HasExitPin ? "Tillo" : "Tillo · выход для администратора не защищён: задайте ПИН выхода в кассе (Настройки → «Клуб»)";
     _footer.ForeColor = _agent.HasExitPin ? Color.FromArgb(51, 65, 85) : Theme.Warn;
@@ -225,7 +257,10 @@ internal sealed class LockForm : Form
       _pairNotice.Text = v.Notice;
     }
     _pairPanel.Visible = v.Mode == ScreenMode.NotPaired;
-    _loginPanel.Visible = v.Mode == ScreenMode.Free && !noHall && !wifi;
+    // Правила клуба вместо входа: только пока ждём согласия гостя и экран свободен
+    if (_pendingRules is not null && (v.Mode != ScreenMode.Free || noHall || wifi)) ResetRules();
+    _rulesPanel.Visible = _pendingRules is not null;
+    _loginPanel.Visible = v.Mode == ScreenMode.Free && !noHall && !wifi && _pendingRules is null;
     _infoPanel.Visible = v.Mode is ScreenMode.Service or ScreenMode.Paused or ScreenMode.TimeUp || noHall || wifi;
     _desktopPanel.Visible = v.Mode == ScreenMode.Session;
     ShowPrices(v);
@@ -400,6 +435,56 @@ internal sealed class LockForm : Form
     return b;
   }
 
+  /** Гость нажал «Согласен»: вход повторяется с согласием */
+  private async Task AcceptRulesAsync()
+  {
+    if (_pendingRules is not { } p) return;
+    var r = await _agent.Login(p.Login, p.Pin, acceptRules: true);
+    ResetRules();
+    _loginNotice.ForeColor = Theme.Danger;
+    _loginNotice.Text = r.Ok ? "" : r.Message ?? "Не получилось — подойдите к администратору";
+    _loginPanel.Visible = _view.Mode == ScreenMode.Free;
+    _login.Text = "";
+    _pin.Text = "";
+  }
+
+  private void ResetRules()
+  {
+    _pendingRules = null;
+    _rulesText.Text = "";
+    _rulesPanel.Visible = false;
+  }
+
+  /** Стереть недописанный вход: логин, ПИН, правила, сообщения. Гость ушёл, не закончив, — следующий не увидит его данные */
+  private void ResetLogin()
+  {
+    ResetRules();
+    _login.Text = "";
+    _pin.Text = "";
+    _loginNotice.Text = "";
+    _loginPanel.Visible = _view.Mode == ScreenMode.Free && !_infoPanel.Visible;
+  }
+
+  /** Раз в секунду: стереть вход, если гость ничего не делает; погасить монитор свободного ПК и вернуть его, когда нужно */
+  private void CheckIdle()
+  {
+    if (!_kiosk) return;
+    var idle = SystemIdle.IdleMs();
+    var pending = _pendingRules is not null || _login.Text.Length > 0 || _pin.Text.Length > 0 || _loginNotice.Text.Length > 0;
+    if (pending && _view.Mode == ScreenMode.Free && IdlePolicy.LoginExpired(idle, _view.LoginIdleSec)) ResetLogin();
+    if (_monitorOff)
+    {
+      // Гость тронул мышь — монитор включился сам; или экран перешёл в состояние, где гасить нельзя
+      if (IdlePolicy.MonitorMustWake(_view)) SystemIdle.MonitorOn();
+      if (IdlePolicy.MonitorMustWake(_view) || idle < 2000) _monitorOff = false;
+    }
+    else if (IdlePolicy.MonitorShouldSleep(_view, idle))
+    {
+      SystemIdle.MonitorOff();
+      _monitorOff = true;
+    }
+  }
+
   private async Task LoginAsync()
   {
     if (_login.Text.Trim().Length == 0 || _pin.Text.Length == 0)
@@ -412,6 +497,17 @@ internal sealed class LockForm : Form
     _loginNotice.Text = "Проверяем…";
     var r = await _agent.Login(_login.Text, _pin.Text);
     _loginButton.Enabled = true;
+    // Первый вход (или правила изменились): показываем правила, логин и ПИН ждут согласия здесь, в памяти окна
+    if (!r.Ok && r.Code == "RULES_REQUIRED" && _view.RulesText.Length > 0)
+    {
+      _pendingRules = (_login.Text, _pin.Text);
+      _rulesText.Text = _view.RulesText.Replace("\n", "\r\n");
+      _pin.Text = "";
+      _loginNotice.Text = "";
+      _rulesPanel.Visible = true;
+      _loginPanel.Visible = false;
+      return;
+    }
     _loginNotice.ForeColor = Theme.Danger;
     _loginNotice.Text = r.Ok ? "" : r.Message ?? "Не получилось — подойдите к администратору";
     // ПИН не остаётся в поле ни после входа, ни после ошибки; логин после ошибки — чтобы не набирать заново
