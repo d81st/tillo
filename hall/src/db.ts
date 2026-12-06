@@ -383,6 +383,10 @@ const STEPS: string[] = [
   );
   CREATE INDEX idx_game_launches_at ON game_launches (at);
   `,
+  `
+  -- Сетевой адрес платы (MAC) компьютера: нужен, чтобы включать ПК по сети. Пусто — не указан
+  ALTER TABLE pcs ADD COLUMN mac TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 function migrate(db: Db): void {

@@ -272,6 +272,16 @@ describe('адреса кассы', () => {
     assert.equal((await call('POST', '/api/cloud/pair', { code: '123456' })).data.code, 'NO_CLOUD');
     assert.equal((await call('POST', '/api/cloud/pair', { code: '123456' }, operator)).data.code, 'FORBIDDEN');
     assert.equal((await call('POST', '/api/cloud/unlink', undefined, operator)).data.code, 'FORBIDDEN');
+    // Загрузка списка компьютеров: предпросмотр, потом загрузка; кассиру нельзя
+    const list = 'ПК 21;VIP-1;AA:BB:CC:DD:EE:21\nПК 22;VIP-2';
+    assert.equal((await call('POST', '/api/pcs/import', { text: list }, operator)).data.code, 'FORBIDDEN');
+    const prev = await ok('POST', '/api/pcs/import', { text: list, dryRun: true });
+    assert.deepEqual([prev.added, prev.updated, prev.problems], [2, 0, 0]);
+    assert.equal((await ok('GET', '/api/hall')).pcs.some((p: any) => p.name === 'ПК 21'), false);
+    assert.equal((await call('POST', '/api/pcs/import', { text: 'ПК 23\nПК 23' })).data.code, 'VALIDATION');
+    await ok('POST', '/api/pcs/import', { text: list });
+    const imported = (await ok('GET', '/api/hall')).pcs.find((p: any) => p.name === 'ПК 21');
+    assert.deepEqual([imported.zone, imported.mac], ['VIP-1', 'AA:BB:CC:DD:EE:21']);
     // Общий тариф не удаляется, тариф зоны — можно
     assert.equal((await call('POST', '/api/tariffs/remove', { zone: '' })).status, 400);
     assert.deepEqual((await ok('POST', '/api/tariffs/remove', { zone: 'VIP' })).map((t: any) => t.zone), ['']);

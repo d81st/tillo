@@ -92,7 +92,8 @@ const S = {
   setup: z.object({ clubName: text(60).min(1), login: text(30), name: text(60), password: z.string().min(6).max(200) }),
   login: z.object({ login: text(60), password: z.string().min(1).max(200) }),
   club: z.object({ clubName: text(60).min(1) }),
-  pc: z.object({ name: text(40).min(1), zone: text(30).default('') }),
+  pc: z.object({ name: text(40).min(1), zone: text(30).default(''), mac: text(40).optional() }),
+  pcImport: z.object({ text: z.string().max(40_000), dryRun: z.boolean().default(false) }),
   service: z.object({ on: z.boolean() }),
   message: z.object({ text: text(300).min(1) }),
   power: z.object({ action: z.enum(['reboot', 'shutdown']) }),
@@ -236,6 +237,10 @@ export function createHallServer(o: HallServerOptions): Server {
     cloud: cloud ? cloudBrief() : null,
   }));
 
+  route('POST', '/api/pcs/import', 'admin', (c) => {
+    const b = S.pcImport.parse(c.body);
+    return hall.importPcs(b.text, { dryRun: b.dryRun, operator: c.staff.name });
+  });
   route('POST', '/api/pcs', 'admin', (c) => hall.addPc(S.pc.parse(c.body)));
   route('PUT', '/api/pcs/:id', 'admin', (c) => {
     hall.renamePc(pcId(c), S.pc.parse(c.body));

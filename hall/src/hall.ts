@@ -1,4 +1,5 @@
 import { createHash, pbkdf2Sync, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { normalizeMac, parsePcList, type PcImportLine } from './pcimport.js';
 import { ROUND_TO, chargeFor, daysLabel, normalizeDays, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
@@ -96,6 +97,8 @@ export interface PcView {
   extId: string;
   name: string;
   zone: string;
+  /** Сетевой адрес платы («AA:BB:CC:DD:EE:FF») — для включения по сети; пусто — не указан */
+  mac: string;
   /** Программа на ПК подключена кодом */
   paired: boolean;
   online: boolean;
@@ -119,6 +122,7 @@ interface PcRow extends Row {
   zone: string;
   key_hash: string | null;
   service: number;
+  mac: string;
 }
 
 interface SessionRow extends Row {
@@ -510,18 +514,19 @@ export class Hall {
   /* ============================== Компьютеры ============================== */
 
   private pcRow(pcId: number): PcRow {
-    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
+    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
     if (!pc) throw new HallError('PC_NOT_FOUND', 'Компьютер не найден');
     return pc;
   }
 
   /** Новый компьютер зала и код, который вводят на нём при первом запуске программы */
-  addPc(p: { name: string; zone?: string }): { id: number; code: string; expiresAt: number } {
+  addPc(p: { name: string; zone?: string; mac?: string }): { id: number; code: string; expiresAt: number } {
     const name = p.name.trim();
+    const mac = this.macOf(p.mac);
     if (!name) throw new HallError('VALIDATION', 'Укажите название компьютера');
     if (this.db.get('SELECT 1 FROM pcs WHERE name = ? AND removed_at IS NULL', name)) throw new HallError('DUPLICATE', `Компьютер «${name}» уже есть`);
     const sort = (this.db.get<{ n: number }>('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM pcs')?.n ?? 1);
-    const { id } = this.db.run('INSERT INTO pcs (ext_id, name, zone, sort, created_at) VALUES (?, ?, ?, ?, ?)', randomUUID(), name, (p.zone ?? '').trim(), sort, this.now());
+    const { id } = this.db.run('INSERT INTO pcs (ext_id, name, zone, sort, created_at, mac) VALUES (?, ?, ?, ?, ?, ?)', randomUUID(), name, (p.zone ?? '').trim(), sort, this.now(), mac);
     this.log('pc.add', { pcId: id, data: { name } });
     return { id, ...this.newPairCode(id) };
   }
@@ -567,14 +572,57 @@ export class Hall {
     return pc;
   }
 
-  renamePc(pcId: number, p: { name: string; zone?: string }): void {
+  /** MAC из ввода: пусто — «не указан», неверный — ошибка */
+  private macOf(input: string | undefined): string {
+    const raw = (input ?? '').trim();
+    if (!raw) return '';
+    const mac = normalizeMac(raw);
+    if (!mac) throw new HallError('VALIDATION', 'Сетевой адрес (MAC) — 12 знаков 0–9, A–F, например AA:BB:CC:DD:EE:FF');
+    return mac;
+  }
+
+  /**
+   * Загрузка списка компьютеров (из GameClass и т. п.): новые добавляются без кода подключения, у уже заведённых
+   * (по названию) обновляются зона и MAC — но зона не меняется, пока на ПК идёт сессия. Всё или ничего.
+   * dryRun — только показать, что произойдёт.
+   */
+  importPcs(text: string, opts: { dryRun?: boolean; operator?: string } = {}): { lines: Array<PcImportLine & { action: 'add' | 'update' | 'skip' }>; added: number; updated: number; problems: number } {
+    const parsed = parsePcList(text);
+    if (parsed.length === 0) throw new HallError('VALIDATION', 'В списке нет ни одного компьютера');
+    if (parsed.length > 200) throw new HallError('VALIDATION', 'В списке больше 200 компьютеров — загрузите частями');
+    const lines = parsed.map((l) => {
+      let problem = l.problem;
+      const exists = this.db.get<{ id: number; zone: string }>('SELECT id, zone FROM pcs WHERE name = ? AND removed_at IS NULL', l.name);
+      if (!problem && exists && exists.zone !== l.zone && this.openSession(exists.id)) problem = `«${l.name}»: зону меняют, когда нет сессии`;
+      return { ...l, problem, action: problem ? ('skip' as const) : exists ? ('update' as const) : ('add' as const) };
+    });
+    const problems = lines.filter((l) => l.problem).length;
+    const out = { lines, added: lines.filter((l) => l.action === 'add').length, updated: lines.filter((l) => l.action === 'update').length, problems };
+    if (opts.dryRun) return out;
+    if (problems) throw new HallError('VALIDATION', `В списке ${problems} строк с ошибками — исправьте их или уберите`);
+    this.db.tx(() => {
+      for (const l of lines) {
+        if (l.action === 'add') this.addPc({ name: l.name, zone: l.zone, mac: l.mac });
+        else {
+          const pc = this.db.get<{ id: number }>('SELECT id FROM pcs WHERE name = ? AND removed_at IS NULL', l.name)!;
+          this.db.run('UPDATE pcs SET zone = ?, mac = CASE WHEN ? <> \'\' THEN ? ELSE mac END WHERE id = ?', l.zone, l.mac, l.mac, pc.id);
+          void this.sync(pc.id);
+        }
+      }
+    });
+    this.log('pc.import', { operator: opts.operator, data: { added: out.added, updated: out.updated } });
+    return out;
+  }
+
+  renamePc(pcId: number, p: { name: string; zone?: string; mac?: string }): void {
     const pc = this.pcRow(pcId);
     const name = p.name.trim();
     if (!name) throw new HallError('VALIDATION', 'Укажите название компьютера');
     if (this.db.get('SELECT 1 FROM pcs WHERE name = ? AND id <> ? AND removed_at IS NULL', name, pcId)) throw new HallError('DUPLICATE', `Компьютер «${name}» уже есть`);
     const zone = (p.zone ?? pc.zone).trim();
     if (zone !== pc.zone && this.openSession(pcId)) throw new HallError('PC_BUSY', 'Зону меняют, когда на компьютере нет сессии');
-    this.db.run('UPDATE pcs SET name = ?, zone = ? WHERE id = ?', name, zone, pcId);
+    const mac = p.mac === undefined ? undefined : this.macOf(p.mac);
+    this.db.run('UPDATE pcs SET name = ?, zone = ?, mac = COALESCE(?, mac) WHERE id = ?', name, zone, mac ?? null, pcId);
     void this.sync(pcId);
   }
 
@@ -1578,7 +1626,7 @@ export class Hall {
   /* ============================== Карта зала ============================== */
 
   snapshot(): PcView[] {
-    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
+    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
     return pcs.map((pc) => {
       const s = this.openSession(pc.id);
       const session = s && s.status !== 'starting' ? this.view(s) : null;
@@ -1589,6 +1637,7 @@ export class Hall {
         extId: pc.ext_id,
         name: pc.name,
         zone: pc.zone,
+        mac: pc.mac,
         paired: !!pc.key_hash,
         online,
         service: !!pc.service,

@@ -103,6 +103,8 @@ export interface PcView {
   id: number;
   name: string;
   zone: string;
+  /** Сетевой адрес платы для включения по сети; пусто — не указан */
+  mac: string;
   paired: boolean;
   online: boolean;
   service: boolean;
@@ -284,4 +286,19 @@ export interface BarSale {
   items: Array<{ productId: number; name: string; price: number; qty: number; amount: number }>;
   synced: boolean;
   syncError: string | null;
+}
+
+export interface PcImportLine {
+  line: number;
+  name: string;
+  zone: string;
+  mac: string;
+  problem: string;
+  action: 'add' | 'update' | 'skip';
+}
+export interface PcImportResult {
+  lines: PcImportLine[];
+  added: number;
+  updated: number;
+  problems: number;
 }
