@@ -108,3 +108,14 @@ export const FIELD_LABELS: Record<string, string> = {
   materials: 'Материалы',
   tqy: 'УТС',
 };
+
+/** Зоны акта осмотра: сужают список частей автомобиля (в документ пишется узбекское название части, зона только фильтр) */
+export const PART_ZONES = [
+  { id: 'front', label: 'Перед' },
+  { id: 'side', label: 'Бок' },
+  { id: 'rear', label: 'Зад' },
+  { id: 'chassis', label: 'Ходовая' },
+  { id: 'engine', label: 'Двигатель' },
+  { id: 'interior', label: 'Салон' },
+] as const;
+export const ALL_PARTS = 'all';

@@ -7,7 +7,8 @@
  */
 import type { CaseDetails } from './valuation.details.js';
 import { minAnalogs } from './valuation.mbs15.js';
-import { ENGINE_NUMBER_RE, TECH_PASSPORT_RE, VIN_RE } from './valuation.ids.js';
+import { ENGINE_NUMBER_RE, TECH_PASSPORT_RE, VIN_RE, ownerNameError } from './valuation.ids.js';
+import { CONDITION_SCALE, MAX_PHYSICAL_WEAR_PCT, MIN_MANUAL_WEAR_PCT, type ConditionKey } from './valuation.mbs15.js';
 import { ODOMETER_FAULTY, PRODUCTION_STOPPED } from './valuation.totals.js';
 import { type TqyData } from './valuation.tqy.js';
 
@@ -60,6 +61,7 @@ export function missingFields(c: CaseFacts, d: CaseDetails, photoCount: number |
   need(c.carYear !== null, 'carYear', 'Год выпуска', 'car');
   need(filled(c.plate), 'plate', 'Госномер', 'car');
   need(filled(c.ownerName), 'ownerName', 'Владелец', 'car');
+  if (filled(c.ownerName)) need(ownerNameError(c.ownerName) === null, 'ownerNameFormat', 'Владелец: фамилия и имя полностью, только буквы', 'car');
   // Автомобиль: пустое — «не заполнено», заполненное с ошибкой — «проверьте»
   need(filled(c.vin), 'vin', 'VIN', 'car');
   if (filled(c.vin)) need(VIN_RE.test(c.vin.toUpperCase()), 'vinFormat', 'VIN: 17 знаков, латиница и цифры без I, O, Q', 'car');
@@ -70,6 +72,7 @@ export function missingFields(c: CaseFacts, d: CaseDetails, photoCount: number |
   if (filled(d.engineNumber)) need(ENGINE_NUMBER_RE.test(d.engineNumber.toUpperCase()), 'engineNumberFormat', 'Номер двигателя: латиница, цифры и знаки - . / *', 'car');
   need(filled(d.techPassportPlace), 'techPassportPlace', 'Где выдан техпаспорт', 'car');
   need(filled(d.odometerStatus), 'odometerStatus', 'Состояние одометра', 'car');
+  need(filled(d.transmissionType), 'transmissionType', 'Коробка передач', 'car');
   if (d.odometerStatus !== ODOMETER_FAULTY) need(positive(c.mileage), 'mileage', 'Пробег', 'car');
   // Оценка
   need(filled(d.productionStatus), 'productionStatus', 'Выпускается ли модель', 'valuation');
@@ -77,6 +80,7 @@ export function missingFields(c: CaseFacts, d: CaseDetails, photoCount: number |
   need(positive(d.hourlyRate), 'hourlyRate', 'Нормо-час', 'valuation');
   if (d.productionStatus === PRODUCTION_STOPPED) {
     need(filled(d.productionStopYear), 'productionStopYear', 'Год снятия с производства', 'valuation');
+    if (filled(d.productionStopYear)) need(d.productionStopYear! >= 1950 && d.productionStopYear! <= new Date().getFullYear(), 'productionStopYearRange', `Год снятия с производства: от 1950 до ${new Date().getFullYear()}`, 'valuation');
     // УТС считается от рыночной стоимости: без аналогов её не определить
     if (tqyEntered(d.tqy)) need(analogCount(d) >= minAnalogs(true, true), 'analogs', 'Аналоги для рыночной стоимости (нужны для УТС)', 'valuation');
   } else if (filled(d.productionStatus)) {
@@ -84,9 +88,33 @@ export function missingFields(c: CaseFacts, d: CaseDetails, photoCount: number |
     need(positive(d.factoryPrice), 'factoryPrice', 'Цена нового автомобиля', 'valuation');
     need(filled(d.bargainPct), 'bargainPct', 'Коэффициент торга', 'valuation');
   }
-  // Повреждения, работы, фото
+  // Износ, выставленный экспертом вручную: нужно состояние, и износ в его границах (прил. 10, п. 68)
+  if (d.manualWearPct !== null) {
+    const cond = d.wearCondition && d.wearCondition in CONDITION_SCALE ? CONDITION_SCALE[d.wearCondition as ConditionKey] : null;
+    need(cond !== null, 'wearCondition', 'Техническое состояние для ручного износа', 'valuation');
+    if (cond) {
+      const [lo, hi] = [Math.max(cond[0], MIN_MANUAL_WEAR_PCT), Math.min(cond[1], MAX_PHYSICAL_WEAR_PCT)];
+      need(d.manualWearPct >= lo && d.manualWearPct <= hi, 'manualWearRange', `Износ эксперта для этого состояния — от ${lo} до ${hi}%`, 'valuation');
+    }
+  }
+  // Повреждения, работы, запчасти, материалы, фото. Как в форме AvtoExpert Pro: хотя бы одна ремонтная работа (одной окраски
+  // мало), у каждой строки — нормо-часы, цена запчасти и материала больше нуля
   need(d.damages.length > 0, 'damages', 'Повреждения (акт осмотра)', 'car');
-  need(d.works.length > 0 || d.paint.length > 0, 'works', 'Ремонтные работы', 'works');
+  need(d.works.length > 0, 'works', 'Ремонтные работы (хотя бы одна)', 'works');
+  need(
+    d.works.every((w) => (w.hours === null ? w.price > 0 : w.hours > 0)),
+    'workHours',
+    'Работы: у каждой строки нужны нормо-часы больше нуля',
+    'works',
+  );
+  need(
+    d.paint.every((p) => (p.paintHours === null && p.polishHours === null ? p.paintPrice + p.polishPrice > 0 : (p.paintHours ?? 0) > 0 || (p.polishHours ?? 0) > 0)),
+    'paintHours',
+    'Окраска: у каждой строки нужны нормо-часы окраски или полировки',
+    'works',
+  );
+  need(d.parts.every((p) => p.price > 0 && p.qty >= 1), 'partPrice', 'Запчасти: у каждой строки нужна цена больше нуля', 'parts');
+  need(d.materials.every((m) => m.price > 0 && m.qty > 0), 'materialPrice', 'Материалы: у каждой строки нужны цена и количество больше нуля', 'parts');
   need(photoCount === null || photoCount >= PHOTO_MIN, 'photos', 'Фото повреждений', 'photos');
   return out;
 }

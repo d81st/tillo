@@ -12,6 +12,7 @@ const full: CaseDetails = {
   techPassport: 'AAF 0123456',
   techPassportPlace: 'ГАИ Ташкент',
   odometerStatus: 'Исправен',
+  transmissionType: 'МКПП',
   productionStatus: 'В производстве',
   analogs: [analog, analog, analog],
   factoryPrice: 150_000_000,
@@ -73,6 +74,27 @@ test('фото: без хранилища файлов (null) не требуе�
   assert.deepEqual(keys(facts, full, null), []);
   assert.deepEqual(keys(facts, full, 0), ['photos']);
   const onlyPaint = { ...full, works: [], paint: [{ name: 'Бампер', paintHours: 2, polishHours: 1, paintPrice: 1, polishPrice: 1 }] };
-  assert.deepEqual(keys(facts, onlyPaint, 1), []);
+  assert.deepEqual(keys(facts, onlyPaint, 1), ['works'], 'одной окраски мало — нужна хотя бы одна ремонтная работа, как в AvtoExpert');
   assert.deepEqual(keys(facts, { ...full, works: [], paint: [] }, 1), ['works']);
+});
+
+test('правила строк, ручного износа и обязательных полей из формы AvtoExpert Pro', () => {
+  assert.deepEqual(keys(facts, { ...full, transmissionType: '' }, 1), ['transmissionType']);
+  assert.deepEqual(keys({ ...facts, ownerName: 'Иванов' }, full, 1), ['ownerNameFormat']);
+  // строки: нормо-часы больше нуля, цены запчастей и материалов больше нуля
+  const work = full.works[0];
+  assert.deepEqual(keys(facts, { ...full, works: [{ ...work, hours: 0 }] }, 1), ['workHours']);
+  assert.deepEqual(keys(facts, { ...full, works: [{ ...work, hours: null, price: 100_000 }] }, 1), [], 'ручная сумма без часов допустима');
+  assert.deepEqual(keys(facts, { ...full, paint: [{ name: 'Капот', paintHours: 0, polishHours: 0, paintPrice: 0, polishPrice: 0 }] }, 1), ['paintHours']);
+  assert.deepEqual(keys(facts, { ...full, parts: [{ name: 'Фара', qty: 1, price: 0 }] }, 1), ['partPrice']);
+  assert.deepEqual(keys(facts, { ...full, materials: [{ name: 'Грунт', qty: 0.5, unit: 'кг', price: 0 }] }, 1), ['materialPrice']);
+  // год снятия с производства
+  const stopped = { ...full, productionStatus: 'Снят с производства', analogs: [], factoryPrice: null, bargainPct: null };
+  assert.deepEqual(keys(facts, { ...stopped, productionStopYear: 1900 }, 1), ['productionStopYearRange']);
+  assert.deepEqual(keys(facts, { ...stopped, productionStopYear: new Date().getFullYear() + 1 }, 1), ['productionStopYearRange']);
+  // ручной износ: нужно состояние и границы шкалы (прил. 10), не меньше 35%
+  assert.deepEqual(keys(facts, { ...full, manualWearPct: 60 }, 1), ['wearCondition']);
+  assert.deepEqual(keys(facts, { ...full, manualWearPct: 60, wearCondition: 'conditional' }, 1), []);
+  assert.deepEqual(keys(facts, { ...full, manualWearPct: 40, wearCondition: 'conditional' }, 1), ['manualWearRange']);
+  assert.deepEqual(keys(facts, { ...full, manualWearPct: 20, wearCondition: 'very_good' }, 1), ['manualWearRange'], 'ниже 35% вручную не ставят');
 });

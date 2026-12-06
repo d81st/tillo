@@ -72,3 +72,12 @@ test('даты: настоящие читаются, невозможные — 
   assert.equal(dateParts('2026-02-30'), null);
   assert.equal(dateParts('вчера'), null);
 });
+
+test('части номера вокруг порядкового и занятые порядковые на дату', async () => {
+  const { numberAround, takenSequences } = await import('./numbering.js');
+  assert.deepEqual(numberAround(OFFICE, d('2026-08-05')), { prefix: '05-', suffix: '/08/07' });
+  assert.deepEqual(numberAround('№{N}', d('2026-08-05')), { prefix: '№', suffix: '' });
+  assert.deepEqual(numberAround('{YYYY}/{N}', d('2026-08-05')), { prefix: '2026/', suffix: '' });
+  const taken = ['05-1/08/07', '05-2/08/07', '05-2/08/07', '06-3/08/07', 'чужой', '05-7/09/07'];
+  assert.deepEqual(takenSequences(OFFICE, 'day', d('2026-08-05'), taken), [1, 2], 'другой день, другой месяц и чужие строки не считаются');
+});

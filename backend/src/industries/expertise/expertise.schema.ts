@@ -25,7 +25,7 @@ export const caseSchema = customerRefSchema
   receivedOn: receivedDate,
   /** Дата заключения; пусто — день приёма. Не раньше приёма и не в будущем */
   reportedOn: receivedDate.nullable().default(null),
-  carModel: text(120).min(1, 'Укажите автомобиль'),
+  carModel: text(100).min(1, 'Укажите автомобиль'),
   carYear: z.number().int().min(1950, 'Год — от 1950').refine((y) => y <= maxCarYear(), 'Год выпуска не может быть в будущем').nullable().default(null),
   plate: plateSchema.default(''),
   vin: text(40).transform(latinUpper).refine((v) => v === '' || VIN_RE.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q').default(''),

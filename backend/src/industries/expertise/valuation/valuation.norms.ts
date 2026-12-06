@@ -2,6 +2,7 @@
  * Нормы времени: какая колонка сборника применяется к модели и куда в заключении идёт работа. Чистые функции без данных
  * (сами нормы — `valuation.server.ts`: они весят полмегабайта и нужны только серверу).
  */
+import { carModelInfo } from './valuation.models.js';
 import type { CarClass } from './valuation.mbs15.js';
 import { NORM_COLUMN_LABELS, type Norm, type NormColumn } from './valuation.types.js';
 
@@ -52,6 +53,9 @@ const EXTRA_CLASS: readonly [RegExp, CarClass][] = [
  */
 export function suggestCarClass(carModel: string | null | undefined): CarClass | null {
   const text = carModel ?? '';
+  // Сначала список моделей из AvtoExpert Pro (класс, длина, сборка), потом общие признаки по названию
+  const known = carModelInfo(text);
+  if (known) return known.carClass;
   const own = OWN_COLUMN.find(([re]) => re.test(text));
   if (own) return CLASS_OF_COLUMN[own[1]];
   return EXTRA_CLASS.find(([re]) => re.test(text))?.[1] ?? null;

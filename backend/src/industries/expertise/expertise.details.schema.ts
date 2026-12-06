@@ -33,7 +33,7 @@ const tqy = z.object({
 
 export const detailsSchema = z.object({
   // Автомобиль
-  carColor: text(100),
+  carColor: text(50),
   bodyType: text(100),
   // Пустое — черновик; непустое поднимается в верхний регистр и проверяется (как в форме AvtoExpert Pro)
   techPassport: text(255).transform(latinUpper).refine((v) => v === '' || TECH_PASSPORT_RE.test(v), 'Техпаспорт: 2–3 латинские буквы и 6–7 цифр, например AAF 1234567'),
@@ -55,7 +55,7 @@ export const detailsSchema = z.object({
   // Оценка
   valuationOn: date.nullable(),
   productionStatus: z.enum(['', 'В производстве', 'Снят с производства']),
-  productionStopYear: z.number().int().min(0).max(2100).nullable(),
+  productionStopYear: z.number().int().min(1950, 'Год — от 1950').max(new Date().getFullYear(), 'Год снятия не может быть в будущем').nullable(),
   analogs: z.array(analog).max(3),
   factoryPrice: pricedInSums('Слишком низкая цена: укажите сумму в сумах полностью').nullable(),
   bargainPct: z.number().int().min(80).max(100).nullable(),
@@ -72,7 +72,7 @@ export const detailsSchema = z.object({
   wearCondition: z.enum(Object.keys(CONDITION_SCALE) as [keyof typeof CONDITION_SCALE, ...Array<keyof typeof CONDITION_SCALE>]).nullable(),
   // Повреждения, работы, запчасти, материалы
   hourlyRate: z.number().int().min(1_000, 'Слишком маленький нормо-час: укажите сумму в сумах, например 120 000').max(10_000_000, 'Слишком большой нормо-час: проверьте, не лишний ли ноль').nullable(),
-  hourlySources: z.array(z.object({ name: text(150).min(1), rate: z.number().int().min(0).max(10_000_000).nullable() })).max(10),
+  hourlySources: z.array(z.object({ name: text(150).min(1), rate: z.number().int().min(0).max(10_000_000, 'Слишком большой нормо-час').refine((r) => r === 0 || r >= 1_000, 'Нормо-час в сумах, например 120 000').nullable() })).max(10),
   normColumn: z.enum(NORM_COLUMNS).nullable(),
   tqy: tqy.nullable(),
   damages: z.array(z.object({ part: text(255).min(1, 'Укажите часть автомобиля'), damage: text(200).min(1, 'Укажите вид повреждения'), note: text(300).optional() })).max(MAX_ROWS),
@@ -84,7 +84,7 @@ export const detailsSchema = z.object({
 
 /** Основные поля дела, которые эксперт правит вместе с данными (остальное — офис: клиент, сумма, эксперт, номер) */
 export const basicsSchema = z.object({
-  carModel: text(120).min(1, 'Укажите автомобиль'),
+  carModel: text(100).min(1, 'Укажите автомобиль'),
   carYear: z.number().int().min(1950, 'Год — от 1950').refine((y) => y <= maxCarYear(), 'Год выпуска не может быть в будущем').nullable(),
   plate: plateSchema,
   vin: text(40).transform(latinUpper).refine((v) => v === '' || VIN_RE.test(v), 'VIN — 17 знаков, латиница и цифры без I, O, Q'),

@@ -65,6 +65,8 @@ export function useCaseDraft(initial: ExpertiseDetail) {
   /** Какими поля были на сервере в последний раз, когда мы их видели: по ним сервер узнаёт, что чужую правку затирать нельзя */
   const baseD = useRef<Record<string, unknown>>({ ...initial.details });
   const baseB = useRef<Record<string, unknown>>({ ...basicsOf(initial.case) });
+  /** Поля, которые сервер отверг (значение неверно): не отправляются, пока человек не изменит значение; остальные сохраняются */
+  const rejected = useRef(new Map<string, string>());
   const dirtyD = useRef(new Set<keyof CaseDetails>());
   const dirtyB = useRef(new Set<keyof Basics>());
   const latest = useRef({ details, basics });
@@ -100,14 +102,14 @@ export function useCaseDraft(initial: ExpertiseDetail) {
     if (conflictRef.current || (!dirtyD.current.size && !dirtyB.current.size)) return chain.current;
     const allD = [...dirtyD.current];
     const allB = [...dirtyB.current];
-    const holdD = allD.filter((k) => badDetail(k, latest.current.details[k]));
-    const holdB = allB.filter((k) => badBasic(k, latest.current.basics[k]));
+    const holdD = allD.filter((k) => badDetail(k, latest.current.details[k]) || rejected.current.has(k));
+    const holdB = allB.filter((k) => badBasic(k, latest.current.basics[k]) || rejected.current.has(k));
     const dk = allD.filter((k) => !holdD.includes(k));
     const bk = allB.filter((k) => !holdB.includes(k));
-    const held = () => [...holdD, ...holdB].map((k) => FIELD_LABELS[k] ?? k);
+    const held = () => [...holdD, ...holdB].map((k) => `${FIELD_LABELS[k] ?? k}${rejected.current.has(k) ? ` (${rejected.current.get(k)})` : ''}`);
     if (!dk.length && !bk.length) {
       // Всё, что ждёт сохранения, — недописанные поля: ничего не отправляем, подсказываем, что поправить
-      setError(`недописаны поля: ${held().join(', ')}`);
+      setError(`не сохранены поля: ${held().join('; ')}`);
       setState('error');
       return chain.current;
     }
@@ -132,7 +134,7 @@ export function useCaseDraft(initial: ExpertiseDetail) {
           setMissing(saved.missing);
           setConclusion(saved.conclusion);
         }
-        setError(holdD.length + holdB.length ? `недописаны поля: ${held().join(', ')}` : '');
+        setError(holdD.length + holdB.length ? `не сохранены поля: ${held().join('; ')}` : '');
         setState(holdD.length + holdB.length ? 'error' : dirtyD.current.size || dirtyB.current.size ? 'saving' : 'saved');
       } catch (e) {
         dk.forEach((k) => dirtyD.current.add(k));
@@ -140,6 +142,11 @@ export function useCaseDraft(initial: ExpertiseDetail) {
         if (e instanceof ApiError && e.code === 'EDIT_CONFLICT') {
           setConflict({ keys: (e.field ?? '').split(',').filter(Boolean), message: e.message });
           setError('');
+        } else if (e instanceof ApiError && e.code === 'VALIDATION' && e.field && ([...dk, ...bk] as string[]).includes(e.field)) {
+          // Сервер отверг одно поле (например, год на середине набора): откладываем его и сразу сохраняем остальные
+          rejected.current.set(e.field, e.message);
+          setTimeout(() => void flush(), 0);
+          return;
         } else setError(errorMessage(e));
         setState('error');
       }
@@ -162,6 +169,7 @@ export function useCaseDraft(initial: ExpertiseDetail) {
   const setD = useCallback(
     <K extends keyof CaseDetails>(key: K, value: CaseDetails[K]) => {
       dirtyD.current.add(key);
+      rejected.current.delete(key);
       setDetails((d) => ({ ...d, [key]: value }));
       schedule();
     },
@@ -170,6 +178,7 @@ export function useCaseDraft(initial: ExpertiseDetail) {
   const setB = useCallback(
     <K extends keyof Basics>(key: K, value: Basics[K]) => {
       dirtyB.current.add(key);
+      rejected.current.delete(key);
       setBasics((b) => ({ ...b, [key]: value }));
       schedule();
     },
@@ -228,7 +237,7 @@ export function useCaseDraft(initial: ExpertiseDetail) {
     void flush();
   }, [id, flush]);
 
-  return { conflict, takeTheirs, keepMine, details, view, basics, totals, missing, conclusion, refreshMissing, setD, setB, state, error, flush };
+  return { caseId: id, conflict, takeTheirs, keepMine, details, view, basics, totals, missing, conclusion, refreshMissing, setD, setB, state, error, flush };
 }
 
 export type Draft = ReturnType<typeof useCaseDraft>;

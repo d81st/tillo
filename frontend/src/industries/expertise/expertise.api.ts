@@ -27,3 +27,6 @@ export const conclusion = (id: number, check = false) => apiBlob(`/api/expertise
 
 /** Названия и цены запчастей из прошлых дел бизнеса (по модели — в первую очередь) */
 export const partSuggestions = (model: string) => api<Array<{ name: string; price: number; uses: number }>>(`/api/expertise/part-suggestions?model=${encodeURIComponent(model)}`);
+
+/** История дела: принято, правки, статусы, оплата, скачивание заключения */
+export const events = (id: number) => api<Array<{ at: string; by: string; text: string }>>(`/api/expertise/cases/${id}/events`);

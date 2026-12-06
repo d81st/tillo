@@ -202,3 +202,50 @@ export async function listPartSuggestions(model: string): Promise<PartSuggestion
   );
   return rows.map((r) => ({ name: r.name, price: Number(r.price), uses: Number(r.uses) }));
 }
+
+/* ---------- История дела ---------- */
+
+export interface CaseEvent {
+  at: string;
+  by: string;
+  text: string;
+}
+
+const STATUS_RU: Record<string, string> = { new: 'принято', inspection: 'осмотр', in_work: 'готовим заключение', ready: 'готово к выдаче', issued: 'выдано', cancelled: 'отменено' };
+
+/**
+ * История дела для карточки (как «История» заключения в AvtoExpert Pro): принято, правки данных, статусы, оплата, скачивание
+ * заключения. Подряд идущие сохранения данных одним человеком сливаются в одну строку «правил данные: N сохранений».
+ */
+export async function listCaseEvents(id: number, user: AuthUser): Promise<CaseEvent[]> {
+  await getCase(id, user); // права и «чужое дело — не найдено»
+  const { rows } = await query<{ created_at: Date; user_id: number | null; by: string | null; action: string; old_value: Record<string, unknown> | null; new_value: Record<string, unknown> | null }>(
+    `SELECT a.created_at, a.user_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS by, a.action, a.old_value, a.new_value
+     FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+     WHERE a.entity_id = $1 AND ((a.entity = 'expertise_case' AND a.action LIKE 'expertise.%') OR (a.entity = 'document' AND a.new_value->>'kind' = 'expertise_conclusion'))
+     ORDER BY a.id DESC LIMIT 300`,
+    [id],
+  );
+  const out: Array<CaseEvent & { uid: number | null; saves: number; kind: string; first: Date }> = [];
+  for (const r of rows.reverse()) {
+    const by = r.by ?? 'система';
+    const last = out.at(-1);
+    if (r.action === 'expertise.details' && last?.kind === 'details' && last.uid === r.user_id) {
+      last.saves += 1;
+      last.at = r.created_at.toISOString();
+      last.text = `Правил данные заключения (${last.saves} сохранений подряд)`;
+      continue;
+    }
+    const text =
+      r.action === 'expertise.create' ? 'Дело принято'
+      : r.action === 'expertise.update' ? 'Изменил карточку дела'
+      : r.action === 'expertise.details' ? 'Правил данные заключения'
+      : r.action === 'expertise.status' ? `Статус: ${STATUS_RU[String(r.old_value?.status)] ?? '—'} → ${STATUS_RU[String(r.new_value?.status)] ?? '—'}`
+      : r.action === 'expertise.pay' ? 'Принял оплату'
+      : r.action === 'document.issue' ? 'Заключение скачано (выдано)'
+      : r.action === 'document.download' ? 'Заключение скачано для проверки'
+      : r.action;
+    out.push({ at: r.created_at.toISOString(), by, text, uid: r.user_id, saves: 1, kind: r.action === 'expertise.details' ? 'details' : r.action, first: r.created_at });
+  }
+  return out.reverse().map(({ at, by, text }) => ({ at, by, text }));
+}

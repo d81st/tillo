@@ -44,13 +44,16 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
     });
   const wide = useMediaQuery('(min-width: 1024px)');
   const [tab, setTab] = useState<Tab>('car');
+  // На вкладке — сколько на ней ещё не заполнено (как отметки разделов в AvtoExpert Pro): видно, куда идти
+  const left = (t: Tab) => (ro ? 0 : draft.missing.filter((m) => m.tab === t).length);
+  const withCount = (value: Tab, label: string) => ({ value, label: left(value) > 0 ? `${label} · ${left(value)}` : label });
   const tabs: Array<{ value: Tab; label: string }> = [
-    { value: 'car', label: 'Автомобиль' },
-    { value: 'valuation', label: 'Оценка' },
-    { value: 'works', label: 'Работы' },
-    { value: 'parts', label: 'Запчасти' },
-    { value: 'tqy', label: 'УТС' },
-    { value: 'photos', label: 'Фото' },
+    withCount('car', 'Автомобиль'),
+    withCount('valuation', 'Оценка'),
+    withCount('works', 'Работы'),
+    withCount('parts', 'Запчасти'),
+    withCount('tqy', 'УТС'),
+    withCount('photos', 'Фото'),
     { value: 'summary', label: 'Сводка' },
     ...(wide ? [] : [{ value: 'totals' as Tab, label: 'Итоги' }]),
   ];
@@ -157,7 +160,14 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
           {active === 'works' && <WorksSection draft={draft} ro={ro} />}
           {active === 'parts' && <PartsSection draft={draft} ro={ro} />}
           {active === 'tqy' && <TqySection draft={draft} ro={ro} />}
-          {active === 'photos' && <FileGallery refType="expertise_case" refId={c.id} canEdit={!ro} title="Снимки и документы по делу" />}
+          {active === 'photos' && (
+            <div className="flex flex-col gap-2">
+              <div className="rounded-md bg-surface-2 px-3 py-2 text-[13px] text-muted-foreground">
+                В документ попадают <b className="text-foreground">первые 6 фотографий</b> (JPEG и PNG) в том порядке, как они стоят здесь, с подписями. Остальные снимки и PDF остаются в деле. Порядок меняется стрелками, подпись — под фото.
+              </div>
+              <FileGallery refType="expertise_case" refId={c.id} canEdit={!ro} title="Снимки и документы по делу" />
+            </div>
+          )}
           {active === 'summary' && <SummaryView draft={draft} />}
           {active === 'totals' && <TotalsPanel draft={draft} />}
         </div>

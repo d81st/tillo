@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../shared/auth';
 import { useDebounced, usePolling } from '../../shared/hooks';
@@ -9,9 +9,9 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { CustomerPicker, emptyCustomer, type CustomerValue } from '../../core/customers';
 import { FileGallery } from '../../core/files';
-import { numberingApi } from '../../core/numbering';
+import { NumberSeqField } from '../../core/numbering';
 import { OwnerNameField, PlateField, VinField } from './case/idFields';
-import { detectPlateKind, ownerNameError, plateError } from '@expertise-valuation';
+import { CAR_MODELS, detectPlateKind, ownerNameError, plateError } from '@expertise-valuation';
 import { PaymentPicker, buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../core/payments';
 import { EXPERTISE_STATUS_LABELS, EXPERT_STATUSES, type ExpertiseCase, type ExpertiseExpert, type ExpertiseStatus } from './expertise.types';
 import * as expertiseApi from './expertise.api';
@@ -182,16 +182,6 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
   // Дата заключения: пусто — день приёма. Номер дела строится по ней
   const [reportedOn, setReportedOn] = useState(item?.reportedOn ?? '');
   const numberDate = reportedOn || receivedOn;
-  // Новому делу номер ставит система: показываем, какой выйдет (если оставить поле пустым)
-  const [nextNo, setNextNo] = useState('');
-  useEffect(() => {
-    if (item || !/^\d{4}-\d{2}-\d{2}$/.test(numberDate)) return;
-    let off = false;
-    numberingApi.next('expertise_case', numberDate).then((r) => !off && setNextNo(r.number), () => !off && setNextNo(''));
-    return () => {
-      off = true;
-    };
-  }, [item, numberDate]);
   const [expertId, setExpertId] = useState(item?.expertId ? String(item.expertId) : '');
   const [fee, setFee] = useState<number | null>(item?.fee ?? null);
   const [note, setNote] = useState(item?.note ?? '');
@@ -199,7 +189,7 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
   const year = num(carYear);
   const form = useFormError([
     ['carModel', !carModel.trim() && 'Укажите автомобиль'],
-    ['carYear', year !== null && !(year >= 1950 && year <= 2100) && 'Год — от 1950 до 2100'],
+    ['carYear', year !== null && !(year >= 1950 && year <= new Date().getFullYear() + 1) && `Год — от 1950 до ${new Date().getFullYear() + 1}`],
     ['vin', vin.trim() !== '' && !/^[A-HJ-NPR-Z0-9]{17}$/i.test(vin.trim()) && 'VIN — 17 знаков, латиница и цифры без I, O, Q'],
     ['plate', plate.trim() !== '' && plateError(plate, detectPlateKind(plate)) !== null && plateError(plate, detectPlateKind(plate))],
     ['ownerName', ownerName.trim() !== '' && ownerNameError(ownerName)],
@@ -239,11 +229,16 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
       {closed && <div className="text-[14px] text-muted-foreground">Дело закрыто — данные только для просмотра.</div>}
       <fieldset disabled={closed} className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
         <Field label="Автомобиль *" error={form.of('carModel')}>
-          <Input type="text" value={carModel} maxLength={120} autoFocus placeholder="Chevrolet Malibu" onChange={(e) => setCarModel(e.target.value)} />
+          <Input type="text" list="exp-models" value={carModel} maxLength={100} autoFocus placeholder="Chevrolet Malibu" onChange={(e) => setCarModel(e.target.value)} />
+          <datalist id="exp-models">
+            {CAR_MODELS.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
         </Field>
         <div className={formRow}>
           <Field label="Год" error={form.of('carYear')}>
-            <Input type="text" inputMode="numeric" value={carYear} maxLength={4} onChange={(e) => setCarYear(e.target.value.replace(/\D/g, ''))} />
+            <Input type="text" inputMode="numeric" value={carYear} maxLength={4} placeholder={String(new Date().getFullYear())} onChange={(e) => setCarYear(e.target.value.replace(/\D/g, ''))} />
           </Field>
           <PlateField value={plate} onChange={setPlate} />
         </div>
@@ -259,9 +254,7 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
           <Field label="Цель экспертизы">
             <Input type="text" value={purpose} maxLength={120} placeholder="ДТП, оценка, страховая" onChange={(e) => setPurpose(e.target.value)} />
           </Field>
-          <Field label="Номер дела" error={form.of('number')} hint={!item && nextNo ? 'Оставьте пустым — поставим сами' : undefined}>
-            <Input type="text" value={number} maxLength={40} placeholder={!item ? nextNo : undefined} onChange={(e) => setNumber(e.target.value)} />
-          </Field>
+          <NumberSeqField series="expertise_case" date={numberDate} value={number} onChange={setNumber} excludeId={item?.id} isNew={!item} label="Номер дела" />
         </div>
         <div className={formRow}>
           <Field label="Принято">

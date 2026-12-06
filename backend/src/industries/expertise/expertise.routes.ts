@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { requireModule } from '../../core/lib/modules.js';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, requirePerm } from '../../middleware/auth.js';
 import { caseSchema, listQuery, payCaseSchema, statusSchema } from './expertise.schema.js';
 import { detailsPatchSchema, normsQuery, partsQuery } from './expertise.details.schema.js';
-import { getCaseDetail, listNorms, listPartSuggestions, saveCaseDetails } from './expertise.details.service.js';
+import { getCaseDetail, listCaseEvents, listNorms, listPartSuggestions, saveCaseDetails } from './expertise.details.service.js';
 import { downloadConclusion } from './conclusion/conclusion.service.js';
 import { createCase, listCases, listExperts, payCase, setCaseStatus, updateCase } from './expertise.service.js';
 
@@ -14,6 +14,20 @@ import { createCase, listCases, listExperts, payCase, setCaseStatus, updateCase 
  */
 export const expertiseRouter = Router();
 expertiseRouter.use(authRequired, requireModule('expertise'));
+
+/**
+ * Разбор правки данных заключения: при ошибке в `field` — само поле («carColor», «plate»), а не «details»: экран по нему
+ * откладывает только это поле (например, год на середине набора) и сохраняет остальные.
+ */
+function parseDetailsPatch(body: unknown) {
+  const r = detailsPatchSchema.safeParse(body);
+  if (r.success) return r.data;
+  const issue = r.error.issues[0];
+  const path = issue?.path ?? [];
+  const field = path.length > 1 && (path[0] === 'details' || path[0] === 'basics') ? String(path[1]) : path.length ? String(path[0]) : undefined;
+  const msg = issue && /[а-яё]/i.test(issue.message) ? issue.message : 'Неверные данные';
+  throw new HttpError(400, msg, 'VALIDATION', field);
+}
 
 const VIEW = ['expertise.manage', 'expertise.pay', 'expertise.own', 'reports.view'] as const;
 
@@ -26,9 +40,10 @@ expertiseRouter.post('/cases/:id(\\d+)/pay', requirePerm('expertise.pay'), async
 
 // Данные заключения: смотрят все, кому открыто дело; правят офис и назначенный эксперт (проверка — в сервисе)
 expertiseRouter.get('/cases/:id(\\d+)', requirePerm(...VIEW), asyncHandler(async (req, res) => res.json(await getCaseDetail(parseId(req.params.id), req.user!))));
-expertiseRouter.patch('/cases/:id(\\d+)/details', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await saveCaseDetails(parseId(req.params.id), parseBody(detailsPatchSchema, req.body), req.user!))));
+expertiseRouter.patch('/cases/:id(\\d+)/details', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await saveCaseDetails(parseId(req.params.id), parseDetailsPatch(req.body), req.user!))));
 // Нормы времени для подбора работ: сборник большой, браузер хранит копию по ETag
 expertiseRouter.get('/norms', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await listNorms(parseBody(normsQuery, req.query)))));
+expertiseRouter.get('/cases/:id(\\d+)/events', requirePerm(...VIEW), asyncHandler(async (req, res) => res.json(await listCaseEvents(parseId(req.params.id), req.user!))));
 // Подсказки названий и цен запчастей по прошлым делам
 expertiseRouter.get('/part-suggestions', requirePerm('expertise.manage', 'expertise.own'), asyncHandler(async (req, res) => res.json(await listPartSuggestions(parseBody(partsQuery, req.query).model))));
 // Заключение в Word: офис и назначенный эксперт; по неполному делу — 409 со списком, чего не хватает. ?check=1 — проверка, не выдача

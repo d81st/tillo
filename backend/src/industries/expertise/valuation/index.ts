@@ -14,3 +14,5 @@ export * from './valuation.data.js';
 export * from './valuation.types.js';
 export * from './valuation.completeness.js';
 export * from './valuation.ids.js';
+export * from './valuation.explain.js';
+export * from './valuation.models.js';

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { NORM_COLUMNS, NORM_COLUMN_LABELS, vehicleParts, type WorkKind } from '@expertise-valuation';
 import { formatUZS } from '../../../shared/format';
-import { Button, Field, MoneyInput, formRow } from '../../../shared/ui';
+import { Button, Chips, Field, MoneyInput, formRow } from '../../../shared/ui';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import { WORK_KIND_LABELS } from './constants';
+import { ALL_PARTS, PART_ZONES, WORK_KIND_LABELS } from './constants';
 import { NumField } from './fields';
 import NormPicker from './NormPicker';
 import { RowCard, patchAt, removeAt } from './rows';
@@ -18,26 +18,41 @@ export default function WorksSection({ draft, ro }: { draft: Draft; ro: boolean 
   const { details: d, view, setD } = draft;
   const [picker, setPicker] = useState(false);
   const terms = vehicleParts();
+  // Зона части по строке акта: сужает подсказки частей (Перед, Бок, Зад…); по умолчанию — зона уже выбранной части, иначе все
+  const [zoneByRow, setZoneByRow] = useState<Record<number, string>>({});
+  const zoneOf = (i: number) => zoneByRow[i] ?? terms.parts.find((p) => p.uz === d.damages[i]?.part)?.zone ?? ALL_PARTS;
+  // Среднее по СТО, у которых указана ставка: можно одной кнопкой взять нормо-часом
+  const rates = d.hourlySources.map((x) => x.rate ?? 0).filter((r) => r > 0);
+  const average = rates.length ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : 0;
   return (
     <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-2">
         <b>Акт осмотра: что повреждено</b>
         {d.damages.map((x, i) => (
           <RowCard key={i} label={x.part} disabled={ro} onRemove={() => setD('damages', removeAt(d.damages, i))}>
-            <Input type="text" list="exp-parts" value={x.part} maxLength={255} disabled={ro} placeholder="Часть: капот, бампер…" aria-label="Часть автомобиля" onChange={(e) => setD('damages', patchAt(d.damages, i, { part: e.target.value }))} />
+            {!ro && (
+              <div className="col-span-2">
+                <Chips scroll value={zoneOf(i)} onChange={(z) => setZoneByRow((c) => ({ ...c, [i]: z }))} options={[{ value: ALL_PARTS, label: 'Все' }, ...PART_ZONES.map((z) => ({ value: z.id as string, label: z.label }))]} />
+              </div>
+            )}
+            <Input type="text" list={`exp-parts-${zoneOf(i)}`} value={x.part} maxLength={255} disabled={ro} placeholder="Часть: капот, бампер…" aria-label="Часть автомобиля" onChange={(e) => setD('damages', patchAt(d.damages, i, { part: e.target.value }))} />
             <Input type="text" list="exp-damages" value={x.damage} maxLength={200} disabled={ro} placeholder="Вид: вмятина, царапина…" aria-label="Вид повреждения" onChange={(e) => setD('damages', patchAt(d.damages, i, { damage: e.target.value }))} />
             <div className="col-span-2">
               <Input type="text" value={x.note ?? ''} maxLength={300} disabled={ro} placeholder="Уточнение (необязательно)" aria-label="Уточнение" onChange={(e) => setD('damages', patchAt(d.damages, i, { note: e.target.value }))} />
             </div>
           </RowCard>
         ))}
-        <datalist id="exp-parts">
-          {terms.parts.map((p) => (
-            <option key={p.uz} value={p.uz}>
-              {p.ru}
-            </option>
-          ))}
-        </datalist>
+        {[ALL_PARTS, ...PART_ZONES.map((z) => z.id as string)].map((zone) => (
+          <datalist id={`exp-parts-${zone}`} key={zone}>
+            {terms.parts
+              .filter((p) => zone === ALL_PARTS || p.zone === zone)
+              .map((p) => (
+                <option key={p.uz} value={p.uz}>
+                  {p.ru}
+                </option>
+              ))}
+          </datalist>
+        ))}
         <datalist id="exp-damages">
           {terms.damages.map((p) => (
             <option key={p.uz} value={p.uz}>
@@ -77,10 +92,23 @@ export default function WorksSection({ draft, ro }: { draft: Draft; ro: boolean 
               <MoneyInput value={x.rate} onChange={(r) => setD('hourlySources', patchAt(d.hourlySources, i, { rate: r }))} disabled={ro} />
             </RowCard>
           ))}
+          {d.hourlySources.length === 0 && <span className="text-[12px] text-muted-foreground">Не указано — в заключении будет «Samavtotexxizmat», как раньше.</span>}
           {!ro && d.hourlySources.length < 10 && (
             <Button tone="ghost" size="sm" icon="plus" className="self-start" onClick={() => setD('hourlySources', [...d.hourlySources, { name: '', rate: null }])}>
               СТО
             </Button>
+          )}
+          {average > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-[14px]">
+              <span>
+                Среднее по {rates.length} СТО: <b>{formatUZS(average)}</b>
+              </span>
+              {!ro && average !== d.hourlyRate && (
+                <Button size="sm" tone="ghost" onClick={() => setD('hourlyRate', average)}>
+                  Подставить в нормо-час
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </section>

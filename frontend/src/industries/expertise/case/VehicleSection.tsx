@@ -1,3 +1,4 @@
+import { CAR_MODELS } from '@expertise-valuation';
 import { Field, Switch, formRow } from '../../../shared/ui';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -15,11 +16,16 @@ export default function VehicleSection({ draft, ro }: { draft: Draft; ro: boolea
   return (
     <div className="flex flex-col gap-3">
       <Field label="Автомобиль *">
-        <Input type="text" value={b.carModel} maxLength={120} disabled={ro} placeholder="Chevrolet Malibu" onChange={(e) => setB('carModel', e.target.value)} />
+        <Input type="text" list="exp-models" value={b.carModel} maxLength={100} disabled={ro} placeholder="Chevrolet Malibu" onChange={(e) => setB('carModel', e.target.value)} />
+        <datalist id="exp-models">
+          {CAR_MODELS.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
       </Field>
       <div className={formRow}>
         <Field label="Год выпуска">
-          <NumField value={b.carYear} onChange={(v) => setB('carYear', v)} max={2100} disabled={ro} />
+          <NumField value={b.carYear} onChange={(v) => setB('carYear', v)} max={new Date().getFullYear() + 1} disabled={ro} />
         </Field>
         <PlateField value={b.plate} onChange={(v) => setB('plate', v)} disabled={ro} />
       </div>
@@ -39,6 +45,11 @@ export default function VehicleSection({ draft, ro }: { draft: Draft; ro: boolea
           </NativeSelect>
         </Field>
       </div>
+      {d.odometerStatus === 'Неисправен' && (
+        <div className="rounded-md bg-surface-2 px-3 py-2 text-[13px] text-muted-foreground">
+          Одометр неисправен: в заключении будет «-», а пробег по методике рассчитается сам по среднегодовому пробегу (MBS-15, приложение 9).
+        </div>
+      )}
       <OwnerNameField value={b.ownerName} onChange={(v) => setB('ownerName', v)} disabled={ro} />
       <div className={formRow}>
         <TechPassportField value={d.techPassport} onChange={(v) => setD('techPassport', v)} disabled={ro} />

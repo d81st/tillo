@@ -17,8 +17,10 @@ export interface NumberSeries {
   perms: Permission[];
   defaultPattern: string;
   defaultReset: ResetPeriod;
-  /** Занятые номера документов, чья дата попала в период (границы включительно, «ГГГГ-ММ-ДД») */
-  taken(db: Db, from: string, to: string): Promise<string[]>;
+  /** Строгий режим по умолчанию: номер должен быть по шаблону и с датой документа */
+  defaultStrict?: boolean;
+  /** Занятые номера документов, чья дата попала в период (границы включительно, «ГГГГ-ММ-ДД»); `excludeId` — не считать этот документ (он сам правится) */
+  taken(db: Db, from: string, to: string, excludeId?: number): Promise<string[]>;
 }
 
 export interface NumberingConfig {

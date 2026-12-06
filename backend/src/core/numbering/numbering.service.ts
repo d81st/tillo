@@ -3,7 +3,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { pool, query } from '../../db/pool.js';
 import { audit } from '../lib/audit.js';
 import type { Db } from '../lib/db.js';
-import { dateParts, formatNumber, matchesDate, nextSequence, parseNumber, periodRange, type DateParts } from '../lib/numbering.js';
+import { dateParts, formatNumber, matchesDate, nextSequence, numberAround, parseNumber, periodRange, takenSequences, type DateParts } from '../lib/numbering.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { getSeries, listSeries } from './numbering.series.js';
 import type { NumberingConfig, NumberingView } from './numbering.types.js';
@@ -16,7 +16,7 @@ export async function getNumberingConfig(db: Db, seriesKey: string): Promise<Num
     [seriesKey],
   );
   const r = rows[0];
-  return r ? { pattern: r.pattern, reset: r.reset, strict: r.strict, custom: true } : { pattern: s.defaultPattern, reset: s.defaultReset, strict: false, custom: false };
+  return r ? { pattern: r.pattern, reset: r.reset, strict: r.strict, custom: true } : { pattern: s.defaultPattern, reset: s.defaultReset, strict: s.defaultStrict ?? false, custom: false };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -41,13 +41,16 @@ export async function nextNumber(db: Db, seriesKey: string, isoDate?: string): P
  * Проверка номера, введённого вручную. В обычном режиме любой номер годится (подсказка не мешает работе);
  * в строгом — только по шаблону и с днём и месяцем документа.
  */
+/** Шаблон для человека: {DD}-{N}/{MM}/07 → ДД-№/ММ/07 */
+const humanPattern = (p: string) => p.replace(/\{DD\}/g, 'ДД').replace(/\{D\}/g, 'Д').replace(/\{MM\}/g, 'ММ').replace(/\{YYYY\}/g, 'ГГГГ').replace(/\{YY\}/g, 'ГГ').replace(/\{N+\}/g, '№');
+
 export async function checkManualNumber(db: Db, seriesKey: string, number: string, isoDate: string): Promise<void> {
   const cfg = await getNumberingConfig(db, seriesKey);
   if (!cfg.strict || !number) return;
   const date = dateParts(isoDate);
   if (!date) return;
   if (!parseNumber(cfg.pattern, number)) {
-    throw new HttpError(400, `Номер должен быть по шаблону ${cfg.pattern.replace(/\{N+\}/, '№')} (например, ${formatNumber(cfg.pattern, date, 1)})`, 'VALIDATION', 'number');
+    throw new HttpError(400, `Номер должен быть по шаблону ${humanPattern(cfg.pattern)} (например, ${formatNumber(cfg.pattern, date, 1)})`, 'VALIDATION', 'number');
   }
   if (!matchesDate(cfg.pattern, number, date)) {
     throw new HttpError(400, `Дата в номере не совпадает с датой дела — ожидается вида ${formatNumber(cfg.pattern, date, 1)}`, 'VALIDATION', 'number');
@@ -82,4 +85,31 @@ export async function saveNumberingConfig(seriesKey: string, d: z.infer<typeof n
   );
   await audit(pool, user.id, 'numbering.config', 'business', user.businessId, { series: seriesKey, pattern: before.pattern, reset: before.reset, strict: before.strict }, { series: seriesKey, ...d });
   return numberingView(seriesKey);
+}
+
+export interface NumberInfo {
+  pattern: string;
+  strict: boolean;
+  /** Текст перед порядковым номером и после него на эту дату («05-» и «/08/07»): экран собирает номер из них и введённого порядкового */
+  prefix: string;
+  suffix: string;
+  /** Следующий свободный порядковый номер за период */
+  next: number;
+  /** Уже занятые порядковые номера периода */
+  taken: number[];
+}
+
+/**
+ * Всё, что нужно экрану для поля номера: части шаблона на дату, свободный номер и занятые. Дата меняется — части меняются
+ * вслед за ней (день и месяц в номере всегда совпадают с датой документа). `excludeId` — документ, который правят сейчас.
+ */
+export async function numberInfo(db: Db, seriesKey: string, isoDate: string | undefined, excludeId?: number): Promise<NumberInfo> {
+  const s = getSeries(seriesKey);
+  const cfg = await getNumberingConfig(db, seriesKey);
+  const date = partsOf(isoDate);
+  const { from, to } = periodRange(cfg.reset, date);
+  const takenList = await s.taken(db, from, to, excludeId);
+  const { prefix, suffix } = numberAround(cfg.pattern, date);
+  const taken = takenSequences(cfg.pattern, cfg.reset, date, takenList);
+  return { pattern: cfg.pattern, strict: cfg.strict, prefix, suffix, next: nextSequence(cfg.pattern, cfg.reset, date, takenList), taken };
 }

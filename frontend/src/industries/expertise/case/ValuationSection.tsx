@@ -1,4 +1,4 @@
-import { CONDITION_SCALE, minAnalogs, suggestCarClass } from '@expertise-valuation';
+import { CONDITION_SCALE, carModelInfo, minAnalogs, suggestCarClass } from '@expertise-valuation';
 import { formatDate, formatNumber, formatUZS } from '../../../shared/format';
 import { Field, MoneyInput, Segmented, Switch, formRow, lineLabel, lineRow, lineStack, lineValue } from '../../../shared/ui';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,9 @@ import type { Draft } from './useCaseDraft';
 export default function ValuationSection({ draft, ro, receivedOn }: { draft: Draft; ro: boolean; receivedOn: string }) {
   const { details: d, totals, setD } = draft;
   const suggested = suggestCarClass(draft.basics.carModel);
+  // Модель из списка: класс, длина кузова и сборка подставляются одной кнопкой (как по умолчанию в AvtoExpert Pro)
+  const info = carModelInfo(draft.basics.carModel);
+  const modelToApply = info !== null && (d.carClass !== info.carClass || d.carLengthM !== info.lengthM || d.isLocal !== info.isLocal) ? info : null;
   const v = totals.valuation;
   const stopped = d.productionStatus === 'Снят с производства';
   const needed = minAnalogs(stopped, d.isLocal !== false);
@@ -49,7 +52,20 @@ export default function ValuationSection({ draft, ro, receivedOn }: { draft: Dra
               </option>
             ))}
           </NativeSelect>
-          {!ro && suggested && d.carClass !== suggested && (
+          {!ro && modelToApply && (
+            <button
+              type="button"
+              className="min-h-9 cursor-pointer self-start text-left text-[13px] text-primary"
+              onClick={() => {
+                setD('carClass', modelToApply.carClass);
+                setD('carLengthM', modelToApply.lengthM);
+                setD('isLocal', modelToApply.isLocal);
+              }}
+            >
+              По модели «{modelToApply.name}»: класс {modelToApply.carClass}, длина {String(modelToApply.lengthM).replace('.', ',')} м, {modelToApply.isLocal ? 'местная сборка' : 'импорт'}. Подставить
+            </button>
+          )}
+          {!ro && !modelToApply && suggested && d.carClass !== suggested && (
             <button type="button" className="min-h-9 cursor-pointer self-start text-left text-[13px] text-primary" onClick={() => setD('carClass', suggested)}>
               По модели «{draft.basics.carModel}» похоже на класс {suggested}. Поставить
             </button>

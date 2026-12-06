@@ -11,8 +11,11 @@ export const expertiseNumbers: NumberSeries = {
   perms: ['expertise.manage'],
   defaultPattern: '{DD}-{N}/{MM}/07',
   defaultReset: 'day',
-  async taken(db, from, to) {
-    const { rows } = await db.query<{ number: string }>("SELECT number FROM expertise_cases WHERE number <> '' AND received_on BETWEEN $1 AND $2", [from, to]);
+  // Как в AvtoExpert Pro: день и месяц в номере всегда совпадают с датой заключения
+  defaultStrict: true,
+  async taken(db, from, to, excludeId) {
+    // Дата номера — дата заключения, а если её нет — день приёма
+    const { rows } = await db.query<{ number: string }>("SELECT number FROM expertise_cases WHERE number <> '' AND COALESCE(reported_on, received_on) BETWEEN $1 AND $2 AND ($3::int IS NULL OR id <> $3)", [from, to, excludeId ?? null]);
     return rows.map((r) => r.number);
   },
 };

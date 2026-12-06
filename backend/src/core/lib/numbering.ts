@@ -136,8 +136,29 @@ export function nextSequence(pattern: string, reset: ResetPeriod, date: DatePart
   return max + 1;
 }
 
+/** Занятые порядковые номера периода по возрастанию (номера не по шаблону и другого периода пропускаются) */
+export function takenSequences(pattern: string, reset: ResetPeriod, date: DateParts, taken: readonly string[]): number[] {
+  const out: number[] = [];
+  for (const t of taken) {
+    const p = parseNumber(pattern, t);
+    if (p && samePeriod(p, reset, date)) out.push(p.n);
+  }
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+
 /** Нарушает ли номер правило «метки даты в номере совпадают с датой документа» (для строгого режима) */
 export function matchesDate(pattern: string, text: string, date: DateParts): boolean {
   const p = parseNumber(pattern, text);
   return !!p && (p.d === undefined || p.d === date.d) && (p.m === undefined || p.m === date.m) && (p.y === undefined || p.y === date.y);
+}
+
+/** Текст шаблона до порядкового номера и после него на дату: «{DD}-{N}/{MM}/07» на 5 августа → «05-» и «/08/07» */
+export function numberAround(pattern: string, date: DateParts): { prefix: string; suffix: string } {
+  const tokens = compilePattern(pattern);
+  const i = tokens.findIndex((t) => t.kind === 'N');
+  const part = (list: Token[]) =>
+    list
+      .map((t) => (t.kind === 'text' ? t.text : t.kind === 'N' ? '' : formatNumber(`{${t.kind}}-{N}`, date, 1).split('-')[0]))
+      .join('');
+  return { prefix: part(tokens.slice(0, i)), suffix: part(tokens.slice(i + 1)) };
 }

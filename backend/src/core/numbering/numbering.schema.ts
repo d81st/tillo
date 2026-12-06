@@ -17,3 +17,5 @@ export const numberingConfigSchema = z.object({
 });
 
 export const nextQuery = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД').optional() });
+
+export const infoQuery = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД').optional(), exclude: z.coerce.number().int().positive().optional() });

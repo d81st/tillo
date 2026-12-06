@@ -7,6 +7,7 @@ import { likeContains } from '../../core/lib/like.js';
 import { requireOpenShift } from '../../core/lib/shift.js';
 import { settle } from '../../core/lib/settlement.js';
 import { caseMissing } from './expertise.completeness.js';
+import { newCaseDefaults } from './valuation/index.js';
 import { checkManualNumber, nextNumber } from '../../core/numbering/index.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can, type AuthUser } from '../../middleware/auth.js';
@@ -170,9 +171,9 @@ export async function createCase(d: z.infer<typeof caseSchema>, user: AuthUser):
         const number = auto ? (await nextNumber(db, NUMBER_SERIES, numberDate)).number : d.number;
         if (!auto) await checkManualNumber(db, NUMBER_SERIES, number, numberDate);
         const { rows } = await db.query<{ id: number }>(
-          `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, reported_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by)
-           VALUES ($1, $2, $3, $4, $15, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-          [customerId, d.expertId, number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id, d.reportedOn],
+          `INSERT INTO expertise_cases (customer_id, expert_id, number, received_on, reported_on, car_model, car_year, plate, vin, mileage, owner_name, purpose, note, fee, created_by, details)
+           VALUES ($1, $2, $3, $4, $15, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $16::jsonb) RETURNING id`,
+          [customerId, d.expertId, number, d.receivedOn, d.carModel, d.carYear, d.plate, d.vin, d.mileage, d.ownerName, d.purpose, d.note, d.fee, user.id, d.reportedOn, JSON.stringify(newCaseDefaults(d.carModel))],
         );
         await audit(db, user.id, 'expertise.create', 'expertise_case', rows[0].id, null, { car: d.carModel, plate: d.plate, fee: d.fee, number });
         return rows[0].id;

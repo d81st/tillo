@@ -98,7 +98,10 @@ test('«деталь — операция» и готовый заголовок
 
 test('подсказка класса по модели: известные модели — класс, неизвестные — null', async () => {
   const { suggestCarClass } = await import('./valuation.norms.js');
-  assert.equal(suggestCarClass('Chevrolet Nexia 3'), null, 'Nexia 3 — другая машина');
+  assert.equal(suggestCarClass('Chevrolet Nexia 3'), 'D', 'в списке моделей Nexia 3 — класс D (хотя норм времени для неё в сборнике нет)');
+  assert.equal(suggestCarClass('Chevrolet Onix'), 'D');
+  assert.equal(suggestCarClass('Chevrolet Tracker'), 'SUV1');
+  assert.equal(suggestCarClass('Hyundai Tucson'), 'SUV1');
   assert.equal(suggestCarClass('Daewoo Nexia'), 'D');
   assert.equal(suggestCarClass('Chevrolet Lacetti'), 'D');
   assert.equal(suggestCarClass('Chevrolet Spark'), 'A');
