@@ -399,6 +399,12 @@ const STEPS: string[] = [
   ALTER TABLE guests ADD COLUMN referrer_id INTEGER REFERENCES guests(id);
   ALTER TABLE guests ADD COLUMN referral_paid_at INTEGER;
   `,
+  `
+  -- Постоплата для доверенных гостей: credit_limit — сколько клуб готов дать в долг (0 — не даёт), debt — сколько гость должен сейчас.
+  -- Долг гасится автоматически из денег на балансе после игры и при пополнении
+  ALTER TABLE guests ADD COLUMN credit_limit INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE guests ADD COLUMN debt INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 function migrate(db: Db): void {

@@ -190,6 +190,20 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
   const [view, setView] = useState<View>('main');
   const hasShift = !!data?.shift;
   const rights = useRights();
+  const [busyLend, setBusyLend] = useState(false);
+  const lend = async () => {
+    setBusyLend(true);
+    try {
+      await post(`/guests/${id}/credit`, {});
+      toast.ok('Дано в долг: сумма на балансе, долг записан');
+      await load();
+      onChanged();
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusyLend(false);
+    }
+  };
   // Онлайн-пополнение — когда касса подключена к сайту и у клуба включена онлайн-оплата
   const onlineOn = !!data?.cloud?.linked && !!data.cloud.online?.on;
 
@@ -262,6 +276,12 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
                 {card.referral.invited > 0 && <>Привёл друзей: {card.referral.invited}, из них пополнили баланс — {card.referral.paidFriends}; бонусов получено {sum(card.referral.earned)}.</>}
               </Note>
             )}
+            {g.debt > 0 && (
+              <Note tone="warn">
+                Долг клубу: {sum(g.debt)} (лимит {sum(g.creditLimit)}). Он погасится сам из денег на балансе после игры и при пополнении — бонус долг не гасит.
+              </Note>
+            )}
+            {g.active && g.creditLimit > 0 && g.debt === 0 && <Note>Постоплата открыта: до {sum(g.creditLimit)} в долг. Гость садится в долг сам — за вход берётся время на 4 часа, неиспользованное возвращается и гасит долг.</Note>}
             {card.discount && card.discount.percent > 0 && (
               <Note tone="in">
                 Скидка гостя {card.discount.percent}%: потрачено {sum(card.discount.spent)}
@@ -292,6 +312,11 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
                   Онлайн: Click, Payme — QR для гостя
                 </Button>
               )}
+              {rights.credit && g.active && g.creditLimit - g.debt > 0 && (
+                <Button className="col-span-2" disabled={busyLend} onClick={() => void lend()}>
+                  Дать в долг — до {sum(g.creditLimit - g.debt)}
+                </Button>
+              )}
               {rights.payout && (
                 <Button disabled={!hasShift || g.balance - g.bonus <= 0} onClick={() => setView('payout')}>
                   Выдать остаток
@@ -309,7 +334,7 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
                     <li key={o.id} className="flex items-center justify-between gap-3 px-3 py-2">
                       <span className="min-w-0">
                         <span className="block text-sm font-semibold">
-                          {OP_LABEL[o.kind]}
+                          {o.note === 'Погашение долга' ? 'Погашение долга' : o.note === 'В долг (постоплата)' ? 'В долг (постоплата)' : OP_LABEL[o.kind]}
                           {o.kind === 'topup' && o.bonus > 0 && <span className="ml-1.5 text-[12px] font-medium text-warn">в т. ч. бонус {num(o.bonus)}</span>}
                         </span>
                         <span className="block truncate text-[12px] text-muted">{[dayClock(o.at), o.note, o.operator].filter(Boolean).join(' · ')}</span>
@@ -495,11 +520,13 @@ function EditForm({ guest, referral, onDone, onCancel }: { guest: GuestView; ref
   const [pin, setPin] = useState('');
   const [active, setActive] = useState(guest.active);
   const [referrer, setReferrer] = useState('');
+  const { me } = useHall();
+  const [limit, setLimit] = useState(guest.creditLimit ? moneyInput(String(guest.creditLimit)) : '');
   const ok = !!name.trim() && loginOk(login) && pinOk(pin) && (pin === '' || login !== '');
 
   const save = (extra: Record<string, unknown> = {}) =>
     run(async () => {
-      await put(`/guests/${guest.id}`, { name, phone, login: login || null, active, ...(pin ? { pin } : {}), ...(referrer.trim() ? { referrer } : {}), ...extra });
+      await put(`/guests/${guest.id}`, { name, phone, login: login || null, active, ...(pin ? { pin } : {}), ...(referrer.trim() ? { referrer } : {}), ...(me.role === 'admin' ? { creditLimit: toInt(limit) } : {}), ...extra });
       toast.ok('Сохранено');
       onDone();
     });
@@ -517,6 +544,11 @@ function EditForm({ guest, referral, onDone, onCancel }: { guest: GuestView; ref
         setPin={setPin}
         pinHint={guest.hasPin ? 'ПИН задан. Впишите новый, чтобы сменить; пусто — оставить прежний.' : 'ПИН не задан: гость не может сесть сам. Впишите ПИН, чтобы разрешить.'}
       />
+      {me.role === 'admin' && (
+        <Field label="Лимит долга (постоплата)" hint="Сколько клуб готов дать этому гостю в долг. Пусто — не даёт. Только для проверенных гостей">
+          <MoneyInput value={limit} onChange={setLimit} placeholder="0" />
+        </Field>
+      )}
       <ReferrerField value={referrer} onChange={setReferrer} current={referral?.referrer?.name} paid={!!referral?.referrer && referral.paid} />
       <label className="flex cursor-pointer items-center gap-3 rounded-[10px] border border-border bg-surface-2 px-3 py-2.5">
         <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={active} onChange={(e) => setActive(e.target.checked)} />

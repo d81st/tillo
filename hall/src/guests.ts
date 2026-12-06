@@ -30,6 +30,10 @@ export interface GuestView {
   expired: boolean;
   /** Согласие с правилами клуба: когда гость согласился; null — не соглашался (или правила клуба сменились) */
   rulesAcceptedAt: number | null;
+  /** Сколько клуб даёт гостю в долг (постоплата); 0 — не даёт */
+  creditLimit: number;
+  /** Сколько гость должен клубу сейчас; гасится из денег на балансе */
+  debt: number;
 }
 
 export interface GuestOpView {
@@ -86,6 +90,8 @@ interface GuestRow extends Row {
   rules_at: number | null;
   referrer_id: number | null;
   referral_paid_at: number | null;
+  credit_limit: number;
+  debt: number;
   /** Последняя запись баланса и последняя сессия (из запроса) */
   last_op?: number | null;
   last_session?: number | null;
@@ -135,6 +141,8 @@ const view = (r: GuestRow, policy: GuestPolicy, now: number): GuestView => {
     lastActiveAt,
     expired: policy.expireDays > 0 && now - lastActiveAt > policy.expireDays * DAY_MS,
     rulesAcceptedAt: policy.rulesHash && r.rules_hash === policy.rulesHash ? r.rules_at : null,
+    creditLimit: r.credit_limit,
+    debt: r.debt,
   };
 };
 
@@ -243,6 +251,47 @@ export class Guests {
     }
     if (r.failed || r.locked_until) this.db.run('UPDATE guests SET failed = 0, locked_until = NULL WHERE id = ?', r.id);
     return this.view(r);
+  }
+
+  /* ---------- Постоплата: кредит доверия ---------- */
+
+  setCreditLimit(id: number, limit: number): void {
+    if (!Number.isInteger(limit) || limit < 0 || limit > 100_000_000) throw new HallError('VALIDATION', 'Лимит долга — целое число сумов от 0 до 100 000 000');
+    this.row(id);
+    this.db.run('UPDATE guests SET credit_limit = ? WHERE id = ?', limit, id);
+  }
+
+  /** Сколько ещё можно дать в долг: лимит минус текущий долг; закрытому аккаунту — ничего */
+  availableCredit(id: number): number {
+    const g = this.row(id);
+    return g.active ? Math.max(0, g.credit_limit - g.debt) : 0;
+  }
+
+  /**
+   * Дать в долг: сумма ложится на баланс, а долг растёт на столько же. Деньги не двигаются, сайту ничего не уходит.
+   * Вызывается внутри транзакции того, кто сажает гостя.
+   */
+  lend(id: number, amount: number, d: { operator?: string; note?: string; at?: number } = {}): void {
+    if (!Number.isInteger(amount) || amount <= 0) throw new HallError('VALIDATION', 'Сумма долга — целое число сумов');
+    if (amount > this.availableCredit(id)) throw new HallError('CREDIT_LIMIT', 'Выше лимита долга для этого гостя');
+    const { opId } = this.move(id, 'topup', amount, { ...d, note: d.note ?? 'В долг (постоплата)' });
+    this.db.run('UPDATE guests SET debt = debt + ? WHERE id = ?', amount, id);
+    this.markOpSynced(opId);
+  }
+
+  /**
+   * Погасить долг деньгами с баланса (бонус долг не гасит — он только на время). Возвращает, сколько погашено.
+   * Вызывается внутри транзакции после игры и после пополнения.
+   */
+  settleDebt(id: number, d: { operator?: string; at?: number } = {}): number {
+    const g = this.row(id);
+    if (g.debt <= 0) return 0;
+    const pay = Math.min(g.debt, Math.max(0, g.balance - g.bonus));
+    if (pay <= 0) return 0;
+    const { opId } = this.move(id, 'spend', -pay, { ...d, note: 'Погашение долга' });
+    this.db.run('UPDATE guests SET debt = debt - ? WHERE id = ?', pay, id);
+    this.markOpSynced(opId);
+    return pay;
   }
 
   /* ---------- Реферальная программа (один уровень) ---------- */

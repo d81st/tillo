@@ -125,9 +125,11 @@ export interface OperatorRights {
   free: boolean;
   /** Штрафует: убирает минуты у идущей сессии — с записью в журнал и причиной */
   fine: boolean;
+  /** Даёт гостю в долг (постоплата) в пределах его лимита */
+  credit: boolean;
 }
 
-export const DEFAULT_OPERATOR_RIGHTS: OperatorRights = { revenue: false, payout: true, free: false, fine: false };
+export const DEFAULT_OPERATOR_RIGHTS: OperatorRights = { revenue: false, payout: true, free: false, fine: false, credit: false };
 
 /** Правила гостей и экрана входа — Hall.guestRules */
 export interface GuestRules {
@@ -1266,6 +1268,7 @@ export class Hall {
         until, charge, refund, parts.cash, parts.card, parts.other, parts.balance, guest ? this.guests.get(guest.id).balance : null, id,
       );
       this.log('session.stop', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { charge, refund } });
+      if (guest) this.settleGuestDebt(guest.id, i.operator);
     });
     await this.sync(s.pc_id);
     return this.session(id);
@@ -1284,6 +1287,7 @@ export class Hall {
         this.db.run('UPDATE session_segments SET to_ms = ? WHERE session_id = ? AND to_ms IS NULL', s.ends_at, s.id);
         this.db.run(`UPDATE sessions SET status = 'done', ended_at = ends_at, charge = paid, balance_after = (SELECT balance FROM guests WHERE id = sessions.guest_id) WHERE id = ?`, s.id);
         this.log('session.expire', { pcId: s.pc_id, sessionId: s.id });
+        if (s.guest_id) this.settleGuestDebt(s.guest_id);
       });
       void this.sync(s.pc_id);
       out.push(this.session(s.id));
@@ -1483,6 +1487,33 @@ export class Hall {
     return { percent: this.discountFor(guestId), spent, next: this.discountRules.tiers.find((t) => t.from > spent) ?? null };
   }
 
+  /* ---------- Постоплата ---------- */
+
+  /** Сколько минут на сессию гостю в долг: столько времени ему даётся за один вход (дальше — новый вход или пополнение) */
+  private static readonly CREDIT_SESSION_MINUTES = 240;
+
+  /**
+   * Дать гостю в долг (постоплата): сумма уходит на баланс, долг растёт; после игры неиспользованное возвращается на баланс и
+   * гасит долг. amount — не больше доступного кредита; без суммы — весь доступный.
+   */
+  lendToGuest(guestId: number, i: { amount?: number; operator: string }): GuestView {
+    const guest = this.guests.get(guestId);
+    const available = this.guests.availableCredit(guestId);
+    const amount = i.amount ?? available;
+    if (available <= 0) throw new HallError('CREDIT_LIMIT', guest.creditLimit > 0 ? 'Лимит долга исчерпан — гость сначала гасит долг' : 'Этому гостю не открыт долг (постоплата)');
+    this.db.tx(() => {
+      this.guests.lend(guestId, amount, { operator: i.operator, at: this.now() });
+      this.log('guest.lend', { operator: i.operator, data: { guest: guest.name, amount, debt: guest.debt + amount } });
+    });
+    return this.guests.get(guestId);
+  }
+
+  /** После игры и пополнения: долг гасится из денег на балансе */
+  private settleGuestDebt(guestId: number, operator = ''): void {
+    const paid = this.guests.settleDebt(guestId, { operator, at: this.now() });
+    if (paid > 0) this.log('guest.debt', { operator, data: { guest: this.guests.get(guestId).name, paid, left: this.guests.get(guestId).debt } });
+  }
+
   /* ---------- Права кассира ---------- */
 
   get operatorRights(): OperatorRights {
@@ -1611,13 +1642,14 @@ export class Hall {
     if (big > 0 && amount >= big && !i.confirmed) throw new HallError('CONFIRM_LARGE', `Сумма ${amount.toLocaleString('ru-RU').replace(/[\u00a0\u202f]/g, ' ')} сум крупная — подтвердите пополнение`);
     const shift = this.requireShift();
     const now = this.now();
-    // Бонус считает касса по правилам клуба — кассир его не вводит
-    const bonus = this.bonusFor(amount);
+    // Бонус считает касса по правилам клуба — кассир его не вводит; с денег, которыми гость гасит долг, бонуса нет
+    const bonus = this.bonusFor(Math.max(0, amount - guest.debt));
     this.db.tx(() => {
       const { opId } = this.guests.move(guestId, 'topup', amount + bonus, { bonus, cash: i.payment.cash, card: i.payment.card, other: i.payment.other, shiftId: shift.id, operator: i.operator, note: i.note, at: now });
       this.guestMoney(shift.id, opId, i.payment, i.operator, now, 'sale');
       this.log('guest.topup', { operator: i.operator, data: { guest: guest.name, amount, bonus } });
       this.payReferral(guestId, amount, now);
+      this.settleGuestDebt(guestId, i.operator);
     });
     return this.guests.get(guestId);
   }
@@ -1627,7 +1659,7 @@ export class Hall {
     const guest = this.guests.get(guestId);
     if (!Number.isInteger(i.amount) || i.amount <= 0) throw new HallError('VALIDATION', 'Укажите сумму выдачи');
     // Бонус — подаренное время, а не деньги: выдать можно только то, что гость положил сам
-    const cashable = guest.balance - guest.bonus;
+    const cashable = Math.max(0, guest.balance - guest.bonus - guest.debt);
     if (i.amount > cashable) {
       throw new HallError('NO_BALANCE', guest.bonus > 0 ? `Выдать можно до ${cashable} сум: бонус ${guest.bonus} сум деньгами не выдаётся` : `На балансе ${guest.balance} сум — выдать ${i.amount} нельзя`);
     }
@@ -1655,12 +1687,13 @@ export class Hall {
     if (!Number.isInteger(i.amount) || i.amount <= 0) throw new HallError('VALIDATION', 'Сумма онлайн-пополнения — целое число сумов');
     const shift = this.openShiftRow();
     const now = this.now();
-    const bonus = this.bonusFor(i.amount);
+    const bonus = this.bonusFor(Math.max(0, i.amount - guest.debt));
     this.db.tx(() => {
       const { opId } = this.guests.move(i.guestId, 'topup', i.amount + bonus, { extId, bonus, other: i.amount, shiftId: shift?.id, operator: 'онлайн', note: 'Онлайн-оплата', at: now });
       if (shift) this.guestMoney(shift.id, opId, { other: i.amount }, 'онлайн', now, 'sale');
       this.log('guest.online', { data: { guest: guest.name, amount: i.amount, bonus } });
       this.payReferral(i.guestId, i.amount, now);
+      this.settleGuestDebt(i.guestId, 'онлайн');
     });
     return true;
   }
@@ -1714,7 +1747,7 @@ export class Hall {
    */
   async guestLogin(pcId: number, login: string, pin: string, acceptRules = false): Promise<SessionView> {
     const pc = this.pcRow(pcId);
-    const guest = this.guests.verify(login, pin);
+    let guest = this.guests.verify(login, pin);
     if (guest.expired) throw new HallError('EXPIRED', `Аккаунт не использовался больше ${this.guestRules.expireDays} дн. и закрыт — подойдите к администратору`);
     // Правила клуба: гость соглашается один раз; сменился текст — снова
     if (this.rulesHash && guest.rulesAcceptedAt === null) {
@@ -1730,13 +1763,35 @@ export class Hall {
     }
     const tariff = this.tariffFor(pc.zone, guest.id);
     const now = this.now();
+    // Постоплата: доверенному гостю, которому не хватает денег на сессию, недостающее даётся в долг (в пределах лимита)
+    let lent = 0;
+    const credit = this.guests.availableCredit(guest.id);
+    if (credit > 0) {
+      const want = priceForMinutes(tariff, now, Hall.CREDIT_SESSION_MINUTES, this.tzOffsetMin);
+      lent = Math.min(Math.max(0, want - guest.balance), credit);
+      if (lent > 0) {
+        this.db.tx(() => this.guests.lend(guest.id, lent, { operator: 'гость', at: now }));
+        guest = this.guests.get(guest.id);
+        this.log('guest.lend', { pcId, data: { guest: guest.name, amount: lent, debt: guest.debt } });
+      }
+    }
+    try {
+      return await this.guestLoginStart(pc, guest, tariff, now);
+    } catch (err) {
+      // Сессия не началась — долг, взятый ради неё, возвращается: он лежит на балансе нетронутым
+      if (lent > 0) this.db.tx(() => this.settleGuestDebt(guest.id, 'гость'));
+      throw err;
+    }
+  }
+
+  private async guestLoginStart(pc: PcRow, guest: GuestView, tariff: Tariff, now: number): Promise<SessionView> {
     let minutes = minutesForAmount(tariff, now, guest.balance, this.tzOffsetMin, MAX_MINUTES);
     // Цена округляется вверх до 100 сум — на последние минуты может не хватить нескольких сумов
     while (minutes > 0 && priceForMinutes(tariff, now, minutes, this.tzOffsetMin) > guest.balance) minutes--;
     if (minutes < 1) throw new HallError('NO_BALANCE', 'На балансе не хватает и на минуту — пополните его у администратора');
     const amount = priceForMinutes(tariff, now, minutes, this.tzOffsetMin);
-    const s = await this.startSession({ pcId, guestId: guest.id, purchase: { mode: 'time', minutes }, payment: { balance: amount }, operator: 'гость' });
-    this.log('guest.login', { pcId, sessionId: s.id, data: { guest: guest.name } });
+    const s = await this.startSession({ pcId: pc.id, guestId: guest.id, purchase: { mode: 'time', minutes }, payment: { balance: amount }, operator: 'гость' });
+    this.log('guest.login', { pcId: pc.id, sessionId: s.id, data: { guest: guest.name } });
     return s;
   }
 

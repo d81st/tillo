@@ -8,6 +8,7 @@ export interface Rights {
   payout: boolean;
   free: boolean;
   fine: boolean;
+  credit: boolean;
 }
 
 export interface StaffView {
@@ -52,6 +53,10 @@ export interface GuestView {
   /** Срок действия аккаунта вышел: войти нельзя, пока не продлят или гость не пополнит баланс */
   expired: boolean;
   rulesAcceptedAt: number | null;
+  /** Сколько клуб даёт гостю в долг (постоплата); 0 — не даёт */
+  creditLimit: number;
+  /** Сколько гость должен клубу: гасится из денег на балансе */
+  debt: number;
   /** За каким компьютером играет сейчас (в списке гостей) */
   pcName?: string | null;
 }

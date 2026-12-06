@@ -290,10 +290,10 @@ describe('адреса кассы', () => {
 
   test('права кассира: выручка скрыта, штраф и бесплатное время — с правом, всё в журнале', async () => {
     // По умолчанию: выручки нет, выдача остатка есть, бесплатного времени и штрафов нет
-    await ok('PUT', '/api/rights', { revenue: false, payout: true, free: false, fine: false });
-    assert.deepEqual(await ok('GET', '/api/rights', undefined, operator), { revenue: false, payout: true, free: false, fine: false });
+    await ok('PUT', '/api/rights', { revenue: false, payout: true, free: false, fine: false, credit: false });
+    assert.deepEqual(await ok('GET', '/api/rights', undefined, operator), { revenue: false, payout: true, free: false, fine: false, credit: false });
     assert.equal((await call('PUT', '/api/rights', { free: true }, operator)).data.code, 'FORBIDDEN');
-    assert.deepEqual((await ok('GET', '/api/me', undefined, operator)).rights, { revenue: false, payout: true, free: false, fine: false });
+    assert.deepEqual((await ok('GET', '/api/me', undefined, operator)).rights, { revenue: false, payout: true, free: false, fine: false, credit: false });
     assert.equal((await ok('GET', '/api/me')).rights.fine, true, 'администратору можно всё');
     // Смена идёт; свободное ПК и сессия
     if (!(await ok('GET', '/api/hall')).shift) await ok('POST', '/api/shift/open', { cashStart: 0 });

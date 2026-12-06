@@ -470,4 +470,55 @@ describe('гости с балансом', () => {
     assert.equal(hall.guests.get(inviter.id).balance, 10_000);
     assert.equal(code(() => hall.setReferralRules({ inviterBonus: -1 })), 'VALIDATION');
   });
+
+  test('постоплата: доверенному гостю не хватает денег — недостающее в долг, после игры долг гасится с баланса и при пополнении', async () => {
+    const g = hall.guests.add({ name: 'Доверенный', login: 'trusted', pin: '1234' });
+    hall.topUpGuest(g.id, { payment: { cash: 6_000 }, operator: 'К' });
+    // Без лимита долга — прежнее поведение: играет на свои 6 000 (30 минут)
+    assert.equal(hall.guests.availableCredit(g.id), 0);
+    assert.equal(code(() => hall.lendToGuest(g.id, { operator: 'К' })), 'CREDIT_LIMIT');
+    assert.equal((await sims[0].login('trusted', '1234')).ok, true);
+    assert.equal(hall.snapshot()[0].session!.plannedMinutes, 30);
+    await hall.guestLogout(pcs[0]);
+    assert.equal(hall.guests.get(g.id).balance, 6_000);
+
+    // Лимит 100 000: за вход берётся время на 4 часа (48 000), недостающее — в долг
+    assert.equal(code(() => hall.guests.setCreditLimit(g.id, -1)), 'VALIDATION');
+    hall.guests.setCreditLimit(g.id, 100_000);
+    assert.equal((await sims[0].login('trusted', '1234')).ok, true);
+    const s = hall.snapshot()[0].session!;
+    assert.equal(s.plannedMinutes, 240);
+    assert.deepEqual([hall.guests.get(g.id).debt, hall.guests.get(g.id).balance], [42_000, 0], 'долг 48 000 − 6 000 своих');
+    // Играл 60 минут (12 000), ушёл: неиспользованное возвращается на баланс и сразу гасит долг
+    clock.t += 60 * MIN;
+    await hall.guestLogout(pcs[0]);
+    const after = hall.guests.get(g.id);
+    assert.deepEqual([after.debt, after.balance], [12_000 - 6_000, 0], 'осталось должен за час сверх своих денег: 6 000');
+    // Деньги не двигались: никаких пополнений на сайт из-за долга
+    assert.equal(hall.guests.uploadQueue().filter((o) => o.guestExtId === hall.guests.get(g.id).extId).length, 1, 'только настоящее пополнение 6 000');
+    // Пополнил на 20 000: сначала гасится долг 6 000, на балансе остаётся 14 000; бонус — только с остатка
+    hall.setBonusTiers([{ from: 10_000, percent: 10 }]);
+    hall.topUpGuest(g.id, { payment: { cash: 20_000 }, operator: 'К' });
+    const topped = hall.guests.get(g.id);
+    assert.deepEqual([topped.debt, topped.balance, topped.bonus], [0, 14_000 + 1_400, 1_400], 'бонус 10% с 14 000, а не с 20 000');
+    hall.setBonusTiers([]);
+    // Журнал баланса: сначала (новее) погашение при пополнении, раньше — после игры
+    assert.deepEqual(hall.guests.ops(g.id).filter((o) => o.note === 'Погашение долга').map((o) => o.amount), [-6_000, -36_000]);
+  });
+
+  test('постоплата: кассир даёт в долг по праву в пределах лимита; закрытый аккаунт и превышение — отказ', async () => {
+    const g = hall.guests.add({ name: 'Кредитный', login: 'creditor', pin: '1234' });
+    hall.guests.setCreditLimit(g.id, 30_000);
+    assert.equal(code(() => hall.lendToGuest(g.id, { amount: 40_000, operator: 'К' })), 'CREDIT_LIMIT');
+    const lent = hall.lendToGuest(g.id, { amount: 10_000, operator: 'К' });
+    assert.deepEqual([lent.balance, lent.debt], [10_000, 10_000]);
+    // Без суммы — весь доступный остаток лимита
+    assert.deepEqual([hall.lendToGuest(g.id, { operator: 'К' }).debt, hall.guests.availableCredit(g.id)], [30_000, 0]);
+    assert.equal(code(() => hall.lendToGuest(g.id, { operator: 'К' })), 'CREDIT_LIMIT', 'лимит исчерпан');
+    // Деньги выдать нельзя: баланс — это долг
+    assert.equal(code(() => hall.payOutGuest(g.id, { amount: 1_000, method: 'cash' })), 'NO_BALANCE');
+    // Гость сыграл час и ушёл с долгом; закрытому аккаунту в долг не дают
+    hall.guests.update(g.id, { active: false });
+    assert.equal(hall.guests.availableCredit(g.id), 0);
+  });
 });

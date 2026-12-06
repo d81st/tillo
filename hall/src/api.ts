@@ -84,7 +84,7 @@ const purchase = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('amount'), amount: z.number().int().min(1).max(1_000_000_000) }),
   z.object({ mode: z.literal('package'), packageId: z.number().int().positive() }),
 ]);
-const ALL_RIGHTS = { revenue: true, payout: true, free: true, fine: true };
+const ALL_RIGHTS = { revenue: true, payout: true, free: true, fine: true, credit: true };
 const minuteOfDay = z.number().int().min(0).max(1440);
 const band = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: money, days: z.array(z.number().int().min(0).max(6)).max(7).optional() });
 const text = (max: number) => z.string().trim().max(max);
@@ -115,7 +115,7 @@ const S = {
   stop: z.object({ payment, refundTo: z.enum(['cash', 'card', 'other', 'balance']).optional() }),
   guestNew: z.object({ name: text(80).min(1), phone: text(30).default(''), login: text(20).nullable().default(null), pin: z.string().max(8).default(''), referrer: text(30).optional() }),
   // pin: строка — новый ПИН, null — убрать, не задан — не менять
-  guestEdit: z.object({ name: text(80).min(1).optional(), phone: text(30).optional(), login: text(20).nullable().optional(), pin: z.string().max(8).nullable().optional(), active: z.boolean().optional(), referrer: text(30).optional() }),
+  guestEdit: z.object({ name: text(80).min(1).optional(), phone: text(30).optional(), login: text(20).nullable().optional(), pin: z.string().max(8).nullable().optional(), active: z.boolean().optional(), referrer: text(30).optional(), creditLimit: z.number().int().min(0).max(100_000_000).optional() }),
   topup: z.object({ payment: z.object({ cash: money.optional(), card: money.optional() }), note: text(200).default(''), confirmed: z.boolean().default(false) }),
   guestRules: z
     .object({
@@ -129,7 +129,8 @@ const S = {
     .partial(),
   discounts: z.object({ tiers: z.array(z.object({ from: z.number().int().min(1).max(1_000_000_000), percent: z.number().int().min(1).max(50) })).max(8), packages: z.boolean(), since: z.number().int().min(0).nullable() }).partial(),
   referral: z.object({ inviterBonus: z.number().int().min(0).max(10_000_000), friendBonus: z.number().int().min(0).max(10_000_000), minTopup: z.number().int().min(0).max(10_000_000) }).partial(),
-  rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean() }).partial(),
+  rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean(), credit: z.boolean() }).partial(),
+  credit: z.object({ amount: z.number().int().min(1).max(100_000_000).optional() }),
   adjust: z.object({ minutes: z.number().int().min(-240).max(240), reason: text(200) }),
   payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
   shiftOpen: z.object({ cashStart: money }),
@@ -370,8 +371,14 @@ export function createHallServer(o: HallServerOptions): Server {
   });
   route('GET', '/api/guests/:id', 'staff', (c) => hall.guestCard(pcId(c)));
   route('PUT', '/api/guests/:id', 'staff', (c) => {
-    const { referrer, ...b } = S.guestEdit.parse(c.body);
+    const { referrer, creditLimit, ...b } = S.guestEdit.parse(c.body);
+    // Лимит долга — это доверие клуба: назначает только администратор
+    if (creditLimit !== undefined && c.staff.role !== 'admin') throw new HallError('FORBIDDEN', 'Лимит долга назначает администратор');
     const g = hall.guests.update(pcId(c), b);
+    if (creditLimit !== undefined) {
+      hall.guests.setCreditLimit(g.id, creditLimit);
+      hall.note('guest.credit_limit', c.staff.name, { guest: g.name, limit: creditLimit });
+    }
     if (referrer !== undefined) hall.setReferrerByText(g.id, referrer, c.staff.name);
     // Смена ПИН и закрытие аккаунта — в журнал: баланс гостя — это деньги
     if (b.pin !== undefined || b.active !== undefined || b.login !== undefined) hall.note('guest.access', c.staff.name, { guest: g.name, pin: b.pin !== undefined, active: g.active });
@@ -396,6 +403,11 @@ export function createHallServer(o: HallServerOptions): Server {
     return g;
   });
   route('GET', '/api/online-topups/:id', 'staff', (c) => needCloud().checkOnlineTopup(pcId(c)));
+  // Дать гостю в долг (постоплата): по праву, в пределах лимита, который назначил администратор
+  route('POST', '/api/guests/:id/credit', 'staff', (c) => {
+    if (!hall.can(c.staff.role, 'credit')) throw new HallError('FORBIDDEN', 'Давать в долг может администратор');
+    return hall.lendToGuest(pcId(c), { amount: S.credit.parse(c.body).amount, operator: c.staff.name });
+  });
   route('POST', '/api/guests/:id/payout', 'staff', (c) => {
     if (!hall.can(c.staff.role, 'payout')) throw new HallError('FORBIDDEN', 'Выдавать остаток баланса деньгами может администратор');
     return hall.payOutGuest(pcId(c), { ...S.payout.parse(c.body), operator: c.staff.name });
