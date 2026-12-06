@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "reports_report_number_uniq" ON "reports" USING btree ("report_number");

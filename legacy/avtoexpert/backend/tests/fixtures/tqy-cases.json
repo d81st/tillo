@@ -1,0 +1,63 @@
+[
+  {
+    "name": "капот №2, замена несъёмного крыла, 3 окрашенных элемента, средний перекос",
+    "input": {
+      "carValue": 100000000, "ageYears": 2, "wearPct": 15, "foreignOrJointVenture": true, "excluded": false,
+      "elements": [{ "code": "1", "action": "repair2" }, { "code": "6", "action": "replace" }],
+      "paintedElements": 3, "fullPaint": false,
+      "disassembly": { "full": false, "front": false, "rear": false }, "geometry": "medium"
+    },
+    "expected": { "applicable": true, "totalPct": 3.1, "amount": 3100000 }
+  },
+  {
+    "name": "замена двух сварных элементов −20%, у капота нет коэффициента замены",
+    "input": {
+      "carValue": 100000000, "ageYears": 2, "wearPct": 15, "foreignOrJointVenture": true, "excluded": false,
+      "elements": [
+        { "code": "8", "action": "replace", "welded": true },
+        { "code": "24", "action": "replace", "welded": true },
+        { "code": "1", "action": "replace" }
+      ],
+      "paintedElements": 0, "fullPaint": false,
+      "disassembly": { "full": false, "front": false, "rear": false }, "geometry": null
+    },
+    "expected": { "applicable": true, "totalPct": 0.8, "amount": 800000 }
+  },
+  {
+    "name": "полная окраска, разборка салона и передней части, перекос проёма",
+    "input": {
+      "carValue": 80750000, "ageYears": 4, "wearPct": 20, "foreignOrJointVenture": true, "excluded": false,
+      "elements": [{ "code": "13", "action": "repair34" }],
+      "paintedElements": 4, "fullPaint": true,
+      "disassembly": { "full": true, "front": true, "rear": false }, "geometry": "opening"
+    },
+    "expected": { "applicable": true, "totalPct": 7.6, "amount": 6137000 }
+  },
+  {
+    "name": "местная машина 4 лет: окраска уже не учитывается (п. 97)",
+    "input": {
+      "carValue": 100000000, "ageYears": 4, "wearPct": 20, "foreignOrJointVenture": false, "excluded": false,
+      "elements": [], "paintedElements": 2, "fullPaint": false,
+      "disassembly": { "full": false, "front": false, "rear": false }, "geometry": null
+    },
+    "expected": { "applicable": true, "totalPct": 0, "amount": 0 }
+  },
+  {
+    "name": "6 лет и износ 40% — не начисляется (п. 91)",
+    "input": {
+      "carValue": 100000000, "ageYears": 6, "wearPct": 40, "foreignOrJointVenture": true, "excluded": false,
+      "elements": [{ "code": "1", "action": "repair2" }], "paintedElements": 1, "fullPaint": false,
+      "disassembly": { "full": false, "front": false, "rear": false }, "geometry": null
+    },
+    "expected": { "applicable": false, "totalPct": 0, "amount": 0 }
+  },
+  {
+    "name": "6 лет, но износ 30% — начисляется",
+    "input": {
+      "carValue": 50000000, "ageYears": 6, "wearPct": 30, "foreignOrJointVenture": true, "excluded": false,
+      "elements": [{ "code": "18", "action": "repair34" }], "paintedElements": 1, "fullPaint": false,
+      "disassembly": { "full": false, "front": false, "rear": false }, "geometry": null
+    },
+    "expected": { "applicable": true, "totalPct": 0.6, "amount": 300000 }
+  }
+]

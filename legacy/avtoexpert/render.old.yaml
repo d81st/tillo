@@ -1,0 +1,33 @@
+# Render Blueprint: один веб-сервис — Express отдаёт API и собранный фронтенд.
+# База — Supabase (строка подключения Session pooler, порт 5432, SSL).
+# Миграции применяются при старте сервера (AUTO_MIGRATE=true), что работает и на free-плане.
+services:
+  - type: web
+    name: avtoexpert
+    runtime: node
+    plan: free
+    buildCommand: bash scripts/build.sh
+    startCommand: cd backend && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false # Supabase → Connect → Session pooler: postgresql://postgres.<ref>:<пароль>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+      - key: DATABASE_SSL
+        value: "true"
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      # CORS_ORIGIN не нужен: без него берётся RENDER_EXTERNAL_URL (адрес самого сервиса)
+      - key: STORAGE_DRIVER
+        value: supabase # фото и шаблон в приватном бакете Supabase Storage (local — только диск, теряется при деплое)
+      - key: SUPABASE_URL
+        value: https://sgicqknplcgbygzunolm.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false # Supabase → Project Settings → API keys → service_role (secret)
+      - key: SUPABASE_BUCKET
+        value: avtoexpert

@@ -1,0 +1,52 @@
+{
+  "template": "original_example.docx",
+  "sizeBytes": 51372,
+  "partsScanned": [
+    "word/document.xml",
+    "word/footer1.xml"
+  ],
+  "counts": {
+    "{%photo_1}": 1,
+    "{%photo_2}": 1,
+    "{%photo_3}": 1,
+    "{%photo_4}": 1,
+    "{%photo_5}": 1,
+    "{%photo_6}": 1,
+    "{caption_1}": 1,
+    "{caption_2}": 1,
+    "{caption_3}": 1,
+    "{caption_4}": 1,
+    "{caption_5}": 1,
+    "{caption_6}": 1
+  },
+  "classified": {
+    "loopOpen": [],
+    "loopClose": [],
+    "rawImageTags": [
+      "{%photo_1}",
+      "{%photo_2}",
+      "{%photo_3}",
+      "{%photo_4}",
+      "{%photo_5}",
+      "{%photo_6}"
+    ],
+    "invertedSections": [],
+    "scalars": [
+      "{caption_1}",
+      "{caption_2}",
+      "{caption_3}",
+      "{caption_4}",
+      "{caption_5}",
+      "{caption_6}"
+    ],
+    "legacyPhotoSlots": [
+      "{%photo_1}",
+      "{%photo_2}",
+      "{%photo_3}",
+      "{%photo_4}",
+      "{%photo_5}",
+      "{%photo_6}"
+    ]
+  },
+  "slotSizes": []
+}
