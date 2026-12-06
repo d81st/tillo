@@ -64,6 +64,14 @@ jobs:
           git add -A
           git commit -qm "Экраны программы ПК: $env:GITHUB_SHA"
           git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/pc-screens
+      - name: Профиль Windows — готовность, установка, проверка, откат
+        working-directory: hall/pc
+        run: ./scripts/check-profile.ps1 -Exe out/TilloPc.exe
+      - name: Отчёты профиля Windows
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: Get-ChildItem hall/pc/profile -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }
       - name: Установщик TilloPc.exe — установка, обновление, удаление
         shell: powershell
         working-directory: hall
@@ -83,5 +91,6 @@ jobs:
             hall/pc/out/TilloPc.exe
             hall/pc/smoke/
             hall/pc/screens/
+            hall/pc/profile/
             hall/win/out/Tillo-Kassa-Setup.exe
           if-no-files-found: warn

@@ -8,6 +8,8 @@ internal static class Program
   [STAThread]
   private static int Main(string[] args)
   {
+    // Профиль Windows и проверка готовности — командами, отчёт в файл (ProfileCli)
+    if (ProfileCli.Wants(args)) return ProfileCli.Run(args);
     // Установка одним файлом: двойной щелчок — окно установки; команды — сама работа от имени администратора
     switch (KioskInstall.Parse(args))
     {

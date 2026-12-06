@@ -44,6 +44,10 @@ TilloPc.exe                         окно установки: установ�
 TilloPc.exe --install               установить или обновить (от имени администратора; то же — кнопка в окне)
 TilloPc.exe --uninstall             удалить (так же — «Удалить» в «Программах» Windows)
 TilloPc.exe --reset-pairing         забыть подключение к кассе
+TilloPc.exe --profile apply         профиль Windows для игрового ПК: поставить (от имени администратора; прежние значения — в profile.json)
+TilloPc.exe --profile check         проверить, что из профиля стоит (код 0 — всё как нужно)
+TilloPc.exe --profile revert        вернуть прежние значения
+TilloPc.exe --readiness             годится ли компьютер: Windows 11, выпуск, TPM 2.0, Secure Boot, лицензия (отчёт — в файл)
 TilloPc.exe --training              учебный режим: окно «ПК 1» без настоящей блокировки
 TilloPc.exe --count 3               три «ПК» в одной программе — каждый подключается к кассе отдельно
 TilloPc.exe --kiosk                 рабочий режим: экран блокировки на весь экран поверх всего
