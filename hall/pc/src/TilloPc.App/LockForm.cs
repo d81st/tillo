@@ -112,7 +112,7 @@ internal sealed class LockForm : Form
 
     // Слева — бренд зала и часы, справа — то, что делает гость. На узком экране (учебное окно) бренд уходит наверх правой колонки
     _brand.Controls.AddRange([_badge, _club, _pc, _zone, _time, _date, _link]);
-    _brand.Padding = new Padding(Theme.Px(24), 0, 0, 0);
+    _brand.Padding = new Padding(Theme.Px(110), 0, 0, 0);
     _badge.Margin = new Padding(Theme.Px(4), 0, 0, Theme.Px(12));
     _badge.Size = new Size(Theme.Px(72), Theme.Px(72));
     _zone.Margin = new Padding(Theme.Px(2), 0, 0, 0);
@@ -320,7 +320,7 @@ internal sealed class LockForm : Form
     {
       _center.Controls.Remove(_brand);
       _host.Controls.Add(_brand, 0, 0);
-      _brand.Padding = new Padding(Theme.Px(24), 0, 0, 0);
+      _brand.Padding = new Padding(Theme.Px(110), 0, 0, 0);
       _brand.Anchor = AnchorStyles.Left;
       _time.Font = new Font("Segoe UI Light", 78, FontStyle.Regular, GraphicsUnit.Point);
       _club.Font = Theme.F(44, FontStyle.Bold);

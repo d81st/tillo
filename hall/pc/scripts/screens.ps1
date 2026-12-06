@@ -90,9 +90,9 @@ try {
   $setup = Api POST '/api/setup' @{ clubName = 'Arena Cyber'; login = 'admin'; name = 'Админ'; password = 'admin-123' }
   $headers.Authorization = "Bearer $($setup.token)"
   # Цены для экрана блокировки: общий тариф с ночным, цена VIP и пакеты
-  Api PUT '/api/tariffs' @{ hourlyRate = 12000; bands = @(@{ from = 1380; to = 480; hourlyRate = 8000 }) } | Out-Null
-  Api PUT '/api/tariffs' @{ zone = 'VIP'; hourlyRate = 18000 } | Out-Null
-  Api POST '/api/packages' @{ name = '3 часа'; zone = 'VIP'; minutes = 180; untilMinute = $null; price = 45000 } | Out-Null
+  Api PUT '/api/tariffs' @{ hourlyRate = 10000; bands = @(@{ from = 1380; to = 480; hourlyRate = 7000 }) } | Out-Null
+  Api PUT '/api/tariffs' @{ zone = 'VIP'; hourlyRate = 12000 } | Out-Null
+  Api POST '/api/packages' @{ name = '3 часа'; zone = 'VIP'; minutes = 180; untilMinute = $null; price = 33000 } | Out-Null
   Api POST '/api/packages' @{ name = 'Ночь до 08:00'; zone = 'VIP'; minutes = $null; untilMinute = 480; price = 70000; saleFrom = 1320; saleTo = 120 } | Out-Null
   Api POST '/api/shift/open' @{ cashStart = 0 } | Out-Null
   $added = Api POST '/api/pcs' @{ name = 'ПК 7'; zone = 'VIP' }
@@ -299,7 +299,7 @@ try {
     $hall = StartHall '1'
     Until { try { (Invoke-WebRequest "$base/api/status" -UseBasicParsing).StatusCode -eq 200 } catch { $false } } 'касса снова запустилась' 60 | Out-Null
     $pc = StartPc @('--count', '2', '--data', (Join-Path $env:RUNNER_TEMP 'tillo-screens-training'))
-    Start-Sleep -Seconds 6
+    Start-Sleep -Seconds 10
     Shot '17-training' 'Учебный режим: два «ПК» в обычных окнах, ждут подключения к кассе'
   } catch { Fail '10' $_ }
 }
