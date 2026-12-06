@@ -59,7 +59,7 @@ export function choiceError(c: PaymentChoice, total: number, canDebt: boolean): 
   }
   const debt = debtPart(c, total);
   if (debt > 0) {
-    if (!canDebt) return c.mode === 'mixed' ? `Не хватает ${formatUZS(debt)} — добавьте оплату` : 'Нет права оформлять долг';
+    if (!canDebt) return c.mode === 'mixed' ? `Не хватает ${formatUZS(debt)} — добавьте оплату: долг оформляет администратор` : 'Долг оформляет администратор';
     if (!c.customer.customerId && c.customer.customerName.trim().length < 2) return 'Укажите клиента для долга';
     if (c.dueDate && c.dueDate < todayISO()) return 'Срок возврата не может быть в прошлом';
   }
