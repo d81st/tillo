@@ -1,5 +1,6 @@
 import { createHash, pbkdf2Sync, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { normalizeMac, parsePcList, type PcImportLine } from './pcimport.js';
+import { sendMagic } from './wol.js';
 import { ROUND_TO, chargeFor, roundUp, daysLabel, normalizeDays, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
@@ -326,9 +327,15 @@ export interface HallOptions {
   now?: () => number;
   /** Смещение часов клуба от UTC в минутах (Ташкент: +300) */
   tzOffsetMin?: number;
+  /** Разбудить компьютер по сети (магический пакет); в проверках подставляется свой */
+  wake?: (mac: string) => Promise<unknown>;
+  /** Сколько ждать, пока разбуженный компьютер подключится к кассе, мс (по умолчанию 90 секунд) */
+  wakeWaitMs?: number;
 }
 
 export class Hall {
+  private readonly wakeFn: (mac: string) => Promise<unknown>;
+  private readonly wakeWaitMs: number;
   private link: PcLink = NO_LINK;
   readonly now: () => number;
   readonly tzOffsetMin: number;
@@ -344,6 +351,8 @@ export class Hall {
   ) {
     this.now = opts.now ?? Date.now;
     this.tzOffsetMin = opts.tzOffsetMin ?? 300;
+    this.wakeFn = opts.wake ?? ((mac) => sendMagic(mac));
+    this.wakeWaitMs = opts.wakeWaitMs ?? 90_000;
     this.guests = new Guests(db, this.now, () => ({ expireDays: this.guestRules.expireDays, rulesHash: this.rulesHash }));
     this.games = new Games(db);
     this.bar = new Bar(db, {
@@ -629,6 +638,26 @@ export class Hall {
     if (!pc) return null;
     if (version) this.db.run('UPDATE pcs SET machine = ?, version = ? WHERE id = ?', machine.slice(0, 100), version.slice(0, 40), pc.id);
     return pc;
+  }
+
+  /** Включить компьютер по сети (магический пакет). Нужен MAC компьютера — он вводится в карточке ПК или при загрузке списка */
+  async wakePc(pcId: number, operator = ''): Promise<{ sent: boolean }> {
+    const pc = this.pcRow(pcId);
+    if (!pc.mac) throw new HallError('NO_MAC', `У «${pc.name}» не указан сетевой адрес (MAC): впишите его в карточке компьютера`);
+    await this.wakeFn(pc.mac);
+    this.log('pc.wake', { pcId, operator, data: { mac: pc.mac } });
+    return { sent: true };
+  }
+
+  /** Разбудить и ждать, пока компьютер не подключится к кассе (до wakeWaitMs); true — подключился */
+  private async wakeAndWait(pc: PcRow, operator = ''): Promise<boolean> {
+    await this.wakePc(pc.id, operator).catch(() => undefined);
+    const until = Date.now() + this.wakeWaitMs;
+    while (Date.now() < until) {
+      if (this.link.isOnline(pc.id)) return true;
+      await new Promise((r) => setTimeout(r, Math.min(500, this.wakeWaitMs)));
+    }
+    return this.link.isOnline(pc.id);
   }
 
   /** MAC из ввода: пусто — «не указан», неверный — ошибка */
@@ -991,7 +1020,10 @@ export class Hall {
     const pc = this.pcRow(i.pcId);
     if (pc.service) throw new HallError('PC_SERVICE', `«${pc.name}» на обслуживании`);
     if (this.openSession(pc.id)) throw new HallError('PC_BUSY', `«${pc.name}» уже занят`);
-    if (!this.link.isOnline(pc.id)) throw new HallError('PC_OFFLINE', `«${pc.name}» не на связи`);
+    if (!this.link.isOnline(pc.id)) {
+      // Компьютер выключен, а его MAC известен: включаем по сети и ждём подключения (продажа времени не должна упираться в «подойдите и нажмите кнопку»)
+      if (!pc.mac || pc.service || !(await this.wakeAndWait(pc, i.operator))) throw new HallError('PC_OFFLINE', `«${pc.name}» не на связи${pc.mac ? ' — включить по сети не получилось' : ''}`);
+    }
     const guest = i.guestId ? this.guests.get(i.guestId) : null;
     if (guest) this.checkGuestFree(guest);
     this.checkPayment(i.payment, guest);

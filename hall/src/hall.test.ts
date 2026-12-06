@@ -35,10 +35,10 @@ interface Env {
 
 const open: Env[] = [];
 
-async function setup(path = ':memory:', start = at('12:00')): Promise<Env> {
+async function setup(path = ':memory:', start = at('12:00'), opts: import('./hall.js').HallOptions = {}): Promise<Env> {
   const clock = { t: start };
   const db = new Db(path);
-  const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: TZ });
+  const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: TZ, ...opts });
   // Продажа времени идёт через кассу смены — в проверках смена открыта заранее
   if (!hall.currentShift()) hall.openShift({ cashStart: 0, operator: 'Проверка' });
   const hub = new AgentHub(hall, { ackTimeoutMs: 250, pingMs: 60_000, helloTimeoutMs: 500 });
@@ -294,6 +294,48 @@ describe('зал', () => {
     e.hall.setTariff({ zone: 'VIP', hourlyRate: 25_000 });
     await new Promise((r) => setTimeout(r, 100));
     assert.equal(vip.sim.state?.prices[0].price, '25 000 сум');
+  });
+
+  test('включение по сети: выключенный ПК с MAC будится при продаже времени; без MAC или без ответа — отказ', async () => {
+    const woken: string[] = [];
+    let sim: SimPc | null = null;
+    let key = '';
+    const e = await setup(':memory:', at('12:00'), {
+      wakeWaitMs: 800,
+      // «Магический пакет» включает компьютер: имитатор подключается к кассе, как загрузившаяся Windows с программой ПК
+      wake: async (mac) => {
+        woken.push(mac);
+        if (sim && key) void sim.connect(key);
+      },
+    });
+    e.hall.setTariff({ hourlyRate: 12_000 });
+    const pc = await e.pc('ПК 1');
+    // Компьютер выключили: связь пропала
+    pc.sim.close();
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(e.hall.snapshot()[0].status, 'offline');
+    const hour = { pcId: pc.id, guestName: 'Тимур', purchase: { mode: 'time', minutes: 60 } as const, payment: { cash: 12_000 } };
+    // MAC не указан — будить нечем, прежний отказ
+    assert.equal(await code(() => e.hall.startSession(hour)), 'PC_OFFLINE');
+    assert.equal(await code(() => e.hall.wakePc(pc.id)), 'NO_MAC');
+    assert.deepEqual(woken, []);
+    // MAC указан, а компьютер так и не подключился — отказ с понятным текстом, пакет отправлен
+    e.hall.renamePc(pc.id, { name: 'ПК 1', mac: 'aa-bb-cc-dd-ee-01' });
+    await assert.rejects(e.hall.startSession(hour), (err: HallError) => err.code === 'PC_OFFLINE' && /включить по сети не получилось/.test(err.message));
+    assert.deepEqual(woken, ['AA:BB:CC:DD:EE:01']);
+    // Теперь компьютер «просыпается» на пакет: сессия стартует
+    sim = e.sim();
+    const claim = e.hall.newPairCode(pc.id);
+    await sim.pair(claim.code);
+    key = sim.key ?? '';
+    sim.close();
+    await new Promise((r) => setTimeout(r, 150));
+    const started = await e.hall.startSession(hour);
+    assert.equal(started.status, 'active');
+    assert.equal(woken.length, 2);
+    // Кнопка «Включить» без продажи
+    assert.deepEqual(await e.hall.wakePc(pc.id, 'Админ'), { sent: true });
+    assert.equal(woken.length, 3);
   });
 
   test('тарифы по зонам и времени суток, покупка на сумму и пакеты', async () => {

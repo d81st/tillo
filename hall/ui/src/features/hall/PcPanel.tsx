@@ -216,6 +216,15 @@ function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift
       await refresh();
     });
 
+  const wake = () =>
+    run(async () => {
+      await post(`/pcs/${pc.id}/wake`);
+      toast.ok(`${pc.name}: сигнал на включение отправлен — загрузка занимает минуту-две`);
+    });
+
+  // Выключенный компьютер, который можно включить по сети: продажа времени сама разбудит его и дождётся подключения
+  const canWake = pc.status === 'offline' && pc.paired && !!pc.mac && !pc.wifiRefused;
+
   const sendPower = (action: 'reboot' | 'shutdown') =>
     run(async () => {
       const { delivered } = await post<{ delivered: boolean }>(`/pcs/${pc.id}/power`, { action });
@@ -233,6 +242,14 @@ function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift
           <Button variant="primary" size="lg" className="w-full" busy={busy} onClick={() => void setService(false)}>
             Вернуть в работу
           </Button>
+        </>
+      ) : canWake ? (
+        <>
+          <Note>Компьютер выключен. Включить его можно по сети: кнопка ниже, а продажа времени сама разбудит его и подождёт подключения до полутора минут.</Note>
+          <Button size="lg" className="w-full" busy={busy} onClick={() => void wake()}>
+            Включить по сети
+          </Button>
+          {hasShift ? <PurchaseForm pc={pc} onDone={onClose} /> : <Note tone="warn">Смена закрыта: чтобы продавать время, откройте смену.</Note>}
         </>
       ) : pc.status === 'offline' ? (
         <Note tone={pc.paired ? 'warn' : 'muted'}>

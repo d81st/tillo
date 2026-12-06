@@ -270,6 +270,8 @@ export function createHallServer(o: HallServerOptions): Server {
     hall.renamePc(pcId(c), S.pc.parse(c.body));
     return { ok: true };
   });
+  // Включить компьютер по сети (нужен MAC в карточке ПК)
+  route('POST', '/api/pcs/:id/wake', 'staff', (c) => hall.wakePc(pcId(c), c.staff.name));
   route('POST', '/api/pcs/:id/code', 'admin', (c) => hall.newPairCode(pcId(c)));
   route('DELETE', '/api/pcs/:id', 'admin', (c) => {
     hall.removePc(pcId(c), c.staff.name);
