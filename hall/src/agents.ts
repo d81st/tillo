@@ -39,6 +39,10 @@ interface Conn {
 }
 
 const MAX_PAIR_TRIES = 5;
+/** Неверные коды подключения со всех соединений: шесть цифр нельзя перебирать, переподключаясь после каждых пяти попыток */
+const PAIR_FAILS_WINDOW_MS = 10 * 60_000;
+const PAIR_FAILS_MAX = 15;
+const PAIR_LOCK_MS = 5 * 60_000;
 const MAX_BAD_MESSAGES = 3;
 
 export class AgentHub implements PcLink {
@@ -63,6 +67,9 @@ export class AgentHub implements PcLink {
   }
   /** Обрывы связи по компьютерам — за день по часам клуба; часто отваливающийся компьютер виден на карте */
   private readonly drops = new Map<number, { day: string; n: number }>();
+  /** Когда были неверные коды подключения (по всей кассе) и до какого времени приём кодов закрыт */
+  private pairFails: number[] = [];
+  private pairLockedUntil = 0;
   /** Не приняли по Wi-Fi (Wi-Fi в кассе выключен) — до следующего удачного подключения */
   private readonly refusedWifi = new Set<number>();
 
@@ -309,10 +316,24 @@ export class AgentHub implements PcLink {
           ws.close(CLOSE.REJECTED, 'wifi');
           return;
         }
+        const now = this.hall.now();
+        if (now < this.pairLockedUntil) {
+          this.send(ws, { t: 'error', code: 'BAD_CODE', message: 'Слишком много неверных кодов — приём кодов закрыт на несколько минут. Попробуйте позже' });
+          ws.close(CLOSE.REJECTED, 'pair locked');
+          return;
+        }
         const claimed = this.hall.claimPairCode(m.code, m.machine, m.version);
         if (!claimed) {
           this.send(ws, { t: 'error', code: 'BAD_CODE', message: 'Код не подошёл или устарел — возьмите в кассе новый' });
-          // Шесть цифр можно перебрать — после нескольких неудач соединение закрывается
+          // Шесть цифр можно перебрать — после нескольких неудач соединение закрывается, а при потоке неверных кодов
+          // со всей сети приём кодов закрывается для всех на несколько минут
+          this.pairFails = this.pairFails.filter((t) => now - t < PAIR_FAILS_WINDOW_MS);
+          this.pairFails.push(now);
+          if (this.pairFails.length >= PAIR_FAILS_MAX) {
+            this.pairLockedUntil = now + PAIR_LOCK_MS;
+            this.pairFails = [];
+            this.hall.logSecurity('pc.pair_flood', { fails: PAIR_FAILS_MAX, minutes: PAIR_LOCK_MS / 60_000 });
+          }
           if (++pairTries >= MAX_PAIR_TRIES) ws.close(CLOSE.REJECTED, 'too many codes');
           return;
         }

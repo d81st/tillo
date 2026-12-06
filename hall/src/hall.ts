@@ -1552,6 +1552,11 @@ export class Hall {
     this.log(kind, { operator, data });
   }
 
+  /** Событие безопасности в журнал кассы (перебор кода подключения и т. п.) */
+  logSecurity(kind: string, data?: unknown): void {
+    this.log(kind, { data });
+  }
+
   private log(kind: string, e: { pcId?: number; sessionId?: number; operator?: string; data?: unknown }): void {
     this.db.run('INSERT INTO events (at, kind, pc_id, session_id, operator, data) VALUES (?, ?, ?, ?, ?, ?)', this.now(), kind, e.pcId ?? null, e.sessionId ?? null, e.operator ?? '', JSON.stringify(e.data ?? {}));
   }

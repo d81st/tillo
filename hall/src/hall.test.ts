@@ -88,6 +88,28 @@ describe('зал', () => {
     for (const e of open) await e.close().catch(() => {});
   });
 
+  test('перебор кода подключения: поток неверных кодов закрывает приём кодов для всех на несколько минут', async () => {
+    const e = await setup();
+    const { code: pairCode } = e.hall.addPc({ name: 'ПК перебор', zone: 'Общий' });
+    // Перебор с переподключением: после пяти попыток соединение закрывают, но общий счётчик неверных кодов растёт
+    for (let c = 0; c < 3; c++) {
+      const stranger = e.sim();
+      await assert.rejects(stranger.pair('000000'), /BAD_CODE/);
+      for (let i = 0; i < 4; i++) stranger.sendRaw(JSON.stringify({ t: 'pair', code: '000000' }));
+      await stranger.until(() => stranger.closeCode !== null);
+    }
+    // Пятнадцать неверных — приём закрыт; даже верный код сейчас не принимается (программа показывает сообщение «приём кодов закрыт»)
+    const locked = e.sim();
+    await assert.rejects(locked.pair(pairCode), /BAD_CODE/);
+    assert.equal(e.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM pcs WHERE key_hash IS NOT NULL")?.n, 0, 'ключ не выдан');
+    assert.ok(e.db.get("SELECT 1 FROM events WHERE kind = 'pc.pair_flood'"), 'перебор записан в журнал кассы');
+    // Через пять минут приём снова открыт — настоящий код (он живёт десять минут) подходит
+    e.clock.t += 5 * MIN + 1000;
+    const pc = e.sim();
+    await pc.pair(pairCode);
+    assert.equal(pc.name, 'ПК перебор');
+  });
+
   test('подключение компьютера: код одноразовый, ключ постоянный, неверные коды закрывают соединение', async () => {
     const e = await setup();
     const { id, code: pairCode, expiresAt } = e.hall.addPc({ name: 'ПК 1', zone: 'Общий' });
