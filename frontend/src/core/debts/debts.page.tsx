@@ -222,7 +222,7 @@ export default function DebtorsPage() {
             {k.debtorsCount} {plural(k.debtorsCount, 'должник', 'должника', 'должников')}
           </span>
           {(summary?.debts.dueCount ?? 0) > 0 && (
-            <button type="button" className="font-semibold text-money-debt underline-offset-4 hover:underline" onClick={() => setTab('calls')}>
+            <button type="button" className="-my-3 py-3 font-semibold text-money-debt underline-offset-4 hover:underline" onClick={() => setTab('calls')}>
               · {summary!.debts.dueCount} пора позвонить
             </button>
           )}
@@ -358,7 +358,7 @@ export default function DebtorsPage() {
             return (
               <div {...cardItem({ debtor: true })} key={d.customerId}>
                 <div className="flex items-center gap-2">
-                  <button type="button" className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left" onClick={() => setCard(d.customerId)} aria-label={`Карточка: ${d.name}`}>
+                  <button type="button" className="flex min-h-10 min-w-0 flex-1 items-center gap-3 rounded-md text-left" onClick={() => setCard(d.customerId)} aria-label={`Карточка: ${d.name}`}>
                     <Avatar><AvatarFallback>{d.name.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
                     <span className={itemMain}>
                       <span className={itemTitle}>{d.name}</span>

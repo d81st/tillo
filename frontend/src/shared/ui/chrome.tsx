@@ -45,7 +45,7 @@ export function Toolbar({
     <div className="toolbar mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden!">
       <button
         type="button"
-        className={cn('inline-flex min-h-9 items-center gap-1.5 px-1 text-[13px] text-muted-foreground', (spinning || loading) && '[&_.icon]:animate-refresh')}
+        className={cn('inline-flex min-h-10 items-center gap-1.5 px-1 lg:min-h-9 text-[13px] text-muted-foreground', (spinning || loading) && '[&_.icon]:animate-refresh')}
         onClick={async () => {
           setSpinning(true);
           try {

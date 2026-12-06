@@ -98,7 +98,7 @@ function ProviderForm({ kind, providers, current, secretsReady, onSaved }: { kin
       {/* Поля для проверки (имитация сбоя) — не на виду у владельца */}
       {prov.fields.some((f) => f.check) && (
         <details className="rounded-md border border-border px-3 py-2 text-[14px] [&[open]>summary]:mb-2">
-          <summary className="cursor-pointer text-muted-foreground">Для проверки</summary>
+          <summary className="flex min-h-10 cursor-pointer items-center text-muted-foreground">Для проверки</summary>
           {prov.fields.filter((f) => f.check).map((f) => (
             <Field key={f.key} label={f.label} hint={f.hint} error={form.of(`settings.${f.key}`)}>
               <Input type="text" value={settings[f.key] ?? ''} placeholder={f.placeholder} onChange={(e) => setSettings({ ...settings, [f.key]: e.target.value })} />

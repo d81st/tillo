@@ -15,7 +15,7 @@ const avatarVariants = cva('grid shrink-0 place-items-center rounded-full font-b
       solid: 'bg-primary text-white',
     },
     size: {
-      sm: 'size-[38px] p-0 text-[14px] leading-none',
+      sm: 'size-10 p-0 lg:size-[38px] text-[14px] leading-none',
       md: 'size-11 group-data-[variant=debtor]/item:size-[38px] group-data-[variant=debtor]/item:text-[15px]',
       lg: 'size-[52px] text-[18px]',
     },

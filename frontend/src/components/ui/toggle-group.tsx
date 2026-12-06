@@ -20,7 +20,7 @@ const groupVariants = cva('', {
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 /** «Таблетка»: общий вид и для вкладок-«таблеток» (Tabs variant="chips"); выбранная — залита акцентом и светится */
 export const chipItem = cn(
-  'min-h-[38px] rounded-full border border-border bg-card px-3.5 text-[14px] font-semibold whitespace-nowrap text-muted-foreground [transition:background_0.2s,color_0.2s,border-color_0.2s]',
+  'min-h-10 lg:min-h-[38px] rounded-full border border-border bg-card px-3.5 text-[14px] font-semibold whitespace-nowrap text-muted-foreground [transition:background_0.2s,color_0.2s,border-color_0.2s]',
   focusRing,
 );
 
@@ -28,7 +28,7 @@ const itemVariants = cva('', {
   variants: {
     variant: {
       segmented: cn(
-        'inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[9px] px-3 text-[14px] font-semibold whitespace-nowrap text-muted-foreground [transition:background_0.2s,color_0.2s,border-color_0.2s]',
+        'inline-flex min-h-10 lg:min-h-[38px] items-center justify-center gap-1.5 rounded-[9px] px-3 text-[14px] font-semibold whitespace-nowrap text-muted-foreground [transition:background_0.2s,color_0.2s,border-color_0.2s]',
         'hover:not-data-[state=on]:text-foreground disabled:opacity-40 data-[state=on]:bg-primary data-[state=on]:text-white data-[state=on]:shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]',
         focusRing,
       ),

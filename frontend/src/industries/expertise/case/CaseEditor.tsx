@@ -67,7 +67,7 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <Link to="/expertise" className="inline-flex min-h-9 items-center gap-1 text-[14px] text-primary no-underline">
+          <Link to="/expertise" className="inline-flex min-h-10 lg:min-h-9 items-center gap-1 text-[14px] text-primary no-underline">
             <Icon name="chevronLeft" size={16} /> Все дела
           </Link>
           <h1 className="m-0 text-[20px] leading-tight font-bold [overflow-wrap:anywhere]">
@@ -144,7 +144,7 @@ export default function CaseEditor({ initial }: { initial: ExpertiseDetail }) {
           <summary className="min-h-10 cursor-pointer py-2 font-semibold">Что осталось заполнить ({draft.missing.length})</summary>
           <div className="flex flex-wrap gap-1.5 pb-1">
             {draft.missing.map((m) => (
-              <button key={m.key} type="button" onClick={() => goTab(m.tab)} className="min-h-8 cursor-pointer rounded-full border border-border bg-background px-3 text-[13px] text-foreground">
+              <button key={m.key} type="button" onClick={() => goTab(m.tab)} className="min-h-10 cursor-pointer rounded-full lg:min-h-8 border border-border bg-background px-3 text-[13px] text-foreground">
                 {m.label}
               </button>
             ))}

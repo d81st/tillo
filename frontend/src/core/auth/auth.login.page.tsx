@@ -214,11 +214,11 @@ export default function LoginPage() {
           Войти
         </Button>
         {device ? (
-          <button type="button" className="text-center text-[13px] text-muted-foreground underline-offset-4 hover:underline" onClick={() => forgetDevice()}>
+          <button type="button" className="min-h-10 text-center text-[13px] text-muted-foreground underline-offset-4 hover:underline" onClick={() => forgetDevice()}>
             Это больше не касса — отключить на этом устройстве
           </button>
         ) : (
-          <button type="button" className="text-center text-[13px] text-muted-foreground underline-offset-4 hover:underline" onClick={() => navigate('/device')}>
+          <button type="button" className="min-h-10 text-center text-[13px] text-muted-foreground underline-offset-4 hover:underline" onClick={() => navigate('/device')}>
             Подключить это устройство как кассу
           </button>
         )}

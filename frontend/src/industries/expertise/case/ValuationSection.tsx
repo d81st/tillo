@@ -55,7 +55,7 @@ export default function ValuationSection({ draft, ro, receivedOn }: { draft: Dra
           {!ro && modelToApply && (
             <button
               type="button"
-              className="min-h-9 cursor-pointer self-start text-left text-[13px] text-primary"
+              className="min-h-10 lg:min-h-9 cursor-pointer self-start text-left text-[13px] text-primary"
               onClick={() => {
                 setD('carClass', modelToApply.carClass);
                 setD('carLengthM', modelToApply.lengthM);
@@ -66,7 +66,7 @@ export default function ValuationSection({ draft, ro, receivedOn }: { draft: Dra
             </button>
           )}
           {!ro && !modelToApply && suggested && d.carClass !== suggested && (
-            <button type="button" className="min-h-9 cursor-pointer self-start text-left text-[13px] text-primary" onClick={() => setD('carClass', suggested)}>
+            <button type="button" className="min-h-10 lg:min-h-9 cursor-pointer self-start text-left text-[13px] text-primary" onClick={() => setD('carClass', suggested)}>
               По модели «{draft.basics.carModel}» похоже на класс {suggested}. Поставить
             </button>
           )}

@@ -30,7 +30,7 @@ const buttonCva = cva(
       },
       size: {
         default: '',
-        sm: 'min-h-9 px-3 text-[14px]',
+        sm: 'min-h-10 px-3 text-[14px] lg:min-h-9',
         lg: 'min-h-[52px] text-[16px]',
       },
       block: { true: 'w-full', false: '' },

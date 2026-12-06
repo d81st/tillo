@@ -31,7 +31,7 @@ export function Button({ variant = 'secondary', size = 'md', busy, className, ch
       disabled={disabled || busy}
       className={cn(
         'inline-flex items-center justify-center gap-2 rounded-[10px] font-semibold transition disabled:opacity-50',
-        size === 'sm' && 'h-9 px-3 text-[13px]',
+        size === 'sm' && 'h-9 px-3 text-[13px] [@media(pointer:coarse)]:h-10',
         size === 'md' && 'h-11 px-4 text-sm',
         size === 'lg' && 'h-13 px-5 text-base',
         VARIANT[variant],
@@ -103,7 +103,7 @@ export function Segmented<T extends string | number>({ value, onChange, options,
           aria-selected={o.value === value}
           disabled={o.disabled}
           onClick={() => onChange(o.value)}
-          className={cn('h-9 rounded-[8px] text-[13px] font-semibold whitespace-nowrap transition disabled:opacity-40', scroll ? 'shrink-0 grow px-3.5' : 'min-w-0 flex-1 px-2', o.value === value ? 'bg-accent text-white' : 'text-muted hover:text-foreground')}
+          className={cn('h-9 [@media(pointer:coarse)]:h-10 rounded-[8px] text-[13px] font-semibold whitespace-nowrap transition disabled:opacity-40', scroll ? 'shrink-0 grow px-3.5' : 'min-w-0 flex-1 px-2', o.value === value ? 'bg-accent text-white' : 'text-muted hover:text-foreground')}
         >
           {o.label}
         </button>

@@ -241,7 +241,7 @@ export default function AppShell() {
               {/* На компьютере имя бизнеса уже в боковом меню. На телефоне меню закрыто — имя остаётся в шапке. */}
               <button
                 type="button"
-                className={cn(hdrBusiness, 'inline-flex max-w-full items-center gap-0.5 text-left lg:hidden')}
+                className={cn(hdrBusiness, 'inline-flex max-w-full items-center gap-0.5 py-3 -my-3 text-left lg:hidden')}
                 // Меню бизнесов — у владельца и администратора; у сотрудника один бизнес
                 onClick={() => (user?.role === 'owner' || user?.role === 'admin' ? setBizMenu(true) : undefined)}
                 aria-label="Мои бизнесы"

@@ -218,7 +218,7 @@ export function DebtsPanel({ sm, calls, canApprove }: { sm: Summary; calls: Call
         <ul className="mt-2.5 flex list-none flex-col gap-1.5">
           {calls.slice(0, 3).map((c) => (
             <li key={c.customerId} className="flex items-center gap-2.5 rounded-md bg-surface-2 px-2.5 py-2">
-              <Link to="/debtors" className="flex min-w-0 flex-1 flex-col text-inherit no-underline">
+              <Link to="/debtors" className="flex min-h-10 min-w-0 flex-1 flex-col justify-center text-inherit no-underline">
                 <b className="text-[14px]">{c.name}</b>
                 <span className="text-[12px] text-muted-foreground">{c.overdueDays > 0 ? `просрочка ${c.overdueDays} ${plural(c.overdueDays, 'день', 'дня', 'дней')}` : 'срок сегодня'}</span>
               </Link>
@@ -260,7 +260,7 @@ export function BarToday({ top, lowStock }: { top: Report['topProducts']; lowSto
       )}
       {lowStock > 0 && (
         <div className={tags}>
-          <Link to="/bar" className={cn(tag, tagAmber)}>
+          <Link to="/bar" className={cn(tag, tagAmber, 'inline-block py-3 lg:py-1')}>
             {lowStock} {plural(lowStock, 'товар', 'товара', 'товаров')} на исходе
           </Link>
         </div>

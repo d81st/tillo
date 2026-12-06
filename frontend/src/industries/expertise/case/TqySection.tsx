@@ -56,7 +56,7 @@ export default function TqySection({ draft, ro }: { draft: Draft; ro: boolean })
                         type="button"
                         disabled={ro}
                         aria-pressed={cur?.action === a}
-                        className={cn('min-h-9 rounded-full border px-3 text-[13px]', cur?.action === a ? 'border-primary bg-primary text-white' : 'border-border text-muted-foreground')}
+                        className={cn('min-h-10 lg:min-h-9 rounded-full border px-3 text-[13px]', cur?.action === a ? 'border-primary bg-primary text-white' : 'border-border text-muted-foreground')}
                         onClick={() => pick(e.code, a)}
                       >
                         {ACTION_LABEL[a]} {String(e[a]).replace('.', ',')}%
@@ -64,7 +64,7 @@ export default function TqySection({ draft, ro }: { draft: Draft; ro: boolean })
                     ),
                   )}
                   {cur?.action === 'replace' && (
-                    <label className="flex min-h-9 items-center gap-1.5 text-[13px] text-muted-foreground">
+                    <label className="flex min-h-10 lg:min-h-9 items-center gap-1.5 text-[13px] text-muted-foreground">
                       <input type="checkbox" checked={!!cur.welded} disabled={ro} onChange={() => toggleWelded(e.code)} /> сварной
                     </label>
                   )}

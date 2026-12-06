@@ -82,7 +82,7 @@ export default function ExpertisePage() {
           </div>
           {!d.mineOnly && d.byExpert.length > 0 && (
             <details className="mt-1 text-[13px] text-muted-foreground">
-              <summary className="min-h-9 cursor-pointer py-1.5">По экспертам</summary>
+              <summary className="min-h-10 lg:min-h-9 cursor-pointer py-1.5">По экспертам</summary>
               <div className="flex flex-col gap-0.5 pb-1">
                 {d.byExpert.map((x) => (
                   <div key={x.name}>
@@ -277,7 +277,7 @@ function CaseSheet({ item, onClose, onDone }: { item: ExpertiseCase | null; onCl
                   </option>
                 ))}
               </NativeSelect>
-              <button type="button" className="min-h-9 cursor-pointer self-start text-left text-[13px] text-primary" onClick={() => setExpertsOpen(true)}>
+              <button type="button" className="min-h-10 lg:min-h-9 cursor-pointer self-start text-left text-[13px] text-primary" onClick={() => setExpertsOpen(true)}>
                 + Добавить эксперта по имени / список экспертов
               </button>
             </div>

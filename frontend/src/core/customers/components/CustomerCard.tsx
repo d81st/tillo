@@ -192,7 +192,7 @@ export default function CustomerCard({
             <div className="min-w-0 flex-1">
               <div className="text-[18px] font-bold [overflow-wrap:anywhere]">{d.name}</div>
               {d.phone ? (
-                <a className="inline-flex min-h-8 items-center gap-1.5 text-[15px] text-primary no-underline" href={`tel:${d.phone}`}>
+                <a className="inline-flex min-h-10 items-center gap-1.5 text-[15px] text-primary no-underline lg:min-h-8" href={`tel:${d.phone}`}>
                   <Icon name="phone" size={16} /> {formatPhone(d.phone)}
                 </a>
               ) : (

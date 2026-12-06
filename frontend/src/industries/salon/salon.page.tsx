@@ -118,7 +118,7 @@ export default function SalonPage() {
 
       <div className="flex items-center justify-between gap-2 lg:justify-start">
         <IconButton icon="chevronLeft" label="Предыдущий день" onClick={() => setDate(addDays(date, -1))} />
-        <button type="button" className="font-heading text-[16px] font-bold lg:min-w-[180px]" onClick={() => setDate(todayISO())}>
+        <button type="button" className="min-h-10 font-heading text-[16px] font-bold lg:min-h-0 lg:min-w-[180px]" onClick={() => setDate(todayISO())}>
           {dayLabel(date)}
         </button>
         <IconButton icon="chevronRight" label="Следующий день" onClick={() => setDate(addDays(date, 1))} />

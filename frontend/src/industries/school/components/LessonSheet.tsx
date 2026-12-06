@@ -74,7 +74,7 @@ export default function LessonSheet({ groupId, date, canUnmark, onClose, onDone 
                       type="button"
                       data-on={marks[r.enrollmentId] === m}
                       onClick={() => setMarks((cur) => ({ ...cur, [r.enrollmentId]: m }))}
-                      className={cn('min-h-9 flex-1 rounded-md border border-border px-2.5 text-[13px] font-semibold text-muted-foreground transition-colors sm:flex-none', TONE[m])}
+                      className={cn('min-h-10 lg:min-h-9 flex-1 rounded-md border border-border px-2.5 text-[13px] font-semibold text-muted-foreground transition-colors sm:flex-none', TONE[m])}
                     >
                       {MARKS[m].label}
                     </button>

@@ -12,7 +12,7 @@ export const moneyTone = {
 export const lineStack = 'flex flex-col';
 const LINE = {
   base: 'group/line flex min-h-10 items-center gap-2.5 border-b border-border py-1.5 last:border-b-0',
-  sub: 'min-h-8 pl-[18px] text-[14px]',
+  sub: 'min-h-10 pl-[18px] text-[14px] lg:min-h-8',
   total: 'mt-1 border-t border-b-0 border-t-border-strong',
   boxed: 'mt-1.5 rounded-md border-0 bg-surface-2 px-3 py-2',
 };
@@ -77,7 +77,7 @@ export const kvGrid = 'grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[14px] [
 export const sectionTitle =
   'section-title mt-[22px] mb-2.5 flex items-center gap-2 font-heading text-[12.5px] font-bold tracking-[0.06em] uppercase max-[601px]:font-sans max-[601px]:font-extrabold max-[601px]:tracking-[0.05em]';
 /** Ссылка справа в заголовке раздела; -my-2/py-2 — палец попадает, а строка не становится выше */
-export const sectionLink = '-my-2 inline-flex items-center gap-1 py-2 font-sans text-[14px] font-semibold tracking-normal text-primary normal-case no-underline';
+export const sectionLink = '-my-3 inline-flex items-center gap-1 py-3 font-sans text-[14px] font-semibold tracking-normal text-primary normal-case no-underline';
 
 /* ============================== Бар и выбор ============================== */
 
