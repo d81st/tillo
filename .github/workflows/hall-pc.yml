@@ -65,7 +65,6 @@ jobs:
           git commit -qm "Экраны программы ПК: $env:GITHUB_SHA"
           git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/pc-screens
       - name: Профиль Windows — готовность, установка, проверка, откат
-        continue-on-error: true
         working-directory: hall/pc
         run: |
           ./scripts/check-profile.ps1 -Exe out/TilloPc.exe

@@ -25,7 +25,10 @@ $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
 New-Item -Path $wu -Force | Out-Null
 Set-ItemProperty -Path $wu -Name ActiveHoursStart -Value 8 -Type DWord
 Remove-ItemProperty -Path $wu -Name ActiveHoursEnd -ErrorAction SilentlyContinue
+# План питания «Сбалансированная» (на ранере по умолчанию уже «Высокая производительность», и откат нечем было бы проверить)
+powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null
 $planBefore = (powercfg /getactivescheme) -join ' '
+if (-not $planBefore.ToLower().Contains('381b4222')) { Fail "не удалось включить исходный план питания: $planBefore" }
 Write-Host "План питания до: $planBefore"
 
 # 3. До установки профиль не стоит
