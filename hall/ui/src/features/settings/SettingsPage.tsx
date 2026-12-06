@@ -7,6 +7,7 @@ import { CloudTab } from './CloudTab';
 import { CleanupCard } from './CleanupCard';
 import { ExitPinCard } from './ExitPinCard';
 import { GuestRulesCard } from './GuestRulesCard';
+import { RightsCard } from './RightsCard';
 import { ScreenshotsCard } from './ScreenshotsCard';
 import { NetworkCard } from './NetworkCard';
 import { GamesTab } from './GamesTab';
@@ -52,6 +53,7 @@ export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
           <NetworkCard />
           <ExitPinCard />
           <CleanupCard />
+          <RightsCard />
           <GuestRulesCard />
           <ScreenshotsCard />
           <BackupsCard />

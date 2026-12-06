@@ -91,7 +91,7 @@ function OpenShift({ shift }: { shift: ShiftView }) {
   const [note, setNote] = useState('');
   const [confirm, setConfirm] = useState(false);
   const running = (data?.pcs ?? []).filter((p) => p.session).length;
-  const diff = counted === '' ? null : toInt(counted) - shift.cashExpected;
+  const diff = counted === '' || shift.moneyHidden ? null : toInt(counted) - shift.cashExpected;
 
   const close = () =>
     run(async () => {
@@ -99,7 +99,7 @@ function OpenShift({ shift }: { shift: ShiftView }) {
       setConfirm(false);
       setCounted('');
       setNote('');
-      toast.ok(done.discrepancy ? `Смена сдана, расхождение ${signed(done.discrepancy)} сум` : 'Смена сдана, касса сошлась');
+      toast.ok(done.moneyHidden ? 'Смена сдана' : done.discrepancy ? `Смена сдана, расхождение ${signed(done.discrepancy)} сум` : 'Смена сдана, касса сошлась');
       await refresh();
     });
 
@@ -107,10 +107,14 @@ function OpenShift({ shift }: { shift: ShiftView }) {
     <>
       <Card title={`Смена открыта · ${shift.openedBy}`} action={<span className="text-[13px] text-muted">с {dayClock(shift.openedAt)}</span>}>
         <div className="space-y-3 p-4">
+          {shift.moneyHidden && <Note>Выручка смены скрыта: при сдаче пересчитайте наличные в кассе и введите, сколько их, — расхождение увидит администратор.</Note>}
+          {!shift.moneyHidden && (
           <div className="grid gap-3 sm:grid-cols-2">
             <MoneyBlock title="Наличными" line={shift.cash} tone="text-in" />
             <MoneyBlock title="Картой" line={shift.card} tone="text-card" />
           </div>
+          )}
+          {!shift.moneyHidden && (
           <div className="rounded-[12px] border border-border px-4 py-2">
             <Line label="Наличные на начало" value={sum(shift.cashStart)} />
             <Line label="Запущено сессий" value={shift.sessionsStarted} />
@@ -126,6 +130,13 @@ function OpenShift({ shift }: { shift: ShiftView }) {
             )}
             <Line label="В кассе должно быть" value={sum(shift.cashExpected)} strong />
           </div>
+          )}
+          {shift.moneyHidden && (
+            <div className="rounded-[12px] border border-border px-4 py-2">
+              <Line label="Наличные на начало" value={sum(shift.cashStart)} />
+              <Line label="Запущено сессий" value={shift.sessionsStarted} />
+            </div>
+          )}
         </div>
       </Card>
 
@@ -150,8 +161,8 @@ function OpenShift({ shift }: { shift: ShiftView }) {
           title="Сдать смену?"
           text={
             <>
-              В кассе должно быть {sum(shift.cashExpected)}, пересчитано {sum(toInt(counted))}
-              {diff ? `, расхождение ${signed(diff)} сум` : ''}. После сдачи продавать время нельзя, пока не откроется новая смена.
+              {shift.moneyHidden ? <>Пересчитано {sum(toInt(counted))}.</> : <>В кассе должно быть {sum(shift.cashExpected)}, пересчитано {sum(toInt(counted))}
+              {diff ? `, расхождение ${signed(diff)} сум` : ''}.</>} После сдачи продавать время нельзя, пока не откроется новая смена.
             </>
           }
           confirmLabel="Сдать"
@@ -189,14 +200,15 @@ function PastShifts({ shifts }: { shifts: ShiftView[] }) {
                 <div className="text-sm font-bold">
                   {dayClock(s.openedAt)} — {s.closedAt ? clock(s.closedAt) : '…'}
                 </div>
-                <div className="num text-sm font-bold">{sum(s.cash.net + s.card.net + s.other.net)}</div>
+                {!s.moneyHidden && <div className="num text-sm font-bold">{sum(s.cash.net + s.card.net + s.other.net)}</div>}
               </div>
               <div className="mt-0.5 text-[12px] text-muted">
                 {s.openedBy}
-                {s.closedBy && s.closedBy !== s.openedBy && ` → ${s.closedBy}`} · сессий {s.sessionsStarted} · наличными {sum(s.cash.net)} · картой {sum(s.card.net)}
+                {s.closedBy && s.closedBy !== s.openedBy && ` → ${s.closedBy}`} · сессий {s.sessionsStarted}
+                {!s.moneyHidden && ` · наличными ${sum(s.cash.net)} · картой ${sum(s.card.net)}`}
               </div>
               <div className="mt-1 text-[12px]">
-                {s.discrepancy ? <span className={cn('font-semibold', s.discrepancy < 0 ? 'text-out' : 'text-warn')}>Расхождение {signed(s.discrepancy)} сум</span> : <span className="text-in">Касса сошлась</span>}
+                {s.moneyHidden ? null : s.discrepancy ? <span className={cn('font-semibold', s.discrepancy < 0 ? 'text-out' : 'text-warn')}>Расхождение {signed(s.discrepancy)} сум</span> : <span className="text-in">Касса сошлась</span>}
                 {s.note && <span className="text-muted"> · {s.note}</span>}
               </div>
             </li>

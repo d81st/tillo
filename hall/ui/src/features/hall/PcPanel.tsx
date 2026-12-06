@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { get, post } from '../../shared/api';
 import { clock, countdown, duration, sum, zoneName } from '../../shared/format';
-import { remainingOf, useHall, useTick } from '../../shared/hall';
+import { remainingOf, useHall, useRights, useTick } from '../../shared/hall';
 import { MANY_DROPS, type PcView, type SessionView, type StopPreview } from '../../shared/types';
 import { Button, Chip, cn, Confirm, Field, Input, Line, Note, Panel, useAction, useToast } from '../../shared/ui';
 import { STATUS_LABEL } from './hall.text';
@@ -10,13 +10,13 @@ import { StopForm } from './StopForm';
 
 /** Панель компьютера: всё, что кассир делает с одним ПК */
 
-type View = 'main' | 'extend' | 'stop' | 'move' | 'message' | 'screen';
+type View = 'main' | 'extend' | 'stop' | 'move' | 'message' | 'screen' | 'adjust';
 
 export function PcPanel({ pc, onClose, goShift }: { pc: PcView; onClose: () => void; goShift: () => void }) {
   const { data, mismatch } = useHall();
   const [view, setView] = useState<View>('main');
   const session = pc.session;
-  const title: Record<View, string> = { main: pc.name, extend: `${pc.name} · продление`, stop: `${pc.name} · завершение`, move: `${pc.name} · пересадка`, message: `${pc.name} · сообщение`, screen: `${pc.name} · экран` };
+  const title: Record<View, string> = { main: pc.name, extend: `${pc.name} · продление`, stop: `${pc.name} · завершение`, move: `${pc.name} · пересадка`, message: `${pc.name} · сообщение`, screen: `${pc.name} · экран`, adjust: `${pc.name} · время и штрафы` };
 
   return (
     <Panel title={title[view]} subtitle={`${zoneName(pc.zone)} · ${STATUS_LABEL[pc.status]}`} onClose={onClose}>
@@ -33,10 +33,64 @@ export function PcPanel({ pc, onClose, goShift }: { pc: PcView; onClose: () => v
         )}
         {view === 'stop' && session && <StopForm pc={pc} session={session} onDone={onClose} onCancel={() => setView('main')} />}
         {view === 'move' && session && <MoveForm pc={pc} session={session} onDone={onClose} onCancel={() => setView('main')} />}
+        {view === 'adjust' && session && <AdjustForm session={session} onDone={() => setView('main')} />}
         {view === 'message' && <MessageForm pc={pc} onDone={() => setView('main')} />}
         {view === 'screen' && <ScreenShot pc={pc} onDone={() => setView('main')} />}
       </div>
     </Panel>
+  );
+}
+
+/** Бесплатное время или штраф в минутах: по праву, причина обязательна и уходит в журнал */
+function AdjustForm({ session, onDone }: { session: SessionView; onDone: () => void }) {
+  const { refresh } = useHall();
+  const rights = useRights();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [mode, setMode] = useState<'free' | 'fine'>(rights.free ? 'free' : 'fine');
+  const [minutes, setMinutes] = useState('10');
+  const [reason, setReason] = useState('');
+  const n = Math.max(0, Math.min(240, Number(minutes.replace(/\D/g, '')) || 0));
+  const ok = n > 0 && reason.trim().length > 0;
+
+  const submit = () =>
+    run(async () => {
+      await post(`/sessions/${session.id}/adjust`, { minutes: mode === 'free' ? n : -n, reason });
+      toast.ok(mode === 'free' ? `Подарено ${n} мин` : `Штраф ${n} мин`);
+      await refresh();
+      onDone();
+    });
+
+  return (
+    <>
+      <BackLink onClick={onDone} />
+      <Note>
+        {mode === 'free' ? 'Гость получает минуты без оплаты — например, за сбой или задержку. ' : 'Минуты убираются из оплаченного времени, деньги не возвращаются. '}
+        Кто, сколько и почему — записывается в журнал.
+      </Note>
+      {rights.free && rights.fine && (
+        <div className="grid grid-cols-2 gap-2">
+          <Chip active={mode === 'free'} onClick={() => setMode('free')}>Подарить время</Chip>
+          <Chip active={mode === 'fine'} onClick={() => setMode('fine')}>Штраф</Chip>
+        </div>
+      )}
+      <Field label="Минут">
+        <Input inputMode="numeric" className="num" value={minutes} onChange={(e) => setMinutes(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+      </Field>
+      <div className="grid grid-cols-4 gap-2">
+        {[5, 10, 15, 30].map((m) => (
+          <Chip key={m} active={n === m} onClick={() => setMinutes(String(m))}>
+            {m}
+          </Chip>
+        ))}
+      </div>
+      <Field label="Причина" hint="Обязательно: сбой интернета, нарушил правила…">
+        <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
+      </Field>
+      <Button variant={mode === 'fine' ? 'danger' : 'success'} size="lg" className="w-full" disabled={!ok} busy={busy} onClick={() => void submit()}>
+        {mode === 'free' ? `Подарить ${n} мин` : `Оштрафовать на ${n} мин`}
+      </Button>
+    </>
   );
 }
 
@@ -57,6 +111,7 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
   useTick();
   const { data, refresh, serverNow } = useHall();
   const screenshots = !!data?.screenshots;
+  const rights = useRights();
   const toast = useToast();
   const { busy, run } = useAction();
   const paused = session.status === 'paused';
@@ -118,6 +173,11 @@ function SessionCard({ pc, session, go }: { pc: PcView; session: SessionView; go
         <Button onClick={() => go('message')} disabled={!pc.online}>
           Сообщение
         </Button>
+        {(rights.free || rights.fine) && session.endsAt !== null && (
+          <Button onClick={() => go('adjust')} className="col-span-2">
+            {rights.free && rights.fine ? 'Подарить время / штраф' : rights.free ? 'Подарить время' : 'Штраф'}
+          </Button>
+        )}
         {screenshots && (
           <Button onClick={() => go('screen')} disabled={!pc.online}>
             Экран

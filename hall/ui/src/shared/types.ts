@@ -2,6 +2,14 @@
 
 export type Role = 'admin' | 'operator';
 
+/** Права кассира: Настройки → «Клуб» → «Права кассира»; у администратора все */
+export interface Rights {
+  revenue: boolean;
+  payout: boolean;
+  free: boolean;
+  fine: boolean;
+}
+
 export interface StaffView {
   id: number;
   login: string;
@@ -10,6 +18,8 @@ export interface StaffView {
   active: boolean;
   /** Сотрудник с сайта Tillo: входит логином сайта, правится на сайте */
   cloud?: boolean;
+  /** Что ему можно (приходит из /api/me) */
+  rights?: Rights;
 }
 
 export interface Payment {
@@ -185,6 +195,8 @@ export interface ShiftView {
   bonuses: number;
   /** Бар за смену: чеков и сумма (деньги уже входят в способы оплаты) */
   bar?: { count: number; total: number };
+  /** Выручка скрыта от этого сотрудника: суммы — нули, наличные он пересчитывает вслепую */
+  moneyHidden?: boolean;
 }
 
 /** Коротко о связи с сайтом Tillo; null — в этой кассе она выключена */
@@ -237,6 +249,8 @@ export interface HallData {
   tzOffsetMin: number;
   club: string;
   shift: ShiftView | null;
+  /** Что можно этому сотруднику */
+  rights?: Rights;
   pcs: PcView[];
   tariffs: Tariff[];
   packages: Package[];

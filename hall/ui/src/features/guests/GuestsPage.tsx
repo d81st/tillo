@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, get, post, put } from '../../shared/api';
 import { bonusOf, dayClock, moneyInput, num, signed, sum, toInt } from '../../shared/format';
-import { useHall } from '../../shared/hall';
+import { useHall, useRights } from '../../shared/hall';
 import type { GuestCard, GuestOp, GuestRules, GuestView } from '../../shared/types';
 import { OnlineTopupForm } from './OnlineTopupForm';
 import { Button, Card, Chip, Confirm, cn, Empty, Field, Input, Line, MoneyInput, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
@@ -23,12 +23,12 @@ export function GuestsPage({ goShift }: { goShift: () => void }) {
   const toast = useToast();
   const [q, setQ] = useState('');
   const [list, setList] = useState<GuestView[] | null>(null);
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState<number | null>(0);
   const [openId, setOpenId] = useState<number | 'new' | null>(null);
 
   const load = useCallback(
     () =>
-      get<{ guests: GuestView[]; total: number }>(`/guests?q=${encodeURIComponent(q.trim())}`).then((r) => {
+      get<{ guests: GuestView[]; total: number | null }>(`/guests?q=${encodeURIComponent(q.trim())}`).then((r) => {
         setList(r.guests);
         setTotal(r.total);
       }),
@@ -52,10 +52,12 @@ export function GuestsPage({ goShift }: { goShift: () => void }) {
         <Button variant="primary" onClick={() => setOpenId('new')}>
           Новый гость
         </Button>
-        <div className="ml-auto text-right leading-tight">
-          <div className="text-[12px] text-muted">На балансах гостей</div>
-          <div className="num text-base font-bold">{sum(total)}</div>
-        </div>
+        {total !== null && (
+          <div className="ml-auto text-right leading-tight">
+            <div className="text-[12px] text-muted">На балансах гостей</div>
+            <div className="num text-base font-bold">{sum(total)}</div>
+          </div>
+        )}
       </div>
 
       <Card>
@@ -175,6 +177,7 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
   const [card, setCard] = useState<GuestCard | null>(null);
   const [view, setView] = useState<View>('main');
   const hasShift = !!data?.shift;
+  const rights = useRights();
   // Онлайн-пополнение — когда касса подключена к сайту и у клуба включена онлайн-оплата
   const onlineOn = !!data?.cloud?.linked && !!data.cloud.online?.on;
 
@@ -260,9 +263,11 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
                   Онлайн: Click, Payme — QR для гостя
                 </Button>
               )}
-              <Button disabled={!hasShift || g.balance - g.bonus <= 0} onClick={() => setView('payout')}>
-                Выдать остаток
-              </Button>
+              {rights.payout && (
+                <Button disabled={!hasShift || g.balance - g.bonus <= 0} onClick={() => setView('payout')}>
+                  Выдать остаток
+                </Button>
+              )}
               <Button onClick={() => setView('edit')}>Аккаунт и ПИН</Button>
             </div>
             <div>

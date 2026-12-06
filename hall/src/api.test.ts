@@ -88,7 +88,8 @@ describe('адреса кассы', () => {
   });
 
   test('рабочий день кассира: зал, смена, время, деньги', async () => {
-    // Администратор настраивает зал
+    // Администратор настраивает зал; кассиру в этой проверке открыта выручка (скрытие — в отдельной проверке ниже)
+    await ok('PUT', '/api/rights', { revenue: true });
     await ok('PUT', '/api/tariffs', { hourlyRate: 12_000 });
     await ok('PUT', '/api/tariffs', { zone: 'VIP', hourlyRate: 20_000, bands: [{ from: 1380, to: 480, hourlyRate: 15_000 }] });
     assert.equal((await call('PUT', '/api/tariffs', { hourlyRate: -1 })).data.code, 'VALIDATION');
@@ -285,5 +286,52 @@ describe('адреса кассы', () => {
     // Общий тариф не удаляется, тариф зоны — можно
     assert.equal((await call('POST', '/api/tariffs/remove', { zone: '' })).status, 400);
     assert.deepEqual((await ok('POST', '/api/tariffs/remove', { zone: 'VIP' })).map((t: any) => t.zone), ['']);
+  });
+
+  test('права кассира: выручка скрыта, штраф и бесплатное время — с правом, всё в журнале', async () => {
+    // По умолчанию: выручки нет, выдача остатка есть, бесплатного времени и штрафов нет
+    await ok('PUT', '/api/rights', { revenue: false, payout: true, free: false, fine: false });
+    assert.deepEqual(await ok('GET', '/api/rights', undefined, operator), { revenue: false, payout: true, free: false, fine: false });
+    assert.equal((await call('PUT', '/api/rights', { free: true }, operator)).data.code, 'FORBIDDEN');
+    assert.deepEqual((await ok('GET', '/api/me', undefined, operator)).rights, { revenue: false, payout: true, free: false, fine: false });
+    assert.equal((await ok('GET', '/api/me')).rights.fine, true, 'администратору можно всё');
+    // Смена идёт; свободное ПК и сессия
+    if (!(await ok('GET', '/api/hall')).shift) await ok('POST', '/api/shift/open', { cashStart: 0 });
+    const hall = await ok('GET', '/api/hall');
+    const free = hall.pcs.find((p: any) => p.status === 'free');
+    const s = await ok('POST', '/api/sessions', { pcId: free.id, guestName: 'Штрафной', purchase: { mode: 'time', minutes: 60 }, payment: { cash: 12_000 } });
+    // Администратор видит деньги смены, кассир — нет (а сдать смену может вслепую)
+    const admin = (await ok('GET', '/api/hall')).shift;
+    const blind = (await ok('GET', '/api/hall', undefined, operator)).shift;
+    assert.ok(admin.cash.net + admin.card.net > 0, 'у администратора выручка есть');
+    assert.deepEqual([blind.moneyHidden, blind.cash.net, blind.card.net, blind.cashExpected, blind.discrepancy], [true, 0, 0, 0, null]);
+    assert.equal((await ok('GET', '/api/guests', undefined, operator)).total, null);
+    assert.equal(typeof (await ok('GET', '/api/guests')).total, 'number');
+    const left = (x: any) => Math.round((x.endsAt - clock.t) / 60_000);
+    assert.equal(left(s), 60);
+    assert.equal((await call('POST', `/api/sessions/${s.id}/adjust`, { minutes: 10, reason: 'Сбой' }, operator)).data.code, 'FORBIDDEN');
+    assert.equal((await call('POST', `/api/sessions/${s.id}/adjust`, { minutes: -10, reason: 'Нарушил правила' }, operator)).data.code, 'FORBIDDEN');
+    // Право на бесплатное время — штрафовать по-прежнему нельзя
+    await ok('PUT', '/api/rights', { free: true });
+    assert.equal(left(await ok('POST', `/api/sessions/${s.id}/adjust`, { minutes: 10, reason: 'Сбой интернета' }, operator)), 70);
+    assert.equal((await call('POST', `/api/sessions/${s.id}/adjust`, { minutes: -10, reason: 'Нарушил правила' }, operator)).data.code, 'FORBIDDEN');
+    // Причина обязательна, лишнее не снять
+    assert.equal((await call('POST', `/api/sessions/${s.id}/adjust`, { minutes: 5, reason: '  ' }, operator)).data.code, 'VALIDATION');
+    assert.equal((await call('POST', `/api/sessions/${s.id}/adjust`, { minutes: -200, reason: 'Много' })).data.code, 'VALIDATION');
+    // Администратор штрафует сам
+    assert.equal(left(await ok('POST', `/api/sessions/${s.id}/adjust`, { minutes: -20, reason: 'Драка' })), 50);
+    // Деньги не двигались, а в журнале — кто, сколько и почему
+    const journal = (await ok('GET', '/api/journal')).filter((e: any) => e.kind === 'session.free' || e.kind === 'session.fine');
+    assert.deepEqual(journal.map((e: any) => [e.kind, e.data.minutes, e.data.reason]), [['session.fine', -20, 'Драка'], ['session.free', 10, 'Сбой интернета']]);
+    await ok('POST', `/api/sessions/${s.id}/stop`, { refundTo: 'cash' });
+    // Кассир без права на выдачу остатка
+    await ok('PUT', '/api/rights', { payout: false });
+    const g = await ok('POST', '/api/guests', { name: 'Выдача', login: 'vydacha', pin: '1234' });
+    await ok('POST', `/api/guests/${g.id}/topup`, { payment: { cash: 20_000 } });
+    assert.equal((await call('POST', `/api/guests/${g.id}/payout`, { amount: 5_000, method: 'cash' }, operator)).data.code, 'FORBIDDEN');
+    await ok('POST', `/api/guests/${g.id}/payout`, { amount: 5_000, method: 'cash' });
+    // Вернуть выручку кассиру
+    assert.equal((await ok('PUT', '/api/rights', { revenue: true, payout: true })).revenue, true);
+    assert.equal((await ok('GET', '/api/hall', undefined, operator)).shift.moneyHidden, undefined);
   });
 });

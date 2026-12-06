@@ -26,6 +26,14 @@ interface HallState {
 
 const Ctx = createContext<HallState | null>(null);
 
+const NO_RIGHTS = { revenue: false, payout: false, free: false, fine: false };
+
+/** Права этого сотрудника: из последнего ответа кассы, пока нет — из входа */
+export function useRights(): { revenue: boolean; payout: boolean; free: boolean; fine: boolean } {
+  const { data, me } = useHall();
+  return data?.rights ?? me.rights ?? NO_RIGHTS;
+}
+
 export function useHall(): HallState {
   const v = useContext(Ctx);
   if (!v) throw new Error('useHall вне HallProvider');

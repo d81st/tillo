@@ -84,6 +84,7 @@ const purchase = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('amount'), amount: z.number().int().min(1).max(1_000_000_000) }),
   z.object({ mode: z.literal('package'), packageId: z.number().int().positive() }),
 ]);
+const ALL_RIGHTS = { revenue: true, payout: true, free: true, fine: true };
 const minuteOfDay = z.number().int().min(0).max(1440);
 const band = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: money, days: z.array(z.number().int().min(0).max(6)).max(7).optional() });
 const text = (max: number) => z.string().trim().max(max);
@@ -126,6 +127,8 @@ const S = {
       rulesText: z.string().max(4000),
     })
     .partial(),
+  rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean() }).partial(),
+  adjust: z.object({ minutes: z.number().int().min(-240).max(240), reason: text(200) }),
   payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
   shiftOpen: z.object({ cashStart: money }),
   barSale: z.object({
@@ -225,15 +228,19 @@ export function createHallServer(o: HallServerOptions): Server {
     staff.logout(c.token);
     return { ok: true };
   });
-  route('GET', '/api/me', 'staff', (c) => c.staff);
+  route('GET', '/api/me', 'staff', (c) => ({ ...c.staff, rights: c.staff.role === 'admin' ? ALL_RIGHTS : hall.operatorRights }));
+  route('GET', '/api/rights', 'staff', () => hall.operatorRights);
+  route('PUT', '/api/rights', 'admin', (c) => hall.setOperatorRights(S.rights.parse(c.body), c.staff.name));
 
   /* ---------- Зал ---------- */
 
-  route('GET', '/api/hall', 'staff', () => ({
+  route('GET', '/api/hall', 'staff', (c) => ({
     now: hall.now(),
     tzOffsetMin: hall.tzOffsetMin,
     club: hall.clubName,
-    shift: hall.currentShift(),
+    shift: hall.shiftFor(c.staff.role, hall.currentShift()),
+    // Что можно этому сотруднику (владелец меняет права — экран узнаёт при ближайшем обновлении)
+    rights: c.staff.role === 'admin' ? ALL_RIGHTS : hall.operatorRights,
     // Что компьютер показывает на самом деле: расходится с желаемым — касса подсвечивает
     pcs: hall.snapshot().map((p) => ({ ...p, reported: hub.reported(p.id) })),
     tariffs: hall.listTariffs(),
@@ -317,6 +324,12 @@ export function createHallServer(o: HallServerOptions): Server {
     return hall.quote(hall.zoneOf(b.pcId), b.purchase);
   });
   route('POST', '/api/sessions', 'staff', (c) => hall.startSession({ ...S.start.parse(c.body), operator: c.staff.name }));
+  // Бесплатное время и штраф в минутах — по праву, с причиной в журнал
+  route('POST', '/api/sessions/:id/adjust', 'staff', (c) => {
+    const b = S.adjust.parse(c.body);
+    if (!hall.can(c.staff.role, b.minutes > 0 ? 'free' : 'fine')) throw new HallError('FORBIDDEN', b.minutes > 0 ? 'Дарить бесплатное время может администратор' : 'Штрафовать может администратор');
+    return hall.adjustSession(pcId(c), { ...b, operator: c.staff.name });
+  });
   route('GET', '/api/sessions', 'staff', (c) => hall.closedSessions(100, c.query.get('shift') === 'current' ? (hall.currentShift()?.id ?? -1) : undefined));
   route('GET', '/api/sessions/:id/stop', 'staff', (c) => hall.previewStop(pcId(c)));
   route('POST', '/api/sessions/:id/extend', 'staff', (c) => hall.extendSession(pcId(c), { ...S.extend.parse(c.body), operator: c.staff.name }));
@@ -341,7 +354,7 @@ export function createHallServer(o: HallServerOptions): Server {
     hall.note('bonus.rules', c.staff.name, { tiers });
     return { tiers };
   });
-  route('GET', '/api/guests', 'staff', (c) => ({ guests: hall.guestList(c.query.get('q') ?? '', 100), total: hall.guests.totalBalance() }));
+  route('GET', '/api/guests', 'staff', (c) => ({ guests: hall.guestList(c.query.get('q') ?? '', 100), total: hall.can(c.staff.role, 'revenue') ? hall.guests.totalBalance() : null }));
   route('POST', '/api/guests', 'staff', (c) => {
     const g = hall.guests.add(S.guestNew.parse(c.body));
     hall.note('guest.add', c.staff.name, { guest: g.name });
@@ -374,13 +387,16 @@ export function createHallServer(o: HallServerOptions): Server {
     return g;
   });
   route('GET', '/api/online-topups/:id', 'staff', (c) => needCloud().checkOnlineTopup(pcId(c)));
-  route('POST', '/api/guests/:id/payout', 'staff', (c) => hall.payOutGuest(pcId(c), { ...S.payout.parse(c.body), operator: c.staff.name }));
+  route('POST', '/api/guests/:id/payout', 'staff', (c) => {
+    if (!hall.can(c.staff.role, 'payout')) throw new HallError('FORBIDDEN', 'Выдавать остаток баланса деньгами может администратор');
+    return hall.payOutGuest(pcId(c), { ...S.payout.parse(c.body), operator: c.staff.name });
+  });
 
   /* ---------- Смена ---------- */
 
-  route('GET', '/api/shifts', 'staff', () => hall.lastShifts(10));
-  route('POST', '/api/shift/open', 'staff', (c) => hall.openShift({ cashStart: S.shiftOpen.parse(c.body).cashStart, operator: c.staff.name }));
-  route('POST', '/api/shift/close', 'staff', (c) => hall.closeShift({ ...S.shiftClose.parse(c.body), operator: c.staff.name }));
+  route('GET', '/api/shifts', 'staff', (c) => hall.lastShifts(10).map((v) => hall.shiftFor(c.staff.role, v)));
+  route('POST', '/api/shift/open', 'staff', (c) => hall.shiftFor(c.staff.role, hall.openShift({ cashStart: S.shiftOpen.parse(c.body).cashStart, operator: c.staff.name })));
+  route('POST', '/api/shift/close', 'staff', (c) => hall.shiftFor(c.staff.role, hall.closeShift({ ...S.shiftClose.parse(c.body), operator: c.staff.name })));
 
   /* ---------- Настройки ---------- */
 

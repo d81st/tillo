@@ -92,6 +92,20 @@ export interface SessionView {
   balance: number;
 }
 
+/** Права кассира (роль operator); администратор может всё. Настраивает владелец: Настройки → «Клуб» → «Права кассира» */
+export interface OperatorRights {
+  /** Видит выручку смены, сводки и общую сумму на балансах гостей; без права при сдаче смены пересчитывает наличные «вслепую» */
+  revenue: boolean;
+  /** Выдаёт гостю остаток баланса деньгами */
+  payout: boolean;
+  /** Дарит гостю бесплатное время (бесплатная минута) — с записью в журнал и причиной */
+  free: boolean;
+  /** Штрафует: убирает минуты у идущей сессии — с записью в журнал и причиной */
+  fine: boolean;
+}
+
+export const DEFAULT_OPERATOR_RIGHTS: OperatorRights = { revenue: false, payout: true, free: false, fine: false };
+
 /** Правила гостей и экрана входа — Hall.guestRules */
 export interface GuestRules {
   /** Минимальная сумма пополнения на кассе и онлайн; 0 — без минимума */
@@ -250,6 +264,8 @@ export interface ShiftView {
   bonuses: number;
   /** Бар за смену: чеков и сумма (деньги бара уже входят в способы оплаты выше) */
   bar: { count: number; total: number };
+  /** Выручка скрыта от этого сотрудника (нет права «видеть выручку»): суммы выше — нули */
+  moneyHidden?: boolean;
 }
 
 /** Сданная смена для сайта */
@@ -1343,6 +1359,53 @@ export class Hall {
   }
 
   /* ============================== Гости с балансом ============================== */
+
+  /* ---------- Права кассира ---------- */
+
+  get operatorRights(): OperatorRights {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'operatorRights'`)?.value;
+    return { ...DEFAULT_OPERATOR_RIGHTS, ...(raw ? (JSON.parse(raw) as Partial<OperatorRights>) : {}) };
+  }
+
+  setOperatorRights(p: Partial<OperatorRights>, operator = ''): OperatorRights {
+    const next = { ...this.operatorRights };
+    for (const k of Object.keys(DEFAULT_OPERATOR_RIGHTS) as Array<keyof OperatorRights>) if (typeof p[k] === 'boolean') next[k] = p[k];
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('operatorRights', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(next));
+    this.log('rights.set', { operator, data: next });
+    return next;
+  }
+
+  /** Есть ли у сотрудника это право: администратор — всегда, кассир — как настроил владелец */
+  can(role: 'admin' | 'operator', right: keyof OperatorRights): boolean {
+    return role === 'admin' || this.operatorRights[right];
+  }
+
+  /** Выручка скрыта от кассира: деньги смены обнулены, наличные при сдаче он пересчитывает, не зная ожидаемой суммы */
+  shiftFor(role: 'admin' | 'operator', v: ShiftView | null): ShiftView | null {
+    if (!v || this.can(role, 'revenue')) return v;
+    const zero = { sales: 0, refunds: 0, net: 0 };
+    return { ...v, cash: zero, card: zero, other: zero, cashExpected: 0, discrepancy: null, topups: 0, payouts: 0, fromBalance: 0, bonuses: 0, bar: { count: 0, total: 0 }, moneyHidden: true };
+  }
+
+  /** Бесплатное время (minutes > 0) или штраф (minutes < 0): сдвигает конец идущей сессии, деньги не двигает. Причина обязательна — идёт в журнал */
+  async adjustSession(id: number, i: { minutes: number; reason: string; operator: string }): Promise<SessionView> {
+    const s = this.running(id);
+    const reason = i.reason.trim();
+    if (!Number.isInteger(i.minutes) || i.minutes === 0 || Math.abs(i.minutes) > 240) throw new HallError('VALIDATION', 'Минуты — целое число от 1 до 240, со знаком минус для штрафа');
+    if (!reason) throw new HallError('VALIDATION', 'Укажите причину — она запишется в журнал');
+    if (s.ends_at === null) throw new HallError('UNLIMITED', 'У сессии без лимита нет конца — менять нечего');
+    const now = this.now();
+    // Сколько осталось: на паузе — до момента паузы
+    const left = s.ends_at - (s.status === 'paused' && s.paused_at !== null ? s.paused_at : now);
+    if (i.minutes < 0 && -i.minutes * MINUTE > left) throw new HallError('VALIDATION', `Осталось ${Math.floor(left / MINUTE)} мин — больше не снять`);
+    if ((s.planned_minutes ?? 0) + i.minutes > MAX_MINUTES) throw new HallError('VALIDATION', 'Сессия — не длиннее 3 суток');
+    this.db.tx(() => {
+      this.db.run('UPDATE sessions SET ends_at = ends_at + ?, planned_minutes = planned_minutes + ? WHERE id = ?', i.minutes * MINUTE, i.minutes, id);
+      this.log(i.minutes > 0 ? 'session.free' : 'session.fine', { pcId: s.pc_id, sessionId: id, operator: i.operator, data: { minutes: i.minutes, reason, guest: s.guest_name } });
+    });
+    await this.sync(s.pc_id);
+    return this.session(id);
+  }
 
   /* ---------- Правила гостей ---------- */
 
