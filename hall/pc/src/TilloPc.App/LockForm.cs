@@ -457,6 +457,7 @@ internal sealed class LockForm : Form
     _pendingRules = null;
     _rulesText.Text = "";
     _rulesPanel.Visible = false;
+    ShowPrices(_view);
   }
 
   /** Стереть недописанный вход: логин, ПИН, правила, сообщения. Гость ушёл, не закончив, — следующий не увидит его данные */
@@ -511,6 +512,7 @@ internal sealed class LockForm : Form
       _loginNotice.Text = "";
       _rulesPanel.Visible = true;
       _loginPanel.Visible = false;
+      _priceCard.Visible = false;
       return;
     }
     _loginNotice.ForeColor = Theme.Danger;
