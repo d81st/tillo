@@ -5289,6 +5289,22 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const weak = tables.filter((x) => !x.rls || Number(x.policies) === 0).map((x) => x.t);
     assert.deepEqual(weak, [], `таблицы без защиты строк: ${weak.join(', ')}`);
 
+    // Правила защиты действуют и на запись: у каждого правила «для всех действий» есть проверка новой строки (WITH CHECK)
+    const noCheck = (await pool.query(`SELECT tablename FROM pg_policies WHERE schemaname = 'public' AND cmd = 'ALL' AND with_check IS NULL`)).rows.map((r) => r.tablename);
+    assert.deepEqual(noCheck, [], `правила без проверки записи: ${noCheck.join(', ')}`);
+    // Живая проверка записи: бизнес 1 не вставит строку от имени другого бизнеса и не изменит его строки
+    const other = (await pool.query(`SELECT id FROM businesses WHERE id <> 1 ORDER BY id LIMIT 1`)).rows[0].id as number;
+    const otherStation = (await pool.query(`INSERT INTO stations (business_id, name, zone, hourly_rate, sort_order) VALUES ($1, 'Чужой стол записи', 'X', 1000, 99) RETURNING id`, [other])).rows[0].id as number;
+    const { withBusinessContext: inBusiness } = await import('./db/pool.js');
+    await assert.rejects(
+      inBusiness(1, () => appPool.query(`INSERT INTO stations (business_id, name, zone, hourly_rate, sort_order) VALUES ($1, 'Подсунутый', 'X', 1000, 1)`, [other])),
+      /row-level security/,
+    );
+    const changed = await inBusiness(1, async () => (await appPool.query(`UPDATE stations SET name = 'Взломан' WHERE id = $1`, [otherStation])).rowCount);
+    const removed = await inBusiness(1, async () => (await appPool.query(`DELETE FROM stations WHERE id = $1`, [otherStation])).rowCount);
+    assert.deepEqual([changed, removed], [0, 0]);
+    assert.equal((await pool.query(`SELECT name FROM stations WHERE id = $1`, [otherStation])).rows[0].name, 'Чужой стол записи');
+
     // Роль приложения в контексте бизнеса 1 видит ровно свои строки в каждой таблице (там, где у других бизнесов что-то есть)
     const { withBusinessContext } = await import('./db/pool.js');
     const leaks: string[] = [];
@@ -5405,6 +5421,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
           checked++;
           if (res.status !== 403) bad.push(`${role}: ${r.method} ${r.path} → ${res.status} (нужно одно из: ${r.perms!.join(', ')})`);
         }
+      }
+      // Панель платформы — только суперадмину: даже владелец бизнеса получает 403 на каждом её адресе
+      for (const r of api.filter((x) => x.path.startsWith('/api/platform'))) {
+        const path = r.path.replace(/:[A-Za-z]+(\([^)]*\))?/g, '1');
+        const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: r.method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` }, body: r.method === 'GET' ? undefined : '{}' });
+        checked++;
+        if (res.status !== 403) bad.push(`owner: ${r.method} ${r.path} → ${res.status} (только суперадмин)`);
       }
       assert.ok(checked > 300, `проверок «роль × адрес»: ${checked}`);
       assert.deepEqual(bad, [], bad.join('\n'));
