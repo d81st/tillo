@@ -394,11 +394,6 @@ const STEPS: string[] = [
   ALTER TABLE guests ADD COLUMN rules_hash TEXT;
   ALTER TABLE guests ADD COLUMN rules_at INTEGER;
   `,
-  `
-  -- Что компьютер сообщил о своей Windows: версия и когда ставились обновления — для напоминания «пора обновить»
-  ALTER TABLE pcs ADD COLUMN win_version TEXT NOT NULL DEFAULT '';
-  ALTER TABLE pcs ADD COLUMN win_update_at INTEGER;
-  `,
 ];
 
 function migrate(db: Db): void {

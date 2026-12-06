@@ -84,8 +84,6 @@ const purchase = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('amount'), amount: z.number().int().min(1).max(1_000_000_000) }),
   z.object({ mode: z.literal('package'), packageId: z.number().int().positive() }),
 ]);
-/** Через сколько дней без обновлений Windows касса напоминает (обновления — раз в 2–3 месяца) */
-const UPDATE_REMINDER_DAYS = 75;
 const minuteOfDay = z.number().int().min(0).max(1440);
 const band = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: money, days: z.array(z.number().int().min(0).max(6)).max(7).optional() });
 const text = (max: number) => z.string().trim().max(max);
@@ -247,8 +245,6 @@ export function createHallServer(o: HallServerOptions): Server {
     screenshots: hall.screenshotsAllowed,
     // Коротко о связи с сайтом — для значка в шапке; подробности — в /api/cloud
     cloud: cloud ? cloudBrief() : null,
-    // Windows обновляется раз в 2–3 месяца: больше этого срока без обновлений — напоминание в настройках
-    updateReminderDays: UPDATE_REMINDER_DAYS,
   }));
 
   route('POST', '/api/pcs/import', 'admin', (c) => {

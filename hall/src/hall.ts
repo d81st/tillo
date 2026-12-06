@@ -117,9 +117,6 @@ export interface PcView {
   zone: string;
   /** Сетевой адрес платы («AA:BB:CC:DD:EE:FF») — для включения по сети; пусто — не указан */
   mac: string;
-  /** Windows на компьютере: версия («25H2») и когда ставились обновления (мс); null — ПК не сообщал или не удалось определить */
-  winVersion: string;
-  winUpdateAt: number | null;
   /** Программа на ПК подключена кодом */
   paired: boolean;
   online: boolean;
@@ -144,8 +141,6 @@ interface PcRow extends Row {
   key_hash: string | null;
   service: number;
   mac: string;
-  win_version: string;
-  win_update_at: number | null;
 }
 
 interface SessionRow extends Row {
@@ -537,7 +532,7 @@ export class Hall {
   /* ============================== Компьютеры ============================== */
 
   private pcRow(pcId: number): PcRow {
-    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, win_version, win_update_at FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
+    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
     if (!pc) throw new HallError('PC_NOT_FOUND', 'Компьютер не найден');
     return pc;
   }
@@ -593,11 +588,6 @@ export class Hall {
     if (!pc) return null;
     if (version) this.db.run('UPDATE pcs SET machine = ?, version = ? WHERE id = ?', machine.slice(0, 100), version.slice(0, 40), pc.id);
     return pc;
-  }
-
-  /** Компьютер сообщил о своей Windows: версия и когда последний раз ставились обновления */
-  setWindowsInfo(pcId: number, i: { version: string; lastUpdate: number | null }): void {
-    this.db.run('UPDATE pcs SET win_version = ?, win_update_at = COALESCE(?, win_update_at) WHERE id = ? AND removed_at IS NULL', i.version, i.lastUpdate, pcId);
   }
 
   /** MAC из ввода: пусто — «не указан», неверный — ошибка */
@@ -1704,7 +1694,7 @@ export class Hall {
   /* ============================== Карта зала ============================== */
 
   snapshot(): PcView[] {
-    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, win_version, win_update_at FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
+    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
     return pcs.map((pc) => {
       const s = this.openSession(pc.id);
       const session = s && s.status !== 'starting' ? this.view(s) : null;
@@ -1716,8 +1706,6 @@ export class Hall {
         name: pc.name,
         zone: pc.zone,
         mac: pc.mac,
-        winVersion: pc.win_version,
-        winUpdateAt: pc.win_update_at,
         paired: !!pc.key_hash,
         online,
         service: !!pc.service,

@@ -88,7 +88,8 @@ public sealed class ProfileTests
     var results = WindowsProfile.Apply(host, state);
     Assert.All(results, r => Assert.True(r.Ok, $"{r.Title}: {r.Detail}"));
     Assert.Equal(1, reg.Get(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU", "NoAutoRebootWithLoggedOnUsers"));
-    Assert.Equal("25H2", reg.Get(WU, "TargetReleaseVersionInfo"));
+    Assert.Equal(1, reg.Get(WU + @"\AU", "NoAutoUpdate")); // автообновление выключено полностью
+    Assert.Null(reg.Get(WU, "TargetReleaseVersion")); // привязки к версии нет: на новую версию переходят вручную, когда нужно играм
     Assert.Equal(4, reg.Get(@"SYSTEM\CurrentControlSet\Services\USBSTOR", "Start")); // запрет флешек — по решению владельца, по умолчанию
     Assert.Null(reg.Get(@"SYSTEM\CurrentControlSet\Services\WSearch", "Start")); // необязательное не ставится
     Assert.Equal(PowerPlanItem.HighPerformance, run.Active);
@@ -242,26 +243,22 @@ public sealed class ProfileTests
   }
 
   [Fact]
-  public void Windows_updates_are_held_and_the_night_window_opens_and_closes()
+  public void Windows_updates_are_fully_off_and_revert_restores_the_old_policy()
   {
     var (host, reg, _) = Host();
     var state = new ProfileState();
     const string AU = WU + @"\AU";
-    // До профиля: Windows сам ставил обновления каждую ночь (4), ScheduledInstallDay не было
+    // До профиля: Windows ставил обновления сам каждую ночь
+    reg.Set(AU, "NoAutoUpdate", RegKind.DWord, 0);
     reg.Set(AU, "AUOptions", RegKind.DWord, 4);
     WindowsProfile.Apply(host, state);
-    Assert.Equal(2, reg.Get(AU, "AUOptions"));
-    Assert.False(WindowsProfile.UpdateWindowOpen(host));
-    WindowsProfile.SetUpdateWindow(host, state, open: true);
-    Assert.True(WindowsProfile.UpdateWindowOpen(host));
-    Assert.Equal(4, reg.Get(AU, "ScheduledInstallTime"));
-    WindowsProfile.SetUpdateWindow(host, state, open: false);
-    Assert.False(WindowsProfile.UpdateWindowOpen(host));
-    Assert.Equal(2, reg.Get(AU, "AUOptions"));
-    // Откат возвращает то, что было до профиля, а не состояние окна
-    WindowsProfile.Revert(host, state);
-    Assert.Equal(4, reg.Get(AU, "AUOptions"));
+    Assert.Equal(1, reg.Get(AU, "NoAutoUpdate"));
+    // Ни плановых «окон», ни ночной установки профиль не делает
     Assert.Null(reg.Get(AU, "ScheduledInstallDay"));
+    Assert.Null(reg.Get(AU, "ScheduledInstallTime"));
+    Assert.Equal(4, reg.Get(AU, "AUOptions"));
+    WindowsProfile.Revert(host, state);
+    Assert.Equal(0, reg.Get(AU, "NoAutoUpdate"));
   }
 
   [Fact]

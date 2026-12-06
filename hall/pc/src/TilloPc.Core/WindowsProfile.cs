@@ -287,7 +287,7 @@ public static class WindowsProfile
   /** Пункты профиля 1.1 */
   public static IReadOnlyList<ProfileItem> Items { get; } =
   [
-    // ---- Обновления: только ночью, без перезагрузки посреди игры ----
+    // ---- Обновления: выключены; без перезагрузки посреди игры, драйверы Windows не подменяет ----
     new RegistryItem
     {
       Id = "upd.noreboot", Group = "Обновления", Title = "Не перезагружаться, пока на компьютере есть вошедший пользователь",
@@ -296,11 +296,11 @@ public static class WindowsProfile
     },
     new RegistryItem
     {
-      Id = "upd.hold", Group = "Обновления", Title = "Windows не ставит обновления сам: раз в 2–3 месяца — в окне обновления ночью, когда администратор его откроет",
-      Why = "Обновление посреди недели может сломать античит или игру; клуб обновляется по графику и после проверки на одном ПК",
-      Rollback = "Возвращаются прежние значения политик обновления",
-      Values = [D(AU, "NoAutoUpdate", 0), D(AU, "AUOptions", 2), D(AU, "ScheduledInstallDay", 0), D(AU, "ScheduledInstallTime", 4)],
-      Watch = "Окно обновления: --updates window (в 04:00 ставятся накопленные обновления и компьютер перезагружается), потом --updates hold; напоминание — в кассе, если ПК не обновлялся больше 75 дней",
+      Id = "upd.off", Group = "Обновления", Title = "Автоматическое обновление Windows выключено полностью: ничего не скачивается и не ставится само",
+      Why = "Обновление может сломать античит или игру; Windows обновляется вручную, когда это нужно играм клуба (решение владельца, 06.12)",
+      Rollback = "Возвращается прежнее значение политики",
+      Values = [D(AU, "NoAutoUpdate", 1)],
+      Watch = "Обновить вручную: «Параметры → Центр обновления Windows → Проверить наличие обновлений» (политика ручную проверку не блокирует) или установочный файл с флешки / компьютера кассира; сначала — на одном ПК с играми и античитом",
     },
     new RegistryItem
     {
@@ -313,13 +313,6 @@ public static class WindowsProfile
       Id = "upd.drivers", Group = "Обновления", Title = "Не менять драйверы через Центр обновления Windows",
       Why = "Драйвер видеокарты — одна проверенная версия на весь зал; Windows не должен подменять его сам", Rollback = "Возвращается прежнее значение политики",
       Values = [D(WU, "ExcludeWUDriversInQualityUpdate", 1)],
-    },
-    new RegistryItem
-    {
-      Id = "upd.pin", Group = "Обновления", Title = "Оставаться на проверенной версии Windows 11 (25H2), пока мы не проверим следующую",
-      Why = "Большое обновление версии может сломать античит или игру — ставим только после проверки на одном ПК", Rollback = "Возвращается прежнее значение политики; чтобы перейти на новую версию, значение меняют в профиле",
-      Values = [D(WU, "TargetReleaseVersion", 1), S(WU, "ProductVersion", "Windows 11"), S(WU, "TargetReleaseVersionInfo", "25H2")],
-      Watch = "Раз в квартал проверять новую версию на одном ПК с играми и античитом",
     },
 
     // ---- Телеметрия, реклама, лишнее ----
@@ -597,19 +590,6 @@ public static class WindowsProfile
     var picked = Items.Where(i => !i.Optional || chosen.Contains(i.Id)).ToList();
     var replaced = picked.SelectMany(i => i.Replaces).ToHashSet(StringComparer.OrdinalIgnoreCase);
     return picked.Where(i => !replaced.Contains(i.Id));
-  }
-
-  /** Окно обновления открыто: Windows сам скачает и поставит накопленные обновления ночью (AUOptions = 4) */
-  public static bool UpdateWindowOpen(ProfileHost host) => host.Registry.Get(AU, "AUOptions") is int and 4;
-
-  /**
-   * Открыть или закрыть окно обновления. Открыто — в 04:00 Windows ставит накопленные обновления; закрыто — снова ничего не ставит само.
-   * Прежние значения политик запоминаются, как при установке профиля.
-   */
-  public static void SetUpdateWindow(ProfileHost host, ProfileState state, bool open)
-  {
-    Items.OfType<RegistryItem>().First(i => i.Id == "upd.hold").Apply(host, state);
-    if (open) host.Registry.Set(AU, "AUOptions", RegKind.DWord, 4);
   }
 
   /** Поставить профиль. Прежние значения сохраняются в state (файл рядом с настройками программы) */

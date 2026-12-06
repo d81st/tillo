@@ -56,10 +56,10 @@ $taskPath = '\Microsoft\Windows\Application Experience\'
 $taskName = 'Microsoft Compatibility Appraiser'
 $taskExisted = (TaskState $taskPath $taskName) -ne 'Missing'
 if ($taskExisted) { Enable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null }
-# Обновления: прежнее значение «ставить само каждую ночь»
+# Обновления: прежнее значение «ставить само каждую ночь» (автообновление включено)
 $au = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
 New-Item -Path $au -Force | Out-Null
-Set-ItemProperty -Path $au -Name AUOptions -Value 4 -Type DWord
+Set-ItemProperty -Path $au -Name NoAutoUpdate -Value 0 -Type DWord
 
 # 3. До установки профиль не стоит
 if ((Tillo @('--profile', 'check') 'check-before') -ne 1) { Fail 'до установки проверка должна показывать расхождения (код 1)' }
@@ -70,16 +70,12 @@ if ((Tillo @('--profile', 'check') 'check-after') -ne 0) { Fail 'проверк�
 if ((Get-ItemProperty -Path $wu).ActiveHoursStart -ne 10) { Fail 'ActiveHoursStart должен стать 10' }
 if (-not ((powercfg /getactivescheme) -join ' ').ToLower().Contains('8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c')) { Fail 'план питания должен стать «Высокая производительность»' }
 Write-Host '✓ профиль установлен и проверка проходит'
-# Новое в 1.1: настройки гостя в шаблоне пользователей, задача планировщика, обновления только в окне
+# Новое в 1.1: настройки гостя в шаблоне пользователей, задача планировщика, автообновление выключено
 if ((DefaultHive 'MouseSpeed') -ne '0') { Fail 'MouseSpeed в шаблоне новых пользователей должен стать 0' }
 if ((DefaultHive 'MouseThreshold1') -ne '0') { Fail 'MouseThreshold1 в шаблоне новых пользователей должен стать 0' }
 if ($taskExisted -and (TaskState $taskPath $taskName) -ne 'Disabled') { Fail "задача «$taskName» должна быть отключена: $(TaskState $taskPath $taskName)" }
-if ((Get-ItemProperty -Path $au).AUOptions -ne 2) { Fail 'после профиля Windows не должен ставить обновления сам (AUOptions = 2)' }
-Write-Host '✓ настройки гостя в шаблоне пользователей, задача планировщика отключена, обновления не ставятся сами'
-if ((Tillo @('--updates', 'window') 'updates-window') -ne 0 -or (Get-ItemProperty -Path $au).AUOptions -ne 4) { Fail 'окно обновления должно открыться (AUOptions = 4)' }
-$null = Tillo @('--updates', 'status') 'updates-status'
-if ((Tillo @('--updates', 'hold') 'updates-hold') -ne 0 -or (Get-ItemProperty -Path $au).AUOptions -ne 2) { Fail 'окно обновления должно закрыться (AUOptions = 2)' }
-Write-Host '✓ окно обновления открывается и закрывается'
+if ((Get-ItemProperty -Path $au).NoAutoUpdate -ne 1) { Fail 'после профиля автообновление Windows должно быть выключено (NoAutoUpdate = 1)' }
+Write-Host '✓ настройки гостя в шаблоне пользователей, задача планировщика отключена, автообновление выключено'
 
 # 5. Повторная установка не теряет оригиналы
 if ((Tillo @('--profile', 'apply') 'apply-again') -ne 0) { Fail 'повторная установка должна проходить' }
@@ -96,7 +92,7 @@ if ((Tillo @('--profile', 'check') 'check-reverted') -ne 1) { Fail 'после �
 if ((DefaultHive 'MouseSpeed') -ne '1') { Fail 'после отката MouseSpeed в шаблоне должен вернуться к 1' }
 if ($null -ne (DefaultHive 'MouseThreshold1')) { Fail 'после отката MouseThreshold1 в шаблоне должен быть удалён' }
 if ($taskExisted -and (TaskState $taskPath $taskName) -eq 'Disabled') { Fail "после отката задача «$taskName» должна снова быть включена" }
-if ((Get-ItemProperty -Path $au).AUOptions -ne 4) { Fail 'после отката AUOptions должен вернуться к 4' }
+if ((Get-ItemProperty -Path $au).NoAutoUpdate -ne 0) { Fail 'после отката NoAutoUpdate должен вернуться к 0' }
 Write-Host '✓ откат вернул и настройки гостя, и задачу планировщика, и политику обновлений'
 
 # Необязательное: Защитник выключен вместо включённого (вариант B владельца) — ставится, проверяется, откатывается

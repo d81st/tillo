@@ -296,20 +296,6 @@ describe('зал', () => {
     assert.equal(vip.sim.state?.prices[0].price, '25 000 сум');
   });
 
-  test('компьютер сообщает о Windows: версия и дата последнего обновления сохраняются в кассе', async () => {
-    const e = await setup(':memory:', at('12:00'));
-    const pc = await e.pc('ПК 1');
-    assert.deepEqual([e.hall.snapshot()[0].winVersion, e.hall.snapshot()[0].winUpdateAt], ['', null]);
-    const last = at('12:00') - 40 * 24 * 60 * MIN;
-    pc.sim.sendRaw(JSON.stringify({ t: 'winfo', version: '25H2', build: 26200, lastUpdate: last }));
-    await new Promise((r) => setTimeout(r, 100));
-    assert.deepEqual([e.hall.snapshot()[0].winVersion, e.hall.snapshot()[0].winUpdateAt], ['25H2', last]);
-    // Не удалось определить дату — прежняя не стирается
-    pc.sim.sendRaw(JSON.stringify({ t: 'winfo', version: '25H2', build: 26200, lastUpdate: null }));
-    await new Promise((r) => setTimeout(r, 100));
-    assert.equal(e.hall.snapshot()[0].winUpdateAt, last);
-  });
-
   test('тарифы по зонам и времени суток, покупка на сумму и пакеты', async () => {
     const e = await setup(':memory:', at('22:30'));
     e.hall.setTariff({ hourlyRate: 10_000, bands: [{ from: 23 * 60, to: 8 * 60, hourlyRate: 6_000 }] });

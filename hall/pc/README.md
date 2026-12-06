@@ -48,7 +48,6 @@ TilloPc.exe --profile apply         профиль Windows для игровог
 TilloPc.exe --profile check         проверить, что из профиля стоит (код 0 — всё как нужно)
 TilloPc.exe --profile revert        вернуть прежние значения
 TilloPc.exe --profile apply --optional perf.search,sec.defender.off   то же и необязательные пункты, выбранные клубом (список — docs/NEXT_STAGE.md, часть Б)
-TilloPc.exe --updates window|hold|status   окно обновления Windows: открыть на ночь (в 04:00 ставятся накопленные обновления) / закрыть / посмотреть
 scripts\fps-measure.ps1                замер FPS до и после профиля (PresentMon); порядок — в начале скрипта
 TilloPc.exe --readiness             годится ли компьютер: Windows 11, выпуск, TPM 2.0, Secure Boot, лицензия (отчёт — в файл)
 TilloPc.exe --training              учебный режим: окно «ПК 1» без настоящей блокировки

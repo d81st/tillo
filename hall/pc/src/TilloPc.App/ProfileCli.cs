@@ -27,7 +27,7 @@ internal static class ProfileCli
   public const int ExitReadinessFail = 6;
 
   public static bool Wants(string[] args) =>
-    args.Any(a => a.Equals("--profile", StringComparison.OrdinalIgnoreCase) || a.Equals("--readiness", StringComparison.OrdinalIgnoreCase) || a.Equals("--updates", StringComparison.OrdinalIgnoreCase));
+    args.Any(a => a.Equals("--profile", StringComparison.OrdinalIgnoreCase) || a.Equals("--readiness", StringComparison.OrdinalIgnoreCase));
 
   private static string? Arg(string[] args, string name)
   {
@@ -69,34 +69,6 @@ internal static class ProfileCli
     using var registry = new WindowsRegistryStore();
     var host = new ProfileHost(registry, new WindowsProcessRunner());
     var statePath = Path.Combine(data, "profile.json");
-
-    // Окно обновления Windows: открыть на ночь, закрыть, посмотреть
-    if (args.Any(a => a.Equals("--updates", StringComparison.OrdinalIgnoreCase)))
-    {
-      var what = (Arg(args, "--updates") ?? "").ToLowerInvariant();
-      if (what is "window" or "hold" && !Installer.IsAdmin()) { text.AppendLine("Нужны права администратора компьютера."); return ExitNeedsAdmin; }
-      var st = ProfileState.Load(statePath);
-      switch (what)
-      {
-        case "window":
-          WindowsProfile.SetUpdateWindow(host, st, open: true);
-          st.Save(statePath);
-          text.AppendLine($"Окно обновления открыто на {Environment.MachineName}: в 04:00 Windows поставит накопленные обновления. После перезагрузки закройте окно: --updates hold.");
-          break;
-        case "hold":
-          WindowsProfile.SetUpdateWindow(host, st, open: false);
-          st.Save(statePath);
-          text.AppendLine($"Окно обновления закрыто на {Environment.MachineName}: Windows сам обновления не ставит.");
-          break;
-        case "status":
-          text.AppendLine($"Окно обновления на {Environment.MachineName}: {(WindowsProfile.UpdateWindowOpen(host) ? "ОТКРЫТО — Windows поставит обновления ночью" : "закрыто — Windows сам обновления не ставит")}");
-          break;
-        default:
-          text.AppendLine("Команда: --updates window | hold | status");
-          return ExitFailed;
-      }
-      return ExitOk;
-    }
 
     if (args.Any(a => a.Equals("--readiness", StringComparison.OrdinalIgnoreCase)))
     {
@@ -328,31 +300,5 @@ internal static class WindowsFactsReader
     {
       return facts;
     }
-  }
-}
-
-/** Версия Windows и дата последнего установленного обновления — для напоминания в кассе */
-[SupportedOSPlatform("windows")]
-internal static class WindowsInfoReader
-{
-  public static WindowsInfo? Read()
-  {
-    using var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-    using var cv = b.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-    var version = cv?.GetValue("DisplayVersion") as string ?? "";
-    var build = int.TryParse(cv?.GetValue("CurrentBuildNumber") as string, out var n) ? n : 0;
-    long? last = null;
-    // Самое свежее установленное исправление; на любом выпуске читается без прав администратора
-    var psi = new ProcessStartInfo("powershell.exe",
-      "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$d=(Get-HotFix -ErrorAction SilentlyContinue | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1).InstalledOn; if($d){ [DateTimeOffset]::new($d.Date, [TimeSpan]::Zero).ToUnixTimeMilliseconds() }\"")
-    { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-    using var p = Process.Start(psi);
-    if (p is not null)
-    {
-      var output = p.StandardOutput.ReadToEnd();
-      if (!p.WaitForExit(60_000)) p.Kill();
-      else if (long.TryParse(output.Trim(), out var ms) && ms > 0) last = ms;
-    }
-    return new WindowsInfo(version, build, last);
   }
 }
