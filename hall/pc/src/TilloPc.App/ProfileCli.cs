@@ -26,7 +26,8 @@ internal static class ProfileCli
   public const int ExitNotWindows = 5;
   public const int ExitReadinessFail = 6;
 
-  public static bool Wants(string[] args) => args.Any(a => a.Equals("--profile", StringComparison.OrdinalIgnoreCase) || a.Equals("--readiness", StringComparison.OrdinalIgnoreCase));
+  public static bool Wants(string[] args) =>
+    args.Any(a => a.Equals("--profile", StringComparison.OrdinalIgnoreCase) || a.Equals("--readiness", StringComparison.OrdinalIgnoreCase) || a.Equals("--updates", StringComparison.OrdinalIgnoreCase));
 
   private static string? Arg(string[] args, string name)
   {
@@ -65,8 +66,37 @@ internal static class ProfileCli
   private static int RunWindows(string[] args, string data, StringBuilder text)
   {
     var optional = (Arg(args, "--optional") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    var host = new ProfileHost(new WindowsRegistryStore(), new WindowsProcessRunner());
+    using var registry = new WindowsRegistryStore();
+    var host = new ProfileHost(registry, new WindowsProcessRunner());
     var statePath = Path.Combine(data, "profile.json");
+
+    // Окно обновления Windows: открыть на ночь, закрыть, посмотреть
+    if (args.Any(a => a.Equals("--updates", StringComparison.OrdinalIgnoreCase)))
+    {
+      var what = (Arg(args, "--updates") ?? "").ToLowerInvariant();
+      if (what is "window" or "hold" && !Installer.IsAdmin()) { text.AppendLine("Нужны права администратора компьютера."); return ExitNeedsAdmin; }
+      var st = ProfileState.Load(statePath);
+      switch (what)
+      {
+        case "window":
+          WindowsProfile.SetUpdateWindow(host, st, open: true);
+          st.Save(statePath);
+          text.AppendLine($"Окно обновления открыто на {Environment.MachineName}: в 04:00 Windows поставит накопленные обновления. После перезагрузки закройте окно: --updates hold.");
+          break;
+        case "hold":
+          WindowsProfile.SetUpdateWindow(host, st, open: false);
+          st.Save(statePath);
+          text.AppendLine($"Окно обновления закрыто на {Environment.MachineName}: Windows сам обновления не ставит.");
+          break;
+        case "status":
+          text.AppendLine($"Окно обновления на {Environment.MachineName}: {(WindowsProfile.UpdateWindowOpen(host) ? "ОТКРЫТО — Windows поставит обновления ночью" : "закрыто — Windows сам обновления не ставит")}");
+          break;
+        default:
+          text.AppendLine("Команда: --updates window | hold | status");
+          return ExitFailed;
+      }
+      return ExitOk;
+    }
 
     if (args.Any(a => a.Equals("--readiness", StringComparison.OrdinalIgnoreCase)))
     {
@@ -106,30 +136,135 @@ internal static class ProfileCli
   }
 }
 
+/**
+ * Реестр для профиля. HKEY_LOCAL_MACHINE — как есть. Подразделы «@users\…» — настройки пользователя: шаблон новых пользователей
+ * (C:\Users\Default\NTUSER.DAT) и профиль «Гостя клуба», если он уже создан (загруженный куст — напрямую, иначе его файл подгружается
+ * на время работы). Куст подгружается при первом обращении и выгружается в Dispose.
+ */
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsRegistryStore : IRegistryStore
+internal sealed class WindowsRegistryStore : IRegistryStore, IDisposable
 {
+  private const string DefaultHive = "TilloProfileDefault";
+  private const string GuestHive = "TilloProfileGuest";
+  private readonly List<string> _loaded = [];
+  private RegistryKey? _default;
+  private RegistryKey? _guest;
+  private bool _opened;
+
   private static RegistryKey Base() => RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+
+  /** Корни пользовательских настроек: [0] — шаблон новых пользователей, дальше — гость клуба, если есть */
+  private List<RegistryKey> UserRoots()
+  {
+    if (!_opened)
+    {
+      _opened = true;
+      var drive = Environment.GetEnvironmentVariable("SystemDrive") ?? "C:";
+      _default = Load(DefaultHive, Path.Combine(drive + @"\", "Users", "Default", "NTUSER.DAT"));
+      _guest = OpenGuest();
+    }
+    return new[] { _default, _guest }.Where(k => k is not null).Select(k => k!).ToList();
+  }
+
+  /** Профиль гостя: уже загруженный куст (гость вошёл) или его файл NTUSER.DAT; нет профиля — null */
+  private RegistryKey? OpenGuest()
+  {
+    try
+    {
+      var sid = new System.Security.Principal.NTAccount(KioskInstall.GuestUser).Translate(typeof(System.Security.Principal.SecurityIdentifier)).Value;
+      var live = Registry.Users.OpenSubKey(sid, writable: true);
+      if (live is not null) return live;
+      using var b = Base();
+      using var pl = b.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + sid);
+      var dir = pl?.GetValue("ProfileImagePath") as string;
+      return dir is null ? null : Load(GuestHive, Path.Combine(Environment.ExpandEnvironmentVariables(dir), "NTUSER.DAT"));
+    }
+    catch (Exception e) when (e is System.Security.Principal.IdentityNotMappedException or System.Security.SecurityException or UnauthorizedAccessException or ArgumentException)
+    {
+      return null;
+    }
+  }
+
+  private RegistryKey? Load(string name, string file)
+  {
+    if (!File.Exists(file)) return null;
+    var psi = new ProcessStartInfo("reg.exe", $"load \"HKU\\{name}\" \"{file}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+    using var p = Process.Start(psi);
+    p?.WaitForExit(30_000);
+    if (p is null || p.ExitCode != 0) return null;
+    _loaded.Add(name);
+    return Registry.Users.OpenSubKey(name, writable: true);
+  }
+
+  private static string Rel(string key) => key[Users.Prefix.Length..];
 
   public object? Get(string key, string name)
   {
+    if (key.StartsWith(Users.Prefix, StringComparison.Ordinal))
+    {
+      var root = UserRoots().FirstOrDefault();
+      using var k = root?.OpenSubKey(Rel(key));
+      return k?.GetValue(name);
+    }
     using var b = Base();
-    using var k = b.OpenSubKey(key);
-    return k?.GetValue(name);
+    using var hk = b.OpenSubKey(key);
+    return hk?.GetValue(name);
   }
 
   public void Set(string key, string name, RegKind kind, object value)
   {
+    var kindWin = kind == RegKind.DWord ? RegistryValueKind.DWord : RegistryValueKind.String;
+    if (key.StartsWith(Users.Prefix, StringComparison.Ordinal))
+    {
+      foreach (var root in UserRoots())
+      {
+        using var k = root.CreateSubKey(Rel(key), writable: true);
+        k.SetValue(name, value, kindWin);
+      }
+      return;
+    }
     using var b = Base();
-    using var k = b.CreateSubKey(key, writable: true);
-    k.SetValue(name, value, kind == RegKind.DWord ? RegistryValueKind.DWord : RegistryValueKind.String);
+    using var hk = b.CreateSubKey(key, writable: true);
+    hk.SetValue(name, value, kindWin);
   }
 
   public void Delete(string key, string name)
   {
+    if (key.StartsWith(Users.Prefix, StringComparison.Ordinal))
+    {
+      foreach (var root in UserRoots())
+      {
+        using var k = root.OpenSubKey(Rel(key), writable: true);
+        k?.DeleteValue(name, throwOnMissingValue: false);
+      }
+      return;
+    }
     using var b = Base();
-    using var k = b.OpenSubKey(key, writable: true);
-    k?.DeleteValue(name, throwOnMissingValue: false);
+    using var hk = b.OpenSubKey(key, writable: true);
+    hk?.DeleteValue(name, throwOnMissingValue: false);
+  }
+
+  public void Dispose()
+  {
+    _default?.Dispose();
+    _guest?.Dispose();
+    _default = _guest = null;
+    if (_loaded.Count == 0) return;
+    // Куст выгружается только когда все ссылки на него закрыты
+    GC.Collect();
+    GC.WaitForPendingFinalizers();
+    foreach (var name in _loaded)
+    {
+      for (var i = 0; i < 5; i++)
+      {
+        var psi = new ProcessStartInfo("reg.exe", $"unload \"HKU\\{name}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = Process.Start(psi);
+        p?.WaitForExit(30_000);
+        if (p?.ExitCode == 0) break;
+        Thread.Sleep(500);
+      }
+    }
+    _loaded.Clear();
   }
 }
 
