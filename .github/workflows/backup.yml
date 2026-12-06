@@ -1,0 +1,63 @@
+# Ежедневная копия базы Tillo (Supabase) с проверкой. Бесплатный тариф Supabase своих копий не делает.
+# Копия: pg_dump схемы public (все бизнесы, с защитой строк и правилами), шифруется паролем и хранится как артефакт запуска 30 дней.
+# Файлы (фото дел) лежат в хранилище Supabase Storage и в эту копию не входят.
+# Нужны секреты репозитория (вносит владелец в Settings → Secrets and variables → Actions):
+#   BACKUP_DATABASE_URL — строка подключения к базе (Supabase: Connect → Session pooler, порт 5432, пользователь postgres.<проект>);
+#   BACKUP_PASSPHRASE   — пароль, которым шифруется копия (придумайте длинный и сохраните отдельно: без него копию не открыть).
+# Как восстановить — docs/RESTORE.md.
+name: Копия базы (ежедневно)
+
+on:
+  schedule:
+    - cron: '30 0 * * *' # 05:30 по Ташкенту: клуб не работает с 03:00 до 10:00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Проверка настроек
+        env:
+          URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$PASS" ]; then
+            echo "::error::Не заданы секреты BACKUP_DATABASE_URL и BACKUP_PASSPHRASE — копия не делается (docs/RESTORE.md)"
+            exit 1
+          fi
+      - name: Клиент PostgreSQL 17 (как на сервере базы)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+      - name: Копия
+        env:
+          PGURL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          pg_dump "$PGURL" --schema=public --format=custom --file tillo.dump
+          ls -l tillo.dump
+          # Копия читается и в ней есть главные таблицы
+          pg_restore --list tillo.dump > list.txt
+          for t in businesses users payments customers; do
+            grep -q "TABLE public $t " list.txt || { echo "::error::В копии нет таблицы $t"; exit 1; }
+          done
+          echo "Объектов в копии: $(wc -l < list.txt)"
+      - name: Шифрование
+        env:
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:PASS -in tillo.dump -out "tillo-$(date -u +%Y%m%d-%H%M).dump.enc"
+          rm -f tillo.dump list.txt
+          ls -l *.enc
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tillo-db-backup
+          path: tillo-*.dump.enc
+          retention-days: 30
+          if-no-files-found: error

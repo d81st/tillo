@@ -1,0 +1,48 @@
+# Проверка живости сайта каждые 5 минут. Что даёт:
+#  1) сообщает, если сайт или база не отвечают (даже после повторов — это уже не обновление и не сбой на секунду): письмо от GitHub
+#     о неудачном запуске и, если заданы секреты TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID, сообщение в Telegram;
+#  2) не даёт бесплатному тарифу Render усыпить сервис (без запросов он засыпает через 15 минут, и первое открытие ждёт
+#     минуту, а запрос платёжной системы в это время может не дождаться ответа).
+# Время ответа каждого запуска видно в журнале; ответ дольше 10 секунд помечается как холодный старт.
+name: Проверка сайта (живость)
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Опрос /api/health/db (до 8 попыток по 30 секунд — обновление сайта занимает около двух минут)
+        env:
+          SITE: ${{ vars.SITE_URL || 'https://tillo.onrender.com' }}
+        run: |
+          for i in $(seq 1 8); do
+            out=$(curl -s -o /dev/null -m 45 -w '%{http_code} %{time_total}' "$SITE/api/health/db" || echo '000 0')
+            code=${out% *}; secs=${out#* }
+            echo "попытка $i: HTTP $code, ${secs} с"
+            if [ "$code" = "200" ]; then
+              awk -v s="$secs" 'BEGIN { if (s > 10) print "::warning::Ответ дольше 10 секунд — сервис, вероятно, просыпался (холодный старт)" }'
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::Сайт $SITE не отвечает или база недоступна больше 4 минут"
+          exit 1
+      - name: Сообщение в Telegram (если заданы TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID)
+        if: failure()
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SITE: ${{ vars.SITE_URL || 'https://tillo.onrender.com' }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$CHAT" ]; then
+            curl -s -m 20 "https://api.telegram.org/bot$TOKEN/sendMessage" --data-urlencode "chat_id=$CHAT" \
+              --data-urlencode "text=⚠️ Tillo: сайт $SITE не отвечает больше 4 минут. Смотрите Render и Supabase." > /dev/null || true
+          fi

@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --import tsx --test \"src/**/*.test.ts\"",
     "demo": "node --disable-warning=ExperimentalWarning --import tsx src/demo.ts",
+    "soak": "node --disable-warning=ExperimentalWarning --expose-gc --import tsx src/soak.ts",
     "playground": "node --disable-warning=ExperimentalWarning --import tsx src/playground.ts",
     "ui:install": "npm --prefix ui install",
     "ui:build": "npm --prefix ui run build",
