@@ -90,6 +90,13 @@ export interface GuestCard {
   session: SessionView | null;
   ops: GuestOp[];
   discount?: GuestDiscount;
+  referral?: { referrer: { id: number; name: string } | null; paid: boolean; invited: number; paidFriends: number; earned: number };
+}
+
+export interface ReferralRules {
+  inviterBonus: number;
+  friendBonus: number;
+  minTopup: number;
 }
 
 export type Purchase = { mode: 'time'; minutes: number } | { mode: 'amount'; amount: number } | { mode: 'package'; packageId: number };

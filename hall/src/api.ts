@@ -113,9 +113,9 @@ const S = {
   extend: z.object({ purchase, payment }),
   move: z.object({ toPcId: id }),
   stop: z.object({ payment, refundTo: z.enum(['cash', 'card', 'other', 'balance']).optional() }),
-  guestNew: z.object({ name: text(80).min(1), phone: text(30).default(''), login: text(20).nullable().default(null), pin: z.string().max(8).default('') }),
+  guestNew: z.object({ name: text(80).min(1), phone: text(30).default(''), login: text(20).nullable().default(null), pin: z.string().max(8).default(''), referrer: text(30).optional() }),
   // pin: строка — новый ПИН, null — убрать, не задан — не менять
-  guestEdit: z.object({ name: text(80).min(1).optional(), phone: text(30).optional(), login: text(20).nullable().optional(), pin: z.string().max(8).nullable().optional(), active: z.boolean().optional() }),
+  guestEdit: z.object({ name: text(80).min(1).optional(), phone: text(30).optional(), login: text(20).nullable().optional(), pin: z.string().max(8).nullable().optional(), active: z.boolean().optional(), referrer: text(30).optional() }),
   topup: z.object({ payment: z.object({ cash: money.optional(), card: money.optional() }), note: text(200).default(''), confirmed: z.boolean().default(false) }),
   guestRules: z
     .object({
@@ -128,6 +128,7 @@ const S = {
     })
     .partial(),
   discounts: z.object({ tiers: z.array(z.object({ from: z.number().int().min(1).max(1_000_000_000), percent: z.number().int().min(1).max(50) })).max(8), packages: z.boolean(), since: z.number().int().min(0).nullable() }).partial(),
+  referral: z.object({ inviterBonus: z.number().int().min(0).max(10_000_000), friendBonus: z.number().int().min(0).max(10_000_000), minTopup: z.number().int().min(0).max(10_000_000) }).partial(),
   rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean() }).partial(),
   adjust: z.object({ minutes: z.number().int().min(-240).max(240), reason: text(200) }),
   payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
@@ -231,6 +232,8 @@ export function createHallServer(o: HallServerOptions): Server {
   });
   route('GET', '/api/me', 'staff', (c) => ({ ...c.staff, rights: c.staff.role === 'admin' ? ALL_RIGHTS : hall.operatorRights }));
   route('GET', '/api/rights', 'staff', () => hall.operatorRights);
+  route('GET', '/api/referral', 'staff', () => hall.referralRules);
+  route('PUT', '/api/referral', 'admin', (c) => hall.setReferralRules(S.referral.parse(c.body), c.staff.name));
   route('GET', '/api/discounts', 'staff', () => hall.discountRules);
   route('PUT', '/api/discounts', 'admin', (c) => hall.setDiscountRules(S.discounts.parse(c.body), c.staff.name));
   route('PUT', '/api/rights', 'admin', (c) => hall.setOperatorRights(S.rights.parse(c.body), c.staff.name));
@@ -359,14 +362,17 @@ export function createHallServer(o: HallServerOptions): Server {
   });
   route('GET', '/api/guests', 'staff', (c) => ({ guests: hall.guestList(c.query.get('q') ?? '', 100), total: hall.can(c.staff.role, 'revenue') ? hall.guests.totalBalance() : null }));
   route('POST', '/api/guests', 'staff', (c) => {
-    const g = hall.guests.add(S.guestNew.parse(c.body));
+    const { referrer, ...b } = S.guestNew.parse(c.body);
+    const g = hall.guests.add(b);
+    if (referrer) hall.setReferrerByText(g.id, referrer, c.staff.name);
     hall.note('guest.add', c.staff.name, { guest: g.name });
     return g;
   });
   route('GET', '/api/guests/:id', 'staff', (c) => hall.guestCard(pcId(c)));
   route('PUT', '/api/guests/:id', 'staff', (c) => {
-    const b = S.guestEdit.parse(c.body);
+    const { referrer, ...b } = S.guestEdit.parse(c.body);
     const g = hall.guests.update(pcId(c), b);
+    if (referrer !== undefined) hall.setReferrerByText(g.id, referrer, c.staff.name);
     // Смена ПИН и закрытие аккаунта — в журнал: баланс гостя — это деньги
     if (b.pin !== undefined || b.active !== undefined || b.login !== undefined) hall.note('guest.access', c.staff.name, { guest: g.name, pin: b.pin !== undefined, active: g.active });
     return g;

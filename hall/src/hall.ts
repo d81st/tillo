@@ -92,6 +92,18 @@ export interface SessionView {
   balance: number;
 }
 
+/** Реферальная программа в один уровень: друг называет, кто его привёл; на первое пополнение друга оба получают бонус */
+export interface ReferralRules {
+  /** Бонус пригласившему, сум; 0 — не платим */
+  inviterBonus: number;
+  /** Бонус другу, сум; 0 — не платим */
+  friendBonus: number;
+  /** Бонусы платятся, когда друг впервые пополнит баланс не меньше этой суммы (наличными, картой или онлайн) */
+  minTopup: number;
+}
+
+export const DEFAULT_REFERRAL_RULES: ReferralRules = { inviterBonus: 0, friendBonus: 0, minTopup: 0 };
+
 /** Скидки гостям по накопленным тратам: от суммы from — percent процентов от цены времени */
 export interface DiscountRules {
   tiers: BonusTier[];
@@ -1380,6 +1392,59 @@ export class Hall {
 
   /* ============================== Гости с балансом ============================== */
 
+  /* ---------- Реферальная программа ---------- */
+
+  get referralRules(): ReferralRules {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'referralRules'`)?.value;
+    return { ...DEFAULT_REFERRAL_RULES, ...(raw ? (JSON.parse(raw) as Partial<ReferralRules>) : {}) };
+  }
+
+  setReferralRules(p: Partial<ReferralRules>, operator = ''): ReferralRules {
+    const next = { ...this.referralRules, ...p };
+    const ok = [next.inviterBonus, next.friendBonus, next.minTopup].every((v) => Number.isInteger(v) && v >= 0 && v <= 10_000_000);
+    if (!ok) throw new HallError('VALIDATION', 'Суммы — целое число сумов, не больше 10 000 000');
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('referralRules', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(next));
+    this.log('referral.rules', { operator, data: next });
+    return next;
+  }
+
+  /** Кассир назвал, кто привёл гостя: логин или телефон; пусто — убрать */
+  setReferrerByText(guestId: number, text: string, operator = ''): void {
+    const t = text.trim();
+    if (!t) {
+      this.guests.setReferrer(guestId, null);
+      return;
+    }
+    const ref = this.guests.findByLoginOrPhone(t);
+    if (!ref) throw new HallError('NOT_FOUND', `Гость с логином или телефоном «${t}» не найден`);
+    this.guests.setReferrer(guestId, ref.id);
+    this.log('guest.referrer', { operator, data: { guest: this.guests.get(guestId).name, referrer: ref.name } });
+  }
+
+  /**
+   * Первое пополнение друга, назвавшего пригласившего: бонусы получают оба — подаренное время, деньгами не выдаётся.
+   * Вызывается внутри транзакции пополнения. amount — деньги, которые гость внёс.
+   */
+  private payReferral(friendId: number, amount: number, at: number): void {
+    const rules = this.referralRules;
+    if (rules.inviterBonus <= 0 && rules.friendBonus <= 0) return;
+    const { referrerId, paid } = this.guests.referralOf(friendId);
+    if (referrerId === null || paid || amount < rules.minTopup) return;
+    const friend = this.guests.get(friendId);
+    const inviter = this.guests.get(referrerId);
+    this.guests.markReferralPaid(friendId);
+    // Закрытому аккаунту бонус не начисляется; другу — начисляется всегда
+    if (rules.inviterBonus > 0 && inviter.active) {
+      const { opId } = this.guests.move(inviter.id, 'topup', rules.inviterBonus, { bonus: rules.inviterBonus, note: `Бонус за друга: ${friend.name}`, at });
+      this.guests.markOpSynced(opId);
+    }
+    if (rules.friendBonus > 0) {
+      const { opId } = this.guests.move(friendId, 'topup', rules.friendBonus, { bonus: rules.friendBonus, note: `Бонус за друга: пригласил ${inviter.name}`, at });
+      this.guests.markOpSynced(opId);
+    }
+    this.log('guest.referral', { data: { friend: friend.name, inviter: inviter.name, inviterBonus: inviter.active ? rules.inviterBonus : 0, friendBonus: rules.friendBonus } });
+  }
+
   /* ---------- Скидки по накопленным тратам ---------- */
 
   get discountRules(): DiscountRules {
@@ -1527,10 +1592,10 @@ export class Hall {
   }
 
   /** Карточка гостя: баланс, идущая сессия и последние движения */
-  guestCard(id: number): { guest: GuestView; session: SessionView | null; ops: GuestOpView[]; discount: { percent: number; spent: number; next: { from: number; percent: number } | null } } {
+  guestCard(id: number): { guest: GuestView; session: SessionView | null; ops: GuestOpView[]; referral: { referrer: { id: number; name: string } | null; paid: boolean; invited: number; paidFriends: number; earned: number }; discount: { percent: number; spent: number; next: { from: number; percent: number } | null } } {
     const guest = this.guests.get(id);
     const s = this.guestSession(id);
-    return { guest, session: s && s.status !== 'starting' ? this.view(s) : null, ops: this.guests.ops(id), discount: this.discountCard(id) };
+    return { guest, session: s && s.status !== 'starting' ? this.view(s) : null, ops: this.guests.ops(id), referral: this.guests.referralCard(id), discount: this.discountCard(id) };
   }
 
   /** Пополнение баланса на кассе: деньги — в кассу смены, сумма — на баланс */
@@ -1552,6 +1617,7 @@ export class Hall {
       const { opId } = this.guests.move(guestId, 'topup', amount + bonus, { bonus, cash: i.payment.cash, card: i.payment.card, other: i.payment.other, shiftId: shift.id, operator: i.operator, note: i.note, at: now });
       this.guestMoney(shift.id, opId, i.payment, i.operator, now, 'sale');
       this.log('guest.topup', { operator: i.operator, data: { guest: guest.name, amount, bonus } });
+      this.payReferral(guestId, amount, now);
     });
     return this.guests.get(guestId);
   }
@@ -1594,6 +1660,7 @@ export class Hall {
       const { opId } = this.guests.move(i.guestId, 'topup', i.amount + bonus, { extId, bonus, other: i.amount, shiftId: shift?.id, operator: 'онлайн', note: 'Онлайн-оплата', at: now });
       if (shift) this.guestMoney(shift.id, opId, { other: i.amount }, 'онлайн', now, 'sale');
       this.log('guest.online', { data: { guest: guest.name, amount: i.amount, bonus } });
+      this.payReferral(i.guestId, i.amount, now);
     });
     return true;
   }

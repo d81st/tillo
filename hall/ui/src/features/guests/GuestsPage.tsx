@@ -130,6 +130,16 @@ function AccountFields({ name, setName, phone, setPhone, login, setLogin, pin, s
   );
 }
 
+/** Кто привёл гостя: логин или телефон; бонусы за друга придут на его первое пополнение (если клуб включил программу) */
+function ReferrerField({ value, onChange, current, paid }: { value: string; onChange: (v: string) => void; current?: string | null; paid?: boolean }) {
+  if (paid) return <div className="text-[13px] text-muted">Пригласил: {current ?? '—'} — бонусы за друга уже выплачены.</div>;
+  return (
+    <Field label="Кто пригласил" hint={current ? `Сейчас: ${current}. Впишите другого, чтобы заменить` : 'Необязательно: логин или телефон того, кто привёл друга'}>
+      <Input value={value} onChange={(e) => onChange(e.target.value)} maxLength={30} autoComplete="off" placeholder="логин или телефон" />
+    </Field>
+  );
+}
+
 const loginOk = (login: string) => login === '' || /^[a-z0-9_.-]{3,20}$/.test(login);
 const pinOk = (pin: string) => pin === '' || /^\d{4,8}$/.test(pin);
 
@@ -140,11 +150,12 @@ function NewGuestPanel({ onClose, onDone }: { onClose: () => void; onDone: (g: G
   const [phone, setPhone] = useState('');
   const [login, setLogin] = useState('');
   const [pin, setPin] = useState('');
+  const [referrer, setReferrer] = useState('');
   const ok = !!name.trim() && loginOk(login) && pinOk(pin) && (pin === '' || login !== '');
 
   const save = () =>
     run(async () => {
-      const g = await post<GuestView>('/guests', { name, phone, login: login || null, pin });
+      const g = await post<GuestView>('/guests', { name, phone, login: login || null, pin, ...(referrer.trim() ? { referrer } : {}) });
       toast.ok(`Гость «${g.name}» заведён`);
       onDone(g);
     });
@@ -162,6 +173,7 @@ function NewGuestPanel({ onClose, onDone }: { onClose: () => void; onDone: (g: G
     >
       <div className="space-y-4">
         <AccountFields name={name} setName={setName} phone={phone} setPhone={setPhone} login={login} setLogin={setLogin} pin={pin} setPin={setPin} pinHint="Логин и ПИН нужны, чтобы гость сам садился за компьютер. Можно задать позже — тогда время с баланса продаёт кассир." />
+        <ReferrerField value={referrer} onChange={setReferrer} />
       </div>
     </Panel>
   );
@@ -244,6 +256,12 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
                 </button>
               </Note>
             )}
+            {card.referral && (card.referral.referrer || card.referral.invited > 0) && (
+              <Note>
+                {card.referral.referrer && <>Пригласил: {card.referral.referrer.name}. </>}
+                {card.referral.invited > 0 && <>Привёл друзей: {card.referral.invited}, из них пополнили баланс — {card.referral.paidFriends}; бонусов получено {sum(card.referral.earned)}.</>}
+              </Note>
+            )}
             {card.discount && card.discount.percent > 0 && (
               <Note tone="in">
                 Скидка гостя {card.discount.percent}%: потрачено {sum(card.discount.spent)}
@@ -320,7 +338,7 @@ function GuestPanel({ id, onClose, onChanged, goShift }: { id: number; onClose: 
           />
         )}
         {view === 'payout' && <PayoutForm guest={g} onDone={done} onCancel={() => setView('main')} />}
-        {view === 'edit' && <EditForm guest={g} onDone={done} onCancel={() => setView('main')} />}
+        {view === 'edit' && <EditForm guest={g} referral={card.referral} onDone={done} onCancel={() => setView('main')} />}
       </div>
     </Panel>
   );
@@ -468,7 +486,7 @@ function PayoutForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () 
   );
 }
 
-function EditForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () => void; onCancel: () => void }) {
+function EditForm({ guest, referral, onDone, onCancel }: { guest: GuestView; referral?: GuestCard['referral']; onDone: () => void; onCancel: () => void }) {
   const toast = useToast();
   const { busy, run } = useAction();
   const [name, setName] = useState(guest.name);
@@ -476,11 +494,12 @@ function EditForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () =>
   const [login, setLogin] = useState(guest.login ?? '');
   const [pin, setPin] = useState('');
   const [active, setActive] = useState(guest.active);
+  const [referrer, setReferrer] = useState('');
   const ok = !!name.trim() && loginOk(login) && pinOk(pin) && (pin === '' || login !== '');
 
   const save = (extra: Record<string, unknown> = {}) =>
     run(async () => {
-      await put(`/guests/${guest.id}`, { name, phone, login: login || null, active, ...(pin ? { pin } : {}), ...extra });
+      await put(`/guests/${guest.id}`, { name, phone, login: login || null, active, ...(pin ? { pin } : {}), ...(referrer.trim() ? { referrer } : {}), ...extra });
       toast.ok('Сохранено');
       onDone();
     });
@@ -498,6 +517,7 @@ function EditForm({ guest, onDone, onCancel }: { guest: GuestView; onDone: () =>
         setPin={setPin}
         pinHint={guest.hasPin ? 'ПИН задан. Впишите новый, чтобы сменить; пусто — оставить прежний.' : 'ПИН не задан: гость не может сесть сам. Впишите ПИН, чтобы разрешить.'}
       />
+      <ReferrerField value={referrer} onChange={setReferrer} current={referral?.referrer?.name} paid={!!referral?.referrer && referral.paid} />
       <label className="flex cursor-pointer items-center gap-3 rounded-[10px] border border-border bg-surface-2 px-3 py-2.5">
         <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={active} onChange={(e) => setActive(e.target.checked)} />
         <span className="text-sm font-semibold">Аккаунт открыт</span>

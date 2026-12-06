@@ -84,6 +84,8 @@ interface GuestRow extends Row {
   renewed_at: number | null;
   rules_hash: string | null;
   rules_at: number | null;
+  referrer_id: number | null;
+  referral_paid_at: number | null;
   /** Последняя запись баланса и последняя сессия (из запроса) */
   last_op?: number | null;
   last_session?: number | null;
@@ -241,6 +243,60 @@ export class Guests {
     }
     if (r.failed || r.locked_until) this.db.run('UPDATE guests SET failed = 0, locked_until = NULL WHERE id = ?', r.id);
     return this.view(r);
+  }
+
+  /* ---------- Реферальная программа (один уровень) ---------- */
+
+  /** Найти гостя по логину или телефону (цифры, от 7) — так кассир называет того, кто привёл друга */
+  findByLoginOrPhone(text: string): GuestView | null {
+    const t = text.trim().toLowerCase();
+    if (!t) return null;
+    const byLogin = this.db.get<GuestRow>(`${SELECT_GUEST} WHERE g.login = ?`, t);
+    if (byLogin) return this.view(byLogin);
+    const digits = t.replace(/\D/g, '');
+    if (digits.length < 7) return null;
+    // Телефон в базе может быть с кодом страны, а гостю называют без него — сверяем по концу номера
+    const row = this.db.all<GuestRow>(`${SELECT_GUEST}`).find((r) => {
+      const p = r.phone.replace(/\D/g, '');
+      return p.length >= 7 && (p.endsWith(digits) || digits.endsWith(p));
+    });
+    return row ? this.view(row) : null;
+  }
+
+  /** Кто привёл гостя. Менять нельзя после выплаты бонусов; свой аккаунт назвать нельзя; null — убрать */
+  setReferrer(id: number, referrerId: number | null): void {
+    const g = this.row(id);
+    if (g.referral_paid_at) throw new HallError('REFERRAL_PAID', 'Бонусы за этого друга уже выплачены — менять нельзя');
+    if (referrerId !== null) {
+      if (referrerId === id) throw new HallError('VALIDATION', 'Нельзя назвать себя');
+      const r = this.row(referrerId);
+      if (!r.active) throw new HallError('GUEST_OFF', 'Аккаунт пригласившего закрыт');
+    }
+    this.db.run('UPDATE guests SET referrer_id = ? WHERE id = ?', referrerId, id);
+  }
+
+  /** Данные для выплаты за друга: кто пригласил и выплачено ли уже */
+  referralOf(id: number): { referrerId: number | null; paid: boolean } {
+    const g = this.row(id);
+    return { referrerId: g.referrer_id, paid: g.referral_paid_at !== null };
+  }
+
+  markReferralPaid(id: number): void {
+    this.db.run('UPDATE guests SET referral_paid_at = ? WHERE id = ?', this.now(), id);
+  }
+
+  /** Сводка по программе для карточки гостя: кто пригласил, сколько друзей привёл и сколько бонусов за них получил */
+  referralCard(id: number): { referrer: { id: number; name: string } | null; paid: boolean; invited: number; paidFriends: number; earned: number } {
+    const g = this.row(id);
+    const ref = g.referrer_id ? this.db.get<{ id: number; name: string }>('SELECT id, name FROM guests WHERE id = ?', g.referrer_id) : undefined;
+    const friends = this.db.get<{ n: number; paid: number }>('SELECT COUNT(*) AS n, COALESCE(SUM(referral_paid_at IS NOT NULL), 0) AS paid FROM guests WHERE referrer_id = ?', id);
+    const earned = this.db.get<{ n: number }>(`SELECT COALESCE(SUM(amount), 0) AS n FROM guest_ops WHERE guest_id = ? AND note LIKE 'Бонус за друга%'`, id)?.n ?? 0;
+    return { referrer: ref ?? null, paid: g.referral_paid_at !== null, invited: friends?.n ?? 0, paidFriends: friends?.paid ?? 0, earned };
+  }
+
+  /** Сайту нечего знать о бонусах за друзей: запись помечается принятой сразу */
+  markOpSynced(opId: number): void {
+    this.db.run('UPDATE guest_ops SET synced_at = ? WHERE id = ?', this.now(), opId);
   }
 
   /** Администратор продлил аккаунт: срок действия считается заново */

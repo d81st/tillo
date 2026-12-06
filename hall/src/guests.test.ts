@@ -430,4 +430,44 @@ describe('гости с балансом', () => {
     assert.equal(code(() => hall.setDiscountRules({ tiers: [{ from: 1000, percent: 5 }, { from: 1000, percent: 7 }] })), 'VALIDATION');
     hall.setDiscountRules({ tiers: [], packages: false, since: null });
   });
+
+  test('реферальная программа в один уровень: друг называет, кто привёл; бонусы обоим — на первое пополнение от минимума', async () => {
+    const inviter = hall.guests.add({ name: 'Приглашающий', phone: '+998 91 555-66-77', login: 'inviter', pin: '1234' });
+    const friend = hall.guests.add({ name: 'Друг' });
+    hall.setReferralRules({ inviterBonus: 10_000, friendBonus: 5_000, minTopup: 30_000 }, 'Админ');
+    // Назвать можно по логину (любой регистр) или по телефону; чужого и себя — нет
+    assert.equal(code(() => hall.setReferrerByText(friend.id, 'Нет-такого')), 'NOT_FOUND');
+    assert.equal(code(() => hall.guests.setReferrer(friend.id, friend.id)), 'VALIDATION');
+    hall.setReferrerByText(friend.id, '915556677', 'К');
+    assert.equal(hall.guests.referralCard(friend.id).referrer?.name, 'Приглашающий');
+    hall.setReferrerByText(friend.id, ' INVITER ', 'К');
+    // Меньше минимума — бонусов нет, программа ждёт
+    const upload = hall.guests.uploadQueue().length;
+    hall.topUpGuest(friend.id, { payment: { cash: 20_000 }, operator: 'К' });
+    assert.deepEqual([hall.guests.get(friend.id).balance, hall.guests.get(inviter.id).balance], [20_000, 0]);
+    // Первое пополнение от минимума: оба получают бонус — подаренное время, деньгами не выдаётся
+    hall.topUpGuest(friend.id, { payment: { cash: 30_000 }, operator: 'К' });
+    const f = hall.guests.get(friend.id);
+    const i = hall.guests.get(inviter.id);
+    assert.deepEqual([f.balance, f.bonus, i.balance, i.bonus], [55_000, 5_000, 10_000, 10_000]);
+    assert.equal(code(() => hall.payOutGuest(inviter.id, { amount: 1_000, method: 'cash' })), 'NO_BALANCE', 'бонус деньгами не выдать');
+    // Второе пополнение — бонусов больше нет; сменить пригласившего после выплаты нельзя
+    hall.topUpGuest(friend.id, { payment: { cash: 50_000 }, operator: 'К' });
+    assert.equal(hall.guests.get(inviter.id).balance, 10_000);
+    assert.equal(code(() => hall.setReferrerByText(friend.id, '')), 'REFERRAL_PAID');
+    // Сайту ничего не уходит про бонусы: в очереди только настоящие пополнения друга (два), не бонусы
+    assert.equal(hall.guests.uploadQueue().length - upload, 3);
+    assert.equal(hall.guests.uploadQueue().every((o) => o.cash + o.card + o.other > 0), true);
+    assert.deepEqual(hall.guests.uploadCounts().rejected, 0);
+    // Карточки
+    assert.deepEqual(hall.guests.referralCard(inviter.id), { referrer: null, paid: false, invited: 1, paidFriends: 1, earned: 10_000 });
+    assert.equal(hall.guests.referralCard(friend.id).referrer?.name, 'Приглашающий');
+    // Программа выключена (нули) — ничего не начисляется
+    hall.setReferralRules({ inviterBonus: 0, friendBonus: 0 });
+    const friend2 = hall.guests.add({ name: 'Второй друг' });
+    hall.setReferrerByText(friend2.id, 'inviter');
+    hall.topUpGuest(friend2.id, { payment: { cash: 40_000 }, operator: 'К' });
+    assert.equal(hall.guests.get(inviter.id).balance, 10_000);
+    assert.equal(code(() => hall.setReferralRules({ inviterBonus: -1 })), 'VALIDATION');
+  });
 });

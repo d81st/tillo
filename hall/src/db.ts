@@ -394,6 +394,11 @@ const STEPS: string[] = [
   ALTER TABLE guests ADD COLUMN rules_hash TEXT;
   ALTER TABLE guests ADD COLUMN rules_at INTEGER;
   `,
+  `
+  -- Реферальная программа в один уровень: referrer_id — гость, который привёл друга; referral_paid_at — когда бонусы за друга выплачены
+  ALTER TABLE guests ADD COLUMN referrer_id INTEGER REFERENCES guests(id);
+  ALTER TABLE guests ADD COLUMN referral_paid_at INTEGER;
+  `,
 ];
 
 function migrate(db: Db): void {
