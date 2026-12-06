@@ -82,6 +82,41 @@ public sealed class HallMoveE2eTests : IAsyncLifetime
     Assert.True(agent.Paired);
   }
 
+  [Fact]
+  public async Task Pc_does_not_trust_a_hall_with_another_certificate_on_the_same_address()
+  {
+    var db = Path.Combine(_dir, "hall.db");
+    var port = FreePort();
+    var a = await StartHall(port, db);
+    var http = Client(port);
+    var setup = await Call(http, "POST", "/api/setup", new { clubName = "Arena", login = "admin", name = "Админ", password = "admin-123" });
+    var pc = await Call(http, "POST", "/api/pcs", new { name = "ПК 1" }, setup["token"]!.GetValue<string>());
+
+    var store = new MemorySettingsStore();
+    var agent = new PcAgent(store, machine: "PIN-1", version: "e2e");
+    var link = new HallConnection(agent) { StatusEvery = TimeSpan.FromMilliseconds(300), DiscoveryPort = _udpPort, SearchAfterFailures = 100 };
+    _links.Add(link);
+    link.Start();
+    agent.BeginPairing($"127.0.0.1:{port}", pc["code"]!.GetValue<string>());
+    await Until(() => agent.Online);
+    Assert.Equal(64, store.Current.HallPin.Length);
+
+    // На том же адресе поднялась другая касса (другая база — другой сертификат): ключ ей не отдаётся, связи нет
+    Stop(a);
+    await Until(() => !agent.Online);
+    var stranger = await StartHall(port, Path.Combine(_dir, "stranger.db"));
+    await Task.Delay(TimeSpan.FromSeconds(6), TestContext.Current.CancellationToken);
+    Assert.False(agent.Online);
+    Assert.True(agent.Paired, "ключ не потерян");
+    Assert.Contains("Сертификат кассы не совпал", agent.View.Notice);
+
+    // Своя касса вернулась на тот же адрес — компьютер подключается сам
+    Stop(stranger);
+    await StartHall(port, db);
+    await Until(() => agent.Online, TimeSpan.FromSeconds(40));
+    Assert.Null(agent.View.Notice);
+  }
+
   /* ---------- Помощники ---------- */
 
   private async Task<Process> StartHall(int port, string db)

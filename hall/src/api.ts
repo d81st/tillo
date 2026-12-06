@@ -491,7 +491,7 @@ export function createHallServer(o: HallServerOptions): Server {
   const networkView = () => {
     const port = (server.address() as AddressInfo | null)?.port ?? 0;
     const adapters = cashierAddresses();
-    return { port, addresses: adapters.map((a) => `${a.address}:${port}`), adapters, wifiAllowed: hall.wifiAllowed };
+    return { port, addresses: adapters.map((a) => `${a.address}:${port}`), adapters, wifiAllowed: hall.wifiAllowed, certFingerprint: hall.tlsFingerprint };
   };
   route('GET', '/api/network', 'admin', networkView);
   route('PUT', '/api/network', 'admin', (c) => {

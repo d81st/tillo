@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
@@ -96,7 +97,7 @@ public sealed class HallConnection : IAsyncDisposable
       }
       catch (Exception e) when (e is WebSocketException or IOException or InvalidOperationException or HttpRequestException)
       {
-        Log?.Invoke($"Нет связи с кассой: {e.Message}");
+        Log?.Invoke($"Нет связи с кассой: {e.Message}{(e.InnerException is { } inner ? $" ({inner.Message}{(inner.InnerException is { } deep ? $" / {deep.GetType().Name}: {deep.Message}" : "")})" : "")}");
       }
       finally
       {
@@ -128,6 +129,12 @@ public sealed class HallConnection : IAsyncDisposable
     var greeting = _agent.Greeting(NetProbe.For(uri)) ?? throw new InvalidOperationException("Нет ни ключа, ни кода");
     using var ws = new ClientWebSocket();
     ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(10);
+    // Касса — в локальной сети клуба: системный прокси (если он настроен) к ней отношения не имеет
+    ws.Options.Proxy = null;
+    // Связь шифрованная; касса — со своим сертификатом, поэтому доверяем не центру сертификации, а отпечатку,
+    // запомненному при подключении кодом (PcAgent.AcceptCertificate). Ключ компьютера уходит только после этой проверки
+    ws.Options.RemoteCertificateValidationCallback = (_, cert, _, _) =>
+      cert is not null && _agent.AcceptCertificate(Convert.ToHexString(SHA256.HashData(cert.GetRawCertData())));
     using var connectCt = CancellationTokenSource.CreateLinkedTokenSource(ct);
     connectCt.CancelAfter(TimeSpan.FromSeconds(5));
     await ws.ConnectAsync(uri, connectCt.Token);

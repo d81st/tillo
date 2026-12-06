@@ -13,6 +13,7 @@ interface NetworkView {
   addresses: string[];
   adapters: { name: string; address: string; wifi: boolean }[];
   wifiAllowed: boolean;
+  certFingerprint: string;
 }
 
 export function NetworkCard() {
@@ -81,6 +82,13 @@ export function NetworkCard() {
           )}
         </div>
         {cashierWifi && <Note tone="warn">Сама касса подключена по Wi-Fi. Подключите её к роутеру кабелем: через неё идёт связь со всеми компьютерами зала.</Note>}
+        <div className="space-y-1 pt-1">
+          <div className="text-[13px] font-semibold text-muted">Защита связи</div>
+          <Note tone="in">
+            Связь кассы с компьютерами зала зашифрована: программа на ПК запоминает сертификат кассы при подключении кодом и больше не доверяет никому другому. С планшета или телефона экран кассы открывается по https://адрес:{net.port}; браузер один раз спросит про сертификат — сверьте отпечаток.
+          </Note>
+          <div className="num break-all text-[12px] text-muted">{net.certFingerprint}</div>
+        </div>
         <Note>
           Закрепите этот адрес за кассой в роутере (раздел DHCP → «резервирование адреса»): так он не сменится после перезагрузки. Если всё же сменится, компьютеры зала найдут кассу сами.
         </Note>

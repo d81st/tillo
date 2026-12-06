@@ -56,10 +56,10 @@ public class ScreenRulesTests
   }
 
   [Theory]
-  [InlineData("192.168.1.10", "ws://192.168.1.10:4780/agent")]
-  [InlineData("192.168.1.10:4790", "ws://192.168.1.10:4790/agent")]
-  [InlineData("http://kassa.local:4780/", "ws://kassa.local:4780/agent")]
-  [InlineData("ws://10.0.0.5:80", "ws://10.0.0.5/agent")]
+  [InlineData("192.168.1.10", "wss://192.168.1.10:4780/agent")]
+  [InlineData("192.168.1.10:4790", "wss://192.168.1.10:4790/agent")]
+  [InlineData("http://kassa.local:4780/", "wss://kassa.local:4780/agent")]
+  [InlineData("ws://10.0.0.5:80", "wss://10.0.0.5:80/agent")]
   [InlineData("https://hall.example", "wss://hall.example:4780/agent")]
   public void Hall_address_to_agent_uri(string address, string expected)
   {
@@ -111,6 +111,46 @@ public class AgentTests
     Assert.Equal("ПК 3", h.Store.Current.PcName);
     Assert.Equal("192.168.1.10", h.Store.Current.HallAddress);
     Assert.Equal("hello", JsonNode.Parse(h.Agent.Greeting()!)!["t"]!.GetValue<string>());
+  }
+
+  [Fact]
+  public void Hall_certificate_is_pinned_at_pairing_and_a_different_one_is_refused()
+  {
+    const string pinA = "AAAA00000000000000000000000000000000000000000000000000000000AAAA";
+    const string pinB = "BBBB00000000000000000000000000000000000000000000000000000000BBBB";
+    var h = new AgentHarness(key: null);
+    // Подключение кодом: любой сертификат принимается (код вводит человек у кассы), после «paired» отпечаток запомнен
+    h.Agent.BeginPairing("192.168.1.10", "654321");
+    Assert.True(h.Agent.AcceptCertificate(pinA));
+    h.Agent.Receive("""{"t":"paired","key":"new-key-0123456789abcdef","pcName":"ПК 3"}""");
+    Assert.Equal(pinA, h.Store.Current.HallPin);
+
+    // Дальше — только эта касса; другая не получит ни ключа, ни связи, а на экране — объяснение
+    Assert.True(h.Agent.AcceptCertificate(pinA.ToLowerInvariant())); // регистр не важен
+    Assert.False(h.Agent.AcceptCertificate(pinB));
+    Assert.Contains("Сертификат кассы не совпал", h.Agent.View.Notice);
+    Assert.Equal(pinA, h.Store.Current.HallPin); // чужой отпечаток не запоминается
+    Assert.True(h.Agent.AcceptCertificate(pinA));
+    Assert.Null(h.Agent.View.Notice);
+
+    // Кассу переустановили: компьютер подключают заново кодом — новый сертификат принимается и запоминается
+    h.Agent.Forget();
+    h.Agent.BeginPairing("192.168.1.10", "111111");
+    Assert.True(h.Agent.AcceptCertificate(pinB));
+    h.Agent.Receive("""{"t":"paired","key":"other-key-0123456789abcdef","pcName":"ПК 3"}""");
+    Assert.Equal(pinB, h.Store.Current.HallPin);
+  }
+
+  [Fact]
+  public void Old_install_without_pin_remembers_the_first_hall_that_accepts_its_key()
+  {
+    var h = new AgentHarness();
+    Assert.Equal("", h.Store.Current.HallPin);
+    Assert.True(h.Agent.AcceptCertificate("CCCC"));
+    h.Connect();
+    h.Welcome(AgentHarness.State());
+    Assert.Equal("CCCC", h.Store.Current.HallPin);
+    Assert.False(h.Agent.AcceptCertificate("DDDD"));
   }
 
   [Fact]

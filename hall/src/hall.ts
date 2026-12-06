@@ -5,6 +5,7 @@ import { HallError } from './errors.js';
 import { Guests, type GuestOpView, type GuestView } from './guests.js';
 import { Bar } from './bar.js';
 import { Games, type GameInput } from './games.js';
+import { createIdentity, fingerprint, identityValid, type TlsIdentity } from './cert.js';
 import type { PcState } from './protocol.js';
 
 /**
@@ -316,6 +317,30 @@ export class Hall {
     const id = randomUUID();
     this.db.run(`INSERT INTO settings (key, value) VALUES ('hallId', ?) ON CONFLICT (key) DO NOTHING`, id);
     return this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'hallId'`)!.value;
+  }
+
+  /**
+   * Сертификат кассы для шифрованной связи с компьютерами зала и экраном по сети. Создаётся при первом обращении и хранится
+   * в базе: копия базы на другом компьютере кассы сохраняет доверие программ на ПК (отпечаток тот же)
+   */
+  get tls(): TlsIdentity {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'tls'`)?.value;
+    if (raw) {
+      try {
+        const cur = JSON.parse(raw) as TlsIdentity;
+        if (identityValid(cur)) return cur;
+      } catch {
+        // Испорчено — выпускаем заново (компьютерам придётся подключиться кодом)
+      }
+    }
+    const fresh = createIdentity(this.clubName);
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('tls', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(fresh));
+    return fresh;
+  }
+
+  /** Отпечаток сертификата кассы — его видит администратор и сверяет программа на ПК */
+  get tlsFingerprint(): string {
+    return fingerprint(this.tls.cert);
   }
 
   /** ПИН выхода из программы на ПК: проверочная запись, сам ПИН нигде не хранится */

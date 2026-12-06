@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentHub } from './agents.js';
 import { createHallServer } from './api.js';
+import { listenMux } from './transport.js';
 import { Backups } from './backup.js';
 import { Cloud } from './cloud.js';
 import { Db } from './db.js';
@@ -47,7 +48,7 @@ const sims: SimPc[] = [];
 /** Имитатор по номеру компьютера — чтобы «гость» мог сесть сам */
 const simOf = new Map<number, SimPc>();
 
-await new Promise<void>((resolve) => server.listen(port, resolve));
+await new Promise<void>((resolve) => listenMux(server, port, hall.tls, {}, resolve));
 // Поиск кассы в сети: программа ПК находит её сама. HALL_DISCOVERY_PORT — другой порт (проверки идут параллельно)
 const discovery = await startDiscovery({ httpPort: port, club: () => hall.clubName, hall: () => hall.hallId, udpPort: Number(process.env.HALL_DISCOVERY_PORT ?? 4791) });
 

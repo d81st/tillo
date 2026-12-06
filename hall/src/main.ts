@@ -9,6 +9,7 @@ import { Db } from './db.js';
 import { Hall } from './hall.js';
 import { Staff } from './staff.js';
 import { startDiscovery } from './discovery.js';
+import { listenMux } from './transport.js';
 import { applyPendingRestore, Backups } from './backup.js';
 import { startWatchProcess } from './watch.js';
 import { attachLog, resolveHome } from './home.js';
@@ -27,7 +28,7 @@ if (process.argv.includes('--watch')) {
  * Запуск кассы: сервер зала, связь с компьютерами и экран администратора — на одном порту.
  *
  *   HALL_DB    файл базы (по умолчанию ./hall.db)
- *   HALL_PORT  порт (по умолчанию 4780): экран кассы — http://<адрес кассы>:4780, компьютеры — ws://…:4780/agent
+ *   HALL_PORT  порт (по умолчанию 4780): экран кассы — http://localhost:4780 (по сети — https), компьютеры — wss://…:4780/agent
  *   HALL_CLOUD_URL  адрес сайта Tillo (по умолчанию https://tillo.onrender.com)
  *   HALL_BACKUP_DIR куда класть копии базы (по умолчанию папка backups рядом с базой; лучше — второй диск)
  *   --watch    сторож: касса поднимается снова после падения, закрытия и постановки копии базы
@@ -71,8 +72,10 @@ const timer = setInterval(() => {
   for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}, ${s.playedMinutes} мин, ${s.charge} сум`);
 }, 1000);
 
-server.listen(port, () => {
-  console.log(`Касса «${hall.clubName}»: экран — http://localhost:${port}, компьютеры зала — ws://<адрес кассы>:${port}/agent`);
+// Один порт: с этого компьютера — открытое соединение, по сети — только шифрованное (transport.ts)
+listenMux(server, port, hall.tls, {}, () => {
+  console.log(`Касса «${hall.clubName}»: экран — http://localhost:${port} (с других устройств — https://<адрес кассы>:${port}), компьютеры зала — wss://<адрес кассы>:${port}/agent`);
+  console.log(`Отпечаток сертификата кассы: ${hall.tlsFingerprint}`);
   cloud.start();
   // Программы игровых ПК находят кассу в сети сами (UDP 4791)
   void startDiscovery({ httpPort: port, club: () => hall.clubName, hall: () => hall.hallId });

@@ -76,6 +76,42 @@ public sealed class PcAgent
   public bool Paired => !string.IsNullOrEmpty(Settings.Key);
   public bool Online { get; private set; }
 
+  /** Отпечаток сертификата, который касса предъявила в текущем соединении (запоминаем после кода или первого входа) */
+  private string? _seenPin;
+  /** Касса предъявила не тот сертификат, что запомнен */
+  private bool _pinMismatch;
+
+  /**
+   * Касса предъявила сертификат с таким отпечатком — доверять ли ей. Подключение кодом: берём любой (код вводит человек
+   * у кассы) и запоминаем после ответа «paired». Запомненный отпечаток — только он. Ключ есть, а отпечатка нет
+   * (программа обновилась со старой версии) — запоминаем первый предъявленный.
+   */
+  public bool AcceptCertificate(string pin)
+  {
+    lock (_gate)
+    {
+      _seenPin = pin;
+      if (_pairCode is not null || string.IsNullOrEmpty(_settings.HallPin))
+      {
+        _pinMismatch = false;
+        return true;
+      }
+      var same = string.Equals(_settings.HallPin, pin, StringComparison.OrdinalIgnoreCase);
+      if (!same && !_pinMismatch)
+      {
+        _pinMismatch = true;
+        _notice = "Сертификат кассы не совпал с тем, что запомнен при подключении. Если кассу переустанавливали или это не ваша касса — подключите компьютер заново кодом";
+      }
+      else if (same && _pinMismatch)
+      {
+        _pinMismatch = false;
+        _notice = null;
+      }
+      if (!same) Task.Run(() => Changed?.Invoke());
+      return same;
+    }
+  }
+
   /** Адрес подключения к кассе; null — адреса нет */
   public Uri? HallUri => PcSettings.AgentUri(Settings.HallAddress);
 
@@ -268,7 +304,7 @@ public sealed class PcAgent
       case "paired":
         lock (_gate)
         {
-          _settings = _settings with { Key = m!["key"]!.GetValue<string>(), PcName = m["pcName"]?.GetValue<string>() ?? "" };
+          _settings = _settings with { Key = m!["key"]!.GetValue<string>(), PcName = m["pcName"]?.GetValue<string>() ?? "", HallPin = _seenPin ?? _settings.HallPin };
           _store.Save(_settings);
           _pairCode = null;
           _notice = null;
@@ -282,6 +318,15 @@ public sealed class PcAgent
           lock (_gate)
           {
             _settings = _settings with { HallId = hallId };
+            _store.Save(_settings);
+          }
+        }
+        // Обновились со старой версии (ключ есть, отпечатка нет): запоминаем сертификат первой же кассы, принявшей ключ
+        if (string.IsNullOrEmpty(_settings.HallPin) && _seenPin is not null)
+        {
+          lock (_gate)
+          {
+            _settings = _settings with { HallPin = _seenPin };
             _store.Save(_settings);
           }
         }

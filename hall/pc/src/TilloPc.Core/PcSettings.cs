@@ -11,6 +11,11 @@ public sealed record PcSettings
   public string? Key { get; init; }
   /** Имя компьютера в зале — чтобы показать его даже до связи с кассой */
   public string PcName { get; init; } = "";
+  /**
+   * Отпечаток сертификата кассы (SHA-256, 64 знака): запоминается при подключении кодом. Дальше программа соединяется
+   * только с кассой, предъявившей этот сертификат, — подставная касса в сети ключ компьютера не получит
+   */
+  public string HallPin { get; init; } = "";
   /** Постоянный номер кассы: если её адрес сменился, программа ищет в сети именно эту кассу */
   public string HallId { get; init; } = "";
   /** ПИН выхода из программы (проверочная запись) — чтобы выйти можно было и без связи с кассой */
@@ -26,8 +31,9 @@ public sealed record PcSettings
   public long? GuestSince { get; init; }
 
   /**
-   * Адрес кассы → адрес подключения компьютеров: ws://host:port/agent.
-   * Принимает «192.168.1.10», «192.168.1.10:4780», «http://…». Без порта — 4780 (порт кассы по умолчанию).
+   * Адрес кассы → адрес подключения компьютеров: wss://host:port/agent (связь с кассой всегда шифрованная).
+   * Принимает «192.168.1.10», «192.168.1.10:4780», «https://…» (и старые «ws://», «http://» — они читаются как шифрованные).
+   * Без порта — 4780 (порт кассы по умолчанию).
    */
   public static Uri? AgentUri(string address)
   {
@@ -35,15 +41,9 @@ public sealed record PcSettings
     if (a.Length == 0) return null;
     if (!a.Contains("://", StringComparison.Ordinal)) a = "ws://" + a;
     if (!Uri.TryCreate(a, UriKind.Absolute, out var u) || string.IsNullOrEmpty(u.Host)) return null;
-    var scheme = u.Scheme switch
-    {
-      "ws" or "http" => "ws",
-      "wss" or "https" => "wss",
-      _ => null,
-    };
-    if (scheme is null) return null;
+    if (u.Scheme is not ("ws" or "http" or "wss" or "https")) return null;
     var port = u.IsDefaultPort && !address.Contains(":" + u.Port, StringComparison.Ordinal) ? 4780 : u.Port;
-    return new UriBuilder(scheme, u.Host, port, "/agent").Uri;
+    return new UriBuilder("wss", u.Host, port, "/agent").Uri;
   }
 }
 
