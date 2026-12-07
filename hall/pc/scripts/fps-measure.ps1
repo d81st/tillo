@@ -52,7 +52,7 @@ if ($FromCsv) {
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 $csv = Join-Path $Out "$Label-$(Get-Date -Format 'yyyyMMdd-HHmmss').csv"
-if (-not (Get-Command $PresentMon -ErrorAction SilentlyContinue)) { throw "Не найден $PresentMon: скачайте консольную версию PresentMon и положите рядом или укажите -PresentMon <путь>" }
+if (-not (Get-Command $PresentMon -ErrorAction SilentlyContinue)) { throw "Не найден ${PresentMon}: скачайте консольную версию PresentMon и положите рядом или укажите -PresentMon <путь>" }
 Write-Host "Запустите игру и начните один и тот же проход; запись идёт $Seconds секунд для процесса $Process…"
 & $PresentMon --process_name $Process --output_file $csv --timed $Seconds --terminate_after_timed --no_console_stats
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $csv)) { throw "PresentMon не записал кадры (код $LASTEXITCODE). Игра запущена? Имя процесса $Process верное?" }
