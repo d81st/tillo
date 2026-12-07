@@ -636,6 +636,66 @@ export class Hall {
     throw new HallError('CODE_BUSY', 'Не удалось выдать код — попробуйте ещё раз');
   }
 
+  /* ---------- Один код на весь зал ---------- */
+
+  /** Сколько действует общий код зала: час — за это время ставят программу на ПК по очереди */
+  private static readonly ENROLL_MINUTES = 60;
+
+  /** Общий код зала, если он включён: компьютеры, введя его, сами заводятся в кассе (имя — по имени компьютера в Windows) */
+  get enrollment(): { code: string; until: number; zone: string; added: number } | null {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'enroll'`)?.value;
+    if (!raw) return null;
+    const e = JSON.parse(raw) as { code: string; until: number; zone: string; added: number };
+    return e.until > this.now() ? e : null;
+  }
+
+  /** Включить общий код на час (повторно — новый код); zone — зона для новых компьютеров */
+  startEnrollment(zone = '', operator = ''): { code: string; until: number; zone: string; added: number } {
+    let code = '';
+    for (let i = 0; i < 20; i++) {
+      const c = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      if (!this.db.get('SELECT 1 FROM pcs WHERE pair_code_hash = ?', hash(c))) {
+        code = c;
+        break;
+      }
+    }
+    if (!code) throw new HallError('CODE_BUSY', 'Не удалось выдать код — попробуйте ещё раз');
+    const e = { code, until: this.now() + Hall.ENROLL_MINUTES * MINUTE, zone: zone.trim().slice(0, 40), added: 0 };
+    this.saveEnrollment(e);
+    this.log('pc.enroll_start', { operator, data: { zone: e.zone } });
+    return e;
+  }
+
+  stopEnrollment(operator = ''): void {
+    this.db.run(`DELETE FROM settings WHERE key = 'enroll'`);
+    this.log('pc.enroll_stop', { operator });
+  }
+
+  private saveEnrollment(e: { code: string; until: number; zone: string; added: number }): void {
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('enroll', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(e));
+  }
+
+  /** Новый компьютер по общему коду: найти уже заведённый с таким именем машины, у которого нет ключа, или завести нового */
+  private enrollPc(e: { zone: string; added: number }, machine: string): number | null {
+    const base = machine.replace(/\s*·.*$/, '').trim().slice(0, 40) || 'ПК';
+    const same = this.db.get<{ id: number; key_hash: string | null }>('SELECT id, key_hash FROM pcs WHERE machine = ? AND removed_at IS NULL', machine.slice(0, 100));
+    if (same) {
+      // Этот компьютер уже в зале: переподключить можно, только если ключа у него нет (иначе — кодом ПК из кассы)
+      return same.key_hash ? null : same.id;
+    }
+    let name = base;
+    for (let n = 2; this.db.get('SELECT 1 FROM pcs WHERE name = ? AND removed_at IS NULL', name); n++) name = `${base} ${n}`;
+    try {
+      return this.addPc({ name, zone: e.zone }).id;
+    } catch (err) {
+      if (err instanceof HallError) {
+        this.log('pc.enroll_refused', { data: { name, reason: err.code } });
+        return null;
+      }
+      throw err;
+    }
+  }
+
   /** Программа на ПК ввела код: выдаём постоянный ключ. Код одноразовый; прежний ключ этого ПК перестаёт действовать */
   claimPairCode(code: string, machine: string, version: string): { pcId: number; key: string; name: string } | null {
     const pc = this.db.get<{ id: number; name: string }>(
@@ -643,7 +703,19 @@ export class Hall {
       hash(code),
       this.now(),
     );
-    if (!pc) return null;
+    if (!pc) {
+      const e = this.enrollment;
+      if (!e || e.code !== code) return null;
+      const id = this.enrollPc(e, machine);
+      if (id === null) return null;
+      this.saveEnrollment({ ...e, added: e.added + 1 });
+      return this.finishPair(id, machine, version);
+    }
+    return this.finishPair(pc.id, machine, version);
+  }
+
+  private finishPair(pcId: number, machine: string, version: string): { pcId: number; key: string; name: string } {
+    const pc = this.pcRow(pcId);
     const key = randomBytes(32).toString('base64url');
     this.db.run(
       'UPDATE pcs SET key_hash = ?, pair_code_hash = NULL, pair_expires = NULL, paired_at = ?, machine = ?, version = ? WHERE id = ?',

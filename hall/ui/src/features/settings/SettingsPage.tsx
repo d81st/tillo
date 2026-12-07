@@ -18,6 +18,7 @@ import { PcsTab } from './PcsTab';
 import { StaffTab } from './StaffTab';
 import { TariffsTab } from './TariffsTab';
 import { UpdatesCard } from './UpdatesCard';
+import { EnrollCard } from './EnrollCard';
 import { useCashierAddress } from './useCashierAddress';
 
 /** Настройки кассы — только администратору: компьютеры, цены, пакеты, сотрудники */
@@ -61,6 +62,7 @@ export function SettingsPage({ initial = 'pcs' }: { initial?: SettingsTab }) {
           <ReferralCard />
           <GuestRulesCard />
           <ScreenshotsCard />
+          <EnrollCard />
           <UpdatesCard />
           <BackupsCard />
         </>

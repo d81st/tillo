@@ -141,6 +141,7 @@ const S = {
     note: text(200).default(''),
   }),
   bookingRules: z.object({ holdBeforeMin: z.number().int().min(0).max(240), noShowMin: z.number().int().min(0).max(240) }).partial(),
+  enroll: z.object({ zone: z.string().max(40).default('') }),
   rollout: z.object({ version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?$/).nullable(), auto: z.boolean().default(false) }),
   rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean(), credit: z.boolean() }).partial(),
   credit: z.object({ amount: z.number().int().min(1).max(100_000_000).optional() }),
@@ -278,6 +279,13 @@ export function createHallServer(o: HallServerOptions): Server {
   route('PUT', '/api/updates/rollout', 'admin', (c) => {
     const b = S.rollout.parse(c.body);
     hall.setRollout(b.version, b.auto, c.staff.name);
+    return { ok: true };
+  });
+  // Один код на весь зал: компьютеры, введя его, сами заводятся в кассе (для установки на много ПК подряд)
+  route('GET', '/api/enroll', 'admin', () => ({ enrollment: hall.enrollment }));
+  route('POST', '/api/enroll', 'admin', (c) => ({ enrollment: hall.startEnrollment(S.enroll.parse(c.body).zone, c.staff.name) }));
+  route('DELETE', '/api/enroll', 'admin', (c) => {
+    hall.stopEnrollment(c.staff.name);
     return { ok: true };
   });
   route('GET', '/api/rights', 'staff', () => hall.operatorRights);
