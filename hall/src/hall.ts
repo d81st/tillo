@@ -1,6 +1,7 @@
 import { createHash, pbkdf2Sync, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { normalizeMac, parsePcList, type PcImportLine } from './pcimport.js';
 import { sendMagic } from './wol.js';
+import { Bookings, DEFAULT_BOOKING_RULES, type BookingRules, type BookingView } from './bookings.js';
 import { ROUND_TO, chargeFor, roundUp, daysLabel, normalizeDays, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
 import { HallError } from './errors.js';
@@ -159,6 +160,10 @@ export interface PcView {
   mac: string;
   /** Гость позвал администратора и тот ещё не ответил (мс, когда позвали) */
   callAt: number | null;
+  /** Бронь, которая сейчас держит свободный компьютер (за holdBeforeMin минут до начала и до конца ожидания гостя) */
+  reservation: BookingView | null;
+  /** Ближайшая бронь компьютера: кассиру — «не продавайте дольше, чем до …» */
+  nextBooking: BookingView | null;
   /** Программа на ПК подключена кодом */
   paired: boolean;
   online: boolean;
@@ -338,6 +343,7 @@ export interface HallOptions {
 }
 
 export class Hall {
+  readonly bookings: Bookings;
   private readonly wakeFn: (mac: string) => Promise<unknown>;
   private readonly wakeWaitMs: number;
   private link: PcLink = NO_LINK;
@@ -359,6 +365,7 @@ export class Hall {
     this.wakeWaitMs = opts.wakeWaitMs ?? 90_000;
     this.guests = new Guests(db, this.now, () => ({ expireDays: this.guestRules.expireDays, rulesHash: this.rulesHash }));
     this.games = new Games(db);
+    this.bookings = new Bookings(db, this.now, () => this.bookingRules, this.tzOffsetMin);
     this.bar = new Bar(db, {
       now: () => this.now(),
       guests: this.guests,
@@ -684,6 +691,23 @@ export class Hall {
     this.db.run('UPDATE pcs SET call_at = NULL, call_ack_at = ? WHERE id = ?', this.now(), pcId);
     this.log('pc.call.ack', { pcId, operator });
     void this.sync(pcId);
+  }
+
+  /** Экран компьютера, на который пора вывести или убрать «Забронирован», и неявки: бронь снимается, компьютер свободен */
+  private readonly shownReservation = new Map<number, string>();
+
+  private tickBookings(): void {
+    const expired = this.bookings.expireNoShows();
+    for (const id of expired) this.log('booking.noshow', { pcId: id });
+    const watch = new Set([...this.bookings.watched(), ...this.shownReservation.keys(), ...expired]);
+    for (const pcId of watch) {
+      const hold = this.bookings.holdFor(pcId);
+      const key = hold ? `${hold.id}` : '';
+      if ((this.shownReservation.get(pcId) ?? '') === key && !expired.includes(pcId)) continue;
+      if (key) this.shownReservation.set(pcId, key);
+      else this.shownReservation.delete(pcId);
+      void this.sync(pcId);
+    }
   }
 
   /** «Администратор идёт» на экране гостя гаснет само */
@@ -1018,6 +1042,10 @@ export class Hall {
       games: this.games.forZone(pc.zone).map(({ id, name, category, kind, launch, args }) => ({ id, name, category, kind, launch, args })),
       pcName: pc.name,
       zone: pc.zone,
+      reservation: (() => {
+        const h = s ? null : this.bookings.holdFor(pc.id);
+        return h ? { guest: h.guestName, from: h.from, to: h.to } : null;
+      })(),
       call: pc.call_at !== null ? 'wait' : pc.call_ack_at !== null ? 'coming' : '',
       rulesText: this.guestRules.rulesText,
       loginIdleSec: this.guestRules.loginIdleSec,
@@ -1052,10 +1080,11 @@ export class Hall {
    * Посадить гостя. Время пойдёт только после того, как компьютер подтвердит снятие блокировки:
    * нет связи или компьютер молчит — сессии нет и деньги не приняты.
    */
-  async startSession(i: { pcId: number; guestName?: string; guestId?: number; purchase?: Purchase; payment?: Payment; operator?: string }): Promise<SessionView> {
+  async startSession(i: { pcId: number; guestName?: string; guestId?: number; purchase?: Purchase; payment?: Payment; operator?: string; bookingId?: number; ignoreBooking?: boolean }): Promise<SessionView> {
     const pc = this.pcRow(i.pcId);
     if (pc.service) throw new HallError('PC_SERVICE', `«${pc.name}» на обслуживании`);
     if (this.openSession(pc.id)) throw new HallError('PC_BUSY', `«${pc.name}» уже занят`);
+    const arriving = this.checkReservation(pc, { bookingId: i.bookingId, guestId: i.guestId, override: i.ignoreBooking });
     if (!this.link.isOnline(pc.id)) {
       // Компьютер выключен, а его MAC известен: включаем по сети и ждём подключения (продажа времени не должна упираться в «подойдите и нажмите кнопку»)
       if (!pc.mac || pc.service || !(await this.wakeAndWait(pc, i.operator))) throw new HallError('PC_OFFLINE', `«${pc.name}» не на связи${pc.mac ? ' — включить по сети не получилось' : ''}`);
@@ -1109,6 +1138,8 @@ export class Hall {
         if (shift) this.takeMoney(shift.id, id, i.payment, i.operator, now);
         if (guest && i.payment?.balance) this.spend(guest.id, id, i.payment.balance, { shiftId: shift?.id, operator: i.operator, note: pc.name, at: now });
         this.log('session.start', { pcId: pc.id, sessionId: id, operator: i.operator, data: { mode, minutes: block?.minutes ?? null, amount: block?.amount ?? 0 } });
+        // Гость пришёл по брони — бронь закрывается
+        if (arriving !== null) this.bookings.arrive(arriving);
       });
     } catch (err) {
       // Пока компьютер отвечал, баланс гостя успели потратить — сессии нет, компьютер снова закрыт
@@ -1349,6 +1380,7 @@ export class Hall {
   tick(): SessionView[] {
     const now = this.now();
     this.clearComing();
+    this.tickBookings();
     const due = this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at <= ?`, now);
     const out: SessionView[] = [];
     for (const s of due) {
@@ -1581,6 +1613,54 @@ export class Hall {
   private settleGuestDebt(guestId: number, operator = ''): void {
     const paid = this.guests.settleDebt(guestId, { operator, at: this.now() });
     if (paid > 0) this.log('guest.debt', { operator, data: { guest: this.guests.get(guestId).name, paid, left: this.guests.get(guestId).debt } });
+  }
+
+  /* ---------- Бронь компьютеров ---------- */
+
+  get bookingRules(): BookingRules {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'bookingRules'`)?.value;
+    return { ...DEFAULT_BOOKING_RULES, ...(raw ? (JSON.parse(raw) as Partial<BookingRules>) : {}) };
+  }
+
+  setBookingRules(p: Partial<BookingRules>, operator = ''): BookingRules {
+    const next = { ...this.bookingRules, ...p };
+    if (![next.holdBeforeMin, next.noShowMin].every((v) => Number.isInteger(v) && v >= 0 && v <= 240)) throw new HallError('VALIDATION', 'Минуты — целое число от 0 до 240');
+    this.db.run(`INSERT INTO settings (key, value) VALUES ('bookingRules', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify(next));
+    this.log('booking.rules', { operator, data: next });
+    this.syncAll();
+    return next;
+  }
+
+  /** Забронировать компьютеры (список или зона с числом); экраны свободных компьютеров обновятся, когда подойдёт время */
+  createBooking(i: Parameters<Bookings['create']>[0]): BookingView[] {
+    const made = this.bookings.create(i);
+    this.log('booking.add', { operator: i.operator, data: { guest: i.guestName, pcs: made.map((b) => b.pcName), from: made[0]?.from, to: made[0]?.to } });
+    for (const b of made) void this.sync(b.pcId);
+    return made;
+  }
+
+  cancelBooking(id: number, operator = ''): BookingView {
+    const b = this.bookings.cancel(id);
+    this.log('booking.cancel', { operator, data: { guest: b.guestName, pc: b.pcName } });
+    void this.sync(b.pcId);
+    return b;
+  }
+
+  /** Что держит компьютер и что на нём ближайшее — для карты зала */
+  bookingOf(pcId: number): { hold: BookingView | null; next: BookingView | null } {
+    return { hold: this.bookings.holdFor(pcId), next: this.bookings.nextFor(pcId) };
+  }
+
+  /**
+   * Нельзя посадить чужого гостя на компьютер, который держит бронь. Своя бронь (по номеру или тот же аккаунт) пропускается и закрывается;
+   * администратор может посадить в обход — тогда бронь остаётся, а предупреждение кассир подтверждает сам (override).
+   */
+  private checkReservation(pc: PcRow, who: { bookingId?: number; guestId?: number; override?: boolean }): number | null {
+    const hold = this.bookings.holdFor(pc.id);
+    if (!hold) return who.bookingId && this.bookings.get(who.bookingId).pcId === pc.id ? who.bookingId : null;
+    if (who.bookingId === hold.id || (who.guestId && hold.guestId === who.guestId)) return hold.id;
+    if (who.override) return null;
+    throw new HallError('RESERVED', `«${pc.name}» забронирован с ${new Date(hold.from + this.tzOffsetMin * 60_000).toISOString().slice(11, 16)} на «${hold.guestName}»`);
   }
 
   /* ---------- Права кассира ---------- */
@@ -1830,6 +1910,8 @@ export class Hall {
       if (mine.pc_id === pcId && mine.status !== 'starting') return this.view(mine);
       throw new HallError('GUEST_BUSY', `Вы уже играете за «${mine.pc_name}»`);
     }
+    // Компьютер держит чужая бронь — гость садится за другой; своя бронь закроется при старте
+    this.checkReservation(pc, { guestId: guest.id });
     const tariff = this.tariffFor(pc.zone, guest.id);
     const now = this.now();
     // Постоплата: доверенному гостю, которому не хватает денег на сессию, недостающее даётся в долг (в пределах лимита)
@@ -2019,6 +2101,8 @@ export class Hall {
         zone: pc.zone,
         mac: pc.mac,
         callAt: pc.call_at,
+        reservation: this.bookings.holdFor(pc.id),
+        nextBooking: this.bookings.nextFor(pc.id),
         paired: !!pc.key_hash,
         online,
         service: !!pc.service,

@@ -70,6 +70,8 @@ export const pcStateSchema = z.object({
   prices: z.array(z.object({ title: z.string().max(60), price: z.string().max(40) })).max(8).default([]),
   /** Часовой пояс клуба (минуты к UTC): по нему программа показывает время клуба, а не часы Windows, которые гость мог перевести */
   tzOffsetMin: z.number().int().min(-720).max(840).default(0),
+  /** Бронь, которая держит свободный компьютер: кто, с какого и до какого часа (мс); null — не держит */
+  reservation: z.object({ guest: z.string().max(80), from: z.number(), to: z.number() }).nullable().default(null),
   /** «Позвать администратора»: '' — не звали, 'wait' — позвали, ждём, 'coming' — администратор идёт (несколько секунд) */
   call: z.enum(['', 'wait', 'coming']).default(''),
   /** Правила клуба для согласия гостя при первом входе; пусто — не показываем */

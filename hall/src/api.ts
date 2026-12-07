@@ -109,7 +109,7 @@ const S = {
     saleTo: minuteOfDay.nullable().default(null),
   }),
   quote: z.object({ pcId: id.optional(), sessionId: id.optional(), guestId: id.optional(), purchase }),
-  start: z.object({ pcId: id, guestName: text(80).default(''), guestId: id.optional(), purchase: purchase.optional(), payment }),
+  start: z.object({ pcId: id, guestName: text(80).default(''), guestId: id.optional(), purchase: purchase.optional(), payment, bookingId: id.optional(), ignoreBooking: z.boolean().optional() }),
   extend: z.object({ purchase, payment }),
   move: z.object({ toPcId: id }),
   stop: z.object({ payment, refundTo: z.enum(['cash', 'card', 'other', 'balance']).optional() }),
@@ -129,6 +129,18 @@ const S = {
     .partial(),
   discounts: z.object({ tiers: z.array(z.object({ from: z.number().int().min(1).max(1_000_000_000), percent: z.number().int().min(1).max(50) })).max(8), packages: z.boolean(), since: z.number().int().min(0).nullable() }).partial(),
   referral: z.object({ inviterBonus: z.number().int().min(0).max(10_000_000), friendBonus: z.number().int().min(0).max(10_000_000), minTopup: z.number().int().min(0).max(10_000_000) }).partial(),
+  booking: z.object({
+    pcIds: z.array(id).min(1).max(40).optional(),
+    zone: text(30).optional(),
+    count: z.number().int().min(1).max(40).optional(),
+    from: z.number().int(),
+    to: z.number().int(),
+    guestId: id.optional(),
+    guestName: text(80).min(1),
+    phone: text(30).default(''),
+    note: text(200).default(''),
+  }),
+  bookingRules: z.object({ holdBeforeMin: z.number().int().min(0).max(240), noShowMin: z.number().int().min(0).max(240) }).partial(),
   rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean(), credit: z.boolean() }).partial(),
   credit: z.object({ amount: z.number().int().min(1).max(100_000_000).optional() }),
   adjust: z.object({ minutes: z.number().int().min(-240).max(240), reason: text(200) }),
@@ -271,6 +283,17 @@ export function createHallServer(o: HallServerOptions): Server {
     return { ok: true };
   });
   // Включить компьютер по сети (нужен MAC в карточке ПК)
+  // Бронь компьютеров: календарь, новая бронь (компьютеры или зона с числом), снять бронь, правила
+  route('GET', '/api/bookings', 'staff', (c) => {
+    const now = hall.now();
+    const from = Number(c.query.get('from') ?? now - 12 * 3_600_000);
+    const to = Number(c.query.get('to') ?? now + 36 * 3_600_000);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to - from > 8 * 86_400_000) throw new HallError('VALIDATION', 'Период брони — не больше недели');
+    return { bookings: hall.bookings.list(from, to), rules: hall.bookingRules };
+  });
+  route('POST', '/api/bookings', 'staff', (c) => hall.createBooking({ ...S.booking.parse(c.body), operator: c.staff.name }));
+  route('POST', '/api/bookings/:id/cancel', 'staff', (c) => hall.cancelBooking(pcId(c), c.staff.name));
+  route('PUT', '/api/booking-rules', 'admin', (c) => hall.setBookingRules(S.bookingRules.parse(c.body), c.staff.name));
   route('POST', '/api/pcs/:id/call/ack', 'staff', (c) => {
     hall.ackCall(pcId(c), c.staff.name);
     return { ok: true };

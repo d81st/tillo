@@ -416,6 +416,27 @@ const STEPS: string[] = [
   ALTER TABLE pcs ADD COLUMN call_at INTEGER;
   ALTER TABLE pcs ADD COLUMN call_ack_at INTEGER;
   `,
+  `
+  -- Бронь компьютеров (замена тетради): компьютер, отрезок времени, на кого. booked — ждём гостя, arrived — пришёл (дальше обычная сессия),
+  -- cancelled — снял администратор, noshow — гость не пришёл вовремя и бронь снялась сама
+  CREATE TABLE bookings (
+    id          INTEGER PRIMARY KEY,
+    ext_id      TEXT NOT NULL UNIQUE,
+    pc_id       INTEGER NOT NULL REFERENCES pcs(id),
+    guest_id    INTEGER REFERENCES guests(id),
+    guest_name  TEXT NOT NULL DEFAULT '',
+    phone       TEXT NOT NULL DEFAULT '',
+    from_ms     INTEGER NOT NULL,
+    to_ms       INTEGER NOT NULL CHECK (to_ms > from_ms),
+    status      TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked', 'arrived', 'cancelled', 'noshow')),
+    note        TEXT NOT NULL DEFAULT '',
+    created_by  TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    closed_at   INTEGER
+  );
+  CREATE INDEX idx_bookings_pc ON bookings (pc_id, from_ms) WHERE status = 'booked';
+  CREATE INDEX idx_bookings_time ON bookings (from_ms);
+  `,
 ];
 
 function migrate(db: Db): void {

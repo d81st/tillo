@@ -327,6 +327,89 @@ describe('зал', () => {
     assert.equal(pc.sim.state?.call, 'wait');
   });
 
+  test('бронь: компьютеры и зона, пересечения, «Забронирован» на экране, чужих не пускают, своя бронь закрывается, неявка снимает бронь', async () => {
+    const e = await setup(':memory:', at('20:00'));
+    e.hall.setTariff({ hourlyRate: 12_000 });
+    const pc1 = await e.pc('ПК 1', 'Общий');
+    const pc2 = await e.pc('ПК 2', 'Общий');
+    const pc3 = await e.pc('VIP 1', 'VIP');
+    const wait = () => new Promise((r) => setTimeout(r, 100));
+    const aziz = e.hall.guests.add({ name: 'Азиз', login: 'aziz', pin: '1234', phone: '+998901110001' });
+    e.hall.topUpGuest(aziz.id, { payment: { cash: 24_000 }, operator: 'К' });
+    const other = e.hall.guests.add({ name: 'Чужой', login: 'other', pin: '1234' });
+    e.hall.topUpGuest(other.id, { payment: { cash: 24_000 }, operator: 'К' });
+    const book = (o: { from: string; to: string; guestName?: string; guestId?: number; phone?: string; pcIds?: number[] }) =>
+      e.hall.createBooking({ pcIds: [pc1.id], guestName: 'Гость', operator: 'Админ', ...o, from: at(o.from), to: at(o.to) });
+    // Проверки: прошлое, слишком коротко, слишком длинно, без имени
+    assert.equal(await code(() => book({ from: '19:00', to: '20:30' })), 'VALIDATION');
+    assert.equal(await code(() => book({ from: '21:00', to: '21:10' })), 'VALIDATION');
+    assert.equal(await code(() => book({ from: '21:00', to: '09:00', })), 'VALIDATION');
+    assert.equal(await code(() => book({ from: '21:00', to: '22:00', guestName: '  ' })), 'VALIDATION');
+    // Бронь ПК 1 с 20:40 до 22:00 на Азиза; пересекающаяся — отказ, соседняя встык — можно
+    const b = book({ from: '20:40', to: '22:00', guestName: 'Азиз', guestId: aziz.id, phone: '+998 90 111-00-01' })[0];
+    assert.equal(b.status, 'booked');
+    assert.equal(await code(() => book({ from: '21:30', to: '23:00' })), 'BOOKED');
+    assert.equal(book({ from: '22:00', to: '23:00', guestName: 'После' }).length, 1);
+    // Зона: нужны 2 компьютера «Общий» на 21:00–22:00 — ПК 1 занят, свободен один; на 23:30 свободны оба
+    assert.equal(await code(() => e.hall.createBooking({ zone: 'Общий', count: 2, from: at('21:00'), to: at('22:00'), guestName: 'Компания', operator: 'А' })), 'NO_PCS');
+    const crew = e.hall.createBooking({ zone: 'Общий', count: 2, from: at('23:30'), to: at('01:00', 1), guestName: 'Компания', operator: 'А' });
+    assert.deepEqual(crew.map((x) => x.pcName), ['ПК 1', 'ПК 2']);
+    assert.deepEqual(e.hall.snapshot()[0].nextBooking && [e.hall.snapshot()[0].nextBooking!.guestName, e.hall.snapshot()[0].nextBooking!.from], ['Азиз', at('20:40')]);
+
+    // До начала больше получаса: экран свободен, гостя можно посадить (на короткое время)
+    assert.equal(e.hall.snapshot()[0].reservation, null);
+    const quick = await e.hall.startSession({ pcId: pc1.id, guestName: 'Прохожий', purchase: { mode: 'time', minutes: 30 }, payment: { cash: 6_000 } });
+    await e.hall.stopSession(quick.id, { refundTo: 'cash' });
+    // Подошло время (20:15 — за 25 минут до начала): экран показывает «Забронирован», чужих не сажают
+    e.clock.t = at('20:15');
+    e.hall.tick();
+    await wait();
+    assert.deepEqual([pc1.sim.state?.reservation?.guest, pc1.sim.state?.reservation?.from], ['Азиз', at('20:40')]);
+    assert.equal(pc2.sim.state?.reservation ?? null, null, 'у соседнего компьютера брони нет');
+    const walkIn = { pcId: pc1.id, guestName: 'Прохожий', purchase: { mode: 'time', minutes: 30 } as const, payment: { cash: 6_000 } };
+    await assert.rejects(e.hall.startSession(walkIn), (err: HallError) => err.code === 'RESERVED' && /Азиз/.test(err.message));
+    assert.equal((await pc1.sim.login('other', '1234')).code, 'RESERVED', 'гость с другим аккаунтом не входит сам');
+    assert.equal(e.hall.guests.get(other.id).balance, 24_000, 'деньги не тронуты');
+    // Администратор подтвердил «всё равно посадить» — можно, бронь остаётся
+    const forced = await e.hall.startSession({ ...walkIn, ignoreBooking: true });
+    assert.equal(forced.status, 'active');
+    await e.hall.stopSession(forced.id, { refundTo: 'cash' });
+    assert.equal(e.hall.bookings.get(b.id).status, 'booked');
+    // Свой гость входит сам — бронь закрывается, экран перестаёт показывать «Забронирован»
+    assert.equal((await pc1.sim.login('aziz', '1234')).ok, true);
+    assert.equal(e.hall.bookings.get(b.id).status, 'arrived');
+    assert.equal(pc1.sim.state?.reservation, null);
+    await e.hall.guestLogout(pc1.id);
+
+    // Неявка: бронь ПК 2 на 20:30, ждём 15 минут (до 20:45) — снимается сама
+    const late = e.hall.createBooking({ pcIds: [pc2.id], from: at('20:30'), to: at('21:30'), guestName: 'Опоздавший', operator: 'А' })[0];
+    e.clock.t = at('20:20');
+    e.hall.tick();
+    await wait();
+    const shown = pc2.sim.state?.reservation as { guest: string } | null | undefined;
+    assert.equal(shown?.guest, 'Опоздавший');
+    e.clock.t = at('20:46');
+    e.hall.tick();
+    await wait();
+    assert.equal(e.hall.bookings.get(late.id).status, 'noshow');
+    assert.equal(pc2.sim.state?.reservation, null);
+    assert.equal((await e.hall.startSession({ pcId: pc2.id, guestName: 'Свободный', purchase: { mode: 'time', minutes: 30 }, payment: { cash: 6_000 } })).status, 'active');
+    // Бронь «по номеру» садит именно того, на кого она; снять бронь можно, пришедшую — нет
+    const third = e.hall.createBooking({ pcIds: [pc3.id], from: at('20:50'), to: at('22:00'), guestName: 'Вася', operator: 'А' })[0];
+    e.clock.t = at('20:48');
+    const arrived = await e.hall.startSession({ pcId: pc3.id, guestName: 'Вася', purchase: { mode: 'time', minutes: 60 }, payment: { cash: 12_000 }, bookingId: third.id });
+    assert.equal(arrived.status, 'active');
+    assert.equal(e.hall.bookings.get(third.id).status, 'arrived');
+    assert.equal(await code(() => e.hall.cancelBooking(third.id)), 'BOOKING_CLOSED');
+    const cancelled = e.hall.cancelBooking(crew[0].id, 'Админ');
+    assert.equal(cancelled.status, 'cancelled');
+    // Список за период: снятые и неявки видны
+    assert.deepEqual(e.hall.bookings.list(at('19:00'), at('02:00', 1)).map((x) => x.status).sort(), ['arrived', 'arrived', 'booked', 'booked', 'cancelled', 'noshow']);
+    // Правила
+    assert.equal(await code(() => e.hall.setBookingRules({ holdBeforeMin: -1 })), 'VALIDATION');
+    assert.equal(e.hall.setBookingRules({ holdBeforeMin: 10, noShowMin: 5 }).noShowMin, 5);
+  });
+
   test('включение по сети: выключенный ПК с MAC будится при продаже времени; без MAC или без ответа — отказ', async () => {
     const woken: string[] = [];
     let sim: SimPc | null = null;
