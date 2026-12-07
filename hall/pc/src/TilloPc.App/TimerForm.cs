@@ -59,7 +59,7 @@ internal sealed class TimerForm : Form
     ShowInTaskbar = false;
     TopMost = true;
     StartPosition = FormStartPosition.Manual;
-    Size = new Size(Theme.Px(250), Theme.Px(128));
+    Size = new Size(Theme.Px(290), Theme.Px(128));
     BackColor = Theme.Card;
     Opacity = 0.94;
     Padding = new Padding(Theme.Px(14), Theme.Px(8), Theme.Px(14), Theme.Px(8));
