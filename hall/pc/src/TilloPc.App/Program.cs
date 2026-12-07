@@ -17,7 +17,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.Run(new SetupForm());
         return 0;
-      case SetupCommand.Install or SetupCommand.Uninstall or SetupCommand.ResetPairing:
+      case SetupCommand.Install or SetupCommand.Uninstall or SetupCommand.ResetPairing or SetupCommand.ApplyUpdate:
         return Installer.Run(KioskInstall.Parse(args), args);
     }
     if (args.Any(a => a.Equals("--watch", StringComparison.OrdinalIgnoreCase))) return Watch(args);

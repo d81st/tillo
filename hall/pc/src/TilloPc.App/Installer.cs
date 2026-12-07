@@ -44,6 +44,7 @@ internal static class Installer
         case SetupCommand.Install: Install(KioskInstall.WantsGuest(args)); break;
         case SetupCommand.Uninstall: Uninstall(KioskInstall.ParentPid(args)); break;
         case SetupCommand.ResetPairing: ResetPairing(); break;
+        case SetupCommand.ApplyUpdate: ApplyUpdate(); break;
         default: return KioskInstall.ExitFailed;
       }
       Write($"{command}: готово");
@@ -94,6 +95,7 @@ internal static class Installer
       entry.SetValue("NoRepair", 1, RegistryValueKind.DWord);
       entry.SetValue("EstimatedSize", (int)(new FileInfo(target).Length / 1024), RegistryValueKind.DWord);
     }
+    EnsureUpdateTask(target);
     // Учётная запись гостя — после программы: если с ней что-то не так, программа уже стоит, окно скажет, что именно
     if (guest) GuestAccount.Setup(Write);
     Write($"Установлено: {target}, версия {version}");
@@ -108,6 +110,7 @@ internal static class Installer
     using (var run = Registry.LocalMachine.OpenSubKey(KioskInstall.RunKey, writable: true)) run?.DeleteValue(KioskInstall.ValueName, false);
     using (var mine = Registry.CurrentUser.OpenSubKey(KioskInstall.RunKey, writable: true)) mine?.DeleteValue(KioskInstall.ValueName, false);
     Registry.LocalMachine.DeleteSubKeyTree(KioskInstall.UninstallKey, throwOnMissingSubKey: false);
+    RunTool("schtasks.exe", ["/Delete", "/TN", KioskInstall.UpdateTask, "/F"]);
     GuestAccount.Remove(Write);
     StopOthers(parent);
     var dir = Path.GetDirectoryName(InstalledExe)!;
@@ -127,6 +130,90 @@ internal static class Installer
       }
     }
     DeleteLater(dir);
+  }
+
+  /** Задание «при включении»: ставит выпуск, который программа скачала и проверила (по кнопке в кассе). Само ничего не скачивает */
+  private static void EnsureUpdateTask(string exe)
+  {
+    var code = RunTool("schtasks.exe", ["/Create", "/TN", KioskInstall.UpdateTask, "/SC", "ONSTART", "/RU", "SYSTEM", "/RL", "HIGHEST", "/F", "/TR", KioskInstall.ApplyUpdateCommand(exe)]);
+    if (code != 0) Write($"Задание обновления не создано (код {code}): обновление по сети работать не будет");
+  }
+
+  private static string UpdateDir => KioskInstall.UpdateDir(DataDir);
+
+  /**
+   * При включении компьютера (от имени системы): если программа скачала выпуск и касса его раздаёт — ставим.
+   * Файл лежит в папке, куда пишет обычный пользователь, поэтому: берём копию в папку, куда гостю писать нельзя,
+   * проверяем подпись, размер и SHA-256 уже у копии — и только её запускаем (--install ставит как обычное обновление).
+   */
+  private static void ApplyUpdate()
+  {
+    var current = InstalledVersion() ?? "";
+    var stager = new UpdateStager(UpdateDir, ReleaseKey.Pem, current, (_, _) => throw new InvalidOperationException("Скачивание не здесь"));
+    var offer = stager.Staged();
+    if (offer is null)
+    {
+      Write("Обновление: ставить нечего");
+      return;
+    }
+    if (offer.Version == current)
+    {
+      stager.Clear();
+      return;
+    }
+    var work = Path.Combine(Path.GetDirectoryName(InstalledExe)!, "apply");
+    Directory.CreateDirectory(work);
+    var copy = Path.Combine(work, "TilloPc-new.exe");
+    try
+    {
+      File.Copy(stager.StagedPath, copy, overwrite: true);
+      if (new FileInfo(copy).Length != offer.Size || !UpdateStager.HashOf(copy).Equals(offer.Sha256, StringComparison.OrdinalIgnoreCase) || !ProgramUpdate.Verify(ReleaseKey.Pem, offer))
+      {
+        WriteUpdateResult(offer.Version, false, "выпуск не прошёл проверку перед установкой");
+        stager.Clear();
+        return;
+      }
+      using var p = Process.Start(new ProcessStartInfo(copy, "--install") { UseShellExecute = false, CreateNoWindow = true }) ?? throw new InvalidOperationException("не запустился установщик выпуска");
+      if (!p.WaitForExit(TimeSpan.FromMinutes(2))) throw new InvalidOperationException("установка выпуска не закончилась за 2 минуты");
+      var ok = p.ExitCode == KioskInstall.ExitOk;
+      WriteUpdateResult(offer.Version, ok, ok ? "" : $"установщик выпуска вернул код {p.ExitCode}");
+      Write($"Обновление до {offer.Version}: {(ok ? "поставлено" : "не получилось")}");
+      stager.Clear();
+    }
+    finally
+    {
+      TryDelete(copy);
+    }
+  }
+
+  /** Чем кончилось обновление при включении: программа покажет кассе, если не вышло. Только сообщение — решений по нему не принимается */
+  private static void WriteUpdateResult(string version, bool ok, string error)
+  {
+    try
+    {
+      Directory.CreateDirectory(UpdateDir);
+      File.WriteAllText(Path.Combine(UpdateDir, "result.json"), System.Text.Json.JsonSerializer.Serialize(new { version, ok, error }));
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+    }
+  }
+
+  private static int RunTool(string file, string[] args)
+  {
+    try
+    {
+      using var p = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
+      if (p is null) return -1;
+      p.StandardOutput.ReadToEnd();
+      p.StandardError.ReadToEnd();
+      p.WaitForExit(15_000);
+      return p.HasExited ? p.ExitCode : -1;
+    }
+    catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+    {
+      return -1;
+    }
   }
 
   private static void ResetPairing()

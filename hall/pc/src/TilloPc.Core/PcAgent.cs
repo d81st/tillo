@@ -454,7 +454,8 @@ public sealed class PcAgent
     var v = View;
     var sessionId = v.Mode == ScreenMode.Session ? v.SessionId : null;
     var sound = Sound;
-    if (sound is null) return Wire.Status(v.Locked, sessionId);
+    var update = UpdateReport;
+    if (sound is null) return update is null ? Wire.Status(v.Locked, sessionId) : Wire.Status(v.Locked, sessionId, null, update);
     SoundState? now;
     try
     {
@@ -464,10 +465,81 @@ public sealed class PcAgent
     {
       now = null;
     }
-    return Wire.Status(v.Locked, sessionId, now);
+    return Wire.Status(v.Locked, sessionId, now, update);
   }
 
   public void SendStatus() => Send(StatusMessage());
+
+  /** Выпуск, который касса просит поставить; null — не просит */
+  public UpdateOffer? UpdateOffer
+  {
+    get { lock (_gate) return _state?.Update; }
+  }
+
+  /** Что программа сообщает кассе об обновлении (скачано, не получилось); null — нечего сообщать */
+  public UpdateReport? UpdateReport { get; set; }
+
+  /** Адрес файла выпуска на кассе: тот же порт и шифрованная связь, что и у программы */
+  public Uri? UpdateUri(string version) =>
+    HallUri is { } u && ProgramUpdate.ValidVersion(version) ? new UriBuilder("https", u.Host, u.Port, "/api/pc-update/" + version).Uri : null;
+
+  /** Скачать файл выпуска с кассы: по ключу компьютера, с проверкой сертификата кассы по запомненному отпечатку */
+  public async Task<Stream> OpenUpdate(UpdateOffer offer, CancellationToken ct)
+  {
+    var uri = UpdateUri(offer.Version) ?? throw new HttpRequestException("Нет адреса кассы");
+    string key;
+    lock (_gate) key = _settings.Key ?? "";
+    if (key.Length == 0) throw new HttpRequestException("Компьютер не подключён к кассе");
+    var handler = new HttpClientHandler
+    {
+      Proxy = null,
+      UseProxy = false,
+      ServerCertificateCustomValidationCallback = (_, cert, _, _) => cert is not null && AcceptCertificate(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cert.GetRawCertData()))),
+    };
+    var http = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromMinutes(10) };
+    try
+    {
+      using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+      req.Headers.Add("X-Pc-Key", key);
+      var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+      if (!res.IsSuccessStatusCode)
+      {
+        res.Dispose();
+        throw new HttpRequestException($"Касса не отдала выпуск ({(int)res.StatusCode})");
+      }
+      return new DisposeWith(await res.Content.ReadAsStreamAsync(ct), res, http);
+    }
+    catch
+    {
+      http.Dispose();
+      throw;
+    }
+  }
+
+  /** Поток ответа, который при закрытии закрывает и сам ответ, и клиент */
+  private sealed class DisposeWith(Stream inner, params IDisposable[] others) : Stream
+  {
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => inner.ReadAsync(buffer, ct);
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    protected override void Dispose(bool disposing)
+    {
+      if (disposing)
+      {
+        inner.Dispose();
+        foreach (var o in others) o.Dispose();
+      }
+      base.Dispose(disposing);
+    }
+  }
 
   /**
    * Раз в секунду: предупреждения и окончание времени. Компьютер закрывается сам, не дожидаясь кассы,

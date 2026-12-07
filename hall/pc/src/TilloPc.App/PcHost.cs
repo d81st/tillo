@@ -28,6 +28,13 @@ internal sealed class PcHost : IAsyncDisposable
   private readonly string? _pairCode;
   private readonly string _hall;
   private readonly KioskHook? _hook;
+  private readonly UpdateStager? _updates;
+  private readonly string _version;
+  private readonly string _dataDir;
+  private string _updateDone = "";
+  private DateTime _updateRetry = DateTime.MinValue;
+  private int _updating;
+  private readonly CancellationTokenSource _stop = new();
 
   public PcHost(Options o, int index, Log log)
   {
@@ -40,8 +47,12 @@ internal sealed class PcHost : IAsyncDisposable
     // Рабочий режим закрывает ключ сейфом Windows. Учебный оставляет файл открытым — так его читают проверки
     var store = new FileSettingsStore(Path.Combine(o.DataPath(), file), o.Kiosk ? DpapiSecretBox.TryCreate() : null);
     var version = typeof(PcHost).Assembly.GetName().Version?.ToString(3) ?? "";
+    _version = version;
+    _dataDir = o.DataPath();
     var machine = o.Kiosk ? Environment.MachineName : $"{Environment.MachineName} · учебный {index}";
     _agent = new PcAgent(store, machine: machine, version: version);
+    // Обновление по сети — только в рабочем режиме и только если в программу зашит ключ проверки выпусков
+    if (o.Kiosk && ReleaseKey.Pem.Length > 0) _updates = new UpdateStager(KioskInstall.UpdateDir(_dataDir), ReleaseKey.Pem, version, _agent.OpenUpdate);
     _link = new HallConnection(_agent);
     _link.Log += m => _log.Write(m);
     _lock = new LockForm(_agent, o.Kiosk, o.Hall, index);
@@ -106,7 +117,99 @@ internal sealed class PcHost : IAsyncDisposable
       Render();
       // Пока стол закрыт: Windows могла молча снять перехват — ставим снова
       if (_kiosk && KioskShield.DeskClosed(_agent.View.Mode)) _hook?.EnsureAlive(KioskHook.LastSystemInputMs());
+      CheckUpdate();
     };
+  }
+
+  /**
+   * Обновление по просьбе кассы: скачать, проверить подпись и SHA-256, положить в папку обновлений — и сообщить кассе.
+   * Ставит выпуск задание Windows при включении компьютера (Installer --apply-update). «Сразу» (Auto) — когда компьютер свободен,
+   * один раз перезагружаем его; если после этого версия не сменилась, второй раз тот же выпуск не перезагружает.
+   */
+  private void CheckUpdate()
+  {
+    if (_updates is null) return;
+    var offer = _agent.UpdateOffer;
+    if (offer is null)
+    {
+      // Раздачу остановили: скачанное убираем, чтобы оно не поставилось при следующем включении
+      if (_agent.Online && _agent.UpdateReport is not null) _agent.UpdateReport = null;
+      if (_agent.Online && !string.IsNullOrEmpty(_updateDone)) _updateDone = "";
+      if (_agent.Online && _updates.Staged() is not null) _updates.Clear();
+      return;
+    }
+    if (_updateDone != offer.Sha256)
+    {
+      if (DateTime.UtcNow < _updateRetry || Interlocked.Exchange(ref _updating, 1) == 1) return;
+      _ = Task.Run(async () =>
+      {
+        try
+        {
+          var report = await _updates.EnsureAsync(offer, _stop.Token);
+          // Прошлая попытка поставить этот выпуск при включении не удалась — касса увидит причину
+          var failedAtBoot = report.State == "staged" && ReadFailedResult(offer.Version) is not null;
+          if (failedAtBoot) report = new UpdateReport("failed", offer.Version, ReadFailedResult(offer.Version));
+          _agent.UpdateReport = report;
+          _log.Write($"Обновление {offer.Version}: {report.State}{(report.Error is { } e ? " — " + e : "")}");
+          // Не вышло при включении — заново не скачиваем, пока администратор не выберет выпуск снова
+          if (report.State == "staged" || failedAtBoot) _updateDone = offer.Sha256;
+          else _updateRetry = DateTime.UtcNow.AddMinutes(10);
+          _agent.SendStatus();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e)
+        {
+          _log.Write($"Обновление {offer.Version}: сбой — {e.Message}");
+          _agent.UpdateReport = new UpdateReport("failed", offer.Version, e.Message);
+          _updateRetry = DateTime.UtcNow.AddMinutes(10);
+        }
+        finally
+        {
+          Interlocked.Exchange(ref _updating, 0);
+        }
+      });
+      return;
+    }
+    if (offer.Auto && _agent.UpdateReport?.State == "staged" && _agent.View.Mode == ScreenMode.Free && AutoRestartAllowed(offer))
+    {
+      _log.Write($"Обновление {offer.Version}: компьютер свободен — перезагрузка");
+      Power("reboot");
+    }
+  }
+
+  /** Перезагрузка «сразу» — не чаще одного раза на выпуск: если установка при включении не удалась, цикла перезагрузок не будет */
+  private bool AutoRestartAllowed(UpdateOffer offer)
+  {
+    var mark = Path.Combine(KioskInstall.UpdateDir(_dataDir), "restart.txt");
+    try
+    {
+      if (File.Exists(mark) && File.ReadAllText(mark).Trim() == offer.Sha256) return false;
+      File.WriteAllText(mark, offer.Sha256);
+      return true;
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+      return false;
+    }
+  }
+
+  /** Результат установки при включении (result.json пишет задание Windows): если для этого выпуска была неудача — её причина */
+  private string? ReadFailedResult(string version)
+  {
+    try
+    {
+      var path = Path.Combine(KioskInstall.UpdateDir(_dataDir), "result.json");
+      if (!File.Exists(path)) return null;
+      var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path));
+      if (node?["version"]?.GetValue<string>() != version || node["ok"]?.GetValue<bool>() != false) return null;
+      return "Не поставилось при включении: " + node["error"]?.GetValue<string>();
+    }
+    catch (Exception e) when (e is IOException or System.Text.Json.JsonException or InvalidOperationException or UnauthorizedAccessException)
+    {
+      return null;
+    }
   }
 
   /** Окно «ПК» закрыли (учебный режим) */
@@ -205,6 +308,7 @@ internal sealed class PcHost : IAsyncDisposable
   public async ValueTask DisposeAsync()
   {
     _tick.Stop();
+    await _stop.CancelAsync();
     _hook?.Dispose();
     await _link.DisposeAsync();
     _lock.AllowClose();

@@ -164,3 +164,27 @@ describe('раздача выпуска компьютерам', () => {
     assert.equal(r.status, 403);
   });
 });
+
+describe('подпись выпуска сборкой', () => {
+  test('скрипт сборки подписывает так, что касса принимает выпуск', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const work = mkdtempSync(join(tmpdir(), 'tillo-sign-'));
+    try {
+      const exe = join(work, 'TilloPc.exe');
+      writeFileSync(exe, Buffer.from('MZ fake program'));
+      const pem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+      const run = (env: Record<string, string>) =>
+        spawnSync(process.execPath, ['scripts/sign-release.mjs', '--exe', exe, '--version', '2.3.4', '--out', join(work, 'release'), '--notes', 'проверка'], { env: { ...process.env, ...env }, encoding: 'utf8' });
+      assert.equal(run({ RELEASE_SIGNING_KEY: '' }).status, 3, 'без ключа не подписывает');
+      const r = run({ RELEASE_SIGNING_KEY: Buffer.from(pem).toString('base64') });
+      assert.equal(r.status, 0, r.stderr);
+      const up = new Updates(join(work, 'release'), pub);
+      assert.equal(up.get('2.3.4')?.ok, true);
+      // Чужой открытый ключ в кассе — выпуск не принимается
+      const foreign = new Updates(join(work, 'release'), other.publicKey.export({ type: 'spki', format: 'pem' }).toString());
+      assert.equal(foreign.get('2.3.4'), null);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+});

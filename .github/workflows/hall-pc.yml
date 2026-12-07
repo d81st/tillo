@@ -99,6 +99,17 @@ jobs:
         shell: powershell
         working-directory: hall/win
         run: powershell -NoProfile -ExecutionPolicy Bypass -File check-kassa-setup.ps1 -Setup out/Tillo-Kassa-Setup.exe
+      - name: Подписанный выпуск программы ПК (только если в секретах есть ключ выпусков)
+        working-directory: hall
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if (-not $env:RELEASE_SIGNING_KEY) { Write-Host 'Ключа выпусков (RELEASE_SIGNING_KEY) в секретах нет — выпуск не подписываем'; exit 0 }
+          $v = "0.1.${{ github.run_number }}"
+          dotnet publish pc/src/TilloPc.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$v -o pc/out-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/sign-release.mjs --exe pc/out-release/TilloPc.exe --version $v --out pc/release --notes "Сборка $v"
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -109,4 +120,5 @@ jobs:
             hall/pc/screens/
             hall/pc/profile/
             hall/win/out/Tillo-Kassa-Setup.exe
+            hall/pc/release/
           if-no-files-found: warn

@@ -27,6 +27,8 @@ public sealed class KioskInstallTests
     var exe = KioskInstall.InstalledExe(@"C:\Program Files");
     Assert.Equal(Path.Combine(@"C:\Program Files", "Tillo", "TilloPc.exe"), exe);
     Assert.Equal($"\"{exe}\" --kiosk --watch", KioskInstall.RunCommand(exe));
+    Assert.Equal($"\"{exe}\" --apply-update", KioskInstall.ApplyUpdateCommand(exe));
+    Assert.Equal(SetupCommand.ApplyUpdate, KioskInstall.Parse(["--apply-update"]));
     Assert.Equal($"\"{exe}\" --uninstall", KioskInstall.UninstallCommand(exe));
     Assert.Equal(Path.Combine(Path.GetDirectoryName(exe)!, "TilloPc.old.exe"), KioskInstall.OldExe(exe));
     Assert.Contains("DisableTaskMgr", KioskInstall.Policies);

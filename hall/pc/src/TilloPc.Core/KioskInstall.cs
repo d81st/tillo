@@ -11,6 +11,7 @@ namespace TilloPc.Core;
  *               --guest            вместе с установкой: учётная запись «Гость клуба» и автовход в неё
  *   TilloPc.exe --uninstall        удалить: запреты, автозапуск, папку программы; подключение к кассе остаётся
  *   TilloPc.exe --reset-pairing    забыть подключение к кассе (в кассе потом — «Новый код»)
+ *   TilloPc.exe --apply-update     поставить скачанный выпуск (задание Windows при включении, от имени системы)
  *   --parent <pid>                 окно установки, которое попросило права администратора: его не закрывать
  */
 public enum SetupCommand
@@ -22,6 +23,8 @@ public enum SetupCommand
   Install,
   Uninstall,
   ResetPairing,
+  /** При включении компьютера (задание Windows от имени системы): поставить скачанный и проверенный выпуск */
+  ApplyUpdate,
 }
 
 public static class KioskInstall
@@ -67,6 +70,7 @@ public static class KioskInstall
         case "--install": return SetupCommand.Install;
         case "--uninstall": return SetupCommand.Uninstall;
         case "--reset-pairing": return SetupCommand.ResetPairing;
+        case "--apply-update": return SetupCommand.ApplyUpdate;
       }
     }
     return SetupCommand.Run;
@@ -101,6 +105,12 @@ public static class KioskInstall
 
   /** Автозапуск при входе в Windows: рабочий режим со сторожем */
   public static string RunCommand(string exe) => $"\"{exe}\" --kiosk --watch";
+
+  /** Задание Windows: при включении компьютера (от имени системы) ставит скачанный и проверенный выпуск */
+  public const string UpdateTask = "TilloApplyUpdate";
+  public static string ApplyUpdateCommand(string exe) => $"\"{exe}\" --apply-update";
+  /** Папка скачанного выпуска: рядом с настройками */
+  public static string UpdateDir(string dataDir) => Path.Combine(dataDir, "update");
 
   /** «Удалить» в «Программах» Windows */
   public static string UninstallCommand(string exe) => $"\"{exe}\" --uninstall";

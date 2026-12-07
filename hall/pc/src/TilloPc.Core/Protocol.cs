@@ -43,6 +43,8 @@ public sealed record PcState
   public string RulesText { get; init; } = "";
   /** Экран входа очищается, если гость ничего не делает столько секунд; 0 — не очищается. Старая касса не присылает — минута */
   public int LoginIdleSec { get; init; } = 60;
+  /** Выпуск программы, который касса просит поставить (раздача включена в кассе); null — ничего не просит */
+  public UpdateOffer? Update { get; init; }
   /** Свободный ПК гасит монитор после столько минут простоя; 0 — не гасит */
   public int MonitorOffMin { get; init; }
   /** Список игр для экрана (игры зоны этого ПК); показываем только установленные */
@@ -141,10 +143,11 @@ internal static class Wire
   public static string Status(bool locked, string? sessionId) => Write(new StatusMsg(locked, sessionId));
 
   /** Статус со звуком: sound null — звукового устройства нет (касса так и покажет) */
-  public static string Status(bool locked, string? sessionId, SoundState? sound)
+  public static string Status(bool locked, string? sessionId, SoundState? sound, UpdateReport? update = null)
   {
     var o = new JsonObject { ["t"] = "status", ["locked"] = locked, ["sessionId"] = sessionId };
     o["sound"] = sound is null ? null : new JsonObject { ["muted"] = sound.Muted, ["volume"] = Math.Clamp(sound.Volume, 0, 100) };
+    if (update is not null) o["update"] = new JsonObject { ["state"] = update.State, ["version"] = update.Version, ["error"] = update.Error };
     return o.ToJsonString();
   }
   public static string Ack(long id, bool ok = true, string? error = null) => Write(new AckMsg(id, ok, error));
