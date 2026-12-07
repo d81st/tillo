@@ -35,6 +35,8 @@ public sealed record PcState
   public List<PriceLine> Prices { get; init; } = [];
   /** Сдвиг местного времени зала от UTC, минут (Ташкент — 300): часы на экране показывают время зала, а не Windows */
   public int TzOffsetMin { get; init; }
+  /** Бронь, которая держит свободный компьютер: кто и на какое время; null — компьютер никто не ждёт */
+  public ReservationState? Reservation { get; init; }
   /** «Позвать администратора»: пусто — не звали, "wait" — позвали и ждём ответа, "coming" — администратор идёт */
   public string Call { get; init; } = "";
   /** Правила клуба: показываются гостю при первом входе с аккаунтом; пусто — экран правил не нужен */
@@ -55,6 +57,14 @@ public sealed record PriceLine
 {
   public string Title { get; init; } = "";
   public string Price { get; init; } = "";
+}
+
+/** Бронь на экране: на кого и с какого по какой час (мс, часы кассы) */
+public sealed record ReservationState
+{
+  public string Guest { get; init; } = "";
+  public long From { get; init; }
+  public long To { get; init; }
 }
 
 public sealed record CleanupState

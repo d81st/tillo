@@ -208,6 +208,15 @@ function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift
   const toast = useToast();
   const { busy, run } = useAction();
   const [power, setPower] = useState<'reboot' | 'shutdown' | null>(null);
+  const [sell, setSell] = useState<'booking' | 'other' | null>(null);
+  const { serverNow } = useHall();
+
+  const cancelBooking = (id: number) =>
+    run(async () => {
+      await post(`/bookings/${id}/cancel`);
+      toast.ok('Бронь снята');
+      await refresh();
+    });
 
   const setService = (on: boolean) =>
     run(async () => {
@@ -274,8 +283,32 @@ function IdleCard({ pc, hasShift, goShift, go, onClose }: { pc: PcView; hasShift
             Открыть смену
           </Button>
         </>
+      ) : pc.reservation && sell === null ? (
+        <>
+          <Note tone="warn">
+            Забронирован с {clock(pc.reservation.from)} до {clock(pc.reservation.to)} на «{pc.reservation.guestName}»{pc.reservation.phone ? `, ${pc.reservation.phone}` : ''}. Чужих гостей касса сюда не пустит.
+          </Note>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="primary" size="lg" className="col-span-2" onClick={() => setSell('booking')}>
+              Гость пришёл — посадить
+            </Button>
+            <Button onClick={() => setSell('other')}>Посадить другого</Button>
+            <Button variant="danger" busy={busy} onClick={() => void cancelBooking(pc.reservation!.id)}>
+              Снять бронь
+            </Button>
+          </div>
+        </>
       ) : (
-        <PurchaseForm pc={pc} onDone={onClose} />
+        <>
+          {!pc.reservation && pc.nextBooking && (
+            <Note>
+              Дальше бронь: «{pc.nextBooking.guestName}» с {clock(pc.nextBooking.from)}. Продайте время так, чтобы оно закончилось до этого часа
+              {Math.max(0, Math.floor((pc.nextBooking.from - serverNow()) / 60_000)) > 0 ? ` — осталось ${duration(Math.floor((pc.nextBooking.from - serverNow()) / 60_000))}` : ''}.
+            </Note>
+          )}
+          {sell === 'other' && <Note tone="warn">Вы сажаете другого гостя, хотя компьютер забронирован: бронь останется, но гостю по брони придётся ждать.</Note>}
+          <PurchaseForm pc={pc} onDone={onClose} booking={sell === 'booking' ? pc.reservation ?? undefined : undefined} override={sell === 'other'} />
+        </>
       )}
 
       {pc.status !== 'service' && (

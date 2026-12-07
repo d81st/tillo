@@ -152,6 +152,10 @@ export interface PcView {
   mac: string;
   /** Гость позвал администратора, ответа ещё нет (мс, когда позвали) */
   callAt: number | null;
+  /** Бронь, которая сейчас держит свободный компьютер */
+  reservation: Booking | null;
+  /** Ближайшая бронь компьютера */
+  nextBooking: Booking | null;
   paired: boolean;
   online: boolean;
   service: boolean;
@@ -362,4 +366,27 @@ export interface GuestRules {
   loginIdleSec: number;
   monitorOffMin: number;
   rulesText: string;
+}
+
+export type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'noshow';
+
+/** Бронь компьютера */
+export interface Booking {
+  id: number;
+  pcId: number;
+  pcName: string;
+  zone: string;
+  guestId: number | null;
+  guestName: string;
+  phone: string;
+  from: number;
+  to: number;
+  status: BookingStatus;
+  note: string;
+  createdBy: string;
+}
+
+export interface BookingRules {
+  holdBeforeMin: number;
+  noShowMin: number;
 }

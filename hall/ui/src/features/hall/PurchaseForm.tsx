@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ApiError, errorText, post } from '../../shared/api';
+import { ApiError, errorText, get, post } from '../../shared/api';
 import { clock, duration, minuteClock, sum, toInt } from '../../shared/format';
 import { useHall } from '../../shared/hall';
-import type { GuestView, Package, PcView, Purchase, Quote, SessionView } from '../../shared/types';
+import type { Booking, GuestCard, GuestView, Package, PcView, Purchase, Quote, SessionView } from '../../shared/types';
 import { Button, Chip, cn, Field, Input, MoneyInput, Note, Segmented, useToast } from '../../shared/ui';
 import { GuestPicker } from '../guests/GuestPicker';
 import { useGuestBalance } from '../guests/useGuestBalance';
@@ -20,7 +20,8 @@ const QUICK_AMOUNTS = [5_000, 10_000, 20_000, 50_000];
 
 const packageNote = (p: Package): string => (p.minutes !== null ? duration(p.minutes) : `до ${minuteClock(p.untilMinute ?? 0)}`);
 
-export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: SessionView; onDone: () => void }) {
+/** booking — сажаем гостя по брони (имя и аккаунт подставляются, бронь закроется); override — сажаем другого, несмотря на бронь */
+export function PurchaseForm({ pc, session, onDone, booking, override }: { pc: PcView; session?: SessionView; onDone: () => void; booking?: Booking; override?: boolean }) {
   const { data, refresh, serverNow } = useHall();
   const toast = useToast();
   const packages = useMemo(() => (data?.packages ?? []).filter((p) => !p.zone || p.zone === pc.zone), [data, pc.zone]);
@@ -32,7 +33,7 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
   const [mins, setMins] = useState('');
   const [amount, setAmount] = useState('');
   const [packageId, setPackageId] = useState<number | null>(null);
-  const [guest, setGuest] = useState('');
+  const [guest, setGuest] = useState(booking?.guestName ?? '');
   // Гость с аккаунтом: у новой сессии его выбирает кассир, у продления он уже записан в сессии
   const [account, setAccount] = useState<GuestView | null>(null);
   const sessionBalance = useGuestBalance(session?.guestId);
@@ -42,6 +43,11 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [again, setAgain] = useState(0);
+  // По брони на гостя с аккаунтом — сразу подставляем аккаунт: цена со скидкой и оплата с баланса
+  useEffect(() => {
+    if (!booking?.guestId) return;
+    void get<GuestCard>(`/guests/${booking.guestId}`).then((c) => setAccount(c.guest)).catch(() => {});
+  }, [booking?.guestId]);
 
   const purchase: Purchase | null = useMemo(() => {
     if (mode === 'time') {
@@ -87,7 +93,8 @@ export function PurchaseForm({ pc, session, onDone }: { pc: PcView; session?: Se
       if (session) await post(`/sessions/${session.id}/extend`, { purchase, payment });
       else {
         const who = account ? { guestId: account.id } : { guestName: guest };
-        await post('/sessions', unlimited ? { pcId: pc.id, ...who } : { pcId: pc.id, ...who, purchase, payment });
+        const extra = { ...(booking ? { bookingId: booking.id } : {}), ...(override ? { ignoreBooking: true } : {}) };
+        await post('/sessions', unlimited ? { pcId: pc.id, ...who, ...extra } : { pcId: pc.id, ...who, purchase, payment, ...extra });
       }
       toast.ok(session ? `${pc.name}: продлено на ${duration(quote?.minutes ?? 0)}` : `${pc.name}: время пошло`);
       await refresh();

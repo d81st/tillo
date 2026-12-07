@@ -72,4 +72,19 @@ public sealed class LockScreenTests
     h.Agent.Receive(new System.Text.Json.Nodes.JsonObject { ["t"] = "state", ["id"] = 6, ["serverTime"] = h.ServerNow, ["state"] = coming }.ToJsonString());
     Assert.Equal("coming", h.Agent.View.Call);
   }
+
+  [Fact]
+  public void Reservation_reaches_the_screen_only_when_the_kassa_sends_it()
+  {
+    var h = new AgentHarness();
+    h.Connect();
+    var state = AgentHarness.State();
+    state["reservation"] = new System.Text.Json.Nodes.JsonObject { ["guest"] = "Азиз", ["from"] = 1_800_000_000_000, ["to"] = 1_800_003_600_000 };
+    h.Welcome(state);
+    var r = h.Agent.View.Reservation;
+    Assert.Equal(("Азиз", 1_800_000_000_000, 1_800_003_600_000), (r!.Guest, r.From, r.To));
+    // Бронь снята — экран о ней забывает
+    h.Agent.Receive(new System.Text.Json.Nodes.JsonObject { ["t"] = "state", ["id"] = 9, ["serverTime"] = h.ServerNow, ["state"] = AgentHarness.State() }.ToJsonString());
+    Assert.Null(h.Agent.View.Reservation);
+  }
 }

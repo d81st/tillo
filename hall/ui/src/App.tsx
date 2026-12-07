@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LoginPage, SetupPage } from './features/auth/AuthPages';
 import { BarPage } from './features/bar/BarPage';
+import { BookingsPage } from './features/bookings/BookingsPage';
 import { GuestsPage } from './features/guests/GuestsPage';
 import { HallPage } from './features/hall/HallPage';
 import { HistoryPage } from './features/history/HistoryPage';
@@ -16,10 +17,11 @@ import { cn, ToastProvider } from './shared/ui';
 /** Экран кассы: первая настройка → вход → зал, смена, история, настройки */
 
 type Phase = { at: 'loading' } | { at: 'down' } | { at: 'setup' } | { at: 'login'; club: string } | { at: 'app'; me: StaffView };
-export type Page = 'hall' | 'bar' | 'shift' | 'guests' | 'history' | 'settings';
+export type Page = 'hall' | 'bookings' | 'bar' | 'shift' | 'guests' | 'history' | 'settings';
 
 const PAGES: Array<{ id: Page; label: string; admin?: boolean }> = [
   { id: 'hall', label: 'Зал' },
+  { id: 'bookings', label: 'Брони' },
   { id: 'bar', label: 'Бар' },
   { id: 'shift', label: 'Смена' },
   { id: 'guests', label: 'Гости' },
@@ -206,6 +208,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <div className="py-20 text-center text-sm text-muted">Загрузка зала…</div>
         ) : page === 'hall' ? (
           <HallPage go={setPage} />
+        ) : page === 'bookings' ? (
+          <BookingsPage />
         ) : page === 'bar' ? (
           <BarPage />
         ) : page === 'shift' ? (

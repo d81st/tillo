@@ -43,6 +43,8 @@ internal sealed class LockForm : Form
   private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
   private readonly Panel _pairPanel;
   private readonly Panel _loginPanel;
+  private readonly Label _reserveText = Theme.Label("", 15, Theme.Text);
+  private readonly Panel _reservePanel;
   private readonly Panel _infoPanel;
   private readonly Panel _desktopPanel;
   private readonly Label _infoTitle = Theme.Label("", 26, style: FontStyle.Bold);
@@ -142,6 +144,8 @@ internal sealed class LockForm : Form
       Theme.Label("Прочитайте и подтвердите, что согласны. Это один раз — спросим снова, только если правила изменятся.", 12, Theme.Muted),
       _rulesText, agree, decline);
     _rulesPanel.Visible = false;
+    _reservePanel = Section(Theme.Label("Компьютер забронирован", 20, Theme.Warn, FontStyle.Bold), _reserveText);
+    _reservePanel.Visible = false;
     _infoPanel = Section(_infoTitle, _infoText);
     _desktopPanel = Section(
       Theme.Label("Экран открыт — гость играет", 24, style: FontStyle.Bold),
@@ -154,7 +158,7 @@ internal sealed class LockForm : Form
     _badge.Size = new Size(Theme.Px(72), Theme.Px(72));
     _zone.Margin = new Padding(Theme.Px(2), 0, 0, 0);
     BuildPriceCard();
-    _center.Controls.AddRange([_pairPanel, _loginPanel, _rulesPanel, _infoPanel, _desktopPanel, _priceCard]);
+    _center.Controls.AddRange([_pairPanel, _reservePanel, _loginPanel, _rulesPanel, _infoPanel, _desktopPanel, _priceCard]);
     _host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
     _host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
     _host.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -271,6 +275,14 @@ internal sealed class LockForm : Form
     _pairPanel.Visible = v.Mode == ScreenMode.NotPaired;
     // Правила клуба вместо входа: только пока ждём согласия гостя и экран свободен
     if (_pendingRules is not null && (v.Mode != ScreenMode.Free || noHall || wifi)) ResetRules();
+    // Бронь: свободный компьютер держит бронь — вход только у того, на кого она (остальных касса не пустит)
+    _reservePanel.Visible = v.Mode == ScreenMode.Free && v.Reservation is not null && !noHall && !wifi && _pendingRules is null;
+    if (v.Reservation is { } rv)
+    {
+      var from = HallTime.Clock(HallTime.Local(rv.From, v.TzOffsetMin));
+      var to = HallTime.Clock(HallTime.Local(rv.To, v.TzOffsetMin));
+      _reserveText.Text = $"{rv.Guest} · с {from} до {to}. Если это вы — войдите со своим аккаунтом или подойдите к администратору.";
+    }
     _rulesPanel.Visible = _pendingRules is not null;
     _loginPanel.Visible = v.Mode == ScreenMode.Free && !noHall && !wifi && _pendingRules is null;
     _infoPanel.Visible = v.Mode is ScreenMode.Service or ScreenMode.Paused or ScreenMode.TimeUp || noHall || wifi;
