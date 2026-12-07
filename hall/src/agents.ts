@@ -27,7 +27,7 @@ interface Conn {
   pcId: number;
   alive: boolean;
   /** Что компьютер сообщил о себе последний раз */
-  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null } | null;
+  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null; update?: { state: 'staged' | 'failed' | 'current'; version: string; error?: string } | null } | null;
   /** Когда от компьютера последний раз что-то пришло (сообщение или ответ на пинг) */
   lastSeen: number;
   /** Через что на связи (сообщает сама программа); null — старая версия программы */
@@ -366,7 +366,7 @@ export class AgentHub implements PcLink {
       conn.alive = true;
       conn.lastSeen = this.hall.now();
       if (m.t === 'call') this.hall.callAdmin(conn.pcId);
-      else if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound };
+      else if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound, update: m.update };
       else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
       else if (m.t === 'shot') this.shots.get(m.id)?.(m);
       else if (m.t === 'games') conn.games = { installed: m.installed, found: m.found, at: this.hall.now() };

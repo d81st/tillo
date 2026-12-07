@@ -141,6 +141,7 @@ const S = {
     note: text(200).default(''),
   }),
   bookingRules: z.object({ holdBeforeMin: z.number().int().min(0).max(240), noShowMin: z.number().int().min(0).max(240) }).partial(),
+  rollout: z.object({ version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?$/).nullable(), auto: z.boolean().default(false) }),
   rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean(), credit: z.boolean() }).partial(),
   credit: z.object({ amount: z.number().int().min(1).max(100_000_000).optional() }),
   adjust: z.object({ minutes: z.number().int().min(-240).max(240), reason: text(200) }),
@@ -182,6 +183,26 @@ export function createHallServer(o: HallServerOptions): Server {
     routes.push({ method, re, keys, access, handler });
   };
   const pcId = (c: Ctx) => Number(c.params.id);
+
+  /**
+   * Файл выпуска для компьютера зала: по его ключу (тому же, которым он входит в связь), только проверенный выпуск и только тот,
+   * который касса сейчас раздаёт. Файл отдаётся потоком с длиной — компьютер сверяет размер, SHA-256 и подпись сам.
+   */
+  const pcUpdate = (req: IncomingMessage, res: ServerResponse, url: URL): void => {
+    const fail = (status: number, message: string) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: message }));
+    };
+    const key = String(req.headers['x-pc-key'] ?? '');
+    if (req.method !== 'GET' || key.length < 20 || !hall.pcByKey(key)) return fail(401, 'Нет доступа');
+    const version = decodeURIComponent(url.pathname.slice('/api/pc-update/'.length));
+    const ro = hall.rollout;
+    const r = ro && ro.version === version ? hall.updates?.get(version) : null;
+    if (!r) return fail(404, 'Такой выпуск не раздаётся');
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(r.size) });
+    const stream = hall.updates!.stream(r.path);
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
+  };
 
   /* ---------- Вход и первая настройка ---------- */
 
@@ -246,6 +267,19 @@ export function createHallServer(o: HallServerOptions): Server {
   route('GET', '/api/me', 'staff', (c) => ({ ...c.staff, rights: c.staff.role === 'admin' ? ALL_RIGHTS : hall.operatorRights }));
   // Лицензия кассы: состояние и что делать
   route('GET', '/api/license', 'staff', () => ({ ...hall.license.status(), error: cloud?.licenseError ?? null }));
+  // Обновление программы ПК без выезда: выпуски из папки updates, раздача всем компьютерам (или откат на прошлую версию)
+  route('GET', '/api/updates', 'admin', () => ({
+    enabled: hall.updates?.enabled ?? false,
+    dir: hall.updates?.dir ?? null,
+    releases: (hall.updates?.list() ?? []).map(({ path: _p, ...r }) => r),
+    rollout: hall.rollout,
+    pcs: hall.snapshot().map((p) => ({ id: p.id, name: p.name, online: p.online, version: hall.pcVersion(p.id), update: hub.reported(p.id)?.update ?? null })),
+  }));
+  route('PUT', '/api/updates/rollout', 'admin', (c) => {
+    const b = S.rollout.parse(c.body);
+    hall.setRollout(b.version, b.auto, c.staff.name);
+    return { ok: true };
+  });
   route('GET', '/api/rights', 'staff', () => hall.operatorRights);
   route('GET', '/api/referral', 'staff', () => hall.referralRules);
   route('PUT', '/api/referral', 'admin', (c) => hall.setReferralRules(S.referral.parse(c.body), c.staff.name));
@@ -715,7 +749,8 @@ export function createHallServer(o: HallServerOptions): Server {
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://hall');
-    if (url.pathname.startsWith('/api/')) void api(req, res, url);
+    if (url.pathname.startsWith('/api/pc-update/')) pcUpdate(req, res, url);
+    else if (url.pathname.startsWith('/api/')) void api(req, res, url);
     else if (req.method === 'GET') file(res, url.pathname);
     else res.writeHead(405).end();
   });

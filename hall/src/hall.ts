@@ -2,6 +2,7 @@ import { createHash, pbkdf2Sync, randomBytes, randomInt, randomUUID } from 'node
 import { normalizeMac, parsePcList, type PcImportLine } from './pcimport.js';
 import { sendMagic } from './wol.js';
 import { License } from './license.js';
+import { Updates, type ReleaseView } from './updates.js';
 import { LICENSE_PUBLIC_KEY } from './keys.js';
 import { Bookings, DEFAULT_BOOKING_RULES, type BookingRules, type BookingView } from './bookings.js';
 import { ROUND_TO, chargeFor, roundUp, daysLabel, normalizeDays, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
@@ -192,6 +193,7 @@ interface PcRow extends Row {
   mac: string;
   call_at: number | null;
   call_ack_at: number | null;
+  version: string;
 }
 
 interface SessionRow extends Row {
@@ -600,7 +602,7 @@ export class Hall {
   /* ============================== Компьютеры ============================== */
 
   private pcRow(pcId: number): PcRow {
-    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
+    const pc = this.db.get<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at, version FROM pcs WHERE id = ? AND removed_at IS NULL', pcId);
     if (!pc) throw new HallError('PC_NOT_FOUND', 'Компьютер не найден');
     return pc;
   }
@@ -677,6 +679,50 @@ export class Hall {
       await new Promise((r) => setTimeout(r, Math.min(500, this.wakeWaitMs)));
     }
     return this.link.isOnline(pc.id);
+  }
+
+  /* ---------- Выпуски программы ПК (обновление без выезда) ---------- */
+
+  /** Папка выпусков: подключается при запуске кассы; нет — раздел обновлений выключен */
+  updates: Updates | null = null;
+
+  attachUpdates(u: Updates): void {
+    this.updates = u;
+  }
+
+  /** Какой выпуск раздаём: версия и «поставить сразу, когда компьютер свободен»; null — ничего не раздаём */
+  get rollout(): { version: string; auto: boolean } | null {
+    const raw = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'updateRollout'`)?.value;
+    return raw ? (JSON.parse(raw) as { version: string; auto: boolean }) : null;
+  }
+
+  /**
+   * Начать раздачу выпуска всем компьютерам (null — остановить). Раздавать можно только проверенный выпуск — с верной подписью и целым файлом.
+   * Старую версию раздают так же: это откат на прошлую версию.
+   */
+  setRollout(version: string | null, auto: boolean, operator = ''): void {
+    if (version === null) {
+      this.db.run(`DELETE FROM settings WHERE key = 'updateRollout'`);
+    } else {
+      const r = this.updates?.get(version);
+      if (!r) throw new HallError('RELEASE_BAD', 'Этот выпуск нельзя раздавать: нет проверенной подписи или файла');
+      this.db.run(`INSERT INTO settings (key, value) VALUES ('updateRollout', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify({ version, auto }));
+    }
+    this.log('update.rollout', { operator, data: { version, auto } });
+    this.syncAll();
+  }
+
+  /** Версия программы на компьютере, как она сообщила при подключении */
+  pcVersion(pcId: number): string {
+    return this.db.get<{ version: string }>('SELECT version FROM pcs WHERE id = ?', pcId)?.version ?? '';
+  }
+
+  /** Что компьютеру с этой версией программы предложить: выпуск раздачи, если он отличается от стоящего */
+  private updateFor(current: string): NonNullable<PcState['update']> | null {
+    const ro = this.rollout;
+    if (!ro || ro.version === current) return null;
+    const r: ReleaseView | null = this.updates?.get(ro.version) ?? null;
+    return r ? { version: r.version, size: r.size, sha256: r.sha256, signature: r.signature, auto: ro.auto } : null;
   }
 
   /* ---------- «Позвать администратора» ---------- */
@@ -1050,6 +1096,7 @@ export class Hall {
       games: this.games.forZone(pc.zone).map(({ id, name, category, kind, launch, args }) => ({ id, name, category, kind, launch, args })),
       pcName: pc.name,
       zone: pc.zone,
+      update: this.updateFor(pc.version),
       reservation: (() => {
         const h = s ? null : this.bookings.holdFor(pc.id);
         return h ? { guest: h.guestName, from: h.from, to: h.to } : null;
@@ -2098,7 +2145,7 @@ export class Hall {
   /* ============================== Карта зала ============================== */
 
   snapshot(): PcView[] {
-    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
+    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at, version FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
     return pcs.map((pc) => {
       const s = this.openSession(pc.id);
       const session = s && s.status !== 'starting' ? this.view(s) : null;

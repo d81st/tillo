@@ -403,3 +403,12 @@ export interface LicenseInfo {
   /** Почему последняя лицензия не принята */
   error?: string | null;
 }
+
+/** Выпуски программы ПК и раздача (Настройки → Клуб → «Обновление программы на ПК») */
+export interface UpdatesInfo {
+  enabled: boolean;
+  dir: string | null;
+  releases: Array<{ version: string; size: number; sha256: string; notes: string; signature: string; ok: boolean; problem: string }>;
+  rollout: { version: string; auto: boolean } | null;
+  pcs: Array<{ id: number; name: string; online: boolean; version: string; update: { state: 'staged' | 'failed' | 'current'; version: string; error?: string } | null }>;
+}

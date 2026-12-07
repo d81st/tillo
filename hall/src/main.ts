@@ -7,6 +7,8 @@ import { createHallServer } from './api.js';
 import { Cloud } from './cloud.js';
 import { Db } from './db.js';
 import { Hall } from './hall.js';
+import { RELEASE_PUBLIC_KEY } from './keys.js';
+import { Updates } from './updates.js';
 import { Staff } from './staff.js';
 import { startDiscovery } from './discovery.js';
 import { listenMux } from './transport.js';
@@ -45,6 +47,8 @@ if (restored) console.log(`Поставлена копия базы: ${restored}
 const db = new Db(dbPath);
 const hall = new Hall(db);
 const hub = new AgentHub(hall);
+// Выпуски программы ПК: папка updates рядом с базой (два файла от сборки: .exe и .release.json); раздаём только с верной подписью
+hall.attachUpdates(new Updates(join(dirname(dbPath), 'updates'), RELEASE_PUBLIC_KEY));
 const staff = new Staff(db);
 const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
 // Ключ кассы для сайта в базе закрыт ключом из файла рядом с базой: копия базы без файла его не раскрывает

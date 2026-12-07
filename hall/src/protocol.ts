@@ -70,6 +70,8 @@ export const pcStateSchema = z.object({
   prices: z.array(z.object({ title: z.string().max(60), price: z.string().max(40) })).max(8).default([]),
   /** Часовой пояс клуба (минуты к UTC): по нему программа показывает время клуба, а не часы Windows, которые гость мог перевести */
   tzOffsetMin: z.number().int().min(-720).max(840).default(0),
+  /** Выпуск программы ПК, который касса просит поставить: версия, размер, SHA-256 и подпись выпуска; null — ставить нечего */
+  update: z.object({ version: z.string().max(20), size: z.number().int(), sha256: z.string().max(64), signature: z.string().max(200), auto: z.boolean().default(false) }).nullable().default(null),
   /** Бронь, которая держит свободный компьютер: кто, с какого и до какого часа (мс); null — не держит */
   reservation: z.object({ guest: z.string().max(80), from: z.number(), to: z.number() }).nullable().default(null),
   /** «Позвать администратора»: '' — не звали, 'wait' — позвали, ждём, 'coming' — администратор идёт (несколько секунд) */
@@ -136,6 +138,8 @@ const statusMsg = z.object({
   locked: z.boolean(),
   /** Сессия, которую компьютер сейчас показывает */
   sessionId: z.string().nullable().default(null),
+  /** Обновление программы ПК: staged — скачано и проверено, поставится при перезагрузке; failed — не вышло (error — почему); current — стоит нужная версия */
+  update: z.object({ state: z.enum(['staged', 'failed', 'current']), version: z.string().max(20), error: z.string().max(200).optional() }).nullable().optional(),
   /** Звук на компьютере: выключен ли и громкость 0–100. null — звукового устройства нет; старые версии не присылают */
   sound: z.object({ muted: z.boolean(), volume: z.number().int().min(0).max(100) }).nullable().optional(),
 });
