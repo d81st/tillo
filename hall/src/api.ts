@@ -244,6 +244,8 @@ export function createHallServer(o: HallServerOptions): Server {
     return { ok: true };
   });
   route('GET', '/api/me', 'staff', (c) => ({ ...c.staff, rights: c.staff.role === 'admin' ? ALL_RIGHTS : hall.operatorRights }));
+  // Лицензия кассы: состояние и что делать
+  route('GET', '/api/license', 'staff', () => ({ ...hall.license.status(), error: cloud?.licenseError ?? null }));
   route('GET', '/api/rights', 'staff', () => hall.operatorRights);
   route('GET', '/api/referral', 'staff', () => hall.referralRules);
   route('PUT', '/api/referral', 'admin', (c) => hall.setReferralRules(S.referral.parse(c.body), c.staff.name));
@@ -258,6 +260,8 @@ export function createHallServer(o: HallServerOptions): Server {
     tzOffsetMin: hall.tzOffsetMin,
     club: hall.clubName,
     shift: hall.shiftFor(c.staff.role, hall.currentShift()),
+    // Лицензия: кассиру и администратору — баннер, если она заканчивается или закончилась
+    license: { ...hall.license.status(), error: cloud?.licenseError ?? null },
     // Что можно этому сотруднику (владелец меняет права — экран узнаёт при ближайшем обновлении)
     rights: c.staff.role === 'admin' ? ALL_RIGHTS : hall.operatorRights,
     // Что компьютер показывает на самом деле: расходится с желаемым — касса подсвечивает

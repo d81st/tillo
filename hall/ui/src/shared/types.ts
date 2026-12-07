@@ -287,6 +287,8 @@ export interface HallData {
   shift: ShiftView | null;
   /** Что можно этому сотруднику */
   rights?: Rights;
+  /** Лицензия кассы: состояние и что делать */
+  license?: LicenseInfo;
   pcs: PcView[];
   tariffs: Tariff[];
   packages: Package[];
@@ -389,4 +391,15 @@ export interface Booking {
 export interface BookingRules {
   holdBeforeMin: number;
   noShowMin: number;
+}
+
+/** Лицензия кассы (подписана сервером сайта): off — проверка не включена, none — ещё не получена, ok, warn — скоро закончится, expired — новые сессии не продаются */
+export interface LicenseInfo {
+  state: 'off' | 'none' | 'ok' | 'warn' | 'expired';
+  pcs: number | null;
+  until: number | null;
+  plan: string | null;
+  message: string;
+  /** Почему последняя лицензия не принята */
+  error?: string | null;
 }

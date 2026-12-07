@@ -20,6 +20,10 @@ export const config = {
   /** Прежнее имя переменной CLUB_TIMEZONE ещё может стоять в окружении Render */
   businessTimezone: process.env.BUSINESS_TIMEZONE ?? process.env.CLUB_TIMEZONE ?? 'Asia/Tashkent',
   /** Накатывать миграции при старте сервера (удобно для бесплатного Render без preDeploy) */
+  /** Закрытый ключ подписи лицензий кассы ПК-зала (PEM или base64 от PEM); нет — лицензии не выдаются и касса работает без проверки */
+  licenseSigningKey: process.env.LICENSE_SIGNING_KEY ?? '',
+  /** Сколько компьютеров разрешает лицензия по умолчанию (пока нет подписки по модулям) */
+  licensePcs: Number(process.env.LICENSE_PCS ?? 100),
   autoMigrate: (process.env.AUTO_MIGRATE ?? 'true') === 'true',
   /** Администратор системы (регистрирует клубы): создаётся при старте, если его ещё нет */
   superadminUsername: (process.env.SUPERADMIN_USERNAME ?? '').trim(),

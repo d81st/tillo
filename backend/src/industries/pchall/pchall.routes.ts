@@ -13,6 +13,7 @@ import { appPrices, getPrices, savePrices } from './pchall.prices.service.js';
 import { appProducts, uploadBarSales } from './pchall.bar.service.js';
 import { appStaff, appStaffLogin } from './pchall.staff.service.js';
 import { appCredit, getCredit, saveCredit } from './pchall.credit.service.js';
+import { appLicense } from './pchall.license.service.js';
 
 /** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
 export const pcHallRouter = Router();
@@ -103,6 +104,7 @@ clubAppRouter.get('/products', asyncHandler(async (req, res) => res.json(await a
 clubAppRouter.post('/bar-sales', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadBarSales(app, parseBody(barSalesBatchSchema, req.body).sales)))));
 clubAppRouter.get('/prices', asyncHandler(async (req, res) => res.json(await asApp(req, () => appPrices()))));
 clubAppRouter.post('/shifts', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadShifts(app, parseBody(shiftsBatchSchema, req.body).shifts)))));
+clubAppRouter.get('/license', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => appLicense(app, String(req.query.machine ?? ''))))));
 clubAppRouter.get('/credit', asyncHandler(async (req, res) => res.json(await asApp(req, () => appCredit()))));
 clubAppRouter.get('/guests', asyncHandler(async (req, res) => res.json(await asApp(req, () => appGuests()))));
 

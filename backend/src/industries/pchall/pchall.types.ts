@@ -9,6 +9,8 @@ export interface ClubAppView {
   lastSeenAt: string | null;
   version: string;
   machine: string;
+  suspectMachine: string | null;
+  suspectAt: string | null;
   createdAt: string;
 }
 

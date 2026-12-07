@@ -4661,6 +4661,27 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await appCall('GET', '/online-topups/999999', undefined, key)).status, 404);
     await ok('DELETE', '/integrations/online', undefined, owner);
 
+    // Лицензия кассы: без ключа подписи сервер лицензий не выдаёт (касса работает без проверки); с ключом — подписанная, действует неделю
+    assert.deepEqual((await appCall('GET', '/license?machine=KASSA-1', undefined, key)).data, { configured: false });
+    const { config } = await import('./config.js');
+    const { generateKeyPairSync, verify: verifySig } = await import('node:crypto');
+    const kp = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    (config as { licenseSigningKey: string }).licenseSigningKey = kp.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const lic = (await appCall('GET', `/license?machine=${encodeURIComponent((await pool.query('SELECT machine FROM club_apps ORDER BY id DESC LIMIT 1')).rows[0].machine)}`, undefined, key)).data;
+    assert.equal(lic.configured, true);
+    const payload = JSON.parse(lic.payload);
+    assert.deepEqual([payload.v, payload.pcs, payload.state === 'expired'], [1, 100, false]);
+    assert.ok(Date.parse(payload.until) - Date.parse(payload.issuedAt) === 7 * 86_400_000);
+    const ok1 = verifySig('sha256', Buffer.from(`tillo-license|${lic.payload}`), { key: kp.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(lic.signature, 'base64'));
+    const tampered = verifySig('sha256', Buffer.from(`tillo-license|${lic.payload.replace('"pcs":100', '"pcs":999')}`), { key: kp.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(lic.signature, 'base64'));
+    assert.deepEqual([ok1, tampered], [true, false], 'подпись верна, правка лицензии её ломает');
+    assert.equal((await ok('GET', '/pc-hall', undefined, owner)).apps[0].suspectMachine, null);
+    // Ключ пришёл с другого компьютера — сайт запоминает, владелец увидит предупреждение
+    await appCall('GET', '/license?machine=ДРУГОЙ-ПК', undefined, key);
+    assert.equal((await ok('GET', '/pc-hall', undefined, owner)).apps[0].suspectMachine, 'ДРУГОЙ-ПК');
+    assert.equal((await appCall('GET', '/license')).status, 401);
+    (config as { licenseSigningKey: string }).licenseSigningKey = '';
+
     // Постоплата по уровню доверия: гость зала связан с клиентом по телефону, лимит долга зависит от уровня клиента
     let credit = await ok('GET', '/pc-hall/credit', undefined, owner);
     assert.deepEqual([credit.configured, credit.levels.map((l: any) => l.name), credit.levels.map((l: any) => l.suggested)], [false, ['Новичок', 'Постоянный', 'Проверенный', 'VIP'], [0, 0, 50000, 150000]]);

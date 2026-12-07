@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { Staff } from './staff.js';
 import { Cloud } from './cloud.js';
 import { Db } from './db.js';
@@ -37,6 +38,9 @@ interface Site {
   barSales: Map<string, any>;
   /** Сотрудники сайта: логин → пароль и описание */
   staff: Map<string, { password: string; userId: number; name: string; role: 'admin' | 'operator'; version: string }>;
+  /** Ответ сайта на запрос лицензии: null — ключ подписи не задан; иначе строка и подпись */
+  license: { payload: string; signature: string } | null;
+  licenseMachines: string[];
   /** Лимиты долга по уровням доверия, которые сайт отдаёт кассе */
   credit: Array<{ extId: string; level: string; limit: number }>;
   creditGets: number;
@@ -57,9 +61,11 @@ interface Site {
   close: () => Promise<void>;
 }
 
+const licenseKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], credit: [], creditGets: 0, onlineOn: true, online: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], credit: [], creditGets: 0, license: null, licenseMachines: [], onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -75,7 +81,7 @@ async function fakeSite(now: () => number): Promise<Site> {
         res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(data));
       };
-      const path = (req.url ?? '').replace('/api/club-app', '');
+      const path = (req.url ?? '').replace('/api/club-app', '').split('?')[0];
       if (req.method === 'POST' && path === '/pair') {
         const key = site.codes.get(body.code);
         if (!key) return send(400, { error: 'Код не подошёл или устарел — возьмите в CRM новый', code: 'BAD_CODE' });
@@ -135,6 +141,10 @@ async function fakeSite(now: () => number): Promise<Site> {
         return send(200, out);
       }
       if (req.method === 'GET' && path === '/guests') return send(200, { guests: site.guests });
+      if (req.method === 'GET' && path === '/license') {
+        site.licenseMachines.push(new URL(req.url ?? '', 'http://x').searchParams.get('machine') ?? '');
+        return send(200, site.license ? { configured: true, ...site.license } : { configured: false });
+      }
       if (req.method === 'GET' && path === '/credit') {
         site.creditGets++;
         return send(200, { guests: site.credit });
@@ -199,7 +209,7 @@ async function fakeSite(now: () => number): Promise<Site> {
 describe('связь с сайтом', () => {
   const clock = { t: Date.UTC(2026, 10, 16, 14, 0) - TZ * MIN };
   const db = new Db(':memory:');
-  const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: TZ });
+  const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: TZ, licenseKey: licenseKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString() });
   // Компьютеры всегда на связи и подтверждают — здесь проверяется не зал, а обмен с сайтом
   hall.attach({ isOnline: () => true, push: async () => true, drop: () => {} });
   let site: Site;
@@ -216,7 +226,7 @@ describe('связь с сайтом', () => {
 
   before(async () => {
     site = await fakeSite(() => clock.t);
-    cloud = new Cloud(db, hall, { url: site.url, version: '0.1.0', machine: 'KASSA', heartbeatMs: 0, creditEveryMs: 0, timeoutMs: 2000 });
+    cloud = new Cloud(db, hall, { url: site.url, version: '0.1.0', machine: 'KASSA', heartbeatMs: 0, creditEveryMs: 0, licenseEveryMs: 0, timeoutMs: 2000 });
     hall.setTariff({ hourlyRate: 12_000 });
     for (const name of ['ПК 1', 'ПК 2', 'ПК 3']) ids.push(hall.addPc({ name, zone: 'Общий' }).id);
     hall.openShift({ cashStart: 0, operator: 'Дильшод' });
@@ -539,6 +549,33 @@ describe('связь с сайтом', () => {
     site.down = true;
     await assert.rejects(cloud.restoreGuests(), (e: HallError) => e.code === 'CLOUD_DOWN');
     site.down = false;
+  });
+
+  test('лицензия: сайт без ключа подписи — касса без проверки; с ключом — принимается подписанная, чужая подпись и чужое приложение отвергаются', async () => {
+    const at = Date.now();
+    const make = (o: { app?: number; key?: typeof licenseKeys.privateKey; pcs?: number } = {}) => {
+      const payload = JSON.stringify({ v: 1, businessId: 1, app: o.app ?? 1, pcs: o.pcs ?? 40, issuedAt: new Date(at).toISOString(), until: new Date(at + 7 * 86_400_000).toISOString(), state: 'paid' });
+      return { payload, signature: sign('sha256', Buffer.from(`tillo-license|${payload}`), { key: o.key ?? licenseKeys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64') };
+    };
+    // Сайт ключа не имеет — лицензии нет, продажа не блокируется
+    site.license = null;
+    await cloud.sync();
+    assert.equal(hall.license.status().state, 'none');
+    assert.ok(site.licenseMachines.includes('KASSA'), 'касса называет свой компьютер');
+    // Чужая подпись: не принята, причина видна
+    site.license = make({ key: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey });
+    await cloud.sync();
+    assert.equal(hall.license.status().state, 'none');
+    assert.match(cloud.licenseError ?? '', /Подпись лицензии/);
+    // Настоящая — принята
+    site.license = make({ pcs: 40 });
+    await cloud.sync();
+    assert.deepEqual([hall.license.status().state, hall.license.status().pcs], ['ok', 40]);
+    assert.equal(cloud.licenseError, null);
+    // Лицензия другого приложения (сайт ошибся или её подсунули) — старая остаётся
+    site.license = make({ app: 999, pcs: 500 });
+    await cloud.sync();
+    assert.equal(hall.license.status().pcs, 40);
   });
 
   test('постоплата по уровню доверия: сайт отдаёт лимиты, касса применяет; ручной лимит важнее; потеря уровня сбрасывает', async () => {

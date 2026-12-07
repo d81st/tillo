@@ -8,6 +8,9 @@ export interface ClubApp {
   lastSeenAt: string | null;
   version: string;
   machine: string;
+  /** Ключ приложения приходил с другого компьютера (кассу скопировали или переустановили) */
+  suspectMachine: string | null;
+  suspectAt: string | null;
   createdAt: string;
 }
 

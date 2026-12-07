@@ -56,6 +56,8 @@ export interface CloudOptions {
   heartbeatMs?: number;
   /** Как часто спрашивать сайт о лимитах долга (по умолчанию раз в десять минут) */
   creditEveryMs?: number;
+  /** Как часто спрашивать лицензию (по умолчанию раз в полчаса) */
+  licenseEveryMs?: number;
   /** Чем закрывать ключ приложения в базе; нет — как есть (проверки, живой зал) */
   sealer?: Sealer;
 }
@@ -93,10 +95,12 @@ export class Cloud {
   private readonly timeoutMs: number;
   private readonly heartbeatMs: number;
   private readonly creditEveryMs: number;
+  private readonly licenseEveryMs: number;
   private timer: NodeJS.Timeout | null = null;
   private busy: Promise<CloudStatus> | null = null;
   private lastHeartbeat = 0;
   private lastCredit = 0;
+  private lastLicense = 0;
   /** Статусы, которые сайт уже знает: изменились — сообщаем сразу, не дожидаясь минуты */
   private sentStatuses = '';
   /** Балансы гостей, которые сайт уже знает (номер гостя → баланс) */
@@ -122,6 +126,7 @@ export class Cloud {
     this.timeoutMs = opts.timeoutMs ?? 30_000;
     this.heartbeatMs = opts.heartbeatMs ?? 55_000;
     this.creditEveryMs = opts.creditEveryMs ?? CREDIT_EVERY_MS;
+    this.licenseEveryMs = opts.licenseEveryMs ?? 30 * 60_000;
     this.sealer = opts.sealer ?? null;
     // Ключ, записанный до закрытия секретов, закрываем при первом запуске
     const raw = this.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', 'cloud.key')?.value;
@@ -222,7 +227,7 @@ export class Cloud {
 
   /** Код из сайта (Настройки → «ПК-зал») меняется на постоянный ключ приложения */
   async pair(code: string): Promise<CloudStatus> {
-    let out: { key: string; app: { name: string; businessName: string } };
+    let out: { key: string; app: { id?: number; name: string; businessName: string } };
     try {
       out = await this.call('POST', '/pair', { code, version: this.version, machine: this.machine }, false);
     } catch (err) {
@@ -235,6 +240,8 @@ export class Cloud {
     this.db.tx(() => {
       this.set('key', out.key);
       this.set('app', out.app.name);
+      this.set('appId', String(out.app.id ?? ''));
+      this.hall.license.clear();
       this.set('business', out.app.businessName);
       this.set('pairedAt', String(this.hall.now()));
       this.set('revoked', null);
@@ -259,7 +266,8 @@ export class Cloud {
   /** Забыть ключ на этой кассе. На сайте приложение остаётся в списке — отключить его там может владелец */
   unlink(): void {
     this.db.tx(() => {
-      for (const k of ['key', 'app', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt', 'pricesVersion', 'pricesHash', 'productsHash', 'staffHash']) this.set(k, null);
+      for (const k of ['key', 'app', 'appId', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt', 'pricesVersion', 'pricesHash', 'productsHash', 'staffHash']) this.set(k, null);
+      this.hall.license.clear();
       this.staff?.dropCloud();
       this.hall.releaseSitePrices();
     });
@@ -336,6 +344,7 @@ export class Cloud {
     await this.pullProducts(out.productsHash);
     await this.pullStaff(out.staffHash);
     await this.pullCredit(now);
+    await this.pullLicense(now);
     if (out.online) this.online = { on: !!out.online.on, title: out.online.title ?? '', test: !!out.online.test };
     this.lastHeartbeat = now;
     this.sentStatuses = statuses;
@@ -379,6 +388,26 @@ export class Cloud {
       if (!(out.accepted?.length || out.duplicates?.length || out.rejected?.length)) return;
     }
   }
+
+  /**
+   * Лицензия кассы: раз в полчаса. Сервер без ключа подписи (configured: false) лицензий не выдаёт — касса работает как раньше.
+   * Лицензия с неверной подписью не принимается; ошибка сети ничего не ломает — действует последняя полученная.
+   */
+  private async pullLicense(now: number): Promise<void> {
+    if (!this.hall.license.enabled || now - this.lastLicense < this.licenseEveryMs) return;
+    try {
+      const out = await this.call<{ configured: boolean; payload?: string; signature?: string }>('GET', `/license?machine=${encodeURIComponent(this.machine)}`);
+      this.lastLicense = now;
+      if (out.configured && out.payload && out.signature) this.hall.license.apply(out.payload, out.signature, Number(this.get('appId')) || null);
+      this.licenseError = null;
+    } catch (err) {
+      // Сеть недоступна или лицензия не принята — последняя принятая остаётся; причину видно в состоянии лицензии
+      this.licenseError = err instanceof HallError ? err.message : null;
+    }
+  }
+
+  /** Почему последняя лицензия не принята (подпись, чужое приложение); null — всё хорошо */
+  licenseError: string | null = null;
 
   /**
    * Лимиты долга по уровню доверия клиента: раз в десять минут (и после подключения). Старый сайт без этого адреса или ошибка

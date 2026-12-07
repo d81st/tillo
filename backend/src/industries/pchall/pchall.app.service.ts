@@ -27,7 +27,7 @@ export async function claimAppCode(code: string, version: string, machine: strin
   const key = randomBytes(32).toString('base64url');
   const { rows } = await query<{ id: number; name: string; business_name: string }>(
     `UPDATE club_apps a SET token_hash = $2, pair_code_hash = NULL, pair_expires = NULL, paired_at = now(), revoked_at = NULL,
-            app_version = $3, machine = $4, last_seen_at = now()
+            app_version = $3, machine = $4, last_seen_at = now(), suspect_machine = '', suspect_at = NULL
      FROM businesses b
      WHERE b.id = a.business_id AND a.pair_code_hash = $1 AND a.pair_expires > now() AND b.status <> 'blocked'
      RETURNING a.id, a.name, b.name AS business_name`,

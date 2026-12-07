@@ -30,6 +30,9 @@ function appView(r: Record<string, unknown>): ClubAppView {
     lastSeenAt: lastSeen?.toISOString() ?? null,
     version: (r.app_version as string) ?? '',
     machine: (r.machine as string) ?? '',
+    // Ключ приложения приходил с другого компьютера (кассу скопировали или переустановили): владелец решает, отключить ли приложение
+    suspectMachine: (r.suspect_machine as string) || null,
+    suspectAt: (r.suspect_at as Date | null)?.toISOString() ?? null,
     createdAt: (r.created_at as Date).toISOString(),
   };
 }

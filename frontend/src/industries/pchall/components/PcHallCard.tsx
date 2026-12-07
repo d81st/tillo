@@ -137,6 +137,11 @@ export default function PcHallCard({ manage }: { manage: boolean }) {
           <div className="min-w-0 flex-1">
             <b className="block truncate">{a.name}</b>
             <span className="text-[12.5px] text-muted-foreground">{appLine(a, now)}</span>
+            {a.suspectMachine && (
+              <span className="mt-1 block text-[12.5px] text-money-out" role="alert">
+                Ключ приложения использовался с другого компьютера: «{a.suspectMachine}» (подключено с «{a.machine || 'неизвестно'}»). Если вы не меняли компьютер кассы — отключите приложение и подключите заново.
+              </span>
+            )}
           </div>
           {manage && (
             <Menu

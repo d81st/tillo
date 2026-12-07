@@ -199,6 +199,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             </button>
           </div>
         </div>
+        {data?.license && (data.license.state === 'warn' || data.license.state === 'expired') && (
+          <div className={cn('px-4 py-1.5 text-center text-[13px] font-semibold', data.license.state === 'expired' ? 'bg-out-soft text-out' : 'bg-warn-soft text-warn')} role="alert">
+            {data.license.message}
+          </div>
+        )}
         {offline && <div className="bg-out-soft px-4 py-1.5 text-center text-[13px] font-semibold text-out">Нет связи с сервером зала — данные на экране могут быть устаревшими</div>}
         {skew !== null && <div className="bg-warn-soft px-4 py-1.5 text-center text-[13px] font-semibold text-warn">{skewText(skew)} — сайт может не принять сессии. Поправьте время на компьютере кассы.</div>}
       </header>

@@ -1,6 +1,8 @@
 import { createHash, pbkdf2Sync, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { normalizeMac, parsePcList, type PcImportLine } from './pcimport.js';
 import { sendMagic } from './wol.js';
+import { License } from './license.js';
+import { LICENSE_PUBLIC_KEY } from './keys.js';
 import { Bookings, DEFAULT_BOOKING_RULES, type BookingRules, type BookingView } from './bookings.js';
 import { ROUND_TO, chargeFor, roundUp, daysLabel, normalizeDays, minutesForAmount, packageMinutes, packageOnSale, playedMinutes, priceForMinutes, type Band, type Package, type Segment, type Tariff } from './billing.js';
 import type { Db, Row } from './db.js';
@@ -338,12 +340,16 @@ export interface HallOptions {
   tzOffsetMin?: number;
   /** Разбудить компьютер по сети (магический пакет); в проверках подставляется свой */
   wake?: (mac: string) => Promise<unknown>;
+  /** Открытый ключ проверки лицензии (PEM); по умолчанию зашитый в кассу. Пусто — проверка лицензии выключена */
+  licenseKey?: string;
   /** Сколько ждать, пока разбуженный компьютер подключится к кассе, мс (по умолчанию 90 секунд) */
   wakeWaitMs?: number;
 }
 
 export class Hall {
   readonly bookings: Bookings;
+  /** Лицензия кассы: подписана сервером сайта; без неё или без ключа проверки касса работает как раньше */
+  readonly license: License;
   private readonly wakeFn: (mac: string) => Promise<unknown>;
   private readonly wakeWaitMs: number;
   private link: PcLink = NO_LINK;
@@ -364,6 +370,7 @@ export class Hall {
     this.wakeFn = opts.wake ?? ((mac) => sendMagic(mac));
     this.wakeWaitMs = opts.wakeWaitMs ?? 90_000;
     this.guests = new Guests(db, this.now, () => ({ expireDays: this.guestRules.expireDays, rulesHash: this.rulesHash }));
+    this.license = new License(db, this.now, opts.licenseKey ?? LICENSE_PUBLIC_KEY);
     this.games = new Games(db);
     this.bookings = new Bookings(db, this.now, () => this.bookingRules, this.tzOffsetMin);
     this.bar = new Bar(db, {
@@ -604,6 +611,7 @@ export class Hall {
     const mac = this.macOf(p.mac);
     if (!name) throw new HallError('VALIDATION', 'Укажите название компьютера');
     if (this.db.get('SELECT 1 FROM pcs WHERE name = ? AND removed_at IS NULL', name)) throw new HallError('DUPLICATE', `Компьютер «${name}» уже есть`);
+    this.license.assertPcCount((this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM pcs WHERE removed_at IS NULL')?.n ?? 0) + 1);
     const sort = (this.db.get<{ n: number }>('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM pcs')?.n ?? 1);
     const { id } = this.db.run('INSERT INTO pcs (ext_id, name, zone, sort, created_at, mac) VALUES (?, ?, ?, ?, ?, ?)', randomUUID(), name, (p.zone ?? '').trim(), sort, this.now(), mac);
     this.log('pc.add', { pcId: id, data: { name } });
@@ -1081,6 +1089,7 @@ export class Hall {
    * нет связи или компьютер молчит — сессии нет и деньги не приняты.
    */
   async startSession(i: { pcId: number; guestName?: string; guestId?: number; purchase?: Purchase; payment?: Payment; operator?: string; bookingId?: number; ignoreBooking?: boolean }): Promise<SessionView> {
+    this.license.assertCanSell();
     const pc = this.pcRow(i.pcId);
     if (pc.service) throw new HallError('PC_SERVICE', `«${pc.name}» на обслуживании`);
     if (this.openSession(pc.id)) throw new HallError('PC_BUSY', `«${pc.name}» уже занят`);
@@ -1379,6 +1388,7 @@ export class Hall {
    */
   tick(): SessionView[] {
     const now = this.now();
+    this.license.touch();
     this.clearComing();
     this.tickBookings();
     const due = this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at <= ?`, now);

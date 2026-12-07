@@ -38,7 +38,12 @@ export function CloudTab() {
       </Card>
     );
   }
-  return info.linked ? <Linked info={info} reload={load} /> : <Pairing info={info} reload={load} />;
+  return (
+    <>
+      <LicenseCard />
+      {info.linked ? <Linked info={info} reload={load} /> : <Pairing info={info} reload={load} />}
+    </>
+  );
 }
 
 function Pairing({ info, reload }: { info: Extract<CloudInfo, { enabled: true }>; reload: () => Promise<unknown> }) {
@@ -204,5 +209,26 @@ function Linked({ info, reload }: { info: Extract<CloudInfo, { enabled: true }>;
         />
       )}
     </div>
+  );
+}
+
+/** Лицензия кассы: подписана сайтом, продлевается сама, пока подписка бизнеса действует */
+function LicenseCard() {
+  const { data } = useHall();
+  const lic = data?.license;
+  if (!lic) return null;
+  const tone = lic.state === 'expired' ? 'out' : lic.state === 'warn' ? 'warn' : lic.state === 'ok' ? 'in' : 'muted';
+  return (
+    <Card title="Лицензия кассы" className="max-w-2xl">
+      <div className="space-y-2 p-4">
+        <Note tone={tone}>{lic.message}</Note>
+        {lic.until !== null && (
+          <div className="text-[13px] text-muted">
+            Действует до {dayClock(lic.until)}; продлевается сама при каждом обмене с сайтом, пока подписка бизнеса действует. Без интернета касса работает по последней лицензии до этого срока; потом новые сессии не продаются, а идущие не прерываются.
+          </div>
+        )}
+        {lic.error && <Note tone="warn">Последняя лицензия не принята: {lic.error}</Note>}
+      </div>
+    </Card>
   );
 }
