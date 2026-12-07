@@ -4824,6 +4824,60 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await post('/signup', { ...form, username: 'jasur2' })).data.code, 'SIGNUP_CLOSED');
   });
 
+  test('подписка по модулям: цена = ядро + модули, за компьютер сверх включённых, пробный срок нового модуля, год = 10 месяцев', async () => {
+    const root = ((await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'root', password: 'root-password-1' }) })).json()) as any).token as string;
+    const was = (await pool.query('SELECT modules, module_since FROM business_settings WHERE business_id = 1')).rows[0];
+    const settings = { signupOpen: false, trialDays: 14, graceDays: 3, payContact: '' };
+    try {
+      // Цены не заданы — владельцу ничего не показывается
+      assert.equal((await ok('GET', '/billing', undefined, owner)).quote.priced, false);
+      await setModules(['stations', 'bar', 'pchall']);
+      await pool.query(`UPDATE business_settings SET module_since = '{}'::jsonb WHERE business_id = 1`);
+      await ok('PUT', '/platform/billing/settings', { ...settings, corePrice: 100000, yearMonths: 10, moduleTrialDays: 14 }, root);
+      // Цены ведёт только администратор системы; неизвестный модуль и «единицы» у модуля без единиц — отказ
+      const prices = [
+        { module: 'bar', price: 20000, unitPrice: 0, includedUnits: 0 },
+        { module: 'pchall', price: 50000, unitPrice: 3000, includedUnits: 2 },
+      ];
+      assert.equal((await api('PUT', '/platform/billing/prices', { prices }, owner)).status, 403);
+      assert.equal((await api('PUT', '/platform/billing/prices', { prices: [{ module: 'nope', price: 1, unitPrice: 0, includedUnits: 0 }] }, root)).status, 400);
+      assert.equal((await api('PUT', '/platform/billing/prices', { prices: [{ module: 'bar', price: 1, unitPrice: 5, includedUnits: 0 }] }, root)).status, 400);
+      const saved = await ok('PUT', '/platform/billing/prices', { prices }, root);
+      assert.deepEqual(saved.prices.find((x: any) => x.module === 'pchall'), { module: 'pchall', label: 'ПК-зал', price: 50000, unitPrice: 3000, includedUnits: 2, unitLabel: 'компьютер' });
+      // К компьютерам, что остались от других проверок, добавляем пять; сверх двух включённых — по 3 000
+      const have = (await pool.query('SELECT COUNT(*)::int AS n FROM pc_hosts WHERE business_id = 1 AND is_active')).rows[0].n as number;
+      const pcCost = 50000 + Math.max(0, have + 5 - 2) * 3000;
+      for (let i = 1; i <= 5; i++) await pool.query(`INSERT INTO pc_hosts (business_id, ext_id, name) VALUES (1, $1, $2)`, [`bill-${i}`, `ПК ${i}`]);
+      let q = (await ok('GET', '/billing', undefined, owner)).quote;
+      assert.equal(q.priced, true);
+      assert.equal(q.lines[0].amount, 100000);
+      assert.equal(q.lines.find((l: any) => l.title === 'ПК-зал').amount, pcCost);
+      assert.equal(q.month, 100000 + 20000 + pcCost);
+      assert.equal(q.year, q.month * 10, 'год вперёд — десять месяцев');
+      assert.match(q.lines.find((l: any) => l.title === 'ПК-зал').note, new RegExp(`${have + 5} компьютер.*из них 2 включено`));
+      // Администратор видит цену чужого бизнеса, не заходя в него
+      assert.equal((await ok('GET', '/platform/billing/businesses/1/quote', undefined, root)).month, q.month);
+      // Модуль, включённый только что, первые 14 дней бесплатен; повторное включение срок не обновляет
+      const base = [...new Set([...(was.modules as string[]).filter((m) => m !== 'pchall'), 'stations', 'bar'])];
+      await setModules(base);
+      await pool.query(`UPDATE business_settings SET module_since = '{}'::jsonb WHERE business_id = 1`);
+      await ok('PUT', '/settings/modules', { modules: [...base, 'pchall'] }, owner);
+      const since = (await pool.query('SELECT module_since FROM business_settings WHERE business_id = 1')).rows[0].module_since;
+      assert.ok(since.pchall && !since.bar, 'отмечен только что включённый модуль');
+      q = (await ok('GET', '/billing', undefined, owner)).quote;
+      assert.equal(q.lines.find((l: any) => l.title === 'ПК-зал').amount, 0);
+      assert.match(q.lines.find((l: any) => l.title === 'ПК-зал').note, /пробный срок до/);
+      assert.equal(q.month, 100000 + 20000, 'в цене пока ядро и бар');
+      await pool.query(`UPDATE business_settings SET module_since = jsonb_set(module_since, '{pchall}', to_jsonb(to_char(now() - interval '20 days', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))) WHERE business_id = 1`);
+      assert.equal((await ok('GET', '/billing', undefined, owner)).quote.lines.find((l: any) => l.title === 'ПК-зал').amount, pcCost);
+    } finally {
+      await pool.query(`DELETE FROM pc_hosts WHERE ext_id LIKE 'bill-%'`);
+      await pool.query('DELETE FROM billing_module_prices');
+      await pool.query('UPDATE platform_settings SET core_price = 0, year_months = 10, module_trial_days = 14 WHERE id = 1');
+      await pool.query('UPDATE business_settings SET modules = $1, module_since = $2 WHERE business_id = 1', [was.modules, was.module_since]);
+    }
+  });
+
   test('магазин: заказ из Telegram-бота — каталог и корзина, остаток, доставка, уведомления клиенту и владельцу, отмена', async () => {
     const tgLib = await import('./core/telegram/index.js');
     const calls: Array<{ method: string; body: any }> = [];

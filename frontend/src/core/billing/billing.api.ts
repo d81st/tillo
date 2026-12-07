@@ -26,3 +26,9 @@ export const recordPayment = <T = unknown>(businessId: number, body: unknown) =>
 
 /** PUT /api/platform/billing/businesses/{id}/access — без ограничения или новый срок пробного периода */
 export const setAccess = <T = unknown>(businessId: number, body: unknown) => api<T>(`/api/platform/billing/businesses/${businessId}/access`, { method: 'PUT', body });
+
+/** PUT /api/platform/billing/prices — цены модулей */
+export const savePrices = <T = unknown>(prices: unknown[]) => api<T>('/api/platform/billing/prices', { method: 'PUT', body: { prices } });
+
+/** GET /api/platform/billing/businesses/{id}/quote — сколько платит бизнес (ядро + модули) */
+export const businessQuote = <T = unknown>(businessId: number) => api<T>(`/api/platform/billing/businesses/${businessId}/quote`);

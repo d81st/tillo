@@ -28,6 +28,7 @@ export interface MySubscription {
   payContact: string;
   graceDays: number;
   payments: BillingPayment[];
+  quote: Quote;
 }
 
 export interface PlatformSettings {
@@ -35,10 +36,39 @@ export interface PlatformSettings {
   trialDays: number;
   graceDays: number;
   payContact: string;
+  corePrice: number;
+  yearMonths: number;
+  moduleTrialDays: number;
 }
 
 /** Вкладка «Подписка и тарифы» у администратора системы */
 export interface PlatformBilling {
   settings: PlatformSettings;
   plans: BillingPlan[];
+  prices: ModulePrice[];
+}
+
+/** Цена модуля: в месяц и за единицу сверх включённых (ПК-зал — за компьютер) */
+export interface ModulePrice {
+  module: string;
+  label: string;
+  price: number;
+  unitPrice: number;
+  includedUnits: number;
+  unitLabel: string;
+}
+
+export interface QuoteLine {
+  title: string;
+  amount: number;
+  note: string;
+}
+
+/** Сколько бизнес платит: ядро + включённые модули */
+export interface Quote {
+  priced: boolean;
+  lines: QuoteLine[];
+  month: number;
+  year: number;
+  yearMonths: number;
 }

@@ -5,8 +5,10 @@ import { platformSettings } from '../lib/platform.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { AuthUser } from '../../middleware/auth.js';
-import type { AccessInput, PaymentInput, PlanInput, PlatformSettingsInput } from './billing.schema.js';
-import type { BillingPayment, BillingPlan, MySubscription, PlatformBilling } from './billing.types.js';
+import type { AccessInput, ModulePricesInput, PaymentInput, PlanInput, PlatformSettingsInput } from './billing.schema.js';
+import type { BillingPayment, BillingPlan, ModulePrice, MySubscription, PlatformBilling, Quote, QuoteLine } from './billing.types.js';
+import { billingUnitOf, billingUnits } from './billing.units.js';
+import { DIRECTIONS } from '../../catalog/directions.js';
 
 interface PlanRow {
   id: number;
@@ -65,19 +67,95 @@ export async function mySubscription(u: AuthUser): Promise<MySubscription> {
     payContact: settings.payContact,
     graceDays: settings.graceDays,
     payments: u.role === 'owner' && u.businessId ? await businessPayments(u.businessId) : [],
+    quote: u.businessId ? await businessQuote(u.businessId) : emptyQuote(settings.yearMonths),
   };
 }
 
 export async function platformBilling(): Promise<PlatformBilling> {
-  return { settings: await platformSettings(), plans: await plans(false) };
+  return { settings: await platformSettings(), plans: await plans(false), prices: await modulePrices() };
+}
+
+/* ---------- Цена по модулям (шаг 9) ---------- */
+
+const emptyQuote = (yearMonths: number): Quote => ({ priced: false, lines: [], month: 0, year: 0, yearMonths });
+
+/** Цены модулей: каждый модуль каталога (даже без цены) — чтобы администратор видел весь список */
+async function modulePrices(): Promise<ModulePrice[]> {
+  const { rows } = await asSystem(() => query<{ module: string; price: string; unit_price: string; included_units: number }>('SELECT module, price, unit_price, included_units FROM billing_module_prices'));
+  const by = new Map(rows.map((r) => [r.module, r]));
+  return DIRECTIONS.map((d) => {
+    const r = by.get(d.key);
+    return { module: d.key, label: d.label, price: num(r?.price ?? 0), unitPrice: num(r?.unit_price ?? 0), includedUnits: r?.included_units ?? 0, unitLabel: billingUnitOf(d.key)?.label ?? '' };
+  });
+}
+
+export async function saveModulePrices(b: ModulePricesInput): Promise<PlatformBilling> {
+  const known = new Set<string>(DIRECTIONS.map((d) => d.key));
+  const units = new Set(billingUnits().map((u) => u.module));
+  for (const p of b.prices) {
+    if (!known.has(p.module)) throw new HttpError(400, `Неизвестный модуль «${p.module}»`, 'VALIDATION', 'prices');
+    if (!units.has(p.module) && (p.unitPrice > 0 || p.includedUnits > 0)) throw new HttpError(400, 'У этого модуля нет единиц, за которые можно брать отдельно', 'VALIDATION', 'prices');
+  }
+  await asSystem(() =>
+    withTx(async (client) => {
+      for (const p of b.prices) {
+        await client.query(
+          `INSERT INTO billing_module_prices (module, price, unit_price, included_units) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (module) DO UPDATE SET price = $2, unit_price = $3, included_units = $4, updated_at = now()`,
+          [p.module, p.price, p.unitPrice, p.includedUnits],
+        );
+      }
+    }),
+  );
+  return platformBilling();
+}
+
+const fmtDay = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+
+/**
+ * Сколько бизнес платит в месяц: цена ядра + цены включённых модулей; за единицы сверх включённых — отдельно.
+ * Модуль, включённый позже, первые дни бесплатен (настройка платформы). Цены не заданы — priced: false.
+ */
+export async function businessQuote(businessId: number, now = Date.now()): Promise<Quote> {
+  const [settings, prices, bs] = await Promise.all([
+    platformSettings(),
+    modulePrices(),
+    asSystem(() => query<{ modules: string[]; module_since: Record<string, string> }>('SELECT modules, module_since FROM business_settings WHERE business_id = $1', [businessId])),
+  ]);
+  const modules = bs.rows[0]?.modules ?? [];
+  const since = bs.rows[0]?.module_since ?? {};
+  const lines: QuoteLine[] = [{ title: 'Ядро Tillo', amount: settings.corePrice, note: 'клиенты, оплата, сотрудники, отчёты' }];
+  for (const p of prices.filter((x) => modules.includes(x.module))) {
+    if (p.price === 0 && p.unitPrice === 0) continue;
+    const unit = billingUnitOf(p.module);
+    const count = unit && (p.unitPrice > 0 || p.includedUnits > 0) ? await unit.count(businessId) : 0;
+    const extra = Math.max(0, count - p.includedUnits);
+    const full = p.price + extra * p.unitPrice;
+    const notes: string[] = [];
+    if (unit && p.unitPrice > 0) notes.push(`${count} ${unit.label}${p.includedUnits ? `, из них ${p.includedUnits} включено` : ''}`);
+    const from = since[p.module] ? Date.parse(since[p.module]) : NaN;
+    const trialEnd = Number.isFinite(from) ? from + settings.moduleTrialDays * 86_400_000 : 0;
+    if (trialEnd > now) {
+      notes.push(`пробный срок до ${fmtDay(new Date(trialEnd))}`);
+      lines.push({ title: p.label, amount: 0, note: notes.join('; ') });
+    } else {
+      lines.push({ title: p.label, amount: full, note: notes.join('; ') });
+    }
+  }
+  const month = lines.reduce((sum, l) => sum + l.amount, 0);
+  const priced = settings.corePrice > 0 || prices.some((p) => modules.includes(p.module) && (p.price > 0 || p.unitPrice > 0));
+  return { priced, lines: priced ? lines : [], month, year: month * settings.yearMonths, yearMonths: settings.yearMonths };
 }
 
 export async function savePlatformSettings(b: PlatformSettingsInput): Promise<PlatformBilling> {
   await asSystem(() =>
     query(
-      `INSERT INTO platform_settings (id, signup_open, trial_days, grace_days, pay_contact) VALUES (1, $1, $2, $3, $4)
-       ON CONFLICT (id) DO UPDATE SET signup_open = $1, trial_days = $2, grace_days = $3, pay_contact = $4, updated_at = now()`,
-      [b.signupOpen, b.trialDays, b.graceDays, b.payContact],
+      `INSERT INTO platform_settings (id, signup_open, trial_days, grace_days, pay_contact, core_price, year_months, module_trial_days)
+       VALUES (1, $1, $2, $3, $4, COALESCE($5, 0), COALESCE($6, 10), COALESCE($7, 14))
+       ON CONFLICT (id) DO UPDATE SET signup_open = $1, trial_days = $2, grace_days = $3, pay_contact = $4,
+         core_price = COALESCE($5, platform_settings.core_price), year_months = COALESCE($6, platform_settings.year_months),
+         module_trial_days = COALESCE($7, platform_settings.module_trial_days), updated_at = now()`,
+      [b.signupOpen, b.trialDays, b.graceDays, b.payContact, b.corePrice ?? null, b.yearMonths ?? null, b.moduleTrialDays ?? null],
     ),
   );
   return platformBilling();

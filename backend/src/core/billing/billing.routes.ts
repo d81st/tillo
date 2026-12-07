@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, isManager, superadminOnly } from '../../middleware/auth.js';
-import { accessSchema, paymentSchema, planSchema, platformSettingsSchema } from './billing.schema.js';
-import { businessPayments, mySubscription, platformBilling, recordPayment, removePlan, savePlan, savePlatformSettings, setAccess } from './billing.service.js';
+import { accessSchema, modulePricesSchema, paymentSchema, planSchema, platformSettingsSchema } from './billing.schema.js';
+import { businessPayments, businessQuote, mySubscription, platformBilling, recordPayment, removePlan, saveModulePrices, savePlan, savePlatformSettings, setAccess } from './billing.service.js';
 
 /** Подписка своего бизнеса: состояние, тарифы, как оплатить */
 export const billingRouter = Router();
@@ -25,6 +25,8 @@ platformBillingRouter.use(authRequired, superadminOnly);
 
 platformBillingRouter.get('/', asyncHandler(async (_req, res) => res.json(await platformBilling())));
 platformBillingRouter.put('/settings', asyncHandler(async (req, res) => res.json(await savePlatformSettings(parseBody(platformSettingsSchema, req.body)))));
+platformBillingRouter.put('/prices', asyncHandler(async (req, res) => res.json(await saveModulePrices(parseBody(modulePricesSchema, req.body)))));
+platformBillingRouter.get('/businesses/:id(\\d+)/quote', asyncHandler(async (req, res) => res.json(await businessQuote(parseId(req.params.id)))));
 platformBillingRouter.post('/plans', asyncHandler(async (req, res) => res.status(201).json(await savePlan(null, parseBody(planSchema, req.body)))));
 platformBillingRouter.put('/plans/:id(\\d+)', asyncHandler(async (req, res) => res.json(await savePlan(parseId(req.params.id), parseBody(planSchema, req.body)))));
 platformBillingRouter.delete('/plans/:id(\\d+)', asyncHandler(async (req, res) => res.json(await removePlan(parseId(req.params.id)))));

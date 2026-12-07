@@ -8,7 +8,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import * as billingApi from '../billing.api';
-import type { BillingPlan, PlatformBilling, PlatformSettings } from '../billing.types';
+import type { BillingPlan, ModulePrice, PlatformBilling, PlatformSettings } from '../billing.types';
 
 function PlanSheet({ plan, onClose, onSaved }: { plan: BillingPlan | null; onClose: () => void; onSaved: () => void }) {
   const { run, pending } = useAction();
@@ -64,7 +64,7 @@ function SettingsCard({ settings, onSaved }: { settings: PlatformSettings; onSav
   const changed = signupOpen !== settings.signupOpen || trialDays !== String(settings.trialDays) || graceDays !== String(settings.graceDays) || payContact.trim() !== settings.payContact;
   async function save() {
     if (!form.valid()) return;
-    const r = await run(() => billingApi.saveSettings({ signupOpen, trialDays: Number(trialDays), graceDays: Number(graceDays), payContact: payContact.trim() }), {
+    const r = await run(() => billingApi.saveSettings({ signupOpen, trialDays: Number(trialDays), graceDays: Number(graceDays), payContact: payContact.trim(), corePrice: settings.corePrice, yearMonths: settings.yearMonths, moduleTrialDays: settings.moduleTrialDays }), {
       success: 'Настройки сохранены',
       onError: form.handle,
     });
@@ -100,6 +100,85 @@ function SettingsCard({ settings, onSaved }: { settings: PlatformSettings; onSav
   );
 }
 
+/** Цена по модулям: ядро + каждый включённый модуль; за единицы (компьютеры) сверх включённых — отдельно */
+function PricesCard({ settings, prices, onSaved }: { settings: PlatformSettings; prices: ModulePrice[]; onSaved: () => void }) {
+  const { run, pending } = useAction();
+  const [core, setCore] = useState<number | null>(settings.corePrice);
+  const [yearMonths, setYearMonths] = useState(String(settings.yearMonths));
+  const [trial, setTrial] = useState(String(settings.moduleTrialDays));
+  const [rows, setRows] = useState(() => prices.map((p) => ({ ...p })));
+  useEffect(() => {
+    setCore(settings.corePrice);
+    setYearMonths(String(settings.yearMonths));
+    setTrial(String(settings.moduleTrialDays));
+    setRows(prices.map((p) => ({ ...p })));
+  }, [settings.corePrice, settings.yearMonths, settings.moduleTrialDays, prices]);
+  const form = useFormError([
+    ['yearMonths', intRange(yearMonths, 1, 12, 'Месяцев в цене года — от 1 до 12')],
+    ['trial', intRange(trial, 0, 90, 'Пробный срок модуля — от 0 до 90 дней')],
+  ]);
+  const set = (module: string, patch: Partial<ModulePrice>) => setRows((cur) => cur.map((r) => (r.module === module ? { ...r, ...patch } : r)));
+  async function save() {
+    if (!form.valid()) return;
+    const a = await run(
+      () => billingApi.saveSettings({ ...settings, corePrice: core ?? 0, yearMonths: Number(yearMonths), moduleTrialDays: Number(trial) }),
+      { onError: form.handle },
+    );
+    if (!a) return;
+    const b = await run(() => billingApi.savePrices(rows.map((r) => ({ module: r.module, price: r.price, unitPrice: r.unitLabel ? r.unitPrice : 0, includedUnits: r.unitLabel ? r.includedUnits : 0 }))), { success: 'Цены сохранены' });
+    if (b) onSaved();
+  }
+  return (
+    <Card className="flex flex-col gap-3.5 min-[900px]:col-span-2">
+      <CardTitle className="mb-0">
+        <Icon name="chart" size={20} /> Цена по модулям
+      </CardTitle>
+      <p className="m-0 text-[13px] text-muted-foreground">
+        Бизнес платит цену ядра + цены включённых модулей (в месяц, сум). Пока ничего не задано, владельцы цену не видят. Оплату по-прежнему принимаете вы — сумма подставляется сама.
+      </p>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field label="Ядро Tillo, в месяц">
+          <MoneyInput value={core} onChange={setCore} />
+        </Field>
+        <Field label="Год вперёд — цена за" hint="Месяцев: 10 = «год за 10 месяцев»" error={form.of('yearMonths')}>
+          <NumberStepper value={yearMonths} onChange={setYearMonths} min={1} max={12} suffix="мес." label="Месяцев в цене года" />
+        </Field>
+        <Field label="Новый модуль бесплатен" hint="Модуль, включённый позже" error={form.of('trial')}>
+          <NumberStepper value={trial} onChange={setTrial} min={0} max={90} suffix="дн." label="Пробный срок модуля, дней" />
+        </Field>
+      </div>
+      <div className={cardList}>
+        {rows.map((r) => (
+          <div {...cardItem()} key={r.module} style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div className={itemMain}>
+              <div className={itemTitle}>{r.label}</div>
+              {r.unitLabel && <div className={itemSub}>Можно брать отдельно за {r.unitLabel} сверх включённых</div>}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Field label="В месяц">
+                <MoneyInput value={r.price} onChange={(v) => set(r.module, { price: v ?? 0 })} />
+              </Field>
+              {r.unitLabel && (
+                <>
+                  <Field label={`За ${r.unitLabel}`}>
+                    <MoneyInput value={r.unitPrice} onChange={(v) => set(r.module, { unitPrice: v ?? 0 })} />
+                  </Field>
+                  <Field label="Включено">
+                    <NumberStepper value={String(r.includedUnits)} onChange={(v) => set(r.module, { includedUnits: Number(v) || 0 })} min={0} max={1000} label="Включено единиц" />
+                  </Field>
+                </>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+      <Button tone="primary" onClick={save} loading={pending}>
+        Сохранить цены
+      </Button>
+    </Card>
+  );
+}
+
 /** Администратор системы → «Подписка и тарифы»: регистрация, пробный период и список тарифов */
 export default function PlatformBillingTab() {
   const data = usePolling(() => billingApi.loadPlatformBilling<PlatformBilling>(), 120000);
@@ -108,11 +187,12 @@ export default function PlatformBillingTab() {
   const [edit, setEdit] = useState<BillingPlan | 'new' | null>(null);
   if (data.error && !data.data) return <ErrorState message={data.error} onRetry={data.refresh} />;
   if (!data.data) return <Skeleton lines={5} />;
-  const { settings, plans } = data.data;
+  const { settings, plans, prices } = data.data;
 
   return (
     <div className="flex flex-col gap-4 min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:items-start">
       <SettingsCard settings={settings} onSaved={data.refresh} />
+      <PricesCard settings={settings} prices={prices} onSaved={data.refresh} />
       <Card>
         <CardTitle>
           <Icon name="wallet" size={20} /> Тарифы подписки

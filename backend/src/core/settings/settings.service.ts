@@ -139,7 +139,14 @@ export async function updateModules(modules: ModuleKey[], user: AuthUser) {
   assertDirectionsFit(user.industry, next, user.modules);
   await assertCanDisable(next);
   const old = user.modules;
-  await query('UPDATE business_settings SET modules = $1, updated_at = now() WHERE business_id = app_business_id()', [next]);
+  // Когда модуль включён впервые — от этого дня идёт его пробный срок в подписке (повторное включение срок не обновляет)
+  const added = next.filter((m) => !old.includes(m));
+  await query(
+    `UPDATE business_settings SET modules = $1, updated_at = now(),
+       module_since = module_since || (SELECT COALESCE(jsonb_object_agg(m, to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')), '{}'::jsonb) FROM unnest($2::text[]) AS m WHERE NOT module_since ? m)
+     WHERE business_id = app_business_id()`,
+    [next, added],
+  );
   await audit(pool, user.id, 'settings.modules', 'business', user.businessId, { modules: old }, { modules: next });
   return ({ modules: next });
 }

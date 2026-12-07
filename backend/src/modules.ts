@@ -19,7 +19,8 @@ import { hotelArrival, hotelBot, hotelReport } from './industries/hotel/index.js
 import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/index.js';
 import { shopBot } from './industries/shop/index.js';
 import { cafeReport } from './industries/cafe/index.js';
-import { pchallReport, pchallSaleKeeper, pchallTrust } from './industries/pchall/index.js';
+import { pchallBillingUnit, pchallReport, pchallSaleKeeper, pchallTrust } from './industries/pchall/index.js';
+import { registerBillingUnit } from './core/billing/billing.units.js';
 import { conclusionKind, expertiseFiles, expertiseNumbers, expertiseReport } from './industries/expertise/index.js';
 
 let done = false;
@@ -44,6 +45,8 @@ export function registerModules() {
   registerSaleHolder(sessionSaleHolder);
   registerSaleHolder(visitSaleHolder);
   registerSaleKeeper(pchallSaleKeeper);
+  // Подписка по модулям: за что платят сверх цены модуля (ПК-зал — за компьютеры)
+  registerBillingUnit(pchallBillingUnit);
   // Telegram-бот: разделы клиента (порядок — порядок кнопок в меню) и рассылки раз в 5 минут
   for (const section of [schoolBot, salonBot, shopBot, hotelBot]) registerBotSection(section);
   registerTelegramTick('салон: напоминания о записи', salonRemind);

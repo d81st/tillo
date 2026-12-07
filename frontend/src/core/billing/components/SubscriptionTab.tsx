@@ -18,7 +18,7 @@ export default function SubscriptionTab() {
   const data = usePolling(() => billingApi.loadSubscription<MySubscription>(), 120000);
   if (data.error && !data.data) return <ErrorState message={data.error} onRetry={data.refresh} />;
   if (!data.data) return <Skeleton lines={5} />;
-  const { subscription: s, plans, payContact, graceDays, payments } = data.data;
+  const { subscription: s, plans, payContact, graceDays, payments, quote } = data.data;
 
   return (
     <div className="flex flex-col gap-[14px] lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
@@ -55,6 +55,33 @@ export default function SubscriptionTab() {
             <p className="m-0 text-[14px] text-muted-foreground">Свяжитесь с тем, кто подключал вам Tillo, — он примет оплату и продлит срок.</p>
           )}
           <p className="mt-2 mb-0 text-[13px] text-muted-foreground">После оплаты срок продлевается от конца текущего периода — оставшиеся дни не сгорают.</p>
+        </Card>
+      )}
+
+      {s.state !== 'free' && quote.priced && (
+        <Card>
+          <CardTitle>
+            <Icon name="chart" size={20} /> Сколько стоит
+          </CardTitle>
+          <div className={cardList}>
+            {quote.lines.map((l) => (
+              <div {...cardItem()} key={l.title}>
+                <div className={itemMain}>
+                  <div className={itemTitle}>{l.title}</div>
+                  {l.note && <div className={itemSub}>{l.note}</div>}
+                </div>
+                <div className={itemSide}>
+                  <b className="tabular-nums">{l.amount ? formatUZS(l.amount) : '—'}</b>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 mb-0 text-[15px]">
+            Итого <b className="tabular-nums">{formatUZS(quote.month)}</b> в месяц
+          </p>
+          <p className="mt-1 mb-0 text-[13px] text-muted-foreground">
+            За год вперёд — <b className="tabular-nums">{formatUZS(quote.year)}</b> (год по цене {quote.yearMonths} {plural(quote.yearMonths, 'месяца', 'месяцев', 'месяцев')}). Модуль, который вы включили позже, первые дни бесплатен.
+          </p>
         </Card>
       )}
 

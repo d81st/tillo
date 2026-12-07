@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import * as billingApi from '../billing.api';
 import SubscriptionNow from './SubscriptionNow';
-import type { BillingPayment, BillingPlan, PlatformBilling } from '../billing.types';
+import type { BillingPayment, BillingPlan, PlatformBilling, Quote } from '../billing.types';
 
 /** Что администратору системы нужно знать о бизнесе, чтобы принять оплату или изменить доступ */
 export interface BillingBusiness {
@@ -26,6 +26,7 @@ export function PaymentSheet({ business, onClose, onSaved }: { business: Billing
   const { run, pending } = useAction();
   const [plans, setPlans] = useState<BillingPlan[] | null>(null);
   const [history, setHistory] = useState<BillingPayment[] | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null);
   const [planId, setPlanId] = useState<number | null>(business.planId);
   const [months, setMonths] = useState('1');
   const [amount, setAmount] = useState<number | null>(null);
@@ -45,6 +46,10 @@ export function PaymentSheet({ business, onClose, onSaved }: { business: Billing
       })
       .catch(() => alive && setPlans([]));
     billingApi
+      .businessQuote<Quote>(business.id)
+      .then((d) => alive && setQuote(d))
+      .catch(() => undefined);
+    billingApi
       .businessPayments<BillingPayment[]>(business.id)
       .then((d) => alive && setHistory(d))
       .catch(() => alive && setHistory([]));
@@ -55,9 +60,13 @@ export function PaymentSheet({ business, onClose, onSaved }: { business: Billing
 
   const plan = plans?.find((p) => p.id === planId) ?? null;
   const m = Number(months);
+  // Цена по модулям (ядро + включённые модули), если заданы: год вперёд — по цене нескольких месяцев; иначе — по тарифу
+  const byModules = quote?.priced ? (m === 12 ? quote.year : quote.month * m) : null;
   useEffect(() => {
-    if (!touched && plan && Number.isInteger(m) && m > 0) setAmount(plan.price * m);
-  }, [plan, m, touched]);
+    if (touched || !Number.isInteger(m) || m <= 0) return;
+    if (byModules !== null) setAmount(byModules);
+    else if (plan) setAmount(plan.price * m);
+  }, [plan, m, touched, byModules]);
 
   const form = useFormError([
     ['months', intRange(months, 1, 36, 'Срок — от 1 до 36 месяцев')],
@@ -109,7 +118,7 @@ export function PaymentSheet({ business, onClose, onSaved }: { business: Billing
               { value: '12', label: 'Год' },
             ]}
           />
-          <Field label="Сколько оплачено *" hint={plan ? `По тарифу за ${monthsText(m || 1)}: ${formatUZS(plan.price * (m || 1))}` : undefined} error={form.of('amount')}>
+          <Field label="Сколько оплачено *" hint={byModules !== null ? `По модулям бизнеса за ${monthsText(m || 1)}: ${formatUZS(byModules)}${m === 12 ? ' (год вперёд со скидкой)' : ''}` : plan ? `По тарифу за ${monthsText(m || 1)}: ${formatUZS(plan.price * (m || 1))}` : undefined} error={form.of('amount')}>
             <MoneyInput
               value={amount}
               onChange={(v) => {
