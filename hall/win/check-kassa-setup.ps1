@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$Setup)
 $ErrorActionPreference = 'Stop'
 $Setup = (Resolve-Path $Setup).Path
 $app = Join-Path $env:ProgramFiles 'Tillo\Kassa'
-$node = Join-Path $app 'node\node.exe'
+$exe = Join-Path $app 'TilloKassa.exe'
 $data = Join-Path $env:ProgramData 'Tillo\Kassa'
 $base = 'http://127.0.0.1:4780'
 
@@ -27,7 +27,7 @@ function Until([scriptblock]$cond, [string]$what, [int]$seconds = 60) {
 }
 
 Install 'install'
-foreach ($f in 'node\node.exe', 'app\kassa.mjs', 'ui\dist\index.html', 'kassa-service.ps1') {
+foreach ($f in 'TilloKassa.exe', 'kassa-service.ps1') {
   if (-not (Test-Path (Join-Path $app $f))) { throw "Нет файла $f" }
 }
 $task = Get-ScheduledTask -TaskName 'Tillo Kassa'
@@ -36,7 +36,8 @@ if ($task.Settings.ExecutionTimeLimit -ne 'PT0S') { throw "У автозапус
 if (-not ($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' })) { throw 'Автозапуск не при включении компьютера' }
 if (-not (Get-NetFirewallRule -DisplayName 'Tillo Kassa' -ErrorAction SilentlyContinue)) { throw 'Нет правила брандмауэра' }
 if ((Get-Service w32time).StartType -ne 'Automatic') { throw 'Синхронизация времени Windows не включена' }
-if (-not (Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.url'))) { throw 'Нет ярлыка на рабочем столе' }
+if (-not ((Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.url')) -or (Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.lnk')))) { throw 'Нет ярлыка на рабочем столе' }
+if ((Test-Path (Join-Path $app 'node')) -or (Test-Path (Join-Path $app 'app'))) { throw 'Остались файлы прежней установки (node, app)' }
 Until { Status } 'касса отвечает после установки'
 if ((Invoke-WebRequest "$base/" -UseBasicParsing).Content -notmatch 'id="root"') { throw 'Экран кассы не открывается' }
 if (-not (Test-Path (Join-Path $data 'hall.db'))) { throw "База не в $data" }
@@ -52,7 +53,7 @@ Install 'upgrade'
 Until { $s = Status; $s -and $s.club -eq 'CI Kassa' -and -not $s.setup } 'после обновления касса работает с прежней базой'
 
 # Касса упала — сторож поднимает её снова (сам сторож — процесс с --watch)
-$child = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.ExecutablePath -ieq $node -and $_.CommandLine -notmatch '--watch' }
+$child = Get-CimInstance Win32_Process -Filter "Name = 'TilloKassa.exe'" | Where-Object { $_.ExecutablePath -ieq $exe -and $_.CommandLine -notmatch '--watch' }
 if (-not $child) { throw 'Не нашли процесс кассы' }
 $child | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate | Out-Null }
 Start-Sleep -Seconds 1
@@ -65,7 +66,7 @@ if ($p.ExitCode -ne 0) { throw "Удаление вернуло $($p.ExitCode)" 
 Until { -not (Status) } 'касса остановлена' 30
 if (Get-ScheduledTask -TaskName 'Tillo Kassa' -ErrorAction SilentlyContinue) { throw 'Автозапуск остался' }
 if (Get-NetFirewallRule -DisplayName 'Tillo Kassa' -ErrorAction SilentlyContinue) { throw 'Правило брандмауэра осталось' }
-Until { -not (Test-Path (Join-Path $app 'app\kassa.mjs')) } 'файлы программы удалены' 30
-if (Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.url')) { throw 'Ярлык остался' }
+Until { -not (Test-Path $exe) } 'файлы программы удалены' 30
+if ((Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.url')) -or (Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.lnk'))) { throw 'Ярлык остался' }
 if (-not (Test-Path (Join-Path $data 'hall.db'))) { throw 'Удаление стёрло базу кассы — она должна остаться' }
 Write-Output 'Установщик кассы: установка, автозапуск от системы, брандмауэр, часы, обновление с базой, сторож, удаление — в порядке'

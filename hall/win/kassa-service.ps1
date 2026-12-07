@@ -13,7 +13,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
-$node = Join-Path $app 'node\node.exe'
+$exe = Join-Path $app 'TilloKassa.exe'
+# Прежняя установка (до TilloKassa.exe): касса запускалась своим node.exe — при обновлении её тоже останавливаем и файлы убираем
+$oldNode = Join-Path $app 'node\node.exe'
 $task = 'Tillo Kassa'
 $rule = 'Tillo Kassa'
 $log = Join-Path $DataDir 'install.log'
@@ -25,10 +27,10 @@ function Note([string]$text) {
 
 function StopKassa {
   Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-  # Сторож и сама касса — процессы node.exe из папки программы; чужие node.exe не трогаем
+  # Сторож и сама касса — процессы TilloKassa.exe из папки программы (или старый node.exe оттуда же); чужие процессы не трогаем
   for ($i = 0; $i -lt 3; $i++) {
-    Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
-      Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $node) } |
+    Get-CimInstance Win32_Process -Filter "Name = 'TilloKassa.exe' OR Name = 'node.exe'" |
+      Where-Object { $_.ExecutablePath -and (($_.ExecutablePath -ieq $exe) -or ($_.ExecutablePath -ieq $oldNode)) } |
       ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate | Out-Null }
     Start-Sleep -Milliseconds 500
   }
@@ -56,8 +58,10 @@ if ($Install) {
   # Автозапуск: при включении компьютера, от имени системы (без окна и без входа в Windows).
   # Без ограничения времени работы (по умолчанию Windows останавливает задачу через 3 дня) и с перезапуском при сбое
   StopKassa
-  $args_ = "--disable-warning=ExperimentalWarning `"$(Join-Path $app 'app\kassa.mjs')`" --watch --home `"$DataDir`""
-  $action = New-ScheduledTaskAction -Execute $node -Argument $args_ -WorkingDirectory $app
+  # Прежние файлы (node\, app\, ui\) больше не нужны: касса и экран — внутри TilloKassa.exe
+  foreach ($old in 'node', 'app', 'ui') { Remove-Item -Recurse -Force (Join-Path $app $old) -ErrorAction SilentlyContinue }
+  $args_ = "--watch --home `"$DataDir`""
+  $action = New-ScheduledTaskAction -Execute $exe -Argument $args_ -WorkingDirectory $app
   $trigger = New-ScheduledTaskTrigger -AtStartup
   $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
@@ -67,7 +71,7 @@ if ($Install) {
   # Брандмауэр: компьютеры зала подключаются к кассе (порт 4780) и ищут её в сети (UDP 4791)
   Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
   New-NetFirewallRule -DisplayName $rule -Description 'Касса Tillo: компьютеры зала и экран кассы в сети клуба' `
-    -Direction Inbound -Program $node -Action Allow -Profile Private, Domain | Out-Null
+    -Direction Inbound -Program $exe -Action Allow -Profile Private, Domain | Out-Null
   if ($PrivateNetwork) {
     # Сеть клуба «Общедоступная» — правило выше в ней не действует, компьютеры зала кассу не увидят
     try {

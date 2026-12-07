@@ -1,4 +1,5 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
@@ -64,6 +65,31 @@ const STATUS: Record<string, number> = {
   ONLINE_OFF: 409,
   PRICES_FROM_SITE: 409,
 };
+
+/** Откуда берётся экран кассы: имя файла внутри экрана («assets/index.js») → содержимое, нет такого — null */
+export type UiSource = (name: string) => Buffer | null;
+
+/** Экран кассы из каталога; адрес не может вывести за его пределы */
+export function dirSource(dir: string): UiSource {
+  const root = normalize(dir);
+  return (name) => {
+    const path = normalize(join(root, name));
+    if (!path.startsWith(root + sep) || !existsSync(path) || !statSync(path).isFile()) return null;
+    return readFileSync(path);
+  };
+}
+
+/** Путь из адреса без ведущей косой; «..», пустое имя и нулевые байты — нельзя */
+function decodePath(pathname: string): string {
+  let p: string;
+  try {
+    p = decodeURIComponent(pathname);
+  } catch {
+    return '';
+  }
+  p = p.replace(/^\/+/, '');
+  return p.includes('\0') || p.split(/[\\/]/).includes('..') ? '' : p;
+}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -169,6 +195,8 @@ export interface HallServerOptions {
   cloud?: Cloud;
   /** Каталог собранного экрана кассы; нет — сервер отдаёт только адреса /api */
   uiDir?: string;
+  /** Экран кассы из памяти (касса одним файлом): имя файла → его содержимое или null. Важнее uiDir */
+  ui?: UiSource;
   /** Копии базы кассы; нет — раздел копий выключен */
   backups?: Backups;
   /** Перезапустить кассу (чтобы поставить копию базы); нет — администратор перезапускает сам */
@@ -734,32 +762,53 @@ export function createHallServer(o: HallServerOptions): Server {
     }
   }
 
-  function file(res: ServerResponse, pathname: string): void {
-    const dir = o.uiDir;
-    if (!dir || !existsSync(dir)) {
+  // Экран кассы: из каталога или (в одном файле TilloKassa.exe) из самого файла; большие файлы отдаём сжатыми — по Wi-Fi быстрее
+  const ui = o.ui ?? (o.uiDir ? dirSource(o.uiDir) : null);
+  const gz = new Map<string, Buffer>();
+
+  function file(req: IncomingMessage, res: ServerResponse, pathname: string): void {
+    if (!ui) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Экран кассы не собран');
       return;
     }
-    // Адрес не должен выводить за пределы каталога экрана
-    const wanted = normalize(join(dir, pathname));
-    let path = wanted.startsWith(dir + sep) && existsSync(wanted) && statSync(wanted).isFile() ? wanted : join(dir, 'index.html');
-    if (!existsSync(path)) path = join(dir, 'index.html');
-    const html = path.endsWith('index.html');
-    res.writeHead(200, {
-      'Content-Type': MIME[extname(path)] ?? 'application/octet-stream',
+    let name = decodePath(pathname);
+    let data = name ? ui(name) : null;
+    if (!data) {
+      name = 'index.html';
+      data = ui(name);
+    }
+    if (!data) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Экран кассы не собран');
+      return;
+    }
+    const html = name.endsWith('index.html');
+    const headers: Record<string, string | number> = {
+      'Content-Type': MIME[extname(name)] ?? 'application/octet-stream',
       'Cache-Control': html ? 'no-cache' : 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
-    });
-    createReadStream(path).pipe(res);
+      Vary: 'Accept-Encoding',
+    };
+    let body = data;
+    if (data.length > 2048 && /\.(js|css|html|svg|json)$/.test(name) && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
+      let packed = gz.get(name);
+      if (!packed) {
+        packed = gzipSync(data);
+        gz.set(name, packed);
+      }
+      body = packed;
+      headers['Content-Encoding'] = 'gzip';
+    }
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers).end(body);
   }
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://hall');
     if (url.pathname.startsWith('/api/pc-update/')) pcUpdate(req, res, url);
     else if (url.pathname.startsWith('/api/')) void api(req, res, url);
-    else if (req.method === 'GET') file(res, url.pathname);
+    else if (req.method === 'GET') file(req, res, url.pathname);
     else res.writeHead(405).end();
   });
   hub.attachTo(server);

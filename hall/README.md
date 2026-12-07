@@ -42,7 +42,8 @@ npm run playground   # живой зал: http://localhost:4790, вход admin 
 npm start            # касса: HALL_DB — файл базы, HALL_PORT — порт (4780); экран — http://localhost:4780
                      # HALL_CLOUD_URL — адрес сайта (по умолчанию https://tillo.onrender.com)
 npm run watch        # то же и сторож: после падения, закрытия и постановки копии базы касса поднимается сама
-npm run bundle       # касса одним файлом dist/kassa.mjs (для установщика: node dist/kassa.mjs --watch --home <папка>)
+npm run bundle       # касса одним файлом dist/kassa.mjs (для разработки: node dist/kassa.mjs --watch --home <папка>)
+npm run kassa:exe    # TilloKassa.exe (на Linux — TilloKassa): движок Node.js, касса и экран кассы в одном файле (Node SEA); сначала npm run ui:build
 ```
 
 Живой зал ничего не сохраняет. `PLAY_EMPTY=1 npm run playground` — пустая касса: первая настройка с нуля.
@@ -74,8 +75,9 @@ npm run bundle       # касса одним файлом dist/kassa.mjs (для
 ## Установка на компьютер кассы
 
 Один файл `Tillo-Kassa-Setup.exe` (артефакт `tillo-pc` сборки GitHub Actions: `win/out/Tillo-Kassa-Setup.exe`; собирает `win/build-kassa.ps1`,
-сценарий установщика — `win/kassa.iss`). Внутри своя копия Node.js, касса одним файлом (`npm run bundle` →
-`dist/kassa.mjs`) и экран кассы — ставить ничего заранее не нужно.
+сценарий установщика — `win/kassa.iss`). Внутри один файл `TilloKassa.exe` (`scripts/build-kassa-exe.mjs`): движок Node.js, касса и экран кассы — ставить
+ничего заранее не нужно. Ярлык «Касса Tillo» открывает экран отдельным окном приложения (Edge `--app`), без вкладок и адресной строки. Обновление поверх старой
+установки (с папками `node\`, `app\`, `ui\`) убирает прежние файлы.
 
 - Мастер установки: папка программы, куда класть копии базы (лучше второй диск), ярлык, «сделать сеть частной».
 - После установки касса работает в фоне: планировщик Windows запускает её при включении компьютера от имени

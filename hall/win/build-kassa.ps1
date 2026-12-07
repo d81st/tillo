@@ -1,5 +1,5 @@
 ﻿# Сборка установщика кассы Tillo-Kassa-Setup.exe на Windows (сборка GitHub Actions).
-# Касса одним файлом (esbuild), экран кассы, своя копия Node.js (та, что стоит в сборке — Node 22) и kassa-service.ps1
+# Касса одним файлом TilloKassa.exe (внутри: движок Node.js, касса и экран кассы — scripts/build-kassa-exe.mjs) и kassa-service.ps1
 # складываются в stage\, Inno Setup (ставится, если его нет) собирает из них один exe в out\.
 param([string]$Version = '0.1.0')
 $ErrorActionPreference = 'Stop'
@@ -8,26 +8,20 @@ $hall = Split-Path $win -Parent
 $stage = Join-Path $win 'stage'
 $out = Join-Path $win 'out'
 Remove-Item -Recurse -Force $stage, $out -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force (Join-Path $stage 'app'), (Join-Path $stage 'node'), (Join-Path $stage 'ui') | Out-Null
+New-Item -ItemType Directory -Force $stage | Out-Null
 
 Push-Location $hall
 try {
-  npm run bundle
-  if ($LASTEXITCODE -ne 0) { throw 'Сборка кассы в один файл не удалась' }
   npm --prefix ui ci
   if ($LASTEXITCODE -ne 0) { throw 'Пакеты экрана кассы не поставились' }
   npm run ui:build
   if ($LASTEXITCODE -ne 0) { throw 'Экран кассы не собрался' }
+  node scripts/build-kassa-exe.mjs --out (Join-Path $stage 'TilloKassa.exe')
+  if ($LASTEXITCODE -ne 0) { throw 'Касса одним файлом не собралась' }
 } finally { Pop-Location }
 
-Copy-Item (Join-Path $hall 'dist\kassa.mjs') (Join-Path $stage 'app\kassa.mjs')
-Copy-Item -Recurse (Join-Path $hall 'ui\dist') (Join-Path $stage 'ui\dist')
 Copy-Item (Join-Path $win 'kassa-service.ps1') $stage
-$node = (Get-Command node).Source
-Copy-Item $node (Join-Path $stage 'node\node.exe')
-$license = Join-Path (Split-Path $node) 'LICENSE'
-if (Test-Path $license) { Copy-Item $license (Join-Path $stage 'node\LICENSE') }
-Write-Host "Node.js в установщике: $(& $node --version)"
+Write-Host "Node.js внутри TilloKassa.exe: $(& node --version)"
 
 $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 if (-not (Test-Path $iscc)) {

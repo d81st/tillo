@@ -1,6 +1,6 @@
 ﻿; Установщик кассы Tillo для ПК-клуба (компьютер администратора) — один файл Tillo-Kassa-Setup.exe.
-; Собирает сборка на Windows (build-kassa.ps1): внутри своя копия Node.js, касса одним файлом (app\kassa.mjs)
-; и экран кассы (ui\dist). Ставить ничего заранее не нужно.
+; Собирает сборка на Windows (build-kassa.ps1): TilloKassa.exe — один файл: движок Node.js, касса и экран кассы внутри.
+; Ставить ничего заранее не нужно.
 ; После установки касса работает в фоне: планировщик Windows запускает её при включении компьютера (kassa-service.ps1).
 ; База, копии и журнал — в C:\ProgramData\Tillo\Kassa; удаление и обновление их не трогают.
 
@@ -28,7 +28,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=Tillo Касса
-UninstallDisplayIcon={app}\node\node.exe
+UninstallDisplayIcon={app}\TilloKassa.exe
 CloseApplications=no
 SetupLogging=yes
 
@@ -42,9 +42,19 @@ Name: "privatenet"; Description: "Сделать сеть клуба «Част�
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[Icons]
+; Экран кассы — отдельным окном приложения (Edge есть в Windows 10 и 11): без вкладок и адресной строки. Нет Edge — обычный ярлык-ссылка
+Name: "{commondesktop}\Касса Tillo"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Tasks: desktopicon; Check: HasEdge
+Name: "{commonprograms}\Касса Tillo"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Check: HasEdge
+
 [INI]
-Filename: "{commondesktop}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"; Tasks: desktopicon
-Filename: "{commonprograms}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"
+Filename: "{commondesktop}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"; Tasks: desktopicon; Check: not HasEdge
+Filename: "{commonprograms}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"; Check: not HasEdge
+
+[InstallDelete]
+; Прежняя ссылка-ярлык: вместо неё теперь окно приложения
+Type: files; Name: "{commondesktop}\Касса Tillo.url"; Check: HasEdge
+Type: files; Name: "{commonprograms}\Касса Tillo.url"; Check: HasEdge
 
 [UninstallDelete]
 Type: files; Name: "{commondesktop}\Касса Tillo.url"
@@ -83,6 +93,17 @@ function BackupDir(Param: String): String;
 begin
   Result := RemoveBackslashUnlessRoot(Trim(BackupPage.Values[0]));
   if (Length(Result) > 0) and (Result[Length(Result)] = '\') then Result := Result + '.';
+end;
+
+function EdgePath(Param: String): String;
+begin
+  Result := ExpandConstant('{commonpf32}\Microsoft\Edge\Application\msedge.exe');
+  if not FileExists(Result) then Result := ExpandConstant('{commonpf64}\Microsoft\Edge\Application\msedge.exe');
+end;
+
+function HasEdge: Boolean;
+begin
+  Result := FileExists(EdgePath(''));
 end;
 
 function PrivateArg(Param: String): String;

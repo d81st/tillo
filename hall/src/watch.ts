@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { runsAsSingleFile } from './sea.js';
 
 /**
  * Сторож кассы. Сервер зала — отдельный процесс: упал, его закрыли или он сам вышел,
@@ -61,7 +62,8 @@ export function startWatchProcess(): Promise<'stopped' | 'gave-up'> {
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
-  const args = childArgv(process.argv, process.execArgv);
+  // В одном файле (SEA) вторым в argv снова идёт сам файл — в аргументы кассы он не нужен
+  const args = childArgv(runsAsSingleFile() ? process.argv.slice(1) : process.argv, process.execArgv);
   return runWatch({
     isStopping: () => stopping,
     log: (line) => console.log(`[сторож] ${line}`),
