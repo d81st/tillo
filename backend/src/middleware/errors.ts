@@ -1,30 +1,24 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { withBusinessContext } from '../db/pool.js';
+import { HttpError } from './http-error.js';
+import { idempotent } from './idempotency.js';
 
-export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    /** Машинный код ошибки (например NO_SHIFT) — фронт показывает нужное действие */
-    public code?: string,
-    /** Поле формы, к которому относится ошибка — фронт покажет её под полем */
-    public field?: string,
-  ) {
-    super(message);
-  }
-}
+export { HttpError };
 
 /**
  * Обработчик маршрута. Для вошедшего пользователя все запросы к базе идут в контексте его клуба:
- * база (RLS) отдаёт и меняет только строки этого клуба.
+ * база (RLS) отдаёт и меняет только строки этого клуба. Повтор того же изменяющего запроса (тот же ключ
+ * Idempotency-Key) получает сохранённый ответ, а операция второй раз не проводится.
  */
 export function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>,
 ) {
   return (req: Request, res: Response, next: NextFunction) => {
     const run = () => fn(req, res, next);
-    (req.user ? withBusinessContext(req.user.businessId, run, req.user.id) : run()).catch(next);
+    const user = req.user;
+    // Вошедший сотрудник: изменяющий запрос с ключом повтора второй раз не проводится (middleware/idempotency.ts)
+    (user ? withBusinessContext(user.businessId, () => idempotent(req, res, run), user.id) : run()).catch(next);
   };
 }
 

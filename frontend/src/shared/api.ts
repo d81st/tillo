@@ -99,9 +99,48 @@ export function refreshToken(): Promise<boolean> {
   return refreshing;
 }
 
-async function doFetch(path: string, method: string, body: unknown): Promise<Response> {
+/**
+ * Ключ повтора (Idempotency-Key, как у Stripe) для изменяющих запросов: сервер не проведёт одну и ту же
+ * продажу, оплату или расход дважды. Если ответ не дошёл (оборвалась связь), запрос повторяется с тем же ключом,
+ * а ключ запоминается: кассир нажмёт «Оплатить» ещё раз с теми же данными — уйдёт тот же ключ, и сервер вернёт
+ * результат первой попытки вместо второй операции. Пришёл любой ответ — исход известен, ключ забывается.
+ */
+const UNSURE_TTL_MS = 30 * 60_000;
+const unsureKeys = new Map<string, { key: string; at: number }>();
+
+function newKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+function keyFor(sig: string): string {
+  const now = Date.now();
+  for (const [s, v] of unsureKeys) if (now - v.at > UNSURE_TTL_MS) unsureKeys.delete(s);
+  return unsureKeys.get(sig)?.key ?? newKey();
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Паузы перед повтором изменяющего запроса, когда ответ не дошёл */
+const RETRY_DELAYS_MS = [500, 1500];
+
+/** Изменяющий запрос с ключом повтора: при обрыве связи — ещё попытки с тем же ключом */
+async function sendOnce(path: string, method: string, body: unknown, key: string): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await doFetch(path, method, body, key);
+    } catch (err) {
+      if (attempt >= RETRY_DELAYS_MS.length || !navigator.onLine) throw err;
+      await sleep(RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+
+async function doFetch(path: string, method: string, body: unknown, idempotencyKey?: string): Promise<Response> {
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // Касса клуба: ключ устройства — сервер привязывает к нему вход
   const device = getDevice();
@@ -126,18 +165,24 @@ async function doFetch(path: string, method: string, body: unknown): Promise<Res
 
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = options.method ?? 'GET';
+  // Изменяющий запрос вошедшего сотрудника — с ключом повтора (вход, регистрация и чтение — без него)
+  const sig = method !== 'GET' && accessToken ? `${method} ${path} ${JSON.stringify(options.body ?? null)}` : null;
+  const key = sig ? keyFor(sig) : undefined;
   let res: Response;
   try {
-    res = await doFetch(path, method, options.body);
+    res = key ? await sendOnce(path, method, options.body, key) : await doFetch(path, method, options.body);
   } catch {
+    // Исход неизвестен: операция могла пройти. Тот же запрос пойдёт с этим же ключом
+    if (sig && key) unsureKeys.set(sig, { key, at: Date.now() });
     throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
   }
+  if (sig) unsureKeys.delete(sig);
 
   const isAuthCall = path.startsWith('/api/auth/login') || path.startsWith('/api/auth/refresh');
   if (res.status === 401 && !isAuthCall) {
     // Access-токен истёк — пробуем обновить и повторить запрос один раз
     if (await refreshToken()) {
-      res = await doFetch(path, method, options.body);
+      res = await doFetch(path, method, options.body, key);
     }
     if (res.status === 401) {
       setToken(null);

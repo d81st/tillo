@@ -173,6 +173,51 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(rows[0].stock_qty, 9);
   });
 
+  test('ключ повтора: тот же запрос с тем же ключом не проводит продажу второй раз', async () => {
+    const send = async (key: string, body: unknown) => {
+      const res = await fetch(base + '/sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${operator}`, 'Idempotency-Key': key },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, replayed: res.headers.get('Idempotent-Replayed'), data: (await res.json().catch(() => ({}))) as any };
+    };
+    const water = { items: [{ productId: productIds[2], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 5000 }] } };
+    const count = async () => Number((await pool.query(`SELECT count(*) FROM sales WHERE business_id = 1`)).rows[0].count);
+    const before = await count();
+
+    // Ответ не дошёл, кассир нажал ещё раз — тот же ответ, продажа одна
+    const first = await send('key-sale-0001', water);
+    assert.equal(first.status, 201, JSON.stringify(first.data));
+    const again = await send('key-sale-0001', water);
+    assert.equal(again.status, first.status);
+    assert.equal(again.replayed, 'true');
+    assert.deepEqual(again.data, first.data);
+    assert.equal(await count(), before + 1);
+
+    // Два нажатия одновременно: проведено одно, второе — «уже выполняется» или тот же ответ
+    const both = await Promise.all([send('key-sale-0002', water), send('key-sale-0002', water)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), both.some((r) => r.status === 409) ? [201, 409] : [201, 201]);
+    assert.equal(await count(), before + 2);
+
+    // Тот же ключ с другой суммой — не повтор: ничего не проводим
+    const other = await send('key-sale-0001', { ...water, items: [{ productId: productIds[2], qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 10000 }] } });
+    assert.equal(other.status, 422);
+    assert.equal(other.data.code, 'IDEMPOTENCY_MISMATCH');
+    assert.equal(await count(), before + 2);
+
+    // Отказ не запоминается: тот же ключ после отказа проводит операцию заново
+    const chips = { items: [{ productId: productIds[1], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 8000 }] } };
+    assert.equal((await send('key-sale-0003', chips)).data.code, 'OUT_OF_STOCK');
+    assert.equal((await pool.query(`SELECT 1 FROM idempotency_keys WHERE key = 'key-sale-0003'`)).rowCount, 0);
+
+    // Ключ живёт сутки: старый ключ — снова новая операция; плохой ключ — отказ
+    await pool.query(`UPDATE idempotency_keys SET created_at = now() - interval '2 days' WHERE key = 'key-sale-0001'`);
+    assert.equal((await send('key-sale-0001', water)).replayed, null);
+    assert.equal(await count(), before + 3);
+    assert.equal((await send('bad key!', water)).status, 400);
+  });
+
   test('скидка: без права — 403; с правом — нужна причина и учитывается лимит', async () => {
     const s = await ok('POST', '/sessions/start', { stationId: 2 });
     await age(s.id, 60);
