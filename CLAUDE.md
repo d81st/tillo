@@ -42,3 +42,21 @@
   трогают, правок в него не вносим. Старую версию на общую базу и сервер Tillo не подключаем (свой вход, свои таблицы, свои
   проверки): сайт один — Tillo, данные переносятся скриптом в таблицы модуля отрасли. Для сверки по экранам старый сайт
   запускается отдельно на пробной базе. Каждый следующий перенесённый бизнес — так же, см. `legacy/README.md`.
+
+## Как работать и проверять (рабочие сведения для новой сессии)
+
+- Репозиторий переименован: **`d81st/tillo`** (старое имя `d81st/gameclub` пока перенаправляет — `git push origin main` работает). Для GitHub API через `gh api` писать `repos/d81st/tillo/...`
+  (адреса с числовым номером репозитория прокси не пропускает; репозиторий может понадобиться добавить в сессию через `add_repo`).
+- **Сборка на Windows** (`hall-pc.yml`) — результат смотреть после каждой отправки в `hall/`: `gh api repos/d81st/tillo/commits/<sha>/check-runs`, шаги —
+  `gh api repos/d81st/tillo/actions/jobs/<id>`, журнал — `.../jobs/<id>/logs`. Снимки экранов — `git fetch https://github.com/d81st/gameclub refs/ci/pc-screens`,
+  отчёты профиля — `refs/ci/pc-profile`. Шаг «upload-artifact» может падать из-за переполненной квоты артефактов GitHub — это не ошибка кода.
+- **Тесты сайта:** запустить PostgreSQL (`service postgresql start`; он иногда останавливается — тесты тогда «cancelled»), затем в `backend`:
+  `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/gameclub_test npm test`. Тесты кассы: `cd hall && npm test`; программы ПК:
+  `cd hall/pc && dotnet test --project tests/TilloPc.Tests`; приложение ПК на Linux собирается проверкой `dotnet build src/TilloPc.App -p:EnableWindowsTargeting=true`.
+- **Прод:** сайт — Render, сервис `srv-dbir9nvb9u1s73cac6n0` (деплой должен стать `live`; смотреть `list_deploys`), база — Supabase, проект `egnuokldhroaicrcynwz`
+  (миграции — таблица `public._migrations`; после миграции — `get_advisors` по безопасности должен быть пустым; таблицы с данными бизнеса — с защитой по строкам).
+  Только чтение; изменения данных прода — по правилам выше (назвать, что удаляется, и получить «да»).
+- **Секреты** (ключи подписи, пароли, токены, ссылки на базу) в чат не присылают и в файлы репозитория не кладут — владелец вносит их сам в Render / GitHub Secrets.
+  Проверку TLS и прокси не отключать.
+- Что сделано и что осталось по этапам — `docs/NEXT_STAGE.md`, блок «С чего начать новой сессии» в самом начале.
+
