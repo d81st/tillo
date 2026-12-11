@@ -149,66 +149,56 @@ const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/change-password', '/
 const EXPIRED_WRITE_ALLOWED = ['/api/auth/', '/api/account/', '/api/billing/'];
 const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
-export function authRequired(req: Request, _res: Response, next: NextFunction) {
-  const header = req.headers.authorization ?? '';
+/**
+ * Сотрудник по заголовку Authorization: токен, свежие роль и права из базы, ограничения входа. Бросает HttpError.
+ * Общая для маршрутов Express (authRequired) и родных маршрутов Fastify (http/native.ts).
+ */
+export async function authenticate(authorization: string | undefined, method: string, path: string): Promise<AuthUser> {
+  const header = authorization ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-  if (!token) {
-    next(new HttpError(401, 'Требуется авторизация', 'AUTH_REQUIRED'));
-    return;
-  }
+  if (!token) throw new HttpError(401, 'Требуется авторизация', 'AUTH_REQUIRED');
   let payload: jwt.JwtPayload;
   try {
     payload = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }) as jwt.JwtPayload;
   } catch {
-    next(new HttpError(401, 'Сессия истекла, войдите заново', 'TOKEN_EXPIRED'));
-    return;
+    throw new HttpError(401, 'Сессия истекла, войдите заново', 'TOKEN_EXPIRED');
   }
   // Свежие роль, права и статус из базы: заблокированный работник теряет доступ сразу
   const id = Number(payload.sub);
-  loadAuthUser(id)
+  const user = await loadAuthUser(id);
+  if (!user) throw new HttpError(401, 'Аккаунт не найден или заблокирован', 'AUTH_REQUIRED');
+  if (user.businessBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED');
+  // Старый токен без sv — поколение 0, так сессии до этой миграции доживают свой срок
+  const sv = payload.sv === undefined || payload.sv === null ? 0 : Number(payload.sv);
+  if (!Number.isInteger(sv) || sv !== user.sessionEpoch) throw new HttpError(401, 'Сессия истекла, войдите заново', 'SESSION_REVOKED');
+  if (user.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.includes(path)) {
+    throw new HttpError(403, 'Сначала смените временный пароль', 'PASSWORD_CHANGE_REQUIRED');
+  }
+  // Суперадмин работает только с регистрацией клубов — данные клубов ему недоступны
+  if (user.role === 'superadmin' && !path.startsWith('/api/auth/') && !path.startsWith('/api/platform/')) {
+    throw new HttpError(403, 'Администратор системы не имеет доступа к данным клубов', 'PLATFORM_ONLY');
+  }
+  if (user.subscription.readOnly && !READ_METHODS.includes(method) && !EXPIRED_WRITE_ALLOWED.some((p) => path.startsWith(p))) {
+    throw new HttpError(
+      402,
+      user.role === 'owner'
+        ? 'Подписка закончилась: данные доступны для просмотра. Продлите подписку в Настройки → Подписка.'
+        : 'Подписка бизнеса закончилась: данные доступны только для просмотра. Обратитесь к владельцу.',
+      'SUBSCRIPTION_EXPIRED',
+    );
+  }
+  // «Последняя активность» — не чаще раза в минуту
+  const seen = (user as AuthUser & { lastSeenAt: Date | null }).lastSeenAt;
+  if (!seen || Date.now() - new Date(seen).getTime() > 60_000) {
+    asSystem(() => query('UPDATE users SET last_seen_at = now() WHERE id = $1', [id])).catch(() => {});
+  }
+  return user;
+}
+
+export function authRequired(req: Request, _res: Response, next: NextFunction) {
+  authenticate(req.headers.authorization, req.method, req.originalUrl.split('?')[0])
     .then((user) => {
-      if (!user) {
-        next(new HttpError(401, 'Аккаунт не найден или заблокирован', 'AUTH_REQUIRED'));
-        return;
-      }
-      if (user.businessBlocked) {
-        next(new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED'));
-        return;
-      }
-      // Старый токен без sv — поколение 0, так сессии до этой миграции доживают свой срок
-      const sv = payload.sv === undefined || payload.sv === null ? 0 : Number(payload.sv);
-      if (!Number.isInteger(sv) || sv !== user.sessionEpoch) {
-        next(new HttpError(401, 'Сессия истекла, войдите заново', 'SESSION_REVOKED'));
-        return;
-      }
-      const path = req.originalUrl.split('?')[0];
-      if (user.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.includes(path)) {
-        next(new HttpError(403, 'Сначала смените временный пароль', 'PASSWORD_CHANGE_REQUIRED'));
-        return;
-      }
-      // Суперадмин работает только с регистрацией клубов — данные клубов ему недоступны
-      if (user.role === 'superadmin' && !path.startsWith('/api/auth/') && !path.startsWith('/api/platform/')) {
-        next(new HttpError(403, 'Администратор системы не имеет доступа к данным клубов', 'PLATFORM_ONLY'));
-        return;
-      }
-      if (user.subscription.readOnly && !READ_METHODS.includes(req.method) && !EXPIRED_WRITE_ALLOWED.some((p) => path.startsWith(p))) {
-        next(
-          new HttpError(
-            402,
-            user.role === 'owner'
-              ? 'Подписка закончилась: данные доступны для просмотра. Продлите подписку в Настройки → Подписка.'
-              : 'Подписка бизнеса закончилась: данные доступны только для просмотра. Обратитесь к владельцу.',
-            'SUBSCRIPTION_EXPIRED',
-          ),
-        );
-        return;
-      }
       req.user = user;
-      // «Последняя активность» — не чаще раза в минуту
-      const seen = (user as AuthUser & { lastSeenAt: Date | null }).lastSeenAt;
-      if (!seen || Date.now() - new Date(seen).getTime() > 60_000) {
-        asSystem(() => query('UPDATE users SET last_seen_at = now() WHERE id = $1', [id])).catch(() => {});
-      }
       next();
     })
     .catch(next);

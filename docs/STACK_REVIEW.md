@@ -118,6 +118,13 @@ Fastify отдаёт запрос приложению Express (`createApp()`) �
 211 тестов API идут через Fastify. Дальше — модули на родные маршруты Fastify по одному (их маршруты регистрируются рядом,
 остальное уходит в Express), когда переведён последний — Express убирается.
 
+*Родные маршруты — с 11.12:* общий слой `backend/src/http/native.ts` (правила — `ARCHITECTURE.md`, «Родные маршруты Fastify»):
+вход, модуль и права, контекст бизнеса, ключ повтора, ошибки, ETag и 304, заголовки защиты, сжатие и CORS — те же функции, что у Express,
+поэтому ответы не меняются. Проверки безопасности (вход на каждом адресе, матрица прав, чужой бизнес по номерам) обходят и родные адреса.
+Первыми перешли редкие модули: **журнал действий** (`core/audit`) и **баллы доверия** (`core/trust`). Сверка со старым сервером на 39 видах
+запросов (списки, фильтры, без входа, без права, модуль выключен, ETag и 304, сжатие gzip и br, CORS и preflight, битое, пустое, большое
+и не-JSON тело, ключ повтора): тела и заголовки совпадают; одно отличие — у ответа «неверный JSON» теперь есть `Cache-Control: no-store`.
+
 ## Источники (декабрь 2026)
 
 - Tauri и Electron: [tech-insider: Tauri vs Electron 2026](https://tech-insider.org/tauri-vs-electron-desktop-app-framework-2026/), [Hopp: размер и память](https://dev.to/gethopp/tauri-vs-electron-performance-bundle-size-and-the-real-trade-offs-1el4), [обсуждение памяти на WebView2](https://github.com/tauri-apps/tauri/issues/5889), [Tauri + Node.js sidecar](https://dev.to/marcin_codes/tauri-nodejs-alternative-to-electron-2l9l)

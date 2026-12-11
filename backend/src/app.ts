@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
 import { existsSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
@@ -19,7 +20,6 @@ import { expensesRouter } from './core/expenses/index.js';
 import { customersRouter } from './core/customers/index.js';
 import { debtsRouter } from './core/debts/index.js';
 import { settingsRouter } from './core/settings/index.js';
-import { auditRouter } from './core/audit/index.js';
 import { bookingsRouter } from './industries/club/bookings/index.js';
 import { platformRouter } from './core/platform/index.js';
 import { telegramRouter } from './core/telegram/index.js';
@@ -43,7 +43,6 @@ import { schoolRouter } from './industries/school/index.js';
 import { expertiseRouter } from './industries/expertise/index.js';
 import { devicesRouter } from './core/devices/index.js';
 import { loyaltyRouter } from './core/loyalty/index.js';
-import { trustRouter } from './core/trust/index.js';
 import { filesRouter } from './core/files/index.js';
 import { numberingRouter } from './core/numbering/index.js';
 import { documentsRouter } from './core/documents/index.js';
@@ -56,43 +55,60 @@ import { registerModules } from './modules.js';
 // Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
 registerModules();
 
+/** Заголовки защиты: helmet (CSP и др.) */
+const securityHeaders = helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      'script-src': ["'self'"],
+      // blob: — фото и вложения открываются из загруженного браузером файла (адрес с токеном в <img> не встанет)
+      'img-src': ["'self'", 'data:', 'blob:'],
+      'connect-src': ["'self'"],
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+});
+
+type Middleware = (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void;
+
+/** Камера — только самому приложению (штрихкоды в кассе магазина); микрофон, геолокация и т.п. запрещены */
+const permissionsPolicy: Middleware = (_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()');
+  next();
+};
+
+/**
+ * Защита, сжатие и CORS — по порядку, для каждого запроса. Общие для Express и родных маршрутов Fastify
+ * (http/native.ts): заголовки ответа одни и те же, кто бы ни обработал запрос.
+ */
+export const sharedMiddleware: readonly Middleware[] = [
+  securityHeaders as unknown as Middleware,
+  permissionsPolicy,
+  compression() as unknown as Middleware,
+  cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now', 'X-Request-Id'] }) as unknown as Middleware,
+];
+
+/**
+ * Ответы API: браузер их не хранит (данные клуба не остаются на диске устройства),
+ * а повторный опрос с If-None-Match получает 304 без тела, если данные не изменились
+ * (ETag считается по телу ответа). Время сервера — в заголовке, а не в теле,
+ * чтобы тело не менялось на каждом запросе.
+ */
+export const apiHeaders: Middleware = (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Server-Now', new Date().toISOString());
+  next();
+};
+
 export function createApp() {
   const app = express();
   app.set('trust proxy', 1); // Render/прокси: корректный IP для лимита попыток входа
   app.disable('x-powered-by');
 
-  app.use(
-    helmet({
-      contentSecurityPolicy: {
-        useDefaults: true,
-        directives: {
-          'script-src': ["'self'"],
-          // blob: — фото и вложения открываются из загруженного браузером файла (адрес с токеном в <img> не встанет)
-          'img-src': ["'self'", 'data:', 'blob:'],
-          'connect-src': ["'self'"],
-        },
-      },
-      crossOriginEmbedderPolicy: false,
-    }),
-  );
-  // Камера — только самому приложению (штрихкоды в кассе магазина); микрофон, геолокация и т.п. запрещены
-  app.use((_req, res, next) => {
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()');
-    next();
-  });
-  app.use(compression());
-  app.use(cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now', 'X-Request-Id'] }));
+  // Общие заголовки и сжатие — те же функции, что у родных маршрутов Fastify (http/native.ts)
+  for (const mw of sharedMiddleware) app.use(mw);
   app.use(express.json({ limit: '200kb' }));
-
-  // Ответы API: браузер их не хранит (данные клуба не остаются на диске устройства),
-  // а повторный опрос с If-None-Match получает 304 без тела, если данные не изменились
-  // (ETag Express считает по телу ответа). Время сервера — в заголовке, а не в теле,
-  // чтобы тело не менялось на каждом запросе.
-  app.use('/api', (_req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Server-Now', new Date().toISOString());
-    next();
-  });
+  app.use('/api', apiHeaders);
 
   // Живость процесса (не зависит от базы — иначе деплой падает при проблемах с БД)
   app.get('/api/health', (_req, res) => {
@@ -138,7 +154,6 @@ export function createApp() {
   app.use('/api/expertise', expertiseRouter);
   app.use('/api/devices', devicesRouter);
   app.use('/api/loyalty', loyaltyRouter);
-  app.use('/api/trust', trustRouter);
   app.use('/api/files', filesRouter);
   app.use('/api/numbering', numberingRouter);
   app.use('/api/documents', documentsRouter);
@@ -153,7 +168,6 @@ export function createApp() {
   app.use('/api/customers', customersRouter);
   app.use('/api/debts', debtsRouter);
   app.use('/api/settings', settingsRouter);
-  app.use('/api/audit', auditRouter);
   app.use('/api/bookings', bookingsRouter);
   app.use('/api/telegram', telegramRouter);
   app.use('/api/plan', planRouter);

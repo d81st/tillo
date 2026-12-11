@@ -1,19 +1,20 @@
-import { Router } from 'express';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { requireModule } from '../lib/modules.js';
+import type { NativeRoutes } from '../../http/native.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
 import { trustAdjustSchema, trustConfigSchema } from './trust.schema.js';
 import { adjustTrust, customerTrust, trustOverview, saveTrustSettings, trustSettings } from './trust.service.js';
 
-/** Баллы доверия — часть модуля «Долги»: настройки ведёт владелец и администратор, поправку ставит тот, кто ведёт долги */
-export const trustRouter = Router();
-trustRouter.use(authRequired, requireModule('debts'));
-trustRouter.get('/settings', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (req, res) => res.json(await trustSettings(req.user!))));
-trustRouter.put('/settings', requirePerm('settings.manage'), asyncHandler(async (req, res) => res.json(await saveTrustSettings(parseBody(trustConfigSchema, req.body), req.user!))));
-trustRouter.get('/overview', requirePerm('debts.manage', 'reports.view', 'settings.manage'), asyncHandler(async (req, res) => res.json(await trustOverview(req.user!))));
-trustRouter.get('/customers/:id(\\d+)', requirePerm('debts.manage', 'reports.view', 'settings.manage'), asyncHandler(async (req, res) => res.json(await customerTrust(parseId(req.params.id), req.user!))));
-trustRouter.post(
-  '/customers/:id(\\d+)/adjust',
-  requirePerm('debts.manage'),
-  asyncHandler(async (req, res) => res.json(await adjustTrust(parseId(req.params.id), parseBody(trustAdjustSchema, req.body), req.user!))),
-);
+/**
+ * Баллы доверия — часть модуля «Долги»: настройки ведёт владелец и администратор, поправку ставит тот, кто ведёт долги.
+ * Родные маршруты Fastify.
+ */
+export const trustRoutes: NativeRoutes = (r) => {
+  const debts = { module: 'debts' } as const;
+  const id = (req: { params: unknown }) => parseId((req.params as { id: string }).id);
+  r.get('/settings', { ...debts, perms: ['settings.manage', 'reports.view'] }, async (req) => trustSettings(req.user!));
+  r.put('/settings', { ...debts, perms: ['settings.manage'] }, async (req) => saveTrustSettings(parseBody(trustConfigSchema, req.body), req.user!));
+  r.get('/overview', { ...debts, perms: ['debts.manage', 'reports.view', 'settings.manage'] }, async (req) => trustOverview(req.user!));
+  r.get('/customers/:id(^\\d+$)', { ...debts, perms: ['debts.manage', 'reports.view', 'settings.manage'] }, async (req) => customerTrust(id(req), req.user!));
+  r.post('/customers/:id(^\\d+$)/adjust', { ...debts, perms: ['debts.manage'] }, async (req) =>
+    adjustTrust(id(req), parseBody(trustAdjustSchema, req.body), req.user!),
+  );
+};

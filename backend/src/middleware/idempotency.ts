@@ -1,4 +1,6 @@
+import type { IncomingMessage } from 'node:http';
 import type { Request, Response } from 'express';
+import type { AuthUser } from './auth.js';
 import { claimKey, KEY_RE, releaseKey, requestHash, saveResult, type KeyOwner } from '../core/idempotency/index.js';
 import { HttpError } from './http-error.js';
 
@@ -6,7 +8,7 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const HEADER = 'idempotency-key';
 const CLAIMED = Symbol('idempotency-claimed');
 
-type Claimable = Request & { [CLAIMED]?: true };
+type Claimable = IncomingMessage & { [CLAIMED]?: true };
 
 /**
  * Ключ повтора (как Idempotency-Key у Stripe). Экран прикладывает к изменяющему запросу случайный ключ;
@@ -18,28 +20,14 @@ type Claimable = Request & { [CLAIMED]?: true };
  * Вызывается из asyncHandler уже в контексте бизнеса сотрудника; без ключа, для чтения и без бизнеса — просто run().
  */
 export async function idempotent(req: Request, res: Response, run: () => Promise<unknown>): Promise<unknown> {
-  const user = req.user;
-  const raw = req.headers[HEADER];
-  const key = Array.isArray(raw) ? raw[0] : raw;
-  const r = req as Claimable;
-  if (!key || READ_METHODS.has(req.method) || !user || user.businessId === null || r[CLAIMED]) return run();
-  if (!KEY_RE.test(key)) throw new HttpError(400, 'Неверный ключ повтора запроса', 'VALIDATION');
-  r[CLAIMED] = true;
-
-  const owner: KeyOwner = { businessId: user.businessId, userId: user.id };
-  const claim = await claimKey(owner, key, requestHash(req.method, req.originalUrl, req.body));
-  if (claim.kind === 'replay') {
+  const claim = await claimRequest(req, req.user, req.method, req.originalUrl, req.body);
+  if (!claim) return run();
+  if (claim.replay) {
     res.setHeader('Idempotent-Replayed', 'true');
-    res.status(claim.status);
-    if (claim.body === undefined) res.end();
-    else res.json(claim.body);
+    res.status(claim.replay.status);
+    if (claim.replay.body === undefined) res.end();
+    else res.json(claim.replay.body);
     return;
-  }
-  if (claim.kind === 'busy') {
-    throw new HttpError(409, 'Эта операция уже выполняется — подождите секунду и обновите экран', 'IDEMPOTENCY_IN_PROGRESS');
-  }
-  if (claim.kind === 'mismatch') {
-    throw new HttpError(422, 'Прошлое нажатие могло пройти: закройте окно, проверьте и повторите', 'IDEMPOTENCY_MISMATCH');
   }
 
   // Тело ответа — чтобы отдать его повтору
@@ -53,15 +41,56 @@ export async function idempotent(req: Request, res: Response, run: () => Promise
   try {
     await run();
   } catch (err) {
-    await releaseKey(owner, key).catch((e) => console.error('[idempotency] release:', e instanceof Error ? e.message : e));
+    await releaseClaim(claim);
     throw err;
   }
-  const ok = res.statusCode >= 200 && res.statusCode < 300;
   // Ответ без JSON (файл, CSV) повтором не отдать — такой ключ просто освобождаем
   const replayable = res.headersSent && (captured !== undefined || res.statusCode === 204);
+  await finishClaim(claim, res.statusCode, replayable, captured?.body);
+}
+
+export interface RequestClaim {
+  owner: KeyOwner;
+  key: string;
+  /** Операция с этим ключом уже прошла — её ответ */
+  replay?: { status: number; body: unknown };
+}
+
+/**
+ * Занять ключ повтора запроса. null — ключа нет (или чтение, или вход без бизнеса): запрос проводится как обычно.
+ * Общая для маршрутов Express и родных маршрутов Fastify (http/native.ts).
+ */
+export async function claimRequest(req: IncomingMessage, user: AuthUser | undefined, method: string, url: string, body: unknown): Promise<RequestClaim | null> {
+  const raw = req.headers[HEADER];
+  const key = Array.isArray(raw) ? raw[0] : raw;
+  const r = req as Claimable;
+  if (!key || READ_METHODS.has(method) || !user || user.businessId === null || r[CLAIMED]) return null;
+  if (!KEY_RE.test(key)) throw new HttpError(400, 'Неверный ключ повтора запроса', 'VALIDATION');
+  r[CLAIMED] = true;
+
+  const owner: KeyOwner = { businessId: user.businessId, userId: user.id };
+  const claim = await claimKey(owner, key, requestHash(method, url, body));
+  if (claim.kind === 'replay') return { owner, key, replay: { status: claim.status, body: claim.body } };
+  if (claim.kind === 'busy') {
+    throw new HttpError(409, 'Эта операция уже выполняется — подождите секунду и обновите экран', 'IDEMPOTENCY_IN_PROGRESS');
+  }
+  if (claim.kind === 'mismatch') {
+    throw new HttpError(422, 'Прошлое нажатие могло пройти: закройте окно, проверьте и повторите', 'IDEMPOTENCY_MISMATCH');
+  }
+  return { owner, key };
+}
+
+/** Операция упала — ключ свободен: тот же ключ проведёт её заново */
+export async function releaseClaim(claim: RequestClaim): Promise<void> {
+  await releaseKey(claim.owner, claim.key).catch((e) => console.error('[idempotency] release:', e instanceof Error ? e.message : e));
+}
+
+/** Успешный JSON-ответ запоминается для повтора; остальное (отказ, файл) — ключ освобождается */
+export async function finishClaim(claim: RequestClaim, status: number, replayable: boolean, body: unknown): Promise<void> {
+  const ok = status >= 200 && status < 300;
   try {
-    if (ok && replayable) await saveResult(owner, key, res.statusCode, captured?.body);
-    else await releaseKey(owner, key);
+    if (ok && replayable) await saveResult(claim.owner, claim.key, status, body);
+    else await releaseKey(claim.owner, claim.key);
   } catch (e) {
     // Ответ уже ушёл; не запомнили — повтор вернёт 409 «уже выполняется» до истечения ключа, но не проведёт второй раз
     console.error('[idempotency] save:', e instanceof Error ? e.message : e);

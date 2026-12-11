@@ -5433,6 +5433,32 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await setModules(oldModules);
     }
   });
+  test('родные маршруты Fastify отвечают как Express: заголовки, ETag и 304, ошибки тела, вход и права', async () => {
+    const { NATIVE_ROUTES } = await import('./server.js');
+    assert.ok(NATIVE_ROUTES.some(([p]) => p === '/api/audit'), 'журнал действий — на родных маршрутах');
+    const headers = { Authorization: `Bearer ${owner}` };
+    const r1 = await fetch(base + '/audit?limit=3', { headers });
+    assert.equal(r1.status, 200);
+    for (const h of ['content-security-policy', 'permissions-policy', 'x-server-now', 'x-request-id']) assert.ok(r1.headers.get(h), h);
+    assert.equal(r1.headers.get('cache-control'), 'no-store');
+    assert.equal(r1.headers.get('content-type'), 'application/json; charset=utf-8');
+    const tag = r1.headers.get('etag')!;
+    assert.match(tag, /^W\/"/);
+    // Как клиент: fetch с If-None-Match сам добавил бы Cache-Control: no-cache, и сервер ответил бы целиком
+    const r2 = await fetch(base + '/audit?limit=3', { headers: { ...headers, 'If-None-Match': tag, 'Cache-Control': 'max-age=0' } });
+    assert.equal(r2.status, 304);
+    assert.equal(await r2.text(), '');
+    // Тело — как express.json: битый JSON и не объект — 400, слишком большое — 413, пустое — пустой объект
+    const put = (body: string, type = 'application/json') =>
+      fetch(base + '/trust/settings', { method: 'PUT', headers: { ...headers, 'Content-Type': type }, body }).then(async (r) => ({ status: r.status, data: await r.json() }));
+    assert.deepEqual(await put('{bad'), { status: 400, data: { error: 'Неверный JSON' } });
+    assert.deepEqual(await put('5'), { status: 400, data: { error: 'Неверный JSON' } });
+    assert.deepEqual(await put(`{"a":"${'x'.repeat(210 * 1024)}"}`), { status: 413, data: { error: 'Слишком большой запрос' } });
+    // Вход и права — те же проверки: без токена 401, без права 403
+    assert.equal((await fetch(base + '/audit')).status, 401);
+    assert.equal((await api('GET', '/audit', undefined, operator)).data.code, 'FORBIDDEN');
+  });
+
   /**
    * Проверка безопасности А1: все адреса API собираются из самого приложения. Новый адрес без проверки входа или новая таблица без
    * защиты строк (RLS) роняют тест — оставить их незамеченными нельзя.
@@ -5455,6 +5481,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     };
     const app = createApp() as unknown as { _router: { stack: Layer[] } };
     walk(app._router.stack, '');
+    const native = (await import('./http/native.js')).listNativeRoutes((await import('./server.js')).NATIVE_ROUTES);
+    for (const r of native) routes.push({ method: r.method, path: r.path });
     const api = routes.filter((r) => r.path.startsWith('/api/'));
     assert.ok(api.length > 100, `найдено адресов: ${api.length}`);
 
@@ -5542,6 +5570,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       }
     };
     walk((createApp() as unknown as { _router: { stack: Layer[] } })._router.stack, '');
+    const native = (await import('./http/native.js')).listNativeRoutes((await import('./server.js')).NATIVE_ROUTES);
+    for (const r of native) if (r.method === 'GET') gets.push(r.path);
     const byId = gets.filter((g) => g.startsWith('/api/') && /:[A-Za-z]*id\b/i.test(g) && !/\/public\//.test(g));
     assert.ok(byId.length > 20, `адресов с номером: ${byId.length}`);
 
@@ -5606,6 +5636,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       }
     };
     walk((createApp() as unknown as { _router: { stack: Layer[] } })._router.stack, '', null);
+    const native = (await import('./http/native.js')).listNativeRoutes((await import('./server.js')).NATIVE_ROUTES);
+    for (const r of native) routes.push({ method: r.method, path: r.path, perms: r.perms });
     const api = routes.filter((r) => r.path.startsWith('/api/'));
 
     // Все модули включены — иначе проверка права упрётся в «модуль выключен» раньше времени

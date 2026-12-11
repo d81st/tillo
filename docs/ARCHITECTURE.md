@@ -111,6 +111,28 @@ core/expenses/
    `middleware/idempotency.ts`): маршрутам ничего делать не нужно. Отказ (4xx/5xx) не запоминается — тот же ключ
    проведёт операцию заново. Ответ-файл (CSV, документ) повтором не отдаётся.
 
+### Родные маршруты Fastify (переход с Express, `docs/STACK_REVIEW.md`, раздел 7)
+
+Сервер — Fastify (`server.ts`): каждый запрос получает номер (`X-Request-Id`) и строку журнала. Модули переходят
+с Express по одному: `*.routes.ts` такого модуля отдаёт `NativeRoutes` (`http/native.ts`), модуль добавляется
+в `NATIVE_ROUTES` в `server.ts`, а его роутер убирается из `app.ts`. Всё, что не взял родной маршрут, уходит в Express.
+
+```ts
+export const trustRoutes: NativeRoutes = (r) => {
+  r.get('/overview', { module: 'debts', perms: ['debts.manage', 'reports.view'] }, async (req) => trustOverview(req.user!));
+  r.post('/customers/:id(^\\d+$)/adjust', { module: 'debts', perms: ['debts.manage'] }, async (req, reply) => {
+    reply.code(201); // по умолчанию 200
+    return adjustTrust(parseId((req.params as { id: string }).id), parseBody(trustAdjustSchema, req.body), req.user!);
+  });
+};
+```
+
+- Вход нужен по умолчанию; адрес без входа — только `{ open: true }` (и в список открытых в `api.test.ts`).
+- `module` и `perms` — как `requireModule` и `requirePerm`; права видит проверка «матрица прав».
+- Обработчик возвращает тело ответа (JSON). Свой ответ (файл) — через `reply`, тогда вернуть `reply`.
+- Контекст бизнеса (RLS), ключ повтора, ошибки (`HttpError`, коды базы), ETag и 304, заголовки защиты, сжатие и
+  тело JSON (до 200 КБ) — общие, в `http/native.ts`; ответы те же, что были у Express.
+
 ## Фронтенд (`frontend/src`)
 
 ```

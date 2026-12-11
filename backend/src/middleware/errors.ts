@@ -45,39 +45,38 @@ export function notFoundHandler(_req: Request, res: Response) {
   res.status(404).json({ error: 'Not found' });
 }
 
-export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
-  if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message, code: err.code, field: err.field });
-    return;
-  }
+/** Ответ на ошибку: общий для маршрутов Express и родных маршрутов Fastify (http/native.ts) — одинаковые коды и тексты */
+export interface ErrorContext {
+  method: string;
+  /** Путь без строки запроса: в ней могут быть телефоны и имена */
+  path: string;
+  businessId?: number | null;
+  userId?: number | null;
+  requestId?: string;
+}
+
+export function errorResponse(err: unknown, ctx: ErrorContext): { status: number; body: Record<string, unknown> } {
+  if (err instanceof HttpError) return { status: err.status, body: { error: err.message, code: err.code, field: err.field } };
   const pgCode = (err as { code?: string }).code;
-  if (pgCode === '23505') {
-    res.status(409).json({ error: 'Запись уже существует или точка занята', code: 'CONFLICT' });
-    return;
-  }
+  if (pgCode === '23505') return { status: 409, body: { error: 'Запись уже существует или точка занята', code: 'CONFLICT' } };
   // Запрет из триггеров базы (журнал долгов, неудаляемые клиенты) — понятное сообщение пользователю
-  if (pgCode === 'P0001') {
-    res.status(400).json({ error: (err as Error).message, code: 'FORBIDDEN_CHANGE' });
-    return;
-  }
+  if (pgCode === 'P0001') return { status: 400, body: { error: (err as Error).message, code: 'FORBIDDEN_CHANGE' } };
   // Неверная дата или число в параметрах запроса — ошибка запроса, а не сервера
   if (pgCode === '22007' || pgCode === '22008' || pgCode === '22P02' || pgCode === '22003' || pgCode === '22021' || pgCode === '2201W' || pgCode === '2201X') {
-    res.status(400).json({ error: 'Неверный формат данных в запросе', code: 'VALIDATION' });
-    return;
+    return { status: 400, body: { error: 'Неверный формат данных в запросе', code: 'VALIDATION' } };
   }
-  if ((err as { type?: string }).type === 'entity.parse.failed') {
-    res.status(400).json({ error: 'Неверный JSON' });
-    return;
-  }
-  if ((err as { type?: string }).type === 'entity.too.large') {
-    res.status(413).json({ error: 'Слишком большой запрос' });
-    return;
-  }
-  const requestId = req.reqId;
-  console.error(`Unhandled error${requestId ? ` [${requestId}]` : ''}:`, err);
+  const type = (err as { type?: string }).type;
+  if (type === 'entity.parse.failed') return { status: 400, body: { error: 'Неверный JSON' } };
+  if (type === 'entity.too.large') return { status: 413, body: { error: 'Слишком большой запрос' } };
+  console.error(`Unhandled error${ctx.requestId ? ` [${ctx.requestId}]` : ''}:`, err);
   // Модуль сообщений грузится лениво: он тянет Telegram, а маршруты Telegram сами импортируют этот файл
-  const ctx = { method: req.method, path: req.originalUrl.split('?')[0], businessId: req.user?.businessId, userId: req.user?.id, requestId };
   void import('../core/alerts/index.js').then((a) => a.reportFailure('ошибка запроса', err, ctx));
   // Номер запроса в ответе: по нему ошибка находится в журнале сервера
-  res.status(500).json({ error: 'Внутренняя ошибка сервера', requestId });
+  return { status: 500, body: { error: 'Внутренняя ошибка сервера', requestId: ctx.requestId } };
+}
+
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
+  const ctx = { method: req.method, path: req.originalUrl.split('?')[0], businessId: req.user?.businessId, userId: req.user?.id, requestId: req.reqId };
+  const { status, body } = errorResponse(err, ctx);
+  res.status(status).json(body);
 }

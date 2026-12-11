@@ -2,6 +2,18 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createApp } from './app.js';
 import type { AuthUser } from './middleware/auth.js';
+import { nativeApi, type NativeMounts } from './http/native.js';
+import { auditRoutes } from './core/audit/index.js';
+import { trustRoutes } from './core/trust/index.js';
+
+/**
+ * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
+ * Их роутеров Express в app.ts больше нет.
+ */
+export const NATIVE_ROUTES: NativeMounts = [
+  ['/api/audit', auditRoutes],
+  ['/api/trust', trustRoutes],
+];
 
 /**
  * Сервер сайта на Fastify (шаг 2 перехода, docs/STACK_REVIEW.md, раздел 7).
@@ -45,6 +57,8 @@ export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
     },
     // Как было у Node.js по умолчанию: запрос, не дошедший за 5 минут, обрывается
     requestTimeout: 300_000,
+    // Как у Express: «/адрес/» и «/адрес» — один адрес (касается только родных маршрутов)
+    routerOptions: { ignoreTrailingSlash: true },
   });
 
   server.addHook('onRequest', (request, reply, done) => {
@@ -84,6 +98,7 @@ export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
     express.addContentTypeParser('*', (_req, _payload, done) => done(null));
     express.all('/*', toExpress);
   });
+  server.register(nativeApi(NATIVE_ROUTES));
   // Редкий метод, которого нет у Fastify (PROPFIND и т. п.), — тоже в Express
   server.setNotFoundHandler(toExpress);
 
