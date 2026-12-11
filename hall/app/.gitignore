@@ -5,3 +5,5 @@ src-tauri/gen/
 smoke/
 out/
 publish/
+version.conf.json
+release-notes.md
