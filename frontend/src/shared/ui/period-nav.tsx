@@ -27,7 +27,7 @@ export function PeriodNav({
   className?: string;
 }) {
   const [prev, next, reset] = unit === 'day' ? ['Предыдущий день', 'Следующий день', 'К сегодняшнему дню'] : ['Прошлый месяц', 'Следующий месяц', 'К текущему месяцу'];
-  const text = 'inline-flex min-h-[var(--tap)] min-w-[150px] items-center justify-center rounded-md px-2 text-center text-[15px] font-bold first-letter:uppercase tabular-nums';
+  const text = 'inline-flex min-h-[var(--tap)] min-w-[120px] items-center justify-center rounded-md px-2 text-center text-[15px] font-bold first-letter:uppercase tabular-nums';
   return (
     <div className={cn('inline-flex max-w-full items-center gap-1', className)} data-slot="period-nav">
       <IconButton icon="chevronLeft" label={prev} onClick={onPrev} />

@@ -59,17 +59,18 @@ export const hideNarrow = 'max-[401px]:hidden!';
 
 /* ============================== Карточки и плитки ============================== */
 
-/** Цифра-плитка: подпись, крупное значение табло и пояснение. Цвет значения — по тону плитки */
+/** Цифра-плитка: подпись, крупное значение табло и пояснение. Цвет значения — по тону плитки.
+ *  На телефоне размер цифр — по ширине плитки (cqi), чтобы «3 645 300 сум» умещалось в одну строку */
 export const kpi = (tone?: 'in' | 'out' | 'card' | 'debt') =>
   cn(
-    'flex min-h-24 min-w-0 flex-col gap-1 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] px-4 pt-3.5 pb-3 text-left',
+    '@container flex min-h-24 min-w-0 flex-col gap-1 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] px-4 pt-3.5 pb-3 text-left',
     '[transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:animate-none! motion-reduce:[transition:none]! print:break-inside-avoid print:border-[#ccc] max-[601px]:min-h-0 max-[601px]:p-3',
     tone && { in: '[--kpi-c:var(--in)]', out: '[--kpi-c:var(--out)]', card: '[--kpi-c:var(--card)]', debt: '[--kpi-c:var(--debt)]' }[tone],
   );
 export const kpiLabel =
   'flex items-center gap-1.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase max-[601px]:block max-[601px]:max-w-full max-[601px]:truncate max-[601px]:text-[12.5px] max-[601px]:tracking-normal max-[601px]:normal-case max-[601px]:[&_.icon]:mr-1.5 max-[601px]:[&_.icon]:inline-block max-[601px]:[&_.icon]:align-[-3px]';
 export const kpiValue =
-  'font-mono text-[22px] leading-[1.15] font-bold tracking-[-0.01em] text-(--kpi-c) tabular-nums [word-break:break-word] max-[481px]:text-[18px] print:text-black!';
+  'font-mono text-[22px] leading-[1.15] font-bold tracking-[-0.01em] text-(--kpi-c) tabular-nums [word-break:break-word] max-[481px]:text-[clamp(14px,11.5cqi,18px)] print:text-black!';
 export const kpiSub = 'text-[12px] text-muted-foreground max-[601px]:line-clamp-2 max-[601px]:max-w-full max-[601px]:leading-[1.3]';
 /** Список «название — значение» на <dl> */
 export const kvGrid = 'grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[14px] [&_dd]:text-right [&_dd]:tabular-nums [&_dt]:text-muted-foreground';

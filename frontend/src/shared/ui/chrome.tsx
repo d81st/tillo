@@ -28,11 +28,14 @@ export function Toolbar({
   updatedAt,
   onRefresh,
   loading,
+  fill,
   children,
 }: {
   updatedAt: number | null;
   onRefresh: () => void;
   loading?: boolean;
+  /** Много кнопок: перенесённые на телефоне строки кнопки делят поровну. Если в строке может остаться одна кнопка — не ставить */
+  fill?: boolean;
   children?: ReactNode;
 }) {
   const [, force] = useState(0);
@@ -59,7 +62,7 @@ export function Toolbar({
         <Icon name="refresh" size={16} />
         <span>{updatedAt ? `обновлено ${formatAgo(Date.now() - updatedAt)}` : 'загрузка…'}</span>
       </button>
-      <div className="ml-auto flex flex-wrap gap-2">{children}</div>
+      <div className={cn('ml-auto flex flex-wrap gap-2', fill && '[&>[data-slot=button]]:flex-[1_1_auto]')}>{children}</div>
     </div>
   );
 }

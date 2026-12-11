@@ -15,10 +15,11 @@ export default function MyPayCard() {
   const row = data.data?.row;
   return (
     <Card className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-2">
+      {/* Узкий телефон: месяц уходит на вторую строку, а не за край карточки */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Icon name="wallet" size={20} />
-        <b className="flex-1">Моя зарплата</b>
-        <PeriodNav unit="month" label={monthTitle(month)} onPrev={() => setMonth(shiftMonth(month, -1))} onNext={() => setMonth(shiftMonth(month, 1))} nextDisabled={month >= todayISO().slice(0, 7)} />
+        <b className="flex-1 whitespace-nowrap">Моя зарплата</b>
+        <PeriodNav className="ml-auto" unit="month" label={monthTitle(month)} onPrev={() => setMonth(shiftMonth(month, -1))} onNext={() => setMonth(shiftMonth(month, 1))} nextDisabled={month >= todayISO().slice(0, 7)} />
       </div>
       {data.loading && !data.data ? (
         <Skeleton lines={3} />

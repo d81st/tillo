@@ -72,6 +72,57 @@ const measure = ({ scope }) => {
       if (short && r.width >= 420) mark(e, 'wide-short-input', { parent: Math.round(box(e)) });
     }
   }
+  // Телефон: надпись вкладки, переключателя или кнопки перенеслась в две строки; ряд «поле + кнопка» разной высоты;
+  // рваный ряд — элементы управления переносятся на новую строку и встают разной ширины
+  if (innerWidth < 700) {
+    // Строки текста (значок рядом с надписью строкой не считается)
+    const lines = (e) => {
+      const tops = new Set();
+      const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let t = w.nextNode(); t; t = w.nextNode()) {
+        if (!t.textContent.trim()) continue;
+        const rg = document.createRange();
+        rg.selectNodeContents(t);
+        for (const r of rg.getClientRects()) if (r.width > 1) tops.add(Math.round((r.top + r.height / 2) / 6));
+      }
+      return tops.size;
+    };
+    for (const e of root.querySelectorAll('[role="tab"], [role="radio"], [data-slot="button"], [data-slot="toggle-group-item"], button')) {
+      if (!vis(e) || fixed(e) || !(e.innerText || '').trim()) continue;
+      const r = e.getBoundingClientRect();
+      if (r.height > 72 || e.querySelector('div, p, h3, h4')) continue; // плитка, не кнопка
+      // Вкладка и переключатель — всегда в одну строку; кнопка — в одну, если она узкая (у широкой две строки — осознанно)
+      const n = lines(e);
+      if (n > 1 && (e.matches('[role="tab"], [role="radio"], [data-slot="toggle-group-item"]') || r.width < 200)) mark(e, 'wrapped-label', { lines: n });
+    }
+    const CTRL = 'button, [data-slot="button"], input:not([type=checkbox]):not([type=radio]), select, [data-slot="input-group"]';
+    const isCtrl = (c) => c.matches(CTRL) || (c.children.length === 1 && c.firstElementChild.matches(CTRL) && Math.abs(c.getBoundingClientRect().height - c.firstElementChild.getBoundingClientRect().height) < 2);
+    const seenRows = new Set();
+    for (const c of root.querySelectorAll(CTRL)) {
+      for (const row of [c.parentElement, c.parentElement?.parentElement]) {
+        if (!row || seenRows.has(row)) continue;
+        seenRows.add(row);
+        const cs = getComputedStyle(row);
+        if (!cs.display.includes('flex') && !cs.display.includes('grid')) continue;
+        const kids = [...row.children].filter((k) => vis(k) && isCtrl(k) && !k.closest('[role="tablist"],[role="radiogroup"]'));
+        if (kids.length < 2) continue;
+        const rs = kids.map((k) => k.getBoundingClientRect());
+        const hasInput = kids.some((k) => k.matches('input, select, [data-slot="input-group"]') || k.querySelector('input, select'));
+        const sameLine = rs.every((r) => Math.abs(r.top - rs[0].top) < 6);
+        if (sameLine && hasInput) {
+          const hs = rs.map((r) => Math.round(r.height));
+          if (Math.max(...hs) - Math.min(...hs) > 4) mark(row, 'mixed-height', { heights: hs.join('/'), buttons: kids.map(text).join(' | ') });
+        }
+        // Перенос: часть элементов ушла на следующую строку, и ширины строк заметно разные
+        if (!sameLine && cs.display.includes('flex') && cs.flexWrap === 'wrap') {
+          const byLine = new Map();
+          rs.forEach((r) => byLine.set(Math.round(r.top / 8), (byLine.get(Math.round(r.top / 8)) ?? 0) + r.width));
+          const ws = [...byLine.values()];
+          if (ws.length > 1 && Math.max(...ws) - Math.min(...ws) > 60) mark(row, 'ragged-row', { buttons: kids.map(text).join(' | '), widths: ws.map(Math.round).join('/') });
+        }
+      }
+    }
+  }
   // 3) Кнопки одного ряда разной высоты (или очень разной ширины без явной причины)
   const rows = new Set();
   for (const e of root.querySelectorAll('button, a[data-slot="button"]')) if (vis(e) && e.parentElement) rows.add(e.parentElement);

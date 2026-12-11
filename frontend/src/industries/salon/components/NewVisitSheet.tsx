@@ -170,7 +170,7 @@ export default function NewVisitSheet({
               {masters.find((m) => String(m.id) === masterId)?.name ?? 'У мастера'} в этот день свободного времени нет — выходной или всё занято.
             </div>
           ) : (
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Свободное время">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5" role="group" aria-label="Свободное время">
               {shownTimes.map((t) => (
                 <button
                   key={t}
@@ -178,7 +178,7 @@ export default function NewVisitSheet({
                   onClick={() => setTime(t)}
                   aria-pressed={time === t}
                   className={cn(
-                    'min-h-[38px] min-w-[64px] rounded-md border px-2.5 font-mono text-[14px] tabular-nums',
+                    'min-h-10 rounded-md border px-1 font-mono text-[14px] tabular-nums',
                     time === t ? 'border-primary bg-primary text-white' : 'border-border bg-surface-2 hover:border-border-strong',
                   )}
                 >

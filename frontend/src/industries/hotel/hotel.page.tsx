@@ -110,7 +110,7 @@ export default function HotelPage() {
                 </div>
               )}
               {later > 0 && <div className="text-[12.5px] text-muted-foreground">Ещё броней на этот номер: {later}</div>}
-              <div className="flex flex-wrap gap-1.5 [&_[data-slot=button]]:flex-[1_1_auto]">
+              <div className="flex flex-wrap gap-1.5 [&_[data-slot=button]]:flex-[1_1_0]">
                 {live?.status === 'in_house' && can('hotel.pay') && (
                   <Button size="sm" tone="primary" icon="cash" disabled={pending} onClick={() => setCheckoutStay(live)}>Выезд</Button>
                 )}

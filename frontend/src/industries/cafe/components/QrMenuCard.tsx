@@ -43,7 +43,7 @@ export default function QrMenuCard() {
       ) : (
         <>
           <div className="break-all rounded-md bg-surface-2 px-3 py-2 font-mono text-[13px]">{menuUrl(token)}</div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 [&_[data-slot=button]]:flex-[1_1_auto]">
             <Button tone="primary" icon="printer" onClick={() => navigate('/print/menu-qr')}>
               QR на столы
             </Button>

@@ -54,11 +54,11 @@ export default function ShopPage() {
 
   return (
     <div>
-      <Toolbar updatedAt={orders.updatedAt} onRefresh={orders.refresh} loading={orders.loading}>
+      <Toolbar updatedAt={orders.updatedAt} onRefresh={orders.refresh} loading={orders.loading} fill>
         <ShopTools />
         {/* Владелец заказы не собирает, но приём заказов из бота включает именно он */}
-        {(can('shop.manage') || can('settings.manage')) && <Button icon="send" onClick={() => setTelegram(true)}>Telegram</Button>}
-        {can('shop.manage') && <Button tone="primary" icon="plus" onClick={() => setCreating(true)}>Заказ</Button>}
+        {(can('shop.manage') || can('settings.manage')) && <Button size="sm" icon="send" onClick={() => setTelegram(true)}>Telegram</Button>}
+        {can('shop.manage') && <Button size="sm" tone="primary" icon="plus" onClick={() => setCreating(true)}>Заказ</Button>}
       </Toolbar>
       {orders.error && <ErrorState message={orders.error} onRetry={orders.refresh} />}
       {!orders.loading && !orders.data?.length && <EmptyState icon="store" title="Заказов пока нет" text="Соберите заказ из того же каталога, что и касса." />}

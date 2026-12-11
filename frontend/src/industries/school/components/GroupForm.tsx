@@ -66,13 +66,14 @@ export default function GroupForm({ group, courses, onClose, onDone }: { group?:
           </NativeSelect>
         </Field>
         <Field label="Дни занятий *" error={form.of('days')}>
-          <div className="flex flex-wrap gap-1.5">
+          {/* Неделя — одним рядом из семи равных клеток, не переносится на телефоне */}
+          <div className="grid max-w-[420px] grid-cols-7 gap-1.5">
             {DAYS.map((label, d) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => toggleDay(d)}
-                className={cn('min-h-10 min-w-11 rounded-md border border-border px-2 font-semibold', days.includes(d) ? 'border-primary bg-primary/12 text-primary' : 'text-muted-foreground')}
+                className={cn('min-h-10 min-w-0 rounded-md border border-border px-1 font-semibold', days.includes(d) ? 'border-primary bg-primary/12 text-primary' : 'text-muted-foreground')}
               >
                 {label}
               </button>
