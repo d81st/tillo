@@ -24,12 +24,19 @@ while (!browser) {
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
-const page = browser.contexts()[0].pages()[0];
+// Окно открывается раньше экрана: ждём страницу программы (сначала там about:blank)
+let page;
+while (!page) {
+  page = browser.contexts().flatMap((c) => c.pages()).find((p) => /tauri\.localhost/.test(p.url()));
+  if (page) break;
+  if (Date.now() > deadline) throw new Error(`Экран программы не открылся: ${browser.contexts().flatMap((c) => c.pages()).map((p) => p.url()).join(', ')}`);
+  await new Promise((r) => setTimeout(r, 500));
+}
+await page.waitForLoadState('domcontentloaded');
 const errors = [];
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 page.on('pageerror', (e) => errors.push(e.message));
 console.log('Окно:', page.url(), await page.title());
-if (!/tauri\.localhost/.test(page.url())) throw new Error(`Экран открыт не из программы: ${page.url()}`);
 
 // Сервер зала на связи — экран показывает вход (а не «Касса не отвечает»)
 await page.locator('input[autocomplete="username"]').waitFor({ timeout: 30_000 });
