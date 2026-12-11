@@ -34,7 +34,7 @@ export interface RouteOptions {
   module?: ModuleKey;
   /** Своя проверка сотрудника после прав (например, «только владелец»): бросает HttpError */
   guard?: (user: AuthUser) => void;
-  /** Ограничение частоты (http/rate-limit.ts) — до проверки входа, как rateLimit перед маршрутом в Express */
+  /** Ограничение частоты (http/rate-limit.ts): у открытого адреса — первым, у адреса со входом — после входа, модуля, прав и guard (как в Express) */
   rateLimit?: RateLimiter;
   /** Тело не JSON, а байты (как express.raw): тип и предел в байтах. Тело другого типа — пустой объект */
   raw?: { type: string; limit: number };
@@ -192,7 +192,8 @@ export function nativeApi(mounts: NativeMounts) {
 /** Вход, модуль, права, контекст бизнеса и ключ повтора — в том же порядке, что authRequired → requireModule → requirePerm → asyncHandler */
 function wrap(opts: RouteOptions, handler: Handler) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    if (opts.rateLimit) await opts.rateLimit(request, reply);
+    // Как у Express: у адреса без входа лимит — первым, у адреса со входом — после входа и прав (запрос без входа не считается)
+    if (opts.rateLimit && opts.open) await opts.rateLimit(request, reply);
     if (!opts.open) {
       const user = await authenticate(request.headers.authorization, request.method, request.url.split('?')[0]);
       request.user = user;
@@ -203,6 +204,7 @@ function wrap(opts: RouteOptions, handler: Handler) {
       }
       if (opts.perms && !opts.perms.some((p) => can(user, p))) throw new HttpError(403, 'Недостаточно прав для этого действия', 'FORBIDDEN');
       opts.guard?.(user);
+      if (opts.rateLimit) await opts.rateLimit(request, reply);
     }
     const user = request.user;
     const run = () => respond(request, reply, handler);

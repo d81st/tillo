@@ -29,6 +29,9 @@ import { customersRoutes } from './core/customers/index.js';
 import { reportsRoutes, summaryRoutes } from './core/reports/index.js';
 import { devicesRoutes } from './core/devices/index.js';
 import { billingRoutes, platformBillingRoutes } from './core/billing/index.js';
+import { authRoutes } from './core/auth/index.js';
+import { signupRoutes } from './core/signup/index.js';
+import { accountRoutes } from './core/account/index.js';
 
 /**
  * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
@@ -63,6 +66,9 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/devices', devicesRoutes],
   ['/api/billing', billingRoutes],
   ['/api/platform/billing', platformBillingRoutes],
+  ['/api/auth', authRoutes],
+  ['/api/signup', signupRoutes],
+  ['/api/account', accountRoutes],
 ];
 
 /**

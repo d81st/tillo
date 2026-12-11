@@ -1,1 +1,1 @@
-export { signupRouter } from './signup.routes.js';
+export { signupRoutes } from './signup.routes.js';

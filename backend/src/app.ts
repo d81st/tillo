@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
-import { authRouter } from './core/auth/index.js';
 import { stationsRouter } from './industries/club/stations/index.js';
 import { sessionsRouter } from './industries/club/sessions/index.js';
 import { shiftsRouter } from './core/shifts/index.js';
@@ -14,13 +13,11 @@ import { debtsRouter } from './core/debts/index.js';
 import { settingsRouter } from './core/settings/index.js';
 import { bookingsRouter } from './industries/club/bookings/index.js';
 import { telegramRouter } from './core/telegram/index.js';
-import { accountRouter } from './core/account/index.js';
 import { fiscalRouter, integrationsRouter, onlinePaymentsRouter, publicPayRouter } from './core/payments/index.js';
 import { clubAppRouter, pcHallRouter } from './industries/pchall/index.js';
 import { expertiseRouter } from './industries/expertise/index.js';
 import { filesRouter } from './core/files/index.js';
 import { documentsRouter } from './core/documents/index.js';
-import { signupRouter } from './core/signup/index.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { registerModules } from './modules.js';
 import { apiHeaders, sharedMiddleware } from './http/shared.js';
@@ -55,8 +52,6 @@ export function createApp() {
     }
   });
 
-  app.use('/api/auth', authRouter);
-  app.use('/api/signup', signupRouter);
   app.use('/api/stations', stationsRouter);
   app.use('/api/sessions', sessionsRouter);
   app.use('/api/shifts', shiftsRouter);
@@ -75,7 +70,6 @@ export function createApp() {
   app.use('/api/settings', settingsRouter);
   app.use('/api/bookings', bookingsRouter);
   app.use('/api/telegram', telegramRouter);
-  app.use('/api/account', accountRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)
