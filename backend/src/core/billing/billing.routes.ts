@@ -1,41 +1,44 @@
-import { Router } from 'express';
-import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, isManager, superadminOnly } from '../../middleware/auth.js';
+import type { FastifyRequest } from 'fastify';
+import type { NativeRoutes } from '../../http/native.js';
+import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
+import { isManager, superadminOnly } from '../../middleware/auth.js';
 import { accessSchema, modulePricesSchema, paymentSchema, planSchema, platformSettingsSchema } from './billing.schema.js';
 import { businessPayments, businessQuote, mySubscription, platformBilling, recordPayment, removePlan, saveModulePrices, savePlan, savePlatformSettings, setAccess } from './billing.service.js';
 
-/** Подписка своего бизнеса: состояние, тарифы, как оплатить */
-export const billingRouter = Router();
-billingRouter.use(authRequired);
+const p = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
 
-billingRouter.get(
-  '/',
-  asyncHandler(async (req, res) => {
+/** Подписка своего бизнеса: состояние, тарифы, как оплатить. Родные маршруты Fastify. */
+export const billingRoutes: NativeRoutes = (r) => {
+  r.get('/', {}, async (req) => {
     if (!isManager(req.user)) throw new HttpError(403, 'Подписку смотрит владелец или администратор', 'FORBIDDEN');
-    res.json(await mySubscription(req.user!));
-  }),
-);
+    return mySubscription(req.user!);
+  });
+};
 
 /**
  * Администратор системы: настройки регистрации, тарифы, оплаты и доступ бизнесов.
  * Как и остальная платформа — без данных бизнеса: только срок и сумма оплаты подписки.
  */
-export const platformBillingRouter = Router();
-platformBillingRouter.use(authRequired, superadminOnly);
-
-platformBillingRouter.get('/', asyncHandler(async (_req, res) => res.json(await platformBilling())));
-platformBillingRouter.put('/settings', asyncHandler(async (req, res) => res.json(await savePlatformSettings(parseBody(platformSettingsSchema, req.body)))));
-platformBillingRouter.put('/prices', asyncHandler(async (req, res) => res.json(await saveModulePrices(parseBody(modulePricesSchema, req.body)))));
-platformBillingRouter.get('/businesses/:id(\\d+)/quote', asyncHandler(async (req, res) => res.json(await businessQuote(parseId(req.params.id)))));
-platformBillingRouter.post('/plans', asyncHandler(async (req, res) => res.status(201).json(await savePlan(null, parseBody(planSchema, req.body)))));
-platformBillingRouter.put('/plans/:id(\\d+)', asyncHandler(async (req, res) => res.json(await savePlan(parseId(req.params.id), parseBody(planSchema, req.body)))));
-platformBillingRouter.delete('/plans/:id(\\d+)', asyncHandler(async (req, res) => res.json(await removePlan(parseId(req.params.id)))));
-platformBillingRouter.get('/businesses/:id(\\d+)/payments', asyncHandler(async (req, res) => res.json(await businessPayments(parseId(req.params.id)))));
-platformBillingRouter.post(
-  '/businesses/:id(\\d+)/payments',
-  asyncHandler(async (req, res) => res.status(201).json(await recordPayment(parseId(req.params.id), parseBody(paymentSchema, req.body), req.user!.id))),
-);
-platformBillingRouter.put(
-  '/businesses/:id(\\d+)/access',
-  asyncHandler(async (req, res) => res.json(await setAccess(parseId(req.params.id), parseBody(accessSchema, req.body, 'Укажите, что изменить'), req.user!.id))),
-);
+export const platformBillingRoutes: NativeRoutes = (r) => {
+  const sa = { guard: superadminOnly };
+  r.get('/', sa, async () => platformBilling());
+  r.put('/settings', sa, async (req) => savePlatformSettings(parseBody(platformSettingsSchema, req.body)));
+  r.put('/prices', sa, async (req) => saveModulePrices(parseBody(modulePricesSchema, req.body)));
+  r.get('/businesses/:id(^\\d+$)/quote', sa, async (req) => businessQuote(p(req)));
+  r.post('/plans', sa, async (req, reply) => {
+    const plan = parseBody(planSchema, req.body);
+    const out = await savePlan(null, plan);
+    reply.code(201);
+    return out;
+  });
+  r.put('/plans/:id(^\\d+$)', sa, async (req) => savePlan(p(req), parseBody(planSchema, req.body)));
+  r.delete('/plans/:id(^\\d+$)', sa, async (req) => removePlan(p(req)));
+  r.get('/businesses/:id(^\\d+$)/payments', sa, async (req) => businessPayments(p(req)));
+  r.post('/businesses/:id(^\\d+$)/payments', sa, async (req, reply) => {
+    const id = p(req);
+    const out = await recordPayment(id, parseBody(paymentSchema, req.body), req.user!.id);
+    reply.code(201);
+    return out;
+  });
+  r.put('/businesses/:id(^\\d+$)/access', sa, async (req) => setAccess(p(req), parseBody(accessSchema, req.body, 'Укажите, что изменить'), req.user!.id));
+};

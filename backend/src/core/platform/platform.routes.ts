@@ -1,14 +1,10 @@
 import type { NativeRoutes } from '../../http/native.js';
 import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
-import type { AuthUser } from '../../middleware/auth.js';
+import { superadminOnly } from '../../middleware/auth.js';
 import { createBusinessSchema, renameBusinessSchema, businessStatusSchema } from './platform.schema.js';
 import { alertsEnabled, sendTestAlert } from '../alerts/index.js';
 import { telegramEnabled } from '../telegram/index.js';
 import { listBusinesses, createBusiness, renameBusiness, setBusinessStatus, resetOwnerPassword, securityOverview } from './platform.service.js';
-
-function superadminOnly(user: AuthUser) {
-  if (user.role !== 'superadmin') throw new HttpError(403, 'Только для администратора системы', 'FORBIDDEN');
-}
 
 const id = (p: unknown) => parseId((p as { id: string }).id);
 

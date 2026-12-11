@@ -1,1 +1,1 @@
-export { customersRouter } from './customers.routes.js';
+export { customersRoutes } from './customers.routes.js';

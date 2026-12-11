@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import qs from 'qs';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createApp } from './app.js';
 import type { AuthUser } from './middleware/auth.js';
@@ -23,6 +24,11 @@ import { shopRoutes } from './industries/shop/index.js';
 import { platformRoutes } from './core/platform/index.js';
 import { salonRoutes } from './industries/salon/index.js';
 import { cafeRoutes, publicMenuRoutes } from './industries/cafe/index.js';
+import { usersRoutes } from './core/users/index.js';
+import { customersRoutes } from './core/customers/index.js';
+import { reportsRoutes, summaryRoutes } from './core/reports/index.js';
+import { devicesRoutes } from './core/devices/index.js';
+import { billingRoutes, platformBillingRoutes } from './core/billing/index.js';
 
 /**
  * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
@@ -50,6 +56,13 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/salon', salonRoutes],
   ['/api/cafe', cafeRoutes],
   ['/api/public/menu', publicMenuRoutes],
+  ['/api/users', usersRoutes],
+  ['/api/customers', customersRoutes],
+  ['/api/reports', reportsRoutes],
+  ['/api/summary', summaryRoutes],
+  ['/api/devices', devicesRoutes],
+  ['/api/billing', billingRoutes],
+  ['/api/platform/billing', platformBillingRoutes],
 ];
 
 /**
@@ -94,8 +107,9 @@ export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
     },
     // Как было у Node.js по умолчанию: запрос, не дошедший за 5 минут, обрывается
     requestTimeout: 300_000,
-    // Как у Express: «/адрес/» и «/адрес» — один адрес (касается только родных маршрутов)
-    routerOptions: { ignoreTrailingSlash: true },
+    // Как у Express: «/адрес/» и «/адрес» — один адрес; строка запроса разбирается тем же qs и с теми же настройками,
+    // что у Express 4 («a[b]=1» — объект, «a[]=1» — массив), — касается только родных маршрутов
+    routerOptions: { ignoreTrailingSlash: true, querystringParser: (str: string) => qs.parse(str, { allowPrototypes: true }) },
     // Как у Express (trust proxy 1): IP клиента — из заголовка прокси Render; нужен ограничению частоты
     trustProxy: (_addr: string, hop: number) => hop < 1,
   });

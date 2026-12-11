@@ -204,13 +204,9 @@ export function authRequired(req: Request, _res: Response, next: NextFunction) {
     .catch(next);
 }
 
-/** Только для суперадмина: регистрация клубов */
-export function superadminOnly(req: Request, _res: Response, next: NextFunction) {
-  if (req.user?.role !== 'superadmin') {
-    next(new HttpError(403, 'Только для администратора системы', 'FORBIDDEN'));
-    return;
-  }
-  next();
+/** Только для администратора системы (guard родных маршрутов: платформа и её тарифы) */
+export function superadminOnly(user: AuthUser) {
+  if (user.role !== 'superadmin') throw new HttpError(403, 'Только для администратора системы', 'FORBIDDEN');
 }
 
 /** Право действует, если оно выдано и его модуль включён (выключили «Долги» — «В долг» недоступен везде) */

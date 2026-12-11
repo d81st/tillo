@@ -1,55 +1,33 @@
-import { Router } from 'express';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, CUSTOMER_MONEY_PERMS, requirePerm, seesCustomerMoney } from '../../middleware/auth.js';
+import type { FastifyRequest } from 'fastify';
+import type { NativeRoutes } from '../../http/native.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
+import { CUSTOMER_MONEY_PERMS, seesCustomerMoney } from '../../middleware/auth.js';
 import { customerSchema, customerUpdateSchema } from './customers.schema.js';
 import { listCustomers, getCustomerCard, createCustomer, updateCustomer, adoptCustomer } from './customers.service.js';
 
-export const customersRouter = Router();
-customersRouter.use(authRequired);
+const p = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
 
-customersRouter.get(
-  '/',
-  asyncHandler(async (req, res) => {
-    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    const limit = Math.min(Math.max(Number(req.query.limit ?? 20) || 20, 1), 200);
+/** Клиенты бизнеса. Родные маршруты Fastify. */
+export const customersRoutes: NativeRoutes = (r) => {
+  r.get('/', {}, async (req) => {
+    const query = req.query as Record<string, unknown>;
+    const q = typeof query.q === 'string' ? query.q.trim() : '';
+    const limit = Math.min(Math.max(Number(query.limit ?? 20) || 20, 1), 200);
     const list = await listCustomers(q, limit);
     // Официант, мастер, повар выбирают клиента по имени — долг и лимит им не показываем
-    res.json(seesCustomerMoney(req.user) ? list : list.map((c) => ({ ...c, debt: 0, personalLimit: null })));
-  }),
-);
-
-customersRouter.get(
-  '/:id(\\d+)',
-  requirePerm(...CUSTOMER_MONEY_PERMS),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    res.json(await getCustomerCard(id));
-  }),
-);
-
-customersRouter.post(
-  '/',
-  requirePerm('session.start', 'debts.manage', 'settings.manage'),
-  asyncHandler(async (req, res) => {
+    return seesCustomerMoney(req.user) ? list : list.map((c) => ({ ...c, debt: 0, personalLimit: null }));
+  });
+  r.get('/:id(^\\d+$)', { perms: [...CUSTOMER_MONEY_PERMS] }, async (req) => getCustomerCard(p(req)));
+  r.post('/', { perms: ['session.start', 'debts.manage', 'settings.manage'] }, async (req, reply) => {
     const b = parseBody(customerSchema, req.body);
-    res.status(201).json(await createCustomer(b, req.user!));
-  }),
-);
-
-customersRouter.put(
-  '/:id(\\d+)',
-  requirePerm('debts.manage', 'settings.manage', 'session.start'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const b = parseBody(customerUpdateSchema, req.body);
-    res.json(await updateCustomer(id, b, req.user!));
-  }),
-);
-
-/** Клиент из другого бизнеса группы (общие клиенты): завести его карточку здесь и вернуть её id */
-customersRouter.post(
-  '/:id(\\d+)/adopt',
-  asyncHandler(async (req, res) => {
-    res.json(await adoptCustomer(parseId(req.params.id), req.user!));
-  }),
-);
+    const out = await createCustomer(b, req.user!);
+    reply.code(201);
+    return out;
+  });
+  r.put('/:id(^\\d+$)', { perms: ['debts.manage', 'settings.manage', 'session.start'] }, async (req) => {
+    const id = p(req);
+    return updateCustomer(id, parseBody(customerUpdateSchema, req.body), req.user!);
+  });
+  /** Клиент из другого бизнеса группы (общие клиенты): завести его карточку здесь и вернуть её id */
+  r.post('/:id(^\\d+$)/adopt', {}, async (req) => adoptCustomer(p(req), req.user!));
+};
