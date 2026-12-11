@@ -31,6 +31,8 @@ export interface RouteOptions {
   perms?: Permission[];
   /** Модуль бизнеса должен быть включён (как requireModule) */
   module?: ModuleKey;
+  /** Своя проверка сотрудника после прав (например, «только владелец»): бросает HttpError */
+  guard?: (user: AuthUser) => void;
   /** Адрес без входа — только осознанно (проверка безопасности в api.test.ts сверяет список открытых) */
   open?: boolean;
 }
@@ -175,6 +177,7 @@ function wrap(opts: RouteOptions, handler: Handler) {
         throw new HttpError(403, `Модуль «${MODULE_LABELS[opts.module]}» выключен в настройках клуба`, 'MODULE_OFF');
       }
       if (opts.perms && !opts.perms.some((p) => can(user, p))) throw new HttpError(403, 'Недостаточно прав для этого действия', 'FORBIDDEN');
+      opts.guard?.(user);
     }
     const user = request.user;
     const run = () => respond(request, reply, handler);

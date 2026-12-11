@@ -1,39 +1,23 @@
-import { Router } from 'express';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
+import type { NativeRoutes } from '../../http/native.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
 import { createAnnouncementSchema } from './announcements.schema.js';
 import { createAnnouncement, listAnnouncements, removeAnnouncement } from './announcements.service.js';
 
 /**
  * Объявления владельца для сотрудников: «С понедельника PS5 — 20 000/час».
  * Читают все сотрудники клуба; пишет и снимает тот, кто управляет настройками.
- * Текст выводится как обычный текст (React экранирует), разметка не поддерживается.
+ * Текст выводится как обычный текст (React экранирует), разметка не поддерживается. Родные маршруты Fastify.
  */
-export const announcementsRouter = Router();
-announcementsRouter.use(authRequired);
-
-announcementsRouter.get(
-  '/',
-  asyncHandler(async (_req, res) => {
-    res.json({ rows: await listAnnouncements() });
-  }),
-);
-
-announcementsRouter.post(
-  '/',
-  requirePerm('settings.manage'),
-  asyncHandler(async (req, res) => {
+export const announcementsRoutes: NativeRoutes = (r) => {
+  r.get('/', {}, async () => ({ rows: await listAnnouncements() }));
+  r.post('/', { perms: ['settings.manage'] }, async (req, reply) => {
     const input = parseBody(createAnnouncementSchema, req.body);
     const u = req.user!;
-    res.status(201).json(await createAnnouncement(input, { id: u.id, name: u.fullName || u.username }));
-  }),
-);
-
-announcementsRouter.delete(
-  '/:id(\\d+)',
-  requirePerm('settings.manage'),
-  asyncHandler(async (req, res) => {
-    await removeAnnouncement(parseId(req.params.id), req.user!.id);
-    res.json({ ok: true });
-  }),
-);
+    reply.code(201);
+    return createAnnouncement(input, { id: u.id, name: u.fullName || u.username });
+  });
+  r.delete('/:id(^\\d+$)', { perms: ['settings.manage'] }, async (req) => {
+    await removeAnnouncement(parseId((req.params as { id: string }).id), req.user!.id);
+    return { ok: true };
+  });
+};
