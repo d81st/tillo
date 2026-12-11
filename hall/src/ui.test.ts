@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, describe, test } from 'node:test';
 import { AgentHub } from './agents.js';
-import { createHallServer } from './api.js';
+import { APP_ORIGINS, createHallServer } from './api.js';
 import { Db } from './db.js';
 import { Hall } from './hall.js';
 import { Staff } from './staff.js';
@@ -42,5 +42,52 @@ describe('экран кассы из памяти', () => {
       assert.equal(r.status, 200, p);
       assert.match(await r.text(), /id="root"/, p);
     }
+  });
+});
+
+/** Программа «Касса Tillo» (Tauri) ходит к серверу зала с другой метки — ей разрешено, чужим сайтам нет */
+describe('запросы из программы «Касса Tillo»', () => {
+  const db = new Db(':memory:');
+  const hall = new Hall(db);
+  const hub = new AgentHub(hall);
+  const server = createHallServer({ hall, hub, staff: new Staff(db), ui: () => null });
+  let base = '';
+  after(async () => {
+    await hub.close();
+    db.close();
+    server.close();
+  });
+
+  test('метка программы: предварительный запрос и ответы с разрешением; чужая метка — без него', async () => {
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    for (const origin of APP_ORIGINS) {
+      const pre = await fetch(base + '/api/hall', {
+        method: 'OPTIONS',
+        headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type', 'Access-Control-Request-Private-Network': 'true' },
+      });
+      assert.equal(pre.status, 204, origin);
+      assert.equal(pre.headers.get('access-control-allow-origin'), origin);
+      assert.match(pre.headers.get('access-control-allow-headers') ?? '', /Authorization/);
+      assert.match(pre.headers.get('access-control-allow-methods') ?? '', /PUT/);
+      assert.equal(pre.headers.get('access-control-allow-private-network'), 'true');
+      // Сам запрос: без входа — 401, но с разрешением, чтобы программа прочитала ответ и показала вход
+      const r = await fetch(base + '/api/hall', { headers: { Origin: origin } });
+      assert.equal(r.status, 401);
+      assert.equal(r.headers.get('access-control-allow-origin'), origin);
+      // Первая настройка видна программе так же, как экрану в браузере
+      const st = await fetch(base + '/api/status', { headers: { Origin: origin } });
+      assert.equal(st.headers.get('access-control-allow-origin'), origin);
+    }
+    for (const origin of ['http://evil.example', 'http://localhost:3000', 'null']) {
+      const pre = await fetch(base + '/api/hall', { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'GET' } });
+      assert.equal(pre.headers.get('access-control-allow-origin'), null, origin);
+      assert.notEqual(pre.status, 204, origin);
+      const r = await fetch(base + '/api/hall', { headers: { Origin: origin } });
+      assert.equal(r.headers.get('access-control-allow-origin'), null, origin);
+    }
+    // Экран кассы (не /api) разрешения не получает ни с какой меткой
+    const page = await fetch(base + '/', { headers: { Origin: 'http://tauri.localhost' } });
+    assert.equal(page.headers.get('access-control-allow-origin'), null);
   });
 });

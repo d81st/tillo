@@ -187,6 +187,14 @@ const S = {
 
 const isLocal = (ip: string) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 
+/**
+ * Программа «Касса Tillo» (окно Tauri): экран вшит в неё и ходит к серверу зала на этом компьютере с одной из этих меток
+ * (Origin; на Windows — http://tauri.localhost, на macOS и Linux — tauri://localhost). Сайт в браузере такую метку
+ * поставить не может, поэтому запросы с неё разрешаем, а чужим сайтам — нет. Ту же метку имеет любая программа на Tauri
+ * на этом компьютере — без ключа входа сотрудника (он хранится только в окне кассы) она видит лишь вход и первую настройку
+ */
+export const APP_ORIGINS: ReadonlySet<string> = new Set(['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost']);
+
 export interface HallServerOptions {
   hall: Hall;
   hub: AgentHub;
@@ -806,6 +814,20 @@ export function createHallServer(o: HallServerOptions): Server {
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://hall');
+    const origin = req.headers.origin;
+    if (origin && APP_ORIGINS.has(origin) && url.pathname.startsWith('/api/')) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      if (req.method === 'OPTIONS') {
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Max-Age', '600');
+        // Защита Chromium от запросов в локальную сеть спрашивает отдельно — программа ходит только на этот же компьютер
+        if (req.headers['access-control-request-private-network'] === 'true') res.setHeader('Access-Control-Allow-Private-Network', 'true');
+        res.writeHead(204).end();
+        return;
+      }
+    }
     if (url.pathname.startsWith('/api/pc-update/')) pcUpdate(req, res, url);
     else if (url.pathname.startsWith('/api/')) void api(req, res, url);
     else if (req.method === 'GET') file(req, res, url.pathname);

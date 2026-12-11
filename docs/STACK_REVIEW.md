@@ -103,6 +103,12 @@ GitHub Actions. Установщик вырастет на единицы мег
 Fastify вместе с журналом (пункт 3 плана); (3) экраны сайта на Solid по разделам — сначала редкие, касса, смены и бар последними;
 (4) оболочка сайта на Solid и удаление React и Express — только после проверки на обоих бизнесах.
 
+**Ход работ.** *Шаг 1 (касса) — сделан 11.12, ждёт проверки в клубе:* `hall/app/` — окно Tauri 2 (`src-tauri`, установщик NSIS,
+программа `TilloKassaApp.exe`) и экран кассира на SolidJS 1.9 (все 38 файлов `hall/ui` переписаны один в один: снимки совпадают,
+проверены продажа и остановка времени, пополнение гостя, бронь, правка тарифа). Скрипт экрана 87 КБ сжатым против 113 КБ у React.
+Сервер зала пускает программу по метке запроса (`APP_ORIGINS`). Solid 2.0 (вышел 17.11) не взят: `vite-plugin-solid` и библиотеки
+пока только под 1.9 — переход, когда инструменты выйдут из предварительных версий. Старый экран в Edge работает дальше.
+
 ## Источники (декабрь 2026)
 
 - Tauri и Electron: [tech-insider: Tauri vs Electron 2026](https://tech-insider.org/tauri-vs-electron-desktop-app-framework-2026/), [Hopp: размер и память](https://dev.to/gethopp/tauri-vs-electron-performance-bundle-size-and-the-real-trade-offs-1el4), [обсуждение памяти на WebView2](https://github.com/tauri-apps/tauri/issues/5889), [Tauri + Node.js sidecar](https://dev.to/marcin_codes/tauri-nodejs-alternative-to-electron-2l9l)
