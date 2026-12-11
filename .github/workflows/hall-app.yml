@@ -114,8 +114,10 @@ jobs:
           git add -A
           git commit -qm "Касса Tillo (программа): $env:GITHUB_SHA"
           git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/kassa-app
+      # Квота артефактов GitHub бывает переполнена — сборку это не красит: всё готовое уже в выпуске и в refs/ci/kassa-app
       - uses: actions/upload-artifact@v6
         if: always()
+        continue-on-error: true
         with:
           name: tillo-kassa-app
           path: |
