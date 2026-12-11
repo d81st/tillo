@@ -1,6 +1,7 @@
 # Программа «Касса Tillo» (hall/app: окно Tauri 2 + экран кассира на SolidJS) на настоящей Windows:
 # сборка программы и установщика, запуск рядом с живым залом (сервер кассы на имитаторах, порт 4780) и проход
-# по экрану через отладку WebView2. Готовые TilloKassaApp.exe, установщик и снимки — в артефакте «tillo-kassa-app».
+# по экрану через отладку WebView2. Готовые TilloKassaApp.exe, установщик и снимки — в служебной ссылке репозитория
+# refs/ci/kassa-app (git fetch origin refs/ci/kassa-app; квота артефактов GitHub бывает переполнена) и в артефакте «tillo-kassa-app».
 # Старый экран кассы (hall/ui, ярлык Edge) не трогаем: он работает, пока новую программу не проверят в клубе.
 name: Касса Tillo — программа (Windows)
 
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -38,12 +39,21 @@ jobs:
       - name: Сборка программы и установщика
         working-directory: hall/app
         run: npx tauri build
+      - name: Готовое — в папку out (то, что ставится в клубе, без отладки)
+        working-directory: hall/app
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item src-tauri/target/release/TilloKassaApp.exe out/
+          Copy-Item src-tauri/target/release/bundle/nsis/*.exe out/
+          Get-ChildItem out | Format-Table Name, Length
+      - name: Вариант для проверки — тот же экран, окно с портом отладки WebView2
+        working-directory: hall/app
+        run: npx tauri build --no-bundle --config scripts/ci-debug.conf.json
       - name: Живой зал на порту 4780 и программа рядом с ним
         working-directory: hall
         env:
           HALL_PORT: '4780'
           HALL_DISCOVERY_PORT: '4781'
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222'
         run: |
           $hall = Start-Process -FilePath node -ArgumentList '--disable-warning=ExperimentalWarning','--import','tsx','src/playground.ts' -PassThru -NoNewWindow -RedirectStandardOutput playground.log -RedirectStandardError playground.err
           $ok = $false
@@ -56,15 +66,32 @@ jobs:
           node scripts/smoke.mjs 9222
           $code = $LASTEXITCODE
           Pop-Location
+          if ($code -ne 0) { Get-Process TilloKassaApp, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, Name, StartTime; Get-Content playground.err -Tail 20 }
           Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $hall.Id -Force -ErrorAction SilentlyContinue
           exit $code
+      - name: Программа, установщик и снимки — в служебную ссылку refs/ci/kassa-app
+        if: always()
+        continue-on-error: true
+        working-directory: hall/app
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force publish | Out-Null
+          if (Test-Path out) { Copy-Item out/* publish/ }
+          if (Test-Path smoke) { Copy-Item -Recurse smoke publish/ }
+          Set-Location publish
+          git init -q
+          git config user.name "Tillo CI"
+          git config user.email "ci@tillo.invalid"
+          git add -A
+          git commit -qm "Касса Tillo (программа): $env:GITHUB_SHA"
+          git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/kassa-app
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: tillo-kassa-app
           path: |
-            hall/app/src-tauri/target/release/TilloKassaApp.exe
-            hall/app/src-tauri/target/release/bundle/nsis/*.exe
+            hall/app/out/
             hall/app/smoke/
           if-no-files-found: warn
