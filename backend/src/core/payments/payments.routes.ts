@@ -1,8 +1,11 @@
-import express, { Router, type Request } from 'express';
-import rateLimit from 'express-rate-limit';
+import { parse as parseQuery } from 'node:querystring';
+import type { FastifyRequest } from 'fastify';
+import type { NativeRoutes } from '../../http/native.js';
+import { rateLimit } from '../../http/rate-limit.js';
+import { requestOrigin } from '../../http/request.js';
 import { config } from '../../config.js';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, MONEY_PERMS, requirePerm } from '../../middleware/auth.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
+import { MONEY_PERMS } from '../../middleware/auth.js';
 import { createOnlineSchema, fiscalListSchema, integrationKindSchema, integrationSaveSchema, onlineListSchema } from './payments.schema.js';
 import { getIntegrations, removeIntegration, saveIntegration } from './payments.integrations.service.js';
 import {
@@ -18,69 +21,97 @@ import {
 import { fiscalSummary, listReceipts, retryReceipt } from './payments.fiscal.service.js';
 
 /** Внешний адрес сервера: для ссылки оплаты и адреса уведомлений провайдера */
-function origin(req: Request): string {
-  return config.publicUrl.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`;
+function origin(req: FastifyRequest): string {
+  return config.publicUrl.replace(/\/$/, '') || requestOrigin(req);
 }
 
-/** Подключения провайдеров: ключи мерчанта и кассы — только владелец и администратор */
-export const integrationsRouter = Router();
-integrationsRouter.use(authRequired, requirePerm('settings.manage'));
-integrationsRouter.get('/', asyncHandler(async (req, res) => res.json(await getIntegrations(origin(req)))));
-integrationsRouter.put(
-  '/:kind',
-  asyncHandler(async (req, res) => {
-    const kind = parseBody(integrationKindSchema, req.params.kind, 'Неизвестное подключение');
-    res.json(await saveIntegration(kind, parseBody(integrationSaveSchema, req.body), req.user!, origin(req)));
-  }),
-);
-integrationsRouter.delete(
-  '/:kind',
-  asyncHandler(async (req, res) => res.json(await removeIntegration(parseBody(integrationKindSchema, req.params.kind, 'Неизвестное подключение'), req.user!))),
-);
+const param = (req: FastifyRequest, name: string) => (req.params as Record<string, string>)[name];
+const id = (req: FastifyRequest) => parseId(param(req, 'id'));
 
-/** Онлайн-оплата по QR: заявку создаёт и ждёт тот, кто принимает оплату */
-export const onlinePaymentsRouter = Router();
-onlinePaymentsRouter.use(authRequired);
-/** Выставить и смотреть онлайн-оплаты — тем, кто принимает деньги (официант, мастер, повар без права оплаты — нет) */
-const takesMoney = requirePerm(...MONEY_PERMS);
-onlinePaymentsRouter.get('/config', asyncHandler(async (_req, res) => res.json(await onlineConfig())));
-onlinePaymentsRouter.get('/', takesMoney, asyncHandler(async (req, res) => res.json(await listOnlinePayments(parseBody(onlineListSchema, req.query).state))));
-onlinePaymentsRouter.post('/', takesMoney, asyncHandler(async (req, res) => res.status(201).json(await createOnlinePayment(parseBody(createOnlineSchema, req.body), req.user!, origin(req)))));
-onlinePaymentsRouter.get('/:id(\\d+)', takesMoney, asyncHandler(async (req, res) => res.json(await getOnlinePayment(parseId(req.params.id)))));
-onlinePaymentsRouter.post('/:id(\\d+)/cancel', takesMoney, asyncHandler(async (req, res) => res.json(await cancelOnlinePayment(parseId(req.params.id), req.user!))));
+/** Подключения провайдеров: ключи мерчанта и кассы — только владелец и администратор. Родные маршруты Fastify. */
+export const integrationsRoutes: NativeRoutes = (r) => {
+  const manage = { perms: ['settings.manage' as const] };
+  r.get('/', manage, async (req) => getIntegrations(origin(req)));
+  r.put('/:kind', manage, async (req) => {
+    const kind = parseBody(integrationKindSchema, param(req, 'kind'), 'Неизвестное подключение');
+    return saveIntegration(kind, parseBody(integrationSaveSchema, req.body), req.user!, origin(req));
+  });
+  r.delete('/:kind', manage, async (req) => removeIntegration(parseBody(integrationKindSchema, param(req, 'kind'), 'Неизвестное подключение'), req.user!));
+};
 
-/** Фискальные чеки: очередь и повтор */
-export const fiscalRouter = Router();
-fiscalRouter.use(authRequired, requirePerm('settings.manage', 'reports.view'));
-fiscalRouter.get('/receipts', asyncHandler(async (req, res) => res.json(await listReceipts(parseBody(fiscalListSchema, req.query).status))));
-fiscalRouter.get('/summary', asyncHandler(async (_req, res) => res.json(await fiscalSummary())));
-fiscalRouter.post('/receipts/:id(\\d+)/retry', requirePerm('settings.manage'), asyncHandler(async (req, res) => res.json(await retryReceipt(parseId(req.params.id)))));
+/** Онлайн-оплата по QR: заявку создаёт и ждёт тот, кто принимает оплату. Родные маршруты Fastify. */
+export const onlinePaymentsRoutes: NativeRoutes = (r) => {
+  /** Выставить и смотреть онлайн-оплаты — тем, кто принимает деньги (официант, мастер, повар без права оплаты — нет) */
+  const takesMoney = { perms: [...MONEY_PERMS] };
+  r.get('/config', {}, async () => onlineConfig());
+  r.get('/', takesMoney, async (req) => listOnlinePayments(parseBody(onlineListSchema, req.query).state));
+  r.post('/', takesMoney, async (req, reply) => {
+    const b = parseBody(createOnlineSchema, req.body);
+    const out = await createOnlinePayment(b, req.user!, origin(req));
+    reply.code(201);
+    return out;
+  });
+  r.get('/:id(^\\d+$)', takesMoney, async (req) => getOnlinePayment(id(req)));
+  r.post('/:id(^\\d+$)/cancel', takesMoney, async (req) => cancelOnlinePayment(id(req), req.user!));
+};
 
-/**
- * Без входа: тестовая страница «банка» (по токену заявки) и уведомления провайдеров
- * (по токену бизнеса в адресе; подпись проверяет описание провайдера его ключами).
- */
-export const publicPayRouter = Router();
+/** Фискальные чеки: очередь и повтор. Родные маршруты Fastify. */
+export const fiscalRoutes: NativeRoutes = (r) => {
+  const see = { perms: ['settings.manage' as const, 'reports.view' as const] };
+  r.get('/receipts', see, async (req) => listReceipts(parseBody(fiscalListSchema, req.query).status));
+  r.get('/summary', see, async () => fiscalSummary());
+  // Повтор — только тот, кто ведёт настройки
+  r.post('/receipts/:id(^\\d+$)/retry', { perms: ['settings.manage'] }, async (req) => retryReceipt(id(req)));
+};
+
 // Без входа и без лимита пачка запросов занимает системные соединения (их пять) и пульт ждёт.
-const limited = (limit: number) =>
-  rateLimit({ windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Слишком много запросов', code: 'RATE_LIMIT' } });
+const limited = (limit: number) => rateLimit({ windowMs: 60_000, limit, message: { error: 'Слишком много запросов', code: 'RATE_LIMIT' } });
 // Тестовую страницу открывает гость: 60 в минуту с одного адреса ему с запасом
 const testPageLimiter = limited(60);
 // Уведомления Payme и Click идут с нескольких их серверов сразу за все бизнесы платформы (на одну оплату 3–4
 // запроса). Отказ провайдеру может отменить настоящий платёж гостя, поэтому порог высокий — он только от потока
 const hookLimiter = limited(1200);
-publicPayRouter.get('/test/:token([A-Za-z0-9_-]{20,40})', testPageLimiter, asyncHandler(async (req, res) => res.json(await testPaymentPage(req.params.token))));
-publicPayRouter.post('/test/:token([A-Za-z0-9_-]{20,40})/pay', testPageLimiter, asyncHandler(async (req, res) => res.json(await testPaymentAction(req.params.token, 'pay'))));
-publicPayRouter.post('/test/:token([A-Za-z0-9_-]{20,40})/decline', testPageLimiter, asyncHandler(async (req, res) => res.json(await testPaymentAction(req.params.token, 'decline'))));
-// Click присылает форму (application/x-www-form-urlencoded), Payme и Uzum — JSON
-publicPayRouter.post(
-  '/:provider([a-z]{2,20})/hook/:token([A-Za-z0-9_-]{20,64})',
-  hookLimiter,
-  express.urlencoded({ extended: false, limit: '50kb' }),
-  asyncHandler(async (req, res) => {
-    const headers: Record<string, string | undefined> = {};
-    for (const [k, v] of Object.entries(req.headers)) headers[k] = Array.isArray(v) ? v.join(',') : v;
-    const reply = await handleNotification(req.params.provider, req.params.token, req.body, headers);
-    res.status(reply.status).json(reply.body);
-  }),
-);
+
+/**
+ * Форма Click — как express.urlencoded({ extended: false, limit: '50kb' }): только utf-8, не больше 1000 полей,
+ * разбор querystring (те же ошибки и тот же объект без прототипа).
+ */
+function parseForm(bytes: Buffer, contentType: string): unknown {
+  const charset = (/;\s*charset\s*=\s*"?([^";]+)"?/i.exec(contentType)?.[1] ?? 'utf-8').toLowerCase();
+  if (charset !== 'utf-8') throw Object.assign(new Error(`unsupported charset "${charset.toUpperCase()}"`), { status: 415, statusCode: 415, charset, type: 'charset.unsupported' });
+  let body = bytes.toString('utf8');
+  if (body.charCodeAt(0) === 0xfeff) body = body.slice(1);
+  if (!body.length) return {};
+  let count = 0;
+  let index = -1;
+  do {
+    if (++count > 1000) throw Object.assign(new Error('too many parameters'), { status: 413, statusCode: 413, type: 'parameters.too.many' });
+    index = body.indexOf('&', index + 1);
+  } while (index !== -1);
+  return parseQuery(body, undefined, undefined, { maxKeys: 1000 });
+}
+
+const TOKEN40 = '(^[A-Za-z0-9_-]{20,40}$)';
+
+/**
+ * Без входа: тестовая страница «банка» (по токену заявки) и уведомления провайдеров
+ * (по токену бизнеса в адресе; подпись проверяет описание провайдера его ключами). Родные маршруты Fastify.
+ */
+export const publicPayRoutes: NativeRoutes = (r) => {
+  const page = { open: true, rateLimit: testPageLimiter };
+  r.get(`/test/:token${TOKEN40}`, page, async (req) => testPaymentPage(param(req, 'token')));
+  r.post(`/test/:token${TOKEN40}/pay`, page, async (req) => testPaymentAction(param(req, 'token'), 'pay'));
+  r.post(`/test/:token${TOKEN40}/decline`, page, async (req) => testPaymentAction(param(req, 'token'), 'decline'));
+  // Click присылает форму (application/x-www-form-urlencoded), Payme и Uzum — JSON
+  r.post(
+    '/:provider(^[A-Za-z]{2,20}$)/hook/:token(^[A-Za-z0-9_-]{20,64}$)',
+    { open: true, rateLimit: hookLimiter, raw: { type: 'application/x-www-form-urlencoded', limit: 50 * 1024, parse: parseForm } },
+    async (req, reply) => {
+      const headers: Record<string, string | undefined> = {};
+      for (const [k, v] of Object.entries(req.headers)) headers[k] = Array.isArray(v) ? v.join(',') : v;
+      const out = await handleNotification(param(req, 'provider'), param(req, 'token'), req.body, headers);
+      reply.code(out.status);
+      return out.body;
+    },
+  );
+};

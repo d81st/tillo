@@ -155,6 +155,15 @@ Cookie продления (`gc_refresh`) собирается той же стр
 везде, отличаются только сами байты и номера записей (у каждой стороны свой файл) и известный `Cache-Control` у «неверный JSON».
 Попутно исправлено: у загрузки фото в салоне сотрудник без права снова получает 403 до проверки размера, как было у Express.
 
+Девятый заход (11.12): **онлайн-оплаты и фискальные чеки (подключения, страница тестовой оплаты, уведомления Click / Payme / Uzum),
+Telegram (уведомления и вход бота) и ПК-зал вместе с адресами приложения ПК-клуба** (`/api/club-app` — им живёт касса второго
+бизнеса). Форма Click (`application/x-www-form-urlencoded`) разбирается так же, как у `express.urlencoded`: только UTF-8, не больше
+1000 полей, остальное — 500, как и было. Адрес сайта для ссылок оплаты — `http/request.ts`: протокол — первое значение
+`X-Forwarded-Proto` (как `req.protocol` у Express с `trust proxy 1`; у Fastify — последнее). Сверка на 96 видах запросов: отличаются
+только время в ответе приложения, номер запроса в теле 500 и известный `Cache-Control`. Проверка ПК-зала из тестов прогнана целиком
+и вне «полуночного» окна сравнена со старой версией: всё совпадает (три суммы «за сегодня» в это время суток не сходятся одинаково у обеих).
+Попутно исправлено: регистр букв в адресе снова не важен, как у Express (`/api/USERS` после шестого захода отвечал 404).
+
 ## Источники (декабрь 2026)
 
 - Tauri и Electron: [tech-insider: Tauri vs Electron 2026](https://tech-insider.org/tauri-vs-electron-desktop-app-framework-2026/), [Hopp: размер и память](https://dev.to/gethopp/tauri-vs-electron-performance-bundle-size-and-the-real-trade-offs-1el4), [обсуждение памяти на WebView2](https://github.com/tauri-apps/tauri/issues/5889), [Tauri + Node.js sidecar](https://dev.to/marcin_codes/tauri-nodejs-alternative-to-electron-2l9l)

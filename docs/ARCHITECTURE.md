@@ -134,7 +134,11 @@ export const trustRoutes: NativeRoutes = (r) => {
 - Ограничение частоты — `rateLimit: rateLimit({ windowMs, limit, message })` из `http/rate-limit.ts` (заголовки как у express-rate-limit).
   У открытого адреса оно идёт первым, у адреса со входом — после входа, модуля, прав и `guard`.
   Тело-байты (фото) — `raw: { type: 'image/jpeg', limit: 500 * 1024 }` (`type: '*'` — любой тип, кроме JSON): тогда `req.body` — `Buffer`,
-  тело другого типа — пустой объект. Вход и права у такого адреса проверяются до чтения тела.
+  тело другого типа — пустой объект. Вход и права у такого адреса проверяются до чтения тела. Свой разбор байтов
+  (форма Click) — `raw.parse: (bytes, contentType) => …`; ошибка разбора — обычная ошибка ответа.
+- Параметр с проверкой — `/:token(^[A-Za-z0-9_-]{20,40}$)` (с `^…$`). Регистр букв в самом адресе не важен (как у Express),
+  а у проверки параметра — важен: большие буквы, если они допустимы, писать в проверке явно.
+- Адрес сайта для ссылок (`https://…`) — `requestOrigin(req)` из `http/request.ts`, не `req.protocol` Fastify.
 - Файл в ответ — `return sendBytes(reply, bytes, { 'Content-Type': …, 'Content-Disposition': … })`: без ETag, как `res.end` у Express.
 - Общие настройки всего раздела (обычно `module`) — `withDefaults(r, { module: 'cafe' })`; файлы фич раздела отдают
   `function xxxRoutes(r: NativeRouter)`, а `*.routes.ts` раздела собирает их (пример — `industries/cafe/cafe.routes.ts`).

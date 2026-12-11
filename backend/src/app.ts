@@ -10,9 +10,6 @@ import { shiftsRouter } from './core/shifts/index.js';
 import { productsRouter } from './core/products/index.js';
 import { salesRouter } from './core/sales/index.js';
 import { bookingsRouter } from './industries/club/bookings/index.js';
-import { telegramRouter } from './core/telegram/index.js';
-import { fiscalRouter, integrationsRouter, onlinePaymentsRouter, publicPayRouter } from './core/payments/index.js';
-import { clubAppRouter, pcHallRouter } from './industries/pchall/index.js';
 import { expertiseRouter } from './industries/expertise/index.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { registerModules } from './modules.js';
@@ -54,14 +51,7 @@ export function createApp() {
   app.use('/api/products', productsRouter);
   app.use('/api/sales', salesRouter);
   app.use('/api/expertise', expertiseRouter);
-  app.use('/api/public/pay', publicPayRouter);
-  app.use('/api/integrations', integrationsRouter);
-  app.use('/api/online-payments', onlinePaymentsRouter);
-  app.use('/api/fiscal', fiscalRouter);
-  app.use('/api/pc-hall', pcHallRouter);
-  app.use('/api/club-app', clubAppRouter);
   app.use('/api/bookings', bookingsRouter);
-  app.use('/api/telegram', telegramRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)

@@ -40,7 +40,7 @@ export interface RouteOptions {
    * Тело не JSON, а байты (как express.raw): тип ('*' — любой, кроме JSON) и предел в байтах. Тело другого типа — пустой объект.
    * Вход и права у такого адреса проверяются до чтения тела (как authRequired перед express.raw): без входа файл не принимается.
    */
-  raw?: { type: string; limit: number };
+  raw?: { type: string; limit: number; parse?: (bytes: Buffer, contentType: string) => unknown };
   /** Адрес без входа — только осознанно (проверка безопасности в api.test.ts сверяет список открытых) */
   open?: boolean;
 }
@@ -181,7 +181,14 @@ export function nativeApi(mounts: NativeMounts) {
               // Свой разбор тела — только у этого адреса; вход и права — до чтения тела
               void scope.register(async (own) => {
                 if (raw.type === '*') own.removeContentTypeParser('*');
-                own.addContentTypeParser(raw.type, { parseAs: 'buffer', bodyLimit: raw.limit }, (_req, body, done) => done(null, body));
+                own.addContentTypeParser(raw.type, { parseAs: 'buffer', bodyLimit: raw.limit }, (req, body, done) => {
+                  if (!raw.parse) return done(null, body);
+                  try {
+                    done(null, raw.parse(body as Buffer, req.headers['content-type'] ?? ''));
+                  } catch (e) {
+                    done(e as Error, undefined);
+                  }
+                });
                 own.route({
                   method,
                   url: path,

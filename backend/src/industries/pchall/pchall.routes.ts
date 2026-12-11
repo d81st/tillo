@@ -1,9 +1,9 @@
-import { Router, type Request } from 'express';
-import rateLimit from 'express-rate-limit';
+import type { FastifyRequest } from 'fastify';
+import { withDefaults, type NativeRoutes } from '../../http/native.js';
+import { rateLimit } from '../../http/rate-limit.js';
+import { requestOrigin } from '../../http/request.js';
 import { asSystem, query, withBusinessContext } from '../../db/pool.js';
-import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { requireModule } from '../../core/lib/modules.js';
+import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
 import { config } from '../../config.js';
 import { creditLimitsSchema, appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, staffLoginSchema, pricesSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
 import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
@@ -15,56 +15,60 @@ import { appStaff, appStaffLogin } from './pchall.staff.service.js';
 import { appCredit, getCredit, saveCredit } from './pchall.credit.service.js';
 import { appLicense } from './pchall.license.service.js';
 
-/** CRM: подключённые приложения ПК-зала, компьютеры и сессии */
-export const pcHallRouter = Router();
-pcHallRouter.use(authRequired, requireModule('pchall'));
-pcHallRouter.get('/', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (_req, res) => res.json(await pcHallOverview())));
-pcHallRouter.get('/sessions', requirePerm('reports.view'), asyncHandler(async (req, res) => {
-  const q = parseBody(sessionsListSchema, req.query);
-  res.json(await listPcSessions(q.from, q.to));
-}));
-// Баланс гостей: пополнения и возвраты остатка, у кого сколько лежит
-pcHallRouter.get('/topups', requirePerm('reports.view'), asyncHandler(async (req, res) => {
-  const q = parseBody(sessionsListSchema, req.query);
-  res.json(await listPcTopups(q.from, q.to));
-}));
-pcHallRouter.get('/guests', requirePerm('reports.view'), asyncHandler(async (_req, res) => res.json(await listPcGuests())));
-const manage = requirePerm('settings.manage');
-pcHallRouter.get('/prices', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (_req, res) => res.json(await getPrices())));
-pcHallRouter.get('/credit', requirePerm('settings.manage', 'reports.view'), asyncHandler(async (_req, res) => res.json(await getCredit())));
-pcHallRouter.put('/credit', manage, asyncHandler(async (req, res) => res.json(await saveCredit(parseBody(creditLimitsSchema, req.body), req.user!.id))));
-pcHallRouter.put('/prices', manage, asyncHandler(async (req, res) => res.json(await savePrices(parseBody(pricesSchema, req.body), req.user!.id))));
-pcHallRouter.post('/apps', manage, asyncHandler(async (req, res) => res.status(201).json(await createApp(parseBody(appNameSchema, req.body).name, req.user!))));
-pcHallRouter.post('/apps/:id(\\d+)/code', manage, asyncHandler(async (req, res) => res.json(await newAppCode(parseId(req.params.id), req.user!))));
-pcHallRouter.put('/apps/:id(\\d+)', manage, asyncHandler(async (req, res) => res.json(await renameApp(parseId(req.params.id), parseBody(appNameSchema, req.body).name, req.user!))));
-pcHallRouter.delete('/apps/:id(\\d+)', manage, asyncHandler(async (req, res) => res.json(await revokeApp(parseId(req.params.id), req.user!))));
+const id = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
 
-/**
- * Приложение ПК-зала: вход по ключу приложения (заголовок X-App-Key), не по сотруднику.
- * Каждый запрос выполняется в контексте бизнеса этого приложения — чужие данные база не покажет.
- */
-export const clubAppRouter = Router();
+/** CRM: подключённые приложения ПК-зала, компьютеры и сессии. Родные маршруты Fastify. */
+export const pcHallRoutes: NativeRoutes = (root) => {
+  const r = withDefaults(root, { module: 'pchall' });
+  const see = { perms: ['settings.manage' as const, 'reports.view' as const] };
+  const reports = { perms: ['reports.view' as const] };
+  const manage = { perms: ['settings.manage' as const] };
+  r.get('/', see, async () => pcHallOverview());
+  r.get('/sessions', reports, async (req) => {
+    const q = parseBody(sessionsListSchema, req.query);
+    return listPcSessions(q.from, q.to);
+  });
+  // Баланс гостей: пополнения и возвраты остатка, у кого сколько лежит
+  r.get('/topups', reports, async (req) => {
+    const q = parseBody(sessionsListSchema, req.query);
+    return listPcTopups(q.from, q.to);
+  });
+  r.get('/guests', reports, async () => listPcGuests());
+  r.get('/prices', see, async () => getPrices());
+  r.get('/credit', see, async () => getCredit());
+  r.put('/credit', manage, async (req) => saveCredit(parseBody(creditLimitsSchema, req.body), req.user!.id));
+  r.put('/prices', manage, async (req) => savePrices(parseBody(pricesSchema, req.body), req.user!.id));
+  r.post('/apps', manage, async (req, reply) => {
+    const name = parseBody(appNameSchema, req.body).name;
+    const out = await createApp(name, req.user!);
+    reply.code(201);
+    return out;
+  });
+  r.post('/apps/:id(^\\d+$)/code', manage, async (req) => newAppCode(id(req), req.user!));
+  r.put('/apps/:id(^\\d+$)', manage, async (req) => {
+    const appId = id(req);
+    return renameApp(appId, parseBody(appNameSchema, req.body).name, req.user!);
+  });
+  r.delete('/apps/:id(^\\d+$)', manage, async (req) => revokeApp(id(req), req.user!));
+};
 
 /** Подбор кода: 6 цифр — поэтому мало попыток с одного адреса */
 const pairLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
   skipSuccessfulRequests: true,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
   message: { error: 'Слишком много попыток. Подождите 15 минут.', code: 'RATE_LIMIT' },
 });
 
-clubAppRouter.post(
-  '/pair',
-  pairLimiter,
-  asyncHandler(async (req, res) => {
-    const b = parseBody(pairSchema, req.body, 'Введите 6 цифр кода');
-    res.json(await asSystem(() => claimAppCode(b.code, b.version, b.machine)));
-  }),
-);
+// Вход в кассу логином Tillo: список сотрудников и проверка пароля (неудачные попытки ограничены, как на сайте)
+const staffLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  skipSuccessfulRequests: true,
+  message: { error: 'Слишком много попыток входа. Подождите 15 минут.', code: 'RATE_LIMIT' },
+});
 
-function asApp<T>(req: Request, fn: (app: AppRef) => Promise<T>): Promise<T> {
+function asApp<T>(req: FastifyRequest, fn: (app: AppRef) => Promise<T>): Promise<T> {
   return asSystem(() => resolveApp(String(req.headers['x-app-key'] ?? ''))).then((app) => {
     if (!app) throw new HttpError(401, 'Приложение отключено от CRM — подключите его заново кодом', 'APP_REVOKED');
     return withBusinessContext(app.businessId, async () => {
@@ -76,42 +80,48 @@ function asApp<T>(req: Request, fn: (app: AppRef) => Promise<T>): Promise<T> {
   });
 }
 
-clubAppRouter.get('/me', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => appInfo(app)))));
-clubAppRouter.put('/pcs', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => syncPcs(app, parseBody(pcsSchema, req.body).pcs)))));
-clubAppRouter.post('/heartbeat', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => heartbeat(app, parseBody(heartbeatSchema, req.body))))));
-clubAppRouter.post('/sessions', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadSessions(app, parseBody(sessionsBatchSchema, req.body).sessions)))));
-// Баланс гостя: пополнения и возвраты остатка с кассы приложения; список гостей — чтобы восстановить балансы после переустановки
-clubAppRouter.post('/topups', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadTopups(app, parseBody(topupsBatchSchema, req.body).topups)))));
-// Вход в кассу логином Tillo: список сотрудников и проверка пароля (неудачные попытки ограничены, как на сайте)
-const staffLoginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 30,
-  skipSuccessfulRequests: true,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  message: { error: 'Слишком много попыток входа. Подождите 15 минут.', code: 'RATE_LIMIT' },
-});
-clubAppRouter.get('/staff', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => appStaff(app)))));
-// Сначала ключ кассы, потом поля: без ключа — «нет доступа», а не «неверные данные», как у остальных адресов кассы
-clubAppRouter.post('/staff/login', staffLoginLimiter, asyncHandler(async (req, res) => {
-  res.json(await asApp(req, (app) => {
-    const b = parseBody(staffLoginSchema, req.body);
-    return appStaffLogin(app, b.login, b.password);
-  }));
-}));
-// Бар: каталог для кассы и проданное ею — на сайте это продажи бара со списанием склада
-clubAppRouter.get('/products', asyncHandler(async (req, res) => res.json(await asApp(req, () => appProducts()))));
-clubAppRouter.post('/bar-sales', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadBarSales(app, parseBody(barSalesBatchSchema, req.body).sales)))));
-clubAppRouter.get('/prices', asyncHandler(async (req, res) => res.json(await asApp(req, () => appPrices()))));
-clubAppRouter.post('/shifts', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => uploadShifts(app, parseBody(shiftsBatchSchema, req.body).shifts)))));
-clubAppRouter.get('/license', asyncHandler(async (req, res) => res.json(await asApp(req, (app) => appLicense(app, String(req.query.machine ?? ''))))));
-clubAppRouter.get('/credit', asyncHandler(async (req, res) => res.json(await asApp(req, () => appCredit()))));
-clubAppRouter.get('/guests', asyncHandler(async (req, res) => res.json(await asApp(req, () => appGuests()))));
+// Онлайн-пополнение баланса: адрес страницы оплаты — внешний адрес сервера (как у оплаты по QR на сайте)
+const origin = (req: FastifyRequest) => config.publicUrl.replace(/\/$/, '') || requestOrigin(req);
 
-// Онлайн-пополнение баланса: ссылка на оплату для гостя, список оплаченных и подтверждение зачисления.
-// Адрес страницы оплаты — внешний адрес сервера (как у оплаты по QR на сайте)
-const origin = (req: Request) => config.publicUrl.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`;
-clubAppRouter.post('/online-topups', asyncHandler(async (req, res) => res.status(201).json(await asApp(req, (app) => createOnlineTopup(app, parseBody(onlineTopupSchema, req.body), origin(req))))));
-clubAppRouter.get('/online-topups', asyncHandler(async (req, res) => res.json(await asApp(req, () => paidOnlineTopups()))));
-clubAppRouter.get('/online-topups/:id(\\d+)', asyncHandler(async (req, res) => res.json(await asApp(req, () => getOnlineTopup(parseId(req.params.id))))));
-clubAppRouter.post('/online-topups/:id(\\d+)/applied', asyncHandler(async (req, res) => res.json(await asApp(req, () => markOnlineTopupApplied(parseId(req.params.id))))));
+/**
+ * Приложение ПК-зала: вход по ключу приложения (заголовок X-App-Key), не по сотруднику.
+ * Каждый запрос выполняется в контексте бизнеса этого приложения — чужие данные база не покажет.
+ * Для слоя адреса открытые (open): ключ проверяет asApp. Родные маршруты Fastify.
+ */
+export const clubAppRoutes: NativeRoutes = (root) => {
+  const r = withDefaults(root, { open: true });
+  r.post('/pair', { rateLimit: pairLimiter }, async (req) => {
+    const b = parseBody(pairSchema, req.body, 'Введите 6 цифр кода');
+    return asSystem(() => claimAppCode(b.code, b.version, b.machine));
+  });
+  r.get('/me', {}, async (req) => asApp(req, (app) => appInfo(app)));
+  r.put('/pcs', {}, async (req) => asApp(req, (app) => syncPcs(app, parseBody(pcsSchema, req.body).pcs)));
+  r.post('/heartbeat', {}, async (req) => asApp(req, (app) => heartbeat(app, parseBody(heartbeatSchema, req.body))));
+  r.post('/sessions', {}, async (req) => asApp(req, (app) => uploadSessions(app, parseBody(sessionsBatchSchema, req.body).sessions)));
+  // Баланс гостя: пополнения и возвраты остатка с кассы приложения; список гостей — чтобы восстановить балансы после переустановки
+  r.post('/topups', {}, async (req) => asApp(req, (app) => uploadTopups(app, parseBody(topupsBatchSchema, req.body).topups)));
+  r.get('/staff', {}, async (req) => asApp(req, (app) => appStaff(app)));
+  // Сначала ключ кассы, потом поля: без ключа — «нет доступа», а не «неверные данные», как у остальных адресов кассы
+  r.post('/staff/login', { rateLimit: staffLoginLimiter }, async (req) =>
+    asApp(req, (app) => {
+      const b = parseBody(staffLoginSchema, req.body);
+      return appStaffLogin(app, b.login, b.password);
+    }),
+  );
+  // Бар: каталог для кассы и проданное ею — на сайте это продажи бара со списанием склада
+  r.get('/products', {}, async (req) => asApp(req, () => appProducts()));
+  r.post('/bar-sales', {}, async (req) => asApp(req, (app) => uploadBarSales(app, parseBody(barSalesBatchSchema, req.body).sales)));
+  r.get('/prices', {}, async (req) => asApp(req, () => appPrices()));
+  r.post('/shifts', {}, async (req) => asApp(req, (app) => uploadShifts(app, parseBody(shiftsBatchSchema, req.body).shifts)));
+  r.get('/license', {}, async (req) => asApp(req, (app) => appLicense(app, String((req.query as Record<string, unknown>).machine ?? ''))));
+  r.get('/credit', {}, async (req) => asApp(req, () => appCredit()));
+  r.get('/guests', {}, async (req) => asApp(req, () => appGuests()));
+  r.post('/online-topups', {}, async (req, reply) => {
+    const out = await asApp(req, (app) => createOnlineTopup(app, parseBody(onlineTopupSchema, req.body), origin(req)));
+    reply.code(201);
+    return out;
+  });
+  r.get('/online-topups', {}, async (req) => asApp(req, () => paidOnlineTopups()));
+  r.get('/online-topups/:id(^\\d+$)', {}, async (req) => asApp(req, () => getOnlineTopup(id(req))));
+  r.post('/online-topups/:id(^\\d+$)/applied', {}, async (req) => asApp(req, () => markOnlineTopupApplied(id(req))));
+};

@@ -5498,10 +5498,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       'POST /api/club-app/pair',
       'POST /api/telegram/webhook',
       'GET /api/public/menu/:token',
-      'GET /api/public/pay/test/:token([A-Za-z0-9_-]{20,40})',
-      'POST /api/public/pay/test/:token([A-Za-z0-9_-]{20,40})/pay',
-      'POST /api/public/pay/test/:token([A-Za-z0-9_-]{20,40})/decline',
-      'POST /api/public/pay/:provider([a-z]{2,20})/hook/:token([A-Za-z0-9_-]{20,64})',
+      'GET /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)',
+      'POST /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)/pay',
+      'POST /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)/decline',
+      'POST /api/public/pay/:provider(^[A-Za-z]{2,20}$)/hook/:token(^[A-Za-z0-9_-]{20,64}$)',
     ]);
     const open: string[] = [];
     const bad: string[] = [];

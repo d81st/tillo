@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { IncomingHttpHeaders } from 'node:http';
-import type { TLSSocket } from 'node:tls';
+import { requestProtocol } from '../../http/request.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -39,17 +39,6 @@ export function sessionMeta(req: FastifyRequest): SessionMeta {
   return { ua: ua || null, ip: ip || null };
 }
 
-/**
- * HTTPS ли запрос — как req.secure у Express с trust proxy 1: свой TLS или первое значение X-Forwarded-Proto
- * (прокси Render). У Fastify request.protocol берёт последнее значение — поэтому своя проверка.
- */
-function isSecure(req: FastifyRequest): boolean {
-  if ((req.raw.socket as TLSSocket).encrypted) return true;
-  const h = req.headers['x-forwarded-proto'];
-  const v = (Array.isArray(h) ? h.join(',') : (h ?? '')).split(',')[0].trim();
-  return v === 'https';
-}
-
 /** Строка Set-Cookie — та же, что у res.cookie Express 4 (пакет cookie 0.7): порядок полей и Expires вместе с Max-Age */
 export function setRefreshCookie(reply: FastifyReply, token: string | null) {
   const maxAgeMs = token ? config.refreshTtlDays * 86400 * 1000 : 0;
@@ -61,7 +50,7 @@ export function setRefreshCookie(reply: FastifyReply, token: string | null) {
     'HttpOnly',
   ];
   // За прокси Render запрос приходит по HTTPS — тогда cookie только для HTTPS
-  if (config.isProd || isSecure(reply.request)) parts.push('Secure');
+  if (config.isProd || requestProtocol(reply.request) === 'https') parts.push('Secure');
   parts.push('SameSite=Lax');
   reply.header('set-cookie', parts.join('; '));
 }

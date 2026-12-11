@@ -1,4 +1,4 @@
-export { pcHallRouter, clubAppRouter } from './pchall.routes.js';
+export { pcHallRoutes, clubAppRoutes } from './pchall.routes.js';
 /** Часть отчёта модуля (подключение — src/modules.ts) */
 export { pchallReport } from './pchall.report.js';
 /** Чеки кассы зала — «чужая касса» для продаж сайта (подключение — src/modules.ts) */

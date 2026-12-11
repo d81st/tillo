@@ -36,6 +36,9 @@ import { filesRoutes } from './core/files/index.js';
 import { documentsRoutes } from './core/documents/index.js';
 import { settingsRoutes } from './core/settings/index.js';
 import { debtsRoutes } from './core/debts/index.js';
+import { fiscalRoutes, integrationsRoutes, onlinePaymentsRoutes, publicPayRoutes } from './core/payments/index.js';
+import { telegramRoutes } from './core/telegram/index.js';
+import { clubAppRoutes, pcHallRoutes } from './industries/pchall/index.js';
 
 /**
  * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
@@ -77,6 +80,13 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/documents', documentsRoutes],
   ['/api/settings', settingsRoutes],
   ['/api/debts', debtsRoutes],
+  ['/api/public/pay', publicPayRoutes],
+  ['/api/integrations', integrationsRoutes],
+  ['/api/online-payments', onlinePaymentsRoutes],
+  ['/api/fiscal', fiscalRoutes],
+  ['/api/telegram', telegramRoutes],
+  ['/api/pc-hall', pcHallRoutes],
+  ['/api/club-app', clubAppRoutes],
 ];
 
 /**
@@ -122,8 +132,9 @@ export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
     // Как было у Node.js по умолчанию: запрос, не дошедший за 5 минут, обрывается
     requestTimeout: 300_000,
     // Как у Express: «/адрес/» и «/адрес» — один адрес; строка запроса разбирается тем же qs и с теми же настройками,
-    // что у Express 4 («a[b]=1» — объект, «a[]=1» — массив), — касается только родных маршрутов
-    routerOptions: { ignoreTrailingSlash: true, querystringParser: (str: string) => qs.parse(str, { allowPrototypes: true }) },
+    // что у Express 4 («a[b]=1» — объект, «a[]=1» — массив), — касается только родных маршрутов.
+    // Регистр букв в адресе, как у Express, не важен («/API/Users» — тот же адрес; значения параметров не меняются)
+    routerOptions: { ignoreTrailingSlash: true, caseSensitive: false, querystringParser: (str: string) => qs.parse(str, { allowPrototypes: true }) },
     // Как у Express (trust proxy 1): IP клиента — из заголовка прокси Render; нужен ограничению частоты
     trustProxy: (_addr: string, hop: number) => hop < 1,
   });
