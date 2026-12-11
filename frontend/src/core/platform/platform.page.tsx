@@ -15,6 +15,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BusinessSheet, CredentialsSheet, type Credentials } from './components/BusinessSheets';
 import PlatformBusinesses from './components/PlatformBusinesses';
+import AlertsStatus from './components/AlertsStatus';
 import { ActiveLogins, ClosedLogins, type SecurityView } from './components/PlatformLogins';
 import * as platformApi from './platform.api';
 
@@ -95,6 +96,8 @@ export default function PlatformPage() {
               </span>
             </Alert>
           )}
+
+          <AlertsStatus />
 
           <Tabs value={tab} onValueChange={(v) => setParams(v === 'businesses' ? {} : { tab: v }, { replace: true })} className="flex flex-col gap-3">
             <TabsList aria-label="Разделы администрирования" className="min-[900px]:max-w-[640px]">

@@ -45,7 +45,7 @@ export function notFoundHandler(_req: Request, res: Response) {
   res.status(404).json({ error: 'Not found' });
 }
 
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
     res.status(err.status).json({ error: err.message, code: err.code, field: err.field });
     return;
@@ -74,5 +74,8 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return;
   }
   console.error('Unhandled error:', err);
+  // Модуль сообщений грузится лениво: он тянет Telegram, а маршруты Telegram сами импортируют этот файл
+  const ctx = { method: req.method, path: req.originalUrl.split('?')[0], businessId: req.user?.businessId, userId: req.user?.id };
+  void import('../core/alerts/index.js').then((a) => a.reportFailure('ошибка запроса', err, ctx));
   res.status(500).json({ error: 'Внутренняя ошибка сервера' });
 }

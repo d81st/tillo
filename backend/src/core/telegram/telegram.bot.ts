@@ -301,6 +301,11 @@ export async function handleUpdate(u: TgUpdate): Promise<void> {
     return;
   }
   const m = u.message;
+  // В группе — только /chatid: номер группы для ALERT_TELEGRAM_CHAT_ID (сообщения о сбоях сервера)
+  if (m && m.chat.type !== 'private' && /^\/chatid(@\w+)?$/i.test((m.text ?? '').trim())) {
+    await send(m.chat.id, `Номер этой группы: <code>${m.chat.id}</code>\nЗапишите его в ALERT_TELEGRAM_CHAT_ID в настройках Render.`);
+    return;
+  }
   // Только личные сообщения: в группах бот долги не показывает
   if (!m || m.chat.type !== 'private') return;
   if (m.contact) return onContact(m);

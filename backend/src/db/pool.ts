@@ -96,6 +96,7 @@ const systemPool = new pg.Pool({ ...poolOptions, max: 5 });
 for (const p of [pool, systemPool]) {
   p.on('error', (err) => {
     console.error('Unexpected PG pool error', err);
+    void import('../core/alerts/index.js').then((a) => a.reportFailure('соединение с базой', err));
   });
 }
 

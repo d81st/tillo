@@ -64,7 +64,8 @@ core/                   ЯДРО — нужное любому бизнесу
   lib/                  общие помощники ядра: база, права, аудит, касса и оплата, смена, клиенты, время
   <модуль>/             модули ядра: auth, users, account, customers, debts, loyalty, products, sales (бар),
                         suppliers, expenses, payroll, payments, shifts, reports, settings, telegram, billing,
-                        signup, groups, platform, audit, search, devices, plan, announcements
+                        signup, groups, platform, audit, search, devices, plan, announcements,
+                        idempotency (ключ повтора), alerts (сбои сервера → группа Telegram)
 industries/             ОТРАСЛИ — каждая отдельно
   club/                 клуб: stations (точки), sessions, bookings, memberships, tournaments
   pchall/               ПК-клуб: облачная часть для приложения hall/

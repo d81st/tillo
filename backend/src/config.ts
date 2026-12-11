@@ -30,6 +30,8 @@ export const config = {
   superadminPassword: process.env.SUPERADMIN_PASSWORD ?? '',
   /** Telegram-бот для клиентов (долги, история, напоминания). Пусто — бот выключен */
   telegramBotToken: (process.env.TELEGRAM_BOT_TOKEN ?? '').trim(),
+  /** Группа Telegram для сообщений о сбоях сервера (номер чата, у групп — с минусом). Пусто — не сообщаем */
+  alertChatId: (process.env.ALERT_TELEGRAM_CHAT_ID ?? '').trim(),
   /** Внешний адрес сервера для вебхука Telegram; Render задаёт RENDER_EXTERNAL_URL сам */
   publicUrl: (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? '').trim(),
   /**

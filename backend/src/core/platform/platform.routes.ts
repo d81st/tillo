@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
 import { authRequired, superadminOnly } from '../../middleware/auth.js';
 import { createBusinessSchema, renameBusinessSchema, businessStatusSchema } from './platform.schema.js';
+import { alertsEnabled, sendTestAlert } from '../alerts/index.js';
+import { telegramEnabled } from '../telegram/index.js';
 import { listBusinesses, createBusiness, renameBusiness, setBusinessStatus, resetOwnerPassword, securityOverview } from './platform.service.js';
 
 /**
@@ -12,6 +14,17 @@ import { listBusinesses, createBusiness, renameBusiness, setBusinessStatus, rese
 export const platformRouter = Router();
 
 platformRouter.use(authRequired, superadminOnly);
+
+/** Сообщения о сбоях: настроены ли (бот и группа) и пробное сообщение в группу */
+platformRouter.get('/alerts', (_req, res) => {
+  res.json({ enabled: alertsEnabled() && telegramEnabled(), bot: telegramEnabled(), group: alertsEnabled() });
+});
+platformRouter.post(
+  '/alerts/test',
+  asyncHandler(async (_req, res) => {
+    res.json(await sendTestAlert());
+  }),
+);
 
 platformRouter.get(
   '/businesses',

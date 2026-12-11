@@ -5,6 +5,7 @@ import { onFiscalQueued, type FiscalLine } from '../lib/fiscal.js';
 import { HttpError } from '../../middleware/errors.js';
 import { fiscalProvider } from './payments.providers.js';
 import type { FiscalReceiptView } from './payments.types.js';
+import { reportFailure } from '../alerts/index.js';
 
 /**
  * Отправка чеков в виртуальную кассу. Касса может не ответить (сеть, сбой оператора) — оплата от этого не страдает:
@@ -131,6 +132,7 @@ async function tick() {
     await processFiscalQueue();
   } catch (err) {
     console.error('Fiscal queue:', err instanceof Error ? err.message : err);
+    void reportFailure('очередь фискальных чеков', err);
   } finally {
     running = false;
   }

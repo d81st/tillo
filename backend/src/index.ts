@@ -7,6 +7,7 @@ import { ensureSuperadmin, isolationEnforced } from './core/lib/isolation.js';
 import { setupTelegram } from './core/telegram/index.js';
 import { startTelegramScheduler } from './core/telegram/index.js';
 import { startFiscalWorker } from './core/payments/index.js';
+import { reportFailure } from './core/alerts/index.js';
 
 /**
  * Старый адрес после переезда: REDIRECT_TO=https://новый-адрес — сервис ничего не делает с базой
@@ -30,6 +31,12 @@ function startRedirectOnly(target: string) {
 // Фоновая задача упала (сеть, база) — пишем в лог, но сервер продолжает отвечать
 process.on('unhandledRejection', (err) => {
   console.error('Unhandled rejection:', err instanceof Error ? err.message : err);
+  void reportFailure('фоновая задача', err);
+});
+// Непойманное исключение — процесс в неизвестном состоянии: сообщаем и выходим, Render поднимет сервер заново
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
+  void Promise.race([reportFailure('сервер остановился', err), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(1));
 });
 
 async function main() {
@@ -44,6 +51,7 @@ async function main() {
     } catch (err) {
       // Не роняем процесс: /api/health должен отвечать, а ошибка видна в логах и /api/health/db
       console.error('Auto-migration failed:', err instanceof Error ? err.message : err);
+      void reportFailure('миграция базы при запуске', err);
     }
   }
 
@@ -78,7 +86,8 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error('Fatal:', err);
+  await Promise.race([reportFailure('сервер не запустился', err), new Promise((r) => setTimeout(r, 3000))]);
   process.exit(1);
 });

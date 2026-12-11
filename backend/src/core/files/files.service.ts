@@ -11,6 +11,7 @@ import { getFileOwner } from './files.owners.js';
 import { filesEnabled, getStore } from './files.store.js';
 import { FILE_TYPES, MAX_FILE_BYTES, MIN_FILE_BYTES, type FileOwner, type FileView } from './files.types.js';
 import type { captionSchema, reorderSchema } from './files.schema.js';
+import { reportFailure } from '../alerts/index.js';
 
 /** Вложения: фото и документы, привязанные к делу отрасли. Описание — в базе (с защитой по бизнесам), байты — на складе */
 
@@ -114,6 +115,7 @@ export async function readFile(id: number, user: AuthUser): Promise<{ bytes: Buf
     if (e instanceof HttpError) throw e;
     // Описание есть, а байтов на складе нет или склад не ответил: не «внутренняя ошибка», а понятный отказ
     console.error(`Файл ${id}: склад не отдал ${row.storage_key}: ${e instanceof Error ? e.message : e}`);
+    void reportFailure('хранилище файлов', e, { businessId: user.businessId, userId: user.id });
     throw new HttpError(502, 'Файл сейчас недоступен. Повторите позже', 'FILE_STORE');
   }
 }
@@ -193,6 +195,7 @@ export async function readStoredBytes(storageKey: string): Promise<Buffer | null
     return await getStore().get(storageKey);
   } catch (e) {
     console.error(`Склад не отдал ${storageKey}: ${e instanceof Error ? e.message : e}`);
+    void reportFailure('хранилище файлов', e);
     return null;
   }
 }

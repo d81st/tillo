@@ -8,6 +8,12 @@ export const updateBusiness = <T = unknown>(businessId: string | number, body: u
 /** POST /api/platform/businesses */
 export const createBusiness = <T = unknown>(body: unknown) => api<T>('/api/platform/businesses', { method: 'POST', body });
 
+/** GET /api/platform/alerts — настроены ли сообщения о сбоях */
+export const loadAlerts = <T = unknown>() => api<T>('/api/platform/alerts');
+
+/** POST /api/platform/alerts/test — пробное сообщение в группу сбоев */
+export const testAlert = <T = unknown>() => api<T>('/api/platform/alerts/test', { method: 'POST' });
+
 /** GET /api/platform/security */
 export const loadSecurity = <T = unknown>() => api<T>('/api/platform/security');
 

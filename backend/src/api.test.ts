@@ -89,6 +89,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     process.env.AUTO_MIGRATE = 'false';
     process.env.SUPERADMIN_USERNAME = 'root';
     process.env.SUPERADMIN_PASSWORD = 'root-password-1';
+    // Сообщения о сбоях: в тестах Telegram подменён, сеть не нужна
+    process.env.ALERT_TELEGRAM_CHAT_ID = '-100777';
     const db = await import('./db/pool.js');
     appPool = db.pool;
     await (await import('./core/lib/isolation.js')).ensureSuperadmin(() => {});
@@ -2011,6 +2013,54 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // План больше не нужен — пустой план
     await ok('PUT', '/plan', { floors: [], placements: [] }, owner);
     assert.deepEqual(await ok('GET', '/plan'), { floors: [], placements: [] });
+  });
+
+  test('сообщения о сбоях: в группу Telegram, без повторов одной ошибки, без данных запроса; /chatid и пробное сообщение', async () => {
+    const tgLib = await import('./core/telegram/index.js');
+    const alerts = await import('./core/alerts/index.js');
+    const calls: Array<{ method: string; body: any }> = [];
+    tgLib.setTelegramSender(async (method, body) => {
+      calls.push({ method, body });
+      return { ok: true, result: {} };
+    });
+    alerts.resetAlerts();
+    try {
+      const err = new Error('нет связи <с базой>');
+      await alerts.reportFailure('ошибка запроса', err, { method: 'POST', path: '/api/sales/15', businessId: 1, userId: 3 });
+      // Та же ошибка на другом номере записи — та же самая, повторно не шлём
+      await alerts.reportFailure('ошибка запроса', err, { method: 'POST', path: '/api/sales/16', businessId: 1, userId: 3 });
+      assert.equal(calls.length, 1);
+      const text = String(calls[0].body.text);
+      assert.equal(calls[0].body.chat_id, '-100777');
+      assert.match(text, /Сбой Tillo/);
+      assert.match(text, /нет связи &lt;с базой&gt;/);
+      assert.match(text, /POST \/api\/sales\/15/);
+      assert.match(text, /бизнес #1, сотрудник #3/);
+      // Другая ошибка — отдельное сообщение
+      await alerts.reportFailure('очередь фискальных чеков', new TypeError('x is undefined'));
+      assert.equal(calls.length, 2);
+
+      // Администратор системы видит, что сообщения включены, и шлёт пробное
+      const root = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'root', password: 'root-password-1' }) })).json()).token;
+      assert.deepEqual(await ok('GET', '/platform/alerts', undefined, root), { enabled: true, bot: true, group: true });
+      assert.deepEqual(await ok('POST', '/platform/alerts/test', {}, root), { ok: true });
+      assert.match(String(calls.at(-1)!.body.text), /Проверка/);
+      assert.equal((await api('GET', '/platform/alerts', undefined, owner)).status, 403);
+
+      // В группе бот отвечает только на /chatid — номером группы
+      const hook = (u: object) =>
+        fetch(base + '/telegram/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': tgLib.webhookSecret() }, body: JSON.stringify({ update_id: 1, ...u }) });
+      const group = { id: -100555, type: 'supergroup' };
+      const before = calls.length;
+      await hook({ message: { message_id: 1, chat: group, from: { id: 1, first_name: 'А' }, text: '/start' } });
+      assert.equal(calls.length, before);
+      await hook({ message: { message_id: 2, chat: group, from: { id: 1, first_name: 'А' }, text: '/chatid@tillo_bot' } });
+      assert.equal(calls.at(-1)!.body.chat_id, -100555);
+      assert.match(String(calls.at(-1)!.body.text), /-100555/);
+    } finally {
+      tgLib.setTelegramSender(null);
+      alerts.resetAlerts();
+    }
   });
 
   test('telegram-бот: привязка по своему номеру, долги, история, уведомления без дублей', async () => {
