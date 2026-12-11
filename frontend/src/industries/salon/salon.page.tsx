@@ -4,7 +4,7 @@ import { usePolling } from '../../shared/hooks';
 import { addDays, formatDuration, formatTime, formatUZS, plural, todayISO } from '../../shared/format';
 import { Icon } from '../../shared/icons';
 import { usePageRefresh } from '../../shared/summary';
-import { Badge, Button, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, kpi, kpiLabel, kpiSub, kpiValue, sectionTitle } from '../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, PeriodNav, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, kpi, kpiLabel, kpiSub, kpiValue, sectionTitle } from '../../shared/ui';
 import type { MasterEarning, SalonMaster, SalonService, Visit } from './salon.types';
 import NewVisitSheet from './components/NewVisitSheet';
 import VisitSheet, { VISIT_STATUS } from './components/VisitSheet';
@@ -116,13 +116,7 @@ export default function SalonPage() {
         )}
       </Toolbar>
 
-      <div className="flex items-center justify-between gap-2 lg:justify-start">
-        <IconButton icon="chevronLeft" label="Предыдущий день" onClick={() => setDate(addDays(date, -1))} />
-        <button type="button" className="min-h-10 font-heading text-[16px] font-bold lg:min-h-0 lg:min-w-[180px]" onClick={() => setDate(todayISO())}>
-          {dayLabel(date)}
-        </button>
-        <IconButton icon="chevronRight" label="Следующий день" onClick={() => setDate(addDays(date, 1))} />
-      </div>
+      <PeriodNav label={dayLabel(date)} onPrev={() => setDate(addDays(date, -1))} onNext={() => setDate(addDays(date, 1))} onReset={() => setDate(todayISO())} isCurrent={date === todayISO()} className="self-center lg:self-start" />
 
       {isMaster && isToday && (
         <div className={kpi('in')}>

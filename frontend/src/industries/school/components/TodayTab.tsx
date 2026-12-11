@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { usePolling } from '../../../shared/hooks';
 import { addDays, todayISO } from '../../../shared/format';
-import { Badge, Button, EmptyState, ErrorState, IconButton, SkeletonGrid, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle } from '../../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, PeriodNav, SkeletonGrid, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle } from '../../../shared/ui';
 import { cn } from '@/lib/utils';
 import { dayTitle } from '../school.format';
 import type { LessonSlot } from '../school.types';
@@ -18,11 +18,14 @@ export default function TodayTab({ canUnmark }: { canUnmark: boolean }) {
 
   return (
     <div>
-      <div className="mb-3 flex items-center gap-2">
-        <IconButton icon="chevronLeft" label="Предыдущий день" onClick={() => setDate(addDays(date, -1))} />
-        <div className="min-w-0 flex-1 text-center font-semibold capitalize">{date === today ? `Сегодня, ${dayTitle(date)}` : dayTitle(date)}</div>
-        <IconButton icon="chevronRight" label="Следующий день" onClick={() => setDate(addDays(date, 1))} />
-        {date !== today && <Button size="sm" tone="ghost" onClick={() => setDate(today)}>Сегодня</Button>}
+      <div className="mb-3 flex justify-center lg:justify-start">
+        <PeriodNav
+          label={date === today ? `Сегодня, ${dayTitle(date)}` : dayTitle(date)}
+          onPrev={() => setDate(addDays(date, -1))}
+          onNext={() => setDate(addDays(date, 1))}
+          onReset={() => setDate(today)}
+          isCurrent={date === today}
+        />
       </div>
       {day.error && <ErrorState message={day.error} onRetry={day.refresh} />}
       {day.loading && !day.data && <SkeletonGrid count={3} />}

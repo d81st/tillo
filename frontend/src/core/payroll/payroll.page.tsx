@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { formatUZS, plural, ROLE_LABELS, todayISO } from '../../shared/format';
 import { useMediaQuery, usePolling } from '../../shared/hooks';
-import { Badge, Button, EmptyState, ErrorState, IconButton, Menu, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui';
+import { Badge, Button, EmptyState, ErrorState, PeriodNav, Menu, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../shared/ui';
 import DataTable from '../../shared/DataTable';
 import { KpiCard } from '../reports';
 import { cn } from '@/lib/utils';
@@ -72,11 +72,7 @@ export default function PayrollPage() {
   return (
     <div className="flex w-full flex-col gap-3">
       <Toolbar updatedAt={data.updatedAt} onRefresh={data.refresh}>
-        <div className="flex items-center gap-1">
-          <IconButton icon="chevronLeft" label="Прошлый месяц" onClick={() => go(shiftMonth(month, -1))} />
-          <b className="min-w-[130px] text-center tabular-nums">{monthTitle(month)}</b>
-          <IconButton icon="chevronRight" label="Следующий месяц" onClick={() => go(shiftMonth(month, 1))} disabled={month >= current} />
-        </div>
+        <PeriodNav unit="month" label={monthTitle(month)} onPrev={() => go(shiftMonth(month, -1))} onNext={() => go(shiftMonth(month, 1))} nextDisabled={month >= current} onReset={() => go(current)} isCurrent={month === current} />
       </Toolbar>
       <div className="grid grid-cols-1 gap-2.5 min-[600px]:grid-cols-3">
         <KpiCard icon="chart" label="Начислено" value={totals ? formatUZS(totals.accrued) : '…'} footnote="оклады, смены, проценты, премии − штрафы" />

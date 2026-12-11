@@ -306,3 +306,22 @@
     right: min(664px, calc(100vw - 380px)) !important;
   }
 }
+
+/*
+ * Короткие поля — число, сумма, «− число +», дата, время — на планшете и компьютере не шире половины формы:
+ * ровно по колонке парных полей (form-row: две колонки с зазором 10px). Иначе «−» и «+» разъезжаются по краям
+ * широкого окна, а одиночная сумма выглядит длиннее соседних пар. На телефоне поле во всю ширину — так удобнее пальцу.
+ * В паре (form-row) поле и так занимает свою колонку — правило его не трогает.
+ */
+@media (min-width: 720px) {
+  :not(.form-row) > [data-slot='field']
+    > :is(
+      input:is([type='date'], [type='time'], [type='number'], [inputmode='numeric'], [inputmode='decimal']),
+      [data-slot='input-group']:has(> input:is([type='date'], [type='time'], [inputmode='numeric'], [inputmode='decimal'])),
+      [data-slot='date-picker'],
+      [data-slot='time-picker'],
+      [data-stepper]
+    ) {
+    max-width: calc(50% - 5px);
+  }
+}

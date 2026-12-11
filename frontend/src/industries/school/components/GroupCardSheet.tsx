@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { usePolling } from '../../../shared/hooks';
 import { formatPhone, formatUZS, todayISO } from '../../../shared/format';
-import { Badge, Button, ErrorState, IconButton, Sheet, Skeleton, useAction, useConfirm } from '../../../shared/ui';
+import { Badge, Button, ErrorState, PeriodNav, Sheet, Skeleton, useAction, useConfirm } from '../../../shared/ui';
 import { cn } from '@/lib/utils';
 import { MARKS, monthLabel, scheduleText, shiftMonth } from '../school.format';
 import type { GroupCard, Mark } from '../school.types';
@@ -60,11 +60,7 @@ export default function GroupCardSheet({
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            <IconButton icon="chevronLeft" label="Прошлый месяц" onClick={() => setMonth(shiftMonth(month, -1))} />
-            <div className="flex-1 text-center font-semibold capitalize">{monthLabel(month)}</div>
-            <IconButton icon="chevronRight" label="Следующий месяц" onClick={() => setMonth(shiftMonth(month, 1))} />
-          </div>
+          <PeriodNav unit="month" label={monthLabel(month)} onPrev={() => setMonth(shiftMonth(month, -1))} onNext={() => setMonth(shiftMonth(month, 1))} className="self-center" />
 
           {!c.students.length ? (
             <div className="text-[14px] text-muted-foreground">В этом месяце в группе нет учеников.</div>

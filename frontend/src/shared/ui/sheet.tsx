@@ -3,9 +3,12 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTi
 import type { IconName } from '../icons';
 import { Button, IconButton, type Tone } from './button';
 
-/** Кнопки внизу окна: «Отмена» по размеру текста, главная забирает остальное — сумма на ней не переносится */
+/**
+ * Кнопки внизу окна — в равновесии: каждая растёт от своей ширины на равную долю свободного места,
+ * поэтому «Отмена» и «Сохранить» почти одной ширины, а длинная надпись с суммой («Принять · 1 250 000 сум») своё место сохраняет.
+ */
 export const sheetActions =
-  'flex gap-2.5 [&_[data-slot=button]]:min-w-24 [&_[data-slot=button]]:flex-[0_1_auto] [&_[data-slot=button]]:text-center [&_[data-slot=button]]:leading-[1.2] [&_[data-slot=button]]:whitespace-normal [&_[data-slot=button]:last-child]:flex-[1_1_auto]';
+  'flex gap-2.5 [&_[data-slot=button]]:min-w-24 [&_[data-slot=button]]:flex-[1_1_auto] [&_[data-slot=button]]:text-center [&_[data-slot=button]]:leading-[1.2] [&_[data-slot=button]]:whitespace-normal';
 /** Корзина бара: плавающая кнопка над нижними вкладками (на компьютере — у правого края рабочей области); «Корзина · N шт» слева, сумма справа */
 export const cartBar =
   'fixed inset-x-3 bottom-[calc(var(--tabbar-h)+var(--safe-b)+10px)] z-25 mx-auto max-w-[700px] print:hidden! lg:right-7 lg:bottom-[calc(16px+var(--safe-b))] lg:left-[calc(var(--side-w)+28px)] [&_[data-slot=button]]:min-h-[54px] [&_[data-slot=button]]:w-full [&_[data-slot=button]]:shadow-[var(--shadow)] [&_[data-slot=button]>span]:flex [&_[data-slot=button]>span]:w-full [&_[data-slot=button]>span]:justify-between [&_[data-slot=button]>span]:gap-3';

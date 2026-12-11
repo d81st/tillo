@@ -20,6 +20,7 @@ export {
   useScrollToActive,
 } from './fields';
 export { DurationStepper, NumberStepper } from './steppers';
+export { PeriodNav } from './period-nav';
 export { Menu, type MenuItem } from './menu';
 export { Badge, Toolbar } from './chrome';
 export {

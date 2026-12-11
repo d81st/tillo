@@ -384,7 +384,7 @@ export default function DebtorsPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-2 flex-wrap" style={{ gap: 4 }}>{statusBadges(d)}</div>
-                <div className="mt-auto flex gap-1.5 pt-0.5 [&_[data-slot=button]]:min-w-0 [&_[data-slot=button]]:flex-[1_1_0] [&_[data-slot=button]]:px-2 max-[481px]:[&_[data-slot=button]:not(.keep-icon)_.icon]:hidden">
+                <div className="mt-auto flex justify-end gap-1.5 pt-0.5 [&_[data-slot=button]]:min-w-0 [&_[data-slot=button]]:flex-[1_1_0] [&_[data-slot=button]]:px-2 [&_[data-slot=button]:only-child]:flex-[0_0_auto] [&_[data-slot=button]:only-child]:px-3 max-[481px]:[&_[data-slot=button]:not(.keep-icon)_.icon]:hidden">
                   {manage && d.remaining > 0 && (
                     <Button tone="success" size="sm" icon="cash" onClick={() => setPaying(d)} title="Принять оплату долга">
                       Оплата

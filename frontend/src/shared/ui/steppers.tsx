@@ -47,7 +47,7 @@ export function NumberStepper({
   // Пустое поле считаем нулём (или ближайшей границей): «+» на пустом остатке даёт 1, а не 0
   const base = ok ? n : clamp(0);
   return (
-    <div className={stepperRoot(disabled)}>
+    <div data-stepper className={stepperRoot(disabled)}>
       <button type="button" className={stepperBtn} aria-label="Меньше" disabled={disabled || (ok && n <= min)} onClick={() => set(stepTo(base, step, -1))}>
         <Icon name="minus" size={20} />
       </button>
@@ -93,7 +93,7 @@ export function DurationStepper({
   const v = value ?? 0;
   const set = (x: number) => onChange(Math.min(max, Math.max(min, x)));
   return (
-    <div className={stepperRoot(disabled)}>
+    <div data-stepper className={stepperRoot(disabled)}>
       <button type="button" className={stepperBtn} aria-label={`Меньше на ${step} мин`} disabled={disabled || v <= min} onClick={() => set(value === null ? min : stepTo(v, step, -1))}>
         <Icon name="minus" size={20} />
       </button>
