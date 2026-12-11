@@ -1,54 +1,32 @@
-import express, { Router } from 'express';
-import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import type { FastifyRequest } from 'fastify';
+import type { NativeRouter } from '../../http/native.js';
+import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
 import { colorNoteSchema } from './salon.history.schema.js';
 import { addColorNote, addPhoto, clientHistory, hidePhoto, photoBytes } from './salon.history.service.js';
 
+const p = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
+
 /** Краска и фото клиента. Смотрят все в салоне, пишет тот, кто ведёт визит. */
-export const historyRouter = Router();
-
-const write = requirePerm('visits.manage', 'visits.own', 'visits.pay');
-
-historyRouter.get(
-  '/customers/:id(\\d+)/history',
-  asyncHandler(async (req, res) => {
-    res.json(await clientHistory(parseId(req.params.id), req.user!));
-  }),
-);
-
-historyRouter.post(
-  '/customers/:id(\\d+)/colors',
-  write,
-  asyncHandler(async (req, res) => {
-    res.status(201).json(await addColorNote(parseId(req.params.id), parseBody(colorNoteSchema, req.body), req.user!));
-  }),
-);
-
-historyRouter.post(
-  '/customers/:id(\\d+)/photos',
-  write,
-  express.raw({ type: 'image/jpeg', limit: '500kb' }),
-  asyncHandler(async (req, res) => {
+export function historyRoutes(r: NativeRouter) {
+  const write = { perms: ['visits.manage' as const, 'visits.own' as const, 'visits.pay' as const] };
+  r.get('/customers/:id(^\\d+$)/history', {}, async (req) => clientHistory(p(req), req.user!));
+  r.post('/customers/:id(^\\d+$)/colors', write, async (req, reply) => {
+    const id = p(req);
+    const d = parseBody(colorNoteSchema, req.body);
+    reply.code(201);
+    return addColorNote(id, d, req.user!);
+  });
+  r.post('/customers/:id(^\\d+$)/photos', { ...write, raw: { type: 'image/jpeg', limit: 500 * 1024 } }, async (req, reply) => {
+    const id = p(req);
     if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'Пришлите фото JPEG', 'VALIDATION');
-    const visitId = Number(req.query.visitId);
-    res.status(201).json(await addPhoto(parseId(req.params.id), req.body, Number.isInteger(visitId) && visitId > 0 ? visitId : null, req.user!));
-  }),
-);
-
-historyRouter.get(
-  '/photos/:id(\\d+)',
-  asyncHandler(async (req, res) => {
-    const bytes = await photoBytes(parseId(req.params.id));
-    res.set('Content-Type', 'image/jpeg');
-    res.set('Cache-Control', 'private, max-age=3600');
-    res.send(bytes);
-  }),
-);
-
-historyRouter.post(
-  '/photos/:id(\\d+)/hide',
-  write,
-  asyncHandler(async (req, res) => {
-    res.json(await hidePhoto(parseId(req.params.id), req.user!));
-  }),
-);
+    const visitId = Number((req.query as Record<string, unknown>).visitId);
+    const photo = await addPhoto(id, req.body, Number.isInteger(visitId) && visitId > 0 ? visitId : null, req.user!);
+    reply.code(201);
+    return photo;
+  });
+  r.get('/photos/:id(^\\d+$)', {}, async (req, reply) => {
+    const bytes = await photoBytes(p(req));
+    return reply.type('image/jpeg').header('Cache-Control', 'private, max-age=3600').send(bytes);
+  });
+  r.post('/photos/:id(^\\d+$)/hide', write, async (req) => hidePhoto(p(req), req.user!));
+}

@@ -1,14 +1,12 @@
-import { Router } from 'express';
-import { requireModule } from '../../core/lib/modules.js';
-import { authRequired } from '../../middleware/auth.js';
-import { earningsRouter } from './salon.earnings.routes.js';
-import { scheduleRouter } from './salon.schedule.routes.js';
-import { servicesRouter } from './salon.services.routes.js';
-import { settingsRouter } from './salon.settings.routes.js';
-import { giftsRouter } from './salon.gifts.routes.js';
-import { historyRouter } from './salon.history.routes.js';
-import { passesRouter } from './salon.passes.routes.js';
-import { visitsRouter } from './salon.visits.routes.js';
+import { withDefaults, type NativeRoutes } from '../../http/native.js';
+import { earningsRoutes } from './salon.earnings.routes.js';
+import { scheduleRoutes } from './salon.schedule.routes.js';
+import { servicesRoutes } from './salon.services.routes.js';
+import { settingsRoutes } from './salon.settings.routes.js';
+import { giftsRoutes } from './salon.gifts.routes.js';
+import { historyRoutes } from './salon.history.routes.js';
+import { passesRoutes } from './salon.passes.routes.js';
+import { visitsRoutes } from './salon.visits.routes.js';
 
 export { bookOnline, cancelOnline } from './salon.online.js';
 
@@ -17,15 +15,16 @@ export { bookOnline, cancelOnline } from './salon.online.js';
  * Визит — запись к мастеру на время (booked) или клиент в живой очереди (waiting) →
  * у мастера (in_service) → мастер закончил (finished) → оплачен (done). Отмена и «не пришёл» — с причиной.
  * Оплата идёт через общую кассу смены, мастеру начисляется процент от услуг.
- * HTTP разложен по фичам; пути /api/salon те же.
+ * HTTP разложен по фичам; пути /api/salon те же. Родные маршруты Fastify.
  */
-export const salonRouter = Router();
-salonRouter.use(authRequired, requireModule('salon'));
-salonRouter.use(servicesRouter);
-salonRouter.use(scheduleRouter);
-salonRouter.use(passesRouter);
-salonRouter.use(giftsRouter);
-salonRouter.use(historyRouter);
-salonRouter.use(visitsRouter);
-salonRouter.use(earningsRouter);
-salonRouter.use(settingsRouter);
+export const salonRoutes: NativeRoutes = (root) => {
+  const r = withDefaults(root, { module: 'salon' });
+  servicesRoutes(r);
+  scheduleRoutes(r);
+  passesRoutes(r);
+  giftsRoutes(r);
+  historyRoutes(r);
+  visitsRoutes(r);
+  earningsRoutes(r);
+  settingsRoutes(r);
+};

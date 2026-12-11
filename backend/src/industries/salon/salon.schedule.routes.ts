@@ -1,86 +1,51 @@
-import { Router } from 'express';
-import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import type { NativeRouter } from '../../http/native.js';
+import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
 import { todayInBusinessTz } from '../../core/lib/clock.js';
 import { isDate } from './salon.slots.js';
 import { saveScheduleSchema, addDayOffSchema } from './salon.schedule.schema.js';
 import { listMasters, listSchedules, saveSchedule, addDayOff, removeDayOff, slotsFor } from './salon.schedule.service.js';
 
-export const scheduleRouter = Router();
+type Query = Record<string, unknown>;
 
-// Мастера и их рабочее время на дату (по умолчанию — сегодня): кто работает, кто выходной, кто сейчас с клиентом
+export function scheduleRoutes(r: NativeRouter) {
+  const manage = { perms: ['services.manage' as const] };
 
-scheduleRouter.get(
-  '/masters',
-  asyncHandler(async (req, res) => {
-    const date = isDate(req.query.date) ? req.query.date : todayInBusinessTz();
-    res.json(await listMasters(date));
-  }),
-);
+  // Мастера и их рабочее время на дату (по умолчанию — сегодня): кто работает, кто выходной, кто сейчас с клиентом
+  r.get('/masters', {}, async (req) => {
+    const q = req.query as Query;
+    return listMasters(isDate(q.date) ? q.date : todayInBusinessTz());
+  });
 
-// Свободное время на дату: для записи кассиром и клиентом через бота
+  // Свободное время на дату: для записи кассиром и клиентом через бота
+  r.get('/slots', { perms: ['visits.manage', 'visits.own'] }, async (req) => {
+    const q = req.query as Query;
+    return slotsFor({
+      date: isDate(q.date) ? q.date : todayInBusinessTz(),
+      masterId: q.masterId ? Number(q.masterId) : undefined,
+      serviceIds: typeof q.serviceIds === 'string' && q.serviceIds ? q.serviceIds.split(',').map(Number) : [],
+      durationMin: Number(q.durationMin) || 30,
+      excludeVisitId: q.excludeVisitId ? Number(q.excludeVisitId) : undefined,
+    });
+  });
 
-scheduleRouter.get(
-  '/slots',
-  requirePerm('visits.manage', 'visits.own'),
-  asyncHandler(async (req, res) => {
-    const q = req.query;
-    res.json(
-      await slotsFor({
-        date: isDate(q.date) ? q.date : todayInBusinessTz(),
-        masterId: q.masterId ? Number(q.masterId) : undefined,
-        serviceIds: typeof q.serviceIds === 'string' && q.serviceIds ? q.serviceIds.split(',').map(Number) : [],
-        durationMin: Number(q.durationMin) || 30,
-        excludeVisitId: q.excludeVisitId ? Number(q.excludeVisitId) : undefined,
-      }),
-    );
-  }),
-);
+  r.get('/schedules', {}, async () => listSchedules());
 
-scheduleRouter.get(
-  '/schedules',
-  asyncHandler(async (_req, res) => {
-    res.json(await listSchedules());
-  }),
-);
+  // График мастера на неделю: 7 дней, у выходного часы пустые; custom: false — работать в часы салона
+  r.put('/schedules/:userId(^\\d+$)', manage, async (req) => {
+    const userId = parseId((req.params as Record<string, string>).userId);
+    const b = parseBody(saveScheduleSchema, req.body);
+    return saveSchedule(userId, b, req.user!.id);
+  });
 
-// График мастера на неделю: 7 дней, у выходного часы пустые; custom: false — работать в часы салона
-
-scheduleRouter.put(
-  '/schedules/:userId(\\d+)',
-  requirePerm('services.manage'),
-  asyncHandler(async (req, res) => {
-    const userId = parseId(req.params.userId);
-    const b = parseBody(
-      saveScheduleSchema,
-      req.body,
-    );
-    res.json(await saveSchedule(userId, b, req.user!.id));
-  }),
-);
-
-// Выходной, отпуск или другие часы на конкретную дату
-
-scheduleRouter.post(
-  '/day-offs',
-  requirePerm('services.manage'),
-  asyncHandler(async (req, res) => {
-    const b = parseBody(
-      addDayOffSchema,
-      req.body,
-    );
+  // Выходной, отпуск или другие часы на конкретную дату
+  r.post('/day-offs', manage, async (req, reply) => {
+    const b = parseBody(addDayOffSchema, req.body);
     if ((b.from === null) !== (b.to === null)) throw new HttpError(400, 'Укажите начало и конец или отметьте весь день', 'VALIDATION', 'from');
     if (b.from && b.to && b.to <= b.from) throw new HttpError(400, 'Конец позже начала', 'VALIDATION', 'to');
     if (b.day < todayInBusinessTz()) throw new HttpError(400, 'Эта дата уже прошла', 'VALIDATION', 'day');
-    res.status(201).json(await addDayOff(b, req.user!.id));
-  }),
-);
+    reply.code(201);
+    return addDayOff(b, req.user!.id);
+  });
 
-scheduleRouter.delete(
-  '/day-offs/:id(\\d+)',
-  requirePerm('services.manage'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    res.json(await removeDayOff(id, req.user!.id));
-  }),
-);
+  r.delete('/day-offs/:id(^\\d+$)', manage, async (req) => removeDayOff(parseId((req.params as Record<string, string>).id), req.user!.id));
+}

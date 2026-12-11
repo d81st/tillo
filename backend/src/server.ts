@@ -21,6 +21,8 @@ import { schoolRoutes } from './industries/school/index.js';
 import { hotelRoutes } from './industries/hotel/index.js';
 import { shopRoutes } from './industries/shop/index.js';
 import { platformRoutes } from './core/platform/index.js';
+import { salonRoutes } from './industries/salon/index.js';
+import { cafeRoutes, publicMenuRoutes } from './industries/cafe/index.js';
 
 /**
  * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
@@ -45,6 +47,9 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/hotel', hotelRoutes],
   ['/api/shop', shopRoutes],
   ['/api/platform', platformRoutes],
+  ['/api/salon', salonRoutes],
+  ['/api/cafe', cafeRoutes],
+  ['/api/public/menu', publicMenuRoutes],
 ];
 
 /**
@@ -91,6 +96,8 @@ export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
     requestTimeout: 300_000,
     // Как у Express: «/адрес/» и «/адрес» — один адрес (касается только родных маршрутов)
     routerOptions: { ignoreTrailingSlash: true },
+    // Как у Express (trust proxy 1): IP клиента — из заголовка прокси Render; нужен ограничению частоты
+    trustProxy: (_addr: string, hop: number) => hop < 1,
   });
 
   server.addHook('onRequest', (request, reply, done) => {

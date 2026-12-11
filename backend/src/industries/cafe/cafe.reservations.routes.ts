@@ -1,27 +1,26 @@
-import { Router } from 'express';
+import type { NativeRouter } from '../../http/native.js';
 import { SEE } from './cafe.access.js';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
 import { dateQuery, reservationCancelSchema, reservationSchema } from './cafe.reservations.schema.js';
 import { arriveReservation, closeReservation, createReservation, dayReservations, updateReservation } from './cafe.reservations.service.js';
 
-/** Брони столов: видят все, кто работает в зале; записывают официант, кассир, администратор */
-export const reservationsRouter = Router();
-const write = requirePerm('orders.manage', 'orders.pay', 'tables.manage');
+const id = (p: unknown) => parseId((p as { id: string }).id);
 
-reservationsRouter.get(
-  '/reservations',
-  requirePerm(...SEE, 'tables.manage'),
-  asyncHandler(async (req, res) => {
-    res.json(await dayReservations(parseBody(dateQuery, req.query.date, 'Укажите дату')));
-  }),
-);
-reservationsRouter.post('/reservations', write, asyncHandler(async (req, res) => res.status(201).json(await createReservation(parseBody(reservationSchema, req.body), req.user!.id))));
-reservationsRouter.put('/reservations/:id(\\d+)', write, asyncHandler(async (req, res) => res.json(await updateReservation(parseId(req.params.id), parseBody(reservationSchema, req.body), req.user!.id))));
-reservationsRouter.post('/reservations/:id(\\d+)/arrive', write, asyncHandler(async (req, res) => res.json(await arriveReservation(parseId(req.params.id), req.user!.id))));
-reservationsRouter.post(
-  '/reservations/:id(\\d+)/cancel',
-  write,
-  asyncHandler(async (req, res) => res.json(await closeReservation(parseId(req.params.id), 'cancelled', parseBody(reservationCancelSchema, req.body).reason, req.user!.id))),
-);
-reservationsRouter.post('/reservations/:id(\\d+)/no-show', write, asyncHandler(async (req, res) => res.json(await closeReservation(parseId(req.params.id), 'no_show', '', req.user!.id))));
+/** Брони столов: видят все, кто работает в зале; записывают официант, кассир, администратор */
+export function reservationsRoutes(r: NativeRouter) {
+  const write = { perms: ['orders.manage' as const, 'orders.pay' as const, 'tables.manage' as const] };
+  r.get('/reservations', { perms: [...SEE, 'tables.manage'] }, async (req) =>
+    dayReservations(parseBody(dateQuery, (req.query as Record<string, unknown>).date, 'Укажите дату')),
+  );
+  r.post('/reservations', write, async (req, reply) => {
+    const d = parseBody(reservationSchema, req.body);
+    reply.code(201);
+    return createReservation(d, req.user!.id);
+  });
+  r.put('/reservations/:id(^\\d+$)', write, async (req) => updateReservation(id(req.params), parseBody(reservationSchema, req.body), req.user!.id));
+  r.post('/reservations/:id(^\\d+$)/arrive', write, async (req) => arriveReservation(id(req.params), req.user!.id));
+  r.post('/reservations/:id(^\\d+$)/cancel', write, async (req) =>
+    closeReservation(id(req.params), 'cancelled', parseBody(reservationCancelSchema, req.body).reason, req.user!.id),
+  );
+  r.post('/reservations/:id(^\\d+$)/no-show', write, async (req) => closeReservation(id(req.params), 'no_show', '', req.user!.id));
+}

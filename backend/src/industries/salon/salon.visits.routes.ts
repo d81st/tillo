@@ -1,106 +1,62 @@
-import { Router } from 'express';
-import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { assertPerm, requirePerm } from '../../middleware/auth.js';
+import type { FastifyRequest } from 'fastify';
+import type { NativeRouter } from '../../http/native.js';
+import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
+import { assertPerm } from '../../middleware/auth.js';
 import { todayInBusinessTz } from '../../core/lib/clock.js';
 import { canAll, canSeeAll } from './salon.access.js';
 import { createSchema, updateSchema, startVisitSchema, closeSchema, cancelVisitSchema } from './salon.visits.schema.js';
 import { listVisits, getVisit, createVisit, updateVisit, startVisit, finishVisit, closeVisit, cancelVisit } from './salon.visits.service.js';
 
-export const visitsRouter = Router();
+const p = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
 
-// День салона: записи на этот день + живая очередь + кто сейчас у мастеров и ждёт оплаты
+export function visitsRoutes(r: NativeRouter) {
+  const work = { perms: ['visits.manage' as const, 'visits.own' as const] };
 
-visitsRouter.get(
-  '/visits',
-  asyncHandler(async (req, res) => {
+  // День салона: записи на этот день + живая очередь + кто сейчас у мастеров и ждёт оплаты
+  r.get('/visits', {}, async (req) => {
     const user = req.user!;
     if (!canSeeAll(user)) assertPerm(user, 'visits.own', 'Недостаточно прав для этого действия');
-    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : todayInBusinessTz();
-    res.json(await listVisits(user, date));
-  }),
-);
+    const d = (req.query as Record<string, unknown>).date;
+    return listVisits(user, typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : todayInBusinessTz());
+  });
 
-visitsRouter.get(
-  '/visits/:id(\\d+)',
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    res.json(await getVisit(id, req.user!));
-  }),
-);
+  r.get('/visits/:id(^\\d+$)', {}, async (req) => getVisit(p(req), req.user!));
 
-// Записать к мастеру на время или поставить в живую очередь
-
-visitsRouter.post(
-  '/visits',
-  requirePerm('visits.manage', 'visits.own'),
-  asyncHandler(async (req, res) => {
+  // Записать к мастеру на время или поставить в живую очередь
+  r.post('/visits', work, async (req, reply) => {
     const d = parseBody(createSchema, req.body);
     const user = req.user!;
     // Мастер записывает только к себе
     if (!canAll(user) && d.masterId !== user.id) throw new HttpError(403, 'Мастер записывает клиента только к себе', 'FORBIDDEN', 'masterId');
-    res.status(201).json(await createVisit(d, user));
-  }),
-);
+    const visit = await createVisit(d, user);
+    reply.code(201);
+    return visit;
+  });
 
-// Поменять услуги, мастера, время, клиента — пока визит не оплачен
+  // Поменять услуги, мастера, время, клиента — пока визит не оплачен
+  r.put('/visits/:id(^\\d+$)', work, async (req) => {
+    const id = p(req);
+    return updateVisit(id, parseBody(updateSchema, req.body), req.user!);
+  });
 
-visitsRouter.put(
-  '/visits/:id(\\d+)',
-  requirePerm('visits.manage', 'visits.own'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const d = parseBody(updateSchema, req.body);
-    const user = req.user!;
-    res.json(await updateVisit(id, d, user));
-  }),
-);
+  // Клиент сел к мастеру: из записи или из очереди. Мастер из очереди «к любому» берёт клиента себе
+  r.post('/visits/:id(^\\d+$)/start', work, async (req) => {
+    const id = p(req);
+    return startVisit(id, parseBody(startVisitSchema, req.body ?? {}), req.user!);
+  });
 
-// Клиент сел к мастеру: из записи или из очереди. Мастер из очереди «к любому» берёт клиента себе
+  // Мастер закончил — клиент идёт платить
+  r.post('/visits/:id(^\\d+$)/finish', work, async (req) => finishVisit(p(req), req.user!));
 
-visitsRouter.post(
-  '/visits/:id(\\d+)/start',
-  requirePerm('visits.manage', 'visits.own'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const b = parseBody(startVisitSchema, req.body ?? {});
-    const user = req.user!;
-    res.json(await startVisit(id, b, user));
-  }),
-);
+  // Оплата визита: услуги + товары − скидка; мастеру — процент от услуг
+  r.post('/visits/:id(^\\d+$)/close', { perms: ['visits.pay'] }, async (req) => {
+    const id = p(req);
+    return closeVisit(id, parseBody(closeSchema, req.body, 'Укажите способ оплаты'), req.user!);
+  });
 
-// Мастер закончил — клиент идёт платить
-
-visitsRouter.post(
-  '/visits/:id(\\d+)/finish',
-  requirePerm('visits.manage', 'visits.own'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    res.json(await finishVisit(id, req.user!));
-  }),
-);
-
-// Оплата визита: услуги + товары − скидка; мастеру — процент от услуг
-
-visitsRouter.post(
-  '/visits/:id(\\d+)/close',
-  requirePerm('visits.pay'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const b = parseBody(closeSchema, req.body, 'Укажите способ оплаты');
-    const user = req.user!;
-    res.json(await closeVisit(id, b, user));
-  }),
-);
-
-// Отмена записи / «не пришёл» — пока клиент не оплатил
-
-visitsRouter.post(
-  '/visits/:id(\\d+)/cancel',
-  requirePerm('visits.manage', 'visits.own'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const b = parseBody(cancelVisitSchema, req.body ?? {});
-    const user = req.user!;
-    res.json(await cancelVisit(id, b, user));
-  }),
-);
+  // Отмена записи / «не пришёл» — пока клиент не оплатил
+  r.post('/visits/:id(^\\d+$)/cancel', work, async (req) => {
+    const id = p(req);
+    return cancelVisit(id, parseBody(cancelVisitSchema, req.body ?? {}), req.user!);
+  });
+}

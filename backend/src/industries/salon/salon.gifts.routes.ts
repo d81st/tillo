@@ -1,35 +1,23 @@
-import { Router } from 'express';
-import { HttpError, asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import type { FastifyRequest } from 'fastify';
+import type { NativeRouter } from '../../http/native.js';
+import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
 import { cancelGiftSchema, sellGiftSchema } from './salon.gifts.schema.js';
 import { cancelGift, lookupGift, sellGift } from './salon.gifts.service.js';
 
+const p = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
+
 /** Подарочный сертификат: сумма вперёд. Продаёт тот, кто принимает оплату. */
-export const giftsRouter = Router();
-
-giftsRouter.get(
-  '/gifts/lookup',
-  requirePerm('visits.pay', 'visits.manage'),
-  asyncHandler(async (req, res) => {
-    const code = typeof req.query.code === 'string' ? req.query.code : '';
-    const card = await lookupGift(code);
+export function giftsRoutes(r: NativeRouter) {
+  r.get('/gifts/lookup', { perms: ['visits.pay', 'visits.manage'] }, async (req) => {
+    const code = (req.query as Record<string, unknown>).code;
+    const card = await lookupGift(typeof code === 'string' ? code : '');
     if (!card) throw new HttpError(404, 'Сертификат не найден или уже использован');
-    res.json(card);
-  }),
-);
-
-giftsRouter.post(
-  '/gifts/sell',
-  requirePerm('visits.pay'),
-  asyncHandler(async (req, res) => {
-    res.status(201).json(await sellGift(parseBody(sellGiftSchema, req.body), req.user!));
-  }),
-);
-
-giftsRouter.post(
-  '/gifts/:id(\\d+)/cancel',
-  requirePerm('visits.manage'),
-  asyncHandler(async (req, res) => {
-    res.json(await cancelGift(parseId(req.params.id), parseBody(cancelGiftSchema, req.body), req.user!));
-  }),
-);
+    return card;
+  });
+  r.post('/gifts/sell', { perms: ['visits.pay'] }, async (req, reply) => {
+    const d = parseBody(sellGiftSchema, req.body);
+    reply.code(201);
+    return sellGift(d, req.user!);
+  });
+  r.post('/gifts/:id(^\\d+$)/cancel', { perms: ['visits.manage'] }, async (req) => cancelGift(p(req), parseBody(cancelGiftSchema, req.body), req.user!));
+}

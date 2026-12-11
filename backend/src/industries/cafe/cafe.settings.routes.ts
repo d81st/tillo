@@ -1,25 +1,10 @@
-import { Router } from 'express';
+import type { NativeRouter } from '../../http/native.js';
 import { SEE } from './cafe.access.js';
-import { asyncHandler, parseBody } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import { parseBody } from '../../middleware/errors.js';
 import { updateCafeSettingsSchema } from './cafe.settings.schema.js';
 import { getCafeSettings, updateCafeSettings } from './cafe.settings.service.js';
 
-export const settingsRouter = Router();
-
-settingsRouter.get(
-  '/settings',
-  requirePerm(...SEE, 'tables.manage'),
-  asyncHandler(async (_req, res) => {
-    res.json(await getCafeSettings());
-  }),
-);
-
-settingsRouter.put(
-  '/settings',
-  requirePerm('settings.manage', 'tables.manage'),
-  asyncHandler(async (req, res) => {
-    const b = parseBody(updateCafeSettingsSchema, req.body);
-    res.json(await updateCafeSettings(b, req.user!));
-  }),
-);
+export function settingsRoutes(r: NativeRouter) {
+  r.get('/settings', { perms: [...SEE, 'tables.manage'] }, async () => getCafeSettings());
+  r.put('/settings', { perms: ['settings.manage', 'tables.manage'] }, async (req) => updateCafeSettings(parseBody(updateCafeSettingsSchema, req.body), req.user!));
+}

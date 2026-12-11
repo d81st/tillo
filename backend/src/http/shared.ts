@@ -1,0 +1,55 @@
+import cors from 'cors';
+import helmet from 'helmet';
+import compression from 'compression';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { config } from '../config.js';
+
+/**
+ * Общие заголовки ответа для Express (app.ts) и родных маршрутов Fastify (native.ts).
+ * Отдельным файлом: родные маршруты модулей не должны тянуть app.ts (круговой импорт через modules.ts).
+ */
+
+/** Заголовки защиты: helmet (CSP и др.) */
+const securityHeaders = helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      'script-src': ["'self'"],
+      // blob: — фото и вложения открываются из загруженного браузером файла (адрес с токеном в <img> не встанет)
+      'img-src': ["'self'", 'data:', 'blob:'],
+      'connect-src': ["'self'"],
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+});
+
+type Middleware = (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void;
+
+/** Камера — только самому приложению (штрихкоды в кассе магазина); микрофон, геолокация и т.п. запрещены */
+const permissionsPolicy: Middleware = (_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()');
+  next();
+};
+
+/**
+ * Защита, сжатие и CORS — по порядку, для каждого запроса. Общие для Express и родных маршрутов Fastify
+ * (http/native.ts): заголовки ответа одни и те же, кто бы ни обработал запрос.
+ */
+export const sharedMiddleware: readonly Middleware[] = [
+  securityHeaders as unknown as Middleware,
+  permissionsPolicy,
+  compression() as unknown as Middleware,
+  cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now', 'X-Request-Id'] }) as unknown as Middleware,
+];
+
+/**
+ * Ответы API: браузер их не хранит (данные клуба не остаются на диске устройства),
+ * а повторный опрос с If-None-Match получает 304 без тела, если данные не изменились
+ * (ETag считается по телу ответа). Время сервера — в заголовке, а не в теле,
+ * чтобы тело не менялось на каждом запросе.
+ */
+export const apiHeaders: Middleware = (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Server-Now', new Date().toISOString());
+  next();
+};

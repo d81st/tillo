@@ -1,13 +1,14 @@
 import etag from 'etag';
 import fresh from 'fresh';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { apiHeaders, sharedMiddleware } from '../app.js';
+import { apiHeaders, sharedMiddleware } from './shared.js';
 import { withBusinessContext } from '../db/pool.js';
 import { authenticate, can, type AuthUser } from '../middleware/auth.js';
 import { errorResponse, HttpError } from '../middleware/errors.js';
 import { claimRequest, finishClaim, releaseClaim } from '../middleware/idempotency.js';
 import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
 import type { Permission } from '../core/lib/permissions.js';
+import { RateLimited, type RateLimiter } from './rate-limit.js';
 
 /**
  * Родные маршруты Fastify (шаг 2 перехода, docs/STACK_REVIEW.md, раздел 7). Модуль переходит сюда целиком,
@@ -33,6 +34,10 @@ export interface RouteOptions {
   module?: ModuleKey;
   /** Своя проверка сотрудника после прав (например, «только владелец»): бросает HttpError */
   guard?: (user: AuthUser) => void;
+  /** Ограничение частоты (http/rate-limit.ts) — до проверки входа, как rateLimit перед маршрутом в Express */
+  rateLimit?: RateLimiter;
+  /** Тело не JSON, а байты (как express.raw): тип и предел в байтах. Тело другого типа — пустой объект */
+  raw?: { type: string; limit: number };
   /** Адрес без входа — только осознанно (проверка безопасности в api.test.ts сверяет список открытых) */
   open?: boolean;
 }
@@ -64,6 +69,14 @@ function router(add: (method: Method, path: string, opts: RouteOptions, handler:
     patch: (p, o, h) => add('PATCH', p, o, h),
     delete: (p, o, h) => add('DELETE', p, o, h),
   };
+}
+
+/** Общие настройки для части маршрутов (модуль отрасли у всех адресов раздела): свои настройки адреса — поверх */
+export function withDefaults(r: NativeRouter, base: RouteOptions): NativeRouter {
+  return router((method, path, opts, handler) => {
+    const m = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
+    r[m](path, { ...base, ...opts }, handler);
+  });
 }
 
 /** Все родные адреса с правами — для проверок безопасности (api.test.ts обходит их вместе с адресами Express) */
@@ -136,6 +149,7 @@ export function nativeApi(mounts: NativeMounts) {
     });
 
     api.setErrorHandler((err, request, reply) => {
+      if (err instanceof RateLimited) return sendJson(reply.code(429), err.body);
       const fst = (err as { code?: string }).code;
       const e =
         fst === 'FST_ERR_CTP_BODY_TOO_LARGE'
@@ -157,7 +171,17 @@ export function nativeApi(mounts: NativeMounts) {
     for (const [prefix, routes] of mounts) {
       await api.register(
         async (scope) => {
-          routes(router((method, path, opts, handler) => scope.route({ method, url: path, handler: wrap(opts, handler) })));
+          routes(
+            router((method, path, opts, handler) => {
+              const raw = opts.raw;
+              if (!raw) return void scope.route({ method, url: path, handler: wrap(opts, handler) });
+              // Свой разбор тела — только у этого адреса
+              void scope.register(async (own) => {
+                own.addContentTypeParser(raw.type, { parseAs: 'buffer', bodyLimit: raw.limit }, (_req, body, done) => done(null, body));
+                own.route({ method, url: path, handler: wrap(opts, handler) });
+              });
+            }),
+          );
         },
         { prefix },
       );
@@ -168,6 +192,7 @@ export function nativeApi(mounts: NativeMounts) {
 /** Вход, модуль, права, контекст бизнеса и ключ повтора — в том же порядке, что authRequired → requireModule → requirePerm → asyncHandler */
 function wrap(opts: RouteOptions, handler: Handler) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
+    if (opts.rateLimit) await opts.rateLimit(request, reply);
     if (!opts.open) {
       const user = await authenticate(request.headers.authorization, request.method, request.url.split('?')[0]);
       request.user = user;

@@ -131,6 +131,11 @@ export const trustRoutes: NativeRoutes = (r) => {
 - `module` и `perms` — как `requireModule` и `requirePerm`; права видит проверка «матрица прав». Своя проверка
   сотрудника (например, «только владелец») — `guard: (user) => …`, она идёт до контекста бизнеса и ключа повтора.
 - Обработчик возвращает тело ответа (JSON). Свой ответ (файл) — через `reply`, тогда вернуть `reply`.
+- Ограничение частоты — `rateLimit: rateLimit({ windowMs, limit, message })` из `http/rate-limit.ts` (заголовки как у express-rate-limit).
+  Тело-байты (фото) — `raw: { type: 'image/jpeg', limit: 500 * 1024 }`: тогда `req.body` — `Buffer`, тело другого типа — пустой объект.
+- Общие настройки всего раздела (обычно `module`) — `withDefaults(r, { module: 'cafe' })`; файлы фич раздела отдают
+  `function xxxRoutes(r: NativeRouter)`, а `*.routes.ts` раздела собирает их (пример — `industries/cafe/cafe.routes.ts`).
+- Файлы маршрутов не импортируют `app.ts` (общие заголовки — `http/shared.ts`): иначе круговой импорт через `modules.ts`.
 - Контекст бизнеса (RLS), ключ повтора, ошибки (`HttpError`, коды базы), ETag и 304, заголовки защиты, сжатие и
   тело JSON (до 200 КБ) — общие, в `http/native.ts`; ответы те же, что были у Express.
 

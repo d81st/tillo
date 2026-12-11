@@ -22,10 +22,6 @@ export async function hallBoard() {
   return ({ tables: tables.rows.map(tableView), orders, servicePct: pct, reservations });
 }
 
-export async function getOrder() {
-
-}
-
 export async function openOrder(d: z.infer<typeof openOrderSchema>, userId: number) {
   const id = await withTx(async (client) => {
     if (d.tableId) {

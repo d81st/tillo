@@ -1,9 +1,5 @@
 import express from 'express';
-import cors from 'cors';
-import helmet from 'helmet';
-import compression from 'compression';
 import { existsSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
@@ -21,9 +17,7 @@ import { debtsRouter } from './core/debts/index.js';
 import { settingsRouter } from './core/settings/index.js';
 import { bookingsRouter } from './industries/club/bookings/index.js';
 import { telegramRouter } from './core/telegram/index.js';
-import { salonRouter } from './industries/salon/index.js';
 import { accountRouter } from './core/account/index.js';
-import { cafeRouter, publicMenuRouter } from './industries/cafe/index.js';
 import { fiscalRouter, integrationsRouter, onlinePaymentsRouter, publicPayRouter } from './core/payments/index.js';
 import { clubAppRouter, pcHallRouter } from './industries/pchall/index.js';
 import { expertiseRouter } from './industries/expertise/index.js';
@@ -35,54 +29,10 @@ import { billingRouter, platformBillingRouter } from './core/billing/index.js';
 import { asyncHandler, errorHandler, notFoundHandler } from './middleware/errors.js';
 import { authRequired, can, seesShiftMoney } from './middleware/auth.js';
 import { registerModules } from './modules.js';
+import { apiHeaders, sharedMiddleware } from './http/shared.js';
 
 // Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
 registerModules();
-
-/** Заголовки защиты: helmet (CSP и др.) */
-const securityHeaders = helmet({
-  contentSecurityPolicy: {
-    useDefaults: true,
-    directives: {
-      'script-src': ["'self'"],
-      // blob: — фото и вложения открываются из загруженного браузером файла (адрес с токеном в <img> не встанет)
-      'img-src': ["'self'", 'data:', 'blob:'],
-      'connect-src': ["'self'"],
-    },
-  },
-  crossOriginEmbedderPolicy: false,
-});
-
-type Middleware = (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void;
-
-/** Камера — только самому приложению (штрихкоды в кассе магазина); микрофон, геолокация и т.п. запрещены */
-const permissionsPolicy: Middleware = (_req, res, next) => {
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()');
-  next();
-};
-
-/**
- * Защита, сжатие и CORS — по порядку, для каждого запроса. Общие для Express и родных маршрутов Fastify
- * (http/native.ts): заголовки ответа одни и те же, кто бы ни обработал запрос.
- */
-export const sharedMiddleware: readonly Middleware[] = [
-  securityHeaders as unknown as Middleware,
-  permissionsPolicy,
-  compression() as unknown as Middleware,
-  cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now', 'X-Request-Id'] }) as unknown as Middleware,
-];
-
-/**
- * Ответы API: браузер их не хранит (данные клуба не остаются на диске устройства),
- * а повторный опрос с If-None-Match получает 304 без тела, если данные не изменились
- * (ETag считается по телу ответа). Время сервера — в заголовке, а не в теле,
- * чтобы тело не менялось на каждом запросе.
- */
-export const apiHeaders: Middleware = (_req, res, next) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('X-Server-Now', new Date().toISOString());
-  next();
-};
 
 export function createApp() {
   const app = express();
@@ -133,7 +83,6 @@ export function createApp() {
   app.use('/api/devices', devicesRouter);
   app.use('/api/files', filesRouter);
   app.use('/api/documents', documentsRouter);
-  app.use('/api/public/menu', publicMenuRouter);
   app.use('/api/public/pay', publicPayRouter);
   app.use('/api/integrations', integrationsRouter);
   app.use('/api/online-payments', onlinePaymentsRouter);
@@ -145,9 +94,7 @@ export function createApp() {
   app.use('/api/settings', settingsRouter);
   app.use('/api/bookings', bookingsRouter);
   app.use('/api/telegram', telegramRouter);
-  app.use('/api/salon', salonRouter);
   app.use('/api/account', accountRouter);
-  app.use('/api/cafe', cafeRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)
