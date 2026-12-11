@@ -22,19 +22,13 @@ import { settingsRouter } from './core/settings/index.js';
 import { bookingsRouter } from './industries/club/bookings/index.js';
 import { platformRouter } from './core/platform/index.js';
 import { telegramRouter } from './core/telegram/index.js';
-import { planRouter } from './industries/club/plan/index.js';
 import { salonRouter } from './industries/salon/index.js';
 import { accountRouter } from './core/account/index.js';
 import { cafeRouter, publicMenuRouter } from './industries/cafe/index.js';
 import { shopRouter } from './industries/shop/index.js';
-import { deliveryRouter } from './industries/delivery/index.js';
 import { hotelRouter } from './industries/hotel/index.js';
-import { suppliersRouter } from './core/suppliers/index.js';
 import { fiscalRouter, integrationsRouter, onlinePaymentsRouter, publicPayRouter } from './core/payments/index.js';
 import { clubAppRouter, pcHallRouter } from './industries/pchall/index.js';
-import { payrollRouter } from './core/payroll/index.js';
-import { membershipsRouter } from './industries/club/memberships/index.js';
-import { tournamentsRouter } from './industries/club/tournaments/index.js';
 import { schoolRouter } from './industries/school/index.js';
 import { expertiseRouter } from './industries/expertise/index.js';
 import { devicesRouter } from './core/devices/index.js';
@@ -140,9 +134,6 @@ export function createApp() {
   app.use('/api/shifts', shiftsRouter);
   app.use('/api/products', productsRouter);
   app.use('/api/sales', salesRouter);
-  app.use('/api/payroll', payrollRouter);
-  app.use('/api/memberships', membershipsRouter);
-  app.use('/api/tournaments', tournamentsRouter);
   app.use('/api/school', schoolRouter);
   app.use('/api/expertise', expertiseRouter);
   app.use('/api/devices', devicesRouter);
@@ -160,14 +151,11 @@ export function createApp() {
   app.use('/api/settings', settingsRouter);
   app.use('/api/bookings', bookingsRouter);
   app.use('/api/telegram', telegramRouter);
-  app.use('/api/plan', planRouter);
   app.use('/api/salon', salonRouter);
   app.use('/api/account', accountRouter);
   app.use('/api/cafe', cafeRouter);
   app.use('/api/shop', shopRouter);
-  app.use('/api/delivery', deliveryRouter);
   app.use('/api/hotel', hotelRouter);
-  app.use('/api/suppliers', suppliersRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)

@@ -3,6 +3,12 @@ import Fastify, { LogController, type FastifyInstance, type FastifyReply, type F
 import { createApp } from './app.js';
 import type { AuthUser } from './middleware/auth.js';
 import { nativeApi, type NativeMounts } from './http/native.js';
+import { suppliersRoutes } from './core/suppliers/index.js';
+import { payrollRoutes } from './core/payroll/index.js';
+import { membershipsRoutes } from './industries/club/memberships/index.js';
+import { tournamentsRoutes } from './industries/club/tournaments/index.js';
+import { planRoutes } from './industries/club/plan/index.js';
+import { deliveryRoutes } from './industries/delivery/index.js';
 import { auditRoutes } from './core/audit/index.js';
 import { trustRoutes } from './core/trust/index.js';
 import { expensesRoutes } from './core/expenses/index.js';
@@ -25,6 +31,12 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/groups', groupsRoutes],
   ['/api/loyalty', loyaltyRoutes],
   ['/api/numbering', numberingRoutes],
+  ['/api/suppliers', suppliersRoutes],
+  ['/api/payroll', payrollRoutes],
+  ['/api/memberships', membershipsRoutes],
+  ['/api/tournaments', tournamentsRoutes],
+  ['/api/plan', planRoutes],
+  ['/api/delivery', deliveryRoutes],
 ];
 
 /**

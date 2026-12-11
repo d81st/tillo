@@ -1,1 +1,1 @@
-export { payrollRouter } from './payroll.routes.js';
+export { payrollRoutes } from './payroll.routes.js';

@@ -186,6 +186,8 @@ function wrap(opts: RouteOptions, handler: Handler) {
 }
 
 async function respond(request: FastifyRequest, reply: FastifyReply, handler: Handler): Promise<FastifyReply> {
+  // Как express.json: у запроса без тела (и у GET) тело — пустой объект, а не undefined
+  if (request.body === undefined || request.body === null) request.body = {};
   const claim = await claimRequest(request.raw, request.user, request.method, request.url, request.body);
   if (claim?.replay) {
     reply.header('Idempotent-Replayed', 'true').code(claim.replay.status);

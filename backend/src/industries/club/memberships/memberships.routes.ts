@@ -1,68 +1,32 @@
-import { Router } from 'express';
-import { requireModule } from '../../../core/lib/modules.js';
-import { asyncHandler, parseBody, parseId } from '../../../middleware/errors.js';
-import { authRequired, can, requirePerm } from '../../../middleware/auth.js';
+import type { NativeRoutes } from '../../../http/native.js';
+import { parseBody, parseId } from '../../../middleware/errors.js';
+import { can } from '../../../middleware/auth.js';
 import { cancelSchema, planSchema, sellSchema } from './memberships.schema.js';
 import { cancelMembership, customerMemberships, listMemberships, listPlans, savePlan, sellMembership } from './memberships.service.js';
 
+const id = (p: unknown) => parseId((p as { id: string }).id);
+
 /**
  * Абонементы: предоплаченные часы на клиенте. Тарифы абонементов — у того, кто ведёт точки;
- * продаёт кассир (принимает деньги), отменяет с возвратом — тот, кто может отменять операции.
+ * продаёт кассир (принимает деньги), отменяет с возвратом — тот, кто может отменять операции. Родные маршруты Fastify.
  */
-export const membershipsRouter = Router();
-membershipsRouter.use(authRequired, requireModule('stations'));
-
-membershipsRouter.get(
-  '/plans',
-  asyncHandler(async (req, res) => {
-    res.json(await listPlans(can(req.user, 'stations.manage')));
-  }),
-);
-
-membershipsRouter.post(
-  '/plans',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    res.status(201).json(await savePlan(null, parseBody(planSchema, req.body), req.user!.id));
-  }),
-);
-
-membershipsRouter.put(
-  '/plans/:id(\\d+)',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    res.json(await savePlan(parseId(req.params.id), parseBody(planSchema, req.body), req.user!.id));
-  }),
-);
-
-membershipsRouter.get(
-  '/',
-  requirePerm('session.close', 'session.start', 'reports.view'),
-  asyncHandler(async (req, res) => {
-    res.json(await listMemberships(typeof req.query.q === 'string' ? req.query.q : ''));
-  }),
-);
-
-membershipsRouter.get(
-  '/customers/:id(\\d+)',
-  requirePerm('session.close', 'session.start', 'reports.view'),
-  asyncHandler(async (req, res) => {
-    res.json(await customerMemberships(parseId(req.params.id)));
-  }),
-);
-
-membershipsRouter.post(
-  '/sell',
-  requirePerm('session.close'),
-  asyncHandler(async (req, res) => {
-    res.status(201).json(await sellMembership(parseBody(sellSchema, req.body), req.user!));
-  }),
-);
-
-membershipsRouter.post(
-  '/:id(\\d+)/cancel',
-  requirePerm('session.void'),
-  asyncHandler(async (req, res) => {
-    res.json(await cancelMembership(parseId(req.params.id), parseBody(cancelSchema, req.body), req.user!));
-  }),
-);
+export const membershipsRoutes: NativeRoutes = (r) => {
+  const st = { module: 'stations' } as const;
+  const desk = { ...st, perms: ['session.close' as const, 'session.start' as const, 'reports.view' as const] };
+  r.get('/plans', st, async (req) => listPlans(can(req.user, 'stations.manage')));
+  r.post('/plans', { ...st, perms: ['stations.manage'] }, async (req, reply) => {
+    reply.code(201);
+    return savePlan(null, parseBody(planSchema, req.body), req.user!.id);
+  });
+  r.put('/plans/:id(^\\d+$)', { ...st, perms: ['stations.manage'] }, async (req) => savePlan(id(req.params), parseBody(planSchema, req.body), req.user!.id));
+  r.get('/', desk, async (req) => {
+    const q = (req.query as Record<string, unknown>).q;
+    return listMemberships(typeof q === 'string' ? q : '');
+  });
+  r.get('/customers/:id(^\\d+$)', desk, async (req) => customerMemberships(id(req.params)));
+  r.post('/sell', { ...st, perms: ['session.close'] }, async (req, reply) => {
+    reply.code(201);
+    return sellMembership(parseBody(sellSchema, req.body), req.user!);
+  });
+  r.post('/:id(^\\d+$)/cancel', { ...st, perms: ['session.void'] }, async (req) => cancelMembership(id(req.params), parseBody(cancelSchema, req.body), req.user!));
+};

@@ -1,57 +1,37 @@
-import { Router } from 'express';
-import { requireModule } from '../lib/modules.js';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { authRequired, can, requirePerm, type AuthUser } from '../../middleware/auth.js';
+import type { NativeRoutes } from '../../http/native.js';
+import { MODULE_LABELS } from '../lib/modules.js';
+import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
+import { can, type AuthUser } from '../../middleware/auth.js';
 import { paySupplierSchema, supplierSchema } from './suppliers.schema.js';
 import { createSupplier, getSupplierCard, listSuppliers, paySupplierDebt, updateSupplier } from './suppliers.service.js';
-
-/** Поставщики и долг поставщику (миграция 030) */
-export const suppliersRouter = Router();
-suppliersRouter.use(authRequired, requireModule('bar'));
 
 /** Деньги — тем, кто ведёт закупки или смотрит отчёты; кассиру для прихода нужен только список */
 const seesMoney = (u: AuthUser | undefined) => can(u, 'bar.manage') || can(u, 'reports.view') || can(u, 'expenses.manage');
 
-suppliersRouter.get(
-  '/',
-  requirePerm('bar.sell', 'bar.manage', 'reports.view', 'expenses.manage'),
-  asyncHandler(async (req, res) => {
-    res.json(await listSuppliers(seesMoney(req.user)));
-  }),
-);
+/** Оплата долга поставщику — расход: нужен и модуль «Расходы» */
+function expensesOn(u: AuthUser) {
+  if (!u.modules.includes('expenses')) throw new HttpError(403, `Модуль «${MODULE_LABELS.expenses}» выключен в настройках клуба`, 'MODULE_OFF');
+}
 
-suppliersRouter.post(
-  '/',
-  requirePerm('bar.manage'),
-  asyncHandler(async (req, res) => {
-    res.status(201).json(await createSupplier(parseBody(supplierSchema, req.body), req.user!.id));
-  }),
-);
+const id = (p: unknown) => parseId((p as { id: string }).id);
 
-suppliersRouter.put(
-  '/:id(\\d+)',
-  requirePerm('bar.manage'),
-  asyncHandler(async (req, res) => {
-    await updateSupplier(parseId(req.params.id), parseBody(supplierSchema, req.body));
-    res.json({ ok: true });
-  }),
-);
-
-suppliersRouter.get(
-  '/:id(\\d+)',
-  requirePerm('bar.manage', 'reports.view', 'expenses.manage'),
-  asyncHandler(async (req, res) => {
-    res.json(await getSupplierCard(parseId(req.params.id)));
-  }),
-);
-
-suppliersRouter.post(
-  '/:id(\\d+)/payments',
-  requirePerm('expenses.manage'),
-  requireModule('expenses'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
+/** Поставщики и долг поставщику (миграция 030). Родные маршруты Fastify */
+export const suppliersRoutes: NativeRoutes = (r) => {
+  const bar = { module: 'bar' } as const;
+  r.get('/', { ...bar, perms: ['bar.sell', 'bar.manage', 'reports.view', 'expenses.manage'] }, async (req) => listSuppliers(seesMoney(req.user)));
+  r.post('/', { ...bar, perms: ['bar.manage'] }, async (req, reply) => {
+    reply.code(201);
+    return createSupplier(parseBody(supplierSchema, req.body), req.user!.id);
+  });
+  r.put('/:id(^\\d+$)', { ...bar, perms: ['bar.manage'] }, async (req) => {
+    await updateSupplier(id(req.params), parseBody(supplierSchema, req.body));
+    return { ok: true };
+  });
+  r.get('/:id(^\\d+$)', { ...bar, perms: ['bar.manage', 'reports.view', 'expenses.manage'] }, async (req) => getSupplierCard(id(req.params)));
+  r.post('/:id(^\\d+$)/payments', { ...bar, perms: ['expenses.manage'], guard: expensesOn }, async (req, reply) => {
+    const supplierId = id(req.params);
     const d = parseBody(paySupplierSchema, req.body);
-    res.status(201).json(await paySupplierDebt(id, d, req.user!));
-  }),
-);
+    reply.code(201);
+    return paySupplierDebt(supplierId, d, req.user!);
+  });
+};

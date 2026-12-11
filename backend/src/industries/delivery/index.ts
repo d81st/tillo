@@ -1,1 +1,1 @@
-export { deliveryRouter } from './delivery.routes.js';
+export { deliveryRoutes } from './delivery.routes.js';
