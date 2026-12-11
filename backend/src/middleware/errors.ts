@@ -73,9 +73,11 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     res.status(413).json({ error: 'Слишком большой запрос' });
     return;
   }
-  console.error('Unhandled error:', err);
+  const requestId = req.reqId;
+  console.error(`Unhandled error${requestId ? ` [${requestId}]` : ''}:`, err);
   // Модуль сообщений грузится лениво: он тянет Telegram, а маршруты Telegram сами импортируют этот файл
-  const ctx = { method: req.method, path: req.originalUrl.split('?')[0], businessId: req.user?.businessId, userId: req.user?.id };
+  const ctx = { method: req.method, path: req.originalUrl.split('?')[0], businessId: req.user?.businessId, userId: req.user?.id, requestId };
   void import('../core/alerts/index.js').then((a) => a.reportFailure('ошибка запроса', err, ctx));
-  res.status(500).json({ error: 'Внутренняя ошибка сервера' });
+  // Номер запроса в ответе: по нему ошибка находится в журнале сервера
+  res.status(500).json({ error: 'Внутренняя ошибка сервера', requestId });
 }

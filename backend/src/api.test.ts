@@ -113,8 +113,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     );
     productIds = p.rows.map((r) => r.id);
 
-    const { createApp } = await import('./app.js');
-    server = createApp().listen(0);
+    // Как на проде: Fastify принимает запрос и отдаёт его маршрутам Express (server.ts)
+    const { createServer } = await import('./server.js');
+    const fastify = createServer();
+    await fastify.listen({ port: 0, host: '127.0.0.1' });
+    server = fastify.server;
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
     const login = async (u: string) =>
       (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: 'secret1' }) })).json()).token;
@@ -1832,6 +1835,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(p2.status, 304);
     assert.equal(await p2.text(), '');
     assert.ok(p2.headers.get('x-server-now'));
+    // Номер запроса: свой у каждого ответа, а номер от прокси (Render — rndr-id) сохраняется, если он безопасного вида
+    assert.match(p1.headers.get('x-request-id') ?? '', /^[0-9a-f-]{36}$/);
+    assert.notEqual(p1.headers.get('x-request-id'), p2.headers.get('x-request-id'));
+    const withId = await fetch(base + '/health', { headers: { 'rndr-id': 'abc-123-def' } });
+    assert.equal(withId.headers.get('x-request-id'), 'abc-123-def');
+    const badId = await fetch(base + '/health', { headers: { 'X-Request-Id': 'a b<script>' } });
+    assert.match(badId.headers.get('x-request-id') ?? '', /^[0-9a-f-]{36}$/);
     await ok('POST', `/debts/customers/${d3.customerId}/pay`, { amount: 1000, method: 'card' }, op3);
     const p3 = await get('/summary', sumEtag);
     assert.equal(p3.status, 200);

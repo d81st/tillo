@@ -54,6 +54,7 @@ export function failureText(where: string, err: unknown, ctx: FailureContext = {
   if (ctx.method || ctx.path) lines.push(`Запрос: ${escapeHtml(`${ctx.method ?? ''} ${ctx.path ?? ''}`.trim())}`);
   const who = [ctx.businessId ? `бизнес #${ctx.businessId}` : '', ctx.userId ? `сотрудник #${ctx.userId}` : ''].filter(Boolean).join(', ');
   if (who) lines.push(`Кто: ${who}`);
+  if (ctx.requestId) lines.push(`Номер запроса: <code>${escapeHtml(ctx.requestId)}</code>`);
   if (e.stack.length) lines.push(`<pre>${escapeHtml(e.stack.join('\n'))}</pre>`);
   if (repeats > 0) lines.push(`Повторялась ещё ${repeats} раз за последние 15 минут`);
   lines.push(`${stamp()}${version ? ` · версия ${version}` : ''}`);

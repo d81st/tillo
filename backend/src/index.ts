@@ -2,7 +2,7 @@ import http from 'node:http';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
-import { createApp } from './app.js';
+import { createServer } from './server.js';
 import { ensureSuperadmin, isolationEnforced } from './core/lib/isolation.js';
 import { setupTelegram } from './core/telegram/index.js';
 import { startTelegramScheduler } from './core/telegram/index.js';
@@ -66,10 +66,9 @@ async function main() {
   // Фискальные чеки: очередь в виртуальную кассу (пока касса не подключена — пусто)
   startFiscalWorker();
 
-  const app = createApp({ logRequests: true });
-  const server = app.listen(config.port, () => {
-    console.log(`Backend listening on http://localhost:${config.port}`);
-  });
+  const server = createServer({ log: true });
+  await server.listen({ port: config.port, host: '0.0.0.0' });
+  console.log(`Backend listening on http://localhost:${config.port}`);
 
   // Корректная остановка: дожидаемся текущих запросов и закрываем пул соединений
   let stopping = false;
@@ -77,7 +76,7 @@ async function main() {
     if (stopping) return;
     stopping = true;
     console.log(`${signal} received, shutting down…`);
-    server.close(() => {
+    void server.close().finally(() => {
       pool.end().finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(1), 10_000).unref();

@@ -56,7 +56,7 @@ import { registerModules } from './modules.js';
 // Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
 registerModules();
 
-export function createApp(opts: { logRequests?: boolean } = {}) {
+export function createApp() {
   const app = express();
   app.set('trust proxy', 1); // Render/прокси: корректный IP для лимита попыток входа
   app.disable('x-powered-by');
@@ -81,7 +81,7 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
     next();
   });
   app.use(compression());
-  app.use(cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now'] }));
+  app.use(cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now', 'X-Request-Id'] }));
   app.use(express.json({ limit: '200kb' }));
 
   // Ответы API: браузер их не хранит (данные клуба не остаются на диске устройства),
@@ -93,17 +93,6 @@ export function createApp(opts: { logRequests?: boolean } = {}) {
     res.setHeader('X-Server-Now', new Date().toISOString());
     next();
   });
-
-  if (opts.logRequests) {
-    app.use('/api', (req, res, next) => {
-      const started = Date.now();
-      res.on('finish', () => {
-        if (req.path.startsWith('/health')) return;
-        console.log(`${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - started}ms`);
-      });
-      next();
-    });
-  }
 
   // Живость процесса (не зависит от базы — иначе деплой падает при проблемах с БД)
   app.get('/api/health', (_req, res) => {

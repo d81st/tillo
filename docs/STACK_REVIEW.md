@@ -109,6 +109,15 @@ Fastify вместе с журналом (пункт 3 плана); (3) экра
 Сервер зала пускает программу по метке запроса (`APP_ORIGINS`). Solid 2.0 (вышел 17.11) не взят: `vite-plugin-solid` и библиотеки
 пока только под 1.9 — переход, когда инструменты выйдут из предварительных версий. Старый экран в Edge работает дальше.
 
+*Шаг 2 (сервер сайта на Fastify) — первая часть сделана 11.12:* `backend/src/server.ts` — Fastify 5 принимает каждый запрос,
+даёт ему номер (`X-Request-Id`; номер Render `rndr-id` сохраняется) и пишет строку журнала pino: метод, путь без строки запроса,
+ответ, время, клуб, сотрудник. Номер есть в ответе 500 и в сообщении о сбое в Telegram — это пункт 3 плана. Маршруты пока прежние:
+Fastify отдаёт запрос приложению Express (`createApp()`) тем же объектом, тело читает Express. Готовый мост `@fastify/express` не взят:
+он подменяет `res.headersSent` (на нём ключ повтора) и `req.ip` (лимит попыток входа). Сверено: ответы на 16 видов запросов
+(страницы, JSON, битый JSON, без типа тела, preflight, длинный и битый адрес, редкий метод, большое тело) совпадают с прежними байт в байт,
+211 тестов API идут через Fastify. Дальше — модули на родные маршруты Fastify по одному (их маршруты регистрируются рядом,
+остальное уходит в Express), когда переведён последний — Express убирается.
+
 ## Источники (декабрь 2026)
 
 - Tauri и Electron: [tech-insider: Tauri vs Electron 2026](https://tech-insider.org/tauri-vs-electron-desktop-app-framework-2026/), [Hopp: размер и память](https://dev.to/gethopp/tauri-vs-electron-performance-bundle-size-and-the-real-trade-offs-1el4), [обсуждение памяти на WebView2](https://github.com/tauri-apps/tauri/issues/5889), [Tauri + Node.js sidecar](https://dev.to/marcin_codes/tauri-nodejs-alternative-to-electron-2l9l)

@@ -1,0 +1,91 @@
+import { randomUUID } from 'node:crypto';
+import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { createApp } from './app.js';
+import type { AuthUser } from './middleware/auth.js';
+
+/**
+ * Сервер сайта на Fastify (шаг 2 перехода, docs/STACK_REVIEW.md, раздел 7).
+ *
+ * Fastify принимает каждый запрос: даёт ему номер (заголовок ответа X-Request-Id) и пишет строку журнала
+ * pino — метод, путь, ответ, время, клуб и сотрудник. Сам запрос пока обрабатывает нынешнее приложение Express
+ * (`createApp()`) — тот же объект запроса и ответа, без подмен: тело читает Express, IP и `headersSent` —
+ * обычные Node.js. Готовый мост `@fastify/express` не взят: он подменяет `res.headersSent` (на нём стоит ключ
+ * повтора) и `req.ip` (на нём — лимит попыток входа). Модули будут переходить на родные маршруты Fastify по
+ * одному: их маршруты регистрируются рядом, остальное по-прежнему уходит в Express.
+ */
+
+declare module 'node:http' {
+  interface IncomingMessage {
+    /** Номер запроса (X-Request-Id) — для журнала, сообщений о сбоях и ответа 500 */
+    reqId?: string;
+  }
+}
+
+/** Номер от прокси (Render — `rndr-id`) берём, если он безопасного вида: по нему запрос находится и в журнале Render */
+const SAFE_ID = /^[A-Za-z0-9._-]{6,64}$/;
+function requestId(headers: Record<string, string | string[] | undefined>): string {
+  for (const name of ['x-request-id', 'rndr-id']) {
+    const v = headers[name];
+    if (typeof v === 'string' && SAFE_ID.test(v)) return v;
+  }
+  return randomUUID();
+}
+
+export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
+  const app = createApp();
+  const server = Fastify({
+    logger: opts.log ? { level: process.env.LOG_LEVEL ?? 'info', base: null } : false,
+    genReqId: (req) => requestId(req.headers),
+    // Свои строки журнала (ниже) вместо двух стандартных на запрос
+    logController: new LogController({ disableRequestLogging: true }),
+    // Адрес, который не разобрал Fastify (битый %), — в Express: ответ тот же, что был до Fastify
+    frameworkErrors: (_error, request, reply) => {
+      reply.hijack();
+      app(request.raw, reply.raw);
+    },
+    // Как было у Node.js по умолчанию: запрос, не дошедший за 5 минут, обрывается
+    requestTimeout: 300_000,
+  });
+
+  server.addHook('onRequest', (request, reply, done) => {
+    const raw = request.raw;
+    raw.reqId = request.id;
+    reply.raw.setHeader('X-Request-Id', request.id);
+    const path = (raw.url ?? '/').split('?')[0].slice(0, 300);
+    // Журнал — только запросы API (без проверки «жив ли сервис»); строка запроса не пишется: в ней бывают ключи ссылок
+    if (opts.log && path.startsWith('/api/') && !path.startsWith('/api/health')) {
+      const started = performance.now();
+      reply.raw.once('close', () => {
+        const res = reply.raw;
+        const user = (raw as { user?: AuthUser }).user;
+        request.log.info(
+          {
+            method: raw.method,
+            path,
+            status: res.writableFinished ? res.statusCode : 499,
+            ms: Math.round(performance.now() - started),
+            businessId: user?.businessId,
+            userId: user?.id,
+          },
+          'запрос',
+        );
+      });
+    }
+    done();
+  });
+
+  // Всё, что не взял родной маршрут Fastify, — в Express. Тело не читается здесь: его читает Express (json, raw, urlencoded)
+  const toExpress = (request: FastifyRequest, reply: FastifyReply) => {
+    reply.hijack();
+    app(request.raw, reply.raw);
+  };
+  server.register(async (express) => {
+    express.removeAllContentTypeParsers();
+    express.addContentTypeParser('*', (_req, _payload, done) => done(null));
+    express.all('/*', toExpress);
+  });
+  // Редкий метод, которого нет у Fastify (PROPFIND и т. п.), — тоже в Express
+  server.setNotFoundHandler(toExpress);
+
+  return server;
+}

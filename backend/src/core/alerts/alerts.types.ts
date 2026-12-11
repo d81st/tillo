@@ -5,4 +5,6 @@ export interface FailureContext {
   path?: string;
   businessId?: number | null;
   userId?: number | null;
+  /** Номер запроса (X-Request-Id): по нему строка находится в журнале сервера */
+  requestId?: string;
 }
