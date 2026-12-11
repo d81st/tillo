@@ -17,6 +17,10 @@ import { announcementsRoutes } from './core/announcements/index.js';
 import { groupsRoutes } from './core/groups/index.js';
 import { loyaltyRoutes } from './core/loyalty/index.js';
 import { numberingRoutes } from './core/numbering/index.js';
+import { schoolRoutes } from './industries/school/index.js';
+import { hotelRoutes } from './industries/hotel/index.js';
+import { shopRoutes } from './industries/shop/index.js';
+import { platformRoutes } from './core/platform/index.js';
 
 /**
  * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
@@ -37,6 +41,10 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/tournaments', tournamentsRoutes],
   ['/api/plan', planRoutes],
   ['/api/delivery', deliveryRoutes],
+  ['/api/school', schoolRoutes],
+  ['/api/hotel', hotelRoutes],
+  ['/api/shop', shopRoutes],
+  ['/api/platform', platformRoutes],
 ];
 
 /**

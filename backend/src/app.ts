@@ -20,16 +20,12 @@ import { customersRouter } from './core/customers/index.js';
 import { debtsRouter } from './core/debts/index.js';
 import { settingsRouter } from './core/settings/index.js';
 import { bookingsRouter } from './industries/club/bookings/index.js';
-import { platformRouter } from './core/platform/index.js';
 import { telegramRouter } from './core/telegram/index.js';
 import { salonRouter } from './industries/salon/index.js';
 import { accountRouter } from './core/account/index.js';
 import { cafeRouter, publicMenuRouter } from './industries/cafe/index.js';
-import { shopRouter } from './industries/shop/index.js';
-import { hotelRouter } from './industries/hotel/index.js';
 import { fiscalRouter, integrationsRouter, onlinePaymentsRouter, publicPayRouter } from './core/payments/index.js';
 import { clubAppRouter, pcHallRouter } from './industries/pchall/index.js';
-import { schoolRouter } from './industries/school/index.js';
 import { expertiseRouter } from './industries/expertise/index.js';
 import { devicesRouter } from './core/devices/index.js';
 import { filesRouter } from './core/files/index.js';
@@ -119,7 +115,6 @@ export function createApp() {
   app.use('/api/signup', signupRouter);
   app.use('/api/billing', billingRouter);
   app.use('/api/platform/billing', platformBillingRouter);
-  app.use('/api/platform', platformRouter);
   app.use('/api/stations', stationsRouter);
   app.use('/api/sessions', sessionsRouter);
   app.use('/api/reports', reportsRouter);
@@ -134,7 +129,6 @@ export function createApp() {
   app.use('/api/shifts', shiftsRouter);
   app.use('/api/products', productsRouter);
   app.use('/api/sales', salesRouter);
-  app.use('/api/school', schoolRouter);
   app.use('/api/expertise', expertiseRouter);
   app.use('/api/devices', devicesRouter);
   app.use('/api/files', filesRouter);
@@ -154,8 +148,6 @@ export function createApp() {
   app.use('/api/salon', salonRouter);
   app.use('/api/account', accountRouter);
   app.use('/api/cafe', cafeRouter);
-  app.use('/api/shop', shopRouter);
-  app.use('/api/hotel', hotelRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)
