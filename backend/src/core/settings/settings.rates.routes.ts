@@ -1,79 +1,37 @@
-import { Router } from 'express';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import type { FastifyRequest } from 'fastify';
+import { withDefaults, type NativeRouter } from '../../http/native.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
 import { planSchema, packageSchema } from './settings.rates.schema.js';
 import { listRatePlans, createRatePlan, updateRatePlan, removeRatePlan, listPackages, createPackage, updatePackage, removePackage } from './settings.rates.service.js';
 
+const p = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
+
 /** Тарифы и пакеты точек — часть настроек клуба, модуль «Точки» */
-export const ratesRouter = Router();
-
-ratesRouter.get(
-  '/rate-plans',
-  asyncHandler(async (_req, res) => {
-    res.json(await listRatePlans());
-  }),
-);
-
-ratesRouter.post(
-  '/rate-plans',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
+export function ratesRoutes(root: NativeRouter) {
+  const r = withDefaults(root, { module: 'stations' });
+  const manage = { perms: ['stations.manage' as const] };
+  r.get('/rate-plans', {}, async () => listRatePlans());
+  r.post('/rate-plans', manage, async (req, reply) => {
     const b = parseBody(planSchema, req.body);
-    res.status(201).json(await createRatePlan(b, req.user!.id));
-  }),
-);
-
-ratesRouter.put(
-  '/rate-plans/:id(\\d+)',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const b = parseBody(planSchema, req.body);
-    res.json(await updateRatePlan(id, b, req.user!.id));
-  }),
-);
-
-ratesRouter.delete(
-  '/rate-plans/:id(\\d+)',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    res.json(await removeRatePlan(id, req.user!.id));
-  }),
-);
-
-ratesRouter.get(
-  '/packages',
-  asyncHandler(async (req, res) => {
-    const onlyActive = req.query.active === '1';
-    res.json(await listPackages(onlyActive));
-  }),
-);
-
-ratesRouter.post(
-  '/packages',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
+    const out = await createRatePlan(b, req.user!.id);
+    reply.code(201);
+    return out;
+  });
+  r.put('/rate-plans/:id(^\\d+$)', manage, async (req) => {
+    const id = p(req);
+    return updateRatePlan(id, parseBody(planSchema, req.body), req.user!.id);
+  });
+  r.delete('/rate-plans/:id(^\\d+$)', manage, async (req) => removeRatePlan(p(req), req.user!.id));
+  r.get('/packages', {}, async (req) => listPackages((req.query as Record<string, unknown>).active === '1'));
+  r.post('/packages', manage, async (req, reply) => {
     const b = parseBody(packageSchema, req.body);
-    res.status(201).json(await createPackage(b, req.user!.id));
-  }),
-);
-
-ratesRouter.put(
-  '/packages/:id(\\d+)',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const b = parseBody(packageSchema, req.body);
-    res.json(await updatePackage(id, b, req.user!.id));
-  }),
-);
-
-ratesRouter.delete(
-  '/packages/:id(\\d+)',
-  requirePerm('stations.manage'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    res.json(await removePackage(id, req.user!.id));
-  }),
-);
+    const out = await createPackage(b, req.user!.id);
+    reply.code(201);
+    return out;
+  });
+  r.put('/packages/:id(^\\d+$)', manage, async (req) => {
+    const id = p(req);
+    return updatePackage(id, parseBody(packageSchema, req.body), req.user!.id);
+  });
+  r.delete('/packages/:id(^\\d+$)', manage, async (req) => removePackage(p(req), req.user!.id));
+}

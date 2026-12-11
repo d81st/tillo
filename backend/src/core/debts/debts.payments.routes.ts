@@ -1,50 +1,29 @@
-import { Router } from 'express';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import type { FastifyRequest } from 'fastify';
+import type { NativeRouter } from '../../http/native.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
 import { payDebtSchema, writeOffDebtSchema } from './debts.payments.schema.js';
 import { payDebt, voidPayment, writeOffDebt } from './debts.payments.service.js';
 
-export const paymentsRouter = Router();
+const p = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
 
-// Приём оплаты долга: частично или полностью, метод обязателен (иначе кассы не сойдутся)
+export function paymentsRoutes(r: NativeRouter) {
+  // Приём оплаты долга: частично или полностью, метод обязателен (иначе кассы не сойдутся)
+  r.post('/customers/:id(^\\d+$)/pay', { perms: ['debts.manage'] }, async (req) => {
+    const customerId = p(req);
+    return payDebt(customerId, parseBody(payDebtSchema, req.body), req.user!.id);
+  });
 
-paymentsRouter.post(
-  '/customers/:id(\\d+)/pay',
-  requirePerm('debts.manage'),
-  asyncHandler(async (req, res) => {
-    const customerId = parseId(req.params.id);
-    const b = parseBody(
-      payDebtSchema,
-      req.body,
-    );
-    res.json(await payDebt(customerId, b, req.user!.id));
-  }),
-);
+  // Списать долг (вместо удаления): остаётся в истории и аудите; лимит у сотрудника
+  r.post('/customers/:id(^\\d+$)/writeoff', { perms: ['debts.manage'] }, async (req) => {
+    const customerId = p(req);
+    return writeOffDebt(customerId, parseBody(writeOffDebtSchema, req.body), req.user!);
+  });
 
-// Списать долг (вместо удаления): остаётся в истории и аудите; лимит у сотрудника
-
-paymentsRouter.post(
-  '/customers/:id(\\d+)/writeoff',
-  requirePerm('debts.manage'),
-  asyncHandler(async (req, res) => {
-    const customerId = parseId(req.params.id);
-    const b = parseBody(
-      writeOffDebtSchema,
-      req.body,
-    );
-    const user = req.user!;
-    res.json(await writeOffDebt(customerId, b, user));
-  }),
-);
-
-// Отмена ошибочного погашения (в аудит)
-
-paymentsRouter.post(
-  '/payments/:id(\\d+)/void',
-  requirePerm('session.void'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 200) : '';
-    res.json(await voidPayment(id, reason, req.user!.id));
-  }),
-);
+  // Отмена ошибочного погашения (в аудит)
+  r.post('/payments/:id(^\\d+$)/void', { perms: ['session.void'] }, async (req) => {
+    const id = p(req);
+    const body = req.body as { reason?: unknown } | undefined;
+    const reason = typeof body?.reason === 'string' ? body.reason.slice(0, 200) : '';
+    return voidPayment(id, reason, req.user!.id);
+  });
+}

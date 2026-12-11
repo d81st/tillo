@@ -133,7 +133,9 @@ export const trustRoutes: NativeRoutes = (r) => {
 - Обработчик возвращает тело ответа (JSON). Свой ответ (файл) — через `reply`, тогда вернуть `reply`.
 - Ограничение частоты — `rateLimit: rateLimit({ windowMs, limit, message })` из `http/rate-limit.ts` (заголовки как у express-rate-limit).
   У открытого адреса оно идёт первым, у адреса со входом — после входа, модуля, прав и `guard`.
-  Тело-байты (фото) — `raw: { type: 'image/jpeg', limit: 500 * 1024 }`: тогда `req.body` — `Buffer`, тело другого типа — пустой объект.
+  Тело-байты (фото) — `raw: { type: 'image/jpeg', limit: 500 * 1024 }` (`type: '*'` — любой тип, кроме JSON): тогда `req.body` — `Buffer`,
+  тело другого типа — пустой объект. Вход и права у такого адреса проверяются до чтения тела.
+- Файл в ответ — `return sendBytes(reply, bytes, { 'Content-Type': …, 'Content-Disposition': … })`: без ETag, как `res.end` у Express.
 - Общие настройки всего раздела (обычно `module`) — `withDefaults(r, { module: 'cafe' })`; файлы фич раздела отдают
   `function xxxRoutes(r: NativeRouter)`, а `*.routes.ts` раздела собирает их (пример — `industries/cafe/cafe.routes.ts`).
 - Файлы маршрутов не импортируют `app.ts` (общие заголовки — `http/shared.ts`): иначе круговой импорт через `modules.ts`.

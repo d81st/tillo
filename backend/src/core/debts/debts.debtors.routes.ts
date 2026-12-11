@@ -1,19 +1,13 @@
-import { Router } from 'express';
-import { asyncHandler } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import type { NativeRouter } from '../../http/native.js';
 import { listDebtors } from './debts.debtors.service.js';
 
-export const debtorsRouter = Router();
-
-// Должники: по клиентам, с KPI
-
-debtorsRouter.get(
-  '/debtors',
-  requirePerm('debts.manage', 'reports.view'),
-  asyncHandler(async (req, res) => {
-    const status = req.query.status === 'closed' ? 'closed' : 'active';
-    const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'amount';
-    res.json(await listDebtors(status, q, sort));
-  }),
-);
+export function debtorsRoutes(r: NativeRouter) {
+  // Должники: по клиентам, с KPI
+  r.get('/debtors', { perms: ['debts.manage', 'reports.view'] }, async (req) => {
+    const q = req.query as Record<string, unknown>;
+    const status = q.status === 'closed' ? 'closed' : 'active';
+    const search = typeof q.q === 'string' ? q.q.trim().toLowerCase() : '';
+    const sort = typeof q.sort === 'string' ? q.sort : 'amount';
+    return listDebtors(status, search, sort);
+  });
+}

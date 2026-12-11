@@ -1,57 +1,25 @@
-import { Router } from 'express';
-import { requireModule } from '../lib/modules.js';
-import { HttpError, asyncHandler, parseBody } from '../../middleware/errors.js';
-import { authRequired, requirePerm } from '../../middleware/auth.js';
-import { ratesRouter } from './settings.rates.routes.js';
+import type { NativeRoutes } from '../../http/native.js';
+import { HttpError, parseBody } from '../../middleware/errors.js';
+import { ratesRoutes } from './settings.rates.routes.js';
 import { businessSchema, modulesBodySchema, onboardingSchema } from './settings.schema.js';
 import { getBusinessSettings, updateBusinessSettings, updateModules, completeOnboarding } from './settings.service.js';
 
-export const settingsRouter = Router();
+/** Настройки бизнеса: профиль, модули, первая настройка, тарифы и пакеты точек. Родные маршруты Fastify. */
+export const settingsRoutes: NativeRoutes = (r) => {
+  const manage = { perms: ['settings.manage' as const] };
 
-settingsRouter.use(authRequired);
+  // ---------- Профиль клуба ----------
+  r.get('/business', {}, async () => getBusinessSettings());
+  r.put('/business', manage, async (req) => updateBusinessSettings(parseBody(businessSchema, req.body), req.user!));
 
-// Тарифы и пакеты — часть модуля «Точки»
-settingsRouter.use(['/rate-plans', '/packages'], requireModule('stations'));
+  // Тарифы и пакеты — часть модуля «Точки»
+  ratesRoutes(r);
 
-// ---------- Профиль клуба ----------
+  r.put('/modules', manage, async (req) => updateModules(parseBody(modulesBodySchema, req.body).modules, req.user!));
 
-settingsRouter.get(
-  '/business',
-  asyncHandler(async (_req, res) => {
-    res.json(await getBusinessSettings());
-  }),
-);
-
-settingsRouter.put(
-  '/business',
-  requirePerm('settings.manage'),
-  asyncHandler(async (req, res) => {
-    const b = parseBody(
-      businessSchema,
-      req.body,
-    );
-    res.json(await updateBusinessSettings(b, req.user!));
-  }),
-);
-
-settingsRouter.use(ratesRouter);
-
-settingsRouter.put(
-  '/modules',
-  requirePerm('settings.manage'),
-  asyncHandler(async (req, res) => {
-    const { modules } = parseBody(modulesBodySchema, req.body);
-    res.json(await updateModules(modules, req.user!));
-  }),
-);
-
-// Окно первого входа владельца: название клуба и модули
-
-settingsRouter.post(
-  '/onboarding',
-  asyncHandler(async (req, res) => {
+  // Окно первого входа владельца: название клуба и модули
+  r.post('/onboarding', {}, async (req) => {
     if (req.user!.role !== 'owner') throw new HttpError(403, 'Первую настройку клуба делает владелец', 'FORBIDDEN');
-    const b = parseBody(onboardingSchema, req.body);
-    res.json(await completeOnboarding(b, req.user!));
-  }),
-);
+    return completeOnboarding(parseBody(onboardingSchema, req.body), req.user!);
+  });
+};

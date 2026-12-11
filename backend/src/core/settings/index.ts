@@ -1,1 +1,1 @@
-export { settingsRouter } from './settings.routes.js';
+export { settingsRoutes } from './settings.routes.js';

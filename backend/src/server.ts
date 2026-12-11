@@ -32,6 +32,10 @@ import { billingRoutes, platformBillingRoutes } from './core/billing/index.js';
 import { authRoutes } from './core/auth/index.js';
 import { signupRoutes } from './core/signup/index.js';
 import { accountRoutes } from './core/account/index.js';
+import { filesRoutes } from './core/files/index.js';
+import { documentsRoutes } from './core/documents/index.js';
+import { settingsRoutes } from './core/settings/index.js';
+import { debtsRoutes } from './core/debts/index.js';
 
 /**
  * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
@@ -69,6 +73,10 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/auth', authRoutes],
   ['/api/signup', signupRoutes],
   ['/api/account', accountRoutes],
+  ['/api/files', filesRoutes],
+  ['/api/documents', documentsRoutes],
+  ['/api/settings', settingsRoutes],
+  ['/api/debts', debtsRoutes],
 ];
 
 /**

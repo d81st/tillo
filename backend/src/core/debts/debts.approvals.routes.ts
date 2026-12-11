@@ -1,38 +1,18 @@
-import { Router } from 'express';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import type { NativeRouter } from '../../http/native.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
 import { approvePaymentsSchema, disputePaymentSchema } from './debts.approvals.schema.js';
 import { listApprovals, approvePayments, disputePayment } from './debts.approvals.service.js';
-
-export const approvalsRouter = Router();
 
 // ---------- Утверждение погашений владельцем («четыре глаза») ----------
 // Кассир принял оплату долга — владелец сверяет кассу и карту и утверждает. Утверждённое окончательно.
 
-approvalsRouter.get(
-  '/approvals',
-  requirePerm('debts.approve', 'reports.view'),
-  asyncHandler(async (req, res) => {
-    const status = req.query.status === 'approved' ? 'approved' : 'open';
-    res.json(await listApprovals(status));
-  }),
-);
-
-approvalsRouter.post(
-  '/approvals/approve',
-  requirePerm('debts.approve'),
-  asyncHandler(async (req, res) => {
-    const { paymentIds } = parseBody(approvePaymentsSchema, req.body);
-    res.json(await approvePayments(paymentIds, req.user!.id));
-  }),
-);
-
-approvalsRouter.post(
-  '/approvals/:id(\\d+)/dispute',
-  requirePerm('debts.approve'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    const { note } = parseBody(disputePaymentSchema, req.body);
-    res.json(await disputePayment(id, note, req.user!.id));
-  }),
-);
+export function approvalsRoutes(r: NativeRouter) {
+  r.get('/approvals', { perms: ['debts.approve', 'reports.view'] }, async (req) =>
+    listApprovals((req.query as Record<string, unknown>).status === 'approved' ? 'approved' : 'open'),
+  );
+  r.post('/approvals/approve', { perms: ['debts.approve'] }, async (req) => approvePayments(parseBody(approvePaymentsSchema, req.body).paymentIds, req.user!.id));
+  r.post('/approvals/:id(^\\d+$)/dispute', { perms: ['debts.approve'] }, async (req) => {
+    const id = parseId((req.params as Record<string, string>).id);
+    return disputePayment(id, parseBody(disputePaymentSchema, req.body).note, req.user!.id);
+  });
+}

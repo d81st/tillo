@@ -36,7 +36,10 @@ export interface RouteOptions {
   guard?: (user: AuthUser) => void;
   /** Ограничение частоты (http/rate-limit.ts): у открытого адреса — первым, у адреса со входом — после входа, модуля, прав и guard (как в Express) */
   rateLimit?: RateLimiter;
-  /** Тело не JSON, а байты (как express.raw): тип и предел в байтах. Тело другого типа — пустой объект */
+  /**
+   * Тело не JSON, а байты (как express.raw): тип ('*' — любой, кроме JSON) и предел в байтах. Тело другого типа — пустой объект.
+   * Вход и права у такого адреса проверяются до чтения тела (как authRequired перед express.raw): без входа файл не принимается.
+   */
   raw?: { type: string; limit: number };
   /** Адрес без входа — только осознанно (проверка безопасности в api.test.ts сверяет список открытых) */
   open?: boolean;
@@ -137,7 +140,7 @@ export function nativeApi(mounts: NativeMounts) {
 
     // ETag и 304 — как у Express: метка у каждого ответа с телом, а опрос без изменений (GET, 2xx) получает пустой 304
     api.addHook('onSend', async (request, reply, payload) => {
-      if (reply.hasHeader('etag') || (typeof payload !== 'string' && !Buffer.isBuffer(payload))) return payload;
+      if ((reply as unknown as Record<symbol, boolean>)[NO_ETAG] || reply.hasHeader('etag') || (typeof payload !== 'string' && !Buffer.isBuffer(payload))) return payload;
       const tag = etag(payload, { weak: true });
       reply.header('ETag', tag);
       const s = reply.statusCode;
@@ -175,10 +178,23 @@ export function nativeApi(mounts: NativeMounts) {
             router((method, path, opts, handler) => {
               const raw = opts.raw;
               if (!raw) return void scope.route({ method, url: path, handler: wrap(opts, handler) });
-              // Свой разбор тела — только у этого адреса
+              // Свой разбор тела — только у этого адреса; вход и права — до чтения тела
               void scope.register(async (own) => {
+                if (raw.type === '*') own.removeContentTypeParser('*');
                 own.addContentTypeParser(raw.type, { parseAs: 'buffer', bodyLimit: raw.limit }, (_req, body, done) => done(null, body));
-                own.route({ method, url: path, handler: wrap(opts, handler) });
+                own.route({
+                  method,
+                  url: path,
+                  preParsing: async (request, reply, payload) => {
+                    // Тело JSON у Express читалось до входа (express.json — общий): тогда порядок прежний, проверка — в обработчике
+                    if (!JSON_BODY.test(request.headers['content-type'] ?? '')) {
+                      await check(opts, request, reply);
+                      (request as unknown as Record<symbol, boolean>)[CHECKED] = true;
+                    }
+                    return payload;
+                  },
+                  handler: wrap(opts, handler),
+                });
               });
             }),
           );
@@ -189,27 +205,48 @@ export function nativeApi(mounts: NativeMounts) {
   };
 }
 
-/** Вход, модуль, права, контекст бизнеса и ключ повтора — в том же порядке, что authRequired → requireModule → requirePerm → asyncHandler */
+/** Вход, модуль, права и лимит — в том же порядке, что authRequired → requireModule → requirePerm → rateLimit у Express */
+async function check(opts: RouteOptions, request: FastifyRequest, reply: FastifyReply) {
+  // Как у Express: у адреса без входа лимит — первым, у адреса со входом — после входа и прав (запрос без входа не считается)
+  if (opts.rateLimit && opts.open) await opts.rateLimit(request, reply);
+  if (opts.open) return;
+  const user = await authenticate(request.headers.authorization, request.method, request.url.split('?')[0]);
+  request.user = user;
+  // Для строки журнала (server.ts): там виден только исходный запрос Node.js
+  (request.raw as { user?: AuthUser }).user = user;
+  if (opts.module && !user.modules.includes(opts.module)) {
+    throw new HttpError(403, `Модуль «${MODULE_LABELS[opts.module]}» выключен в настройках клуба`, 'MODULE_OFF');
+  }
+  if (opts.perms && !opts.perms.some((p) => can(user, p))) throw new HttpError(403, 'Недостаточно прав для этого действия', 'FORBIDDEN');
+  opts.guard?.(user);
+  if (opts.rateLimit) await opts.rateLimit(request, reply);
+}
+
+/** Проверки (если ещё не пройдены до чтения тела), затем контекст бизнеса и ключ повтора — как asyncHandler */
+const CHECKED = Symbol('checked');
+const JSON_BODY = /^\s*application\/json\s*(;|$)/i;
+
 function wrap(opts: RouteOptions, handler: Handler) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    // Как у Express: у адреса без входа лимит — первым, у адреса со входом — после входа и прав (запрос без входа не считается)
-    if (opts.rateLimit && opts.open) await opts.rateLimit(request, reply);
-    if (!opts.open) {
-      const user = await authenticate(request.headers.authorization, request.method, request.url.split('?')[0]);
-      request.user = user;
-      // Для строки журнала (server.ts): там виден только исходный запрос Node.js
-      (request.raw as { user?: AuthUser }).user = user;
-      if (opts.module && !user.modules.includes(opts.module)) {
-        throw new HttpError(403, `Модуль «${MODULE_LABELS[opts.module]}» выключен в настройках клуба`, 'MODULE_OFF');
-      }
-      if (opts.perms && !opts.perms.some((p) => can(user, p))) throw new HttpError(403, 'Недостаточно прав для этого действия', 'FORBIDDEN');
-      opts.guard?.(user);
-      if (opts.rateLimit) await opts.rateLimit(request, reply);
-    }
+    if (!(request as unknown as Record<symbol, boolean>)[CHECKED]) await check(opts, request, reply);
     const user = request.user;
     const run = () => respond(request, reply, handler);
     return user ? withBusinessContext(user.businessId, run, user.id) : run();
   };
+}
+
+const NO_ETAG = Symbol('noEtag');
+
+/**
+ * Отдать файл как res.set(...) + res.end(bytes) у Express: свои заголовки, без ETag и 304.
+ * Content-Type с типом text/* или JSON получает charset=utf-8, как у res.set Express.
+ */
+export function sendBytes(reply: FastifyReply, bytes: Buffer, headers: Record<string, string>): FastifyReply {
+  const out = { ...headers };
+  const ct = out['Content-Type'];
+  if (ct && !/;\s*charset\s*=/i.test(ct) && /^(text\/|application\/(javascript|json))/i.test(ct.split(';')[0])) out['Content-Type'] = `${ct}; charset=utf-8`;
+  (reply as unknown as Record<symbol, boolean>)[NO_ETAG] = true;
+  return reply.headers(out).send(bytes);
 }
 
 async function respond(request: FastifyRequest, reply: FastifyReply, handler: Handler): Promise<FastifyReply> {
