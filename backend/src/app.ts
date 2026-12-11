@@ -4,13 +4,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
-import { stationsRouter } from './industries/club/stations/index.js';
 import { sessionsRouter } from './industries/club/sessions/index.js';
 import { shiftsRouter } from './core/shifts/index.js';
 import { productsRouter } from './core/products/index.js';
 import { salesRouter } from './core/sales/index.js';
-import { bookingsRouter } from './industries/club/bookings/index.js';
-import { expertiseRouter } from './industries/expertise/index.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { registerModules } from './modules.js';
 import { apiHeaders, sharedMiddleware } from './http/shared.js';
@@ -45,13 +42,10 @@ export function createApp() {
     }
   });
 
-  app.use('/api/stations', stationsRouter);
   app.use('/api/sessions', sessionsRouter);
   app.use('/api/shifts', shiftsRouter);
   app.use('/api/products', productsRouter);
   app.use('/api/sales', salesRouter);
-  app.use('/api/expertise', expertiseRouter);
-  app.use('/api/bookings', bookingsRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)

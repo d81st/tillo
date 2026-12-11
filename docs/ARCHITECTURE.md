@@ -140,7 +140,7 @@ export const trustRoutes: NativeRoutes = (r) => {
   а у проверки параметра — важен: большие буквы, если они допустимы, писать в проверке явно.
 - Адрес сайта для ссылок (`https://…`) — `requestOrigin(req)` из `http/request.ts`, не `req.protocol` Fastify.
 - Файл в ответ — `return sendBytes(reply, bytes, { 'Content-Type': …, 'Content-Disposition': … })`: без ETag, как `res.end` у Express.
-- Общие настройки всего раздела (обычно `module`) — `withDefaults(r, { module: 'cafe' })`; файлы фич раздела отдают
+- Общие настройки всего раздела (обычно `module`) — `withDefaults(r, { module: 'cafe' })`; два модуля сразу — `module: ['stations', 'bookings']`; файлы фич раздела отдают
   `function xxxRoutes(r: NativeRouter)`, а `*.routes.ts` раздела собирает их (пример — `industries/cafe/cafe.routes.ts`).
 - Файлы маршрутов не импортируют `app.ts` (общие заголовки — `http/shared.ts`): иначе круговой импорт через `modules.ts`.
 - Контекст бизнеса (RLS), ключ повтора, ошибки (`HttpError`, коды базы), ETag и 304, заголовки защиты, сжатие и

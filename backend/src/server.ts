@@ -39,6 +39,9 @@ import { debtsRoutes } from './core/debts/index.js';
 import { fiscalRoutes, integrationsRoutes, onlinePaymentsRoutes, publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
 import { clubAppRoutes, pcHallRoutes } from './industries/pchall/index.js';
+import { expertiseRoutes } from './industries/expertise/index.js';
+import { stationsRoutes } from './industries/club/stations/index.js';
+import { bookingsRoutes } from './industries/club/bookings/index.js';
 
 /**
  * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
@@ -87,6 +90,9 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/telegram', telegramRoutes],
   ['/api/pc-hall', pcHallRoutes],
   ['/api/club-app', clubAppRoutes],
+  ['/api/expertise', expertiseRoutes],
+  ['/api/stations', stationsRoutes],
+  ['/api/bookings', bookingsRoutes],
 ];
 
 /**
