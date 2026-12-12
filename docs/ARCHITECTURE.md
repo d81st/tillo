@@ -203,7 +203,8 @@ industries/hotel/
 «Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
 карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`), «Настройки» (`core/settings/settings.page.solid.tsx`: вкладки ядра и модулей,
 карточки модулей во вкладке «Клуб»; точки, план зала и тарифы — пока на React через мост, до перевода «Столов»),
-«Брони» (`industries/club/bookings/bookings.page.solid.tsx`; окно запуска сессии — на React через мост).
+«Брони» (`industries/club/bookings/bookings.page.solid.tsx`; окно запуска сессии — на React через мост),
+«Зал» кафе (`industries/cafe/cafe.page.solid.tsx`: заказ, счёт, брони столов; редактор вариантов блюда — у «Бара», на React).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -332,6 +333,9 @@ industries/hotel/
      (`solid/shared/ReactPart.solid.tsx`, `shell.reactPart`) — оболочка рисует её порталом в узел страницы, со своим
      входом и окнами. Переходное: уходит вместе с последним разделом на React.
      Части со свойствами (окно запуска сессии в «Бронях») — `<ReactPart load={…} props={{…}} />`: свойства живые.
+   - **Открытое окно записи — живое**: окно держит своё хранилище (`createLiveQuery` по записи, начальные данные —
+     `setData` сразу), свои действия кладут ответ в него, чужие перемены приходят темой (заказ кафе: «готово» с кухни
+     видно в открытом заказе). Запись из хранилища списка передаётся окну копией (`structuredClone(unwrap(…))`).
    - **Состояние по часам** («ждём», «опаздывает» у броней) экран считает сам от `createNow` (`bookings.time.ts`, как
      сервер); то, что сервер отмечает при чтении («не пришёл»), — перечитать ровно в нужный момент (таймер), а не опросом.
    - **Календарь** (`calendar.solid.tsx`) умеет месяц снаружи, пустые клетки соседних месяцев, своё содержимое дня,

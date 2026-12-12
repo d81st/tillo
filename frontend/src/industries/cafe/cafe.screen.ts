@@ -1,11 +1,11 @@
 import type { ScreenModule } from '../../shared/screens';
 import { solidPage } from '../../solid/page';
 
-/** Кафе: зал, кухня, официанты; пречек и меню по QR — без меню приложения; повар и официант — сразу к своему. На Solid — всё, кроме зала (он переходит вместе с кассой) */
+/** Кафе: зал, кухня, официанты; пречек и меню по QR — без меню приложения; повар и официант — сразу к своему. Всё на Solid; редактор вариантов блюда — у «Бара» (React до его перевода) */
 export const cafeScreen: ScreenModule = {
   module: 'cafe',
   pages: [
-    { path: '/cafe', load: () => import('./cafe.page'), module: 'cafe', perms: ['orders.manage', 'orders.pay', 'reports.view'], title: 'Зал' },
+    { path: '/cafe', load: solidPage(() => import('./cafe.page.solid')), module: 'cafe', perms: ['orders.manage', 'orders.pay', 'reports.view'], title: 'Зал' },
     { path: '/kitchen', load: solidPage(() => import('./cafe.kitchen.page.solid')), module: 'cafe', perms: ['kitchen.view', 'orders.manage', 'reports.view'], title: 'Кухня' },
     { path: '/waiters', load: solidPage(() => import('./cafe.waiters.page.solid')), module: 'cafe', perms: ['reports.view', 'orders.manage'], title: 'Официанты' },
     { path: '/print/order/:id', load: solidPage(() => import('./cafe.print.page.solid')), bare: true },

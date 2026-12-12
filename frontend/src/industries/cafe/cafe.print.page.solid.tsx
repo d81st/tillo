@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import { serviceFor } from './cafe.order';
 import { createEffect, createMemo, For, Show } from 'solid-js';
 import { BRAND } from '../../shared/brand';
 import { formatDateTime, formatUZS } from '../../shared/format';
@@ -10,10 +11,6 @@ import type { CafeOrder } from './cafe.types';
 import * as cafeApi from './cafe.api';
 
 /** Обслуживание: та же формула, что на сервере */
-function serviceFor(base: number, pct: number) {
-  if (pct <= 0 || base <= 0) return 0;
-  return Math.round((base * pct) / 100 / 100) * 100;
-}
 
 /**
  * Пречек / чек заказа для гостя (`/print/order/:id`): узкая колонка как у кассовой ленты, печать с телефона (принтер или PDF).

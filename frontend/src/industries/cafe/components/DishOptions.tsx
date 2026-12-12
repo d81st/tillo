@@ -1,14 +1,12 @@
 import { useState } from 'react';
 import { formatUZS } from '../../../shared/format';
-import { Button, Field, IconButton, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, fieldMsg, useAction } from '../../../shared/ui';
-import type { Product, ProductOption } from '../../../core/catalog';
+import { Button, Field, IconButton, MoneyInput, Segmented, Sheet, SheetActions, fieldMsg, useAction } from '../../../shared/ui';
+import type { Product } from '../../../core/catalog';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { barApi } from '../../../core/bar';
 
 type Row = { kind: 'one' | 'add'; group: string; name: string; priceDelta: number | null };
-
-const sign = (n: number) => (n > 0 ? `+${formatUZS(n)}` : n < 0 ? `−${formatUZS(-n)}` : '');
 
 /**
  * Варианты и добавки блюда: «один из группы» (размер, мясо — гость выбирает ровно один)
@@ -79,98 +77,6 @@ export function DishOptionsEditor({ product, onClose, onDone }: { product: Produ
         </Button>
       </div>
       {error && <div className={fieldMsg}>{error}</div>}
-    </Sheet>
-  );
-}
-
-/** Выбор вариантов при заказе: группы «один из» — обязательно, добавки — по желанию; количество и комментарий */
-export function DishOptionsPicker({
-  product,
-  onClose,
-  onAdd,
-}: {
-  product: Product;
-  onClose: () => void;
-  onAdd: (v: { options: number[]; qty: number; note: string }) => Promise<boolean>;
-}) {
-  const opts: ProductOption[] = product.options ?? [];
-  const groups = [...new Set(opts.filter((o) => o.kind === 'one').map((o) => o.group))];
-  const adds = opts.filter((o) => o.kind === 'add');
-  const [one, setOne] = useState<Record<string, number>>(() => Object.fromEntries(groups.map((g) => [g, opts.find((o) => o.kind === 'one' && o.group === g)!.id])));
-  const [picked, setPicked] = useState<number[]>([]);
-  const [qty, setQty] = useState('1');
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const chosen = [...Object.values(one), ...picked];
-  const price = Math.max(0, product.price + opts.filter((o) => chosen.includes(o.id)).reduce((s, o) => s + o.priceDelta, 0));
-  const n = Math.max(1, Math.min(99, Number(qty) || 1));
-
-  return (
-    <Sheet
-      title={product.name}
-      onClose={onClose}
-      locked={busy}
-      footer={
-        <SheetActions
-          onCancel={onClose}
-          primaryText={`Добавить · ${formatUZS(price * n)}`}
-          loading={busy}
-          onPrimary={async () => {
-            setBusy(true);
-            const ok = await onAdd({ options: chosen, qty: n, note: note.trim() });
-            setBusy(false);
-            if (ok) onClose();
-          }}
-        />
-      }
-    >
-      {groups.map((g) => (
-        <Field key={g} label={g}>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={g}>
-            {opts.filter((o) => o.kind === 'one' && o.group === g).map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                role="radio"
-                aria-checked={one[g] === o.id}
-                onClick={() => setOne((x) => ({ ...x, [g]: o.id }))}
-                className={cn('min-h-[44px] rounded-md border px-3 text-left', one[g] === o.id ? 'border-primary bg-[var(--accent-soft)] font-semibold' : 'border-border bg-surface-2')}
-              >
-                {o.name} {o.priceDelta ? <span className="text-[12.5px] text-muted-foreground">{sign(o.priceDelta)}</span> : null}
-              </button>
-            ))}
-          </div>
-        </Field>
-      ))}
-      {adds.length > 0 && (
-        <Field label="Добавки">
-          <div className="flex flex-wrap gap-1.5">
-            {adds.map((o) => {
-              const on = picked.includes(o.id);
-              return (
-                <button
-                  key={o.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setPicked((x) => (on ? x.filter((y) => y !== o.id) : [...x, o.id]))}
-                  className={cn('min-h-[44px] rounded-md border px-3 text-left', on ? 'border-primary bg-[var(--accent-soft)] font-semibold' : 'border-border bg-surface-2')}
-                >
-                  {on ? '✓ ' : '+ '}
-                  {o.name} {o.priceDelta ? <span className="text-[12.5px] text-muted-foreground">{sign(o.priceDelta)}</span> : null}
-                </button>
-              );
-            })}
-          </div>
-        </Field>
-      )}
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-2">
-        <Field label="Количество">
-          <NumberStepper value={qty} onChange={setQty} min={1} max={99} label="Количество" />
-        </Field>
-        <Field label="Комментарий">
-          <Input type="text" value={note} maxLength={120} placeholder="без лука, острое…" onChange={(e) => setNote(e.target.value)} />
-        </Field>
-      </div>
     </Sheet>
   );
 }
