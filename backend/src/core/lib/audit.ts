@@ -1,4 +1,5 @@
 import type { Db } from './db.js';
+import { changed } from '../live/index.js';
 
 /** Запись в аудит-лог: кто, что, когда, старое/новое значение */
 export async function audit(
@@ -24,6 +25,7 @@ export async function audit(
       note,
     ],
   );
+  changed('audit');
 }
 
 /**
@@ -36,4 +38,5 @@ export async function auditBusiness(db: Db, businessId: number, userId: number |
      VALUES ($1, $2, $3, 'business', $1, $4, $5)`,
     [businessId, userId, action, newValue === null ? null : JSON.stringify(newValue), note],
   );
+  changed('audit', businessId);
 }

@@ -48,6 +48,7 @@ import { sessionsRoutes } from './industries/club/sessions/index.js';
 import { productsRoutes } from './core/products/index.js';
 import { shiftsRoutes } from './core/shifts/index.js';
 import { salesRoutes } from './core/sales/index.js';
+import { closeLiveStreams, liveRoutes } from './core/live/index.js';
 
 // Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
 registerModules();
@@ -55,6 +56,7 @@ registerModules();
 /** Все адреса API — родные маршруты Fastify (http/native.ts); Express больше нет */
 export const NATIVE_ROUTES: NativeMounts = [
   ['/api/health', healthRoutes],
+  ['/api/live', liveRoutes],
   ['/api/audit', auditRoutes],
   ['/api/trust', trustRoutes],
   ['/api/expenses', expensesRoutes],
@@ -192,6 +194,11 @@ export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
     rest.all('/*', toFallback);
   });
   server.register(nativeApi(NATIVE_ROUTES));
+  // Потоки живых данных не закрываются сами: без этого остановка сервера ждала бы их до таймаута
+  server.addHook('preClose', (done) => {
+    closeLiveStreams();
+    done();
+  });
   // Редкий метод, которого нет у Fastify (PROPFIND и т. п.), — туда же
   server.setNotFoundHandler(toFallback);
 

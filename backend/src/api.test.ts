@@ -5703,4 +5703,108 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await login('wrong')).status, 401);
     assert.deepEqual([(await row()).failed_logins, (await row()).locked_until], [1, null]);
   });
+  test('живые данные: поток /api/live — событие после успешного изменения, ошибка — без события, досылка после обрыва', async () => {
+    type Frame = { event: string; id?: string; data?: { topics?: string[] } };
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const until = async (cond: () => boolean, what: string, ms = 3000) => {
+      const t0 = Date.now();
+      while (!cond()) {
+        if (Date.now() - t0 > ms) throw new Error(`не дождались: ${what}`);
+        await sleep(20);
+      }
+    };
+    const openLive = async (token: string, lastId?: string) => {
+      const ac = new AbortController();
+      const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+      if (lastId) headers['Last-Event-ID'] = lastId;
+      const res = await fetch(base + '/live', { headers, signal: ac.signal });
+      const frames: Frame[] = [];
+      if (res.ok) {
+        void (async () => {
+          const reader = res.body!.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+          try {
+            for (;;) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += dec.decode(value, { stream: true });
+              let i: number;
+              while ((i = buf.indexOf('\n\n')) >= 0) {
+                const block = buf.slice(0, i);
+                buf = buf.slice(i + 2);
+                const f: Frame = { event: 'message' };
+                let any = false;
+                for (const line of block.split('\n')) {
+                  if (!line || line.startsWith(':')) continue;
+                  const at = line.indexOf(':');
+                  const [k, v] = [line.slice(0, at), line.slice(at + 1).replace(/^ /, '')];
+                  if (k === 'event') f.event = v;
+                  if (k === 'id') f.id = v;
+                  if (k === 'data') f.data = JSON.parse(v);
+                  any = true;
+                }
+                if (any) frames.push(f);
+              }
+            }
+          } catch {
+            /* закрыли сами */
+          }
+        })();
+      }
+      return { res, frames, close: () => ac.abort() };
+    };
+
+    // Без входа — 401, как у всех адресов
+    const anon = await fetch(base + '/live');
+    assert.equal(anon.status, 401);
+
+    const a = await openLive(admin);
+    assert.equal(a.res.status, 200);
+    assert.match(a.res.headers.get('content-type') ?? '', /^text\/event-stream/);
+    // Поток не сжимается и не копится в буфере (сжатие видит no-transform)
+    assert.equal(a.res.headers.get('content-encoding'), null);
+    assert.match(a.res.headers.get('cache-control') ?? '', /no-transform/);
+
+    // Ошибка проверки (400) — событий нет
+    assert.equal((await api('POST', '/products', { name: '' }, admin)).status, 400);
+    await sleep(400);
+    assert.equal(a.frames.length, 0, 'неуспешный запрос не сообщает экранам');
+
+    // Успешное создание — тема модуля адреса
+    const prod = await ok('POST', '/products', { name: 'Живой товар', price: 7000 }, admin);
+    await until(() => a.frames.length === 1, 'событие о товаре');
+    assert.equal(a.frames[0].event, 'change');
+    assert.ok(a.frames[0].data!.topics!.includes('products'), JSON.stringify(a.frames[0]));
+    const firstId = a.frames[0].id!;
+    assert.match(firstId, /^[0-9a-f]{8}\.\d+$/);
+
+    // Смена цены пишется в журнал действий — тема audit; второй экран того же бизнеса тоже получает
+    const b = await openLive(owner);
+    const full = (await ok('GET', '/products', undefined, admin)).find((x: { id: number }) => x.id === prod.id);
+    await ok('PUT', `/products/${prod.id}`, { ...full, price: 7500 }, admin);
+    await until(() => a.frames.length === 2 && b.frames.length === 1, 'событие о смене цены');
+    assert.deepEqual(a.frames[1].data!.topics, ['audit', 'products']);
+    assert.deepEqual(b.frames[0], a.frames[1]);
+
+    // Обрыв: пока экрана нет, прошло изменение — при подключении с последним номером оно досылается
+    a.close();
+    await ok('POST', '/products', { name: 'Без экрана', price: 1000 }, admin);
+    await sleep(400);
+    const again = await openLive(admin, firstId);
+    await until(() => again.frames.length === 2 && b.frames.length === 2, 'досылка пропущенного');
+    assert.deepEqual(again.frames.map((f) => f.id), b.frames.map((f) => f.id));
+    // Номер с другого запуска сервера — reset: экран перечитывает всё
+    const stale = await openLive(admin, '00000000.5');
+    await until(() => stale.frames.length === 1, 'reset');
+    assert.equal(stale.frames[0].event, 'reset');
+
+    // Чтение (GET) событий не порождает
+    const before = b.frames.length;
+    await ok('GET', '/products', undefined, admin);
+    await sleep(400);
+    assert.equal(b.frames.length, before);
+
+    for (const s of [b, again, stale]) s.close();
+  });
 });

@@ -6,7 +6,7 @@ import { screens } from '../../shared/screens';
 import type { ModuleKey } from '../../shared/types';
 import { useAuth } from '../../solid/shared/auth';
 import DataTable from '../../solid/shared/DataTable.solid';
-import { createDebounced, createMediaQuery, createPolling } from '../../solid/shared/hooks';
+import { createDebounced, createLiveQuery, createMediaQuery } from '../../solid/shared/hooks';
 import { Icon } from '../../solid/shared/icons.solid';
 import { usePageRefresh } from '../../solid/shared/summary';
 import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, kvGrid } from '../../solid/shared/ui';
@@ -44,10 +44,12 @@ export default function AuditPage() {
   const [limit, setLimit] = createSignal(PAGE);
   const [open, setOpen] = createSignal<AuditRow | null>(null);
   const dq = createDebounced(q, 300);
-  const data = createPolling(
-    () => [entity(), dq(), limit()] as const,
-    ([e, search, l]) => auditApi.loadAudit<{ rows: AuditRow[]; total: number }>(l, e, encodeURIComponent(search)),
-  );
+  // Новые записи журнала появляются сами: сервер сообщает о них (тема audit), строки на экране не пересоздаются
+  const data = createLiveQuery({
+    source: () => [entity(), dq(), limit()] as const,
+    fetch: ([e, search, l]) => auditApi.loadAudit<{ rows: AuditRow[]; total: number }>(l, e, encodeURIComponent(search)),
+    topics: ['audit'],
+  });
   usePageRefresh(data.refresh);
   const rows = () => data.data()?.rows ?? [];
   const desktop = createMediaQuery('(min-width: 1024px)');

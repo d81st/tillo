@@ -1,12 +1,15 @@
 import { createEffect, createSignal, on, onCleanup, type Accessor } from 'solid-js';
+import { createStore, reconcile } from 'solid-js/store';
 import { errorMessage } from '../../shared/api';
+import { liveConnected, onLive } from './live';
 
 /**
  * Общие «хуки» для страниц на Solid — те же правила, что у shared/hooks.ts на React.
- * Загрузка данных собрана здесь (createPolling), а не в createResource: при переходе на Solid 2 меняется только этот файл.
+ * Загрузка данных собрана здесь (createLiveQuery), а не в createResource: при переходе на Solid 2 меняется только этот файл.
  */
 
-export interface Polled<T> {
+export interface LiveQuery<T> {
+  /** Данные — хранилище Solid: после перечитывания меняются только изменившиеся поля и строки */
   data: Accessor<T | null>;
   error: Accessor<string>;
   loading: Accessor<boolean>;
@@ -15,25 +18,51 @@ export interface Polled<T> {
   setData: (d: T) => void;
 }
 
+export interface LiveQueryOptions<T, S> {
+  /** От чего зависит запрос (фильтр, поиск, страница): изменился — данные грузятся заново */
+  source?: Accessor<S>;
+  fetch: (s: S) => Promise<T>;
+  /**
+   * Темы живых данных (адрес модуля без /api/ — «sales», «sessions»; «audit» — журнал действий): сервер сообщил
+   * о переменах — данные перечитываются сразу, без опроса
+   */
+  topics?: string[];
+  /** Опрос, пока канала живых данных нет (или тем нет): мс; 0 — без опроса */
+  pollMs?: number;
+  /** Ключ строк в массивах для слияния (по умолчанию id): строка с тем же ключом остаётся тем же объектом */
+  key?: string;
+}
+
 /**
- * Загрузка + автоопрос, как usePolling. Источник (source) — то, от чего зависит запрос (фильтр, поиск, страница):
- * когда он меняется, данные грузятся заново. Опрос стоит на скрытой вкладке и возобновляется при возврате
- * и при появлении сети. intervalMs = 0 — без опроса. Ответ на устаревший запрос отбрасывается.
+ * Данные экрана: загрузка, затем — живые обновления по темам, а пока канала нет — опрос (pollMs).
+ *
+ * Новые данные сливаются с прежними (reconcile по ключу): строка, которая не изменилась, остаётся тем же объектом,
+ * и Solid не трогает её на странице — фокус, раскрытые строки, выделение и прокрутка остаются на месте; новая
+ * строка просто вставляется. Перемены во время запроса не теряются: после ответа запрос повторяется.
+ * Ответ на устаревший запрос (сменился фильтр) отбрасывается. Скрытая вкладка не опрашивает и не перечитывает —
+ * при возврате перечитывает, если пропустила перемены.
  */
-export function createPolling<T, S = true>(source: Accessor<S>, fetcher: (s: S) => Promise<T>, intervalMs = 0): Polled<T> {
-  const [data, setData] = createSignal<T | null>(null);
+export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): LiveQuery<T> {
+  const source = opts.source ?? ((() => true) as unknown as Accessor<S>);
+  const [store, setStore] = createStore<{ value: T | null }>({ value: null });
   const [error, setError] = createSignal('');
   const [loading, setLoading] = createSignal(true);
   const [updatedAt, setUpdatedAt] = createSignal<number | null>(null);
+  const key = opts.key ?? 'id';
   let seq = 0;
   let current = source();
+  let inflight: Promise<void> | null = null;
+  let again = false;
+  let missed = false;
 
-  const refresh = async () => {
+  const put = (d: T) => setStore('value', reconcile(d, { key, merge: true }) as never);
+
+  const load = async () => {
     const my = ++seq;
     try {
-      const d = await fetcher(current);
+      const d = await opts.fetch(current);
       if (my !== seq) return;
-      setData(() => d);
+      put(d);
       setError('');
       setUpdatedAt(Date.now());
     } catch (err) {
@@ -44,48 +73,81 @@ export function createPolling<T, S = true>(source: Accessor<S>, fetcher: (s: S) 
     }
   };
 
+  /** Перечитать; если запрос уже идёт — ещё раз после него (перемена могла прийти после его начала) */
+  const refresh = (): Promise<void> => {
+    if (inflight) {
+      again = true;
+      return inflight;
+    }
+    const p: Promise<void> = load().finally(() => {
+      // Сменился источник — этот запрос уже не текущий, очередь ведёт новый
+      if (inflight !== p) return;
+      inflight = null;
+      if (again) {
+        again = false;
+        void refresh();
+      }
+    });
+    inflight = p;
+    return p;
+  };
+
   createEffect(
     on(source, (s) => {
       current = s;
       setLoading(true);
+      // Новый источник — запрос заново, не дожидаясь прежнего (его ответ отбросится)
+      inflight = null;
+      again = false;
       void refresh();
     }),
   );
 
-  if (intervalMs) {
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (timer || document.visibilityState === 'hidden') return;
-      timer = setInterval(() => void refresh(), intervalMs);
-    };
-    const stop = () => {
-      if (timer) clearInterval(timer);
-      timer = null;
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') stop();
-      else {
-        void refresh();
-        start();
-      }
-    };
-    const onOnline = () => {
-      void refresh();
-      start();
-    };
-    start();
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', stop);
-    onCleanup(() => {
-      stop();
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', stop);
-    });
+  const hidden = () => document.visibilityState === 'hidden';
+  const topics = opts.topics ?? [];
+  if (topics.length) {
+    onCleanup(
+      onLive(topics, () => {
+        if (hidden()) missed = true;
+        else void refresh();
+      }),
+    );
   }
 
-  return { data, error, loading, updatedAt, refresh, setData: (d) => setData(() => d) };
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const polling = () => !!opts.pollMs && !hidden() && navigator.onLine && (!topics.length || !liveConnected());
+  const sync = () => {
+    const want = polling();
+    if (want && !timer) timer = setInterval(() => void refresh(), opts.pollMs);
+    if (!want && timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  // Канал открылся — опрос не нужен; оборвался — опрос до восстановления
+  createEffect(on(liveConnected, sync));
+  const onVisibility = () => {
+    if (!hidden() && (missed || (opts.pollMs && !liveConnected()))) {
+      missed = false;
+      void refresh();
+    }
+    sync();
+  };
+  const onOnline = () => {
+    if (opts.pollMs) void refresh();
+    sync();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('online', onOnline);
+  window.addEventListener('offline', sync);
+  onCleanup(() => {
+    if (timer) clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('online', onOnline);
+    window.removeEventListener('offline', sync);
+  });
+
+  return { data: () => store.value, error, loading, updatedAt, refresh, setData: put };
 }
 
 /** Значение с задержкой (поиск, фильтры), как useDebounced */

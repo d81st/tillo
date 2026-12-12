@@ -43,7 +43,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
 
   if (url.pathname.startsWith('/api/')) {
-    if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/health')) return;
+    // Поток живых данных не кэшируется: он бесконечный, копия в кэш никогда бы не дописалась
+    if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/health') || url.pathname.startsWith('/api/live')) return;
     event.respondWith(
       fetch(req)
         .then((resp) => {

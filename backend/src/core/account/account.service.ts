@@ -10,6 +10,7 @@ import { getOpenShift } from '../lib/shift.js';
 import { config } from '../../config.js';
 import { coreNumbers, outstandingDebts, type CoreNumbers } from '../reports/index.js';
 import { accountGroups } from '../groups/index.js';
+import { changed } from '../live/index.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import type { LinkInput, NewBusinessInput } from './account.schema.js';
 
@@ -151,6 +152,7 @@ export async function createBusiness(u: AuthUser, b: NewBusinessInput): Promise<
          VALUES ($1, $2, 'account.business_create', 'business', $1, $3)`,
         [businessId, o.rows[0].id, JSON.stringify({ name: b.name, industry: b.industry, fromBusiness: u.businessName })],
       );
+      changed('audit', businessId);
       return o.rows[0].id;
     });
   });
@@ -229,6 +231,7 @@ export async function linkAccount(u: AuthUser, b: LinkInput) {
            VALUES ($1, $2, 'account.link', 'user', $2, $3)`,
           [r.business_id, r.id, JSON.stringify({ oldLogin: b.username, login: acc.rows[0].username })],
         );
+        changed('audit', r.business_id);
       }
       return { failed: false as const, count: moved.rows.length };
     }),

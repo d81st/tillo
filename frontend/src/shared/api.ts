@@ -37,8 +37,11 @@ function rememberEtag(path: string, etag: string, body: string) {
 }
 
 export function setToken(token: string | null) {
+  const changed = token !== accessToken;
   accessToken = token;
   if (!token) etagCache.clear();
+  // Канал живых данных переоткрывается с новым входом (solid/shared/live.ts)
+  if (changed) apiEvents.dispatchEvent(new Event('token'));
 }
 
 export class ApiError extends Error {
@@ -52,7 +55,7 @@ export class ApiError extends Error {
   }
 }
 
-/** События API: 'conflict' (данные устарели), 'unauthorized' (нужен вход), 'refreshed' (новый пользователь/права) */
+/** События API: 'conflict' (данные устарели), 'unauthorized' (нужен вход), 'refreshed' (новый пользователь/права), 'token' (сменился токен входа) */
 export const apiEvents = new EventTarget();
 
 let logoutReason: string | null = null;

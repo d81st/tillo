@@ -9,6 +9,7 @@ import { claimRequest, finishClaim, releaseClaim } from '../middleware/idempoten
 import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
 import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
+import { collectChanges, publishChanges } from '../core/live/index.js';
 
 /**
  * Родные маршруты Fastify (docs/STACK_REVIEW.md, раздел 7). Все модули сайта — здесь (Express убран 12.12);
@@ -174,12 +175,14 @@ export function nativeApi(mounts: NativeMounts) {
     });
 
     for (const [prefix, routes] of mounts) {
+      // Тема живых данных модуля: адрес без /api/ («sales»); успешный изменяющий запрос сообщает о ней экранам
+      const topic = prefix.replace(/^\/api\//, '');
       await api.register(
         async (scope) => {
           routes(
             router((method, path, opts, handler) => {
               const raw = opts.raw;
-              if (!raw) return void scope.route({ method, url: path, handler: wrap(opts, handler) });
+              if (!raw) return void scope.route({ method, url: path, handler: wrap(opts, handler, topic) });
               // Свой разбор тела — только у этого адреса; вход и права — до чтения тела
               void scope.register(async (own) => {
                 if (raw.type === '*') own.removeContentTypeParser('*');
@@ -202,7 +205,7 @@ export function nativeApi(mounts: NativeMounts) {
                     }
                     return payload;
                   },
-                  handler: wrap(opts, handler),
+                  handler: wrap(opts, handler, topic),
                 });
               });
             }),
@@ -236,11 +239,11 @@ async function check(opts: RouteOptions, request: FastifyRequest, reply: Fastify
 const CHECKED = Symbol('checked');
 const JSON_BODY = /^\s*application\/json\s*(;|$)/i;
 
-function wrap(opts: RouteOptions, handler: Handler) {
+function wrap(opts: RouteOptions, handler: Handler, topic: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     if (!(request as unknown as Record<symbol, boolean>)[CHECKED]) await check(opts, request, reply);
     const user = request.user;
-    const run = () => respond(request, reply, handler);
+    const run = () => respond(request, reply, handler, topic);
     return user ? withBusinessContext(user.businessId, run, user.id) : run();
   };
 }
@@ -259,7 +262,7 @@ export function sendBytes(reply: FastifyReply, bytes: Buffer, headers: Record<st
   return reply.headers(out).send(bytes);
 }
 
-async function respond(request: FastifyRequest, reply: FastifyReply, handler: Handler): Promise<FastifyReply> {
+async function respond(request: FastifyRequest, reply: FastifyReply, handler: Handler, topic: string): Promise<FastifyReply> {
   // Как express.json: у запроса без тела (и у GET) тело — пустой объект, а не undefined
   if (request.body === undefined || request.body === null) request.body = {};
   const claim = await claimRequest(request.raw, request.user, request.method, request.url, request.body);
@@ -268,8 +271,10 @@ async function respond(request: FastifyRequest, reply: FastifyReply, handler: Ha
     return claim.replay.body === undefined ? reply.send() : sendJson(reply, claim.replay.body);
   }
   let result: unknown;
+  // Изменения, отмеченные обработчиком (changed), уходят экранам только после успешного ответа
+  const work = collectChanges(() => handler(request, reply));
   try {
-    result = await handler(request, reply);
+    result = await work.result;
   } catch (err) {
     if (claim) await releaseClaim(claim);
     throw err;
@@ -278,5 +283,12 @@ async function respond(request: FastifyRequest, reply: FastifyReply, handler: Ha
   const own = result === reply || reply.sent;
   if (!own) sendJson(reply, result);
   if (claim) await finishClaim(claim, reply.statusCode, !own && (result !== undefined || reply.statusCode === 204), result);
+  if (reply.statusCode < 400) {
+    if (!READ.has(request.method)) {
+      const mine = work.changes.get(null) ?? new Set<string>();
+      work.changes.set(null, mine.add(topic));
+    }
+    publishChanges(work.changes, request.user?.businessId ?? null);
+  }
   return reply;
 }
