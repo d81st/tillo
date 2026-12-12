@@ -201,7 +201,7 @@ industries/hotel/
 «Магазин» (`industries/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
 и меню для гостя (`industries/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
 «Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
-карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`).
+карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -311,6 +311,13 @@ industries/hotel/
    - **Esc у карточки рядом со списком** слушается в фазе перехвата и только когда поверх нет окна или меню: Esc,
      закрывший окно, карточку не закрывает (у React закрывались оба).
    - Новые детали: `MoreFields` (раскрываемый блок, разметка как у Radix Collapsible), `Money`, `Progress`.
+   - **Лента карточек, которая живёт под живыми данными** (отчёт): список карточек — `createMemo` со сравнением по ключам
+     (набор меняется, только если появилась или пропала карточка), суммы читаются внутри карточек. Новый отчёт меняет
+     цифры, а раскрытые строки и выбранный столбик остаются. Строки модулей — `<Index>`.
+   - **Части отчёта от модулей** (по точкам, брони, мастера) — `SolidPartLoader` (`ReportScreen.parts`).
+   - **Без фреймворка, общее для React и Solid**: строки кассы — `core/shift/shift.cashlines.ts` (`createCashLines` /
+     `useCashLines`), слова отрасли — `shared/industry.terms.ts` (`useTerms` в `solid/shared/industry.ts`), мини-график —
+     `core/pult/pult.spark.ts`, выгрузка CSV отчёта — `core/reports/reports.csv.ts`.
    - Окно Kobalte прячет от чтения с экрана весь `#root`; Radix оставлял видимыми живые области (`aria-live`) —
      принятая мелочь.
      Ещё одна: после действия мышью рамка фокуса на кнопке окна подтверждения у Radix видна, у Kobalte — нет

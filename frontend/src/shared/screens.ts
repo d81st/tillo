@@ -249,7 +249,7 @@ export interface ReportScreen {
    * метрики 30, по дням 40, по часам 50, сотрудники 70, топ товаров 90, причины скидок 100). Код части грузится, только
    * если when() вернул true (по умолчанию — модуль включён)
    */
-  parts?: Array<{ slot: 'side' | 'main'; order: number; when?(r: Data, on: boolean): boolean; load: PartLoader<ReportPartProps> }>;
+  parts?: Array<{ slot: 'side' | 'main'; order: number; when?(r: Data, on: boolean): boolean; load: SolidPartLoader<ReportPartProps> }>;
   /** Значок у «Выручки по направлениям» («12 сесс.»; модуль включён) */
   badge?(r: Data): string | null;
   /** Начало подписи сотрудника в срезе «По сотрудникам» («3 сесс. · »; модуль включён) */

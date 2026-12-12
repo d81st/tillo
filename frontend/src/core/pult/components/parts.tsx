@@ -4,6 +4,7 @@ import { Icon, type IconName } from '../../../shared/icons';
 
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
+import { sparkDot, sparkFill, sparkGeometry, sparkLine, sparkSvg } from '../pult.spark';
 
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -128,18 +129,13 @@ export function Panel({ title, icon, actions, children, className = '', i = 0 }:
 
 /** Маленький график-линия накопленной выручки для плитки: справа от текста, в узкой плитке — под ним; на планшете и телефоне скрыт */
 export function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2) return null;
-  let acc = 0;
-  const pts = values.map((v) => (acc += v));
-  const max = Math.max(1, ...pts);
-  const xy = pts.map((v, i) => [(i / (pts.length - 1)) * 96, 34 - (v / max) * 30]);
-  const line = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
-  const end = xy[xy.length - 1];
+  const g = sparkGeometry(values);
+  if (!g) return null;
   return (
-    <svg data-spark className="pointer-events-none absolute right-2.5 bottom-2.5 h-9 w-24 max-[1024px]:hidden @max-[300px]/kpi:static @max-[300px]/kpi:mt-1 @max-[300px]/kpi:self-end" viewBox="0 0 96 36" aria-hidden="true">
-      <path className="fill-[rgba(79,140,255,0.16)]" d={`${line} L96 36 L0 36 Z`} />
-      <path className="fill-none stroke-primary stroke-[1.6]" d={line} />
-      <circle className="fill-primary" cx={end[0]} cy={end[1]} r={2.6} />
+    <svg data-spark className={sparkSvg} viewBox="0 0 96 36" aria-hidden="true">
+      <path className={sparkFill} d={`${g.line} L96 36 L0 36 Z`} />
+      <path className={sparkLine} d={g.line} />
+      <circle className={sparkDot} cx={g.end[0]} cy={g.end[1]} r={2.6} />
     </svg>
   );
 }

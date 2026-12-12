@@ -2,4 +2,3 @@
 export { DeltaPill, KpiCard, pctChange } from './components/KpiCard';
 export * as reportsApi from './reports.api';
 export { type Report } from './reports.types';
-export { XLine } from './components/parts';

@@ -60,7 +60,7 @@ export const stationsScreen: ScreenModule = {
       { label: 'Средняя сессия', value: formatDuration(r.kpi.avgSessionMinutes) },
       { label: 'Загрузка точек', value: `${r.kpi.occupancyPct}%` },
     ],
-    parts: [{ slot: 'main', order: 60, when: (r: ClubReport, on) => on && r.byStation.length > 0, load: () => import('./components/StationsReportCard') }],
+    parts: [{ slot: 'main', order: 60, when: (r: ClubReport, on) => on && r.byStation.length > 0, load: () => import('./components/StationsReportCard.solid') }],
     badge: (r: ClubReport) => `${r.kpi.sessionsCount} сесс.`,
     employeeSub: (e: { sessions: number }) => `${e.sessions} сесс. · `,
     csv: {

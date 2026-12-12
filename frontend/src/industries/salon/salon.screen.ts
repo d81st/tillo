@@ -26,7 +26,7 @@ export const salonScreen: ScreenModule = {
           : [];
       },
     },
-    parts: [{ slot: 'main', order: 80, load: () => import('./components/SalonMastersCard') }],
+    parts: [{ slot: 'main', order: 80, load: () => import('./components/SalonMastersCard.solid') }],
   },
   pult: {
     sells: true,
