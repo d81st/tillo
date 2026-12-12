@@ -34,6 +34,8 @@ export interface RouteOptions {
   module?: ModuleKey | ModuleKey[];
   /** Своя проверка сотрудника после прав (например, «только владелец»): бросает HttpError */
   guard?: (user: AuthUser) => void;
+  /** Своя проверка сотрудника до прав (как middleware перед requirePerm у Express, например «владелец не ведёт игры») */
+  preGuard?: (user: AuthUser) => void;
   /** Ограничение частоты (http/rate-limit.ts): у открытого адреса — первым, у адреса со входом — после входа, модуля, прав и guard (как в Express) */
   rateLimit?: RateLimiter;
   /**
@@ -224,6 +226,7 @@ async function check(opts: RouteOptions, request: FastifyRequest, reply: Fastify
   for (const m of opts.module === undefined ? [] : ([] as ModuleKey[]).concat(opts.module)) {
     if (!user.modules.includes(m)) throw new HttpError(403, `Модуль «${MODULE_LABELS[m]}» выключен в настройках клуба`, 'MODULE_OFF');
   }
+  opts.preGuard?.(user);
   if (opts.perms && !opts.perms.some((p) => can(user, p))) throw new HttpError(403, 'Недостаточно прав для этого действия', 'FORBIDDEN');
   opts.guard?.(user);
   if (opts.rateLimit) await opts.rateLimit(request, reply);

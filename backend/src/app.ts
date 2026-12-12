@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
-import { sessionsRouter } from './industries/club/sessions/index.js';
 import { shiftsRouter } from './core/shifts/index.js';
 import { productsRouter } from './core/products/index.js';
 import { salesRouter } from './core/sales/index.js';
@@ -42,7 +41,6 @@ export function createApp() {
     }
   });
 
-  app.use('/api/sessions', sessionsRouter);
   app.use('/api/shifts', shiftsRouter);
   app.use('/api/products', productsRouter);
   app.use('/api/sales', salesRouter);

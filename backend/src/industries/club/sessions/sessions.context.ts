@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { AuthUser } from '../../../middleware/auth.js';
 import { HttpError } from '../../../middleware/errors.js';
 import type { Db } from '../../../core/lib/db.js';
 import type { StationForRate } from './sessions.rates.js';
@@ -11,12 +11,8 @@ import {
 } from './sessions.service.js';
 
 /** Владелец не ведёт сессии — запуск, оплату, паузу и остановку делают сотрудники смены */
-export function notOwner(req: Request, _res: Response, next: NextFunction) {
-  if (req.user?.role === 'owner') {
-    next(new HttpError(403, 'Владелец не ведёт игры — это делают администратор и кассиры смены', 'OWNER_NO_SESSIONS'));
-    return;
-  }
-  next();
+export function notOwner(user: AuthUser): void {
+  if (user.role === 'owner') throw new HttpError(403, 'Владелец не ведёт игры — это делают администратор и кассиры смены', 'OWNER_NO_SESSIONS');
 }
 
 export async function loadStation(db: Db, stationId: number, lock = false) {
