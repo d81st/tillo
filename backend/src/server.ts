@@ -44,6 +44,8 @@ import { stationsRoutes } from './industries/club/stations/index.js';
 import { bookingsRoutes } from './industries/club/bookings/index.js';
 import { sessionsRoutes } from './industries/club/sessions/index.js';
 import { productsRoutes } from './core/products/index.js';
+import { shiftsRoutes } from './core/shifts/index.js';
+import { salesRoutes } from './core/sales/index.js';
 
 /**
  * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
@@ -97,6 +99,8 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/bookings', bookingsRoutes],
   ['/api/sessions', sessionsRoutes],
   ['/api/products', productsRoutes],
+  ['/api/shifts', shiftsRoutes],
+  ['/api/sales', salesRoutes],
 ];
 
 /**

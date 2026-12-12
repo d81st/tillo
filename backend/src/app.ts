@@ -4,8 +4,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
-import { shiftsRouter } from './core/shifts/index.js';
-import { salesRouter } from './core/sales/index.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { registerModules } from './modules.js';
 import { apiHeaders, sharedMiddleware } from './http/shared.js';
@@ -40,8 +38,6 @@ export function createApp() {
     }
   });
 
-  app.use('/api/shifts', shiftsRouter);
-  app.use('/api/sales', salesRouter);
   app.use('/api', notFoundHandler);
 
   // Раздача собранного фронтенда (production: frontend/dist копируется в backend/public)
