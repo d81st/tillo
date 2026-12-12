@@ -5,6 +5,7 @@ import { activityPaid as paid } from '../../../shared/activity';
 import type { ClubReport } from './stations.report';
 import type { Station } from './stations.types';
 import * as stationsApi from './stations.api';
+import { solidPage } from '../../../solid/page';
 
 const manageStations = (c: SettingsCtx) => c.canAny('stations.manage') && c.hasModule('stations');
 
@@ -13,7 +14,7 @@ export const stationsScreen: ScreenModule = {
   module: 'stations',
   pages: [
     { path: '/stations', load: () => import('./stations.page'), module: 'stations', title: 'Столы' },
-    { path: '/history', load: () => import('./stations.history.page'), module: 'stations', perms: ['session.start', 'session.close', 'session.void', 'reports.view'], title: 'История' },
+    { path: '/history', load: solidPage(() => import('./stations.history.page.solid')), module: 'stations', perms: ['session.start', 'session.close', 'session.void', 'reports.view'], title: 'История' },
   ],
   nav: [
     { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations', group: 'work', order: 40, tab: { order: 40 } },

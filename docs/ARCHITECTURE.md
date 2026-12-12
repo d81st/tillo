@@ -194,7 +194,7 @@ industries/hotel/
 оболочка — в самом конце. На Solid уже: «Аудит» (`core/audit/audit.page.solid.tsx`), «Расходы»
 (`core/expenses/expenses.page.solid.tsx`), «Зарплата» (`core/payroll/payroll.page.solid.tsx`),
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
-«Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`).
+«Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`), «История» (`industries/club/stations/stations.history.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -239,6 +239,9 @@ industries/hotel/
    - **Всплывающие слои внутри окна.** Модальное окно Kobalte прячет от чтения с экрана всё, что добавлено вне его
      после открытия, — в том числе выбор даты и времени в окне. Порталы `Popover` и `DropdownMenu` получают отметку
      `topLayer` (`solid/components/ui/layer.ts`), и Kobalte оставляет их видимыми. Новый портал — с той же отметкой.
+   - **«Показать ещё» с живыми данными** — не дописывать страницу в конец вручную, а увеличивать число строк запроса
+     (`limit`), запомнив, для каких фильтров нажато. Живое обновление перечитывает все показанные строки, они
+     сливаются по `id` и остаются теми же (раскрытая строка не сворачивается); сменились фильтры — снова первая страница.
    - `Segmented` и другие списки кнопок — через `<Index>`: варианты часто собираются заново (новые объекты), а `<For>`
      пересоздал бы кнопки и потерял фокус. `Field group` — несколько полей ввода под одной подписью (игроки команды):
      подпись называет группу. Поле поиска клиента в Solid получает подпись поля («Клиент»), у React было только
