@@ -76,3 +76,23 @@ export const segmentCount = 'rounded-full bg-[rgba(255,255,255,0.12)] px-1.5 tex
 export const periodNav = 'inline-flex max-w-full items-center gap-1';
 export const periodNavText = 'inline-flex min-h-[var(--tap)] min-w-[120px] items-center justify-center rounded-md px-2 text-center text-[15px] font-bold first-letter:uppercase tabular-nums';
 export const periodNavReset = 'hover:bg-surface-2';
+/** «−  значение  +»: в строке из двух полей (form-row) кнопки уже */
+export const stepperRoot = 'flex w-full items-stretch gap-2 in-[.form-row]:gap-1.5';
+export const stepperDisabled = 'opacity-55';
+export const stepperBtn =
+  'grid min-h-[var(--tap)] w-[var(--tap)] shrink-0 place-items-center rounded-md bg-surface-3 text-foreground enabled:active:bg-[var(--accent-soft)] enabled:active:text-primary disabled:opacity-35 in-[.form-row]:w-10';
+export const stepperInput = 'text-center text-[17px] font-bold tabular-nums';
+export const stepperInputSuffix = 'px-11 @max-[121px]:px-1.5';
+export const stepperSuffix = 'pointer-events-none absolute right-3 @max-[121px]:hidden';
+/** Шаг длинной формы: номер в кружке, название, пометка справа */
+export const formStep = 'flex flex-col gap-2.5';
+export const formStepHead = 'flex items-center gap-2';
+export const formStepNum = 'grid size-6 shrink-0 place-items-center rounded-full bg-primary text-[12.5px] font-bold text-white';
+export const formStepTitle = 'min-w-0 flex-1 text-[15px]';
+export const formStepAside = 'shrink-0 text-[13px] text-muted-foreground';
+/** Строка с переключателем: название и пояснение слева, переключатель справа */
+export const switchRow = 'flex min-h-[var(--tap)] cursor-pointer items-center gap-3 py-1.5';
+export const switchRowDisabled = 'cursor-not-allowed opacity-55';
+export const switchRowText = 'flex min-w-0 flex-1 flex-col';
+export const switchRowLabel = 'font-semibold';
+export const switchRowDesc = 'text-[13px] text-muted-foreground';

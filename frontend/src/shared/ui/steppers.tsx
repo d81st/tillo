@@ -2,18 +2,13 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { cn } from '@/lib/utils';
 import { formatDuration } from '../format';
 import { Icon } from '../icons';
+import * as c from './classes';
+import { stepTo } from './step';
 
 /* ============================== Степперы ============================== */
 
-/** «−  значение  +»: в строке из двух полей (form-row) кнопки уже */
-const stepperRoot = (disabled?: boolean) => cn('flex w-full items-stretch gap-2 in-[.form-row]:gap-1.5', disabled && 'opacity-55');
-const stepperBtn =
-  'grid min-h-[var(--tap)] w-[var(--tap)] shrink-0 place-items-center rounded-md bg-surface-3 text-foreground enabled:active:bg-[var(--accent-soft)] enabled:active:text-primary disabled:opacity-35 in-[.form-row]:w-10';
-
-/** Шаг к ближайшему кратному: 37 → «+5» → 40, «−5» → 35 */
-function stepTo(n: number, step: number, dir: 1 | -1): number {
-  return dir > 0 ? Math.floor(n / step) * step + step : Math.ceil(n / step) * step - step;
-}
+const stepperRoot = (disabled?: boolean) => cn(c.stepperRoot, disabled && c.stepperDisabled);
+const stepperBtn = c.stepperBtn;
 
 /**
  * Целое число с кнопками «−» и «+» (дни, проценты, штуки). Можно и напечатать.
@@ -54,7 +49,7 @@ export function NumberStepper({
       <InputGroup className="@container flex-1">
         <InputGroupInput
           type="text"
-          className={cn('text-center text-[17px] font-bold tabular-nums', suffix && 'px-11 @max-[121px]:px-1.5')}
+          className={cn(c.stepperInput, suffix && c.stepperInputSuffix)}
           inputMode="numeric"
           value={value}
           disabled={disabled}
@@ -62,7 +57,7 @@ export function NumberStepper({
           onChange={(e) => onChange(e.target.value.replace(min < 0 ? /[^\d-]/g : /\D/g, '').slice(0, 9))}
         />
         {/* В узком поле (две колонки на телефоне) подпись есть в названии поля — прячем, число по центру */}
-        {suffix && <InputGroupAddon className="pointer-events-none absolute right-3 @max-[121px]:hidden">{suffix}</InputGroupAddon>}
+        {suffix && <InputGroupAddon className={c.stepperSuffix}>{suffix}</InputGroupAddon>}
       </InputGroup>
       <button type="button" className={stepperBtn} aria-label="Больше" disabled={disabled || (ok && n >= max)} onClick={() => set(stepTo(base, step, 1))}>
         <Icon name="plus" size={20} />

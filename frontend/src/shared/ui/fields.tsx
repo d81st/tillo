@@ -10,6 +10,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { formatNumber, parseMoney } from '../format';
 import { Icon } from '../icons';
+import * as c from './classes';
 import { CHIP_TONE, chipsScroll, moneyAddon, moneyInput, segmentCount, segmentedBlock } from './classes';
 
 export { chipsScroll, fieldMsg, formRow, formStack } from './classes';
@@ -40,13 +41,13 @@ const LABELABLE: unknown[] = ['input', 'select', 'textarea', Input, Textarea, Na
  */
 export function FormStep({ n, title, aside, children }: { n: number; title: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-2.5" data-slot="form-step">
-      <div className="flex items-center gap-2">
-        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-[12.5px] font-bold text-white" aria-hidden="true">
+    <section className={c.formStep} data-slot="form-step">
+      <div className={c.formStepHead}>
+        <span className={c.formStepNum} aria-hidden="true">
           {n}
         </span>
-        <b className="min-w-0 flex-1 text-[15px]">{title}</b>
-        {aside && <span className="shrink-0 text-[13px] text-muted-foreground">{aside}</span>}
+        <b className={c.formStepTitle}>{title}</b>
+        {aside && <span className={c.formStepAside}>{aside}</span>}
       </div>
       {children}
     </section>
@@ -171,10 +172,10 @@ export function Switch({
   disabled?: boolean;
 }) {
   return (
-    <label data-slot="switch-row" className={cn('flex min-h-[var(--tap)] cursor-pointer items-center gap-3 py-1.5', disabled && 'cursor-not-allowed opacity-55')}>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-semibold">{label}</span>
-        {description && <span className="text-[13px] text-muted-foreground">{description}</span>}
+    <label data-slot="switch-row" className={cn(c.switchRow, disabled && c.switchRowDisabled)}>
+      <span className={c.switchRowText}>
+        <span className={c.switchRowLabel}>{label}</span>
+        {description && <span className={c.switchRowDesc}>{description}</span>}
       </span>
       <UiSwitch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </label>

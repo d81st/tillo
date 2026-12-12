@@ -40,7 +40,7 @@ function DueCell(props: { r: PayrollRow }) {
  * Зарплата за месяц: оклад, смены, процент мастера, премии и штрафы — минус авансы и выплаты.
  * Аванс и выплата — расход «Зарплата» (наличные — из кассы открытой смены).
  * Живые данные: запись с другого устройства, новая смена, оплаченный визит мастера, отмеченное занятие учителя,
- * изменения в карточке сотрудника — расчёт обновляется сам (темы payroll, staff, shifts).
+ * изменения в карточке сотрудника — расчёт обновляется сам (темы payroll, users, shifts).
  */
 export default function PayrollPage() {
   const location = useLocation();
@@ -57,7 +57,7 @@ export default function PayrollPage() {
   const data = createLiveQuery({
     source: month,
     fetch: (m) => payrollApi.loadPayroll<PayrollView>(m).then((v): View => ({ ...v, rows: v.rows.map((r) => ({ id: r.userId, ...r })) })),
-    topics: ['payroll', 'staff', 'shifts'],
+    topics: ['payroll', 'users', 'shifts'],
   });
   usePageRefresh(data.refresh);
   const [rates, setRates] = createSignal<PayrollRow | null>(null);

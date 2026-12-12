@@ -236,3 +236,31 @@ export const menuItem = [
 ].join(' ');
 export const menuLabel = 'truncate px-2.5 pt-1.5 pb-1 text-[12px] font-bold text-muted-foreground';
 export const menuSeparator = 'mx-0.5 my-1 h-px bg-border';
+
+/* ---------- Переключатель, список выбора, кружок с именем ---------- */
+
+export const switchRoot =
+  'relative h-7 w-[46px] shrink-0 cursor-pointer rounded-full border border-border bg-surface-3 p-0 [transition:background_0.15s] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed data-[state=checked]:border-primary data-[state=checked]:bg-primary';
+export const switchThumb =
+  'absolute top-[3px] left-[3px] block size-5 rounded-full bg-muted-foreground [transition:transform_0.15s,background_0.15s] data-[state=checked]:bg-white data-[state=checked]:[transform:translateX(18px)]';
+
+export const nativeSelectWrapper = 'relative w-full has-[select:disabled]:opacity-50';
+export const nativeSelect = 'block cursor-pointer appearance-none pr-9 disabled:cursor-not-allowed';
+export const nativeSelectIcon = 'pointer-events-none absolute top-1/2 right-3 [transform:translateY(-50%)] text-muted-foreground';
+
+/** Кружок с буквами имени: soft — мягкий синий (списки), solid — залитый (аккаунт, шапка) */
+export const avatarVariants = cva('grid shrink-0 place-items-center rounded-full font-bold', {
+  variants: {
+    tone: {
+      soft: 'bg-[linear-gradient(135deg,rgba(79,140,255,0.22),rgba(79,140,255,0.08))] text-primary',
+      solid: 'bg-primary text-white',
+    },
+    size: {
+      sm: 'size-10 p-0 lg:size-[38px] text-[14px] leading-none',
+      md: 'size-11 group-data-[variant=debtor]/item:size-[38px] group-data-[variant=debtor]/item:text-[15px]',
+      lg: 'size-[52px] text-[18px]',
+    },
+  },
+  defaultVariants: { tone: 'soft', size: 'md' },
+});
+export const avatarFallback = 'leading-[inherit]';

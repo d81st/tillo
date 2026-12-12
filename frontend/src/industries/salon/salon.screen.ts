@@ -45,7 +45,7 @@ export const salonScreen: ScreenModule = {
       { perm: 'services.manage', label: 'Услуги и цены', desc: 'Справочник услуг, цены, длительность, процент мастеру', on: 'Может добавить услугу «Детская стрижка» за 40 000 и поменять процент мастеру.', off: 'Услуги и цены не меняет — работает по готовому прайсу.', group: 'Салон', groupOrder: 40, order: 40 },
     ],
     roles: [{ role: 'master', label: 'Мастер' }],
-    fields: () => import('./components/SalonStaffFields'),
+    fields: () => import('./components/SalonStaffFields.solid'),
   },
   shift: { revenue: { order: 30, text: (s) => (s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)}` : null) } },
   customer: {

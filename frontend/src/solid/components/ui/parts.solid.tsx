@@ -4,6 +4,7 @@ import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 import * as c from '@/components/ui/classes';
 import { claimFieldId } from './form.solid';
+import { Icon } from '../../shared/icons.solid';
 
 /**
  * Простые детали shadcn на Solid — та же разметка и те же классы (components/ui/classes.ts), что у версий на React:
@@ -59,4 +60,50 @@ export function TableCell(props: JSX.TdHTMLAttributes<HTMLTableCellElement>) {
 export function TableCaption(props: JSX.HTMLAttributes<HTMLTableCaptionElement>) {
   const [local, rest] = splitProps(props, ['class']);
   return <caption class={cn(c.tableCaption, local.class)} {...rest} />;
+}
+
+/** Переключатель (как components/ui/switch.tsx на Radix): кнопка role=switch, состояние в aria-checked и data-state */
+export function Switch(props: { checked: boolean; onCheckedChange: (v: boolean) => void; disabled?: boolean; class?: string; id?: string }) {
+  const state = () => (props.checked ? 'checked' : 'unchecked');
+  return (
+    <button
+      type="button"
+      role="switch"
+      id={props.id}
+      aria-checked={props.checked}
+      data-state={state()}
+      data-disabled={props.disabled ? '' : undefined}
+      disabled={props.disabled}
+      value="on"
+      class={cn(c.switchRoot, props.class)}
+      onClick={() => props.onCheckedChange(!props.checked)}
+    >
+      <span data-state={state()} data-disabled={props.disabled ? '' : undefined} class={c.switchThumb} />
+    </button>
+  );
+}
+
+/** Обычный <select> в нашем оформлении (как components/ui/native-select.tsx); внутри Field берёт номер подписи */
+export function NativeSelect(props: JSX.SelectHTMLAttributes<HTMLSelectElement>) {
+  const [local, rest] = splitProps(props, ['class', 'id', 'children']);
+  const id = local.id ?? claimFieldId();
+  return (
+    <div data-slot="native-select-wrapper" class={c.nativeSelectWrapper}>
+      <select id={id} data-slot="native-select" class={cn(c.inputBase, c.nativeSelect, local.class)} {...rest}>
+        {local.children}
+      </select>
+      <Icon name="chevronDown" size={16} class={c.nativeSelectIcon} />
+    </div>
+  );
+}
+
+/** Кружок с буквами имени (как components/ui/avatar.tsx) */
+export function Avatar(props: JSX.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof c.avatarVariants>) {
+  const [local, rest] = splitProps(props, ['class', 'tone', 'size']);
+  return <span data-slot="avatar" class={cn(c.avatarVariants({ tone: local.tone, size: local.size }), local.class)} {...rest} />;
+}
+
+export function AvatarFallback(props: JSX.HTMLAttributes<HTMLSpanElement>) {
+  const [local, rest] = splitProps(props, ['class']);
+  return <span data-slot="avatar-fallback" class={cn(c.avatarFallback, local.class)} {...rest} />;
 }

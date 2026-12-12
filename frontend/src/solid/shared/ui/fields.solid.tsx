@@ -1,11 +1,13 @@
 /** @jsxImportSource solid-js */
 import { children, createEffect, createUniqueId, For, Index, on, Show, splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { Input } from '../../components/ui/parts.solid';
+import { Input, Switch as UiSwitch } from '../../components/ui/parts.solid';
 import { createFieldLink, FieldContext, FieldDescription, FieldError, FieldRoot, InputGroup, InputGroupAddon, InputGroupInput, Label } from '../../components/ui/form.solid';
 import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group.solid';
 import { CHIP_TONE, chipsScroll, moneyAddon, moneyInput, segmentCount, segmentedBlock } from '../../../shared/ui/classes';
 import { formatNumber, parseMoney } from '../../../shared/format';
+import * as cls from '../../../shared/ui/classes';
+import { stepTo } from '../../../shared/ui/step';
 import { Icon } from '../icons.solid';
 
 export { chipsScroll, fieldMsg, formRow, formStack } from '../../../shared/ui/classes';
@@ -153,5 +155,84 @@ export function Segmented<T extends string>(props: {
         )}
       </For>
     </ToggleGroup>
+  );
+}
+
+/** Шаг длинной формы (как FormStep в shared/ui/fields.tsx): номер, название, пометка справа */
+export function FormStep(props: { n: number; title: JSX.Element; aside?: JSX.Element; children: JSX.Element }) {
+  return (
+    <section class={cls.formStep} data-slot="form-step">
+      <div class={cls.formStepHead}>
+        <span class={cls.formStepNum} aria-hidden="true">
+          {props.n}
+        </span>
+        <b class={cls.formStepTitle}>{props.title}</b>
+        <Show when={props.aside}>
+          <span class={cls.formStepAside}>{props.aside}</span>
+        </Show>
+      </div>
+      {props.children}
+    </section>
+  );
+}
+
+/** Строка с переключателем (как Switch в shared/ui/fields.tsx): тап по всей строке переключает */
+export function Switch(props: { checked: boolean; onChange: (v: boolean) => void; label: JSX.Element; description?: JSX.Element; disabled?: boolean }) {
+  return (
+    <label data-slot="switch-row" class={cn(cls.switchRow, props.disabled && cls.switchRowDisabled)}>
+      <span class={cls.switchRowText}>
+        <span class={cls.switchRowLabel}>{props.label}</span>
+        <Show when={props.description}>
+          <span class={cls.switchRowDesc}>{props.description}</span>
+        </Show>
+      </span>
+      <UiSwitch checked={props.checked} disabled={props.disabled} onCheckedChange={props.onChange} />
+    </label>
+  );
+}
+
+/**
+ * Целое число с кнопками «−» и «+» (как NumberStepper в shared/ui/steppers.tsx). Значение — строкой, как в поле:
+ * пока человек печатает, поле может быть пустым. Подпись поля называет группу (поле ввода номер подписи не берёт).
+ */
+export function NumberStepper(props: { value: string; onChange: (v: string) => void; min?: number; max?: number; step?: number; suffix?: string; disabled?: boolean; label?: string }) {
+  const min = () => props.min ?? 0;
+  const max = () => props.max ?? 1_000_000;
+  const n = () => Number(props.value);
+  const ok = () => props.value.trim() !== '' && Number.isFinite(n());
+  const clamp = (x: number) => Math.min(max(), Math.max(min(), x));
+  const set = (x: number) => props.onChange(String(clamp(x)));
+  // Пустое поле считаем нулём (или ближайшей границей): «+» на пустом поле даёт 1, а не 0
+  const base = () => (ok() ? n() : clamp(0));
+  return (
+    <FieldContext.Provider value={undefined}>
+      <div data-stepper="true" class={cn(cls.stepperRoot, props.disabled && cls.stepperDisabled)}>
+        <button type="button" class={cls.stepperBtn} aria-label="Меньше" disabled={props.disabled || (ok() && n() <= min())} onClick={() => set(stepTo(base(), props.step ?? 1, -1))}>
+          <Icon name="minus" size={20} />
+        </button>
+        <InputGroup class="@container flex-1">
+          <InputGroupInput
+            type="text"
+            class={cn(cls.stepperInput, props.suffix && cls.stepperInputSuffix)}
+            inputMode="numeric"
+            value={props.value}
+            disabled={props.disabled}
+            aria-label={props.label}
+            onInput={(e) => {
+              const v = e.currentTarget.value.replace(min() < 0 ? /[^\d-]/g : /\D/g, '').slice(0, 9);
+              // Поле показывает ровно то, что принято (как управляемое поле React)
+              if (v !== e.currentTarget.value) e.currentTarget.value = v;
+              props.onChange(v);
+            }}
+          />
+          <Show when={props.suffix}>
+            <InputGroupAddon class={cls.stepperSuffix}>{props.suffix}</InputGroupAddon>
+          </Show>
+        </InputGroup>
+        <button type="button" class={cls.stepperBtn} aria-label="Больше" disabled={props.disabled || (ok() && n() >= max())} onClick={() => set(stepTo(base(), props.step ?? 1, 1))}>
+          <Icon name="plus" size={20} />
+        </button>
+      </div>
+    </FieldContext.Provider>
   );
 }
