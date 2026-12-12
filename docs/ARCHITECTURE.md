@@ -195,7 +195,8 @@ industries/hotel/
 (`core/expenses/expenses.page.solid.tsx`), «Зарплата» (`core/payroll/payroll.page.solid.tsx`),
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
 «Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`), «История» (`industries/club/stations/stations.history.page.solid.tsx`),
-«Доставка» (`industries/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`).
+«Доставка» (`industries/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`),
+«Учебный центр» (`industries/school/school.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -239,6 +240,11 @@ industries/hotel/
      `index.ts` раздела (там React-компоненты).
    - **Баллы лояльности в окне оплаты** — `core/loyalty/components/LoyaltyBlock.solid.tsx` (расчёт — `loyalty.model.ts`,
      общий с React).
+   - **Окно, где человек вводит данные, не перезаписывается живыми данными.** Если окно загружает исходные значения
+     (отметка занятия: список учеников и их отметки), оно грузит их один раз, без тем: чужая перемена не сотрёт то,
+     что сейчас вводят. Живые темы — у списков и карточек для просмотра.
+   - **Вместо пересоздания вкладки ради перечитывания** (`key={rev}` у React) — счётчик `rev` в `source` запроса:
+     «Обновить» перечитывает данные, а вкладка с её состоянием (поиск, выбранный день) остаётся.
    - **Опрос как запасной путь.** Экран, который раньше опрашивал сервер (доставка — 10 с, гостиница — 15 с), получает
      темы и `pollMs`: пока канал живых данных открыт, опроса нет; оборвался — опрос до восстановления.
    - **Всплывающие слои внутри окна.** Модальное окно Kobalte прячет от чтения с экрана всё, что добавлено вне его
