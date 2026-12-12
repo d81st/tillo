@@ -51,7 +51,7 @@ export function Island<P extends object>({ component, props }: { component: Comp
     const [authSig, setAuth] = createSignal(snapshot(), { equals: sameFields });
     const [locSig, setLoc] = createSignal(where(), { equals: sameFields });
     const [propsSig, setProps] = createSignal(props, { equals: sameFields });
-    return { authSig, setAuth, locSig, setLoc, propsSig, setProps, navigate: { current: navigate }, refreshSummary: { current: refreshSummary } };
+    return { authSig, setAuth, locSig, setLoc, propsSig, setProps, navigate: { current: navigate }, refreshSummary: { current: refreshSummary }, auth: { current: auth } };
   });
   useLayoutEffect(() => {
     live.setAuth(snapshot);
@@ -59,6 +59,7 @@ export function Island<P extends object>({ component, props }: { component: Comp
     live.setProps(() => props);
     live.navigate.current = navigate;
     live.refreshSummary.current = refreshSummary;
+    live.auth.current = auth;
   });
 
   useLayoutEffect(() => {
@@ -71,6 +72,8 @@ export function Island<P extends object>({ component, props }: { component: Comp
       refreshSummary: () => live.refreshSummary.current(),
       // Как usePageRefresh у страниц на React: обновить раздел и сводку вместе
       setPageRefresh: (fn) => registerRefresh(fn ? async () => { await Promise.all([fn(), live.refreshSummary.current()]); } : null),
+      switchBusiness: (businessId, to) => live.auth.current.switchBusiness(businessId, to),
+      enterBusiness: (token, to) => live.auth.current.enterBusiness(token, to),
     };
     // Свойства — живые: чтение props.x внутри Solid читает сигнал
     const liveProps = new Proxy({} as P, {

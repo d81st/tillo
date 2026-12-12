@@ -32,6 +32,10 @@ export interface Shell {
   refreshSummary: () => Promise<void>;
   /** Функция обновления раздела (жест «потянуть вниз»); null — снять */
   setPageRefresh: (fn: (() => Promise<unknown> | void) | null) => void;
+  /** Перейти в другой свой бизнес (новый вход оболочки) и открыть адрес */
+  switchBusiness: (businessId: number, to?: string) => Promise<void>;
+  /** Войти по выданному серверу входу (новый бизнес) и открыть адрес */
+  enterBusiness: (token: string, to?: string) => Promise<void>;
 }
 
 export const ShellContext = createContext<Shell>();

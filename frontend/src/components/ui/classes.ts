@@ -271,3 +271,9 @@ export const avatarFallback = 'leading-[inherit]';
 export const radioCard = 'flex min-h-[52px] w-full items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left';
 export const radioCardActive = 'border-primary bg-[var(--accent-soft)]';
 export const textarea = 'min-h-20 resize-y';
+/** Группа карточек выбора (RadioGroup) и сама карточка с кружком слева */
+export const radioGroup = 'flex flex-col gap-2';
+export const radioCardItem =
+  'data-[state=checked]:border-primary data-[state=checked]:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+export const radioDot =
+  'size-5 shrink-0 rounded-full border-2 border-border-strong group-data-[state=checked]/radio:border-primary group-data-[state=checked]/radio:shadow-[inset_0_0_0_4px_var(--surface),inset_0_0_0_10px_var(--accent)]';

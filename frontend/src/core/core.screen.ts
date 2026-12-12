@@ -19,7 +19,7 @@ export const coreScreen: ScreenModule = {
     { path: '/payroll', load: solidPage(() => import('./payroll/payroll.page.solid')), perms: ['payroll.manage'], title: 'Зарплата' },
     { path: '/audit', load: solidPage(() => import('./audit/audit.page.solid')), perms: ['audit.view'], title: 'Аудит' },
     { path: '/settings', load: () => import('./settings/settings.page'), title: 'Настройки' },
-    { path: '/businesses', load: () => import('./platform/platform.businesses.page'), title: 'Все мои бизнесы' },
+    { path: '/businesses', load: solidPage(() => import('./platform/platform.businesses.page.solid')), title: 'Все мои бизнесы' },
     { path: '/pay/test/:token', load: () => import('./payments/payments.test.page'), bare: true, public: true },
   ],
   nav: [

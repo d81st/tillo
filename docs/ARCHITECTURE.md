@@ -196,14 +196,14 @@ industries/hotel/
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
 «Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`), «История» (`industries/club/stations/stations.history.page.solid.tsx`),
 «Доставка» (`industries/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`),
-«Учебный центр» (`industries/school/school.page.solid.tsx`).
+«Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
 2. **Маршрут** — в `<модуль>.screen.ts`: `load: solidPage(() => import('./audit/audit.page.solid'))`. `solid/page.ts`
    подгружает мост (`solid/island.tsx`) вместе со страницей — solid-js не попадает в главный пакет.
 3. **Мост** даёт странице оболочку через `useShell()`; страница пользуется обёртками из `solid/shared/`:
-   `useAuth()` (`can`, `hasModule`), `useNavigate`/`useLocation`, `usePageRefresh` (потянуть вниз),
+   `useAuth()` (`can`, `hasModule`, `switchBusiness`, `enterBusiness` — переход в другой бизнес и вход в новый), `useNavigate`/`useLocation`, `usePageRefresh` (потянуть вниз),
    `useSummaryRefresh`, `createLiveQuery` — загрузка с живыми обновлениями (при переходе на Solid 2
    меняется только `solid/shared/hooks.ts`), `useToast`/`useConfirm`/`useAction`, `useFormError` (ошибки полей формы).
 4. **Детали экрана** — в `solid/shared/ui/` и `solid/components/ui/` с теми же именами, что в React
@@ -245,6 +245,11 @@ industries/hotel/
      что сейчас вводят. Живые темы — у списков и карточек для просмотра.
    - **Вместо пересоздания вкладки ради перечитывания** (`key={rev}` у React) — счётчик `rev` в `source` запроса:
      «Обновить» перечитывает данные, а вкладка с её состоянием (поиск, выбранный день) остаётся.
+   - **Выбор одного варианта карточками** — `solid/components/ui/radio-group.solid.tsx` (своя, разметка как у Radix);
+     стрелки переносят фокус и выбирают, как положено радиокнопкам (у Radix в окне стрелки только переносили фокус).
+     Выбор вида бизнеса — `solid/shared/IndustryPicker.solid.tsx`.
+   - **Данные других бизнесов живыми не бывают**: события идут внутри одного бизнеса. Сводка «Все мои бизнесы»
+     перечитывается раз в минуту, как раньше (`pollMs` без тем); живые — только группы бизнесов (тема `groups`).
    - **Опрос как запасной путь.** Экран, который раньше опрашивал сервер (доставка — 10 с, гостиница — 15 с), получает
      темы и `pollMs`: пока канал живых данных открыт, опроса нет; оборвался — опрос до восстановления.
    - **Всплывающие слои внутри окна.** Модальное окно Kobalte прячет от чтения с экрана всё, что добавлено вне его
