@@ -1,26 +1,14 @@
-import { Router } from 'express';
+import type { FastifyRequest } from 'fastify';
+import type { NativeRouter } from '../../http/native.js';
 import { pool } from '../../db/pool.js';
-import { asyncHandler, parseBody, parseId } from '../../middleware/errors.js';
-import { requirePerm } from '../../middleware/auth.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
 import { recipeSchema } from './products.recipe.schema.js';
 import { getRecipe, saveRecipe } from './products.recipe.service.js';
 
+const id = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
+
 /** Техкарта блюда: из каких продуктов склада оно готовится */
-export const recipeRouter = Router();
-
-recipeRouter.get(
-  '/:id(\\d+)/recipe',
-  requirePerm('bar.manage', 'reports.view'),
-  asyncHandler(async (req, res) => {
-    res.json(await getRecipe(pool, parseId(req.params.id)));
-  }),
-);
-
-recipeRouter.put(
-  '/:id(\\d+)/recipe',
-  requirePerm('bar.manage'),
-  asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id);
-    res.json(await saveRecipe(id, parseBody(recipeSchema, req.body), req.user!.id));
-  }),
-);
+export function recipeRoutes(r: NativeRouter) {
+  r.get('/:id(^\\d+$)/recipe', { perms: ['bar.manage', 'reports.view'] }, async (req) => getRecipe(pool, id(req)));
+  r.put('/:id(^\\d+$)/recipe', { perms: ['bar.manage'] }, async (req) => saveRecipe(id(req), parseBody(recipeSchema, req.body), req.user!.id));
+}

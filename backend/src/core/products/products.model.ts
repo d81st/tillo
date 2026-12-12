@@ -1,13 +1,12 @@
 import { HttpError } from '../../middleware/errors.js';
 import type { Db } from '../lib/db.js';
+import type { AuthUser } from '../../middleware/auth.js';
 
 /** Владелец задаёт цены и справочник, но товар не двигает: приход, списание и пересчёт делают сотрудники */
-export function ownerHandsOff(req: import('express').Request, _res: import('express').Response, next: import('express').NextFunction) {
-  if (req.user?.role === 'owner') {
-    next(new HttpError(403, 'Приход, списание и пересчёт товара делают администратор и кассиры — владелец смотрит их в истории и аудите', 'OWNER_HANDS_OFF'));
-    return;
+export function ownerHandsOff(user: AuthUser): void {
+  if (user.role === 'owner') {
+    throw new HttpError(403, 'Приход, списание и пересчёт товара делают администратор и кассиры — владелец смотрит их в истории и аудите', 'OWNER_HANDS_OFF');
   }
-  next();
 }
 
 export const UNITS = ['pcs', 'l', 'kg', 'portion'] as const;

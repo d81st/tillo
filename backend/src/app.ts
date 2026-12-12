@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { shiftsRouter } from './core/shifts/index.js';
-import { productsRouter } from './core/products/index.js';
 import { salesRouter } from './core/sales/index.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { registerModules } from './modules.js';
@@ -42,7 +41,6 @@ export function createApp() {
   });
 
   app.use('/api/shifts', shiftsRouter);
-  app.use('/api/products', productsRouter);
   app.use('/api/sales', salesRouter);
   app.use('/api', notFoundHandler);
 
