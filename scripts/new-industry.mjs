@@ -7,7 +7,7 @@
  * Создаёт модуль «записи с клиентом, суммой, статусом и оплатой в общую кассу»: на сервере — папку
  * backend/src/industries/<ключ>/ (описание модуля, схема, сервис, адреса, часть отчёта, миграция), на экране —
  * frontend/src/industries/<ключ>/ (страница, запросы, описание экрана) — и подключает их в четырёх местах сборки:
- * каталог (catalog/directions.ts), адреса (app.ts), части модулей сервера (modules.ts) и экрана (app/modules.ts).
+ * каталог (catalog/directions.ts), адреса (server.ts), части модулей сервера (modules.ts) и экрана (app/modules.ts).
  * Ядро больше нигде не меняется. Повторный запуск с тем же ключом ничего не делает.
  */
 import fs from 'node:fs';
@@ -78,12 +78,12 @@ const edits = [
     done: (s) => s.includes(`${vars.__UPPER__}_MODULE`),
   },
   {
-    file: path.join(be, 'app.ts'),
+    file: path.join(be, 'server.ts'),
     steps: [
-      { find: lastImport(/^import \{[^}]+\} from '\.\/industries\/[^']+';\n/gm), text: `import { ${key}Router } from './industries/${key}/index.js';\n` },
-      { find: (s) => s.indexOf("  app.use('/api/devices', devicesRouter);"), text: `  app.use('/api/${key}', ${key}Router);\n`, before: true },
+      { find: lastImport(/^import \{[^}]+\} from '\.\/industries\/[^']+';\n/gm), text: `import { ${key}Routes } from './industries/${key}/index.js';\n` },
+      { find: (s) => s.indexOf("  ['/api/devices', devicesRoutes],"), text: `  ['/api/${key}', ${key}Routes],\n`, before: true },
     ],
-    done: (s) => s.includes(`${key}Router`),
+    done: (s) => s.includes(`${key}Routes`),
   },
   {
     file: path.join(be, 'modules.ts'),
@@ -147,6 +147,6 @@ for (const [file, text] of planned) fs.writeFileSync(file, text);
 console.log(`Отрасль «${label}» (${key}) создана:
   сервер  backend/src/industries/${key}/ (+ migrations/${num}_${key}.sql)
   экран   frontend/src/industries/${key}/
-  подключено: catalog/directions.ts, app.ts, modules.ts, frontend app/modules.ts
+  подключено: catalog/directions.ts, server.ts, modules.ts, frontend app/modules.ts
 
 Дальше: проверки (cd backend && npx tsc --noEmit; cd ../frontend && npx tsc -b), потом доработать под отрасль — docs/ADD_INDUSTRY.md.`);

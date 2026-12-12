@@ -10,7 +10,7 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 Отрасль «игровой клуб» в данных — код `game_club`, это не название продукта.
 
 - **Frontend:** React 18 + Vite + TypeScript, мобильный интерфейс (нижние вкладки + меню), PWA
-- **Backend:** Node.js + Express + TypeScript
+- **Backend:** Node.js + Fastify + TypeScript
 - **База:** PostgreSQL (Supabase)
 - **Деплой:** один сервис на Render — бэкенд раздаёт собранный фронт из `backend/public`
 - **Валюта:** UZS. Начатая минута оплачивается, сумма округляется вверх до 100 сум.
@@ -365,7 +365,8 @@ health-check `/api/health`. Переменные: `DATABASE_URL`, `DATABASE_SSL=
 
 ```text
 backend/src/
-  app.ts, index.ts          # приложение, старт, миграции, остановка
+  server.ts, index.ts       # сервер Fastify (адреса модулей), старт, миграции, остановка
+  http/                     # родные маршруты, общие заголовки, лимиты, файлы экрана
   catalog/                  # реестр модулей (описания) и права ядра — общий с экраном
   db/migrations/            # нумерованные миграции ядра (и все прошлые 001–076);
                             # таблицы отрасли — industries/<модуль>/migrations, нумерация общая

@@ -113,7 +113,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     );
     productIds = p.rows.map((r) => r.id);
 
-    // Как на проде: Fastify принимает запрос и отдаёт его маршрутам Express (server.ts)
+    // Как на проде: тот же сервер Fastify (server.ts)
     const { createServer } = await import('./server.js');
     const fastify = createServer();
     await fastify.listen({ port: 0, host: '127.0.0.1' });
@@ -5478,23 +5478,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
    * защиты строк (RLS) роняют тест — оставить их незамеченными нельзя.
    */
   test('безопасность: каждый адрес API без входа отвечает 401, кроме явного списка открытых', async () => {
-    const { createApp } = await import('./app.js');
-    type Layer = { route?: { path: string; methods: Record<string, boolean> }; name?: string; regexp?: RegExp; handle?: { stack?: Layer[] } };
-    const mountOf = (l: Layer) =>
-      l.regexp!.source
-        .replace(/^\^/, '')
-        .replace(/\\\/\?\(\?=\\\/\|\$\)$/, '')
-        .replace(/\\\//g, '/')
-        .replace(/\(\?:\(\[\^\/\]\+\?\)\)/g, ':p');
     const routes: Array<{ method: string; path: string }> = [];
-    const walk = (stack: Layer[], prefix: string) => {
-      for (const l of stack) {
-        if (l.route) for (const m of Object.keys(l.route.methods)) routes.push({ method: m.toUpperCase(), path: prefix + l.route.path });
-        else if (l.name === 'router' && l.handle?.stack) walk(l.handle.stack, prefix + mountOf(l));
-      }
-    };
-    const app = createApp() as unknown as { _router: { stack: Layer[] } };
-    walk(app._router.stack, '');
     const native = (await import('./http/native.js')).listNativeRoutes((await import('./server.js')).NATIVE_ROUTES);
     for (const r of native) routes.push({ method: r.method, path: r.path });
     const api = routes.filter((r) => r.path.startsWith('/api/'));
@@ -5502,7 +5486,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     /** Открытые по замыслу (точные адреса): вход, регистрация, привязка устройств по коду, публичное меню и оплата по ссылке, Telegram. Новый открытый адрес — только осознанно, сюда */
     const OPEN = new Set([
-      'GET /api/health',
+      'GET /api/health/',
       'GET /api/health/db',
       'POST /api/auth/login',
       'POST /api/auth/logout',
@@ -5573,17 +5557,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(leaks, [], leaks.join('\n'));
   });
   test('безопасность: бизнес B не читает по номерам объекты бизнеса A ни по одному GET-адресу с номером', async () => {
-    const { createApp } = await import('./app.js');
-    type Layer = { route?: { path: string; methods: Record<string, boolean> }; name?: string; regexp?: RegExp; handle?: { stack?: Layer[] } };
-    const mountOf = (l: Layer) => l.regexp!.source.replace(/^\^/, '').replace(/\\\/\?\(\?=\\\/\|\$\)$/, '').replace(/\\\//g, '/').replace(/\(\?:\(\[\^\/\]\+\?\)\)/g, ':p');
     const gets: string[] = [];
-    const walk = (stack: Layer[], prefix: string) => {
-      for (const l of stack) {
-        if (l.route && l.route.methods.get) gets.push(prefix + l.route.path);
-        else if (l.name === 'router' && l.handle?.stack) walk(l.handle.stack, prefix + mountOf(l));
-      }
-    };
-    walk((createApp() as unknown as { _router: { stack: Layer[] } })._router.stack, '');
     const native = (await import('./http/native.js')).listNativeRoutes((await import('./server.js')).NATIVE_ROUTES);
     for (const r of native) if (r.method === 'GET') gets.push(r.path);
     const byId = gets.filter((g) => g.startsWith('/api/') && /:[A-Za-z]*id\b/i.test(g) && !/\/public\//.test(g));
@@ -5633,23 +5607,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual([...new Set(leaks)], [], `чужой бизнес получил те же данные:\n${[...new Set(leaks)].join('\n')}`);
   });
   test('безопасность: матрица прав — роль без нужного права получает 403 на каждом адресе, а адреса без проверки права — в списке допустимых', async () => {
-    const { createApp } = await import('./app.js');
     const { ROLE_PRESETS } = await import('./core/lib/permissions.js');
     const { MODULES } = await import('./catalog/directions.js');
-    type Layer = { route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: { requiredPerms?: string[] } }> }; name?: string; regexp?: RegExp; handle?: { stack?: Layer[]; requiredPerms?: string[] } };
-    const mountOf = (l: Layer) => l.regexp!.source.replace(/^\^/, '').replace(/\\\/\?\(\?=\\\/\|\$\)$/, '').replace(/\\\//g, '/').replace(/\(\?:\(\[\^\/\]\+\?\)\)/g, ':p');
     const routes: Array<{ method: string; path: string; perms: string[] | null }> = [];
-    const walk = (stack: Layer[], prefix: string, inherited: string[] | null) => {
-      let inh = inherited;
-      for (const l of stack) {
-        if (l.route) {
-          const own = l.route.stack.map((h) => h.handle.requiredPerms).find(Boolean) ?? null;
-          for (const m of Object.keys(l.route.methods)) routes.push({ method: m.toUpperCase(), path: prefix + l.route.path, perms: own ?? inh });
-        } else if (l.name === 'router' && l.handle?.stack) walk(l.handle.stack, prefix + mountOf(l), inh);
-        else if (l.handle?.requiredPerms) inh = l.handle.requiredPerms;
-      }
-    };
-    walk((createApp() as unknown as { _router: { stack: Layer[] } })._router.stack, '', null);
     const native = (await import('./http/native.js')).listNativeRoutes((await import('./server.js')).NATIVE_ROUTES);
     for (const r of native) routes.push({ method: r.method, path: r.path, perms: r.perms });
     const api = routes.filter((r) => r.path.startsWith('/api/'));

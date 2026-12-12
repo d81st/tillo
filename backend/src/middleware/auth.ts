@@ -1,4 +1,3 @@
-import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { HttpError } from './errors.js';
@@ -35,15 +34,6 @@ export interface AuthUser {
   idleLogoutMin: number;
   /** Подписка бизнеса: пробный период, оплата, только просмотр */
   subscription: Subscription;
-}
-
-declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
-  namespace Express {
-    interface Request {
-      user?: AuthUser;
-    }
-  }
 }
 
 export function signToken(user: { id: number; username: string; role: Role; sessionEpoch: number }): string {
@@ -195,15 +185,6 @@ export async function authenticate(authorization: string | undefined, method: st
   return user;
 }
 
-export function authRequired(req: Request, _res: Response, next: NextFunction) {
-  authenticate(req.headers.authorization, req.method, req.originalUrl.split('?')[0])
-    .then((user) => {
-      req.user = user;
-      next();
-    })
-    .catch(next);
-}
-
 /** Только для администратора системы (guard родных маршрутов: платформа и её тарифы) */
 export function superadminOnly(user: AuthUser) {
   if (user.role !== 'superadmin') throw new HttpError(403, 'Только для администратора системы', 'FORBIDDEN');
@@ -239,18 +220,6 @@ export function seesCustomerMoney(user: AuthUser | undefined): boolean {
  */
 export function seesShiftMoney(user: AuthUser | undefined): boolean {
   return (['shift.open', 'shift.close', 'shift.confirm', 'reports.view'] as const).some((p) => can(user, p));
-}
-
-export function requirePerm(...perms: Permission[]) {
-  const guard = (req: Request, _res: Response, next: NextFunction) => {
-    if (perms.some((p) => can(req.user, p))) {
-      next();
-      return;
-    }
-    next(new HttpError(403, 'Недостаточно прав для этого действия', 'FORBIDDEN'));
-  };
-  // Какие права требует адрес — читает проверка безопасности (api.test.ts), чтобы пройти по всем адресам и ролям
-  return Object.assign(guard, { requiredPerms: perms });
 }
 
 export function assertPerm(user: AuthUser | undefined, perm: Permission, message?: string) {

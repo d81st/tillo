@@ -1,5 +1,4 @@
 import type { IncomingMessage } from 'node:http';
-import type { Request, Response } from 'express';
 import type { AuthUser } from './auth.js';
 import { claimKey, KEY_RE, releaseKey, requestHash, saveResult, type KeyOwner } from '../core/idempotency/index.js';
 import { HttpError } from './http-error.js';
@@ -17,38 +16,8 @@ type Claimable = IncomingMessage & { [CLAIMED]?: true };
  * - ещё идёт — 409, экран подождёт и обновит данные;
  * - с этим ключом приходил другой запрос — 422 (экран ошибся ключом, ничего не проводим).
  * Запоминается только успешный ответ (2xx): после отказа (нет смены, мало товара) тот же ключ проводит операцию заново.
- * Вызывается из asyncHandler уже в контексте бизнеса сотрудника; без ключа, для чтения и без бизнеса — просто run().
+ * Вызывается из http/native.ts уже в контексте бизнеса сотрудника; без ключа, для чтения и без бизнеса — запрос проводится как обычно.
  */
-export async function idempotent(req: Request, res: Response, run: () => Promise<unknown>): Promise<unknown> {
-  const claim = await claimRequest(req, req.user, req.method, req.originalUrl, req.body);
-  if (!claim) return run();
-  if (claim.replay) {
-    res.setHeader('Idempotent-Replayed', 'true');
-    res.status(claim.replay.status);
-    if (claim.replay.body === undefined) res.end();
-    else res.json(claim.replay.body);
-    return;
-  }
-
-  // Тело ответа — чтобы отдать его повтору
-  let captured: { body: unknown } | undefined;
-  const json = res.json.bind(res);
-  res.json = (body: unknown) => {
-    captured = { body };
-    return json(body);
-  };
-
-  try {
-    await run();
-  } catch (err) {
-    await releaseClaim(claim);
-    throw err;
-  }
-  // Ответ без JSON (файл, CSV) повтором не отдать — такой ключ просто освобождаем
-  const replayable = res.headersSent && (captured !== undefined || res.statusCode === 204);
-  await finishClaim(claim, res.statusCode, replayable, captured?.body);
-}
-
 export interface RequestClaim {
   owner: KeyOwner;
   key: string;

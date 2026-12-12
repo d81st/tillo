@@ -1,26 +1,7 @@
-import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { withBusinessContext } from '../db/pool.js';
 import { HttpError } from './http-error.js';
-import { idempotent } from './idempotency.js';
 
 export { HttpError };
-
-/**
- * Обработчик маршрута. Для вошедшего пользователя все запросы к базе идут в контексте его клуба:
- * база (RLS) отдаёт и меняет только строки этого клуба. Повтор того же изменяющего запроса (тот же ключ
- * Idempotency-Key) получает сохранённый ответ, а операция второй раз не проводится.
- */
-export function asyncHandler(
-  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>,
-) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const run = () => fn(req, res, next);
-    const user = req.user;
-    // Вошедший сотрудник: изменяющий запрос с ключом повтора второй раз не проводится (middleware/idempotency.ts)
-    (user ? withBusinessContext(user.businessId, () => idempotent(req, res, run), user.id) : run()).catch(next);
-  };
-}
 
 /** Разбор тела запроса по zod-схеме с понятной ошибкой под конкретным полем */
 export function parseBody<T>(schema: { safeParse: (v: unknown) => { success: true; data: T } | { success: false; error: ZodError } }, body: unknown, fallback = 'Неверные данные'): T {
@@ -41,11 +22,7 @@ export function parseId(v: unknown): number {
   return id;
 }
 
-export function notFoundHandler(_req: Request, res: Response) {
-  res.status(404).json({ error: 'Not found' });
-}
-
-/** Ответ на ошибку: общий для маршрутов Express и родных маршрутов Fastify (http/native.ts) — одинаковые коды и тексты */
+/** Ответ на ошибку: общий для родных маршрутов (http/native.ts) и остальных запросов (http/fallback.ts) — одинаковые коды и тексты */
 export interface ErrorContext {
   method: string;
   /** Путь без строки запроса: в ней могут быть телефоны и имена */
@@ -73,10 +50,4 @@ export function errorResponse(err: unknown, ctx: ErrorContext): { status: number
   void import('../core/alerts/index.js').then((a) => a.reportFailure('ошибка запроса', err, ctx));
   // Номер запроса в ответе: по нему ошибка находится в журнале сервера
   return { status: 500, body: { error: 'Внутренняя ошибка сервера', requestId: ctx.requestId } };
-}
-
-export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
-  const ctx = { method: req.method, path: req.originalUrl.split('?')[0], businessId: req.user?.businessId, userId: req.user?.id, requestId: req.reqId };
-  const { status, body } = errorResponse(err, ctx);
-  res.status(status).json(body);
 }

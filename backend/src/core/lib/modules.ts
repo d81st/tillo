@@ -1,4 +1,3 @@
-import type { NextFunction, Request, Response } from 'express';
 import { HttpError } from '../../middleware/errors.js';
 import { MODULE_LABELS, MODULE_REQUIRES, MODULES, PERM_MODULE, needsOwnBusiness, type ModuleKey } from '../../catalog/directions.js';
 
@@ -38,14 +37,4 @@ export function assertDirectionsFit(industry: string, next: readonly ModuleKey[]
       'modules',
     );
   }
-}
-
-export function requireModule(m: ModuleKey) {
-  return (req: Request, _res: Response, next: NextFunction) => {
-    if (req.user && !req.user.modules.includes(m)) {
-      next(new HttpError(403, `Модуль «${MODULE_LABELS[m]}» выключен в настройках клуба`, 'MODULE_OFF'));
-      return;
-    }
-    next();
-  };
 }

@@ -1,7 +1,7 @@
 # Архитектура кода
 
 Порядок файлов — как в Angular и NestJS: модуль, «контроллер», сервис, схемы входных данных и типы.
-Сам NestJS не используется — сервер на Express, от фреймворка взяты только раскладка и правила.
+Сам NestJS не используется — сервер на Fastify (до 12.12 — Express), от фреймворка взяты только раскладка и правила.
 
 ## Ядро и модули отраслей (решение владельца 29.11)
 
@@ -56,7 +56,8 @@ Tillo — **ядро и подключаемые модули** в одном п
 ## Бэкенд (`backend/src`)
 
 ```
-app.ts                  подключение модулей и общих middleware
+server.ts               сервер Fastify: адреса модулей (NATIVE_ROUTES), журнал, номер запроса
+http/                   родные маршруты (native.ts), общие заголовки, лимиты, файлы экрана и «не найдено» (fallback.ts)
 catalog/                реестр модулей (описания), права ядра — общий с фронтендом
 db/                     пул соединений, миграции
 middleware/             вход, ошибки, ключ повтора (idempotency.ts)
@@ -111,11 +112,12 @@ core/expenses/
    `middleware/idempotency.ts`): маршрутам ничего делать не нужно. Отказ (4xx/5xx) не запоминается — тот же ключ
    проведёт операцию заново. Ответ-файл (CSV, документ) повтором не отдаётся.
 
-### Родные маршруты Fastify (переход с Express, `docs/STACK_REVIEW.md`, раздел 7)
+### Родные маршруты Fastify (`docs/STACK_REVIEW.md`, раздел 7)
 
-Сервер — Fastify (`server.ts`): каждый запрос получает номер (`X-Request-Id`) и строку журнала. Модули переходят
-с Express по одному: `*.routes.ts` такого модуля отдаёт `NativeRoutes` (`http/native.ts`), модуль добавляется
-в `NATIVE_ROUTES` в `server.ts`, а его роутер убирается из `app.ts`. Всё, что не взял родной маршрут, уходит в Express.
+Сервер — Fastify (`server.ts`): каждый запрос получает номер (`X-Request-Id`) и строку журнала. `*.routes.ts` модуля
+отдаёт `NativeRoutes` (`http/native.ts`), модуль подключается строкой в `NATIVE_ROUTES` в `server.ts`. Express убран
+12.12: всё, что не взял родной маршрут (файлы экрана, «не найдено», битый JSON), отвечает `http/fallback.ts` —
+теми же библиотеками, что были у Express внутри (body-parser, serve-static, send).
 
 ```ts
 export const trustRoutes: NativeRoutes = (r) => {
@@ -143,7 +145,7 @@ export const trustRoutes: NativeRoutes = (r) => {
 - Файл в ответ — `return sendBytes(reply, bytes, { 'Content-Type': …, 'Content-Disposition': … })`: без ETag, как `res.end` у Express.
 - Общие настройки всего раздела (обычно `module`) — `withDefaults(r, { module: 'cafe' })`; два модуля сразу — `module: ['stations', 'bookings']`; файлы фич раздела отдают
   `function xxxRoutes(r: NativeRouter)`, а `*.routes.ts` раздела собирает их (пример — `industries/cafe/cafe.routes.ts`).
-- Файлы маршрутов не импортируют `app.ts` (общие заголовки — `http/shared.ts`): иначе круговой импорт через `modules.ts`.
+- Файлы маршрутов не импортируют `server.ts` (общие заголовки — `http/shared.ts`): иначе круговой импорт через `modules.ts`.
 - Контекст бизнеса (RLS), ключ повтора, ошибки (`HttpError`, коды базы), ETag и 304, заголовки защиты, сжатие и
   тело JSON (до 200 КБ) — общие, в `http/native.ts`; ответы те же, что были у Express.
 

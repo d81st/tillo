@@ -188,6 +188,19 @@ Telegram (уведомления и вход бота) и ПК-зал вмест
 на продаже и удалении. Отличаются только номера записей и известный `Cache-Control`. Сверка шла ролью приложения `tillo_app`, как
 тесты и прод: суперпользователь базы обходит защиту по строкам и видит чужие сессии (так выглядела бы «утечка», которой на деле нет).
 
+Четырнадцатый заход (12.12): **Express убран совсем** — из зависимостей, из кода (`app.ts`, `asyncHandler`, `authRequired`,
+`requirePerm`, `requireModule`, `idempotent()`) и из проверок безопасности в тестах (они обходят только `listNativeRoutes`).
+То, что не взял родной маршрут, отвечает `http/fallback.ts` в прежнем порядке: общие заголовки → тело JSON (body-parser, до 200 КБ)
+→ «не найдено» для `/api/*` → файлы экрана (serve-static: `index.html` и `sw.js` — `no-cache`, `assets/` — `immutable`) → любая
+не-API страница — `index.html` (send) → «не найдено». Это те же библиотеки, что Express держал внутри, без него самого.
+`/api/health` и `/api/health/db` — родные маршруты (`http/health.ts`). Счётчик лимитов — свой перенос `MemoryStore`
+из express-rate-limit. Заготовка новой отрасли (`scripts/new-industry.mjs`) пишет родные маршруты и строку в `NATIVE_ROUTES`;
+проверено: пробная отрасль собирается, все 213 тестов проходят. Сверка на 100 видах запросов вне модулей (проверка здоровья,
+неизвестные адреса, CORS, файлы экрана и страницы, HEAD, сжатие, части файла, условные запросы, битые адреса, редкие методы):
+96 совпали. Отличия: GET с битым JSON в теле теперь не 400 — Fastify не читает тело GET (браузеры его не шлют); три ответа 500
+отличаются только номером запроса. Найдено у обеих версий: запрос файла экрана с частью за его концом (`Range: bytes=999999999-`)
+давал 500 и сообщение о сбое в Telegram — исправлено отдельной правкой (ответ 416, как положено).
+
 ## Источники (декабрь 2026)
 
 - Tauri и Electron: [tech-insider: Tauri vs Electron 2026](https://tech-insider.org/tauri-vs-electron-desktop-app-framework-2026/), [Hopp: размер и память](https://dev.to/gethopp/tauri-vs-electron-performance-bundle-size-and-the-real-trade-offs-1el4), [обсуждение памяти на WebView2](https://github.com/tauri-apps/tauri/issues/5889), [Tauri + Node.js sidecar](https://dev.to/marcin_codes/tauri-nodejs-alternative-to-electron-2l9l)

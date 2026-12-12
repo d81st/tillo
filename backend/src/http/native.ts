@@ -11,9 +11,9 @@ import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
 
 /**
- * Родные маршруты Fastify (шаг 2 перехода, docs/STACK_REVIEW.md, раздел 7). Модуль переходит сюда целиком,
- * а его роутер Express убирается из app.ts. Для экрана ничего не меняется — ответы те же, что были у Express:
- * - заголовки защиты, сжатие, CORS и «не хранить» — те же функции из app.ts;
+ * Родные маршруты Fastify (docs/STACK_REVIEW.md, раздел 7). Все модули сайта — здесь (Express убран 12.12);
+ * модуль подключается строкой в NATIVE_ROUTES (server.ts). Ответы те же, что были у Express:
+ * - заголовки защиты, сжатие, CORS и «не хранить» — общие функции из http/shared.ts;
  * - тело JSON — как express.json: до 200 КБ, только объект или массив, пустое тело — {}, тело другого типа не читается;
  * - ошибки — та же errorResponse (коды и тексты), ETag и 304 — как у Express;
  * - вход, модуль и права — та же authenticate и can(); вход нужен по умолчанию, открытый адрес — только явно (open);
@@ -84,7 +84,7 @@ export function withDefaults(r: NativeRouter, base: RouteOptions): NativeRouter 
   });
 }
 
-/** Все родные адреса с правами — для проверок безопасности (api.test.ts обходит их вместе с адресами Express) */
+/** Все родные адреса с правами — для проверок безопасности (api.test.ts обходит их все) */
 export function listNativeRoutes(mounts: NativeMounts): Array<{ method: string; path: string; perms: string[] | null; open: boolean }> {
   const out: Array<{ method: string; path: string; perms: string[] | null; open: boolean }> = [];
   for (const [prefix, routes] of mounts) {

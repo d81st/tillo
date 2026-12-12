@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import qs from 'qs';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { createApp } from './app.js';
+import { createFallback } from './http/fallback.js';
+import { healthRoutes } from './http/health.js';
+import { registerModules } from './modules.js';
 import type { AuthUser } from './middleware/auth.js';
 import { nativeApi, type NativeMounts } from './http/native.js';
 import { suppliersRoutes } from './core/suppliers/index.js';
@@ -47,11 +49,12 @@ import { productsRoutes } from './core/products/index.js';
 import { shiftsRoutes } from './core/shifts/index.js';
 import { salesRoutes } from './core/sales/index.js';
 
-/**
- * Модули на родных маршрутах Fastify — переходят сюда по одному (сначала редкие; касса, смены и бар — последними).
- * Их роутеров Express в app.ts больше нет.
- */
+// Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
+registerModules();
+
+/** Все адреса API — родные маршруты Fastify (http/native.ts); Express больше нет */
 export const NATIVE_ROUTES: NativeMounts = [
+  ['/api/health', healthRoutes],
   ['/api/audit', auditRoutes],
   ['/api/trust', trustRoutes],
   ['/api/expenses', expensesRoutes],
@@ -107,11 +110,9 @@ export const NATIVE_ROUTES: NativeMounts = [
  * Сервер сайта на Fastify (шаг 2 перехода, docs/STACK_REVIEW.md, раздел 7).
  *
  * Fastify принимает каждый запрос: даёт ему номер (заголовок ответа X-Request-Id) и пишет строку журнала
- * pino — метод, путь, ответ, время, клуб и сотрудник. Сам запрос пока обрабатывает нынешнее приложение Express
- * (`createApp()`) — тот же объект запроса и ответа, без подмен: тело читает Express, IP и `headersSent` —
- * обычные Node.js. Готовый мост `@fastify/express` не взят: он подменяет `res.headersSent` (на нём стоит ключ
- * повтора) и `req.ip` (на нём — лимит попыток входа). Модули будут переходить на родные маршруты Fastify по
- * одному: их маршруты регистрируются рядом, остальное по-прежнему уходит в Express.
+ * pino — метод, путь, ответ, время, клуб и сотрудник. Адреса API — родные маршруты (NATIVE_ROUTES, http/native.ts).
+ * Остальное — экраны сайта, SPA-переход и «не найдено» — http/fallback.ts: тот же порядок и те же библиотеки,
+ * что были внутри Express (body-parser, serve-static, send), на исходных объектах запроса и ответа Node.js.
  */
 
 declare module 'node:http' {
@@ -132,16 +133,16 @@ function requestId(headers: Record<string, string | string[] | undefined>): stri
 }
 
 export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
-  const app = createApp();
+  const fallback = createFallback();
   const server = Fastify({
     logger: opts.log ? { level: process.env.LOG_LEVEL ?? 'info', base: null } : false,
     genReqId: (req) => requestId(req.headers),
     // Свои строки журнала (ниже) вместо двух стандартных на запрос
     logController: new LogController({ disableRequestLogging: true }),
-    // Адрес, который не разобрал Fastify (битый %), — в Express: ответ тот же, что был до Fastify
+    // Адрес, который не разобрал Fastify (битый %), — в общий обработчик (экраны и «не найдено»), как было у Express
     frameworkErrors: (_error, request, reply) => {
       reply.hijack();
-      app(request.raw, reply.raw);
+      fallback(request.raw, reply.raw);
     },
     // Как было у Node.js по умолчанию: запрос, не дошедший за 5 минут, обрывается
     requestTimeout: 300_000,
@@ -180,19 +181,19 @@ export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
     done();
   });
 
-  // Всё, что не взял родной маршрут Fastify, — в Express. Тело не читается здесь: его читает Express (json, raw, urlencoded)
-  const toExpress = (request: FastifyRequest, reply: FastifyReply) => {
+  // Всё, что не взял родной маршрут Fastify, — экраны и «не найдено». Тело здесь не читается: его читает обработчик (как express.json)
+  const toFallback = (request: FastifyRequest, reply: FastifyReply) => {
     reply.hijack();
-    app(request.raw, reply.raw);
+    fallback(request.raw, reply.raw);
   };
-  server.register(async (express) => {
-    express.removeAllContentTypeParsers();
-    express.addContentTypeParser('*', (_req, _payload, done) => done(null));
-    express.all('/*', toExpress);
+  server.register(async (rest) => {
+    rest.removeAllContentTypeParsers();
+    rest.addContentTypeParser('*', (_req, _payload, done) => done(null));
+    rest.all('/*', toFallback);
   });
   server.register(nativeApi(NATIVE_ROUTES));
-  // Редкий метод, которого нет у Fastify (PROPFIND и т. п.), — тоже в Express
-  server.setNotFoundHandler(toExpress);
+  // Редкий метод, которого нет у Fastify (PROPFIND и т. п.), — туда же
+  server.setNotFoundHandler(toFallback);
 
   return server;
 }

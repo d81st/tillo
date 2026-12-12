@@ -28,7 +28,7 @@ node scripts/new-industry.mjs <ключ> "<Название>" [--icon=scan] [--s
 И подключает отрасль в четырёх местах сборки — единственных, где ядро встречается с отраслями:
 
 1. `backend/src/catalog/directions.ts` — модуль в реестре и вид бизнеса в `INDUSTRY_LIST`;
-2. `backend/src/app.ts` — адрес `/api/<ключ>`;
+2. `backend/src/server.ts` — адрес `/api/<ключ>` (строка в `NATIVE_ROUTES`);
 3. `backend/src/modules.ts` — часть отчёта (и другие части: бот, баллы доверия, держатель чека);
 4. `frontend/src/app/modules.ts` — описание экрана.
 
@@ -101,6 +101,6 @@ cd ../frontend && npx tsc -b && npm run build
 node scripts/new-industry.mjs demo "Демо"
 (cd backend && npx tsc --noEmit && TEST_DATABASE_URL=… npm test) && (cd frontend && npx tsc -b)
 # убрать пробную отрасль:
-git checkout -- backend/src/app.ts backend/src/catalog/directions.ts backend/src/modules.ts frontend/src/app/modules.ts
+git checkout -- backend/src/server.ts backend/src/catalog/directions.ts backend/src/modules.ts frontend/src/app/modules.ts
 rm -rf backend/src/industries/demo frontend/src/industries/demo
 ```

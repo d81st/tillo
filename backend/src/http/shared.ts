@@ -5,8 +5,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { config } from '../config.js';
 
 /**
- * Общие заголовки ответа для Express (app.ts) и родных маршрутов Fastify (native.ts).
- * Отдельным файлом: родные маршруты модулей не должны тянуть app.ts (круговой импорт через modules.ts).
+ * Общие заголовки ответа для родных маршрутов Fastify (native.ts) и запасного обработчика (fallback.ts:
+ * файлы экрана, «не найдено»). Отдельным файлом, чтобы маршруты модулей не тянули server.ts.
  */
 
 /** Заголовки защиты: helmet (CSP и др.) */
@@ -32,8 +32,8 @@ const permissionsPolicy: Middleware = (_req, res, next) => {
 };
 
 /**
- * Защита, сжатие и CORS — по порядку, для каждого запроса. Общие для Express и родных маршрутов Fastify
- * (http/native.ts): заголовки ответа одни и те же, кто бы ни обработал запрос.
+ * Защита, сжатие и CORS — по порядку, для каждого запроса. Общие для родных маршрутов Fastify
+ * (http/native.ts) и запасного обработчика (http/fallback.ts): заголовки ответа одни и те же, кто бы ни обработал запрос.
  */
 export const sharedMiddleware: readonly Middleware[] = [
   securityHeaders as unknown as Middleware,
