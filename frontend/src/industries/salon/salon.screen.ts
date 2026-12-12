@@ -11,7 +11,7 @@ export const salonScreen: ScreenModule = {
   home: (u) => (u.role === 'master' ? '/salon' : null),
   customerPerms: ['visits.manage', 'visits.pay'],
   settingsTabs: [
-    { value: 'services', label: 'Услуги', order: 40, visible: (c) => c.canAny('services.manage') && c.hasModule('salon'), load: () => import('./components/ServicesTab') },
+    { value: 'services', label: 'Услуги', order: 40, visible: (c) => c.canAny('services.manage') && c.hasModule('salon'), load: () => import('./components/ServicesTab.solid') },
   ],
   sellsWith: ['salon'],
   discounts: true,

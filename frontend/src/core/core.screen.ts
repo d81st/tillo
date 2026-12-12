@@ -18,7 +18,7 @@ export const coreScreen: ScreenModule = {
     { path: '/staff', load: solidPage(() => import('./staff/staff.page.solid')), perms: ['staff.manage'], title: 'Сотрудники' },
     { path: '/payroll', load: solidPage(() => import('./payroll/payroll.page.solid')), perms: ['payroll.manage'], title: 'Зарплата' },
     { path: '/audit', load: solidPage(() => import('./audit/audit.page.solid')), perms: ['audit.view'], title: 'Аудит' },
-    { path: '/settings', load: () => import('./settings/settings.page'), title: 'Настройки' },
+    { path: '/settings', load: solidPage(() => import('./settings/settings.page.solid')), title: 'Настройки' },
     { path: '/businesses', load: solidPage(() => import('./platform/platform.businesses.page.solid')), title: 'Все мои бизнесы' },
     { path: '/pay/test/:token', load: solidPage(() => import('./payments/payments.test.page.solid')), bare: true, public: true },
   ],

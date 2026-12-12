@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
 import { children as resolveChildren, createRenderEffect, splitProps, type JSX } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 import * as c from '@/components/ui/classes';
@@ -12,9 +13,10 @@ import { Icon } from '../../shared/icons.solid';
  */
 type Div = JSX.HTMLAttributes<HTMLDivElement>;
 
-const slot = (name: string, base: string) => (props: Div) => {
-  const [local, rest] = splitProps(props, ['class']);
-  return <div data-slot={name} class={cn(base, local.class)} {...rest} />;
+/** as — другой тег вместо div (как asChild у React: <Card asChild><section>…) */
+const slot = (name: string, base: string) => (props: Div & { as?: 'section' | 'div' }) => {
+  const [local, rest] = splitProps(props, ['class', 'as']);
+  return <Dynamic component={local.as ?? 'div'} data-slot={name} class={cn(base, local.class)} {...rest} />;
 };
 
 export const Empty = slot('empty', c.empty);

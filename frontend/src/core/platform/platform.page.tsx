@@ -6,7 +6,6 @@ import { usePolling } from '../../shared/hooks';
 import { Icon } from '../../shared/icons';
 import { ErrorState, Sheet, Skeleton } from '../../shared/ui';
 import type { PlatformBusiness } from '../account';
-import { AccountTab } from '../settings';
 import { KpiCard } from '../reports';
 import { PlatformBillingTab } from '../billing';
 import { app, appHeader, appMain, hdrBusiness, hdrRow, hdrSection, hdrSub, hdrTitle } from '../../app/shell';
@@ -16,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BusinessSheet, CredentialsSheet, type Credentials } from './components/BusinessSheets';
 import PlatformBusinesses from './components/PlatformBusinesses';
 import AlertsStatus from './components/AlertsStatus';
+import PlatformAccount from './components/PlatformAccount';
 import { ActiveLogins, ClosedLogins, type SecurityView } from './components/PlatformLogins';
 import * as platformApi from './platform.api';
 
@@ -152,7 +152,7 @@ export default function PlatformPage() {
       {creds && <CredentialsSheet c={creds} onClose={() => setCreds(null)} />}
       {account && (
         <Sheet title="Аккаунт" onClose={() => setAccount(false)}>
-          <AccountTab />
+          <PlatformAccount />
         </Sheet>
       )}
     </div>

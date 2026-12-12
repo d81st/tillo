@@ -309,14 +309,17 @@ export interface SettingsTab {
   /** Место среди вкладок: ядро — Клуб 10, Модули 20, Устройства 80, Оплата 81, Подписка 90, Аккаунт 100 */
   order: number;
   visible(ctx: SettingsCtx): boolean;
-  load: PageLoader;
+  /** Вкладка на Solid */
+  load?: SolidPartLoader<Record<string, never>>;
+  /** Вкладка на React — пока раздел модуля не переведён (точки, план зала, тарифы); страница показывает её через ReactPart */
+  react?: PageLoader;
 }
 
 export interface SettingsCard {
   /** Вкладка, в конце которой показать карточку */
   tab: string;
   visible(ctx: SettingsCtx): boolean;
-  load: PageLoader;
+  load: SolidPartLoader<Record<string, never>>;
 }
 
 export type PageLoader = () => Promise<{ default: ComponentType }>;

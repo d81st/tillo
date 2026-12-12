@@ -5,7 +5,8 @@ import { normalizePhone } from '../../core/lib/phone.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
 import { createOnlineInvoice, getOnlinePayment, onlineConfig } from '../../core/payments/index.js';
-import { hash } from './pchall.service.js';
+import { hash, ONLINE_MS } from './pchall.service.js';
+import { changed } from '../../core/live/index.js';
 import { pricesVersion } from './pchall.prices.service.js';
 import { productsHash } from './pchall.bar.service.js';
 import { staffHash } from './pchall.staff.service.js';
@@ -25,15 +26,17 @@ import type { AppRef, UploadResult } from './pchall.types.js';
 /** Приложение ввело код: выдаём ему ключ. Код одноразовый */
 export async function claimAppCode(code: string, version: string, machine: string) {
   const key = randomBytes(32).toString('base64url');
-  const { rows } = await query<{ id: number; name: string; business_name: string }>(
+  const { rows } = await query<{ id: number; name: string; business_id: number; business_name: string }>(
     `UPDATE club_apps a SET token_hash = $2, pair_code_hash = NULL, pair_expires = NULL, paired_at = now(), revoked_at = NULL,
             app_version = $3, machine = $4, last_seen_at = now(), suspect_machine = '', suspect_at = NULL
      FROM businesses b
      WHERE b.id = a.business_id AND a.pair_code_hash = $1 AND a.pair_expires > now() AND b.status <> 'blocked'
-     RETURNING a.id, a.name, b.name AS business_name`,
+     RETURNING a.id, a.name, a.business_id, b.name AS business_name`,
     [hash(code), hash(key), version.slice(0, 40), machine.slice(0, 100)],
   );
   if (!rows[0]) throw new HttpError(400, 'Код не подошёл или устарел — возьмите в CRM новый', 'BAD_CODE', 'code');
+  // Касса вводит код без входа сотрудника — бизнес явно: открытый «ПК-зал» в настройках сразу покажет подключение
+  changed('pc-hall', rows[0].business_id);
   return { key, app: { id: rows[0].id, name: rows[0].name, businessName: rows[0].business_name } };
 }
 
@@ -46,8 +49,9 @@ export async function resolveApp(key: string | null | undefined): Promise<AppRef
   );
   const a = rows[0];
   if (!a) return null;
-  if (!a.last_seen_at || Date.now() - a.last_seen_at.getTime() > 30_000) await query('UPDATE club_apps SET last_seen_at = now() WHERE id = $1', [a.id]);
-  return { id: a.id, businessId: a.business_id, name: a.name };
+  const silent = !a.last_seen_at ? Infinity : Date.now() - a.last_seen_at.getTime();
+  if (silent > 30_000) await query('UPDATE club_apps SET last_seen_at = now() WHERE id = $1', [a.id]);
+  return { id: a.id, businessId: a.business_id, name: a.name, cameOnline: silent >= ONLINE_MS };
 }
 
 /* ---------- В контексте бизнеса приложения ---------- */
@@ -77,13 +81,17 @@ export async function syncPcs(app: AppRef, pcs: Array<{ extId: string; name: str
 export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{ extId: string; status: string }>; guests?: Array<{ extId: string; balance: number }>; prices?: { tariffs: unknown[]; packages: unknown[] } }) {
   return withTx(async (client) => {
     await client.query('UPDATE club_apps SET last_seen_at = now(), app_version = COALESCE($2, app_version) WHERE id = $1', [app.id, b.version ?? null]);
+    // Время статуса меняется только вместе со статусом; поменялся хоть один — экраны бизнеса узнают (тема pc-hall)
+    let moved = 0;
     for (const p of b.pcs) {
-      await client.query(
-        `UPDATE pc_hosts SET status = $3, status_at = CASE WHEN status = $3 THEN status_at ELSE now() END
-         WHERE app_id = $1 AND ext_id = $2`,
+      const r = await client.query(
+        `UPDATE pc_hosts SET status = $3, status_at = now()
+         WHERE app_id = $1 AND ext_id = $2 AND status IS DISTINCT FROM $3`,
         [app.id, p.extId, p.status],
       );
+      moved += r.rowCount ?? 0;
     }
+    if (moved) changed('pc-hall', app.businessId);
     // Баланс «на сейчас» новее любого события: ставим его как есть. Гостя, о котором облако ещё не знает
     // (ни одного пополнения не дошло), пропускаем — он появится с первым событием
     for (const g of b.guests ?? []) {

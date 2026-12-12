@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../lib/audit.js';
+import { changed } from '../live/index.js';
 import { isManagerRole } from '../lib/account.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import type { DeviceRef, DeviceView } from './devices.types.js';
@@ -121,6 +122,8 @@ export async function claimCode(code: string, userAgent: string) {
     [hash(code), hash(token), userAgent.slice(0, 300)],
   );
   if (!rows[0]) throw new HttpError(400, 'Код не подошёл или устарел — попросите в CRM новый', 'BAD_CODE', 'code');
+  // Планшет вводит код без входа сотрудника — бизнес указываем явно: открытые «Настройки → Устройства» увидят подключение
+  changed('devices', rows[0].business_id);
   return { token, device: { id: rows[0].id, name: rows[0].name, businessName: rows[0].business_name } };
 }
 
@@ -182,6 +185,8 @@ export async function assertDevicePolicy(memberId: number, device: DeviceRef | n
   }
 }
 
-export async function touchDevice(deviceId: number, userId: number) {
-  await query('UPDATE cash_devices SET last_seen_at = now(), last_user_id = $1 WHERE id = $2', [userId, deviceId]);
+export async function touchDevice(device: DeviceRef, userId: number) {
+  await query('UPDATE cash_devices SET last_seen_at = now(), last_user_id = $1 WHERE id = $2', [userId, device.id]);
+  // Вход идёт без вошедшего сотрудника — бизнес явно: «последний вход» и «на связи» в настройках обновятся сами
+  changed('devices', device.businessId);
 }

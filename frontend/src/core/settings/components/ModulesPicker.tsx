@@ -1,11 +1,10 @@
 import { Icon, type IconName } from '../../../shared/icons';
 import { Link } from 'react-router-dom';
-import { ALWAYS_ON, DIRECTIONS, dependentsOf, MODULE_LABELS, MODULE_REQUIRES, needsOwnBusiness, withRequirements } from '../../../shared/modules';
+import { ALWAYS_ON } from '../../../shared/modules';
+import { moduleNames as names, pickerGrid as grid, pickerGroups, requirementsOf, tileClass, tileIconClass, toggleModule, type Direction } from '../settings.modules';
 import { Switch, itemSub, itemTitle, useConfirm } from '../../../shared/ui';
 import type { ModuleKey } from '../../../shared/types';
 import { Card } from '@/components/ui/card';
-
-const names = (mods: ModuleKey[]) => mods.map((m) => `«${MODULE_LABELS[m]}»`).join(', ');
 
 /**
  * Все модули на одном экране: постоянные — с замком, остальные — переключатели.
@@ -30,39 +29,16 @@ export default function ModulesPicker({
 }) {
   const confirm = useConfirm();
   const toggle = async (k: ModuleKey, on: boolean) => {
-    if (on) {
-      onChange(withRequirements(value, k));
-      return;
-    }
-    const deps = dependentsOf(value, k);
-    if (deps.length) {
-      const c = await confirm({
-        title: `Выключить «${MODULE_LABELS[k]}»?`,
-        message: `Вместе с ним выключится ${names(deps)} — без модуля «${MODULE_LABELS[k]}» ${deps.length > 1 ? 'они не работают' : 'он не работает'}.`,
-        confirmText: 'Выключить',
-        danger: true,
-      });
-      if (!c.ok) return;
-    }
-    onChange(value.filter((x) => x !== k && !deps.includes(x)));
+    const next = await toggleModule(value, k, on, confirm);
+    if (next) onChange(next);
   };
-  // Направление этой отрасли или включённое раньше — переключатель; остальные — отдельный бизнес
-  const directions = DIRECTIONS.filter((m) => m.kind === 'direction' && (!needsOwnBusiness(industry, m.key) || value.includes(m.key)));
-  const others = DIRECTIONS.filter((m) => m.kind === 'direction' && needsOwnBusiness(industry, m.key) && !value.includes(m.key)).map((m) => m.key as ModuleKey);
-  // Инструмент, которому нужна недоступная здесь отрасль (доставка без магазина), не показываем
-  const tools = DIRECTIONS.filter((m) => m.kind === 'tool' && (value.includes(m.key) || (m.requires as readonly string[]).every((r) => !needsOwnBusiness(industry, r) || value.includes(r as ModuleKey))));
-  const grid = 'grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-2.5 max-[421px]:grid-cols-[minmax(0,1fr)]';
-  const tile = (m: (typeof DIRECTIONS)[number]) => {
-    const req = (MODULE_REQUIRES[m.key] ?? []) as ModuleKey[];
+  const { directions, others, tools } = pickerGroups(value, industry);
+  const tile = (m: Direction) => {
+    const req = requirementsOf(m.key);
     const on = value.includes(m.key);
     return (
-      <div
-        key={m.key}
-        className={`flex min-w-0 items-start gap-3 rounded-[var(--radius-sm)] border px-[14px] py-3 transition-[border-color,background] duration-200 ease-[ease] [&_[data-slot=switch-row]]:min-h-9 [&_[data-slot=switch-row]]:p-0 ${
-          on ? 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[var(--accent-soft)]' : 'border-border bg-surface-2'
-        }`}
-      >
-        <span className={`grid size-9 flex-none place-items-center rounded-[10px] ${on ? 'bg-primary text-white' : 'bg-surface-3 text-muted-foreground'}`} aria-hidden>
+      <div key={m.key} className={tileClass(on)}>
+        <span className={tileIconClass(on)} aria-hidden>
           <Icon name={m.icon as IconName} size={20} />
         </span>
         <div className="min-w-0 flex-1">

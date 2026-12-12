@@ -5,6 +5,7 @@ import { businessLocalNow } from '../lib/clock.js';
 import { overviewFor } from '../account/index.js';
 import { accountMemberships, isManagerRole } from '../lib/account.js';
 import { HttpError } from '../../middleware/errors.js';
+import { changed } from '../live/index.js';
 import { escapeHtml, telegramBotUsername, telegramEnabled } from './telegram.api.js';
 
 /**
@@ -100,6 +101,10 @@ export async function claimOwnerLink(token: string, chatId: number, firstName: s
        WHERE account_id = $3`,
       [String(chatId), firstName.slice(0, 60), rows[0].account_id],
     );
+    // Привязку подтверждает бот, без входа на сайт: открытая карточка «Итоги в Telegram» во всех бизнесах аккаунта
+    // увидит её сама — кнопка «Проверить» не нужна
+    const biz = await query<{ business_id: number }>('SELECT DISTINCT business_id FROM users WHERE (account_id = $1 OR id = $1) AND business_id IS NOT NULL', [rows[0].account_id]);
+    for (const b of biz.rows) changed('telegram', b.business_id);
     return true;
   });
 }

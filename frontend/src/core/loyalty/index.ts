@@ -3,4 +3,3 @@ export { default as LoyaltyBlock } from './components/LoyaltyBlock';
 export { loyaltyBody, pointsFor } from './loyalty.model';
 export * as loyaltyApi from './loyalty.api';
 export type { CustomerLoyalty, LoyaltyChoice, LoyaltyStatus } from './loyalty.types';
-export { default as LoyaltySettingsCard } from './components/LoyaltySettingsCard';

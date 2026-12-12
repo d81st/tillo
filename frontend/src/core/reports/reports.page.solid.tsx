@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import { MONEY_TOPICS } from '../../shared/live.topics';
 import { createMemo, createSignal, Show } from 'solid-js';
 import { BRAND } from '../../shared/brand';
 import { addDays, isoDate, todayISO } from '../../shared/format';
@@ -39,7 +40,6 @@ function presetRange(p: Preset, custom: { from: string; to: string }): string {
 }
 
 /** Всё, что меняет деньги, — отчёт перечитывается сам */
-const MONEY_TOPICS = ['sessions', 'sales', 'shifts', 'expenses', 'payroll', 'debts', 'payments', 'products', 'bookings', 'salon', 'cafe', 'hotel', 'shop', 'delivery', 'school', 'tournaments', 'expertise', 'memberships', 'pc-hall'];
 
 /**
  * Отчёты: выручка, прибыль, касса и карта, долги, направления, расходы, по дням и часам, сотрудники (как reports.page.tsx).

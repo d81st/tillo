@@ -3524,8 +3524,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const pair = (code: string) => fetch(base + '/devices/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
     const wrong = d.code === '000000' ? '111111' : '000000';
     assert.equal((await pair(wrong)).status, 400);
+    // Планшет вводит код без входа сотрудника — открытые «Настройки → Устройства» всё равно узнают (живые данные)
+    const liveLib = await import('./core/live/index.js');
+    const bizId = (await ok('GET', '/auth/me', undefined, owner)).businessId;
+    const liveTopics: string[] = [];
+    const liveSub = liveLib.subscribe(bizId, undefined, (ev) => liveTopics.push(...ev.topics));
     const pr = await pair(d.code);
     assert.equal(pr.status, 200);
+    await new Promise((r) => setTimeout(r, 300));
+    liveSub.unsubscribe();
+    assert.ok(liveTopics.includes('devices'), `темы: ${liveTopics.join(', ')}`);
     const { token, device } = await pr.json();
     assert.equal(device.name, 'Касса 1');
     assert.equal((await pair(d.code)).status, 400, 'код одноразовый');
@@ -4575,7 +4583,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.match(created.code, /^\d{6}$/);
     const wrong = String((Number(created.code) + 1) % 1_000_000).padStart(6, '0');
     assert.equal((await appCall('POST', '/pair', { code: wrong })).data.code, 'BAD_CODE');
+    // У кассы нет вошедшего сотрудника — экраны бизнеса всё равно узнают о подключении, статусах и сессиях (тема pc-hall)
+    const liveLib = await import('./core/live/index.js');
+    const liveTopics: string[] = [];
+    const liveSub = liveLib.subscribe(1, undefined, (ev) => liveTopics.push(...ev.topics));
+    const settle = async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      return liveTopics.splice(0);
+    };
     const paired = (await appCall('POST', '/pair', { code: created.code, version: '0.1.0', machine: 'ADMIN-PC' })).data;
+    assert.ok((await settle()).includes('pc-hall'), 'подключение кассы');
     assert.ok(typeof paired.key === 'string' && paired.key.length >= 40);
     assert.equal(paired.app.name, 'ПК-зал Tillo');
     assert.equal((await appCall('POST', '/pair', { code: created.code })).data.code, 'BAD_CODE', 'код одноразовый');
@@ -4594,7 +4611,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Компьютеры: список целиком; убранный из приложения пропадает из CRM
     assert.equal((await appCall('PUT', '/pcs', { pcs: [{ extId: 'pc-1', name: 'ПК 1', zone: 'VIP', specs: 'RTX 4070' }, { extId: 'pc-2', name: 'ПК 2' }, { extId: 'pc-3', name: 'ПК 3' }] }, key)).data.pcs, 3);
     assert.equal((await appCall('PUT', '/pcs', { pcs: [{ extId: 'pc-1', name: 'ПК 1', zone: 'VIP', specs: 'RTX 4070' }, { extId: 'pc-2', name: 'ПК 2' }] }, key)).data.pcs, 2);
+    await settle();
     await appCall('POST', '/heartbeat', { version: '0.1.1', pcs: [{ extId: 'pc-1', status: 'busy' }, { extId: 'pc-2', status: 'free' }] }, key);
+    assert.ok((await settle()).includes('pc-hall'), 'статусы компьютеров поменялись');
+    await appCall('POST', '/heartbeat', { version: '0.1.1', pcs: [{ extId: 'pc-1', status: 'busy' }, { extId: 'pc-2', status: 'free' }] }, key);
+    assert.deepEqual(await settle(), [], 'тот же статус — без события');
     let hall = await ok('GET', '/pc-hall', undefined, owner);
     const app = hall.apps.find((a: any) => a.id === created.id);
     assert.deepEqual([app.status, app.online, app.version, app.machine], ['active', true, '0.1.1', 'ADMIN-PC']);
@@ -4609,6 +4630,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const future = { extId: 'S-5', startedAt: iso(0), endedAt: iso(-60), minutes: 60, amount: 5000, cash: 5000 };
     const up = (await appCall('POST', '/sessions', { sessions: [s1, s2, bad, { extId: 'S-4', minutes: 'x' }, future, s1] }, key)).data;
     assert.deepEqual(up.accepted, ['S-1', 'S-2']);
+    assert.ok((await settle()).includes('pc-hall'), 'сессии кассы');
+    liveSub.unsubscribe();
     assert.deepEqual(up.duplicates, ['S-1']);
     assert.deepEqual(up.rejected.map((r: any) => r.extId), ['S-3', 'S-4', 'S-5']);
     assert.match(up.rejected[0].error, /не равны сумме/);

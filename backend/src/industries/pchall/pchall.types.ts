@@ -103,6 +103,8 @@ export interface AppRef {
   id: number;
   businessId: number;
   name: string;
+  /** Касса была не на связи (дольше 2 минут) и сейчас вернулась */
+  cameOnline?: boolean;
 }
 
 export interface UploadResult {

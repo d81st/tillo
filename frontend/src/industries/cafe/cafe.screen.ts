@@ -29,7 +29,7 @@ export const cafeScreen: ScreenModule = {
   home: (u) => (u.role === 'cook' ? '/kitchen' : u.role === 'waiter' ? '/cafe' : null),
   customerPerms: ['orders.pay'],
   settingsTabs: [
-    { value: 'tables', label: 'Столы', order: 50, visible: (c) => c.canAny('tables.manage') && c.hasModule('cafe'), load: () => import('./components/TablesTab') },
+    { value: 'tables', label: 'Столы', order: 50, visible: (c) => c.canAny('tables.manage') && c.hasModule('cafe'), load: () => import('./components/TablesTab.solid') },
   ],
   sellsWith: ['cafe'],
   discounts: true,

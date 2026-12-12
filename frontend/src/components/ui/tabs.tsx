@@ -1,7 +1,7 @@
 import * as React from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { cn } from '@/lib/utils';
-import { chipItem } from './toggle-group';
+import { tabsListBar, tabsListChips, tabsTriggerBar, tabsTriggerChips } from './classes';
 
 /**
  * Вкладки shadcn (Radix Tabs): роли tablist/tab/tabpanel, стрелки переключают вкладки.
@@ -23,7 +23,7 @@ export const TabsList = React.forwardRef<
       data-slot="tabs-list"
       data-variant={variant}
       className={cn(
-        variant === 'bar' ? 'grid auto-cols-[minmax(max-content,1fr)] grid-flow-col gap-1 overflow-x-auto overscroll-x-contain rounded-[14px] border border-border bg-card p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex flex-wrap gap-2 [&::-webkit-scrollbar]:hidden',
+        variant === 'bar' ? tabsListBar : tabsListChips,
         className,
       )}
       {...props}
@@ -40,9 +40,7 @@ export const TabsTrigger = React.forwardRef<React.ElementRef<typeof TabsPrimitiv
         ref={ref}
         data-slot="tabs-trigger"
         className={cn(
-          variant === 'bar'
-            ? 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[11px] px-3 text-[14px] whitespace-nowrap font-bold text-muted-foreground [transition:background_0.2s,color_0.2s] data-[state=active]:bg-surface-3 data-[state=active]:text-foreground data-[state=active]:shadow-[inset_0_0_0_1px_var(--border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
-            : cn(chipItem, 'data-[state=inactive]:hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]'),
+          variant === 'bar' ? tabsTriggerBar : tabsTriggerChips,
           className,
         )}
         {...props}

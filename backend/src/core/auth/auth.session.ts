@@ -72,7 +72,7 @@ export async function completeLogin(reply: FastifyReply, userId: number, meta: S
   if (user.businessBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED');
   await assertDevicePolicy(user.id, device);
   await issueRefresh(reply, user.id, meta, device?.id ?? null);
-  if (device) await touchDevice(device.id, user.id);
+  if (device) await touchDevice(device, user.id);
   await query('UPDATE users SET last_seen_at = now() WHERE id = $1', [user.id]);
   await query('UPDATE users SET last_member_id = $1 WHERE id = $2', [user.id, user.accountId]);
   return { token: signToken(user), user: await userPayload(user) };

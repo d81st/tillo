@@ -277,3 +277,14 @@ export const radioCardItem =
   'data-[state=checked]:border-primary data-[state=checked]:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 export const radioDot =
   'size-5 shrink-0 rounded-full border-2 border-border-strong group-data-[state=checked]/radio:border-primary group-data-[state=checked]/radio:shadow-[inset_0_0_0_4px_var(--surface),inset_0_0_0_10px_var(--accent)]';
+
+/* Вкладки (tabs.tsx у React, tabs.solid.tsx у Solid): bar — плашка с равными вкладками, chips — «таблетки» (Настройки) */
+export const tabsListBar =
+  'grid auto-cols-[minmax(max-content,1fr)] grid-flow-col gap-1 overflow-x-auto overscroll-x-contain rounded-[14px] border border-border bg-card p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
+export const tabsListChips = 'flex flex-wrap gap-2 [&::-webkit-scrollbar]:hidden';
+export const tabsTriggerBar =
+  'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[11px] px-3 text-[14px] whitespace-nowrap font-bold text-muted-foreground [transition:background_0.2s,color_0.2s] data-[state=active]:bg-surface-3 data-[state=active]:text-foreground data-[state=active]:shadow-[inset_0_0_0_1px_var(--border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+export const tabsTriggerChips = cn(
+  chipItem,
+  'data-[state=inactive]:hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]',
+);

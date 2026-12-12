@@ -30,6 +30,11 @@ export interface LiveQueryOptions<T, S> {
   topics?: string[];
   /** Опрос, пока канала живых данных нет (или тем нет): мс; 0 — без опроса */
   pollMs?: number;
+  /**
+   * Перечитывать и при живом канале, мс: для того, что меняется без запросов к серверу (устройство «на связи»
+   * или пропало). 0 — только по событиям
+   */
+  refreshMs?: number;
   /** Ключ строк в массивах для слияния (по умолчанию id): строка с тем же ключом остаётся тем же объектом */
   key?: string;
 }
@@ -116,26 +121,27 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
   }
 
   let timer: ReturnType<typeof setInterval> | null = null;
-  const polling = () => !!opts.pollMs && !hidden() && navigator.onLine && (!topics.length || !liveConnected());
+  let timerMs = 0;
+  // Пока канал есть — refreshMs (обычно 0), без канала — опрос pollMs; скрытая вкладка и без сети — ничего
+  const period = () => (hidden() || !navigator.onLine ? 0 : topics.length && liveConnected() ? (opts.refreshMs ?? 0) : (opts.pollMs ?? 0));
   const sync = () => {
-    const want = polling();
-    if (want && !timer) timer = setInterval(() => void refresh(), opts.pollMs);
-    if (!want && timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    const ms = period();
+    if (ms === timerMs) return;
+    if (timer) clearInterval(timer);
+    timer = ms ? setInterval(() => void refresh(), ms) : null;
+    timerMs = ms;
   };
   // Канал открылся — опрос не нужен; оборвался — опрос до восстановления
   createEffect(on(liveConnected, sync));
   const onVisibility = () => {
-    if (!hidden() && (missed || (opts.pollMs && !liveConnected()))) {
+    if (!hidden() && (missed || period())) {
       missed = false;
       void refresh();
     }
     sync();
   };
   const onOnline = () => {
-    if (opts.pollMs) void refresh();
+    if (period()) void refresh();
     sync();
   };
   document.addEventListener('visibilitychange', onVisibility);

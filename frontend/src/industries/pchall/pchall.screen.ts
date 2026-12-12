@@ -13,7 +13,7 @@ export const pchallScreen: ScreenModule = {
       label: 'ПК-зал',
       order: 30,
       visible: (c) => c.hasModule('pchall') && c.canAny('settings.manage', 'reports.view'),
-      load: () => import('./components/PcHallSettings'),
+      load: () => import('./components/PcHallSettings.solid'),
     },
   ],
   // Деньги кассы приложения приходят в отчёты за период

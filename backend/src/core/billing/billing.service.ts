@@ -1,6 +1,7 @@
 import { asSystem, query } from '../../db/pool.js';
 import { num, withTx } from '../lib/db.js';
 import { auditBusiness } from '../lib/audit.js';
+import { changed } from '../live/index.js';
 import { platformSettings } from '../lib/platform.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -216,6 +217,8 @@ export async function recordPayment(businessId: number, b: PaymentInput, userId:
         [businessId, b.planId ?? null, planName, b.months, b.amount, from, to, b.note, userId],
       );
       await auditBusiness(client, businessId, userId, 'platform.subscription_payment', { plan: planName, months: b.months, amount: b.amount, paidUntil: to }, b.note);
+      // Оплату вносит администратор системы — «Подписка» у владельца бизнеса обновится сама
+      changed('billing', businessId);
       return { paidUntil: to };
     }),
   );
@@ -236,6 +239,7 @@ export async function setAccess(businessId: number, b: AccessInput, userId: numb
       );
       if (!r.rowCount) throw new HttpError(404, 'Бизнес не найден');
       await auditBusiness(client, businessId, userId, 'platform.subscription_access', { free: b.free, trialUntil: b.trialUntil });
+      changed('billing', businessId);
     }),
   );
   return { ok: true };

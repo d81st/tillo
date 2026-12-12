@@ -3,6 +3,7 @@ import { num, withTx, type Db } from '../lib/db.js';
 import { getOpenShift } from '../lib/shift.js';
 import { randomToken } from '../lib/secrets.js';
 import { HttpError } from '../../middleware/errors.js';
+import { changed } from '../live/index.js';
 import { can, type AuthUser } from '../../middleware/auth.js';
 import { integrationByHook, loadIntegration, TEST_ONLINE_HOURS } from './payments.integrations.service.js';
 import { onlineProvider, type NotificationReply, type OnlineStore, type StoredOnline } from './payments.providers.js';
@@ -174,11 +175,13 @@ function storeFor(db: Db): OnlineStore {
     },
     async markPaid(id, providerData) {
       // Деньги пришли — принимаем, даже если ссылка уже истекла: гость заплатил на самом деле
-      await db.query(
+      const { rows } = await db.query<{ business_id: number }>(
         `UPDATE online_payments SET status = 'paid', paid_at = COALESCE(paid_at, now()), error = '', provider_data = provider_data || $2::jsonb
-         WHERE id = $1 AND status IN ('pending', 'expired', 'paid')`,
+         WHERE id = $1 AND status IN ('pending', 'expired', 'paid') RETURNING business_id`,
         [id, JSON.stringify(providerData ?? {})],
       );
+      // Об оплате сообщает провайдер, без входа сотрудника: касса с открытым QR и «Оплата и чеки» узнают сразу
+      if (rows[0]) changed('online-payments', rows[0].business_id);
     },
     async statement(from, to) {
       const { rows } = await db.query<{ id: number; status: string; amount: string; external_id: string; provider_data: Record<string, unknown>; created_at: Date; expires_at: Date | null }>(

@@ -50,7 +50,7 @@ export const authRoutes: NativeRoutes = (r) => {
           throw e;
         }
         await issueRefresh(reply, user.id, sessionMeta(req), device?.id ?? null);
-        if (device) await touchDevice(device.id, user.id);
+        if (device) await touchDevice(device, user.id);
         return { token: signToken(user), user: await userPayload(user) };
       } catch (err) {
         if (err instanceof SessionError && err.clearCookie) setRefreshCookie(reply, null);

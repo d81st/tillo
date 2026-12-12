@@ -15,7 +15,7 @@ import type { ClubAppView, PcGuestView, PcHallView, PcHostView, PcSessionView, P
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const CODE_MINUTES = 15;
 /** Приложение шлёт «я на связи» раз в минуту — две пропущенные отметки значат «не на связи» */
-const ONLINE_MS = 2 * 60_000;
+export const ONLINE_MS = 2 * 60_000;
 
 function appView(r: Record<string, unknown>): ClubAppView {
   const revoked = !!r.revoked_at;

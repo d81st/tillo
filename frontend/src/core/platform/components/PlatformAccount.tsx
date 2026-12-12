@@ -9,14 +9,17 @@ import { Button, Field, Segmented, formStack, useAction, useConfirm, useFormErro
 import { password as passwordRule, required } from '../../../shared/validate';
 import { cn } from '@/lib/utils';
 import { userCard, userName } from '../../../app/shell';
-import { MyPayCard } from '../../payroll';
-import OwnerTelegramCard from './OwnerTelegramCard';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { authApi } from '../../auth';
 
-export default function AccountTab() {
+/**
+ * Аккаунт администратора системы на странице платформы: кто вошёл, выход, тема и смена пароля.
+ * У сотрудников бизнеса аккаунт — вкладка настроек на Solid (core/settings/components/AccountTab.solid.tsx) со своей
+ * зарплатой и итогами в Telegram; этот вариант уйдёт, когда страница платформы перейдёт на Solid вместе с оболочкой.
+ */
+export default function PlatformAccount() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -75,10 +78,6 @@ export default function AccountTab() {
           Выйти из аккаунта
         </Button>
       </Card>
-      {/* Своя зарплата — сотруднику; владельцу и администратору системы её здесь не считают */}
-      {user && user.role !== 'owner' && user.role !== 'superadmin' && <MyPayCard />}
-      {/* Итоги дня в Telegram — тем, кто видит отчёты бизнеса */}
-      {user && user.role !== 'superadmin' && user.permissions.includes('reports.view') && <OwnerTelegramCard />}
       <Card className="flex flex-col gap-2.5">
         <CardTitle>
           <Icon name={theme === 'dark' ? 'moon' : 'sun'} size={20} /> Оформление

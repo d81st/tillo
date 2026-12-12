@@ -201,7 +201,8 @@ industries/hotel/
 «Магазин» (`industries/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
 и меню для гостя (`industries/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
 «Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
-карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`).
+карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`), «Настройки» (`core/settings/settings.page.solid.tsx`: вкладки ядра и модулей,
+карточки модулей во вкладке «Клуб»; точки, план зала и тарифы — пока на React через мост, до перевода «Столов»).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -286,6 +287,9 @@ industries/hotel/
      (ценники, заказ поставщику, сроки) — `core/bar/components/ShopTools.solid.tsx` для «Магазина» и `ShopTools.tsx`
      для кассы бара; типы и печать ценников — общие (`core/bar/shopTools.shared.ts`). React-вид уходит вместе с кассой.
    - **События без сотрудника** (запрос от Telegram-бота, фоновые задачи) — тема с явным бизнесом: `changed('shop', businessId)`.
+     Так же: планшет вводит код и сотрудник входит на кассе (`devices`), касса ПК-зала подключается, присылает статусы,
+     сессии, деньги и возвращается на связь (`pc-hall`), провайдер сообщает об оплате по QR (`online-payments`), очередь
+     чеков (`fiscal`), администратор системы вносит оплату подписки (`billing`), бот подтверждает итоги владельцу (`telegram`).
      Тема по адресу запроса для них не работает: бизнеса вошедшего сотрудника нет, событие никуда не ушло бы.
    - **Эффект «пришли новые данные»** (звук на кухне и т. п.) следит за вычисленным значением (`createMemo` со своим
      сравнением), а не за `q.data()`: хранилище сливает ответ в тот же массив, ссылка не меняется, и `on(q.data, …)`
@@ -318,6 +322,16 @@ industries/hotel/
    - **Без фреймворка, общее для React и Solid**: строки кассы — `core/shift/shift.cashlines.ts` (`createCashLines` /
      `useCashLines`), слова отрасли — `shared/industry.terms.ts` (`useTerms` в `solid/shared/industry.ts`), мини-график —
      `core/pult/pult.spark.ts`, выгрузка CSV отчёта — `core/reports/reports.csv.ts`.
+   - **Вкладки** — `solid/components/ui/tabs.solid.tsx` (разметка, классы и клавиатура Radix Tabs; классы общие —
+     `components/ui/classes.ts`).
+   - **Форма, которая сохраняется сама** (настройки) — `createAutosaveForm` (`solid/shared/autosave.ts`): значения с
+     сервера и живые перемены, пока нет своих несохранённых правок; своё сохранение не возвращается в форму эхом.
+   - **Вкладки и карточки настроек от модулей**: `SettingsTab.load` / `SettingsCard.load` — `SolidPartLoader`. Вкладка
+     модуля, чей раздел ещё на React, — `SettingsTab.react`: страница показывает её через `ReactPart`
+     (`solid/shared/ReactPart.solid.tsx`, `shell.reactPart`) — оболочка рисует её порталом в узел страницы, со своим
+     входом и окнами. Переходное: уходит вместе с последним разделом на React.
+   - **То, что меняется без запросов** (касса ПК-зала пропала со связи) — `createLiveQuery({ refreshMs })`: перечитывать
+     и при живом канале. Остальное — только по событиям.
    - Окно Kobalte прячет от чтения с экрана весь `#root`; Radix оставлял видимыми живые области (`aria-live`) —
      принятая мелочь.
      Ещё одна: после действия мышью рамка фокуса на кнопке окна подтверждения у Radix видна, у Kobalte — нет

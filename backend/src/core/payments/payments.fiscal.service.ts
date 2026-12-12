@@ -6,6 +6,16 @@ import { HttpError } from '../../middleware/errors.js';
 import { fiscalProvider } from './payments.providers.js';
 import type { FiscalReceiptView } from './payments.types.js';
 import { reportFailure } from '../alerts/index.js';
+import { changed } from '../live/index.js';
+
+/**
+ * Чек отправлен, не пробился или ждёт: открытые «Настройки → Оплата и чеки» обновятся сами. Очередь обходится
+ * в фоне, без вошедшего сотрудника, — бизнес указываем явно.
+ */
+function seen<T>(businessId: number, out: T): T {
+  changed('fiscal', businessId);
+  return out;
+}
 
 /**
  * Отправка чеков в виртуальную кассу. Касса может не ответить (сеть, сбой оператора) — оплата от этого не страдает:
@@ -60,15 +70,15 @@ async function processOne(id: number): Promise<'done' | 'failed' | 'postponed'> 
   if (!prov?.ready) {
     // Кассу отключили — чек ждёт, попытки не тратим
     await postpone(id, 30, 'Касса отключена в настройках — чек ждёт подключения', false);
-    return 'postponed';
+    return seen(r.business_id, 'postponed');
   }
   if (r.refund_of && r.orig_status !== 'done') {
     if (r.orig_status === 'failed' || r.orig_status === 'cancelled') {
       await query(`UPDATE fiscal_receipts SET status = 'failed', error = 'Исходный чек не пробит — возврат не отправлен' WHERE id = $1`, [id]);
-      return 'failed';
+      return seen(r.business_id, 'failed');
     }
     await postpone(id, 1, 'Ждёт, пока пробьётся исходный чек', false);
-    return 'postponed';
+    return seen(r.business_id, 'postponed');
   }
   try {
     const res = await prov.send({
@@ -87,16 +97,16 @@ async function processOne(id: number): Promise<'done' | 'failed' | 'postponed'> 
       `UPDATE fiscal_receipts SET status = 'done', provider = $2, fiscal_sign = $3, receipt_no = $4, receipt_url = $5, done_at = now(), attempts = attempts + 1, error = '' WHERE id = $1`,
       [id, prov.id, res.fiscalSign.slice(0, 200), res.receiptNo.slice(0, 60), res.receiptUrl.slice(0, 500)],
     );
-    return 'done';
+    return seen(r.business_id, 'done');
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const attempts = r.attempts + 1;
     if (attempts >= MAX_ATTEMPTS) {
       await query(`UPDATE fiscal_receipts SET status = 'failed', attempts = $2, error = $3 WHERE id = $1`, [id, attempts, message.slice(0, 300)]);
-      return 'failed';
+      return seen(r.business_id, 'failed');
     }
     await postpone(id, BACKOFF_MIN[Math.min(attempts - 1, BACKOFF_MIN.length - 1)], message, true);
-    return 'postponed';
+    return seen(r.business_id, 'postponed');
   }
 }
 
