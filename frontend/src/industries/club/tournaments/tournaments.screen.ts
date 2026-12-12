@@ -1,12 +1,13 @@
 import type { ScreenModule } from '../../../shared/screens';
 import { formatUZS } from '../../../shared/format';
+import { solidPage } from '../../../solid/page';
 
 const PERMS = ['tournaments.manage', 'session.start', 'session.close', 'reports.view'] as const;
 
 /** Турниры клуба */
 export const tournamentsScreen: ScreenModule = {
   module: 'tournaments',
-  pages: [{ path: '/tournaments', load: () => import('./tournaments.page'), module: 'stations', perms: [...PERMS], title: 'Турниры' }],
+  pages: [{ path: '/tournaments', load: solidPage(() => import('./tournaments.page.solid')), module: 'stations', perms: [...PERMS], title: 'Турниры' }],
   nav: [{ to: '/tournaments', label: 'Турниры', icon: 'trophy', module: 'stations', perms: [...PERMS], group: 'work', order: 100 }],
   cashLines: [{ channel: 'tournaments', order: 60, source: 'tournament', label: 'Взносы за турниры' }],
   report: {

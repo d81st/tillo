@@ -107,3 +107,10 @@ export function AvatarFallback(props: JSX.HTMLAttributes<HTMLSpanElement>) {
   const [local, rest] = splitProps(props, ['class']);
   return <span data-slot="avatar-fallback" class={cn(c.avatarFallback, local.class)} {...rest} />;
 }
+
+/** Многострочное поле (как components/ui/textarea.tsx); внутри Field берёт номер подписи */
+export function Textarea(props: JSX.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const [local, rest] = splitProps(props, ['class', 'id']);
+  const id = local.id ?? claimFieldId();
+  return <textarea id={id} data-slot="textarea" class={cn(c.inputBase, c.textarea, local.class)} {...rest} />;
+}

@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { children, createEffect, createUniqueId, For, Index, on, Show, splitProps, type JSX } from 'solid-js';
+import { children, createEffect, createUniqueId, Index, on, Show, splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { Input, Switch as UiSwitch } from '../../components/ui/parts.solid';
 import { createFieldLink, FieldContext, FieldDescription, FieldError, FieldRoot, InputGroup, InputGroupAddon, InputGroupInput, Label } from '../../components/ui/form.solid';
@@ -72,12 +72,13 @@ export function Chips<T extends string | number>(props: {
  * Поле ввода внутри само привязывается к подписи (for/id); без поля ввода (переключатель, «таблетки») обёртка —
  * группа, подписанная через aria-labelledby.
  */
-export function Field(props: { label?: JSX.Element; error?: string; hint?: JSX.Element; children: JSX.Element; class?: string }) {
+export function Field(props: { label?: JSX.Element; error?: string; hint?: JSX.Element; children: JSX.Element; class?: string; group?: boolean }) {
   const uid = createUniqueId();
   const labelId = `${uid}-label`;
   const link = createFieldLink(uid);
-  // Дети создаются здесь, до разметки поля: поле ввода успевает занять номер подписи
-  const control = children(() => <FieldContext.Provider value={link.ctx}>{props.children}</FieldContext.Provider>);
+  // Дети создаются здесь, до разметки поля: поле ввода успевает занять номер подписи. group — несколько полей
+  // ввода под одной подписью (игроки команды): подпись называет группу, а не первое поле
+  const control = children(() => <FieldContext.Provider value={props.group ? undefined : link.ctx}>{props.children}</FieldContext.Provider>);
   return (
     <FieldRoot
       invalid={!!props.error}
@@ -144,16 +145,17 @@ export function Segmented<T extends string>(props: {
       }}
       class={props.block ? segmentedBlock : undefined}
     >
-      <For each={props.options}>
+      {/* Index, а не For: варианты часто собираются заново (новые объекты) — кнопка с фокусом должна остаться той же */}
+      <Index each={props.options}>
         {(o) => (
-          <ToggleGroupItem value={key(o.value)} disabled={o.disabled}>
-            {o.label}
-            <Show when={o.count !== undefined}>
-              <span class={segmentCount}>{o.count}</span>
+          <ToggleGroupItem value={key(o().value)} disabled={o().disabled}>
+            {o().label}
+            <Show when={o().count !== undefined}>
+              <span class={segmentCount}>{o().count}</span>
             </Show>
           </ToggleGroupItem>
         )}
-      </For>
+      </Index>
     </ToggleGroup>
   );
 }

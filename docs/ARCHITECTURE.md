@@ -193,7 +193,8 @@ industries/hotel/
 (меню, шапка, окна подтверждения пока на React). Редкие разделы — первыми, касса, смены и бар — последними,
 оболочка — в самом конце. На Solid уже: «Аудит» (`core/audit/audit.page.solid.tsx`), «Расходы»
 (`core/expenses/expenses.page.solid.tsx`), «Зарплата» (`core/payroll/payroll.page.solid.tsx`),
-«Сотрудники» (`core/staff/staff.page.solid.tsx`).
+«Сотрудники» (`core/staff/staff.page.solid.tsx`),
+«Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -230,6 +231,18 @@ industries/hotel/
    - Переключатель `Switch`, `NativeSelect`, `Avatar` (`parts.solid.tsx`), строка с переключателем, `NumberStepper`,
      `FormStep` (`fields.solid.tsx`) — классы общие с React. `NumberStepper` номер подписи не берёт: подпись
      называет группу, как у React.
+   - **Выбор клиента и оплаты на Solid** — `core/customers/components/CustomerPicker.solid.tsx`,
+     `core/payments/components/PaymentPicker.solid.tsx` (с `OnlinePayBox.solid.tsx`); логика без разметки — общая с
+     React: `customers.value.ts`, `payments.choice.ts`, `payments.config.ts`. Поле времени — `solid/shared/TimePicker.solid.tsx`,
+     многострочное поле — `Textarea` (`parts.solid.tsx`). Solid-страница берёт их напрямую из файлов, а не через
+     `index.ts` раздела (там React-компоненты).
+   - **Всплывающие слои внутри окна.** Модальное окно Kobalte прячет от чтения с экрана всё, что добавлено вне его
+     после открытия, — в том числе выбор даты и времени в окне. Порталы `Popover` и `DropdownMenu` получают отметку
+     `topLayer` (`solid/components/ui/layer.ts`), и Kobalte оставляет их видимыми. Новый портал — с той же отметкой.
+   - `Segmented` и другие списки кнопок — через `<Index>`: варианты часто собираются заново (новые объекты), а `<For>`
+     пересоздал бы кнопки и потерял фокус. `Field group` — несколько полей ввода под одной подписью (игроки команды):
+     подпись называет группу. Поле поиска клиента в Solid получает подпись поля («Клиент»), у React было только
+     `placeholder` — для чтения с экрана лучше.
    - **Части модулей в экранах ядра на Solid** — `solid/shared/ScreenPart.solid.tsx` и загрузчик `SolidPartLoader`
      (`shared/screens.ts`). Экран ядра переходит на Solid — его части в модулях переходят вместе с ним (поля мастера
      салона в карточке сотрудника — `SalonStaffFields.solid.tsx`).

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import { cn } from '@/lib/utils';
+import { radioCard, radioCardActive } from './classes';
 
 /**
  * RadioGroup из shadcn (Radix): выбор одного варианта, стрелки переключают, роли radio.
@@ -12,8 +13,7 @@ export const RadioGroup = React.forwardRef<React.ElementRef<typeof RadioGroupPri
 RadioGroup.displayName = RadioGroupPrimitive.Root.displayName;
 
 /** Вид карточки выбора; active — выбранная (синяя рамка и подложка) */
-export const radioCardClass = (active?: boolean) =>
-  cn('flex min-h-[52px] w-full items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left', active && 'border-primary bg-[var(--accent-soft)]');
+export const radioCardClass = (active?: boolean) => cn(radioCard, active && radioCardActive);
 
 export const RadioCard = React.forwardRef<React.ElementRef<typeof RadioGroupPrimitive.Item>, React.ComponentPropsWithoutRef<typeof RadioGroupPrimitive.Item>>(
   ({ className, children, ...props }, ref) => (

@@ -2,6 +2,7 @@
 import { Popover as K } from '@kobalte/core/popover';
 import { splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
+import { topLayer } from './layer';
 import { popoverContent } from '@/components/ui/classes';
 
 /**
@@ -23,7 +24,7 @@ export const PopoverTrigger = K.Trigger;
 export function PopoverContent(props: Parameters<typeof K.Content>[0] & { class?: string; children: JSX.Element }) {
   const [local, rest] = splitProps(props, ['class', 'children']);
   return (
-    <K.Portal>
+    <K.Portal ref={topLayer}>
       <K.Content class={cn(popoverContent, 'origin-[var(--kb-popover-content-transform-origin)]', local.class)} {...rest}>
         {local.children}
       </K.Content>

@@ -264,3 +264,10 @@ export const avatarVariants = cva('grid shrink-0 place-items-center rounded-full
   defaultVariants: { tone: 'soft', size: 'md' },
 });
 export const avatarFallback = 'leading-[inherit]';
+
+/* ---------- Карточка выбора, многострочное поле ---------- */
+
+/** Вид карточки выбора (RadioCard, выбранный клиент): active — синяя рамка и подложка */
+export const radioCard = 'flex min-h-[52px] w-full items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left';
+export const radioCardActive = 'border-primary bg-[var(--accent-soft)]';
+export const textarea = 'min-h-20 resize-y';

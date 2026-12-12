@@ -96,3 +96,13 @@ export const switchRowDisabled = 'cursor-not-allowed opacity-55';
 export const switchRowText = 'flex min-w-0 flex-1 flex-col';
 export const switchRowLabel = 'font-semibold';
 export const switchRowDesc = 'text-[13px] text-muted-foreground';
+/** Поле времени (кнопка, открывающая часы и минуты) и клетка часа или минуты */
+export const timePickerTrigger = [
+  'flex min-h-[var(--tap)] w-full items-center gap-2.5 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left text-foreground [transition:border-color_0.15s,box-shadow_0.15s] disabled:cursor-not-allowed disabled:opacity-55 [&_svg]:flex-none [&_svg]:text-muted-foreground',
+  'focus-visible:border-primary focus-visible:shadow-[0_0_0_3px_var(--accent-soft)] focus-visible:outline-none data-[state=open]:border-primary data-[state=open]:shadow-[0_0_0_3px_var(--accent-soft)]',
+];
+export const timePickerCell =
+  'grid h-10 place-items-center rounded-md font-mono text-[15px] font-semibold tabular-nums text-foreground hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary aria-pressed:bg-primary aria-pressed:text-white';
+export const timePickerContent = 'w-[min(300px,calc(100vw-24px))]';
+export const timePickerHead = 'px-1 pb-1.5 text-[11.5px] font-bold tracking-[0.04em] text-muted-foreground uppercase';
+export const timePickerGrid = 'grid grid-cols-6 gap-1';

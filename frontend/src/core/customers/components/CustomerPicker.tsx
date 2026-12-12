@@ -5,23 +5,14 @@ import { Icon } from '../../../shared/icons';
 import { Field, IconButton, SearchBox, cardItem, cardList, itemMain, itemSub, itemTitle } from '../../../shared/ui';
 import { radioCardClass } from '@/components/ui/radio-group';
 import type { Customer } from '../customers.types';
-import type { TrustStatus } from '../../../shared/types';
 import { TrustBadge } from '../../debts';
 import { badgeVariants } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import * as customersApi from '../customers.api';
+import { emptyCustomer, type CustomerValue } from '../customers.value';
 
-export interface CustomerValue {
-  customerId?: number;
-  customerName: string;
-  phone: string;
-  discountPct?: number;
-  debt?: number;
-  trustStatus?: TrustStatus;
-}
-
-export const emptyCustomer: CustomerValue = { customerName: '', phone: '' };
+export { emptyCustomer, type CustomerValue } from '../customers.value';
 
 /**
  * Клиент: поиск по имени/телефону в справочнике (чтобы долги и история привязывались),

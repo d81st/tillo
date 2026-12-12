@@ -2,6 +2,7 @@
 import { DropdownMenu as K } from '@kobalte/core/dropdown-menu';
 import { splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
+import { topLayer } from './layer';
 import { menuContent, menuItem, menuLabel, menuSeparator } from '@/components/ui/classes';
 
 /**
@@ -22,7 +23,7 @@ export const DropdownMenuTrigger = K.Trigger;
 export function DropdownMenuContent(props: Parameters<typeof K.Content>[0] & { class?: string; children: JSX.Element }) {
   const [local, rest] = splitProps(props, ['class', 'children']);
   return (
-    <K.Portal>
+    <K.Portal ref={topLayer}>
       <K.Content aria-orientation="vertical" class={cn(menuContent, 'origin-[var(--kb-menu-content-transform-origin)]', local.class)} {...rest}>
         {local.children}
       </K.Content>
