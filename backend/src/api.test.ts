@@ -3364,6 +3364,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(list.find((x: any) => x.id === c.id && x.status === 'done' && x.changedItems === 2), 'владелец видит итог');
     assert.equal((await api('POST', '/products/counts', { category: 'Нет такой' })).data.code, 'EMPTY');
   });
+  test('удаление товара: попавший в ревизию скрывается, а не падает; новый с вариантами удаляется насовсем', async () => {
+    const cat = 'Удаление-тест';
+    const counted = await ok('POST', '/products', { name: 'Только в ревизии', price: 1000, trackStock: true, category: cat }, admin);
+    const c = await ok('POST', '/products/counts', { category: cat });
+    assert.ok(c.items.some((x: any) => x.productId === counted.id), 'товар без движений попал в ревизию');
+    // Раньше: внешний ключ ревизии → 500
+    assert.deepEqual(await ok('DELETE', `/products/${counted.id}`, undefined, admin), { ok: true, hidden: true });
+    await ok('POST', `/products/counts/${c.id}/cancel`, {}, admin);
+    const plain = await ok('POST', '/products', { name: 'С вариантами', price: 1000, category: cat }, admin);
+    await ok('PUT', `/products/${plain.id}/options`, { options: [{ kind: 'add', name: 'Лёд' }] }, admin);
+    assert.deepEqual(await ok('DELETE', `/products/${plain.id}`, undefined, admin), { ok: true, hidden: false });
+    assert.equal((await pool.query('SELECT 1 FROM products WHERE id = $1', [plain.id])).rowCount, 0);
+    assert.equal((await api('DELETE', `/products/${plain.id}`, undefined, admin)).status, 404);
+  });
 
   test('зарплата: оклад, смены, процент мастера, премии и штрафы, аванс из кассы, выплата остатка, права', async () => {
     if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });

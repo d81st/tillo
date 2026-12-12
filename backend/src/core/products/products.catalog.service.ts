@@ -156,8 +156,22 @@ export async function removeProduct(id: number) {
     await query('UPDATE products SET is_active = FALSE WHERE id = $1', [id]);
     return ({ ok: true, hidden: true });
   }
-  await query('DELETE FROM product_recipe_items WHERE product_id = $1', [id]);
-  const { rowCount } = await query('DELETE FROM products WHERE id = $1', [id]);
-  if (!rowCount) throw new HttpError(404, 'Товар не найден');
+  // Товар мог попасть и в другие записи (ревизия, партия, заказ поставщику, заказы отраслей): ядро их не перечисляет —
+  // база сама не даст удалить такой товар (внешний ключ), тогда он тоже скрывается
+  const deleted = await withTx(async (c) => {
+    await c.query('SAVEPOINT del');
+    try {
+      await c.query('DELETE FROM product_recipe_items WHERE product_id = $1', [id]);
+      await c.query('DELETE FROM product_options WHERE product_id = $1', [id]);
+      return (await c.query('DELETE FROM products WHERE id = $1', [id])).rowCount;
+    } catch (e) {
+      if ((e as { code?: string }).code !== '23503') throw e;
+      await c.query('ROLLBACK TO SAVEPOINT del');
+      await c.query('UPDATE products SET is_active = FALSE WHERE id = $1', [id]);
+      return 'hidden' as const;
+    }
+  });
+  if (deleted === 'hidden') return ({ ok: true, hidden: true });
+  if (!deleted) throw new HttpError(404, 'Товар не найден');
   return ({ ok: true, hidden: false });
 }
