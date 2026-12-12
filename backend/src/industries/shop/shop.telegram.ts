@@ -1,5 +1,6 @@
 import { asSystem, query, withBusinessContext } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
+import { changed } from '../../core/live/index.js';
 import { cancelOnlineOrder, createOnlineOrder, onlineCatalog, type OnlineProduct } from './shop.online.service.js';
 import type { ShopOrderView } from './shop.views.js';
 import { escapeHtml, placesOf, rememberPlace, send, tg, type BotSection, type TelegramLink } from '../../core/telegram/index.js';
@@ -21,6 +22,12 @@ export interface Shop {
 const PAGE = 8;
 const MAX_LINES = 30;
 const MAX_QTY = 99;
+
+/** Заказ из бота создан или отменён — экраны «Магазин» и «Доставка» этого бизнеса перечитают заказы */
+function liveShop(businessId: number): void {
+  changed('shop', businessId);
+  changed('delivery', businessId);
+}
 const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сум`;
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -402,6 +409,8 @@ async function placeOrder(shop: Shop, chatId: number, messageId: number | undefi
         shop.delivery,
       ),
     );
+    // Запрос от бота идёт без сотрудника: бизнес для живых данных — явно («Магазин» и «Доставка» покажут заказ сразу)
+    liveShop(shop.id);
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     // Товар успели раскупить или заказов слишком много — показываем корзину по свежему каталогу
@@ -455,6 +464,7 @@ export async function onShopCallback(chatId: number, messageId: number | undefin
     let note = `Заказ №${n[1]} отменён`;
     try {
       await withBusinessContext(n[0], () => cancelOnlineOrder(n[1], chatId));
+      liveShop(n[0]);
     } catch (err) {
       if (!(err instanceof HttpError)) throw err;
       note = cut(err.message, 190);

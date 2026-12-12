@@ -197,7 +197,8 @@ industries/hotel/
 «Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`), «История» (`industries/club/stations/stations.history.page.solid.tsx`),
 «Доставка» (`industries/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`),
 «Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
-«Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`).
+«Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
+«Магазин» (`industries/shop/shop.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -278,6 +279,11 @@ industries/hotel/
      браузер показывал первый вариант. Без `value` выбор задают сами варианты (`selected`).
    - **Вложенное окно** получает фокус сразу после эффектов (`queueMicrotask` в `Sheet`): Kobalte ставит родительское
      окно на паузу эффектом, и до этого ловушка фокуса родителя возвращала фокус на кнопку, открывшую окно.
+   - **Деталь, общая с ещё не перенесённым экраном**, живёт в двух видах, пока тот экран на React: инструменты магазина
+     (ценники, заказ поставщику, сроки) — `core/bar/components/ShopTools.solid.tsx` для «Магазина» и `ShopTools.tsx`
+     для кассы бара; типы и печать ценников — общие (`core/bar/shopTools.shared.ts`). React-вид уходит вместе с кассой.
+   - **События без сотрудника** (запрос от Telegram-бота, фоновые задачи) — тема с явным бизнесом: `changed('shop', businessId)`.
+     Тема по адресу запроса для них не работает: бизнеса вошедшего сотрудника нет, событие никуда не ушло бы.
    - Окно Kobalte прячет от чтения с экрана весь `#root`; Radix оставлял видимыми живые области (`aria-live`) —
      принятая мелочь.
      Ещё одна: после действия мышью рамка фокуса на кнопке окна подтверждения у Radix видна, у Kobalte — нет

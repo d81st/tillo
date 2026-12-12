@@ -5091,8 +5091,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.match(lastText(), /Проверьте заказ/);
       assert.match(lastText(), /доставка — Чиланзар 5, дом 12, кв. 40/);
       calls.length = 0;
+      // Живые данные: запрос от бота идёт без сотрудника — экраны «Магазин» и «Доставка» бизнеса всё равно узнают о заказе
+      const liveLib = await import('./core/live/index.js');
+      const liveTopics: string[] = [];
+      const liveSub = liveLib.subscribe(S, undefined, (ev) => liveTopics.push(...ev.topics));
       await press(`oy:${S}`);
       assert.match(lastNote(), /Заказ №\d+ принят/);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.ok(liveTopics.includes('shop') && liveTopics.includes('delivery'), `темы: ${liveTopics.join(', ')}`);
 
       // Заказ — обычный заказ «Магазина» с пометкой Telegram; остаток до оплаты не списан, корзина пуста
       let orders = await ok('GET', '/shop/orders', undefined, adm);
@@ -5134,8 +5140,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.deepEqual([o2.source, o2.fulfillment, o2.total], ['telegram', 'pickup', 8000]);
       await press('oo');
       await press(button(new RegExp(`Отменить №${o2.id}`)));
+      liveTopics.length = 0;
       await press(`ozy:${S}:${o2.id}`);
       assert.match(lastNote(), /отменён/);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.ok(liveTopics.includes('shop'), `отмена клиентом — темы: ${liveTopics.join(', ')}`);
+      liveSub.unsubscribe();
       const cancelled = (await ok('GET', '/shop/orders', undefined, adm)).find((x: any) => x.id === o2.id);
       assert.deepEqual([cancelled.status, cancelled.cancelReason], ['cancelled', 'Отменил клиент в Telegram']);
       // Чужой чат чужой заказ не отменит; оплаченный — тоже нельзя
