@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { splitProps, type JSX } from 'solid-js';
+import { children as resolveChildren, createRenderEffect, splitProps, type JSX } from 'solid-js';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 import * as c from '@/components/ui/classes';
@@ -86,16 +86,29 @@ export function Switch(props: { checked: boolean; onCheckedChange: (v: boolean) 
 
 /** Обычный <select> в нашем оформлении (как components/ui/native-select.tsx); внутри Field берёт номер подписи */
 export function NativeSelect(props: JSX.SelectHTMLAttributes<HTMLSelectElement>) {
-  const [local, rest] = splitProps(props, ['class', 'id', 'children']);
+  const [local, rest] = splitProps(props, ['class', 'id', 'children', 'value']);
   const id = local.id ?? claimFieldId();
-  return (
+  let el!: HTMLSelectElement;
+  const options = resolveChildren(() => local.children);
+  const view = (
     <div data-slot="native-select-wrapper" class={c.nativeSelectWrapper}>
-      <select id={id} data-slot="native-select" class={cn(c.inputBase, c.nativeSelect, local.class)} {...rest}>
-        {local.children}
+      <select ref={el} id={id} data-slot="native-select" class={cn(c.inputBase, c.nativeSelect, local.class)} {...rest}>
+        {options()}
       </select>
       <Icon name="chevronDown" size={16} class={c.nativeSelectIcon} />
     </div>
   );
+  // Значение — после вариантов и заново при каждой их смене (варианты пришли с сервера позже): иначе браузер
+  // не находит такого варианта и показывает первый. Как управляемый <select> у React
+  createRenderEffect(() => {
+    options();
+    const v = local.value;
+    // Без value — выбор задают сами варианты (selected)
+    if (v === undefined) return;
+    const want = v === null ? '' : String(v);
+    if (el.value !== want) el.value = want;
+  });
+  return view;
 }
 
 /** Кружок с буквами имени (как components/ui/avatar.tsx) */

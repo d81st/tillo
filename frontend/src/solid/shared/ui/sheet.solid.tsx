@@ -67,7 +67,14 @@ export function Sheet(props: SheetProps) {
           // Вне отслеживания: Kobalte вызывает это внутри своего эффекта, и всё, что прочтут обработчики фокуса
           // (подсказка на кнопке, с которой ушёл фокус), стало бы его зависимостью — эффект перезапустился бы
           // и «закрыл» окно для фокуса, вернув его на кнопку
-          untrack(() => panel.focus({ preventScroll: true }));
+          // Не сразу, а сразу после текущих эффектов: у вложенного окна Kobalte ставит родительское на паузу эффектом,
+          // и до его срабатывания ловушка фокуса родителя возвращала бы фокус на кнопку, открывшую это окно.
+          // Поле с автофокусом (autofocus) к этому моменту уже в фокусе — его не перебиваем
+          untrack(() =>
+            queueMicrotask(() => {
+              if (panel.isConnected && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+            }),
+          );
         }}
         onCloseAutoFocus={(e: Event) => {
           e.preventDefault();

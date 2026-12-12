@@ -196,7 +196,8 @@ industries/hotel/
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
 «Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`), «История» (`industries/club/stations/stations.history.page.solid.tsx`),
 «Доставка» (`industries/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`),
-«Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`).
+«Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
+«Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -265,6 +266,18 @@ industries/hotel/
    - **Части модулей в экранах ядра на Solid** — `solid/shared/ScreenPart.solid.tsx` и загрузчик `SolidPartLoader`
      (`shared/screens.ts`). Экран ядра переходит на Solid — его части в модулях переходят вместе с ним (поля мастера
      салона в карточке сотрудника — `SalonStaffFields.solid.tsx`).
+   - **Форма с автосохранением и живыми данными** (заключение автоэкспертизы, `industries/expertise/case/caseDraft.ts`):
+     черновик на сигналах; на сервер уходят только изменённые поля с тем, какими их видели («base»), — сервер узнаёт
+     чужую правку того же поля и отвечает конфликтом. Событие темы перечитывает дело **в той же очереди, что
+     сохранения**: ответ не обгонит отправленную правку и не вернёт старое значение. Поля, которые человек сейчас
+     правит, не трогаются; остальные, шапка и «можно ли править» обновляются сами. Строки списков в форме — `<Index>`.
+   - **Фото и документы** — `core/files/components/FileGallery.solid.tsx` (тема `files`: снимок с телефона появляется
+     сам; копии картинок — общий кэш `files.blobs.ts`); номер документа — `core/numbering/components/NumberSeqField.solid.tsx`;
+     ссылка внутри сайта — `solid/shared/Link.solid.tsx` (настоящий `<a href>`, обычное нажатие — переход без перезагрузки).
+   - **`NativeSelect`** ставит значение после вариантов и заново при их смене (варианты пришли с сервера позже) — иначе
+     браузер показывал первый вариант. Без `value` выбор задают сами варианты (`selected`).
+   - **Вложенное окно** получает фокус сразу после эффектов (`queueMicrotask` в `Sheet`): Kobalte ставит родительское
+     окно на паузу эффектом, и до этого ловушка фокуса родителя возвращала фокус на кнопку, открывшую окно.
    - Окно Kobalte прячет от чтения с экрана весь `#root`; Radix оставлял видимыми живые области (`aria-live`) —
      принятая мелочь.
      Ещё одна: после действия мышью рамка фокуса на кнопке окна подтверждения у Radix видна, у Kobalte — нет
