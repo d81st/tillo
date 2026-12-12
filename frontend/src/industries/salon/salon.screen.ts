@@ -1,11 +1,12 @@
 import type { ScreenModule } from '../../shared/screens';
+import { solidPage } from '../../solid/page';
 import { formatUZS, plural } from '../../shared/format';
 import { activityPaid } from '../../shared/activity';
 
 /** Салон: записи; мастер сразу попадает в свои записи */
 export const salonScreen: ScreenModule = {
   module: 'salon',
-  pages: [{ path: '/salon', load: () => import('./salon.page'), module: 'salon', title: 'Записи' }],
+  pages: [{ path: '/salon', load: solidPage(() => import('./salon.page.solid')), module: 'salon', title: 'Записи' }],
   nav: [{ to: '/salon', label: 'Записи', icon: 'scissors', module: 'salon', group: 'work', order: 30, tab: { order: 30 } }],
   home: (u) => (u.role === 'master' ? '/salon' : null),
   customerPerms: ['visits.manage', 'visits.pay'],
@@ -50,7 +51,7 @@ export const salonScreen: ScreenModule = {
   shift: { revenue: { order: 30, text: (s) => (s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)}` : null) } },
   customer: {
     actions: [
-      { key: 'color', module: 'salon', icon: 'camera', label: 'Краска и фото', sub: 'формула окрашивания и снимки', title: 'Краска и фото', load: () => import('./components/ClientHistory') },
+      { key: 'color', module: 'salon', icon: 'camera', label: 'Краска и фото', sub: 'формула окрашивания и снимки', title: 'Краска и фото', load: solidPage(() => import('./components/ClientHistory.solid')) },
     ],
   },
   audit: {

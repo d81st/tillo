@@ -106,3 +106,8 @@ export const timePickerCell =
 export const timePickerContent = 'w-[min(300px,calc(100vw-24px))]';
 export const timePickerHead = 'px-1 pb-1.5 text-[11.5px] font-bold tracking-[0.04em] text-muted-foreground uppercase';
 export const timePickerGrid = 'grid grid-cols-6 gap-1';
+
+/* ---------- Итог к оплате (TotalDue) ---------- */
+export const totalDue = 'flex items-center justify-between gap-2.5 rounded-md bg-[var(--accent-soft)] px-3.5 py-3 max-[601px]:p-3';
+export const totalDueLabel = 'font-bold whitespace-nowrap';
+export const totalDueValue = 'font-mono text-[22px] font-extrabold tracking-[-0.01em] whitespace-nowrap tabular-nums max-[601px]:text-[clamp(17px,5.2vw,22px)]';

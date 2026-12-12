@@ -3,26 +3,9 @@ import { categoryLabel, formatQty, formatUZS, kgText } from '../../../shared/for
 import { Icon } from '../../../shared/icons';
 import { Chips, SearchBox, productCard, productGrid, productMinus, productName, productPrice, productQty, productStock } from '../../../shared/ui';
 import type { Product } from '../../catalog';
+import type { Cart } from '../cart.lines';
 
-export type Cart = Record<number, number>;
-
-export function cartLines(cart: Cart, products: Product[]) {
-  return Object.entries(cart)
-    .map(([id, qty]) => ({ product: products.find((p) => p.id === Number(id))!, qty }))
-    .filter((l) => l.product && l.qty > 0);
-}
-
-export function cartTotal(cart: Cart, products: Product[]) {
-  return cartLines(cart, products).reduce((s, l) => s + l.product.price * l.qty, 0);
-}
-
-export function addToCart(cart: Cart, p: Product, delta = 1): Cart {
-  const next = { ...cart };
-  const q = (next[p.id] ?? 0) + delta;
-  if (q <= 0) delete next[p.id];
-  else next[p.id] = Math.min(q, 99);
-  return next;
-}
+export { addToCart, cartLines, cartTotal, type Cart } from '../cart.lines';
 
 /** Поиск + чипсы категорий + сетка товаров с ценой и остатком */
 export default function ProductBrowser({

@@ -100,6 +100,16 @@ export function Field(props: { label?: JSX.Element; error?: string; hint?: JSX.E
   );
 }
 
+/** Итог к оплате крупно (как TotalDue в shared/ui/fields.tsx) */
+export function TotalDue(props: { label: JSX.Element; value: JSX.Element }) {
+  return (
+    <div class={cls.totalDue}>
+      <span class={cls.totalDueLabel}>{props.label}</span>
+      <span class={cls.totalDueValue}>{props.value}</span>
+    </div>
+  );
+}
+
 /** Ввод суммы с разделителями разрядов: «150 000» */
 export function MoneyInput(props: { value: number | null; onChange: (v: number | null) => void; placeholder?: string; autofocus?: boolean; id?: string; disabled?: boolean }) {
   return (

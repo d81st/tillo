@@ -114,9 +114,9 @@ export function Field({
 /** Итог крупно на голубой плашке: «Итого к оплате · 150 000 сум» */
 export function TotalDue({ label, value }: { label: ReactNode; value: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-2.5 rounded-md bg-[var(--accent-soft)] px-3.5 py-3 max-[601px]:p-3">
-      <span className="font-bold whitespace-nowrap">{label}</span>
-      <span className="font-mono text-[22px] font-extrabold tracking-[-0.01em] whitespace-nowrap tabular-nums max-[601px]:text-[clamp(17px,5.2vw,22px)]">{value}</span>
+    <div className={c.totalDue}>
+      <span className={c.totalDueLabel}>{label}</span>
+      <span className={c.totalDueValue}>{value}</span>
     </div>
   );
 }

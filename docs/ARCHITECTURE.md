@@ -200,6 +200,7 @@ industries/hotel/
 «Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
 «Магазин» (`industries/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
 и меню для гостя (`industries/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
+«Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -291,6 +292,13 @@ industries/hotel/
    - **Страницы без входа и без шапки** (меню по QR, пречек) — тоже острова: мост берёт сводку бизнеса, только если
      она есть (`useSummaryRefreshIfAny`). Часы — `createNow` (общий тик `shared/clock.ts`, как `useNow`), знак Tillo —
      `solid/shared/Logo.solid.tsx`, сигнал — `shared/beep.ts`.
+   - **Часть на Solid внутри экрана на React** — тем же мостом: загрузчик части `solidPage(() => import('./X.solid'))`
+     (так «Краска и фото» салона встаёт в карточку клиента на React). Второй копии на React не нужно.
+   - **Окно с живым объектом** (визит салона): окно держит свой запрос с темой (`createLiveQuery` + `setData` из списка
+     при открытии) — перемены с другого устройства меняют его статус и кнопки, ответ своего действия кладётся через `setData`.
+   - **Витрина товаров и «Добавить товар»** — `core/bar/components/ProductBrowser.solid.tsx`, `AddItemsSheet.solid.tsx`
+     (корзина — общая `core/bar/cart.lines.ts`); React-вид остаётся у кассы столов и бара до их перехода. `TotalDue` — в
+     `fields.solid.tsx`, классы общие (`shared/ui/classes.ts`).
    - Окно Kobalte прячет от чтения с экрана весь `#root`; Radix оставлял видимыми живые области (`aria-live`) —
      принятая мелочь.
      Ещё одна: после действия мышью рамка фокуса на кнопке окна подтверждения у Radix видна, у Kobalte — нет
