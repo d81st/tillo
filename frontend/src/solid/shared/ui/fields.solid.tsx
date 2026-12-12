@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { children, createEffect, createUniqueId, Index, on, Show, splitProps, type JSX } from 'solid-js';
+import { children, createEffect, createSignal, createUniqueId, Index, on, Show, splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { Input, Switch as UiSwitch } from '../../components/ui/parts.solid';
 import { createFieldLink, FieldContext, FieldDescription, FieldError, FieldRoot, InputGroup, InputGroupAddon, InputGroupInput, Label } from '../../components/ui/form.solid';
@@ -97,6 +97,33 @@ export function Field(props: { label?: JSX.Element; error?: string; hint?: JSX.E
         <FieldError>{props.error}</FieldError>
       </Show>
     </FieldRoot>
+  );
+}
+
+/**
+ * Раскрываемый блок редких полей формы (как MoreFields у React на Radix Collapsible): кнопка с aria-expanded
+ * и aria-controls, закрытое содержимое не рисуется (сам блок остаётся, скрытый).
+ */
+export function MoreFields(props: { label: string; summary?: string; defaultOpen?: boolean; children: JSX.Element }) {
+  const [open, setOpen] = createSignal(!!props.defaultOpen);
+  const id = createUniqueId();
+  const state = () => (open() ? 'open' : 'closed');
+  return (
+    <div data-state={state()} class="rounded-md border border-border">
+      <button type="button" aria-controls={id} aria-expanded={open()} data-state={state()} class="flex min-h-12 w-full items-center gap-2 px-3 text-left" onClick={() => setOpen(!open())}>
+        <span class="min-w-0 flex-1">
+          <span class="block font-semibold">{props.label}</span>
+          <Show when={!open() && props.summary}>
+            <span class="block truncate text-[13px] text-muted-foreground">{props.summary}</span>
+          </Show>
+        </span>
+        <Icon name="chevronDown" size={20} class={cn('text-muted-foreground [transition:transform_0.2s]', open() && 'rotate-180')} />
+      </button>
+      {/* Как у Radix: блок есть всегда (на него ссылается aria-controls), закрытый — пустой и hidden */}
+      <div data-state={state()} id={id} hidden={!open()} class="flex flex-col gap-2.5 px-3 pb-3">
+        <Show when={open()}>{props.children}</Show>
+      </div>
+    </div>
   );
 }
 

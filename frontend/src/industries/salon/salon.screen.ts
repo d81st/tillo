@@ -51,7 +51,7 @@ export const salonScreen: ScreenModule = {
   shift: { revenue: { order: 30, text: (s) => (s.servicesRevenue ? `услуги ${formatUZS(s.servicesRevenue)}` : null) } },
   customer: {
     actions: [
-      { key: 'color', module: 'salon', icon: 'camera', label: 'Краска и фото', sub: 'формула окрашивания и снимки', title: 'Краска и фото', load: solidPage(() => import('./components/ClientHistory.solid')) },
+      { key: 'color', module: 'salon', icon: 'camera', label: 'Краска и фото', sub: 'формула окрашивания и снимки', title: 'Краска и фото', load: () => import('./components/ClientHistory.solid') },
     ],
   },
   audit: {

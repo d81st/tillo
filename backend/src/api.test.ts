@@ -234,7 +234,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const noReason = await api('POST', `/sessions/${s.id}/close`, { settlement: { payments: [] }, discount: { percent: 10, reason: '' } }, admin);
     assert.equal(noReason.status, 400);
     assert.equal(noReason.data.field, 'discountReason');
-    // смешанная оплата + остаток в долг
+    // смешанная оплата + остаток в долг; «Должники» и «Клиенты» узнают о долге с кассы сразу (живые данные)
+    const liveLib = await import('./core/live/index.js');
+    const me = await ok('GET', '/auth/me', undefined, admin);
+    const liveTopics: string[] = [];
+    const liveSub = liveLib.subscribe(me.businessId, undefined, (ev) => liveTopics.push(...ev.topics));
     const closed = await ok(
       'POST',
       `/sessions/${s.id}/close`,
@@ -248,6 +252,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(closed.totalAmount, 27000);
     assert.equal(closed.debtAmount, 7000);
     assert.equal(closed.paymentMethod, 'mixed');
+    await new Promise((r) => setTimeout(r, 300));
+    liveSub.unsubscribe();
+    assert.ok(liveTopics.includes('debts') && liveTopics.includes('customers'), `темы: ${liveTopics.join(', ')}`);
   });
 
   test('оплата не сходится с суммой — ошибка, ничего не записано', async () => {

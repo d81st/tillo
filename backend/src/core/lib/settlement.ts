@@ -6,6 +6,7 @@ import type { Db } from './db.js';
 import { customerRefSchema, resolveCustomer } from './customers.js';
 import { assertCanLend, resolveDueDate } from './credit.js';
 import { queueSettlementReceipt } from './fiscal.js';
+import { changed } from '../live/index.js';
 
 /**
  * Расчёт с клиентом: одна или несколько частей оплаты (наличные/карта/онлайн) + остаток в долг.
@@ -114,6 +115,9 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
     }
     customerId = await resolveCustomer(db, a.settlement.debt);
     const credit = await assertCanLend(db, a.user, customerId!, debtAmount, a.settlement.debt.overrideReason);
+    // Долг пишется не из «Должников», а при оплате (касса, кафе, салон…): их экраны должны узнать сразу
+    changed('debts');
+    changed('customers');
     const { rows } = await db.query<{ id: number }>(
       `INSERT INTO debts (customer_id, amount, reason, due_date, source, ref_type, ref_id, sale_id, shift_id, created_by, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,

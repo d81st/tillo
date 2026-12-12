@@ -3,6 +3,7 @@ import { HttpError } from '../../middleware/errors.js';
 import type { Db } from './db.js';
 import { normalizePhone } from './phone.js';
 import { groupShare, groupTrust } from './groups.js';
+import { changed } from '../live/index.js';
 
 export const customerRefSchema = z.object({
   customerId: z.number().int().positive().optional(),
@@ -44,5 +45,7 @@ export async function resolveCustomer(db: Db, ref: CustomerRef, required = true)
     "INSERT INTO customers (name, phone, trust_status) VALUES ($1, $2, COALESCE($3, 'normal')) RETURNING id",
     [name, phone, trust],
   );
+  // Новый клиент появился при оплате, записи или долге — «Клиенты» покажут его сразу
+  changed('customers');
   return rows[0].id;
 }

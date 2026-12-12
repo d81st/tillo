@@ -1,7 +1,8 @@
 /** @jsxImportSource solid-js */
 import { createSignal, onCleanup, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatAgo } from '../../../shared/format';
+import { formatAgo, formatNumber } from '../../../shared/format';
+import { moneyTone } from '../../../shared/ui/styles';
 import { toolbar, toolbarActions, toolbarFill, toolbarRefresh, toolbarRefreshSpin } from '../../../shared/ui/classes';
 import { Icon, type IconName } from '../icons.solid';
 import { Badge as UiBadge } from '../../components/ui/form.solid';
@@ -50,4 +51,15 @@ export function Badge(props: { tone?: 'neutral' | 'success' | 'danger' | 'warnin
       {props.children}
     </UiBadge>
   );
+}
+
+/** Сумма «150 000 сум» (как Money в shared/ui/money.tsx); ноль — без цвета */
+export function Money(props: { value: number; tone?: 'in' | 'out' | 'debt' | 'card' | 'auto'; signed?: boolean }) {
+  const text = () => {
+    const v = Math.round(props.value);
+    const sign = props.signed ? (v > 0 ? '+' : v < 0 ? '−' : '') : v < 0 ? '−' : '';
+    return `${sign}${formatNumber(Math.abs(v))} сум`;
+  };
+  const tone = () => (Math.round(props.value) === 0 ? undefined : props.tone === 'auto' ? (props.value > 0 ? 'in' : 'out') : props.tone);
+  return <span class={cn('whitespace-nowrap tabular-nums', tone() && moneyTone[tone()!])}>{text()}</span>;
 }

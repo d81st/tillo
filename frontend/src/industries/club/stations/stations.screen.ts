@@ -85,7 +85,7 @@ export const stationsScreen: ScreenModule = {
     report: { when: (s, on) => on || !!s.sessionsCount, load: () => import('./components/StationsShiftReport') },
   },
   customer: {
-    sections: [{ order: 20, module: 'stations', load: () => import('./components/CustomerVisits') }],
+    sections: [{ order: 20, module: 'stations', load: () => import('./components/CustomerVisits.solid') }],
     columns: [
       { key: 'visits', title: 'Визиты', align: 'right', width: '110px', value: (c) => (c.visits ? String(c.visits) : null) },
       { key: 'last', title: 'Был', width: '140px', value: (c) => (c.lastVisit ? formatDate(c.lastVisit) : null) },

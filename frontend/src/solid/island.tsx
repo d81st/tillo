@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { createSignal, ErrorBoundary, type Component } from 'solid-js';
 import { createComponent, render } from 'solid-js/web';
 import { useAuth } from '../shared/auth';
-import { usePageRefreshRegister, useSummaryRefreshIfAny } from '../shared/summary';
+import { usePageRefreshRegister, useSummaryIfAny, useSummaryRefreshIfAny } from '../shared/summary';
 import { useConfirm, useToast } from '../shared/ui';
 import { ShellContext, type Shell, type ShellAuth, type ShellLocation } from './shell';
 
@@ -39,6 +39,7 @@ export function Island<P extends object>({ component, props }: { component: Comp
   const confirm = useConfirm();
   // Страницы без входа (меню по QR) открываются без сводки бизнеса — тогда обновлять нечего
   const refreshSummary = useSummaryRefreshIfAny();
+  const summary = useSummaryIfAny();
   const registerRefresh = usePageRefreshRegister();
   const [error, setError] = useState<unknown>(null);
   if (error) throw error;
@@ -52,12 +53,14 @@ export function Island<P extends object>({ component, props }: { component: Comp
     const [authSig, setAuth] = createSignal(snapshot(), { equals: sameFields });
     const [locSig, setLoc] = createSignal(where(), { equals: sameFields });
     const [propsSig, setProps] = createSignal(props, { equals: sameFields });
-    return { authSig, setAuth, locSig, setLoc, propsSig, setProps, navigate: { current: navigate }, refreshSummary: { current: refreshSummary }, auth: { current: auth } };
+    const [summarySig, setSummary] = createSignal(summary);
+    return { authSig, setAuth, locSig, setLoc, propsSig, setProps, summarySig, setSummary, navigate: { current: navigate }, refreshSummary: { current: refreshSummary }, auth: { current: auth } };
   });
   useLayoutEffect(() => {
     live.setAuth(snapshot);
     live.setLoc(where);
     live.setProps(() => props);
+    live.setSummary(() => summary);
     live.navigate.current = navigate;
     live.refreshSummary.current = refreshSummary;
     live.auth.current = auth;
@@ -67,6 +70,7 @@ export function Island<P extends object>({ component, props }: { component: Comp
     const shell: Shell = {
       auth: live.authSig,
       location: live.locSig,
+      summary: live.summarySig,
       navigate: (to, opts) => live.navigate.current(to, opts),
       toast,
       confirm,

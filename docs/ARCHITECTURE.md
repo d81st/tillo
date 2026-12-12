@@ -200,7 +200,8 @@ industries/hotel/
 «Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
 «Магазин» (`industries/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
 и меню для гостя (`industries/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
-«Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами).
+«Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
+карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -299,6 +300,17 @@ industries/hotel/
    - **Витрина товаров и «Добавить товар»** — `core/bar/components/ProductBrowser.solid.tsx`, `AddItemsSheet.solid.tsx`
      (корзина — общая `core/bar/cart.lines.ts`); React-вид остаётся у кассы столов и бара до их перехода. `TotalDue` — в
      `fields.solid.tsx`, классы общие (`shared/ui/classes.ts`).
+   - **Части модулей в карточке клиента** (разделы «Подробно», действия-плитки) — на Solid: загрузчики `SolidPartLoader`
+     (`shared/screens.ts`, `CustomerScreen.sections` и `actions`), показ — `ScreenPart.solid.tsx`. Части модулей
+     (визиты клуба, брони, краска салона) лежат рядом со своим модулем как `*.solid.tsx`.
+   - **Сводка бизнеса на Solid** — `useSummary()` (`solid/shared/summary.ts`): мост передаёт её сигналом (счётчики «пора
+     позвонить», «не утверждено»). На страницах без входа — `null`.
+   - **Темы, которые пишет не адрес запроса.** Долг при оплате (касса, кафе, салон: `settle` в `core/lib/settlement.ts`)
+     отмечает `debts` и `customers`; новый клиент из оплаты или записи (`resolveCustomer`) — `customers`. Иначе экраны
+     долгов и клиентов узнали бы о долге с кассы только по опросу.
+   - **Esc у карточки рядом со списком** слушается в фазе перехвата и только когда поверх нет окна или меню: Esc,
+     закрывший окно, карточку не закрывает (у React закрывались оба).
+   - Новые детали: `MoreFields` (раскрываемый блок, разметка как у Radix Collapsible), `Money`, `Progress`.
    - Окно Kobalte прячет от чтения с экрана весь `#root`; Radix оставлял видимыми живые области (`aria-live`) —
      принятая мелочь.
      Ещё одна: после действия мышью рамка фокуса на кнопке окна подтверждения у Radix видна, у Kobalte — нет

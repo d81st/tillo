@@ -3,22 +3,12 @@ import { Icon } from '../../../shared/icons';
 import { Button, useToast } from '../../../shared/ui';
 import { Card, CardTitle } from '@/components/ui/card';
 import * as settingsApi from '../settings.api';
+import { botInvite, type TelegramInfo } from '../settings.telegram';
 
-export interface TelegramInfo {
-  enabled: boolean;
-  /** Бот подключён на сервере (токен есть), даже если у клуба модуль выключен */
-  configured: boolean;
-  username: string | null;
-  link: string | null;
-}
+export { botInvite, type TelegramInfo };
 
 export function useTelegramInfo() {
   return usePolling(() => settingsApi.getTelegramInfo<TelegramInfo>(), 0);
-}
-
-/** Текст для клиента: где смотреть свой долг */
-export function botInvite(link: string): string {
-  return `Свой долг, историю оплат и напоминания можно смотреть в Telegram: ${link} — нажмите «Старт» и поделитесь номером телефона.`;
 }
 
 /** Настройки → Клуб: подключён ли бот для клиентов и ссылка, которую клуб даёт клиентам */

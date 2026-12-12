@@ -289,9 +289,9 @@ export interface CustomerScreen {
   /** Скидка по умолчанию у клиента нужна модулю (подставится при оплате сессии): поле и значок */
   discount?: { hint: string };
   /** Разделы листа «Подробно о клиенте» между поручителем и данными: брони 10, визиты 20 */
-  sections?: Array<{ order: number; module?: ModuleKey; load: PartLoader<{ detail: Data }> }>;
+  sections?: Array<{ order: number; module?: ModuleKey; load: SolidPartLoader<{ detail: Data }> }>;
   /** Плитки действий после «Истории долгов» и лист, который они открывают */
-  actions?: Array<{ key: string; module?: ModuleKey; icon: IconName; label: string; sub: string; title: string; load: PartLoader<{ customerId: number }> }>;
+  actions?: Array<{ key: string; module?: ModuleKey; icon: IconName; label: string; sub: string; title: string; load: SolidPartLoader<{ customerId: number }> }>;
 }
 
 /** Что знает вкладка настроек о сотруднике */

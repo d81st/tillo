@@ -43,6 +43,11 @@ export function useSummaryRefreshIfAny(): () => Promise<void> {
   return useContext(SummaryContext)?.refresh ?? noRefresh;
 }
 
+/** Сводка, если она есть (страницы без входа — без неё) */
+export function useSummaryIfAny(): Summary | null {
+  return useContext(SummaryContext)?.summary ?? null;
+}
+
 /* ---------- Обновление текущего раздела (pull-to-refresh, кнопка в шапке) ---------- */
 
 type RefreshFn = () => Promise<unknown> | void;

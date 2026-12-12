@@ -1,7 +1,7 @@
 import { createContext, useContext, type Accessor } from 'solid-js';
 import type { ConfirmFn } from '../shared/ui/confirm';
 import type { ToastApi } from '../shared/ui/feedback';
-import type { ModuleKey, Permission, User } from '../shared/types';
+import type { ModuleKey, Permission, Summary, User } from '../shared/types';
 
 /**
  * Что оболочка сайта даёт странице на Solid: вход и права, переходы, уведомления, подтверждения, обновление раздела.
@@ -25,6 +25,8 @@ export interface ShellLocation {
 export interface Shell {
   auth: Accessor<ShellAuth>;
   location: Accessor<ShellLocation>;
+  /** Сводка бизнеса (шапка, значки меню: долги к звонку, неутверждённые погашения); без входа — null */
+  summary: Accessor<Summary | null>;
   navigate: (to: string, opts?: { replace?: boolean; state?: unknown }) => void;
   toast: ToastApi;
   confirm: ConfirmFn;

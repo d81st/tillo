@@ -128,3 +128,13 @@ export function Textarea(props: JSX.TextareaHTMLAttributes<HTMLTextAreaElement>)
   const id = local.id ?? claimFieldId();
   return <textarea id={id} data-slot="textarea" class={cn(c.inputBase, c.textarea, local.class)} {...rest} />;
 }
+
+/** Полоса заполнения 0–100 (как components/ui/progress.tsx): роль progressbar; indicatorClass — цвет полосы */
+export function Progress(props: { value: number; class?: string; indicatorClass?: string }) {
+  const v = () => Math.max(0, Math.min(100, props.value));
+  return (
+    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v())} data-slot="progress" class={cn('h-1.5 overflow-hidden rounded-full bg-surface-3', props.class)}>
+      <div data-slot="progress-indicator" class={cn('h-full rounded-full bg-money-in', props.indicatorClass)} style={{ width: `${v()}%` }} />
+    </div>
+  );
+}

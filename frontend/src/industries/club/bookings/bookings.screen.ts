@@ -7,7 +7,7 @@ export const bookingsScreen: ScreenModule = {
   nav: [{ to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings', group: 'work', order: 41 }],
   settingsCards: [{ tab: 'business', visible: (c) => c.hasModule('stations') && c.hasModule('bookings'), load: () => import('./components/BookingsSettingsCard') }],
   report: { parts: [{ slot: 'side', order: 10, when: (r) => !!r.bookings, load: () => import('./components/BookingsReportCard') }] },
-  customer: { sections: [{ order: 10, module: 'bookings', load: () => import('./components/CustomerBookings') }] },
+  customer: { sections: [{ order: 10, module: 'bookings', load: () => import('./components/CustomerBookings.solid') }] },
   audit: {
     actions: {
       'booking.create': 'Новая бронь',
