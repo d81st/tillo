@@ -1,26 +1,17 @@
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from '../../../shared/icons';
 import { cn } from '@/lib/utils';
+import { deltaPill, deltaView, kpiCard, kpiFootnote, kpiHead, kpiIcon, kpiLabel, kpiPillNarrow, kpiPillWide, kpiTone, kpiValue, type KpiTone } from './kpi.classes';
 
-/** Изменение в процентах; null — сравнивать не с чем (в прошлом периоде был ноль) */
-export function pctChange(cur: number, was: number | null | undefined): number | null {
-  if (was === null || was === undefined || was === 0) return null;
-  return Math.round(((cur - was) / Math.abs(was)) * 1000) / 10;
-}
+export { pctChange } from './kpi.classes';
 
 /** Плашка «↑ 12,8%»: зелёная — рост, красная — падение. Для расходов рост — плохо (invert) */
 export function DeltaPill({ pct, invert }: { pct: number | null; invert?: boolean }) {
-  if (pct === null || !Number.isFinite(pct)) return null;
-  const good = invert ? pct <= 0 : pct >= 0;
+  const v = deltaView(pct, invert);
+  if (!v) return null;
   return (
-    <span
-      className={cn(
-        'inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums',
-        pct === 0 ? 'bg-surface-2 text-muted-foreground' : good ? 'bg-[var(--in-soft)] text-money-in' : 'bg-[var(--out-soft)] text-money-out',
-      )}
-      aria-label={`${pct >= 0 ? 'рост' : 'падение'} ${Math.abs(pct)}%`}
-    >
-      {pct > 0 ? '↑' : pct < 0 ? '↓' : '='} {Math.abs(pct).toLocaleString('ru-RU')}%
+    <span className={cn(deltaPill, v.tone)} aria-label={v.label}>
+      {v.text}
     </span>
   );
 }
@@ -43,7 +34,7 @@ export function KpiCard({
   icon: IconName;
   label: string;
   value: ReactNode;
-  tone?: 'in' | 'out' | 'card' | 'debt';
+  tone?: KpiTone;
   pct?: number | null;
   invert?: boolean;
   /** Строка под суммой: с чем сравниваем или пояснение */
@@ -52,32 +43,24 @@ export function KpiCard({
   className?: string;
 }) {
   return (
-    <div
-      className={cn(
-        'relative flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-lg border border-border bg-card px-4 pt-3.5 pb-3 print:break-inside-avoid print:border-[#ccc] max-[601px]:px-3 max-[601px]:pt-3',
-        tone && { in: '[--kpi-c:var(--in)]', out: '[--kpi-c:var(--out)]', card: '[--kpi-c:var(--card)]', debt: '[--kpi-c:var(--debt)]' }[tone],
-        className,
-      )}
-    >
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-2 text-(--kpi-c,var(--muted-foreground)) max-[601px]:size-7">
+    <div className={cn(kpiCard, tone && kpiTone[tone], className)}>
+      <div className={kpiHead}>
+        <span className={kpiIcon}>
           <Icon name={icon} size={16} />
         </span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-tight font-semibold text-muted-foreground">{label}</span>
+        <span className={kpiLabel}>{label}</span>
         {/* На широком экране плашка — справа от названия; на телефоне — под суммой, чтобы название не обрезалось */}
-        <span className="max-[601px]:hidden">
+        <span className={kpiPillWide}>
           <DeltaPill pct={pct ?? null} invert={invert} />
         </span>
       </div>
-      <span className="font-mono text-[24px] leading-[1.15] font-bold tracking-[-0.02em] text-(--kpi-c,var(--foreground)) tabular-nums [word-break:break-word] max-[481px]:text-[19px] print:text-black!">
-        {value}
-      </span>
+      <span className={kpiValue}>{value}</span>
       {pct !== null && pct !== undefined && (
-        <span className="min-[602px]:hidden">
+        <span className={kpiPillNarrow}>
           <DeltaPill pct={pct} invert={invert} />
         </span>
       )}
-      {footnote && <span className="text-[12.5px] leading-[1.3] text-muted-foreground">{footnote}</span>}
+      {footnote && <span className={kpiFootnote}>{footnote}</span>}
       {children}
     </div>
   );

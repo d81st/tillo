@@ -8,5 +8,7 @@ export { Sheet, SheetActions } from './sheet.solid';
 export { EmptyState, ErrorState, Skeleton, SkeletonGrid } from './states.solid';
 export { Chips, Field, MoneyInput, SearchBox, Segmented, chipsScroll, fieldMsg, formRow, formStack } from './fields.solid';
 export { Badge, Toolbar } from './chrome.solid';
+export { Menu, type MenuItem } from './menu.solid';
+export { PeriodNav } from './period-nav.solid';
 export { cartBar, iconBtn, sheetActions, spinner } from '../../../shared/ui/classes';
 export * from './styles';

@@ -4,6 +4,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { assertPerm } from '../../middleware/auth.js';
 import { withTx, type Db } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
+import { changed } from '../../core/live/index.js';
 import { takeVisitMaterials } from './salon.materials.js';
 import { requireOpenShift } from '../../core/lib/shift.js';
 import { resolveCustomer } from '../../core/lib/customers.js';
@@ -294,6 +295,8 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
         sales.rows.map((s) => s.id),
       ]);
     }
+    // Процент мастера в «Зарплате» считается с оплаченных визитов — экраны «Зарплаты» узнают сами (живые данные)
+    changed('payroll');
     if (discount > 0) await audit(client, user.id, 'visit.discount', 'visit', id, null, { discount, reason: discountReason });
     return { total, commission, paymentMethod: label, debtAmount: r.debtAmount, passAmount: pass?.amount ?? 0, giftAmount: gift?.amount ?? 0, pointsUsed, pointsEarned };
   });

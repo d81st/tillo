@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { withTx, num } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
+import { changed } from '../../core/live/index.js';
 import { todayInBusinessTz } from '../../core/lib/clock.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can, type AuthUser } from '../../middleware/auth.js';
@@ -128,6 +129,8 @@ export async function markAttendance(groupId: number, d: z.infer<typeof attendan
         [lessonId, m.enrollmentId, m.status],
       );
     }
+    // Оплата учителя в «Зарплате» считается из занятий, оплат обучения и ставки группы — экраны «Зарплаты» узнают сами (живые данные)
+    changed('payroll');
     await audit(db, user.id, 'school.attendance', 'school_lesson', lessonId, null, { groupId, date: d.date, marks: d.marks.length });
     // Кого отметили «не пришёл» впервые — родителям можно сообщить (Telegram)
     const absent = d.marks
@@ -143,6 +146,8 @@ export async function unmarkLesson(groupId: number, date: string, user: AuthUser
   return withTx(async (db) => {
     const r = await db.query<{ id: number }>('DELETE FROM school_lessons WHERE group_id = $1 AND lesson_date = $2 RETURNING id', [groupId, date]);
     if (!r.rows[0]) throw new HttpError(404, 'Занятие не отмечено');
+    // Оплата учителя в «Зарплате» считается из занятий, оплат обучения и ставки группы — экраны «Зарплаты» узнают сами (живые данные)
+    changed('payroll');
     await audit(db, user.id, 'school.attendance.remove', 'school_lesson', r.rows[0].id, null, { groupId, date });
     return { ok: true };
   });

@@ -1,24 +1,10 @@
 import { formatDateTime, formatUZS, plural } from '../../../shared/format';
 import { IconButton, kvGrid } from '../../../shared/ui';
 import { cn } from '@/lib/utils';
-import type { EntryKind, PayrollEntry, PayrollRow } from '../payroll.types';
+import type { PayrollEntry, PayrollRow } from '../payroll.types';
+import { ENTRY_LABEL } from '../payroll.format';
 
-const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
-
-/** «2026-11» → «Ноябрь 2026» */
-export function monthTitle(month: string): string {
-  const [y, m] = month.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${y}`;
-}
-
-/** Соседний месяц: shiftMonth('2026-01', -1) → '2025-12' */
-export function shiftMonth(month: string, by: number): string {
-  const [y, m] = month.split('-').map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + by, 1));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
-export const ENTRY_LABEL: Record<EntryKind, string> = { bonus: 'Премия', penalty: 'Штраф', advance: 'Аванс', payout: 'Выплата' };
+export { ENTRY_LABEL, monthTitle, shiftMonth } from '../payroll.format';
 
 /** Из чего сложилась зарплата: оклад, смены, процент, премии и штрафы — и что уже выдано */
 export function PayBreakdown({ r }: { r: PayrollRow }) {

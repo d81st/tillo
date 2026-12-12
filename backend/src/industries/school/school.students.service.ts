@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { withTx, num, type Db } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
+import { changed } from '../../core/live/index.js';
 import { todayInBusinessTz } from '../../core/lib/clock.js';
 import { normalizePhone } from '../../core/lib/phone.js';
 import { likeContains } from '../../core/lib/like.js';
@@ -141,6 +142,8 @@ export async function pay(id: number, d: z.infer<typeof paySchema>, user: AuthUs
     const due = d.payments.reduce((s, p) => s + p.amount, 0);
     const shift = await requireOpenShift(db);
     await settle(db, { due, settlement: { payments: d.payments }, source: 'tuition', ref: { type: 'school_enrollment', id }, user, shiftId: shift.id, debtReason: 'Обучение' });
+    // Оплата учителя в «Зарплате» считается из занятий, оплат обучения и ставки группы — экраны «Зарплаты» узнают сами (живые данные)
+    changed('payroll');
     await audit(db, user.id, 'school.pay', 'school_enrollment', id, null, { amount: due, customerId: e.customer_id });
     return { balance: await balanceOf(db, id) };
   });
@@ -159,6 +162,8 @@ export async function refund(id: number, d: z.infer<typeof refundSchema>, user: 
        VALUES ($1, $2, $3, $4, 'tuition', 'refund', 'school_enrollment', $5, $6)`,
       [user.id, shift.id, d.method, -d.amount, id, d.note || 'Возврат за обучение'],
     );
+    // Оплата учителя в «Зарплате» считается из занятий, оплат обучения и ставки группы — экраны «Зарплаты» узнают сами (живые данные)
+    changed('payroll');
     await audit(db, user.id, 'school.refund', 'school_enrollment', id, null, { amount: d.amount, method: d.method });
     return { balance: balance - d.amount };
   });

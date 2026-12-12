@@ -46,8 +46,9 @@ export function IconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & 
   return (
     <Tooltip
       label={local.label}
+      triggerProps={rest}
       trigger={(tip) => (
-        <button {...tip} type="button" data-slot="icon-button" class={cn(iconBtn, local.class)} aria-label={local.label} {...rest}>
+        <button {...tip} type="button" data-slot="icon-button" class={cn(iconBtn, local.class)} aria-label={local.label}>
           <Icon name={local.icon} size={local.size ?? 20} />
         </button>
       )}

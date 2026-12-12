@@ -72,3 +72,7 @@ export const moneyAddon = 'pr-3';
 export const segmentedBlock = 'grid w-full auto-cols-[minmax(max-content,1fr)] grid-flow-col [&>*]:px-1.5 max-[401px]:[&>*]:px-1 max-[401px]:[&>*]:text-[13px]';
 /** Число у варианта переключателя */
 export const segmentCount = 'rounded-full bg-[rgba(255,255,255,0.12)] px-1.5 text-[12px] opacity-80 in-data-[theme=light]:bg-[rgba(0,0,0,0.08)]';
+/** «‹ период ›»: обёртка и надпись (нажимается, если показан не текущий период) */
+export const periodNav = 'inline-flex max-w-full items-center gap-1';
+export const periodNavText = 'inline-flex min-h-[var(--tap)] min-w-[120px] items-center justify-center rounded-md px-2 text-center text-[15px] font-bold first-letter:uppercase tabular-nums';
+export const periodNavReset = 'hover:bg-surface-2';

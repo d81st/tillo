@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { onMount, Show, type JSX } from 'solid-js';
+import { onMount, Show, untrack, type JSX } from 'solid-js';
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog.solid';
 import { sheetActions } from '../../../shared/ui/classes';
 import type { IconName } from '../icons.solid';
@@ -64,7 +64,10 @@ export function Sheet(props: SheetProps) {
         class={props.wide ? 'min-[720px]:max-w-[640px]' : undefined}
         onOpenAutoFocus={(e: Event) => {
           e.preventDefault();
-          panel.focus({ preventScroll: true });
+          // Вне отслеживания: Kobalte вызывает это внутри своего эффекта, и всё, что прочтут обработчики фокуса
+          // (подсказка на кнопке, с которой ушёл фокус), стало бы его зависимостью — эффект перезапустился бы
+          // и «закрыл» окно для фокуса, вернув его на кнопку
+          untrack(() => panel.focus({ preventScroll: true }));
         }}
         onCloseAutoFocus={(e: Event) => {
           e.preventDefault();

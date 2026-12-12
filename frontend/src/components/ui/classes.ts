@@ -224,3 +224,15 @@ export const calendarClassNames = {
 calendarClassNames.button_next = calendarClassNames.button_previous;
 /** Корень календаря */
 export const calendarRoot = 'relative select-none';
+
+/* ---------- Выпадающее меню ---------- */
+
+/** Окно меню «⋯» (без origin — у Radix и Kobalte своя переменная) */
+export const menuContent = 'z-100 max-w-[min(320px,calc(100vw_-_24px))] min-w-[220px] animate-pop-in rounded-[14px] border border-border-strong bg-card p-1.5 shadow-[var(--shadow)]';
+/** Пункт меню; data-variant=destructive — опасное действие */
+export const menuItem = [
+  'flex min-h-10 cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-[14px] font-semibold text-foreground outline-none select-none pointer-coarse:min-h-12 pointer-coarse:text-[15px] [&_svg]:flex-none [&_svg]:text-muted-foreground',
+  'data-highlighted:bg-surface-2 data-disabled:pointer-events-none data-disabled:opacity-45 data-[variant=destructive]:text-money-out data-[variant=destructive]:[&_svg]:text-money-out data-[variant=destructive]:data-highlighted:bg-[var(--out-soft)]',
+].join(' ');
+export const menuLabel = 'truncate px-2.5 pt-1.5 pb-1 text-[12px] font-bold text-muted-foreground';
+export const menuSeparator = 'mx-0.5 my-1 h-px bg-border';

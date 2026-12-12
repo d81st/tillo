@@ -74,7 +74,9 @@ export default function DataTable<T>(props: {
                   tabindex={clickable() ? 0 : undefined}
                   aria-expanded={props.expand ? isOpen() : undefined}
                   onClick={(e) => {
-                    // Кнопки и ссылки внутри строки работают сами по себе
+                    // Кнопки и ссылки внутри строки работают сами по себе; клик из окна в портале (меню «⋯»)
+                    // Solid доносит до строки-родителя — его тоже пропускаем
+                    if (!e.currentTarget.contains(e.target as Node)) return;
                     if ((e.target as HTMLElement).closest('button, a, input, select')) return;
                     act(row);
                   }}

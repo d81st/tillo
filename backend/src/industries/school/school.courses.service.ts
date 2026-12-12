@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
 import { withTx, num, numOrNull, type Db } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
+import { changed } from '../../core/live/index.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { courseSchema, groupSchema } from './school.schema.js';
 import type { CourseView, GroupView, PayKind } from './school.types.js';
@@ -159,6 +160,8 @@ export async function saveGroup(id: number | null, d: z.infer<typeof groupSchema
       );
       await audit(db, userId, 'school.group.update', 'school_group', gid, old.rows[0], d);
     }
+    // Оплата учителя в «Зарплате» считается из занятий, оплат обучения и ставки группы — экраны «Зарплаты» узнают сами (живые данные)
+    changed('payroll');
     return getGroup(db, gid);
   });
 }

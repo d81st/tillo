@@ -16,7 +16,7 @@ export const coreScreen: ScreenModule = {
     { path: '/customers', load: () => import('./customers/customers.page'), perms: () => screens().flatMap((s) => s.customerPerms ?? []), title: 'Клиенты' },
     { path: '/expenses', load: solidPage(() => import('./expenses/expenses.page.solid')), module: 'expenses', perms: ['expenses.manage', 'reports.view'], title: 'Расходы' },
     { path: '/staff', load: () => import('./staff/staff.page'), perms: ['staff.manage'], title: 'Сотрудники' },
-    { path: '/payroll', load: () => import('./payroll/payroll.page'), perms: ['payroll.manage'], title: 'Зарплата' },
+    { path: '/payroll', load: solidPage(() => import('./payroll/payroll.page.solid')), perms: ['payroll.manage'], title: 'Зарплата' },
     { path: '/audit', load: solidPage(() => import('./audit/audit.page.solid')), perms: ['audit.view'], title: 'Аудит' },
     { path: '/settings', load: () => import('./settings/settings.page'), title: 'Настройки' },
     { path: '/businesses', load: () => import('./platform/platform.businesses.page'), title: 'Все мои бизнесы' },

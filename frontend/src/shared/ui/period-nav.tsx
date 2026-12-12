@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { IconButton } from './button';
+import { periodNav, periodNavReset, periodNavText } from './classes';
 
 /**
  * «‹ период ›» — день или месяц стрелками. Один вид на всех экранах: стрелки и надпись одной высоты и стоят
@@ -27,12 +28,12 @@ export function PeriodNav({
   className?: string;
 }) {
   const [prev, next, reset] = unit === 'day' ? ['Предыдущий день', 'Следующий день', 'К сегодняшнему дню'] : ['Прошлый месяц', 'Следующий месяц', 'К текущему месяцу'];
-  const text = 'inline-flex min-h-[var(--tap)] min-w-[120px] items-center justify-center rounded-md px-2 text-center text-[15px] font-bold first-letter:uppercase tabular-nums';
+  const text = periodNavText;
   return (
-    <div className={cn('inline-flex max-w-full items-center gap-1', className)} data-slot="period-nav">
+    <div className={cn(periodNav, className)} data-slot="period-nav">
       <IconButton icon="chevronLeft" label={prev} onClick={onPrev} />
       {onReset && !isCurrent ? (
-        <button type="button" className={cn(text, 'hover:bg-surface-2')} onClick={onReset} title={reset}>
+        <button type="button" className={cn(text, periodNavReset)} onClick={onReset} title={reset}>
           {label}
         </button>
       ) : (
