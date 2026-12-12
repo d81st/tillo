@@ -3,6 +3,9 @@ import { api } from './api';
 import { useAuth } from './auth';
 import { usePolling } from './hooks';
 import { screens } from './screens';
+import { beep } from './beep';
+
+export { beep, unlockAudio } from './beep';
 import type { ModuleKey, Summary } from './types';
 
 interface SummaryState {
@@ -32,6 +35,12 @@ export function useSummary(): SummaryState {
   const ctx = useContext(SummaryContext);
   if (!ctx) throw new Error('useSummary must be used within SummaryProvider');
   return ctx;
+}
+
+const noRefresh = async () => {};
+/** Обновить сводку, если она есть: на страницах без входа и без шапки (меню по QR) сводки нет — тогда ничего */
+export function useSummaryRefreshIfAny(): () => Promise<void> {
+  return useContext(SummaryContext)?.refresh ?? noRefresh;
 }
 
 /* ---------- Обновление текущего раздела (pull-to-refresh, кнопка в шапке) ---------- */
@@ -89,40 +98,6 @@ const alerted = new Set<number>(
     }
   })(),
 );
-let audioCtx: AudioContext | null = null;
-
-export function beep() {
-  // До первого касания браузер звук не пропустит — не создаём AudioContext зря (останутся вибрация и плашка)
-  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-  try {
-    audioCtx = audioCtx ?? new AudioContext();
-    const ctx = audioCtx;
-    [0, 0.35, 0.7].forEach((t) => {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.frequency.value = 880;
-      o.type = 'sine';
-      g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.4, ctx.currentTime + t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.25);
-      o.connect(g).connect(ctx.destination);
-      o.start(ctx.currentTime + t);
-      o.stop(ctx.currentTime + t + 0.3);
-    });
-  } catch {
-    /* звук недоступен — остаются вибрация и визуальный сигнал */
-  }
-}
-
-/** Разблокировать звук первым касанием (браузеры запрещают автозвук) */
-export function unlockAudio() {
-  try {
-    audioCtx = audioCtx ?? new AudioContext();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-  } catch {
-    /* нет Web Audio */
-  }
-}
 
 export function signalTimeUp(sessionId: number, stationName: string, notify: (text: string) => void): void {
   if (alerted.has(sessionId)) return;

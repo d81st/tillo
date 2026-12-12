@@ -1,61 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 
-import { serverNow } from './clock';
+import { onSecond, serverNow } from './clock';
 
 export { serverNow } from './clock';
-
-/**
- * Общие часы для всех таймеров: один отсчёт на всё приложение, тик ровно на смене секунды.
- * Пока вкладка скрыта (экран заблокирован, другое приложение) — часы стоят и не тратят батарею;
- * при возврате на вкладку / разблокировке экрана — сразу свежее время и дальше раз в секунду.
- * Опоздавший таймер (браузер экономит батарею) просто тикает с опозданием — без постоянных кадров.
- */
-const tickers = new Set<() => void>();
-let tickTimer: ReturnType<typeof setTimeout> | undefined;
-
-function tick() {
-  tickers.forEach((fn) => fn());
-}
-
-function schedule() {
-  clearTimeout(tickTimer);
-  if (!tickers.size || document.visibilityState === 'hidden') return;
-  // До начала следующей секунды по часам сервера (+15 мс, чтобы точно попасть после смены)
-  const wait = 1000 - (serverNow() % 1000) + 15;
-  tickTimer = setTimeout(() => {
-    tick();
-    schedule();
-  }, wait);
-}
-
-function wake() {
-  if (document.visibilityState === 'hidden') {
-    clearTimeout(tickTimer);
-    return;
-  }
-  tick();
-  schedule();
-}
-
-function subscribe(fn: () => void) {
-  tickers.add(fn);
-  if (tickers.size === 1) {
-    document.addEventListener('visibilitychange', wake);
-    window.addEventListener('focus', wake);
-    window.addEventListener('pageshow', wake);
-    schedule();
-  }
-  return () => {
-    tickers.delete(fn);
-    if (!tickers.size) {
-      clearTimeout(tickTimer);
-      document.removeEventListener('visibilitychange', wake);
-      window.removeEventListener('focus', wake);
-      window.removeEventListener('pageshow', wake);
-    }
-  };
-}
 
 /** Текущее время (по серверу); перерисовка, когда меняется отрезок в intervalMs (секунда, 15 секунд…) */
 export function useNow(intervalMs = 1000): number {
@@ -71,7 +19,7 @@ export function useNow(intervalMs = 1000): number {
       }
     };
     update();
-    return subscribe(update);
+    return onSecond(update);
   }, [intervalMs]);
   return now;
 }

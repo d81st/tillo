@@ -4,8 +4,9 @@ import { usePolling } from '../../../shared/hooks';
 import { Icon } from '../../../shared/icons';
 import { Button, Skeleton, useAction, useConfirm, useToast } from '../../../shared/ui';
 import { Card, CardTitle } from '@/components/ui/card';
+import { menuUrl } from '../cafe.links';
 
-export const menuUrl = (token: string, tableId?: number) => `${window.location.origin}/m/${token}${tableId ? `?t=${tableId}` : ''}`;
+
 
 /** QR-меню: ссылка, печать наклеек на столы, смена ссылки (старые наклейки перестанут работать) */
 export default function QrMenuCard() {

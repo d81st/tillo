@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { createSignal, ErrorBoundary, type Component } from 'solid-js';
 import { createComponent, render } from 'solid-js/web';
 import { useAuth } from '../shared/auth';
-import { usePageRefreshRegister, useSummary } from '../shared/summary';
+import { usePageRefreshRegister, useSummaryRefreshIfAny } from '../shared/summary';
 import { useConfirm, useToast } from '../shared/ui';
 import { ShellContext, type Shell, type ShellAuth, type ShellLocation } from './shell';
 
@@ -37,7 +37,8 @@ export function Island<P extends object>({ component, props }: { component: Comp
   const navigate = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
-  const { refresh: refreshSummary } = useSummary();
+  // Страницы без входа (меню по QR) открываются без сводки бизнеса — тогда обновлять нечего
+  const refreshSummary = useSummaryRefreshIfAny();
   const registerRefresh = usePageRefreshRegister();
   const [error, setError] = useState<unknown>(null);
   if (error) throw error;

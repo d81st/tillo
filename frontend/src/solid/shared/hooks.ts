@@ -2,6 +2,7 @@ import { createEffect, createSignal, on, onCleanup, type Accessor } from 'solid-
 import { createStore, reconcile } from 'solid-js/store';
 import { errorMessage } from '../../shared/api';
 import { liveConnected, onLive } from './live';
+import { onSecond, serverNow } from '../../shared/clock';
 
 /**
  * Общие «хуки» для страниц на Solid — те же правила, что у shared/hooks.ts на React.
@@ -197,4 +198,23 @@ export function createStoredSignal<T>(key: string, initial: T): [Accessor<T>, (v
       }
     },
   ];
+}
+
+/**
+ * Текущее время по часам сервера (как useNow): меняется, когда сменился отрезок в intervalMs (секунда, 15 секунд…).
+ * Тикает от общих часов приложения (shared/clock.ts) — на скрытой вкладке стоит.
+ */
+export function createNow(intervalMs = 1000): Accessor<number> {
+  const [now, setNow] = createSignal(serverNow());
+  let bucket = Math.floor(serverNow() / intervalMs);
+  const off = onSecond(() => {
+    const t = serverNow();
+    const b = Math.floor(t / intervalMs);
+    if (b !== bucket) {
+      bucket = b;
+      setNow(t);
+    }
+  });
+  onCleanup(off);
+  return now;
 }
