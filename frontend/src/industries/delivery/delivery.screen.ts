@@ -1,11 +1,12 @@
 import type { ScreenModule } from '../../shared/screens';
+import { solidPage } from '../../solid/page';
 
 const PERMS = ['delivery.manage', 'shop.manage', 'reports.view'] as const;
 
 /** Доставка заказов магазина */
 export const deliveryScreen: ScreenModule = {
   module: 'delivery',
-  pages: [{ path: '/delivery', load: () => import('./delivery.page'), module: 'delivery', perms: [...PERMS], title: 'Доставка' }],
+  pages: [{ path: '/delivery', load: solidPage(() => import('./delivery.page.solid')), module: 'delivery', perms: [...PERMS], title: 'Доставка' }],
   nav: [{ to: '/delivery', label: 'Доставка', icon: 'truck', module: 'delivery', perms: [...PERMS], group: 'work', order: 61 }],
   audit: {
     actions: {

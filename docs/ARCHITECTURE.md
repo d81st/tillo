@@ -194,7 +194,8 @@ industries/hotel/
 оболочка — в самом конце. На Solid уже: «Аудит» (`core/audit/audit.page.solid.tsx`), «Расходы»
 (`core/expenses/expenses.page.solid.tsx`), «Зарплата» (`core/payroll/payroll.page.solid.tsx`),
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
-«Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`), «История» (`industries/club/stations/stations.history.page.solid.tsx`).
+«Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`), «История» (`industries/club/stations/stations.history.page.solid.tsx`),
+«Доставка» (`industries/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -236,6 +237,10 @@ industries/hotel/
      React: `customers.value.ts`, `payments.choice.ts`, `payments.config.ts`. Поле времени — `solid/shared/TimePicker.solid.tsx`,
      многострочное поле — `Textarea` (`parts.solid.tsx`). Solid-страница берёт их напрямую из файлов, а не через
      `index.ts` раздела (там React-компоненты).
+   - **Баллы лояльности в окне оплаты** — `core/loyalty/components/LoyaltyBlock.solid.tsx` (расчёт — `loyalty.model.ts`,
+     общий с React).
+   - **Опрос как запасной путь.** Экран, который раньше опрашивал сервер (доставка — 10 с, гостиница — 15 с), получает
+     темы и `pollMs`: пока канал живых данных открыт, опроса нет; оборвался — опрос до восстановления.
    - **Всплывающие слои внутри окна.** Модальное окно Kobalte прячет от чтения с экрана всё, что добавлено вне его
      после открытия, — в том числе выбор даты и времени в окне. Порталы `Popover` и `DropdownMenu` получают отметку
      `topLayer` (`solid/components/ui/layer.ts`), и Kobalte оставляет их видимыми. Новый портал — с той же отметкой.

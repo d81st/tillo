@@ -63,13 +63,14 @@ export function TableCaption(props: JSX.HTMLAttributes<HTMLTableCaptionElement>)
 }
 
 /** Переключатель (как components/ui/switch.tsx на Radix): кнопка role=switch, состояние в aria-checked и data-state */
-export function Switch(props: { checked: boolean; onCheckedChange: (v: boolean) => void; disabled?: boolean; class?: string; id?: string }) {
+export function Switch(props: { checked: boolean; onCheckedChange: (v: boolean) => void; disabled?: boolean; class?: string; id?: string; 'aria-label'?: string }) {
   const state = () => (props.checked ? 'checked' : 'unchecked');
   return (
     <button
       type="button"
       role="switch"
       id={props.id}
+      aria-label={props['aria-label']}
       aria-checked={props.checked}
       data-state={state()}
       data-disabled={props.disabled ? '' : undefined}
