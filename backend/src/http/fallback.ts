@@ -53,6 +53,14 @@ function sendJson(req: Req, res: ServerResponse, status: number, body: unknown) 
 const notFound: Step = (req, res) => sendJson(req, res, 404, { error: 'Not found' });
 
 function onError(err: unknown, req: Req, res: ServerResponse) {
+  // Часть файла за его концом (Range: bytes=999999999-) — это ошибка запроса, а не сбой сервера (у Express было 500
+  // и сообщение о сбое в Telegram): 416 с Content-Range от send, тело — JSON вместо типа файла
+  const e = err as { status?: number; headers?: Record<string, string> } | null;
+  if (e?.status === 416) {
+    for (const [k, v] of Object.entries(e.headers ?? {})) res.setHeader(k, v);
+    res.removeHeader('Content-Type');
+    return sendJson(req, res, 416, { error: 'Запрошенная часть файла вне его размера' });
+  }
   const { status, body } = errorResponse(err, { method: req.method ?? 'GET', path: pathOf(req), requestId: req.reqId });
   sendJson(req, res, status, body);
 }
