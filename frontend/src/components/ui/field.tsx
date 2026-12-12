@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Label } from './label';
+import { fieldDescription, fieldError, fieldInvalid, fieldRoot } from './classes';
 
 /**
  * Field из shadcn: подпись, само поле, подсказка или ошибка — столбиком.
@@ -11,12 +12,7 @@ export const Field = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLD
     ref={ref}
     data-slot="field"
     data-invalid={invalid || undefined}
-    className={cn(
-      'flex flex-col gap-1.5',
-      invalid &&
-        '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=input-group]]:border-money-out! [&_[data-slot=date-picker]]:border-money-out [&_[data-slot=time-picker]]:border-money-out',
-      className,
-    )}
+    className={cn(fieldRoot, invalid && fieldInvalid, className)}
     {...props}
   />
 ));
@@ -26,12 +22,12 @@ export const FieldLabel = Label;
 
 /** Подсказка под полем */
 export const FieldDescription = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLParagraphElement>>(({ className, ...props }, ref) => (
-  <p ref={ref} data-slot="field-description" className={cn('text-[12px] text-faint', className)} {...props} />
+  <p ref={ref} data-slot="field-description" className={cn(fieldDescription, className)} {...props} />
 ));
 FieldDescription.displayName = 'FieldDescription';
 
 /** Текст ошибки под полем; читалка экрана объявляет его сразу */
 export const FieldError = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLParagraphElement>>(({ className, ...props }, ref) => (
-  <p ref={ref} role="alert" data-slot="field-error" className={cn('text-[13px] text-money-out', className)} {...props} />
+  <p ref={ref} role="alert" data-slot="field-error" className={cn(fieldError, className)} {...props} />
 ));
 FieldError.displayName = 'FieldError';

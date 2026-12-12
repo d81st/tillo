@@ -150,3 +150,77 @@ export const toggleItemVariants = cva('', {
 /** Общий вид полей ввода: высота под палец, заметный фокус, ошибку подсвечивает Field */
 export const inputBase =
   'w-full min-h-[var(--tap)] rounded-md border border-border bg-surface-2 px-3 py-2.5 outline-none [transition:border-color_0.15s,box-shadow_0.15s] placeholder:text-faint focus:border-primary focus:shadow-[0_0_0_3px_var(--accent-soft)]';
+
+/* ---------- Метка ---------- */
+
+export const badgeCva = cva(
+  'inline-flex items-center gap-1 rounded-full bg-surface-3 px-2 py-[3px] text-[12px] font-bold tracking-[0.01em] whitespace-nowrap text-muted-foreground',
+  {
+    variants: {
+      variant: {
+        neutral: '',
+        success: 'bg-[var(--in-soft)] text-money-in',
+        danger: 'bg-[var(--out-soft)] text-money-out',
+        warning: 'bg-[var(--debt-soft)] text-money-debt',
+        info: 'bg-[var(--card-soft)] text-money-card',
+        accent: 'bg-[var(--accent-soft)] text-primary',
+      },
+    },
+    defaultVariants: { variant: 'neutral' },
+  },
+);
+
+/** Классы бейджа для своего элемента; через cn, как у кнопки */
+export const badgeVariants = (props?: Parameters<typeof badgeCva>[0]) => cn(badgeCva(props));
+
+/* ---------- Поле формы: подпись, поле, подсказка или ошибка ---------- */
+
+export const label = 'text-[11.5px] font-bold tracking-[0.04em] text-muted-foreground uppercase select-none';
+export const fieldRoot = 'flex flex-col gap-1.5';
+/** Поле с ошибкой: рамка полей внутри красная (включая группы — сумму и степперы — и дату) */
+export const fieldInvalid =
+  '[&_input]:border-money-out! [&_select]:border-money-out! [&_textarea]:border-money-out! [&_[data-slot=input-group]]:border-money-out! [&_[data-slot=date-picker]]:border-money-out [&_[data-slot=time-picker]]:border-money-out';
+export const fieldDescription = 'text-[12px] text-faint';
+export const fieldError = 'text-[13px] text-money-out';
+
+/* ---------- Поле с подписью внутри рамки («сум», «%») ---------- */
+
+export const inputGroup =
+  'relative flex min-h-[var(--tap)] w-full min-w-0 items-center rounded-md border border-border bg-surface-2 [transition:border-color_0.15s,box-shadow_0.15s] focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--accent-soft)]';
+export const inputGroupInput = 'min-h-[calc(var(--tap)-2px)] w-full min-w-0 flex-1 border-0 bg-transparent px-3 py-2.5 outline-none placeholder:text-faint';
+export const inputGroupAddon = 'text-[14px] text-muted-foreground';
+
+/* ---------- Всплывающее окно рядом с полем (выбор даты) ---------- */
+
+/** Начало анимации — от поля: переменная точки начала у Radix и у Kobalte своя, её добавляет деталь */
+export const popoverContent = 'z-110 animate-pop-in rounded-[16px] border border-border-strong bg-card p-2.5 shadow-[var(--shadow)] focus:outline-none';
+
+/* ---------- Календарь ---------- */
+
+/** Классы календаря по частям (разметка react-day-picker 9); можно взять и дополнить (мини-календарь броней) */
+export const calendarClassNames = {
+  months: 'relative',
+  month: '',
+  nav: 'pointer-events-none absolute inset-x-0 top-0 z-1 flex h-10 items-center justify-between',
+  button_previous:
+    'pointer-events-auto grid size-9 place-items-center rounded-[10px] text-muted-foreground not-disabled:hover:bg-surface-2 not-disabled:hover:text-foreground disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary',
+  button_next: '',
+  month_caption: 'flex h-10 items-center justify-center',
+  caption_label: 'text-[15px] font-bold capitalize',
+  month_grid: 'mt-1 w-full border-collapse',
+  weekdays: '',
+  weekday: 'py-1 text-[11px] font-bold text-faint capitalize',
+  weeks: '',
+  week: '',
+  // Ячейка дня: react-day-picker ставит data-selected, data-today, data-outside, data-disabled, data-hidden
+  day: 'p-px text-center data-hidden:invisible',
+  day_button: [
+    'inline-flex size-[38px] flex-col items-center justify-center gap-0.5 rounded-[10px] text-[14px] text-foreground tabular-nums [transition:background_0.15s] hover:bg-surface-2',
+    'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary',
+    '[[data-today]_&]:shadow-[inset_0_0_0_1.5px_var(--accent)] [[data-selected]_&]:bg-primary [[data-selected]_&]:font-bold [[data-selected]_&]:text-white [[data-outside]_&]:text-faint',
+    '[[data-disabled]_&]:cursor-not-allowed [[data-disabled]_&]:text-faint [[data-disabled]_&]:opacity-45 [[data-disabled]_&]:hover:bg-transparent',
+  ].join(' '),
+};
+calendarClassNames.button_next = calendarClassNames.button_previous;
+/** Корень календаря */
+export const calendarRoot = 'relative select-none';

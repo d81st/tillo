@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js';
-import { errorMessage } from '../../../shared/api';
+import { ApiError, errorMessage } from '../../../shared/api';
 import type { ConfirmFn } from '../../../shared/ui/confirm';
 import type { ToastApi } from '../../../shared/ui/feedback';
 import { useShell } from '../../shell';
@@ -36,4 +36,52 @@ export function useAction() {
     }
   };
   return { run, pending };
+}
+
+/** Правило поля формы: [поле, текст ошибки или пусто] (как FieldRule у React) */
+export type FieldRule = readonly [field: string, error: string | null | undefined | false];
+
+/**
+ * Ошибки формы (как useFormError у React): свои проверки (rules — функция, пересчитывается на лету) и ошибка поля
+ * с сервера. Свои ошибки видны после первой попытки отправить; серверная — до следующей отправки.
+ */
+export function useFormError(rules: () => readonly FieldRule[] = () => []) {
+  const [err, setErr] = createSignal<{ field?: string; message: string } | null>(null);
+  const [attempted, setAttempted] = createSignal(false);
+  const clientErrors = () => {
+    const out: Record<string, string> = {};
+    for (const [f, e] of rules()) if (e && !out[f]) out[f] = e;
+    return out;
+  };
+  const hasErrors = () => Object.keys(clientErrors()).length > 0;
+  const handle = (e: unknown): boolean => {
+    if (e instanceof ApiError && e.field) {
+      setErr({ field: e.field, message: e.message });
+      return true;
+    }
+    setErr(null);
+    return false;
+  };
+  const of = (...fields: string[]): string | undefined => {
+    if (attempted()) {
+      const ce = clientErrors();
+      for (const f of fields) if (ce[f]) return ce[f];
+    }
+    const e = err();
+    return e && e.field && fields.includes(e.field) ? e.message : undefined;
+  };
+  const valid = (): boolean => {
+    setAttempted(true);
+    setErr(null);
+    if (hasErrors()) {
+      // Показать первое неверное поле (в шторке оно может быть ниже экрана)
+      setTimeout(() => document.querySelector('[data-field-error]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0);
+    }
+    return !hasErrors();
+  };
+  const reset = () => {
+    setAttempted(false);
+    setErr(null);
+  };
+  return { error: err, setError: setErr, handle, of, valid, hasErrors, reset, clear: () => setErr(null) };
 }

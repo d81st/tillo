@@ -55,3 +55,20 @@ export const skeletonWidth = (i: number) => `${90 - ((i * 17) % 40)}%`;
 
 /** Текст кнопки: длинная надпись обрезается многоточием */
 export const buttonLabel = 'overflow-hidden text-ellipsis';
+
+/* ---------- Поля формы ---------- */
+
+/** Поле выбора даты (кнопка, открывающая календарь) */
+export const datePickerTrigger = [
+  '@container flex min-h-[var(--tap)] w-full items-center gap-2.5 rounded-md border border-border bg-surface-2 px-3 py-2.5 text-left text-foreground [transition:border-color_0.15s,box-shadow_0.15s] [&_svg]:flex-none [&_svg]:text-muted-foreground',
+  'focus-visible:border-primary focus-visible:shadow-[0_0_0_3px_var(--accent-soft)] focus-visible:outline-none aria-invalid:border-money-out data-[state=open]:border-primary data-[state=open]:shadow-[0_0_0_3px_var(--accent-soft)] data-[state=open]:outline-none',
+].join(' ');
+/** День недели в поле даты — в узком поле прячется */
+export const datePickerWeekday = 'text-muted-foreground @max-[176px]:hidden';
+/** Сумма: цифры моноширинным, «сум» — подписью справа */
+export const moneyInput = 'font-mono text-[17px] font-semibold tracking-[-0.01em] tabular-nums';
+export const moneyAddon = 'pr-3';
+/** Переключатель во всю ширину: варианты в одну строку и равной ширины; не помещаются — листаются, а не переносятся «лесенкой» */
+export const segmentedBlock = 'grid w-full auto-cols-[minmax(max-content,1fr)] grid-flow-col [&>*]:px-1.5 max-[401px]:[&>*]:px-1 max-[401px]:[&>*]:text-[13px]';
+/** Число у варианта переключателя */
+export const segmentCount = 'rounded-full bg-[rgba(255,255,255,0.12)] px-1.5 text-[12px] opacity-80 in-data-[theme=light]:bg-[rgba(0,0,0,0.08)]';

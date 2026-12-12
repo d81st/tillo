@@ -10,6 +10,7 @@ import { settle } from '../../../core/lib/settlement.js';
 import { releaseTournamentHoldsForTournament } from '../bookings/index.js';
 import type { cancelSchema, feeSchema, prizeSchema, teamSchema, tournamentSchema, withdrawSchema } from './tournaments.schema.js';
 import type { MatchView, PrizeView, TeamView, TournamentDetail, TournamentView } from './tournaments.types.js';
+import { changed } from '../../../core/live/index.js';
 
 const T_SELECT = `
   SELECT t.*, w.name AS winner_name,
@@ -349,6 +350,8 @@ export async function payPrize(id: number, d: z.infer<typeof prizeSchema>, user:
        VALUES ($1, 'prize', $2, $3, $4, $5, $6, $7) RETURNING id`,
       [d.amount, d.method, `Приз: ${team.rows[0].name}, турнир «${t.name}»${d.note ? ` — ${d.note}` : ''}`.slice(0, 200), shiftId, user.id, id, d.teamId],
     );
+    // Расходы видят экраны раздела «Расходы» (живые данные)
+    changed('expenses');
     await audit(client, user.id, 'tournament.prize', 'tournament', id, null, { expenseId: rows[0].id, teamId: d.teamId, amount: d.amount, method: d.method });
   });
   return getTournament(pool, id);

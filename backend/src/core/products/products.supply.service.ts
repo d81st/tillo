@@ -10,6 +10,7 @@ import { addBatch } from './products.batches.js';
 import { lineAmount } from './products.model.js';
 import { createReceiptSchema } from './products.supply.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
+import { changed } from '../live/index.js';
 
 /* ============================== Приход от поставщика ============================== */
 
@@ -53,6 +54,8 @@ export async function createReceipt(d: z.infer<typeof createReceiptSchema>, user
            VALUES ($1, 'purchase', $2, $3, $4, $5) RETURNING id`,
           [paid, d.paidMethod, `Приход: ${d.items.length} поз.`, shift?.id ?? null, user.id],
         );
+        // Расходы видят экраны раздела «Расходы» (живые данные)
+        changed('expenses');
         expenseId = e.rows[0].id;
       }
       await client.query('UPDATE stock_receipts SET expense_id = $1 WHERE id = $2', [expenseId, receiptId]);

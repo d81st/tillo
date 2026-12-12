@@ -191,7 +191,8 @@ industries/hotel/
 
 Экраны переходят с React на SolidJS по одному: Solid-страница встаёт «островом» в оболочку React
 (меню, шапка, окна подтверждения пока на React). Редкие разделы — первыми, касса, смены и бар — последними,
-оболочка — в самом конце. Первый раздел на Solid — «Аудит» (`core/audit/audit.page.solid.tsx`).
+оболочка — в самом конце. На Solid уже: «Аудит» (`core/audit/audit.page.solid.tsx`), «Расходы»
+(`core/expenses/expenses.page.solid.tsx`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -199,12 +200,21 @@ industries/hotel/
    подгружает мост (`solid/island.tsx`) вместе со страницей — solid-js не попадает в главный пакет.
 3. **Мост** даёт странице оболочку через `useShell()`; страница пользуется обёртками из `solid/shared/`:
    `useAuth()` (`can`, `hasModule`), `useNavigate`/`useLocation`, `usePageRefresh` (потянуть вниз),
-   `useSummaryRefresh`, `createPolling(source, fetcher, ms)` — загрузка с повтором (при переходе на Solid 2
-   меняется только `solid/shared/hooks.ts`), `useToast`/`useConfirm`/`useAction`.
+   `useSummaryRefresh`, `createLiveQuery` — загрузка с живыми обновлениями (при переходе на Solid 2
+   меняется только `solid/shared/hooks.ts`), `useToast`/`useConfirm`/`useAction`, `useFormError` (ошибки полей формы).
 4. **Детали экрана** — в `solid/shared/ui/` и `solid/components/ui/` с теми же именами, что в React
    (`Sheet`, `Toolbar`, `Chips`, `Button`, `ToggleGroup`, `Table` …). Окна и подсказки — на Kobalte.
    Классы оформления — один источник для обоих: `components/ui/classes.ts`, `shared/ui/classes.ts`,
    значки — `shared/icon-paths.ts`. Новый класс добавлять туда, а не копировать в Solid-файл.
+   - **Поля формы** (`solid/components/ui/form.solid.tsx`, `solid/shared/ui/fields.solid.tsx`): `Field` сам связывает
+     подпись с полем — поле внутри (`Input`, `InputGroupInput`) забирает номер через `claimFieldId()`, и подпись
+     получает `for`; если поля-«хозяина» нет (кнопки выбора), подпись называет группу (`role=group` + `aria-labelledby`).
+     `MoneyInput`, `Segmented`, `Badge` — как в React.
+   - **Календарь** (`solid/components/ui/calendar.solid.tsx`) — свой, вместо react-day-picker: та же разметка и подписи
+     для чтения с экрана, стрелки, PageUp/PageDown (с Shift — год), Home/End, недоступные дни пропускаются.
+     `DatePicker.solid.tsx` — поле с календарём во всплывающем окне; даты — `shared/date-iso.ts` (общий с React).
+   - **Всплывающее окно** (`solid/components/ui/popover.solid.tsx`) — Kobalte с `flip="top-start"`: при нехватке
+     места сбоку окно сдвигается к краю экрана (как Radix), а не перескакивает на правый край поля.
 5. **Списки, где кнопка держит фокус** (фильтры, вкладки) — `<Index>`, а не `<For>`; вычисляемые списки — `createMemo`,
    иначе при обновлении оболочки кнопки пересоздаются и фокус теряется.
 6. **Признак открытого окна** для оболочки — `[data-slot=sheet-overlay]` (Kobalte не ставит `data-scroll-locked`).
@@ -247,6 +257,9 @@ industries/hotel/
    на месте. Перемена во время запроса не теряется — запрос повторяется.
 3. Какие темы слушать — адреса, из которых экран берёт данные, и всё, что их меняет (смене — `shifts`, `sales`,
    `sessions`, `expenses`).
+4. **Модуль пишет данные другого модуля — сообщает и его тему.** Тема адреса ставится сама, а чужую нужно назвать:
+   расход пишут не только `/api/expenses`, но и зарплата (аванс, выплата, отмена), приход товара, оплата поставщику,
+   приз турнира — там после записи стоит `changed('expenses')`. Новое место, где пишутся чужие строки, — так же.
 
 ### Вёрстка: пропорции (решение владельца 11.12 — «баланс», без растянутых элементов)
 

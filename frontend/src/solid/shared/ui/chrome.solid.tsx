@@ -1,9 +1,10 @@
 /** @jsxImportSource solid-js */
-import { createSignal, onCleanup, type JSX } from 'solid-js';
+import { createSignal, onCleanup, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatAgo } from '../../../shared/format';
 import { toolbar, toolbarActions, toolbarFill, toolbarRefresh, toolbarRefreshSpin } from '../../../shared/ui/classes';
-import { Icon } from '../icons.solid';
+import { Icon, type IconName } from '../icons.solid';
+import { Badge as UiBadge } from '../../components/ui/form.solid';
 
 /** Строка «обновлено N сек назад» + кнопка обновления + действия раздела (как Toolbar в shared/ui/chrome.tsx) */
 export function Toolbar(props: { updatedAt: number | null; onRefresh: () => unknown; loading?: boolean; fill?: boolean; children?: JSX.Element }) {
@@ -36,5 +37,17 @@ export function Toolbar(props: { updatedAt: number | null; onRefresh: () => unkn
       </button>
       <div class={cn(toolbarActions, props.fill && toolbarFill)}>{props.children}</div>
     </div>
+  );
+}
+
+/** Метка с цветом (как Badge в shared/ui/chrome.tsx) */
+export function Badge(props: { tone?: 'neutral' | 'success' | 'danger' | 'warning' | 'info' | 'accent'; children: JSX.Element; icon?: IconName; class?: string }) {
+  return (
+    <UiBadge variant={props.tone ?? 'neutral'} class={props.class}>
+      <Show when={props.icon}>
+        <Icon name={props.icon!} size={16} />
+      </Show>
+      {props.children}
+    </UiBadge>
   );
 }

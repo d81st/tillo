@@ -1,9 +1,11 @@
 /** @jsxImportSource solid-js */
-import { createEffect, Index, on, splitProps, type JSX } from 'solid-js';
+import { children, createEffect, createUniqueId, For, Index, on, Show, splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { Input } from '../../components/ui/parts.solid';
+import { createFieldLink, FieldContext, FieldDescription, FieldError, FieldRoot, InputGroup, InputGroupAddon, InputGroupInput, Label } from '../../components/ui/form.solid';
 import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group.solid';
-import { CHIP_TONE, chipsScroll } from '../../../shared/ui/classes';
+import { CHIP_TONE, chipsScroll, moneyAddon, moneyInput, segmentCount, segmentedBlock } from '../../../shared/ui/classes';
+import { formatNumber, parseMoney } from '../../../shared/format';
 import { Icon } from '../icons.solid';
 
 export { chipsScroll, fieldMsg, formRow, formStack } from '../../../shared/ui/classes';
@@ -59,6 +61,97 @@ export function Chips<T extends string | number>(props: {
           </ToggleGroupItem>
         )}
       </Index>
+    </ToggleGroup>
+  );
+}
+
+/**
+ * Поле формы (как Field в shared/ui/fields.tsx): подпись, само поле, подсказка или ошибка.
+ * Поле ввода внутри само привязывается к подписи (for/id); без поля ввода (переключатель, «таблетки») обёртка —
+ * группа, подписанная через aria-labelledby.
+ */
+export function Field(props: { label?: JSX.Element; error?: string; hint?: JSX.Element; children: JSX.Element; class?: string }) {
+  const uid = createUniqueId();
+  const labelId = `${uid}-label`;
+  const link = createFieldLink(uid);
+  // Дети создаются здесь, до разметки поля: поле ввода успевает занять номер подписи
+  const control = children(() => <FieldContext.Provider value={link.ctx}>{props.children}</FieldContext.Provider>);
+  return (
+    <FieldRoot
+      invalid={!!props.error}
+      class={props.class}
+      data-field-error={props.error ? '' : undefined}
+      role={link.claimed() ? undefined : 'group'}
+      aria-labelledby={!link.claimed() && props.label ? labelId : undefined}
+    >
+      <Show when={props.label}>
+        <Label id={labelId} for={link.claimed() ? uid : undefined}>
+          {props.label}
+        </Label>
+      </Show>
+      {control()}
+      <Show when={props.error} fallback={<Show when={props.hint}>{<FieldDescription>{props.hint}</FieldDescription>}</Show>}>
+        <FieldError>{props.error}</FieldError>
+      </Show>
+    </FieldRoot>
+  );
+}
+
+/** Ввод суммы с разделителями разрядов: «150 000» */
+export function MoneyInput(props: { value: number | null; onChange: (v: number | null) => void; placeholder?: string; autofocus?: boolean; id?: string; disabled?: boolean }) {
+  return (
+    <InputGroup>
+      <InputGroupInput
+        id={props.id}
+        type="text"
+        class={moneyInput}
+        inputmode="numeric"
+        autocomplete="off"
+        value={props.value === null ? '' : formatNumber(props.value)}
+        placeholder={props.placeholder ?? '0'}
+        // Как autoFocus у React: фокус сразу при появлении (атрибут в разметку не пишется)
+        ref={(el) => props.autofocus && queueMicrotask(() => el.focus())}
+        disabled={props.disabled}
+        onInput={(e) => {
+          const v = parseMoney(e.currentTarget.value);
+          const next = v === null ? null : Math.min(v, 999_999_999);
+          props.onChange(next);
+          // Поле всегда показывает число с разрядами (как у React: значение — из состояния)
+          const shown = next === null ? '' : formatNumber(next);
+          if (e.currentTarget.value !== shown) e.currentTarget.value = shown;
+        }}
+      />
+      <InputGroupAddon class={moneyAddon}>сум</InputGroupAddon>
+    </InputGroup>
+  );
+}
+
+/** Переключатель вариантов (как Segmented): повторное нажатие на выбранный вариант не снимает выбор */
+export function Segmented<T extends string>(props: {
+  options: Array<{ value: T; label: JSX.Element; count?: number; disabled?: boolean }>;
+  value: T;
+  onChange: (v: T) => void;
+  block?: boolean;
+}) {
+  return (
+    <ToggleGroup
+      value={key(props.value)}
+      onValueChange={(v) => {
+        const o = props.options.find((x) => key(x.value) === v);
+        if (o) props.onChange(o.value);
+      }}
+      class={props.block ? segmentedBlock : undefined}
+    >
+      <For each={props.options}>
+        {(o) => (
+          <ToggleGroupItem value={key(o.value)} disabled={o.disabled}>
+            {o.label}
+            <Show when={o.count !== undefined}>
+              <span class={segmentCount}>{o.count}</span>
+            </Show>
+          </ToggleGroupItem>
+        )}
+      </For>
     </ToggleGroup>
   );
 }

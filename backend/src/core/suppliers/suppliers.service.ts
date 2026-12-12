@@ -5,6 +5,7 @@ import { num, withTx, type Db } from '../lib/db.js';
 import { audit } from '../lib/audit.js';
 import { getOpenShift } from '../lib/shift.js';
 import type { PaySupplierInput, SupplierInput } from './suppliers.schema.js';
+import { changed } from '../live/index.js';
 
 /**
  * Долг поставщику = приходы поставщика − оплаты. Оплата — расход «Закупка» (наличные — из кассы смены);
@@ -74,6 +75,8 @@ export async function paySupplier(
      VALUES ($1, 'purchase', $2, $3, $4, $5) RETURNING id`,
     [a.amount, a.method, `Оплата поставщику «${a.supplierName}»${a.note ? `: ${a.note}` : ''}`.slice(0, 300), shift?.id ?? null, a.user.id],
   );
+  // Расходы видят экраны раздела «Расходы» (живые данные)
+  changed('expenses');
   const p = await db.query<{ id: number }>(
     `INSERT INTO supplier_payments (supplier_id, receipt_id, amount, method, expense_id, shift_id, note, created_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,

@@ -8,6 +8,7 @@ import { businessDayRange } from '../lib/period.js';
 import type { entrySchema, staffPaySchema } from './payroll.schema.js';
 import type { EntryKind, PayrollEntryView, PayrollRow, PayrollView } from './payroll.types.js';
 import type { AuthUser } from '../../middleware/auth.js';
+import { changed } from '../live/index.js';
 
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 const KIND_LABEL: Record<EntryKind, string> = { bonus: 'премия', penalty: 'штраф', advance: 'аванс', payout: 'выплата' };
@@ -194,6 +195,8 @@ export async function addEntry(d: z.infer<typeof entrySchema>, actor: AuthUser) 
          VALUES ($1, 'salary', $2, $3, $4, $5) RETURNING id`,
         [d.amount, d.method, `Зарплата: ${u.name}, ${monthLabel(d.month)} (${KIND_LABEL[d.kind]})${d.note ? ` — ${d.note}` : ''}`.slice(0, 200), d.method === 'cash' ? shiftId : null, actor.id],
       );
+      // Расходы видят экраны раздела «Расходы» (живые данные)
+      changed('expenses');
       expenseId = e.rows[0].id;
     }
     const r = await client.query<{ id: number }>(
@@ -220,7 +223,11 @@ export async function voidEntry(id: number, actorId: number) {
     if (!e) throw new HttpError(404, 'Запись не найдена');
     if (e.voided_at) throw new HttpError(409, 'Запись уже отменена', 'VOIDED');
     if (e.shift_status && e.shift_status !== 'open') throw new HttpError(400, 'Деньги выданы в сданную смену — отменить нельзя. Запишите штраф или удержание в следующем месяце.', 'SHIFT_CLOSED');
-    if (e.expense_id) await client.query('UPDATE expenses SET deleted_at = now(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL', [actorId, e.expense_id]);
+    if (e.expense_id) {
+      await client.query('UPDATE expenses SET deleted_at = now(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL', [actorId, e.expense_id]);
+      // Расходы видят экраны раздела «Расходы» (живые данные)
+      changed('expenses');
+    }
     await client.query('UPDATE payroll_entries SET voided_at = now(), voided_by = $1 WHERE id = $2', [actorId, id]);
     await audit(client, actorId, 'payroll.void', 'user', e.user_id, { kind: e.kind, amount: num(e.amount), month: e.period }, null);
     return { month: e.period, userId: e.user_id };

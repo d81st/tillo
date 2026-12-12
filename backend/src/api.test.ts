@@ -5805,6 +5805,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await sleep(400);
     assert.equal(b.frames.length, before);
 
+    // Модуль пишет расход другого модуля (аванс из «Зарплаты») — экраны «Расходов» тоже узнают; отмена — тоже
+    const opId = (await pool.query(`SELECT id FROM users WHERE username = 'op'`)).rows[0].id;
+    const month = new Date().toISOString().slice(0, 7);
+    const adv = await ok('POST', '/payroll/entries', { userId: opId, month, kind: 'advance', amount: 1000, method: 'card' }, owner);
+    await until(() => b.frames.length === before + 1, 'событие об авансе');
+    assert.ok(b.frames[before].data!.topics!.includes('payroll') && b.frames[before].data!.topics!.includes('expenses'), JSON.stringify(b.frames[before]));
+    await ok('POST', `/payroll/entries/${adv.id}/void`, {}, owner);
+    await until(() => b.frames.length === before + 2, 'событие об отмене аванса');
+    assert.ok(b.frames[before + 1].data!.topics!.includes('expenses'), JSON.stringify(b.frames[before + 1]));
+
     for (const s of [b, again, stale]) s.close();
   });
 });

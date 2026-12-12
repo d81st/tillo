@@ -10,7 +10,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { formatNumber, parseMoney } from '../format';
 import { Icon } from '../icons';
-import { CHIP_TONE, chipsScroll } from './classes';
+import { CHIP_TONE, chipsScroll, moneyAddon, moneyInput, segmentCount, segmentedBlock } from './classes';
 
 export { chipsScroll, fieldMsg, formRow, formStack } from './classes';
 
@@ -140,7 +140,7 @@ export function MoneyInput({
       <InputGroupInput
         id={id}
         type="text"
-        className="font-mono text-[17px] font-semibold tracking-[-0.01em] tabular-nums"
+        className={moneyInput}
         inputMode="numeric"
         autoComplete="off"
         value={value === null ? '' : formatNumber(value)}
@@ -152,7 +152,7 @@ export function MoneyInput({
           onChange(v === null ? null : Math.min(v, 999_999_999));
         }}
       />
-      <InputGroupAddon className="pr-3">сум</InputGroupAddon>
+      <InputGroupAddon className={moneyAddon}>сум</InputGroupAddon>
     </InputGroup>
   );
 }
@@ -205,17 +205,13 @@ export function Segmented<T extends string>({
         if (o) onChange(o.value);
       }}
       // Во всю ширину: варианты в одну строку и равной ширины; не помещаются — листаются, а не переносятся «лесенкой»
-      className={
-        block
-          ? 'grid w-full auto-cols-[minmax(max-content,1fr)] grid-flow-col [&>*]:px-1.5 max-[401px]:[&>*]:px-1 max-[401px]:[&>*]:text-[13px]'
-          : undefined
-      }
+      className={block ? segmentedBlock : undefined}
     >
       {options.map((o) => (
         <ToggleGroupItem key={o.value} value={key(o.value)} disabled={o.disabled}>
           {o.label}
           {o.count !== undefined && (
-            <span className="rounded-full bg-[rgba(255,255,255,0.12)] px-1.5 text-[12px] opacity-80 in-data-[theme=light]:bg-[rgba(0,0,0,0.08)]">{o.count}</span>
+            <span className={segmentCount}>{o.count}</span>
           )}
         </ToggleGroupItem>
       ))}

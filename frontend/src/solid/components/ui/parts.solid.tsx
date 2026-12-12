@@ -3,6 +3,7 @@ import { splitProps, type JSX } from 'solid-js';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 import * as c from '@/components/ui/classes';
+import { claimFieldId } from './form.solid';
 
 /**
  * Простые детали shadcn на Solid — та же разметка и те же классы (components/ui/classes.ts), что у версий на React:
@@ -29,9 +30,11 @@ export function Alert(props: Div & VariantProps<typeof c.alertVariants>) {
   return <div role="alert" data-slot="alert" data-variant={local.variant ?? 'info'} class={cn(c.alertVariants({ variant: local.variant }), local.class)} {...rest} />;
 }
 
+/** Поле ввода; внутри Field само берёт номер подписи (тап по подписи ставит курсор в поле) */
 export function Input(props: JSX.InputHTMLAttributes<HTMLInputElement>) {
-  const [local, rest] = splitProps(props, ['class']);
-  return <input data-slot="input" class={cn(c.inputBase, local.class)} {...rest} />;
+  const [local, rest] = splitProps(props, ['class', 'id']);
+  const id = local.id ?? claimFieldId();
+  return <input id={id} data-slot="input" class={cn(c.inputBase, local.class)} {...rest} />;
 }
 
 export function Table(props: JSX.HTMLAttributes<HTMLTableElement>) {
