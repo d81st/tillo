@@ -5,7 +5,7 @@ import { Input, Switch as UiSwitch } from '../../components/ui/parts.solid';
 import { createFieldLink, FieldContext, FieldDescription, FieldError, FieldRoot, InputGroup, InputGroupAddon, InputGroupInput, Label } from '../../components/ui/form.solid';
 import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group.solid';
 import { CHIP_TONE, chipsScroll, moneyAddon, moneyInput, segmentCount, segmentedBlock } from '../../../shared/ui/classes';
-import { formatNumber, parseMoney } from '../../../shared/format';
+import { formatDuration, formatNumber, parseMoney } from '../../../shared/format';
 import * as cls from '../../../shared/ui/classes';
 import { stepTo } from '../../../shared/ui/step';
 import { Icon } from '../icons.solid';
@@ -273,5 +273,30 @@ export function NumberStepper(props: { value: string; onChange: (v: string) => v
         </button>
       </div>
     </FieldContext.Provider>
+  );
+}
+
+/**
+ * Длительность с кнопками «−» и «+» (как DurationStepper в shared/ui/steppers.tsx): «2 ч 30 мин», шаг step минут.
+ * Быстрые варианты (1 ч, 2 ч…) — чипами рядом; здесь — точная подстройка.
+ */
+export function DurationStepper(props: { value: number | null; onChange: (v: number) => void; min?: number; max?: number; step?: number; disabled?: boolean }) {
+  const min = () => props.min ?? 15;
+  const max = () => props.max ?? 1440;
+  const step = () => props.step ?? 30;
+  const v = () => props.value ?? 0;
+  const set = (x: number) => props.onChange(Math.min(max(), Math.max(min(), x)));
+  return (
+    <div data-stepper="true" class={cn(cls.stepperRoot, props.disabled && cls.stepperDisabled)}>
+      <button type="button" class={cls.stepperBtn} aria-label={`Меньше на ${step()} мин`} disabled={props.disabled || v() <= min()} onClick={() => set(props.value === null ? min() : stepTo(v(), step(), -1))}>
+        <Icon name="minus" size={20} />
+      </button>
+      <InputGroup class="flex-1 justify-center text-[17px] font-bold tabular-nums" aria-live="polite">
+        {props.value === null ? '—' : formatDuration(props.value)}
+      </InputGroup>
+      <button type="button" class={cls.stepperBtn} aria-label={`Больше на ${step()} мин`} disabled={props.disabled || v() >= max()} onClick={() => set(props.value === null ? min() : stepTo(v(), step(), 1))}>
+        <Icon name="plus" size={20} />
+      </button>
+    </div>
   );
 }

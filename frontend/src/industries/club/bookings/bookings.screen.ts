@@ -1,9 +1,10 @@
+import { solidPage } from '../../../solid/page';
 import type { ScreenModule } from '../../../shared/screens';
 
 /** Брони столов клуба */
 export const bookingsScreen: ScreenModule = {
   module: 'bookings',
-  pages: [{ path: '/bookings', load: () => import('./bookings.page'), module: 'bookings', title: 'Брони' }],
+  pages: [{ path: '/bookings', load: solidPage(() => import('./bookings.page.solid')), module: 'bookings', title: 'Брони' }],
   nav: [{ to: '/bookings', label: 'Брони', icon: 'calendar', module: 'bookings', group: 'work', order: 41 }],
   settingsCards: [{ tab: 'business', visible: (c) => c.hasModule('stations') && c.hasModule('bookings'), load: () => import('./components/BookingsSettingsCard.solid') }],
   report: { parts: [{ slot: 'side', order: 10, when: (r) => !!r.bookings, load: () => import('./components/BookingsReportCard.solid') }] },

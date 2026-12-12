@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { createMemo, createSignal, For, onMount } from 'solid-js';
+import { createMemo, createSignal, For, onMount, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { calendarClassNames as k, calendarRoot } from '@/components/ui/classes';
 import { Icon } from '../../shared/icons.solid';
@@ -45,9 +45,30 @@ export function Calendar(props: {
   /** Фокус на день сразу при появлении (выбранный, сегодня или первый доступный) */
   autofocus?: boolean;
   class?: string;
+  /** Выбор нельзя снять повторным нажатием (как required у react-day-picker) */
+  required?: boolean;
+  /** Месяц снаружи (как month / onMonthChange у react-day-picker): страница сама решает, какой месяц показан */
+  month?: Date;
+  onMonthChange?: (d: Date) => void;
+  /** Дни соседних месяцев (по умолчанию видны); false — пустые клетки, как showOutsideDays={false} */
+  showOutsideDays?: boolean;
+  /** Содержимое кнопки дня вместо числа (число и точки броней) */
+  renderDay?: (d: Date) => JSX.Element;
+  /** Подпись дня для читалки экрана вместо стандартной */
+  dayLabel?: (d: Date) => string;
+  /** Дополнительный класс клетки дня (как modifiersClassNames) */
+  dayClass?: (d: Date) => string | false | undefined;
+  /** Дополнительные классы сетки и кнопки дня (как classNames у react-day-picker) */
+  gridClass?: string;
+  dayButtonClass?: string;
 }) {
   const today = day0(new Date());
-  const [month, setMonth] = createSignal(startOfMonth(props.defaultMonth ?? props.selected ?? today));
+  const [ownMonth, setOwnMonth] = createSignal(startOfMonth(props.defaultMonth ?? props.selected ?? today));
+  const month = () => (props.month ? startOfMonth(props.month) : ownMonth());
+  const setMonth = (d: Date) => {
+    if (props.onMonthChange) props.onMonthChange(d);
+    if (!props.month) setOwnMonth(d);
+  };
   /** День с фокусом клавиатуры (пока фокус внутри сетки) */
   const [focused, setFocused] = createSignal<Date | null>(null);
   const buttons = new Map<string, HTMLButtonElement>();
@@ -66,7 +87,9 @@ export function Calendar(props: {
   const target = createMemo(() => {
     const f = focused();
     if (f && inMonth(f)) return f;
-    const days = weeks().flat().filter((d) => inMonth(d) && !disabled(d));
+    const days = weeks()
+      .flat()
+      .filter((d) => inMonth(d) && !disabled(d));
     return days.find((d) => same(d, props.selected)) ?? days.find((d) => same(d, today)) ?? days[0];
   });
 
@@ -113,7 +136,7 @@ export function Calendar(props: {
   });
 
   return (
-    <div class={cn('rdp-root', calendarRoot, props.class)} lang="ru" data-mode="single">
+    <div class={cn('rdp-root', calendarRoot, props.class)} lang="ru" data-mode="single" data-required={props.required ? 'true' : undefined}>
       <div class={k.months}>
         <nav class={k.nav} aria-label="Панель навигации">
           <button type="button" class={k.button_previous} aria-label="Перейти к предыдущему месяцу" onClick={() => setMonth(addMonths(month(), -1))}>
@@ -129,7 +152,7 @@ export function Calendar(props: {
               {caption(month())}
             </span>
           </div>
-          <table role="grid" aria-multiselectable="false" aria-label={caption(month())} class={k.month_grid}>
+          <table role="grid" aria-multiselectable="false" aria-label={caption(month())} class={cn(k.month_grid, props.gridClass)}>
             <thead aria-hidden="true">
               <tr class={k.weekdays}>
                 <For each={WEEK}>
@@ -152,12 +175,13 @@ export function Calendar(props: {
                         const outside = () => !inMonth(d);
                         const off = () => disabled(d);
                         const isFocused = () => same(d, focused() ?? undefined);
+                        const hidden = () => outside() && props.showOutsideDays === false;
                         // Пометки ячейки — в порядке react-day-picker: признаки дня, затем выбор
                         const mods = () =>
-                          [isFocused() && 'rdp-focused', off() && 'rdp-disabled', outside() && 'rdp-outside', isToday && 'rdp-today', isSel() && 'rdp-selected']
+                          [isFocused() && 'rdp-focused', off() && 'rdp-disabled', hidden() && 'rdp-hidden', outside() && 'rdp-outside', isToday && 'rdp-today', isSel() && 'rdp-selected', props.dayClass?.(d)]
                             .filter(Boolean)
                             .join(' ');
-                        const label = () => `${isToday ? 'Сегодня, ' : ''}${fullLabel(d)}${isSel() ? ', выбрано' : ''}`;
+                        const label = () => props.dayLabel?.(d) ?? `${isToday ? 'Сегодня, ' : ''}${fullLabel(d)}${isSel() ? ', выбрано' : ''}`;
                         return (
                           <td
                             class={cn(k.day, mods())}
@@ -170,10 +194,12 @@ export function Calendar(props: {
                             data-outside={outside() ? 'true' : undefined}
                             data-focused={isFocused() ? 'true' : undefined}
                             data-today={isToday ? 'true' : undefined}
+                            data-hidden={hidden() ? 'true' : undefined}
                           >
+                            <Show when={!hidden()}>
                             <button
                               ref={(el) => buttons.set(iso(d), el)}
-                              class={k.day_button}
+                              class={cn(k.day_button, props.dayButtonClass)}
                               type="button"
                               disabled={off()}
                               tabindex={same(d, target()) ? 0 : -1}
@@ -187,8 +213,9 @@ export function Calendar(props: {
                               onBlur={() => setFocused(null)}
                               onKeyDown={(e) => onKeyDown(e, d)}
                             >
-                              {d.getDate()}
+                              {props.renderDay ? props.renderDay(d) : d.getDate()}
                             </button>
+                            </Show>
                           </td>
                         );
                       }}

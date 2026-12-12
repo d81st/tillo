@@ -202,7 +202,8 @@ industries/hotel/
 и меню для гостя (`industries/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
 «Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
 карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`), «Настройки» (`core/settings/settings.page.solid.tsx`: вкладки ядра и модулей,
-карточки модулей во вкладке «Клуб»; точки, план зала и тарифы — пока на React через мост, до перевода «Столов»).
+карточки модулей во вкладке «Клуб»; точки, план зала и тарифы — пока на React через мост, до перевода «Столов»),
+«Брони» (`industries/club/bookings/bookings.page.solid.tsx`; окно запуска сессии — на React через мост).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
    (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
@@ -330,6 +331,11 @@ industries/hotel/
      модуля, чей раздел ещё на React, — `SettingsTab.react`: страница показывает её через `ReactPart`
      (`solid/shared/ReactPart.solid.tsx`, `shell.reactPart`) — оболочка рисует её порталом в узел страницы, со своим
      входом и окнами. Переходное: уходит вместе с последним разделом на React.
+     Части со свойствами (окно запуска сессии в «Бронях») — `<ReactPart load={…} props={{…}} />`: свойства живые.
+   - **Состояние по часам** («ждём», «опаздывает» у броней) экран считает сам от `createNow` (`bookings.time.ts`, как
+     сервер); то, что сервер отмечает при чтении («не пришёл»), — перечитать ровно в нужный момент (таймер), а не опросом.
+   - **Календарь** (`calendar.solid.tsx`) умеет месяц снаружи, пустые клетки соседних месяцев, своё содержимое дня,
+     подпись и класс дня — как `month`, `showOutsideDays`, `components.DayButton`, `labels`, `modifiers` у react-day-picker.
    - **То, что меняется без запросов** (касса ПК-зала пропала со связи) — `createLiveQuery({ refreshMs })`: перечитывать
      и при живом канале. Остальное — только по событиям.
    - Окно Kobalte прячет от чтения с экрана весь `#root`; Radix оставлял видимыми живые области (`aria-live`) —

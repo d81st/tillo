@@ -6,7 +6,7 @@ export { useAction, useConfirm, useFormError, useToast, type FieldRule } from '.
 export { Button, IconButton, type Tone } from './button.solid';
 export { Sheet, SheetActions } from './sheet.solid';
 export { EmptyState, ErrorState, Skeleton, SkeletonGrid } from './states.solid';
-export { Chips, Field, FormStep, MoneyInput, MoreFields, NumberStepper, SearchBox, Segmented, Switch, TotalDue, chipsScroll, fieldMsg, formRow, formStack } from './fields.solid';
+export { Chips, DurationStepper, Field, FormStep, MoneyInput, MoreFields, NumberStepper, SearchBox, Segmented, Switch, TotalDue, chipsScroll, fieldMsg, formRow, formStack } from './fields.solid';
 export { Badge, Money, Toolbar } from './chrome.solid';
 export { Menu, type MenuItem } from './menu.solid';
 export { PeriodNav } from './period-nav.solid';

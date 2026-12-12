@@ -6,7 +6,7 @@ import { createComponent, render } from 'solid-js/web';
 import { useAuth } from '../shared/auth';
 import { usePageRefreshRegister, useSummaryIfAny, useSummaryRefreshIfAny } from '../shared/summary';
 import { spinner, useConfirm, useToast } from '../shared/ui';
-import type { PageLoader } from '../shared/screens';
+import type { PartLoader } from '../shared/screens';
 import { ShellContext, type Shell, type ShellAuth, type ShellLocation } from './shell';
 
 /**
@@ -26,8 +26,11 @@ function sameFields<T extends object>(a: T, b: T): boolean {
 }
 
 // Одна ленивая часть на загрузчик: показ и скрытие вкладки не грузят её код заново
-const reactParts = new Map<PageLoader, LazyExoticComponent<ComponentType>>();
-const reactPartOf = (load: PageLoader) => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyPart = LazyExoticComponent<ComponentType<any>>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const reactParts = new Map<PartLoader<any>, AnyPart>();
+const reactPartOf = <P extends object>(load: PartLoader<P>): AnyPart => {
   let C = reactParts.get(load);
   if (!C) reactParts.set(load, (C = lazy(load)));
   return C;
@@ -54,7 +57,7 @@ export function Island<P extends object>({ component, props }: { component: Comp
   const [error, setError] = useState<unknown>(null);
   if (error) throw error;
   // Части на React внутри страницы Solid (shell.reactPart): рисуются порталом в узел, который дала страница
-  const [parts, setParts] = useState<Array<{ id: number; host: HTMLElement; C: LazyExoticComponent<ComponentType> }>>([]);
+  const [parts, setParts] = useState<Array<{ id: number; host: HTMLElement; C: AnyPart; props: object }>>([]);
   const partSeq = useRef(0);
 
   const snapshot = (): ShellAuth => ({ user: auth.user, can: auth.can, canAny: auth.canAny, hasModule: auth.hasModule });
@@ -94,10 +97,13 @@ export function Island<P extends object>({ component, props }: { component: Comp
       enterBusiness: (token, to) => live.auth.current.enterBusiness(token, to),
       logout: () => live.auth.current.logout(),
       reloadUser: () => live.auth.current.reloadUser(),
-      reactPart: (node, load) => {
+      reactPart: (node, load, props) => {
         const id = ++partSeq.current;
-        setParts((p) => [...p, { id, host: node, C: reactPartOf(load) }]);
-        return () => setParts((p) => p.filter((x) => x.id !== id));
+        setParts((p) => [...p, { id, host: node, C: reactPartOf(load), props }]);
+        return {
+          update: (next) => setParts((p) => p.map((x) => (x.id === id ? { ...x, props: next } : x))),
+          remove: () => setParts((p) => p.filter((x) => x.id !== id)),
+        };
       },
     };
     // Свойства — живые: чтение props.x внутри Solid читает сигнал
@@ -139,7 +145,7 @@ export function Island<P extends object>({ component, props }: { component: Comp
       {parts.map((p) =>
         createPortal(
           <Suspense fallback={<div className="flex justify-center py-10"><span className={spinner} aria-label="Загрузка" /></div>}>
-            <p.C />
+            <p.C {...p.props} />
           </Suspense>,
           p.host,
           String(p.id),
