@@ -1,4 +1,5 @@
 import { screens, type ScreenModule } from '../shared/screens';
+import { solidPage } from '../solid/page';
 
 const HIDE_STAFF = ['master', 'waiter', 'cook'] as const;
 
@@ -16,7 +17,7 @@ export const coreScreen: ScreenModule = {
     { path: '/expenses', load: () => import('./expenses/expenses.page'), module: 'expenses', perms: ['expenses.manage', 'reports.view'], title: 'Расходы' },
     { path: '/staff', load: () => import('./staff/staff.page'), perms: ['staff.manage'], title: 'Сотрудники' },
     { path: '/payroll', load: () => import('./payroll/payroll.page'), perms: ['payroll.manage'], title: 'Зарплата' },
-    { path: '/audit', load: () => import('./audit/audit.page'), perms: ['audit.view'], title: 'Аудит' },
+    { path: '/audit', load: solidPage(() => import('./audit/audit.page.solid')), perms: ['audit.view'], title: 'Аудит' },
     { path: '/settings', load: () => import('./settings/settings.page'), title: 'Настройки' },
     { path: '/businesses', load: () => import('./platform/platform.businesses.page'), title: 'Все мои бизнесы' },
     { path: '/pay/test/:token', load: () => import('./payments/payments.test.page'), bare: true, public: true },

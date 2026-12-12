@@ -1,10 +1,17 @@
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import solid from 'vite-plugin-solid';
 import tailwindcss from '@tailwindcss/vite';
 
+const SOLID = /\.solid\.tsx$/;
+// Библиотеки Solid (Kobalte и др.) поставляются исходниками JSX — их тоже собирает Solid, а не React
+const SOLID_LIBS = /\/node_modules\/.+\.jsx$/;
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  // Переход на Solid по разделам (docs/STACK_REVIEW.md, раздел 7): файлы *.solid.tsx собирает Solid, остальные — React.
+  // Страница на Solid встраивается в оболочку React через solid/island.tsx.
+  plugins: [react({ exclude: [SOLID, /\/node_modules\//] }), solid({ include: [SOLID, SOLID_LIBS] }), tailwindcss()],
   resolve: {
     // «@/components/ui/button» — как в shadcn
     alias: {

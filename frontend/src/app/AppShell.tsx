@@ -122,7 +122,8 @@ export default function AppShell() {
   const [pulling, setPulling] = useState(false);
   useEffect(() => {
     const onStart = (e: TouchEvent) => {
-      if (window.scrollY > 0 || document.body.hasAttribute('data-scroll-locked')) return;
+      // Открыто окно (Radix ставит data-scroll-locked; у окон на Solid его нет — признак общий, data-slot="sheet-overlay")
+      if (window.scrollY > 0 || document.body.hasAttribute('data-scroll-locked') || document.querySelector('[data-slot=sheet-overlay]')) return;
       pull.current = { y: e.touches[0].clientY, active: true };
     };
     const onMove = (e: TouchEvent) => {

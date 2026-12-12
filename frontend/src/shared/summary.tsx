@@ -64,6 +64,14 @@ export function usePageRefresh(fn: RefreshFn) {
   }, [ctx, refresh]);
 }
 
+/**
+ * Место для функции обновления раздела — для страниц на Solid (solid/island.tsx): они регистрируют её сами,
+ * когда смонтированы, а оболочка React вызывает её так же, как у страниц на React (вместе со сводкой).
+ */
+export function usePageRefreshRegister(): (fn: RefreshFn | null) => void {
+  return useContext(RefreshContext)?.register ?? (() => {});
+}
+
 export function usePageRefreshRunner() {
   return useContext(RefreshContext)?.run ?? (async () => {});
 }

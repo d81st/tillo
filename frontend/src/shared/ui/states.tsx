@@ -5,19 +5,20 @@ import { Empty, EmptyContent, EmptyDescription, EmptyMedia, EmptyTitle } from '@
 import { Skeleton as SkeletonBar } from '@/components/ui/skeleton';
 import { Icon, type IconName } from '../icons';
 import { Button } from './button';
+import { errorState, errorText, skeletonCard, skeletonStack, skeletonWidth } from './classes';
 
 /**
  * Заглушка, пока данные грузятся: несколько полос shadcn Skeleton разной длины; card — внутри карточки.
  * data-loading — чтобы списки растягивали заглушку на всю ширину ([&>[data-loading]]:col-span-full)
  */
 export function Skeleton({ lines = 3, card: inCard }: { lines?: number; card?: boolean }) {
-  const bars = Array.from({ length: lines }, (_, i) => <SkeletonBar key={i} style={{ width: `${90 - ((i * 17) % 40)}%` }} />);
+  const bars = Array.from({ length: lines }, (_, i) => <SkeletonBar key={i} style={{ width: skeletonWidth(i) }} />);
   return inCard ? (
-    <Card data-loading="" className="flex min-h-24 flex-col gap-2.5" aria-busy="true" aria-label="Загрузка">
+    <Card data-loading="" className={skeletonCard} aria-busy="true" aria-label="Загрузка">
       {bars}
     </Card>
   ) : (
-    <div data-loading="" className="flex flex-col gap-2.5 py-1" aria-busy="true" aria-label="Загрузка">
+    <div data-loading="" className={skeletonStack} aria-busy="true" aria-label="Загрузка">
       {bars}
     </div>
   );
@@ -49,9 +50,9 @@ export function EmptyState({ icon = 'inbox', title, text, action }: { icon?: Ico
 /** Ошибка загрузки — красная плашка shadcn Alert с кнопкой «Повторить» */
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <Alert variant="danger" className="mb-3 flex-wrap items-center rounded-lg px-3.5 py-3 text-[16px] text-money-out [&_.icon]:mt-0 [&_[data-slot=button]_.icon]:text-current">
+    <Alert variant="danger" className={errorState}>
       <Icon name="alert" size={24} />
-      <div className="min-w-40 flex-1 text-foreground">{message}</div>
+      <div className={errorText}>{message}</div>
       {onRetry && (
         <Button tone="secondary" size="sm" icon="refresh" onClick={onRetry}>
           Повторить

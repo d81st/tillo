@@ -4,7 +4,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { ApiError, errorMessage } from '../api';
 import { useMediaQuery } from '../hooks';
 
-interface ToastApi {
+export interface ToastApi {
   success: (text: string) => void;
   error: (text: string) => void;
   info: (text: string) => void;

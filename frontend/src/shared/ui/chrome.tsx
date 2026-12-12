@@ -3,6 +3,7 @@ import { Badge as UiBadge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { formatAgo } from '../format';
 import { Icon, type IconName } from '../icons';
+import { toolbar, toolbarActions, toolbarFill, toolbarRefresh, toolbarRefreshSpin } from './classes';
 
 export function Badge({
   tone = 'neutral',
@@ -45,10 +46,10 @@ export function Toolbar({
   }, []);
   const [spinning, setSpinning] = useState(false);
   return (
-    <div className="toolbar mb-3 flex flex-wrap items-center justify-between gap-2 print:hidden!">
+    <div className={toolbar}>
       <button
         type="button"
-        className={cn('inline-flex min-h-10 items-center gap-1.5 px-1 lg:min-h-9 text-[13px] text-muted-foreground', (spinning || loading) && '[&_.icon]:animate-refresh')}
+        className={cn(toolbarRefresh, (spinning || loading) && toolbarRefreshSpin)}
         onClick={async () => {
           setSpinning(true);
           try {
@@ -62,7 +63,7 @@ export function Toolbar({
         <Icon name="refresh" size={16} />
         <span>{updatedAt ? `обновлено ${formatAgo(Date.now() - updatedAt)}` : 'загрузка…'}</span>
       </button>
-      <div className={cn('ml-auto flex flex-wrap gap-2', fill && '[&>[data-slot=button]]:flex-[1_1_auto]')}>{children}</div>
+      <div className={cn(toolbarActions, fill && toolbarFill)}>{children}</div>
     </div>
   );
 }

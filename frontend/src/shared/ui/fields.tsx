@@ -10,15 +10,12 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { formatNumber, parseMoney } from '../format';
 import { Icon } from '../icons';
+import { CHIP_TONE, chipsScroll } from './classes';
+
+export { chipsScroll, fieldMsg, formRow, formStack } from './classes';
 
 /* ============================== Формы ============================== */
 
-/** Колонка полей формы */
-export const formStack = 'flex flex-col gap-3.5';
-/** Два поля в строку. Класс form-row — только метка: внутри неё кнопки «−/+» степпера уже (in-[.form-row]:) */
-export const formRow = 'form-row grid grid-cols-2 gap-2.5';
-/** Текст ошибки под полем или над кнопками */
-export const fieldMsg = 'text-[13px] text-money-out';
 
 /** Поле поиска с лупой слева; className — для обёртки, остальное уходит в <input> */
 export function SearchBox({ className, type = 'search', ...props }: InputHTMLAttributes<HTMLInputElement>) {
@@ -227,15 +224,6 @@ export function Segmented<T extends string>({
 }
 
 /** На телефоне — одной строкой с прокруткой до краёв экрана (в окне — до краёв окна), края тают */
-export const chipsScroll = [
-  'max-[721px]:-mx-3 max-[721px]:scroll-px-3 max-[721px]:flex-nowrap max-[721px]:overflow-x-auto max-[721px]:px-3 max-[721px]:[scrollbar-width:none] max-[721px]:[&>*]:shrink-0',
-  'max-[721px]:[-webkit-mask-image:linear-gradient(90deg,transparent_0,#000_14px,#000_calc(100%_-_28px),transparent)] max-[721px]:[mask-image:linear-gradient(90deg,transparent_0,#000_14px,#000_calc(100%_-_28px),transparent)]',
-  'max-[721px]:in-data-[slot=sheet]:-mx-[18px] max-[721px]:in-data-[slot=sheet]:px-[18px]',
-];
-const CHIP_TONE = {
-  warning: 'data-[state=off]:border-[rgba(242,179,61,0.4)] data-[state=off]:text-money-debt',
-  danger: 'data-[state=off]:border-[rgba(255,93,93,0.4)] data-[state=off]:text-money-out',
-} as const;
 
 /** Если выбранная «таблетка» в прокручиваемой строке не видна целиком — прокрутить к ней */
 export function useScrollToActive(ref: React.RefObject<HTMLElement>, on: boolean, dep: unknown) {

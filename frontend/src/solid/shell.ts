@@ -1,0 +1,43 @@
+import { createContext, useContext, type Accessor } from 'solid-js';
+import type { ConfirmFn } from '../shared/ui/confirm';
+import type { ToastApi } from '../shared/ui/feedback';
+import type { ModuleKey, Permission, User } from '../shared/types';
+
+/**
+ * Что оболочка сайта даёт странице на Solid: вход и права, переходы, уведомления, подтверждения, обновление раздела.
+ * Пока оболочка на React, всё это приходит из неё через solid/island.tsx; когда оболочка перейдёт на Solid,
+ * эти же функции будут браться из неё напрямую — страницам ничего менять не придётся.
+ */
+export interface ShellAuth {
+  user: User | null;
+  can: (perm: Permission) => boolean;
+  canAny: (...perms: Permission[]) => boolean;
+  hasModule: (m: ModuleKey) => boolean;
+}
+
+export interface ShellLocation {
+  pathname: string;
+  search: string;
+  hash: string;
+  state: unknown;
+}
+
+export interface Shell {
+  auth: Accessor<ShellAuth>;
+  location: Accessor<ShellLocation>;
+  navigate: (to: string, opts?: { replace?: boolean; state?: unknown }) => void;
+  toast: ToastApi;
+  confirm: ConfirmFn;
+  /** Сводка бизнеса (шапка, значки меню) — обновить после своих действий */
+  refreshSummary: () => Promise<void>;
+  /** Функция обновления раздела (жест «потянуть вниз»); null — снять */
+  setPageRefresh: (fn: (() => Promise<unknown> | void) | null) => void;
+}
+
+export const ShellContext = createContext<Shell>();
+
+export function useShell(): Shell {
+  const shell = useContext(ShellContext);
+  if (!shell) throw new Error('Страница на Solid открыта не через оболочку сайта (solid/island.tsx)');
+  return shell;
+}

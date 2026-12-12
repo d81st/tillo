@@ -6,7 +6,7 @@ import { Button } from './button';
 import { Field } from './fields';
 import { sheetActions } from './sheet';
 
-interface ConfirmOptions {
+export interface ConfirmOptions {
   title: string;
   message?: ReactNode;
   confirmText?: string;
@@ -14,7 +14,7 @@ interface ConfirmOptions {
   /** Требовать причину (вернётся строкой) */
   reason?: { label: string; placeholder?: string; required?: boolean; initial?: string };
 }
-type ConfirmFn = (o: ConfirmOptions) => Promise<{ ok: boolean; reason: string }>;
+export type ConfirmFn = (o: ConfirmOptions) => Promise<{ ok: boolean; reason: string }>;
 const ConfirmContext = createContext<ConfirmFn | null>(null);
 
 export function ConfirmProvider({ children }: { children: ReactNode }) {

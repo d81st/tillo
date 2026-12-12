@@ -1,0 +1,109 @@
+import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { createSignal, ErrorBoundary, type Component } from 'solid-js';
+import { createComponent, render } from 'solid-js/web';
+import { useAuth } from '../shared/auth';
+import { usePageRefreshRegister, useSummary } from '../shared/summary';
+import { useConfirm, useToast } from '../shared/ui';
+import { ShellContext, type Shell, type ShellAuth, type ShellLocation } from './shell';
+
+/**
+ * «Остров»: страница на Solid внутри оболочки сайта на React (переход по разделам, docs/STACK_REVIEW.md, раздел 7).
+ *
+ * Оболочка остаётся прежней — меню, вход, маршруты, уведомления и подтверждения. Остров монтирует компонент Solid
+ * в свой узел (display: contents — раскладка страницы та же, что у React) и передаёт ему оболочку через ShellContext:
+ * вход и права, адрес и переходы, уведомления, подтверждения, обновление раздела и сводки. Всё, что меняется
+ * (пользователь, адрес, свойства), приходит в Solid сигналами — страница обновляется сама, без перемонтирования.
+ * Ошибка внутри страницы Solid уходит в ErrorBoundary оболочки, как у страницы на React.
+ */
+/** Одинаковы ли объекты по каждому полю (по ссылке) — вход, адрес и свойства между перерисовками оболочки */
+function sameFields<T extends object>(a: T, b: T): boolean {
+  if (a === b) return true;
+  const ka = Object.keys(a) as Array<keyof T>;
+  return ka.length === Object.keys(b).length && ka.every((k) => Object.is(a[k], b[k]));
+}
+
+/** Компонент React для оболочки: страница Solid внутри острова */
+export function islandOf<P extends object>(component: Component<P>): ComponentType<P> {
+  const Page = (props: P) => <Island component={component} props={props} />;
+  Page.displayName = `Solid(${component.name || 'Page'})`;
+  return Page;
+}
+
+export function Island<P extends object>({ component, props }: { component: Component<P>; props: P }) {
+  const host = useRef<HTMLDivElement>(null);
+  const auth = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const { refresh: refreshSummary } = useSummary();
+  const registerRefresh = usePageRefreshRegister();
+  const [error, setError] = useState<unknown>(null);
+  if (error) throw error;
+
+  const snapshot = (): ShellAuth => ({ user: auth.user, can: auth.can, canAny: auth.canAny, hasModule: auth.hasModule });
+  const where = (): ShellLocation => ({ pathname: location.pathname, search: location.search, hash: location.hash, state: location.state });
+  // Сигналы создаются один раз; дальше каждая перерисовка оболочки только обновляет их значения
+  const [live] = useState(() => {
+    // Оболочка перерисовывается часто (сводка, часы): сигнал меняется, только если значения правда другие —
+    // иначе страница Solid зря пересчитывала бы разметку (и, например, теряла фокус на кнопке)
+    const [authSig, setAuth] = createSignal(snapshot(), { equals: sameFields });
+    const [locSig, setLoc] = createSignal(where(), { equals: sameFields });
+    const [propsSig, setProps] = createSignal(props, { equals: sameFields });
+    return { authSig, setAuth, locSig, setLoc, propsSig, setProps, navigate: { current: navigate }, refreshSummary: { current: refreshSummary } };
+  });
+  useLayoutEffect(() => {
+    live.setAuth(snapshot);
+    live.setLoc(where);
+    live.setProps(() => props);
+    live.navigate.current = navigate;
+    live.refreshSummary.current = refreshSummary;
+  });
+
+  useLayoutEffect(() => {
+    const shell: Shell = {
+      auth: live.authSig,
+      location: live.locSig,
+      navigate: (to, opts) => live.navigate.current(to, opts),
+      toast,
+      confirm,
+      refreshSummary: () => live.refreshSummary.current(),
+      // Как usePageRefresh у страниц на React: обновить раздел и сводку вместе
+      setPageRefresh: (fn) => registerRefresh(fn ? async () => { await Promise.all([fn(), live.refreshSummary.current()]); } : null),
+    };
+    // Свойства — живые: чтение props.x внутри Solid читает сигнал
+    const liveProps = new Proxy({} as P, {
+      get: (_, k) => (live.propsSig() as Record<PropertyKey, unknown>)[k],
+      has: (_, k) => k in live.propsSig(),
+      ownKeys: () => Reflect.ownKeys(live.propsSig()),
+      getOwnPropertyDescriptor: (_, k) => (k in live.propsSig() ? { enumerable: true, configurable: true, get: () => (live.propsSig() as Record<PropertyKey, unknown>)[k] } : undefined),
+    });
+    const dispose = render(
+      () =>
+        createComponent(ShellContext.Provider, {
+          value: shell,
+          get children() {
+            return createComponent(ErrorBoundary, {
+              fallback: (err: unknown) => {
+                queueMicrotask(() => setError(err instanceof Error ? err : new Error(String(err))));
+                return null;
+              },
+              get children() {
+                return createComponent(component, liveProps);
+              },
+            });
+          },
+        }),
+      host.current!,
+    );
+    return () => {
+      dispose();
+      registerRefresh(null);
+    };
+    // Компонент и службы оболочки постоянны на всё время жизни страницы
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [component]);
+
+  return <div ref={host} data-solid-island="" style={{ display: 'contents' }} />;
+}

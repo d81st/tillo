@@ -1,6 +1,7 @@
 import * as React from 'react';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { cn } from '@/lib/utils';
+import { tooltipContent } from './classes';
 
 /**
  * Tooltip из shadcn: подсказка к кнопке-значку при наведении мышью или фокусе с клавиатуры.
@@ -19,10 +20,7 @@ export const TooltipContent = React.forwardRef<React.ElementRef<typeof TooltipPr
         ref={ref}
         sideOffset={sideOffset}
         data-slot="tooltip-content"
-        className={cn(
-          'z-[120] max-w-64 animate-pop-in rounded-md border border-border-strong bg-popover px-2.5 py-1.5 text-[12.5px] font-semibold text-foreground shadow-[var(--shadow)] print:hidden',
-          className,
-        )}
+        className={cn(tooltipContent, className)}
         {...props}
       />
     </TooltipPrimitive.Portal>
