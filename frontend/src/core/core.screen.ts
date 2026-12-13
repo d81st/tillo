@@ -9,7 +9,7 @@ export const coreScreen: ScreenModule = {
   pages: [
     { path: '/bar', load: solidPage(() => import('./bar/bar.page.solid')), module: 'bar', title: 'Бар' },
     { path: '/stock-count', load: solidPage(() => import('./bar/bar.count.page.solid')), module: 'bar', perms: ['bar.sell', 'bar.manage'], title: 'Ревизия склада' },
-    { path: '/shift', load: () => import('./shift/shift.page'), module: 'shifts', title: 'Смена' },
+    { path: '/shift', load: solidPage(() => import('./shift/shift.page.solid')), module: 'shifts', title: 'Смена' },
     { path: '/reports', load: solidPage(() => import('./reports/reports.page.solid')), perms: ['reports.view'], title: 'Отчёты' },
     { path: '/debtors', load: solidPage(() => import('./debts/debts.page.solid')), module: 'debts', perms: ['debts.manage', 'reports.view'], title: 'Должники' },
     // Клиенты с долгами и историей — тем, кто работает с деньгами клиентов (права собираются из модулей, как на сервере)

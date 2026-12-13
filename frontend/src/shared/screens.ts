@@ -278,7 +278,7 @@ export interface ShiftScreen {
   /** Подсказка у закрытой смены для того, кто может её открыть (модуль включён) */
   openHint?: string;
   /** Свой отчёт смены (по точкам, кто открывал время) — в открытой смене и в окне прошлой */
-  report?: { when(s: Data, on: boolean): boolean; load: PartLoader<{ s: Data }> };
+  report?: { when(s: Data, on: boolean): boolean; load: SolidPartLoader<{ s: Data }> };
 }
 
 export interface CustomerScreen {

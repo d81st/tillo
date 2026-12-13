@@ -345,7 +345,8 @@ industries/hotel/
      видно в открытом заказе). Запись из хранилища списка передаётся окну копией (`structuredClone(unwrap(…))`).
    - **Часть на Solid внутри страницы на React** (доска зала и «Быстрая продажа» на пульте, пока пульт на React):
      загрузчик части отдаёт `islandOf(компонент, { nested: true })` — остров с оболочкой, но обновлением раздела
-     владеет страница (`loadQuickPos` в `core/bar/index.ts`, показ — `ScreenPart`).
+     владеет страница (`loadQuickPos` в `core/bar/index.ts`, окно «Открыть смену» — `loadOpenShift` в `core/shift/index.ts`;
+     показ — `ScreenPart`). Окно на Solid так же открывается из страницы на React.
    - **Общее состояние вне страниц без фреймворка** (корзина бара: «Бар», «Быстрая продажа», счётчик в меню
      оболочки на React) — `bar.cart.store.ts`: данные и подписка; React читает его `useSyncExternalStore`
      (`bar.cart.ts`), Solid — сигналом (`createBarCart` в `bar.cart.solid.ts`). Вторая вкладка того же сотрудника
@@ -357,7 +358,7 @@ industries/hotel/
    - **Фокус в окне**: если кнопку с фокусом убрали из окна (выбрали товар в списке поиска), фокус переходит на само
      окно — как `FocusScope` у Radix; иначе Esc и Tab перестали бы работать (`sheet.solid.tsx`).
    - **Сканер-«клавиатура»** (USB или Bluetooth) — `createBarcodeWedge` (`solid/shared/hooks.ts`).
-   - **Без фреймворка**: расчёты ревизии — `core/bar/bar.count.ts`, классы карточек столов — `stations.classes.ts`, сигнал «время вышло» — `shared/timeup.ts`,
+   - **Без фреймворка**: расчёты ревизии — `core/bar/bar.count.ts`, классы записки смены — `core/shift/shift.classes.ts`, классы карточек столов — `stations.classes.ts`, сигнал «время вышло» — `shared/timeup.ts`,
      значки точек — `shared/station-icons.ts`, детали плана — `plan.shapes.ts`, классы панелей пульта — `core/pult/pult.classes.ts`.
    - **Состояние по часам** («ждём», «опаздывает» у броней) экран считает сам от `createNow` (`bookings.time.ts`, как
      сервер); то, что сервер отмечает при чтении («не пришёл»), — перечитать ровно в нужный момент (таймер), а не опросом.

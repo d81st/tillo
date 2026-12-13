@@ -15,7 +15,7 @@ import type { Handover } from '../shift';
 import type { Report } from '../reports';
 import { useIndustry, useTerms } from '../../shared/industry';
 import { loadQuickPos } from '../bar';
-import { OpenShiftSheet, shiftApi } from '../shift';
+import { loadOpenShift, shiftApi } from '../shift';
 import { Panel, calm, legend } from './components/parts';
 import { PultKpis } from './components/Kpis';
 import { cn } from '@/lib/utils';
@@ -336,11 +336,14 @@ export default function PultPage() {
       )}
 
       {openShift && (
-        <OpenShiftSheet
-          onClose={() => setOpenShift(false)}
-          onDone={() => {
-            setOpenShift(false);
-            refreshSummary();
+        <ScreenPart
+          load={loadOpenShift}
+          props={{
+            onClose: () => setOpenShift(false),
+            onDone: () => {
+              setOpenShift(false);
+              refreshSummary();
+            },
           }}
         />
       )}

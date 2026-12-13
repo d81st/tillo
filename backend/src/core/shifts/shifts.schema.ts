@@ -19,7 +19,7 @@ export const closeShiftSchema = z.object({
   checklist: z.array(z.string().max(80)).max(20).optional().default([]),
   // Ревизия бара: сколько каждого товара по факту на баре
   // Штуки или граммы (товар на вес)
-  barCount: z.array(z.object({ productId: z.number().int(), actual: z.number().int().min(0).max(10_000_000) })).max(500).optional(),
+  barCount: z.array(z.object({ productId: z.number().int(), actual: z.number().int().min(0, 'Остаток по факту не может быть меньше нуля — пересчитайте товар').max(10_000_000) })).max(500).optional(),
 });
 
 export const confirmShiftSchema = z.object({ cashActual: z.number().int().min(0).optional(), note: z.string().max(500).optional() });

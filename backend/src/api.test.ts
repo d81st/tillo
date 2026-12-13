@@ -631,6 +631,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Ревизия бара обязательна: без пересчёта смену не сдать
     assert.ok(cur.shift.barExpected.length > 0);
     assert.equal((await api('POST', '/shifts/close', { cashActual: 0 })).data.field, 'barCount');
+    // Отрицательный остаток по факту (товар по программе в минусе) — понятная причина, а не «укажите наличные»
+    const neg = await api('POST', '/shifts/close', { cashActual: 0, barCount: [{ productId: 1, actual: -1 }] });
+    assert.deepEqual([neg.status, neg.data.field], [400, 'barCount']);
+    assert.match(neg.data.error, /меньше нуля/);
     // Одного товара на баре оказалось на 1 меньше — недостача по цене продажи, остаток бара становится фактическим
     const first = cur.shift.barExpected.find((r: any) => r.productId === bar0.productId);
     const rest = cur.shift.barExpected.filter((r: any) => r.productId !== bar0.productId);

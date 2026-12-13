@@ -82,7 +82,7 @@ export const stationsScreen: ScreenModule = {
     closeBlock: (s) =>
       s.activeSessions > 0 ? { text: `Идут активные сессии: ${s.activeSessions}. Закройте их перед сдачей смены.`, to: '/stations', button: 'К столам' } : null,
     openHint: 'Откройте смену, чтобы стартовать сессии и продавать. Касса начнёт считаться с этого момента.',
-    report: { when: (s, on) => on || !!s.sessionsCount, load: () => import('./components/StationsShiftReport') },
+    report: { when: (s, on) => on || !!s.sessionsCount, load: () => import('./components/StationsShiftReport.solid') },
   },
   customer: {
     sections: [{ order: 20, module: 'stations', load: () => import('./components/CustomerVisits.solid') }],
