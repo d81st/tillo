@@ -7,6 +7,7 @@ import { normalizePhone } from '../lib/phone.js';
 import { config } from '../../config.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import type { BusinessInput, OnboardingInput } from './settings.schema.js';
+import { changed } from '../live/index.js';
 
 export async function getBusinessSettings() {
   return ({ ...(await getSettings(pool)), timezone: config.businessTimezone });
@@ -74,6 +75,7 @@ export async function updateBusinessSettings(b: BusinessInput, user: AuthUser) {
       [user.id],
     );
     await query('UPDATE products SET stock_qty = stock_qty + warehouse_qty, warehouse_qty = 0 WHERE warehouse_qty <> 0');
+    changed('products');
   }
   // Название клуба видно и в списке клубов у администратора системы
   await query('UPDATE businesses SET name = $1 WHERE id = app_business_id()', [b.name]);

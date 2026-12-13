@@ -52,7 +52,7 @@ export const cafeScreen: ScreenModule = {
       module: 'cafe',
       icon: 'tag',
       label: (p) => (p.options?.length ? `Варианты и добавки (${p.options.length})` : 'Варианты и добавки'),
-      load: () => import('./components/DishOptions'),
+      load: () => import('./components/DishOptions.solid'),
     },
   ],
   cashLines: [{ channel: 'tips', order: 80, source: 'tip', label: 'Чаевые официантам (не выручка)', shiftLabel: 'Чаевые официантам', cashLabel: 'Чаевые официантам' }],

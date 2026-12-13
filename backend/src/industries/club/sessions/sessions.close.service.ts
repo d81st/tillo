@@ -12,6 +12,7 @@ import { applyMembership } from '../memberships/index.js';
 import { earnPoints, redeemPoints } from '../../../core/lib/loyalty.js';
 import { closeSchema } from './sessions.close.schema.js';
 import type { AuthUser } from '../../../middleware/auth.js';
+import { changed } from '../../../core/live/index.js';
 
 export async function closeSession(id: number, b: z.infer<typeof closeSchema>, user: AuthUser) {
   const emergency = false;
@@ -210,6 +211,7 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
       await audit(client, user.id, 'session.early_finish', 'session', id, { amount: fullAmount, plannedMinutes: s.planned_minutes }, { amount: timeAmount, minutes });
     }
     if (barSales.rows.length) {
+      changed('sales');
       await client.query(`UPDATE sales SET payment_method = $1, customer_id = COALESCE(customer_id, $2) WHERE id = ANY($3::int[])`, [
         label,
         customerId,

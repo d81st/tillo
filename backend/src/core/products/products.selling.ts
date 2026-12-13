@@ -2,6 +2,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { qtyText } from './products.model.js';
 import { consumeBatches, restoreBatches } from './products.batches.js';
 import type { Db } from '../lib/db.js';
+import { changed } from '../live/index.js';
 
 /** Продукт техкарты: сколько уходит на одну порцию блюда (в единицах остатка продукта) */
 export interface RecipeLine {
@@ -123,6 +124,7 @@ export interface StockRef {
  * Нехватка не останавливает работу: продукт уходит в минус и виден на складе красным.
  */
 export async function takeIngredients(db: Db, ref: StockRef, userId: number, recipe: RecipeLine[], qty: number, comment: string): Promise<number> {
+  if (recipe.length) changed('products');
   for (const r of recipe) {
     const need = r.qty * qty;
     await db.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [need, r.ingredientId]);
@@ -143,6 +145,7 @@ export async function takeStock(db: Db, saleId: number, userId: number, p: SaleP
     return;
   }
   if (!p.trackStock) return;
+  changed('products');
   await db.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2', [qty, p.id]);
   await consumeBatches(db, p.id, qty, 'bar');
   p.stockQty -= qty;
@@ -194,6 +197,7 @@ export async function restoreSaleStock(db: Db, saleId: number, userId: number): 
   );
   for (const r of rows) {
     if (r.qty <= 0) continue;
+    changed('products');
     await db.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2', [r.qty, r.product_id]);
     await restoreBatches(db, r.product_id, r.qty, 'bar');
     await db.query(

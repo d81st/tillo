@@ -10,6 +10,7 @@ import { settle } from '../../core/lib/settlement.js';
 import type { CancelOrderInput, CreateOrderInput, PayOrderInput } from './shop.schema.js';
 import { shopOrderViews, type ShopOrderView } from './shop.views.js';
 import { notifyShopOrder } from './shop.telegram.js';
+import { changed } from '../../core/live/index.js';
 
 /** Открытые заказы и закрытые за последнюю неделю */
 export function listOrders(): Promise<ShopOrderView[]> {
@@ -123,6 +124,7 @@ export async function payOrder(id: number, b: PayOrderInput, user: AuthUser): Pr
       debtReason: 'Магазин',
     });
     await client.query('UPDATE sales SET payment_method = $1, customer_id = COALESCE(customer_id, $2) WHERE id = $3', [paid.label, paid.customerId, saleId]);
+    changed('sales');
     await client.query(
       `UPDATE shop_orders SET status = 'paid', total = $1, sale_id = $2, shift_id = $3, closed_at = now(), customer_id = COALESCE(customer_id, $4) WHERE id = $5`,
       [due, saleId, shift.id, paid.customerId, id],

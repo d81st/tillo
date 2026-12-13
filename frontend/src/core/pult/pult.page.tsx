@@ -14,7 +14,7 @@ import { ScreenPart } from '../../shared/ScreenPart';
 import type { Handover } from '../shift';
 import type { Report } from '../reports';
 import { useIndustry, useTerms } from '../../shared/industry';
-import { QuickPos } from '../bar';
+import { loadQuickPos } from '../bar';
 import { OpenShiftSheet, shiftApi } from '../shift';
 import { Panel, calm, legend } from './components/parts';
 import { PultKpis } from './components/Kpis';
@@ -265,7 +265,7 @@ export default function PultPage() {
       </Button>
     </div>
   );
-  const quickPos = withBar && can('bar.sell') && <QuickPos onSold={() => setRefreshKey((k) => k + 1)} />;
+  const quickPos = withBar && can('bar.sell') && <ScreenPart load={loadQuickPos} props={{ onSold: () => setRefreshKey((k) => k + 1) }} />;
 
   return (
     <div className="flex flex-col gap-3.5 [&_.toolbar]:mb-0">

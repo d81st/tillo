@@ -2995,7 +2995,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Счёт: официант без права оплаты — нет; кассир — через кассу смены
       if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 100000 });
       assert.equal((await api('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' }, waiter)).status, 403);
+      // Оплата заказа — новый чек и списание склада: «Бар» и остатки узнают сразу (живые данные)
+      const liveLib = await import('./core/live/index.js');
+      const liveTopics: string[] = [];
+      const liveSub = liveLib.subscribe((await ok('GET', '/auth/me')).businessId, undefined, (ev) => liveTopics.push(...ev.topics));
       const paid = await ok('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' });
+      await new Promise((r) => setTimeout(r, 300));
+      liveSub.unsubscribe();
+      const moved = (await pool.query(`SELECT 1 FROM stock_moves WHERE sale_id = $1`, [paid.saleId])).rowCount;
+      assert.ok(liveTopics.includes('sales') && (!moved || liveTopics.includes('products')), `темы: ${liveTopics.join(', ')}, движений склада: ${moved}`);
       assert.equal(paid.status, 'paid');
       assert.equal(paid.total, 80000);
       const sale = (await pool.query('SELECT total, payment_method, order_id FROM sales WHERE id = $1', [paid.saleId])).rows[0];
@@ -3465,7 +3473,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const s1 = await ok('POST', '/sessions/start', { stationId: ps.id, customerId: m.customerId });
     await age(s1.id, 90);
     await ok('POST', '/sales', { items: [{ productId: productIds[2], qty: 1 }], sessionId: s1.id });
+    // Оплата бара на сессии меняет чеки дня — «Бар» узнаёт об этом сразу (живые данные)
+    const liveLib = await import('./core/live/index.js');
+    const liveTopics: string[] = [];
+    const liveSub = liveLib.subscribe((await ok('GET', '/auth/me')).businessId, undefined, (ev) => liveTopics.push(...ev.topics));
     const c1 = await ok('POST', `/sessions/${s1.id}/close`, { membershipId: m.id, payRest: 'cash' });
+    await new Promise((r) => setTimeout(r, 300));
+    liveSub.unsubscribe();
+    assert.ok(liveTopics.includes('sales'), `темы: ${liveTopics.join(', ')}`);
     assert.equal(c1.membershipMinutes, 90);
     assert.equal(c1.membershipAmount, 45000, '90 минут × 30 000/ч');
     assert.equal(c1.paidNow, 5000, 'бар — деньгами');

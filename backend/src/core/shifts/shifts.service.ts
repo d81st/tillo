@@ -9,6 +9,7 @@ import { shiftSummary } from './shifts.summary.js';
 import { getSettings } from '../lib/settings.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import type { CashMovementInput, CloseShiftInput, ConfirmShiftInput, OpenShiftInput } from './shifts.schema.js';
+import { changed } from '../live/index.js';
 
 /** Отмеченные пункты — только из чек-листа владельца, без повторов: лишнее с клиента отбрасываем */
 function pickChecklist(done: string[], allowed: string[]): string[] {
@@ -115,6 +116,7 @@ export async function closeShift(b: CloseShiftInput, user: AuthUser) {
           // На вес: разница в граммах, цена за кг
           shortage += lineAmount(p.price, -diff, p.by_weight);
           if (diff !== 0) {
+            changed('products');
             await client.query('UPDATE products SET stock_qty = $1 WHERE id = $2', [actual, p.id]);
             await client.query(
               `INSERT INTO stock_moves (product_id, qty_delta, kind, location, unit_cost, comment, created_by, shift_id)

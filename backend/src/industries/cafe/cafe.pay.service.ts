@@ -14,6 +14,7 @@ import { serviceFor, servicePct } from './cafe.settings.service.js';
 import { earnPoints, linkLoyaltyEntry, redeemPoints } from '../../core/lib/loyalty.js';
 import { payOrderSchema } from './cafe.pay.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
+import { changed } from '../../core/live/index.js';
 
 export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, user: AuthUser) {
   const out = await withTx(async (client) => {
@@ -83,6 +84,7 @@ export async function payOrder(id: number, b: z.infer<typeof payOrderSchema>, us
     }
     const r = await settle(client, { due, settlement, source: 'sale', saleId, user, shiftId: shift.id, debtReason: 'Кафе' });
     await client.query('UPDATE sales SET payment_method = $1, customer_id = $2 WHERE id = $3', [r.label, r.customerId ?? b.loyalty?.customerId ?? null, saleId]);
+    changed('sales');
     const pointsEarned = await earnPoints(client, { customerId: b.loyalty?.customerId, paid: r.paid, reason: `Кафе, заказ #${id}`, ref: { saleId }, userId: user.id });
     if (redeemEntry) await linkLoyaltyEntry(client, redeemEntry, { saleId });
     // Чаевые — отдельный платёж к тому же чеку: официант заказа виден через заказ

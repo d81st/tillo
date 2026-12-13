@@ -7,8 +7,8 @@ const HIDE_STAFF = ['master', 'waiter', 'cook'] as const;
 export const coreScreen: ScreenModule = {
   module: 'core',
   pages: [
-    { path: '/bar', load: () => import('./bar/bar.page'), module: 'bar', title: 'Бар' },
-    { path: '/stock-count', load: () => import('./bar/bar.count.page'), module: 'bar', perms: ['bar.sell', 'bar.manage'], title: 'Ревизия склада' },
+    { path: '/bar', load: solidPage(() => import('./bar/bar.page.solid')), module: 'bar', title: 'Бар' },
+    { path: '/stock-count', load: solidPage(() => import('./bar/bar.count.page.solid')), module: 'bar', perms: ['bar.sell', 'bar.manage'], title: 'Ревизия склада' },
     { path: '/shift', load: () => import('./shift/shift.page'), module: 'shifts', title: 'Смена' },
     { path: '/reports', load: solidPage(() => import('./reports/reports.page.solid')), perms: ['reports.view'], title: 'Отчёты' },
     { path: '/debtors', load: solidPage(() => import('./debts/debts.page.solid')), module: 'debts', perms: ['debts.manage', 'reports.view'], title: 'Должники' },

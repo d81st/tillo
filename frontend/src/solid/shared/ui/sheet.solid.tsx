@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { onMount, Show, untrack, type JSX } from 'solid-js';
+import { onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog.solid';
 import { sheetActions } from '../../../shared/ui/classes';
 import type { IconName } from '../icons.solid';
@@ -33,6 +33,13 @@ export function Sheet(props: SheetProps) {
   const returnTo = document.activeElement as HTMLElement | null;
   onMount(() => {
     body.scrollTop = 0;
+    // Как FocusScope у Radix: кнопку с фокусом убрали из окна (выбрали товар в списке поиска, строка пропала
+    // по живым данным) — фокус уходит на само окно, а не на страницу; иначе Esc и Tab перестали бы работать в окне
+    const mo = new MutationObserver((ms) => {
+      if (document.activeElement === document.body && panel.isConnected && ms.some((m) => m.removedNodes.length)) panel.focus({ preventScroll: true });
+    });
+    mo.observe(panel, { childList: true, subtree: true });
+    onCleanup(() => mo.disconnect());
   });
 
   const onTouchStart = (e: TouchEvent) => {

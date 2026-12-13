@@ -187,7 +187,7 @@ export interface ProductAction {
   module?: ModuleKey;
   icon: IconName;
   label(p: Data): string;
-  load: PartLoader<{ product: Data; onClose: () => void; onDone: () => void }>;
+  load: SolidPartLoader<{ product: Data; onClose: () => void; onDone: () => void }>;
 }
 
 /** Строка кассы: сумма из ответа сервера по строке (cash[channel], card[channel]) */

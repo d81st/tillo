@@ -16,6 +16,7 @@ import { guestCheckIn, guestCheckInMany } from './hotel.checkin.js';
 import { assertRoomFree, createGroupStay } from './hotel.groups.js';
 import { createRoomSchema, createStaySchema, createGroupSchema, checkInGroupSchema, checkoutSchema, prepaySchema, addChargeSchema, cancelStaySchema } from './hotel.schema.js';
 import type { AuthUser } from '../../middleware/auth.js';
+import { changed } from '../../core/live/index.js';
 
 type RoomStatus = 'free' | 'occupied' | 'dirty' | 'closed';
 
@@ -255,6 +256,7 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
       debtReason: 'Гостиница',
     });
     await client.query('UPDATE sales SET payment_method = $1 WHERE id = $2', [paid.label, saleId]);
+    changed('sales');
     // Баллы за всё проживание, оплаченное деньгами: предоплата и доплата при выезде, минус возврат
     const pointsEarned = await earnPoints(client, { customerId: b.loyalty?.customerId ?? s.customer_id, paid: prepaid + paid.paid - refund, reason: `Гостиница #${id}`, ref: { saleId }, userId: user.id });
     if (refund > 0) {

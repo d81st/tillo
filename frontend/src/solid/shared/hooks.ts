@@ -224,3 +224,32 @@ export function createNow(intervalMs = 1000): Accessor<number> {
   onCleanup(off);
   return now;
 }
+
+/**
+ * Сканер штрихкодов «как клавиатура» (USB / Bluetooth, как useBarcodeWedge у React): печатает код очень быстро и жмёт
+ * Enter. Ловим такой ввод, когда фокус не в поле ввода: символы с паузой меньше 50 мс, от 6 знаков. Обычный набор
+ * с клавиатуры (медленнее) не срабатывает. enabled — живое: права сменились — сканер включается и выключается сам.
+ */
+export function createBarcodeWedge(onScan: (code: string) => void, enabled: Accessor<boolean> = () => true): void {
+  let buf = '';
+  let last = 0;
+  const onKey = (e: KeyboardEvent) => {
+    if (!enabled()) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    const now = Date.now();
+    if (now - last > 50) buf = '';
+    last = now;
+    if (e.key === 'Enter') {
+      if (buf.length >= 6) {
+        e.preventDefault();
+        onScan(buf);
+      }
+      buf = '';
+      return;
+    }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) buf += e.key;
+  };
+  window.addEventListener('keydown', onKey);
+  onCleanup(() => window.removeEventListener('keydown', onKey));
+}

@@ -11,6 +11,7 @@ import { createReturnSchema } from './sales.returns.schema.js';
 import { saleHolder, saleHolders } from './sales.holders.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { saleKeeper } from './sales.holders.js';
+import { changed } from '../live/index.js';
 
 /* ============================== Возврат товара покупателем ============================== */
 
@@ -186,6 +187,7 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
       ]);
       await client.query('UPDATE sale_items SET returned_qty = returned_qty + $1 WHERE id = $2', [l.qty, l.it.id]);
       if (l.restock) {
+        changed('products');
         // На полку: товар снова в продаже (с учётом остатка — даже если склад по нему раньше не вели)
         const p = await client.query<{ track_stock: boolean }>('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 RETURNING track_stock', [l.qty, l.it.product_id]);
         if (p.rows[0]?.track_stock) {

@@ -289,6 +289,7 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
        r.customerId, b.note, id, materialsCost, pass?.passId ?? null, pass?.amount ?? 0, gift?.giftId ?? null, gift?.amount ?? 0],
     );
     if (sales.rows.length) {
+      changed('sales');
       await client.query('UPDATE sales SET payment_method = $1, customer_id = COALESCE(customer_id, $2) WHERE id = ANY($3::int[])', [
         label,
         r.customerId ?? v.customer_id,
