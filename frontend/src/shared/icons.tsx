@@ -38,8 +38,4 @@ export function Icon({
 }
 
 /** Значки точек клуба. Компьютеров среди них нет — ПК-зал подключается через приложение Tillo для клубов */
-export const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
-
-export function stationIcon(icon: string | null | undefined): IconName {
-  return (STATION_ICONS as readonly string[]).includes(icon ?? '') ? (icon as IconName) : 'station';
-}
+export { STATION_ICONS, stationIcon } from './station-icons';

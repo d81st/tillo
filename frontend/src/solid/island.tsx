@@ -37,13 +37,17 @@ const reactPartOf = <P extends object>(load: PartLoader<P>): AnyPart => {
 };
 
 /** Компонент React для оболочки: страница Solid внутри острова */
-export function islandOf<P extends object>(component: Component<P>): ComponentType<P> {
-  const Page = (props: P) => <Island component={component} props={props} />;
+export function islandOf<P extends object>(component: Component<P>, opts: { nested?: boolean } = {}): ComponentType<P> {
+  const Page = (props: P) => <Island component={component} props={props} nested={opts.nested} />;
   Page.displayName = `Solid(${component.name || 'Page'})`;
   return Page;
 }
 
-export function Island<P extends object>({ component, props }: { component: Component<P>; props: P }) {
+/**
+ * nested — часть на Solid внутри страницы на React (доска зала на пульте): обновлением раздела владеет страница,
+ * остров его не трогает.
+ */
+export function Island<P extends object>({ component, props, nested }: { component: Component<P>; props: P; nested?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const auth = useAuth();
   const location = useLocation();
@@ -92,7 +96,9 @@ export function Island<P extends object>({ component, props }: { component: Comp
       confirm,
       refreshSummary: () => live.refreshSummary.current(),
       // Как usePageRefresh у страниц на React: обновить раздел и сводку вместе
-      setPageRefresh: (fn) => registerRefresh(fn ? async () => { await Promise.all([fn(), live.refreshSummary.current()]); } : null),
+      setPageRefresh: (fn) => {
+        if (!nested) registerRefresh(fn ? async () => { await Promise.all([fn(), live.refreshSummary.current()]); } : null);
+      },
       switchBusiness: (businessId, to) => live.auth.current.switchBusiness(businessId, to),
       enterBusiness: (token, to) => live.auth.current.enterBusiness(token, to),
       logout: () => live.auth.current.logout(),
@@ -133,7 +139,7 @@ export function Island<P extends object>({ component, props }: { component: Comp
     );
     return () => {
       dispose();
-      registerRefresh(null);
+      if (!nested) registerRefresh(null);
     };
     // Компонент и службы оболочки постоянны на всё время жизни страницы
     // eslint-disable-next-line react-hooks/exhaustive-deps

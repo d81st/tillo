@@ -4,7 +4,7 @@ import { Button, Chips, EmptyState, ErrorState, Skeleton, useAction, useConfirm 
 import type { FloorPlan, PlanItemKind, PlanRect, RoomType } from '../plan.types';
 import type { Station } from '../../stations';
 import { FloorBase, ITEM_LABELS, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape } from './PlanShapes';
-import { planBox } from './FloorPlanLive';
+import { planBox } from './plan.shapes';
 import { STEP, clamp, extents, fromPlan, newId, snap, stationSize, type Draft, type Sel } from './draft';
 import PlanInspector from './PlanInspector';
 import { Card } from '@/components/ui/card';

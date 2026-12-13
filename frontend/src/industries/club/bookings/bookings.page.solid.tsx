@@ -9,7 +9,6 @@ import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery, createMediaQuery, createNow } from '../../../solid/shared/hooks';
 import { usePageRefresh, useSummaryRefresh } from '../../../solid/shared/summary';
 import { Icon } from '../../../solid/shared/icons.solid';
-import { ReactPart } from '../../../solid/shared/ReactPart.solid';
 import { Alert, Card } from '../../../solid/components/ui/parts.solid';
 import { Button, Chips, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction } from '../../../solid/shared/ui';
 import type { BookingDay } from './bookings.types';
@@ -17,11 +16,10 @@ import { BOOKING_TOPICS, bookingRange, nextNoShowAt, withClock } from './booking
 import { BookingBadge, DayBar } from './components/day.solid';
 import BookingDetail from './components/BookingDetail.solid';
 import BookingSheet from './components/BookingSheet.solid';
+import StartSessionSheet from '../stations/components/StartSessionSheet.solid';
 import MiniCalendar from './components/MiniCalendar.solid';
 import * as bookingsApi from './bookings.api';
 
-/** Окно запуска сессии — часть «Столов» (кассы): до их перевода остаётся на React и показывается через мост */
-const START_SESSION = () => import('../stations/components/StartSessionSheet');
 
 /**
  * Брони (как bookings.page.tsx): доска дня — точки и брони на шкале часов, мини-календарь с точками броней, список
@@ -353,16 +351,13 @@ export default function BookingsPage() {
       </Show>
       <Show when={arrive()}>
         {(a) => (
-          <ReactPart
-            load={START_SESSION}
-            props={{
-              station: a().station,
-              booking: a().booking,
-              onClose: () => setArrive(null),
-              onDone: () => {
-                setArrive(null);
-                reload();
-              },
+          <StartSessionSheet
+            station={a().station}
+            booking={a().booking}
+            onClose={() => setArrive(null)}
+            onDone={() => {
+              setArrive(null);
+              reload();
             }}
           />
         )}

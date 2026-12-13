@@ -13,7 +13,7 @@ const manageStations = (c: SettingsCtx) => c.canAny('stations.manage') && c.hasM
 export const stationsScreen: ScreenModule = {
   module: 'stations',
   pages: [
-    { path: '/stations', load: () => import('./stations.page'), module: 'stations', title: 'Столы' },
+    { path: '/stations', load: solidPage(() => import('./stations.page.solid')), module: 'stations', title: 'Столы' },
     { path: '/history', load: solidPage(() => import('./stations.history.page.solid')), module: 'stations', perms: ['session.start', 'session.close', 'session.void', 'reports.view'], title: 'История' },
   ],
   nav: [
@@ -113,7 +113,9 @@ export const stationsScreen: ScreenModule = {
     main: {
       order: 10,
       tab: (s) => ({ label: 'Столы', count: s ? `${s.stations.busy}/${s.stations.total}` : undefined }),
-      load: () => import('./components/pult/StationsPultBoard'),
+      // Доска на Solid внутри пульта на React — через мост (пульт переходит позже)
+      load: () =>
+        Promise.all([import('../../../solid/island'), import('./components/pult/StationsPultBoard.solid')]).then(([{ islandOf }, m]) => ({ default: islandOf(m.default, { nested: true }) })),
     },
     kpis: { order: 10, load: () => import('./components/pult/StationsPultKpis') },
     panels: [{ slot: 'lower', order: 10, load: () => import('./components/pult/StationsPultTimeline') }],

@@ -1,30 +1,14 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { PlanFloor, PlanItem, PlanItemKind, PlanRect, PlanRoom, RoomType } from '../plan.types';
+import type { PlanFloor, PlanItem, PlanRect, PlanRoom } from '../plan.types';
+import type { MapStatus } from './plan.shapes';
 
 /**
  * Детали плана зала в метрах: 1 единица SVG = 1 м, сетка — по метру.
  * Одни и те же фигуры рисуют и живую карту, и редактор.
  */
 
-export const ROOM_LABELS: Record<RoomType, string> = {
-  ps: 'PlayStation',
-  pool: 'Бильярд',
-  vip: 'VIP',
-  service: 'Служебная',
-  hall: 'Коридор / холл',
-};
-export const ITEM_LABELS: Record<PlanItemKind, string> = {
-  door: 'Дверь',
-  desk: 'Касса',
-  counter: 'Барная стойка',
-  stairs: 'Лестница',
-};
-
-/** Размер шрифта, при котором надпись влезает в ширину (k — средняя ширина буквы в долях кегля) */
-export function fitFont(text: string, maxWidth: number, base: number, k = 0.6): number {
-  if (!text) return base;
-  return Math.max(0.2, Math.min(base, maxWidth / (text.length * k)));
-}
+export { fitFont, ITEM_LABELS, ROOM_LABELS, type MapStatus } from './plan.shapes';
+import { fitFont } from './plan.shapes';
 
 export function PlanDefs({ uid }: { uid: string }) {
   return (
@@ -148,7 +132,6 @@ export function ItemShape({ item }: { item: PlanItem }) {
   );
 }
 
-export type MapStatus = 'free' | 'soon' | 'busy' | 'ending' | 'up' | 'paused';
 
 /**
  * Стол на плане: бильярдный стол с лузами или место с экраном и диваном.

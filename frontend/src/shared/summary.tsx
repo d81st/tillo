@@ -3,7 +3,6 @@ import { api } from './api';
 import { useAuth } from './auth';
 import { usePolling } from './hooks';
 import { screens } from './screens';
-import { beep } from './beep';
 
 export { beep, unlockAudio } from './beep';
 import type { ModuleKey, Summary } from './types';
@@ -90,29 +89,5 @@ export function usePageRefreshRunner() {
   return useContext(RefreshContext)?.run ?? (async () => {});
 }
 
-/* ---------- Сигнал «время вышло»: один раз на сессию ---------- */
-
-/** О какой сессии уже предупредили — помним и после перезагрузки, чтобы сигнал не повторялся при каждом открытии */
-const ALERTED_KEY = 'tillo:time-up-alerted';
-const alerted = new Set<number>(
-  (() => {
-    try {
-      return JSON.parse(localStorage.getItem(ALERTED_KEY) ?? '[]') as number[];
-    } catch {
-      return [];
-    }
-  })(),
-);
-
-export function signalTimeUp(sessionId: number, stationName: string, notify: (text: string) => void): void {
-  if (alerted.has(sessionId)) return;
-  alerted.add(sessionId);
-  try {
-    localStorage.setItem(ALERTED_KEY, JSON.stringify([...alerted].slice(-200)));
-  } catch {
-    /* хранилище недоступно — помним до перезагрузки */
-  }
-  beep();
-  navigator.vibrate?.([250, 120, 250, 120, 250]);
-  notify(`Время вышло: ${stationName}`);
-}
+/* Сигнал «время вышло» — без разметки, общий для React и Solid: shared/timeup.ts */
+export { signalTimeUp } from './timeup';

@@ -5,6 +5,8 @@ import { Icon, type IconName } from '../../../shared/icons';
 import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
 import { sparkDot, sparkFill, sparkGeometry, sparkLine, sparkSvg } from '../pult.spark';
+import { panelActions, panelHead, panelTitle, rise } from '../pult.classes';
+export { panelActions, panelHead, panelTitle, rise };
 
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -46,15 +48,8 @@ export function CountUp({ value, suffix }: { value: number; suffix?: string }) {
   );
 }
 
-/** Появление блока пульта: подъём снизу, по очереди (--i — номер блока) */
-export const rise = 'animate-rise [animation-delay:calc(var(--i,0)*50ms)] motion-reduce:animate-none';
 /** «Всё спокойно»: серая плашка вместо пустого списка */
 export const calm = 'rounded-md bg-surface-2 p-3.5 text-[13px] text-muted-foreground';
-/** Шапка панели: заголовок слева, действия справа */
-export const panelHead = 'flex flex-wrap items-center gap-2.5';
-export const panelTitle =
-  'mr-auto flex items-center gap-2 font-heading text-[13px] font-extrabold uppercase tracking-[0.06em] max-[601px]:font-sans';
-export const panelActions = 'flex flex-wrap items-center gap-2';
 /** Подпись-легенда в шапке панели: цветной квадратик + слово */
 export const legend =
   'inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5';

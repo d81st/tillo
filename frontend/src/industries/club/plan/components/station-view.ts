@@ -3,7 +3,7 @@ import { formatClock, formatNumber, formatTime } from '../../../../shared/format
 import type { Station } from '../../stations';
 // Не через вход раздела: «stations» отдаёт карту, а карта пользуется этим расчётом — иначе круг загрузки
 import { liveSession } from '../../stations/stations.billing';
-import type { MapStatus } from './PlanShapes';
+import type { MapStatus } from './plan.shapes';
 
 interface View {
   status: MapStatus;
