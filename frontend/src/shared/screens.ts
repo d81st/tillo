@@ -309,10 +309,7 @@ export interface SettingsTab {
   /** Место среди вкладок: ядро — Клуб 10, Модули 20, Устройства 80, Оплата 81, Подписка 90, Аккаунт 100 */
   order: number;
   visible(ctx: SettingsCtx): boolean;
-  /** Вкладка на Solid */
-  load?: SolidPartLoader<Record<string, never>>;
-  /** Вкладка на React — пока раздел модуля не переведён (точки, план зала, тарифы); страница показывает её через ReactPart */
-  react?: PageLoader;
+  load: SolidPartLoader<Record<string, never>>;
 }
 
 export interface SettingsCard {

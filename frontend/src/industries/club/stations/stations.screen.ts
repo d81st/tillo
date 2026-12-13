@@ -29,9 +29,9 @@ export const stationsScreen: ScreenModule = {
   // Сигнал «время вышло» из сводки — подстраховка к локальному отсчёту на карточках
   onSummary: (s, notify) => s.timeUpSessions.forEach((t) => signalTimeUp(t.sessionId, t.stationName, notify)),
   settingsTabs: [
-    { value: 'stations', label: 'Точки', order: 60, visible: manageStations, react: () => import('./components/StationsTab') },
-    { value: 'plan', label: 'План зала', order: 61, visible: manageStations, react: () => import('../plan/components/PlanEditor') },
-    { value: 'rates', label: 'Тарифы', order: 62, visible: manageStations, react: () => import('./components/RatesTab') },
+    { value: 'stations', label: 'Точки', order: 60, visible: manageStations, load: () => import('./components/StationsTab.solid') },
+    { value: 'plan', label: 'План зала', order: 61, visible: manageStations, load: () => import('../plan/components/PlanEditor.solid') },
+    { value: 'rates', label: 'Тарифы', order: 62, visible: manageStations, load: () => import('./components/RatesTab.solid') },
   ],
   settingsCards: [{ tab: 'business', visible: (c) => c.hasModule('stations'), load: () => import('./components/StationsSettingsCard.solid') }],
   tabTitle: (s) => (s.timeUpSessions.length ? `⏰ ${s.timeUpSessions.map((u) => u.stationName).join(', ')}` : null),

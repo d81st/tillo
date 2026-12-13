@@ -2,7 +2,6 @@ import { createContext, useContext, type Accessor } from 'solid-js';
 import type { ConfirmFn } from '../shared/ui/confirm';
 import type { ToastApi } from '../shared/ui/feedback';
 import type { ModuleKey, Permission, Summary, User } from '../shared/types';
-import type { PartLoader } from '../shared/screens';
 
 /**
  * Что оболочка сайта даёт странице на Solid: вход и права, переходы, уведомления, подтверждения, обновление раздела.
@@ -43,12 +42,6 @@ export interface Shell {
   logout: () => Promise<void>;
   /** Перечитать вход: права и модули после их изменения */
   reloadUser: () => Promise<void>;
-  /**
-   * Показать часть на React внутри страницы на Solid — в узле host (пока раздел модуля ещё не переведён: точки,
-   * план зала и тарифы в настройках, окно запуска сессии в «Бронях»). Часть живёт в дереве оболочки (порталом), поэтому
-   * видит вход, переходы, уведомления и подтверждения, как обычная страница. update — новые свойства, remove — убрать.
-   */
-  reactPart: <P extends object>(host: HTMLElement, load: PartLoader<P>, props: P) => { update: (props: P) => void; remove: () => void };
 }
 
 export const ShellContext = createContext<Shell>();

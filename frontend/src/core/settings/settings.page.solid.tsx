@@ -8,7 +8,6 @@ import { scrollToActive } from '../../solid/shared/ui/fields.solid';
 import { useAuth } from '../../solid/shared/auth';
 import { useLocation, useNavigate } from '../../solid/shared/router';
 import { ScreenPart } from '../../solid/shared/ScreenPart.solid';
-import { ReactPart } from '../../solid/shared/ReactPart.solid';
 import { Tabs } from '../../solid/components/ui/tabs.solid';
 import BusinessTab from './components/BusinessTab.solid';
 import ModulesTab from './components/ModulesTab.solid';
@@ -49,10 +48,10 @@ const CORE_TABS: TabDef[] = [
   { value: 'account', label: 'Аккаунт', order: 100, visible: () => true, view: lazy(() => import('./components/AccountTab.solid')) },
 ];
 
-/** Вкладки модулей: на Solid — частью страницы, на React (точки, план зала, тарифы — до перевода «Столов») — через мост */
+/** Вкладки модулей отраслей: код вкладки грузится, когда её открыли */
 const MODULE_TABS: TabDef[] = screens().flatMap((s) =>
   (s.settingsTabs ?? []).map((t) => {
-    const view: Component = t.load ? () => <ScreenPart load={t.load!} props={{}} fallback={loading()} /> : () => <ReactPart load={t.react!} />;
+    const view: Component = () => <ScreenPart load={t.load} props={{}} fallback={loading()} />;
     return { value: t.value, label: t.label, order: t.order, visible: t.visible, view };
   }),
 );
