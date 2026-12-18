@@ -114,7 +114,7 @@ export async function runMigrations(pool: pg.Pool, log = console.log): Promise<s
   return applied;
 }
 
-// Запуск как скрипта: npm run db:migrate. Только сам файл миграций: в сборке одним файлом (dist/server.mjs) адрес этого
+// Запуск как скрипта: npm run db:migrate. Только сам файл миграций: в сборке одним файлом (dist/index.js) адрес этого
 // кода совпадает с запущенным файлом сервера — без проверки имени сервер при старте вёл бы себя как этот скрипт
 if (process.argv[1] && /[\\/]migrate\.(ts|js|mjs)$/.test(process.argv[1]) && fileURLToPath(import.meta.url) === process.argv[1]) {
   const { pool } = await import('./pool.js');

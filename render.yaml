@@ -1,4 +1,4 @@
-# Render Blueprint: один веб-сервис (Fastify раздаёт API и собранный фронт; сервер — один файл backend/dist/server.mjs).
+# Render Blueprint: один веб-сервис (Fastify раздаёт API и собранный фронт; сервер — один файл backend/dist/index.js).
 # Миграции накатываются автоматически при старте сервера (AUTO_MIGRATE=true) —
 # это работает и на бесплатном плане, где preDeployCommand недоступен.
 services:
@@ -7,7 +7,7 @@ services:
     runtime: node
     plan: free
     buildCommand: bash scripts/build.sh
-    startCommand: cd backend && npm start
+    startCommand: cd backend && node dist/index.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV

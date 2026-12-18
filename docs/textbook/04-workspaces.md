@@ -13,8 +13,8 @@
    `npm ci` в корне, один `package-lock.json`, общая `node_modules`. Команды по пространству:
    `npm run build --workspace backend`, из корня — `npm run typecheck`, `npm run lint`, `npm test`.
    Касса ПК-клуба (`hall/`) пока отдельно: у неё свои сборки под Windows со своими установками.
-2. **Сервер собирается одним файлом** — `backend/scripts/build-server.mjs` (esbuild): `dist/server.mjs` и
-   `dist/migrate.mjs`. Пакеты из `node_modules` не вшиваются (`packages: 'external'`), свой код — и `backend/src`,
+2. **Сервер собирается одним файлом** — `backend/scripts/build-server.mjs` (esbuild): `dist/server.js` и
+   `dist/migrate.js`, плюс крошечный загрузчик `dist/index.js` (включает карты исходников и подгружает сервер). Пакеты из `node_modules` не вшиваются (`packages: 'external'`), свой код — и `backend/src`,
    и `modules/` — собирается вместе, короткие пути из `tsconfig` esbuild разрешает сам. Типы проверяет `tsc --noEmit`
    отдельно; `tsc` больше ничего не выпускает.
 3. **Файлы на диске — через одно место**: `backend/src/paths.ts` ищет папку сервера вверх от себя (по `package.json`
@@ -26,15 +26,15 @@
 5. **Короткий путь `@modules/*`** — `backend/tsconfig.json` (`paths`), `frontend/tsconfig.json` (`paths`) и
    `frontend/vite.config.ts` (`resolve.alias`).
 6. **Сборка для Render** — `scripts/build.sh`: `npm ci` в корне → сборка экранов → сборка сервера → экраны в
-   `backend/public`. Запуск прежний: `cd backend && npm start` (`node --enable-source-maps dist/server.mjs`).
+   `backend/public`. Запуск: `cd backend && node dist/index.js` (так записано в настройках сервиса на Render).
 7. **GitHub** (`ci.yml`) ставит пакеты один раз в корне; задача экранов заодно проверяет, что сервер собирается.
 
 ## Грабли
 
 - **«Запущен ли этот файл как скрипт».** `migrate.ts` сравнивал свой адрес с запущенным файлом, чтобы работать и как
-  команда `db:migrate`. В сборке одним файлом адрес кода — это `dist/server.mjs`, то есть сравнение истинно при
+  команда `db:migrate`. В сборке одним файлом адрес кода — это файл сборки сервера, то есть сравнение истинно при
   каждом старте сервера: он повёл бы себя как скрипт миграций и закрыл соединение с базой. Проверять ещё и имя файла.
-- **`import.meta.url` в сборке одним файлом** у всего кода один — `dist/server.mjs`. Любой путь «рядом с этим
+- **`import.meta.url` в сборке одним файлом** у всего кода один — файл сборки. Любой путь «рядом с этим
   файлом» (`new URL('../templates/x.docx', import.meta.url)`) ломается. Все такие места — через `paths.ts`.
 - **Подъём пакетов (hoisting).** После установки старой версии пакета командой `npm install x@1.2.3 --workspace backend`
   npm положил его в `backend/node_modules`, а дополнение к нему — в корень; дополнение из корня его не нашло
@@ -44,11 +44,21 @@
 - **Версии при переезде на один `package-lock.json`** пересобираются по диапазонам `^` и уезжают вперёд. Сверить
   прямые зависимости со старыми файлами блокировки и вернуть прежние версии тому, что работает на проде
   (у нас — бланки `.docx`, сервер, драйвер базы).
+- **Настройки сервиса на Render важнее `render.yaml`.** Сервис создан не из файла (Blueprint не привязан): команды
+  сборки и запуска записаны в его настройках — сборка `cd frontend && npm install … && cd ../backend && npm install …
+  && npm run build …`, запуск `cd backend && node dist/index.js`. Первая выкатка с `dist/server.mjs` не стартовала
+  (`Cannot find module … dist/index.js`) — Render оставил прежнюю версию, сайт не пострадал. Вывод: **перед сменой
+  того, что выпускает сборка, — прочитать настоящие команды сервиса в журнале выкатки** («Running build command …»,
+  «Running 'cd backend && …'») и сохранить совместимость; `npm install` внутри папки пространства ставит пакеты
+  всего проекта — такая сборка с рабочими пространствами работает.
+- **Карты исходников в сборке одним файлом.** `process.setSourceMapsEnabled(true)` внутри самого собранного файла
+  опоздает: Node запоминает карту только для файлов, загруженных после включения. Поэтому `dist/index.js` — отдельный
+  загрузчик: включить карты, потом `await import('./server.js')`.
 - **Локальный PostgreSQL иногда останавливается** во время тестов — «cancelled» вместо «fail»; перезапустить.
 
 ## Как проверить
 
 1. Чистая установка и сборка как у Render: `bash scripts/build.sh`.
-2. Собранный сервер отдельно: `node dist/server.mjs` с тестовой базой — `/api/health`, главная страница и
-   страница раздела отдают 200; `node dist/migrate.mjs` — «database is up to date».
+2. Собранный сервер отдельно: `node dist/index.js` с тестовой базой — `/api/health`, главная страница и
+   страница раздела отдают 200; `node dist/migrate.js` — «database is up to date».
 3. Типы, ESLint, тесты API; после отправки — зелёные проверки GitHub и выкатка `live` без ошибок в журнале.

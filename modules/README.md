@@ -15,7 +15,7 @@ modules/<отрасль>/
 ```
 
 - Сервер и экраны обращаются сюда коротким путём `@modules/<отрасль>/…` (`backend/tsconfig.json`,
-  `frontend/tsconfig.json`, `frontend/vite.config.ts`; сервер собирается одним файлом — `backend/scripts/build-server.mjs`).
+  `frontend/tsconfig.json`, `frontend/vite.config.ts`; сервер собирается одним файлом — `backend/scripts/build-index.js`).
 - Миграции из `modules/*/migrations` сервер находит сам (`backend/src/db/migrate.ts`).
 - Экран не импортирует `*.server.ts` иначе как `import type` — серверный код в браузер не попадает.
 - Модули переезжают сюда по одному; пока переезд не закончен, рядом живут обе раскладки (`backend/src/industries`,

@@ -17,11 +17,11 @@ npm ci --include=dev
 echo "==> Фронтенд"
 npm run build --workspace frontend
 
-echo "==> Бэкенд (сервер одним файлом: backend/dist/server.mjs)"
+echo "==> Бэкенд (сервер одним файлом: backend/dist/index.js)"
 npm run build --workspace backend
 cd "$ROOT/backend"
 rm -rf public
 cp -r "$ROOT/frontend/dist" public
 find public -name "*.b64" -delete
 
-echo "==> Готово: backend/dist/server.mjs + backend/public"
+echo "==> Готово: backend/dist/index.js + backend/public"
