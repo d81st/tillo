@@ -63,9 +63,10 @@
 - **Тесты сайта:** запустить PostgreSQL (`service postgresql start`; он иногда останавливается — тесты тогда «cancelled»), затем в `backend`:
   `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/gameclub_test npm test`. Тесты кассы: `cd hall && npm test`; программы ПК:
   `cd hall/pc && dotnet test --project tests/TilloPc.Tests`; приложение ПК на Linux собирается проверкой `dotnet build src/TilloPc.App -p:EnableWindowsTargeting=true`.
-- **Сборка на Render** — командами из настроек сервиса (не из `render.yaml`): сборка `cd frontend && npm install … && npm run build
-  && cd ../backend && npm install … && npm run build && … cp -r ../frontend/dist ./public`, запуск `cd backend && node dist/index.js`.
-  Что выпускает сборка, менять только совместимо с ними (имя `dist/index.js`); настоящие команды видны в журнале выкатки.
+- **Сборка на Render** — командами из настроек сервиса. Цель (просьба к владельцу 18.12): Build Command `bash scripts/build.sh`,
+  Start Command `bash scripts/start.sh` — тогда команды живут в репозитории и переезд папок правится в этих двух файлах.
+  Пока в настройках старые команды (`cd frontend && npm install … && cd ../backend && … npm run build …`, запуск
+  `cd backend && node dist/index.js`) — что выпускает сборка, менять только совместимо с ними. Настоящие команды видны в журнале выкатки.
 - **Прод:** сайт — Render, сервис `srv-dbir9nvb9u1s73cac6n0` (деплой должен стать `live`; смотреть `list_deploys`), база — Supabase, проект `egnuokldhroaicrcynwz`
   (миграции — таблица `public._migrations`; после миграции — `get_advisors` по безопасности должен быть пустым; таблицы с данными бизнеса — с защитой по строкам).
   Только чтение; изменения данных прода — по правилам выше (назвать, что удаляется, и получить «да»).

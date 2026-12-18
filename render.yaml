@@ -7,7 +7,7 @@ services:
     runtime: node
     plan: free
     buildCommand: bash scripts/build.sh
-    startCommand: cd backend && node dist/index.js
+    startCommand: bash scripts/start.sh
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
