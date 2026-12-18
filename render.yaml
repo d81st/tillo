@@ -1,4 +1,4 @@
-# Render Blueprint: один веб-сервис (Express раздаёт API и собранный фронт).
+# Render Blueprint: один веб-сервис (Fastify раздаёт API и собранный фронт; сервер — один файл backend/dist/server.mjs).
 # Миграции накатываются автоматически при старте сервера (AUTO_MIGRATE=true) —
 # это работает и на бесплатном плане, где preDeployCommand недоступен.
 services:

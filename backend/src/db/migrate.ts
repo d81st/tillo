@@ -1,13 +1,21 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
+import { MODULES_DIR, SERVER_SRC } from '../paths.js';
 import type pg from 'pg';
 
-const here = dirname(fileURLToPath(import.meta.url));
 /** Миграции ядра (и все прошлые, до перехода на модули — 001…076) */
-export const MIGRATIONS_DIR = join(here, 'migrations');
+export const MIGRATIONS_DIR = join(SERVER_SRC, 'db', 'migrations');
 /** Модули отраслей: у каждого свои миграции в <папка модуля>/migrations (ядро + модули, шаг 5) */
-const INDUSTRIES_DIR = join(here, '..', 'industries');
+const INDUSTRIES_DIR = join(SERVER_SRC, 'industries');
+
+/** Где искать миграции: ядро, отрасли в backend/src/industries и отрасли в одной папке modules/ */
+export interface MigrationRoots {
+  core: string;
+  industries: string;
+  modules?: string;
+}
+const ROOTS: MigrationRoots = { core: MIGRATIONS_DIR, industries: INDUSTRIES_DIR, modules: MODULES_DIR };
 
 /** Произвольный ключ advisory-lock: два инстанса не накатят миграции одновременно */
 const LOCK_KEY = 727_001;
@@ -15,7 +23,7 @@ const LOCK_KEY = 727_001;
 const FILE = /^(\d+)_.+\.sql$/;
 
 /** Папки миграций: ядро и папки migrations модулей отраслей (с подмодулями: club/sessions …) */
-export function migrationDirs(roots = { core: MIGRATIONS_DIR, industries: INDUSTRIES_DIR }): string[] {
+export function migrationDirs(roots: MigrationRoots = ROOTS): string[] {
   const dirs = [roots.core];
   const walk = (dir: string) => {
     if (!existsSync(dir)) return;
@@ -26,6 +34,7 @@ export function migrationDirs(roots = { core: MIGRATIONS_DIR, industries: INDUST
     }
   };
   walk(roots.industries);
+  if (roots.modules) walk(roots.modules);
   return dirs;
 }
 
@@ -34,13 +43,15 @@ export function migrationDirs(roots = { core: MIGRATIONS_DIR, industries: INDUST
  * номер, где бы ни лежала, — поэтому порядок номеров и есть порядок зависимостей (модуль опирается на таблицы ядра
  * и модулей из своих requires, созданные раньше). Имя в _migrations — имя файла, как и раньше.
  */
-export function listMigrations(roots = { core: MIGRATIONS_DIR, industries: INDUSTRIES_DIR }): Array<{ name: string; sql: string; where: string }> {
+export function listMigrations(roots: MigrationRoots = ROOTS): Array<{ name: string; sql: string; where: string }> {
   const found: Array<{ name: string; n: number; path: string; where: string }> = [];
   for (const dir of migrationDirs(roots)) {
     for (const name of readdirSync(dir)) {
       const m = FILE.exec(name);
       if (!m) continue;
-      found.push({ name, n: Number(m[1]), path: join(dir, name), where: dir === roots.core ? 'ядро' : relative(roots.industries, dirname(dir)) });
+      const where =
+        dir === roots.core ? 'ядро' : roots.modules && dir.startsWith(roots.modules) ? `modules/${relative(roots.modules, dirname(dir))}` : relative(roots.industries, dirname(dir));
+      found.push({ name, n: Number(m[1]), path: join(dir, name), where });
     }
   }
   const byNumber = new Map<number, string>();
@@ -103,8 +114,9 @@ export async function runMigrations(pool: pg.Pool, log = console.log): Promise<s
   return applied;
 }
 
-// Запуск как скрипта: npm run db:migrate
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Запуск как скрипта: npm run db:migrate. Только сам файл миграций: в сборке одним файлом (dist/server.mjs) адрес этого
+// кода совпадает с запущенным файлом сервера — без проверки имени сервер при старте вёл бы себя как этот скрипт
+if (process.argv[1] && /[\\/]migrate\.(ts|js|mjs)$/.test(process.argv[1]) && fileURLToPath(import.meta.url) === process.argv[1]) {
   const { pool } = await import('./pool.js');
   runMigrations(pool)
     .then(() => pool.end())

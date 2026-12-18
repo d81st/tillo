@@ -40,8 +40,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: package-lock.json
+      # Рабочие пространства npm: одна установка в корне на сервер и экраны
       - run: npm ci
+        working-directory: .
       - name: Проверка типов
         run: npx tsc --noEmit
       - name: ESLint
@@ -61,13 +63,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            backend/package-lock.json
-      # Экраны берут общие описания модулей и формулы оценки из папки сервера — им нужны его пакеты
-      - run: npm ci --prefix backend
+          cache-dependency-path: package-lock.json
       - run: npm ci
-        working-directory: frontend
       - name: Проверка типов
         working-directory: frontend
         run: npx tsc -b
@@ -77,3 +74,5 @@ jobs:
       - name: Сборка
         working-directory: frontend
         run: npx vite build
+      - name: Сервер собирается одним файлом
+        run: npm run build --workspace backend

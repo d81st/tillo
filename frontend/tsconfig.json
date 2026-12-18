@@ -23,6 +23,9 @@
       "@/*": [
         "./src/*"
       ],
+      "@modules/*": [
+        "../modules/*"
+      ],
       "@catalog": [
         "../backend/src/catalog/directions.ts"
       ],
@@ -33,6 +36,7 @@
   },
   "include": [
     "src",
+    "../modules/**/*.solid.tsx",
     "../backend/src/catalog/*.ts",
     "../backend/src/core/*/*.manifest.ts",
     "../backend/src/industries/**/*.manifest.ts",

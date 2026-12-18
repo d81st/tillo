@@ -93,6 +93,11 @@ core/expenses/
 помощники — `<модуль>.<имя>.ts`: `sessions.billing.ts`, `salon.visits.model.ts`, `reports.core.ts`.
 Корневой `<модуль>.routes.ts` собирает роутеры частей.
 
+**Новая раскладка (решение владельца 13.12, переезд по одному модулю):** отрасль целиком — в `modules/<отрасль>/`
+(схемы, серверные функции, экран, окна, миграции; описание — `modules/README.md`, учебник — `docs/textbook/`).
+Проект — рабочие пространства npm (`backend`, `frontend`, одна установка в корне); сервер собирается одним файлом
+(`backend/scripts/build-server.mjs`), пути к файлам на диске — только через `backend/src/paths.ts`.
+
 ### Правила
 
 1. **`*.routes.ts` — только HTTP.** Права (`requirePerm`), модуль (`requireModule`), разбор тела и

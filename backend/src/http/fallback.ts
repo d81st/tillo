@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
+import { PUBLIC_DIR } from '../paths.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import bodyParser from 'body-parser';
 import etag from 'etag';
 import fresh from 'fresh';
@@ -65,8 +65,6 @@ function onError(err: unknown, req: Req, res: ServerResponse) {
   sendJson(req, res, status, body);
 }
 
-/** Собранный фронтенд (production: frontend/dist копируется в backend/public) */
-const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'public');
 
 function screens(publicDir: string): Step[] {
   const files = serveStatic(publicDir, {

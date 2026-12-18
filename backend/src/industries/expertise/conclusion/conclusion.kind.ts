@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { SERVER_SRC } from '../../../paths.js';
 import type { DocumentField, DocumentKind } from '../../../core/documents/index.js';
 import { EMPTY_DETAILS, fillDetails, repriceDetails, totalsOf, type CaseDetails } from '../valuation/index.js';
 import { PHOTO_BOX, PHOTO_SLOTS, buildScope, type ConclusionCase } from './conclusion.scope.js';
@@ -6,7 +8,7 @@ import { PHOTO_BOX, PHOTO_SLOTS, buildScope, type ConclusionCase } from './concl
 export const CONCLUSION_KIND = 'expertise_conclusion';
 
 /** Стандартный бланк: заключение на узбекском (образец AvtoExpert Pro). Лежит рядом с кодом и копируется в сборку (scripts/copy-migrations.mjs) */
-const defaultTemplate = () => readFile(new URL('../templates/conclusion.docx', import.meta.url)).catch(() => null);
+const defaultTemplate = () => readFile(join(SERVER_SRC, 'industries', 'expertise', 'templates', 'conclusion.docx')).catch(() => null);
 
 const row = (key: string, label: string) => ({ key, label });
 
