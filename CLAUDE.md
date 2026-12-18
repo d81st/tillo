@@ -21,14 +21,14 @@
   Проект при этом в разработке и тестах. Решение владельца (17.11): готовые правки выкатывать сразу, окон выкатки
   не ждать — в том числе миграции и правки кассы, сессий и смен. Совместимость со старой версией на время
   переключения и поэтапные выкатки не нужны, проверки перед отправкой — как обычно.
-- Правки только в документах (`docs/`, `CLAUDE.md`), в приложении ПК-клуба (`hall/`) и в архиве старых сайтов (`legacy/`) отправлять с `[skip render]`
+- Правки только в документах (`docs/`, `CLAUDE.md`), в приложении ПК-клуба (`apps/hall/`) и в архиве старых сайтов (`legacy/`) отправлять с `[skip render]`
   в сообщении коммита — Render такую отправку не выкатывает и сервер не перезапускает.
-- `hall/` — касса ПК-клуба: сервер зала (Node.js, своя база SQLite) и экран кассира (`hall/ui/`, React).
-  Свои проверки: `cd hall && npx tsc --noEmit && npm test && npm run ui:build`; посмотреть экран —
+- `apps/hall/` — касса ПК-клуба: сервер зала (Node.js, своя база SQLite) и экран кассира (`apps/hall/ui/`, React).
+  Свои проверки: `cd apps/hall && npx tsc --noEmit && npm test && npm run ui:build`; посмотреть экран —
   `npm run playground` (живой зал на имитаторах). К сайту не подключён и на Render не собирается.
-- `hall/pc/` — программа игрового ПК (C#, .NET 10). Проверки: `cd hall/pc && dotnet test --project tests/TilloPc.Tests`
-  (сквозная — при установленных пакетах `hall/`). На Windows её собирает и запускает GitHub Actions
-  (`.github/workflows/hall-pc.yml`) при каждой отправке в `hall/`; результат — смотреть после отправки.
+- `apps/hall/pc/` — программа игрового ПК (C#, .NET 10). Проверки: `cd apps/hall/pc && dotnet test --project tests/TilloPc.Tests`
+  (сквозная — при установленных пакетах `apps/hall/`). На Windows её собирает и запускает GitHub Actions
+  (`.github/workflows/hall-pc.yml`) при каждой отправке в `apps/hall/`; результат — смотреть после отправки.
 - Старую историю этих двух бизнесов (сданные смены, прошлые отчёты) при необходимости можно менять и очищать —
   владелец разрешил, она ему не понадобится. Перед удалением назвать, что именно удаляется, и получить «да».
   Остальные данные в базе прода не терять.
@@ -57,12 +57,12 @@
 
 - Репозиторий переименован: **`d81st/tillo`** (старое имя `d81st/gameclub` пока перенаправляет — `git push origin main` работает). Для GitHub API через `gh api` писать `repos/d81st/tillo/...`
   (адреса с числовым номером репозитория прокси не пропускает; репозиторий может понадобиться добавить в сессию через `add_repo`).
-- **Сборка на Windows** (`hall-pc.yml`) — результат смотреть после каждой отправки в `hall/`: `gh api repos/d81st/tillo/commits/<sha>/check-runs`, шаги —
+- **Сборка на Windows** (`hall-pc.yml`) — результат смотреть после каждой отправки в `apps/hall/`: `gh api repos/d81st/tillo/commits/<sha>/check-runs`, шаги —
   `gh api repos/d81st/tillo/actions/jobs/<id>`, журнал — `.../jobs/<id>/logs`. Снимки экранов — `git fetch https://github.com/d81st/gameclub refs/ci/pc-screens`,
   отчёты профиля — `refs/ci/pc-profile`. Шаг «upload-artifact» может падать из-за переполненной квоты артефактов GitHub — это не ошибка кода.
 - **Тесты сайта:** запустить PostgreSQL (`service postgresql start`; он иногда останавливается — тесты тогда «cancelled»), затем в `backend`:
-  `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/gameclub_test npm test`. Тесты кассы: `cd hall && npm test`; программы ПК:
-  `cd hall/pc && dotnet test --project tests/TilloPc.Tests`; приложение ПК на Linux собирается проверкой `dotnet build src/TilloPc.App -p:EnableWindowsTargeting=true`.
+  `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/gameclub_test npm test`. Тесты кассы: `cd apps/hall && npm test`; программы ПК:
+  `cd apps/hall/pc && dotnet test --project tests/TilloPc.Tests`; приложение ПК на Linux собирается проверкой `dotnet build src/TilloPc.App -p:EnableWindowsTargeting=true`.
 - **Сборка на Render** — командами из настроек сервиса. Цель (просьба к владельцу 18.12): Build Command `bash scripts/build.sh`,
   Start Command `bash scripts/start.sh` — тогда команды живут в репозитории и переезд папок правится в этих двух файлах.
   Пока в настройках старые команды (`cd frontend && npm install … && cd ../backend && … npm run build …`, запуск

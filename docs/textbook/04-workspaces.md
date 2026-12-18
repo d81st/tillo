@@ -12,7 +12,7 @@
 1. **Корневой `package.json` с рабочими пространствами** (`workspaces: ["backend", "frontend"]`) — одна установка
    `npm ci` в корне, один `package-lock.json`, общая `node_modules`. Команды по пространству:
    `npm run build --workspace backend`, из корня — `npm run typecheck`, `npm run lint`, `npm test`.
-   Касса ПК-клуба (`hall/`) пока отдельно: у неё свои сборки под Windows со своими установками.
+   Касса ПК-клуба (`apps/hall/`) пока отдельно: у неё свои сборки под Windows со своими установками.
 2. **Сервер собирается одним файлом** — `backend/scripts/build-server.mjs` (esbuild): `dist/server.js` и
    `dist/migrate.js`, плюс крошечный загрузчик `dist/index.js` (включает карты исходников и подгружает сервер). Пакеты из `node_modules` не вшиваются (`packages: 'external'`), свой код — и `backend/src`,
    и `modules/` — собирается вместе, короткие пути из `tsconfig` esbuild разрешает сам. Типы проверяет `tsc --noEmit`

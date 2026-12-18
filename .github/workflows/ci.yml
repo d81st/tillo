@@ -6,7 +6,7 @@ name: Проверки сайта
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', 'legacy/**', 'hall/**', '**/*.md', '.github/workflows/hall-*.yml', '.github/workflows/backup.yml', '.github/workflows/uptime.yml']
+    paths-ignore: ['docs/**', 'legacy/**', 'apps/hall/**', '**/*.md', '.github/workflows/hall-*.yml', '.github/workflows/backup.yml', '.github/workflows/uptime.yml']
   pull_request:
   workflow_dispatch:
 

@@ -1,14 +1,14 @@
-# Программа «Касса Tillo» (hall/app: окно Tauri 2 + экран кассира на SolidJS) на настоящей Windows:
+# Программа «Касса Tillo» (apps/hall/app: окно Tauri 2 + экран кассира на SolidJS) на настоящей Windows:
 # сборка программы и установщика, запуск рядом с живым залом (сервер кассы на имитаторах, порт 4780) и проход
 # по экрану через отладку WebView2. Готовые TilloKassaApp.exe, установщик и снимки — в служебной ссылке репозитория
 # refs/ci/kassa-app (git fetch origin refs/ci/kassa-app; квота артефактов GitHub бывает переполнена) и в артефакте «tillo-kassa-app».
-# Старый экран кассы (hall/ui, ярлык Edge) не трогаем: он работает, пока новую программу не проверят в клубе.
+# Старый экран кассы (apps/hall/ui, ярлык Edge) не трогаем: он работает, пока новую программу не проверят в клубе.
 name: Касса Tillo — программа (Windows)
 
 on:
   push:
     branches: [main]
-    paths: ['hall/app/**', 'hall/ui/src/shared/**', 'hall/ui/src/features/hall/hall.text.ts', 'hall/src/**', '.github/workflows/hall-app.yml']
+    paths: ['apps/hall/app/**', 'apps/hall/ui/src/shared/**', 'apps/hall/ui/src/features/hall/hall.text.ts', 'apps/hall/src/**', '.github/workflows/hall-app.yml']
   workflow_dispatch:
 
 permissions:
@@ -28,31 +28,31 @@ jobs:
           node-version: 22
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: hall/app/src-tauri
+          workspaces: apps/hall/app/src-tauri
       - name: Пакеты кассы и программы
         run: |
-          npm ci --prefix hall
-          npm ci --prefix hall/app
+          npm ci --prefix apps/hall
+          npm ci --prefix apps/hall/app
       - name: Проверка типов экрана
-        working-directory: hall/app
+        working-directory: apps/hall/app
         run: npm run typecheck
       - name: Сборка программы и установщика (версия 0.1.<номер сборки>)
-        working-directory: hall/app
+        working-directory: apps/hall/app
         run: |
           '{"version":"0.1.${{ github.run_number }}"}' | Out-File -Encoding utf8NoBOM version.conf.json
           npx tauri build --config version.conf.json
       - name: Готовое — в папку out (то, что ставится в клубе, без отладки)
-        working-directory: hall/app
+        working-directory: apps/hall/app
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item src-tauri/target/release/TilloKassaApp.exe out/
           Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName out/Tillo-Kassa-App-Setup.exe
           Get-ChildItem out | Format-Table Name, Length
       - name: Вариант для проверки — тот же экран, окно с портом отладки WebView2
-        working-directory: hall/app
+        working-directory: apps/hall/app
         run: npx tauri build --no-bundle --config scripts/ci-debug.conf.json
       - name: Живой зал на порту 4780 и программа рядом с ним
-        working-directory: hall
+        working-directory: apps/hall
         env:
           HALL_PORT: '4780'
           HALL_DISCOVERY_PORT: '4781'
@@ -74,7 +74,7 @@ jobs:
           exit $code
       - name: Выпуск на GitHub «kassa-app» — установщик на проверку в клубе (каждая удачная сборка заменяет прежнюю)
         if: success() && github.ref == 'refs/heads/main'
-        working-directory: hall/app
+        working-directory: apps/hall/app
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -100,7 +100,7 @@ jobs:
       - name: Программа, установщик и снимки — в служебную ссылку refs/ci/kassa-app
         if: always()
         continue-on-error: true
-        working-directory: hall/app
+        working-directory: apps/hall/app
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -121,6 +121,6 @@ jobs:
         with:
           name: tillo-kassa-app
           path: |
-            hall/app/out/
-            hall/app/smoke/
+            apps/hall/app/out/
+            apps/hall/app/smoke/
           if-no-files-found: warn

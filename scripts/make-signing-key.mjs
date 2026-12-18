@@ -1,8 +1,8 @@
 // Новая пара ключей подписи (ECDSA P-256) для Tillo: node scripts/make-signing-key.mjs license | release
 //   license — подпись лицензий кассы: закрытый ключ идёт в окружение сайта (Render): LICENSE_SIGNING_KEY,
-//             открытый — в hall/src/keys.ts (LICENSE_PUBLIC_KEY);
+//             открытый — в apps/hall/src/keys.ts (LICENSE_PUBLIC_KEY);
 //   release — подпись выпусков программы ПК и кассы: закрытый ключ идёт в секреты GitHub Actions (RELEASE_SIGNING_KEY),
-//             открытый — в hall/src/keys.ts (RELEASE_PUBLIC_KEY) и в hall/pc/src/TilloPc.Core/ReleaseKey.cs.
+//             открытый — в apps/hall/src/keys.ts (RELEASE_PUBLIC_KEY) и в apps/hall/pc/src/TilloPc.Core/ReleaseKey.cs.
 // Закрытый ключ нигде, кроме нужного хранилища секретов, не хранится и в чат не вставляется: скрипт пишет его в файл рядом
 // (<имя>.private.b64), который после переноса в секреты удаляется. Открытый ключ секретом не является — его печатаем на экран.
 import { generateKeyPairSync } from 'node:crypto';

@@ -7,7 +7,7 @@
 ```
 # сайт: логин, ширины через запятую, файл результата, папка снимков (светлая и тёмная тема — внутри)
 BASE=http://localhost:3100 node scripts/ui-audit/crawl.mjs owner 360,390,768,1024,1440,1920 /tmp/out/owner.jsonl /tmp/shots
-# экран кассы ПК-клуба (npm run playground в hall/): 1366, 1920, планшет 1024/768, телефон 390
+# экран кассы ПК-клуба (npm run playground в apps/hall/): 1366, 1920, планшет 1024/768, телефон 390
 BASE=http://localhost:4790 node scripts/ui-audit/hall.mjs /tmp/out/hall.jsonl /tmp/shots-hall
 # свод по найденному (папка с .jsonl)
 python3 scripts/ui-audit/agg.py /tmp/out

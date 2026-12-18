@@ -1,4 +1,4 @@
-# Программа игрового ПК (hall/pc) на настоящей Windows: сборка, проверки вместе с кассой (hall/),
+# Программа игрового ПК (apps/hall/pc) на настоящей Windows: сборка, проверки вместе с кассой (apps/hall/),
 # сборка TilloPc.exe и запуск рядом с кассой; установщик кассы Tillo-Kassa-Setup.exe и его проверка.
 # Готовые TilloPc.exe, Tillo-Kassa-Setup.exe и снимки экрана — в артефакте «tillo-pc».
 # Снимки всех экранов (scripts/screens.ps1) ещё и в служебной ссылке репозитория refs/ci/pc-screens —
@@ -8,7 +8,7 @@ name: Программа игрового ПК (Windows)
 on:
   push:
     branches: [main]
-    paths: ['hall/**', '.github/workflows/hall-pc.yml']
+    paths: ['apps/hall/**', '.github/workflows/hall-pc.yml']
   workflow_dispatch:
 
 permissions:
@@ -30,31 +30,31 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Пакеты кассы
-        working-directory: hall
+        working-directory: apps/hall
         run: npm ci
       - name: Сборка
-        working-directory: hall/pc
+        working-directory: apps/hall/pc
         run: dotnet build TilloPc.sln -c Release
       - name: Проверки (вместе с настоящей кассой)
-        working-directory: hall/pc
+        working-directory: apps/hall/pc
         env:
           HALL_E2E: '1'
         run: dotnet test --project tests/TilloPc.Tests -c Release --no-build
       - name: Сборка TilloPc.exe
-        working-directory: hall/pc
+        working-directory: apps/hall/pc
         run: dotnet publish src/TilloPc.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out
       - name: Запуск на Windows — касса и программа ПК
-        working-directory: hall/pc
+        working-directory: apps/hall/pc
         run: ./scripts/smoke.ps1 -Exe out/TilloPc.exe
       - name: Снимки всех экранов программы ПК
         if: always()
         continue-on-error: true
-        working-directory: hall/pc
+        working-directory: apps/hall/pc
         run: ./scripts/screens.ps1 -Exe out/TilloPc.exe
       - name: Снимки — в служебную ссылку refs/ci/pc-screens
         if: always()
         continue-on-error: true
-        working-directory: hall/pc/screens
+        working-directory: apps/hall/pc/screens
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -65,7 +65,7 @@ jobs:
           git commit -qm "Экраны программы ПК: $env:GITHUB_SHA"
           git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/pc-screens
       - name: Профиль Windows — готовность, установка, проверка, откат
-        working-directory: hall/pc
+        working-directory: apps/hall/pc
         run: |
           ./scripts/check-profile.ps1 -Exe out/TilloPc.exe
           $code = $LASTEXITCODE
@@ -73,12 +73,12 @@ jobs:
           "exit=$code" | Out-File profile/status.txt -Encoding utf8
           exit $code
       - name: Замер FPS — проверка расчёта на готовой записи
-        working-directory: hall/pc
+        working-directory: apps/hall/pc
         run: ./scripts/check-fps-math.ps1
       - name: Отчёты профиля — в служебную ссылку refs/ci/pc-profile
         if: always()
         continue-on-error: true
-        working-directory: hall/pc/profile
+        working-directory: apps/hall/pc/profile
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -90,17 +90,17 @@ jobs:
           git push -f "https://x-access-token:$env:TOKEN@github.com/$env:GITHUB_REPOSITORY.git" HEAD:refs/ci/pc-profile
       - name: Установщик TilloPc.exe — установка, обновление, удаление
         shell: powershell
-        working-directory: hall
+        working-directory: apps/hall
         run: powershell -NoProfile -ExecutionPolicy Bypass -File pc/scripts/check-installer.ps1 -Exe pc/out/TilloPc.exe
       - name: Установщик кассы Tillo-Kassa-Setup.exe
-        working-directory: hall/win
+        working-directory: apps/hall/win
         run: ./build-kassa.ps1 -Version "0.1.${{ github.run_number }}"
       - name: Установщик кассы — установка, обновление, сторож, удаление
         shell: powershell
-        working-directory: hall/win
+        working-directory: apps/hall/win
         run: powershell -NoProfile -ExecutionPolicy Bypass -File check-kassa-setup.ps1 -Setup out/Tillo-Kassa-Setup.exe
       - name: Подписанный выпуск программы ПК (только если в секретах есть ключ выпусков)
-        working-directory: hall
+        working-directory: apps/hall
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
@@ -115,10 +115,10 @@ jobs:
         with:
           name: tillo-pc
           path: |
-            hall/pc/out/TilloPc.exe
-            hall/pc/smoke/
-            hall/pc/screens/
-            hall/pc/profile/
-            hall/win/out/Tillo-Kassa-Setup.exe
-            hall/pc/release/
+            apps/hall/pc/out/TilloPc.exe
+            apps/hall/pc/smoke/
+            apps/hall/pc/screens/
+            apps/hall/pc/profile/
+            apps/hall/win/out/Tillo-Kassa-Setup.exe
+            apps/hall/pc/release/
           if-no-files-found: warn
