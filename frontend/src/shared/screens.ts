@@ -150,7 +150,7 @@ export interface PultPart<P = PultCtx> {
   order: number;
   /** Показать ли часть; по умолчанию — модуль включён */
   when?(c: AccessCtx, on: boolean): boolean;
-  load: PartLoader<P>;
+  load: SolidPartLoader<P>;
 }
 
 export interface PultScreen {
@@ -207,7 +207,6 @@ export interface CashLine {
   cashLabel?: string;
 }
 
-export type PartLoader<P> = () => Promise<{ default: ComponentType<P> }>;
 /** Часть модуля на Solid — для экранов ядра, которые уже на Solid (solid/shared/ScreenPart.solid.tsx) */
 export type SolidPartLoader<P> = () => Promise<{ default: (props: P) => SolidJSX.Element }>;
 

@@ -1,6 +1,10 @@
-import { liveQuery } from '../../../shared/live';
+import { sharedLiveQuery } from '../../../solid/shared/hooks';
+import { SESSION_TOPICS } from './components/SessionSheet.solid';
 import type { Station } from './stations.types';
 import * as stationsApi from './stations.api';
 
-/** Точки зала для частей пульта (табло, плитка, «Требует внимания», игры за день): один опрос на всех, раз в 10 секунд */
-export const useLiveStations = liveQuery(() => stationsApi.listStations<Station[]>(), 10000);
+/**
+ * Точки зала для частей пульта (доска, плитка, «Требует внимания», игры за день): один живой запрос на всех.
+ * Старт, пауза, оплата на другой кассе — сразу; опрос раз в 10 секунд — только пока канал живых данных оборван.
+ */
+export const useLiveStations = sharedLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: SESSION_TOPICS, pollMs: 10000 });

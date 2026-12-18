@@ -11,23 +11,22 @@ import { Card } from '../../../../../solid/components/ui/parts.solid';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid } from '../../../../../solid/shared/ui';
 import type { FloorPlan } from '../../../plan/plan.types';
 import * as planApi from '../../../plan/plan.api';
-import type { Station } from '../../stations.types';
 import { stationsGrid } from '../../stations.classes';
-import { SESSION_TOPICS } from '../SessionSheet.solid';
 import StationBoard from '../StationBoard.solid';
-import * as stationsApi from '../../stations.api';
+import { useLiveStations } from '../../stations.live';
 
 type View = 'auto' | 'map' | 'cards';
 
 /**
  * Пульт: живой зал — карта или карточки (как StationsPultBoard.tsx); точку можно открыть из «Требует внимания».
- * Часть на Solid внутри пульта на React (мост islandOf): та же доска и те же окна, что на странице «Столы».
+ * Та же доска и те же окна, что на странице «Столы».
  * Живые данные: старт, оплата и перенос на другой кассе видны сразу (раньше — общий опрос раз в 10 секунд).
  */
 export default function StationsPultBoard(props: PultCtx) {
   const { can } = useAuth();
   const navigate = useNavigate();
-  const st = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: SESSION_TOPICS, pollMs: 10000 });
+  // Точки — общий живой запрос пульта: доска, «Требует внимания» и игры за день делят одни данные
+  const st = useLiveStations();
   const planQ = createLiveQuery({ fetch: () => planApi.loadPlan<FloorPlan>(), topics: ['plan', 'stations'], pollMs: 60000 });
   const [viewPref, setView] = createStoredSignal<View>('tillo.stations.view', 'auto');
   const [floorPref, setFloor] = createStoredSignal<number>('tillo.stations.floor', 0);

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, type Accessor } from 'solid-js';
+import { createEffect, createRoot, createSignal, getOwner, on, onCleanup, type Accessor } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { errorMessage } from '../../shared/api';
 import { liveConnected, onLive } from './live';
@@ -155,6 +155,30 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
   });
 
   return { data: () => store.value, error, loading, updatedAt, refresh, setData: put };
+}
+
+/**
+ * Один живой запрос на несколько частей экрана (точки зала на пульте: доска, «Требует внимания», игры за день) —
+ * как liveQuery у React. Первая часть, которая попросила данные, запускает запрос, остальные берут те же данные;
+ * когда уходит последняя — запрос останавливается. Без опроса на каждую часть и без лишних запросов на событие.
+ */
+export function sharedLiveQuery<T>(opts: Omit<LiveQueryOptions<T, true>, 'source'>): () => LiveQuery<T> {
+  let q: LiveQuery<T> | null = null;
+  let dispose: (() => void) | null = null;
+  let users = 0;
+  return () => {
+    if (!q) createRoot((d) => ((dispose = d), (q = createLiveQuery(opts))));
+    users++;
+    if (getOwner())
+      onCleanup(() => {
+        if (--users === 0) {
+          dispose?.();
+          q = null;
+          dispose = null;
+        }
+      });
+    return q!;
+  };
 }
 
 /** Значение с задержкой (поиск, фильтры), как useDebounced */

@@ -3,6 +3,10 @@ import { api } from './api';
 import { useAuth } from './auth';
 import { usePolling } from './hooks';
 import { screens } from './screens';
+import { MONEY_TOPICS } from './live.topics';
+
+/** Что меняет сводку: деньги, смена, долги, клиенты, точки и брони, остатки (на исходе) */
+const SUMMARY_TOPICS = [...MONEY_TOPICS, 'customers', 'stations', 'settings'];
 
 export { beep, unlockAudio } from './beep';
 import type { ModuleKey, Summary } from './types';
@@ -23,6 +27,22 @@ const SummaryContext = createContext<SummaryState | null>(null);
 export function SummaryProvider({ children }: { children: ReactNode }) {
   const { hasModule } = useAuth();
   const polled = usePolling(() => api<Summary>('/api/summary'), screens().some((s) => s.fastSummary && hasModule(s.module as ModuleKey)) ? 10000 : 30000);
+  // Живые данные: продажа, оплата, смена, долг, бронь на другом устройстве — сводка (шапка, значки меню, плитки пульта)
+  // обновляется сразу; опрос остаётся для того, что наступает по часам («время вышло», «бронь опаздывает»)
+  const refresh = useRef(polled.refresh);
+  refresh.current = polled.refresh;
+  useEffect(() => {
+    // Канал живых данных — в отдельном файле (вместе с Solid): основной файл сайта не тяжелеет
+    let off: (() => void) | null = null;
+    let gone = false;
+    void import('../solid/shared/live').then((m) => {
+      if (!gone) off = m.onLive(SUMMARY_TOPICS, () => void refresh.current());
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
   return (
     <SummaryContext.Provider value={{ summary: polled.data, refresh: polled.refresh, updatedAt: polled.updatedAt }}>
       {children}

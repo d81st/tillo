@@ -113,13 +113,11 @@ export const stationsScreen: ScreenModule = {
     main: {
       order: 10,
       tab: (s) => ({ label: 'Столы', count: s ? `${s.stations.busy}/${s.stations.total}` : undefined }),
-      // Доска на Solid внутри пульта на React — через мост (пульт переходит позже)
-      load: () =>
-        Promise.all([import('../../../solid/island'), import('./components/pult/StationsPultBoard.solid')]).then(([{ islandOf }, m]) => ({ default: islandOf(m.default, { nested: true }) })),
+      load: () => import('./components/pult/StationsPultBoard.solid'),
     },
-    kpis: { order: 10, load: () => import('./components/pult/StationsPultKpis') },
-    panels: [{ slot: 'lower', order: 10, load: () => import('./components/pult/StationsPultTimeline') }],
-    alerts: { order: 10, load: () => import('./components/pult/StationsPultAlerts') },
+    kpis: { order: 10, load: () => import('./components/pult/StationsPultKpis.solid') },
+    panels: [{ slot: 'lower', order: 10, load: () => import('./components/pult/StationsPultTimeline.solid') }],
+    alerts: { order: 10, load: () => import('./components/pult/StationsPultAlerts.solid') },
     money: (r, on) => ({ label: 'Время', value: r.directions.timeRevenue ?? 0, color: 'bg-primary', show: (r.directions.timeRevenue ?? 0) > 0 || on }),
   },
   // Бар — на занятый стол: оплата при закрытии сессии

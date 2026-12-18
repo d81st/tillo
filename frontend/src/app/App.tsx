@@ -8,6 +8,7 @@ import { loginPage } from './shell';
 import type { ModuleKey, Permission } from '../shared/types';
 import AppShell from './AppShell';
 import { registerScreens } from './modules';
+import { solidPage } from '../solid/page';
 
 // Экраны ядра и модулей — в реестр до первого маршрута
 registerScreens();
@@ -15,7 +16,7 @@ registerScreens();
 const LoginPage = lazy(() => import('../core/auth/auth.login.page'));
 const DevicePairPage = lazy(() => import('../core/auth/auth.device.page'));
 const RegisterPage = lazy(() => import('../core/auth/auth.register.page'));
-const PultPage = lazy(() => import('../core/pult/pult.page'));
+const PultPage = lazy(solidPage(() => import('../core/pult/pult.page.solid')));
 const ChangePasswordPage = lazy(() => import('../core/auth/auth.password.page'));
 const PlatformPage = lazy(() => import('../core/platform/platform.page'));
 const OnboardingPage = lazy(() => import('../core/auth/auth.onboarding.page'));

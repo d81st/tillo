@@ -30,7 +30,7 @@ export const salonScreen: ScreenModule = {
   },
   pult: {
     sells: true,
-    panels: [{ slot: 'top', order: 10, when: (c, on) => on && c.canAny('visits.manage', 'visits.own'), load: () => import('./components/SalonPultPanel') }],
+    panels: [{ slot: 'top', order: 10, when: (c, on) => on && c.canAny('visits.manage', 'visits.own'), load: () => import('./components/SalonPultPanel.solid') }],
     money: (r) => ({ label: 'Услуги', value: r.directions.servicesRevenue ?? 0, color: 'bg-pause', show: (r.directions.servicesRevenue ?? 0) > 0 }),
   },
   activity: {
