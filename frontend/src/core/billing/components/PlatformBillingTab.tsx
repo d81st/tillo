@@ -232,7 +232,7 @@ export default function PlatformBillingTab() {
                         });
                         if (!ok.ok) return;
                         const r = await run(() => billingApi.removePlan(p.id), { success: 'Тариф удалён' });
-                        if (r) data.refresh();
+                        if (r) void data.refresh();
                       },
                     },
                   ]}
@@ -251,7 +251,7 @@ export default function PlatformBillingTab() {
           onClose={() => setEdit(null)}
           onSaved={() => {
             setEdit(null);
-            data.refresh();
+            void data.refresh();
           }}
         />
       )}

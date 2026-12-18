@@ -199,7 +199,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   if (res.status === 304 && cached) return JSON.parse(cached.body) as T;
 
   const text = await res.text().catch(() => '');
-  let data: unknown = {};
+  let data: unknown;
   try {
     data = text ? JSON.parse(text) : {};
   } catch {

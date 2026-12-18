@@ -186,7 +186,7 @@ export default function ExpensesPage() {
                             {cat() === c.category ? ' ✓' : ''}
                           </span>
                           <span class={barTrack}>
-                            <span class={barFill} style={`display: block; width: ${(c.total / max()) * 100}%; background: var(--out);`} />
+                            <span class={barFill} style={{ display: 'block', width: `${(c.total / max()) * 100}%`, background: 'var(--out)' }} />
                           </span>
                           <b class="tabular-nums">{formatUZS(c.total)}</b>
                         </button>

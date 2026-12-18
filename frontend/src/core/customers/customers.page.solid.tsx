@@ -70,10 +70,11 @@ export default function CustomersPage() {
         title: col.title,
         align: col.align,
         width: col.width,
-        render: (c: Customer) => {
-          const v = col.value(c);
-          return v === null ? <span class="text-faint">—</span> : <span class="tabular-nums">{v}</span>;
-        },
+        render: (c: Customer) => (
+          <Show when={col.value(c) !== null} fallback={<span class="text-faint">—</span>}>
+            <span class="tabular-nums">{col.value(c)}</span>
+          </Show>
+        ),
       })),
     ),
     ...(withDebts()

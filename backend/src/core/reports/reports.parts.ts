@@ -158,6 +158,7 @@ export interface PaymentRows {
   /** SQL-выражение имени клиента, если оплата — от клиента отрасли */
   customer?: string;
   /** Подпись строки, если оплата — этой отрасли; иначе null */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- строка оплаты из базы: колонки разных отраслей
   title(r: Record<string, any>): string | null;
 }
 

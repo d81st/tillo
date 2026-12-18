@@ -3410,7 +3410,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('PUT', `/payroll/staff/${ownerId}`, { monthly: 1, perShift: 0 }, owner)).status, 400, 'владельцу зарплату не считают');
     await ok('PUT', `/payroll/staff/${opId}`, { monthly: 3_000_000, perShift: 100_000 }, owner);
 
-    let view = await ok('GET', `/payroll?month=${month}`, undefined, owner);
+    const view = await ok('GET', `/payroll?month=${month}`, undefined, owner);
     assert.ok(!view.rows.some((r: any) => r.username === 'owner'));
     let op = view.rows.find((r: any) => r.userId === opId);
     assert.ok(op.shifts >= 1, 'смены, которые кассир открыл в этом месяце');
@@ -4737,7 +4737,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(appP.version, 2);
     // Дни недели промежутка: сохраняются и доходят до кассы; день вне 0…6 — отказ
     assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [7] }] }], packages: [] }, owner)).status, 400);
-    pv = await ok('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [5, 6, 0] }] }], packages: pv.prices.packages }, owner);
+    await ok('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [5, 6, 0] }] }], packages: pv.prices.packages }, owner);
     appP = (await appCall('GET', '/prices', undefined, key)).data;
     assert.deepEqual(appP.tariffs[0].bands[0].days, [5, 6, 0]);
     assert.equal(appP.version, 3);
@@ -5127,7 +5127,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.match(lastText(), /Кола 1л — 3 ×/);
       await press(`om:${S}:${cola.id}`);
       assert.match(lastText(), /Кола 1л — 2 ×/);
-      assert.match(lastText(), /Итого: <b>32[\s  ]000 сум<\/b>/);
+      assert.match(lastText(), /Итого: <b>32[\s\u00a0\u202f]000 сум<\/b>/);
 
       // Доставка: бот ждёт адрес текстом, короткий не принимает
       await press(`of:${S}`);
@@ -5272,7 +5272,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(prevCharge.amount < 600_000 && prevCharge.amount > 0);
     let card = await ok('GET', `/school/students/${en.customerId}`);
     assert.equal(card.parentPhone, '+998905556677');
-    let e = card.enrollments[0];
+    const e = card.enrollments[0];
     assert.deepEqual(e.charges.map((c: any) => c.amount).sort((a: number, b: number) => a - b), [prevCharge.amount, curCharge.amount].sort((a, b) => a - b));
     assert.equal(e.balance, -(prevCharge.amount + curCharge.amount));
     // Брат с тем же телефоном родителя — отдельный ученик

@@ -100,7 +100,7 @@ export default function GlobalSearch({ pages, onClose }: { pages: Array<{ to: st
 
   const open = (h: Hit) => {
     onClose();
-    navigate(h.go);
+    void navigate(h.go);
   };
   const groups = [...new Set(hits.map((h) => h.group))];
 

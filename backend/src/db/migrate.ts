@@ -90,7 +90,7 @@ export async function runMigrations(pool: pg.Pool, log = console.log): Promise<s
         const hint = /permission denied|must be owner/i.test(msg)
           ? ' — у пользователя базы нет прав на изменение схемы: примените миграцию от владельца таблиц (postgres), например в Supabase SQL Editor'
           : '';
-        throw new Error(`Migration ${m.name} failed: ${msg}${hint}`);
+        throw new Error(`Migration ${m.name} failed: ${msg}${hint}`, { cause: err });
       }
       applied.push(m.name);
       log(`Migration applied: ${m.name}`);

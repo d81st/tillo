@@ -1,4 +1,4 @@
-import { pool, query } from '../../db/pool.js';
+import { query } from '../../db/pool.js';
 import { reverseSaleLoyalty } from '../lib/loyalty.js';
 import { queueSaleRefund } from '../lib/fiscal.js';
 import { config } from '../../config.js';

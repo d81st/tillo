@@ -140,12 +140,12 @@ export default function PlatformPage() {
           onClose={() => setEdit(null)}
           onSaved={() => {
             setEdit(null);
-            data.refresh();
+            void data.refresh();
           }}
           onCreated={(c) => {
             setEdit(null);
             setCreds(c);
-            data.refresh();
+            void data.refresh();
           }}
         />
       )}

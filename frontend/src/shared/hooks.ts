@@ -79,7 +79,7 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs: number, dep
 
   useEffect(() => {
     setLoading(true);
-    refresh();
+    void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 
@@ -97,12 +97,12 @@ export function usePolling<T>(fetcher: () => Promise<T>, intervalMs: number, dep
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') stop();
       else {
-        refresh();
+        void refresh();
         start();
       }
     };
     const onOnline = () => {
-      refresh();
+      void refresh();
       start();
     };
     start();

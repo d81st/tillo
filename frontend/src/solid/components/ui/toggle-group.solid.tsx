@@ -45,7 +45,7 @@ export function ToggleGroup(props: {
     const list = items(root);
     const i = list.indexOf(document.activeElement as HTMLButtonElement);
     if (i < 0) return;
-    let next = -1;
+    let next: number;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % list.length;
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + list.length) % list.length;
     else if (e.key === 'Home') next = 0;

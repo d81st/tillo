@@ -52,11 +52,19 @@ export function createCaseDraft(initial: ExpertiseDetail) {
     for (const k of takeB) baseB[k] = sb[k];
     const nextD = { ...details() } as Record<string, unknown>;
     let changedD = false;
-    for (const k of takeD) if (!dk.includes(k) && !dirtyD.has(k) && !same(nextD[k], srv.details[k])) ((nextD[k] = srv.details[k]), (changedD = true));
+    for (const k of takeD)
+      if (!dk.includes(k) && !dirtyD.has(k) && !same(nextD[k], srv.details[k])) {
+        nextD[k] = srv.details[k];
+        changedD = true;
+      }
     if (changedD) setDetails(nextD as unknown as CaseDetails);
     const nextB = { ...basics() } as Record<string, unknown>;
     let changedB = false;
-    for (const k of takeB) if (!bk.includes(k) && !dirtyB.has(k) && !same(nextB[k], sb[k])) ((nextB[k] = sb[k]), (changedB = true));
+    for (const k of takeB)
+      if (!bk.includes(k) && !dirtyB.has(k) && !same(nextB[k], sb[k])) {
+        nextB[k] = sb[k];
+        changedB = true;
+      }
     if (changedB) setBasics(nextB as unknown as Basics);
     setInfo(srv.case);
     setCanEdit(srv.canEdit);

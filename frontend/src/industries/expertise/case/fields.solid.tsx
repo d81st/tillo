@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { createEffect, createSignal, on, Show, type JSX } from 'solid-js';
+import { createEffect, createSignal, For, on, Show, type JSX } from 'solid-js';
 import {
   PLATE_FORMATS,
   PLATE_KINDS,
@@ -100,9 +100,7 @@ export function PlateField(props: { value: string; onChange: (v: string) => void
             props.onChange(maskPlate(props.value, k));
           }}
         >
-          {PLATE_KINDS.map((k) => (
-            <option value={k}>{PLATE_FORMATS[k].label}</option>
-          ))}
+          <For each={PLATE_KINDS}>{(k) => <option value={k}>{PLATE_FORMATS[k].label}</option>}</For>
         </NativeSelect>
         <Input
           type="text"

@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { pool, query } from '../../db/pool.js';
-import { num, withTx, type Db } from '../../core/lib/db.js';
+import { num, withTx } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
 import { resolveCustomer } from '../../core/lib/customers.js';
 import { likeContains } from '../../core/lib/like.js';
@@ -14,7 +14,7 @@ import { checkManualNumber, nextNumber } from '../../core/numbering/index.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can, type AuthUser } from '../../middleware/auth.js';
 import type { caseSchema, listQuery, payCaseSchema } from './expertise.schema.js';
-import { EXPERT_STATUSES, type ExpertiseCase, type ExpertiseExpert, type ExpertiseList, type ExpertiseStatus } from './expertise.types.js';
+import { EXPERT_STATUSES, type ExpertiseCase, type ExpertiseList, type ExpertiseStatus } from './expertise.types.js';
 
 /** Ряд номеров дел (core/numbering; объявлен в expertise.numbering.ts) */
 const NUMBER_SERIES = 'expertise_case';

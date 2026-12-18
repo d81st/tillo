@@ -247,7 +247,7 @@ export async function uploadSessions(app: AppRef, raw: unknown[]): Promise<Uploa
     for (const s of valid) {
       // Гость с телефоном — ищем среди клиентов бизнеса (новых клиентов приложение здесь не заводит)
       let customerId: number | null = null;
-      let phone = '';
+      let phone: string;
       try {
         phone = normalizePhone(s.customerPhone);
       } catch {

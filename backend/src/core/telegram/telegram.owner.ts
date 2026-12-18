@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { asSystem, query } from '../../db/pool.js';
-import { config } from '../../config.js';
 import { businessLocalNow } from '../lib/clock.js';
 import { overviewFor } from '../account/index.js';
 import { accountMemberships, isManagerRole } from '../lib/account.js';

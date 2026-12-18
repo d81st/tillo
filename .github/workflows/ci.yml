@@ -1,0 +1,79 @@
+# Проверки сайта на каждую отправку в main: то же, что перед отправкой по CLAUDE.md, — только само.
+# Сервер: типы, ESLint, тесты API на настоящем PostgreSQL 16 (тесты сами готовят схему и роль tillo_app, как в Supabase).
+# Экраны: типы, ESLint, сборка. Касса ПК-клуба проверяется отдельно (hall-ci.yml).
+name: Проверки сайта
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', 'legacy/**', 'hall/**', '**/*.md', '.github/workflows/hall-*.yml', '.github/workflows/backup.yml', '.github/workflows/uptime.yml']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Сервер — типы, ESLint, тесты API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gameclub_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Проверка типов
+        run: npx tsc --noEmit
+      - name: ESLint
+        run: npm run lint
+      - name: Тесты API
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gameclub_test
+        run: npm test
+
+  screens:
+    name: Экраны — типы, ESLint, сборка
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+      # Экраны берут общие описания модулей и формулы оценки из папки сервера — им нужны его пакеты
+      - run: npm ci --prefix backend
+      - run: npm ci
+        working-directory: frontend
+      - name: Проверка типов
+        working-directory: frontend
+        run: npx tsc -b
+      - name: ESLint
+        working-directory: frontend
+        run: npm run lint
+      - name: Сборка
+        working-directory: frontend
+        run: npx vite build

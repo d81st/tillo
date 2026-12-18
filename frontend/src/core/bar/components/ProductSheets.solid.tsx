@@ -348,11 +348,22 @@ export function StockSheet(props: { product: Product; separate: boolean; readOnl
     const k = kind();
     const x = n();
     const at = where();
-    if (k === 'in') at === 'bar' ? (bar += x) : (wh += x);
-    if (k === 'writeoff') at === 'bar' ? (bar -= x) : (wh -= x);
-    if (k === 'inventory') at === 'bar' ? (bar = x) : (wh = x);
-    if (k === 'to_bar') ((bar += x), (wh -= x));
-    if (k === 'to_warehouse') ((bar -= x), (wh += x));
+    // Изменение там, где меняется остаток: на баре или на складе
+    const d = k === 'in' ? x : k === 'writeoff' ? -x : 0;
+    if (at === 'bar') bar += d;
+    else wh += d;
+    if (k === 'inventory') {
+      if (at === 'bar') bar = x;
+      else wh = x;
+    }
+    if (k === 'to_bar') {
+      bar += x;
+      wh -= x;
+    }
+    if (k === 'to_warehouse') {
+      bar -= x;
+      wh += x;
+    }
     return { bar, wh };
   };
   const max = () => {

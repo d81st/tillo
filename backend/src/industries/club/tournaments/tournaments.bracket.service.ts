@@ -5,7 +5,7 @@ import type { AuthUser } from '../../../middleware/auth.js';
 import { withTx, num, type Db } from '../../../core/lib/db.js';
 import { audit } from '../../../core/lib/audit.js';
 import { nextSlot, planBracket, roundName, shuffled } from './tournaments.bracket.model.js';
-import { releaseTournamentHolds, releaseTournamentHoldsForTournament, replaceTournamentHolds } from '../bookings/index.js';
+import { releaseTournamentHolds, replaceTournamentHolds } from '../bookings/index.js';
 import { getTournament, lockTournament } from './tournaments.service.js';
 import type { resultSchema, scheduleSchema, startSchema } from './tournaments.schema.js';
 

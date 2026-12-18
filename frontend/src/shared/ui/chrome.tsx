@@ -33,7 +33,7 @@ export function Toolbar({
   children,
 }: {
   updatedAt: number | null;
-  onRefresh: () => void;
+  onRefresh: () => unknown;
   loading?: boolean;
   /** Много кнопок: перенесённые на телефоне строки кнопки делят поровну. Если в строке может остаться одна кнопка — не ставить */
   fill?: boolean;

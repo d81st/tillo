@@ -3,8 +3,10 @@
 - Работать прямо в ветке `main`: коммитить и отправлять в `origin main`. Рабочие ветки и pull request не создавать —
   так решил владелец проекта.
 - Render выкатывает каждую отправку в `main` на прод сразу. Перед отправкой: проверка типов
-  (`backend: npx tsc --noEmit`, `frontend: npx tsc -b`), сборка фронтенда и тесты API
-  (`TEST_DATABASE_URL=… npm test` в `backend`).
+  (`backend: npx tsc --noEmit`, `frontend: npx tsc -b`), ESLint (`npm run lint` в `backend` и `frontend`),
+  сборка фронтенда и тесты API (`TEST_DATABASE_URL=… npm test` в `backend`). Те же проверки после каждой отправки
+  запускает GitHub (`.github/workflows/ci.yml`, касса ПК-клуба — `hall-ci.yml`): результат смотреть так же, как сборку
+  на Windows (`gh api repos/d81st/tillo/commits/<sha>/check-runs`).
 - Новая миграция применяется на проде при старте сервера (`AUTO_MIGRATE=true`). Таблицы ядра — `backend/src/db/migrations/NNN_*.sql`,
   таблицы отрасли — в папке модуля: `backend/src/industries/<модуль>/migrations/NNN_*.sql`. Номер — следующий свободный
   по всем папкам сразу (нумерация общая, порядок применения — по номерам; повтор номера сервер не запустит).

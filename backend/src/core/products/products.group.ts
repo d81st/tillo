@@ -14,6 +14,8 @@ const CARD_FIELDS = 'name, price, category, unit, barcode, ikpu, by_weight, for_
 /** Ключ, по которому одинаковые товары разных бизнесов становятся одной карточкой: штрихкод, иначе название */
 const KEY_SQL = (p: string) => `CASE WHEN ${p}.barcode <> '' THEN 'b:' || ${p}.barcode ELSE 'n:' || LOWER(TRIM(${p}.name)) || ':' || ${p}.by_weight END`;
 
+// Строки из базы без описанного типа: вызывающий код знает свои колонки
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Client = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> };
 
 /** Каждому бизнесу группы — строка для каждой карточки (с нулевым остатком), если её ещё нет */

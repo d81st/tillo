@@ -118,7 +118,7 @@ export default function LoginPage() {
       // Обрезаем случайные пробелы от телефонной клавиатуры/автозаполнения
       await login(username.trim(), password.trim());
       rememberLogin(username);
-      navigate('/', { replace: true });
+      void navigate('/', { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.code === 'DEVICE_REVOKED') forgetDevice();
       setError(errorMessage(err));

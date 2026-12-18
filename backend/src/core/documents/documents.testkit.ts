@@ -49,7 +49,6 @@ export function makePng(w: number, h: number): Buffer {
   ihdr[9] = 2;
   const raw = Buffer.alloc((w * 3 + 1) * h, 0x80);
   for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const deflated = (process.getBuiltinModule('node:zlib') as typeof import('node:zlib')).deflateSync(raw);
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflated), chunk('IEND', Buffer.alloc(0))]);
 }

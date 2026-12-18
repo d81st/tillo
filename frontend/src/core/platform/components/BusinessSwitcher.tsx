@@ -68,7 +68,7 @@ export default function BusinessSwitcher({ onClose }: { onClose: () => void }) {
       </div>
       <div className="mt-3 flex flex-col gap-1 border-t border-border pt-2">
         {multi && list.some((b) => b.canReports) && (
-          <button type="button" className={action} onClick={() => { onClose(); navigate('/businesses'); }} disabled={pending}>
+          <button type="button" className={action} onClick={() => { onClose(); void navigate('/businesses'); }} disabled={pending}>
             <Icon name="chart" size={20} /> Все мои бизнесы — сводка
           </button>
         )}

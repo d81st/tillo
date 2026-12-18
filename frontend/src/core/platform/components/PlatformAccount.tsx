@@ -71,7 +71,7 @@ export default function PlatformAccount() {
             const c = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });
             if (c.ok) {
               await logout();
-              navigate('/login', { replace: true });
+              void navigate('/login', { replace: true });
             }
           }}
         >

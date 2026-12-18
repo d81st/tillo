@@ -20,6 +20,7 @@ function sourceCond(source: string, add: (v: unknown) => string): string {
 }
 
 /** Подпись оплаты ядра: бар, погашение долга */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- строка оплаты из базы: колонки разных источников
 function coreTitle(r: Record<string, any>): string {
   if (r.source === 'sale') return r.kind === 'refund' ? `Возврат товара, чек #${r.sale_id}` : `Бар, чек #${r.sale_id}`;
   if (r.source === 'debt') return `Погашение долга · ${r.customer_name ?? ''}`;

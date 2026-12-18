@@ -28,7 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    (async () => {
+    void (async () => {
       try {
         // Токен есть — проверяем; нет — пробуем refresh-cookie
         if (getToken() || (await refreshToken())) {

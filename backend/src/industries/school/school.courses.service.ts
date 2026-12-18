@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { pool, query } from '../../db/pool.js';
+import { query } from '../../db/pool.js';
 import { withTx, num, numOrNull, type Db } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
 import { changed } from '../../core/live/index.js';

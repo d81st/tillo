@@ -28,7 +28,7 @@ export function beep() {
 export function unlockAudio() {
   try {
     audioCtx = audioCtx ?? new AudioContext();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (audioCtx.state === 'suspended') void audioCtx.resume();
   } catch {
     /* нет Web Audio */
   }

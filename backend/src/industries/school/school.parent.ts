@@ -11,7 +11,7 @@ import { accrue, monthBounds } from './school.billing.js';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
-const money = (n: number) => `${n.toLocaleString('ru-RU').replace(/ /g, ' ')} сум`;
+const money = (n: number) => `${n.toLocaleString('ru-RU').replace(/\u00a0/g, ' ')} сум`;
 
 /** Центры, где по этому номеру учится ребёнок (или сам человек) */
 async function centersOf(phone: string): Promise<Array<{ business_id: number; name: string }>> {

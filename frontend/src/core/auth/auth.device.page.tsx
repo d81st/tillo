@@ -34,7 +34,7 @@ export default function DevicePairPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? 'Не удалось подключить');
       setDevice({ token: data.token, id: data.device.id, name: data.device.name, businessName: data.device.businessName });
-      navigate('/login', { replace: true });
+      void navigate('/login', { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {

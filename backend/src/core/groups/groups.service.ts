@@ -82,6 +82,8 @@ export async function listGroups(user: AuthUser): Promise<GroupsView> {
 }
 
 
+// Строки из базы без описанного типа: вызывающий код знает свои колонки
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Client = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> };
 
 /** Общие баллы включили (или бизнес вошёл в такую группу): балансы клиентов с телефоном — в копилку группы */

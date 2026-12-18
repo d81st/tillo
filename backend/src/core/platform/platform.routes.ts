@@ -1,5 +1,5 @@
 import type { NativeRoutes } from '../../http/native.js';
-import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
+import { parseBody, parseId } from '../../middleware/errors.js';
 import { superadminOnly } from '../../middleware/auth.js';
 import { createBusinessSchema, renameBusinessSchema, businessStatusSchema } from './platform.schema.js';
 import { alertsEnabled, sendTestAlert } from '../alerts/index.js';

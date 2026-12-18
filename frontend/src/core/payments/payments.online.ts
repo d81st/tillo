@@ -8,7 +8,7 @@ export function useOnlineConfig(): OnlineConfig {
   const [cfg, setCfg] = useState<OnlineConfig>(OFF);
   useEffect(() => {
     let alive = true;
-    loadOnlineConfig().then((v) => alive && setCfg(v));
+    void loadOnlineConfig().then((v) => alive && setCfg(v));
     return () => {
       alive = false;
     };

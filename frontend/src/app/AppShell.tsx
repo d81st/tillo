@@ -96,12 +96,15 @@ export default function AppShell() {
   // Сигналы модулей по сводке («время вышло» на столе клуба — подстраховка к отсчёту на карточках)
   useEffect(() => {
     if (summary) for (const s of liveScreens) s.onSummary?.(summary, toast.error);
+    // Сигнал — на новую сводку; список модулей пересобирается на каждой отрисовке и поводом не служит
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary, toast]);
 
   // Заголовок вкладки браузера: «⏰ PS 3», пока модулю нужно внимание, иначе — раздел и бизнес
   useEffect(() => {
     const alert = summary ? liveScreens.map((s) => s.tabTitle?.(summary)).find((x): x is string => !!x) : null;
     document.title = alert ? `${alert} — ${BRAND.name}` : `${title} — ${summary?.business.name ?? BRAND.name}`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- заголовок вкладки — по сводке и разделу (см. выше)
   }, [summary, title]);
 
   useEffect(() => {
@@ -140,7 +143,7 @@ export default function AppShell() {
       setPullDy(0);
       if (dy > 75) {
         setPulling(true);
-        runRefresh().finally(() => setPulling(false));
+        void runRefresh().finally(() => setPulling(false));
       }
     };
     window.addEventListener('touchstart', onStart, { passive: true });
@@ -390,7 +393,7 @@ export default function AppShell() {
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
               <span>{theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}</span>
             </button>
-            <button type="button" className={menuItem} onClick={() => { setUserMenu(false); navigate('/settings?tab=account'); }}>
+            <button type="button" className={menuItem} onClick={() => { setUserMenu(false); void navigate('/settings?tab=account'); }}>
               <Icon name="lock" size={20} />
               <span>Сменить пароль</span>
             </button>
@@ -402,7 +405,7 @@ export default function AppShell() {
                 const r = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });
                 if (r.ok) {
                   await logout();
-                  navigate('/login', { replace: true });
+                  void navigate('/login', { replace: true });
                 }
               }}
             >
