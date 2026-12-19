@@ -44,6 +44,11 @@ export type FnMeta = {
   open?: boolean;
   /** Текст ошибки неверного входа, когда у схемы нет своего текста по-русски (как третий аргумент parseBody) */
   invalid?: string;
+  /**
+   * Ответ — файл (заключение в Word и т.п.): без ключа повтора. Запомненный ответ хранится как JSON, и файл при повторе
+   * пришёл бы пустым объектом; поэтому повтор с тем же ключом выполняет функцию заново. Ставить, только если это безопасно.
+   */
+  fileOutput?: boolean;
 };
 
 interface FnContext {
@@ -103,7 +108,7 @@ async function run<R extends { output: unknown }>(
   next: () => R | PromiseLike<R>,
 ): Promise<R> {
   const { request, reply } = context;
-  const claim = read ? null : await claimRequest(request.raw, user, 'POST', request.url, input ?? null);
+  const claim = read || meta.fileOutput ? null : await claimRequest(request.raw, user, 'POST', request.url, input ?? null);
   if (claim?.replay) {
     reply.header('Idempotent-Replayed', 'true');
     return { output: claim.replay.body, context: {} } as unknown as R;

@@ -24,7 +24,7 @@ import { SHIFTS_MODULE } from '../../../../modules/shifts/shifts.manifest.js';
 import { SHOP_MODULE } from '../../../../modules/shop/shop.manifest.js';
 import { STATIONS_MODULE } from '../../../../modules/club/stations/stations.manifest.js';
 import { TELEGRAM_MODULE } from '../core/telegram/telegram.manifest.js';
-import { EXPERTISE_MODULE } from '../industries/expertise/expertise.manifest.js';
+import { EXPERTISE_MODULE } from '../../../../modules/expertise/expertise.manifest.js';
 
 /** Модули в порядке показа при выборе (плитки настроек) */
 export const DIRECTIONS = [

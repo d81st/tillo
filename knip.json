@@ -26,7 +26,8 @@
         "solid-js",
         "zod",
         "pg",
-        "qrcode"
+        "qrcode",
+        "pizzip"
       ]
     },
     "apps/hub": {
@@ -66,9 +67,6 @@
         ],
         "@catalog": [
           "../hub/src/catalog/directions.ts"
-        ],
-        "@expertise-valuation": [
-          "../hub/src/industries/expertise/valuation/index.ts"
         ]
       }
     },

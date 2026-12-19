@@ -12,6 +12,7 @@ import { sessionsFns } from '@modules/club/sessions/sessions.server.js';
 import { stationsFns } from '@modules/club/stations/stations.server.js';
 import { tournamentsFns } from '@modules/club/tournaments/tournaments.server.js';
 import { deliveryFns } from '@modules/delivery/delivery.server.js';
+import { expertiseFns } from '@modules/expertise/expertise.server.js';
 import { expensesFns } from '@modules/expenses/expenses.server.js';
 import { hotelFns } from '@modules/hotel/hotel.server.js';
 import { payrollFns } from '@modules/payroll/payroll.server.js';
@@ -36,6 +37,7 @@ export const SERVER_FNS = {
   },
   delivery: deliveryFns,
   expenses: expensesFns,
+  expertise: expertiseFns,
   hotel: hotelFns,
   payroll: payrollFns,
   pult: pultFns,

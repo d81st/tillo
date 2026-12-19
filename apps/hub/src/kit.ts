@@ -59,3 +59,17 @@ export {
   type BotSection,
   type TelegramLink,
 } from './core/telegram/index.js';
+
+/** Документы по шаблону (Word): вид документа модуля, выдача, сборка .docx; для тестов — маленький .docx и его текст */
+export { issueState, renderDocument, type DocumentField, type DocumentKind, type IssueState } from './core/documents/index.js';
+export { renderDocx, unknownTags } from './core/documents/documents.docx.js';
+export { docxText, makePng } from './core/documents/documents.testkit.js';
+/** Вложения: свои фото и документы у объектов модуля */
+export { countFiles, countImagesMany, filesEnabled, listEmbeddable, readStoredBytes, type FileOwner } from './core/files/index.js';
+/** Нумерация: свой ряд номеров у модуля (дела, заключения) */
+export { checkManualNumber, nextNumber, type NumberSeries } from './core/numbering/index.js';
+/** Суммы и даты для документов: прописью по-узбекски, денежный и десятичный вид, узбекская дата */
+export { formatDecimal, formatMoney, formatUzDate, numberToWordsUz } from './core/lib/words.js';
+export { contentHash } from './core/lib/content-hash.js';
+/** Папка modules/ на диске: бланки .docx модулей читаются из исходников (на сервере лежит весь репозиторий) */
+export { MODULES_DIR } from './paths.js';

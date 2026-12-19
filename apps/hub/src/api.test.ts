@@ -73,7 +73,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   const legacyPerm = (p: string) => LEGACY_PERM_PREFIX.test(p);
   /** Запись эксперта автоэкспертизы для сотрудника с ролью «Эксперт» (создаётся при первом открытии списка экспертов) */
   const expertProfile = async (userId: number) => {
-    await ok('GET', '/expertise/experts', undefined, admin);
+    await rpc(admin).expertise.experts.list({});
     return (await pool.query('SELECT id FROM expertise_experts WHERE user_id = $1', [userId])).rows[0].id as number;
   };
   /**
@@ -927,54 +927,54 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const exp2 = await loginAs('exp2', 'expert-pass-2');
       const me1 = await ok('GET', '/auth/me', undefined, exp1);
       assert.ok(me1.permissions.includes('expertise.own') && !me1.permissions.includes('expertise.manage') && !me1.permissions.includes('expertise.pay'));
-      assert.deepEqual((await ok('GET', '/expertise/experts', undefined, admin)).map((e: { id: number }) => e.id).sort(), [await expertProfile(ex1.id), await expertProfile(ex2.id)].sort());
+      assert.deepEqual((await rpc(admin).expertise.experts.list({})).map((e: { id: number }) => e.id).sort(), [await expertProfile(ex1.id), await expertProfile(ex2.id)].sort());
 
       const body = { carModel: 'Chevrolet Malibu', carYear: 2019, plate: 'o 123 aa', vin: 'KL1ZA11AAKB000123'.slice(0, 17), mileage: 84000, purpose: 'ДТП', fee: 100_000, receivedOn: '2026-12-05', number: '05-1/12/07', customerName: 'Клиент Эксперт', phone: '+998 90 800 00 01', expertId: await expertProfile(ex1.id) };
       // Проверка ввода: VIN, эксперт — не мастер, права
-      assert.equal((await api('POST', '/expertise/cases', { ...body, vin: 'BADVIN' }, admin)).data.field, 'vin');
-      assert.equal((await api('POST', '/expertise/cases', { ...body, expertId: 999_999 }, admin)).data.field, 'expertId');
-      assert.equal((await api('POST', '/expertise/cases', body, exp1)).status, 403);
-      const made = await ok('POST', '/expertise/cases', body, admin);
+      assert.equal((await asApi(rpc(admin).expertise.cases.save({ ...body, vin: 'BADVIN' }))).data.field, 'vin');
+      assert.equal((await asApi(rpc(admin).expertise.cases.save({ ...body, expertId: 999_999 }))).data.field, 'expertId');
+      assert.equal((await asApi(rpc(exp1).expertise.cases.save(body))).status, 403);
+      const made = await rpc(admin).expertise.cases.save(body);
       assert.equal(made.plate, 'O 123 AA', 'не по форматам Узбекистана — «другой формат»: заглавные, пробелы как ввели');
       assert.equal(made.expertName, 'Эксперт Один');
       assert.equal(made.status, 'new');
-      assert.equal((await api('POST', '/expertise/cases', body, admin)).data.code, 'DUPLICATE');
+      assert.equal((await asApi(rpc(admin).expertise.cases.save(body))).data.code, 'DUPLICATE');
 
       // Эксперт видит только свои дела; чужой эксперт — ни списком, ни статусом
-      const mine = await ok('GET', '/expertise/cases', undefined, exp1);
+      const mine = await rpc(exp1).expertise.cases.list({});
       assert.equal(mine.mineOnly, true);
       assert.deepEqual(mine.cases.map((c: { id: number }) => c.id), [made.id]);
       assert.equal(mine.unpaid, 0, 'деньги эксперту не показываем');
-      assert.equal((await ok('GET', '/expertise/cases', undefined, exp2)).cases.length, 0);
-      assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'inspection' }, exp2)).status, 404);
-      assert.equal((await api('PUT', `/expertise/cases/${made.id}`, body, exp1)).status, 403);
-      assert.equal((await api('POST', `/expertise/cases/${made.id}/pay`, { amount: 1000, payments: [{ method: 'cash', amount: 1000 }] }, exp1)).status, 403);
+      assert.equal((await rpc(exp2).expertise.cases.list({})).cases.length, 0);
+      assert.equal((await asApi(rpc(exp2).expertise.cases.setStatus({ id: made.id, status: 'inspection' }))).status, 404);
+      assert.equal((await asApi(rpc(exp1).expertise.cases.save({ ...body, id: made.id }))).status, 403);
+      assert.equal((await asApi(rpc(exp1).expertise.cases.pay({ id: made.id, amount: 1000, payments: [{ method: 'cash', amount: 1000 }] }))).status, 403);
       // Эксперт отмечает ход работы, но не выдачу
-      assert.equal((await ok('POST', `/expertise/cases/${made.id}/status`, { status: 'inspection' }, exp1)).status, 'inspection');
-      assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'issued' }, exp1)).status, 403);
+      assert.equal((await rpc(exp1).expertise.cases.setStatus({ id: made.id, status: 'inspection' })).status, 'inspection');
+      assert.equal((await asApi(rpc(exp1).expertise.cases.setStatus({ id: made.id, status: 'issued' }))).status, 403);
       // «Готово» — только когда заключение заполнено: пустое дело отметить нельзя, ответ называет, чего не хватает
-      const notDone = await api('POST', `/expertise/cases/${made.id}/status`, { status: 'ready' }, exp1);
+      const notDone = await asApi(rpc(exp1).expertise.cases.setStatus({ id: made.id, status: 'ready' }));
       assert.equal(notDone.status, 409);
       assert.equal(notDone.data.code, 'NOT_COMPLETE');
       assert.match(notDone.data.error, /Заключение заполнено не полностью.*Цвет/);
-      const d0 = await ok('GET', `/expertise/cases/${made.id}`, undefined, exp1);
+      const d0 = await rpc(exp1).expertise.cases.get({ id: made.id });
       assert.ok(d0.missing.some((m: { key: string; tab: string }) => m.key === 'photos' && m.tab === 'photos'));
       assert.ok(d0.missing.some((m: { key: string }) => m.key === 'damages'));
       await fillCase(made.id);
-      assert.deepEqual((await ok('GET', `/expertise/cases/${made.id}`, undefined, exp1)).missing, []);
-      await ok('POST', `/expertise/cases/${made.id}/status`, { status: 'ready' }, exp1);
+      assert.deepEqual((await rpc(exp1).expertise.cases.get({ id: made.id })).missing, []);
+      await rpc(exp1).expertise.cases.setStatus({ id: made.id, status: 'ready' });
       // Выдать без оплаты нельзя
-      assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'issued' }, admin)).data.code, 'UNPAID_ISSUE');
+      assert.equal((await asApi(rpc(admin).expertise.cases.setStatus({ id: made.id, status: 'issued' }))).data.code, 'UNPAID_ISSUE');
 
       // Оплата — в смену, в общую кассу и в выручку отрасли; больше остатка нельзя; сумма дела не меньше оплаченного
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const before = await ok('GET', '/reports?period=today', undefined, owner);
-      const p1 = await ok('POST', `/expertise/cases/${made.id}/pay`, { amount: 40_000, payments: [{ method: 'cash', amount: 40_000 }] }, admin);
+      const p1 = await rpc(admin).expertise.cases.pay({ id: made.id, amount: 40_000, payments: [{ method: 'cash', amount: 40_000 }] });
       assert.equal(p1.settled, 40_000);
-      assert.equal((await api('POST', `/expertise/cases/${made.id}/pay`, { amount: 70_000, payments: [{ method: 'cash', amount: 70_000 }] }, admin)).data.field, 'amount');
-      assert.equal((await api('PUT', `/expertise/cases/${made.id}`, { ...body, fee: 30_000 }, admin)).data.field, 'fee');
-      assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'cancelled' }, admin)).data.code, 'HAS_PAYMENTS');
-      await ok('POST', `/expertise/cases/${made.id}/pay`, { amount: 60_000, payments: [{ method: 'card', amount: 60_000 }] }, admin);
+      assert.equal((await asApi(rpc(admin).expertise.cases.pay({ id: made.id, amount: 70_000, payments: [{ method: 'cash', amount: 70_000 }] }))).data.field, 'amount');
+      assert.equal((await asApi(rpc(admin).expertise.cases.save({ id: made.id, ...body, fee: 30_000 }))).data.field, 'fee');
+      assert.equal((await asApi(rpc(admin).expertise.cases.setStatus({ id: made.id, status: 'cancelled' }))).data.code, 'HAS_PAYMENTS');
+      await rpc(admin).expertise.cases.pay({ id: made.id, amount: 60_000, payments: [{ method: 'card', amount: 60_000 }] });
       const after = await ok('GET', '/reports?period=today', undefined, owner);
       assert.equal((after.cash.expertise ?? 0) - (before.cash.expertise ?? 0), 40_000, 'наличные — строка кассы отрасли');
       assert.equal((after.card.expertise ?? 0) - (before.card.expertise ?? 0), 60_000, 'карта — тоже по строке отрасли');
@@ -983,26 +983,26 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.deepEqual([pay.source, pay.ref_type, pay.total], ['expertise', 'expertise_case', 100_000]);
 
       // Часть суммы — в долг: клиенту записывается долг дела, дело считается оплаченным, выдать можно
-      const withDebt = await ok('POST', '/expertise/cases', { ...body, number: '05-2/12/07', plate: 'O456AA', fee: 50_000 }, admin);
-      const pd = await ok('POST', `/expertise/cases/${withDebt.id}/pay`, { amount: 50_000, payments: [{ method: 'cash', amount: 10_000 }], debt: { customerId: withDebt.customerId, reason: 'Заключение' } }, admin);
+      const withDebt = await rpc(admin).expertise.cases.save({ ...body, number: '05-2/12/07', plate: 'O456AA', fee: 50_000 });
+      const pd = await rpc(admin).expertise.cases.pay({ id: withDebt.id, amount: 50_000, payments: [{ method: 'cash', amount: 10_000 }], debt: { customerId: withDebt.customerId!, reason: 'Заключение' } });
       assert.equal(pd.settled, 50_000);
       const dbt = (await pool.query(`SELECT amount::int AS amount, source, ref_type FROM debts WHERE ref_type = 'expertise_case' AND ref_id = $1`, [withDebt.id])).rows[0];
       assert.deepEqual([dbt.amount, dbt.source, dbt.ref_type], [40_000, 'expertise', 'expertise_case']);
       await fillCase(withDebt.id);
-      assert.equal((await ok('POST', `/expertise/cases/${withDebt.id}/status`, { status: 'issued' }, admin)).status, 'issued');
+      assert.equal((await rpc(admin).expertise.cases.setStatus({ id: withDebt.id, status: 'issued' })).status, 'issued');
 
       // Теперь выдать можно; закрытое дело не меняется
-      const issued = await ok('POST', `/expertise/cases/${made.id}/status`, { status: 'issued' }, admin);
+      const issued = await rpc(admin).expertise.cases.setStatus({ id: made.id, status: 'issued' });
       assert.equal(issued.status, 'issued');
       assert.ok(issued.issuedAt);
-      assert.equal((await api('PUT', `/expertise/cases/${made.id}`, body, admin)).data.code, 'CLOSED');
+      assert.equal((await asApi(rpc(admin).expertise.cases.save({ ...body, id: made.id }))).data.code, 'CLOSED');
       assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'expertise.pay' AND entity_id = $1`, [made.id])).rowCount);
 
       // Поиск по госномеру и клиенту; чужой бизнес и выключенный модуль
-      assert.equal((await ok('GET', '/expertise/cases?q=o123', undefined, admin)).cases.length, 1);
-      assert.equal((await ok('GET', '/expertise/cases?q=%25', undefined, admin)).cases.length, 0);
+      assert.equal((await rpc(admin).expertise.cases.list({ q: 'o123' })).cases.length, 1);
+      assert.equal((await rpc(admin).expertise.cases.list({ q: '%' })).cases.length, 0);
       await setModules(mods);
-      assert.equal((await api('GET', '/expertise/cases', undefined, admin)).data.code, 'MODULE_OFF');
+      assert.equal((await asApi(rpc(admin).expertise.cases.list({}))).data.code, 'MODULE_OFF');
     } finally {
       await setModules(mods);
     }
@@ -1017,11 +1017,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('POST', '/users', { username: 'det2', password: 'detail-pass-2', fullName: 'Эксперт Чужой Д', role: 'master' }, admin);
       const exp1 = await loginAs('det1', 'detail-pass-1');
       const exp2 = await loginAs('det2', 'detail-pass-2');
-      const made = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Malibu', carYear: 2022, plate: '01D001AA', fee: 0, receivedOn: '2026-12-05', expertId: await expertProfile(ex.id), number: '05-3/12/07' }, admin);
-      const patch = (token: string, body: unknown, id: number = made.id) => api('PATCH', `/expertise/cases/${id}/details`, body, token);
+      const made = await rpc(admin).expertise.cases.save({ carModel: 'Chevrolet Malibu', carYear: 2022, plate: '01D001AA', fee: 0, receivedOn: '2026-12-05', expertId: await expertProfile(ex.id), number: '05-3/12/07' });
+      const patch = (token: string, body: unknown, id: number = made.id) => asApi(rpc(token).expertise.cases.saveDetails({ ...(body as object), id }));
 
       // Пустое дело: данные по умолчанию, итог нулевой, править можно
-      const empty = await ok('GET', `/expertise/cases/${made.id}`, undefined, admin);
+      const empty = await rpc(admin).expertise.cases.get({ id: made.id });
       assert.equal(empty.canEdit, true);
       assert.equal(empty.details.hourlyRate, null);
       assert.deepEqual(empty.details.works, []);
@@ -1035,8 +1035,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await patch(admin, { basics: { vin: 'BADVIN' } })).status, 400);
 
       // Работы по нормам: цену с часами считает сервер, присланная игнорируется; итоги — из общих формул
-      const saved = await ok('PATCH', `/expertise/cases/${made.id}/details`, {
-        details: {
+      const saved = await rpc(admin).expertise.cases.saveDetails({ id: made.id, details: {
           hourlyRate: 100_000,
           works: [
             { name: 'Капот — ремонт №2', kind: 'repair', hours: 2, qty: 1, normN: 658, price: 1 },
@@ -1046,8 +1045,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
           parts: [{ name: 'Фара левая', qty: 2, price: 1_000_000 }],
           materials: [{ name: 'Грунтовка', qty: 0.5, unit: 'кг', price: 100_000 }],
           damages: [{ part: 'Капот', damage: 'Вмятина', note: 'слева' }],
-        },
-      }, admin);
+        }, });
       assert.deepEqual(saved.details.works.map((w: { price: number }) => w.price), [200_000, 70_000]);
       assert.equal(saved.details.paint[0].paintPrice, 100_000);
       // Машине 4 года: надбавки нет; оценка не заполнена — износ запчастей 0
@@ -1059,49 +1057,47 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(saved.totals.grandTotal, 370_000 + 2_000_000 + 50_000);
 
       // Частичное сохранение: список заменяется целиком, остальное остаётся; нормо-час меняется — суммы пересчитываются
-      const again = await ok('PATCH', `/expertise/cases/${made.id}/details`, { details: { hourlyRate: 120_000 } }, admin);
+      const again = await rpc(admin).expertise.cases.saveDetails({ id: made.id, details: { hourlyRate: 120_000 } });
       assert.deepEqual(again.details.works.map((w: { price: number }) => w.price), [240_000, 70_000]);
       assert.equal(again.details.parts.length, 1);
       assert.equal(again.details.damages[0].damage, 'Вмятина');
-      const replaced = await ok('PATCH', `/expertise/cases/${made.id}/details`, { details: { parts: [] } }, admin);
+      const replaced = await rpc(admin).expertise.cases.saveDetails({ id: made.id, details: { parts: [] } });
       assert.deepEqual(replaced.details.parts, []);
       assert.equal(replaced.details.works.length, 2);
 
       // Оценка: снятая с производства — износ автомобиля и запчастей считается по общим формулам
-      const val = await ok('PATCH', `/expertise/cases/${made.id}/details`, {
-        basics: { carYear: 2016, mileage: 150_000 },
-        details: { productionStatus: 'Снят с производства', productionStopYear: 2016, carClass: 'E', carLengthM: 4.86, isLocal: true, usageType: 'private', regionType: '200k_1m', economicWearPct: 0, parts: [{ name: 'Бампер', qty: 1, price: 1_000_000 }] },
-      }, admin);
+      const val = await rpc(admin).expertise.cases.saveDetails({ id: made.id, basics: { carYear: 2016, mileage: 150_000 },
+        details: { productionStatus: 'Снят с производства', productionStopYear: 2016, carClass: 'E', carLengthM: 4.86, isLocal: true, usageType: 'private', regionType: '200k_1m', economicWearPct: 0, parts: [{ name: 'Бампер', qty: 1, price: 1_000_000 }] }, });
       assert.equal(val.case.carYear, 2016);
       assert.equal(val.case.mileage, 150_000);
       assert.equal(val.totals.valuation.wearMethod, 'combined');
-      assert.ok(val.totals.valuation.vehicleWearPct > 50);
+      assert.ok((val.totals.valuation.vehicleWearPct ?? 0) > 50);
       assert.equal(val.totals.valuation.partsWearPct, 50, 'износ запчастей не больше 50% (п. 86)');
       assert.equal(val.totals.sparePartsWithWear, 500_000);
       assert.equal(val.totals.laborMarkupPct, 20, 'машине 10 лет — надбавка 20% к ремонту, не к окраске');
 
       // Права: эксперт правит своё дело (и основные поля), чужой эксперт и сотрудник без прав — нет, офис-поля эксперту недоступны
       assert.equal((await patch(exp1, { details: { carColor: 'Белый' }, basics: { mileage: 151_000 } })).status, 200);
-      assert.equal((await ok('GET', `/expertise/cases/${made.id}`, undefined, exp1)).canEdit, true);
+      assert.equal((await rpc(exp1).expertise.cases.get({ id: made.id })).canEdit, true);
       assert.equal((await patch(exp2, { details: { carColor: 'Чёрный' } })).status, 404);
-      assert.equal((await api('GET', `/expertise/cases/${made.id}`, undefined, exp2)).status, 404);
+      assert.equal((await asApi(rpc(exp2).expertise.cases.get({ id: made.id }))).status, 404);
       assert.equal((await patch(exp1, { basics: { plate: 'X123' }, details: {} })).status, 200);
-      assert.equal((await ok('GET', `/expertise/cases/${made.id}`, undefined, exp1)).case.fee, 0);
+      assert.equal((await rpc(exp1).expertise.cases.get({ id: made.id })).case.fee, 0);
       assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'expertise.details' AND entity_id = $1`, [made.id])).rowCount);
 
       // Нормы времени: колонка по модели и классу (аналог), выбранная вручную, неизвестная модель без класса
-      const norms = await ok('GET', '/expertise/norms?model=Chevrolet%20Cobalt&carClass=D', undefined, admin);
+      const norms = await rpc(admin).expertise.norms({ model: "Chevrolet Cobalt", carClass: "D" });
       assert.deepEqual([norms.column, norms.byAnalog, norms.manual], ['lacetti', true, false]);
       assert.ok(norms.items.length > 300 && norms.items.every((i: { hours: number; titleUz: string }) => i.hours > 0 && i.titleUz));
-      const manual = await ok('GET', '/expertise/norms?model=Cobalt&carClass=D&column=epica', undefined, admin);
+      const manual = await rpc(admin).expertise.norms({ model: "Cobalt", carClass: "D", column: "epica" });
       assert.deepEqual([manual.column, manual.manual], ['epica', true]);
-      assert.deepEqual((await ok('GET', '/expertise/norms?model=Unknown', undefined, admin)).items, []);
-      assert.equal((await api('GET', '/expertise/norms?column=zzz', undefined, admin)).status, 400);
+      assert.deepEqual((await rpc(admin).expertise.norms({ model: "Unknown" })).items, []);
+      assert.equal((await asApi(rpc(admin).expertise.norms({ column: 'zzz' as never }))).status, 400);
 
       // Закрытое дело — данные только для просмотра
       await pool.query(`UPDATE expertise_cases SET status = 'issued' WHERE id = $1`, [made.id]);
       assert.equal((await patch(admin, { details: { carColor: 'Красный' } })).data.code, 'CLOSED');
-      const closed = await ok('GET', `/expertise/cases/${made.id}`, undefined, admin);
+      const closed = await rpc(admin).expertise.cases.get({ id: made.id });
       assert.equal(closed.canEdit, false);
       assert.equal(closed.details.carColor, 'Белый');
     } finally {
@@ -1113,12 +1109,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await setModules([...mods, 'expertise']);
     const made: number[] = [];
     try {
-      const mk = (extra: Record<string, unknown>) => api('POST', '/expertise/cases', { carModel: 'Nexia', plate: `N${made.length}${Math.floor(Math.random() * 1e6)}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', ...extra }, admin);
+      const mk = (extra: Record<string, unknown>) => asApi(rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `N${made.length}${Math.floor(Math.random() * 1e6)}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', ...extra }));
       const next = async (date: string, token = admin) => (await ok('GET', `/numbering/expertise_case/next?date=${date}`, undefined, token)).number;
       // Умолчание — как в заключениях AvtoExpert: «день-порядок/месяц/год», счёт заново каждый день
       assert.equal(await next('2026-09-30'), '30-1/09/07');
       for (const want of ['30-1/09/07', '30-2/09/07']) {
-        const c = await ok('POST', '/expertise/cases', { carModel: 'Nexia', plate: `N${made.length}A${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30' }, admin);
+        const c = await rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `N${made.length}A${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30' });
         made.push(c.id);
         assert.equal(c.number, want);
       }
@@ -1126,12 +1122,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(await next('2026-10-01'), '01-1/10/07', 'новый день — счёт заново, день из двух цифр');
       // Номер, введённый руками, не по шаблону, в обычном режиме принимается и счёт не сбивает
       // Как в AvtoExpert Pro, по умолчанию строго: номер не по шаблону или с чужим днём — отказ; верный, введённый руками — принимается
-      const wrong = await api('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NM${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', number: 'Ручной-7' }, admin);
+      const wrong = await asApi(rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `NM${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', number: 'Ручной-7' }));
       assert.deepEqual([wrong.status, wrong.data.field], [400, 'number']);
       assert.match(wrong.data.error, /ДД-№\/ММ\/07/, 'в сообщении шаблон по-человечески');
-      const wrongDay = await api('POST', '/expertise/cases', { carModel: 'Nexia', plate: `ND${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', number: '29-7/09/07' }, admin);
+      const wrongDay = await asApi(rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `ND${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', number: '29-7/09/07' }));
       assert.equal(wrongDay.status, 400, 'день в номере не совпадает с датой');
-      const manual = await ok('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NM${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', number: '30-7/09/07' }, admin);
+      const manual = await rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `NM${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', number: '30-7/09/07' });
       made.push(manual.id);
       const info = await ok('GET', '/numbering/expertise_case/info?date=2026-09-30', undefined, admin);
       assert.deepEqual([info.prefix, info.suffix, info.strict, info.taken], ['30-', '/09/07', true, [1, 2, 7]], 'части номера на дату, занятые порядковые');
@@ -1141,16 +1137,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await ok('GET', '/numbering/expertise_case/info?date=2026-10-02', undefined, admin)).prefix, '02-', 'другая дата — другие день и месяц');
       assert.equal(await next('2026-09-30'), '30-8/09/07', 'свободный — после самого большого занятого, дыры не заполняются');
       // Номер строится по дате заключения, а не приёма: принято 30.09, заключение 02.10 → номер от 2 октября
-      const late = await ok('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NL${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', reportedOn: '2026-10-02' }, admin);
+      const late = await rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `NL${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', reportedOn: '2026-10-02' });
       made.push(late.id);
       assert.equal(late.number, '02-1/10/07');
       assert.equal(late.reportedOn, '2026-10-02');
-      const early = await api('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NE${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', reportedOn: '2026-09-29' }, admin);
+      const early = await asApi(rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `NE${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', reportedOn: '2026-09-29' }));
       assert.deepEqual([early.status, early.data.field], [400, 'reportedOn']);
       assert.equal(await next('2026-09-30'), '30-8/09/07', 'номер от другой даты счёт 30 сентября не сдвигает');
       // Два дела одновременно получают разные номера (уникальный индекс + повтор)
       const twin = await Promise.all([1, 2].map((i) => mk({ plate: `T${i}${Date.now() % 100000}` })));
-      assert.ok(twin.every((r) => r.status === 201));
+      assert.ok(twin.every((r) => r.status === 200));
       made.push(...twin.map((r) => r.data.id));
       assert.equal(new Set(twin.map((r) => r.data.number)).size, 2);
 
@@ -1173,10 +1169,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(saved.custom, true);
       assert.match(saved.example, /^1\/\d{4}$/);
       assert.equal(await next('2026-12-05'), '1/2026');
-      const strictBad = await api('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NS${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-12-05', number: 'Э-9' }, admin);
+      const strictBad = await asApi(rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `NS${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-12-05', number: 'Э-9' }));
       assert.equal(strictBad.status, 400);
       assert.equal(strictBad.data.field, 'number');
-      const strictOk = await ok('POST', '/expertise/cases', { carModel: 'Nexia', plate: `NT${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-12-05' }, admin);
+      const strictOk = await rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `NT${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-12-05' });
       made.push(strictOk.id);
       assert.equal(strictOk.number, '1/2026');
       assert.equal(await next('2026-12-05'), '2/2026');
@@ -1276,14 +1272,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     try {
       const body = { carModel: 'Chevrolet Nexia', plate: `V${Date.now() % 1000000}`, fee: 0, customerName: 'Клиент Проверка', phone: '+998 90 800 00 04', receivedOn: '2026-12-05' };
       const bad = async (extra: Record<string, unknown>, field: string) => {
-        const r = await api('POST', '/expertise/cases', { ...body, plate: `V${Math.floor(Math.random() * 1e8)}`, ...extra }, admin);
+        const r = await asApi(rpc(admin).expertise.cases.save({ ...body, plate: `V${Math.floor(Math.random() * 1e8)}`, ...extra }));
         assert.equal(r.status, 400, field);
         assert.equal(r.data.field, field);
       };
       // Госномер: русские буквы-двойники → латиница, формат по виду номера «30/A407KB», мусор и длинное — отказ
       const plateOf = async (plate: string) => {
-        const r = await api('POST', '/expertise/cases', { ...body, plate }, admin);
-        if (r.status === 201) made.push(r.data.id);
+        const r = await asApi(rpc(admin).expertise.cases.save({ ...body, plate }));
+        if (r.status === 200) made.push(r.data.id);
         return r;
       };
       assert.equal((await plateOf('30 а407кв')).data.plate, '30/A407KB', 'кириллические А, К, В заменены на латиницу');
@@ -1291,22 +1287,22 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await plateOf('01h123456')).data.plate, '01/H123456');
       await bad({ plate: 'ЭТО-СЛИШКОМ-ДЛИННЫЙ-НОМЕР-123456' }, 'plate');
       await bad({ plate: '!!!' }, 'plate');
-      assert.equal((await ok('GET', '/expertise/cases?q=30a407', undefined, admin)).cases.length >= 1, true, 'ищут без «/» и в любом регистре');
+      assert.equal((await rpc(admin).expertise.cases.list({ q: '30a407' })).cases.length >= 1, true, 'ищут без «/» и в любом регистре');
       await bad({ vin: 'KL1SF69YD7B1234567890' }, 'vin');
-      assert.equal((await api('POST', '/expertise/cases', { ...body, plate: `V${Math.floor(Math.random() * 1e8)}`, vin: 'кl1sf69yd7b123456' }, admin)).data.vin, 'KL1SF69YD7B123456', 'VIN: русские К и другие двойники заменены');
+      assert.equal((await asApi(rpc(admin).expertise.cases.save({ ...body, plate: `V${Math.floor(Math.random() * 1e8)}`, vin: 'кl1sf69yd7b123456' }))).data.vin, 'KL1SF69YD7B123456', 'VIN: русские К и другие двойники заменены');
       await bad({ ownerName: 'Иванов' }, 'ownerName');
       await bad({ ownerName: 'Иванов 123 <b>' }, 'ownerName');
       await bad({ carYear: new Date().getFullYear() + 2 }, 'carYear');
       await bad({ receivedOn: '2999-01-01' }, 'receivedOn');
-      const c = await ok('POST', '/expertise/cases', { ...body, carModel: 'Chevrolet Cobalt', ownerName: 'Иванов Иван', carYear: new Date().getFullYear() + 1 }, admin);
+      const c = await rpc(admin).expertise.cases.save({ ...body, carModel: 'Chevrolet Cobalt', ownerName: 'Иванов Иван', carYear: new Date().getFullYear() + 1 });
       made.push(c.id);
       // Новое дело получает значения по умолчанию, как в AvtoExpert Pro: по модели из списка — класс, длина, сборка
-      const fresh = (await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).details;
+      const fresh = (await rpc(admin).expertise.cases.get({ id: c.id })).details;
       assert.deepEqual(
         [fresh.odometerStatus, fresh.passportMatch, fresh.productionStatus, fresh.bargainPct, fresh.carClass, fresh.carLengthM, fresh.isLocal, fresh.usageType],
         ['Исправен', true, 'В производстве', 95, 'D', 4.48, true, 'private'],
       );
-      const patch = (details: object, basics: object = {}) => api('PATCH', `/expertise/cases/${c.id}/details`, { details, basics }, admin);
+      const patch = (details: object, basics: object = {}) => asApi(rpc(admin).expertise.cases.saveDetails({ id: c.id, details, basics }));
       const badPass = await patch({ techPassport: 'FFFFY66554' });
       assert.deepEqual([badPass.status, badPass.data.field], [400, 'techPassport'], 'в field — само поле: экран откладывает только его');
       assert.equal((await patch({}, { carYear: 20 })).data.field, 'carYear');
@@ -1326,11 +1322,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await setModules([...mods, 'expertise']);
     const made: number[] = [];
     try {
-      const c = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Nexia', plate: `K${Date.now() % 1000000}`, fee: 0, customerName: 'Клиент Конфликт', phone: '+998 90 800 00 05', receivedOn: '2026-12-05' }, admin);
+      const c = await rpc(admin).expertise.cases.save({ carModel: 'Chevrolet Nexia', plate: `K${Date.now() % 1000000}`, fee: 0, customerName: 'Клиент Конфликт', phone: '+998 90 800 00 05', receivedOn: '2026-12-05' });
       made.push(c.id);
-      const patch = (token: string, body: object) => api('PATCH', `/expertise/cases/${c.id}/details`, body, token);
+      const patch = (token: string, body: object) => asApi(rpc(token).expertise.cases.saveDetails({ ...body, id: c.id }));
       // Двое открыли дело: оба видят цвет пустым и работы без строк
-      const seen = await ok('GET', `/expertise/cases/${c.id}`, undefined, admin);
+      const seen = await rpc(admin).expertise.cases.get({ id: c.id });
       const base = { details: { carColor: seen.details.carColor, works: seen.details.works }, basics: { mileage: seen.case.mileage } };
       // Первый сохранил цвет
       assert.equal((await patch(admin, { details: { carColor: 'Белый' }, base: { details: { carColor: '' } } })).status, 200);
@@ -1340,7 +1336,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(clash.data.code, 'EDIT_CONFLICT');
       assert.equal(clash.data.field, 'carColor');
       assert.match(clash.data.error, /Админ/);
-      assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).details.carColor, 'Белый');
+      assert.equal((await rpc(admin).expertise.cases.get({ id: c.id })).details.carColor, 'Белый');
       // Другое поле тем же человеком не мешает
       const row = { name: 'Капот — ремонт', kind: 'repair', hours: 2, qty: 1, normN: null, price: 0 };
       assert.equal((await patch(operator, { details: { works: [row] }, base: { details: { works: base.details.works } } })).status, 200);
@@ -1351,11 +1347,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // «Оставить моё»: второй перечитал, увидел 100000 и отправляет с новым base
       assert.equal((await patch(operator, { basics: { mileage: 120000 }, base: { basics: { mileage: 100000 } } })).status, 200);
       // Работы: значение с пересчитанной суммой совпадает с тем, что отдаёт сервер, — лишних конфликтов нет
-      const now = await ok('GET', `/expertise/cases/${c.id}`, undefined, admin);
+      const now = await rpc(admin).expertise.cases.get({ id: c.id });
       assert.equal((await patch(admin, { details: { works: [...now.details.works, { ...row, name: 'Дверь — ремонт' }] }, base: { details: { works: now.details.works } } })).status, 200);
       // Без base — прежнее поведение (перезапись)
       assert.equal((await patch(operator, { details: { carColor: 'Серый' } })).status, 200);
-      assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).details.carColor, 'Серый');
+      assert.equal((await rpc(admin).expertise.cases.get({ id: c.id })).details.carColor, 'Серый');
     } finally {
       if (made.length) await pool.query(`DELETE FROM expertise_cases WHERE id = ANY($1::int[])`, [made]);
       await setModules(mods);
@@ -1367,21 +1363,21 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const made: number[] = [];
     try {
       const mk = async (model: string, parts: object[]) => {
-        const c = await ok('POST', '/expertise/cases', { carModel: model, plate: `P${Math.floor(Math.random() * 1e8)}`, fee: 0, customerName: 'Клиент Запчасти', phone: '+998 90 800 00 06', receivedOn: '2026-12-05' }, admin);
+        const c = await rpc(admin).expertise.cases.save({ carModel: model, plate: `P${Math.floor(Math.random() * 1e8)}`, fee: 0, customerName: 'Клиент Запчасти', phone: '+998 90 800 00 06', receivedOn: '2026-12-05' });
         made.push(c.id);
-        await ok('PATCH', `/expertise/cases/${c.id}/details`, { details: { parts } }, admin);
+        await rpc(admin).expertise.cases.saveDetails({ id: c.id, details: { parts } });
       };
       await mk('Chevrolet Nexia', [{ name: 'Бампер передний', qty: 1, price: 1_800_000 }]);
       await mk('Chevrolet Lacetti', [{ name: 'бампер передний ', qty: 1, price: 2_000_000 }, { name: 'Фара левая', qty: 1, price: 500_000 }, { name: 'Бесплатная деталь', qty: 1, price: 0 }]);
-      const nexia = await ok('GET', '/expertise/part-suggestions?model=chevrolet%20nexia', undefined, admin);
-      const bumper = nexia.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер'));
+      const nexia = await rpc(admin).expertise.partSuggestions({ model: "chevrolet nexia" });
+      const bumper = nexia.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер'))!;
       assert.deepEqual([bumper.price, bumper.uses], [1_800_000, 2], 'по Nexia — её цена; названия с разным регистром и пробелами — одна запчасть');
       assert.equal(nexia[0].uses >= nexia[1].uses, true, 'частые сверху');
-      const lacetti = await ok('GET', '/expertise/part-suggestions?model=Chevrolet%20Lacetti', undefined, admin);
-      assert.equal(lacetti.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер')).price, 2_000_000);
+      const lacetti = await rpc(admin).expertise.partSuggestions({ model: "Chevrolet Lacetti" });
+      assert.equal(lacetti.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер'))!.price, 2_000_000);
       assert.equal(lacetti.some((x: { name: string }) => x.name === 'Бесплатная деталь'), false, 'нулевая цена — не подсказка');
-      const other = await ok('GET', '/expertise/part-suggestions?model=Toyota', undefined, admin);
-      assert.ok(other.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер')).price > 0, 'другая модель — последняя цена по любой');
+      const other = await rpc(admin).expertise.partSuggestions({ model: "Toyota" });
+      assert.ok(other.find((x: { name: string }) => x.name.toLowerCase().startsWith('бампер'))!.price > 0, 'другая модель — последняя цена по любой');
     } finally {
       if (made.length) await pool.query(`DELETE FROM expertise_cases WHERE id = ANY($1::int[])`, [made]);
       await setModules(mods);
@@ -1395,44 +1391,44 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     try {
       const { docxText } = await import('./core/documents/documents.testkit.js');
       // Добавляет и правит только офис; имя уникально; пустое — отказ
-      assert.equal((await api('POST', '/expertise/experts', { name: 'Без прав' }, operator)).status === 201, true, 'кассир-оператор ведёт дела по умолчанию');
-      const created = await ok('POST', '/expertise/experts', { name: 'Рахимов Бахтиёр' }, admin);
+      assert.equal((await asApi(rpc().expertise.experts.save({ name: 'Без прав' }))).status === 200, true, 'кассир-оператор ведёт дела по умолчанию');
+      const created = await rpc(admin).expertise.experts.save({ name: 'Рахимов Бахтиёр' });
       expertId = created.id;
       assert.deepEqual([created.name, created.userLinked, created.active, created.cases], ['Рахимов Бахтиёр', false, true, 0]);
-      assert.equal((await api('POST', '/expertise/experts', { name: 'рахимов бахтиёр' }, admin)).data.code, 'DUPLICATE');
-      assert.equal((await api('POST', '/expertise/experts', { name: '  ' }, admin)).status, 400);
-      assert.ok((await ok('GET', '/expertise/experts', undefined, admin)).some((e: { id: number }) => e.id === expertId));
-      assert.equal((await api('GET', '/expertise/experts', undefined, owner)).status, 200);
+      assert.equal((await asApi(rpc(admin).expertise.experts.save({ name: 'рахимов бахтиёр' }))).data.code, 'DUPLICATE');
+      assert.equal((await asApi(rpc(admin).expertise.experts.save({ name: '  ' }))).status, 400);
+      assert.ok((await rpc(admin).expertise.experts.list({})).some((e: { id: number }) => e.id === expertId));
+      assert.equal((await asApi(rpc(owner).expertise.experts.list({}))).status, 200);
 
       // Дело с экспертом «по имени»: имя в карточке и в документе; видят дело офис, а входа у эксперта нет
-      const c = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Nexia', carYear: 2012, plate: `E${Date.now() % 1000000}`, vin: 'KL1SF69YD7B123456', mileage: 100000, fee: 0, customerName: 'Клиент Эксперт', phone: '+998 90 800 00 07', receivedOn: '2026-12-05', expertId }, admin);
+      const c = await rpc(admin).expertise.cases.save({ carModel: 'Chevrolet Nexia', carYear: 2012, plate: `E${Date.now() % 1000000}`, vin: 'KL1SF69YD7B123456', mileage: 100000, fee: 0, customerName: 'Клиент Эксперт', phone: '+998 90 800 00 07', receivedOn: '2026-12-05', expertId });
       made.push(c.id);
       assert.deepEqual([c.expertId, c.expertName, c.expertUserId], [expertId, 'Рахимов Бахтиёр', null]);
-      assert.equal((await ok('GET', '/expertise/experts?all=1', undefined, admin)).find((e: { id: number }) => e.id === expertId).cases, 1);
+      assert.equal((await rpc(admin).expertise.experts.list({ all: true })).find((e: { id: number }) => e.id === expertId)!.cases, 1);
       const details = { carColor: 'Белый', bodyType: 'Седан', techPassport: 'AAF 0123456', techPassportPlace: 'ГАИ', odometerStatus: 'Исправен', transmissionType: 'МКПП', productionStatus: 'В производстве', analogs: [1, 2, 3].map((i) => ({ mileage: 100_000 + i, price: 80_000_000 + i, source: '' })), factoryPrice: 150_000_000, bargainPct: 95, carClass: 'D', hourlyRate: 120_000, damages: [{ part: 'Бампер', damage: 'Трещина' }], works: [{ name: 'Ремонт', kind: 'repair', hours: 1, qty: 1, normN: null, price: 0 }] };
       await pool.query(`UPDATE expertise_cases SET details = $2::jsonb, owner_name = 'Иванов Иван' WHERE id = $1`, [c.id, JSON.stringify(details)]);
       await pool.query(`INSERT INTO files (business_id, ref_type, ref_id, name, mime, size, sha256, storage_key) SELECT business_id, 'expertise_case', id, 'f.jpg', 'image/jpeg', 1000, repeat('c', 64), 'test/none' FROM expertise_cases WHERE id = $1`, [c.id]);
-      assert.deepEqual((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).missing, [], 'эксперт по имени — это назначенный эксперт для «заполнено»');
-      const word = async () => docxText(Buffer.from(await (await fetch(`${base}/expertise/cases/${c.id}/conclusion?check=1`, { headers: { Authorization: `Bearer ${admin}` } })).arrayBuffer()));
+      assert.deepEqual((await rpc(admin).expertise.cases.get({ id: c.id })).missing, [], 'эксперт по имени — это назначенный эксперт для «заполнено»');
+      const word = async () => docxText(Buffer.from(await (await rpc(admin).expertise.cases.conclusion({ id: c.id, check: true })).arrayBuffer()));
       assert.match(await word(), /Рахимов Бахтиёр/);
 
       // Переименование: имя в заключении меняется, дело считается изменённым; удалить эксперта с делами нельзя — только отключить
-      const renamed = await ok('PUT', `/expertise/experts/${expertId}`, { name: 'Рахимов Б.', active: true }, admin);
+      const renamed = await rpc(admin).expertise.experts.save({ id: expertId, name: 'Рахимов Б.', active: true });
       assert.equal(renamed.name, 'Рахимов Б.');
       assert.match(await word(), /Рахимов Б\./);
-      assert.equal((await api('DELETE', `/expertise/experts/${expertId}`, undefined, admin)).data.code, 'HAS_CASES');
-      assert.equal((await ok('PUT', `/expertise/experts/${expertId}`, { name: 'Рахимов Б.', active: false }, admin)).active, false);
-      assert.equal((await ok('GET', '/expertise/experts', undefined, admin)).some((e: { id: number }) => e.id === expertId), false, 'отключённый в выборе не показывается');
-      assert.equal((await api('POST', '/expertise/cases', { carModel: 'Nexia', plate: `E2${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Эксперт', phone: '+998 90 800 00 07', receivedOn: '2026-12-05', expertId }, admin)).data.field, 'expertId', 'на отключённого дело не назначить');
-      assert.equal((await ok('GET', '/expertise/experts?all=1', undefined, admin)).some((e: { id: number }) => e.id === expertId), true, 'в окне управления виден');
+      assert.equal((await asApi(rpc(admin).expertise.experts.remove({ id: expertId }))).data.code, 'HAS_CASES');
+      assert.equal((await rpc(admin).expertise.experts.save({ id: expertId, name: 'Рахимов Б.', active: false })).active, false);
+      assert.equal((await rpc(admin).expertise.experts.list({})).some((e: { id: number }) => e.id === expertId), false, 'отключённый в выборе не показывается');
+      assert.equal((await asApi(rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `E2${Date.now() % 100000}`, fee: 0, customerName: 'Клиент Эксперт', phone: '+998 90 800 00 07', receivedOn: '2026-12-05', expertId }))).data.field, 'expertId', 'на отключённого дело не назначить');
+      assert.equal((await rpc(admin).expertise.experts.list({ all: true })).some((e: { id: number }) => e.id === expertId), true, 'в окне управления виден');
 
       // Эксперт без дел удаляется; сотрудника с ролью «Эксперт» из списка не удалить
-      const spare = await ok('POST', '/expertise/experts', { name: 'Временный Эксперт' }, admin);
-      assert.deepEqual(await ok('DELETE', `/expertise/experts/${spare.id}`, undefined, admin), { ok: true });
+      const spare = await rpc(admin).expertise.experts.save({ name: 'Временный Эксперт' });
+      assert.deepEqual(await rpc(admin).expertise.experts.remove({ id: spare.id }), { ok: true });
       const staff = await ok('POST', '/users', { username: 'nm1', password: 'name-pass-1', fullName: 'Эксперт Сотрудник', role: 'master' }, admin);
-      const linked = (await ok('GET', '/expertise/experts', undefined, admin)).find((e: { name: string }) => e.name === 'Эксперт Сотрудник');
+      const linked = (await rpc(admin).expertise.experts.list({})).find((e: { name: string }) => e.name === 'Эксперт Сотрудник')!;
       assert.equal(linked.userLinked, true, 'сотрудник с ролью «Эксперт» попал в список сам');
-      assert.equal((await api('DELETE', `/expertise/experts/${linked.id}`, undefined, admin)).data.code, 'LINKED_USER');
+      assert.equal((await asApi(rpc(admin).expertise.experts.remove({ id: linked.id }))).data.code, 'LINKED_USER');
       assert.ok(staff.id);
       assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'expertise.expert_add'`)).rowCount);
     } finally {
@@ -1454,54 +1450,66 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('POST', '/users', { username: 'concl2', password: 'expert-pass-2', fullName: 'Эксперт Чужой', role: 'master' }, admin);
       const tokA = await loginAs('concl1', 'expert-pass-1');
       const tokB = await loginAs('concl2', 'expert-pass-2');
-      const c = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Nexia', carYear: 2012, plate: `Z${Date.now() % 1000000}`, vin: 'KL1SF69YD7B123456', mileage: 142000, fee: 0, customerName: 'Клиент Word', phone: '+998 90 800 00 03', receivedOn: '2026-12-05', expertId: await expertProfile(exA.id) }, admin);
+      const c = await rpc(admin).expertise.cases.save({ carModel: 'Chevrolet Nexia', carYear: 2012, plate: `Z${Date.now() % 1000000}`, vin: 'KL1SF69YD7B123456', mileage: 142000, fee: 0, customerName: 'Клиент Word', phone: '+998 90 800 00 03', receivedOn: '2026-12-05', expertId: await expertProfile(exA.id) });
       made.push(c.id);
-      const get = (token: string, q = '') => fetch(`${base}/expertise/cases/${c.id}/conclusion${q}`, { headers: { Authorization: `Bearer ${token}` } });
+      // Заключение — файл в ответе функции; отказ — статус и тело ошибки (как у адреса)
+      const get = async (token: string, q = '') => {
+        try {
+          const file = await rpc(token).expertise.cases.conclusion({ id: c.id, check: q === '?check=1' });
+          return { status: 200, file, data: null as unknown as { code: string; error: string } };
+        } catch (e) {
+          return { status: (e as RpcFailure).status, file: null, data: (e as RpcFailure).body as { code: string; error: string } };
+        }
+      };
       // Пустое дело: 409 и список, чего не хватает
       const empty = await get(admin);
       assert.equal(empty.status, 409);
-      const body = (await empty.json()) as { code: string; error: string };
+      const body = empty.data;
       assert.equal(body.code, 'NOT_COMPLETE');
       assert.match(body.error, /заполнено не полностью/);
-      assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion.ready, false);
-      const listed = async () => (await ok('GET', '/expertise/cases', undefined, admin)).cases.find((x: { id: number }) => x.id === c.id);
-      assert.ok((await listed()).missingCount > 0, 'в списке видно, сколько пунктов не заполнено');
+      assert.equal((await rpc(admin).expertise.cases.get({ id: c.id })).conclusion.ready, false);
+      const listed = async () => (await rpc(admin).expertise.cases.list({})).cases.find((x: { id: number }) => x.id === c.id)!;
+      assert.ok(((await listed()).missingCount ?? 0) > 0, 'в списке видно, сколько пунктов не заполнено');
 
       // Заполнили: файл Word, номер и данные в тексте, выдача записана
       const details = { carColor: 'Белый', bodyType: 'Седан', techPassport: 'AAF 0123456', techPassportPlace: 'ГАИ Ташкент', odometerStatus: 'Исправен', transmissionType: 'МКПП', productionStatus: 'В производстве', analogs: [1, 2, 3].map((i) => ({ mileage: 100_000 + i, price: 80_000_000 + i, source: 'olx.uz' })), factoryPrice: 150_000_000, bargainPct: 95, carClass: 'B', hourlyRate: 120_000, damages: [{ part: 'Бампер', damage: 'Трещина' }], works: [{ name: 'Ремонт бампера', kind: 'repair', hours: 1, qty: 1, normN: null, price: 120_000 }] };
       await pool.query(`UPDATE expertise_cases SET details = $2::jsonb, owner_name = 'Иванов Иван' WHERE id = $1`, [c.id, JSON.stringify(details)]);
       await pool.query(`INSERT INTO files (business_id, ref_type, ref_id, name, mime, size, sha256, storage_key) SELECT business_id, 'expertise_case', id, 'f.jpg', 'image/jpeg', 1000, repeat('b', 64), 'test/none' FROM expertise_cases WHERE id = $1`, [c.id]);
-      const st0 = (await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion;
+      const st0 = (await rpc(admin).expertise.cases.get({ id: c.id })).conclusion;
       assert.deepEqual([st0.ready, st0.issued, st0.editedAfterIssue], [true, false, false]);
       assert.equal((await listed()).missingCount, 0, 'всё заполнено — в списке «заполнено»');
 
       // Проверка (check=1) не считается выдачей; фото на складе нет — документ собирается без него, а не падает
       const chk = await get(admin, '?check=1');
       assert.equal(chk.status, 200);
-      assert.match(chk.headers.get('content-type') ?? '', /wordprocessingml/);
-      assert.match(decodeURIComponent(chk.headers.get('content-disposition') ?? ''), /Заключение_.*\.docx/);
-      assert.equal((await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion.issued, false);
-      const text = docxText(Buffer.from(await chk.arrayBuffer()));
+      assert.match(chk.file!.type, /wordprocessingml/);
+      assert.match(chk.file!.name, /Заключение_.*\.docx/);
+      assert.equal((await rpc(admin).expertise.cases.get({ id: c.id })).conclusion.issued, false);
+      const text = docxText(Buffer.from(await chk.file!.arrayBuffer()));
+      // Повтор с тем же ключом (двойной щелчок, обрыв связи) — снова файл: ответ-файл не запоминается как JSON
+      const k1 = await rpc(admin, 'key-conclusion-file-1').expertise.cases.conclusion({ id: c.id, check: true });
+      const k2 = await rpc(admin, 'key-conclusion-file-1').expertise.cases.conclusion({ id: c.id, check: true });
+      assert.ok(k2 instanceof Blob && k2.size === k1.size && k2.size > 1000, 'повтор — тот же файл, а не пустой ответ');
       assert.match(text, new RegExp(c.number.replace(/[/-]/g, '.')));
       assert.match(text, /Chevrolet Nexia/);
       assert.match(text, /Иванов Иван/);
       assert.match(text, /Эксперт Заключений/);
 
       // Скачивание экспертом — выдача: запомнилось; данные те же — «изменено» нет; потом правка — «изменено после скачивания»
-      const inList = async () => (await ok('GET', '/expertise/cases', undefined, admin)).cases.find((x: { id: number }) => x.id === c.id);
+      const inList = async () => (await rpc(admin).expertise.cases.list({})).cases.find((x: { id: number }) => x.id === c.id)!;
       assert.deepEqual([(await inList()).conclusionIssued, (await inList()).editedAfterIssue], [undefined, undefined], 'до выдачи в списке значков нет');
       assert.equal((await get(tokA)).status, 200);
       assert.deepEqual([(await inList()).conclusionIssued, (await inList()).editedAfterIssue], [true, false], 'выдано, правок после выдачи нет');
-      const st1 = (await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion;
+      const st1 = (await rpc(admin).expertise.cases.get({ id: c.id })).conclusion;
       assert.deepEqual([st1.issued, st1.editedAfterIssue, st1.issuedBy], [true, false, 'Эксперт Заключений']);
-      await ok('PATCH', `/expertise/cases/${c.id}/details`, { details: { carColor: 'Чёрный' } }, tokA);
+      await rpc(tokA).expertise.cases.saveDetails({ id: c.id, details: { carColor: 'Чёрный' } });
       assert.equal((await inList()).editedAfterIssue, true, 'правка после выдачи — значок в списке дел');
-      const st2 = (await ok('GET', `/expertise/cases/${c.id}`, undefined, admin)).conclusion;
+      const st2 = (await rpc(admin).expertise.cases.get({ id: c.id })).conclusion;
       assert.deepEqual([st2.issued, st2.editedAfterIssue], [true, true]);
-      assert.match(docxText(Buffer.from(await (await get(admin, '?check=1')).arrayBuffer())), /Чёрный/, 'после правки документ собран заново');
-      await ok('PATCH', `/expertise/cases/${c.id}/details`, { details: { carColor: 'Белый' } }, tokA);
+      assert.match(docxText(Buffer.from(await (await get(admin, '?check=1')).file!.arrayBuffer())), /Чёрный/, 'после правки документ собран заново');
+      await rpc(tokA).expertise.cases.saveDetails({ id: c.id, details: { carColor: 'Белый' } });
       assert.equal((await inList()).editedAfterIssue, false, 'вернули как было — отпечаток тот же, значка нет');
-      await ok('PATCH', `/expertise/cases/${c.id}/details`, { details: { carColor: 'Чёрный' } }, tokA);
+      await rpc(tokA).expertise.cases.saveDetails({ id: c.id, details: { carColor: 'Чёрный' } });
 
       // Права: чужому эксперту дело не видно, кассиру без прав на дела — отказ; сломанное заполнение возвращает 409
       assert.equal((await get(tokB)).status, 404);
@@ -1542,7 +1550,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const ex2 = await ok('POST', '/users', { username: 'fil2', password: 'files-pass-2', fullName: 'Эксперт Чужой', role: 'master' }, admin);
       const exp1 = await loginAs('fil1', 'files-pass-1');
       const exp2 = await loginAs('fil2', 'files-pass-2');
-      const made = await ok('POST', '/expertise/cases', { carModel: 'Chevrolet Cobalt', plate: '01F001AA', fee: 0, receivedOn: '2026-12-05', expertId: await expertProfile(ex1.id), number: '05-4/12/07' }, admin);
+      const made = await rpc(admin).expertise.cases.save({ carModel: 'Chevrolet Cobalt', plate: '01F001AA', fee: 0, receivedOn: '2026-12-05', expertId: await expertProfile(ex1.id), number: '05-4/12/07' });
       const up = (token: string, bytes: Buffer, q = '', refId: number = made.id, refType = 'expertise_case') =>
         raw('POST', `/files?refType=${refType}&refId=${refId}${q}`, bytes, token, { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent('Передний бампер.jpg') });
 

@@ -30,7 +30,6 @@ import { debtsRoutes } from './core/debts/index.js';
 import { fiscalRoutes, integrationsRoutes, onlinePaymentsRoutes, publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
 import { clubAppRoutes, pcHallRoutes } from './industries/pchall/index.js';
-import { expertiseRoutes } from './industries/expertise/index.js';
 import { productsRoutes } from './core/products/index.js';
 import { salesRoutes } from './core/sales/index.js';
 import { closeLiveStreams, liveRoutes } from './core/live/index.js';
@@ -70,7 +69,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/telegram', telegramRoutes],
   ['/api/pc-hall', pcHallRoutes],
   ['/api/club-app', clubAppRoutes],
-  ['/api/expertise', expertiseRoutes],
   ['/api/products', productsRoutes],
   ['/api/sales', salesRoutes],
 ];

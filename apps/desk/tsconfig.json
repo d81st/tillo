@@ -31,9 +31,6 @@
       ],
       "@catalog": [
         "../hub/src/catalog/directions.ts"
-      ],
-      "@expertise-valuation": [
-        "../hub/src/industries/expertise/valuation/index.ts"
       ]
     }
   },
@@ -43,10 +40,11 @@
     "../hub/src/catalog/*.ts",
     "../hub/src/core/*/*.manifest.ts",
     "../hub/src/industries/**/*.manifest.ts",
-    "../hub/src/industries/expertise/valuation/*.ts"
+    "../hub/src/types/*.d.ts",
+    "../../modules/expertise/valuation/*.ts"
   ],
   "exclude": [
-    "../hub/src/industries/expertise/valuation/*.test.ts",
-    "../hub/src/industries/expertise/valuation/valuation.server.ts"
+    "../../modules/expertise/valuation/*.test.ts",
+    "../../modules/expertise/valuation/valuation.server.ts"
   ]
 }

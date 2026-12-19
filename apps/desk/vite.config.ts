@@ -19,7 +19,6 @@ export default defineConfig({
       '@modules': fileURLToPath(new URL('../../modules', import.meta.url)),
       '@catalog': fileURLToPath(new URL('../hub/src/catalog/directions.ts', import.meta.url)),
       // Формулы оценки автомобиля — один исходник на сервер и экран (docs/EXPERTISE_PLAN.md, часть В)
-      '@expertise-valuation': fileURLToPath(new URL('../hub/src/industries/expertise/valuation/index.ts', import.meta.url)),
     },
   },
   build: {

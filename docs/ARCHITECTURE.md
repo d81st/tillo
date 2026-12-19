@@ -250,7 +250,7 @@ industries/hotel/
 «Турниры» (`modules/club/tournaments/tournaments.page.solid.tsx`), «История» (`modules/club/stations/stations.history.page.solid.tsx`),
 «Доставка» (`modules/delivery/delivery.page.solid.tsx`), «Гостиница» (`modules/hotel/hotel.page.solid.tsx`),
 «Учебный центр» (`modules/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
-«Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
+«Автоэкспертиза» (`modules/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
 «Магазин» (`modules/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
 и меню для гостя (`modules/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
 «Записи» салона (`modules/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
@@ -328,7 +328,7 @@ industries/hotel/
    - **Части модулей в экранах ядра на Solid** — `solid/shared/ScreenPart.solid.tsx` и загрузчик `SolidPartLoader`
      (`shared/screens.ts`). Экран ядра переходит на Solid — его части в модулях переходят вместе с ним (поля мастера
      салона в карточке сотрудника — `SalonStaffFields.solid.tsx`).
-   - **Форма с автосохранением и живыми данными** (заключение автоэкспертизы, `industries/expertise/case/caseDraft.ts`):
+   - **Форма с автосохранением и живыми данными** (заключение автоэкспертизы, `modules/expertise/case/caseDraft.ts`):
      черновик на сигналах; на сервер уходят только изменённые поля с тем, какими их видели («base»), — сервер узнаёт
      чужую правку того же поля и отвечает конфликтом. Событие темы перечитывает дело **в той же очереди, что
      сохранения**: ответ не обгонит отправленную правку и не вернёт старое значение. Поля, которые человек сейчас

@@ -21,7 +21,7 @@ import { shopBot } from '@modules/shop/index.js';
 import { cafeReport } from '@modules/cafe/index.js';
 import { pchallBillingUnit, pchallReport, pchallSaleKeeper, pchallTrust } from './industries/pchall/index.js';
 import { registerBillingUnit } from './core/billing/billing.units.js';
-import { conclusionKind, expertiseFiles, expertiseNumbers, expertiseReport } from './industries/expertise/index.js';
+import { conclusionKind, expertiseFiles, expertiseNumbers, expertiseReport } from '@modules/expertise/index.js';
 
 let done = false;
 
