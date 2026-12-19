@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
 import type { PultCtx } from '../../../shared/screens';
-import { Panel } from '../../../core/pult/components/parts.solid';
+import { Panel } from '@modules/pult/components/parts.solid';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { useNavigate } from '../../../solid/shared/router';
 import { Button } from '../../../solid/shared/ui';

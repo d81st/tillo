@@ -7,6 +7,7 @@
  */
 import { registerScreen } from '../shared/screens';
 import { coreScreen } from '../core/core.screen';
+import { shiftsScreen } from '@modules/shifts/shifts.screen';
 import { stationsScreen } from '../industries/club/stations/stations.screen';
 import { bookingsScreen } from '../industries/club/bookings/bookings.screen';
 import { tournamentsScreen } from '../industries/club/tournaments/tournaments.screen';
@@ -20,7 +21,7 @@ import { pchallScreen } from '../industries/pchall/pchall.screen';
 import { expertiseScreen } from '../industries/expertise/expertise.screen';
 
 export function registerScreens() {
-  for (const s of [coreScreen, stationsScreen, bookingsScreen, tournamentsScreen, schoolScreen, salonScreen, cafeScreen, shopScreen, deliveryScreen, hotelScreen, pchallScreen, expertiseScreen]) {
+  for (const s of [coreScreen, shiftsScreen, stationsScreen, bookingsScreen, tournamentsScreen, schoolScreen, salonScreen, cafeScreen, shopScreen, deliveryScreen, hotelScreen, pchallScreen, expertiseScreen]) {
     registerScreen(s);
   }
 }

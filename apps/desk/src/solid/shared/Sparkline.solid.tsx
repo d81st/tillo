@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
-import { sparkDot, sparkFill, sparkGeometry, sparkLine, sparkSvg } from '../pult.spark';
+import { sparkDot, sparkFill, sparkGeometry, sparkLine, sparkSvg } from '../../shared/spark';
 
 /** Мини-график накопленной выручки (как Sparkline в parts.tsx) */
 export function Sparkline(props: { values: number[] }) {

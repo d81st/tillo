@@ -836,23 +836,24 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('объявления: пишет и снимает владелец, читают все; лимиты и срок', async () => {
-    assert.equal((await api('POST', '/announcements', { text: 'Кассир не пишет' })).status, 403);
-    assert.equal((await api('POST', '/announcements', { text: '   ' }, owner)).data.field, 'text');
-    assert.equal((await api('POST', '/announcements', { text: 'я'.repeat(501) }, owner)).status, 400);
-    assert.equal((await api('POST', '/announcements', { text: 'ok', days: 31 }, owner)).status, 400);
-    const a = await ok('POST', '/announcements', { text: 'С понедельника PS 5 — 20 000/час', days: 7 }, owner);
-    assert.ok(a.expiresAt);
-    const list = await ok('GET', '/announcements');
-    assert.ok(list.rows.some((r: any) => r.id === a.id && r.text.startsWith('С понедельника')));
+    const ann = (t = operator) => rpc(t).pult.announcements;
+    await assert.rejects(ann().create({ text: 'Кассир не пишет' }), rpcFails(403));
+    await assert.rejects(ann(owner).create({ text: '   ' }), (e: RpcFailure) => rpcFails(400, 'VALIDATION', 'text')(e) && e.message === 'Напишите текст объявления');
+    await assert.rejects(ann(owner).create({ text: 'я'.repeat(501) }), rpcFails(400, 'VALIDATION', 'text'));
+    await assert.rejects(ann(owner).create({ text: 'ok', days: 31 }), rpcFails(400, 'VALIDATION', 'days'));
+    const a = await ann(owner).create({ text: 'С понедельника PS 5 — 20 000/час', days: 7 });
+    assert.ok(a.expiresAt instanceof Date && a.createdAt instanceof Date, 'даты — датами');
+    const list = await ann().list();
+    assert.ok(list.rows.some((r) => r.id === a.id && r.text.startsWith('С понедельника')));
     // Истёкшее не показывается
-    const old = await ok('POST', '/announcements', { text: 'Старое' }, owner);
+    const old = await ann(owner).create({ text: 'Старое' });
     await pool.query(`UPDATE announcements SET expires_at = now() - interval '1 minute' WHERE id = $1`, [old.id]);
-    assert.ok(!(await ok('GET', '/announcements')).rows.some((r: any) => r.id === old.id));
+    assert.ok(!(await ann().list()).rows.some((r) => r.id === old.id));
     // Снять может только владелец; снятое пропадает, повторно — 404; в базе остаётся с отметкой
-    assert.equal((await api('DELETE', `/announcements/${a.id}`)).status, 403);
-    await ok('DELETE', `/announcements/${a.id}`, undefined, owner);
-    assert.equal((await api('DELETE', `/announcements/${a.id}`, undefined, owner)).status, 404);
-    assert.ok(!(await ok('GET', '/announcements')).rows.some((r: any) => r.id === a.id));
+    await assert.rejects(ann().remove({ id: a.id }), rpcFails(403));
+    assert.deepEqual(await ann(owner).remove({ id: a.id }), { ok: true });
+    await assert.rejects(ann(owner).remove({ id: a.id }), rpcFails(404));
+    assert.ok(!(await ann().list()).rows.some((r) => r.id === a.id));
     assert.ok((await pool.query('SELECT deleted_at FROM announcements WHERE id = $1', [a.id])).rows[0].deleted_at);
     // Роль приложения не может удалить запись физически
     await assert.rejects(appPool.query('DELETE FROM announcements WHERE id = $1', [a.id]));
@@ -2378,8 +2379,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     );
 
     // Объявление чужого клуба не видно и не снимается
-    assert.ok(!(await ok('GET', '/announcements')).rows.some((a: any) => a.id === an2));
-    assert.equal((await api('DELETE', `/announcements/${an2}`, undefined, owner)).status, 404);
+    assert.ok(!(await rpc().pult.announcements.list()).rows.some((a) => a.id === an2));
+    await assert.rejects(rpc(owner).pult.announcements.remove({ id: an2 }), rpcFails(404));
     assert.equal((await pool.query(`SELECT deleted_at FROM announcements WHERE id = $1`, [an2])).rows[0].deleted_at, null);
 
     // «Только что»: долги клиентов (имя и сумма) — только тем, кто видит должников

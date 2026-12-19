@@ -100,7 +100,7 @@ core/expenses/
 
 ### Модуль в одной папке (`modules/<модуль>/`, пилот — «Расходы», 19.12)
 
-Новый код модуля и переезжающие модули — сюда (учебник, главы 7–9; образцы — `modules/expenses/`, `modules/payroll/`, `modules/shifts/`):
+Новый код модуля и переезжающие модули — сюда (учебник, главы 7–10; образцы — `modules/expenses/`, `modules/payroll/`, `modules/shifts/`, `modules/pult/`):
 
 ```
 modules/expenses/
@@ -127,7 +127,9 @@ modules/expenses/
    `.ts`-файлы модуля (`*.types.ts`, подписи вроде `payroll.format.ts`) сервер проверяет вместе со своими — они не
    импортируют `@/…` (экранов сервер не знает), а друг друга — с расширением `.js`; нужное только экрану — в `.solid.tsx`.
    Раздел ядра без своего модуля (например, «Зарплата» с правом в `core.manifest.ts`) переезжает без манифеста.
-7. **Что нужно ядру — остаётся в ядре.** Расчёт, который берут и ядро, и модуль (деньги смены — `core/reports/reports.shift.ts`,
+7. **Экран модуля — `<модуль>.screen.ts` в его папке** (страницы, меню, части пульта и отчёта; подключение — `apps/desk/src/app/modules.ts`).
+   Файл экранный: сервер его не проверяет (`exclude` в `apps/hub/tsconfig.json`), он может брать `@/…`.
+8. **Что нужно ядру — остаётся в ядре.** Расчёт, который берут и ядро, и модуль (деньги смены — `core/reports/reports.shift.ts`,
    строки кассы на экране — `core/reports/reports.cashlines.ts`), в модуль не переезжает; модуль получает его через
    `@hub/kit`. Если ответ ядра не описан типом (срезы отраслей), тип ответа задаёт сервис модуля — один раз, а не экран.
 6. **Проверки модулей**: типы — проектами приложений (`apps/hub` проверяет `modules/**/*.ts`, `apps/desk` —
@@ -368,9 +370,9 @@ industries/hotel/
      (набор меняется, только если появилась или пропала карточка), суммы читаются внутри карточек. Новый отчёт меняет
      цифры, а раскрытые строки и выбранный столбик остаются. Строки модулей — `<Index>`.
    - **Части отчёта от модулей** (по точкам, брони, мастера) — `SolidPartLoader` (`ReportScreen.parts`).
-   - **Без фреймворка, общее для React и Solid**: строки кассы — `core/shift/shift.cashlines.ts` (`createCashLines` /
-     `useCashLines`), слова отрасли — `shared/industry.terms.ts` (`useTerms` в `solid/shared/industry.ts`), мини-график —
-     `core/pult/pult.spark.ts`, выгрузка CSV отчёта — `core/reports/reports.csv.ts`.
+   - **Без фреймворка, общее для React и Solid**: строки кассы — `core/reports/reports.cashlines.ts` (`createCashLines` —
+     `core/reports/reports.lines.solid.ts`), слова отрасли — `shared/industry.terms.ts` (`useTerms` в `solid/shared/industry.ts`), мини-график —
+     `shared/spark.ts` (`solid/shared/Sparkline.solid.tsx`), выгрузка CSV отчёта — `core/reports/reports.csv.ts`.
    - **Вкладки** — `solid/components/ui/tabs.solid.tsx` (разметка, классы и клавиатура Radix Tabs; классы общие —
      `components/ui/classes.ts`).
    - **Форма, которая сохраняется сама** (настройки) — `createAutosaveForm` (`solid/shared/autosave.ts`): значения с
@@ -384,7 +386,9 @@ industries/hotel/
    - **Открытое окно записи — живое**: окно держит своё хранилище (`createLiveQuery` по записи, начальные данные —
      `setData` сразу), свои действия кладут ответ в него, чужие перемены приходят темой (заказ кафе: «готово» с кухни
      видно в открытом заказе). Запись из хранилища списка передаётся окну копией (`structuredClone(unwrap(…))`).
-   - **Пульт и его части модулей — на Solid** (`PultScreen`: `main`, `kpis`, `panels`, `alerts` — `SolidPartLoader`).
+   - **Пульт и его части модулей — на Solid** (`PultScreen`: `main`, `kpis`, `panels`, `alerts`, `team`, `banner` — `SolidPartLoader`).
+     Пульт (`modules/pult`) про модули не знает: панель «Смена» и полосу «Смена не открыта» приносит `modules/shifts/shifts.screen.ts`;
+     ленту «Только что» части берут из контекста (`PultCtx.activity`), а не запрашивают снова.
      Части получают живой контекст `PultCtx` (геттеры: `props.now`, `props.refreshKey`…); ряд показателей даёт части
      `mergeProps(ctx, { i })`, чтобы геттеры не потерялись. Мост «Solid внутри React» (`islandOf(…, { nested })`) убран.
    - **Один живой запрос на несколько частей экрана** — `sharedLiveQuery` (`solid/shared/hooks.ts`): точки зала на пульте
@@ -405,8 +409,8 @@ industries/hotel/
    - **Фокус в окне**: если кнопку с фокусом убрали из окна (выбрали товар в списке поиска), фокус переходит на само
      окно — как `FocusScope` у Radix; иначе Esc и Tab перестали бы работать (`sheet.solid.tsx`).
    - **Сканер-«клавиатура»** (USB или Bluetooth) — `createBarcodeWedge` (`solid/shared/hooks.ts`).
-   - **Без фреймворка**: расчёты ревизии — `core/bar/bar.count.ts`, классы записки смены — `core/shift/shift.classes.ts`, классы карточек столов — `stations.classes.ts`, сигнал «время вышло» — `shared/timeup.ts`,
-     значки точек — `shared/station-icons.ts`, детали плана — `plan.shapes.ts`, классы панелей пульта — `core/pult/pult.classes.ts`.
+   - **Без фреймворка**: расчёты ревизии — `core/bar/bar.count.ts`, классы записки смены — `modules/shifts/shifts.classes.ts`, классы карточек столов — `stations.classes.ts`, сигнал «время вышло» — `shared/timeup.ts`,
+     значки точек — `shared/station-icons.ts`, детали плана — `plan.shapes.ts`, классы панелей пульта — `modules/pult/pult.classes.ts`.
    - **Состояние по часам** («ждём», «опаздывает» у броней) экран считает сам от `createNow` (`bookings.time.ts`, как
      сервер); то, что сервер отмечает при чтении («не пришёл»), — перечитать ровно в нужный момент (таймер), а не опросом.
    - **Календарь** (`calendar.solid.tsx`) умеет месяц снаружи, пустые клетки соседних месяцев, своё содержимое дня,

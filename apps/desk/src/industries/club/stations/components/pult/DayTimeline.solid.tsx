@@ -3,7 +3,7 @@ import { For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatTime } from '../../../../../shared/format';
 import type { Booking } from '../../../../../shared/types';
-import { legend } from '../../../../../core/pult/components/parts.solid';
+import { legend } from '@modules/pult/components/parts.solid';
 import type { SessionRow, Station } from '../../stations.types';
 
 /* ==================== Брони и игры за день ==================== */

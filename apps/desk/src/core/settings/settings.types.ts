@@ -54,10 +54,3 @@ export interface Package {
   availableNow: boolean;
 }
 
-export interface Announcement {
-  id: number;
-  text: string;
-  by: string | null;
-  createdAt: string;
-  expiresAt: string | null;
-}

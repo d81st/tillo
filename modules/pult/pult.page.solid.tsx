@@ -2,37 +2,32 @@
 import { createMemo, createSignal, For, mergeProps, Show, type JSX } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { cn } from '@/lib/utils';
-import { addDays, formatUZS, isoDate } from '../../shared/format';
-import { MONEY_TOPICS } from '../../shared/live.topics';
-import { screens, type AccessCtx, type AlertItem, type PultCtx, type PultScreen } from '../../shared/screens';
-import type { ModuleKey } from '../../shared/types';
-import QuickPos from '../bar/components/QuickPos.solid';
-import * as debtsApi from '../debts/debts.api';
-import * as paymentsApi from '../payments/payments.api';
-import * as reportsApi from '../reports/reports.api';
-import type { Report } from '../reports/reports.types';
-import type { Announcement } from '../settings/settings.types';
-import OpenShiftSheet, { HANDOVER_TOPICS } from '@modules/shifts/components/OpenShiftSheet.solid';
-import { rpc } from '../../shared/rpc';
-import type { Handover } from '@modules/shifts/shifts.types';
-import { useAuth } from '../../solid/shared/auth';
-import { createLiveQuery, createMediaQuery, createNow } from '../../solid/shared/hooks';
-import { Icon } from '../../solid/shared/icons.solid';
-import { useTerms } from '../../solid/shared/industry';
-import { useNavigate } from '../../solid/shared/router';
-import { ScreenPart } from '../../solid/shared/ScreenPart.solid';
-import { usePageRefresh, useSummary, useSummaryRefresh } from '../../solid/shared/summary';
-import { Alert } from '../../solid/components/ui/parts.solid';
-import { Tabs } from '../../solid/components/ui/tabs.solid';
-import { Button, Toolbar } from '../../solid/shared/ui';
+import { addDays, formatUZS, isoDate } from '@/shared/format';
+import { MONEY_TOPICS } from '@/shared/live.topics';
+import { screens, type AccessCtx, type AlertItem, type PultCtx, type PultScreen } from '@/shared/screens';
+import type { ModuleKey } from '@/shared/types';
+import QuickPos from '@/core/bar/components/QuickPos.solid';
+import * as debtsApi from '@/core/debts/debts.api';
+import * as paymentsApi from '@/core/payments/payments.api';
+import * as reportsApi from '@/core/reports/reports.api';
+import type { Report } from '@/core/reports/reports.types';
+import { rpc } from '@/shared/rpc';
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery, createMediaQuery, createNow } from '@/solid/shared/hooks';
+import { useTerms } from '@/solid/shared/industry';
+import { useNavigate } from '@/solid/shared/router';
+import { ScreenPart } from '@/solid/shared/ScreenPart.solid';
+import { usePageRefresh, useSummary, useSummaryRefresh } from '@/solid/shared/summary';
+import { Alert } from '@/solid/components/ui/parts.solid';
+import { Tabs } from '@/solid/components/ui/tabs.solid';
+import { Button, Toolbar } from '@/solid/shared/ui';
 import { AttentionList, buildAlerts } from './components/Attention.solid';
 import { PultKpis } from './components/Kpis.solid';
 import { ActivityFeed, BarToday, DebtsPanel, HourlyChart, MoneyToday, type CallRow } from './components/panels.solid';
 import { Panel, calm, legend } from './components/parts.solid';
-import { Announcements, ShiftTeam } from './components/Team.solid';
+import { Announcements } from './components/Team.solid';
 import { businessDayWindow } from './pult.time';
-import type { ActivityItem } from '../../shared/screens';
-import * as pultApi from './pult.api';
+import type { ActivityItem } from '@/shared/screens';
 
 type Tab = 'main' | 'alerts' | 'today';
 const none = <T,>() => Promise.resolve(null as T | null);
@@ -76,7 +71,6 @@ export default function PultPage() {
   const hasMain = () => !!main();
 
   const [tab, setTab] = createSignal<Tab>(main() ? 'main' : 'alerts');
-  const [openShift, setOpenShift] = createSignal(false);
   const [request, setRequest] = createSignal<PultCtx['request']>(null);
   const [refreshKey, setRefreshKey] = createSignal(0);
   const [modAlerts, setModAlerts] = createStore<Record<string, AlertItem[]>>({});
@@ -108,10 +102,7 @@ export default function PultPage() {
   });
   const act = createLiveQuery({ fetch: () => reportsApi.loadActivity<{ rows: ActivityItem[] }>(), topics: MONEY_TOPICS, pollMs: 20_000 });
   const calls = createLiveQuery({ source: seeDebts, fetch: (on) => (on ? debtsApi.listCalls<{ rows: CallRow[] }>() : none<{ rows: CallRow[] }>()), topics: ['debts', 'customers'], pollMs: 120_000, key: 'customerId' });
-  const ann = createLiveQuery({ fetch: () => pultApi.listAnnouncements<{ rows: Announcement[] }>(), topics: ['announcements'], pollMs: 120_000 });
-  // Номер смены — отдельно: сводка обновляется часто, а записку перечитываем, только когда сменилась смена
-  const shiftId = createMemo(() => sm()?.shift?.id ?? null);
-  const ho = createLiveQuery({ source: () => [withShifts(), shiftId()] as const, fetch: ([on]) => (on ? rpc.shifts.handover() : none<Handover>()), topics: HANDOVER_TOPICS });
+  const ann = createLiveQuery({ fetch: () => rpc.pult.announcements.list(), topics: ['announcements'], pollMs: 120_000 });
   const refreshAll = async () => {
     setRefreshKey((k) => k + 1);
     await Promise.all([rep.refresh(), act.refresh(), calls.refresh(), ann.refresh()]);
@@ -142,6 +133,9 @@ export default function PultPage() {
       return request();
     },
     requestHandled: () => setRequest(null),
+    get activity() {
+      return act.data()?.rows ?? null;
+    },
   };
   const alerts = createMemo(() =>
     buildAlerts({
@@ -164,8 +158,7 @@ export default function PultPage() {
       can: (p) => can(p as never),
       hasModule: (m) => hasModule(m as never),
       go: navigate,
-      openShift: () => setOpenShift(true),
-    }).filter((a) => a.id !== 'shift'),
+    }),
   );
   const urgent = () => alerts().filter((a) => a.tone === 'danger').length;
 
@@ -241,22 +234,16 @@ export default function PultPage() {
       </Panel>
     </Show>
   );
-  const team = () => (
-    <Show when={withShifts()}>
-      <Panel
-        title="Смена"
-        icon="shift"
-        i={3}
-        actions={
-          <Button tone="ghost" size="sm" onClick={() => navigate('/shift')}>
-            Касса
-          </Button>
-        }
-      >
-        <ShiftTeam shift={shift()} handover={ho.data()} activity={act.data()?.rows ?? null} />
-      </Panel>
-    </Show>
-  );
+  // Части модулей в правой колонке (у «Смены» — панель «Смена») и полоса над пультом («Смена не открыта»)
+  const slotParts = (slot: 'team' | 'banner') =>
+    createMemo(() =>
+      parts()
+        .flatMap((x) => (x.p[slot] && shown(x.p[slot], x.on) ? [x.p[slot]] : []))
+        .sort((a, b) => a.order - b.order),
+    );
+  const teamList = slotParts('team');
+  const bannerList = slotParts('banner');
+  const team = () => <For each={teamList()}>{(pp) => <ScreenPart load={pp.load} props={ctx} />}</For>;
   const activityPanel = (cls = '') => (
     <Panel
       class={cls}
@@ -355,19 +342,7 @@ export default function PultPage() {
     </div>
   );
 
-  const shiftBanner = () => (
-    <Show when={sm() && withShifts() && !shift() && can('shift.open')}>
-      <div class="flex min-h-[var(--tap)] w-full items-center gap-3 rounded-lg border border-[rgba(79,140,255,0.35)] bg-[var(--accent-soft)] px-3.5 py-3 text-left text-primary">
-        <Icon name="shift" size={24} />
-        <span class="min-w-0 flex-1 text-foreground">
-          <b>Смена не открыта.</b> Старт сессий и продажи недоступны.
-        </span>
-        <Button tone="primary" size="sm" onClick={() => setOpenShift(true)}>
-          Открыть смену
-        </Button>
-      </div>
-    </Show>
-  );
+  const shiftBanner = () => <For each={bannerList()}>{(pp) => <ScreenPart load={pp.load} props={ctx} />}</For>;
   const quickPos = () => (
     <Show when={withBar() && can('bar.sell')}>
       <QuickPos onSold={() => setRefreshKey((k) => k + 1)} />
@@ -471,15 +446,6 @@ export default function PultPage() {
         {quickPos()}
       </Show>
 
-      <Show when={openShift()}>
-        <OpenShiftSheet
-          onClose={() => setOpenShift(false)}
-          onDone={() => {
-            setOpenShift(false);
-            void refreshSummary();
-          }}
-        />
-      </Show>
     </div>
   );
 }

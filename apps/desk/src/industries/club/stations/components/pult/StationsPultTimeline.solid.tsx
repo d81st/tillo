@@ -3,7 +3,7 @@ import { Show } from 'solid-js';
 import { isoDate } from '../../../../../shared/format';
 import type { PultCtx } from '../../../../../shared/screens';
 import type { Booking } from '../../../../../shared/types';
-import { Panel } from '../../../../../core/pult/components/parts.solid';
+import { Panel } from '@modules/pult/components/parts.solid';
 import { useAuth } from '../../../../../solid/shared/auth';
 import { createLiveQuery } from '../../../../../solid/shared/hooks';
 import { BOOKING_TOPICS } from '../../../bookings/bookings.time';

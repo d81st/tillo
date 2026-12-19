@@ -1,17 +1,13 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatDateTime, formatTime } from '../../../shared/format';
-import type { ActivityItem } from '../../../shared/screens';
-import type { Summary } from '../../../shared/types';
-import type { Announcement } from '../../settings/settings.types';
-import { noteHead, noteMeta, noteText } from '@modules/shifts/shifts.classes';
-import type { Handover } from '@modules/shifts/shifts.types';
-import { Icon } from '../../../solid/shared/icons.solid';
-import { SkeletonBar, Textarea } from '../../../solid/components/ui/parts.solid';
-import { Button, Segmented, fieldMsg, iconBtn, useAction, useConfirm } from '../../../solid/shared/ui';
+import { formatDateTime } from '@/shared/format';
+import { rpc } from '@/shared/rpc';
+import { Icon } from '@/solid/shared/icons.solid';
+import { SkeletonBar, Textarea } from '@/solid/components/ui/parts.solid';
+import { Button, Segmented, fieldMsg, iconBtn, useAction, useConfirm } from '@/solid/shared/ui';
+import type { Announcement } from '../pult.types';
 import { calm } from './parts.solid';
-import * as pultApi from '../pult.api';
 
 const DAYS: Array<{ value: '0' | '1' | '3' | '7'; label: string }> = [
   { value: '0', label: 'Всегда' },
@@ -21,7 +17,7 @@ const DAYS: Array<{ value: '0' | '1' | '3' | '7'; label: string }> = [
 ];
 
 /**
- * Объявления владельца для сотрудников (как Announcements у React): видят все, добавляет и снимает тот, кто управляет
+ * Объявления владельца для сотрудников: видят все, добавляет и снимает тот, кто управляет
  * настройками. Текст — простой: без ссылок и разметки. Список живой: объявление с другого устройства появляется само.
  */
 export function Announcements(props: { rows: Announcement[] | null; canManage: boolean }) {
@@ -35,7 +31,7 @@ export function Announcements(props: { rows: Announcement[] | null; canManage: b
   async function add() {
     const t = text().trim();
     if (!t) return setError('Напишите текст объявления');
-    const r = await run(() => pultApi.createAnnouncement({ text: t, days: Number(days()) || null }), {
+    const r = await run(() => rpc.pult.announcements.create({ text: t, days: Number(days()) || null }), {
       success: 'Объявление опубликовано',
       onError: (e) => {
         setError(e instanceof Error ? e.message : 'Ошибка');
@@ -52,7 +48,7 @@ export function Announcements(props: { rows: Announcement[] | null; canManage: b
   async function remove(a: Announcement) {
     const c = await confirm({ title: 'Снять объявление?', message: 'Сотрудники больше не увидят его на пульте.', confirmText: 'Снять', danger: true });
     if (!c.ok) return;
-    await run(() => pultApi.removeAnnouncement(a.id), { success: 'Объявление снято' });
+    await run(() => rpc.pult.announcements.remove({ id: a.id }), { success: 'Объявление снято' });
   }
 
   return (
@@ -122,59 +118,5 @@ export function Announcements(props: { rows: Announcement[] | null; canManage: b
         </div>
       )}
     </Show>
-  );
-}
-
-/** Кто на смене и с какого часа, отметки чек-листа, записка прошлой смены и кто ещё работал сегодня */
-export function ShiftTeam(props: { shift: Summary['shift']; handover: Handover | null; activity: ActivityItem[] | null }) {
-  const others = () => [...new Set((props.activity ?? []).map((r) => r.by).filter((b): b is string => !!b && b !== props.shift?.openedBy))].slice(0, 4);
-  return (
-    <div class="flex flex-col gap-2.5">
-      <Show when={props.shift} fallback={<div class={calm}>Смена не открыта.</div>}>
-        {(sh) => (
-          <div class="flex min-w-0 items-center gap-2.5">
-            <span class="grid size-9 flex-none place-items-center rounded-full bg-[var(--in-soft)] font-extrabold text-money-in" aria-hidden="true">
-              {(sh().openedBy ?? '?').slice(0, 1).toUpperCase()}
-            </span>
-            <span class="flex min-w-0 flex-1 flex-col text-[14px]">
-              <b class="truncate">{sh().openedBy ?? '—'}</b>
-              <span class="text-muted-foreground text-[12.5px]">на смене с {formatTime(sh().openedAt)}</span>
-            </span>
-            <Show when={sh().checklist.total > 0}>
-              <span
-                class={`inline-flex items-center gap-1 rounded-full px-2 py-[3px] text-[12.5px] font-bold tabular-nums ${
-                  sh().checklist.done === sh().checklist.total ? 'bg-[var(--in-soft)] text-money-in' : 'bg-surface-2 text-muted-foreground'
-                }`}
-                title="Чек-лист открытия"
-              >
-                <Icon name="check" size={16} />
-                {sh().checklist.done}/{sh().checklist.total}
-              </span>
-            </Show>
-          </div>
-        )}
-      </Show>
-      <Show when={others().length > 0}>
-        <div class="text-muted-foreground text-[12.5px]">
-          Ещё в работе: {others().join(', ')}
-          {others().length === 4 ? '…' : ''}
-        </div>
-      </Show>
-      <Show when={props.handover?.note}>
-        {(n) => (
-          <div class="rounded-[var(--radius-sm)] bg-[var(--debt-soft)] px-3 py-2.5">
-            <div class={noteHead}>
-              <Icon name="edit" size={16} />
-              Записка прошлой смены
-              <span class={noteMeta}>
-                {n().by ? `${n().by} · ` : ''}
-                {formatDateTime(n().closedAt)}
-              </span>
-            </div>
-            <p class={noteText}>{n().text}</p>
-          </div>
-        )}
-      </Show>
-    </div>
   );
 }

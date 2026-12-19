@@ -3,13 +3,12 @@ import { solidPage } from '../solid/page';
 
 const HIDE_STAFF = ['master', 'waiter', 'cook'] as const;
 
-/** Разделы ядра: пульт, касса и бар, смена, клиенты и деньги, управление */
+/** Разделы ядра: касса и бар, клиенты и деньги, управление (смена — modules/shifts/shifts.screen.ts) */
 export const coreScreen: ScreenModule = {
   module: 'core',
   pages: [
     { path: '/bar', load: solidPage(() => import('./bar/bar.page.solid')), module: 'bar', title: 'Бар' },
     { path: '/stock-count', load: solidPage(() => import('./bar/bar.count.page.solid')), module: 'bar', perms: ['bar.sell', 'bar.manage'], title: 'Ревизия склада' },
-    { path: '/shift', load: solidPage(() => import('@modules/shifts/shifts.page.solid')), module: 'shifts', title: 'Смена' },
     { path: '/reports', load: solidPage(() => import('./reports/reports.page.solid')), perms: ['reports.view'], title: 'Отчёты' },
     { path: '/debtors', load: solidPage(() => import('./debts/debts.page.solid')), module: 'debts', perms: ['debts.manage', 'reports.view'], title: 'Должники' },
     // Клиенты с долгами и историей — тем, кто работает с деньгами клиентов (права собираются из модулей, как на сервере)
@@ -25,7 +24,6 @@ export const coreScreen: ScreenModule = {
   nav: [
     { to: '/', label: 'Пульт', icon: 'home', hideFor: [...HIDE_STAFF], group: 'work', order: 10, tab: { order: 10 } },
     { to: '/bar', label: 'Бар', icon: 'cup', module: 'bar', hideFor: [...HIDE_STAFF], group: 'work', order: 50, tab: { order: 50 } },
-    { to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: [...HIDE_STAFF], group: 'work', order: 90, tab: { order: 90 } },
     { to: '/debtors', label: 'Должники', icon: 'debt', perms: ['debts.manage', 'reports.view'], module: 'debts', group: 'money', order: 10, filler: 1 },
     { to: '/customers', label: 'Клиенты', icon: 'book', hideFor: [...HIDE_STAFF], group: 'money', order: 20, filler: 2 },
     { to: '/expenses', label: 'Расходы', icon: 'wallet', perms: ['expenses.manage', 'reports.view'], module: 'expenses', group: 'money', order: 30 },

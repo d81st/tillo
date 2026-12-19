@@ -2,7 +2,7 @@
 import { createEffect, createMemo, on, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import type { PultCtx } from '../../../../../shared/screens';
-import { panelActions, panelHead, panelTitle, rise } from '../../../../../core/pult/pult.classes';
+import { panelActions, panelHead, panelTitle, rise } from '@modules/pult/pult.classes';
 import { useAuth } from '../../../../../solid/shared/auth';
 import { createLiveQuery, createStoredSignal } from '../../../../../solid/shared/hooks';
 import { useNavigate } from '../../../../../solid/shared/router';

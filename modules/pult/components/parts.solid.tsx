@@ -1,9 +1,9 @@
 /** @jsxImportSource solid-js */
 import { createEffect, createSignal, on, onCleanup, Show, type Accessor, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatNumber } from '../../../shared/format';
-import { Icon, type IconName } from '../../../solid/shared/icons.solid';
-import { Card } from '../../../solid/components/ui/parts.solid';
+import { formatNumber } from '@/shared/format';
+import { Icon, type IconName } from '@/solid/shared/icons.solid';
+import { Card } from '@/solid/components/ui/parts.solid';
 import { panelActions, panelHead, panelTitle, rise } from '../pult.classes';
 
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

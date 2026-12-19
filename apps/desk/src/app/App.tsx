@@ -16,7 +16,7 @@ registerScreens();
 const LoginPage = lazy(() => import('../core/auth/auth.login.page'));
 const DevicePairPage = lazy(() => import('../core/auth/auth.device.page'));
 const RegisterPage = lazy(() => import('../core/auth/auth.register.page'));
-const PultPage = lazy(solidPage(() => import('../core/pult/pult.page.solid')));
+const PultPage = lazy(solidPage(() => import('@modules/pult/pult.page.solid')));
 const ChangePasswordPage = lazy(() => import('../core/auth/auth.password.page'));
 const PlatformPage = lazy(() => import('../core/platform/platform.page'));
 const OnboardingPage = lazy(() => import('../core/auth/auth.onboarding.page'));

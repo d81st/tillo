@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { EXPENSE_LABELS, formatDate, formatDateTime, formatUZS, kgText } from '../../../shared/format';
 import { screens, type ReportLine, type ReportScreen } from '../../../shared/screens';
 import type { ExpenseCategory, ModuleKey } from '../../../shared/types';
-import { Sparkline } from '../../pult/components/Sparkline.solid';
+import { Sparkline } from '../../../solid/shared/Sparkline.solid';
 import { createCashLines } from '../reports.lines.solid';
 import type { Channel } from '../reports.types';
 import { useAuth } from '../../../solid/shared/auth';

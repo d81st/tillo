@@ -1,17 +1,17 @@
 /** @jsxImportSource solid-js */
 import { For, Index, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { activityPaid } from '../../../shared/activity';
-import { formatNumber, formatTime, formatUZS, kgText, plural } from '../../../shared/format';
-import type { Terms } from '../../../shared/industry.terms';
-import { screens, type ActivityItem } from '../../../shared/screens';
-import type { ModuleKey, Summary } from '../../../shared/types';
-import type { Report } from '../../reports/reports.types';
-import { useAuth } from '../../../solid/shared/auth';
-import { useTerms } from '../../../solid/shared/industry';
-import { Link } from '../../../solid/shared/Link.solid';
-import { SkeletonBar } from '../../../solid/components/ui/parts.solid';
-import { lineLabel, lineRow, lineStack, lineValue } from '../../../solid/shared/ui';
+import { activityPaid } from '@/shared/activity';
+import { formatNumber, formatTime, formatUZS, kgText, plural } from '@/shared/format';
+import type { Terms } from '@/shared/industry.terms';
+import { screens, type ActivityItem } from '@/shared/screens';
+import type { ModuleKey, Summary } from '@/shared/types';
+import type { Report } from '@/core/reports/reports.types';
+import { useAuth } from '@/solid/shared/auth';
+import { useTerms } from '@/solid/shared/industry';
+import { Link } from '@/solid/shared/Link.solid';
+import { SkeletonBar } from '@/solid/components/ui/parts.solid';
+import { lineLabel, lineRow, lineStack, lineValue } from '@/solid/shared/ui';
 import { CountUp, calm } from './parts.solid';
 
 /* ==================== «Только что» ==================== */

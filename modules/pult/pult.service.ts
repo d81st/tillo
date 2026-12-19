@@ -1,21 +1,21 @@
-import { pool, query } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../lib/audit.js';
-import { MAX_ACTIVE, type CreateAnnouncementInput } from './announcements.schema.js';
-import type { AnnouncementView } from './announcements.types.js';
+import { audit, HttpError, pool, query } from '@hub/kit';
+import { MAX_ACTIVE, type CreateAnnouncementInput } from './pult.schema.js';
+import type { Announcement } from './pult.types.js';
+
+/** Объявления владельца для сотрудников: «С понедельника PS5 — 20 000/час». Только сервер (pult.server.ts) */
 
 const ACTIVE = `a.deleted_at IS NULL AND (a.expires_at IS NULL OR a.expires_at > now())`;
 
-const view = (r: Record<string, unknown>): AnnouncementView => ({
+const view = (r: Record<string, unknown>): Announcement => ({
   id: r.id as number,
   text: r.text as string,
   by: (r.by as string | null) ?? null,
-  createdAt: r.created_at,
-  expiresAt: r.expires_at ?? null,
+  createdAt: r.created_at as Date,
+  expiresAt: (r.expires_at as Date | null) ?? null,
 });
 
 /** Действующие объявления, новые сверху */
-export async function listAnnouncements(): Promise<AnnouncementView[]> {
+export async function listAnnouncements(): Promise<Announcement[]> {
   const { rows } = await query(
     `SELECT a.id, a.text, a.created_at, a.expires_at, COALESCE(NULLIF(u.full_name, ''), u.username) AS by
      FROM announcements a LEFT JOIN users u ON u.id = a.created_by
@@ -25,7 +25,7 @@ export async function listAnnouncements(): Promise<AnnouncementView[]> {
   return rows.map(view);
 }
 
-export async function createAnnouncement(input: CreateAnnouncementInput, user: { id: number; name: string }): Promise<AnnouncementView> {
+export async function createAnnouncement(input: CreateAnnouncementInput, user: { id: number; name: string }): Promise<Announcement> {
   const n = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM announcements a WHERE ${ACTIVE}`);
   if (n.rows[0].n >= MAX_ACTIVE) {
     throw new HttpError(409, `Уже ${MAX_ACTIVE} объявлений — снимите старые, прежде чем добавлять новые`, 'TOO_MANY', 'text');

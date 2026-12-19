@@ -5,11 +5,13 @@
  */
 import { expensesFns } from '@modules/expenses/expenses.server.js';
 import { payrollFns } from '@modules/payroll/payroll.server.js';
+import { pultFns } from '@modules/pult/pult.server.js';
 import { shiftsFns } from '@modules/shifts/shifts.server.js';
 
 export const SERVER_FNS = {
   expenses: expensesFns,
   payroll: payrollFns,
+  pult: pultFns,
   shifts: shiftsFns,
 };
 

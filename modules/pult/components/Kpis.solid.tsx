@@ -1,9 +1,9 @@
 /** @jsxImportSource solid-js */
 import { Show, type JSX } from 'solid-js';
-import { formatTime, formatUZS } from '../../../shared/format';
-import type { Summary } from '../../../shared/types';
-import { useNavigate } from '../../../solid/shared/router';
-import { Sparkline } from './Sparkline.solid';
+import { formatTime, formatUZS } from '@/shared/format';
+import type { Summary } from '@/shared/types';
+import { useNavigate } from '@/solid/shared/router';
+import { Sparkline } from '@/solid/shared/Sparkline.solid';
 import { CountUp, DashKpi } from './parts.solid';
 
 /**

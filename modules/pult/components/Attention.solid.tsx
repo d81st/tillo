@@ -1,10 +1,10 @@
 /** @jsxImportSource solid-js */
 import { createMemo, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatUZS, plural } from '../../../shared/format';
-import type { AlertItem } from '../../../shared/screens';
-import type { Summary } from '../../../shared/types';
-import { buttonVariants } from '../../../solid/components/ui/button.solid';
+import { formatUZS, plural } from '@/shared/format';
+import type { AlertItem } from '@/shared/screens';
+import type { Summary } from '@/shared/types';
+import { buttonVariants } from '@/solid/components/ui/button.solid';
 import { calm } from './parts.solid';
 
 interface Ctx {
@@ -14,18 +14,15 @@ interface Ctx {
   can: (p: string) => boolean;
   hasModule: (m: string) => boolean;
   go: (to: string) => void;
-  openShift: () => void;
 }
 
 /** Что требует внимания прямо сейчас — от срочного к спокойному (без фреймворка, как buildAlerts у React) */
 const TONE: Record<AlertItem['tone'], string> = { danger: 'before:bg-money-out', warning: 'before:bg-money-debt', info: 'before:bg-primary' };
 
-export function buildAlerts({ summary: sm, extra, can, hasModule, go, openShift }: Ctx): AlertItem[] {
+export function buildAlerts({ summary: sm, extra, can, hasModule, go }: Ctx): AlertItem[] {
   const out: AlertItem[] = [];
   if (!sm) return out;
-  if (hasModule('shifts') && !sm.shift && can('shift.open')) {
-    out.push({ id: 'shift', tone: 'info', title: 'Смена не открыта', sub: 'Старт сессий и продажи недоступны', action: 'Открыть', run: openShift });
-  }
+  // «Смена не открыта» — не пункт, а полоса над пультом: её приносит модуль «Смены» (pult.banner)
   out.push(...extra);
   if (hasModule('debts')) {
     if (sm.debts.unapprovedCount > 0 && can('debts.approve')) {
