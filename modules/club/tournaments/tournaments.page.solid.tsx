@@ -37,8 +37,8 @@ import Bracket from './components/Bracket.solid';
 import MatchSheet from './components/MatchSheet.solid';
 import { FeeSheet, PrizeSheet, StartSheet, TeamSheet, TournamentSheet } from './components/TournamentSheets.solid';
 import { PLACE_MEDAL, STATUS, formatText, nextUp, teamMap } from './tournaments.model';
-import type { Match as GameMatch, Team, Tournament, TournamentDetail } from './tournaments.api.types';
-import * as tournamentsApi from './tournaments.api';
+import type { Match as GameMatch, Team, Tournament, TournamentDetail } from './tournaments.types';
+import { rpc } from '@/shared/rpc';
 
 type SheetState =
   | { kind: 'edit' }
@@ -140,7 +140,7 @@ function Detail(props: { id: number; onBack: () => void; refreshRef: (fn: () => 
   const { can } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const q = createLiveQuery({ fetch: () => tournamentsApi.get(props.id), topics: ['tournaments'] });
+  const q = createLiveQuery({ fetch: () => rpc.club.tournaments.get({ id: props.id }), topics: ['tournaments'] });
   // «Потянуть вниз» — у страницы одна функция: она зовёт перечитывание открытого турнира
   props.refreshRef(q.refresh);
   const [sheet, setSheet] = createSignal<SheetState>(null);
@@ -166,7 +166,7 @@ function Detail(props: { id: number; onBack: () => void; refreshRef: (fn: () => 
       reason: { label: 'Причина', placeholder: 'Не пришёл', required: true },
     });
     if (!ok.ok) return;
-    const r = await run(() => tournamentsApi.withdraw(t().id, x.id, { reason: ok.reason, refund: true }), { success: `${x.name}: снят` });
+    const r = await run(() => rpc.club.tournaments.withdraw({ id: t().id, teamId: x.id, reason: ok.reason, refund: true }), { success: `${x.name}: снят` });
     if (r) done(r);
   };
   const cancel = async () => {
@@ -178,7 +178,7 @@ function Detail(props: { id: number; onBack: () => void; refreshRef: (fn: () => 
       reason: { label: 'Причина', placeholder: 'Мало участников', required: true },
     });
     if (!ok.ok) return;
-    const r = await run(() => tournamentsApi.cancel(t().id, { reason: ok.reason }), { success: 'Турнир отменён' });
+    const r = await run(() => rpc.club.tournaments.cancel({ id: t().id, reason: ok.reason }), { success: 'Турнир отменён' });
     if (r) done(r);
   };
 
@@ -381,7 +381,7 @@ export default function TournamentsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const id = createMemo(() => Number(new URLSearchParams(location().search).get('id')) || null);
-  const list = createLiveQuery({ source: id, fetch: () => tournamentsApi.list(), topics: ['tournaments'] });
+  const list = createLiveQuery({ source: id, fetch: () => rpc.club.tournaments.list(), topics: ['tournaments'] });
   const [creating, setCreating] = createSignal(false);
   const open = (tid: number | null) => navigate(location().pathname + (tid ? `?id=${tid}` : ''));
   let detailRefresh: (() => Promise<void>) | null = null;

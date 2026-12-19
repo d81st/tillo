@@ -9,8 +9,8 @@ import { Input } from '@/solid/components/ui/parts.solid';
 import * as stationsApi from '../../stations/stations.api';
 import type { Station } from '../../stations/stations.types';
 import { localParts, roundName, teamMap } from '../tournaments.model';
-import type { Match, TournamentDetail } from '../tournaments.api.types';
-import * as tournamentsApi from '../tournaments.api';
+import type { Match, TournamentDetail } from '../tournaments.types';
+import { rpc } from '@/shared/rpc';
 
 /** Матч (как MatchSheet.tsx): счёт, кто прошёл (при ничьей), MVP; когда и на каких точках играют */
 export default function MatchSheet(props: { t: TournamentDetail; match: Match; onClose: () => void; onDone: (t: TournamentDetail) => void }) {
@@ -40,13 +40,13 @@ export default function MatchSheet(props: { t: TournamentDetail; match: Match; o
   async function save() {
     if (!form.valid()) return;
     const r = await run(
-      () => tournamentsApi.saveResult(t.id, match.id, { score1: Number(s1()), score2: Number(s2()), winnerId: tie() ? (winner() ?? undefined) : undefined, mvp: mvp().trim(), note: note().trim() }),
+      () => rpc.club.tournaments.saveResult({ id: t.id, matchId: match.id, score1: Number(s1()), score2: Number(s2()), winnerId: tie() ? (winner() ?? undefined) : undefined, mvp: mvp().trim(), note: note().trim() }),
       { success: match.round === t.rounds ? 'Финал сыгран — турнир завершён' : 'Результат записан', onError: form.handle },
     );
     if (r) props.onDone(r);
   }
   async function saveSchedule() {
-    const r = await run(() => tournamentsApi.schedule(t.id, match.id, { scheduledAt: time() ? new Date(`${date()}T${time()}:00`).toISOString() : null, stationIds: stationIds(), minutes: minutes() }), {
+    const r = await run(() => rpc.club.tournaments.schedule({ id: t.id, matchId: match.id, scheduledAt: time() ? new Date(`${date()}T${time()}:00`).toISOString() : null, stationIds: stationIds(), minutes: minutes() }), {
       success: time() && stationIds().length ? 'Точки заняты бронью на время матча' : 'Расписание матча сохранено',
       onError: form.handle,
     });
@@ -55,7 +55,7 @@ export default function MatchSheet(props: { t: TournamentDetail; match: Match; o
   async function reset() {
     const ok = await confirm({ title: 'Сбросить результат матча?', message: 'Счёт сотрётся, победитель уйдёт из следующего матча.', confirmText: 'Сбросить', danger: true });
     if (!ok.ok) return;
-    const r = await run(() => tournamentsApi.resetResult(t.id, match.id), { success: 'Результат сброшен' });
+    const r = await run(() => rpc.club.tournaments.resetResult({ id: t.id, matchId: match.id }), { success: 'Результат сброшен' });
     if (r) props.onDone(r);
   }
 

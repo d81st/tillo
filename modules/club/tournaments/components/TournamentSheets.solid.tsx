@@ -12,8 +12,8 @@ import { emptyCustomer, type CustomerValue } from '@/core/customers/customers.va
 import PaymentPicker from '@/core/payments/components/PaymentPicker.solid';
 import { buildSettlement, choiceError, initialChoice, type PaymentChoice } from '@/core/payments/payments.choice';
 import { PLACE_MEDAL, localParts } from '../tournaments.model';
-import type { Team, TournamentDetail } from '../tournaments.api.types';
-import * as tournamentsApi from '../tournaments.api';
+import type { Team, TournamentDetail } from '../tournaments.types';
+import { rpc } from '@/shared/rpc';
 
 type Done = (t: TournamentDetail) => void;
 
@@ -54,7 +54,7 @@ export function TournamentSheet(props: { t: TournamentDetail | null; onClose: ()
       rules: rules().trim(),
       startsAt: new Date(`${date()}T${time()}:00`).toISOString(),
     };
-    const r = await run(() => tournamentsApi.save(t?.id ?? null, body), { success: t ? 'Турнир сохранён' : 'Турнир создан — записывайте участников', onError: form.handle });
+    const r = await run(() => rpc.club.tournaments.save({ ...body, id: t?.id }), { success: t ? 'Турнир сохранён' : 'Турнир создан — записывайте участников', onError: form.handle });
     if (r) props.onDone(r);
   }
   return (
@@ -147,7 +147,7 @@ export function TeamSheet(props: { t: TournamentDetail; team: Team | null; onClo
         .filter(Boolean),
       fee,
     };
-    const r = await run(() => tournamentsApi.saveTeam(t.id, team?.id ?? null, body), {
+    const r = await run(() => rpc.club.tournaments.saveTeam({ ...body, id: t.id, teamId: team?.id }), {
       success: team ? 'Участник сохранён' : fee ? `${name().trim()}: записан, взнос ${formatUZS(t.entryFee)} принят` : `${name().trim()}: записан`,
       onError: form.handle,
     });
@@ -227,7 +227,7 @@ export function FeeSheet(props: { t: TournamentDetail; team: Team; onClose: () =
   const payErr = () => choiceError(choice(), due, false);
   async function submit() {
     if (payErr()) return;
-    const r = await run(() => tournamentsApi.payFee(props.t.id, props.team.id, buildSettlement(choice(), due)), { success: `${props.team.name}: взнос ${formatUZS(due)} принят`, onError: form.handle });
+    const r = await run(() => rpc.club.tournaments.payFee({ ...buildSettlement(choice(), due), id: props.t.id, teamId: props.team.id }), { success: `${props.team.name}: взнос ${formatUZS(due)} принят`, onError: form.handle });
     if (r) props.onDone(r);
   }
   return (
@@ -254,7 +254,7 @@ export function StartSheet(props: { t: TournamentDetail; onClose: () => void; on
   while (size < active.length) size *= 2;
   const byes = size - active.length;
   async function submit() {
-    const r = await run(() => tournamentsApi.start(props.t.id, { shuffle: shuffle() }), { success: 'Сетка построена — турнир начался' });
+    const r = await run(() => rpc.club.tournaments.start({ id: props.t.id, shuffle: shuffle() }), { success: 'Сетка построена — турнир начался' });
     if (r) props.onDone(r);
   }
   return (
@@ -282,9 +282,12 @@ export function PrizeSheet(props: { t: TournamentDetail; onClose: () => void; on
     ['amount', money(amount(), 'Укажите сумму приза')],
   ]);
   async function submit() {
-    if (!form.valid() || !teamId()) return;
-    const team = ranked.find((x) => x.id === teamId());
-    const r = await run(() => tournamentsApi.payPrize(props.t.id, { teamId: teamId(), amount: amount(), method: method(), note: note().trim() }), {
+    // Команду и сумму проверила форма — здесь только сказать это типам
+    const tid = teamId();
+    const sum = amount();
+    if (!form.valid() || !tid || !sum) return;
+    const team = ranked.find((x) => x.id === tid);
+    const r = await run(() => rpc.club.tournaments.payPrize({ id: props.t.id, teamId: tid, amount: sum, method: method(), note: note().trim() }), {
       success: `Приз ${formatUZS(amount() ?? 0)} — ${team?.name ?? ''}`,
       onError: form.handle,
     });

@@ -3920,52 +3920,53 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('турниры: запись и взносы, сетка с проходами, результаты и сброс, финал и места, приз, отмена с возвратом', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
+    const tn = (token = operator) => rpc(token).club.tournaments;
     const before = await ok('GET', '/reports?period=today', undefined, owner);
     const startsAt = new Date(Date.now() + 3600_000).toISOString();
-    const t = await ok('POST', '/tournaments', { name: 'Кубок FIFA', game: 'FIFA 25', entryFee: 50000, prizeFund: 150000, prizes: '1 место — 100 000', startsAt }, owner);
+    const t = await tn(owner).save({ name: 'Кубок FIFA', game: 'FIFA 25', entryFee: 50000, prizeFund: 150000, prizes: '1 место — 100 000', startsAt });
     assert.equal(t.status, 'registration');
     // Владелец ведёт турнир, но взносы в кассу не принимает
-    assert.equal((await api('POST', `/tournaments/${t.id}/teams`, { name: 'Игрок владельца', fee: { payRest: 'cash' } }, owner)).status, 403);
+    assert.equal((await rpcError(tn(owner).saveTeam({ id: t.id, name: 'Игрок владельца', fee: { payRest: 'cash' } })))?.status, 403);
 
     let d: any;
-    for (const n of ['Али', 'Бек', 'Сардор', 'Тимур']) d = await ok('POST', `/tournaments/${t.id}/teams`, { name: n, customer: { customerName: `Турнир ${n}` }, fee: { payRest: 'cash' } });
-    d = await ok('POST', `/tournaments/${t.id}/teams`, { name: 'Жасур' });
-    assert.equal((await api('POST', `/tournaments/${t.id}/teams`, { name: 'али' })).data.code, 'DUPLICATE');
-    assert.equal((await api('POST', `/tournaments/${t.id}/start`, {})).data.code, 'FEES_UNPAID', 'без взноса сетку не строим');
+    for (const n of ['Али', 'Бек', 'Сардор', 'Тимур']) d = await tn().saveTeam({ id: t.id, name: n, customer: { customerName: `Турнир ${n}` }, fee: { payRest: 'cash' } });
+    d = await tn().saveTeam({ id: t.id, name: 'Жасур' });
+    assert.equal((await rpcError(tn().saveTeam({ id: t.id, name: 'али' })))?.body.code, 'DUPLICATE');
+    assert.equal((await rpcError(tn().start({ id: t.id })))?.body.code, 'FEES_UNPAID', 'без взноса сетку не строим');
     const jas = d.teams.find((x: any) => x.name === 'Жасур');
-    d = await ok('POST', `/tournaments/${t.id}/teams/${jas.id}/fee`, { settlement: { payments: [{ method: 'card', amount: 50000 }] } });
-    assert.equal((await api('POST', `/tournaments/${t.id}/teams/${jas.id}/fee`, { payRest: 'cash' })).data.code, 'FEE_PAID');
+    d = await tn().payFee({ id: t.id, teamId: jas.id, settlement: { payments: [{ method: 'card', amount: 50000 }] } });
+    assert.equal((await rpcError(tn().payFee({ id: t.id, teamId: jas.id, payRest: 'cash' })))?.body.code, 'FEE_PAID');
     assert.equal(d.feesCollected, 250000);
-    assert.equal((await api('PUT', `/tournaments/${t.id}`, { name: 'Кубок FIFA', entryFee: 60000, startsAt }, owner)).data.code, 'FEES_PAID');
-    d = await ok('POST', `/tournaments/${t.id}/teams`, { name: 'Лишний', fee: { payRest: 'cash' } });
+    assert.equal((await rpcError(tn(owner).save({ id: t.id, name: 'Кубок FIFA', entryFee: 60000, startsAt })))?.body.code, 'FEES_PAID');
+    d = await tn().saveTeam({ id: t.id, name: 'Лишний', fee: { payRest: 'cash' } });
     const extra = d.teams.find((x: any) => x.name === 'Лишний');
-    d = await ok('POST', `/tournaments/${t.id}/teams/${extra.id}/withdraw`, { reason: 'Не пришёл' });
+    d = await tn().withdraw({ id: t.id, teamId: extra.id, reason: 'Не пришёл' });
     assert.equal(d.feesCollected, 250000, 'снятому вернули взнос');
 
     // 5 участников → сетка на 8: три прохода без соперника, 7 матчей, 3 раунда
-    d = await ok('POST', `/tournaments/${t.id}/start`, { shuffle: false });
+    d = await tn().start({ id: t.id, shuffle: false });
     assert.equal(d.status, 'running');
     assert.equal(d.rounds, 3);
     assert.equal(d.matches.length, 7);
     assert.equal(d.matches.filter((m: any) => m.bye).length, 3);
-    assert.equal((await api('POST', `/tournaments/${t.id}/teams`, { name: 'Поздно' })).data.code, 'TOURNAMENT_STARTED');
-    const play = (m: any, s1: number, s2: number, extra: object = {}) => ok('PUT', `/tournaments/${t.id}/matches/${m.id}`, { score1: s1, score2: s2, ...extra });
+    assert.equal((await rpcError(tn().saveTeam({ id: t.id, name: 'Поздно' })))?.body.code, 'TOURNAMENT_STARTED');
+    const play = (m: any, s1: number, s2: number, extra: object = {}) => tn().saveResult({ id: t.id, matchId: m.id, score1: s1, score2: s2, ...extra });
 
     const r1 = d.matches.find((m: any) => m.round === 1 && !m.bye);
-    assert.equal((await api('PUT', `/tournaments/${t.id}/matches/${r1.id}`, { score1: 1, score2: 1 })).data.field, 'winnerId', 'ничья — нужен прошедший');
+    assert.equal((await rpcError(tn().saveResult({ id: t.id, matchId: r1.id, score1: 1, score2: 1 })))?.body.field, 'winnerId', 'ничья — нужен прошедший');
     d = await play(r1, 1, 1, { winnerId: r1.team2Id, note: 'серия пенальти' });
     const semis = d.matches.filter((m: any) => m.round === 2);
     assert.ok(semis.every((m: any) => m.team1Id && m.team2Id), 'полуфиналы собраны');
     assert.equal(semis[0].team2Id, r1.team2Id);
     d = await play(semis[0], 3, 1, { mvp: 'Али' });
-    assert.equal((await api('POST', `/tournaments/${t.id}/matches/${r1.id}/reset`, {})).data.code, 'NEXT_PLAYED');
+    assert.equal((await rpcError(tn().resetResult({ id: t.id, matchId: r1.id })))?.body.code, 'NEXT_PLAYED');
     d = await play(semis[1], 0, 2);
     const fin = d.matches.find((m: any) => m.round === 3);
     const station = (await ok('GET', '/stations'))[0];
     const me = await ok('GET', '/auth/me', undefined, owner);
     if (!me.modules.includes('bookings')) await ok('PUT', '/settings/modules', { modules: [...me.modules, 'bookings'] }, owner);
     const at = new Date(Date.now() + 7200_000).toISOString();
-    d = await ok('PUT', `/tournaments/${t.id}/matches/${fin.id}/schedule`, { scheduledAt: at, stationIds: [station.id], minutes: 90 });
+    d = await tn().schedule({ id: t.id, matchId: fin.id, scheduledAt: at, stationIds: [station.id], minutes: 90 });
     assert.deepEqual(d.matches.find((m: any) => m.id === fin.id).stations, [station.name]);
     const hold = await pool.query(`SELECT status, customer_id, note FROM bookings WHERE tournament_match_id = $1 AND status = 'booked'`, [fin.id]);
     assert.equal(hold.rows.length, 1);
@@ -3982,15 +3983,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(place(fin.team2Id), 2);
     assert.equal(d.teams.filter((x: any) => x.place === 3).length, 2);
     // Ошиблись в финале — сброс возвращает турнир в игру
-    d = await ok('POST', `/tournaments/${t.id}/matches/${fin.id}/reset`, {});
+    d = await tn().resetResult({ id: t.id, matchId: fin.id });
     assert.equal(d.status, 'running');
     assert.equal(d.winnerTeamId, null);
     d = await play(fin, 1, 3);
     assert.equal(d.winnerTeamId, fin.team2Id);
 
     // Приз деньгами — расход «Призы» из кассы; владелец не выдаёт
-    assert.equal((await api('POST', `/tournaments/${t.id}/prizes`, { teamId: d.winnerTeamId, amount: 100000, method: 'cash' }, owner)).status, 403);
-    d = await ok('POST', `/tournaments/${t.id}/prizes`, { teamId: d.winnerTeamId, amount: 100000, method: 'cash', note: '1 место' });
+    assert.equal((await rpcError(tn(owner).payPrize({ id: t.id, teamId: d.winnerTeamId, amount: 100000, method: 'cash' })))?.status, 403);
+    d = await tn().payPrize({ id: t.id, teamId: d.winnerTeamId, amount: 100000, method: 'cash', note: '1 место' });
     assert.equal(d.prizesPaid, 100000);
     const after = await ok('GET', '/reports?period=today', undefined, owner);
     assert.equal(after.directions.tournamentRevenue - before.directions.tournamentRevenue, 250000);
@@ -4000,13 +4001,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(after.expensesByCategory.some((x: any) => x.category === 'prize' && x.total >= 100000));
 
     // Отмена турнира возвращает внесённые взносы
-    const t2 = await ok('POST', '/tournaments', { name: 'Отменённый', entryFee: 30000, startsAt }, owner);
-    await ok('POST', `/tournaments/${t2.id}/teams`, { name: 'Один', fee: { payRest: 'cash' } });
-    assert.equal((await api('POST', `/tournaments/${t2.id}/cancel`, { reason: 'Мало участников' }, owner)).status, 403);
-    const c2 = await ok('POST', `/tournaments/${t2.id}/cancel`, { reason: 'Мало участников' });
+    const t2 = await tn(owner).save({ name: 'Отменённый', entryFee: 30000, startsAt });
+    await tn().saveTeam({ id: t2.id, name: 'Один', fee: { payRest: 'cash' } });
+    assert.equal((await rpcError(tn(owner).cancel({ id: t2.id, reason: 'Мало участников' })))?.status, 403);
+    const c2 = await tn().cancel({ id: t2.id, reason: 'Мало участников' });
     assert.equal(c2.status, 'cancelled');
     assert.equal(c2.feesCollected, 0);
-    const list = await ok('GET', '/tournaments');
+    const list = await tn().list();
     assert.ok(list.some((x: any) => x.id === t.id && x.status === 'finished' && x.winnerName));
   });
 

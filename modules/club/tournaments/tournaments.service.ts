@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { audit, type AuthUser, can, changed, type Db, getOpenShift, HttpError, num, pool, query, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
 import { releaseTournamentHoldsForTournament } from '../bookings/index.js';
 import type { cancelSchema, feeSchema, prizeSchema, teamSchema, tournamentSchema, withdrawSchema } from './tournaments.schema.js';
-import type { MatchView, PrizeView, TeamView, TournamentDetail, TournamentView } from './tournaments.types.js';
+import type { Match, Prize, Team, TournamentDetail, Tournament } from './tournaments.types.js';
 
 const T_SELECT = `
   SELECT t.*, w.name AS winner_name,
@@ -11,7 +11,7 @@ const T_SELECT = `
     (SELECT COALESCE(SUM(e.amount), 0)::bigint FROM expenses e WHERE e.tournament_id = t.id AND e.deleted_at IS NULL) AS prizes_paid
   FROM tournaments t LEFT JOIN tournament_teams w ON w.id = t.winner_team_id`;
 
-function tournamentView(r: Record<string, unknown>): TournamentView {
+function tournamentView(r: Record<string, unknown>): Tournament {
   return {
     id: r.id as number,
     name: r.name as string,
@@ -23,7 +23,7 @@ function tournamentView(r: Record<string, unknown>): TournamentView {
     prizes: r.prizes as string,
     rules: r.rules as string,
     startsAt: r.starts_at as Date,
-    status: r.status as TournamentView['status'],
+    status: r.status as Tournament['status'],
     winnerTeamId: (r.winner_team_id as number | null) ?? null,
     winnerName: (r.winner_name as string | null) ?? null,
     cancelReason: r.cancel_reason as string,
@@ -76,7 +76,7 @@ export async function getTournament(db: Db, id: number): Promise<TournamentDetai
     ...view,
     rounds,
     teams: teams.rows.map(
-      (r): TeamView => ({
+      (r): Team => ({
         id: r.id,
         name: r.name,
         customerId: r.customer_id ?? null,
@@ -90,7 +90,7 @@ export async function getTournament(db: Db, id: number): Promise<TournamentDetai
       }),
     ),
     matches: matches.rows.map(
-      (r): MatchView => ({
+      (r): Match => ({
         id: r.id,
         round: r.round,
         slot: r.slot,
@@ -110,7 +110,7 @@ export async function getTournament(db: Db, id: number): Promise<TournamentDetai
       }),
     ),
     prizesList: prizes.rows.map(
-      (r): PrizeView => ({
+      (r): Prize => ({
         id: r.id,
         teamId: r.tournament_team_id ?? null,
         teamName: r.team_name ?? '',

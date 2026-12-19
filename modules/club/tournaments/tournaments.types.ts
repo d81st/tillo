@@ -1,6 +1,12 @@
-type TournamentStatus = 'registration' | 'running' | 'finished' | 'cancelled';
+/**
+ * Турниры — одно описание на сервер и экран (учебник, глава 14): без библиотек, экран импортирует отсюда.
+ * Даты — Date (серверные функции передают их датами).
+ */
 
-export interface TournamentView {
+export type TournamentStatus = 'registration' | 'running' | 'finished' | 'cancelled';
+
+/** Турнир в списке */
+export interface Tournament {
   id: number;
   name: string;
   game: string;
@@ -25,7 +31,7 @@ export interface TournamentView {
   finishedAt: Date | null;
 }
 
-export interface TeamView {
+export interface Team {
   id: number;
   name: string;
   customerId: number | null;
@@ -38,7 +44,7 @@ export interface TeamView {
   createdAt: Date;
 }
 
-export interface MatchView {
+export interface Match {
   id: number;
   round: number;
   slot: number;
@@ -57,7 +63,7 @@ export interface MatchView {
   finishedAt: Date | null;
 }
 
-export interface PrizeView {
+export interface Prize {
   id: number;
   teamId: number | null;
   teamName: string;
@@ -67,9 +73,9 @@ export interface PrizeView {
   createdAt: Date;
 }
 
-export interface TournamentDetail extends TournamentView {
-  teams: TeamView[];
-  matches: MatchView[];
-  prizesList: PrizeView[];
+export interface TournamentDetail extends Tournament {
+  teams: Team[];
+  matches: Match[];
+  prizesList: Prize[];
   rounds: number;
 }

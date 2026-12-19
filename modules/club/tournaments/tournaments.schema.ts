@@ -69,3 +69,18 @@ export const cancelSchema = z.object({
   reason: z.string().trim().min(2, 'Укажите причину').max(200),
   refundMethod: z.enum(['cash', 'card']).optional().default('cash'),
 });
+
+const id = z.number().int().positive();
+export const tournamentIdSchema = z.object({ id });
+/** Создать (без id) или изменить турнир */
+export const saveTournamentSchema = tournamentSchema.extend({ id: id.optional() });
+export const cancelTournamentSchema = cancelSchema.extend({ id });
+/** Записать участника (без teamId; сразу со взносом, если передан fee) или изменить */
+export const saveTeamSchema = teamSchema.extend({ id, teamId: id.optional() });
+export const withdrawTeamSchema = withdrawSchema.extend({ id, teamId: id });
+export const payFeeSchema = feeSchema.extend({ id, teamId: id });
+export const startTournamentSchema = startSchema.extend({ id });
+export const saveResultSchema = resultSchema.extend({ id, matchId: id });
+export const matchIdSchema = z.object({ id, matchId: id });
+export const scheduleMatchSchema = scheduleSchema.extend({ id, matchId: id });
+export const payPrizeSchema = prizeSchema.extend({ id });

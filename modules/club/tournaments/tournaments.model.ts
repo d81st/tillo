@@ -1,4 +1,4 @@
-import type { Match, Team, TournamentStatus } from './tournaments.api.types';
+import type { Match, Team, TournamentStatus } from './tournaments.types';
 
 export const STATUS: Record<TournamentStatus, { label: string; tone: 'info' | 'success' | 'neutral' | 'danger' }> = {
   registration: { label: 'идёт запись', tone: 'info' },
@@ -36,8 +36,8 @@ export function teamMap(teams: Team[]): Map<number, Team> {
 }
 
 /** Локальная дата и время из ISO — для полей формы */
-export function localParts(iso: string): { date: string; time: string } {
-  const d = new Date(iso);
+export function localParts(at: string | Date): { date: string; time: string } {
+  const d = new Date(at);
   const p = (n: number) => String(n).padStart(2, '0');
   return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` };
 }

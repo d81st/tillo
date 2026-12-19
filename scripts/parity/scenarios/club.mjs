@@ -47,6 +47,8 @@ export default async function club({ side, open, shot, settle, errors }) {
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await visit('/tournaments', 'd5-tournaments');
+    // Карточка турнира: участники, сетка, призы
+    await visit('/tournaments?id=1', 'd5b-tournament');
     await visit('/settings?tab=stations', 'd6-settings-stations');
     await visit('/settings?tab=plan', 'd7-settings-plan', 3500);
     await visit('/settings?tab=rates', 'd8-settings-rates');

@@ -3,7 +3,7 @@ import { createMemo, For, Show, type JSX } from 'solid-js';
 import { formatDateTime } from '@/shared/format';
 import { cn } from '@/lib/utils';
 import { roundName, teamMap } from '../tournaments.model';
-import type { Match, Team } from '../tournaments.api.types';
+import type { Match, Team } from '../tournaments.types';
 
 function Side(props: { team: Team | undefined; score: number | null; win: boolean; decided: boolean }) {
   return (

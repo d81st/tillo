@@ -7,6 +7,7 @@ import { auditFns } from '@modules/audit/audit.server.js';
 import { bookingsFns } from '@modules/club/bookings/bookings.server.js';
 import { membershipsFns } from '@modules/club/memberships/memberships.server.js';
 import { planFns } from '@modules/club/plan/plan.server.js';
+import { tournamentsFns } from '@modules/club/tournaments/tournaments.server.js';
 import { expensesFns } from '@modules/expenses/expenses.server.js';
 import { payrollFns } from '@modules/payroll/payroll.server.js';
 import { pultFns } from '@modules/pult/pult.server.js';
@@ -19,6 +20,7 @@ export const SERVER_FNS = {
     bookings: bookingsFns,
     memberships: membershipsFns,
     plan: planFns,
+    tournaments: tournamentsFns,
   },
   expenses: expensesFns,
   payroll: payrollFns,
