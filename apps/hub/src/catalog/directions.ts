@@ -20,7 +20,7 @@ import { BAR_MODULE } from '../core/sales/bar.manifest.js';
 import { PCHALL_MODULE } from '../industries/pchall/pchall.manifest.js';
 import { SALON_MODULE } from '../industries/salon/salon.manifest.js';
 import { SCHOOL_MODULE } from '../industries/school/school.manifest.js';
-import { SHIFTS_MODULE } from '../core/shifts/shifts.manifest.js';
+import { SHIFTS_MODULE } from '../../../../modules/shifts/shifts.manifest.js';
 import { SHOP_MODULE } from '../industries/shop/shop.manifest.js';
 import { STATIONS_MODULE } from '../industries/club/stations/stations.manifest.js';
 import { TELEGRAM_MODULE } from '../core/telegram/telegram.manifest.js';

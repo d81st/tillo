@@ -5,7 +5,7 @@ import { BRAND } from '../../shared/brand';
 import { addDays, isoDate, todayISO } from '../../shared/format';
 import { screens } from '../../shared/screens';
 import { period } from '../../shared/validate';
-import { createCashLines } from '../shift/shift.lines.solid';
+import { createCashLines } from './reports.lines.solid';
 import DatePicker from '../../solid/shared/DatePicker.solid';
 import { useAuth } from '../../solid/shared/auth';
 import { createLiveQuery, createStoredSignal } from '../../solid/shared/hooks';

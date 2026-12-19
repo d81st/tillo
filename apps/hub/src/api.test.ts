@@ -46,6 +46,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       },
       toError: (f) => Object.assign(new Error(f.body.error), f) as RpcFailure,
     });
+  /** Ошибка вызова функции или null, если вызов прошёл, — для проверок «чем отказал» (код, поле, текст) */
+  const rpcError = (p: Promise<unknown>) => p.then(() => null, (e: RpcFailure) => e);
   const rpcFails = (status: number, code?: string, field?: string) => (e: RpcFailure) =>
     e.status === status && (code === undefined || e.body.code === code) && (field === undefined || e.body.field === field);
   async function ok(method: string, path: string, body?: unknown, token = operator) {
@@ -152,7 +154,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const r = await api('POST', '/sessions/start', { stationId: 1 });
     assert.equal(r.status, 409);
     assert.equal(r.data.code, 'NO_SHIFT');
-    await ok('POST', '/shifts/open', { cashStart: 100000 });
+    await rpc().shifts.open({ cashStart: 100000 });
   });
 
   test('регресс: одна продажа из 3 позиций — сумма бара равна sales.total, а не утроена', async () => {
@@ -461,12 +463,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('кассир видит свои смены и отчёт смены, но не чужие', async () => {
-    const list = await ok('GET', '/shifts?limit=50');
+    const list = await rpc().shifts.list({ limit: 50 });
     const me = (await ok('GET', '/auth/me')).id;
-    assert.ok(list.every((r: any) => r.openedById === me || r.closedById === me));
-    const cur = await ok('GET', '/shifts/current');
-    assert.ok(Array.isArray(cur.shift.byStation));
-    assert.ok(Array.isArray(cur.shift.byStaff));
+    assert.ok(list.every((r) => r.openedById === me || r.closedById === me));
+    const cur = await rpc().shifts.current();
+    assert.ok(Array.isArray(cur.shift?.byStation));
+    assert.ok(Array.isArray(cur.shift?.byStaff));
   });
 
   test('склад и бар: приход на склад, продажа только с бара, выдача не больше склада, выключение склада', async () => {
@@ -637,7 +639,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('расходы (серверные функции): права, запись в смену, список с отбором, удаление, живая тема, аудит', async () => {
-    const shiftId = (await ok('GET', '/shifts/current')).shift.id as number;
+    const shiftId = (await rpc().shifts.current()).shift!.id;
     const liveLib = await import('./core/live/index.js');
     const topics: string[] = [];
     const sub = liveLib.subscribe(1, undefined, (ev) => topics.push(...ev.topics));
@@ -681,7 +683,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('отчёт: каналы сходятся с выручкой, долгами и расходами', async () => {
     await rpc(admin).expenses.create({ amount: 4000, category: 'purchase', paymentMethod: 'cash', comment: 'Вода' });
-    await ok('POST', '/shifts/cash-movements', { kind: 'withdrawal', amount: 20000, comment: 'Инкассация' }, owner);
+    await rpc(owner).shifts.cashMovement({ kind: 'withdrawal', amount: 20000, comment: 'Инкассация' });
     const rep = await ok('GET', '/reports?shift=current', undefined, owner);
     const k = rep.kpi;
     // Выручка = оплаты сессий и бара (наличные + карта) + новые долги из сессий и бара
@@ -694,8 +696,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     const sum = await ok('GET', '/summary');
     assert.equal(sum.shift.revenue, k.revenue);
-    const shift = await ok('GET', '/shifts/current');
-    assert.equal(shift.shift.expectedCash, 100000 + rep.cash.totalIn - 4000 - 20000);
+    const shift = await rpc().shifts.current();
+    assert.equal(shift.shift?.expectedCash, 100000 + rep.cash.totalIn - 4000 - 20000);
   });
 
   test('«только что» на пульте: последние события по модулям, новые сверху', async () => {
@@ -767,41 +769,40 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('смена не закрывается при активной сессии; закрытие считает расхождение', async () => {
     const s = await ok('POST', '/sessions/start', { stationId: 1 });
-    const blocked = await api('POST', '/shifts/close', { cashActual: 0 });
-    assert.equal(blocked.status, 409);
-    assert.equal(blocked.data.code, 'ACTIVE_SESSIONS');
+    await assert.rejects(rpc().shifts.close({ cashActual: 0 }), rpcFails(409, 'ACTIVE_SESSIONS'));
     await ok('POST', `/sessions/${s.id}/cancel`);
     // Кассир сам принимает товар на бар (без отдельного склада приход идёт прямо на бар)
-    const bar0 = (await ok('GET', '/shifts/current')).shift.barExpected[0];
+    const bar0 = (await rpc().shifts.current()).shift!.barExpected![0];
     await ok('POST', `/products/${bar0.productId}/stock`, { kind: 'in', qty: 5 });
-    const cur = await ok('GET', '/shifts/current');
+    const cur = (await rpc().shifts.current()).shift!;
+    const barExpected = cur.barExpected!;
     // Ревизия бара обязательна: без пересчёта смену не сдать
-    assert.ok(cur.shift.barExpected.length > 0);
-    assert.equal((await api('POST', '/shifts/close', { cashActual: 0 })).data.field, 'barCount');
+    assert.ok(barExpected.length > 0);
+    assert.equal((await rpcError(rpc().shifts.close({ cashActual: 0 })))?.body.field, 'barCount');
     // Отрицательный остаток по факту (товар по программе в минусе) — понятная причина, а не «укажите наличные»
-    const neg = await api('POST', '/shifts/close', { cashActual: 0, barCount: [{ productId: 1, actual: -1 }] });
-    assert.deepEqual([neg.status, neg.data.field], [400, 'barCount']);
-    assert.match(neg.data.error, /меньше нуля/);
+    const neg = (await rpcError(rpc().shifts.close({ cashActual: 0, barCount: [{ productId: 1, actual: -1 }] })))!;
+    assert.deepEqual([neg.status, neg.body.field], [400, 'barCount']);
+    assert.match(neg.body.error, /меньше нуля/);
     // Одного товара на баре оказалось на 1 меньше — недостача по цене продажи, остаток бара становится фактическим
-    const first = cur.shift.barExpected.find((r: any) => r.productId === bar0.productId);
-    const rest = cur.shift.barExpected.filter((r: any) => r.productId !== bar0.productId);
-    const barCount = [{ productId: first.productId, actual: first.expected - 1 }, ...rest.map((r: any) => ({ productId: r.productId, actual: r.expected }))];
-    const closed = await ok('POST', '/shifts/close', { cashActual: cur.shift.expectedCash - 1000, barCount });
+    const first = barExpected.find((r) => r.productId === bar0.productId)!;
+    const rest = barExpected.filter((r) => r.productId !== bar0.productId);
+    const barCount = [{ productId: first.productId, actual: first.expected - 1 }, ...rest.map((r) => ({ productId: r.productId, actual: r.expected }))];
+    const closed = await rpc().shifts.close({ cashActual: cur.expectedCash - 1000, barCount });
     assert.equal(closed.status, 'closed');
     assert.equal(closed.discrepancy, -1000);
     assert.equal(closed.barShortage, first.price);
-    assert.equal(closed.barRevision.find((r: any) => r.productId === first.productId).actual, first.expected - 1);
+    assert.equal(closed.barRevision!.find((r) => r.productId === first.productId)!.actual, first.expected - 1);
     const after = await pool.query(`SELECT stock_qty FROM products WHERE id = $1`, [first.productId]);
     assert.equal(after.rows[0].stock_qty, first.expected - 1);
     assert.equal((await pool.query(`SELECT 1 FROM stock_moves WHERE product_id = $1 AND kind = 'revision' AND qty_delta = -1`, [first.productId])).rowCount, 1);
     // Свою смену не принять: кассиру с правом приёма — отказ; принимает другой человек
     await pool.query(`UPDATE users SET permissions = '{"shift.confirm": true}' WHERE username = 'op'`);
-    assert.equal((await api('POST', `/shifts/${closed.id}/confirm`, {})).data.code, 'OWN_SHIFT');
+    await assert.rejects(rpc().shifts.confirm({ id: closed.id }), rpcFails(403, 'OWN_SHIFT'));
     await pool.query(`UPDATE users SET permissions = '{}' WHERE username = 'op'`);
-    const confirmed = await ok('POST', `/shifts/${closed.id}/confirm`, {}, owner);
+    const confirmed = await rpc(owner).shifts.confirm({ id: closed.id });
     assert.equal(confirmed.status, 'confirmed');
     // Принятая смена окончательна
-    assert.equal((await api('POST', `/shifts/${closed.id}/confirm`, { cashActual: 0 }, owner)).data.code, 'SHIFT_CONFIRMED');
+    await assert.rejects(rpc(owner).shifts.confirm({ id: closed.id, cashActual: 0 }), rpcFails(409, 'SHIFT_CONFIRMED'));
   });
 
   test('передача смены: чек-листы из настроек, записка следующей смене, лишние пункты отбрасываются', async () => {
@@ -812,24 +813,25 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('PUT', '/settings/business', { ...biz, checklistOpen: ['a'] })).status, 403, 'кассир не меняет настройки');
     await ok('PUT', '/settings/business', { ...biz, checklistOpen: ['Проверить джойстики', 'Пересчитать кассу'], checklistClose: ['Протереть столы'] }, owner);
 
-    const h0 = await ok('GET', '/shifts/handover');
+    const h0 = await rpc().shifts.handover();
     assert.deepEqual(h0.checklistOpen, ['Проверить джойстики', 'Пересчитать кассу']);
 
-    const opened = await ok('POST', '/shifts/open', { cashStart: 0, checklist: ['Пересчитать кассу', 'Чужой пункт', '<b>взлом</b>'] });
+    const opened = await rpc().shifts.open({ cashStart: 0, checklist: ['Пересчитать кассу', 'Чужой пункт', '<b>взлом</b>'] });
     assert.deepEqual(opened.checklist.open, ['Пересчитать кассу']);
     assert.deepEqual((await ok('GET', '/summary')).shift.checklist, { done: 1, total: 2 }, 'пульт видит отметки чек-листа');
     const note = 'PS 3 — сломан джойстик. <script>alert(1)</script>';
-    assert.equal((await api('POST', '/shifts/close', { cashActual: 0, handoverNote: 'я'.repeat(1001) })).status, 400);
-    const barCount = (await ok('GET', '/shifts/current')).shift.barExpected.map((r: any) => ({ productId: r.productId, actual: r.expected }));
-    const closed = await ok('POST', '/shifts/close', { cashActual: 0, handoverNote: note, checklist: ['Протереть столы', 'Протереть столы', 'Нет такого'], barCount });
+    await assert.rejects(rpc().shifts.close({ cashActual: 0, handoverNote: 'я'.repeat(1001) }), rpcFails(400, 'VALIDATION', 'handoverNote'));
+    const barCount = (await rpc().shifts.current()).shift!.barExpected!.map((r) => ({ productId: r.productId, actual: r.expected }));
+    const closed = await rpc().shifts.close({ cashActual: 0, handoverNote: note, checklist: ['Протереть столы', 'Протереть столы', 'Нет такого'], barCount });
     assert.equal(closed.barShortage, 0);
     assert.deepEqual(closed.checklist, { open: ['Пересчитать кассу'], close: ['Протереть столы'] });
     assert.equal(closed.handoverNote, note);
 
     // Следующий кассир видит записку как есть (это просто текст — на экране он экранируется)
-    const h1 = await ok('GET', '/shifts/handover');
-    assert.equal(h1.note.text, note);
-    assert.equal(h1.note.shiftId, closed.id);
+    const h1 = await rpc().shifts.handover();
+    assert.equal(h1.note?.text, note);
+    assert.equal(h1.note?.shiftId, closed.id);
+    assert.ok(h1.note?.closedAt instanceof Date, 'дата — датой');
     await ok('PUT', '/settings/business', { ...biz, checklistOpen: [], checklistClose: [] }, owner);
   });
 
@@ -874,9 +876,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const start = await api('POST', '/sessions/start', { stationId: 3 }, owner);
     assert.equal(start.status, 403);
     // Смену открывает и сдаёт кассир, бар продаёт кассир — владелец только проверяет
-    assert.equal((await api('POST', '/shifts/open', { cashStart: 0 }, owner)).status, 403);
-    await ok('POST', '/shifts/open', { cashStart: 0 });
-    assert.equal((await api('POST', '/shifts/close', { cashActual: 0 }, owner)).status, 403);
+    await assert.rejects(rpc(owner).shifts.open({ cashStart: 0 }), rpcFails(403));
+    await rpc().shifts.open({ cashStart: 0 });
+    await assert.rejects(rpc(owner).shifts.close({ cashActual: 0 }), rpcFails(403));
     assert.equal((await api('POST', '/sales', { items: [{ productId: productIds[2], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 5000 }] } }, owner)).status, 403);
     // Сотрудника с открытой сменой не отключить — смена осталась бы ничьей
     const opId = (await pool.query(`SELECT id FROM users WHERE username = 'op'`)).rows[0].id;
@@ -966,7 +968,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await api('POST', `/expertise/cases/${made.id}/status`, { status: 'issued' }, admin)).data.code, 'UNPAID_ISSUE');
 
       // Оплата — в смену, в общую кассу и в выручку отрасли; больше остатка нельзя; сумма дела не меньше оплаченного
-      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const before = await ok('GET', '/reports?period=today', undefined, owner);
       const p1 = await ok('POST', `/expertise/cases/${made.id}/pay`, { amount: 40_000, payments: [{ method: 'cash', amount: 40_000 }] }, admin);
       assert.equal(p1.settled, 40_000);
@@ -1915,7 +1917,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/users', { username: 'own3', password: 'own3-password', fullName: 'Х', role: 'owner' }, own2)).data.code, 'ONE_OWNER');
     const st2 = await ok('POST', '/stations', { name: 'Стол А', hourlyRate: 20000 }, own2);
     const op2 = (await loginAs('op2', 'op2-password')).data.token;
-    await ok('POST', '/shifts/open', { cashStart: 0 }, op2);
+    await rpc(op2).shifts.open({ cashStart: 0 });
     assert.equal((await api('POST', '/sessions/start', { stationId: 1 }, op2)).status, 404);
     const s2 = await ok('POST', '/sessions/start', { stationId: st2.id }, op2);
     assert.equal((await pool.query(`SELECT business_id FROM sessions WHERE id = $1`, [s2.id])).rows[0].business_id, created.id);
@@ -1941,9 +1943,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['debts'] }, own3);
     // С включёнными «Долгами» чужой клиент всё равно не виден
     assert.equal((await api('GET', `/debts/customers/${business1Customer}`, undefined, own3)).status, 404);
-    for (const path of ['/stations', '/shifts/current', '/products']) {
+    for (const path of ['/stations', '/products']) {
       assert.equal((await api('GET', path, undefined, own3)).data.code, 'MODULE_OFF', path);
     }
+    await assert.rejects(rpc(own3).shifts.current(), rpcFails(403, 'MODULE_OFF'));
     await assert.rejects(rpc(own3).expenses.list({}), rpcFails(403, 'MODULE_OFF'));
     // Владелец сам долг не записывает — это делает кассир с правом на долги
     assert.equal((await api('POST', '/debts', { customerName: 'Сардор', amount: 15000 }, own3)).status, 403);
@@ -2030,7 +2033,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('PUT', '/settings/modules', { modules: [...mods, 'bookings'] }, owner);
     const stA = await ok('POST', '/stations', { name: 'Бронь A', zone: 'B', hourlyRate: 60000, sortOrder: 50 }, owner);
     const stB = await ok('POST', '/stations', { name: 'Бронь B', zone: 'B', hourlyRate: 60000, sortOrder: 51 }, owner);
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
 
     const inMin = (m: number) => ({ startsAt: new Date(Date.now() + m * 60_000).toISOString() });
     const booking = { stationId: stA.id, customerName: 'Бронь Клиент', phone: '+998 90 777 88 99', ...inMin(60), minutes: 60 };
@@ -2395,8 +2398,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(Array.isArray(await ok('GET', `/customers?q=${'x'.repeat(5000)}`, undefined, owner)));
 
     // Записка и чек-лист: лишние поля и чужие типы отклоняются, а не попадают в базу
-    assert.equal((await api('POST', '/shifts/close', { cashActual: 0, checklist: 'drop table' })).status, 400);
-    assert.equal((await api('POST', '/shifts/close', { cashActual: 0, handoverNote: { $ne: 1 } })).status, 400);
+    await assert.rejects(rpc().shifts.close({ cashActual: 0, checklist: 'drop table' as never }), rpcFails(400, 'VALIDATION', 'checklist'));
+    await assert.rejects(rpc().shifts.close({ cashActual: 0, handoverNote: { $ne: 1 } as never }), rpcFails(400, 'VALIDATION', 'handoverNote'));
 
     // Публичные роли Supabase (если есть) не имеют доступа к таблицам — вторая стена после RLS
     const pub = await pool.query(
@@ -2436,7 +2439,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(masters.some((x: any) => x.id === m.id && x.commissionPct === 40));
 
     // Смена нужна для оплаты
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
 
     // Запись к мастеру на время; на то же время к нему же — нельзя, к другому мастеру — можно
     // (force: время «через 2 часа» ночью выпадает за часы салона — тест не должен зависеть от времени суток)
@@ -2474,7 +2477,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(fin.status, 'finished');
 
     // Смену не сдать, пока клиент не рассчитан
-    assert.equal((await api('POST', '/shifts/close', { cashActual: 0 })).data.code, 'ACTIVE_VISITS');
+    await assert.rejects(rpc().shifts.close({ cashActual: 0 }), rpcFails(409, 'ACTIVE_VISITS'));
 
     // Кассир принимает оплату: услуги 80 000 + товар; мастеру 40% со стрижки и 50% с бороды
     const paid = await ok('POST', `/salon/visits/${q.id}/close`, { payRest: 'cash' });
@@ -2494,7 +2497,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok((await ok('GET', '/salon/earnings', undefined, owner)).some((r: any) => r.masterId === m.id));
 
     // Выручка смены считает услуги салона и деньги в кассе
-    const shift = (await ok('GET', '/shifts/current')).shift;
+    const shift = (await rpc().shifts.current()).shift!;
     assert.ok(shift.servicesRevenue >= 80000);
     assert.ok(shift.cash.services >= 80000 + prodPrice);
 
@@ -2892,7 +2895,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Повтор товара в одном приходе — ошибка
       assert.equal((await api('POST', '/products/receipts', { items: [{ productId: a.id, qty: 1, unitCost: 1 }, { productId: a.id, qty: 2, unitCost: 1 }] }, admin)).data.field, 'items');
       // Оплата из кассы — расход «Закупка» в открытой смене
-      const shift = (await ok('GET', '/shifts/current')).shift;
+      const shift = (await rpc().shifts.current()).shift;
       const paid = await api('POST', '/products/receipts', { supplier: 'Рынок', items: [{ productId: b.id, qty: 5, unitCost: 11000 }], paidMethod: 'cash' }, admin);
       if (shift) {
         assert.equal(paid.status, 201);
@@ -2917,7 +2920,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('магазин: продажа на вес — цена за кг, остаток в граммах, себестоимость, приход и перевод на вес', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     // Яблоки на вес: 24 000 сум/кг, закупка 16 000/кг, на остатке 5 кг (в граммах)
     const ap = await ok('POST', '/products', { name: 'Яблоки', price: 24000, costPrice: 16000, byWeight: true, unit: 'pcs', trackStock: true, stockQty: 5000, lowStockThreshold: 1000 }, owner);
     let p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
@@ -2960,7 +2963,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('магазин: возврат товара — частичный, на полку и в брак, деньги из кассы, отчёт и лимиты', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const tea = await ok('POST', '/products', { name: 'Чай 100г', price: 10000, costPrice: 6000, trackStock: true, stockQty: 20 }, owner);
     const nuts = await ok('POST', '/products', { name: 'Орехи', price: 80000, costPrice: 50000, byWeight: true, trackStock: true, stockQty: 3000 }, owner);
     const stock = async (id: number) => {
@@ -2989,7 +2992,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok((await ok('GET', `/sales/returnable?q=${encodeURIComponent('орех')}`, undefined, admin)).some((x: any) => x.id === saleId));
 
     const before = await ok('GET', '/reports?period=today', undefined, owner);
-    const cashBefore = (await ok('GET', '/shifts/current')).shift.expectedCash;
+    const cashBefore = (await rpc().shifts.current()).shift!.expectedCash;
     // Без причины — нельзя; больше купленного — нельзя
     assert.equal((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 1, restock: true }], method: 'cash', reason: '' }, admin)).data.field, 'reason');
     assert.match((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 4, restock: true }], method: 'cash', reason: 'Передумал' }, admin)).data.error, /не больше 3/);
@@ -3003,7 +3006,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(await stock(tea.id), t0 - 3 + 1, 'чай вернулся на полку');
     assert.equal(await stock(nuts.id), n0 - 500, 'брак на полку не вернулся');
     // Касса смены: минус 26 000; выручка −26 000; себестоимость −6 000 (только то, что на полке)
-    assert.equal((await ok('GET', '/shifts/current')).shift.expectedCash, cashBefore - 26000);
+    assert.equal((await rpc().shifts.current()).shift!.expectedCash, cashBefore - 26000);
     const after = await ok('GET', '/reports?period=today', undefined, owner);
     assert.equal(before.directions.barRevenue - after.directions.barRevenue, 26000);
     assert.equal(before.directions.cogs - after.directions.cogs, 6000);
@@ -3026,7 +3029,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('магазин: поставщики — приход в долг и частично, оплата долга, лимиты и права', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 500000 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 500000 });
     const soap = await ok('POST', '/products', { name: 'Мыло', price: 7000, costPrice: 4000, trackStock: true, stockQty: 0 }, owner);
     // Справочник: название уникально без учёта регистра; кассир не заводит
     const sup = await ok('POST', '/suppliers', { name: 'Оптовик Чорсу', phone: '+998901234567' }, owner);
@@ -3052,10 +3055,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 1000, method: 'cash' }, owner)).status, 403, 'владелец не платит из кассы');
     assert.equal((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 1000, method: 'cash' })).status, 403);
     assert.match((await api('POST', `/suppliers/${sup.id}/payments`, { amount: 300000, method: 'cash' }, admin)).data.error, /Больше долга/);
-    const cashBefore = (await ok('GET', '/shifts/current')).shift.expectedCash;
+    const cashBefore = (await rpc().shifts.current()).shift!.expectedCash;
     const pay = await ok('POST', `/suppliers/${sup.id}/payments`, { amount: 90000, method: 'cash', note: 'первая часть' }, admin);
     assert.equal(pay.debt, 200000);
-    assert.equal((await ok('GET', '/shifts/current')).shift.expectedCash, cashBefore - 90000, 'наличные — из кассы смены');
+    assert.equal((await rpc().shifts.current()).shift!.expectedCash, cashBefore - 90000, 'наличные — из кассы смены');
     const exp = (await pool.query('SELECT amount, category, payment_method FROM expenses WHERE id = $1', [pay.expenseId])).rows[0];
     assert.deepEqual([Number(exp.amount), exp.category, exp.payment_method], [90000, 'purchase', 'cash']);
     // Список: долг поставщика и общий; кассир видит только названия
@@ -3145,7 +3148,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(ord.tableName, 'Стол 2');
 
       // Счёт: официант без права оплаты — нет; кассир — через кассу смены
-      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 100000 });
+      if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 100000 });
       assert.equal((await api('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' }, waiter)).status, 403);
       // Оплата заказа — новый чек и списание склада: «Бар» и остатки узнают сразу (живые данные)
       const liveLib = await import('./core/live/index.js');
@@ -3235,7 +3238,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.deepEqual(kitchen.find((k: any) => k.orderId === o.id && k.qty === 3).options, ['Баранина', 'Соус']);
 
       // Счёт за столом: обслуживание 10% от суммы после скидки
-      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 100000 });
+      if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 100000 });
       const paid = await ok('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash', discount: { amount: 1000, reason: 'Ждали долго' } }, admin);
       assert.equal(paid.service, 12000);
       assert.equal(paid.total, 121000 - 1000 + 12000);
@@ -3261,7 +3264,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'salon', 'bar', 'shifts'])]);
     try {
-      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const master = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'master1', password: 'master-pass-1' }) })).json()).token;
       const stock = async (id: number) => {
         const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
@@ -3316,7 +3319,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
-      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const login = async (u: string, pw: string) =>
         (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
       const waiter = await login('waiter1', 'waiter-pass-1');
@@ -3396,7 +3399,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
-      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const stock = async (id: number) => {
         const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
         return p.stockQty + (p.warehouseQty ?? 0);
@@ -3474,7 +3477,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('ревизия склада: считают кассиры, проводит админ, продажи во время ревизии не искажают итог', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const biz = await ok('GET', '/settings/business', undefined, owner);
     if (biz.separateWarehouse) await ok('PUT', '/settings/business', { ...biz, separateWarehouse: false }, owner);
     const stock = async (id: number) => (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id).stockQty;
@@ -3547,7 +3550,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('зарплата: оклад, смены, процент мастера, премии и штрафы, аванс из кассы, выплата остатка, права', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date()).slice(0, 7);
     await assert.rejects(rpc().payroll.list({ month }), rpcFails(403), 'кассир чужие зарплаты не видит');
     await assert.rejects(rpc(admin).payroll.list({ month }), rpcFails(403), 'администратору право выдают отдельно');
@@ -3606,7 +3609,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('абонементы: продажа предоплатой, сессия списывает минуты, доплата за нехватку, зона и срок, отмена с возвратом', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const ps = await ok('POST', '/stations', { name: 'PS абонемент', zone: 'PlayStation', hourlyRate: 30000 }, owner);
     const vr = await ok('POST', '/stations', { name: 'VR абонемент', zone: 'VR', hourlyRate: 60000 }, owner);
     assert.equal((await api('POST', '/memberships/plans', { name: 'X', minutes: 600, price: 1 })).status, 403, 'тарифы абонементов ведёт владелец/админ');
@@ -3747,7 +3750,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('лояльность: баллы за оплату деньгами, списание частью счёта как скидка, лимиты и поправка', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const st = await ok('POST', '/stations', { name: 'Стол бонусов', hourlyRate: 60000 }, owner);
     const cust = await ok('POST', '/customers', { name: 'Бонусный Гость', phone: '+998 90 555 44 33', consent: true }, owner);
     // Выключено — баллы не копятся
@@ -3881,7 +3884,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 6, 'по умолчанию — через 6 часов');
       assert.equal((await api('PUT', '/telegram/owner', { daily: true, dailyHour: 0, longHours: 1 }, owner)).status, 400);
       const free = (await ok('GET', '/stations')).find((x: any) => x.isActive !== false && !x.activeSession);
-      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+      if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const long = await ok('POST', '/sessions/start', { stationId: free.id });
       const longTexts = () => texts().filter((x) => x.startsWith('⏰'));
       calls.length = 0;
@@ -3920,7 +3923,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('турниры: запись и взносы, сетка с проходами, результаты и сброс, финал и места, приз, отмена с возвратом', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const before = await ok('GET', '/reports?period=today', undefined, owner);
     const startsAt = new Date(Date.now() + 3600_000).toISOString();
     const t = await ok('POST', '/tournaments', { name: 'Кубок FIFA', game: 'FIFA 25', entryFee: 50000, prizeFund: 150000, prizes: '1 место — 100 000', startsAt }, owner);
@@ -4015,7 +4018,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
     await setModules([...new Set([...oldModules, 'hotel', 'bar'])]);
     try {
-      if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 100000 });
+      if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 100000 });
       const room = await ok('POST', '/hotel/rooms', { name: 'Т-1', nightlyRate: 200000 }, admin);
       const room2 = await ok('POST', '/hotel/rooms', { name: 'Т-2', nightlyRate: 200000 }, admin);
       const board = await ok('GET', '/hotel/board', undefined, admin);
@@ -4121,8 +4124,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('салон: абонемент списывает визит и не берёт деньги за услугу второй раз', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     await setModules([...new Set([...me.modules, 'salon', 'shifts'])]);
-    const cur = await api('GET', '/shifts/current');
-    if (!cur.data?.shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const users = await ok('GET', '/users', undefined, owner);
     const adm = users.users.find((u: { username: string }) => u.username === 'adm');
     await pool.query('UPDATE users SET is_master = TRUE WHERE id = $1', [adm.id]);
@@ -4143,8 +4145,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('салон: сертификат закрывает визит на остаток и не берёт эти деньги второй раз', async () => {
     const me = await ok('GET', '/auth/me', undefined, owner);
     await setModules([...new Set([...me.modules, 'salon', 'shifts'])]);
-    const cur = await api('GET', '/shifts/current');
-    if (!cur.data?.shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const users = await ok('GET', '/users', undefined, owner);
     const adm = users.users.find((u: { username: string }) => u.username === 'adm');
     await pool.query('UPDATE users SET is_master = TRUE WHERE id = $1', [adm.id]);
@@ -4212,8 +4213,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('магазин: заказ поставщику становится приходом, раньше кончается — раньше списывается', async () => {
     const biz = await ok('GET', '/settings/business', undefined, owner);
     if (biz.separateWarehouse) await ok('PUT', '/settings/business', { ...biz, separateWarehouse: false }, owner);
-    const cur = await api('GET', '/shifts/current');
-    if (!cur.data?.shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const product = await ok('POST', '/products', { name: 'Молоко-срок', price: 8000, costPrice: 5000, trackStock: true, stockQty: 0 }, owner);
     const supplier = await ok('POST', '/suppliers', { name: 'Молочный двор' }, owner);
     const order = await ok('POST', '/products/supplier-orders', {
@@ -5315,7 +5315,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.match(lastText(), new RegExp(`Заказ №${o1.id} принят`));
 
       // Оплата кассиром списывает склад, доставка идёт по шагам — клиент узнаёт о каждом
-      await ok('POST', '/shifts/open', { cashStart: 0 }, adm);
+      await rpc(adm).shifts.open({ cashStart: 0 });
       await ok('POST', `/shop/orders/${o1.id}/pay`, { method: 'cash' }, adm);
       await ok('POST', `/delivery/orders/${o1.id}/advance`, {}, adm);
       await ok('POST', `/delivery/orders/${o1.id}/advance`, {}, adm);
@@ -5436,7 +5436,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/school/students?q=%25')).length, 0, '% в поиске — обычный символ');
 
     // Оплата — только при открытой смене, в долг не пишется
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const before = await ok('GET', '/reports?period=today', undefined, owner);
     const paid = await ok('POST', `/school/enrollments/${en.enrollmentId}/pay`, { payments: [{ method: 'cash', amount: curCharge.amount + 50_000 }] });
     assert.equal(paid.balance, 50_000 - prevCharge.amount);
@@ -5568,7 +5568,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const waiter = await login('waiter-audit', 'waiter-pass-9');
     const cu = await ok('POST', '/customers', { name: 'Должник Аудит', phone: '+998 90 111 22 99' }, owner);
     await ok('PUT', `/customers/${cu.id}`, { name: 'Должник Аудит', personalLimit: 500_000 }, owner);
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
 
     const mine = (await ok('GET', '/customers?q=Должник Аудит', undefined, owner))[0];
     assert.equal(mine.personalLimit, 500_000);
@@ -5578,16 +5578,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(seen.debt, 0);
     assert.equal((await api('GET', `/customers/${cu.id}`, undefined, waiter)).status, 403, 'карточка с долгом и историей — нет');
 
-    const cur = await ok('GET', '/shifts/current', undefined, waiter);
-    assert.ok(cur.shift, 'что смена открыта — видно');
-    assert.equal(cur.shift.expectedCash, undefined, 'деньги смены — нет');
-    assert.equal(cur.shift.cashStart, undefined);
-    assert.equal((await api('GET', `/shifts/${cur.shift.id}`, undefined, waiter)).status, 403);
+    const cur = (await rpc(waiter).shifts.current()).shift;
+    assert.ok(cur, 'что смена открыта — видно');
+    assert.equal(cur.expectedCash, undefined, 'деньги смены — нет');
+    assert.equal(cur.cashStart, undefined);
+    await assert.rejects(rpc(waiter).shifts.get({ id: cur.id }), rpcFails(403));
     for (const path of ['/sales', '/sessions', '/online-payments']) assert.equal((await api('GET', path, undefined, waiter)).status, 403, path);
     assert.equal((await api('POST', '/online-payments', { amount: 5000 }, waiter)).status, 403);
 
     // Кривые параметры — ошибка запроса, а не сервера
-    for (const path of ['/customers?limit=-1', '/shifts?limit=-5', '/audit?limit=-1', '/products/top?limit=-1', '/sales?limit=-1']) {
+    await assert.rejects(rpc(owner).shifts.list({ limit: -5 }), rpcFails(400, 'VALIDATION', 'limit'));
+    for (const path of ['/customers?limit=-1', '/audit?limit=-1', '/products/top?limit=-1', '/sales?limit=-1']) {
       assert.ok((await api('GET', path, undefined, owner)).status < 500, path);
     }
     assert.equal((await api('POST', '/customers', { name: 'Нуль\u0000байт' }, owner)).status < 500, true);
@@ -5626,7 +5627,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('длинная сессия не закрывается без подтверждения суммы', async () => {
-    if (!(await ok('GET', '/shifts/current')).shift) await ok('POST', '/shifts/open', { cashStart: 0 });
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const free = (await ok('GET', '/stations')).find((x: { isActive?: boolean; activeSession?: unknown; id: number }) => x.isActive !== false && !x.activeSession);
     const s = await ok('POST', '/sessions/start', { stationId: free.id });
     await age(s.id, 6 * 60 + 5);

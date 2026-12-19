@@ -2,7 +2,7 @@ import { dueCustomersCount } from '../lib/credit.js';
 import { num } from '../lib/db.js';
 import { pool, query } from '../../db/pool.js';
 import { coreNumbers, outstandingDebts } from './reports.core.js';
-import { shiftFilter } from '../shifts/index.js';
+import { shiftFilter } from './reports.shift.js';
 import { reportParts } from './reports.parts.js';
 
 /**

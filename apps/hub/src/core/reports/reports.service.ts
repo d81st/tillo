@@ -11,7 +11,7 @@ import { getSettings } from '../lib/settings.js';
 import { todayInBusinessTz } from '../lib/clock.js';
 import type { ReportFilter } from './reports.filter.js';
 import { headerMoney, type HeaderShift } from './reports.header-money.js';
-import { loadShift, shiftFilter } from '../shifts/index.js';
+import { loadShift, shiftFilter } from './reports.shift.js';
 import type { ModuleKey } from '../lib/modules.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { reportParts, saleStandalone, type DetailOpts } from './reports.parts.js';

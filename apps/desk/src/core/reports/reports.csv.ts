@@ -1,5 +1,5 @@
 import type { ReportScreen } from '../../shared/screens';
-import type { CashLinesApi } from '../shift/shift.cashlines';
+import type { CashLinesApi } from './reports.cashlines';
 import type { Report } from './reports.types';
 
 /** Отчёт без разметки: выгрузка CSV, ход выручки, классы показателей, цвета статей расходов — общие для React и Solid */

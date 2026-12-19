@@ -1,12 +1,11 @@
 /** @jsxImportSource solid-js */
 import { createSignal, Show } from 'solid-js';
-import { money } from '../../../shared/validate';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Input } from '../../../solid/components/ui/parts.solid';
-import { Field, MoneyInput, Sheet, SheetActions, useAction, useFormError } from '../../../solid/shared/ui';
-import type { Handover } from '../shift.types';
+import { money } from '@/shared/validate';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Input } from '@/solid/components/ui/parts.solid';
+import { Field, MoneyInput, Sheet, SheetActions, useAction, useFormError } from '@/solid/shared/ui';
 import { Checklist, HandoverNote } from './ShiftHandover.solid';
-import * as shiftApi from '../shift.api';
+import { rpc } from '@/shared/rpc';
 
 /** Записка прошлой смены и чек-листы: сдали смену или поменяли чек-лист в настройках — видно сразу */
 export const HANDOVER_TOPICS = ['shifts', 'settings'];
@@ -16,12 +15,12 @@ export default function OpenShiftSheet(props: { onClose: () => void; onDone: () 
   const { run, pending } = useAction();
   const [cash, setCash] = createSignal<number | null>(null);
   const [note, setNote] = createSignal('');
-  const handover = createLiveQuery({ fetch: () => shiftApi.getHandover<Handover>(), topics: HANDOVER_TOPICS });
+  const handover = createLiveQuery({ fetch: () => rpc.shifts.handover(), topics: HANDOVER_TOPICS });
   const [done, setDone] = createSignal<string[]>([]);
   const form = useFormError(() => [['cashStart', money(cash(), 'Пересчитайте кассу и укажите сумму — можно 0', 0)]]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => shiftApi.openShift({ cashStart: cash() ?? 0, note: note().trim(), checklist: done() }), {
+    const r = await run(() => rpc.shifts.open({ cashStart: cash() ?? 0, note: note().trim(), checklist: done() }), {
       success: 'Смена открыта',
       onError: form.handle,
     });

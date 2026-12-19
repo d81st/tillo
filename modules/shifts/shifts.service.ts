@@ -1,22 +1,21 @@
-import { lineAmount } from '../products/index.js';
-import { pool, query } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import { can, seesShiftMoney } from '../../middleware/auth.js';
-import { withTx, num } from '../lib/db.js';
-import { audit } from '../lib/audit.js';
-import { getOpenShift, requireOpenShift } from '../lib/shift.js';
-import { shiftSummary } from './shifts.summary.js';
-import { getSettings } from '../lib/settings.js';
-import type { AuthUser } from '../../middleware/auth.js';
+import {
+  audit, can, changed, getOpenShift, getSettings, HttpError, lineAmount, num, pool, query, requireOpenShift, seesShiftMoney, shiftSummary as coreSummary, withTx,
+  type AuthUser, type Db,
+} from '@hub/kit';
 import type { CashMovementInput, CloseShiftInput, ConfirmShiftInput, OpenShiftInput } from './shifts.schema.js';
-import { changed } from '../live/index.js';
+import type { Handover, ShiftListRow, ShiftSummary } from './shifts.types.js';
+
+/** Работа «Смены» с базой: только сервер (вызывают серверные функции shifts.server.ts) */
+
+/** Деньги смены считает ядро; срезы отраслей приходят как есть — тип ответа задаёт модуль (shifts.types.ts) */
+const shiftSummary = (db: Db, id: number) => coreSummary(db, id) as Promise<ShiftSummary>;
 
 /** Отмеченные пункты — только из чек-листа владельца, без повторов: лишнее с клиента отбрасываем */
 function pickChecklist(done: string[], allowed: string[]): string[] {
   return allowed.filter((item) => done.includes(item));
 }
 
-export async function handoverInfo() {
+export async function handoverInfo(): Promise<Handover> {
   const [last, s] = await Promise.all([
     query<{ id: number; handover_note: string; closed_at: Date; by: string | null }>(
       `SELECT sh.id, sh.handover_note, sh.closed_at, COALESCE(NULLIF(u.full_name, ''), u.username) AS by
@@ -34,7 +33,7 @@ export async function handoverInfo() {
   });
 }
 
-export async function currentShift() {
+export async function currentShift(): Promise<{ shift: ShiftSummary | null }> {
   const open = await getOpenShift(pool);
   return ({ shift: open ? await shiftSummary(pool, open.id) : null });
 }
@@ -170,7 +169,7 @@ export async function closeShift(b: CloseShiftInput, user: AuthUser) {
 }
 
 /** Принять сданную смену: другой человек, не тот, кто её вёл */
-export async function confirmShift(id: number, b: ConfirmShiftInput, userId: number) {
+export async function confirmShift(id: number, b: Omit<ConfirmShiftInput, 'id'>, userId: number) {
   await withTx(async (client) => {
     const cur = await client.query(
       `SELECT status, cash_actual, cash_expected, note, opened_by, closed_by FROM shifts WHERE id = $1 FOR UPDATE`,
@@ -201,7 +200,7 @@ export async function confirmShift(id: number, b: ConfirmShiftInput, userId: num
 }
 
 /** Список смен: управляющему — все, сотруднику — свои */
-export async function listShifts(limit: number, offset: number, all: boolean, userId: number) {
+export async function listShifts(limit: number, offset: number, all: boolean, userId: number): Promise<ShiftListRow[]> {
   const { rows } = await query(
     `SELECT sh.id, sh.status, sh.opened_at, sh.closed_at, sh.cash_start, sh.sessions_count, sh.total_minutes,
             sh.cash_expected, sh.card_expected, sh.transfer_expected, sh.cash_actual, sh.discrepancy,

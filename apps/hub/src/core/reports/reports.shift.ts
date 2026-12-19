@@ -1,7 +1,14 @@
 import { HttpError } from '../../middleware/errors.js';
 import type { Db } from '../lib/db.js';
 import { num } from '../lib/db.js';
-import { coreNumbers, reportParts, type ReportFilter } from '../reports/index.js';
+import { coreNumbers } from './reports.core.js';
+import type { ReportFilter } from './reports.filter.js';
+import { reportParts } from './reports.parts.js';
+
+/**
+ * Деньги смены (ядро: их считают и «Отчёты», и сводка в шапке, и модуль «Смены» — modules/shifts через @hub/kit).
+ * Срезы отраслей приходят частями отчёта (reportParts) — поэтому ответ не описан полностью: его тип задаёт модуль.
+ */
 
 export interface ShiftRow {
   id: number;

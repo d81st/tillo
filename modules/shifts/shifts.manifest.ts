@@ -1,4 +1,4 @@
-import { defineModule } from '../../catalog/manifest.js';
+import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 
 /** Смены и касса (права смены — в ядре: деньги принимают и без модуля) */
 export const SHIFTS_MODULE = defineModule({

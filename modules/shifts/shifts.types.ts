@@ -1,31 +1,24 @@
+import type { CashChannel } from '@hub/kit';
+
+/**
+ * Данные «Смены» — одно описание на сервер и экран (учебник, глава 9): без библиотек, экран импортирует отсюда.
+ * Даты — Date (серверные функции передают их датами). Строки кассы — тип ядра (CashChannel из набора модуля:
+ * у ядра — продажи, долги, возвраты, у отраслей — свои строки по имени).
+ */
+
 /** Поля частей отраслей приходят в ответе как есть: ядро их не описывает, их читают части модулей */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type PartFields = Record<string, any>;
-
-/**
- * Строки кассы (наличные или карта). У ядра — продажи, предоплата, погашения долгов и возвраты; строки отраслей
- * (сессии, салон, номера, турниры, обучение, чаевые, ПК-зал) — по имени строки модуля (CashLine.channel)
- */
-export type Channel = Record<string, number | undefined> & {
-  bar: number;
-  /** Предоплата: гостиница до выезда и абонементы клуба */
-  prepaid?: number;
-  debtRepayments: number;
-  refunds: number;
-  totalIn: number;
-  expenses: number;
-  net: number;
-};
 
 /** Смена: поля ядра; поля отраслей (сессии, время, номера …) — как есть, их читают части модулей */
 export interface ShiftSummary extends PartFields {
   id: number;
   status: 'open' | 'closed' | 'confirmed';
-  openedAt: string | null;
+  openedAt: Date | null;
   openedBy: string | null;
-  closedAt: string | null;
+  closedAt: Date | null;
   closedBy: string | null;
-  confirmedAt: string | null;
+  confirmedAt: Date | null;
   confirmedBy: string | null;
   note: string;
   /** Записка следующей смене (пишется при сдаче) */
@@ -38,12 +31,12 @@ export interface ShiftSummary extends PartFields {
   revenue: number;
   barRevenue: number;
   discounts: number;
-  cash: Channel;
-  card: Channel;
+  cash: CashChannel;
+  card: CashChannel;
   expenses: number;
   withdrawals: number;
   deposits: number;
-  movements: Array<{ id: number; kind: 'withdrawal' | 'deposit'; amount: number; comment: string; createdAt: string; user: string | null }>;
+  movements: Array<{ id: number; kind: 'withdrawal' | 'deposit'; amount: number; comment: string; createdAt: Date; user: string | null }>;
   debtsIssued: number;
   expectedCash: number;
   /** Ревизия бара при сдаче: ждали / по факту; недостача в деньгах (минус — излишек) */
@@ -66,14 +59,14 @@ export interface BarRevisionRow {
 export interface ShiftListRow extends PartFields {
   id: number;
   status: 'open' | 'closed' | 'confirmed';
-  openedAt: string | null;
-  closedAt: string | null;
+  openedAt: Date | null;
+  closedAt: Date | null;
   openedBy: string | null;
   closedBy: string | null;
   openedById: number | null;
   closedById: number | null;
   confirmedBy: string | null;
-  confirmedAt: string | null;
+  confirmedAt: Date | null;
   cashStart: number;
   cashExpected: number;
   cardExpected: number;
@@ -91,7 +84,7 @@ export interface ShiftListRow extends PartFields {
 
 /** Что нужно знать, принимая смену: записка прошлой смены и чек-листы клуба */
 export interface Handover {
-  note: { shiftId: number; text: string; by: string | null; closedAt: string } | null;
+  note: { shiftId: number; text: string; by: string | null; closedAt: Date | null } | null;
   checklistOpen: string[];
   checklistClose: string[];
 }

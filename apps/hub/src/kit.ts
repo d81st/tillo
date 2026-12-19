@@ -16,7 +16,14 @@ export { HttpError } from './middleware/errors.js';
 // Аудит и живые данные (тему функции объявляют в meta.live; changed — для тем других разделов)
 export { audit } from './core/lib/audit.js';
 export { changed } from './core/live/index.js';
-// Смена и время бизнеса
+// Права сотрудника вне meta (часть ответа — только тем, у кого есть право)
+export { can, seesShiftMoney } from './middleware/auth.js';
+// Смена и время бизнеса; деньги смены считает ядро (их же берут «Отчёты» и сводка в шапке)
 export { getOpenShift, requireOpenShift } from './core/lib/shift.js';
+export { shiftSummary } from './core/reports/index.js';
+export type { Channel as CashChannel } from './core/reports/reports.filter.js';
+// Настройки бизнеса (чек-листы смены и т. п.) и товары (сумма строки продажи)
+export { getSettings } from './core/lib/settings.js';
+export { lineAmount } from './core/products/index.js';
 export { businessDayRange } from './core/lib/period.js';
 export { todayInBusinessTz } from './core/lib/clock.js';

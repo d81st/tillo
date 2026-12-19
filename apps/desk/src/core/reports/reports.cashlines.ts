@@ -1,7 +1,7 @@
 import { screens, type CashLine } from '../../shared/screens';
 import type { Terms } from '../../shared/industry.terms';
 import type { ModuleKey } from '../../shared/types';
-import type { Channel } from './shift.types';
+import type { Channel } from './reports.types';
 
 /**
  * Строки кассы (одни на отчёт, смену и сдачу смены) по порядку: строки модулей и строки ядра (продажи 30, предоплата 50). Строка с модулем видна при

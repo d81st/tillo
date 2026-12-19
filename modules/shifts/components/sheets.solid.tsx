@@ -2,24 +2,24 @@
 import { createSignal, For, Show, untrack } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { cn } from '@/lib/utils';
-import { formatDateTime, formatUZS, kgText, lineAmount, parseKg, plural } from '../../../shared/format';
-import { screens } from '../../../shared/screens';
-import type { ModuleKey } from '../../../shared/types';
-import { money } from '../../../shared/validate';
-import { useAuth } from '../../../solid/shared/auth';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Icon } from '../../../solid/shared/icons.solid';
-import { useTerms } from '../../../solid/shared/industry';
-import { useNavigate } from '../../../solid/shared/router';
-import { ScreenPart } from '../../../solid/shared/ScreenPart.solid';
-import { Alert, Card, CardTitle, Input, Textarea } from '../../../solid/components/ui/parts.solid';
-import { Badge, Button, ErrorState, Field, Money, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, cartLine, itemSub, itemTitle, kvGrid, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../solid/shared/ui';
-import { createCashLines } from '../shift.lines.solid';
-import type { BarRevisionRow, Handover, ShiftListRow, ShiftSummary } from '../shift.types';
+import { formatDateTime, formatUZS, kgText, lineAmount, parseKg, plural } from '@/shared/format';
+import { screens } from '@/shared/screens';
+import type { ModuleKey } from '@/shared/types';
+import { money } from '@/shared/validate';
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Icon } from '@/solid/shared/icons.solid';
+import { useTerms } from '@/solid/shared/industry';
+import { useNavigate } from '@/solid/shared/router';
+import { ScreenPart } from '@/solid/shared/ScreenPart.solid';
+import { Alert, Card, CardTitle, Input, Textarea } from '@/solid/components/ui/parts.solid';
+import { Badge, Button, ErrorState, Field, Money, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, cartLine, itemSub, itemTitle, kvGrid, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '@/solid/shared/ui';
+import { createCashLines } from '@/core/reports/reports.lines.solid';
+import type { BarRevisionRow, ShiftListRow, ShiftSummary } from '../shifts.types';
 import { HANDOVER_TOPICS } from './OpenShiftSheet.solid';
 import { Checklist, HandoverNote } from './ShiftHandover.solid';
-import * as shiftApi from '../shift.api';
-import { MONEY_TOPICS } from '../../../shared/live.topics';
+import { rpc } from '@/shared/rpc';
+import { MONEY_TOPICS } from '@/shared/live.topics';
 
 export function Diff(props: { value: number | null }) {
   return (
@@ -126,7 +126,7 @@ export function CloseShiftSheet(props: { s: ShiftSummary; onClose: () => void; o
   const [note, setNote] = createSignal('');
   const [handoverNote, setHandoverNote] = createSignal('');
   const [done, setDone] = createSignal<string[]>([]);
-  const handover = createLiveQuery({ fetch: () => shiftApi.getHandover<Handover>(), topics: HANDOVER_TOPICS });
+  const handover = createLiveQuery({ fetch: () => rpc.shifts.handover(), topics: HANDOVER_TOPICS });
   const diff = () => (cash() === null ? null : cash()! - s().expectedCash);
   // Модуль может запретить сдачу: идут сессии — сначала закрыть их
   const block = () => screens().map((x) => x.shift?.closeBlock?.(s())).find(Boolean) ?? null;
@@ -145,7 +145,7 @@ export function CloseShiftSheet(props: { s: ShiftSummary; onClose: () => void; o
   async function submit() {
     if (!form.valid()) return;
     const barCount = barItems().map((b) => ({ productId: b.productId, actual: factOf(b, counts[b.productId]) }));
-    const r = await run(() => shiftApi.closeShift({ cashActual: cash() ?? 0, note: note().trim(), handoverNote: handoverNote().trim(), checklist: done(), barCount }), {
+    const r = await run(() => rpc.shifts.close({ cashActual: cash() ?? 0, note: note().trim(), handoverNote: handoverNote().trim(), checklist: done(), barCount }), {
       success: 'Смена сдана',
       onError: form.handle,
     });
@@ -296,7 +296,7 @@ export function CashMoveSheet(props: { onClose: () => void; onDone: () => void }
   async function submit() {
     if (!form.valid()) return;
     const k = kind();
-    const r = await run(() => shiftApi.addCashMovement({ kind: k, amount: amount() ?? 0, comment: comment().trim() }), {
+    const r = await run(() => rpc.shifts.cashMovement({ kind: k, amount: amount() ?? 0, comment: comment().trim() }), {
       success: k === 'withdrawal' ? 'Инкассация записана' : 'Внесение записано',
       onError: form.handle,
     });
@@ -330,7 +330,7 @@ export function ConfirmShiftSheet(props: { row: ShiftListRow; onClose: () => voi
   const [cash, setCash] = createSignal<number | null>(untrack(() => props.row.cashActual));
   const [note, setNote] = createSignal(untrack(() => props.row.note));
   async function submit() {
-    const r = await run(() => shiftApi.confirmShift(row().id, { cashActual: cash() ?? undefined, note: note() }), { success: 'Смена подтверждена' });
+    const r = await run(() => rpc.shifts.confirm({ id: row().id, cashActual: cash() ?? undefined, note: note() }), { success: 'Смена подтверждена' });
     if (r) props.onDone();
   }
   return (
@@ -358,7 +358,7 @@ export function ConfirmShiftSheet(props: { row: ShiftListRow; onClose: () => voi
         </Show>
       </dl>
       <Show when={row().handoverNote}>
-        <HandoverNote note={{ shiftId: row().id, text: row().handoverNote, by: row().closedBy, closedAt: row().closedAt ?? '' }} title="Записка следующей смене" />
+        <HandoverNote note={{ shiftId: row().id, text: row().handoverNote, by: row().closedBy, closedAt: row().closedAt }} title="Записка следующей смене" />
       </Show>
       <BarRevisionView rows={row().barRevision} shortage={row().barShortage} />
       <Field label="Наличные по факту" hint="Исправление попадёт в аудит">
@@ -440,7 +440,7 @@ export function ShiftModuleReports(props: { s: ShiftSummary }) {
 
 /** Прошлая смена для кассира и оператора: только просмотр. Подтвердили или исправили кассу в другом окне — видно сразу */
 export function ShiftReportSheet(props: { id: number; onClose: () => void }) {
-  const q = createLiveQuery({ fetch: () => shiftApi.getShift<ShiftSummary>(props.id), topics: MONEY_TOPICS });
+  const q = createLiveQuery({ fetch: () => rpc.shifts.get({ id: props.id }), topics: MONEY_TOPICS });
   return (
     <Sheet title={`Смена #${props.id}`} onClose={props.onClose}>
       <Show when={!q.error()} fallback={<ErrorState message={q.error()} onRetry={q.refresh} />}>

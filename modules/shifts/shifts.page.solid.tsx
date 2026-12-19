@@ -1,27 +1,26 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { EXPENSE_LABELS, formatDateTime, formatTime, formatUZS } from '../../shared/format';
-import { MONEY_TOPICS } from '../../shared/live.topics';
-import { screens } from '../../shared/screens';
-import type { ModuleKey } from '../../shared/types';
+import { EXPENSE_LABELS, formatDateTime, formatTime, formatUZS } from '@/shared/format';
+import { MONEY_TOPICS } from '@/shared/live.topics';
+import { screens } from '@/shared/screens';
+import type { ModuleKey } from '@/shared/types';
 import ExpenseSheet from '@modules/expenses/components/ExpenseSheet.solid';
 import type { Expense } from '@modules/expenses/expenses.types';
-import { rpc } from '../../shared/rpc';
-import { useAuth } from '../../solid/shared/auth';
-import DataTable from '../../solid/shared/DataTable.solid';
-import { createLiveQuery, createMediaQuery } from '../../solid/shared/hooks';
-import { Icon } from '../../solid/shared/icons.solid';
-import { useTerms } from '../../solid/shared/industry';
-import { usePageRefresh, useSummaryRefresh } from '../../solid/shared/summary';
-import { Card, CardTitle } from '../../solid/components/ui/parts.solid';
-import { Badge, Button, EmptyState, ErrorState, Money, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, kpi, kpiLabel, kpiSub, kpiValue, kvGrid, lineLabel, lineRow, lineStack, lineValue, sectionTitle } from '../../solid/shared/ui';
+import { rpc } from '@/shared/rpc';
+import { useAuth } from '@/solid/shared/auth';
+import DataTable from '@/solid/shared/DataTable.solid';
+import { createLiveQuery, createMediaQuery } from '@/solid/shared/hooks';
+import { Icon } from '@/solid/shared/icons.solid';
+import { useTerms } from '@/solid/shared/industry';
+import { usePageRefresh, useSummaryRefresh } from '@/solid/shared/summary';
+import { Card, CardTitle } from '@/solid/components/ui/parts.solid';
+import { Badge, Button, EmptyState, ErrorState, Money, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, kpi, kpiLabel, kpiSub, kpiValue, kvGrid, lineLabel, lineRow, lineStack, lineValue, sectionTitle } from '@/solid/shared/ui';
 import OpenShiftSheet, { HANDOVER_TOPICS } from './components/OpenShiftSheet.solid';
 import { HandoverNote } from './components/ShiftHandover.solid';
 import { BarRevisionView, CashBlock, CashMoveSheet, CloseShiftSheet, ConfirmShiftSheet, Diff, ShiftModuleReports, ShiftReportSheet, createModuleLine } from './components/sheets.solid';
-import { createCashLines } from './shift.lines.solid';
-import type { Handover, ShiftListRow, ShiftSummary } from './shift.types';
-import * as shiftApi from './shift.api';
+import { createCashLines } from '@/core/reports/reports.lines.solid';
+import type { ShiftListRow, ShiftSummary } from './shifts.types';
 
 /**
  * Смена (как shift.page.tsx): открытая смена — выручка, касса, карта, расходы, инкассация, отчёты модулей; прошлые
@@ -49,7 +48,7 @@ export default function ShiftPage() {
     ].join(' · ');
   const openHint = () => mods().find((x) => x.on && x.sh.openHint)?.sh.openHint ?? 'Откройте смену, чтобы принимать оплату. Касса начнёт считаться с этого момента.';
   const withExpenses = () => hasModule('expenses');
-  const cur = createLiveQuery({ fetch: () => shiftApi.getCurrentShift<{ shift: ShiftSummary | null }>(), topics: MONEY_TOPICS, pollMs: 15000 });
+  const cur = createLiveQuery({ fetch: () => rpc.shifts.current(), topics: MONEY_TOPICS, pollMs: 15000 });
   const s = () => cur.data()?.shift ?? null;
   const shiftId = () => s()?.id ?? null;
   // Модуль «Расходы» выключен — расходы смены не запрашиваем (сервер ответил бы «модуль выключен»)
@@ -59,11 +58,11 @@ export default function ShiftPage() {
     topics: ['expenses', 'shifts'],
   });
   // Владелец и администратор видят все смены; кассир и оператор — свои (только просмотр)
-  const history = createLiveQuery({ fetch: () => shiftApi.listShifts<ShiftListRow[]>(), topics: ['shifts'] });
+  const history = createLiveQuery({ fetch: () => rpc.shifts.list({ limit: 20 }), topics: ['shifts'] });
   const manager = () => canAny('reports.view', 'shift.confirm');
   const [reportId, setReportId] = createSignal<number | null>(null);
   // Записка прошлой смены и чек-листы — видны всю смену, пока она открыта
-  const handover = createLiveQuery({ source: shiftId, fetch: (id) => (id ? shiftApi.getHandover<Handover>() : Promise.resolve(null)), topics: HANDOVER_TOPICS });
+  const handover = createLiveQuery({ source: shiftId, fetch: (id) => (id ? rpc.shifts.handover() : Promise.resolve(null)), topics: HANDOVER_TOPICS });
   const [sheet, setSheet] = createSignal<'open' | 'close' | 'expense' | 'cash' | null>(null);
   const [confirmId, setConfirmId] = createSignal<number | null>(null);
 
@@ -145,7 +144,7 @@ export default function ShiftPage() {
                   </dl>
                   <div class="flex flex-col gap-2.5">
                     <Show when={r.handoverNote}>
-                      <HandoverNote note={{ shiftId: r.id, text: r.handoverNote, by: r.closedBy, closedAt: r.closedAt ?? '' }} title="Записка следующей смене" />
+                      <HandoverNote note={{ shiftId: r.id, text: r.handoverNote, by: r.closedBy, closedAt: r.closedAt }} title="Записка следующей смене" />
                     </Show>
                     <BarRevisionView rows={r.barRevision} shortage={r.barShortage} />
                     <Button tone="secondary" icon="chart" block onClick={() => setReportId(r.id)}>

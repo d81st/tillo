@@ -1,9 +1,9 @@
 /** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
-import { formatDateTime } from '../../../shared/format';
-import { Icon } from '../../../solid/shared/icons.solid';
-import { noteHead, noteMeta, noteText } from '../shift.classes';
-import type { Handover } from '../shift.types';
+import { formatDateTime } from '@/shared/format';
+import { Icon } from '@/solid/shared/icons.solid';
+import { noteHead, noteMeta, noteText } from '../shifts.classes';
+import type { Handover } from '../shifts.types';
 
 /** Записка от прошлой смены (как HandoverNote у React): что важно знать, принимая кассу и зал */
 export function HandoverNote(props: { note: NonNullable<Handover['note']>; title?: string }) {

@@ -12,9 +12,9 @@ import * as paymentsApi from '../payments/payments.api';
 import * as reportsApi from '../reports/reports.api';
 import type { Report } from '../reports/reports.types';
 import type { Announcement } from '../settings/settings.types';
-import OpenShiftSheet, { HANDOVER_TOPICS } from '../shift/components/OpenShiftSheet.solid';
-import * as shiftApi from '../shift/shift.api';
-import type { Handover } from '../shift/shift.types';
+import OpenShiftSheet, { HANDOVER_TOPICS } from '@modules/shifts/components/OpenShiftSheet.solid';
+import { rpc } from '../../shared/rpc';
+import type { Handover } from '@modules/shifts/shifts.types';
 import { useAuth } from '../../solid/shared/auth';
 import { createLiveQuery, createMediaQuery, createNow } from '../../solid/shared/hooks';
 import { Icon } from '../../solid/shared/icons.solid';
@@ -111,7 +111,7 @@ export default function PultPage() {
   const ann = createLiveQuery({ fetch: () => pultApi.listAnnouncements<{ rows: Announcement[] }>(), topics: ['announcements'], pollMs: 120_000 });
   // Номер смены — отдельно: сводка обновляется часто, а записку перечитываем, только когда сменилась смена
   const shiftId = createMemo(() => sm()?.shift?.id ?? null);
-  const ho = createLiveQuery({ source: () => [withShifts(), shiftId()] as const, fetch: ([on]) => (on ? shiftApi.getHandover<Handover>() : none<Handover>()), topics: HANDOVER_TOPICS });
+  const ho = createLiveQuery({ source: () => [withShifts(), shiftId()] as const, fetch: ([on]) => (on ? rpc.shifts.handover() : none<Handover>()), topics: HANDOVER_TOPICS });
   const refreshAll = async () => {
     setRefreshKey((k) => k + 1);
     await Promise.all([rep.refresh(), act.refresh(), calls.refresh(), ann.refresh()]);

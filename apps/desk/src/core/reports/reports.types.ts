@@ -1,4 +1,21 @@
-import type { Channel, PartFields } from '../shift';
+/** Поля частей отраслей приходят в ответе как есть: ядро их не описывает, их читают части модулей */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type PartFields = Record<string, any>;
+
+/**
+ * Строки кассы (наличные или карта). У ядра — продажи, предоплата, погашения долгов и возвраты; строки отраслей
+ * (сессии, салон, номера, турниры, обучение, чаевые, ПК-зал) — по имени строки модуля (CashLine.channel)
+ */
+export type Channel = Record<string, number | undefined> & {
+  bar: number;
+  /** Предоплата: гостиница до выезда и абонементы клуба */
+  prepaid?: number;
+  debtRepayments: number;
+  refunds: number;
+  totalIn: number;
+  expenses: number;
+  net: number;
+};
 
 /** Отчёт: поля ядра; поля частей отраслей (сессии, номера, ПК-зал, брони …) приходят как есть — их читают части модулей */
 export interface Report extends PartFields {
