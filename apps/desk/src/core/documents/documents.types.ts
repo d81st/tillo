@@ -1,4 +1,4 @@
-export interface DocumentField {
+interface DocumentField {
   key: string;
   label: string;
   rows?: Array<{ key: string; label: string }>;
@@ -17,9 +17,3 @@ export interface TemplateView {
   fields: DocumentField[];
 }
 
-export interface IssueState {
-  issued: boolean;
-  issuedAt: string | null;
-  issuedBy: string | null;
-  editedAfterIssue: boolean;
-}

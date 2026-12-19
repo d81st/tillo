@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-export const time = (msg: string) => z.string().regex(TIME_RE, msg);
+const time = (msg: string) => z.string().regex(TIME_RE, msg);
 
 // ---------- Тарифные планы (ночной, выходного дня) ----------
 export const planSchema = z.object({

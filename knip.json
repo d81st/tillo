@@ -1,0 +1,82 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/**/*.mjs",
+        "modules/*/*.server.ts"
+      ],
+      "project": [
+        "scripts/**/*.mjs",
+        "modules/**/*.{ts,tsx}"
+      ],
+      "paths": {
+        "@/*": [
+          "./apps/desk/src/*"
+        ],
+        "@modules/*": [
+          "./modules/*"
+        ],
+        "@hub/kit": [
+          "./apps/hub/src/kit.ts"
+        ]
+      },
+      "ignoreDependencies": [
+        "solid-js",
+        "zod",
+        "pg"
+      ]
+    },
+    "apps/hub": {
+      "entry": [
+        "src/**/*.test.ts",
+        "src/kit.ts",
+        "scripts/*.mjs"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ],
+      "paths": {
+        "@modules/*": [
+          "../../modules/*"
+        ],
+        "@hub/kit": [
+          "./src/kit.ts"
+        ]
+      }
+    },
+    "apps/desk": {
+      "entry": [
+        "src/main.tsx"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}"
+      ],
+      "paths": {
+        "@/*": [
+          "./src/*"
+        ],
+        "@modules/*": [
+          "../../modules/*"
+        ],
+        "@hub/kit": [
+          "../hub/src/kit.ts"
+        ],
+        "@catalog": [
+          "../hub/src/catalog/directions.ts"
+        ],
+        "@expertise-valuation": [
+          "../hub/src/industries/expertise/valuation/index.ts"
+        ]
+      }
+    },
+    "packages/rpc": {
+      "project": [
+        "src/**/*.ts"
+      ]
+    }
+  },
+  "ignoreBinaries": [
+    "psql"
+  ]
+}

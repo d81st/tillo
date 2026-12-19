@@ -12,7 +12,7 @@ export const stIcon = 'grid size-10 flex-shrink-0 place-items-center rounded-[12
 export type State = 'free' | 'busy' | 'warn' | 'up' | 'paused';
 
 /** Цвет состояния: полоска сверху (--st-c), рамка, значок — как на карте зала. У игры и паузы рамка не меняется при наведении */
-export const CARD: Record<State, string> = {
+const CARD: Record<State, string> = {
   free: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:rgba(52,194,111,0.55)] hover:border-border-strong',
   busy: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--accent)] border-[rgba(79,140,255,0.45)] hover:border-[rgba(79,140,255,0.45)]',
   warn: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--debt)] border-money-debt hover:border-border-strong',

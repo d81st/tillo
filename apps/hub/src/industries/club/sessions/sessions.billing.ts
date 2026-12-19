@@ -88,7 +88,7 @@ export function calcTotalDue(timeAmount: number, barAmount: number, discount: nu
 }
 
 /** Сессия без купленного времени дольше этого — касса просит подтвердить сумму. Тот же порог, что у Telegram владельцу. */
-export const FORGOTTEN_AFTER_MIN = 6 * 60;
+const FORGOTTEN_AFTER_MIN = 6 * 60;
 
 /** Стена часов с момента старта. Пакет не тревожит, пока его окно не кончилось (паузы окно удлиняют). */
 export function sessionForgotten(s: { started_at: Date | string; planned_minutes: number | null; paused_seconds: number }, now: Date): boolean {

@@ -6,7 +6,7 @@ import type { PlanInput } from './plan.schema.js';
 
 type FloorRow = { id: number; name: string; hint: string; width: string; height: string; layout: { rooms?: unknown[]; items?: unknown[] } };
 
-export async function loadPlan(db: Db) {
+async function loadPlan(db: Db) {
   const f = await db.query<FloorRow>('SELECT id, name, hint, width, height, layout FROM floors ORDER BY sort_order, id');
   const p = await db.query<{ id: number; floor_id: number; plan_x: string; plan_y: string; plan_w: string; plan_h: string; plan_rot: number }>(
     'SELECT id, floor_id, plan_x, plan_y, plan_w, plan_h, plan_rot FROM stations WHERE floor_id IS NOT NULL ORDER BY id',

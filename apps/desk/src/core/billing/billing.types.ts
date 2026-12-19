@@ -58,7 +58,7 @@ export interface ModulePrice {
   unitLabel: string;
 }
 
-export interface QuoteLine {
+interface QuoteLine {
   title: string;
   amount: number;
   note: string;

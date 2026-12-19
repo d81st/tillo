@@ -12,7 +12,7 @@ export const customerSchema = z.object({
   consent: z.boolean().optional(),
 });
 
-export const trustSchema = z.object({
+const trustSchema = z.object({
   trustStatus: z.enum(TRUST_STATUSES as [TrustStatus, ...TrustStatus[]]).optional(),
   personalLimit: z.number().int().min(0).nullable().optional(),
   statusReason: z.string().trim().max(200).optional().default(''),

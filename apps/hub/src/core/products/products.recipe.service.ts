@@ -5,7 +5,7 @@ import { audit } from '../lib/audit.js';
 import { assertIngredients, recipeCost } from './products.selling.js';
 import type { recipeSchema } from './products.recipe.schema.js';
 
-export interface RecipeItemView {
+interface RecipeItemView {
   ingredientId: number;
   name: string;
   qty: number;

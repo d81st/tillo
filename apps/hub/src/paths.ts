@@ -17,11 +17,11 @@ function findServerDir(from: string): string {
 }
 
 /** apps/hub/ */
-export const SERVER_DIR = findServerDir(dirname(fileURLToPath(import.meta.url)));
+const SERVER_DIR = findServerDir(dirname(fileURLToPath(import.meta.url)));
 /** apps/hub/src — исходники сервера: миграции ядра, папки отраслей с миграциями и бланками */
 export const SERVER_SRC = join(SERVER_DIR, 'src');
 /** Корень репозитория */
-export const REPO_DIR = dirname(dirname(SERVER_DIR));
+const REPO_DIR = dirname(dirname(SERVER_DIR));
 /** modules/ — отрасли в одной папке: экран, серверные функции, схемы, миграции (docs/FULLSTACK_PLAN.md) */
 export const MODULES_DIR = join(REPO_DIR, 'modules');
 /** Собранные экраны (при сборке apps/desk/dist копируется в apps/hub/public) */

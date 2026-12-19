@@ -4,7 +4,7 @@
  * gameclub_sidebar_collapsed → tillo_sidebar_collapsed, gc.* → tillo.*, gc:* → tillo:*
  * Токен входа не переносим и не храним: сессия живёт в httpOnly-cookie.
  */
-export function migrateStorageKeys(): void {
+function migrateStorageKeys(): void {
   try {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
@@ -29,3 +29,4 @@ export function migrateStorageKeys(): void {
 
 // Выполняется при импорте: main.tsx импортирует этот модуль первым
 migrateStorageKeys();
+

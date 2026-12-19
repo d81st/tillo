@@ -3,7 +3,7 @@
  * «без ограничения» → оплачено → пробный период → льготные дни → только просмотр.
  * После окончания данные остаются видны, но менять их нельзя — пока подписку не продлят.
  */
-export type SubscriptionState = 'free' | 'paid' | 'trial' | 'grace' | 'expired';
+type SubscriptionState = 'free' | 'paid' | 'trial' | 'grace' | 'expired';
 
 export interface Subscription {
   state: SubscriptionState;

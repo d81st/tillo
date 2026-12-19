@@ -2,9 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from './api';
 
 import { onSecond, serverNow } from './clock';
-
-export { serverNow } from './clock';
-
 /** Текущее время (по серверу); перерисовка, когда меняется отрезок в intervalMs (секунда, 15 секунд…) */
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(serverNow);
@@ -128,30 +125,6 @@ export function useDebounced<T>(value: T, ms = 300): T {
     return () => clearTimeout(t);
   }, [value, ms]);
   return v;
-}
-
-/** Состояние, сохраняемое в localStorage (удобства одного пользователя: вкладка, фильтр) */
-export function useStoredState<T>(key: string, initial: T): [T, (v: T) => void] {
-  const [v, setV] = useState<T>(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw === null ? initial : (JSON.parse(raw) as T);
-    } catch {
-      return initial;
-    }
-  });
-  const set = useCallback(
-    (nv: T) => {
-      setV(nv);
-      try {
-        localStorage.setItem(key, JSON.stringify(nv));
-      } catch {
-        /* нет хранилища — живём без запоминания */
-      }
-    },
-    [key],
-  );
-  return [v, set];
 }
 
 /** Совпадает ли медиазапрос — и следит за изменением (поворот экрана, ширина окна) */

@@ -24,7 +24,6 @@ export interface Where {
   returns: string; // по r (возвраты товара)
 }
 
-
 export function where(f: ReportFilter): Where {
   if (f.kind === 'shift') {
     return {
@@ -98,7 +97,7 @@ export interface CoreNumbers {
 }
 
 /** Строки ядра в кассе; строки отраслей добавляет reports.core по подключённым частям */
-export const CORE_CHANNELS = ['bar', 'debtRepayments', 'refunds'] as const;
+const CORE_CHANNELS = ['bar', 'debtRepayments', 'refunds'] as const;
 
 export function emptyChannel(extra: readonly string[] = []): Channel {
   const ch: Record<string, number> = {};

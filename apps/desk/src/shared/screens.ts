@@ -59,7 +59,7 @@ export interface ScreenModule {
   fastSummary?: boolean;
 }
 
-export interface AuditScreen {
+interface AuditScreen {
   /** Действие → подпись («session.move» → «Перенос сессии»); видны и при выключенном модуле — для старых записей */
   actions?: Record<string, string>;
   /** Раздел записи (entity) → значок, подпись, цвет (accent, card, in, out, debt, pause, muted) */
@@ -105,7 +105,7 @@ export interface PermItem {
   order: number;
 }
 
-export interface StaffScreen {
+interface StaffScreen {
   /** Права модуля: в свою область или в область ядра (Смены 10, Бар 20, Деньги 30, Отчёты 80, Администрирование 90) */
   perms?: Array<PermItem & { group: string; groupOrder: number }>;
   /** Роли сотрудников модуля в списке «Роль» */
@@ -148,7 +148,7 @@ export interface PultCtx {
   requestHandled(): void;
 }
 
-export interface PultPart<P = PultCtx> {
+interface PultPart<P = PultCtx> {
   order: number;
   /** Показать ли часть; по умолчанию — модуль включён */
   when?(c: AccessCtx, on: boolean): boolean;
@@ -175,7 +175,7 @@ export interface PultScreen {
 }
 
 /** Держатель продажи: продажа уходит на него (ref), оплата — позже вместе с ним */
-export interface SaleHolderScreen {
+interface SaleHolderScreen {
   type: string;
   module?: ModuleKey;
   icon: IconName;
@@ -220,7 +220,7 @@ export type SolidPartLoader<P> = () => Promise<{ default: (props: P) => SolidJSX
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Data = any;
 
-export interface ReportPartProps {
+interface ReportPartProps {
   r: Data;
   query: string;
 }
@@ -237,7 +237,7 @@ export interface ReportLine {
 }
 
 /** Строки модуля среди строк ядра; on — модуль включён (для старых данных строку можно показать и без него) */
-export interface ReportLines {
+interface ReportLines {
   order: number;
   lines(r: Data, on: boolean): ReportLine[];
 }
@@ -269,7 +269,7 @@ export interface ReportScreen {
 }
 
 /** Части смены; on — модуль включён */
-export interface ShiftScreen {
+interface ShiftScreen {
   /** Выручка направления в итогах смены («время 120 000»): номера 10, турниры 20, услуги 30, время 40; продажи ядра — последними */
   revenue?: { order: number; text(s: Data, on: boolean): string | null };
   /** Хвост шапки открытой смены (« · 3 сесс. · 2 ч») */
@@ -307,7 +307,7 @@ export interface SettingsCtx {
   hasModule(m: ModuleKey): boolean;
 }
 
-export interface SettingsTab {
+interface SettingsTab {
   /** ?tab=<value> в адресе */
   value: string;
   label: string;
@@ -317,14 +317,14 @@ export interface SettingsTab {
   load: SolidPartLoader<Record<string, never>>;
 }
 
-export interface SettingsCard {
+interface SettingsCard {
   /** Вкладка, в конце которой показать карточку */
   tab: string;
   visible(ctx: SettingsCtx): boolean;
   load: SolidPartLoader<Record<string, never>>;
 }
 
-export type PageLoader = () => Promise<{ default: ComponentType }>;
+type PageLoader = () => Promise<{ default: ComponentType }>;
 
 export interface ScreenPage {
   path: string;
@@ -365,12 +365,12 @@ export interface ScreenNav extends NavItem {
   filler?: number;
 }
 
-export interface NavBadge {
+interface NavBadge {
   n: number;
   tone: 'danger' | 'warning' | 'accent';
 }
 
-export interface StatusLine {
+interface StatusLine {
   label: string;
   value: string;
   /** Полоска занятости 0…1 */

@@ -1,5 +1,4 @@
-import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { cloneElement, isValidElement, useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Field as FieldRoot, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
@@ -13,10 +12,9 @@ import { Icon } from '../icons';
 import * as c from './classes';
 import { CHIP_TONE, chipsScroll, moneyAddon, moneyInput, segmentCount, segmentedBlock } from './classes';
 
-export { chipsScroll, fieldMsg, formRow, formStack } from './classes';
+export { fieldMsg, formStack } from './classes';
 
 /* ============================== Формы ============================== */
-
 
 /** Поле поиска с лупой слева; className — для обёртки, остальное уходит в <input> */
 export function SearchBox({ className, type = 'search', ...props }: InputHTMLAttributes<HTMLInputElement>) {
@@ -35,45 +33,6 @@ const LABELABLE: unknown[] = ['input', 'select', 'textarea', Input, Textarea, Na
  * Поле формы на shadcn Field: подпись (Label), само поле, подсказка или ошибка.
  * Одиночному полю ввода подпись привязывается через htmlFor/id; группа кнопок подписывается через aria-labelledby.
  */
-/**
- * Шаг длинной формы: номер в кружке и заголовок. Форма читается сверху вниз по шагам
- * («1 Время → 2 Клиент → 3 Оплата»), глаз не прыгает по полям.
- */
-export function FormStep({ n, title, aside, children }: { n: number; title: ReactNode; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <section className={c.formStep} data-slot="form-step">
-      <div className={c.formStepHead}>
-        <span className={c.formStepNum} aria-hidden="true">
-          {n}
-        </span>
-        <b className={c.formStepTitle}>{title}</b>
-        {aside && <span className={c.formStepAside}>{aside}</span>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/**
- * Редкие поля — свёрнуты под одной строкой («Дополнительно: клиент, комментарий»).
- * Открыто сразу, если там уже что-то заполнено; иначе не мешает обычному сценарию.
- */
-export function MoreFields({ label, summary, defaultOpen, children }: { label: string; summary?: string; defaultOpen?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(!!defaultOpen);
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className="rounded-md border border-border">
-      <CollapsibleTrigger className="flex min-h-12 w-full items-center gap-2 px-3 text-left">
-        <span className="min-w-0 flex-1">
-          <span className="block font-semibold">{label}</span>
-          {!open && summary && <span className="block truncate text-[13px] text-muted-foreground">{summary}</span>}
-        </span>
-        <Icon name="chevronDown" size={20} className={cn('text-muted-foreground [transition:transform_0.2s]', open && 'rotate-180')} />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-2.5 px-3 pb-3">{children}</CollapsibleContent>
-    </Collapsible>
-  );
-}
-
 export function Field({
   label,
   error,
@@ -111,16 +70,6 @@ export function Field({
 }
 
 /** Ввод суммы с разделителями разрядов: «150 000» */
-/** Итог крупно на голубой плашке: «Итого к оплате · 150 000 сум» */
-export function TotalDue({ label, value }: { label: ReactNode; value: ReactNode }) {
-  return (
-    <div className={c.totalDue}>
-      <span className={c.totalDueLabel}>{label}</span>
-      <span className={c.totalDueValue}>{value}</span>
-    </div>
-  );
-}
-
 export function MoneyInput({
   value,
   onChange,
@@ -223,7 +172,7 @@ export function Segmented<T extends string>({
 /** На телефоне — одной строкой с прокруткой до краёв экрана (в окне — до краёв окна), края тают */
 
 /** Если выбранная «таблетка» в прокручиваемой строке не видна целиком — прокрутить к ней */
-export function useScrollToActive(ref: React.RefObject<HTMLElement>, on: boolean, dep: unknown) {
+function useScrollToActive(ref: React.RefObject<HTMLElement>, on: boolean, dep: unknown) {
   useEffect(() => {
     if (!on) return;
     const box = ref.current;

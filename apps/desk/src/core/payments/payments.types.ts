@@ -1,4 +1,4 @@
-export type OnlineStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'expired';
+type OnlineStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'expired';
 
 export interface OnlineConfig {
   on: boolean;
@@ -23,7 +23,7 @@ export interface OnlinePayment {
   createdBy: string;
 }
 
-export interface ProviderField {
+interface ProviderField {
   key: string;
   label: string;
   secret: boolean;

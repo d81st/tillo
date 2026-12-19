@@ -28,13 +28,13 @@ const STAY_SQL = `
   LEFT JOIN customers c ON c.id = s.customer_id
   WHERE s.status IN ('booked', 'in_house') AND (s.phone = $1 OR c.phone = $1)`;
 
-export async function hasHotelStay(phone: string): Promise<boolean> {
+async function hasHotelStay(phone: string): Promise<boolean> {
   if (!phone) return false;
   const rows = await asSystem(async () => (await query(`SELECT 1 FROM (${STAY_SQL}) x LIMIT 1`, [phone])).rows);
   return rows.length > 0;
 }
 
-export async function myStayScreen(link: TelegramLink): Promise<{ text: string; kb: Kb }> {
+async function myStayScreen(link: TelegramLink): Promise<{ text: string; kb: Kb }> {
   const today = todayInBusinessTz();
   const list = await asSystem(async () => (await query<StayNote>(`${STAY_SQL} ORDER BY s.arrives_on LIMIT 5`, [link.phone])).rows);
   if (!list.length) return { text: '🏨 Активных проживаний по этому номеру нет.', kb: { inline_keyboard: [] } };
@@ -49,7 +49,7 @@ export async function myStayScreen(link: TelegramLink): Promise<{ text: string; 
 }
 
 /** Гость подтвердил заезд в боте. Пустая строка — без всплывающего текста. */
-export async function confirmHotelArrival(stayId: number, businessId: number, phone: string): Promise<string> {
+async function confirmHotelArrival(stayId: number, businessId: number, phone: string): Promise<string> {
   const mine = await asSystem(async () =>
     (await query<{ id: number }>(
       `SELECT s.id FROM hotel_stays s LEFT JOIN customers c ON c.id = s.customer_id
@@ -68,7 +68,7 @@ export async function confirmHotelArrival(stayId: number, businessId: number, ph
 }
 
 /** Утром дня заезда — одно сообщение с кнопкой «Я на месте». */
-export async function hotelArrivalTick(send: (chatId: string | number, text: string, extra?: Record<string, unknown>) => Promise<boolean>): Promise<number> {
+async function hotelArrivalTick(send: (chatId: string | number, text: string, extra?: Record<string, unknown>) => Promise<boolean>): Promise<number> {
   const today = todayInBusinessTz();
   const due = await asSystem(async () =>
     (await query<StayNote>(

@@ -22,7 +22,7 @@ export function monthBounds(d: string): { first: string; last: string } {
 }
 
 /** Первое число следующего месяца */
-export function nextMonth(first: string): string {
+function nextMonth(first: string): string {
   const y = Number(first.slice(0, 4));
   const m = Number(first.slice(5, 7));
   return fromUtc(Date.UTC(y, m, 1));

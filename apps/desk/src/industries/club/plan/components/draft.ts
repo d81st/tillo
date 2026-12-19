@@ -11,7 +11,7 @@ export interface DraftFloor {
   rooms: PlanRoom[];
   items: PlanItem[];
 }
-export interface DraftPlace extends PlanRect {
+interface DraftPlace extends PlanRect {
   floorKey: string;
   rot: number;
 }

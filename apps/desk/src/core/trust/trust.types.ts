@@ -6,7 +6,7 @@ export interface TrustPreset {
   label: string;
   points: number;
 }
-export interface TrustPart {
+interface TrustPart {
   key: string;
   label: string;
   unit: string;
@@ -29,7 +29,7 @@ export interface CustomerTrust {
   presets: TrustPreset[];
   entries: Array<{ id: number; delta: number; reason: string; createdAt: string; by: string | null }>;
 }
-export interface TrustRuleInfo {
+interface TrustRuleInfo {
   key: string;
   label: string;
   unit: string;
@@ -49,7 +49,7 @@ export interface TrustSettings {
   rules: TrustRuleInfo[];
   defaults: { levels: TrustLevel[]; presets: TrustPreset[] };
 }
-export interface TrustOverviewRow {
+interface TrustOverviewRow {
   id: number;
   name: string;
   phone: string | null;

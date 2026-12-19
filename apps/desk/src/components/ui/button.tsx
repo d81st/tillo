@@ -3,9 +3,6 @@ import { Slot } from '@radix-ui/react-slot';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 import { buttonCva } from './classes';
-
-export { buttonVariants } from './classes';
-
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonCva> {
   asChild?: boolean;
 }

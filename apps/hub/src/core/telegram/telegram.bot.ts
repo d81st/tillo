@@ -35,7 +35,7 @@ export interface TelegramLink {
 const LINK_COLS = `chat_id, tg_user_id, phone, first_name, notify_weekly, weekly_dow, notify_monthly, notify_due, notify_changes,
   notify_hour, last_weekly_on::text, last_monthly_on::text, last_due_on::text, last_ledger_id, blocked_at`;
 
-export function getLink(chatId: number | string): Promise<TelegramLink | null> {
+function getLink(chatId: number | string): Promise<TelegramLink | null> {
   return asSystem(async () => (await query<TelegramLink>(`SELECT ${LINK_COLS} FROM telegram_links WHERE chat_id = $1`, [chatId])).rows[0] ?? null);
 }
 
@@ -57,7 +57,7 @@ const BTN_NOTIFY = '🔔 Уведомления';
 const BTN_HELP = 'ℹ️ Помощь';
 
 /** Меню клиента: кнопки разделов, где у него что-то есть, и кнопки ядра */
-export async function menuFor(link: TelegramLink) {
+async function menuFor(link: TelegramLink) {
   const rows: Array<Array<{ text: string }>> = [];
   for (const sec of botSections()) {
     const buttons = sec.menu ? await sec.menu(link).catch(() => null) : null;

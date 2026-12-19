@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { AnyRouter } from '@orpc/server';
+import type { AnyRouter } from '@tillo/rpc/server';
 import { inputIssue, isRead, metaOf, mountRpc, serverFns, toRpcError } from '@tillo/rpc/server';
 import { withBusinessContext } from '../db/pool.js';
 import { authenticate, can, type AuthUser } from '../middleware/auth.js';
@@ -44,7 +44,7 @@ export type FnMeta = {
   open?: boolean;
 };
 
-export interface FnContext {
+interface FnContext {
   request: FastifyRequest;
   reply: FastifyReply;
 }

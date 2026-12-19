@@ -21,7 +21,7 @@ export interface CreditView {
 }
 
 /** Рекомендуемые лимиты: двум верхним уровням (например, «Проверенный» и «VIP») — 50 000 и 150 000 сум, остальным — ничего */
-export function suggestedLimit(levelIndex: number, levelsCount: number): number {
+function suggestedLimit(levelIndex: number, levelsCount: number): number {
   if (levelIndex === levelsCount - 1 && levelsCount >= 3) return 150_000;
   if (levelIndex === levelsCount - 2 && levelsCount >= 3) return 50_000;
   return 0;

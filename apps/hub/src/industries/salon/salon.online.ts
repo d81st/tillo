@@ -13,7 +13,7 @@ import { durationOf, isOverlap, loadServices, replaceItems } from './salon.visit
  * Время перепроверяется: слот должен быть свободен по графику и записям; «любой мастер» — первый свободный.
  */
 /** Сколько будущих записей может держать один Telegram-чат в салоне */
-export const MAX_ONLINE_AHEAD = 3;
+const MAX_ONLINE_AHEAD = 3;
 
 export async function bookOnline(opts: {
   serviceId: number;

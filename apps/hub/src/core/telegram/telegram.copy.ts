@@ -5,16 +5,16 @@ import type { TelegramLink } from './telegram.bot.js';
 
 /** Тексты бота: долги, история и экран уведомлений. Клавиатура и команды живут в bot.ts. */
 
-export const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сум`;
-export const isoToRu = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
-export const dayMonth = (d: Date) =>
+const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сум`;
+const isoToRu = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+const dayMonth = (d: Date) =>
   d.toLocaleDateString('ru-RU', { timeZone: config.businessTimezone, day: '2-digit', month: '2-digit' });
 export const formatPhone = (p: string) => (p.length === 13 ? `${p.slice(0, 4)} ${p.slice(4, 6)} ${p.slice(6, 9)} ${p.slice(9, 11)} ${p.slice(11)}` : p);
 
 export const DOW = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 /** Стандартный день недельного напоминания — воскресенье (7), в 10:00 */
 export const DEFAULT_WEEKLY_DOW = 7;
-export const DOW_FULL = ['понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу', 'воскресенье'];
+const DOW_FULL = ['понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу', 'воскресенье'];
 export const HOURS = [9, 10, 12, 15, 18, 20];
 
 /** Долги по клубам: остаток, срок, просрочка, сколько брал и вернул */

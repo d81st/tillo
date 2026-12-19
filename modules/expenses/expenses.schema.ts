@@ -24,6 +24,4 @@ export const createExpenseSchema = z.object({
   paymentMethod: z.enum(['cash', 'card'], { error: 'Выберите способ оплаты' }),
   comment: z.string().trim().max(300).optional().default(''),
 });
-export type CreateExpenseInput = z.input<typeof createExpenseSchema>;
-
 export const expenseIdSchema = z.object({ id: z.number().int().positive() });

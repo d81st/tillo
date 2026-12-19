@@ -13,6 +13,10 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm test --workspace @tillo/hub && npm test --workspace @tillo/rpc",
-    "build": "bash scripts/build.sh"
+    "build": "bash scripts/build.sh",
+    "knip": "knip --no-progress"
+  },
+  "devDependencies": {
+    "knip": "~6.56.2"
   }
 }

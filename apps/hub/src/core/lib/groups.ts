@@ -14,11 +14,6 @@ export async function groupShare(db: Db, kind: ShareKind): Promise<number | null
   return rows[0]?.id ?? null;
 }
 
-/** Бизнесы группы (системный режим: соседние бизнесы текущему не видны) */
-export async function groupBusinesses(groupId: number): Promise<Array<{ id: number; name: string }>> {
-  return asSystem(async () => (await query<{ id: number; name: string }>('SELECT id, name FROM businesses WHERE group_id = $1 ORDER BY id', [groupId])).rows);
-}
-
 const SEVERITY: Record<string, number> = { reliable: 0, normal: 1, watch: 2, stop: 3 };
 /** Общий в группе — только стоп-лист и «под наблюдением»; «надёжный» каждый бизнес решает сам */
 const SHARED = ['watch', 'stop'];

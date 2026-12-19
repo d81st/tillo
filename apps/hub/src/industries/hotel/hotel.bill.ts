@@ -5,7 +5,7 @@ export function addDays(ymd: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function stayNights(arrives: string, departs: string): string[] {
+function stayNights(arrives: string, departs: string): string[] {
   const end = departs > arrives ? departs : addDays(arrives, 1);
   const out: string[] = [];
   for (let d = arrives; d < end && out.length < 366; d = addDays(d, 1)) out.push(d);
@@ -32,7 +32,7 @@ function seasonFor(ymd: string, seasons: SeasonSpan[]): SeasonSpan | undefined {
     .sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0];
 }
 
-export function nightRate(ymd: string, weekday: number, weekend: number | null, seasons: SeasonSpan[] = []): number {
+function nightRate(ymd: string, weekday: number, weekend: number | null, seasons: SeasonSpan[] = []): number {
   const season = seasonFor(ymd, seasons);
   const base = season ? season.nightlyRate : weekday;
   const weekSource = season ? season.weekendRate : weekend;

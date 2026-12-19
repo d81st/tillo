@@ -5,9 +5,6 @@ import { api } from '../../shared/api';
 /** GET /api/pc-hall */
 export const pcHall = <T = unknown>() => api<T>('/api/pc-hall');
 
-/** GET /api/pc-hall/sessions?from=&to= */
-export const pcSessions = <T = unknown>(query = '') => api<T>(`/api/pc-hall/sessions${query ? `?${query}` : ''}`);
-
 /** POST /api/pc-hall/apps — подключить приложение: выдаёт код */
 export const createApp = <T = unknown>(body: unknown) => api<T>('/api/pc-hall/apps', { method: 'POST', body });
 

@@ -9,7 +9,7 @@ import { panelActions, panelHead, panelTitle, rise } from '../pult.classes';
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Число плавно «досчитывается» до нового значения — видно, что деньги пришли (как useCountUp) */
-export function createCountUp(value: Accessor<number | null>, ms = 800): Accessor<number | null> {
+function createCountUp(value: Accessor<number | null>, ms = 800): Accessor<number | null> {
   const [shown, setShown] = createSignal<number | null>(value() === null ? null : 0);
   let cur = 0;
   let raf = 0;

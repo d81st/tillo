@@ -21,7 +21,7 @@ export const paymentPartSchema = z
   })
   .refine((p) => p.method !== 'online' || !!p.onlinePaymentId, { message: 'Онлайн-оплата — по номеру заявки', path: ['onlinePaymentId'] });
 
-export const debtInputSchema = customerRefSchema.extend({
+const debtInputSchema = customerRefSchema.extend({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   reason: z.string().max(200).optional(),
   /** Причина, если администратор превышает лимит или пишет долг клиенту из стоп-листа */
@@ -32,7 +32,7 @@ export const settlementSchema = z.object({
   payments: z.array(paymentPartSchema).max(4).default([]),
   debt: debtInputSchema.optional(),
 });
-export type Settlement = z.infer<typeof settlementSchema>;
+type Settlement = z.infer<typeof settlementSchema>;
 
 export type MethodLabel = 'cash' | 'card' | 'online' | 'debt' | 'mixed' | 'membership';
 
@@ -52,7 +52,7 @@ export interface SettleArgs {
 }
 
 /** «За что платят»: тип дела отрасли и его номер (payments.ref_type + ref_id, то же в долгах и чеках) */
-export interface PaymentRef {
+interface PaymentRef {
   type: string;
   id: number;
 }

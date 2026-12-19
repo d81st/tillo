@@ -10,7 +10,7 @@ import { getSettings } from '../../../core/lib/settings.js';
  */
 
 /** За сколько минут до брони на стол уже нельзя посадить «без лимита» */
-export const BOOKING_HOLD_MIN = 120;
+const BOOKING_HOLD_MIN = 120;
 
 export function businessTime(d: Date | string): string {
   return new Date(d).toLocaleTimeString('ru-RU', { timeZone: config.businessTimezone, hour: '2-digit', minute: '2-digit' });
@@ -41,7 +41,7 @@ interface NextBooking {
 }
 
 /** Ближайшая ожидаемая бронь точки (идущая сейчас или будущая) */
-export async function nextBooking(db: Db, stationId: number, exceptId?: number): Promise<NextBooking | null> {
+async function nextBooking(db: Db, stationId: number, exceptId?: number): Promise<NextBooking | null> {
   const { rows } = await db.query<NextBooking>(
     `SELECT b.id, b.starts_at, b.ends_at, COALESCE(c.name, b.note, 'Турнир') AS customer_name
      FROM bookings b LEFT JOIN customers c ON c.id = b.customer_id

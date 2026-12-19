@@ -6,7 +6,7 @@ export interface AuditFilter {
   q?: string;
 }
 
-export interface AuditEntry {
+interface AuditEntry {
   id: number;
   createdAt: Date;
   action: string;

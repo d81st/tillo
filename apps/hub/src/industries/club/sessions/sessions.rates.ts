@@ -11,7 +11,7 @@ export interface StationForRate {
   group_rate: number | null;
 }
 
-export interface RatePlanRow {
+interface RatePlanRow {
   id: number;
   name: string;
   zone: string | null;
@@ -24,7 +24,7 @@ export interface RatePlanRow {
 }
 
 /** Выбор тарифного плана на момент старта; конкретная точка важнее зоны, затем приоритет */
-export function pickRatePlan(plans: RatePlanRow[], station: StationForRate, at: Date = new Date()): RatePlanRow | null {
+function pickRatePlan(plans: RatePlanRow[], station: StationForRate, at: Date = new Date()): RatePlanRow | null {
   const { minutesOfDay, dow } = businessLocalNow(at);
   const fits = plans.filter(
     (p) =>

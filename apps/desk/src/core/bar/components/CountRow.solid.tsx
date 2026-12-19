@@ -7,7 +7,7 @@ import { Button, IconButton } from '../../../solid/shared/ui';
 import { diffCost, diffText, itemDiff } from '../bar.count';
 import type { StockCountItem } from '../bar.types';
 
-export function DiffBadge(props: { it: StockCountItem }) {
+function DiffBadge(props: { it: StockCountItem }) {
   const diff = () => itemDiff(props.it);
   return (
     <Show when={diff() !== null}>

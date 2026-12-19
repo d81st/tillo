@@ -13,7 +13,7 @@ import { bookOnline, cancelOnline } from './salon.online.js';
  * Правила (график мастеров, занятость, длительность услуги) — те же, что у кассира, на сервере.
  */
 
-export interface Salon {
+interface Salon {
   id: number;
   name: string;
   daysAhead: number;
@@ -23,7 +23,7 @@ const money = (n: number) => `${Math.round(n).toLocaleString('ru-RU')} сум`;
 const DOW_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 /** Салоны, где принимают запись через бота и куда этот клиент может записаться */
-export async function salonsFor(link: TelegramLink): Promise<Salon[]> {
+async function salonsFor(link: TelegramLink): Promise<Salon[]> {
   const came = await placesOf(link.chat_id, 'salon');
   return asSystem(async () => {
     const { rows } = await query<{ id: number; name: string; salon_days_ahead: number }>(
@@ -40,7 +40,7 @@ export async function salonsFor(link: TelegramLink): Promise<Salon[]> {
 }
 
 /** Салон по ссылке: принимает ли он запись через бота */
-export async function salonById(id: number): Promise<Salon | null> {
+async function salonById(id: number): Promise<Salon | null> {
   return asSystem(async () => {
     const { rows } = await query<{ id: number; name: string; salon_days_ahead: number }>(
       `SELECT c.id, COALESCE(NULLIF(bs.name, ''), c.name) AS name, bs.salon_days_ahead
@@ -81,7 +81,7 @@ const fmtWhen = (at: Date) =>
   at.toLocaleString('ru-RU', { timeZone: config.businessTimezone, weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** Выбор салона (если их несколько) */
-export function salonsScreen(salons: Salon[]): Screen {
+function salonsScreen(salons: Salon[]): Screen {
   return {
     text: '✂️ <b>Запись</b>\nВыберите салон:',
     kb: { inline_keyboard: salons.map((s) => [{ text: s.name, callback_data: `b:${s.id}` }]) },
@@ -219,7 +219,7 @@ async function upcoming(link: TelegramLink) {
   );
 }
 
-export async function myVisitsScreen(link: TelegramLink): Promise<Screen> {
+async function myVisitsScreen(link: TelegramLink): Promise<Screen> {
   const list = await upcoming(link);
   if (!list.length) return { text: '📅 Записей впереди нет.', kb: { inline_keyboard: [[{ text: '✂️ Записаться', callback_data: 'b' }]] } };
   return {
@@ -247,7 +247,7 @@ async function edit(chatId: number, messageId: number | undefined, s: Screen) {
 }
 
 /** Начать запись: в один салон — сразу услуги, в несколько — выбор салона */
-export async function startBooking(chatId: number, link: TelegramLink, salonId?: number, messageId?: number): Promise<void> {
+async function startBooking(chatId: number, link: TelegramLink, salonId?: number, messageId?: number): Promise<void> {
   if (salonId) {
     const s = await salonById(salonId);
     if (s) return edit(chatId, messageId, await servicesScreen(s));
@@ -268,7 +268,7 @@ export async function startBooking(chatId: number, link: TelegramLink, salonId?:
  * Кнопки записи: b, bs, bm, bd, bt, bc, bx, bxy, rc. Возвращает текст всплывающей подсказки или undefined,
  * если кнопка не про запись.
  */
-export async function onBookingCallback(chatId: number, messageId: number | undefined, data: string, link: TelegramLink): Promise<string | null> {
+async function onBookingCallback(chatId: number, messageId: number | undefined, data: string, link: TelegramLink): Promise<string | null> {
   const [kind, ...p] = data.split(':');
   const n = p.map(Number);
   if (!['b', 'bs', 'bm', 'bd', 'bt', 'bc', 'bx', 'bxy', 'bxn', 'rc', 'my'].includes(kind)) return null;
@@ -386,7 +386,7 @@ async function onVisitAction(chatId: number, messageId: number | undefined, kind
  * чей номер привязан к боту. С кнопками «Приду» и «Отменить». Каждая запись — одно напоминание.
  * Запись, сделанная уже внутри окна напоминания, не напоминается (клиент только что записался).
  */
-export async function salonRemindTick(send: (chatId: string | number, text: string, extra?: Record<string, unknown>) => Promise<boolean>): Promise<number> {
+async function salonRemindTick(send: (chatId: string | number, text: string, extra?: Record<string, unknown>) => Promise<boolean>): Promise<number> {
   const due = await asSystem(async () =>
     (await query<{
       id: number;

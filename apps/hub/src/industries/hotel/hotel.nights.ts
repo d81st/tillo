@@ -5,7 +5,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { addDays, nightPrices, quoteStay, type SeasonSpan } from './hotel.bill.js';
 import type { seasonSchema } from './hotel.schema.js';
 
-export async function loadSeasons(db: Db): Promise<SeasonSpan[]> {
+async function loadSeasons(db: Db): Promise<SeasonSpan[]> {
   const { rows } = await db.query<{ starts_on: string; ends_on: string; nightly_rate: number; weekend_rate: number | null }>(
     `SELECT starts_on::text, ends_on::text, nightly_rate, weekend_rate
      FROM hotel_seasons WHERE is_active ORDER BY starts_on DESC`,

@@ -38,4 +38,3 @@ export function Icon({
 }
 
 /** Значки точек клуба. Компьютеров среди них нет — ПК-зал подключается через приложение Tillo для клубов */
-export { STATION_ICONS, stationIcon } from './station-icons';

@@ -126,7 +126,7 @@ export const toggleGroupVariants = cva('', {
 
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 /** «Таблетка»: общий вид и для вкладок-«таблеток» (Tabs variant="chips"); выбранная — залита акцентом и светится */
-export const chipItem = cn(
+const chipItem = cn(
   'min-h-10 lg:min-h-[38px] rounded-full border border-border bg-card px-3.5 text-[14px] font-semibold whitespace-nowrap text-muted-foreground [transition:background_0.2s,color_0.2s,border-color_0.2s]',
   focusRing,
 );

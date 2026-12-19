@@ -69,8 +69,6 @@ export function NumField(props: { value: number | null; onChange: (v: number | n
   );
 }
 
-export const yesNo = (v: boolean | null) => (v === null ? '' : v ? 'yes' : 'no');
-
 /** Строка списка в форме (работа, запчасть, материал): поля и кнопка «убрать» */
 export function RowCard(props: { children: JSX.Element; onRemove: () => void; disabled?: boolean; label: string }) {
   return (

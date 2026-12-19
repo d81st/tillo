@@ -15,7 +15,7 @@ export const DEFAULT_PRESETS: TrustPreset[] = [
   { label: 'Испортил оборудование', points: -50 },
 ];
 
-export const DEFAULT_TRUST: TrustConfig = {
+const DEFAULT_TRUST: TrustConfig = {
   on: false,
   debtMin: 100,
   levels: DEFAULT_LEVELS,

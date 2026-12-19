@@ -25,7 +25,7 @@ export const pcsSchema = z.object({
     .max(300, 'За раз — до 300 компьютеров'),
 });
 
-export const PC_STATUSES = ['free', 'busy', 'offline', 'service'] as const;
+const PC_STATUSES = ['free', 'busy', 'offline', 'service'] as const;
 
 export const heartbeatSchema = z.object({
   version: z.string().trim().max(40).optional(),
@@ -171,16 +171,16 @@ const price = z.number().int().min(0).max(100_000_000);
 /** Дни недели промежутка: 0 — воскресенье … 6 — суббота; нет или пусто — каждый день */
 const bandDays = z.array(z.number().int().min(0).max(6)).max(7).optional();
 
-export const priceBandSchema = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: price, days: bandDays }).refine((b) => b.from !== b.to, { message: 'Начало и конец промежутка совпадают', path: ['to'] });
+const priceBandSchema = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: price, days: bandDays }).refine((b) => b.from !== b.to, { message: 'Начало и конец промежутка совпадают', path: ['to'] });
 
-export const priceTariffSchema = z.object({
+const priceTariffSchema = z.object({
   /** '' — общий тариф: для зон, у которых своего нет */
   zone: z.string().trim().max(30),
   hourlyRate: price,
   bands: z.array(priceBandSchema).max(8).default([]),
 });
 
-export const pricePackageSchema = z
+const pricePackageSchema = z
   .object({
     /** Постоянный номер пакета: по нему касса узнаёт свой пакет. Нет — новый пакет */
     key: z.string().regex(/^[a-z0-9-]{8,40}$/).optional(),

@@ -10,7 +10,7 @@ export interface Batch {
   expiresOn: string;
   location: string;
 }
-export interface OrderLine {
+interface OrderLine {
   productId: number;
   name: string;
   qty: number;

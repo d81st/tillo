@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { settlementSchema } from '../../../core/lib/settlement.js';
 
-export const limitSchema = z.object({
+const limitSchema = z.object({
   mode: z.enum(['unlimited', 'time', 'amount', 'package']).default('unlimited'),
   minutes: z.number().int().optional(),
   amount: z.number().int().optional(),

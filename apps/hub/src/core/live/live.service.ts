@@ -84,11 +84,6 @@ function replayFor(ch: Channel, lastEventId: string | undefined): LiveReplay {
   return { kind: 'events', events: ch.history.filter((e) => e.seq > seq) };
 }
 
-/** Подключено экранов (для проверок) */
-export function listenerCount(businessId: number): number {
-  return channels.get(businessId)?.listeners.size ?? 0;
-}
-
 // ── Изменения запроса: копятся и уходят после успешного ответа ──
 
 /** Темы запроса: по бизнесу (null — бизнес вошедшего сотрудника) */

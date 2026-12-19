@@ -58,7 +58,7 @@ export interface PaymentLine {
  * Продажи бара, положенные в чек отрасли. Стол клуба: считаются при закрытии сессии и в её смену, это часть
  * чека сессии (не отдельный чек). Номер гостиницы: товары уже в сумме проживания — в выручку бара не идут.
  */
-export interface SaleLine {
+interface SaleLine {
   /** sales.ref_type */
   type: string;
   /** LEFT JOIN по s.ref_id — только для своих продаж (s.ref_type = type) */
@@ -75,12 +75,12 @@ export interface SaleLine {
   included?: boolean;
 }
 
-export interface NumbersContext {
+interface NumbersContext {
   /** Сумма оплат журнала по source за период (с возвратами со знаком минус) */
   paid(source: string): number;
 }
 
-export interface PartNumbers {
+interface PartNumbers {
   /** Поля части — в цифры отчёта как есть */
   fields: Record<string, number>;
   /** В валовую выручку (до скидок) */
@@ -93,7 +93,7 @@ export interface PartNumbers {
   direct?: { channel: string; cash: number; card: number };
 }
 
-export interface SliceContext {
+interface SliceContext {
   w: Where;
   /** Параметры фильтра: смена — [$1], период — [$1, $2] */
   p2: unknown[];
@@ -124,7 +124,7 @@ export interface ReportBuilder {
   top: Record<string, unknown>;
 }
 
-export interface ActivityContext {
+interface ActivityContext {
   on(m: ModuleKey): boolean;
   can(p: Permission): boolean;
   /** Имя сотрудника из users u */
@@ -150,7 +150,7 @@ export interface DetailRow {
   [k: string]: unknown;
 }
 
-export interface PaymentRows {
+interface PaymentRows {
   /** LEFT JOIN … по p (алиасы — со своим префиксом) */
   joins: string;
   /** Колонки для select (с алиасами) */
@@ -191,7 +191,6 @@ export function paymentLines(): PaymentLine[] {
 export function partChannels(): string[] {
   return [...new Set(paymentLines().map((l) => l.channel).concat(parts.flatMap((p) => p.directChannel ?? [])))];
 }
-
 
 /* ---------- Продажи бара в чеках отраслей: SQL для отчётов (алиас продажи — по умолчанию s) ---------- */
 

@@ -31,7 +31,7 @@ const tqy = z.object({
   geometry: z.enum(GEOMETRY_LEVELS).nullable(),
 });
 
-export const detailsSchema = z.object({
+const detailsSchema = z.object({
   // Автомобиль
   carColor: text(50),
   bodyType: text(100),
@@ -83,7 +83,7 @@ export const detailsSchema = z.object({
 });
 
 /** Основные поля дела, которые эксперт правит вместе с данными (остальное — офис: клиент, сумма, эксперт, номер) */
-export const basicsSchema = z.object({
+const basicsSchema = z.object({
   carModel: text(100).min(1, 'Укажите автомобиль'),
   carYear: z.number().int().min(1950, 'Год — от 1950').refine((y) => y <= maxCarYear(), 'Год выпуска не может быть в будущем').nullable(),
   plate: plateSchema,

@@ -54,9 +54,9 @@ export interface FreeSlot {
   masterIds: number[];
 }
 
-export type VisitStatus = 'booked' | 'waiting' | 'in_service' | 'finished' | 'done' | 'cancelled' | 'no_show';
+type VisitStatus = 'booked' | 'waiting' | 'in_service' | 'finished' | 'done' | 'cancelled' | 'no_show';
 
-export interface VisitItem {
+interface VisitItem {
   id: number;
   serviceId: number | null;
   name: string;

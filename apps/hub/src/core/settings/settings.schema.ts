@@ -2,9 +2,9 @@ import { MODULES } from '../lib/modules.js';
 import { z } from 'zod';
 import { INDUSTRIES } from '../lib/settings.js';
 
-export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-export const time = (msg: string) => z.string().regex(TIME_RE, msg);
+const time = (msg: string) => z.string().regex(TIME_RE, msg);
 
 export const businessSchema = z.object({
   name: z.string().trim().min(1, 'Укажите название клуба').max(60),
@@ -34,7 +34,7 @@ export const businessSchema = z.object({
 });
 
 // ---------- Модули клуба ----------
-export const modulesSchema = z.array(z.enum(MODULES)).max(MODULES.length);
+const modulesSchema = z.array(z.enum(MODULES)).max(MODULES.length);
 
 export const modulesBodySchema = z.object({ modules: modulesSchema });
 

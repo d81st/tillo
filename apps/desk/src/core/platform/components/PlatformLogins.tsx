@@ -6,7 +6,7 @@ import DataTable from '../../../shared/DataTable';
 import { cn } from '@/lib/utils';
 import { NativeSelect } from '@/components/ui/native-select';
 
-export interface DeviceView {
+interface DeviceView {
   device: string;
   ip: string | null;
   count: number;
@@ -27,7 +27,7 @@ export interface PersonView {
   devices: DeviceView[];
 }
 
-export interface ClosedView {
+interface ClosedView {
   id: number;
   username: string;
   fullName: string;

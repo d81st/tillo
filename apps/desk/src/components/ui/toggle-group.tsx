@@ -3,9 +3,6 @@ import * as ToggleGroupPrimitive from '@radix-ui/react-toggle-group';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 import { toggleGroupVariants as groupVariants, toggleItemVariants as itemVariants } from './classes';
-
-export { chipItem } from './classes';
-
 /**
  * Группа переключателей shadcn (Radix ToggleGroup): стрелки, Home/End, роли radio.
  * Два вида: segmented — «Карта / Карточки» в общей рамке; chips — фильтры-«таблетки» («Сегодня · 7 дней · Период»).

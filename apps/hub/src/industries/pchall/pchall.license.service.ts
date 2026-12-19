@@ -12,10 +12,10 @@ import type { AppRef } from './pchall.types.js';
  * Пока подписка бизнеса действует (в том числе пробный период и льготные дни), лицензия продлевается сама; закончилась — срок не продлевается.
  */
 
-export const LICENSE_DAYS = 7;
+const LICENSE_DAYS = 7;
 const DAY = 86_400_000;
 
-export interface LicensePayload {
+interface LicensePayload {
   v: 1;
   businessId: number;
   app: number;
@@ -29,7 +29,7 @@ export interface LicensePayload {
 }
 
 /** Закрытый ключ из окружения: PEM или base64 от PEM; пусто или не разобрать — null (лицензии не выдаются) */
-export function signingKey(raw = config.licenseSigningKey) {
+function signingKey(raw = config.licenseSigningKey) {
   const t = raw.trim();
   if (!t) return null;
   try {
@@ -41,9 +41,9 @@ export function signingKey(raw = config.licenseSigningKey) {
 }
 
 /** Строка для подписи: подписывается ровно та строка, что уходит кассе, — без пересборки JSON на той стороне */
-export const signedText = (payload: string) => `tillo-license|${payload}`;
+const signedText = (payload: string) => `tillo-license|${payload}`;
 
-export function signLicense(payload: string, key = signingKey()): string | null {
+function signLicense(payload: string, key = signingKey()): string | null {
   if (!key) return null;
   return sign('sha256', Buffer.from(signedText(payload)), { key, dsaEncoding: 'ieee-p1363' }).toString('base64');
 }

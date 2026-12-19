@@ -1,4 +1,4 @@
-export type TournamentStatus = 'registration' | 'running' | 'finished' | 'cancelled';
+type TournamentStatus = 'registration' | 'running' | 'finished' | 'cancelled';
 
 export interface TournamentView {
   id: number;

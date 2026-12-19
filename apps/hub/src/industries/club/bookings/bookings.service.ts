@@ -23,7 +23,7 @@ const BOOKING_FROM = `
   LEFT JOIN users u ON u.id = b.created_by
   LEFT JOIN users cu ON cu.id = b.closed_by`;
 
-export function bookingView(r: Record<string, unknown>, graceMin: number) {
+function bookingView(r: Record<string, unknown>, graceMin: number) {
   const starts = new Date(r.starts_at as string);
   const ends = new Date(r.ends_at as string);
   const now = Date.now();

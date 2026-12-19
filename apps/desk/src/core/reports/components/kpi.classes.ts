@@ -13,7 +13,7 @@ export const kpiValue =
   'font-mono text-[24px] leading-[1.15] font-bold tracking-[-0.02em] text-(--kpi-c,var(--foreground)) tabular-nums [word-break:break-word] max-[481px]:text-[19px] print:text-black!';
 export const kpiFootnote = 'text-[12.5px] leading-[1.3] text-muted-foreground';
 export const deltaPill = 'inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums';
-export const deltaTone = { zero: 'bg-surface-2 text-muted-foreground', good: 'bg-[var(--in-soft)] text-money-in', bad: 'bg-[var(--out-soft)] text-money-out' } as const;
+const deltaTone = { zero: 'bg-surface-2 text-muted-foreground', good: 'bg-[var(--in-soft)] text-money-in', bad: 'bg-[var(--out-soft)] text-money-out' } as const;
 
 /** Изменение в процентах; null — сравнивать не с чем (в прошлом периоде был ноль) */
 export function pctChange(cur: number, was: number | null | undefined): number | null {

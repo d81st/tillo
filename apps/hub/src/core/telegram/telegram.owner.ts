@@ -30,7 +30,7 @@ interface OwnerRow {
 const COLS = 'account_id, chat_id, first_name, daily, daily_hour, long_hours, last_daily_on::text, linked_at';
 
 /** Основная запись аккаунта: у связанных записей других бизнесов — account_id */
-export async function accountIdOf(memberId: number): Promise<number> {
+async function accountIdOf(memberId: number): Promise<number> {
   const { rows } = await asSystem(() => query<{ id: number }>('SELECT COALESCE(account_id, id) AS id FROM users WHERE id = $1', [memberId]));
   return rows[0].id;
 }

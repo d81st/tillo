@@ -81,7 +81,7 @@ jobs:
         run: npm run build --workspace @tillo/hub
 
   packages:
-    name: Пакеты — типы, ESLint, тесты
+    name: Пакеты и мёртвый код — типы, ESLint, тесты, knip
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -96,3 +96,6 @@ jobs:
       - name: '@tillo/rpc'
         working-directory: packages/rpc
         run: npx tsc --noEmit && npm run lint && npm test
+      # Мёртвый код (учебник, глава 11): неиспользуемые файлы, экспорты и пакеты во всём проекте — knip.json
+      - name: Мёртвый код (knip)
+        run: npm run knip

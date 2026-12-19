@@ -3,4 +3,4 @@
  * сервер отдаёт сохранённый ответ. Подключён к каждому маршруту через asyncHandler (middleware/idempotency.ts).
  */
 export { claimKey, releaseKey, requestHash, saveResult, KEY_RE } from './idempotency.service.js';
-export type { Claim, KeyOwner } from './idempotency.types.js';
+export type { KeyOwner } from './idempotency.types.js';

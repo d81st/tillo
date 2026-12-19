@@ -14,7 +14,7 @@ export type Role = 'superadmin' | StaffRole;
  * не продаёт, не принимает деньги, не даёт скидок, не отменяет операции, не двигает товар и деньги кассы.
  * Ему — отчёты и аудит, сотрудники и их права, настройки, цены и справочники, приём смен и утверждение погашений.
  */
-export const OWNER_PERMISSIONS: readonly Permission[] = rolePermissions('owner');
+const OWNER_PERMISSIONS: readonly Permission[] = rolePermissions('owner');
 
 export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   // Суперадмин регистрирует клубы и не работает с их данными
@@ -30,7 +30,7 @@ export const ROLE_PRESETS: Record<Role, readonly Permission[]> = {
   cook: rolePermissions('cook'),
 };
 
-export function isPermission(p: string): p is Permission {
+function isPermission(p: string): p is Permission {
   return (PERMISSIONS as readonly string[]).includes(p);
 }
 

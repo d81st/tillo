@@ -67,8 +67,3 @@ export function getStore(): FileStore {
   return store;
 }
 
-/** Только для проверок: подменить склад */
-export function setStoreForTests(s: FileStore | null): void {
-  store = s;
-}
-export { SupabaseStore as SupabaseStoreForTests };

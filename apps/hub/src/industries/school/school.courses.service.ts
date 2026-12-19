@@ -56,7 +56,7 @@ const GROUP_SELECT = `
   FROM school_groups g JOIN school_courses c ON c.id = g.course_id LEFT JOIN users u ON u.id = g.teacher_id`;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function groupView(r: any): GroupView {
+function groupView(r: any): GroupView {
   return {
     id: r.id,
     courseId: r.course_id,

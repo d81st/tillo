@@ -7,7 +7,7 @@ export const activeSchema = z.object({ isActive: z.boolean() });
 
 export const attachAdminSchema = z.object({ accountId: z.number().int().positive() });
 
-export const ROLES = ['owner', 'admin', 'operator', 'master', 'waiter', 'cook'] as const;
+const ROLES = ['owner', 'admin', 'operator', 'master', 'waiter', 'cook'] as const;
 
 export const baseSchema = z.object({
   fullName: z.string().trim().min(1, 'Укажите имя — иначе в отчётах будет анонимный ID').max(100),

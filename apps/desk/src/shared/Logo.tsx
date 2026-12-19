@@ -1,7 +1,4 @@
 import { LOGO_COLORS, LOGO_PATHS } from './logo.paths';
-
-export { LOGO_COLORS, LOGO_PATHS };
-
 /**
  * Знак Tillo: золотой куб в шестиугольнике на чёрной плашке (узб. tillo — золото).
  * Тот же рисунок, что у иконки приложения (public/*.png собираются из него).

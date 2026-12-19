@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { loyaltyInputSchema } from '../../core/lib/loyalty.js';
 import { settlementSchema } from '../../core/lib/settlement.js';
 
-export const customerSchema = z.object({
+const customerSchema = z.object({
   customerId: z.number().int().positive().optional(),
   customerName: z.string().trim().max(80).optional(),
   phone: z.string().max(30).optional(),

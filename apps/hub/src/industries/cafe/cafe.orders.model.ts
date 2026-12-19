@@ -60,7 +60,7 @@ export async function lockOrder(db: Db, id: number) {
 }
 
 /** Сколько этого товара уже в открытых заказах (ещё не оплачено, но обещано гостям) */
-export async function reserved(db: Db, productId: number, exceptItemId?: number): Promise<number> {
+async function reserved(db: Db, productId: number, exceptItemId?: number): Promise<number> {
   const { rows } = await db.query<{ n: number }>(
     `SELECT COALESCE(SUM(i.qty), 0)::int AS n FROM cafe_order_items i JOIN cafe_orders o ON o.id = i.order_id
      WHERE o.status = 'open' AND i.product_id = $1 AND i.status <> 'cancelled' AND ($2::int IS NULL OR i.id <> $2)`,

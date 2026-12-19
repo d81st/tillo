@@ -1,9 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { useAuth } from '../../shared/auth';
-import { canAdd, cartAdd, cartClear, cartSet, cartSnapshot, cartSync, cartView, subscribeCart, useCartOwner, type CartItem } from './bar.cart.store';
-
-export { canAdd, type CartItem };
-
+import { cartAdd, cartClear, cartSet, cartSnapshot, cartSync, cartView, subscribeCart, useCartOwner } from './bar.cart.store';
 /** Общая корзина бара для React (счётчик в меню оболочки); сама корзина — bar.cart.store.ts */
 export function useBarCart() {
   const { user } = useAuth();

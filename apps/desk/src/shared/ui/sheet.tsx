@@ -4,8 +4,7 @@ import type { IconName } from '../icons';
 import { Button, IconButton, type Tone } from './button';
 import { sheetActions } from './classes';
 
-export { cartBar, sheetActions } from './classes';
-
+export { sheetActions } from './classes';
 
 export interface SheetProps {
   title: ReactNode;

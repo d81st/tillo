@@ -9,7 +9,7 @@ import { getSeries, listSeries } from './numbering.series.js';
 import type { NumberingConfig, NumberingView } from './numbering.types.js';
 import type { numberingConfigSchema } from './numbering.schema.js';
 
-export async function getNumberingConfig(db: Db, seriesKey: string): Promise<NumberingConfig> {
+async function getNumberingConfig(db: Db, seriesKey: string): Promise<NumberingConfig> {
   const s = getSeries(seriesKey);
   const { rows } = await db.query<{ pattern: string; reset: NumberingConfig['reset']; strict: boolean }>(
     'SELECT pattern, reset, strict FROM numbering_config WHERE business_id = app_business_id() AND series = $1',
@@ -57,7 +57,7 @@ export async function checkManualNumber(db: Db, seriesKey: string, number: strin
   }
 }
 
-export async function numberingView(seriesKey: string): Promise<NumberingView> {
+async function numberingView(seriesKey: string): Promise<NumberingView> {
   const s = getSeries(seriesKey);
   const cfg = await getNumberingConfig(pool, seriesKey);
   return {

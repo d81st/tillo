@@ -44,7 +44,7 @@ function allowed(role: Role, overrides: Record<string, boolean> | null, modules:
  * Кассир, мастер, официант и повар работают в одном бизнесе; в другом бизнесе у них отдельный логин —
  * чтобы смены, касса и продажи разных бизнесов не смешивались на одном экране.
  */
-export const MANAGER_ROLES: readonly Role[] = ['owner', 'admin'];
+const MANAGER_ROLES: readonly Role[] = ['owner', 'admin'];
 export const isManagerRole = (r: Role | string) => (MANAGER_ROLES as readonly string[]).includes(r);
 
 /** Все бизнесы аккаунта: сначала основной, потом в порядке подключения */

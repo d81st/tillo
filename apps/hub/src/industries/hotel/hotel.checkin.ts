@@ -3,7 +3,7 @@ import { withTx, type Db } from '../../core/lib/db.js';
 import { todayInBusinessTz } from '../../core/lib/clock.js';
 
 /** Заезд одного бронирования. Вызывать уже внутри транзакции и контекста клуба. */
-export async function checkInStay(client: Db, stayId: number, opts: { guest?: boolean } = {}): Promise<void> {
+async function checkInStay(client: Db, stayId: number, opts: { guest?: boolean } = {}): Promise<void> {
   const stay = await client.query<{ status: string; room_id: number; arrives_on: string }>(
     'SELECT status, room_id, arrives_on::text FROM hotel_stays WHERE id = $1 FOR UPDATE',
     [stayId],

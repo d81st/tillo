@@ -1,7 +1,7 @@
 import { HttpError } from '../../middleware/errors.js';
 import { MODULE_LABELS, MODULE_REQUIRES, MODULES, PERM_MODULE, needsOwnBusiness, type ModuleKey } from '../../catalog/directions.js';
 
-export { MODULE_LABELS, MODULE_REQUIRES, MODULES, PERM_MODULE, type ModuleKey };
+export { MODULE_LABELS, MODULES, PERM_MODULE, type ModuleKey };
 
 /**
  * Модули клуба по выбору владельца. Список, подписи и связи — в catalog/directions.ts.

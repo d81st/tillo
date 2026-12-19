@@ -10,7 +10,7 @@ import { getSettings } from '../../core/lib/settings.js';
  * Занято: записи (booked) и клиент, который сейчас у мастера.
  */
 
-export interface WorkWindow {
+interface WorkWindow {
   start: number; // минуты от полуночи
   end: number;
 }
@@ -29,7 +29,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const isDate = (s: unknown): s is string => typeof s === 'string' && DATE_RE.test(s);
 
 /** 1 — понедельник … 7 — воскресенье */
-export function dowOf(date: string): number {
+function dowOf(date: string): number {
   const d = new Date(`${date}T12:00:00Z`).getUTCDay();
   return d === 0 ? 7 : d;
 }
@@ -94,7 +94,7 @@ export async function mastersOnDate(db: Db, date: string, masterId?: number): Pr
 }
 
 /** Начало дня клуба (полночь по часовому поясу клуба) */
-export async function dayStart(db: Db, date: string): Promise<Date> {
+async function dayStart(db: Db, date: string): Promise<Date> {
   const { rows } = await db.query<{ t: Date }>(`SELECT ($1::date::timestamp AT TIME ZONE $2) AS t`, [date, config.businessTimezone]);
   return new Date(rows[0].t);
 }

@@ -16,7 +16,7 @@ export interface FiscalLine {
   amount: number;
 }
 
-export type FiscalSource = 'session' | 'sale' | 'visit' | 'stay' | 'membership' | 'tournament' | 'tuition' | 'return' | 'debt';
+type FiscalSource = 'session' | 'sale' | 'visit' | 'stay' | 'membership' | 'tournament' | 'tuition' | 'return' | 'debt';
 
 interface FiscalSettings {
   serviceIkpu: string;

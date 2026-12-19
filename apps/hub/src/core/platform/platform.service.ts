@@ -14,7 +14,7 @@ import type { CreateBusinessInput } from './platform.schema.js';
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 /** Временный пароль вида «k7mpq-x3vta»: владелец обязан сменить его при первом входе */
-export function tempPassword(): string {
+function tempPassword(): string {
   const part = () => Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
   return `${part()}-${part()}`;
 }

@@ -19,9 +19,6 @@ export const scheduleText = (days: number[], startsAt: string, durationMin: numb
 /** «пн, 16 ноября» из ГГГГ-ММ-ДД без сдвига пояса */
 export const dayTitle = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' });
 
-/** День недели даты: 0 — понедельник */
-export const weekdayOf = (ymd: string) => (new Date(`${ymd}T12:00:00`).getDay() + 6) % 7;
-
 export const MARKS = {
   present: { label: 'Пришёл', short: '✓', tone: 'success' },
   late: { label: 'Опоздал', short: 'оп', tone: 'warning' },

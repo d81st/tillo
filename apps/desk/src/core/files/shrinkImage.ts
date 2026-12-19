@@ -2,7 +2,7 @@
  * Фото с телефона — 3–8 МБ, документам столько не нужно: уменьшаем до JPEG (длинная сторона до 1920 точек) и
  * ужимаем качество, пока файл не уложится в лимит. Читаемость текста и повреждений на таких снимках сохраняется.
  */
-export const MAX_PHOTO_BYTES = 1_500_000;
+const MAX_PHOTO_BYTES = 1_500_000;
 
 export async function shrinkImage(file: File, maxBytes = MAX_PHOTO_BYTES): Promise<Blob> {
   const bitmap = await createImageBitmap(file);

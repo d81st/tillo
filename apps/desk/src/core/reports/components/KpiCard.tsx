@@ -2,11 +2,8 @@ import type { ReactNode } from 'react';
 import { Icon, type IconName } from '../../../shared/icons';
 import { cn } from '@/lib/utils';
 import { deltaPill, deltaView, kpiCard, kpiFootnote, kpiHead, kpiIcon, kpiLabel, kpiPillNarrow, kpiPillWide, kpiTone, kpiValue, type KpiTone } from './kpi.classes';
-
-export { pctChange } from './kpi.classes';
-
 /** Плашка «↑ 12,8%»: зелёная — рост, красная — падение. Для расходов рост — плохо (invert) */
-export function DeltaPill({ pct, invert }: { pct: number | null; invert?: boolean }) {
+function DeltaPill({ pct, invert }: { pct: number | null; invert?: boolean }) {
   const v = deltaView(pct, invert);
   if (!v) return null;
   return (

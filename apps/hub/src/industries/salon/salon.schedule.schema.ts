@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Время в формате ЧЧ:ММ');
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Время в формате ЧЧ:ММ');
 
 export const saveScheduleSchema = z.object({
   custom: z.boolean(),

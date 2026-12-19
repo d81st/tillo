@@ -6,8 +6,6 @@ import { popoverContent } from './classes';
 /** Всплывающее окно shadcn (Radix Popover): выбор даты и другие подсказки рядом с полем */
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
-export const PopoverAnchor = PopoverPrimitive.Anchor;
-
 export const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>

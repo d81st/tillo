@@ -14,7 +14,7 @@ import type { TrustConfig } from './trust.types.js';
 import type { trustAdjustSchema, trustConfigSchema } from './trust.schema.js';
 import './trust.core.sources.js';
 
-export interface TrustPart {
+interface TrustPart {
   key: string;
   label: string;
   unit: string;

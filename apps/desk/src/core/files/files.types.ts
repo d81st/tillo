@@ -1,4 +1,4 @@
-export type FileKind = 'image' | 'pdf';
+type FileKind = 'image' | 'pdf';
 
 export interface FileItem {
   id: number;

@@ -1,6 +1,5 @@
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { cn } from '@/lib/utils';
-import { formatDuration } from '../format';
 import { Icon } from '../icons';
 import * as c from './classes';
 import { stepTo } from './step';
@@ -66,38 +65,3 @@ export function NumberStepper({
   );
 }
 
-/**
- * Длительность кнопками «−» / «+» с понятной записью «2 ч 30 мин» — считать в минутах не нужно.
- * Быстрые варианты (1 ч, 2 ч…) — чипами рядом; здесь — точная подстройка шагом step минут.
- */
-export function DurationStepper({
-  value,
-  onChange,
-  min = 15,
-  max = 1440,
-  step = 30,
-  disabled,
-}: {
-  value: number | null;
-  onChange: (v: number) => void;
-  min?: number;
-  max?: number;
-  step?: number;
-  disabled?: boolean;
-}) {
-  const v = value ?? 0;
-  const set = (x: number) => onChange(Math.min(max, Math.max(min, x)));
-  return (
-    <div data-stepper className={stepperRoot(disabled)}>
-      <button type="button" className={stepperBtn} aria-label={`Меньше на ${step} мин`} disabled={disabled || v <= min} onClick={() => set(value === null ? min : stepTo(v, step, -1))}>
-        <Icon name="minus" size={20} />
-      </button>
-      <InputGroup className="flex-1 justify-center text-[17px] font-bold tabular-nums" aria-live="polite">
-        {value === null ? '—' : formatDuration(value)}
-      </InputGroup>
-      <button type="button" className={stepperBtn} aria-label={`Больше на ${step} мин`} disabled={disabled || v >= max} onClick={() => set(value === null ? min : stepTo(v, step, 1))}>
-        <Icon name="plus" size={20} />
-      </button>
-    </div>
-  );
-}

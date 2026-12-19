@@ -31,7 +31,7 @@ export interface CreditHistory {
 }
 
 /** Срок возврата по умолчанию: сегодня + срок клуба */
-export function defaultDueDate(termDays: number): string {
+function defaultDueDate(termDays: number): string {
   const d = new Date(`${todayInBusinessTz()}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + termDays);
   return d.toISOString().slice(0, 10);
@@ -69,7 +69,7 @@ export function effectiveLimit(s: BusinessSettings, c: { trust_status: TrustStat
 }
 
 /** Подсказка статуса: только по фактам истории, решает всё равно человек */
-export function suggestStatus(h: Omit<CreditHistory, 'suggestedStatus' | 'suggestion'>): { status: TrustStatus; why: string } {
+function suggestStatus(h: Omit<CreditHistory, 'suggestedStatus' | 'suggestion'>): { status: TrustStatus; why: string } {
   if (h.writtenOffCount > 0) return { status: 'stop', why: 'Был списанный (невозвращённый) долг' };
   if (h.currentOverdueDays > 60) return { status: 'stop', why: `Просрочка ${h.currentOverdueDays} дн.` };
   if (h.currentOverdueDays > 0) return { status: 'watch', why: `Сейчас просрочка ${h.currentOverdueDays} дн.` };
@@ -90,7 +90,7 @@ export const DEBTS_WITH_DUE = `
              FROM payments WHERE voided_at IS NULL AND debt_id IS NOT NULL GROUP BY debt_id) p ON p.debt_id = d.id
   WHERE d.voided_at IS NULL`;
 
-export async function creditHistories(db: Db, customerIds: number[]): Promise<Map<number, CreditHistory>> {
+async function creditHistories(db: Db, customerIds: number[]): Promise<Map<number, CreditHistory>> {
   const out = new Map<number, CreditHistory>();
   if (!customerIds.length) return out;
   const s = await getSettings(db);

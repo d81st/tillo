@@ -6,7 +6,7 @@ import { healthRoutes } from './http/health.js';
 import { registerModules } from './modules.js';
 import type { AuthUser } from './middleware/auth.js';
 import { nativeApi, type NativeMounts } from './http/native.js';
-import type { AnyRouter } from '@orpc/server';
+import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
 import { suppliersRoutes } from './core/suppliers/index.js';
 import { membershipsRoutes } from './industries/club/memberships/index.js';

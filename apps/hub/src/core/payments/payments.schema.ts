@@ -13,7 +13,7 @@ export type IntegrationSaveInput = z.infer<typeof integrationSaveSchema>;
 
 export const integrationKindSchema = z.enum(['online', 'fiscal']);
 
-export const ONLINE_PURPOSES = ['sale', 'session', 'visit', 'stay', 'order', 'membership', 'tournament', 'other'] as const;
+const ONLINE_PURPOSES = ['sale', 'session', 'visit', 'stay', 'order', 'membership', 'tournament', 'other'] as const;
 
 /** Заявка на оплату по QR: сумма — та, что кассир показал гостю */
 export const createOnlineSchema = z.object({

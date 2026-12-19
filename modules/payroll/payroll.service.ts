@@ -16,7 +16,7 @@ async function monthRange(db: Db, month: string) {
   return { period: first, ...(await businessDayRange(db, first, `${month}-${String(last).padStart(2, '0')}`)) };
 }
 
-export const monthLabel = (month: string) => {
+const monthLabel = (month: string) => {
   const [y, m] = month.split('-').map(Number);
   return `${MONTHS[m - 1]} ${y}`;
 };

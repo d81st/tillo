@@ -37,7 +37,7 @@ function localParts(iso: string) {
 }
 
 /** Новая бронь или изменение (как ReservationForm в Reservations.tsx): гость, сколько человек, когда, на сколько, стол */
-export function ReservationForm(props: { r: Reservation | null; tables: CafeTable[]; date: string; defaultTableId?: number | null; onClose: () => void; onDone: () => void }) {
+function ReservationForm(props: { r: Reservation | null; tables: CafeTable[]; date: string; defaultTableId?: number | null; onClose: () => void; onDone: () => void }) {
   const r = props.r;
   const { run, pending } = useAction();
   const start = r ? localParts(r.startsAt) : { date: props.date, time: defaultTime(props.date) };

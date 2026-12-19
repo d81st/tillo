@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { customerRefSchema } from '../../../core/lib/customers.js';
 
-export const BOOKING_MAX_MINUTES = 720;
+const BOOKING_MAX_MINUTES = 720;
 
 export const BOOKING_MIN_MINUTES = 15;
 

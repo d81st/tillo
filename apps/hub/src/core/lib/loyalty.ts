@@ -17,8 +17,6 @@ export const loyaltyInputSchema = z.object({
   customerId: z.number().int().positive(),
   redeem: z.number().int().min(0).max(100_000_000).optional().default(0),
 });
-export type LoyaltyInput = z.infer<typeof loyaltyInputSchema>;
-
 export interface LoyaltyConfig {
   on: boolean;
   earnPct: number;

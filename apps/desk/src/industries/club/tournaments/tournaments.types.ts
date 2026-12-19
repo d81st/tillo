@@ -56,7 +56,7 @@ export interface Match {
   finishedAt: string | null;
 }
 
-export interface Prize {
+interface Prize {
   id: number;
   teamId: number | null;
   teamName: string;

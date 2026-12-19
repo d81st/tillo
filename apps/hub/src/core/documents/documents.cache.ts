@@ -6,7 +6,7 @@ import { DocError } from './documents.error.js';
  * не чаще RENDER_LIMIT раз в минуту на сотрудника; отдача из памяти в предел не входит.
  */
 export const RENDER_LIMIT = 5;
-export const RENDER_WINDOW_MS = 60_000;
+const RENDER_WINDOW_MS = 60_000;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 const CACHE_TTL_MS = 2 * 60 * 60 * 1000;
 

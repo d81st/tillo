@@ -41,7 +41,7 @@ function supplierView(r: Record<string, unknown>, withMoney: boolean) {
 }
 
 /** Долг поставщику сейчас */
-export async function supplierDebt(db: Db, supplierId: number): Promise<number> {
+async function supplierDebt(db: Db, supplierId: number): Promise<number> {
   const { rows } = await db.query(`${SUPPLIER_TOTALS} WHERE s.id = $1`, [supplierId]);
   if (!rows[0]) throw new HttpError(404, 'Поставщик не найден');
   return Math.max(0, num(rows[0].bought) - num(rows[0].paid));

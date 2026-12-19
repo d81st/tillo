@@ -16,6 +16,8 @@ import type { Failure } from './errors.js';
 
 export { toRpcError, type Failure } from './errors.js';
 export { ORPCError } from '@orpc/server';
+/** Тип дерева функций — приложению не нужно знать про @orpc/server */
+export type { AnyRouter } from '@orpc/server';
 
 /**
  * Заготовка серверных функций: контекст (что приложение передаёт в каждый вызов) и описание функции по умолчанию.

@@ -8,7 +8,7 @@ import { MONEY_TOPICS } from './live.topics';
 /** Что меняет сводку: деньги, смена, долги, клиенты, точки и брони, остатки (на исходе) */
 const SUMMARY_TOPICS = [...MONEY_TOPICS, 'customers', 'stations', 'settings'];
 
-export { beep, unlockAudio } from './beep';
+export { unlockAudio } from './beep';
 import type { ModuleKey, Summary } from './types';
 
 interface SummaryState {
@@ -81,20 +81,6 @@ export function PageRefreshProvider({ children }: { children: ReactNode }) {
     await fnRef.current?.();
   }, []);
   return <RefreshContext.Provider value={{ register, run }}>{children}</RefreshContext.Provider>;
-}
-
-/** Страница сообщает, как себя обновить (жест «потянуть вниз») */
-export function usePageRefresh(fn: RefreshFn) {
-  const ctx = useContext(RefreshContext);
-  const { refresh } = useSummary();
-  const ref = useRef(fn);
-  ref.current = fn;
-  useEffect(() => {
-    ctx?.register(async () => {
-      await Promise.all([ref.current(), refresh()]);
-    });
-    return () => ctx?.register(null);
-  }, [ctx, refresh]);
 }
 
 /**

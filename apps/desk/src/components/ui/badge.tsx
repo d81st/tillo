@@ -4,8 +4,6 @@ import { badgeCva } from './classes';
 import { cn } from '@/lib/utils';
 
 /** Значок-метка shadcn в нашем оформлении: пилюля с мягкой заливкой цвета (классы — classes.ts) */
-export { badgeVariants } from './classes';
-
 export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement>, VariantProps<typeof badgeCva> {}
 
 export function Badge({ className, variant, ...props }: BadgeProps) {

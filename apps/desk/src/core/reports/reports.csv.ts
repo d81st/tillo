@@ -4,7 +4,7 @@ import type { Report } from './reports.types';
 
 /** Отчёт без разметки: выгрузка CSV, ход выручки, классы показателей, цвета статей расходов — общие для React и Solid */
 
-export function csvCell(v: unknown): string {
+function csvCell(v: unknown): string {
   let s = String(v ?? '');
   // Защита от формул в Excel: текст, начинающийся с = + - @, превращаем в обычную строку
   if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;

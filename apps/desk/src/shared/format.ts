@@ -138,7 +138,7 @@ export function phoneIsValid(masked: string): boolean {
   return d.length === 0 || d.length === 12 || (d.length === 3 && d === '998');
 }
 
-export const METHOD_LABELS: Record<string, string> = {
+const METHOD_LABELS: Record<string, string> = {
   cash: 'Наличные',
   card: 'Карта',
   online: 'Онлайн',

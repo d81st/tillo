@@ -4,7 +4,7 @@
  */
 
 /** Порядок посевов в первом раунде: 1–8, 4–5, 2–7, 3–6 — сильные встречаются только в конце */
-export function seedOrder(size: number): number[] {
+function seedOrder(size: number): number[] {
   let order = [1];
   while (order.length < size) {
     const n = order.length * 2;
@@ -13,13 +13,13 @@ export function seedOrder(size: number): number[] {
   return order;
 }
 
-export function bracketSize(teams: number): number {
+function bracketSize(teams: number): number {
   let size = 2;
   while (size < teams) size *= 2;
   return size;
 }
 
-export function roundsFor(size: number): number {
+function roundsFor(size: number): number {
   return Math.round(Math.log2(size));
 }
 

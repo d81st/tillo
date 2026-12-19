@@ -10,7 +10,7 @@ import type { AuthUser } from '../../middleware/auth.js';
  * Официанты: заказы, гости, выручка и средний чек за период; чаевые — заработано за период
  * и сколько заведение ещё должно (все чаевые минус выданные из кассы).
  */
-export interface WaiterRow {
+interface WaiterRow {
   userId: number;
   name: string;
   role: string;

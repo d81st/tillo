@@ -22,7 +22,7 @@ export function formatText(teamSize: number): string {
 export const PLACE_MEDAL: Record<number, string> = { 1: '🥇', 2: '🥈', 3: '🥉' };
 
 /** Матч можно сыграть: оба соперника известны, это не проход без соперника */
-export function playable(m: Match): boolean {
+function playable(m: Match): boolean {
   return !m.bye && m.team1Id !== null && m.team2Id !== null;
 }
 

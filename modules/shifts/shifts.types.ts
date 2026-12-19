@@ -8,7 +8,7 @@ import type { CashChannel } from '@hub/kit';
 
 /** Поля частей отраслей приходят в ответе как есть: ядро их не описывает, их читают части модулей */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type PartFields = Record<string, any>;
+type PartFields = Record<string, any>;
 
 /** Смена: поля ядра; поля отраслей (сессии, время, номера …) — как есть, их читают части модулей */
 export interface ShiftSummary extends PartFields {

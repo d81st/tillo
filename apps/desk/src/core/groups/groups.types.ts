@@ -4,7 +4,7 @@ export interface GroupBusiness {
   industry: string;
 }
 
-export interface GroupShare {
+interface GroupShare {
   key: string;
   label: string;
   description: string;

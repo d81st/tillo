@@ -39,7 +39,7 @@ function reuseGraceMs(): number {
 }
 
 /** Смена пароля и повтор украденного refresh: старые access- и refresh-токены всего аккаунта больше не действуют */
-export async function endAccountSessions(accountId: number, reason: string) {
+async function endAccountSessions(accountId: number, reason: string) {
   await query('UPDATE users SET session_epoch = session_epoch + 1 WHERE id = $1', [accountId]);
   await query(
     `UPDATE refresh_tokens SET revoked_at = now(), ended_reason = COALESCE(ended_reason, $2)

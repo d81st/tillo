@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { Icon, type IconName } from '../icons';
 import { buttonLabel, iconBtn, spinner } from './classes';
 
-export { iconBtn, spinner } from './classes';
+export { spinner } from './classes';
 
 export type Tone = 'primary' | 'success' | 'danger' | 'warning' | 'secondary' | 'ghost';
 const TONE_VARIANT: Record<Tone, UiButtonProps['variant']> = {
@@ -42,7 +42,6 @@ export const Button = forwardRef<
   </UiButton>
 ));
 Button.displayName = 'Button';
-
 
 export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; size?: 16 | 20 | 24 }>(
   ({ icon, label, className, size = 20, ...rest }, ref) => (

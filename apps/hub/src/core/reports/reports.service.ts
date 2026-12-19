@@ -17,7 +17,7 @@ import type { AuthUser } from '../../middleware/auth.js';
 import { reportParts, saleStandalone, type DetailOpts } from './reports.parts.js';
 
 /** Фильтр отчёта из query: ?from&to (даты клуба) | ?shiftId=N | ?shift=current */
-export async function resolveFilter(q: Record<string, unknown>): Promise<{ filter: ReportFilter; label: string }> {
+async function resolveFilter(q: Record<string, unknown>): Promise<{ filter: ReportFilter; label: string }> {
   if (q.shift === 'current' || q.shiftId) {
     let id = Number(q.shiftId);
     if (q.shift === 'current') {

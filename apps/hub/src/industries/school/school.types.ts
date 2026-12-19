@@ -49,7 +49,7 @@ export interface LessonSlot {
   marks: Record<Mark, number>;
 }
 
-export interface RosterRow {
+interface RosterRow {
   enrollmentId: number;
   customerId: number;
   name: string;
@@ -88,7 +88,7 @@ export interface StudentRow {
   balance: number;
 }
 
-export interface ChargeView {
+interface ChargeView {
   id: number;
   month: string;
   amount: number;
@@ -98,7 +98,7 @@ export interface ChargeView {
   note: string;
 }
 
-export interface TuitionPaymentView {
+interface TuitionPaymentView {
   id: number;
   at: Date;
   amount: number;

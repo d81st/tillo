@@ -6,7 +6,7 @@ export interface LoyaltyStatus {
   group?: string | null;
 }
 
-export interface LoyaltyEntry {
+interface LoyaltyEntry {
   id: number;
   delta: number;
   reason: string;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { loyaltyInputSchema } from '../../core/lib/loyalty.js';
 
-export const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата в формате ГГГГ-ММ-ДД');
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата в формате ГГГГ-ММ-ДД');
 
 export const createRoomSchema = z.object({
   name: z.string().trim().min(1, 'Укажите номер').max(40),

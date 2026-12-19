@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-export const localId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Неверный id элемента плана');
+const localId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/, 'Неверный id элемента плана');
 
 /** Метры на плане: шаг 0,1, чтобы в базу не попадали «0.30000000000000004» */
-export const meters = (min: number, max: number) =>
+const meters = (min: number, max: number) =>
   z
     .number()
     .finite()
@@ -11,17 +11,17 @@ export const meters = (min: number, max: number) =>
     .max(max)
     .transform((v) => Math.round(v * 10) / 10);
 
-export const MAX_ITEMS = 80;
+const MAX_ITEMS = 80;
 
-export const MAX_ROOMS = 60;
+const MAX_ROOMS = 60;
 
-export const MAX_FLOORS = 10;
+const MAX_FLOORS = 10;
 
-export const ROOM_TYPES = ['ps', 'pool', 'vip', 'service', 'hall'] as const;
+const ROOM_TYPES = ['ps', 'pool', 'vip', 'service', 'hall'] as const;
 
-export const ITEM_KINDS = ['door', 'desk', 'counter', 'stairs'] as const;
+const ITEM_KINDS = ['door', 'desk', 'counter', 'stairs'] as const;
 
-export const roomSchema = z.object({
+const roomSchema = z.object({
   id: localId,
   name: z.string().trim().max(30, 'Название комнаты — до 30 символов'),
   type: z.enum(ROOM_TYPES),
@@ -31,7 +31,7 @@ export const roomSchema = z.object({
   h: meters(0.5, 80),
 });
 
-export const itemSchema = z.object({
+const itemSchema = z.object({
   id: localId,
   kind: z.enum(ITEM_KINDS),
   label: z.string().trim().max(24, 'Подпись — до 24 символов').default(''),
@@ -41,7 +41,7 @@ export const itemSchema = z.object({
   h: meters(0.2, 80),
 });
 
-export const floorSchema = z.object({
+const floorSchema = z.object({
   /** id существующего этажа строкой или временный ключ нового («new-…») */
   key: z.string().regex(/^(\d{1,9}|new-[A-Za-z0-9_-]{1,40})$/, 'Неверный этаж'),
   name: z.string().trim().min(1, 'Укажите название этажа').max(24, 'Название этажа — до 24 символов'),
@@ -52,7 +52,7 @@ export const floorSchema = z.object({
   items: z.array(itemSchema).max(MAX_ITEMS, `На этаже — не больше ${MAX_ITEMS} предметов`),
 });
 
-export const placementSchema = z.object({
+const placementSchema = z.object({
   stationId: z.number().int().positive(),
   floorKey: z.string(),
   x: meters(0, 80),

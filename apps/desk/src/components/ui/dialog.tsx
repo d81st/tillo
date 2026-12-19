@@ -11,10 +11,6 @@ import { dialogBody, dialogFooter, dialogHandle, dialogHeader, panelOverlay, pan
  * Radix держит фокус внутри окна, закрывает по Esc и подписывает окно для экранных дикторов.
  */
 export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogClose = DialogPrimitive.Close;
-export const DialogPortal = DialogPrimitive.Portal;
-
 export { sheetOverlay, sheetPanel, sheetTitle } from './classes';
 
 export const DialogContent = React.forwardRef<
@@ -36,7 +32,7 @@ export const DialogTitle = React.forwardRef<React.ElementRef<typeof DialogPrimit
 );
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
 
-export const DialogDescription = React.forwardRef<
+const DialogDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => <DialogPrimitive.Description ref={ref} className={cn('text-muted-foreground', className)} {...props} />);

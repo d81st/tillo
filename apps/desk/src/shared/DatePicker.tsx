@@ -5,9 +5,6 @@ import { Icon } from '@/shared/icons';
 import { cn } from '@/lib/utils';
 import { dateLabel, fromISO, toISO } from './date-iso';
 import { datePickerTrigger, datePickerWeekday } from './ui/classes';
-
-export { fromISO, toISO } from './date-iso';
-
 /** «11 окт 2026» и отдельно день недели — в узком поле он прячется */
 const label = (iso: string) => {
   const l = dateLabel(iso);

@@ -90,11 +90,6 @@ export async function createOnlineOrder(d: OnlineOrderInput, deliveryOn: boolean
   );
 }
 
-/** Заказы этого чата в бизнесе — новые сверху */
-export function onlineOrdersOf(chatId: number, limit = 5): Promise<ShopOrderView[]> {
-  return shopOrderViews(pool, 'o.tg_chat_id = $1', [chatId]).then((list) => list.slice(0, limit));
-}
-
 /** Клиент отменяет свой заказ из бота: только неоплаченный и пока он не у курьера */
 export async function cancelOnlineOrder(orderId: number, chatId: number): Promise<ShopOrderView> {
   await withTx(async (client) => {

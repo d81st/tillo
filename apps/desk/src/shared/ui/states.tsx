@@ -24,16 +24,6 @@ export function Skeleton({ lines = 3, card: inCard }: { lines?: number; card?: b
   );
 }
 
-export function SkeletonGrid({ count = 4, className = 'grid grid-cols-2 gap-2.5' }: { count?: number; className?: string }) {
-  return (
-    <div className={className}>
-      {Array.from({ length: count }, (_, i) => (
-        <Skeleton key={i} card lines={3} />
-      ))}
-    </div>
-  );
-}
-
 export function EmptyState({ icon = 'inbox', title, text, action }: { icon?: IconName; title: string; text?: ReactNode; action?: ReactNode }) {
   return (
     <Empty>

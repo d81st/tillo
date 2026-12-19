@@ -23,7 +23,7 @@ export interface BotSection {
   help?: string[];
 }
 
-export interface DeepLink {
+interface DeepLink {
   /** Одна строчная буква: s — салон, m — магазин */
   prefix: string;
   /** Бизнес по ссылке, если он сейчас принимает клиентов через бота */

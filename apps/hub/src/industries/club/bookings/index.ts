@@ -1,6 +1,5 @@
 export { bookingsRoutes } from './bookings.routes.js';
 /** Пульт и сводка: ближайшие брони и статистика за период */
-export { bookingStats, upcomingBookings } from './bookings.service.js';
 /** Старт сессии проверяет, не мешает ли он ближайшей брони */
 export { assertNoBookingConflict, businessTime } from './bookings.expiry.js';
 /** Турнир занимает и освобождает точки через обычные брони */

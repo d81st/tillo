@@ -4,7 +4,7 @@ import { z } from 'zod';
  * Значки, из которых владелец выбирает вид точки; категорий у точек нет.
  * Компьютеров клуба здесь нет: ПК-зал будет работать через отдельное приложение Tillo для клубов.
  */
-export const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
+const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
 
 export const stationSchema = z
   .object({

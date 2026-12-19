@@ -24,7 +24,7 @@ export function sessionForgotten(
   return { forgotten, overDay: forgotten && elapsedMin >= 24 * 60, elapsedMin };
 }
 
-export function calcAmount(minutes: number, hourlyRate: number): number {
+function calcAmount(minutes: number, hourlyRate: number): number {
   if (minutes <= 0) return 0;
   return Math.ceil((minutes * hourlyRate) / 60 / 100) * 100;
 }

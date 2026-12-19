@@ -297,7 +297,7 @@ export function HistorySheet(props: { customerId: number; onClose: () => void; o
 }
 
 /** Исправление ошибочного долга: только уменьшение и только с причиной — в журнале встречная запись */
-export function CorrectSheet(props: { debtId: number; max: number; title: string; onClose: () => void; onDone: () => void }) {
+function CorrectSheet(props: { debtId: number; max: number; title: string; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [amount, setAmount] = createSignal<number | null>(null);
   const [reason, setReason] = createSignal('');

@@ -7,9 +7,6 @@ import { giftsRoutes } from './salon.gifts.routes.js';
 import { historyRoutes } from './salon.history.routes.js';
 import { passesRoutes } from './salon.passes.routes.js';
 import { visitsRoutes } from './salon.visits.routes.js';
-
-export { bookOnline, cancelOnline } from './salon.online.js';
-
 /**
  * Салон / парикмахерская: услуги, мастера, визиты.
  * Визит — запись к мастеру на время (booked) или клиент в живой очереди (waiting) →

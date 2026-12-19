@@ -38,7 +38,7 @@ export function phone(masked: string): string | false {
   return !phoneIsValid(masked) && 'Телефон — в формате +998 XX XXX XX XX';
 }
 
-export const LOGIN_RE = /^[a-zA-Z0-9_.-]+$/;
+const LOGIN_RE = /^[a-zA-Z0-9_.-]+$/;
 
 export function login(value: string): string | false {
   const v = value.trim();

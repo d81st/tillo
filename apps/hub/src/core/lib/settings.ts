@@ -1,7 +1,7 @@
 import type { Db } from './db.js';
 import { INDUSTRIES, type Industry } from '../../catalog/directions.js';
 
-export { INDUSTRIES, type Industry };
+export { INDUSTRIES };
 
 export interface BusinessSettings {
   name: string;

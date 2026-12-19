@@ -13,7 +13,7 @@ import { escapeHtml, placesOf, rememberPlace, send, tg, type BotSection, type Te
  * Заказ становится обычным заказом «Магазина» с пометкой Telegram — оплату принимает кассир.
  */
 
-export interface Shop {
+interface Shop {
   id: number;
   name: string;
   delivery: boolean;
@@ -45,7 +45,7 @@ const SHOP_OPEN = `c.status = 'active' AND bs.shop_online_orders AND 'shop' = AN
 const SHOP_COLS = `c.id, COALESCE(NULLIF(bs.name, ''), c.name) AS name, ('delivery' = ANY(bs.modules)) AS delivery`;
 
 /** Магазины, где принимают заказы через бота и где этот клиент может заказать */
-export async function shopsFor(link: TelegramLink): Promise<Shop[]> {
+async function shopsFor(link: TelegramLink): Promise<Shop[]> {
   const came = await placesOf(link.chat_id, 'shop');
   return asSystem(async () => {
     const { rows } = await query<Shop>(
@@ -60,7 +60,7 @@ export async function shopsFor(link: TelegramLink): Promise<Shop[]> {
 }
 
 /** Магазин по ссылке: принимает ли он заказы через бота */
-export async function shopById(id: number): Promise<Shop | null> {
+async function shopById(id: number): Promise<Shop | null> {
   return asSystem(async () => {
     const { rows } = await query<Shop>(
       `SELECT ${SHOP_COLS} FROM businesses c JOIN business_settings bs ON bs.business_id = c.id WHERE c.id = $1 AND ${SHOP_OPEN}`,
@@ -300,7 +300,7 @@ interface MyOrder {
 }
 
 /** Последние заказы клиента из бота во всех магазинах */
-export async function myOrdersScreen(link: TelegramLink): Promise<Screen> {
+async function myOrdersScreen(link: TelegramLink): Promise<Screen> {
   const { rows } = await asSystem(() =>
     query<MyOrder>(
       `SELECT o.id, o.business_id, COALESCE(NULLIF(bs.name, ''), c.name) AS business_name, o.status, o.fulfillment, o.delivery_status, o.created_at,
@@ -341,7 +341,7 @@ async function edit(chatId: number, messageId: number | undefined, s: Screen) {
 }
 
 /** Открыть каталог: один магазин — сразу разделы, несколько — выбор магазина */
-export async function startShop(chatId: number, link: TelegramLink, shopId?: number, messageId?: number): Promise<void> {
+async function startShop(chatId: number, link: TelegramLink, shopId?: number, messageId?: number): Promise<void> {
   if (shopId) {
     const s = await shopById(shopId);
     if (s) return edit(chatId, messageId, await categoriesScreen(s, chatId));
@@ -439,7 +439,7 @@ const KINDS = ['o', 'oc', 'oa', 'ok', 'op', 'om', 'ox', 'of', 'og', 'ol', 'ov', 
 /**
  * Кнопки заказа. Возвращает текст всплывающей подсказки ('' — без неё) или null, если кнопка не про заказ.
  */
-export async function onShopCallback(chatId: number, messageId: number | undefined, data: string, link: TelegramLink): Promise<string | null> {
+async function onShopCallback(chatId: number, messageId: number | undefined, data: string, link: TelegramLink): Promise<string | null> {
   const [kind, ...p] = data.split(':');
   if (!KINDS.includes(kind)) return null;
   const n = p.map(Number);
@@ -557,7 +557,7 @@ export async function onShopCallback(chatId: number, messageId: number | undefin
 /**
  * Обычный текст от клиента: если бот ждёт адрес доставки — это он. Возвращает true, если текст принят.
  */
-export async function onShopText(chatId: number, text: string): Promise<boolean> {
+async function onShopText(chatId: number, text: string): Promise<boolean> {
   const { rows } = await asSystem(() =>
     query<{ business_id: number }>(`SELECT business_id FROM telegram_carts WHERE chat_id = $1 AND awaiting = 'address' ORDER BY updated_at DESC LIMIT 1`, [chatId]),
   );

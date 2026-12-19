@@ -11,7 +11,7 @@ import { paymeNotify } from './payments.payme.js';
  * дописать функции здесь и включить ready. Ключи мерчанта у каждого бизнеса свои (таблица integrations).
  */
 
-export interface InvoiceInput {
+interface InvoiceInput {
   id: number;
   amount: number;
   description: string;
@@ -67,7 +67,7 @@ export interface OnlineProvider extends ProviderInfo {
   notify?(a: NotificationInput): Promise<NotificationReply>;
 }
 
-export interface FiscalInput {
+interface FiscalInput {
   id: number;
   kind: 'sale' | 'refund';
   total: number;

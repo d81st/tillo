@@ -44,7 +44,7 @@ function stamp(d = new Date()): string {
 }
 
 /** Текст сообщения (отдельно — для теста) */
-export function failureText(where: string, err: unknown, ctx: FailureContext = {}, repeats = 0): string {
+function failureText(where: string, err: unknown, ctx: FailureContext = {}, repeats = 0): string {
   const e = describe(err);
   const version = (process.env.RENDER_GIT_COMMIT ?? '').slice(0, 7);
   const lines = [

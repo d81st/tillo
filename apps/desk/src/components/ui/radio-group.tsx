@@ -13,7 +13,7 @@ export const RadioGroup = React.forwardRef<React.ElementRef<typeof RadioGroupPri
 RadioGroup.displayName = RadioGroupPrimitive.Root.displayName;
 
 /** Вид карточки выбора; active — выбранная (синяя рамка и подложка) */
-export const radioCardClass = (active?: boolean) => cn(radioCard, active && radioCardActive);
+const radioCardClass = (active?: boolean) => cn(radioCard, active && radioCardActive);
 
 export const RadioCard = React.forwardRef<React.ElementRef<typeof RadioGroupPrimitive.Item>, React.ComponentPropsWithoutRef<typeof RadioGroupPrimitive.Item>>(
   ({ className, children, ...props }, ref) => (

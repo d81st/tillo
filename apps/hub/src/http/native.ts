@@ -10,7 +10,7 @@ import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
 import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
 import { collectChanges, publishChanges } from '../core/live/index.js';
-import type { AnyRouter } from '@orpc/server';
+import type { AnyRouter } from '@tillo/rpc/server';
 import { mountServerFns } from './rpc.js';
 
 /**

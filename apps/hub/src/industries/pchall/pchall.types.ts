@@ -36,7 +36,7 @@ export interface PcHallView {
   shifts: PcShiftView[];
 }
 
-export interface PcShiftView {
+interface PcShiftView {
   id: number;
   openedAt: string;
   closedAt: string;

@@ -10,7 +10,7 @@ export interface ProductOption {
 }
 
 /** Продукт в техкарте блюда: количество — в единицах остатка продукта (граммы у весового, штуки у остальных) */
-export interface RecipeItem {
+interface RecipeItem {
   ingredientId: number;
   name: string;
   qty: number;
@@ -19,7 +19,7 @@ export interface RecipeItem {
   stockQty: number;
 }
 
-export interface Recipe {
+interface Recipe {
   items: RecipeItem[];
   /** Себестоимость порции по сегодняшним ценам продуктов */
   cost: number;
