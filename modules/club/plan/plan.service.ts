@@ -1,9 +1,10 @@
 import { audit, type Db, HttpError, num, pool, withTx } from '@hub/kit';
 import type { PlanInput } from './plan.schema.js';
+import type { FloorPlan, PlanItem, PlanRoom } from './plan.types.js';
 
 type FloorRow = { id: number; name: string; hint: string; width: string; height: string; layout: { rooms?: unknown[]; items?: unknown[] } };
 
-async function loadPlan(db: Db) {
+async function loadPlan(db: Db): Promise<FloorPlan> {
   const f = await db.query<FloorRow>('SELECT id, name, hint, width, height, layout FROM floors ORDER BY sort_order, id');
   const p = await db.query<{ id: number; floor_id: number; plan_x: string; plan_y: string; plan_w: string; plan_h: string; plan_rot: number }>(
     'SELECT id, floor_id, plan_x, plan_y, plan_w, plan_h, plan_rot FROM stations WHERE floor_id IS NOT NULL ORDER BY id',
@@ -15,8 +16,8 @@ async function loadPlan(db: Db) {
       hint: r.hint,
       w: num(r.width),
       h: num(r.height),
-      rooms: r.layout?.rooms ?? [],
-      items: r.layout?.items ?? [],
+      rooms: (r.layout?.rooms ?? []) as PlanRoom[],
+      items: (r.layout?.items ?? []) as PlanItem[],
     })),
     placements: p.rows.map((r) => ({
       stationId: r.id,
@@ -37,7 +38,7 @@ function assertInside(what: string, o: { x: number; y: number; w: number; h: num
   }
 }
 
-export async function getPlan() {
+export async function getPlan(): Promise<FloorPlan> {
   return (await loadPlan(pool));
 }
 

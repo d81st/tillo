@@ -1,4 +1,10 @@
-export interface PlanView {
+/**
+ * Абонементы — одно описание на сервер и экран (учебник, глава 14): без библиотек, экран импортирует отсюда.
+ * Даты — Date (серверные функции передают их датами).
+ */
+
+/** Тариф абонемента: что продаём */
+export interface MembershipPlan {
   id: number;
   name: string;
   minutes: number;
@@ -10,7 +16,7 @@ export interface PlanView {
 }
 
 /** Абонемент клиента: остаток минут и до какого числа */
-export interface MembershipView {
+export interface Membership {
   id: number;
   customerId: number;
   customerName: string;

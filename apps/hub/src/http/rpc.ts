@@ -42,6 +42,8 @@ export type FnMeta = {
   live?: string[];
   /** Функция без входа (ставит openFn): проверка безопасности сверяет их список */
   open?: boolean;
+  /** Текст ошибки неверного входа, когда у схемы нет своего текста по-русски (как третий аргумент parseBody) */
+  invalid?: string;
 };
 
 interface FnContext {
@@ -55,7 +57,7 @@ const base = serverFns<FnContext, FnMeta>({});
 export const fn = base.use(async ({ context, procedure, path, next }, input) => {
   const meta = metaOf<FnMeta>(procedure);
   if (meta.open) throw new Error(`Серверная функция ${path.join('.')}: open — только через openFn`);
-  return guarded(context, path, async () => {
+  return guarded(context, path, meta, async () => {
     const user = await checkUser(context.request, context.reply, meta, path);
     return withBusinessContext(user.businessId, () => run(context, isRead(procedure), meta, user, input, () => next({ context: { user } })), user.id);
   });
@@ -63,7 +65,7 @@ export const fn = base.use(async ({ context, procedure, path, next }, input) => 
 
 /** Функция без входа (вход, регистрация, страницы для гостей) — только осознанно */
 export const openFn = base.meta({ open: true }).use(async ({ context, procedure, path, next }, input) =>
-  guarded(context, path, async () => {
+  guarded(context, path, metaOf<FnMeta>(procedure), async () => {
     const meta = metaOf<FnMeta>(procedure);
     if (meta.rateLimit) await meta.rateLimit(context.request, context.reply);
     return run(context, isRead(procedure), meta, undefined, input, () => next({ context: {} }));
@@ -126,15 +128,16 @@ async function run<R extends { output: unknown }>(
 
 /**
  * Любая ошибка → ответ, как у адресов: errorResponse (тексты, коды, журнал и сообщение о сбое в Telegram для 500).
- * Неверный вход (схема) — 400 «VALIDATION» с полем; текст схемы — если он по-русски, иначе «Неверные данные» (как parseBody).
+ * Неверный вход (схема) — 400 «VALIDATION» с полем; текст схемы — если он по-русски, иначе meta.invalid или «Неверные данные»
+ * (как parseBody с третьим аргументом).
  */
-async function guarded<T>(context: FnContext, path: readonly string[], work: () => Promise<T>): Promise<T> {
+async function guarded<T>(context: FnContext, path: readonly string[], meta: FnMeta, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (err) {
     if (err instanceof RateLimited) throw toRpcError({ status: 429, body: err.body as { error: string } });
     const issue = inputIssue(err);
-    const e = issue ? new HttpError(400, /[а-яё]/i.test(issue.message) ? issue.message : 'Неверные данные', 'VALIDATION', issue.path[0]) : err;
+    const e = issue ? new HttpError(400, /[а-яё]/i.test(issue.message) ? issue.message : (meta.invalid ?? 'Неверные данные'), 'VALIDATION', issue.path[0]) : err;
     const user = context.request.user;
     const { status, body } = errorResponse(e, {
       method: 'POST',

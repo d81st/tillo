@@ -16,7 +16,7 @@ import { Card, Input, Switch } from '@/solid/components/ui/parts.solid';
 import { Button, Chips, ErrorState, Field, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, TotalDue, fieldMsg, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '@/solid/shared/ui';
 import MembershipPay from '../../memberships/components/MembershipPay.solid';
 import { coverage, hoursText } from '../../memberships/memberships.model';
-import type { Membership } from '../../memberships/memberships.api.types';
+import type { Membership } from '../../memberships/memberships.types';
 import { FORGOTTEN_AFTER_MIN, liveSession, sessionForgotten } from '../stations.billing';
 import type { ActiveSession, BarSale } from '../stations.types';
 import { SESSION_TOPICS } from './SessionSheet.solid';

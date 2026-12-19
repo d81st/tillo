@@ -1,4 +1,4 @@
-/* ==================== План зала ==================== */
+/** План зала — одно описание на сервер и экран (учебник, глава 14): без библиотек */
 export type RoomType = 'ps' | 'pool' | 'vip' | 'service' | 'hall';
 export type PlanItemKind = 'door' | 'desk' | 'counter' | 'stairs';
 export interface PlanRect {

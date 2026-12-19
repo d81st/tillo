@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { audit, type AuthUser, type Db, HttpError, num, pool, query, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
 import type { cancelSchema, planSchema, sellSchema } from './memberships.schema.js';
-import type { MembershipView, PlanView } from './memberships.types.js';
+import type { Membership, MembershipPlan } from './memberships.types.js';
 
-function planView(r: Record<string, unknown>): PlanView {
+function planView(r: Record<string, unknown>): MembershipPlan {
   return {
     id: r.id as number,
     name: r.name as string,
@@ -44,10 +44,10 @@ const MEMBERSHIP_SELECT = `
   JOIN customers c ON c.id = m.customer_id
   LEFT JOIN users u ON u.id = m.sold_by`;
 
-function membershipView(r: Record<string, unknown>): MembershipView {
+function membershipView(r: Record<string, unknown>): Membership {
   const expiresAt = (r.expires_at as Date | null) ?? null;
   const left = r.minutes_left as number;
-  const state: MembershipView['state'] =
+  const state: Membership['state'] =
     r.status === 'cancelled' ? 'cancelled' : left <= 0 ? 'used' : expiresAt && expiresAt.getTime() < Date.now() ? 'expired' : 'active';
   return {
     id: r.id as number,

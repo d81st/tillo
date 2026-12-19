@@ -9,9 +9,7 @@ import { nativeApi, type NativeMounts } from './http/native.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
 import { suppliersRoutes } from './core/suppliers/index.js';
-import { membershipsRoutes } from '@modules/club/memberships/index.js';
 import { tournamentsRoutes } from '@modules/club/tournaments/index.js';
-import { planRoutes } from '@modules/club/plan/index.js';
 import { deliveryRoutes } from './industries/delivery/index.js';
 import { trustRoutes } from './core/trust/index.js';
 import { searchRoutes } from './core/search/index.js';
@@ -60,9 +58,7 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/loyalty', loyaltyRoutes],
   ['/api/numbering', numberingRoutes],
   ['/api/suppliers', suppliersRoutes],
-  ['/api/memberships', membershipsRoutes],
   ['/api/tournaments', tournamentsRoutes],
-  ['/api/plan', planRoutes],
   ['/api/delivery', deliveryRoutes],
   ['/api/school', schoolRoutes],
   ['/api/hotel', hotelRoutes],

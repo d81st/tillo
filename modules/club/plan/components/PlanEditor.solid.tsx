@@ -11,7 +11,7 @@ import { ITEM_LABELS, planBox } from './plan.shapes';
 import { FloorBase, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape } from './PlanShapes.solid';
 import { STEP, clamp, extents, fromPlan, newId, snap, stationSize, type Draft, type DraftFloor, type Sel } from './draft';
 import PlanInspector from './PlanInspector.solid';
-import * as planApi from '../plan.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Редактор плана зала (как PlanEditor.tsx): этажи, комнаты, двери, касса, барная стойка, лестница и место каждой точки.
@@ -24,7 +24,7 @@ import * as planApi from '../plan.api';
  */
 export default function PlanEditor() {
   const uid = `pe${createUniqueId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const planQ = createLiveQuery({ fetch: () => planApi.loadPlan<FloorPlan>(), topics: ['plan'] });
+  const planQ = createLiveQuery({ fetch: () => rpc.club.plan.get(), topics: ['plan'] });
   const stQ = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: ['stations'] });
   const { run, pending } = useAction();
   const confirm = useConfirm();
@@ -288,7 +288,7 @@ export default function PlanEditor() {
         .map(([id, p]) => ({ stationId: Number(id), floorKey: p.floorKey, x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot })),
     };
     const idx = plain.floors.findIndex((f) => f.key === floor()?.key);
-    const r = await run(() => planApi.updatePlan<FloorPlan>(body), { success: 'План сохранён' });
+    const r = await run(() => rpc.club.plan.save(body), { success: 'План сохранён' });
     if (!r) return;
     const d = load(r);
     setFloorKey(d.floors[Math.max(0, idx)]?.key ?? d.floors[0]?.key ?? '');

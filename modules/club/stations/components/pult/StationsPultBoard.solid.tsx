@@ -9,8 +9,7 @@ import { useNavigate } from '@/solid/shared/router';
 import { Icon } from '@/solid/shared/icons.solid';
 import { Card } from '@/solid/components/ui/parts.solid';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid } from '@/solid/shared/ui';
-import type { FloorPlan } from '../../../plan/plan.types';
-import * as planApi from '../../../plan/plan.api';
+import { rpc } from '@/shared/rpc';
 import { stationsGrid } from '../../stations.classes';
 import StationBoard from '../StationBoard.solid';
 import { useLiveStations } from '../../stations.live';
@@ -27,7 +26,7 @@ export default function StationsPultBoard(props: PultCtx) {
   const navigate = useNavigate();
   // Точки — общий живой запрос пульта: доска, «Требует внимания» и игры за день делят одни данные
   const st = useLiveStations();
-  const planQ = createLiveQuery({ fetch: () => planApi.loadPlan<FloorPlan>(), topics: ['plan', 'stations'], pollMs: 60000 });
+  const planQ = createLiveQuery({ fetch: () => rpc.club.plan.get(), topics: ['plan', 'stations'], pollMs: 60000 });
   const [viewPref, setView] = createStoredSignal<View>('tillo.stations.view', 'auto');
   const [floorPref, setFloor] = createStoredSignal<number>('tillo.stations.floor', 0);
   createEffect(

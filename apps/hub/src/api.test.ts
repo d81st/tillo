@@ -2126,8 +2126,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('PUT', '/settings/modules', { modules: mods }, owner)).data.code, 'MODULE_BUSY');
   });
   test('план зала: этажи, комнаты и место точек сохраняются целиком, с проверками', async () => {
-    assert.deepEqual(await ok('GET', '/plan'), { floors: [], placements: [] });
-    const floor = (key: string, extra: object = {}) => ({
+    const plan = (token = operator) => rpc(token).club.plan;
+    assert.deepEqual(await plan().get(), { floors: [], placements: [] });
+    const floor = (key: string, extra: object = {}): any => ({
       key,
       name: '2 этаж',
       hint: 'PlayStation',
@@ -2140,52 +2141,50 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const place = (stationId: number, floorKey: string, x = 2, y = 12) => ({ stationId, floorKey, x, y, w: 4, h: 3, rot: 2 });
 
     // Кассир смотрит план, но не меняет его
-    assert.equal((await api('PUT', '/plan', { floors: [floor('new-a')], placements: [] })).status, 403);
+    await assert.rejects(plan().save({ floors: [floor('new-a')], placements: [] }), rpcFails(403));
 
-    const saved = await ok('PUT', '/plan', { floors: [floor('new-a')], placements: [place(1, 'new-a')] }, owner);
+    const saved = await plan(owner).save({ floors: [floor('new-a')], placements: [place(1, 'new-a')] });
     assert.equal(saved.floors.length, 1);
     const f1 = saved.floors[0];
     assert.deepEqual([f1.name, f1.w, f1.h, f1.rooms[0].name, f1.items[0].kind], ['2 этаж', 24, 16, 'PS 1', 'door']);
     assert.deepEqual(saved.placements, [{ stationId: 1, floorId: f1.id, x: 2, y: 12, w: 4, h: 3, rot: 2 }]);
-    assert.deepEqual(await ok('GET', '/plan'), saved);
+    assert.deepEqual(await plan().get(), saved);
     assert.equal((await pool.query('SELECT business_id FROM floors WHERE id = $1', [f1.id])).rows[0].business_id, 1);
 
     // Проверки: за стенами этажа, несуществующий этаж, чужая точка, повтор, кривой id
     const bad = async (body: object, field: string) => {
-      const r = await api('PUT', '/plan', body, owner);
-      assert.equal(r.status, 400, JSON.stringify(r.data));
-      assert.equal(r.data.field, field, JSON.stringify(r.data));
+      const e = await rpcError(plan(owner).save(body as never));
+      assert.equal(e?.status, 400, JSON.stringify(e?.body));
+      assert.equal(e?.body.field, field, JSON.stringify(e?.body));
     };
+    // Свой текст схемы — как есть; без русского текста у схемы (ширина строкой) — текст функции «Неверный план» (meta.invalid)
+    assert.equal((await rpcError(plan(owner).save({ floors: [floor('new-a', { items: [{ id: '<script>', kind: 'door', x: 1, y: 1, w: 1, h: 1 }] })], placements: [] })))?.message, 'Неверный id элемента плана');
+    assert.equal((await rpcError(plan(owner).save({ floors: [floor('new-a', { w: 'широкий' })], placements: [] })))?.message, 'Неверный план');
     await bad({ floors: [floor('new-a', { rooms: [{ id: 'r1', name: 'Х', type: 'ps', x: 20, y: 0, w: 8, h: 4 }] })], placements: [] }, 'rooms');
     await bad({ floors: [floor('new-a')], placements: [place(1, 'new-a', 22, 2)] }, 'placements');
     await bad({ floors: [floor('new-a')], placements: [place(1, 'new-b')] }, 'placements');
     await bad({ floors: [floor('new-a')], placements: [place(999999, 'new-a')] }, 'placements');
     await bad({ floors: [floor('new-a')], placements: [place(1, 'new-a'), place(1, 'new-a', 10)] }, 'placements');
     await bad({ floors: [floor('new-a', { items: [{ id: '<script>', kind: 'door', x: 1, y: 1, w: 1, h: 1 }] })], placements: [] }, 'floors');
-    assert.deepEqual(await ok('GET', '/plan'), saved, 'неудачное сохранение ничего не меняет');
+    assert.deepEqual(await plan().get(), saved, 'неудачное сохранение ничего не меняет');
 
     // Старый этаж по id + новый; точка переезжает на новый этаж
-    const two = await ok(
-      'PUT',
-      '/plan',
-      { floors: [floor(String(f1.id)), floor('new-b', { name: 'Подвал', rooms: [], items: [] })], placements: [place(1, 'new-b'), place(2, String(f1.id))] },
-      owner,
-    );
+    const two = await plan(owner).save({ floors: [floor(String(f1.id)), floor('new-b', { name: 'Подвал', rooms: [], items: [] })], placements: [place(1, 'new-b'), place(2, String(f1.id))] });
     assert.equal(two.floors[0].id, f1.id);
     const basement = two.floors[1].id;
-    assert.deepEqual(two.placements.map((p: any) => [p.stationId, p.floorId]), [[1, basement], [2, f1.id]]);
+    assert.deepEqual(two.placements.map((p) => [p.stationId, p.floorId]), [[1, basement], [2, f1.id]]);
 
     // Удалили этаж — его точки уходят «не на план», сами точки остаются
-    const one = await ok('PUT', '/plan', { floors: [floor(String(f1.id))], placements: [place(2, String(f1.id))] }, owner);
+    const one = await plan(owner).save({ floors: [floor(String(f1.id))], placements: [place(2, String(f1.id))] });
     assert.equal(one.floors.length, 1);
-    assert.deepEqual(one.placements.map((p: any) => p.stationId), [2]);
+    assert.deepEqual(one.placements.map((p) => p.stationId), [2]);
     assert.equal((await pool.query('SELECT floor_id FROM stations WHERE id = 1')).rows[0].floor_id, null);
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM floors')).rows[0].n, 1);
     assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'plan.update'`)).rowCount! >= 3);
 
     // План больше не нужен — пустой план
-    await ok('PUT', '/plan', { floors: [], placements: [] }, owner);
-    assert.deepEqual(await ok('GET', '/plan'), { floors: [], placements: [] });
+    await plan(owner).save({ floors: [], placements: [] });
+    assert.deepEqual(await plan().get(), { floors: [], placements: [] });
   });
 
   test('сообщения о сбоях: в группу Telegram, без повторов одной ошибки, без данных запроса; /chatid и пробное сообщение', async () => {
@@ -2359,24 +2358,18 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const an2 = (await pool.query(`INSERT INTO announcements (business_id, text) VALUES ($1, 'Чужое объявление') RETURNING id`, [c2])).rows[0].id;
 
     // План зала: чужую точку не поставить; номер чужого этажа не переписывает его, а создаёт свой
-    const before = await ok('GET', '/plan', undefined, owner);
+    const before = await rpc(owner).club.plan.get();
     const floor = { key: String(fl2), name: 'Мой этаж', hint: '', w: 10, h: 10, rooms: [], items: [] };
-    const alien = await api('PUT', '/plan', { floors: [floor], placements: [{ stationId: st2, floorKey: String(fl2), x: 1, y: 1, w: 2, h: 1, rot: 0 }] }, owner);
-    assert.equal(alien.status, 400);
-    const saved = await ok('PUT', '/plan', { floors: [floor], placements: [] }, owner);
+    await assert.rejects(rpc(owner).club.plan.save({ floors: [floor], placements: [{ stationId: st2, floorKey: String(fl2), x: 1, y: 1, w: 2, h: 1, rot: 0 }] }), rpcFails(400));
+    const saved = await rpc(owner).club.plan.save({ floors: [floor], placements: [] });
     assert.notEqual(saved.floors[0].id, fl2);
     const f2 = (await pool.query(`SELECT name, business_id FROM floors WHERE id = $1`, [fl2])).rows[0];
     assert.deepEqual([f2.name, f2.business_id], ['Чужой этаж', c2]);
     assert.equal((await pool.query(`SELECT floor_id FROM stations WHERE id = $1`, [st2])).rows[0].floor_id, null);
-    await ok(
-      'PUT',
-      '/plan',
-      {
-        floors: before.floors.map((f: any) => ({ key: String(f.id), name: f.name, hint: f.hint, w: f.w, h: f.h, rooms: f.rooms, items: f.items })),
-        placements: before.placements.map((p: any) => ({ stationId: p.stationId, floorKey: String(p.floorId), x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot })),
-      },
-      owner,
-    );
+    await rpc(owner).club.plan.save({
+      floors: before.floors.map((f) => ({ key: String(f.id), name: f.name, hint: f.hint, w: f.w, h: f.h, rooms: f.rooms, items: f.items })),
+      placements: before.placements.map((p) => ({ stationId: p.stationId, floorKey: String(p.floorId), x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot })),
+    });
 
     // Объявление чужого клуба не видно и не снимается
     assert.ok(!(await rpc().pult.announcements.list()).rows.some((a) => a.id === an2));
@@ -3613,15 +3606,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const ps = await ok('POST', '/stations', { name: 'PS абонемент', zone: 'PlayStation', hourlyRate: 30000 }, owner);
     const vr = await ok('POST', '/stations', { name: 'VR абонемент', zone: 'VR', hourlyRate: 60000 }, owner);
-    assert.equal((await api('POST', '/memberships/plans', { name: 'X', minutes: 600, price: 1 })).status, 403, 'тарифы абонементов ведёт владелец/админ');
-    const plan = await ok('POST', '/memberships/plans', { name: '10 часов PS', minutes: 600, price: 250000, validDays: 30, zone: 'PlayStation' }, owner);
-    const small = await ok('POST', '/memberships/plans', { name: '1 час', minutes: 60, price: 30000 }, owner);
+    const mem = (t = operator) => rpc(t).club.memberships;
+    await assert.rejects(mem().savePlan({ name: 'X', minutes: 600, price: 1 }), rpcFails(403), 'тарифы абонементов ведёт владелец/админ');
+    const plan = await mem(owner).savePlan({ name: '10 часов PS', minutes: 600, price: 250000, validDays: 30, zone: 'PlayStation' });
+    const small = await mem(owner).savePlan({ name: '1 час', minutes: 60, price: 30000 });
 
     // Продажа: только за деньги, сумма должна сойтись; деньги — предоплата
     const before = await ok('GET', '/reports?period=today', undefined, owner);
-    assert.equal((await api('POST', '/memberships/sell', { planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, settlement: { payments: [{ method: 'cash', amount: 1000 }] } })).data.field, 'payments');
-    assert.equal((await api('POST', '/memberships/sell', { planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, settlement: { payments: [], debt: { reason: 'x' } } })).data.field, 'debt');
-    const m = await ok('POST', '/memberships/sell', { planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, payRest: 'cash' });
+    assert.equal((await rpcError(mem().sell({ planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, settlement: { payments: [{ method: 'cash', amount: 1000 }] } })))?.body.field, 'payments');
+    assert.equal((await rpcError(mem().sell({ planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, settlement: { payments: [], debt: { reason: 'x' } } } as never)))?.body.field, 'debt');
+    const m = await mem().sell({ planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, payRest: 'cash' });
+    assert.ok(m.soldAt instanceof Date, 'даты — датами');
     assert.equal(m.minutesLeft, 600);
     assert.equal(m.state, 'active');
     assert.ok(m.expiresAt);
@@ -3645,8 +3640,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(c1.membershipAmount, 45000, '90 минут × 30 000/ч');
     assert.equal(c1.paidNow, 5000, 'бар — деньгами');
     assert.equal(c1.paymentMethod, 'mixed');
-    const left = (await ok('GET', `/memberships/customers/${m.customerId}`)).find((x: any) => x.id === m.id);
-    assert.equal(left.minutesLeft, 510);
+    const left = (await mem().ofCustomer({ customerId: m.customerId })).find((x) => x.id === m.id);
+    assert.equal(left?.minutesLeft, 510);
     const rev = await ok('GET', '/reports?period=today', undefined, owner);
     assert.equal(rev.kpi.revenue - after.kpi.revenue, 45000 + 5000, 'выручка сессии — как обычно');
 
@@ -3657,7 +3652,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', `/sessions/${s2.id}/close`, { payRest: 'cash' });
 
     // Нехватка: на абонементе 60 минут, сыграли 90 — 60 минут абонементом, 30 доплатой
-    const m2 = await ok('POST', '/memberships/sell', { planId: small.id, customer: { customerId: m.customerId }, payRest: 'card' });
+    const m2 = await mem().sell({ planId: small.id, customer: { customerId: m.customerId }, payRest: 'card' });
     const s3 = await ok('POST', '/sessions/start', { stationId: ps.id, customerId: m.customerId });
     await age(s3.id, 90);
     const c3 = await ok('POST', `/sessions/${s3.id}/close`, { membershipId: m2.id, payRest: 'cash' });
@@ -3679,13 +3674,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await pool.query(`UPDATE customer_memberships SET expires_at = now() + interval '20 days' WHERE id = $1`, [m.id]);
 
     // Отмена: кассир не может; админ — с возвратом за остаток 510 из 600 минут
-    assert.equal((await api('POST', `/memberships/${m.id}/cancel`, { reason: 'Переезд' })).status, 403);
-    const cancelled = await ok('POST', `/memberships/${m.id}/cancel`, { reason: 'Переезд' }, admin);
+    await assert.rejects(mem().cancel({ id: m.id, reason: 'Переезд' }), rpcFails(403));
+    const cancelled = await mem(admin).cancel({ id: m.id, reason: 'Переезд' });
     assert.equal(cancelled.state, 'cancelled');
     assert.equal(cancelled.refundAmount, Math.round((250000 * 510) / 600));
-    assert.equal((await api('POST', `/memberships/${m.id}/cancel`, { reason: 'Ещё раз' }, admin)).data.code, 'NOT_ACTIVE');
-    const list = await ok('GET', '/memberships?q=Абонент');
-    assert.ok(list.some((x: any) => x.id === m.id && x.state === 'cancelled'));
+    await assert.rejects(mem(admin).cancel({ id: m.id, reason: 'Ещё раз' }), rpcFails(409, 'NOT_ACTIVE'));
+    const list = await mem().list({ q: 'Абонент' });
+    assert.ok(list.some((x) => x.id === m.id && x.state === 'cancelled'));
   });
 
   test('устройства кассы: подключение кодом, вход только с касс для сотрудников смены, отключение закрывает вход', async () => {

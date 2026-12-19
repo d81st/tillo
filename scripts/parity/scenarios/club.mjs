@@ -17,6 +17,13 @@ export default async function club({ side, open, shot, settle, errors }) {
     await shot(page, side, 'd2-start-sheet');
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
+    // Абонементы: проданные и тарифы для продажи
+    await page.getByRole('button', { name: 'Абонементы' }).first().click();
+    await page.getByRole('dialog').waitFor();
+    await settle(page, 1500);
+    await shot(page, side, 'd2b-memberships');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
     await visit('/history', 'd3-history');
     await visit('/bookings', 'd4-bookings');
     await visit('/tournaments', 'd5-tournaments');

@@ -9,8 +9,8 @@ import { Icon } from '@/solid/shared/icons.solid';
 import { Card, Input, NativeSelect } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, sectionTitle, useAction, useFormError } from '@/solid/shared/ui';
 import { hoursText } from '../memberships.model';
-import type { MembershipPlan } from '../memberships.api.types';
-import * as membershipsApi from '../memberships.api';
+import type { MembershipPlan } from '../memberships.types';
+import { rpc } from '@/shared/rpc';
 
 function PlanSheet(props: { plan: MembershipPlan | null; zones: string[]; onClose: () => void; onDone: () => void }) {
   const plan = props.plan;
@@ -31,7 +31,7 @@ function PlanSheet(props: { plan: MembershipPlan | null; zones: string[]; onClos
   async function submit() {
     if (!form.valid()) return;
     const body = { name: name().trim(), minutes: Number(hours()) * 60, price: price() ?? 0, validDays: limited() ? Number(days()) : null, zone: zone(), isActive: active(), sortOrder: plan?.sortOrder ?? 0 };
-    const r = await run(() => membershipsApi.savePlan(plan?.id, body), { success: plan ? 'Абонемент сохранён' : 'Абонемент добавлен', onError: form.handle });
+    const r = await run(() => rpc.club.memberships.savePlan({ ...body, id: plan?.id }), { success: plan ? 'Абонемент сохранён' : 'Абонемент добавлен', onError: form.handle });
     if (r) props.onDone();
   }
   const perHour = () => (price() && Number(hours()) > 0 ? Math.round(price()! / Number(hours())) : null);
@@ -65,11 +65,11 @@ function PlanSheet(props: { plan: MembershipPlan | null; zones: string[]; onClos
   );
 }
 
-/** Тарифы абонементов в настройках (как MembershipPlansCard.tsx): 10 часов за 250 000 и т. п. Живые данные (тема memberships) */
+/** Тарифы абонементов в настройках: 10 часов за 250 000 и т. п. Живые данные (тема memberships) */
 export default function MembershipPlansCard(props: { zones: string[] }) {
   const { can } = useAuth();
   const manage = () => can('stations.manage');
-  const plans = createLiveQuery({ fetch: () => membershipsApi.listPlans<MembershipPlan[]>(), topics: ['memberships'] });
+  const plans = createLiveQuery({ fetch: () => rpc.club.memberships.plans(), topics: ['memberships'] });
   const [edit, setEdit] = createSignal<MembershipPlan | 'new' | null>(null);
   return (
     <Card as="section" class="flex flex-col gap-2.5">

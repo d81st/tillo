@@ -14,5 +14,5 @@
       "@hub/kit": ["./src/kit.ts"]
     }
   },
-  "include": ["src/**/*.ts", "../../modules/*/*.server.ts", "../../modules/**/*.test.ts"]
+  "include": ["src/**/*.ts", "../../modules/**/*.server.ts", "../../modules/**/*.test.ts"]
 }

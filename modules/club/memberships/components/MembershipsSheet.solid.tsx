@@ -9,8 +9,8 @@ import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Badge, Button, Chips, EmptyState, Field, Menu, SearchBox, Sheet, SheetActions, Skeleton, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
 import { hoursText } from '../memberships.model';
-import type { Membership, MembershipPlan } from '../memberships.api.types';
-import * as membershipsApi from '../memberships.api';
+import type { Membership } from '../memberships.types';
+import { rpc } from '@/shared/rpc';
 
 const STATE: Record<Membership['state'], { label: string; tone: 'success' | 'neutral' | 'warning' | 'danger' }> = {
   active: { label: 'действует', tone: 'success' },
@@ -22,7 +22,7 @@ const STATE: Record<Membership['state'], { label: string; tone: 'success' | 'neu
 /** Продать абонемент: клиент, тариф, оплата сразу (без долга) */
 function SellSheet(props: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const plans = createLiveQuery({ fetch: () => membershipsApi.listPlans<MembershipPlan[]>(), topics: ['memberships'] });
+  const plans = createLiveQuery({ fetch: () => rpc.club.memberships.plans(), topics: ['memberships'] });
   const active = () => (plans.data() ?? []).filter((p) => p.isActive);
   const [planId, setPlanId] = createSignal<number | null>(null);
   const [customer, setCustomer] = createSignal<CustomerValue>(emptyCustomer);
@@ -39,7 +39,7 @@ function SellSheet(props: { onClose: () => void; onDone: () => void }) {
     if (!form.valid() || payErr() || !p) return;
     const { settlement, payRest } = price() > 0 ? buildSettlement(choice(), price()) : { settlement: { payments: [] }, payRest: undefined };
     const c = customer();
-    const r = await run(() => membershipsApi.sell({ planId: p.id, customer: { customerId: c.customerId, customerName: c.customerName.trim(), phone: c.phone }, settlement, payRest }), {
+    const r = await run(() => rpc.club.memberships.sell({ planId: p.id, customer: { customerId: c.customerId, customerName: c.customerName.trim(), phone: c.phone }, settlement, payRest }), {
       success: `Абонемент «${p.name}» продан`,
       onError: form.handle,
     });
@@ -86,7 +86,7 @@ export default function MembershipsSheet(props: { onClose: () => void }) {
   const confirm = useConfirm();
   const { run } = useAction();
   const [q, setQ] = createSignal('');
-  const data = createLiveQuery({ source: q, fetch: (text) => membershipsApi.listMemberships<Membership[]>(text), topics: ['memberships', 'sessions'] });
+  const data = createLiveQuery({ source: q, fetch: (text) => rpc.club.memberships.list({ q: text }), topics: ['memberships', 'sessions'] });
   const [selling, setSelling] = createSignal(false);
   const seller = () => can('session.close') && user()?.role !== 'owner';
   const list = () => data.data() ?? [];
@@ -101,7 +101,7 @@ export default function MembershipsSheet(props: { onClose: () => void }) {
       reason: { label: 'Причина', placeholder: 'Клиент переезжает', required: true },
     });
     if (!ok.ok) return;
-    const r = await run(() => membershipsApi.cancel(m.id, { reason: ok.reason, refundMethod: 'cash' }), { success: `Возврат ${formatUZS(fair)}` });
+    const r = await run(() => rpc.club.memberships.cancel({ id: m.id, reason: ok.reason, refundMethod: 'cash' }), { success: `Возврат ${formatUZS(fair)}` });
     if (r) void data.refresh();
   };
 

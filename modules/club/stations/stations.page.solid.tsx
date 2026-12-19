@@ -8,8 +8,7 @@ import { useLocation, useNavigate } from '@/solid/shared/router';
 import { usePageRefresh, useSummaryRefresh } from '@/solid/shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '@/solid/shared/ui';
 import type { MapMode } from '../plan/components/FloorPlanLive.solid';
-import type { FloorPlan } from '../plan/plan.types';
-import * as planApi from '../plan/plan.api';
+import { rpc } from '@/shared/rpc';
 import MembershipsSheet from '../memberships/components/MembershipsSheet.solid';
 import type { ClubReport } from './stations.report';
 import type { Station } from './stations.types';
@@ -41,7 +40,7 @@ export default function StationsPage() {
   const [floorPref, setFloor] = createStoredSignal<number>('tillo.stations.floor', 0);
   const [mode, setMode] = createStoredSignal<MapMode>('tillo.stations.mapmode', 'live');
   const st = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: SESSION_TOPICS, pollMs: 10000 });
-  const planQ = createLiveQuery({ fetch: () => planApi.loadPlan<FloorPlan>(), topics: ['plan', 'stations'], pollMs: 60000 });
+  const planQ = createLiveQuery({ fetch: () => rpc.club.plan.get(), topics: ['plan', 'stations'], pollMs: 60000 });
   const canHeat = () => can('reports.view');
   const heatOn = () => mode() === 'heat' && canHeat();
   const heatQ = createLiveQuery({

@@ -4,7 +4,7 @@
     ".": {
       "entry": [
         "scripts/**/*.mjs",
-        "modules/*/*.server.ts",
+        "modules/**/*.server.ts",
         "modules/**/*.test.ts"
       ],
       "project": [

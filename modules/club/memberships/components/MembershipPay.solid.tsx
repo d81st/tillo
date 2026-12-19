@@ -5,8 +5,8 @@ import { createLiveQuery } from '@/solid/shared/hooks';
 import { Card, Switch } from '@/solid/components/ui/parts.solid';
 import { Chips, SearchBox, Skeleton } from '@/solid/shared/ui';
 import { hoursText } from '../memberships.model';
-import type { Membership } from '../memberships.api.types';
-import * as membershipsApi from '../memberships.api';
+import type { Membership } from '../memberships.types';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Оплата времени абонементом в окне закрытия сессии (как MembershipPay.tsx). У сессии с клиентом — его абонементы;
@@ -15,10 +15,10 @@ import * as membershipsApi from '../memberships.api';
 export default function MembershipPay(props: { customerId: number | null; value: Membership | null; onChange: (m: Membership | null) => void; covered: { minutes: number; amount: number } | null }) {
   const [on, setOn] = createSignal(false);
   const [q, setQ] = createSignal('');
-  const own = createLiveQuery({ source: () => props.customerId, fetch: (cid) => (cid ? membershipsApi.customerMemberships<Membership[]>(cid) : Promise.resolve([] as Membership[])) });
+  const own = createLiveQuery({ source: () => props.customerId, fetch: (cid) => (cid ? rpc.club.memberships.ofCustomer({ customerId: cid }) : Promise.resolve([] as Membership[])) });
   const found = createLiveQuery({
     source: () => [on(), props.customerId, q().trim()] as const,
-    fetch: ([o, cid, text]) => (o && !cid && text.length >= 2 ? membershipsApi.listMemberships<Membership[]>(text) : Promise.resolve([] as Membership[])),
+    fetch: ([o, cid, text]) => (o && !cid && text.length >= 2 ? rpc.club.memberships.list({ q: text }) : Promise.resolve([] as Membership[])),
   });
   // Сначала тот, что сгорит раньше (бессрочные — в конце), при равенстве — где меньше осталось
   const ownActive = () =>

@@ -26,3 +26,9 @@ export const cancelSchema = z.object({
   refund: z.number().int().min(0).optional(),
   refundMethod: z.enum(['cash', 'card']).optional().default('cash'),
 });
+
+export const savePlanSchema = planSchema.extend({ id: z.number().int().positive().optional() });
+export const cancelMembershipSchema = cancelSchema.extend({ id: z.number().int().positive() });
+/** Поиск проданных: имя или телефон клиента */
+export const searchSchema = z.object({ q: z.string().trim().max(100).optional().default('') });
+export const customerIdSchema = z.object({ customerId: z.number().int().positive() });
