@@ -8,9 +8,9 @@
 import { registerScreen } from '../shared/screens';
 import { coreScreen } from '../core/core.screen';
 import { shiftsScreen } from '@modules/shifts/shifts.screen';
-import { stationsScreen } from '../industries/club/stations/stations.screen';
-import { bookingsScreen } from '../industries/club/bookings/bookings.screen';
-import { tournamentsScreen } from '../industries/club/tournaments/tournaments.screen';
+import { stationsScreen } from '@modules/club/stations/stations.screen';
+import { bookingsScreen } from '@modules/club/bookings/bookings.screen';
+import { tournamentsScreen } from '@modules/club/tournaments/tournaments.screen';
 import { schoolScreen } from '../industries/school/school.screen';
 import { salonScreen } from '../industries/salon/salon.screen';
 import { cafeScreen } from '../industries/cafe/cafe.screen';

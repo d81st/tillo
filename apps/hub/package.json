@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "node scripts/build-server.mjs",
     "start": "node dist/index.js",
-    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test": "node --import tsx --test \"src/**/*.test.ts\" \"../../modules/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:migrate:prod": "node --enable-source-maps dist/migrate.js",

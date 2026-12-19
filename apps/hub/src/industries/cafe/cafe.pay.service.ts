@@ -7,7 +7,7 @@ import { audit } from '../../core/lib/audit.js';
 import { requireOpenShift } from '../../core/lib/shift.js';
 import { settle } from '../../core/lib/settlement.js';
 import { getSettings } from '../../core/lib/settings.js';
-import { discountFromPercent } from '../club/sessions/index.js';
+import { discountFromPercent } from '@modules/club/sessions/index.js';
 import { assertSellable, loadForSale, takeStock } from '../../core/products/index.js';
 import { lockOrder, one } from './cafe.orders.model.js';
 import { serviceFor, servicePct } from './cafe.settings.service.js';

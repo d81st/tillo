@@ -11,7 +11,7 @@ import { resolveCustomer } from '../../core/lib/customers.js';
 import { earnPoints, redeemPoints } from '../../core/lib/loyalty.js';
 import { settle } from '../../core/lib/settlement.js';
 import { config } from '../../config.js';
-import { calcBarTotal, discountFromPercent } from '../club/sessions/index.js';
+import { calcBarTotal, discountFromPercent } from '@modules/club/sessions/index.js';
 import { outsideSchedule } from './salon.slots.js';
 import { assertMaster, assertVisitAccess, canAll, canSeeAll } from './salon.access.js';
 import { OPEN, durationOf, isOverlap, loadServices, lockVisit, one, replaceItems, visitView } from './salon.visits.model.js';

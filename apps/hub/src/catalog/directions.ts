@@ -10,7 +10,7 @@
 
 import { CORE_PERMISSIONS } from './core.manifest.js';
 import type { PermissionSpec, StaffRole } from './manifest.js';
-import { BOOKINGS_MODULE } from '../industries/club/bookings/bookings.manifest.js';
+import { BOOKINGS_MODULE } from '../../../../modules/club/bookings/bookings.manifest.js';
 import { CAFE_MODULE } from '../industries/cafe/cafe.manifest.js';
 import { DEBTS_MODULE } from '../core/debts/debts.manifest.js';
 import { DELIVERY_MODULE } from '../industries/delivery/delivery.manifest.js';
@@ -22,7 +22,7 @@ import { SALON_MODULE } from '../industries/salon/salon.manifest.js';
 import { SCHOOL_MODULE } from '../industries/school/school.manifest.js';
 import { SHIFTS_MODULE } from '../../../../modules/shifts/shifts.manifest.js';
 import { SHOP_MODULE } from '../industries/shop/shop.manifest.js';
-import { STATIONS_MODULE } from '../industries/club/stations/stations.manifest.js';
+import { STATIONS_MODULE } from '../../../../modules/club/stations/stations.manifest.js';
 import { TELEGRAM_MODULE } from '../core/telegram/telegram.manifest.js';
 import { EXPERTISE_MODULE } from '../industries/expertise/expertise.manifest.js';
 

@@ -7,8 +7,10 @@
 // Серверные функции: функция вошедшего сотрудника и открытая (http/rpc.ts)
 export { fn, openFn, type FnMeta } from './http/rpc.js';
 // База: пул в контексте бизнеса (RLS), запрос, транзакция, числа из pg
-export { pool, query } from './db/pool.js';
-export { withTx, num, numOrNull, type Db } from './core/lib/db.js';
+export { pool, query, asSystem } from './db/pool.js';
+export { withTx, num, numOrNull, setReason, type Db } from './core/lib/db.js';
+// Настройки сервера (адрес сайта, ключи из окружения)
+export { config } from './config.js';
 // Поиск по тексту: строка для LIKE с экранированием % и _
 export { likeContains } from './core/lib/like.js';
 // Вошедший сотрудник (context.user в серверной функции)
@@ -19,7 +21,7 @@ export { HttpError } from './middleware/errors.js';
 export { audit } from './core/lib/audit.js';
 export { changed } from './core/live/index.js';
 // Права сотрудника вне meta (часть ответа — только тем, у кого есть право)
-export { can, seesShiftMoney } from './middleware/auth.js';
+export { assertPerm, can, isManager, MONEY_PERMS, seesShiftMoney } from './middleware/auth.js';
 // Смена и время бизнеса; деньги смены считает ядро (их же берут «Отчёты» и сводка в шапке)
 export { getOpenShift, requireOpenShift } from './core/lib/shift.js';
 export { shiftSummary } from './core/reports/index.js';
@@ -28,4 +30,22 @@ export type { Channel as CashChannel } from './core/reports/reports.filter.js';
 export { getSettings } from './core/lib/settings.js';
 export { lineAmount } from './core/products/index.js';
 export { businessDayRange } from './core/lib/period.js';
-export { todayInBusinessTz } from './core/lib/clock.js';
+export { businessLocalNow, inWindow, minutesUntil, timeToMinutes, todayInBusinessTz } from './core/lib/clock.js';
+// Оплата: способы, расчёт (деньги, долг, предоплата), клиент по ссылке или новый, телефон, баллы лояльности
+export { methodLabel, settle, settlementSchema } from './core/lib/settlement.js';
+export { customerRefSchema, resolveCustomer } from './core/lib/customers.js';
+export { normalizePhone } from './core/lib/phone.js';
+export { earnPoints, loyaltyInputSchema, redeemPoints } from './core/lib/loyalty.js';
+// Договоры ядра, к которым модуль подключает свои части: отчёт, баллы доверия, держатели продажи бара
+export { periodCond, periodParams, type ReportFilter, type ReportPart } from './core/reports/index.js';
+export { businessTz, countByCustomer, offpeakSql, type TrustSource } from './core/trust/index.js';
+export type { SaleHolder } from './core/sales/index.js';
+// Telegram: отправка, оповещения владельцу
+export { escapeHtml, OWNER_KB, ownerAlertTargets, send } from './core/telegram/index.js';
+/**
+ * Адреса API по-старому — только пока модуль не переведён на серверные функции (отрасль клуба, учебник, глава 13).
+ * Новым модулям не нужны: функция объявляется через fn, вход — схемой.
+ */
+export { withDefaults, type NativeRouter, type NativeRoutes, type RouteOptions } from './http/native.js';
+export type { FastifyRequest } from 'fastify';
+export { parseBody, parseId } from './middleware/errors.js';

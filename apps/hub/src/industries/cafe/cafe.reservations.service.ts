@@ -5,7 +5,7 @@ import { withTx, type Db } from '../../core/lib/db.js';
 import { audit } from '../../core/lib/audit.js';
 import { resolveCustomer } from '../../core/lib/customers.js';
 import { businessDayRange } from '../../core/lib/period.js';
-import { businessTime } from '../club/bookings/index.js';
+import { businessTime } from '@modules/club/bookings/index.js';
 import type { reservationSchema } from './cafe.reservations.schema.js';
 
 /**

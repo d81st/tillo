@@ -11,7 +11,7 @@
 @source '../../../modules';
 @import 'tw-animate-css';
 @import './ua-restore.css' layer(legacy);
-@import './industries/club/plan/components/plan.css' layer(legacy);
+@import '../../../modules/club/plan/components/plan.css' layer(legacy);
 
 /* Тёмная тема — по атрибуту data-theme (его ставит shared/theme.ts), а не по системной настройке */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));

@@ -130,7 +130,12 @@ modules/expenses/
 7. **Экран модуля — `<модуль>.screen.ts` в его папке** (страницы, меню, части пульта и отчёта; подключение — `apps/desk/src/app/modules.ts`).
    Файл экранный: сервер его не проверяет (`exclude` в `apps/hub/tsconfig.json`), он может брать `@/…`. Так же — любой
    экранный `.ts` без разметки (подписи, расчёты для экрана): `*.solid.ts` (пример — `modules/audit/audit.labels.solid.ts`).
-8. **Что нужно ядру — остаётся в ядре.** Расчёт, который берут и ядро, и модуль (деньги смены — `core/reports/reports.shift.ts`,
+8. **Отрасль из нескольких частей — одна папка с подпапками** (`modules/club/{stations,sessions,bookings,tournaments,memberships,plan}`):
+   части связаны между собой относительными путями, как раньше; серверный и экранный файлы части лежат рядом, поэтому
+   общие расчёты — один файл на обе стороны (формулы времени — `modules/club/sessions/sessions.billing.ts`). Тесты модуля
+   (`modules/**/*.test.ts`) запускает `npm test` сервера. Адреса клуба пока прежние (`withDefaults`, `parseBody` из набора —
+   временно), перевод на функции — по частям.
+9. **Что нужно ядру — остаётся в ядре.** Расчёт, который берут и ядро, и модуль (деньги смены — `core/reports/reports.shift.ts`,
    строки кассы на экране — `core/reports/reports.cashlines.ts`), в модуль не переезжает; модуль получает его через
    `@hub/kit`. Если ответ ядра не описан типом (срезы отраслей), тип ответа задаёт сервис модуля — один раз, а не экран.
 6. **Проверки модулей**: типы — проектами приложений (`apps/hub` проверяет `modules/**/*.ts`, `apps/desk` —
@@ -235,10 +240,10 @@ industries/hotel/
 
 Экраны переходят с React на SolidJS по одному: Solid-страница встаёт «островом» в оболочку React
 (меню, шапка, окна подтверждения пока на React). Редкие разделы — первыми, касса, смены и бар — последними,
-оболочка — в самом конце. На Solid уже: «Аудит» (`core/audit/audit.page.solid.tsx`), «Расходы»
-(`core/expenses/expenses.page.solid.tsx`), «Зарплата» (`core/payroll/payroll.page.solid.tsx`),
+оболочка — в самом конце. На Solid уже: «Аудит» (`modules/audit/audit.page.solid.tsx`), «Расходы»
+(`modules/expenses/expenses.page.solid.tsx`), «Зарплата» (`modules/payroll/payroll.page.solid.tsx`),
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
-«Турниры» (`industries/club/tournaments/tournaments.page.solid.tsx`), «История» (`industries/club/stations/stations.history.page.solid.tsx`),
+«Турниры» (`modules/club/tournaments/tournaments.page.solid.tsx`), «История» (`modules/club/stations/stations.history.page.solid.tsx`),
 «Доставка» (`industries/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`),
 «Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
 «Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
@@ -247,9 +252,9 @@ industries/hotel/
 «Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
 карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`), «Настройки» (`core/settings/settings.page.solid.tsx`: вкладки ядра и модулей,
 карточки модулей во вкладке «Клуб»; точки, план зала и тарифы — пока на React через мост, до перевода «Столов»),
-«Брони» (`industries/club/bookings/bookings.page.solid.tsx`; окно запуска сессии — на React через мост),
+«Брони» (`modules/club/bookings/bookings.page.solid.tsx`; окно запуска сессии — на React через мост),
 «Зал» кафе (`industries/cafe/cafe.page.solid.tsx`: заказ, счёт, брони столов; редактор вариантов блюда — у «Бара», на React),
-«Столы» — касса клуба (`industries/club/stations/stations.page.solid.tsx`: карта зала, карточки, окна старта, сессии, оплаты, абонементы;
+«Столы» — касса клуба (`modules/club/stations/stations.page.solid.tsx`: карта зала, карточки, окна старта, сессии, оплаты, абонементы;
 доска зала на пульте — та же, через мост `islandOf(…, { nested: true })`).
 
 1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
