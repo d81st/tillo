@@ -9,7 +9,6 @@ import { nativeApi, type NativeMounts } from './http/native.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
 import { suppliersRoutes } from './core/suppliers/index.js';
-import { deliveryRoutes } from './industries/delivery/index.js';
 import { trustRoutes } from './core/trust/index.js';
 import { searchRoutes } from './core/search/index.js';
 import { groupsRoutes } from './core/groups/index.js';
@@ -17,7 +16,6 @@ import { loyaltyRoutes } from './core/loyalty/index.js';
 import { numberingRoutes } from './core/numbering/index.js';
 import { schoolRoutes } from './industries/school/index.js';
 import { hotelRoutes } from './industries/hotel/index.js';
-import { shopRoutes } from './industries/shop/index.js';
 import { platformRoutes } from './core/platform/index.js';
 import { salonRoutes } from './industries/salon/index.js';
 import { usersRoutes } from './core/users/index.js';
@@ -53,10 +51,8 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/loyalty', loyaltyRoutes],
   ['/api/numbering', numberingRoutes],
   ['/api/suppliers', suppliersRoutes],
-  ['/api/delivery', deliveryRoutes],
   ['/api/school', schoolRoutes],
   ['/api/hotel', hotelRoutes],
-  ['/api/shop', shopRoutes],
   ['/api/platform', platformRoutes],
   ['/api/salon', salonRoutes],
   ['/api/users', usersRoutes],

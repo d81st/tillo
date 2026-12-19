@@ -1,6 +1,6 @@
-export { shopRoutes } from './shop.routes.js';
 /** Заказы магазина читает и доставка */
-export { shopOrderViews, type ShopOrderView } from './shop.views.js';
+export { shopOrderViews } from './shop.views.js';
+export type { ShopOrder } from './shop.types.js';
 /** Заказы из Telegram-бота: каталог, заказ и отмена — бот вызывает их в контексте бизнеса */
 /** Сообщить клиенту в бот, что стало с его заказом (доставка — «в пути», «доставлен») */
 export { notifyShopOrder } from './shop.telegram.js';

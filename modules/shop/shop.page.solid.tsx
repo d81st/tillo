@@ -1,39 +1,17 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatPhone, formatUZS } from '../../shared/format';
-import type { Product } from '../../core/catalog/catalog.types';
-import * as barApi from '../../core/bar/bar.api';
-import ShopTools from '../../core/bar/components/ShopTools.solid';
-import { useAuth } from '../../solid/shared/auth';
-import { createLiveQuery } from '../../solid/shared/hooks';
-import { usePageRefresh } from '../../solid/shared/summary';
-import { Input } from '../../solid/components/ui/parts.solid';
-import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../solid/shared/ui';
+import { formatPhone, formatUZS } from '@/shared/format';
+import type { Product } from '@/core/catalog/catalog.types';
+import * as barApi from '@/core/bar/bar.api';
+import ShopTools from '@/core/bar/components/ShopTools.solid';
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { usePageRefresh } from '@/solid/shared/summary';
+import { Input } from '@/solid/components/ui/parts.solid';
+import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm } from '@/solid/shared/ui';
 import TelegramOrdersSheet from './components/TelegramOrdersSheet.solid';
-import * as shopApi from './shop.api';
-
-interface ShopItem {
-  id: number;
-  productId: number;
-  name: string;
-  price: number;
-  qty: number;
-}
-interface ShopOrder {
-  id: number;
-  status: 'open' | 'paid' | 'cancelled';
-  fulfillment: 'pickup' | 'delivery';
-  deliveryStatus: 'ready' | 'out' | 'done' | null;
-  customerName: string;
-  phone: string;
-  address: string;
-  note: string;
-  total: number;
-  /** Кто собрал заказ: кассир или клиент в Telegram-боте */
-  source?: 'staff' | 'telegram';
-  items: ShopItem[];
-}
+import { rpc } from '@/shared/rpc';
 
 const STATUS = { open: 'Ждёт оплату', paid: 'Оплачен', cancelled: 'Отменён' } as const;
 
@@ -48,14 +26,14 @@ export default function ShopPage() {
   const confirm = useConfirm();
   const [creating, setCreating] = createSignal(false);
   const [telegram, setTelegram] = createSignal(false);
-  const orders = createLiveQuery({ fetch: () => shopApi.listOrders<ShopOrder[]>(), topics: ['shop', 'delivery'], pollMs: 15000 });
+  const orders = createLiveQuery({ fetch: () => rpc.shop.orders(), topics: ['shop', 'delivery'], pollMs: 15000 });
   usePageRefresh(() => orders.refresh());
 
-  const pay = (id: number, method: 'cash' | 'card') => run(() => shopApi.payOrder(id, { method }), { success: 'Оплата принята' }).then(() => orders.refresh());
+  const pay = (id: number, method: 'cash' | 'card') => run(() => rpc.shop.pay({ id, method }), { success: 'Оплата принята' }).then(() => orders.refresh());
   const cancel = async (id: number) => {
     const c = await confirm({ title: `Отменить заказ #${id}?`, message: 'Заказ уйдёт в отменённые, товары не спишутся.', confirmText: 'Отменить заказ', danger: true, reason: { label: 'Причина' } });
     if (!c.ok) return;
-    await run(() => shopApi.cancelOrder(id, { reason: c.reason ?? '' }), { success: 'Заказ отменён' });
+    await run(() => rpc.shop.cancel({ id, reason: c.reason ?? '' }), { success: 'Заказ отменён' });
     void orders.refresh();
   };
 
@@ -161,7 +139,7 @@ function NewShopOrder(props: { delivery: boolean; onClose: () => void; onDone: (
     });
 
   const save = () =>
-    run(() => shopApi.createOrder({ customerName: name(), phone: phone(), items: lines().map(({ productId, qty }) => ({ productId, qty })), fulfillment: toDoor() ? 'delivery' : 'pickup', address: address() }), { success: 'Заказ собран' }).then(
+    run(() => rpc.shop.create({ customerName: name(), phone: phone(), items: lines().map(({ productId, qty }) => ({ productId, qty })), fulfillment: toDoor() ? 'delivery' : 'pickup', address: address() }), { success: 'Заказ собран' }).then(
       (r) => r !== undefined && props.onDone(),
     );
 

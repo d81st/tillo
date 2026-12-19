@@ -43,5 +43,16 @@ export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints } from '
 export { periodCond, periodParams, type ReportFilter, type ReportPart } from './core/reports/index.js';
 export { businessTz, countByCustomer, offpeakSql, type TrustSource } from './core/trust/index.js';
 export type { SaleHolder } from './core/sales/index.js';
-// Telegram: отправка, оповещения владельцу
-export { escapeHtml, OWNER_KB, ownerAlertTargets, send } from './core/telegram/index.js';
+// Telegram: отправка, оповещения владельцу; раздел бота модуля (заказ из каталога магазина) и места клиента
+export {
+  escapeHtml,
+  OWNER_KB,
+  ownerAlertTargets,
+  placesOf,
+  rememberPlace,
+  send,
+  telegramBotUsername,
+  tg,
+  type BotSection,
+  type TelegramLink,
+} from './core/telegram/index.js';

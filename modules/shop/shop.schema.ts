@@ -15,12 +15,19 @@ export const createOrderSchema = z.object({
 });
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
-export const payOrderSchema = z.object({ method: z.enum(['cash', 'card']) });
+const payOrderSchema = z.object({ method: z.enum(['cash', 'card']) });
 export type PayOrderInput = z.infer<typeof payOrderSchema>;
 
-export const cancelOrderSchema = z.object({ reason: z.string().trim().max(200).optional().default('') });
+const cancelOrderSchema = z.object({ reason: z.string().trim().max(200).optional().default('') });
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 
 /** Заказы из Telegram-бота: принимает ли их бизнес */
 export const shopOnlineSettingsSchema = z.object({ onlineOrders: z.boolean() });
 export type ShopOnlineSettingsInput = z.infer<typeof shopOnlineSettingsSchema>;
+
+const id = z.number().int().positive();
+
+/** Оплатить заказ номер id */
+export const payOrderInputSchema = payOrderSchema.extend({ id });
+/** Отменить заказ номер id */
+export const cancelOrderInputSchema = cancelOrderSchema.extend({ id });

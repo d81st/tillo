@@ -244,10 +244,10 @@ industries/hotel/
 (`modules/expenses/expenses.page.solid.tsx`), «Зарплата» (`modules/payroll/payroll.page.solid.tsx`),
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
 «Турниры» (`modules/club/tournaments/tournaments.page.solid.tsx`), «История» (`modules/club/stations/stations.history.page.solid.tsx`),
-«Доставка» (`industries/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`),
+«Доставка» (`modules/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`),
 «Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
 «Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
-«Магазин» (`industries/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
+«Магазин» (`modules/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
 и меню для гостя (`modules/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
 «Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
 карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`), «Настройки» (`core/settings/settings.page.solid.tsx`: вкладки ядра и модулей,

@@ -1,23 +1,12 @@
 /** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatPhone, formatUZS } from '../../shared/format';
-import { useAuth } from '../../solid/shared/auth';
-import { createLiveQuery } from '../../solid/shared/hooks';
-import { usePageRefresh } from '../../solid/shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction } from '../../solid/shared/ui';
-import * as deliveryApi from './delivery.api';
-
-interface ShopOrder {
-  id: number;
-  status: 'open' | 'paid' | 'cancelled';
-  deliveryStatus: 'ready' | 'out' | 'done' | null;
-  customerName: string;
-  phone: string;
-  address: string;
-  total: number;
-  items: Array<{ name: string; qty: number }>;
-}
+import { formatPhone, formatUZS } from '@/shared/format';
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { usePageRefresh } from '@/solid/shared/summary';
+import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction } from '@/solid/shared/ui';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Курьер видит заказы магазина с адресом. Каталог и оплата остаются у магазина. Живые данные (темы delivery и shop):
@@ -27,9 +16,9 @@ interface ShopOrder {
 export default function DeliveryPage() {
   const { can } = useAuth();
   const { run, pending } = useAction();
-  const orders = createLiveQuery({ fetch: () => deliveryApi.listOrders<ShopOrder[]>(), topics: ['delivery', 'shop'], pollMs: 10000 });
+  const orders = createLiveQuery({ fetch: () => rpc.delivery.orders(), topics: ['delivery', 'shop'], pollMs: 10000 });
   usePageRefresh(orders.refresh);
-  const advance = (id: number) => run(() => deliveryApi.advanceOrder(id, {}), { success: 'Статус обновлён' }).then(() => orders.refresh());
+  const advance = (id: number) => run(() => rpc.delivery.advance({ id }), { success: 'Статус обновлён' }).then(() => orders.refresh());
 
   return (
     <div>

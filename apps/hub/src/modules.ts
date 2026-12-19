@@ -17,7 +17,7 @@ import { tournamentsReport, tournamentsTrust } from '@modules/club/tournaments/i
 import { salonBot, salonRemind, salonReport, visitSaleHolder } from './industries/salon/index.js';
 import { hotelArrival, hotelBot, hotelReport } from './industries/hotel/index.js';
 import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/index.js';
-import { shopBot } from './industries/shop/index.js';
+import { shopBot } from '@modules/shop/index.js';
 import { cafeReport } from '@modules/cafe/index.js';
 import { pchallBillingUnit, pchallReport, pchallSaleKeeper, pchallTrust } from './industries/pchall/index.js';
 import { registerBillingUnit } from './core/billing/billing.units.js';

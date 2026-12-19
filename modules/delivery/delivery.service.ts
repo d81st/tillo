@@ -1,19 +1,15 @@
-import { pool } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import { withTx } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { shopOrderViews, type ShopOrderView } from '../shop/index.js';
-import { notifyShopOrder } from '../shop/index.js';
+import { audit, HttpError, pool, withTx } from '@hub/kit';
+import { notifyShopOrder, shopOrderViews, type ShopOrder } from '../shop/index.js';
 
 /** Заказы с адресом, которые ещё не вручили */
-export function listDeliveries(): Promise<ShopOrderView[]> {
+export function listDeliveries(): Promise<ShopOrder[]> {
   return shopOrderViews(pool, `o.fulfillment = 'delivery' AND o.status <> 'cancelled' AND COALESCE(o.delivery_status, 'ready') <> 'done'`);
 }
 
 const NEXT: Record<string, 'out' | 'done'> = { ready: 'out', out: 'done' };
 
 /** Следующий шаг доставки: готов → у курьера → вручили. Курьер везёт только оплаченный заказ */
-export async function advanceDelivery(id: number, userId: number): Promise<ShopOrderView> {
+export async function advanceDelivery(id: number, userId: number): Promise<ShopOrder> {
   await withTx(async (client) => {
     const order = await client.query<{ status: string; fulfillment: string; delivery_status: string | null }>(
       'SELECT status, fulfillment, delivery_status FROM shop_orders WHERE id = $1 FOR UPDATE',

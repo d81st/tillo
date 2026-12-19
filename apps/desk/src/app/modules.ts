@@ -14,8 +14,8 @@ import { tournamentsScreen } from '@modules/club/tournaments/tournaments.screen'
 import { schoolScreen } from '../industries/school/school.screen';
 import { salonScreen } from '../industries/salon/salon.screen';
 import { cafeScreen } from '@modules/cafe/cafe.screen';
-import { shopScreen } from '../industries/shop/shop.screen';
-import { deliveryScreen } from '../industries/delivery/delivery.screen';
+import { shopScreen } from '@modules/shop/shop.screen';
+import { deliveryScreen } from '@modules/delivery/delivery.screen';
 import { hotelScreen } from '../industries/hotel/hotel.screen';
 import { pchallScreen } from '../industries/pchall/pchall.screen';
 import { expertiseScreen } from '../industries/expertise/expertise.screen';

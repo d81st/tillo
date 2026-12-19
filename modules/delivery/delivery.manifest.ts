@@ -1,4 +1,4 @@
-import { defineModule } from '../../catalog/manifest.js';
+import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 
 /** Доставка заказов магазина */
 export const DELIVERY_MODULE = defineModule({

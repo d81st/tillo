@@ -1,4 +1,4 @@
-import { defineModule } from '../../catalog/manifest.js';
+import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 
 /** Интернет-магазин: заказы из каталога, самовывоз или доставка */
 export const SHOP_MODULE = defineModule({

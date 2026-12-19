@@ -5239,11 +5239,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('POST', '/products', { name: 'Сыр', price: 90000, category: 'Сыры', byWeight: true, trackStock: false }, boss);
 
       // Приём заказов включает тот, кто управляет настройками; ссылка ведёт в каталог этого магазина
-      let st = await ok('GET', '/shop/settings', undefined, boss);
+      let st = await rpc(boss).shop.settings();
       assert.deepEqual([st.onlineOrders, st.telegramModule, st.deliveryModule, st.orderLink], [false, true, true, `https://t.me/tillo_test_bot?start=m${S}`]);
       await msg({ text: `/start m${S}` });
       assert.doesNotMatch(lastText(), /Маркет Бот/, 'пока приём заказов выключен, ссылка магазин не открывает');
-      st = await ok('PUT', '/shop/settings', { onlineOrders: true }, boss);
+      st = await rpc(boss).shop.saveSettings({ onlineOrders: true });
       assert.equal(st.onlineOrders, true);
 
       // Владелец подключил свой Telegram — ему придёт новый заказ
@@ -5299,7 +5299,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.ok(liveTopics.includes('shop') && liveTopics.includes('delivery'), `темы: ${liveTopics.join(', ')}`);
 
       // Заказ — обычный заказ «Магазина» с пометкой Telegram; остаток до оплаты не списан, корзина пуста
-      let orders = await ok('GET', '/shop/orders', undefined, adm);
+      let orders = await rpc(adm).shop.orders();
       assert.equal(orders.length, 1);
       const o1 = orders[0];
       assert.deepEqual([o1.source, o1.status, o1.fulfillment, o1.address, o1.customerName, o1.total], ['telegram', 'open', 'delivery', 'Чиланзар 5, дом 12, кв. 40', 'Дильноза', 32000]);
@@ -5313,9 +5313,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
       // Оплата кассиром списывает склад, доставка идёт по шагам — клиент узнаёт о каждом
       await rpc(adm).shifts.open({ cashStart: 0 });
-      await ok('POST', `/shop/orders/${o1.id}/pay`, { method: 'cash' }, adm);
-      await ok('POST', `/delivery/orders/${o1.id}/advance`, {}, adm);
-      await ok('POST', `/delivery/orders/${o1.id}/advance`, {}, adm);
+      await rpc(adm).shop.pay({ id: o1.id, method: 'cash' });
+      assert.equal((await rpc(adm).delivery.orders()).find((x) => x.id === o1.id)?.deliveryStatus, 'ready', 'оплачен — ждёт курьера');
+      await rpc(adm).delivery.advance({ id: o1.id });
+      const done = await rpc(adm).delivery.advance({ id: o1.id });
+      assert.equal(done.deliveryStatus, 'done');
+      assert.equal((await asApi(rpc(adm).delivery.advance({ id: o1.id }))).data.code, 'NOT_ACTIVE', 'вручённый заказ дальше не двигается');
+      assert.ok(!(await rpc(adm).delivery.orders()).some((x) => x.id === o1.id), 'вручённый — не в списке курьера');
       await new Promise((r) => setTimeout(r, 300));
       assert.equal((await ok('GET', '/products', undefined, boss)).find((x: any) => x.id === cola.id).stockQty, 1);
       const told = to(CLIENT).join('\n');
@@ -5333,8 +5337,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await press(`og:${S}:1`);
       assert.match(lastText(), /заберу сам/);
       await press(`oy:${S}`);
-      orders = await ok('GET', '/shop/orders', undefined, adm);
-      const o2 = orders.find((x: any) => x.status === 'open');
+      orders = await rpc(adm).shop.orders();
+      const o2 = orders.find((x) => x.status === 'open')!;
       assert.deepEqual([o2.source, o2.fulfillment, o2.total], ['telegram', 'pickup', 8000]);
       await press('oo');
       await press(button(new RegExp(`Отменить №${o2.id}`)));
@@ -5344,7 +5348,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await new Promise((r) => setTimeout(r, 300));
       assert.ok(liveTopics.includes('shop'), `отмена клиентом — темы: ${liveTopics.join(', ')}`);
       liveSub.unsubscribe();
-      const cancelled = (await ok('GET', '/shop/orders', undefined, adm)).find((x: any) => x.id === o2.id);
+      const cancelled = (await rpc(adm).shop.orders()).find((x) => x.id === o2.id)!;
       assert.deepEqual([cancelled.status, cancelled.cancelReason], ['cancelled', 'Отменил клиент в Telegram']);
       // Чужой чат чужой заказ не отменит; оплаченный — тоже нельзя
       await press(`ozy:${S}:${o1.id}`);
@@ -5356,11 +5360,18 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await press(`of:${S}`);
       await press(`og:${S}:1`);
       await press(`oy:${S}`);
-      const o3 = (await ok('GET', '/shop/orders', undefined, adm)).find((x: any) => x.status === 'open');
+      const o3 = (await rpc(adm).shop.orders()).find((x) => x.status === 'open')!;
       calls.length = 0;
-      await ok('POST', `/shop/orders/${o3.id}/cancel`, { reason: 'Закончились чипсы' }, adm);
+      await rpc(adm).shop.cancel({ id: o3.id, reason: 'Закончились чипсы' });
       await new Promise((r) => setTimeout(r, 300));
       assert.match(to(CLIENT).join('\n'), /отменён магазином\. Причина: Закончились чипсы/);
+
+      // Заказ, собранный кассиром: самовывоз — сразу; доставка — только с адресом; весовой товар — на кассе
+      const staff = await rpc(adm).shop.create({ customerName: 'Гость у прилавка', items: [{ productId: chips.id, qty: 2 }] });
+      assert.deepEqual([staff.source, staff.status, staff.fulfillment, staff.total], ['staff', 'open', 'pickup', 16000]);
+      assert.equal((await asApi(rpc(adm).shop.create({ items: [{ productId: chips.id, qty: 1 }], fulfillment: 'delivery' }))).data.field, 'address');
+      assert.equal((await asApi(rpc(adm).shop.create({ items: [] }))).data.error, 'Добавьте товар');
+      await rpc(adm).shop.cancel({ id: staff.id });
 
       // Товар раскупили, пока он лежал в корзине, — заказ не создаётся
       await press(`oc:${S}:0:0`);
@@ -5371,8 +5382,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(chips.id > 0, true);
 
       // Выключили приём заказов — каталог из бота закрыт, кассиру настройка недоступна
-      assert.equal((await api('PUT', '/shop/settings', { onlineOrders: false }, adm)).status < 500, true);
-      await ok('PUT', '/shop/settings', { onlineOrders: false }, boss);
+      await ok('POST', '/users', { username: 'botop', password: 'botop-pass-1', fullName: 'Кассир', role: 'operator' }, boss);
+      const op = (await login('botop', 'botop-pass-1')).token as string;
+      assert.equal((await asApi(rpc(op).shop.saveSettings({ onlineOrders: false }))).status, 403, 'кассир приём заказов не выключает');
+      assert.equal((await rpc(op).shop.settings()).onlineOrders, true, 'но видит, включён ли он');
+      await rpc(boss).shop.saveSettings({ onlineOrders: false });
       await press(`o:${S}`);
       assert.match(lastText(), /не принимает заказы/);
     } finally {

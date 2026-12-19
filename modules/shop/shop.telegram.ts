@@ -1,9 +1,6 @@
-import { asSystem, query, withBusinessContext } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import { changed } from '../../core/live/index.js';
+import { asSystem, type BotSection, changed, escapeHtml, HttpError, placesOf, query, rememberPlace, send, type TelegramLink, tg, withBusinessContext } from '@hub/kit';
 import { cancelOnlineOrder, createOnlineOrder, onlineCatalog, type OnlineProduct } from './shop.online.service.js';
-import type { ShopOrderView } from './shop.views.js';
-import { escapeHtml, placesOf, rememberPlace, send, tg, type BotSection, type TelegramLink } from '../../core/telegram/index.js';
+import type { ShopOrder } from './shop.types.js';
 
 /**
  * Заказ из каталога через бота. Бот общий для всех бизнесов, поэтому магазины клиента — это те,
@@ -359,7 +356,7 @@ async function startShop(chatId: number, link: TelegramLink, shopId?: number, me
 }
 
 /** Новый заказ — тем, кто управляет бизнесом и подключил Telegram владельца */
-async function notifyManagers(shop: Shop, order: ShopOrderView): Promise<void> {
+async function notifyManagers(shop: Shop, order: ShopOrder): Promise<void> {
   const { rows } = await asSystem(() =>
     query<{ chat_id: string }>(
       `SELECT DISTINCT ot.chat_id::text AS chat_id FROM users u JOIN owner_telegram ot ON ot.account_id = COALESCE(u.account_id, u.id)
@@ -394,7 +391,7 @@ async function placeOrder(shop: Shop, chatId: number, messageId: number | undefi
     await edit(chatId, messageId, await addressScreen(shop, chatId));
     return 'Напишите адрес доставки';
   }
-  let order: ShopOrderView;
+  let order: ShopOrder;
   try {
     order = await withBusinessContext(shop.id, () =>
       createOnlineOrder(

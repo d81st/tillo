@@ -1,5 +1,5 @@
-import type { ScreenModule } from '../../shared/screens';
-import { solidPage } from '../../solid/page';
+import type { ScreenModule } from '@/shared/screens';
+import { solidPage } from '@/solid/page';
 
 const PERMS = ['shop.manage', 'shop.pay', 'reports.view'] as const;
 

@@ -11,10 +11,12 @@ import { planFns } from '@modules/club/plan/plan.server.js';
 import { sessionsFns } from '@modules/club/sessions/sessions.server.js';
 import { stationsFns } from '@modules/club/stations/stations.server.js';
 import { tournamentsFns } from '@modules/club/tournaments/tournaments.server.js';
+import { deliveryFns } from '@modules/delivery/delivery.server.js';
 import { expensesFns } from '@modules/expenses/expenses.server.js';
 import { payrollFns } from '@modules/payroll/payroll.server.js';
 import { pultFns } from '@modules/pult/pult.server.js';
 import { shiftsFns } from '@modules/shifts/shifts.server.js';
+import { shopFns } from '@modules/shop/shop.server.js';
 
 export const SERVER_FNS = {
   audit: auditFns,
@@ -29,10 +31,12 @@ export const SERVER_FNS = {
     stations: stationsFns,
     tournaments: tournamentsFns,
   },
+  delivery: deliveryFns,
   expenses: expensesFns,
   payroll: payrollFns,
   pult: pultFns,
   shifts: shiftsFns,
+  shop: shopFns,
 };
 
 export type ServerFns = typeof SERVER_FNS;

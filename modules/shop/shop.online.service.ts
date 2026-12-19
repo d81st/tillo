@@ -1,12 +1,8 @@
-import { pool, query } from '../../db/pool.js';
-import { audit } from '../../core/lib/audit.js';
-import { withTx } from '../../core/lib/db.js';
-import { HttpError } from '../../middleware/errors.js';
-import type { AuthUser } from '../../middleware/auth.js';
-import { telegramBotUsername } from '../../core/telegram/index.js';
+import { audit, type AuthUser, HttpError, pool, query, telegramBotUsername, withTx } from '@hub/kit';
 import { createOrder } from './shop.service.js';
 import type { ShopOnlineSettingsInput } from './shop.schema.js';
-import { shopOrderViews, type ShopOrderView } from './shop.views.js';
+import { shopOrderViews } from './shop.views.js';
+import type { ShopOnlineSettings, ShopOrder } from './shop.types.js';
 
 /**
  * Заказы из Telegram-бота. Клиент собирает корзину в боте — заказ появляется в «Магазине» с пометкой Telegram,
@@ -16,15 +12,6 @@ import { shopOrderViews, type ShopOrderView } from './shop.views.js';
 
 /** Сколько неоплаченных заказов из бота может висеть у одного клиента — защита от засорения списка */
 const OPEN_LIMIT = 3;
-
-export interface ShopOnlineSettings {
-  onlineOrders: boolean;
-  telegramModule: boolean;
-  deliveryModule: boolean;
-  botConfigured: boolean;
-  /** Ссылка для клиентов: открывает бота сразу на каталоге этого бизнеса */
-  orderLink: string | null;
-}
 
 export async function shopOnlineSettings(): Promise<ShopOnlineSettings> {
   const { rows } = await query<{ business_id: number; shop_online_orders: boolean; modules: string[] }>(
@@ -77,7 +64,7 @@ export interface OnlineOrderInput {
 }
 
 /** Заказ из бота: те же правила, что у заказа кассира, плюс проверка остатка сразу — клиенту не обещают то, чего нет */
-export async function createOnlineOrder(d: OnlineOrderInput, deliveryOn: boolean): Promise<ShopOrderView> {
+export async function createOnlineOrder(d: OnlineOrderInput, deliveryOn: boolean): Promise<ShopOrder> {
   const open = await query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM shop_orders WHERE tg_chat_id = $1 AND status = 'open'`, [d.chatId]);
   if (open.rows[0].n >= OPEN_LIMIT) {
     throw new HttpError(409, `У вас уже ${OPEN_LIMIT} неоплаченных заказа. Заберите или отмените их в «Мои заказы».`, 'ORDER_LIMIT');
@@ -91,7 +78,7 @@ export async function createOnlineOrder(d: OnlineOrderInput, deliveryOn: boolean
 }
 
 /** Клиент отменяет свой заказ из бота: только неоплаченный и пока он не у курьера */
-export async function cancelOnlineOrder(orderId: number, chatId: number): Promise<ShopOrderView> {
+export async function cancelOnlineOrder(orderId: number, chatId: number): Promise<ShopOrder> {
   await withTx(async (client) => {
     const order = await client.query<{ status: string; delivery_status: string | null }>(
       'SELECT status, delivery_status FROM shop_orders WHERE id = $1 AND tg_chat_id = $2 FOR UPDATE',

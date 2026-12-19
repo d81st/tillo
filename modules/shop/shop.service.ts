@@ -1,23 +1,15 @@
-import { pool } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import type { AuthUser } from '../../middleware/auth.js';
-import { withTx } from '../../core/lib/db.js';
-import { assertForSale, assertSellable, loadForSale, takeStock } from '../../core/products/index.js';
-import { audit } from '../../core/lib/audit.js';
-import { requireOpenShift } from '../../core/lib/shift.js';
-import { resolveCustomer } from '../../core/lib/customers.js';
-import { settle } from '../../core/lib/settlement.js';
+import { assertForSale, assertSellable, audit, type AuthUser, changed, HttpError, loadForSale, pool, requireOpenShift, resolveCustomer, settle, takeStock, withTx } from '@hub/kit';
 import type { CancelOrderInput, CreateOrderInput, PayOrderInput } from './shop.schema.js';
-import { shopOrderViews, type ShopOrderView } from './shop.views.js';
+import { shopOrderViews } from './shop.views.js';
+import type { ShopOrder } from './shop.types.js';
 import { notifyShopOrder } from './shop.telegram.js';
-import { changed } from '../../core/live/index.js';
 
 /** Открытые заказы и закрытые за последнюю неделю */
-export function listOrders(): Promise<ShopOrderView[]> {
+export function listOrders(): Promise<ShopOrder[]> {
   return shopOrderViews(pool, `o.status = 'open' OR o.created_at > now() - interval '7 days'`);
 }
 
-async function orderView(id: number): Promise<ShopOrderView> {
+async function orderView(id: number): Promise<ShopOrder> {
   const [order] = await shopOrderViews(pool, 'o.id = $1', [id]);
   return order;
 }
@@ -32,7 +24,7 @@ export async function createOrder(
   userId: number | null,
   deliveryOn: boolean,
   online?: { source: 'telegram'; chatId: number },
-): Promise<ShopOrderView> {
+): Promise<ShopOrder> {
   if (d.fulfillment === 'delivery' && !deliveryOn) {
     throw new HttpError(400, 'Доставка выключена. Включите направление «Доставка» или оформите самовывоз.', 'MODULE_OFF', 'fulfillment');
   }
@@ -80,7 +72,7 @@ export async function createOrder(
 }
 
 /** Оплата становится обычной продажей: касса смены, склад и отчёты те же, что у кассы */
-export async function payOrder(id: number, b: PayOrderInput, user: AuthUser): Promise<ShopOrderView> {
+export async function payOrder(id: number, b: PayOrderInput, user: AuthUser): Promise<ShopOrder> {
   await withTx(async (client) => {
     const shift = await requireOpenShift(client);
     const order = await client.query<{ id: number; status: string; customer_id: number | null; fulfillment: string }>(
@@ -137,7 +129,7 @@ export async function payOrder(id: number, b: PayOrderInput, user: AuthUser): Pr
 }
 
 /** Отменить можно только неоплаченный заказ, который ещё не у курьера */
-export async function cancelOrder(id: number, b: CancelOrderInput, userId: number): Promise<ShopOrderView> {
+export async function cancelOrder(id: number, b: CancelOrderInput, userId: number): Promise<ShopOrder> {
   await withTx(async (client) => {
     const order = await client.query<{ status: string; delivery_status: string | null }>(
       'SELECT status, delivery_status FROM shop_orders WHERE id = $1 FOR UPDATE',

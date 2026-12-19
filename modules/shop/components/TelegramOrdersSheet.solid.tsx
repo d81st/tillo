@@ -1,18 +1,10 @@
 /** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
-import { useAuth } from '../../../solid/shared/auth';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Alert, Input } from '../../../solid/components/ui/parts.solid';
-import { Button, ErrorState, Field, Sheet, SheetActions, Skeleton, Switch, useAction, useToast } from '../../../solid/shared/ui';
-import * as shopApi from '../shop.api';
-
-interface ShopOnlineSettings {
-  onlineOrders: boolean;
-  telegramModule: boolean;
-  deliveryModule: boolean;
-  botConfigured: boolean;
-  orderLink: string | null;
-}
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Alert, Input } from '@/solid/components/ui/parts.solid';
+import { Button, ErrorState, Field, Sheet, SheetActions, Skeleton, Switch, useAction, useToast } from '@/solid/shared/ui';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Заказы из Telegram: клиент сам собирает корзину в боте, заказ появляется в «Магазине» с пометкой Telegram.
@@ -23,11 +15,11 @@ export default function TelegramOrdersSheet(props: { onClose: () => void }) {
   const { can } = useAuth();
   const toast = useToast();
   const manage = () => can('settings.manage');
-  const data = createLiveQuery({ fetch: () => shopApi.getSettings<ShopOnlineSettings>(), topics: ['shop', 'settings'] });
+  const data = createLiveQuery({ fetch: () => rpc.shop.settings(), topics: ['shop', 'settings'] });
   const { run, pending } = useAction();
 
   const toggle = async (onlineOrders: boolean) => {
-    const r = await run(() => shopApi.saveSettings<ShopOnlineSettings>({ onlineOrders }), { success: onlineOrders ? 'Заказы из Telegram включены' : 'Заказы из Telegram выключены' });
+    const r = await run(() => rpc.shop.saveSettings({ onlineOrders }), { success: onlineOrders ? 'Заказы из Telegram включены' : 'Заказы из Telegram выключены' });
     if (r) void data.refresh();
   };
   const copy = async () => {
