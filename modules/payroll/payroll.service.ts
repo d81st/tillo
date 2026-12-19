@@ -1,14 +1,9 @@
-import { z } from 'zod';
-import { pool, query } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import { withTx, num, type Db } from '../lib/db.js';
-import { audit } from '../lib/audit.js';
-import { getOpenShift } from '../lib/shift.js';
-import { businessDayRange } from '../lib/period.js';
+import type { z } from 'zod';
+import { audit, businessDayRange, changed, getOpenShift, HttpError, num, pool, query, withTx, type AuthUser, type Db } from '@hub/kit';
 import type { entrySchema, staffPaySchema } from './payroll.schema.js';
-import type { EntryKind, PayrollEntryView, PayrollRow, PayrollView } from './payroll.types.js';
-import type { AuthUser } from '../../middleware/auth.js';
-import { changed } from '../live/index.js';
+import type { EntryKind, PayrollEntry, PayrollRow, PayrollView } from './payroll.types.js';
+
+/** Работа «Зарплаты» с базой: только сервер (вызывают серверные функции payroll.server.ts) */
 
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 const KIND_LABEL: Record<EntryKind, string> = { bonus: 'премия', penalty: 'штраф', advance: 'аванс', payout: 'выплата' };
@@ -92,7 +87,7 @@ export async function payroll(month: string, onlyUserId?: number): Promise<Payro
      ORDER BY e.created_at`,
     [r.period, onlyUserId ?? null],
   );
-  const byUser = new Map<number, PayrollEntryView[]>();
+  const byUser = new Map<number, PayrollEntry[]>();
   for (const e of entries.rows) {
     const list = byUser.get(e.user_id) ?? [];
     list.push({ id: e.id, kind: e.kind, amount: num(e.amount), method: e.method, note: e.note, createdAt: e.created_at, createdBy: e.created_by, voidedAt: e.voided_at });

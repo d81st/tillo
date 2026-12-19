@@ -1,7 +1,6 @@
-import { ROLE_LABELS } from '../../shared/format';
-import type { EntryKind, PayrollRow } from './payroll.types';
+import type { EntryKind, PayrollRow } from './payroll.types.js';
 
-/** Подписи и расчёты раздела без разметки — общие для React (карточка «Моя зарплата») и Solid (страница) */
+/** Подписи и расчёты раздела без разметки и без зависимостей — страница, окна и карточка «Моя зарплата» */
 
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
@@ -19,8 +18,6 @@ export function shiftMonth(month: string, by: number): string {
 }
 
 export const ENTRY_LABEL: Record<EntryKind, string> = { bonus: 'Премия', penalty: 'Штраф', advance: 'Аванс', payout: 'Выплата' };
-
-export const roleText = (r: string) => ROLE_LABELS[r as keyof typeof ROLE_LABELS] ?? r;
 
 /** У кого оплата не задана и за месяц ничего нет — не строка прочерков, а одна строка внизу */
 export const isIdle = (x: PayrollRow) => !x.monthly && !x.perShift && !x.accrued && !x.advance && !x.payout && !x.commission && x.entries.length === 0;

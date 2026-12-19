@@ -1,22 +1,21 @@
 /** @jsxImportSource solid-js */
 import { createSignal, Show } from 'solid-js';
-import { todayISO } from '../../../shared/format';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Icon } from '../../../solid/shared/icons.solid';
-import { Card } from '../../../solid/components/ui/parts.solid';
-import { PeriodNav, Skeleton } from '../../../solid/shared/ui';
-import type { PayrollRow } from '../payroll.types';
+import { todayISO } from '@/shared/format';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Icon } from '@/solid/shared/icons.solid';
+import { Card } from '@/solid/components/ui/parts.solid';
+import { PeriodNav, Skeleton } from '@/solid/shared/ui';
 import { monthTitle, shiftMonth } from '../payroll.format';
 import { EntryList, PayBreakdown } from './PayBreakdown.solid';
-import * as payrollApi from '../payroll.api';
+import { rpc } from '@/shared/rpc';
 
 /**
- * Своя зарплата в аккаунте (как MyPayCard.tsx): из чего сложилась за месяц и сколько осталось получить.
+ * Своя зарплата в аккаунте: из чего сложилась за месяц и сколько осталось получить.
  * Живые данные (тема payroll): премия, аванс или выплата, записанные сейчас, появляются сами.
  */
 export default function MyPayCard() {
   const [month, setMonth] = createSignal(todayISO().slice(0, 7));
-  const data = createLiveQuery({ source: month, fetch: (m) => payrollApi.loadMine<{ month: string; row: PayrollRow | null }>(m), topics: ['payroll'] });
+  const data = createLiveQuery({ source: month, fetch: (m) => rpc.payroll.mine({ month: m }), topics: ['payroll'] });
   return (
     <Card class="flex flex-col gap-2.5">
       {/* Узкий телефон: месяц уходит на вторую строку, а не за край карточки */}

@@ -1,3 +1,8 @@
+/**
+ * Данные «Зарплаты» — одно описание на сервер и экран (учебник, главы 7–8): типы без библиотек, экран импортирует
+ * отсюда. Даты — Date: серверные функции передают их датами.
+ */
+
 export type EntryKind = 'bonus' | 'penalty' | 'advance' | 'payout';
 
 export interface PayrollEntry {
@@ -6,9 +11,9 @@ export interface PayrollEntry {
   amount: number;
   method: 'cash' | 'card' | null;
   note: string;
-  createdAt: string;
+  createdAt: Date;
   createdBy: string | null;
-  voidedAt: string | null;
+  voidedAt: Date | null;
 }
 
 /** Расчёт сотрудника за месяц */
@@ -22,15 +27,18 @@ export interface PayrollRow {
   perShift: number;
   shifts: number;
   shiftsPay: number;
+  /** Процент мастера с оплаченных визитов и оплата учителю учебного центра */
   commission: number;
   visits: number;
   /** Проведённые занятия (учебный центр) */
-  lessons?: number;
+  lessons: number;
   bonus: number;
   penalty: number;
+  /** Начислено: оклад + смены + процент + премии − штрафы */
   accrued: number;
   advance: number;
   payout: number;
+  /** К выплате: начислено − авансы − выплаты (меньше нуля — переплата) */
   due: number;
   entries: PayrollEntry[];
 }

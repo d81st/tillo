@@ -1,20 +1,20 @@
 /** @jsxImportSource solid-js */
 import { createSignal, Show } from 'solid-js';
-import { formatUZS } from '../../../shared/format';
-import { Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '../../../solid/shared/ui';
-import { Input } from '../../../solid/components/ui/parts.solid';
-import { money } from '../../../shared/validate';
+import { formatUZS } from '@/shared/format';
+import { Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '@/solid/shared/ui';
+import { Input } from '@/solid/components/ui/parts.solid';
+import { money } from '@/shared/validate';
 import type { EntryKind, PayrollRow } from '../payroll.types';
 import { ENTRY_LABEL, monthTitle } from '../payroll.format';
-import * as payrollApi from '../payroll.api';
+import { rpc } from '@/shared/rpc';
 
-/** Ставки сотрудника (как RatesSheet в PaySheets.tsx): оклад в месяц и оплата за каждую открытую им смену */
+/** Ставки сотрудника: оклад в месяц и оплата за каждую открытую им смену */
 export function RatesSheet(props: { r: PayrollRow; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [monthly, setMonthly] = createSignal<number | null>(props.r.monthly || null);
   const [perShift, setPerShift] = createSignal<number | null>(props.r.perShift || null);
   async function submit() {
-    const res = await run(() => payrollApi.saveRates(props.r.userId, { monthly: monthly() ?? 0, perShift: perShift() ?? 0 }), { success: 'Ставки сохранены' });
+    const res = await run(() => rpc.payroll.setRates({ userId: props.r.userId, monthly: monthly() ?? 0, perShift: perShift() ?? 0 }), { success: 'Ставки сохранены' });
     if (res) props.onDone();
   }
   return (
@@ -30,7 +30,7 @@ export function RatesSheet(props: { r: PayrollRow; onClose: () => void; onDone: 
   );
 }
 
-/** Премия, штраф, аванс или выплата за месяц (как EntrySheet в PaySheets.tsx) */
+/** Премия, штраф, аванс или выплата за месяц */
 export function EntrySheet(props: { r: PayrollRow; month: string; kind: EntryKind; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const kind = props.kind;
@@ -45,7 +45,7 @@ export function EntrySheet(props: { r: PayrollRow; month: string; kind: EntryKin
   async function submit() {
     if (!form.valid()) return;
     const res = await run(
-      () => payrollApi.addEntry({ userId: props.r.userId, month: props.month, kind, amount: amount(), method: moneyKind ? method() : undefined, note: note().trim() }),
+      () => rpc.payroll.addEntry({ userId: props.r.userId, month: props.month, kind, amount: amount() ?? 0, method: moneyKind ? method() : undefined, note: note().trim() }),
       { success: `${ENTRY_LABEL[kind]}: ${formatUZS(amount() ?? 0)}`, onError: form.handle },
     );
     if (res) props.onDone();

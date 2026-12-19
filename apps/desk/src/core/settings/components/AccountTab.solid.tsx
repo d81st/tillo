@@ -12,7 +12,7 @@ import { useNavigate } from '../../../solid/shared/router';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Avatar, AvatarFallback, Card, CardTitle, Input } from '../../../solid/components/ui/parts.solid';
 import { Button, Field, Segmented, formStack, kvGrid, useAction, useConfirm, useFormError } from '../../../solid/shared/ui';
-import MyPayCard from '../../payroll/components/MyPayCard.solid';
+import MyPayCard from '@modules/payroll/components/MyPayCard.solid';
 import OwnerTelegramCard from './OwnerTelegramCard.solid';
 import * as authApi from '../../auth/auth.api';
 

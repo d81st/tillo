@@ -9,7 +9,6 @@ import { nativeApi, type NativeMounts } from './http/native.js';
 import type { AnyRouter } from '@orpc/server';
 import { SERVER_FNS } from './server-fns.js';
 import { suppliersRoutes } from './core/suppliers/index.js';
-import { payrollRoutes } from './core/payroll/index.js';
 import { membershipsRoutes } from './industries/club/memberships/index.js';
 import { tournamentsRoutes } from './industries/club/tournaments/index.js';
 import { planRoutes } from './industries/club/plan/index.js';
@@ -66,7 +65,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/loyalty', loyaltyRoutes],
   ['/api/numbering', numberingRoutes],
   ['/api/suppliers', suppliersRoutes],
-  ['/api/payroll', payrollRoutes],
   ['/api/memberships', membershipsRoutes],
   ['/api/tournaments', tournamentsRoutes],
   ['/api/plan', planRoutes],

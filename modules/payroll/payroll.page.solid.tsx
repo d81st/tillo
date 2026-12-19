@@ -1,21 +1,22 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatUZS, plural, todayISO } from '../../shared/format';
-import DataTable, { type Column } from '../../solid/shared/DataTable.solid';
-import { createLiveQuery, createMediaQuery } from '../../solid/shared/hooks';
-import { useLocation, useNavigate } from '../../solid/shared/router';
-import { usePageRefresh } from '../../solid/shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Menu, PeriodNav, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '../../solid/shared/ui';
-import { KpiCard } from '../reports/components/KpiCard.solid';
+import { formatUZS, plural, ROLE_LABELS, todayISO } from '@/shared/format';
+import DataTable, { type Column } from '@/solid/shared/DataTable.solid';
+import { createLiveQuery, createMediaQuery } from '@/solid/shared/hooks';
+import { useLocation, useNavigate } from '@/solid/shared/router';
+import { usePageRefresh } from '@/solid/shared/summary';
+import { Badge, Button, EmptyState, ErrorState, Menu, PeriodNav, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '@/solid/shared/ui';
+import { KpiCard } from '@/core/reports/components/KpiCard.solid';
+import { rpc } from '@/shared/rpc';
 import type { EntryKind, PayrollEntry, PayrollRow, PayrollView } from './payroll.types';
-import { ENTRY_LABEL, isIdle, monthTitle, roleText, shiftMonth } from './payroll.format';
+import { ENTRY_LABEL, isIdle, monthTitle, shiftMonth } from './payroll.format';
 import { EntryList, PayBreakdown } from './components/PayBreakdown.solid';
 import { EntrySheet, RatesSheet } from './components/PaySheets.solid';
-import * as payrollApi from './payroll.api';
 
 /** Строка с id = userId: хранилище сливает ответ по id — у сотрудника тот же объект после обновления */
 type Row = PayrollRow & { id: number };
+const roleText = (r: string) => ROLE_LABELS[r as keyof typeof ROLE_LABELS] ?? r;
 type View = Omit<PayrollView, 'rows'> & { rows: Row[] };
 
 function DueCell(props: { r: PayrollRow }) {
@@ -56,7 +57,7 @@ export default function PayrollPage() {
   const { run } = useAction();
   const data = createLiveQuery({
     source: month,
-    fetch: (m) => payrollApi.loadPayroll<PayrollView>(m).then((v): View => ({ ...v, rows: v.rows.map((r) => ({ id: r.userId, ...r })) })),
+    fetch: (m) => rpc.payroll.list({ month: m }).then((v): View => ({ ...v, rows: v.rows.map((r) => ({ id: r.userId, ...r })) })),
     topics: ['payroll', 'users', 'shifts'],
   });
   usePageRefresh(data.refresh);
@@ -77,7 +78,7 @@ export default function PayrollPage() {
       danger: true,
     });
     if (!ok.ok) return;
-    const r = await run(() => payrollApi.voidEntry(e.id), { success: 'Запись отменена' });
+    const r = await run(() => rpc.payroll.voidEntry({ id: e.id }), { success: 'Запись отменена' });
     if (r) void data.refresh();
   };
 

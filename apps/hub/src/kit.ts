@@ -9,6 +9,8 @@ export { fn, openFn, type FnMeta } from './http/rpc.js';
 // База: пул в контексте бизнеса (RLS), запрос, транзакция, числа из pg
 export { pool, query } from './db/pool.js';
 export { withTx, num, numOrNull, type Db } from './core/lib/db.js';
+// Вошедший сотрудник (context.user в серверной функции)
+export type { AuthUser } from './middleware/auth.js';
 // Ошибка с кодом ответа и полем формы — экран показывает её под полем
 export { HttpError } from './middleware/errors.js';
 // Аудит и живые данные (тему функции объявляют в meta.live; changed — для тем других разделов)

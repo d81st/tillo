@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
-import { formatDateTime, formatUZS, plural } from '../../../shared/format';
-import { IconButton, kvGrid } from '../../../solid/shared/ui';
+import { formatDateTime, formatUZS, plural } from '@/shared/format';
+import { IconButton, kvGrid } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
 import type { PayrollEntry, PayrollRow } from '../payroll.types';
 import { ENTRY_LABEL } from '../payroll.format';

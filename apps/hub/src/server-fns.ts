@@ -4,9 +4,11 @@
  * только тип (`import type { ServerFns }`) — серверный код в браузер не попадает.
  */
 import { expensesFns } from '@modules/expenses/expenses.server.js';
+import { payrollFns } from '@modules/payroll/payroll.server.js';
 
 export const SERVER_FNS = {
   expenses: expensesFns,
+  payroll: payrollFns,
 };
 
 export type ServerFns = typeof SERVER_FNS;

@@ -16,7 +16,7 @@ modules/<модуль>/
   migrations/NNN_*.sql     ← таблицы (номер — следующий свободный по всем папкам миграций)
 ```
 
-Образец — `modules/expenses/` (пилот 19.12; учебник, глава 7). Правила — `docs/ARCHITECTURE.md`, «Модуль в одной папке».
+Образцы — `modules/expenses/` (пилот 19.12; учебник, глава 7) и `modules/payroll/` (глава 8). Правила — `docs/ARCHITECTURE.md`, «Модуль в одной папке».
 
 - Из ядра сервера модуль берёт только `@hub/kit` (`apps/hub/src/kit.ts`); ветку серверных функций подключают строкой
   в `apps/hub/src/server-fns.ts`.
