@@ -1,4 +1,4 @@
-import { defineModule } from '../../catalog/manifest.js';
+import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 
 /** __LABEL__: заготовка отрасли — записи с клиентом, суммой, статусом и оплатой в общую кассу */
 export const __UPPER___MODULE = defineModule({

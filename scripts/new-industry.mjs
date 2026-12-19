@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Заготовка новой отрасли Tillo (шаг 8 плана платформы, docs/ADD_INDUSTRY.md).
+ * Заготовка новой отрасли Tillo (docs/ADD_INDUSTRY.md, учебник, глава 22).
  *
  *   node scripts/new-industry.mjs <ключ> "<Название>" [--icon=book] [--sphere=services] [--desc="…"] [--dry]
  *
- * Создаёт модуль «записи с клиентом, суммой, статусом и оплатой в общую кассу»: на сервере — папку
- * apps/hub/src/industries/<ключ>/ (описание модуля, схема, сервис, адреса, часть отчёта, миграция), на экране —
- * apps/desk/src/industries/<ключ>/ (страница, запросы, описание экрана) — и подключает их в четырёх местах сборки:
- * каталог (catalog/directions.ts), адреса (server.ts), части модулей сервера (modules.ts) и экрана (app/modules.ts).
+ * Создаёт модуль «записи с клиентом, суммой, статусом и оплатой в общую кассу» одной папкой modules/<ключ>/:
+ * описание модуля, общие типы, схемы, сервис, серверные функции (rpc.<ключ>.*), часть отчёта, миграция, страница на
+ * Solid и описание экрана — и подключает их в четырёх местах сборки: каталог (catalog/directions.ts), дерево функций
+ * (server-fns.ts), части модулей сервера (modules.ts) и экрана (apps/desk/src/app/modules.ts).
  * Ядро больше нигде не меняется. Повторный запуск с тем же ключом ничего не делает.
  */
 import fs from 'node:fs';
@@ -36,19 +36,17 @@ const fill = (s) => Object.entries(vars).reduce((t, [k, v]) => t.split(k).join(v
 
 const be = path.join(root, 'apps', 'hub', 'src');
 const fe = path.join(root, 'apps', 'desk', 'src');
+const mod = path.join(root, 'modules', key);
 const files = {
-  [path.join(be, 'industries', key, 'index.ts')]: 'hub/index.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.manifest.ts`)]: 'hub/manifest.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.types.ts`)]: 'hub/types.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.schema.ts`)]: 'hub/schema.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.service.ts`)]: 'hub/service.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.routes.ts`)]: 'hub/routes.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.report.ts`)]: 'hub/report.ts.tpl',
-  [path.join(fe, 'industries', key, 'index.ts')]: 'desk/index.ts.tpl',
-  [path.join(fe, 'industries', key, `${key}.api.ts`)]: 'desk/api.ts.tpl',
-  [path.join(fe, 'industries', key, `${key}.types.ts`)]: 'desk/types.ts.tpl',
-  [path.join(fe, 'industries', key, `${key}.page.tsx`)]: 'desk/page.tsx.tpl',
-  [path.join(fe, 'industries', key, `${key}.screen.ts`)]: 'desk/screen.ts.tpl',
+  'index.ts': 'index.ts.tpl',
+  [`${key}.manifest.ts`]: 'manifest.ts.tpl',
+  [`${key}.types.ts`]: 'types.ts.tpl',
+  [`${key}.schema.ts`]: 'schema.ts.tpl',
+  [`${key}.service.ts`]: 'service.ts.tpl',
+  [`${key}.server.ts`]: 'server.ts.tpl',
+  [`${key}.report.ts`]: 'report.ts.tpl',
+  [`${key}.page.solid.tsx`]: 'page.solid.tsx.tpl',
+  [`${key}.screen.ts`]: 'screen.ts.tpl',
 };
 
 /** Следующий свободный номер миграции по всем папкам сразу (нумерация общая) */
@@ -62,6 +60,7 @@ function nextMigration() {
     }
   };
   walk(be);
+  walk(path.join(root, 'modules'));
   return String(max + 1).padStart(3, '0');
 }
 
@@ -71,24 +70,24 @@ const edits = [
   {
     file: path.join(be, 'catalog', 'directions.ts'),
     steps: [
-      { find: lastImport(/^import \{ \w+_MODULE \} from '[^']+\.manifest\.js';\n/gm), text: `import { ${vars.__UPPER__}_MODULE } from '../industries/${key}/${key}.manifest.js';\n` },
-      { find: (s) => { const i = s.indexOf('  SHIFTS_MODULE,\n'); return i; }, text: `  ${vars.__UPPER__}_MODULE,\n`, before: true },
+      { find: lastImport(/^import \{ \w+_MODULE \} from '[^']+\.manifest\.js';\n/gm), text: `import { ${vars.__UPPER__}_MODULE } from '../../../../modules/${key}/${key}.manifest.js';\n` },
+      { find: (s) => s.indexOf('  SHIFTS_MODULE,\n'), text: `  ${vars.__UPPER__}_MODULE,\n`, before: true },
       { find: (s) => s.indexOf('] as const satisfies ReadonlyArray<{ sphere: Sphere;'), text: `  { value: '${key}', sphere: '${sphere}', label: '${label}', desc: '${desc}', icon: '${icon}', modules: ['${key}', 'shifts', 'expenses'], directions: ['${key}'] },\n`, before: true },
     ],
     done: (s) => s.includes(`${vars.__UPPER__}_MODULE`),
   },
   {
-    file: path.join(be, 'server.ts'),
+    file: path.join(be, 'server-fns.ts'),
     steps: [
-      { find: lastImport(/^import \{[^}]+\} from '\.\/industries\/[^']+';\n/gm), text: `import { ${key}Routes } from './industries/${key}/index.js';\n` },
-      { find: (s) => s.indexOf("  ['/api/devices', devicesRoutes],"), text: `  ['/api/${key}', ${key}Routes],\n`, before: true },
+      { find: lastImport(/^import \{ \w+Fns \} from '@modules\/[^']+';\n/gm), text: `import { ${key}Fns } from '@modules/${key}/${key}.server.js';\n` },
+      { find: (s) => s.indexOf('};\n\nexport type ServerFns'), text: `  ${key}: ${key}Fns,\n`, before: true },
     ],
-    done: (s) => s.includes(`${key}Routes`),
+    done: (s) => s.includes(`${key}Fns`),
   },
   {
     file: path.join(be, 'modules.ts'),
     steps: [
-      { find: lastImport(/^import \{[^}]+\} from '\.\/industries\/[^']+';\n/gm), text: `import { ${key}Report } from './industries/${key}/index.js';\n` },
+      { find: lastImport(/^import \{[^}]+\} from '@modules\/[^']+';\n/gm), text: `import { ${key}Report } from '@modules/${key}/index.js';\n` },
       { replace: /(for \(const part of \[[^\]]*?)\]\) \{/, with: `$1, ${key}Report]) {` },
     ],
     done: (s) => s.includes(`${key}Report`),
@@ -96,21 +95,20 @@ const edits = [
   {
     file: path.join(fe, 'app', 'modules.ts'),
     steps: [
-      { find: lastImport(/^import \{ \w+ \} from '\.\.\/industries\/[^']+\.screen';\n/gm), text: `import { ${key}Screen } from '../industries/${key}/${key}.screen';\n` },
+      { find: lastImport(/^import \{ \w+ \} from '@modules\/[^']+\.screen';\n/gm), text: `import { ${key}Screen } from '@modules/${key}/${key}.screen';\n` },
       { replace: /(for \(const s of \[[^\]]*?)\]\) \{/, with: `$1, ${key}Screen]) {` },
     ],
     done: (s) => s.includes(`${key}Screen`),
   },
 ];
 
-const exists = fs.existsSync(path.join(be, 'industries', key));
+const exists = fs.existsSync(mod);
 const wired = edits.every((e) => e.done(fs.readFileSync(e.file, 'utf8')));
 if (exists && wired) {
   console.log(`Отрасль «${key}» уже создана и подключена — ничего не делаю.`);
   process.exit(0);
 }
-if (exists) fail(`папка apps/hub/src/industries/${key} уже есть, но не подключена полностью: подключите вручную (docs/ADD_INDUSTRY.md)`);
-if (fs.existsSync(path.join(fe, 'industries', key))) fail(`папка apps/desk/src/industries/${key} уже есть`);
+if (exists) fail(`папка modules/${key} уже есть, но не подключена полностью: подключите вручную (docs/ADD_INDUSTRY.md)`);
 
 // Сначала считаем все правки в памяти: не нашли место сборки — не меняем ничего
 const planned = [];
@@ -131,22 +129,22 @@ for (const e of edits) {
 }
 
 const num = nextMigration();
-const migration = path.join(be, 'industries', key, 'migrations', `${num}_${key}.sql`);
+const migration = path.join(mod, 'migrations', `${num}_${key}.sql`);
 if (dry) {
   console.log(`Будет создано ${Object.keys(files).length + 1} файлов, миграция ${num}, изменено ${planned.length} файла сборки.`);
   process.exit(0);
 }
-for (const [dest, src] of Object.entries(files)) {
+for (const [name, src] of Object.entries(files)) {
+  const dest = path.join(mod, name);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, fill(fs.readFileSync(path.join(tpl, src), 'utf8')));
 }
 fs.mkdirSync(path.dirname(migration), { recursive: true });
-fs.writeFileSync(migration, fill(fs.readFileSync(path.join(tpl, 'hub', 'migration.sql.tpl'), 'utf8')));
+fs.writeFileSync(migration, fill(fs.readFileSync(path.join(tpl, 'migration.sql.tpl'), 'utf8')));
 for (const [file, text] of planned) fs.writeFileSync(file, text);
 
 console.log(`Отрасль «${label}» (${key}) создана:
-  сервер  apps/hub/src/industries/${key}/ (+ migrations/${num}_${key}.sql)
-  экран   apps/desk/src/industries/${key}/
-  подключено: catalog/directions.ts, server.ts, modules.ts, apps/desk app/modules.ts
+  модуль  modules/${key}/ (сервер, экран, общие типы; + migrations/${num}_${key}.sql)
+  подключено: catalog/directions.ts, server-fns.ts, modules.ts, apps/desk app/modules.ts
 
-Дальше: проверки (cd apps/hub && npx tsc --noEmit; cd ../desk && npx tsc -b), потом доработать под отрасль — docs/ADD_INDUSTRY.md.`);
+Дальше: проверки (cd apps/hub && npx tsc --noEmit; cd ../desk && npx tsc -b; cd ../../modules && npx eslint .), потом доработать под отрасль — docs/ADD_INDUSTRY.md.`);

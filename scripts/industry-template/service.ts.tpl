@@ -1,14 +1,6 @@
 import type { z } from 'zod';
-import { query } from '../../db/pool.js';
-import { num, withTx } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { resolveCustomer } from '../../core/lib/customers.js';
-import { likeContains } from '../../core/lib/like.js';
-import { requireOpenShift } from '../../core/lib/shift.js';
-import { settle } from '../../core/lib/settlement.js';
-import { HttpError } from '../../middleware/errors.js';
-import type { AuthUser } from '../../middleware/auth.js';
-import type { itemSchema, listQuery, payItemSchema } from './__KEY__.schema.js';
+import { audit, type AuthUser, HttpError, likeContains, num, query, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
+import type { ItemInput, listQuery, payItemSchema } from './__KEY__.schema.js';
 import type { __PASCAL__Item, __PASCAL__List, __PASCAL__Status } from './__KEY__.types.js';
 
 /** __LABEL__: записи и оплата. Деньги идут в общую кассу через settle(), «за что» — __KEY___item + номер записи */
@@ -71,7 +63,7 @@ export async function list__PASCAL__(f: z.infer<typeof listQuery>): Promise<__PA
   return { items: rows.map(view), open: totals.rows[0].open, unpaid: num(totals.rows[0].unpaid) };
 }
 
-export async function create__PASCAL__(d: z.infer<typeof itemSchema>, user: AuthUser): Promise<__PASCAL__Item> {
+export async function create__PASCAL__(d: ItemInput, user: AuthUser): Promise<__PASCAL__Item> {
   const id = await withTx(async (db) => {
     const customerId = await resolveCustomer(db, d, false);
     const { rows } = await db.query<{ id: number }>(
@@ -84,7 +76,7 @@ export async function create__PASCAL__(d: z.infer<typeof itemSchema>, user: Auth
   return getItem(id);
 }
 
-export async function update__PASCAL__(id: number, d: z.infer<typeof itemSchema>, user: AuthUser): Promise<__PASCAL__Item> {
+export async function update__PASCAL__(id: number, d: ItemInput, user: AuthUser): Promise<__PASCAL__Item> {
   await withTx(async (db) => {
     const cur = await db.query<{ settled: string; amount: string }>('SELECT settled, amount FROM __KEY___items WHERE id = $1 FOR UPDATE', [id]);
     if (!cur.rows[0]) throw new HttpError(404, 'Запись не найдена');
@@ -113,7 +105,7 @@ export async function setStatus__PASCAL__(id: number, status: __PASCAL__Status, 
 }
 
 /** Принять оплату по записи: в смену, в общую кассу; больше остатка принять нельзя */
-export async function pay__PASCAL__(id: number, d: z.infer<typeof payItemSchema>, user: AuthUser): Promise<__PASCAL__Item> {
+export async function pay__PASCAL__(id: number, d: Omit<z.infer<typeof payItemSchema>, 'id'>, user: AuthUser): Promise<__PASCAL__Item> {
   await withTx(async (db) => {
     const cur = await db.query<{ title: string; amount: string; settled: string; status: string }>('SELECT title, amount, settled, status FROM __KEY___items WHERE id = $1 FOR UPDATE', [id]);
     const it = cur.rows[0];

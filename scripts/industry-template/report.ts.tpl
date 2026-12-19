@@ -1,4 +1,4 @@
-import type { ReportPart } from '../../core/reports/index.js';
+import type { ReportPart } from '@hub/kit';
 
 /** __LABEL__: выручка — оплаты в кассу (source «__KEY__»); долг и неоплаченное — не деньги, они в «Долгах» и в списке записей */
 export const __KEY__Report: ReportPart = {
