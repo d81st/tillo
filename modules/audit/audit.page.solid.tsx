@@ -1,18 +1,18 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatDateTime, formatTime, isoDate } from '../../shared/format';
-import { screens } from '../../shared/screens';
-import type { ModuleKey } from '../../shared/types';
-import { useAuth } from '../../solid/shared/auth';
-import DataTable from '../../solid/shared/DataTable.solid';
-import { createDebounced, createLiveQuery, createMediaQuery } from '../../solid/shared/hooks';
-import { Icon } from '../../solid/shared/icons.solid';
-import { usePageRefresh } from '../../solid/shared/summary';
-import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, kvGrid } from '../../solid/shared/ui';
-import * as auditApi from './audit.api';
-import { actionLabel, dayLabel, json, kindOf, PAGE, TONE } from './audit.labels';
-import type { AuditRow } from './audit.types';
+import { formatDateTime, formatTime, isoDate } from '@/shared/format';
+import { screens } from '@/shared/screens';
+import type { ModuleKey } from '@/shared/types';
+import { useAuth } from '@/solid/shared/auth';
+import DataTable from '@/solid/shared/DataTable.solid';
+import { createDebounced, createLiveQuery, createMediaQuery } from '@/solid/shared/hooks';
+import { Icon } from '@/solid/shared/icons.solid';
+import { usePageRefresh } from '@/solid/shared/summary';
+import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, kvGrid } from '@/solid/shared/ui';
+import { rpc } from '@/shared/rpc';
+import { actionLabel, dayLabel, json, kindOf, PAGE, TONE } from './audit.labels.solid';
+import type { AuditEntry as AuditRow } from './audit.types';
 
 /** Было → стало: значения рядом, чтобы видно было, что изменилось */
 function Changes(props: { r: AuditRow }) {
@@ -47,7 +47,7 @@ export default function AuditPage() {
   // Новые записи журнала появляются сами: сервер сообщает о них (тема audit), строки на экране не пересоздаются
   const data = createLiveQuery({
     source: () => [entity(), dq(), limit()] as const,
-    fetch: ([e, search, l]) => auditApi.loadAudit<{ rows: AuditRow[]; total: number }>(l, e, encodeURIComponent(search)),
+    fetch: ([e, search, l]) => rpc.audit.list({ limit: l, entity: e || undefined, q: search.trim() || undefined }),
     topics: ['audit'],
   });
   usePageRefresh(data.refresh);

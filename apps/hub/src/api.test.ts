@@ -1900,8 +1900,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('GET', '/debts/debtors', undefined, own2)).data.code, 'MODULE_OFF');
     const staff = await ok('GET', '/users', undefined, own2);
     assert.deepEqual(staff.users.map((u: any) => u.username), ['own2']);
-    const audit2 = await ok('GET', '/audit', undefined, own2);
-    assert.ok(audit2.rows.length > 0 && audit2.rows.every((e: any) => String(e.action).startsWith('platform.') || String(e.action).startsWith('settings.')));
+    const audit2 = await rpc(own2).audit.list({});
+    assert.ok(audit2.rows.length > 0 && audit2.rows.every((e) => e.action.startsWith('platform.') || e.action.startsWith('settings.')));
     const biz = await ok('GET', '/settings/business', undefined, own2);
     assert.equal(biz.name, 'Клуб 2');
 
@@ -2393,7 +2393,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/customers?q=%25', undefined, owner)).length, 0);
     assert.equal((await ok('GET', '/customers?q=_', undefined, owner)).length, 0);
     assert.equal((await ok('GET', '/sessions?q=%25%25', undefined, owner)).rows.length, 0);
-    assert.equal((await ok('GET', '/audit?q=%25', undefined, owner)).rows.length, 0);
+    assert.equal((await rpc(owner).audit.list({ q: '%' })).rows.length, 0);
     assert.equal((await ok('GET', '/debts/debtors?q=%25', undefined, owner)).rows.length, 0);
     // Очень длинный ввод обрезается и не ломает запрос
     assert.ok(Array.isArray(await ok('GET', `/customers?q=${'x'.repeat(5000)}`, undefined, owner)));
@@ -5589,7 +5589,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Кривые параметры — ошибка запроса, а не сервера
     await assert.rejects(rpc(owner).shifts.list({ limit: -5 }), rpcFails(400, 'VALIDATION', 'limit'));
-    for (const path of ['/customers?limit=-1', '/audit?limit=-1', '/products/top?limit=-1', '/sales?limit=-1']) {
+    await assert.rejects(rpc(owner).audit.list({ limit: -1 }), rpcFails(400, 'VALIDATION', 'limit'));
+    for (const path of ['/customers?limit=-1', '/products/top?limit=-1', '/sales?limit=-1']) {
       assert.ok((await api('GET', path, undefined, owner)).status < 500, path);
     }
     assert.equal((await api('POST', '/customers', { name: 'Нуль\u0000байт' }, owner)).status < 500, true);
@@ -5662,9 +5663,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
   test('родные маршруты Fastify отвечают как Express: заголовки, ETag и 304, ошибки тела, вход и права', async () => {
     const { NATIVE_ROUTES } = await import('./server.js');
-    assert.ok(NATIVE_ROUTES.some(([p]) => p === '/api/audit'), 'журнал действий — на родных маршрутах');
+    assert.ok(NATIVE_ROUTES.some(([p]) => p === '/api/users'), 'сотрудники — на родных маршрутах');
     const headers = { Authorization: `Bearer ${owner}` };
-    const r1 = await fetch(base + '/audit?limit=3', { headers });
+    const r1 = await fetch(base + '/users', { headers });
     assert.equal(r1.status, 200);
     for (const h of ['content-security-policy', 'permissions-policy', 'x-server-now', 'x-request-id']) assert.ok(r1.headers.get(h), h);
     assert.equal(r1.headers.get('cache-control'), 'no-store');
@@ -5672,7 +5673,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const tag = r1.headers.get('etag')!;
     assert.match(tag, /^W\/"/);
     // Как клиент: fetch с If-None-Match сам добавил бы Cache-Control: no-cache, и сервер ответил бы целиком
-    const r2 = await fetch(base + '/audit?limit=3', { headers: { ...headers, 'If-None-Match': tag, 'Cache-Control': 'max-age=0' } });
+    const r2 = await fetch(base + '/users', { headers: { ...headers, 'If-None-Match': tag, 'Cache-Control': 'max-age=0' } });
     assert.equal(r2.status, 304);
     assert.equal(await r2.text(), '');
     // Тело — как express.json: битый JSON и не объект — 400, слишком большое — 413, пустое — пустой объект
@@ -5682,8 +5683,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(await put('5'), { status: 400, data: { error: 'Неверный JSON' } });
     assert.deepEqual(await put(`{"a":"${'x'.repeat(210 * 1024)}"}`), { status: 413, data: { error: 'Слишком большой запрос' } });
     // Вход и права — те же проверки: без токена 401, без права 403
-    assert.equal((await fetch(base + '/audit')).status, 401);
-    assert.equal((await api('GET', '/audit', undefined, operator)).data.code, 'FORBIDDEN');
+    assert.equal((await fetch(base + '/users')).status, 401);
+    assert.equal((await api('GET', '/users', undefined, operator)).data.code, 'FORBIDDEN');
   });
 
   /**

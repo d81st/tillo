@@ -13,7 +13,6 @@ import { membershipsRoutes } from './industries/club/memberships/index.js';
 import { tournamentsRoutes } from './industries/club/tournaments/index.js';
 import { planRoutes } from './industries/club/plan/index.js';
 import { deliveryRoutes } from './industries/delivery/index.js';
-import { auditRoutes } from './core/audit/index.js';
 import { trustRoutes } from './core/trust/index.js';
 import { searchRoutes } from './core/search/index.js';
 import { groupsRoutes } from './core/groups/index.js';
@@ -55,7 +54,6 @@ registerModules();
 export const NATIVE_ROUTES: NativeMounts = [
   ['/api/health', healthRoutes],
   ['/api/live', liveRoutes],
-  ['/api/audit', auditRoutes],
   ['/api/trust', trustRoutes],
   ['/api/search', searchRoutes],
   ['/api/groups', groupsRoutes],

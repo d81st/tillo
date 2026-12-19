@@ -1,6 +1,6 @@
-import { query } from '../../db/pool.js';
-import { likeContains } from '../lib/like.js';
-import type { AuditFilter, AuditPage } from './audit.types.js';
+import { likeContains, query } from '@hub/kit';
+import type { AuditFilter } from './audit.schema.js';
+import type { AuditPage } from './audit.types.js';
 
 /** Журнал действий клуба: новые сверху, с фильтром по разделу, сотруднику и тексту */
 export async function listAuditLog(f: AuditFilter): Promise<AuditPage> {
@@ -20,7 +20,7 @@ export async function listAuditLog(f: AuditFilter): Promise<AuditPage> {
   }
   const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
   const [rows, total] = await Promise.all([
-    query(
+    query<{ id: number; created_at: Date; action: string; entity: string; entity_id: number | null; old_value: unknown; new_value: unknown; note: string | null; user_name: string | null }>(
       `SELECT a.id, a.created_at, a.action, a.entity, a.entity_id, a.old_value, a.new_value, a.note,
               COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
        FROM audit_log a LEFT JOIN users u ON u.id = a.user_id

@@ -3,12 +3,14 @@
  * функция. Адрес — POST /api/rpc/<модуль>/<функция>; экран вызывает `rpc.<модуль>.<функция>(...)` и берёт отсюда
  * только тип (`import type { ServerFns }`) — серверный код в браузер не попадает.
  */
+import { auditFns } from '@modules/audit/audit.server.js';
 import { expensesFns } from '@modules/expenses/expenses.server.js';
 import { payrollFns } from '@modules/payroll/payroll.server.js';
 import { pultFns } from '@modules/pult/pult.server.js';
 import { shiftsFns } from '@modules/shifts/shifts.server.js';
 
 export const SERVER_FNS = {
+  audit: auditFns,
   expenses: expensesFns,
   payroll: payrollFns,
   pult: pultFns,

@@ -1,6 +1,6 @@
-import { addDays, todayISO } from '../../shared/format';
-import type { IconName } from '../../shared/icon-paths';
-import { screens } from '../../shared/screens';
+import { addDays, todayISO } from '@/shared/format';
+import type { IconName } from '@/shared/icon-paths';
+import { screens } from '@/shared/screens';
 
 /** Подписи журнала аудита: действия, разделы записей и их цвета (ядро и модули) */
 

@@ -9,6 +9,8 @@ export { fn, openFn, type FnMeta } from './http/rpc.js';
 // База: пул в контексте бизнеса (RLS), запрос, транзакция, числа из pg
 export { pool, query } from './db/pool.js';
 export { withTx, num, numOrNull, type Db } from './core/lib/db.js';
+// Поиск по тексту: строка для LIKE с экранированием % и _
+export { likeContains } from './core/lib/like.js';
 // Вошедший сотрудник (context.user в серверной функции)
 export type { AuthUser } from './middleware/auth.js';
 // Ошибка с кодом ответа и полем формы — экран показывает её под полем
