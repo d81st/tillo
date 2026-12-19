@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { paymentPartSchema } from '../../core/lib/settlement.js';
+import { paymentPartSchema } from '@hub/kit';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД');
 const month = z.string().regex(/^\d{4}-\d{2}$/, 'Месяц — ГГГГ-ММ');
@@ -46,7 +46,7 @@ export const enrollSchema = z.object({
   note: text(300).default(''),
 }).refine((b) => b.customerId || b.student, { message: 'Укажите ученика', path: ['student'] });
 
-export const leaveSchema = z.object({ leftOn: date });
+const leaveSchema = z.object({ leftOn: date });
 
 export const enrollmentEditSchema = z.object({
   monthlyPrice: money.optional(),
@@ -81,3 +81,23 @@ export const settingsSchema = z.object({
   remindDay: z.number().int().refine((d) => d === 0 || (d >= 1 && d <= 28), 'Число от 1 до 28 или 0 — не напоминать'),
   notifyAbsent: z.boolean(),
 });
+
+const id = z.number().int().positive();
+
+/* ---------- Вход серверных функций: номер из адреса — поле входа ---------- */
+export const saveCourseSchema = courseSchema.extend({ id: id.optional() });
+export const saveGroupSchema = groupSchema.extend({ id: id.optional() });
+/** Убрать в архив (archived: true, по умолчанию) или вернуть из архива */
+export const archiveSchema = z.object({ id, archived: z.boolean().optional() });
+export const listGroupsSchema = z.object({ archived: z.boolean().optional() });
+export const groupCardSchema = monthQuery.extend({ id });
+export const groupDaySchema = dateQuery.extend({ id });
+export const attendanceInputSchema = attendanceSchema.extend({ id });
+export const studentsSchema = z.object({ q: z.string().max(100).optional() });
+export const studentIdSchema = z.object({ id });
+export const studentInputSchema = studentSchema.extend({ id });
+export const enrollmentEditInputSchema = enrollmentEditSchema.extend({ id });
+export const leaveInputSchema = leaveSchema.extend({ id });
+export const payInputSchema = paySchema.extend({ id });
+export const refundInputSchema = refundSchema.extend({ id });
+export const chargeEditInputSchema = chargeEditSchema.extend({ id });

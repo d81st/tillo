@@ -11,7 +11,7 @@ import { shiftsScreen } from '@modules/shifts/shifts.screen';
 import { stationsScreen } from '@modules/club/stations/stations.screen';
 import { bookingsScreen } from '@modules/club/bookings/bookings.screen';
 import { tournamentsScreen } from '@modules/club/tournaments/tournaments.screen';
-import { schoolScreen } from '../industries/school/school.screen';
+import { schoolScreen } from '@modules/school/school.screen';
 import { salonScreen } from '@modules/salon/salon.screen';
 import { cafeScreen } from '@modules/cafe/cafe.screen';
 import { shopScreen } from '@modules/shop/shop.screen';

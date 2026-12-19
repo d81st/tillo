@@ -1,9 +1,5 @@
 import type { z } from 'zod';
-import { query } from '../../db/pool.js';
-import { withTx, num, numOrNull, type Db } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { changed } from '../../core/live/index.js';
-import { HttpError } from '../../middleware/errors.js';
+import { audit, changed, type Db, HttpError, num, numOrNull, query, withTx } from '@hub/kit';
 import type { courseSchema, groupSchema } from './school.schema.js';
 import type { CourseView, GroupView, PayKind } from './school.types.js';
 
@@ -180,6 +176,7 @@ export async function archiveGroup(id: number, archived: boolean, userId: number
 }
 
 /** Кого можно назначить учителем: действующие сотрудники, кроме владельца */
+/** Учителя для выбора в группе: все активные сотрудники, кроме владельца; мастера — первыми */
 export async function listTeachers(): Promise<Array<{ id: number; name: string; role: string }>> {
   const { rows } = await query(
     `SELECT id, COALESCE(NULLIF(full_name, ''), username) AS name, role FROM users

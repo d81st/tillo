@@ -1,13 +1,13 @@
 /** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
-import { formatUZS } from '../../../shared/format';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Input } from '../../../solid/components/ui/parts.solid';
-import { Button, ErrorState, Field, Sheet, SheetActions, Skeleton, useAction } from '../../../solid/shared/ui';
+import { formatUZS } from '@/shared/format';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Input } from '@/solid/components/ui/parts.solid';
+import { Button, ErrorState, Field, Sheet, SheetActions, Skeleton, useAction } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
 import { MARKS, dayTitle } from '../school.format';
-import type { LessonSheet as Sheet_, Mark } from '../school.types';
-import * as schoolApi from '../school.api';
+import type { Mark } from '../school.types';
+import { rpc } from '@/shared/rpc';
 
 const ORDER: Mark[] = ['present', 'late', 'absent', 'excused'];
 
@@ -24,7 +24,7 @@ const TONE: Record<Mark, string> = {
  */
 export default function LessonSheet(props: { groupId: number; date: string; canUnmark?: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const sheet = createLiveQuery({ fetch: () => schoolApi.lessonSheet<Sheet_>(props.groupId, props.date), key: 'enrollmentId' });
+  const sheet = createLiveQuery({ fetch: () => rpc.school.lessons.sheet({ id: props.groupId, date: props.date }), key: 'enrollmentId' });
   const [marks, setMarks] = createSignal<Record<number, Mark>>({});
   const [topic, setTopic] = createSignal('');
 
@@ -44,7 +44,8 @@ export default function LessonSheet(props: { groupId: number; date: string; canU
   const save = () =>
     run(
       () =>
-        schoolApi.markAttendance<{ notified: number }>(props.groupId, {
+        rpc.school.lessons.mark({
+          id: props.groupId,
           date: props.date,
           topic: topic(),
           marks: Object.entries(marks()).map(([id, status]) => ({ enrollmentId: Number(id), status })),
@@ -53,7 +54,7 @@ export default function LessonSheet(props: { groupId: number; date: string; canU
     ).then((r) => {
       if (r) props.onDone();
     });
-  const unmark = () => run(() => schoolApi.unmarkLesson(props.groupId, props.date), { success: 'Отметка снята' }).then((r) => r && props.onDone());
+  const unmark = () => run(() => rpc.school.lessons.unmark({ id: props.groupId, date: props.date }), { success: 'Отметка снята' }).then((r) => r && props.onDone());
 
   return (
     <Sheet

@@ -1,11 +1,11 @@
 /** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
-import { formatPhone, formatUZS, todayISO } from '../../../shared/format';
-import { Input, NativeSelect } from '../../../solid/components/ui/parts.solid';
-import { Field, MoneyInput, SearchBox, Segmented, Sheet, SheetActions, formRow, useAction, useFormError } from '../../../solid/shared/ui';
+import { formatPhone, formatUZS, todayISO } from '@/shared/format';
+import { Input, NativeSelect } from '@/solid/components/ui/parts.solid';
+import { Field, MoneyInput, SearchBox, Segmented, Sheet, SheetActions, formRow, useAction, useFormError } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
 import type { GroupView, StudentRow } from '../school.types';
-import * as schoolApi from '../school.api';
+import { rpc } from '@/shared/rpc';
 
 /** Записать ученика в группу (как EnrollSheet.tsx): нового (с родителем) или уже известного центру */
 export default function EnrollSheet(props: {
@@ -41,7 +41,7 @@ export default function EnrollSheet(props: {
         setFound([]);
         return;
       }
-      const t = setTimeout(() => schoolApi.listStudents<StudentRow[]>(text).then(setFound).catch(() => setFound([])), 250);
+      const t = setTimeout(() => rpc.school.students.list({ q: text.trim() || undefined }).then(setFound).catch(() => setFound([])), 250);
       onCleanup(() => clearTimeout(t));
     }),
   );
@@ -50,7 +50,7 @@ export default function EnrollSheet(props: {
     if (!form.valid()) return;
     void run(
       () =>
-        schoolApi.enroll<{ customerId: number }>({
+        rpc.school.enrollments.create({
           groupId: gid(),
           joinedOn: joinedOn(),
           monthlyPrice: price() ?? undefined,

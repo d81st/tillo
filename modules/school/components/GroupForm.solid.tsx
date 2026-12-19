@@ -1,13 +1,13 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Index, Show } from 'solid-js';
-import { formatUZS, todayISO } from '../../../shared/format';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Input, NativeSelect } from '../../../solid/components/ui/parts.solid';
-import { Field, MoneyInput, Segmented, Sheet, SheetActions, formRow, useAction, useFormError } from '../../../solid/shared/ui';
+import { formatUZS, todayISO } from '@/shared/format';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Input, NativeSelect } from '@/solid/components/ui/parts.solid';
+import { Field, MoneyInput, Segmented, Sheet, SheetActions, formRow, useAction, useFormError } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
 import { DAYS } from '../school.format';
-import type { CourseView, GroupView, PayKind, Teacher } from '../school.types';
-import * as schoolApi from '../school.api';
+import type { CourseView, GroupView, PayKind } from '../school.types';
+import { rpc } from '@/shared/rpc';
 
 const digits = (set: (v: string) => void) => (e: InputEvent & { currentTarget: HTMLInputElement }) => {
   const v = e.currentTarget.value.replace(/\D/g, '');
@@ -19,7 +19,7 @@ const digits = (set: (v: string) => void) => (e: InputEvent & { currentTarget: H
 export default function GroupForm(props: { group?: GroupView; courses: CourseView[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const group = props.group;
-  const teachers = createLiveQuery({ fetch: () => schoolApi.listTeachers<Teacher[]>() });
+  const teachers = createLiveQuery({ fetch: () => rpc.school.groups.teachers() });
   const active = props.courses.filter((c) => !c.archived || c.id === group?.courseId);
   const [courseId, setCourseId] = createSignal<number>(group?.courseId ?? active[0]?.id ?? 0);
   const [name, setName] = createSignal(group?.name ?? '');
@@ -46,7 +46,8 @@ export default function GroupForm(props: { group?: GroupView; courses: CourseVie
     if (!form.valid()) return;
     void run(
       () =>
-        schoolApi.saveGroup(group?.id, {
+        rpc.school.groups.save({
+          id: group?.id,
           courseId: courseId(),
           name: name().trim(),
           teacherId: teacherId(),

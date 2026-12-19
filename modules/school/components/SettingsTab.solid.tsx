@@ -1,10 +1,10 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Icon } from '../../../solid/shared/icons.solid';
-import { Card, CardTitle, NativeSelect } from '../../../solid/components/ui/parts.solid';
-import { Button, ErrorState, Field, Skeleton, Switch, useAction } from '../../../solid/shared/ui';
-import * as schoolApi from '../school.api';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Icon } from '@/solid/shared/icons.solid';
+import { Card, CardTitle, NativeSelect } from '@/solid/components/ui/parts.solid';
+import { Button, ErrorState, Field, Skeleton, Switch, useAction } from '@/solid/shared/ui';
+import { rpc } from '@/shared/rpc';
 
 interface Settings {
   remindDay: number;
@@ -15,13 +15,13 @@ interface Settings {
 /** Сообщения родителям (как SettingsTab.tsx): напоминание об оплате раз в месяц, пропуски; как подключить бота */
 export default function SettingsTab() {
   const { run, pending } = useAction();
-  const s = createLiveQuery({ fetch: () => schoolApi.settings<Settings>() });
+  const s = createLiveQuery({ fetch: () => rpc.school.settings.get() });
   const [copied, setCopied] = createSignal(false);
   const save = (patch: Partial<Settings>) => {
     const d = s.data();
     if (!d) return;
     const body = { remindDay: d.remindDay, notifyAbsent: d.notifyAbsent, ...patch };
-    void run(() => schoolApi.saveSettings<Settings>(body), { success: 'Сохранено' }).then((r) => r && s.setData(r));
+    void run(() => rpc.school.settings.save(body), { success: 'Сохранено' }).then((r) => r && s.setData(r));
   };
   const link = () => (s.data()?.botUsername ? `https://t.me/${s.data()!.botUsername}` : '');
   const parentText = () =>

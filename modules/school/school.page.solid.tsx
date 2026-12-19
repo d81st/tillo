@@ -1,11 +1,11 @@
 /** @jsxImportSource solid-js */
 import { createSignal, Match, Show, Switch } from 'solid-js';
-import { formatUZS } from '../../shared/format';
-import { useAuth } from '../../solid/shared/auth';
-import { createLiveQuery } from '../../solid/shared/hooks';
-import { usePageRefresh } from '../../solid/shared/summary';
-import { Button, Segmented, Toolbar, kpi, kpiLabel, kpiSub, kpiValue } from '../../solid/shared/ui';
-import type { CourseView, GroupView, SchoolSummary } from './school.types';
+import { formatUZS } from '@/shared/format';
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { usePageRefresh } from '@/solid/shared/summary';
+import { Button, Segmented, Toolbar, kpi, kpiLabel, kpiSub, kpiValue } from '@/solid/shared/ui';
+import type { CourseView, GroupView } from './school.types';
 import TodayTab from './components/TodayTab.solid';
 import GroupForm from './components/GroupForm.solid';
 import GroupCardSheet from './components/GroupCardSheet.solid';
@@ -13,7 +13,7 @@ import EnrollSheet from './components/EnrollSheet.solid';
 import StudentCardSheet from './components/StudentCardSheet.solid';
 import { CoursesTab, DebtorsTab, GroupsTab, StudentsTab } from './components/tabs.solid';
 import SettingsTab from './components/SettingsTab.solid';
-import * as schoolApi from './school.api';
+import { rpc } from '@/shared/rpc';
 
 type Tab = 'today' | 'groups' | 'students' | 'debtors' | 'courses' | 'settings';
 
@@ -29,9 +29,9 @@ export default function SchoolPage() {
   const manage = () => can('school.manage');
   const [tab, setTab] = createSignal<Tab>('today');
   const [rev, setRev] = createSignal(0);
-  const groups = createLiveQuery({ source: rev, fetch: () => schoolApi.listGroups<GroupView[]>(), topics: ['school'] });
-  const courses = createLiveQuery({ source: manage, fetch: (m) => (m ? schoolApi.listCourses<CourseView[]>() : Promise.resolve([] as CourseView[])), topics: ['school'] });
-  const sum = createLiveQuery({ source: () => [money(), rev()] as const, fetch: ([m]) => (m ? schoolApi.summary<SchoolSummary>() : Promise.resolve(null)), topics: ['school'], pollMs: 60000 });
+  const groups = createLiveQuery({ source: rev, fetch: () => rpc.school.groups.list({}), topics: ['school'] });
+  const courses = createLiveQuery({ source: manage, fetch: (m) => (m ? rpc.school.courses.list() : Promise.resolve([] as CourseView[])), topics: ['school'] });
+  const sum = createLiveQuery({ source: () => [money(), rev()] as const, fetch: ([m]) => (m ? rpc.school.summary({}) : Promise.resolve(null)), topics: ['school'], pollMs: 60000 });
   const [groupOpen, setGroupOpen] = createSignal<number | null>(null);
   const [groupEdit, setGroupEdit] = createSignal<GroupView | 'new' | null>(null);
   const [enroll, setEnroll] = createSignal<{ groupId?: number; customer?: { customerId: number; name: string } } | null>(null);

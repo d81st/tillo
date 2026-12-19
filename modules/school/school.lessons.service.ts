@@ -1,11 +1,5 @@
 import type { z } from 'zod';
-import { pool, query } from '../../db/pool.js';
-import { withTx, num } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { changed } from '../../core/live/index.js';
-import { todayInBusinessTz } from '../../core/lib/clock.js';
-import { HttpError } from '../../middleware/errors.js';
-import { can, type AuthUser } from '../../middleware/auth.js';
+import { audit, type AuthUser, can, changed, HttpError, num, pool, query, todayInBusinessTz, withTx } from '@hub/kit';
 import { lessonDates, monthBounds, weekday } from './school.billing.js';
 import { getGroup, listGroups } from './school.courses.service.js';
 import { accrueNow } from './school.students.service.js';

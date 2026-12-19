@@ -1,20 +1,20 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
-import { addDays, todayISO } from '../../../shared/format';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Badge, Button, EmptyState, ErrorState, PeriodNav, SkeletonGrid, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle } from '../../../solid/shared/ui';
+import { addDays, todayISO } from '@/shared/format';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Badge, Button, EmptyState, ErrorState, PeriodNav, SkeletonGrid, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
 import { dayTitle } from '../school.format';
 import type { LessonSlot } from '../school.types';
 import LessonSheet from './LessonSheet.solid';
-import * as schoolApi from '../school.api';
+import { rpc } from '@/shared/rpc';
 
 /** Занятия дня по расписанию: кто ведёт, сколько учеников, отмечено ли. Отметка учителя с телефона видна сразу */
 export default function TodayTab(props: { rev: number; canUnmark: boolean }) {
   const [date, setDate] = createSignal(todayISO());
   const day = createLiveQuery({
     source: () => [date(), props.rev] as const,
-    fetch: ([d]) => schoolApi.lessons<{ date: string; lessons: LessonSlot[] }>(d),
+    fetch: ([d]) => rpc.school.lessons.day({ date: d }),
     topics: ['school'],
     pollMs: 60000,
     key: 'groupId',

@@ -16,7 +16,7 @@ import { membershipsReport, membershipsTrust } from '@modules/club/memberships/i
 import { tournamentsReport, tournamentsTrust } from '@modules/club/tournaments/index.js';
 import { salonBot, salonRemind, salonReport, visitSaleHolder } from '@modules/salon/index.js';
 import { hotelArrival, hotelBot, hotelReport } from '@modules/hotel/index.js';
-import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/index.js';
+import { schoolBot, schoolRemindTick, schoolReport } from '@modules/school/index.js';
 import { shopBot } from '@modules/shop/index.js';
 import { cafeReport } from '@modules/cafe/index.js';
 import { pchallBillingUnit, pchallReport, pchallSaleKeeper, pchallTrust } from './industries/pchall/index.js';

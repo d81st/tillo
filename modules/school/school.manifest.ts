@@ -1,4 +1,4 @@
-import { defineModule } from '../../catalog/manifest.js';
+import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 
 /** Учебный центр: курсы, группы, ученики, оплата за месяц, посещаемость */
 export const SCHOOL_MODULE = defineModule({

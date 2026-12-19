@@ -1,16 +1,16 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
-import { formatDate, formatPhone, formatUZS, methodLabel, todayISO } from '../../../shared/format';
-import { useAuth } from '../../../solid/shared/auth';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Input } from '../../../solid/components/ui/parts.solid';
-import { Badge, Button, ErrorState, Field, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, formRow, useAction, useFormError } from '../../../solid/shared/ui';
+import { formatDate, formatPhone, formatUZS, methodLabel, todayISO } from '@/shared/format';
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Input } from '@/solid/components/ui/parts.solid';
+import { Badge, Button, ErrorState, Field, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, formRow, useAction, useFormError } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
-import PaymentPicker from '../../../core/payments/components/PaymentPicker.solid';
-import { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../../core/payments/payments.choice';
+import PaymentPicker from '@/core/payments/components/PaymentPicker.solid';
+import { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '@/core/payments/payments.choice';
 import { monthLabel } from '../school.format';
 import type { ChargeView, EnrollmentView, StudentCard } from '../school.types';
-import * as schoolApi from '../school.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Карточка ученика (как StudentCardSheet.tsx): родитель, группы, начисления по месяцам, оплаты; оплата, уход, возврат.
@@ -18,7 +18,7 @@ import * as schoolApi from '../school.api';
  */
 export default function StudentCardSheet(props: { customerId: number; onClose: () => void; onChanged: () => void; onEnroll: (c: { customerId: number; name: string }) => void }) {
   const { can } = useAuth();
-  const card = createLiveQuery({ fetch: () => schoolApi.studentCard<StudentCard>(props.customerId), topics: ['school'], key: 'enrollmentId' });
+  const card = createLiveQuery({ fetch: () => rpc.school.students.card({ id: props.customerId }), topics: ['school'], key: 'enrollmentId' });
   const [edit, setEdit] = createSignal(false);
   const [payFor, setPayFor] = createSignal<EnrollmentView | null>(null);
   const [leaveFor, setLeaveFor] = createSignal<EnrollmentView | null>(null);
@@ -196,7 +196,7 @@ function PaySheet(props: { e: EnrollmentView; onClose: () => void; onDone: () =>
   const [choice, setChoice] = createSignal<PaymentChoice>(initialChoice());
   const total = () => amount() ?? 0;
   const err = () => (total() > 0 ? choiceError(choice(), total(), false) : 'Укажите сумму');
-  const save = () => run(() => schoolApi.pay(e.enrollmentId, { payments: buildFixedSettlement(choice(), total()).payments }), { success: 'Оплата принята' }).then((r) => r && props.onDone());
+  const save = () => run(() => rpc.school.enrollments.pay({ id: e.enrollmentId, payments: buildFixedSettlement(choice(), total()).payments }), { success: 'Оплата принята' }).then((r) => r && props.onDone());
   return (
     <Sheet
       title={`Оплата · ${e.groupName}`}
@@ -222,7 +222,7 @@ function PaySheet(props: { e: EnrollmentView; onClose: () => void; onDone: () =>
 function LeaveSheet(props: { e: EnrollmentView; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [leftOn, setLeftOn] = createSignal(todayISO());
-  const save = () => run(() => schoolApi.leave(props.e.enrollmentId, leftOn()), { success: 'Отмечено: ушёл из группы' }).then((r) => r && props.onDone());
+  const save = () => run(() => rpc.school.enrollments.leave({ id: props.e.enrollmentId, leftOn: leftOn() }), { success: 'Отмечено: ушёл из группы' }).then((r) => r && props.onDone());
   return (
     <Sheet
       title={`Ушёл из группы · ${props.e.groupName}`}
@@ -242,7 +242,11 @@ function RefundSheet(props: { e: EnrollmentView; onClose: () => void; onDone: ()
   const [amount, setAmount] = createSignal<number | null>(props.e.balance);
   const [method, setMethod] = createSignal<'cash' | 'card'>('cash');
   const ok = () => !!amount() && amount()! > 0 && amount()! <= props.e.balance;
-  const save = () => run(() => schoolApi.refund(props.e.enrollmentId, { amount: amount(), method: method() }), { success: 'Деньги возвращены' }).then((r) => r && props.onDone());
+  const save = () => {
+    const sum = amount();
+    if (!sum) return;
+    return run(() => rpc.school.enrollments.refund({ id: props.e.enrollmentId, amount: sum, method: method() }), { success: 'Деньги возвращены' }).then((r) => r && props.onDone());
+  };
   return (
     <Sheet title="Вернуть переплату" onClose={props.onClose} locked={pending()} footer={<SheetActions onCancel={props.onClose} primaryText="Вернуть" onPrimary={() => void save()} loading={pending()} disabled={!ok()} />}>
       <div class="flex flex-col gap-3">
@@ -266,7 +270,7 @@ function RefundSheet(props: { e: EnrollmentView; onClose: () => void; onDone: ()
 function PriceSheet(props: { e: EnrollmentView; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [price, setPrice] = createSignal<number | null>(props.e.monthlyPrice);
-  const save = () => run(() => schoolApi.saveEnrollment(props.e.enrollmentId, { monthlyPrice: price() ?? 0 }), { success: 'Цена изменена' }).then((r) => r && props.onDone());
+  const save = () => run(() => rpc.school.enrollments.save({ id: props.e.enrollmentId, monthlyPrice: price() ?? 0 }), { success: 'Цена изменена' }).then((r) => r && props.onDone());
   return (
     <Sheet
       title={`Цена в месяц · ${props.e.groupName}`}
@@ -289,7 +293,7 @@ function ChargeSheet(props: { ch: ChargeView; onClose: () => void; onDone: () =>
   const form = useFormError(() => [['note', !note().trim() && 'Причина — например, «болел две недели»']]);
   const save = () => {
     if (!form.valid()) return;
-    void run(() => schoolApi.saveCharge(ch.id, { amount: amount() ?? 0, note: note().trim() }), { success: 'Начисление изменено', onError: form.handle }).then((r) => r && props.onDone());
+    void run(() => rpc.school.enrollments.editCharge({ id: ch.id, amount: amount() ?? 0, note: note().trim() }), { success: 'Начисление изменено', onError: form.handle }).then((r) => r && props.onDone());
   };
   return (
     <Sheet title={`Начисление за ${monthLabel(ch.month)}`} onClose={props.onClose} locked={pending()} footer={<SheetActions onCancel={props.onClose} primaryText="Сохранить" onPrimary={save} loading={pending()} disabled={amount() === null} />}>
@@ -314,7 +318,7 @@ function StudentForm(props: { card: StudentCard; onClose: () => void; onDone: ()
   const [parentPhone, setParentPhone] = createSignal(card.parentPhone);
   const [note, setNote] = createSignal(card.note);
   const save = () =>
-    run(() => schoolApi.saveStudent(card.customerId, { name: name().trim(), phone: phone(), parentName: parentName().trim(), parentPhone: parentPhone(), note: note() }), { success: 'Сохранено' }).then(
+    run(() => rpc.school.students.save({ id: card.customerId, name: name().trim(), phone: phone(), parentName: parentName().trim(), parentPhone: parentPhone(), note: note() }), { success: 'Сохранено' }).then(
       (r) => r && props.onDone(),
     );
   return (

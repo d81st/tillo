@@ -1,4 +1,4 @@
-import type { ReportPart } from '../../core/reports/index.js';
+import { type ReportPart } from '@hub/kit';
 
 /** Учебный центр: оплата обучения — выручка по оплатам в кассу; возврат переплаты — в той же строке, минусом */
 export const schoolReport: ReportPart = {

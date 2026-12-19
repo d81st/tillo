@@ -249,7 +249,7 @@ industries/hotel/
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
 «Турниры» (`modules/club/tournaments/tournaments.page.solid.tsx`), «История» (`modules/club/stations/stations.history.page.solid.tsx`),
 «Доставка» (`modules/delivery/delivery.page.solid.tsx`), «Гостиница» (`modules/hotel/hotel.page.solid.tsx`),
-«Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
+«Учебный центр» (`modules/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
 «Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
 «Магазин» (`modules/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
 и меню для гостя (`modules/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).

@@ -1,16 +1,5 @@
 import type { z } from 'zod';
-import { pool, query } from '../../db/pool.js';
-import { withTx, num, type Db } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { changed } from '../../core/live/index.js';
-import { todayInBusinessTz } from '../../core/lib/clock.js';
-import { normalizePhone } from '../../core/lib/phone.js';
-import { likeContains } from '../../core/lib/like.js';
-import { requireOpenShift } from '../../core/lib/shift.js';
-import { businessDayRange } from '../../core/lib/period.js';
-import { settle } from '../../core/lib/settlement.js';
-import { HttpError } from '../../middleware/errors.js';
-import type { AuthUser } from '../../middleware/auth.js';
+import { audit, type AuthUser, businessDayRange, changed, type Db, HttpError, likeContains, normalizePhone, num, pool, query, requireOpenShift, settle, todayInBusinessTz, withTx } from '@hub/kit';
 import { accrue, monthBounds, recalcEnrollment } from './school.billing.js';
 import type { chargeEditSchema, enrollSchema, enrollmentEditSchema, paySchema, refundSchema, studentSchema } from './school.schema.js';
 import type { Debtor, EnrollmentShort, EnrollmentView, Mark, SchoolSummary, StudentCard, StudentRow } from './school.types.js';
@@ -275,7 +264,7 @@ export async function studentCard(customerId: number): Promise<StudentCard> {
       charged: ch.reduce((sum, c) => sum + num(c.amount), 0),
       paid: pays.reduce((sum, p) => sum + num(p.amount), 0),
       charges: ch.map((c) => ({ id: c.id, month: c.month.slice(0, 7), amount: num(c.amount), lessons: c.lessons, totalLessons: c.total_lessons, manual: c.manual, note: c.note })),
-      payments: pays.map((p) => ({ id: p.id, at: p.created_at, amount: num(p.amount), method: p.method, kind: p.kind })),
+      payments: pays.map((p) => ({ id: p.id, at: (p.created_at as Date).toISOString(), amount: num(p.amount), method: p.method, kind: p.kind })),
       attendance,
     };
   });
@@ -313,7 +302,7 @@ export async function debtors(): Promise<Debtor[]> {
     groupName: r.group_name,
     leftOn: r.left_on,
     debt: -num(r.balance),
-    lastPaymentAt: r.last_payment_at,
+    lastPaymentAt: r.last_payment_at ? (r.last_payment_at as Date).toISOString() : null,
   }));
 }
 

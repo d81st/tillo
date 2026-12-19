@@ -1,4 +1,7 @@
-/** Типы ответов сервера учебного центра — те же, что apps/hub/src/industries/school/school.types.ts (даты приходят строкой) */
+/**
+ * Учебный центр — один файл типов на сервер и экран (учебник, глава 19): курсы, группы, занятия и посещаемость,
+ * ученики, начисления и оплаты, должники, сводка. Время — строкой ISO, даты — ГГГГ-ММ-ДД.
+ */
 export type PayKind = 'none' | 'percent' | 'lesson';
 export type Mark = 'present' | 'late' | 'absent' | 'excused';
 
@@ -69,7 +72,7 @@ export interface LessonSheet {
   roster: RosterRow[];
 }
 
-interface EnrollmentShort {
+export interface EnrollmentShort {
   enrollmentId: number;
   groupId: number;
   groupName: string;
@@ -162,10 +165,4 @@ export interface SchoolSummary {
   debtors: number;
   /** Доля посещённых занятий за месяц, % (null — отметок нет) */
   attendancePct: number | null;
-}
-
-export interface Teacher {
-  id: number;
-  name: string;
-  role: string;
 }

@@ -1,4 +1,4 @@
-import { send, type BotSection } from '../../core/telegram/index.js';
+import { type BotSection, send } from '@hub/kit';
 import { hasSchoolKids, parentScreen } from './school.parent.js';
 
 const BTN_STUDY = '📚 Учёба';

@@ -1,7 +1,4 @@
-import { asSystem, pool, query, withBusinessContext } from '../../db/pool.js';
-import { num } from '../../core/lib/db.js';
-import { todayInBusinessTz } from '../../core/lib/clock.js';
-import { escapeHtml } from '../../core/telegram/index.js';
+import { asSystem, escapeHtml, num, pool, query, todayInBusinessTz, withBusinessContext } from '@hub/kit';
 import { accrue, monthBounds } from './school.billing.js';
 
 /**

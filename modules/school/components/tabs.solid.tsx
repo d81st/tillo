@@ -1,13 +1,13 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
-import { formatDate, formatPhone, formatUZS } from '../../../shared/format';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Input } from '../../../solid/components/ui/parts.solid';
-import { Badge, Button, EmptyState, ErrorState, Field, MoneyInput, SearchBox, Sheet, SheetActions, SkeletonGrid, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '../../../solid/shared/ui';
+import { formatDate, formatPhone, formatUZS } from '@/shared/format';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Input } from '@/solid/components/ui/parts.solid';
+import { Badge, Button, EmptyState, ErrorState, Field, MoneyInput, SearchBox, Sheet, SheetActions, SkeletonGrid, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
 import { scheduleText } from '../school.format';
-import type { CourseView, Debtor, GroupView, StudentRow } from '../school.types';
-import * as schoolApi from '../school.api';
+import type { CourseView, GroupView } from '../school.types';
+import { rpc } from '@/shared/rpc';
 
 /** Группы: расписание, учитель, заполненность */
 export function GroupsTab(props: { groups: GroupView[]; loading: boolean; error: string; onRetry: () => void; money: boolean; canManage: boolean; onOpen: (g: GroupView) => void; onNew: () => void }) {
@@ -63,7 +63,7 @@ export function GroupsTab(props: { groups: GroupView[]; loading: boolean; error:
 /** Ученики: поиск по имени и телефону (своему и родителя) */
 export function StudentsTab(props: { rev: number; onOpen: (customerId: number) => void }) {
   const [q, setQ] = createSignal('');
-  const list = createLiveQuery({ source: () => [q(), props.rev] as const, fetch: ([text]) => schoolApi.listStudents<StudentRow[]>(text), topics: ['school'], key: 'customerId' });
+  const list = createLiveQuery({ source: () => [q(), props.rev] as const, fetch: ([text]) => rpc.school.students.list({ q: text.trim() || undefined }), topics: ['school'], key: 'customerId' });
   return (
     <div>
       <SearchBox class="mb-3" value={q()} onInput={(e) => setQ(e.currentTarget.value)} placeholder="Имя, телефон ученика или родителя" />
@@ -103,7 +103,7 @@ export function StudentsTab(props: { rev: number; onOpen: (customerId: number) =
 
 /** Должники за обучение — кому позвонить: телефон родителя одной кнопкой */
 export function DebtorsTab(props: { rev: number; onOpen: (customerId: number) => void }) {
-  const list = createLiveQuery({ source: () => props.rev, fetch: () => schoolApi.debtors<Debtor[]>(), topics: ['school'], pollMs: 60000, key: 'enrollmentId' });
+  const list = createLiveQuery({ source: () => props.rev, fetch: () => rpc.school.students.debtors(), topics: ['school'], pollMs: 60000, key: 'enrollmentId' });
   const total = () => (list.data() ?? []).reduce((s, d) => s + d.debt, 0);
   return (
     <div>
@@ -159,7 +159,7 @@ export function CoursesTab(props: { courses: CourseView[]; onChanged: () => void
   const [edit, setEdit] = createSignal<CourseView | 'new' | null>(null);
   const archive = async (c: CourseView) => {
     const ok = await confirm({ title: `Убрать курс «${c.name}» в архив?`, message: 'Новые группы по нему создать будет нельзя.', confirmText: 'В архив' });
-    if (ok.ok) void run(() => schoolApi.archiveCourse(c.id, true), { success: 'Курс в архиве' }).then((r) => r && props.onChanged());
+    if (ok.ok) void run(() => rpc.school.courses.archive({ id: c.id, archived: true }), { success: 'Курс в архиве' }).then((r) => r && props.onChanged());
   };
   return (
     <div>
@@ -191,7 +191,7 @@ export function CoursesTab(props: { courses: CourseView[]; onChanged: () => void
                 </Button>
               </Show>
               <Show when={c.archived}>
-                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => schoolApi.archiveCourse(c.id, false), { success: 'Курс вернули' }).then((r) => r && props.onChanged())}>
+                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => rpc.school.courses.archive({ id: c.id, archived: false }), { success: 'Курс вернули' }).then((r) => r && props.onChanged())}>
                   Вернуть
                 </Button>
               </Show>
@@ -227,7 +227,7 @@ function CourseForm(props: { course?: CourseView; onClose: () => void; onDone: (
   ]);
   const save = () => {
     if (!form.valid()) return;
-    void run(() => schoolApi.saveCourse(course?.id, { name: name().trim(), monthlyPrice: price() ?? 0, description: description().trim() }), { success: 'Курс сохранён', onError: form.handle }).then(
+    void run(() => rpc.school.courses.save({ id: course?.id, name: name().trim(), monthlyPrice: price() ?? 0, description: description().trim() }), { success: 'Курс сохранён', onError: form.handle }).then(
       (r) => r && props.onDone(),
     );
   };

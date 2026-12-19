@@ -1,8 +1,5 @@
 import type { z } from 'zod';
-import { query } from '../../db/pool.js';
-import { withTx } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { telegramBotUsername } from '../../core/telegram/index.js';
+import { audit, query, telegramBotUsername, withTx } from '@hub/kit';
 import type { settingsSchema } from './school.schema.js';
 
 /** Настройки учебного центра: напоминание об оплате и сообщения о пропусках */

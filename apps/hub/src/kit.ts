@@ -37,7 +37,7 @@ export { assertIngredients, lockIngredients, recipeCost, takeIngredients, type R
 export { businessDayRange } from './core/lib/period.js';
 export { businessLocalNow, inWindow, minutesUntil, timeToMinutes, todayInBusinessTz } from './core/lib/clock.js';
 // Оплата: способы, расчёт (деньги, долг, предоплата), клиент по ссылке или новый, телефон, баллы лояльности
-export { methodLabel, settle, settlementSchema } from './core/lib/settlement.js';
+export { methodLabel, paymentPartSchema, settle, settlementSchema } from './core/lib/settlement.js';
 export { customerRefSchema, resolveCustomer } from './core/lib/customers.js';
 export { normalizePhone } from './core/lib/phone.js';
 export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints } from './core/lib/loyalty.js';
@@ -48,6 +48,7 @@ export type { SaleHolder } from './core/sales/index.js';
 // Telegram: отправка, оповещения владельцу; раздел бота модуля (заказ из каталога магазина) и места клиента
 export {
   escapeHtml,
+  notifyPhones,
   OWNER_KB,
   ownerAlertTargets,
   placesOf,

@@ -1,13 +1,13 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
-import { formatPhone, formatUZS, todayISO } from '../../../shared/format';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Badge, Button, ErrorState, PeriodNav, Sheet, Skeleton, useAction, useConfirm } from '../../../solid/shared/ui';
+import { formatPhone, formatUZS, todayISO } from '@/shared/format';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Badge, Button, ErrorState, PeriodNav, Sheet, Skeleton, useAction, useConfirm } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
 import { MARKS, monthLabel, scheduleText, shiftMonth } from '../school.format';
-import type { GroupCard, Mark } from '../school.types';
+import type { Mark } from '../school.types';
 import LessonSheet from './LessonSheet.solid';
-import * as schoolApi from '../school.api';
+import { rpc } from '@/shared/rpc';
 
 const CELL: Record<Mark, string> = { present: 'text-money-in', late: 'text-amber-600', absent: 'text-money-out font-bold', excused: 'text-muted-foreground' };
 
@@ -29,7 +29,7 @@ export default function GroupCardSheet(props: {
   const { run, pending } = useAction();
   const confirm = useConfirm();
   const [month, setMonth] = createSignal(todayISO().slice(0, 7));
-  const card = createLiveQuery({ source: month, fetch: (m) => schoolApi.groupCard<GroupCard>(props.groupId, m), topics: ['school'], key: 'enrollmentId' });
+  const card = createLiveQuery({ source: month, fetch: (m) => rpc.school.groups.card({ id: props.groupId, month: m }), topics: ['school'], key: 'enrollmentId' });
   const [lesson, setLesson] = createSignal<string | null>(null);
   const c = () => card.data();
   const today = todayISO();
@@ -37,7 +37,7 @@ export default function GroupCardSheet(props: {
   const archive = async () => {
     const ok = await confirm({ title: 'Закрыть группу?', message: 'Группа уйдёт в архив. Учеников в ней быть не должно.', confirmText: 'Закрыть', danger: true });
     if (!ok.ok) return;
-    const r = await run(() => schoolApi.archiveGroup(props.groupId, true), { success: 'Группа закрыта' });
+    const r = await run(() => rpc.school.groups.archive({ id: props.groupId, archived: true }), { success: 'Группа закрыта' });
     if (r) {
       props.onChanged();
       props.onClose();

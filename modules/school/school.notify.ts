@@ -1,8 +1,5 @@
-import { asSystem, pool, query, withBusinessContext } from '../../db/pool.js';
-import { num } from '../../core/lib/db.js';
-import { businessLocalNow } from '../../core/lib/clock.js';
+import { asSystem, businessLocalNow, escapeHtml, notifyPhones, num, pool, query, withBusinessContext } from '@hub/kit';
 import { accrue, monthBounds } from './school.billing.js';
-import { escapeHtml, notifyPhones } from '../../core/telegram/index.js';
 
 /** Сообщения родителям из учебного центра — тем, кто привязал свой номер в Telegram-боте */
 
