@@ -1,4 +1,4 @@
-import { defineModule } from '../../catalog/manifest.js';
+import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 
 /** Гостиница: номера, брони, заезд и выезд, оплата ночей */
 export const HOTEL_MODULE = defineModule({

@@ -1,4 +1,3 @@
-export { hotelRoutes } from './hotel.routes.js';
 /** Заезд кнопкой «Я на месте» в Telegram */
 /** Часть отчёта модуля (подключение — src/modules.ts) */
 export { hotelReport } from './hotel.report.js';

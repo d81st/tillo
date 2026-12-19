@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { loyaltyInputSchema } from '../../core/lib/loyalty.js';
+import { loyaltyInputSchema } from '@hub/kit';
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата в формате ГГГГ-ММ-ДД');
 
@@ -50,3 +50,14 @@ export const seasonSchema = z.object({
   nightlyRate: z.number().int().min(0, 'Цена ночи не может быть отрицательной'),
   weekendRate: z.number().int().min(0).nullable().optional().default(null),
 });
+
+const id = z.number().int().positive();
+
+export const stayIdSchema = z.object({ id });
+export const roomIdSchema = z.object({ id });
+export const seasonIdSchema = z.object({ id });
+export const checkoutInputSchema = checkoutSchema.extend({ id });
+export const prepayInputSchema = prepaySchema.extend({ id });
+export const addChargeInputSchema = addChargeSchema.extend({ id });
+export const removeChargeSchema = z.object({ id, chargeId: id });
+export const cancelStayInputSchema = cancelStaySchema.extend({ id });

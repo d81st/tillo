@@ -1,15 +1,15 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatPhone, formatUZS } from '../../shared/format';
-import { useAuth } from '../../solid/shared/auth';
-import { createLiveQuery } from '../../solid/shared/hooks';
-import { usePageRefresh } from '../../solid/shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction } from '../../solid/shared/ui';
-import type { Board, Room, Stay } from './hotel.types';
+import { formatPhone, formatUZS } from '@/shared/format';
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { usePageRefresh } from '@/solid/shared/summary';
+import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction } from '@/solid/shared/ui';
+import type { Room, Stay } from './hotel.types';
 import Chessboard from './components/Chessboard.solid';
 import { CancelStay, Checkout, GroupStay, Minibar, NewRoom, NewStay, Prepay, SeasonsSheet } from './components/sheets.solid';
-import * as hotelApi from './hotel.api';
+import { rpc } from '@/shared/rpc';
 
 /** «7 ноября» из ГГГГ-ММ-ДД без сдвига часового пояса */
 const dayMonth = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
@@ -39,7 +39,7 @@ function arrivalGroups(rooms: Room[], today: string): Array<{ phone: string; nam
 export default function HotelPage() {
   const { can, hasModule } = useAuth();
   const { run, pending } = useAction();
-  const board = createLiveQuery({ fetch: () => hotelApi.loadBoard<Board>(), topics: ['hotel'], pollMs: 15000 });
+  const board = createLiveQuery({ fetch: () => rpc.hotel.board(), topics: ['hotel'], pollMs: 15000 });
   usePageRefresh(board.refresh);
   const [room, setRoom] = createSignal(false);
   const [grid, setGrid] = createSignal(false);
@@ -95,7 +95,7 @@ export default function HotelPage() {
         <For each={groups()}>
           {(g) => (
             <div class="mb-3">
-              <Button size="sm" disabled={pending()} onClick={() => void act(() => hotelApi.checkInGroup(g.ids), 'Группа заселена')}>
+              <Button size="sm" disabled={pending()} onClick={() => void act(() => rpc.hotel.stays.checkInGroup({ stayIds: g.ids }), 'Группа заселена')}>
                 Заселить {g.name}: {g.ids.length} номера
               </Button>
             </div>
@@ -169,7 +169,7 @@ export default function HotelPage() {
                       </Button>
                     </Show>
                     <Show when={canArrive()}>
-                      <Button size="sm" tone="primary" disabled={pending()} onClick={() => void act(() => hotelApi.checkInStay(live()!.id), 'Гость заселён')}>
+                      <Button size="sm" tone="primary" disabled={pending()} onClick={() => void act(() => rpc.hotel.stays.checkIn({ id: live()!.id }), 'Гость заселён')}>
                         Заезд
                       </Button>
                     </Show>
@@ -189,7 +189,7 @@ export default function HotelPage() {
                       </Button>
                     </Show>
                     <Show when={r.status === 'dirty' && can('hotel.manage')}>
-                      <Button size="sm" tone="success" icon="check" disabled={pending()} onClick={() => void act(() => hotelApi.cleanRoom(r.id), 'Номер убран')}>
+                      <Button size="sm" tone="success" icon="check" disabled={pending()} onClick={() => void act(() => rpc.hotel.rooms.clean({ id: r.id }), 'Номер убран')}>
                         Убрано
                       </Button>
                     </Show>

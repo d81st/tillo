@@ -1,9 +1,8 @@
 import type { z } from 'zod';
-import type { Db } from '../../core/lib/db.js';
-import { pool, query } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
+import { type Db, HttpError, pool, query } from '@hub/kit';
 import { addDays, nightPrices, quoteStay, type SeasonSpan } from './hotel.bill.js';
 import type { seasonSchema } from './hotel.schema.js';
+import type { Season } from './hotel.types.js';
 
 async function loadSeasons(db: Db): Promise<SeasonSpan[]> {
   const { rows } = await db.query<{ starts_on: string; ends_on: string; nightly_rate: number; weekend_rate: number | null }>(
@@ -56,7 +55,7 @@ export async function stayBill(
   return { nights, amount };
 }
 
-export async function listSeasons() {
+export async function listSeasons(): Promise<Season[]> {
   const { rows } = await query(
     `SELECT id, name, starts_on::text AS starts_on, ends_on::text AS ends_on, nightly_rate, weekend_rate, is_active
      FROM hotel_seasons ORDER BY is_active DESC, starts_on DESC, id DESC`,

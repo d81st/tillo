@@ -1,22 +1,11 @@
 import { z } from 'zod';
-import { earnPoints, linkLoyaltyEntry, redeemPoints } from '../../core/lib/loyalty.js';
-import { pool, query } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import { can } from '../../middleware/auth.js';
-import { withTx } from '../../core/lib/db.js';
-import { assertForSale, assertSellable, loadForSale, takeStock } from '../../core/products/index.js';
-import { audit } from '../../core/lib/audit.js';
-import { requireOpenShift } from '../../core/lib/shift.js';
-import { resolveCustomer } from '../../core/lib/customers.js';
-import { settle } from '../../core/lib/settlement.js';
-import { todayInBusinessTz } from '../../core/lib/clock.js';
+import { assertForSale, assertSellable, audit, type AuthUser, can, changed, earnPoints, HttpError, linkLoyaltyEntry, loadForSale, pool, query, redeemPoints, requireOpenShift, resolveCustomer, settle, takeStock, todayInBusinessTz, withTx } from '@hub/kit';
 import { checkoutEnd, quoteStay } from './hotel.bill.js';
 import { stayBill, writeStayNights } from './hotel.nights.js';
 import { guestCheckIn, guestCheckInMany } from './hotel.checkin.js';
 import { assertRoomFree, createGroupStay } from './hotel.groups.js';
 import { createRoomSchema, createStaySchema, createGroupSchema, checkInGroupSchema, checkoutSchema, prepaySchema, addChargeSchema, cancelStaySchema } from './hotel.schema.js';
-import type { AuthUser } from '../../middleware/auth.js';
-import { changed } from '../../core/live/index.js';
+import type { Board, StayCharge } from './hotel.types.js';
 
 type RoomStatus = 'free' | 'occupied' | 'dirty' | 'closed';
 
@@ -42,7 +31,8 @@ interface StayRow {
   locked_out: string;
 }
 
-export async function hotelBoard() {
+/** Шахматка: номера, их брони и проживающие, счёт каждого — на сегодня и при выезде сегодня */
+export async function hotelBoard(): Promise<Board> {
   const today = todayInBusinessTz();
   const [rooms, stays] = await Promise.all([
     query<{ id: number; name: string; floor: string; beds: number; nightly_rate: number; weekend_rate: number | null; status: RoomStatus; is_active: boolean; sort_order: number }>(
@@ -77,7 +67,7 @@ export async function hotelBoard() {
     list.push(s);
     byRoom.set(s.room_id, list);
   }
-  return ({
+  return {
     today,
     arrivals: stays.rows.filter((s) => s.arrives_on === today && s.status === 'booked').length,
     inHouse: stays.rows.filter((s) => s.status === 'in_house').length,
@@ -127,7 +117,7 @@ export async function hotelBoard() {
         };
       }),
     })),
-  });
+  };
 }
 
 export async function createRoom(d: z.infer<typeof createRoomSchema>, userId: number) {
@@ -337,12 +327,12 @@ export async function addCharge(id: number, d: z.infer<typeof addChargeSchema>, 
   return ({ ok: true });
 }
 
-export async function listCharges(id: number) {
+export async function listCharges(id: number): Promise<StayCharge[]> {
   const { rows } = await query<{ id: number; product_id: number; name: string; price: number; qty: number; created_at: Date }>(
     'SELECT id, product_id, name, price, qty, created_at FROM hotel_stay_charges WHERE stay_id = $1 ORDER BY id',
     [id],
   );
-  return (rows.map((r) => ({ id: r.id, productId: r.product_id, name: r.name, price: r.price, qty: r.qty, createdAt: r.created_at })));
+  return rows.map((r) => ({ id: r.id, productId: r.product_id, name: r.name, price: r.price, qty: r.qty, createdAt: r.created_at.toISOString() }));
 }
 
 export async function removeCharge(id: number, chargeId: number, userId: number) {

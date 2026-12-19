@@ -1,7 +1,4 @@
-import { HttpError } from '../../middleware/errors.js';
-import { withTx, type Db } from '../../core/lib/db.js';
-import { resolveCustomer } from '../../core/lib/customers.js';
-import { todayInBusinessTz } from '../../core/lib/clock.js';
+import { type Db, HttpError, resolveCustomer, todayInBusinessTz, withTx } from '@hub/kit';
 import { writeStayNights } from './hotel.nights.js';
 
 export async function assertRoomFree(db: Db, roomId: number, arrives: string, departs: string, exceptStayId?: number) {

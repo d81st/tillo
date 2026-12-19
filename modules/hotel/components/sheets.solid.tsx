@@ -1,17 +1,17 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
-import { formatDate, formatUZS } from '../../../shared/format';
-import { createLiveQuery } from '../../../solid/shared/hooks';
-import { Button, Field, Sheet, SheetActions, useAction } from '../../../solid/shared/ui';
-import { Input } from '../../../solid/components/ui/parts.solid';
+import { formatDate, formatUZS } from '@/shared/format';
+import { createLiveQuery } from '@/solid/shared/hooks';
+import { Button, Field, Sheet, SheetActions, useAction } from '@/solid/shared/ui';
+import { Input } from '@/solid/components/ui/parts.solid';
 import { cn } from '@/lib/utils';
-import type { Product } from '../../../core/catalog';
-import * as barApi from '../../../core/bar/bar.api';
-import LoyaltyBlock from '../../../core/loyalty/components/LoyaltyBlock.solid';
-import { loyaltyBody } from '../../../core/loyalty/loyalty.model';
-import type { LoyaltyChoice } from '../../../core/loyalty/loyalty.types';
+import type { Product } from '@/core/catalog';
+import * as barApi from '@/core/bar/bar.api';
+import LoyaltyBlock from '@/core/loyalty/components/LoyaltyBlock.solid';
+import { loyaltyBody } from '@/core/loyalty/loyalty.model';
+import type { LoyaltyChoice } from '@/core/loyalty/loyalty.types';
 import type { Room, Stay, StayCharge } from '../hotel.types';
-import * as hotelApi from '../hotel.api';
+import { rpc } from '@/shared/rpc';
 
 const digits = (v: string) => v.replace(/\D/g, '');
 /** Поле принимает только цифры: показывает ровно то, что принято (как управляемое поле React) */
@@ -31,7 +31,7 @@ export function NewRoom(props: { onClose: () => void; onDone: () => void }) {
   const [weekend, setWeekend] = createSignal('');
   // Ошибка сервера — окно остаётся открытым с введённым (React-версия закрывала его и при ошибке)
   const save = () =>
-    run(() => hotelApi.createRoom({ name: name(), floor: floor(), beds: Number(beds()) || 1, nightlyRate: Number(rate()) || 0, weekendRate: weekend() ? Number(weekend()) : null }), { success: 'Номер добавлен' }).then(
+    run(() => rpc.hotel.rooms.create({ name: name(), floor: floor(), beds: Number(beds()) || 1, nightlyRate: Number(rate()) || 0, weekendRate: weekend() ? Number(weekend()) : null }), { success: 'Номер добавлен' }).then(
       (r) => r && props.onDone(),
     );
   return (
@@ -66,7 +66,7 @@ export function NewStay(props: { room: Room; today: string; onClose: () => void;
   const [departsOn, setDeparts] = createSignal('');
   const [checkIn, setCheckIn] = createSignal(props.room.status === 'free');
   const save = () =>
-    run(() => hotelApi.createStay({ roomId: props.room.id, guestName: guestName(), phone: phone(), passport: passport(), arrivesOn: arrivesOn(), departsOn: departsOn(), checkIn: checkIn() }), {
+    run(() => rpc.hotel.stays.create({ roomId: props.room.id, guestName: guestName(), phone: phone(), passport: passport(), arrivesOn: arrivesOn(), departsOn: departsOn(), checkIn: checkIn() }), {
       success: checkIn() ? 'Гость заселён' : 'Бронь создана',
     }).then((r) => r && props.onDone());
   return (
@@ -115,7 +115,7 @@ export function GroupStay(props: { rooms: Room[]; today: string; onClose: () => 
   const [checkIn, setCheckIn] = createSignal(true);
   const toggle = (id: number) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const save = () =>
-    run(() => hotelApi.createGroup({ roomIds: picked(), guestName: guestName(), phone: phone(), passport: passport(), arrivesOn: arrivesOn(), departsOn: departsOn(), checkIn: checkIn() }), {
+    run(() => rpc.hotel.stays.createGroup({ roomIds: picked(), guestName: guestName(), phone: phone(), passport: passport(), arrivesOn: arrivesOn(), departsOn: departsOn(), checkIn: checkIn() }), {
       success: checkIn() ? 'Группа заселена' : 'Группа забронирована',
     }).then((r) => r && props.onDone());
   return (
@@ -176,7 +176,7 @@ export function GroupStay(props: { rooms: Room[]; today: string; onClose: () => 
 export function Prepay(props: { stay: Stay; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [amount, setAmount] = createSignal(String(Math.min(props.stay.due, props.stay.nightlyRate) || props.stay.due));
-  const pay = (method: 'cash' | 'card') => run(() => hotelApi.prepayStay(props.stay.id, { method, amount: Number(amount()) || 0 }), { success: 'Предоплата принята' }).then((r) => r && props.onDone());
+  const pay = (method: 'cash' | 'card') => run(() => rpc.hotel.stays.prepay({ id: props.stay.id, method, amount: Number(amount()) || 0 }), { success: 'Предоплата принята' }).then((r) => r && props.onDone());
   return (
     <Sheet title="Предоплата" onClose={props.onClose}>
       <div class="flex flex-col gap-3">
@@ -200,20 +200,20 @@ export function Prepay(props: { stay: Stay; onClose: () => void; onDone: () => v
 export function Minibar(props: { stayId: number; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
-  const charges = createLiveQuery({ fetch: () => hotelApi.listCharges<StayCharge[]>(props.stayId), topics: ['hotel'] });
+  const charges = createLiveQuery({ fetch: () => rpc.hotel.stays.charges({ id: props.stayId }), topics: ['hotel'] });
   const [q, setQ] = createSignal('');
   const [changed, setChanged] = createSignal(false);
   const found = () =>
     (products.data() ?? []).filter((p) => p.isActive && p.forSale !== false && !p.byWeight && p.name.toLowerCase().includes(q().trim().toLowerCase())).slice(0, 8);
   const add = (productId: number) =>
-    run(() => hotelApi.createCharge(props.stayId, { productId, qty: 1 }), { success: 'Записано на номер' }).then((r) => {
+    run(() => rpc.hotel.stays.addCharge({ id: props.stayId, productId, qty: 1 }), { success: 'Записано на номер' }).then((r) => {
       if (r) {
         setChanged(true);
         void charges.refresh();
       }
     });
   const remove = (c: StayCharge) =>
-    run(() => hotelApi.removeCharge(props.stayId, c.id), { success: `«${c.name}» убран из счёта` }).then((r) => {
+    run(() => rpc.hotel.stays.removeCharge({ id: props.stayId, chargeId: c.id }), { success: `«${c.name}» убран из счёта` }).then((r) => {
       if (r) {
         setChanged(true);
         void charges.refresh();
@@ -272,7 +272,7 @@ export function Checkout(props: { stay: Stay; onClose: () => void; onDone: () =>
   const redeem = () => Math.min(loyalty().redeem, c.due);
   const due = () => c.due - redeem();
   const pay = (method: 'cash' | 'card') =>
-    run(() => hotelApi.checkoutStay<{ due: number; refund: number }>(stay.id, { method, loyalty: loyaltyBody(loyalty().customerId ? { customerId: loyalty().customerId, redeem: redeem() } : null) }), {
+    run(() => rpc.hotel.stays.checkout({ id: stay.id, method, loyalty: loyaltyBody(loyalty().customerId ? { customerId: loyalty().customerId, redeem: redeem() } : null) }), {
       success: c.refund > 0 ? `Выезд оформлен. Верните гостю ${formatUZS(c.refund)} ${method === 'cash' ? 'наличными' : 'на карту'}` : 'Выезд оплачен',
     }).then((r) => r && props.onDone());
   const two = () => due() > 0 || c.refund > 0;
@@ -328,7 +328,7 @@ export function Checkout(props: { stay: Stay; onClose: () => void; onDone: () =>
 export function CancelStay(props: { stay: Stay; canRefund: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const stay = props.stay;
-  const cancel = (prepaid?: 'cash' | 'card' | 'keep') => run(() => hotelApi.cancelStay(stay.id, prepaid ? { prepaid } : {}), { success: 'Бронь отменена' }).then((r) => r && props.onDone());
+  const cancel = (prepaid?: 'cash' | 'card' | 'keep') => run(() => rpc.hotel.stays.cancel({ id: stay.id, prepaid }), { success: 'Бронь отменена' }).then((r) => r && props.onDone());
   return (
     <Sheet
       title="Отменить бронь?"
@@ -364,27 +364,17 @@ export function CancelStay(props: { stay: Stay; canRefund: boolean; onClose: () 
   );
 }
 
-interface Season {
-  id: number;
-  name: string;
-  startsOn: string;
-  endsOn: string;
-  nightlyRate: number;
-  weekendRate: number | null;
-  isActive: boolean;
-}
-
 /** Сезон перекрывает цену номера на свои даты. Цена уже созданной брони не меняется */
 export function SeasonsSheet(props: { onClose: () => void }) {
   const { run, pending } = useAction();
-  const seasons = createLiveQuery({ fetch: () => hotelApi.listSeasons<Season[]>(), topics: ['hotel'] });
+  const seasons = createLiveQuery({ fetch: () => rpc.hotel.seasons.list(), topics: ['hotel'] });
   const [name, setName] = createSignal('');
   const [startsOn, setStarts] = createSignal('');
   const [endsOn, setEnds] = createSignal('');
   const [rate, setRate] = createSignal('');
   const [weekend, setWeekend] = createSignal('');
   const save = () =>
-    run(() => hotelApi.saveSeason({ name: name(), startsOn: startsOn(), endsOn: endsOn(), nightlyRate: Number(rate()) || 0, weekendRate: weekend() ? Number(weekend()) : null }), { success: 'Сезон добавлен' }).then((r) => {
+    run(() => rpc.hotel.seasons.save({ name: name(), startsOn: startsOn(), endsOn: endsOn(), nightlyRate: Number(rate()) || 0, weekendRate: weekend() ? Number(weekend()) : null }), { success: 'Сезон добавлен' }).then((r) => {
       if (!r) return;
       setName('');
       setRate('');
@@ -403,7 +393,7 @@ export function SeasonsSheet(props: { onClose: () => void }) {
                   {s.weekendRate ? ` · пт–сб ${formatUZS(s.weekendRate)}` : ''}
                 </div>
               </div>
-              <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => hotelApi.hideSeason(s.id), { success: 'Сезон снят' }).then(() => seasons.refresh())}>
+              <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => rpc.hotel.seasons.hide({ id: s.id }), { success: 'Сезон снят' }).then(() => seasons.refresh())}>
                 Снять
               </Button>
             </div>

@@ -1,6 +1,4 @@
-import { HttpError } from '../../middleware/errors.js';
-import { withTx, type Db } from '../../core/lib/db.js';
-import { todayInBusinessTz } from '../../core/lib/clock.js';
+import { type Db, HttpError, todayInBusinessTz, withTx } from '@hub/kit';
 
 /** Заезд одного бронирования. Вызывать уже внутри транзакции и контекста клуба. */
 async function checkInStay(client: Db, stayId: number, opts: { guest?: boolean } = {}): Promise<void> {

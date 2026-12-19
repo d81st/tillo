@@ -1,7 +1,4 @@
-import { asSystem, query, withBusinessContext } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import { todayInBusinessTz } from '../../core/lib/clock.js';
-import { escapeHtml, send, type BotSection, type TelegramLink } from '../../core/telegram/index.js';
+import { asSystem, type BotSection, escapeHtml, HttpError, query, send, type TelegramLink, todayInBusinessTz, withBusinessContext } from '@hub/kit';
 import { guestCheckIn } from './hotel.checkin.js';
 
 type Kb = { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };

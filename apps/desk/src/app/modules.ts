@@ -16,7 +16,7 @@ import { salonScreen } from '../industries/salon/salon.screen';
 import { cafeScreen } from '@modules/cafe/cafe.screen';
 import { shopScreen } from '@modules/shop/shop.screen';
 import { deliveryScreen } from '@modules/delivery/delivery.screen';
-import { hotelScreen } from '../industries/hotel/hotel.screen';
+import { hotelScreen } from '@modules/hotel/hotel.screen';
 import { pchallScreen } from '../industries/pchall/pchall.screen';
 import { expertiseScreen } from '../industries/expertise/expertise.screen';
 

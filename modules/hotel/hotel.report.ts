@@ -1,5 +1,4 @@
-import { num } from '../../core/lib/db.js';
-import { periodCond, periodParams, type ReportPart } from '../../core/reports/index.js';
+import { num, periodCond, periodParams, type ReportPart } from '@hub/kit';
 
 /** Гостиница: выручка номеров — при выезде; оплата до выезда — предоплата, доплата при выезде — строка «Номера» */
 export const hotelReport: ReportPart = {

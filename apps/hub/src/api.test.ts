@@ -4016,49 +4016,49 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await setModules([...new Set([...oldModules, 'hotel', 'bar'])]);
     try {
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 100000 });
-      const room = await ok('POST', '/hotel/rooms', { name: 'Т-1', nightlyRate: 200000 }, admin);
-      const room2 = await ok('POST', '/hotel/rooms', { name: 'Т-2', nightlyRate: 200000 }, admin);
-      const board = await ok('GET', '/hotel/board', undefined, admin);
+      const room = await rpc(admin).hotel.rooms.create({ name: 'Т-1', nightlyRate: 200000 });
+      const room2 = await rpc(admin).hotel.rooms.create({ name: 'Т-2', nightlyRate: 200000 });
+      const board = await rpc(admin).hotel.board();
       const today: string = board.today;
       const plus = (n: number) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
       // Отмена брони с предоплатой: без решения — нельзя, с возвратом — платёж-возврат в кассе
-      const b1 = await ok('POST', '/hotel/stays', { roomId: room.id, guestName: 'Гость 1', arrivesOn: plus(5), departsOn: plus(7) }, admin);
-      await ok('POST', `/hotel/stays/${b1.id}/prepay`, { method: 'cash', amount: 150000 }, admin);
-      const noDecision = await api('POST', `/hotel/stays/${b1.id}/cancel`, {}, admin);
+      const b1 = await rpc(admin).hotel.stays.create({ roomId: room.id, guestName: 'Гость 1', arrivesOn: plus(5), departsOn: plus(7) });
+      await rpc(admin).hotel.stays.prepay({ id: b1.id, method: 'cash', amount: 150000 });
+      const noDecision = await asApi(rpc(admin).hotel.stays.cancel({ id: b1.id }));
       assert.equal(noDecision.status, 409);
       assert.equal(noDecision.data.code, 'PREPAID');
-      await ok('POST', `/hotel/stays/${b1.id}/cancel`, { prepaid: 'cash' }, admin);
+      await rpc(admin).hotel.stays.cancel({ id: b1.id, prepaid: 'cash' });
       const refunds = await pool.query(`SELECT amount FROM payments WHERE source = 'stay' AND kind = 'refund' AND note LIKE $1`, [`Гостиница #${b1.id}:%`]);
       assert.deepEqual(refunds.rows.map((r) => Number(r.amount)), [-150000]);
 
       // Ранний выезд: предоплата за 3 ночи, прожита 1 — разницу возвращаем
-      const s2 = await ok('POST', '/hotel/stays', { roomId: room2.id, guestName: 'Гость 2', arrivesOn: today, departsOn: plus(3), checkIn: true }, admin);
-      await ok('POST', `/hotel/stays/${s2.id}/prepay`, { method: 'card', amount: 600000 }, admin);
+      const s2 = await rpc(admin).hotel.stays.create({ roomId: room2.id, guestName: 'Гость 2', arrivesOn: today, departsOn: plus(3), checkIn: true });
+      await rpc(admin).hotel.stays.prepay({ id: s2.id, method: 'card', amount: 600000 });
       // Мини-бар: записали по ошибке — убрали
       const prod = (await pool.query(`SELECT id FROM products WHERE business_id = 1 AND is_active AND NOT by_weight ORDER BY id LIMIT 1`)).rows[0];
-      await ok('POST', `/hotel/stays/${s2.id}/charges`, { productId: prod.id, qty: 1 }, admin);
-      const charges = await ok('GET', `/hotel/stays/${s2.id}/charges`, undefined, admin);
+      await rpc(admin).hotel.stays.addCharge({ id: s2.id, productId: prod.id, qty: 1 });
+      const charges = await rpc(admin).hotel.stays.charges({ id: s2.id });
       assert.equal(charges.length, 1);
-      await ok('DELETE', `/hotel/stays/${s2.id}/charges/${charges[0].id}`, undefined, admin);
-      assert.equal((await ok('GET', `/hotel/stays/${s2.id}/charges`, undefined, admin)).length, 0);
-      const out = await ok('POST', `/hotel/stays/${s2.id}/checkout`, { method: 'card' }, admin);
+      await rpc(admin).hotel.stays.removeCharge({ id: s2.id, chargeId: charges[0].id });
+      assert.equal((await rpc(admin).hotel.stays.charges({ id: s2.id })).length, 0);
+      const out = await rpc(admin).hotel.stays.checkout({ id: s2.id, method: 'card' });
       assert.equal(out.due, 0);
       assert.equal(out.refund, 400000);
       // После выезда номер ждёт уборки; закрытый номер не заселить
-      const b3 = await ok('POST', '/hotel/stays', { roomId: room2.id, guestName: 'Гость 3', arrivesOn: today, departsOn: plus(1) }, admin);
+      const b3 = await rpc(admin).hotel.stays.create({ roomId: room2.id, guestName: 'Гость 3', arrivesOn: today, departsOn: plus(1) });
       await pool.query(`UPDATE hotel_rooms SET status = 'closed' WHERE id = $1`, [room2.id]);
-      assert.equal((await api('POST', `/hotel/stays/${b3.id}/check-in`, {}, admin)).data.code, 'ROOM_CLOSED');
+      assert.equal((await asApi(rpc(admin).hotel.stays.checkIn({ id: b3.id }))).data.code, 'ROOM_CLOSED');
       await pool.query(`UPDATE hotel_rooms SET status = 'free' WHERE id = $1`, [room2.id]);
-      await ok('POST', `/hotel/stays/${b3.id}/cancel`, {}, admin);
+      await rpc(admin).hotel.stays.cancel({ id: b3.id });
 
       // Бонусы гостя при выезде: списание с остатка счёта и начисление за все деньги проживания
       await ok('PUT', '/loyalty/settings', { on: true, earnPct: 5, maxRedeemPct: 50 }, owner);
       try {
         const guest = await ok('POST', '/customers', { name: 'Гость бонусов', phone: '+998 90 777 11 22', consent: true }, owner);
         await ok('POST', `/loyalty/customers/${guest.id}/adjust`, { delta: 50000, reason: 'Подарок' }, owner);
-        const s4 = await ok('POST', '/hotel/stays', { roomId: room2.id, customerId: guest.id, guestName: 'Гость бонусов', arrivesOn: today, departsOn: plus(1), checkIn: true }, admin);
-        const out4 = await ok('POST', `/hotel/stays/${s4.id}/checkout`, { method: 'cash', loyalty: { customerId: guest.id, redeem: 50000 } }, admin);
+        const s4 = await rpc(admin).hotel.stays.create({ roomId: room2.id, guestName: 'Гость бонусов', arrivesOn: today, departsOn: plus(1), checkIn: true });
+        const out4 = await rpc(admin).hotel.stays.checkout({ id: s4.id, method: 'cash', loyalty: { customerId: guest.id, redeem: 50000 } });
         assert.equal(out4.pointsUsed, 50000);
         assert.equal(out4.due, 150000, 'ночь 200 000 − 50 000 баллами');
         assert.equal(out4.pointsEarned, 7500);
@@ -4241,19 +4241,19 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('гостиница: сезон фиксирует цену ночей, паспорт виден на доске', async () => {
     const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
     await setModules([...new Set([...oldModules, 'hotel'])]);
-    const room = await ok('POST', '/hotel/rooms', { name: 'Сезон-1', nightlyRate: 100000 }, admin);
-    await ok('POST', '/hotel/seasons', { name: 'Новый год', startsOn: '2027-01-01', endsOn: '2027-01-10', nightlyRate: 300000 }, admin);
-    const stay = await ok('POST', '/hotel/stays', {
+    const room = await rpc(admin).hotel.rooms.create({ name: 'Сезон-1', nightlyRate: 100000 });
+    await rpc(admin).hotel.seasons.save({ name: 'Новый год', startsOn: '2027-01-01', endsOn: '2027-01-10', nightlyRate: 300000 });
+    const stay = await rpc(admin).hotel.stays.create({
       roomId: room.id, guestName: 'Паспорт Гость', passport: 'AA1234567', arrivesOn: '2027-01-02', departsOn: '2027-01-04',
-    }, admin);
-    const plain = await ok('POST', '/hotel/stays', {
+    });
+    const plain = await rpc(admin).hotel.stays.create({
       roomId: room.id, guestName: 'Обычная ночь', arrivesOn: '2027-02-01', departsOn: '2027-02-02',
-    }, admin);
-    const board = await ok('GET', '/hotel/board', undefined, admin);
-    const mine = board.rooms.flatMap((r: { stays: Array<{ id: number; amount: number; passport: string }> }) => r.stays);
-    assert.equal(mine.find((s: { id: number }) => s.id === stay.id).amount, 600000);
-    assert.equal(mine.find((s: { id: number }) => s.id === stay.id).passport, 'AA1234567');
-    assert.equal(mine.find((s: { id: number }) => s.id === plain.id).amount, 100000);
+    });
+    const board = await rpc(admin).hotel.board();
+    const mine = board.rooms.flatMap((r) => r.stays);
+    assert.equal(mine.find((s) => s.id === stay.id)?.amount, 600000);
+    assert.equal(mine.find((s) => s.id === stay.id)?.passport, 'AA1234567');
+    assert.equal(mine.find((s) => s.id === plain.id)?.amount, 100000);
   });
 
   test('группы бизнесов: владелец объединяет свои бизнесы, общий отчёт; чужие и уже сгруппированные — нельзя', async () => {
@@ -5659,15 +5659,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await setModules([...new Set([...oldModules, 'hotel'])]);
     try {
       const season = { name: 'Праздники', startsOn: '2027-03-20', endsOn: '2027-03-25', nightlyRate: 400000 };
-      assert.equal((await api('POST', '/hotel/rooms', { name: 'Права-К', nightlyRate: 100000 })).status, 403, 'кассир не меняет номера и цены');
-      assert.equal((await api('POST', '/hotel/seasons', season)).status, 403);
+      assert.equal((await asApi(rpc().hotel.rooms.create({ name: 'Права-К', nightlyRate: 100000 }))).status, 403, 'кассир не меняет номера и цены');
+      assert.equal((await asApi(rpc().hotel.seasons.save(season))).status, 403);
       // Владелец, который сам открыл гостиницу, настраивает её без администратора
-      const room = await ok('POST', '/hotel/rooms', { name: 'Права-В', nightlyRate: 100000 }, owner);
-      await ok('POST', '/hotel/seasons', season, owner);
-      await ok('POST', '/hotel/rooms', { name: 'Права-А', nightlyRate: 100000 }, admin);
+      const room = await rpc(owner).hotel.rooms.create({ name: 'Права-В', nightlyRate: 100000 });
+      await rpc(owner).hotel.seasons.save(season);
+      await rpc(admin).hotel.rooms.create({ name: 'Права-А', nightlyRate: 100000 });
       // Работа ресепшна у кассира осталась: бронь в новом номере
-      const board = await ok('GET', '/hotel/board');
-      await ok('POST', '/hotel/stays', { roomId: room.id, guestName: 'Проверка прав', arrivesOn: board.today, departsOn: new Date(Date.parse(`${board.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) });
+      const board = await rpc().hotel.board();
+      await rpc().hotel.stays.create({ roomId: room.id, guestName: 'Проверка прав', arrivesOn: board.today, departsOn: new Date(Date.parse(`${board.today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) });
     } finally {
       await setModules(oldModules);
     }

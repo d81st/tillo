@@ -215,6 +215,10 @@ industries/<отрасль>/   разделы отраслей: club/ (stations,
 
 ### Раздел
 
+> Старая раскладка экранов — для разделов, ещё не переехавших в `modules/`. Модуль в одной папке (`modules/hotel/` и
+> другие, учебник, главы 7 и 15–17) экранных `*.api.ts` не держит: экран зовёт серверные функции `rpc.<модуль>.*`,
+> тип ответа берётся из функции.
+
 ```
 industries/hotel/
   index.ts                 что раздел отдаёт другим разделам: компоненты, типы, hotelApi
@@ -244,7 +248,7 @@ industries/hotel/
 (`modules/expenses/expenses.page.solid.tsx`), «Зарплата» (`modules/payroll/payroll.page.solid.tsx`),
 «Сотрудники» (`core/staff/staff.page.solid.tsx`),
 «Турниры» (`modules/club/tournaments/tournaments.page.solid.tsx`), «История» (`modules/club/stations/stations.history.page.solid.tsx`),
-«Доставка» (`modules/delivery/delivery.page.solid.tsx`), «Гостиница» (`industries/hotel/hotel.page.solid.tsx`),
+«Доставка» (`modules/delivery/delivery.page.solid.tsx`), «Гостиница» (`modules/hotel/hotel.page.solid.tsx`),
 «Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
 «Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
 «Магазин» (`modules/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR

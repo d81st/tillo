@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { For } from 'solid-js';
-import { addDays } from '../../../shared/format';
+import { addDays } from '@/shared/format';
 import type { Room } from '../hotel.types';
 
 const dayNum = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });

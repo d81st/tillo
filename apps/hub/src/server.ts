@@ -15,7 +15,6 @@ import { groupsRoutes } from './core/groups/index.js';
 import { loyaltyRoutes } from './core/loyalty/index.js';
 import { numberingRoutes } from './core/numbering/index.js';
 import { schoolRoutes } from './industries/school/index.js';
-import { hotelRoutes } from './industries/hotel/index.js';
 import { platformRoutes } from './core/platform/index.js';
 import { salonRoutes } from './industries/salon/index.js';
 import { usersRoutes } from './core/users/index.js';
@@ -52,7 +51,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/numbering', numberingRoutes],
   ['/api/suppliers', suppliersRoutes],
   ['/api/school', schoolRoutes],
-  ['/api/hotel', hotelRoutes],
   ['/api/platform', platformRoutes],
   ['/api/salon', salonRoutes],
   ['/api/users', usersRoutes],

@@ -1,3 +1,8 @@
+/**
+ * Гостиница — один файл типов на сервер и экран (учебник, глава 17): номера с бронями и проживанием, счёт за ночи,
+ * мини-бар, сезонные цены. Даты заезда и выезда — дни гостиницы строкой ГГГГ-ММ-ДД.
+ */
+
 export interface Stay {
   id: number;
   guestName: string;
@@ -10,6 +15,7 @@ export interface Stay {
   nightlyRate: number;
   weekendRate: number | null;
   status: 'booked' | 'in_house';
+  note: string;
   nights: number;
   weekendNights: number;
   amount: number;
@@ -26,6 +32,7 @@ export interface StayCharge {
   name: string;
   price: number;
   qty: number;
+  createdAt: string;
 }
 
 export interface Room {
@@ -45,4 +52,15 @@ export interface Board {
   inHouse: number;
   departures: number;
   rooms: Room[];
+}
+
+/** Сезон: своя цена ночи на свои даты (цена уже созданной брони не меняется) */
+export interface Season {
+  id: number;
+  name: string;
+  startsOn: string;
+  endsOn: string;
+  nightlyRate: number;
+  weekendRate: number | null;
+  isActive: boolean;
 }

@@ -1,6 +1,6 @@
-import type { ScreenModule } from '../../shared/screens';
-import { formatUZS, plural } from '../../shared/format';
-import { solidPage } from '../../solid/page';
+import type { ScreenModule } from '@/shared/screens';
+import { formatUZS, plural } from '@/shared/format';
+import { solidPage } from '@/solid/page';
 
 const PERMS = ['hotel.manage', 'hotel.pay', 'reports.view'] as const;
 
