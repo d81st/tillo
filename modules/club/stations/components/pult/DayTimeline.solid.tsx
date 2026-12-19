@@ -4,7 +4,8 @@ import { cn } from '@/lib/utils';
 import { formatTime } from '@/shared/format';
 import type { Booking } from '@/shared/types';
 import { legend } from '@modules/pult/components/parts.solid';
-import type { SessionRow, Station } from '../../stations.types';
+import type { Station } from '../../stations.types';
+import type { SessionRow } from '../../../sessions/sessions.types';
 
 /* ==================== Брони и игры за день ==================== */
 

@@ -15,7 +15,8 @@ import { Alert } from '@/solid/components/ui/parts.solid';
 import { RadioCard, RadioGroup } from '@/solid/components/ui/radio-group.solid';
 import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skeleton, TotalDue, itemSub, lineLabel, lineRow, lineStack, lineValue, sheetActions, useAction, useConfirm, useToast, type MenuItem } from '@/solid/shared/ui';
 import { liveSession } from '../stations.billing';
-import type { ActiveSession, SessionDetail, Station } from '../stations.types';
+import type { ActiveSession, Station } from '../stations.types';
+import type { SessionDetail } from '../../sessions/sessions.types';
 import * as stationsApi from '../stations.api';
 
 /** Плитки сводки: подпись мелкими заглавными, значение под ней */

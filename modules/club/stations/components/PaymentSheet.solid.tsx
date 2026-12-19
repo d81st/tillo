@@ -18,7 +18,8 @@ import MembershipPay from '../../memberships/components/MembershipPay.solid';
 import { coverage, hoursText } from '../../memberships/memberships.model';
 import type { Membership } from '../../memberships/memberships.types';
 import { FORGOTTEN_AFTER_MIN, liveSession, sessionForgotten } from '../stations.billing';
-import type { ActiveSession, BarSale } from '../stations.types';
+import type { ActiveSession } from '../stations.types';
+import type { BarSale } from '../../sessions/sessions.types';
 import { SESSION_TOPICS } from './SessionSheet.solid';
 
 interface Preview {

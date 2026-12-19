@@ -12,8 +12,7 @@ import TimePicker from '@/solid/shared/TimePicker.solid';
 import { Card, Input, NativeSelect } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, sectionTitle, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
 import MembershipPlansCard from '../../memberships/components/MembershipPlansCard.solid';
-import type { Station } from '../stations.types';
-import * as stationsApi from '../stations.api';
+import { rpc } from '@/shared/rpc';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -202,7 +201,7 @@ export default function RatesTab() {
   const { run } = useAction();
   const plans = createLiveQuery({ fetch: () => settingsApi.listRatePlans<RatePlan[]>(), topics: ['settings'] });
   const pkgs = createLiveQuery({ fetch: () => settingsApi.listPackages<Package[]>(), topics: ['settings'] });
-  const stations = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: ['stations'] });
+  const stations = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations'] });
   const zones = () => [...new Set((stations.data() ?? []).map((x) => x.zone).filter(Boolean))];
   const [planEdit, setPlanEdit] = createSignal<RatePlan | 'new' | null>(null);
   const [pkgEdit, setPkgEdit] = createSignal<Package | 'new' | null>(null);

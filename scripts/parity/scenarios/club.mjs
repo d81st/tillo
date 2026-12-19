@@ -2,7 +2,8 @@
 // Только просмотр и окна без записи: зал и карточки точек, окно старта, история, брони, турниры, настройки клуба
 // (точки, план зала, тарифы), пульт с залом, телефон. Таймеры «свободен N мин» могут отличаться на минуту.
 // Модули «Точки» и «Брони» сценарий включает сам (PARITY_DB — суперпользователь тестовой базы): с выключенным
-// модулем обе стороны показывают «Модуль выключен» и совпадают — сверка ничего не проверила бы.
+// модулем обе стороны показывают «Модуль выключен» и совпадают — сверка ничего не проверила бы. Так же — две идущие
+// игры, если идущих нет (карточка сессии, пауза, таймеры).
 import pg from 'pg';
 
 /** Модули клуба, без которых экран показывает «Модуль выключен» (и сверять нечего), — включить в тестовой базе */
@@ -13,8 +14,35 @@ async function ensureModules(list) {
   await db.end();
 }
 
+/**
+ * Две идущие игры (одна на паузе) в начале списка точек, если идущих нет: иначе карточка сессии, таймеры и пауза
+ * на зале и пульте не попадут в сверку. Время старта — за 40 и 75 минут до запуска сценария.
+ */
+async function ensureActiveSessions() {
+  const db = new pg.Client({ connectionString: process.env.PARITY_DB ?? 'postgresql://postgres:postgres@localhost:5432/gameclub_test' });
+  await db.connect();
+  const { rows } = await db.query(`SELECT count(*)::int AS n FROM sessions WHERE business_id = 1 AND status = 'active'`);
+  if (rows[0].n === 0) {
+    const st = await db.query(`SELECT id, hourly_rate FROM stations WHERE business_id = 1 AND is_active ORDER BY sort_order, id LIMIT 2`);
+    const adm = await db.query(`SELECT id FROM users WHERE business_id = 1 AND username = 'adm'`);
+    const [a, b] = st.rows;
+    await db.query(
+      `INSERT INTO sessions (business_id, station_id, status, started_at, hourly_rate, opened_by, mode, planned_minutes)
+       VALUES (1, $1, 'active', now() - interval '40 minutes', $2, $3, 'time', 60)`,
+      [a.id, a.hourly_rate, adm.rows[0].id],
+    );
+    await db.query(
+      `INSERT INTO sessions (business_id, station_id, status, started_at, paused_at, hourly_rate, opened_by, mode)
+       VALUES (1, $1, 'active', now() - interval '75 minutes', now() - interval '10 minutes', $2, $3, 'unlimited')`,
+      [b.id, b.hourly_rate, adm.rows[0].id],
+    );
+  }
+  await db.end();
+}
+
 export default async function club({ side, open, shot, settle, errors }) {
   await ensureModules(['stations', 'bookings']);
+  await ensureActiveSessions();
   {
     const { ctx, page, base, errors: e } = await open(side, { user: 'adm' });
     const visit = async (path, name, wait = 2500) => {

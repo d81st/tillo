@@ -13,7 +13,7 @@ import { Alert, Card, Input } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
 import { stIcon } from '../stations.classes';
 import type { Station } from '../stations.types';
-import * as stationsApi from '../stations.api';
+import { rpc } from '@/shared/rpc';
 
 const iconOptions = () => STATION_ICONS.map((i) => ({ value: i as StationIcon, label: <Icon name={i} size={20} /> }));
 const specsPlaceholder = (icon: StationIcon) => (icon === 'billiard' ? 'Русский, 12 футов' : icon === 'vr' ? 'Quest 3, зона 2×2 м' : 'PS 5, 2 джойстика, 65"');
@@ -50,7 +50,7 @@ function StationSheet(props: { st: Station | null; zones: string[]; onClose: () 
       icon: icon(),
       specs: specs().trim(),
     };
-    const r = await run(() => stationsApi.saveStation(st?.id, body), { success: st ? 'Точка сохранена' : 'Точка добавлена', onError: form.handle });
+    const r = await run(() => rpc.club.stations.save({ ...body, id: st?.id }), { success: st ? 'Точка сохранена' : 'Точка добавлена', onError: form.handle });
     if (r) props.onDone();
   }
   return (
@@ -115,7 +115,7 @@ function BulkSheet(props: { zones: string[]; onClose: () => void; onDone: () => 
   async function submit() {
     if (!form.valid()) return;
     const r = await run(
-      () => stationsApi.createStations<{ names: string[] }>({ prefix: prefix().trim(), from: first(), count: n(), zone: zone().trim(), hourlyRate: rate() ?? 0, icon: icon(), specs: specs().trim() }),
+      () => rpc.club.stations.createMany({ prefix: prefix().trim(), from: first(), count: n(), zone: zone().trim(), hourlyRate: rate() ?? 0, icon: icon(), specs: specs().trim() }),
       { success: `Добавлено: ${n()} ${plural(n(), 'точка', 'точки', 'точек')}`, onError: form.handle },
     );
     if (r) props.onDone();
@@ -160,7 +160,7 @@ export default function StationsTab() {
   const { can } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: ['stations', 'sessions'] });
+  const data = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations', 'sessions'] });
   const desktop = createMediaQuery('(min-width: 1024px)');
   const [edit, setEdit] = createSignal<Station | 'new' | null>(null);
   const [bulk, setBulk] = createSignal(false);
@@ -186,7 +186,7 @@ export default function StationsTab() {
           onClick: async () => {
             const c = await confirm({ title: `Удалить «${s.name}»?`, message: 'Если по точке есть история, она будет выключена, а не удалена.', confirmText: 'Удалить', danger: true });
             if (!c.ok) return;
-            const r = await run(() => stationsApi.removeStation<{ deactivated: boolean }>(s.id), { success: 'Готово' });
+            const r = await run(() => rpc.club.stations.remove({ id: s.id }), { success: 'Готово' });
             if (r) void data.refresh();
           },
         },

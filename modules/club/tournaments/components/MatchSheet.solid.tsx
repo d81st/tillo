@@ -6,8 +6,6 @@ import { Button, Chips, Field, NumberStepper, Sheet, SheetActions, formRow, useA
 import DatePicker from '@/solid/shared/DatePicker.solid';
 import TimePicker from '@/solid/shared/TimePicker.solid';
 import { Input } from '@/solid/components/ui/parts.solid';
-import * as stationsApi from '../../stations/stations.api';
-import type { Station } from '../../stations/stations.types';
 import { localParts, roundName, teamMap } from '../tournaments.model';
 import type { Match, TournamentDetail } from '../tournaments.types';
 import { rpc } from '@/shared/rpc';
@@ -31,7 +29,7 @@ export default function MatchSheet(props: { t: TournamentDetail; match: Match; o
   const [time, setTime] = createSignal(sch?.time ?? '');
   const [stationIds, setStationIds] = createSignal<number[]>([...match.stationIds]);
   const [minutes, setMinutes] = createSignal(match.durationMin || 60);
-  const stations = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>() });
+  const stations = createLiveQuery({ fetch: () => rpc.club.stations.list() });
   const tie = () => Number(s1()) === Number(s2());
   const form = useFormError(() => [['winnerId', tie() && winner() !== match.team1Id && winner() !== match.team2Id && 'Ничья — выберите, кто проходит дальше']]);
   const running = t.status === 'running';

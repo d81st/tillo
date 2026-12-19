@@ -1,6 +1,7 @@
 import { audit, HttpError, num, pool, query } from '@hub/kit';
 import { SESSION_COLS, activeSessionView, liveNumbers, type SessionRowDb } from '../sessions/index.js';
 import type { BulkStationsInput, StationInput } from './stations.schema.js';
+import type { Station, StationIcon } from './stations.types.js';
 
 /** Точки с живым состоянием: активная сессия, бар, предоплата, простой */
 /** Точку с ожидаемыми бронями не выключить и не удалить — иначе клиенты придут к пустому месту */
@@ -67,7 +68,7 @@ export async function stationPulse() {
   };
 }
 
-export async function listStations() {
+export async function listStations(): Promise<Station[]> {
   const { rows } = await query(
     `SELECT s.id, s.name, s.zone, s.hourly_rate AS st_hourly_rate, s.group_enabled, s.group_rate,
             s.is_active, s.sort_order, s.icon, s.specs,
@@ -108,9 +109,9 @@ export async function listStations() {
     groupRate: r.group_rate,
     isActive: r.is_active,
     sortOrder: r.sort_order,
-    icon: r.icon || 'station',
+    icon: (r.icon || 'station') as StationIcon,
     specs: r.specs ?? '',
-    idleSince: r.started_at ? null : r.last_end,
+    idleSince: r.started_at || !r.last_end ? null : (r.last_end as Date).toISOString(),
     activeSession: r.started_at
       ? activeSessionView(
           { ...(r as SessionRowDb), id: r.sid, station_id: r.id },
@@ -138,7 +139,7 @@ export async function createStation(d: StationInput, userId: number) {
     [d.name, d.zone, d.hourlyRate, d.groupEnabled, d.groupEnabled ? d.groupRate : null, d.isActive, d.sortOrder, d.icon, d.specs],
   );
   await audit(pool, userId, 'station.create', 'station', rows[0].id, null, d);
-  return ({ id: rows[0].id });
+  return { id: rows[0].id as number };
 }
 
 /** Сразу несколько точек: «PS 1»…«PS 10». Имена, которые уже есть, не дублируем — говорим, какие заняты */
@@ -180,7 +181,7 @@ export async function updateStation(id: number, d: StationInput, userId: number)
     // Тариф идущих сессий зафиксирован на старте — изменение затронет только новые сессии
       await audit(pool, userId, 'station.rate_change', 'station', id, { hourlyRate: o.hourly_rate, groupRate: o.group_rate }, { hourlyRate: d.hourlyRate, groupRate: d.groupRate });
   }
-  return ({ ok: true });
+  return { id };
 }
 
 /** Точку с историей не удаляем, а выключаем */
@@ -194,10 +195,10 @@ export async function removeStation(id: number, userId: number) {
   if (hasHistory.rowCount) {
     await query(`UPDATE stations SET is_active = FALSE WHERE id = $1`, [id]);
     await audit(pool, userId, 'station.deactivate', 'station', id);
-    return ({ ok: true, deactivated: true });
+    return { ok: true, deactivated: true };
   }
   const { rowCount } = await query(`DELETE FROM stations WHERE id = $1`, [id]);
   if (!rowCount) throw new HttpError(404, 'Точка не найдена');
   await audit(pool, userId, 'station.delete', 'station', id);
-  return ({ ok: true, deactivated: false });
+  return { ok: true, deactivated: false };
 }

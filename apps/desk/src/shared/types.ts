@@ -5,14 +5,14 @@
 import type { Industry, ModuleKey } from '@catalog';
 import type { Booking } from '@modules/club/bookings/bookings.types';
 
-/** Значок точки — выбирает владелец; категорий у точек нет */
-export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
+/** Значок точки и вид сессии — у модуля клуба */
+export type { StationIcon } from '@modules/club/stations/stations.types';
+export type { SessionMode } from '@modules/club/sessions/sessions.billing';
 export type PayMethod = 'cash' | 'card';
 export type MethodLabel = 'cash' | 'card' | 'online' | 'transfer' | 'debt' | 'mixed' | 'membership';
 export type Role = 'superadmin' | 'owner' | 'admin' | 'operator' | 'master' | 'waiter' | 'cook';
 /** Отрасль и направления — из единого каталога apps/hub/src/catalog/directions.ts */
 export type { Industry, ModuleKey };
-export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
 /** Права — из описаний ядра и модулей (apps/hub/src/catalog/core.manifest.ts и <модуль>.manifest.ts) */
 import type { Permission } from '@catalog';

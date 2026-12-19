@@ -4,7 +4,6 @@ import { cn } from '@/lib/utils';
 import { addDays, formatDate, formatPhone, plural, todayISO } from '@/shared/format';
 import type { Booking } from '@/shared/types';
 import type { Station } from '../stations/stations.types';
-import * as stationsApi from '../stations/stations.api';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery, createMediaQuery, createNow } from '@/solid/shared/hooks';
 import { usePageRefresh, useSummaryRefresh } from '@/solid/shared/summary';
@@ -84,7 +83,7 @@ export default function BookingsPage() {
     void refreshSummary();
   };
   const startByBooking = async (b: Booking) => {
-    const stations = await run(() => stationsApi.listStations<Station[]>());
+    const stations = await run(() => rpc.club.stations.list());
     const st = stations?.find((s) => s.id === b.stationId);
     if (st) {
       setDetail(null);

@@ -6,7 +6,9 @@ import { z } from 'zod';
  */
 const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
 
-export const stationSchema = z
+const id = z.number().int().positive();
+
+const stationSchema = z
   .object({
     name: z.string().trim().min(1, 'Укажите название').max(40, 'Название — до 40 символов'),
     zone: z.string().trim().max(30, 'Зона — до 30 символов').optional().default(''),
@@ -24,7 +26,12 @@ export const stationSchema = z
     path: ['groupRate'],
   });
 
+/** Новая точка (без id) или изменение; правило группового тарифа extend сохраняет */
+export const saveStationSchema = stationSchema.extend({ id: id.optional() });
+
 export type StationInput = z.infer<typeof stationSchema>;
+
+export const stationIdSchema = z.object({ id });
 
 /** Сразу несколько одинаковых точек: «PS 1»…«PS 10» в зоне VIP */
 export const bulkStationsSchema = z.object({

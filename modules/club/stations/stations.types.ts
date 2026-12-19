@@ -1,4 +1,11 @@
-import type { MethodLabel, SessionMode, StationIcon } from '@/shared/types';
+/**
+ * Точка и идущая на ней сессия — один тип на сервер и экран (учебник, глава 14).
+ * Время — строкой ISO: экран дотикивает таймеры от него, а сервер отдаёт его так же и в сводке пульта.
+ */
+import type { SessionMode } from '../sessions/sessions.billing.js';
+
+/** Значок точки — выбирает владелец; категорий у точек нет */
+export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
 
 export interface ActiveSession {
   id: number;
@@ -39,20 +46,6 @@ export interface ActiveSession {
   timeUp: boolean;
 }
 
-export interface BarSale {
-  id: number;
-  createdAt: string;
-  total: number;
-  createdBy: number;
-  /** qtyUnit 1000 — товар на вес, qty в граммах */
-  items: Array<{ name: string; qty: number; unitPrice?: number; amount: number; qtyUnit?: number }>;
-}
-
-export interface SessionDetail extends ActiveSession {
-  barSales: BarSale[];
-  serverNow: string;
-}
-
 export interface Station {
   id: number;
   name: string;
@@ -68,36 +61,4 @@ export interface Station {
   specs?: string;
   idleSince: string | null;
   activeSession: ActiveSession | null;
-}
-
-export interface SessionRow {
-  id: number;
-  stationId: number;
-  stationName: string;
-  stationZone: string;
-  status: 'closed' | 'cancelled';
-  startedAt: string;
-  endedAt: string | null;
-  hourlyRate: number;
-  minutes: number | null;
-  amount: number | null;
-  amountFinal: number | null;
-  barAmount: number;
-  discountAmount: number;
-  discountReason: string;
-  totalDue: number | null;
-  debtAmount: number;
-  paymentMethod: MethodLabel | null;
-  note: string;
-  playersCount: number | null;
-  rateKind: 'standard' | 'group';
-  mode: SessionMode;
-  plannedMinutes: number | null;
-  pausedSeconds: number;
-  lateMinutes: number;
-  lateReason: string;
-  customerName: string | null;
-  openedBy: string | null;
-  closedBy: string | null;
-  shiftId: number | null;
 }

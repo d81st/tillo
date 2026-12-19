@@ -15,7 +15,6 @@ import type { Station } from './stations.types';
 import { stationsGrid } from './stations.classes';
 import { SESSION_TOPICS } from './components/SessionSheet.solid';
 import StationBoard from './components/StationBoard.solid';
-import * as stationsApi from './stations.api';
 
 /** 'all' или название зоны (пустая строка — точки без зоны) */
 const ALL = '\u0000all';
@@ -39,7 +38,7 @@ export default function StationsPage() {
   const [viewPref, setView] = createStoredSignal<View>('tillo.stations.view', 'auto');
   const [floorPref, setFloor] = createStoredSignal<number>('tillo.stations.floor', 0);
   const [mode, setMode] = createStoredSignal<MapMode>('tillo.stations.mapmode', 'live');
-  const st = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: SESSION_TOPICS, pollMs: 10000 });
+  const st = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: SESSION_TOPICS, pollMs: 10000 });
   const planQ = createLiveQuery({ fetch: () => rpc.club.plan.get(), topics: ['plan', 'stations'], pollMs: 60000 });
   const canHeat = () => can('reports.view');
   const heatOn = () => mode() === 'heat' && canHeat();

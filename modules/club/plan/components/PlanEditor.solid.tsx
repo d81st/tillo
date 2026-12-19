@@ -6,7 +6,6 @@ import { Card } from '@/solid/components/ui/parts.solid';
 import { Button, Chips, EmptyState, ErrorState, Skeleton, useAction, useConfirm } from '@/solid/shared/ui';
 import type { FloorPlan, PlanItemKind, PlanRect, RoomType } from '../plan.types';
 import type { Station } from '../../stations/stations.types';
-import * as stationsApi from '../../stations/stations.api';
 import { ITEM_LABELS, planBox } from './plan.shapes';
 import { FloorBase, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape } from './PlanShapes.solid';
 import { STEP, clamp, extents, fromPlan, newId, snap, stationSize, type Draft, type DraftFloor, type Sel } from './draft';
@@ -25,7 +24,7 @@ import { rpc } from '@/shared/rpc';
 export default function PlanEditor() {
   const uid = `pe${createUniqueId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const planQ = createLiveQuery({ fetch: () => rpc.club.plan.get(), topics: ['plan'] });
-  const stQ = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: ['stations'] });
+  const stQ = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations'] });
   const { run, pending } = useAction();
   const confirm = useConfirm();
 

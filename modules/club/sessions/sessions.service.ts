@@ -1,4 +1,5 @@
 import { type Db, num, numOrNull } from '@hub/kit';
+import type { ActiveSession } from '../stations/stations.types.js';
 import { billableSeconds, calcEarlyCharge, calcMinutes, calcTimeCharge, type SessionMode } from './sessions.billing.js';
 
 /** Колонки активной/закрытой сессии для построения ответа */
@@ -142,7 +143,7 @@ export interface ActiveSessionExtra {
 }
 
 /** JSON активной сессии для фронта */
-export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, now: Date) {
+export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, now: Date): ActiveSession {
   const live = liveNumbers(row, now);
   const barAmount = extra.bar_total;
   const totalAmount = live.timeAmount + barAmount;
@@ -152,7 +153,8 @@ export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, 
     stationId: row.station_id,
     stationName: extra.station_name,
     stationZone: extra.station_zone,
-    startedAt: row.started_at,
+    // Время — строкой ISO, как в сводке пульта: экран дотикивает таймеры от неё
+    startedAt: row.started_at.toISOString(),
     hourlyRate: row.hourly_rate,
     playersCount: row.players_count,
     rateKind: row.rate_kind,
@@ -161,7 +163,7 @@ export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, 
     plannedMinutes: row.planned_minutes,
     fixedAmount: row.fixed_amount,
     packageName: extra.package_name ?? null,
-    pausedAt: row.paused_at,
+    pausedAt: row.paused_at?.toISOString() ?? null,
     pausedSeconds: row.paused_seconds,
     customerId: row.customer_id,
     customerName: extra.customer_display || row.customer_name || null,

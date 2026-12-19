@@ -174,9 +174,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(preview.barItems.length, 3);
     assert.equal(preview.totalAmount, preview.amount + 23000);
 
-    const stations = await ok('GET', '/stations');
-    const st = stations.find((x: any) => x.id === 1);
-    assert.equal(st.activeSession.barAmount, 23000);
+    const stations = await rpc().club.stations.list();
+    const st = stations.find((x) => x.id === 1)!;
+    assert.equal(st.activeSession?.barAmount, 23000);
 
     await age(s.id, 60);
     const closed = await ok('POST', `/sessions/${s.id}/close`, {
@@ -886,9 +886,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', `/users/${opId}/active`, { isActive: false }, owner)).data.code, 'SHIFT_OPEN');
     const s = await ok('POST', '/sessions/start', { stationId: 3 });
     // Точку с идущей сессией не выключить
-    const st3 = (await ok('GET', '/stations', undefined, admin)).find((x: any) => x.id === 3);
-    const off = await api('PUT', '/stations/3', { name: st3.name, zone: st3.zone, hourlyRate: st3.hourlyRate, groupEnabled: false, isActive: false, sortOrder: st3.sortOrder, icon: st3.icon }, admin);
-    assert.equal(off.data.code, 'ACTIVE_SESSIONS');
+    const st3 = (await rpc(admin).club.stations.list()).find((x) => x.id === 3)!;
+    const off = await rpcError(rpc(admin).club.stations.save({ id: 3, name: st3.name, zone: st3.zone, hourlyRate: st3.hourlyRate, groupEnabled: false, isActive: false, sortOrder: st3.sortOrder, icon: st3.icon }));
+    assert.equal(off?.body.code, 'ACTIVE_SESSIONS');
     await age(s.id, 30);
     assert.equal((await api('POST', `/sessions/${s.id}/pause`, {}, owner)).data.code, 'OWNER_NO_SESSIONS');
     assert.equal((await api('POST', `/sessions/${s.id}/cancel`, { reason: 'тест' }, owner)).data.code, 'OWNER_NO_SESSIONS');
@@ -1859,7 +1859,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(root.user.role, 'superadmin');
     assert.equal(root.user.businessId, null);
     // Данные клубов суперадмину закрыты
-    assert.equal((await api('GET', '/stations', undefined, root.token)).data.code, 'PLATFORM_ONLY');
+    await assert.rejects(rpc(root.token).club.stations.list(), rpcFails(403, 'PLATFORM_ONLY'));
     assert.equal((await api('GET', '/customers', undefined, root.token)).data.code, 'PLATFORM_ONLY');
     // А платформа закрыта владельцу клуба
     assert.equal((await api('GET', '/platform/businesses', undefined, owner)).status, 403);
@@ -1878,7 +1878,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Временный пароль: до смены — только смена пароля
     const first = (await loginAs('own2', created.owner.tempPassword)).data;
     assert.equal(first.user.mustChangePassword, true);
-    assert.equal((await api('GET', '/stations', undefined, first.token)).data.code, 'PASSWORD_CHANGE_REQUIRED');
+    assert.equal((await api('GET', '/customers', undefined, first.token)).data.code, 'PASSWORD_CHANGE_REQUIRED');
+    await assert.rejects(rpc(first.token).club.stations.list(), rpcFails(403, 'PASSWORD_CHANGE_REQUIRED'));
     await ok('POST', '/auth/change-password', { currentPassword: created.owner.tempPassword, newPassword: 'own2-password' }, first.token);
     const own2 = (await loginAs('own2', 'own2-password')).data.token;
 
@@ -1886,7 +1887,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const me2 = await ok('GET', '/auth/me', undefined, own2);
     assert.equal(me2.onboardingDone, false);
     assert.deepEqual(me2.modules, []);
-    assert.equal((await api('GET', '/stations', undefined, own2)).data.code, 'MODULE_OFF');
+    await assert.rejects(rpc(own2).club.stations.list(), rpcFails(403, 'MODULE_OFF'));
     await ok('POST', '/settings/onboarding', { name: 'Клуб 2', modules: ['stations', 'shifts'] }, own2);
     const me2b = await ok('GET', '/auth/me', undefined, own2);
     assert.equal(me2b.onboardingDone, true);
@@ -1894,7 +1895,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('GET', '/products', undefined, own2)).data.code, 'MODULE_OFF');
 
     // Пустой клуб: ни точек, ни клиентов, ни сотрудников, ни аудита первого клуба
-    assert.equal((await ok('GET', '/stations', undefined, own2)).length, 0);
+    assert.equal((await rpc(own2).club.stations.list()).length, 0);
     assert.equal((await ok('GET', '/customers', undefined, own2)).length, 0);
     // «Долги» в этом клубе не включены — сервер их не выполняет
     assert.equal((await api('GET', '/debts/debtors', undefined, own2)).data.code, 'MODULE_OFF');
@@ -1909,20 +1910,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const business1Customer = (await pool.query(`SELECT id FROM customers WHERE business_id = 1 LIMIT 1`)).rows[0].id;
     assert.equal((await api('GET', `/customers/${business1Customer}`, undefined, own2)).status, 404);
     assert.equal((await api('GET', `/debts/customers/${business1Customer}`, undefined, own2)).data.code, 'MODULE_OFF');
-    const hijack = await api('PUT', '/stations/1', { name: 'Взлом', hourlyRate: 1 }, own2);
-    assert.equal(hijack.status, 404);
+    const hijack = await rpcError(rpc(own2).club.stations.save({ id: 1, name: 'Взлом', hourlyRate: 1 }));
+    assert.equal(hijack?.status, 404);
     assert.equal((await pool.query(`SELECT name FROM stations WHERE id = 1`)).rows[0].name, 'PS 1');
 
     // Свои данные второго клуба живут отдельно: своя точка, своя смена параллельно со сменой клуба 1
     await ok('POST', '/users', { username: 'op2', password: 'op2-password', fullName: 'Кассир 2', role: 'operator' }, own2);
     assert.equal((await api('POST', '/users', { username: 'own3', password: 'own3-password', fullName: 'Х', role: 'owner' }, own2)).data.code, 'ONE_OWNER');
-    const st2 = await ok('POST', '/stations', { name: 'Стол А', hourlyRate: 20000 }, own2);
+    const st2 = await rpc(own2).club.stations.save({ name: 'Стол А', hourlyRate: 20000 });
     const op2 = (await loginAs('op2', 'op2-password')).data.token;
     await rpc(op2).shifts.open({ cashStart: 0 });
     assert.equal((await api('POST', '/sessions/start', { stationId: 1 }, op2)).status, 404);
     const s2 = await ok('POST', '/sessions/start', { stationId: st2.id }, op2);
     assert.equal((await pool.query(`SELECT business_id FROM sessions WHERE id = $1`, [s2.id])).rows[0].business_id, created.id);
-    assert.ok(!(await ok('GET', '/stations')).some((x: any) => x.id === st2.id));
+    assert.ok(!(await rpc().club.stations.list()).some((x) => x.id === st2.id));
     // Без модуля «Долги» закрыть сессию в долг нельзя, даже запросом в обход интерфейса
     await age(s2.id, 30);
     assert.equal((await api('POST', `/sessions/${s2.id}/close`, { settlement: { payments: [], debt: { customerName: 'Обход' } } }, op2)).data.code, 'MODULE_OFF');
@@ -1944,9 +1945,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['debts'] }, own3);
     // С включёнными «Долгами» чужой клиент всё равно не виден
     assert.equal((await api('GET', `/debts/customers/${business1Customer}`, undefined, own3)).status, 404);
-    for (const path of ['/stations', '/products']) {
-      assert.equal((await api('GET', path, undefined, own3)).data.code, 'MODULE_OFF', path);
-    }
+    assert.equal((await api('GET', '/products', undefined, own3)).data.code, 'MODULE_OFF');
+    await assert.rejects(rpc(own3).club.stations.list(), rpcFails(403, 'MODULE_OFF'));
     await assert.rejects(rpc(own3).shifts.current(), rpcFails(403, 'MODULE_OFF'));
     await assert.rejects(rpc(own3).expenses.list({}), rpcFails(403, 'MODULE_OFF'));
     // Владелец сам долг не записывает — это делает кассир с правом на долги
@@ -2013,8 +2013,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Блокировка клуба: вход и уже выданные токены перестают работать; разблокировка возвращает доступ
     await ok('POST', `/platform/businesses/${created.id}/block`, { reason: 'Не оплачено' }, root.token);
     assert.equal((await loginAs('own2', 'own2-password')).data.code, 'BUSINESS_BLOCKED');
-    assert.equal((await api('GET', '/stations', undefined, op2)).data.code, 'BUSINESS_BLOCKED');
-    assert.equal((await api('GET', '/stations')).status, 200);
+    assert.equal((await api('GET', '/customers', undefined, op2)).data.code, 'BUSINESS_BLOCKED');
+    await assert.rejects(rpc(op2).club.stations.list(), rpcFails(403, 'BUSINESS_BLOCKED'));
+    assert.ok((await rpc().club.stations.list()).length > 0);
     await ok('POST', `/platform/businesses/${created.id}/unblock`, {}, root.token);
 
     // Сброс пароля владельца: новый временный пароль и запись в журнале клуба
@@ -2033,8 +2034,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await assert.rejects(bk(owner).day({}), rpcFails(403, 'MODULE_OFF'));
     assert.equal((await api('PUT', '/settings/modules', { modules: ['bar', 'bookings'] }, owner)).data.field, 'modules');
     await ok('PUT', '/settings/modules', { modules: [...mods, 'bookings'] }, owner);
-    const stA = await ok('POST', '/stations', { name: 'Бронь A', zone: 'B', hourlyRate: 60000, sortOrder: 50 }, owner);
-    const stB = await ok('POST', '/stations', { name: 'Бронь B', zone: 'B', hourlyRate: 60000, sortOrder: 51 }, owner);
+    const stA = await rpc(owner).club.stations.save({ name: 'Бронь A', zone: 'B', hourlyRate: 60000, sortOrder: 50 });
+    const stB = await rpc(owner).club.stations.save({ name: 'Бронь B', zone: 'B', hourlyRate: 60000, sortOrder: 51 });
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
 
     const inMin = (m: number) => ({ startsAt: new Date(Date.now() + m * 60_000).toISOString() });
@@ -2070,7 +2071,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', `/sessions/${s2.id}/cancel`);
 
     // Точку с бронями не выключить
-    assert.equal((await api('PUT', `/stations/${stA.id}`, { name: 'Бронь A', zone: 'B', hourlyRate: 60000, groupEnabled: false, isActive: false, sortOrder: 50, icon: 'station' }, owner)).data.code, 'HAS_BOOKINGS');
+    assert.equal((await rpcError(rpc(owner).club.stations.save({ id: stA.id, name: 'Бронь A', zone: 'B', hourlyRate: 60000, groupEnabled: false, isActive: false, sortOrder: 50, icon: 'station' })))?.body.code, 'HAS_BOOKINGS');
 
     // Неявка: прошло «не пришёл» минут — бронь закрывается сама, стол свободен
     const b3 = await bk().save({ ...booking, stationId: stB.id, ...inMin(5), minutes: 30 });
@@ -3604,8 +3605,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('абонементы: продажа предоплатой, сессия списывает минуты, доплата за нехватку, зона и срок, отмена с возвратом', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-    const ps = await ok('POST', '/stations', { name: 'PS абонемент', zone: 'PlayStation', hourlyRate: 30000 }, owner);
-    const vr = await ok('POST', '/stations', { name: 'VR абонемент', zone: 'VR', hourlyRate: 60000 }, owner);
+    const ps = await rpc(owner).club.stations.save({ name: 'PS абонемент', zone: 'PlayStation', hourlyRate: 30000 });
+    const vr = await rpc(owner).club.stations.save({ name: 'VR абонемент', zone: 'VR', hourlyRate: 60000 });
     const mem = (t = operator) => rpc(t).club.memberships;
     await assert.rejects(mem().savePlan({ name: 'X', minutes: 600, price: 1 }), rpcFails(403), 'тарифы абонементов ведёт владелец/админ');
     const plan = await mem(owner).savePlan({ name: '10 часов PS', minutes: 600, price: 250000, validDays: 30, zone: 'PlayStation' });
@@ -3747,7 +3748,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('лояльность: баллы за оплату деньгами, списание частью счёта как скидка, лимиты и поправка', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-    const st = await ok('POST', '/stations', { name: 'Стол бонусов', hourlyRate: 60000 }, owner);
+    const st = await rpc(owner).club.stations.save({ name: 'Стол бонусов', hourlyRate: 60000 });
     const cust = await ok('POST', '/customers', { name: 'Бонусный Гость', phone: '+998 90 555 44 33', consent: true }, owner);
     // Выключено — баллы не копятся
     assert.equal((await api('PUT', '/loyalty/settings', { on: true, earnPct: 5, maxRedeemPct: 50 })).status, 403, 'настройки — у владельца');
@@ -3819,15 +3820,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('Точки пачкой с характеристиками (ПК — не точка сайта); итоги дня владельцу в Telegram — привязка по одноразовой ссылке', async () => {
     // Сразу 3 приставки в зоне VIP
-    const made = await ok('POST', '/stations/bulk', { prefix: 'VIP PS', from: 1, count: 3, zone: 'VIP', hourlyRate: 15000, specs: 'PS 5 · 2 джойстика' }, owner);
+    const made = await rpc(owner).club.stations.createMany({ prefix: 'VIP PS', from: 1, count: 3, zone: 'VIP', hourlyRate: 15000, specs: 'PS 5 · 2 джойстика' });
     assert.deepEqual(made.names, ['VIP PS 1', 'VIP PS 2', 'VIP PS 3']);
-    assert.equal((await api('POST', '/stations/bulk', { prefix: 'vip ps', from: 3, count: 2, hourlyRate: 15000 }, owner)).data.code, 'DUPLICATE');
-    assert.equal((await api('POST', '/stations/bulk', { prefix: 'VIP PS', from: 10, count: 2, hourlyRate: 15000 })).status, 403, 'точки заводит владелец/админ');
-    const consoles = (await ok('GET', '/stations')).filter((x: any) => made.ids.includes(x.id));
-    assert.ok(consoles.every((x: any) => x.icon === 'gamepad' && x.zone === 'VIP' && x.specs === 'PS 5 · 2 джойстика'));
+    assert.equal((await rpcError(rpc(owner).club.stations.createMany({ prefix: 'vip ps', from: 3, count: 2, hourlyRate: 15000 })))?.body.code, 'DUPLICATE');
+    assert.equal((await rpcError(rpc().club.stations.createMany({ prefix: 'VIP PS', from: 10, count: 2, hourlyRate: 15000 })))?.status, 403, 'точки заводит владелец/админ');
+    const consoles = (await rpc().club.stations.list()).filter((x) => made.ids.includes(x.id));
+    assert.ok(consoles.every((x) => x.icon === 'gamepad' && x.zone === 'VIP' && x.specs === 'PS 5 · 2 джойстика'));
     // Компьютеры клуба — через отдельное приложение: на сайте такого вида точки нет
-    assert.equal((await api('POST', '/stations/bulk', { prefix: 'ПК', from: 1, count: 2, hourlyRate: 15000, icon: 'pc' }, owner)).status, 400);
-    assert.equal((await api('POST', '/stations', { name: 'ПК 1', hourlyRate: 15000, icon: 'pc' }, owner)).status, 400);
+    const pc = { hourlyRate: 15000, icon: 'pc' } as unknown as { hourlyRate: number };
+    assert.equal((await rpcError(rpc(owner).club.stations.createMany({ prefix: 'ПК', from: 1, count: 2, ...pc })))?.status, 400);
+    assert.equal((await rpcError(rpc(owner).club.stations.save({ name: 'ПК 1', ...pc })))?.status, 400);
 
     const tgLib = await import('./core/telegram/index.js');
     const calls: Array<{ method: string; body: any }> = [];
@@ -3879,7 +3881,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Сессию забыли закрыть: предупреждение после выбранного числа часов и ещё одно — после суток
       assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 6, 'по умолчанию — через 6 часов');
       assert.equal((await api('PUT', '/telegram/owner', { daily: true, dailyHour: 0, longHours: 1 }, owner)).status, 400);
-      const free = (await ok('GET', '/stations')).find((x: any) => x.isActive !== false && !x.activeSession);
+      const free = (await rpc().club.stations.list()).find((x) => x.isActive && !x.activeSession)!;
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const long = await ok('POST', '/sessions/start', { stationId: free.id });
       const longTexts = () => texts().filter((x) => x.startsWith('⏰'));
@@ -3962,7 +3964,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await rpcError(tn().resetResult({ id: t.id, matchId: r1.id })))?.body.code, 'NEXT_PLAYED');
     d = await play(semis[1], 0, 2);
     const fin = d.matches.find((m: any) => m.round === 3);
-    const station = (await ok('GET', '/stations'))[0];
+    const station = (await rpc().club.stations.list())[0];
     const me = await ok('GET', '/auth/me', undefined, owner);
     if (!me.modules.includes('bookings')) await ok('PUT', '/settings/modules', { modules: [...me.modules, 'bookings'] }, owner);
     const at = new Date(Date.now() + 7200_000).toISOString();
@@ -4536,7 +4538,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const lines = (await pool.query('SELECT lines FROM fiscal_receipts WHERE id = $1', [r2.id])).rows[0].lines;
     assert.deepEqual(lines.map((l: any) => [l.name, l.ikpu, l.qty, l.amount]), [['QR-напиток', '02202001001000000', 2, 24000], ['Без ИКПУ', '02202001001000099', 1, 3000]]);
     // Время клуба — одной строкой с ИКПУ услуг
-    const st = await ok('POST', '/stations', { name: 'Чек-точка', hourlyRate: 60000 }, owner);
+    const st = await rpc(owner).club.stations.save({ name: 'Чек-точка', hourlyRate: 60000 });
     const ses = await ok('POST', '/sessions/start', { stationId: st.id });
     await age(ses.id, 30);
     await ok('POST', `/sessions/${ses.id}/close`, { payRest: 'card' });
@@ -5626,7 +5628,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('длинная сессия не закрывается без подтверждения суммы', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-    const free = (await ok('GET', '/stations')).find((x: { isActive?: boolean; activeSession?: unknown; id: number }) => x.isActive !== false && !x.activeSession);
+    const free = (await rpc().club.stations.list()).find((x) => x.isActive && !x.activeSession)!;
     const s = await ok('POST', '/sessions/start', { stationId: free.id });
     await age(s.id, 6 * 60 + 5);
     const amount = (await ok('GET', `/sessions/${s.id}/preview`)).totalAmount;
@@ -5634,7 +5636,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const no = await api('POST', `/sessions/${s.id}/close`, body);
     assert.equal(no.status, 400);
     assert.equal(no.data.code, 'LONG_SESSION');
-    assert.equal((await ok('GET', '/stations')).find((x: { id: number }) => x.id === free.id).activeSession.id, s.id, 'сессия всё ещё идёт');
+    assert.equal((await rpc().club.stations.list()).find((x) => x.id === free.id)?.activeSession?.id, s.id, 'сессия всё ещё идёт');
     const yes = await ok('POST', `/sessions/${s.id}/close`, { ...body, longConfirmed: true });
     assert.equal(yes.totalAmount, amount);
   });

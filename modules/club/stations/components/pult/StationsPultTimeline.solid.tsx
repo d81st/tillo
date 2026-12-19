@@ -7,7 +7,7 @@ import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { BOOKING_TOPICS } from '../../../bookings/bookings.time';
 import { rpc } from '@/shared/rpc';
-import type { SessionRow } from '../../stations.types';
+import type { SessionRow } from '../../../sessions/sessions.types';
 import * as stationsApi from '../../stations.api';
 import { useLiveStations } from '../../stations.live';
 import { DayTimeline, TimelineLegend } from './DayTimeline.solid';

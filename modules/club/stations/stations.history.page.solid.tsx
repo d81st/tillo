@@ -11,8 +11,9 @@ import { useLocation } from '@/solid/shared/router';
 import { usePageRefresh } from '@/solid/shared/summary';
 import { NativeSelect } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Switch, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions } from '@/solid/shared/ui';
-import type { SessionRow, Station } from './stations.types';
+import type { SessionRow } from '../sessions/sessions.types';
 import * as stationsApi from './stations.api';
+import { rpc } from '@/shared/rpc';
 
 const PAGE = 30;
 type Status = 'all' | 'closed' | 'cancelled';
@@ -112,7 +113,7 @@ export default function HistoryPage() {
   const [filtersOpen, setFiltersOpen] = createSignal(false);
   const [detail, setDetail] = createSignal<SessionRow | null>(null);
   const dq = createDebounced(q, 350);
-  const stations = createLiveQuery({ fetch: () => stationsApi.listStations<Station[]>(), topics: ['stations'] });
+  const stations = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations'] });
 
   // Фильтры без числа строк: сменились — снова первая страница
   const filters = createMemo(() => {

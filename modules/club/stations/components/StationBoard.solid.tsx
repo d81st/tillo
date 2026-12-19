@@ -10,7 +10,8 @@ import { sectionTitle, useAction, useConfirm, useToast } from '@/solid/shared/ui
 import type { PlanFloor, PlanPlacement } from '../../plan/plan.types';
 import FloorPlanLive, { type MapMode } from '../../plan/components/FloorPlanLive.solid';
 import { stationsGrid, stationsGridCompact } from '../stations.classes';
-import type { ActiveSession, BarSale, SessionDetail, Station } from '../stations.types';
+import type { ActiveSession, Station } from '../stations.types';
+import type { BarSale, SessionDetail } from '../../sessions/sessions.types';
 import PaymentSheet from './PaymentSheet.solid';
 import SessionSheet from './SessionSheet.solid';
 import StartSessionSheet from './StartSessionSheet.solid';

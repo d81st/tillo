@@ -3,9 +3,8 @@ import { signalTimeUp } from '@/shared/summary';
 import { formatDate, formatDuration, formatUZS, zoneLabel } from '@/shared/format';
 import { activityPaid as paid } from '@/shared/activity';
 import type { ClubReport } from './stations.report';
-import type { Station } from './stations.types';
-import * as stationsApi from './stations.api';
 import { solidPage } from '@/solid/page';
+import { rpc } from '@/shared/rpc';
 
 const manageStations = (c: SettingsCtx) => c.canAny('stations.manage') && c.hasModule('stations');
 
@@ -129,7 +128,7 @@ export const stationsScreen: ScreenModule = {
       action: 'На стол',
       empty: 'Занятых столов нет — только в общую кассу.',
       list: async () =>
-        (await stationsApi.listStations<Station[]>()).flatMap((s) =>
+        (await rpc.club.stations.list()).flatMap((s) =>
           s.activeSession ? [{ id: s.activeSession.id, label: `На стол «${s.name}»`, sub: 'оплата при закрытии', done: `Добавлено на ${s.name}` }] : [],
         ),
     },
