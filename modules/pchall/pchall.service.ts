@@ -1,11 +1,6 @@
 import { createHash, randomInt } from 'node:crypto';
-import { pool, query } from '../../db/pool.js';
-import { config } from '../../config.js';
-import { num } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { HttpError } from '../../middleware/errors.js';
-import type { AuthUser } from '../../middleware/auth.js';
-import type { ClubAppView, PcGuestView, PcHallView, PcHostView, PcSessionView, PcTopupView } from './pchall.types.js';
+import { audit, type AuthUser, config, HttpError, num, pool, query } from '@hub/kit';
+import type { AppCode, ClubAppView, PcGuestView, PcHallView, PcHostView, PcSessionView, PcTopupView } from './pchall.types.js';
 
 /**
  * ПК-зал глазами CRM: компьютерами клуба управляет отдельное приложение «Tillo для клубов» на самих ПК.
@@ -114,7 +109,7 @@ export async function pcHallOverview(): Promise<PcHallView> {
 }
 
 /** Новый код подключения: 6 цифр, уникален среди действующих кодов приложений всей системы */
-async function issueCode(id: number): Promise<{ code: string; expiresAt: string }> {
+async function issueCode(id: number): Promise<Omit<AppCode, 'id'>> {
   for (let i = 0; i < 8; i++) {
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const expiresAt = new Date(Date.now() + CODE_MINUTES * 60_000);
@@ -129,7 +124,7 @@ async function issueCode(id: number): Promise<{ code: string; expiresAt: string 
   throw new HttpError(503, 'Не удалось выдать код — попробуйте ещё раз', 'CODE_BUSY');
 }
 
-export async function createApp(name: string, user: AuthUser) {
+export async function createApp(name: string, user: AuthUser): Promise<AppCode> {
   const { rows } = await query<{ id: number }>('INSERT INTO club_apps (name, created_by) VALUES ($1, $2) RETURNING id', [name, user.id]);
   const code = await issueCode(rows[0].id);
   await audit(pool, user.id, 'pchall.app.create', 'club_app', rows[0].id, null, { name });
@@ -137,7 +132,7 @@ export async function createApp(name: string, user: AuthUser) {
 }
 
 /** Переустановили программу или сменили компьютер администратора — новый код; прежний ключ перестаёт действовать */
-export async function newAppCode(id: number, user: AuthUser) {
+export async function newAppCode(id: number, user: AuthUser): Promise<AppCode> {
   await query('UPDATE club_apps SET token_hash = NULL, revoked_at = NULL WHERE id = $1 AND business_id = app_business_id()', [id]);
   const code = await issueCode(id);
   await audit(pool, user.id, 'pchall.app.code', 'club_app', id);

@@ -4754,10 +4754,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // ПК-зал — модуль: пока выключен, адреса сайта для зала не работают
     const mods0 = (await pool.query('SELECT modules FROM business_settings WHERE business_id = 1')).rows[0].modules as string[];
     await setModules(mods0.filter((m) => m !== 'pchall'));
-    assert.equal((await api('GET', '/pc-hall', undefined, owner)).data.code, 'MODULE_OFF');
+    assert.equal((await asApi(rpc(owner).pchall.overview())).data.code, 'MODULE_OFF');
     await setModules([...mods0, 'pchall']);
-    assert.equal((await api('POST', '/pc-hall/apps', { name: 'Зал' })).status, 403, 'подключает владелец или администратор');
-    const created = await ok('POST', '/pc-hall/apps', { name: 'ПК-зал Tillo' }, owner);
+    assert.equal((await asApi(rpc().pchall.apps.create({ name: 'Зал' }))).status, 403, 'подключает владелец или администратор');
+    const created = await rpc(owner).pchall.apps.create({ name: 'ПК-зал Tillo' });
     assert.match(created.code, /^\d{6}$/);
     const wrong = String((Number(created.code) + 1) % 1_000_000).padStart(6, '0');
     assert.equal((await appCall('POST', '/pair', { code: wrong })).data.code, 'BAD_CODE');
@@ -4794,8 +4794,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok((await settle()).includes('pc-hall'), 'статусы компьютеров поменялись');
     await appCall('POST', '/heartbeat', { version: '0.1.1', pcs: [{ extId: 'pc-1', status: 'busy' }, { extId: 'pc-2', status: 'free' }] }, key);
     assert.deepEqual(await settle(), [], 'тот же статус — без события');
-    let hall = await ok('GET', '/pc-hall', undefined, owner);
-    const app = hall.apps.find((a: any) => a.id === created.id);
+    let hall = await rpc(owner).pchall.overview();
+    const app = hall.apps.find((a: any) => a.id === created.id)!;
     assert.deepEqual([app.status, app.online, app.version, app.machine], ['active', true, '0.1.1', 'ADMIN-PC']);
     assert.deepEqual(hall.pcs.map((p: any) => [p.name, p.status]), [['ПК 2', 'free'], ['ПК 1', 'busy']]);
 
@@ -4824,11 +4824,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(after.card.pcHall - before.card.pcHall, 10000);
     assert.equal(after.cash.totalIn - before.cash.totalIn, 12000);
     assert.equal((await ok('GET', '/reports?shift=current', undefined, owner)).cash.pcHall, 0);
-    const list = await ok('GET', '/pc-hall/sessions', undefined, owner);
-    const row = list.find((x: any) => x.extId === 'S-1');
+    const list = await rpc(owner).pchall.sessions({});
+    const row = list.find((x: any) => x.extId === 'S-1')!;
     assert.deepEqual([row.pcName, row.minutes, row.amount, row.operator], ['ПК 1', 55, 22000, 'Кассир ПК']);
-    assert.equal((await api('GET', '/pc-hall/sessions')).status, 403);
-    hall = await ok('GET', '/pc-hall', undefined, owner);
+    assert.equal((await asApi(rpc().pchall.sessions({}))).status, 403);
+    hall = await rpc(owner).pchall.overview();
     assert.ok(hall.today.revenue >= 37000);
 
     // Баланс гостя: пополнение — деньги и выручка сразу; часть сессии с баланса второй раз в выручку не идёт
@@ -4852,14 +4852,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(rep1.directions.pcRevenue - rep0.directions.pcRevenue, 50000 + 1000 - 10000 + (20000 - 15000));
     assert.equal(rep1.cash.pcHall - rep0.cash.pcHall, 30000 + 1000 - 10000 + 5000);
     assert.equal(rep1.card.pcHall - rep0.card.pcHall, 20000);
-    hall = await ok('GET', '/pc-hall', undefined, owner);
+    hall = await rpc(owner).pchall.overview();
     assert.deepEqual(hall.balances, { guests: 1, total: 30000 });
     assert.equal(hall.today.topups, 41000);
-    assert.deepEqual((await ok('GET', '/pc-hall/guests', undefined, owner)).map((g: any) => [g.name, g.phone, g.balance]), [['Азиз', '+998901230001', 30000]]);
-    const tops = await ok('GET', '/pc-hall/topups', undefined, owner);
+    assert.deepEqual((await rpc(owner).pchall.guests()).map((g: any) => [g.name, g.phone, g.balance]), [['Азиз', '+998901230001', 30000]]);
+    const tops = await rpc(owner).pchall.topups({});
     assert.deepEqual(tops.map((x: any) => [x.extId, x.kind, x.amount]), [['T-5', 'refund', 10000], ['T-1', 'topup', 50000], ['T-4', 'topup', 1000]]);
-    assert.equal((await ok('GET', '/pc-hall/sessions', undefined, owner)).find((x: any) => x.extId === 'S-6').balance, 15000);
-    assert.equal((await api('GET', '/pc-hall/topups')).status, 403);
+    assert.equal((await rpc(owner).pchall.sessions({})).find((x: any) => x.extId === 'S-6')!.balance, 15000);
+    assert.equal((await asApi(rpc().pchall.topups({}))).status, 403);
     // Сданная смена кассы приложения: на сайте — кто сдал, сколько должно быть и расхождение; повтор не дублирует
     const sh = { extId: 'SH-1', openedAt: iso(300), closedAt: iso(5), openedBy: 'Дильшод', closedBy: 'Дильшод', cashStart: 100000, cashExpected: 180000, cashCounted: 175000, discrepancy: -5000, cashNet: 80000, cardNet: 20000, sessions: 7, topups: 50000, note: 'не хватает 5 000' };
     const shOut = (await appCall('POST', '/shifts', { shifts: [sh, { ...sh, extId: 'SH-2', closedAt: iso(-60) }, { extId: 'SH-3' }, sh] }, key)).data;
@@ -4867,22 +4867,22 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(shOut.duplicates, ['SH-1']);
     assert.deepEqual(shOut.rejected.map((r: any) => r.extId), ['SH-2', 'SH-3']);
     assert.match(shOut.rejected[0].error, /из будущего/);
-    const withShifts = await ok('GET', '/pc-hall', undefined, owner);
+    const withShifts = await rpc(owner).pchall.overview();
     assert.deepEqual(withShifts.shifts.map((x: any) => [x.closedBy, x.cashExpected, x.cashCounted, x.discrepancy, x.sessions]), [['Дильшод', 180000, 175000, -5000, 7]]);
     // Цены зала: пока прайса на сайте нет, касса ведёт их сама и сообщает сайту — владелец берёт их за основу
     assert.equal((await appCall('GET', '/prices', undefined, key)).data.code, 'NO_PRICES');
     const localPrices = { tariffs: [{ zone: '', hourlyRate: 12000, bands: [] }], packages: [{ name: '3 часа', zone: '', minutes: 180, untilMinute: null, price: 30000, saleFrom: null, saleTo: null }] };
     assert.equal((await appCall('POST', '/heartbeat', { pcs: [], prices: localPrices }, key)).data.pricesVersion, 0);
-    let pv = await ok('GET', '/pc-hall/prices', undefined, owner);
+    let pv = await rpc(owner).pchall.prices();
     assert.deepEqual([pv.prices, pv.reported, pv.zones], [null, localPrices, ['VIP']]);
-    assert.equal((await api('PUT', '/pc-hall/prices', localPrices)).status, 403, 'цены задаёт владелец или администратор');
+    assert.equal((await asApi(rpc().pchall.savePrices(localPrices))).status, 403, 'цены задаёт владелец или администратор');
     // Без общего тарифа, с повтором зоны или с пакетом без длительности — не сохраняется
-    assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: 'VIP', hourlyRate: 20000 }] }, owner)).status, 400);
-    assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 1 }, { zone: 'vip', hourlyRate: 2 }, { zone: 'VIP', hourlyRate: 3 }] }, owner)).status, 400);
-    assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 1 }], packages: [{ name: 'Ночь', price: 1 }] }, owner)).status, 400);
-    pv = await ok('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000 }, { zone: 'VIP', hourlyRate: 20000, bands: [{ from: 1320, to: 480, hourlyRate: 16000 }] }], packages: [{ name: 'Ночь', untilMinute: 480, price: 40000, saleFrom: 1320, saleTo: 120 }] }, owner);
-    assert.equal(pv.prices.version, 1);
-    const nightKey = pv.prices.packages[0].key as string;
+    assert.equal((await asApi(rpc(owner).pchall.savePrices({ tariffs: [{ zone: 'VIP', hourlyRate: 20000 }] }))).status, 400);
+    assert.equal((await asApi(rpc(owner).pchall.savePrices({ tariffs: [{ zone: '', hourlyRate: 1 }, { zone: 'vip', hourlyRate: 2 }, { zone: 'VIP', hourlyRate: 3 }] }))).status, 400);
+    assert.equal((await asApi(rpc(owner).pchall.savePrices({ tariffs: [{ zone: '', hourlyRate: 1 }], packages: [{ name: 'Ночь', price: 1 }] }))).status, 400);
+    pv = await rpc(owner).pchall.savePrices({ tariffs: [{ zone: '', hourlyRate: 15000 }, { zone: 'VIP', hourlyRate: 20000, bands: [{ from: 1320, to: 480, hourlyRate: 16000 }] }], packages: [{ name: 'Ночь', untilMinute: 480, price: 40000, saleFrom: 1320, saleTo: 120 }] });
+    assert.equal(pv.prices!.version, 1);
+    const nightKey = pv.prices!.packages[0].key as string;
     assert.match(nightKey, /^[0-9a-f-]{36}$/, 'пакету — постоянный номер');
     // Касса узнаёт о новом прайсе из heartbeat и забирает его
     assert.equal((await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.pricesVersion, 1);
@@ -4890,13 +4890,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual([appP.version, appP.tariffs.length, appP.packages[0].key, appP.packages[0].zone, appP.packages[0].minutes], [1, 2, nightKey, '', null]);
     assert.equal((await appCall('GET', '/prices')).status, 401);
     // Изменённый пакет сохраняет номер — касса поймёт, что это тот же пакет
-    pv = await ok('PUT', '/pc-hall/prices', { tariffs: pv.prices.tariffs, packages: [{ ...pv.prices.packages[0], price: 45000 }, { name: '5 часов', minutes: 300, price: 50000 }] }, owner);
+    pv = await rpc(owner).pchall.savePrices({ tariffs: pv.prices!.tariffs, packages: [{ ...pv.prices!.packages[0], price: 45000 }, { name: '5 часов', minutes: 300, price: 50000 }] });
     appP = (await appCall('GET', '/prices', undefined, key)).data;
     assert.deepEqual(appP.packages.map((p: any) => [p.key === nightKey, p.price]), [[true, 45000], [false, 50000]]);
     assert.equal(appP.version, 2);
     // Дни недели промежутка: сохраняются и доходят до кассы; день вне 0…6 — отказ
-    assert.equal((await api('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [7] }] }], packages: [] }, owner)).status, 400);
-    await ok('PUT', '/pc-hall/prices', { tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [5, 6, 0] }] }], packages: pv.prices.packages }, owner);
+    assert.equal((await asApi(rpc(owner).pchall.savePrices({ tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [7] }] }], packages: [] }))).status, 400);
+    await rpc(owner).pchall.savePrices({ tariffs: [{ zone: '', hourlyRate: 15000, bands: [{ from: 1080, to: 1380, hourlyRate: 20000, days: [5, 6, 0] }] }], packages: pv.prices!.packages });
     appP = (await appCall('GET', '/prices', undefined, key)).data;
     assert.deepEqual(appP.tariffs[0].bands[0].days, [5, 6, 0]);
     assert.equal(appP.version, 3);
@@ -4951,7 +4951,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Гость сел играть на деньги с баланса: событий пока нет, но касса сообщает баланс «на сейчас».
     // Незнакомого облаку гостя такой баланс не заводит
     await appCall('POST', '/heartbeat', { pcs: [], guests: [{ extId: 'g-1', balance: 18000 }, { extId: 'g-unknown', balance: 5000 }] }, key);
-    assert.deepEqual((await ok('GET', '/pc-hall', undefined, owner)).balances, { guests: 1, total: 18000 });
+    assert.deepEqual((await rpc(owner).pchall.overview()).balances, { guests: 1, total: 18000 });
     assert.equal((await appCall('POST', '/heartbeat', { guests: [{ extId: 'g-1', balance: -1 }] }, key)).status, 400);
     // Событие старше этого баланса его не перезаписывает; сессия закончилась позже — её баланс берётся
     await appCall('POST', '/topups', { topups: [{ extId: 'T-6', guestExtId: 'g-1', amount: 500, cash: 500, at: iso(30), balanceAfter: 77 }] }, key);
@@ -5002,25 +5002,25 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const ok1 = verifySig('sha256', Buffer.from(`tillo-license|${lic.payload}`), { key: kp.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(lic.signature, 'base64'));
     const tampered = verifySig('sha256', Buffer.from(`tillo-license|${lic.payload.replace('"pcs":100', '"pcs":999')}`), { key: kp.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(lic.signature, 'base64'));
     assert.deepEqual([ok1, tampered], [true, false], 'подпись верна, правка лицензии её ломает');
-    assert.equal((await ok('GET', '/pc-hall', undefined, owner)).apps[0].suspectMachine, null);
+    assert.equal((await rpc(owner).pchall.overview()).apps[0].suspectMachine, null);
     // Ключ пришёл с другого компьютера — сайт запоминает, владелец увидит предупреждение
     await appCall('GET', '/license?machine=ДРУГОЙ-ПК', undefined, key);
-    assert.equal((await ok('GET', '/pc-hall', undefined, owner)).apps[0].suspectMachine, 'ДРУГОЙ-ПК');
+    assert.equal((await rpc(owner).pchall.overview()).apps[0].suspectMachine, 'ДРУГОЙ-ПК');
     assert.equal((await appCall('GET', '/license')).status, 401);
     (config as { licenseSigningKey: string }).licenseSigningKey = '';
 
     // Постоплата по уровню доверия: гость зала связан с клиентом по телефону, лимит долга зависит от уровня клиента
-    let credit = await ok('GET', '/pc-hall/credit', undefined, owner);
+    let credit = await rpc(owner).pchall.credit();
     assert.deepEqual([credit.configured, credit.levels.map((l: any) => l.name), credit.levels.map((l: any) => l.suggested)], [false, ['Новичок', 'Постоянный', 'Проверенный', 'VIP'], [0, 0, 50000, 150000]]);
     assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, [], 'пока лимиты не заданы — долга нет');
     const opt = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opt', password: 'opt-password' }) })).json()).token;
     const trustCfg = await ok('GET', '/trust/settings', undefined, owner);
     const saveTrust = (patch: object) => api('PUT', '/trust/settings', { ...Object.fromEntries(['on', 'debtMin', 'levels', 'presets', 'weights', 'longSessionMin', 'offpeakFrom', 'offpeakTo'].map((k) => [k, trustCfg[k]])), ...patch }, owner);
     const gc = await ok('POST', '/customers', { name: 'Азиз из клуба', phone: '+998 90 123 00 01', consent: true }, owner);
-    assert.equal((await api('PUT', '/pc-hall/credit', { limits: [{ level: 'Волшебник', limit: 1000 }] }, owner)).status, 400);
-    assert.equal((await api('PUT', '/pc-hall/credit', { limits: [{ level: 'VIP', limit: 5 }, { level: 'vip', limit: 6 }] }, owner)).status, 400);
-    assert.equal((await api('PUT', '/pc-hall/credit', { limits: [] }, '')).status, 401);
-    credit = await ok('PUT', '/pc-hall/credit', { limits: [{ level: 'Проверенный', limit: 50000 }, { level: 'VIP', limit: 150000 }] }, owner);
+    assert.equal((await asApi(rpc(owner).pchall.saveCredit({ limits: [{ level: 'Волшебник', limit: 1000 }] }))).status, 400);
+    assert.equal((await asApi(rpc(owner).pchall.saveCredit({ limits: [{ level: 'VIP', limit: 5 }, { level: 'vip', limit: 6 }] }))).status, 400);
+    assert.equal((await asApi(rpc('').pchall.saveCredit({ limits: [] }))).status, 401);
+    credit = await rpc(owner).pchall.saveCredit({ limits: [{ level: 'Проверенный', limit: 50000 }, { level: 'VIP', limit: 150000 }] });
     assert.deepEqual(credit.levels.map((l: any) => l.limit), [0, 0, 50000, 150000]);
     // Программа баллов доверия выключена — лимитов нет, даже если они заданы
     assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, []);
@@ -5038,9 +5038,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await saveTrust({ on: false });
 
     // Отключили — ключ не действует; новый код — подключается заново
-    await ok('DELETE', `/pc-hall/apps/${created.id}`, undefined, owner);
+    await rpc(owner).pchall.apps.revoke({ id: created.id });
     assert.equal((await appCall('GET', '/me', undefined, key)).data.code, 'APP_REVOKED');
-    const again = await ok('POST', `/pc-hall/apps/${created.id}/code`, {}, owner);
+    const again = await rpc(owner).pchall.apps.newCode({ id: created.id });
     const key2 = (await appCall('POST', '/pair', { code: again.code })).data.key;
     assert.equal((await appCall('GET', '/me', undefined, key2)).status, 200);
     assert.equal((await appCall('GET', '/me', undefined, key)).status, 401, 'старый ключ так и не действует');

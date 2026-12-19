@@ -1,7 +1,5 @@
 import { createPrivateKey, sign } from 'node:crypto';
-import { config } from '../../config.js';
-import { query } from '../../db/pool.js';
-import { DEFAULT_GRACE_DAYS, subscriptionOf } from '../../core/lib/subscription.js';
+import { config, DEFAULT_GRACE_DAYS, query, subscriptionOf } from '@hub/kit';
 import type { AppRef } from './pchall.types.js';
 
 /**

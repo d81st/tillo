@@ -1,9 +1,9 @@
-export { pcHallRoutes, clubAppRoutes } from './pchall.routes.js';
+/** Обмен с установленной кассой зала — адреса /api/club-app (подключение — src/server.ts) */
+export { clubAppRoutes } from './pchall.device.js';
 /** Часть отчёта модуля (подключение — src/modules.ts) */
 export { pchallReport } from './pchall.report.js';
 /** Чеки кассы зала — «чужая касса» для продаж сайта (подключение — src/modules.ts) */
 export { pchallSaleKeeper } from './pchall.bar.service.js';
-/** Описание модуля для каталога */
 /** Условия баллов доверия (подключение — src/modules.ts) */
 export { pchallTrust } from './pchall.trust.js';
 /** За что платят сверх цены модуля — за каждый компьютер (подключение — src/modules.ts) */

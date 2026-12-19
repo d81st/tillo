@@ -1,23 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { query } from '../../db/pool.js';
-import { withTx } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { HttpError } from '../../middleware/errors.js';
+import { audit, HttpError, query, withTx } from '@hub/kit';
 import { pricesSchema, type PricesInput } from './pchall.schema.js';
+import type { PricesView, ReportedPrices } from './pchall.types.js';
 
 /**
  * Цены ПК-зала: тарифы зон и пакеты задаёт владелец на сайте, касса приложения забирает их при обмене
  * (версия прайса — в ответе на heartbeat). Пока прайса на сайте нет, касса ведёт цены сама.
  */
 
-export interface PricesView {
-  /** Прайс на сайте; null — ещё не задан (цены ведёт касса) */
-  prices: (PricesInput & { version: number; updatedAt: string }) | null;
-  /** Что сейчас в кассе — чтобы взять за основу */
-  reported: { tariffs: unknown[]; packages: unknown[] } | null;
-  /** Зоны компьютеров зала — подсказка для тарифов */
-  zones: string[];
-}
 
 export async function getPrices(): Promise<PricesView> {
   const [p, rep, zones] = await Promise.all([
@@ -32,7 +22,7 @@ export async function getPrices(): Promise<PricesView> {
   const r = p.rows[0];
   return {
     prices: r ? { tariffs: r.tariffs, packages: r.packages, version: r.version, updatedAt: r.updated_at.toISOString() } : null,
-    reported: rep.rows[0]?.reported_prices ?? null,
+    reported: (rep.rows[0]?.reported_prices as ReportedPrices | null | undefined) ?? null,
     zones: zones.rows.map((z) => z.zone),
   };
 }

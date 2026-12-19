@@ -1,5 +1,5 @@
-import type { ScreenModule } from '../../shared/screens';
-import { plural } from '../../shared/format';
+import type { ScreenModule } from '@/shared/screens';
+import { plural } from '@/shared/format';
 
 /**
  * ПК-зал: компьютеры клуба — не точки сайта, ими управляет приложение на самих ПК. Подключаемый модуль «ПК-зал»

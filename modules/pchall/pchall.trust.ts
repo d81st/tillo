@@ -1,4 +1,4 @@
-import { businessTz, countByCustomer, offpeakSql, type TrustSource } from '../../core/trust/index.js';
+import { businessTz, countByCustomer, offpeakSql, type TrustSource } from '@hub/kit';
 
 /** Баллы доверия за игру в ПК-зале: сессии из кассы зала (они оплачены сразу), часы, пополнения, регулярность */
 export const pchallTrust: TrustSource = {

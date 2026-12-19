@@ -11,16 +11,16 @@ function tree(files: Record<string, string>) {
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), sql);
   }
-  return { core: join(root, 'db/migrations'), industries: join(root, 'industries') };
+  return { core: join(root, 'db/migrations'), modules: join(root, 'modules') };
 }
 
 test('миграции ядра и модулей — одним списком по общим номерам', () => {
   const roots = tree({
     'db/migrations/001_base.sql': 'SELECT 1',
     'db/migrations/003_core_more.sql': 'SELECT 3',
-    'industries/salon/migrations/002_salon_first.sql': 'SELECT 2',
-    'industries/club/sessions/migrations/004_club_next.sql': 'SELECT 4',
-    'industries/club/sessions/migrations/README.md': 'не миграция',
+    'modules/salon/migrations/002_salon_first.sql': 'SELECT 2',
+    'modules/club/sessions/migrations/004_club_next.sql': 'SELECT 4',
+    'modules/club/sessions/migrations/README.md': 'не миграция',
   });
   const list = listMigrations(roots);
   assert.deepEqual(
@@ -37,7 +37,7 @@ test('миграции ядра и модулей — одним списком 
 test('один номер в ядре и в модуле — ошибка с подсказкой, а не случайный порядок', () => {
   const roots = tree({
     'db/migrations/005_core.sql': 'SELECT 1',
-    'industries/hotel/migrations/005_hotel.sql': 'SELECT 2',
+    'modules/hotel/migrations/005_hotel.sql': 'SELECT 2',
   });
   assert.throws(() => listMigrations(roots), /одним номером 5.*hotel\/005_hotel\.sql/);
 });

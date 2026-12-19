@@ -1,8 +1,8 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, onMount, Show } from 'solid-js';
-import { Button, Field, MoneyInput, Sheet, SheetActions, useAction } from '../../../solid/shared/ui';
+import { Button, Field, MoneyInput, Sheet, SheetActions, useAction } from '@/solid/shared/ui';
 import type { CreditView } from '../pchall.types';
-import * as pchallApi from '../pchall.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Постоплата в ПК-зале по уровню доверия клиента (как CreditSheet.tsx): сколько в долг можно давать на каждом уровне.
@@ -15,7 +15,7 @@ export default function CreditSheet(props: { onClose: () => void }) {
   const [error, setError] = createSignal<string | null>(null);
 
   onMount(() => {
-    void run(() => pchallApi.credit<CreditView>()).then((v) => {
+    void run(() => rpc.pchall.credit()).then((v) => {
       if (!v) return;
       setView(v);
       setLimits(Object.fromEntries(v.levels.map((l) => [l.name, l.limit])));
@@ -26,7 +26,7 @@ export default function CreditSheet(props: { onClose: () => void }) {
     const v = view();
     if (!v) return;
     const body = { limits: v.levels.map((l) => ({ level: l.name, limit: limits()[l.name] ?? 0 })) };
-    const r = await run(() => pchallApi.saveCredit<CreditView>(body), {
+    const r = await run(() => rpc.pchall.saveCredit(body), {
       success: 'Лимиты сохранены — касса зала получит их в течение нескольких минут',
       onError: (e) => {
         setError(e instanceof Error ? e.message : 'Не сохранилось');

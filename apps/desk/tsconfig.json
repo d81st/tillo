@@ -39,7 +39,6 @@
     "../../modules/**/*.solid.tsx",
     "../hub/src/catalog/*.ts",
     "../hub/src/core/*/*.manifest.ts",
-    "../hub/src/industries/**/*.manifest.ts",
     "../hub/src/types/*.d.ts",
     "../../modules/expertise/valuation/*.ts"
   ],

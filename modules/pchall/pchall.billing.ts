@@ -1,5 +1,4 @@
-import { asSystem, query } from '../../db/pool.js';
-import type { BillingUnit } from '../../core/billing/billing.units.js';
+import { asSystem, type BillingUnit, query } from '@hub/kit';
 
 /** За что платят сверх цены модуля: за каждый компьютер зала (подписка по модулям, шаг 9) */
 export const pchallBillingUnit: BillingUnit = {

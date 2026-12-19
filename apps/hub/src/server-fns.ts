@@ -16,6 +16,7 @@ import { expertiseFns } from '@modules/expertise/expertise.server.js';
 import { expensesFns } from '@modules/expenses/expenses.server.js';
 import { hotelFns } from '@modules/hotel/hotel.server.js';
 import { payrollFns } from '@modules/payroll/payroll.server.js';
+import { pchallFns } from '@modules/pchall/pchall.server.js';
 import { pultFns } from '@modules/pult/pult.server.js';
 import { salonFns } from '@modules/salon/salon.server.js';
 import { schoolFns } from '@modules/school/school.server.js';
@@ -40,6 +41,7 @@ export const SERVER_FNS = {
   expertise: expertiseFns,
   hotel: hotelFns,
   payroll: payrollFns,
+  pchall: pchallFns,
   pult: pultFns,
   salon: salonFns,
   school: schoolFns,

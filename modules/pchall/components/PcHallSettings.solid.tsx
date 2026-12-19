@@ -1,17 +1,17 @@
 /** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatAgo, formatDateTime, formatUZS, plural } from '../../../shared/format';
-import { required } from '../../../shared/validate';
-import { useAuth } from '../../../solid/shared/auth';
-import { createLiveQuery, createNow } from '../../../solid/shared/hooks';
-import { Icon } from '../../../solid/shared/icons.solid';
-import { Card, Input } from '../../../solid/components/ui/parts.solid';
-import { Badge, Button, Field, Menu, Sheet, SheetActions, useAction, useConfirm, useFormError } from '../../../solid/shared/ui';
-import type { AppCode, ClubApp, PcHall, PcStatus } from '../pchall.types';
+import { formatAgo, formatDateTime, formatUZS, plural } from '@/shared/format';
+import { required } from '@/shared/validate';
+import { useAuth } from '@/solid/shared/auth';
+import { createLiveQuery, createNow } from '@/solid/shared/hooks';
+import { Icon } from '@/solid/shared/icons.solid';
+import { Card, Input } from '@/solid/components/ui/parts.solid';
+import { Badge, Button, Field, Menu, Sheet, SheetActions, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
+import type { AppCode, ClubAppView as ClubApp, PcStatus } from '../pchall.types';
 import CreditSheet from './CreditSheet.solid';
 import PricesSheet from './PricesSheet.solid';
-import * as pchallApi from '../pchall.api';
+import { rpc } from '@/shared/rpc';
 
 const STATUS: Record<PcStatus, { label: string; dot: string }> = {
   free: { label: 'свободен', dot: 'bg-money-in' },
@@ -49,7 +49,7 @@ function NameSheet(props: { onClose: () => void; onDone: (code: AppCode, name: s
   const form = useFormError(() => [['name', required(name(), 'Укажите название')]]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => pchallApi.createApp<AppCode>({ name: name().trim() }), { onError: form.handle });
+    const r = await run(() => rpc.pchall.apps.create({ name: name().trim() }), { onError: form.handle });
     if (r) props.onDone(r, name().trim());
   }
   return (
@@ -79,7 +79,7 @@ function appLine(a: ClubApp, now: number): string {
 export default function PcHallSettings() {
   const { can } = useAuth();
   const manage = () => can('settings.manage');
-  const q = createLiveQuery({ fetch: () => pchallApi.pcHall<PcHall>(), topics: ['pc-hall'], pollMs: 30_000, refreshMs: 60_000 });
+  const q = createLiveQuery({ fetch: () => rpc.pchall.overview(), topics: ['pc-hall'], pollMs: 30_000, refreshMs: 60_000 });
   const { run } = useAction();
   const confirm = useConfirm();
   const now = createNow(30_000);
@@ -104,7 +104,7 @@ export default function PcHallSettings() {
       const ok = await confirm({ title: `Подключить «${a.name}» заново?`, message: 'Нужно, если переустановили приложение или сменили компьютер администратора. Старое подключение сразу перестанет работать.', confirmText: 'Получить код' });
       if (!ok.ok) return;
     }
-    const r = await run(() => pchallApi.newAppCode<AppCode>(a.id));
+    const r = await run(() => rpc.pchall.apps.newCode({ id: a.id }));
     if (r) {
       setCode({ code: r, name: a.name });
       void q.refresh();
@@ -113,7 +113,7 @@ export default function PcHallSettings() {
   const revoke = async (a: ClubApp) => {
     const ok = await confirm({ title: `Отключить «${a.name}»?`, message: 'Приложение перестанет присылать данные. История сессий останется. Подключить снова можно новым кодом.', confirmText: 'Отключить', danger: true });
     if (!ok.ok) return;
-    const r = await run(() => pchallApi.revokeApp<PcHall>(a.id), { success: 'Приложение отключено' });
+    const r = await run(() => rpc.pchall.apps.revoke({ id: a.id }), { success: 'Приложение отключено' });
     if (r) q.setData(r);
   };
 

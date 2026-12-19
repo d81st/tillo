@@ -6,16 +6,12 @@ import type pg from 'pg';
 
 /** Миграции ядра (и все прошлые, до перехода на модули — 001…076) */
 export const MIGRATIONS_DIR = join(SERVER_SRC, 'db', 'migrations');
-/** Модули отраслей: у каждого свои миграции в <папка модуля>/migrations (ядро + модули, шаг 5) */
-const INDUSTRIES_DIR = join(SERVER_SRC, 'industries');
-
-/** Где искать миграции: ядро, отрасли в apps/hub/src/industries и отрасли в одной папке modules/ */
+/** Где искать миграции: ядро и модули в одной папке modules/ (у модуля — свои в <папка модуля>/migrations) */
 export interface MigrationRoots {
   core: string;
-  industries: string;
-  modules?: string;
+  modules: string;
 }
-const ROOTS: MigrationRoots = { core: MIGRATIONS_DIR, industries: INDUSTRIES_DIR, modules: MODULES_DIR };
+const ROOTS: MigrationRoots = { core: MIGRATIONS_DIR, modules: MODULES_DIR };
 
 /** Произвольный ключ advisory-lock: два инстанса не накатят миграции одновременно */
 const LOCK_KEY = 727_001;
@@ -33,8 +29,7 @@ export function migrationDirs(roots: MigrationRoots = ROOTS): string[] {
       else walk(join(dir, e.name));
     }
   };
-  walk(roots.industries);
-  if (roots.modules) walk(roots.modules);
+  walk(roots.modules);
   return dirs;
 }
 
@@ -49,8 +44,7 @@ export function listMigrations(roots: MigrationRoots = ROOTS): Array<{ name: str
     for (const name of readdirSync(dir)) {
       const m = FILE.exec(name);
       if (!m) continue;
-      const where =
-        dir === roots.core ? 'ядро' : roots.modules && dir.startsWith(roots.modules) ? `modules/${relative(roots.modules, dirname(dir))}` : relative(roots.industries, dirname(dir));
+      const where = dir === roots.core ? 'ядро' : relative(roots.modules, dirname(dir));
       found.push({ name, n: Number(m[1]), path: join(dir, name), where });
     }
   }

@@ -29,7 +29,7 @@ import { settingsRoutes } from './core/settings/index.js';
 import { debtsRoutes } from './core/debts/index.js';
 import { fiscalRoutes, integrationsRoutes, onlinePaymentsRoutes, publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
-import { clubAppRoutes, pcHallRoutes } from './industries/pchall/index.js';
+import { clubAppRoutes } from '@modules/pchall/index.js';
 import { productsRoutes } from './core/products/index.js';
 import { salesRoutes } from './core/sales/index.js';
 import { closeLiveStreams, liveRoutes } from './core/live/index.js';
@@ -67,7 +67,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/online-payments', onlinePaymentsRoutes],
   ['/api/fiscal', fiscalRoutes],
   ['/api/telegram', telegramRoutes],
-  ['/api/pc-hall', pcHallRoutes],
   ['/api/club-app', clubAppRoutes],
   ['/api/products', productsRoutes],
   ['/api/sales', salesRoutes],

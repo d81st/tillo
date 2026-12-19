@@ -1,57 +1,20 @@
-import type { FastifyRequest } from 'fastify';
-import { withDefaults, type NativeRoutes } from '../../http/native.js';
-import { rateLimit } from '../../http/rate-limit.js';
-import { requestOrigin } from '../../http/request.js';
-import { asSystem, query, withBusinessContext } from '../../db/pool.js';
-import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
-import { config } from '../../config.js';
-import { changed } from '../../core/live/index.js';
-import { creditLimitsSchema, appNameSchema, heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, staffLoginSchema, pricesSchema, sessionsListSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
-import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
+import { asSystem, changed, config, type FastifyRequest, HttpError, type NativeRoutes, parseBody, parseId, query, rateLimit, requestOrigin, withBusinessContext, withDefaults } from '@hub/kit';
+import { heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, staffLoginSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
 import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, resolveApp, syncPcs, uploadSessions, uploadShifts, uploadTopups } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
-import { appPrices, getPrices, savePrices } from './pchall.prices.service.js';
+import { appPrices } from './pchall.prices.service.js';
 import { appProducts, uploadBarSales } from './pchall.bar.service.js';
 import { appStaff, appStaffLogin } from './pchall.staff.service.js';
-import { appCredit, getCredit, saveCredit } from './pchall.credit.service.js';
+import { appCredit } from './pchall.credit.service.js';
 import { appLicense } from './pchall.license.service.js';
 
-const id = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
+/*
+ * Обмен с установленной кассой ПК-зала (`/api/club-app`, учебник, глава 21). Это адреса, а не серверные функции:
+ * формат адресов и JSON зафиксирован у касс, которые уже стоят в залах (apps/hall/src/cloud.ts), — менять его можно
+ * только вместе с выпуском кассы. Экраны сайта ходят в серверные функции (pchall.server.ts).
+ */
 
-/** CRM: подключённые приложения ПК-зала, компьютеры и сессии. Родные маршруты Fastify. */
-export const pcHallRoutes: NativeRoutes = (root) => {
-  const r = withDefaults(root, { module: 'pchall' });
-  const see = { perms: ['settings.manage' as const, 'reports.view' as const] };
-  const reports = { perms: ['reports.view' as const] };
-  const manage = { perms: ['settings.manage' as const] };
-  r.get('/', see, async () => pcHallOverview());
-  r.get('/sessions', reports, async (req) => {
-    const q = parseBody(sessionsListSchema, req.query);
-    return listPcSessions(q.from, q.to);
-  });
-  // Баланс гостей: пополнения и возвраты остатка, у кого сколько лежит
-  r.get('/topups', reports, async (req) => {
-    const q = parseBody(sessionsListSchema, req.query);
-    return listPcTopups(q.from, q.to);
-  });
-  r.get('/guests', reports, async () => listPcGuests());
-  r.get('/prices', see, async () => getPrices());
-  r.get('/credit', see, async () => getCredit());
-  r.put('/credit', manage, async (req) => saveCredit(parseBody(creditLimitsSchema, req.body), req.user!.id));
-  r.put('/prices', manage, async (req) => savePrices(parseBody(pricesSchema, req.body), req.user!.id));
-  r.post('/apps', manage, async (req, reply) => {
-    const name = parseBody(appNameSchema, req.body).name;
-    const out = await createApp(name, req.user!);
-    reply.code(201);
-    return out;
-  });
-  r.post('/apps/:id(^\\d+$)/code', manage, async (req) => newAppCode(id(req), req.user!));
-  r.put('/apps/:id(^\\d+$)', manage, async (req) => {
-    const appId = id(req);
-    return renameApp(appId, parseBody(appNameSchema, req.body).name, req.user!);
-  });
-  r.delete('/apps/:id(^\\d+$)', manage, async (req) => revokeApp(id(req), req.user!));
-};
+const id = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
 
 /** Подбор кода: 6 цифр — поэтому мало попыток с одного адреса */
 const pairLimiter = rateLimit({

@@ -43,7 +43,7 @@ export { normalizePhone } from './core/lib/phone.js';
 export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints } from './core/lib/loyalty.js';
 // Договоры ядра, к которым модуль подключает свои части: отчёт, баллы доверия, держатели продажи бара
 export { periodCond, periodParams, type ReportFilter, type ReportPart } from './core/reports/index.js';
-export { businessTz, countByCustomer, offpeakSql, type TrustSource } from './core/trust/index.js';
+export { businessTz, computeTrust, countByCustomer, getTrustConfig, levelOf, offpeakSql, type TrustSource } from './core/trust/index.js';
 export type { SaleHolder } from './core/sales/index.js';
 // Telegram: отправка, оповещения владельцу; раздел бота модуля (заказ из каталога магазина) и места клиента
 export {
@@ -73,3 +73,21 @@ export { formatDecimal, formatMoney, formatUzDate, numberToWordsUz } from './cor
 export { contentHash } from './core/lib/content-hash.js';
 /** Папка modules/ на диске: бланки .docx модулей читаются из исходников (на сервере лежит весь репозиторий) */
 export { MODULES_DIR } from './paths.js';
+/** Онлайн-оплата (пополнение баланса гостя ПК-зала по ссылке): счёт, его состояние, включена ли у бизнеса */
+export { createOnlineInvoice, getOnlinePayment, onlineConfig } from './core/payments/index.js';
+/** Подписка бизнеса и оплата за единицы модуля (компьютеры ПК-зала) */
+export { DEFAULT_GRACE_DAYS, subscriptionOf } from './core/lib/subscription.js';
+export type { BillingUnit } from './core/billing/billing.units.js';
+export type { ModuleKey } from './core/lib/modules.js';
+/** Вход сотрудника в установленное приложение (касса зала) тем же логином и паролем, что на сайте */
+export { verifyCredentials } from './core/auth/index.js';
+/**
+ * API для установленных приложений (касса ПК-зала, `/api/club-app`): формат адресов и JSON зафиксирован у приложений,
+ * которые уже стоят в залах, поэтому это адреса, а не серверные функции. Только в файлах `*.device.ts` — следит
+ * тест `kit.test.ts`; всё остальное в модулях — серверные функции (`fn`).
+ */
+export { withDefaults, type NativeRoutes } from './http/native.js';
+export { parseBody, parseId } from './middleware/errors.js';
+export { requestOrigin } from './http/request.js';
+export type { FastifyRequest } from 'fastify';
+

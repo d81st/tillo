@@ -1,10 +1,6 @@
-import { pool, query } from '../../db/pool.js';
-import { withTx } from '../../core/lib/db.js';
-import { audit } from '../../core/lib/audit.js';
-import { HttpError } from '../../middleware/errors.js';
-import { computeTrust, getTrustConfig, levelOf } from '../../core/trust/index.js';
-import type { ModuleKey } from '../../core/lib/modules.js';
+import { audit, computeTrust, getTrustConfig, HttpError, levelOf, type ModuleKey, pool, query, withTx } from '@hub/kit';
 import type { CreditLimitsInput } from './pchall.schema.js';
+import type { CreditView } from './pchall.types.js';
 
 /**
  * Постоплата в ПК-зале по уровню доверия. Гость зала связан с клиентом сайта по телефону; уровень клиента даёт программа
@@ -12,13 +8,6 @@ import type { CreditLimitsInput } from './pchall.schema.js';
  * лимит каждого гостя и сама решает, сколько дать в долг при входе. Клиент в «стоп-листе» или «под наблюдением» долга не получает.
  */
 
-export interface CreditView {
-  /** Программа баллов доверия включена — без неё лимитов по уровням нет */
-  trustOn: boolean;
-  /** Лимиты заданы владельцем; false — постоплата по уровням выключена */
-  configured: boolean;
-  levels: Array<{ name: string; min: number; limit: number; suggested: number }>;
-}
 
 /** Рекомендуемые лимиты: двум верхним уровням (например, «Проверенный» и «VIP») — 50 000 и 150 000 сум, остальным — ничего */
 function suggestedLimit(levelIndex: number, levelsCount: number): number {

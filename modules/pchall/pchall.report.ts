@@ -1,5 +1,4 @@
-import { num } from '../../core/lib/db.js';
-import type { ReportPart } from '../../core/reports/index.js';
+import { num, type ReportPart } from '@hub/kit';
 
 /**
  * ПК-зал: деньги, принятые кассой приложения на компьютерах зала. У приложения свои смены — в отчёт смены

@@ -17,7 +17,7 @@ import { cafeScreen } from '@modules/cafe/cafe.screen';
 import { shopScreen } from '@modules/shop/shop.screen';
 import { deliveryScreen } from '@modules/delivery/delivery.screen';
 import { hotelScreen } from '@modules/hotel/hotel.screen';
-import { pchallScreen } from '../industries/pchall/pchall.screen';
+import { pchallScreen } from '@modules/pchall/pchall.screen';
 import { expertiseScreen } from '@modules/expertise/expertise.screen';
 
 export function registerScreens() {

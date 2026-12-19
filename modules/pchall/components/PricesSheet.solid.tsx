@@ -1,9 +1,9 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, Index, onMount, Show } from 'solid-js';
-import { Input, NativeSelect } from '../../../solid/components/ui/parts.solid';
-import { Badge, Button, Field, MoneyInput, Segmented, Sheet, SheetActions, formRow, useAction } from '../../../solid/shared/ui';
-import type { PricePackage, PriceTariff, Prices, PricesView } from '../pchall.types';
-import * as pchallApi from '../pchall.api';
+import { Input, NativeSelect } from '@/solid/components/ui/parts.solid';
+import { Badge, Button, Field, MoneyInput, Segmented, Sheet, SheetActions, formRow, useAction } from '@/solid/shared/ui';
+import type { PricePackage, PriceTariff, Prices, PricesView, ReportedPrices } from '../pchall.types';
+import { rpc } from '@/shared/rpc';
 
 /** 600 → «10:00»; 1440 → «24:00» */
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -23,12 +23,12 @@ const hoursText = (min: number) => (min % 60 ? `${Math.floor(min / 60)} ч ${min
 const EMPTY: Prices = { tariffs: [{ zone: '', hourlyRate: 0, bands: [] }], packages: [] };
 
 /** Цены кассы приходят как есть — приводим к виду прайса (общий тариф обязателен) */
-function fromReported(r: Prices): Prices {
+function fromReported(r: ReportedPrices): Prices {
   const tariffs = (r.tariffs ?? []).map((t) => ({ zone: t.zone ?? '', hourlyRate: t.hourlyRate ?? 0, bands: t.bands ?? [] }));
   if (!tariffs.some((t) => t.zone === '')) tariffs.unshift({ zone: '', hourlyRate: 0, bands: [] });
   return {
     tariffs,
-    packages: (r.packages ?? []).map((p) => ({ name: p.name, zone: p.zone ?? '', minutes: p.minutes ?? null, untilMinute: p.untilMinute ?? null, price: p.price ?? 0, saleFrom: p.saleFrom ?? null, saleTo: p.saleTo ?? null })),
+    packages: (r.packages ?? []).map((p) => ({ name: p.name ?? '', zone: p.zone ?? '', minutes: p.minutes ?? null, untilMinute: p.untilMinute ?? null, price: p.price ?? 0, saleFrom: p.saleFrom ?? null, saleTo: p.saleTo ?? null })),
   };
 }
 
@@ -208,7 +208,7 @@ export default function PricesSheet(props: { onClose: () => void }) {
   const [error, setError] = createSignal<string | null>(null);
 
   onMount(() => {
-    void run(() => pchallApi.prices<PricesView>()).then((v) => {
+    void run(() => rpc.pchall.prices()).then((v) => {
       if (!v) return;
       setView(v);
       setDraft(v.prices ? { tariffs: v.prices.tariffs, packages: v.prices.packages } : v.reported ? fromReported(v.reported) : EMPTY);
@@ -226,7 +226,7 @@ export default function PricesSheet(props: { onClose: () => void }) {
       tariffs: d.tariffs.map((t) => ({ ...t, zone: t.zone.trim() })),
       packages: d.packages.map((p) => ({ ...p, name: p.name.trim() })),
     };
-    const r = await run(() => pchallApi.savePrices<PricesView>(body), {
+    const r = await run(() => rpc.pchall.savePrices(body), {
       success: 'Цены сохранены — касса зала получит их в течение минуты',
       onError: (e) => {
         setError(e instanceof Error ? e.message : 'Не сохранилось');

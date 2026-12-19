@@ -1,17 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { query } from '../../db/pool.js';
-import { withTx } from '../../core/lib/db.js';
-import { normalizePhone } from '../../core/lib/phone.js';
-import { config } from '../../config.js';
-import { HttpError } from '../../middleware/errors.js';
-import { createOnlineInvoice, getOnlinePayment, onlineConfig } from '../../core/payments/index.js';
+import { changed, config, createOnlineInvoice, type Db, getOnlinePayment, HttpError, normalizePhone, num, onlineConfig, query, withTx } from '@hub/kit';
 import { hash, ONLINE_MS } from './pchall.service.js';
-import { changed } from '../../core/live/index.js';
 import { pricesVersion } from './pchall.prices.service.js';
 import { productsHash } from './pchall.bar.service.js';
 import { staffHash } from './pchall.staff.service.js';
-import type { Db } from '../../core/lib/db.js';
-import { num } from '../../core/lib/db.js';
 import { pcSessionSchema, pcShiftSchema, pcTopupSchema, type PcSessionInput, type PcShiftInput, type PcTopupInput } from './pchall.schema.js';
 import type { AppRef, UploadResult } from './pchall.types.js';
 

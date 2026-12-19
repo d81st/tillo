@@ -1,7 +1,4 @@
-import { query } from '../../db/pool.js';
-import { withTx, type Db } from '../../core/lib/db.js';
-import { methodLabel } from '../../core/lib/settlement.js';
-import { loadForSale, takeStock } from '../../core/products/index.js';
+import { type Db, loadForSale, methodLabel, query, takeStock, withTx } from '@hub/kit';
 import { pcBarSaleSchema, type PcBarSaleInput } from './pchall.schema.js';
 import type { AppRef, UploadResult } from './pchall.types.js';
 

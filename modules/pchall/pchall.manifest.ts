@@ -1,4 +1,4 @@
-import { defineModule } from '../../catalog/manifest.js';
+import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 
 /**
  * ПК-зал: компьютеры по времени через приложение Tillo — программа на игровых ПК и касса зала (`hall/`).
