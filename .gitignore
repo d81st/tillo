@@ -2,6 +2,6 @@ node_modules/
 dist/
 .env
 *.log
-backend/public/
+apps/hub/public/
 tsconfig.tsbuildinfo
-frontend/public/*.png
+apps/desk/public/*.png

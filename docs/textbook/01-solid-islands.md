@@ -8,7 +8,7 @@
 
 ## Как сделано
 
-- **Остров** — `frontend/src/solid/island.tsx`: компонент React, внутри которого монтируется Solid (`render`).
+- **Остров** — `apps/desk/src/solid/island.tsx`: компонент React, внутри которого монтируется Solid (`render`).
   Оболочка передаёт в остров вход, адрес, сводку, навигацию; остров передаёт обратно «как обновить раздел»
   (жест «потянуть вниз»). Мост к оболочке для Solid-кода — `solid/shell.ts` (`useShell()`), поверх него —
   `solid/shared/auth.ts`, `router.ts`, `summary.ts`.

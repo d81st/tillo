@@ -14,9 +14,9 @@ modules/<отрасль>/
   <отрасль>.manifest.ts   ← модуль: ключ, права, зависимости
 ```
 
-- Сервер и экраны обращаются сюда коротким путём `@modules/<отрасль>/…` (`backend/tsconfig.json`,
-  `frontend/tsconfig.json`, `frontend/vite.config.ts`; сервер собирается одним файлом — `backend/scripts/build-index.js`).
-- Миграции из `modules/*/migrations` сервер находит сам (`backend/src/db/migrate.ts`).
+- Сервер и экраны обращаются сюда коротким путём `@modules/<отрасль>/…` (`apps/hub/tsconfig.json`,
+  `apps/desk/tsconfig.json`, `apps/desk/vite.config.ts`; сервер собирается одним файлом — `apps/hub/scripts/build-server.mjs`).
+- Миграции из `modules/*/migrations` сервер находит сам (`apps/hub/src/db/migrate.ts`).
 - Экран не импортирует `*.server.ts` иначе как `import type` — серверный код в браузер не попадает.
-- Модули переезжают сюда по одному; пока переезд не закончен, рядом живут обе раскладки (`backend/src/industries`,
-  `frontend/src/industries`).
+- Модули переезжают сюда по одному; пока переезд не закончен, рядом живут обе раскладки (`apps/hub/src/industries`,
+  `apps/desk/src/industries`).

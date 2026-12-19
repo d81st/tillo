@@ -24,26 +24,26 @@
         "./src/*"
       ],
       "@modules/*": [
-        "../modules/*"
+        "../../modules/*"
       ],
       "@catalog": [
-        "../backend/src/catalog/directions.ts"
+        "../hub/src/catalog/directions.ts"
       ],
       "@expertise-valuation": [
-        "../backend/src/industries/expertise/valuation/index.ts"
+        "../hub/src/industries/expertise/valuation/index.ts"
       ]
     }
   },
   "include": [
     "src",
-    "../modules/**/*.solid.tsx",
-    "../backend/src/catalog/*.ts",
-    "../backend/src/core/*/*.manifest.ts",
-    "../backend/src/industries/**/*.manifest.ts",
-    "../backend/src/industries/expertise/valuation/*.ts"
+    "../../modules/**/*.solid.tsx",
+    "../hub/src/catalog/*.ts",
+    "../hub/src/core/*/*.manifest.ts",
+    "../hub/src/industries/**/*.manifest.ts",
+    "../hub/src/industries/expertise/valuation/*.ts"
   ],
   "exclude": [
-    "../backend/src/industries/expertise/valuation/*.test.ts",
-    "../backend/src/industries/expertise/valuation/valuation.server.ts"
+    "../hub/src/industries/expertise/valuation/*.test.ts",
+    "../hub/src/industries/expertise/valuation/valuation.server.ts"
   ]
 }

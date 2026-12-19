@@ -1,4 +1,4 @@
-/** Типы ответов сервера учебного центра — те же, что backend/src/industries/school/school.types.ts (даты приходят строкой) */
+/** Типы ответов сервера учебного центра — те же, что apps/hub/src/industries/school/school.types.ts (даты приходят строкой) */
 export type PayKind = 'none' | 'percent' | 'lesson';
 export type Mark = 'present' | 'late' | 'absent' | 'excused';
 

@@ -2,19 +2,20 @@
 
 - Работать прямо в ветке `main`: коммитить и отправлять в `origin main`. Рабочие ветки и pull request не создавать —
   так решил владелец проекта.
-- Пакеты сайта — одна установка в корне (рабочие пространства npm `backend` и `frontend`, один `package-lock.json`):
-  `npm ci` в корне. Сервер собирается одним файлом (`backend/dist/index.js`), отрасли переезжают в `modules/`.
+- Приложения — в `apps/` (решение владельца 18.12): `apps/hub` — сервер (было backend), `apps/desk` — экраны сайта (было frontend),
+  `apps/hall` — касса ПК-клуба (было hall). Пакеты сайта — одна установка в корне (рабочие пространства npm `@tillo/hub`
+  и `@tillo/desk`, один `package-lock.json`): `npm ci` в корне. Сервер собирается одним файлом (`apps/hub/dist/index.js`), отрасли переезжают в `modules/`.
 - Render выкатывает каждую отправку в `main` на прод сразу. Перед отправкой: проверка типов
-  (`backend: npx tsc --noEmit`, `frontend: npx tsc -b`), ESLint (`npm run lint` в `backend` и `frontend`),
-  сборка фронтенда и тесты API (`TEST_DATABASE_URL=… npm test` в `backend`). Те же проверки после каждой отправки
+  (`apps/hub: npx tsc --noEmit`, `apps/desk: npx tsc -b`), ESLint (`npm run lint` в `apps/hub` и `apps/desk`),
+  сборка экранов и тесты API (`TEST_DATABASE_URL=… npm test` в `apps/hub`). Те же проверки после каждой отправки
   запускает GitHub (`.github/workflows/ci.yml`, касса ПК-клуба — `hall-ci.yml`): результат смотреть так же, как сборку
   на Windows (`gh api repos/d81st/tillo/commits/<sha>/check-runs`).
   Render выкатывает только после зелёных проверок GitHub (у владельца включено «Auto-Deploy: After CI Checks Pass»,
   18.12): красная проверка — выкатки нет, исправить и отправить снова.
 - **Учебник** (просьба владельца 18.12): каждый шаг перестройки стека записывать главой в `docs/textbook/` — зачем, как
   сделано (со ссылками на файлы), грабли, как проверить. Главу пишем вместе с шагом и отправляем в том же коммите.
-- Новая миграция применяется на проде при старте сервера (`AUTO_MIGRATE=true`). Таблицы ядра — `backend/src/db/migrations/NNN_*.sql`,
-  таблицы отрасли — в папке модуля: `backend/src/industries/<модуль>/migrations/NNN_*.sql`. Номер — следующий свободный
+- Новая миграция применяется на проде при старте сервера (`AUTO_MIGRATE=true`). Таблицы ядра — `apps/hub/src/db/migrations/NNN_*.sql`,
+  таблицы отрасли — в папке модуля: `apps/hub/src/industries/<модуль>/migrations/NNN_*.sql`. Номер — следующий свободный
   по всем папкам сразу (нумерация общая, порядок применения — по номерам; повтор номера сервер не запустит).
 - На проде работают два настоящих бизнеса (клуб с PlayStation и бильярдом и ПК-клуб); первый ведёт на сайте время,
   бар и смены каждый день, больше всего — с 19:00 до 23:00 по Ташкенту, с 03:00 до 10:00 клуб не работает.
@@ -60,13 +61,12 @@
 - **Сборка на Windows** (`hall-pc.yml`) — результат смотреть после каждой отправки в `apps/hall/`: `gh api repos/d81st/tillo/commits/<sha>/check-runs`, шаги —
   `gh api repos/d81st/tillo/actions/jobs/<id>`, журнал — `.../jobs/<id>/logs`. Снимки экранов — `git fetch https://github.com/d81st/gameclub refs/ci/pc-screens`,
   отчёты профиля — `refs/ci/pc-profile`. Шаг «upload-artifact» может падать из-за переполненной квоты артефактов GitHub — это не ошибка кода.
-- **Тесты сайта:** запустить PostgreSQL (`service postgresql start`; он иногда останавливается — тесты тогда «cancelled»), затем в `backend`:
+- **Тесты сайта:** запустить PostgreSQL (`service postgresql start`; он иногда останавливается — тесты тогда «cancelled»), затем в `apps/hub`:
   `TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/gameclub_test npm test`. Тесты кассы: `cd apps/hall && npm test`; программы ПК:
   `cd apps/hall/pc && dotnet test --project tests/TilloPc.Tests`; приложение ПК на Linux собирается проверкой `dotnet build src/TilloPc.App -p:EnableWindowsTargeting=true`.
-- **Сборка на Render** — командами из настроек сервиса. Цель (просьба к владельцу 18.12): Build Command `bash scripts/build.sh`,
-  Start Command `bash scripts/start.sh` — тогда команды живут в репозитории и переезд папок правится в этих двух файлах.
-  Пока в настройках старые команды (`cd frontend && npm install … && cd ../backend && … npm run build …`, запуск
-  `cd backend && node dist/index.js`) — что выпускает сборка, менять только совместимо с ними. Настоящие команды видны в журнале выкатки.
+- **Сборка на Render** — командами из репозитория (в настройках сервиса с 18.12): Build Command `bash scripts/build.sh`,
+  Start Command `bash scripts/start.sh`. Переезд папок и изменения сборки — правкой этих двух файлов; настоящие команды
+  видны в журнале выкатки («Running build command …»).
 - **Прод:** сайт — Render, сервис `srv-dbir9nvb9u1s73cac6n0` (деплой должен стать `live`; смотреть `list_deploys`), база — Supabase, проект `egnuokldhroaicrcynwz`
   (миграции — таблица `public._migrations`; после миграции — `get_advisors` по безопасности должен быть пустым; таблицы с данными бизнеса — с защитой по строкам).
   Только чтение; изменения данных прода — по правилам выше (назвать, что удаляется, и получить «да»).

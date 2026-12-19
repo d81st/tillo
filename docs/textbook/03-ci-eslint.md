@@ -22,7 +22,7 @@
 ## ESLint без шума
 
 Принцип: **правила о настоящих ошибках, а не о стиле** — иначе на правило перестают смотреть.
-- `backend/eslint.config.mjs`, `frontend/eslint.config.mjs`, команда `npm run lint`.
+- `apps/hub/eslint.config.mjs`, `apps/desk/eslint.config.mjs`, команда `npm run lint`.
 - Берём `@eslint/js` и `typescript-eslint` (рекомендуемые) и добавляем правила с проверкой по типам:
   `no-floating-promises` (забытый `await` — ошибка запроса теряется молча; намеренно — `void`),
   `no-misused-promises` (асинхронная функция там, где ждут обычную), `await-thenable`.

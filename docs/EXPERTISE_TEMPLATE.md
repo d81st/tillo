@@ -11,7 +11,7 @@
 | `expertise-conclusion-template.docx` | стандартный бланк с метками — открыть в Word и править |
 | `expertise-conclusion-sample.docx` | как выглядит готовое заключение: бланк, собранный по выдуманному делу (Chevrolet Nexia) |
 
-Код: бланк — `backend/src/industries/expertise/templates/conclusion.docx`, данные для меток — `conclusion/conclusion.scope.ts`,
+Код: бланк — `apps/hub/src/industries/expertise/templates/conclusion.docx`, данные для меток — `conclusion/conclusion.scope.ts`,
 список меток для подсказки и образец — `conclusion/conclusion.kind.ts`. Тест `conclusion.test.ts` следит, что в стандартном бланке нет
 ни одной метки, которой нет в данных.
 

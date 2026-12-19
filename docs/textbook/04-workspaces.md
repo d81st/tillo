@@ -1,11 +1,14 @@
 # Глава 4. Рабочие пространства и сервер одним файлом
 
+> Тогда папки назывались `backend/` и `frontend/`; в главе 5 они переехали в `apps/hub` и `apps/desk`.
+> Пути к файлам ниже уже новые, команды и настройки того времени — как были.
+
 ## Зачем
 
 Чтобы отрасль жила в одной папке `modules/<отрасль>/` (экран, серверные функции, схемы, таблицы — глава 6), эту
 папку должны одинаково видеть и сервер, и экраны: короткий путь `@modules/…`, общие пакеты (zod, oRPC) и один набор
 версий. Две отдельные папки со своими `package.json` и `node_modules` этого не дают: файл из `modules/` не найдёт
-`zod`, если тот установлен только в `backend/node_modules`.
+`zod`, если тот установлен только в `apps/hub/node_modules`.
 
 ## Как сделано
 
@@ -13,20 +16,20 @@
    `npm ci` в корне, один `package-lock.json`, общая `node_modules`. Команды по пространству:
    `npm run build --workspace backend`, из корня — `npm run typecheck`, `npm run lint`, `npm test`.
    Касса ПК-клуба (`apps/hall/`) пока отдельно: у неё свои сборки под Windows со своими установками.
-2. **Сервер собирается одним файлом** — `backend/scripts/build-server.mjs` (esbuild): `dist/server.js` и
-   `dist/migrate.js`, плюс крошечный загрузчик `dist/index.js` (включает карты исходников и подгружает сервер). Пакеты из `node_modules` не вшиваются (`packages: 'external'`), свой код — и `backend/src`,
+2. **Сервер собирается одним файлом** — `apps/hub/scripts/build-server.mjs` (esbuild): `dist/server.js` и
+   `dist/migrate.js`, плюс крошечный загрузчик `dist/index.js` (включает карты исходников и подгружает сервер). Пакеты из `node_modules` не вшиваются (`packages: 'external'`), свой код — и `apps/hub/src`,
    и `modules/` — собирается вместе, короткие пути из `tsconfig` esbuild разрешает сам. Типы проверяет `tsc --noEmit`
    отдельно; `tsc` больше ничего не выпускает.
-3. **Файлы на диске — через одно место**: `backend/src/paths.ts` ищет папку сервера вверх от себя (по `package.json`
+3. **Файлы на диске — через одно место**: `apps/hub/src/paths.ts` ищет папку сервера вверх от себя (по `package.json`
    с именем `tillo-backend`) — одинаково из исходников (tsx, тесты) и из сборки. Миграции, бланки `.docx` и собранные
    экраны читаются оттуда; миграции и бланки — прямо из исходников (на сервере лежит весь репозиторий), копирование
    в `dist` убрано.
-4. **Миграции из `modules/*/migrations`** сервер находит сам (`listMigrations` в `backend/src/db/migrate.ts`);
+4. **Миграции из `modules/*/migrations`** сервер находит сам (`listMigrations` в `apps/hub/src/db/migrate.ts`);
    нумерация общая со всеми прочими папками.
-5. **Короткий путь `@modules/*`** — `backend/tsconfig.json` (`paths`), `frontend/tsconfig.json` (`paths`) и
-   `frontend/vite.config.ts` (`resolve.alias`).
+5. **Короткий путь `@modules/*`** — `apps/hub/tsconfig.json` (`paths`), `apps/desk/tsconfig.json` (`paths`) и
+   `apps/desk/vite.config.ts` (`resolve.alias`).
 6. **Сборка для Render** — `scripts/build.sh`: `npm ci` в корне → сборка экранов → сборка сервера → экраны в
-   `backend/public`. Запуск: `cd backend && node dist/index.js` (так записано в настройках сервиса на Render).
+   `apps/hub/public`. Запуск: `cd backend && node dist/index.js` (так записано в настройках сервиса на Render).
 7. **GitHub** (`ci.yml`) ставит пакеты один раз в корне; задача экранов заодно проверяет, что сервер собирается.
 
 ## Грабли
@@ -37,10 +40,10 @@
 - **`import.meta.url` в сборке одним файлом** у всего кода один — файл сборки. Любой путь «рядом с этим
   файлом» (`new URL('../templates/x.docx', import.meta.url)`) ломается. Все такие места — через `paths.ts`.
 - **Подъём пакетов (hoisting).** После установки старой версии пакета командой `npm install x@1.2.3 --workspace backend`
-  npm положил его в `backend/node_modules`, а дополнение к нему — в корень; дополнение из корня его не нашло
+  npm положил его в `apps/hub/node_modules`, а дополнение к нему — в корень; дополнение из корня его не нашло
   (`Cannot find module 'docxtemplater'`), и все тесты API упали на подготовке. Лечение: версии — в `package.json`
   пространства (`~3.68.7`), затем чистая установка (удалить `node_modules` и `package-lock.json`, `npm install`) и
-  проверка, что в `package-lock.json` нет неожиданных `backend/node_modules/…`.
+  проверка, что в `package-lock.json` нет неожиданных `apps/hub/node_modules/…`.
 - **Версии при переезде на один `package-lock.json`** пересобираются по диапазонам `^` и уезжают вперёд. Сверить
   прямые зависимости со старыми файлами блокировки и вернуть прежние версии тому, что работает на проде
   (у нас — бланки `.docx`, сервер, драйвер базы).

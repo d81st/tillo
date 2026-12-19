@@ -3,7 +3,7 @@
 Tillo (англ. *till* — касса, узб. *tillo* — золото; раньше проект назывался Game Club) — учёт для небольшого
 бизнеса в Узбекистане с телефона: игровые клубы и бильярд, салоны, кафе, магазины, интернет-заказы с доставкой
 и гостиницы. Общее для всех: клиенты, касса, смены, склад, долги, расходы и отчёты. Новое направление
-добавляется один раз в `backend/src/catalog/directions.ts` — оттуда его читают и сервер, и интерфейс.
+добавляется один раз в `apps/hub/src/catalog/directions.ts` — оттуда его читают и сервер, и интерфейс.
 Подробный план — `docs/PLATFORM_PLAN.md`. Состояние ниже — на 7 ноября 2026.
 
 Роль базы приложения — `tillo_app`. Адрес — https://tillo.onrender.com.
@@ -12,7 +12,7 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 - **Frontend:** React 18 + Vite + TypeScript (переход на SolidJS по разделам: `*.solid.tsx`, см. `docs/ARCHITECTURE.md`), мобильный интерфейс (нижние вкладки + меню), PWA
 - **Backend:** Node.js + Fastify + TypeScript
 - **База:** PostgreSQL (Supabase)
-- **Деплой:** один сервис на Render — бэкенд раздаёт собранный фронт из `backend/public`
+- **Деплой:** один сервис на Render — бэкенд раздаёт собранный фронт из `apps/hub/public`
 - **Валюта:** UZS. Начатая минута оплачивается, сумма округляется вверх до 100 сум.
 
 ## Что уже сделано
@@ -43,10 +43,10 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 
 Как устроен код, чтобы направления не расходились:
 
-- Экраны лежат в `frontend/src/core` (ядро) и `frontend/src/industries` (отрасли), оболочка в `frontend/src/app`, кнопки и шторки в `components/ui`.
+- Экраны лежат в `apps/desk/src/core` (ядро) и `apps/desk/src/industries` (отрасли), оболочка в `apps/desk/src/app`, кнопки и шторки в `components/ui`.
   Каждый экран подгружается при открытии маршрута: касса не тянет план зала и отчёты. Поиск (Ctrl+K)
   подгружается в момент открытия.
-- Список направлений один: `backend/src/catalog/directions.ts`. Типы сессий лежат рядом с экраном точек,
+- Список направлений один: `apps/hub/src/catalog/directions.ts`. Типы сессий лежат рядом с экраном точек,
   типы смены — рядом со сменой, расчёт оплаты — рядом с общей шторкой.
 - Шапка опрашивается раз в 10 секунд, но считает только занятость и «время вышло». Деньги дня, касса смены
   и долги пересчитываются, когда появилась оплата, расход, движение кассы, долг, закрытая сессия, возврат
@@ -98,7 +98,7 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 - Тариф фиксируется на старте (тарифные планы по времени суток выбираются на момент старта).
 - Итого к оплате = время + бар − скидка. Сумма бара берётся только из чеков (`sales.total`).
 - Каждое поступление денег пишется в журнал `payments` с методом. Все кассы (шапка, смена, отчёты)
-  считаются одной функцией `backend/src/core/reports/reports.service.ts`, поэтому совпадают везде.
+  считаются одной функцией `apps/hub/src/core/reports/reports.service.ts`, поэтому совпадают везде.
 
 ## Supabase
 
@@ -106,9 +106,9 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
    **Session pooler** (`…pooler.supabase.com:5432`) — прямой адрес `db.xxx.supabase.co` работает только по IPv6.
 2. Эта строка — `DATABASE_URL`, плюс `DATABASE_SSL=true`.
 3. Таблицы создаются и обновляются миграциями автоматически при старте сервера (`AUTO_MIGRATE=true`).
-   Вручную: `cd backend && npm run db:migrate`.
+   Вручную: `cd apps/hub && npm run db:migrate`.
 
-Миграции (`backend/src/db/migrations/*.sql`) только добавляют таблицы и колонки; старые оплаты
+Миграции (`apps/hub/src/db/migrations/*.sql`) только добавляют таблицы и колонки; старые оплаты
 переносятся в журнал `payments`, первый администратор становится владельцем.
 
 ## Старт с опозданием
@@ -133,7 +133,7 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 - **Всегда включены:** клиенты, оплата, сотрудники, отчёты, аудит, настройки.
 - **По выбору владельца:** долги, Telegram, кафе, салон, точки, бронирование, каталог и склад,
   интернет-магазин, доставка, гостиница, смены и касса, расходы. Подписи и связи — в
-  `backend/src/catalog/directions.ts`.
+  `apps/hub/src/catalog/directions.ts`.
 - **Связанные модули** (тот же каталог на сервере и в интерфейсе): бронирование требует точки,
   Telegram — долги, кафе и магазин — каталог, доставка — магазин. Включили зависимый — нужный включается сам;
   выключаете нужный — интерфейс спрашивает и выключает зависимые вместе с ним. Сервер набор без нужного модуля не сохраняет (`400`).
@@ -306,12 +306,12 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 ## Локальный запуск
 
 ```bash
-cd backend
+cd apps/hub
 npm install
 cp .env.example .env   # DATABASE_URL, DATABASE_SSL, JWT_SECRET, SUPERADMIN_USERNAME, SUPERADMIN_PASSWORD
 npm run dev            # http://localhost:3000 — миграции накатываются при старте
 
-cd ../frontend
+cd ../desk
 npm install
 npm run dev            # http://localhost:5173 (запросы /api проксируются на :3000)
 ```
@@ -322,7 +322,7 @@ npm run dev            # http://localhost:5173 (запросы /api прокси
 ## Тесты
 
 ```bash
-cd backend
+cd apps/hub
 npm test                                         # юнит-тесты формул, базу не трогают
 TEST_DATABASE_URL=postgresql://…/tillo_api_test npm test   # + интеграционные тесты API
 ```
@@ -334,19 +334,19 @@ TEST_DATABASE_URL=postgresql://…/tillo_api_test npm test   # + интегра�
 
 ## Деплой на Render
 
-`render.yaml` в корне описывает сервис: сборка `bash scripts/build.sh`, запуск `cd backend && npm start`,
+`render.yaml` в корне описывает сервис: сборка `bash scripts/build.sh`, запуск `bash scripts/start.sh`,
 health-check `/api/health`. Переменные: `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, `CORS_ORIGIN`, по желанию `TELEGRAM_BOT_TOKEN`. На бесплатном плане сервис засыпает без запросов — первое открытие ~30–60 сек.
 
 ## Интерфейс: Tailwind и shadcn
 
 - Интерфейс на Tailwind и компонентах [shadcn/ui](https://ui.shadcn.com), в нашем стиле «диспетчерская» (цвета, шрифты, тёмная и светлая тема).
-- Стили подключаются в `frontend/src/index.css`:
+- Стили подключаются в `apps/desk/src/index.css`:
   - Tailwind v4 через плагин Vite;
   - токены (цвета, радиусы, шрифты) и базовые стили (фон, поля ввода) — там же, в слое `base`;
   - в слое `legacy` только `ua-restore.css` (возвращает браузерные умолчания, которые меняет сброс Tailwind) и стили SVG-плана зала `components/plan/plan.css`.
 - Экраны оформлены классами Tailwind. Повторяющиеся наборы классов — константы в `shared/ui.tsx` (карточки, плитки, списки, поля, бар) и `components/shell.ts` (шапка, вход).
 - Цвета shadcn (`bg-background`, `text-muted-foreground`, `border-border`…) берутся из наших переменных. Для денег есть свои: `text-money-in`, `text-money-out`, `text-money-debt`, `text-money-card`.
-- Новые компоненты добавляются командой `npx shadcn@latest add <имя>` в `src/components/ui`; настройки в `frontend/components.json`, утилита `cn()` в `src/lib/utils.ts`.
+- Новые компоненты добавляются командой `npx shadcn@latest add <имя>` в `src/components/ui`; настройки в `apps/desk/components.json`, утилита `cn()` в `src/lib/utils.ts`.
 - Уже на shadcn (Radix внутри, наши классы оформления снаружи, в `src/components/ui`):
   - кнопки и значки;
   - переключатели и сегменты («Карта / Карточки»);
@@ -364,7 +364,7 @@ health-check `/api/health`. Переменные: `DATABASE_URL`, `DATABASE_SSL=
 ## Структура
 
 ```text
-backend/src/
+apps/hub/src/
   server.ts, index.ts       # сервер Fastify (адреса модулей), старт, миграции, остановка
   http/                     # родные маршруты, общие заголовки, лимиты, файлы экрана
   catalog/                  # реестр модулей (описания) и права ядра — общий с экраном
@@ -377,7 +377,7 @@ backend/src/
   industries/               # ОТРАСЛИ
     club/                   # клуб: stations, sessions, bookings, memberships, tournaments
     pchall, cafe, salon, shop, delivery, hotel, school
-frontend/src/
+apps/desk/src/
   app/                      # маршруты, оболочка, меню. Экраны подгружаются по маршруту
   core/                     # экраны ядра: касса и бар, смена, клиенты, отчёты, настройки, пульт …
   industries/               # экраны отраслей — те же папки, что на сервере

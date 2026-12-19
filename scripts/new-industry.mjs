@@ -5,8 +5,8 @@
  *   node scripts/new-industry.mjs <ключ> "<Название>" [--icon=book] [--sphere=services] [--desc="…"] [--dry]
  *
  * Создаёт модуль «записи с клиентом, суммой, статусом и оплатой в общую кассу»: на сервере — папку
- * backend/src/industries/<ключ>/ (описание модуля, схема, сервис, адреса, часть отчёта, миграция), на экране —
- * frontend/src/industries/<ключ>/ (страница, запросы, описание экрана) — и подключает их в четырёх местах сборки:
+ * apps/hub/src/industries/<ключ>/ (описание модуля, схема, сервис, адреса, часть отчёта, миграция), на экране —
+ * apps/desk/src/industries/<ключ>/ (страница, запросы, описание экрана) — и подключает их в четырёх местах сборки:
  * каталог (catalog/directions.ts), адреса (server.ts), части модулей сервера (modules.ts) и экрана (app/modules.ts).
  * Ядро больше нигде не меняется. Повторный запуск с тем же ключом ничего не делает.
  */
@@ -34,21 +34,21 @@ const pascal = key[0].toUpperCase() + key.slice(1);
 const vars = { __KEY__: key, __PASCAL__: pascal, __UPPER__: key.toUpperCase(), __LABEL__: label, __ICON__: icon, __SPHERE__: sphere, __DESC__: desc };
 const fill = (s) => Object.entries(vars).reduce((t, [k, v]) => t.split(k).join(v), s);
 
-const be = path.join(root, 'backend', 'src');
-const fe = path.join(root, 'frontend', 'src');
+const be = path.join(root, 'apps', 'hub', 'src');
+const fe = path.join(root, 'apps', 'desk', 'src');
 const files = {
-  [path.join(be, 'industries', key, 'index.ts')]: 'backend/index.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.manifest.ts`)]: 'backend/manifest.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.types.ts`)]: 'backend/types.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.schema.ts`)]: 'backend/schema.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.service.ts`)]: 'backend/service.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.routes.ts`)]: 'backend/routes.ts.tpl',
-  [path.join(be, 'industries', key, `${key}.report.ts`)]: 'backend/report.ts.tpl',
-  [path.join(fe, 'industries', key, 'index.ts')]: 'frontend/index.ts.tpl',
-  [path.join(fe, 'industries', key, `${key}.api.ts`)]: 'frontend/api.ts.tpl',
-  [path.join(fe, 'industries', key, `${key}.types.ts`)]: 'frontend/types.ts.tpl',
-  [path.join(fe, 'industries', key, `${key}.page.tsx`)]: 'frontend/page.tsx.tpl',
-  [path.join(fe, 'industries', key, `${key}.screen.ts`)]: 'frontend/screen.ts.tpl',
+  [path.join(be, 'industries', key, 'index.ts')]: 'hub/index.ts.tpl',
+  [path.join(be, 'industries', key, `${key}.manifest.ts`)]: 'hub/manifest.ts.tpl',
+  [path.join(be, 'industries', key, `${key}.types.ts`)]: 'hub/types.ts.tpl',
+  [path.join(be, 'industries', key, `${key}.schema.ts`)]: 'hub/schema.ts.tpl',
+  [path.join(be, 'industries', key, `${key}.service.ts`)]: 'hub/service.ts.tpl',
+  [path.join(be, 'industries', key, `${key}.routes.ts`)]: 'hub/routes.ts.tpl',
+  [path.join(be, 'industries', key, `${key}.report.ts`)]: 'hub/report.ts.tpl',
+  [path.join(fe, 'industries', key, 'index.ts')]: 'desk/index.ts.tpl',
+  [path.join(fe, 'industries', key, `${key}.api.ts`)]: 'desk/api.ts.tpl',
+  [path.join(fe, 'industries', key, `${key}.types.ts`)]: 'desk/types.ts.tpl',
+  [path.join(fe, 'industries', key, `${key}.page.tsx`)]: 'desk/page.tsx.tpl',
+  [path.join(fe, 'industries', key, `${key}.screen.ts`)]: 'desk/screen.ts.tpl',
 };
 
 /** Следующий свободный номер миграции по всем папкам сразу (нумерация общая) */
@@ -109,8 +109,8 @@ if (exists && wired) {
   console.log(`Отрасль «${key}» уже создана и подключена — ничего не делаю.`);
   process.exit(0);
 }
-if (exists) fail(`папка backend/src/industries/${key} уже есть, но не подключена полностью: подключите вручную (docs/ADD_INDUSTRY.md)`);
-if (fs.existsSync(path.join(fe, 'industries', key))) fail(`папка frontend/src/industries/${key} уже есть`);
+if (exists) fail(`папка apps/hub/src/industries/${key} уже есть, но не подключена полностью: подключите вручную (docs/ADD_INDUSTRY.md)`);
+if (fs.existsSync(path.join(fe, 'industries', key))) fail(`папка apps/desk/src/industries/${key} уже есть`);
 
 // Сначала считаем все правки в памяти: не нашли место сборки — не меняем ничего
 const planned = [];
@@ -141,12 +141,12 @@ for (const [dest, src] of Object.entries(files)) {
   fs.writeFileSync(dest, fill(fs.readFileSync(path.join(tpl, src), 'utf8')));
 }
 fs.mkdirSync(path.dirname(migration), { recursive: true });
-fs.writeFileSync(migration, fill(fs.readFileSync(path.join(tpl, 'backend', 'migration.sql.tpl'), 'utf8')));
+fs.writeFileSync(migration, fill(fs.readFileSync(path.join(tpl, 'hub', 'migration.sql.tpl'), 'utf8')));
 for (const [file, text] of planned) fs.writeFileSync(file, text);
 
 console.log(`Отрасль «${label}» (${key}) создана:
-  сервер  backend/src/industries/${key}/ (+ migrations/${num}_${key}.sql)
-  экран   frontend/src/industries/${key}/
-  подключено: catalog/directions.ts, server.ts, modules.ts, frontend app/modules.ts
+  сервер  apps/hub/src/industries/${key}/ (+ migrations/${num}_${key}.sql)
+  экран   apps/desk/src/industries/${key}/
+  подключено: catalog/directions.ts, server.ts, modules.ts, apps/desk app/modules.ts
 
-Дальше: проверки (cd backend && npx tsc --noEmit; cd ../frontend && npx tsc -b), потом доработать под отрасль — docs/ADD_INDUSTRY.md.`);
+Дальше: проверки (cd apps/hub && npx tsc --noEmit; cd ../desk && npx tsc -b), потом доработать под отрасль — docs/ADD_INDUSTRY.md.`);

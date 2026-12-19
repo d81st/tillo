@@ -5,13 +5,13 @@
 
 ## Как запустить
 
-1. **Сервер** с тестовой базой на порту 3000 (`backend`, переменные — как в тестах API, роль `tillo_app`).
+1. **Сервер** с тестовой базой на порту 3000 (`apps/hub`, переменные — как в тестах API, роль `tillo_app`).
 2. **Старая сборка** — из коммита до переноса, в отдельной папке (рабочая копия не трогается):
    ```bash
-   git worktree add /tmp/old <коммит-до-переноса> && (cd /tmp/old && npm ci && npm run build --workspace frontend)
-   npx vite preview --outDir /tmp/old/frontend/dist --port 4173 --strictPort   # из папки frontend
+   git worktree add /tmp/old <коммит-до-переноса> && (cd /tmp/old && npm ci && npm run build --workspace @tillo/desk)
+   npx vite preview --outDir /tmp/old/apps/desk/dist --port 4173 --strictPort   # из папки apps/desk
    ```
-3. **Новая сборка**: `npm run build --workspace frontend`, затем `npx vite preview --port 4174 --strictPort` (из `frontend`).
+3. **Новая сборка**: `npm run build --workspace @tillo/desk`, затем `npx vite preview --port 4174 --strictPort` (из `apps/desk`).
    `vite preview` переправляет `/api` на порт 3000 (`vite.config.ts`).
 4. **Сценарий** — по образцу `scenarios/pult.mjs`, затем:
    ```bash

@@ -1,7 +1,7 @@
 // Сборка сервера одним файлом (esbuild): dist/server.js — сам сервер, dist/migrate.js — миграции отдельной командой,
 // dist/index.js — маленький загрузчик: включает карты исходников (ошибки в журнале и в Telegram — со строками
-// исходников) и подгружает сервер. Имя index.js ждёт команда запуска в настройках Render: `cd backend && node dist/index.js`.
-// Пакеты из node_modules не вшиваются (на сервере они установлены), а свой код — и backend/src, и modules/ (отрасли
+// исходников) и подгружает сервер. Имя index.js ждёт scripts/start.sh (запуск на Render).
+// Пакеты из node_modules не вшиваются (на сервере они установлены), а свой код — и apps/hub/src, и modules/ (отрасли
 // в одной папке), и короткие пути из tsconfig (@modules/…) — собирается в один файл. Типы проверяет tsc --noEmit отдельно.
 import { build } from 'esbuild';
 import { rmSync, writeFileSync } from 'node:fs';

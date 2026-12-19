@@ -16,10 +16,10 @@ export default defineConfig({
     // «@/components/ui/button» — как в shadcn
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@modules': fileURLToPath(new URL('../modules', import.meta.url)),
-      '@catalog': fileURLToPath(new URL('../backend/src/catalog/directions.ts', import.meta.url)),
+      '@modules': fileURLToPath(new URL('../../modules', import.meta.url)),
+      '@catalog': fileURLToPath(new URL('../hub/src/catalog/directions.ts', import.meta.url)),
       // Формулы оценки автомобиля — один исходник на сервер и экран (docs/EXPERTISE_PLAN.md, часть В)
-      '@expertise-valuation': fileURLToPath(new URL('../backend/src/industries/expertise/valuation/index.ts', import.meta.url)),
+      '@expertise-valuation': fileURLToPath(new URL('../hub/src/industries/expertise/valuation/index.ts', import.meta.url)),
     },
   },
   build: {

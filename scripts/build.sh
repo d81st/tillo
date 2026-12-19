@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Сборка одного сервиса: фронт собирается и раздаётся бэкендом из backend/public.
+# Сборка одного сервиса: экраны (apps/desk) собираются и раздаются сервером (apps/hub) из apps/hub/public.
 # Используется Render (render.yaml) и подходит для любого сервера.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "==> Иконки PWA (хранятся в репозитории как base64)"
-for f in "$ROOT"/frontend/public/*.png.b64; do
+for f in "$ROOT"/apps/desk/public/*.png.b64; do
   [ -e "$f" ] || continue
   base64 -d "$f" > "${f%.b64}"
 done
 
-echo "==> Пакеты (рабочие пространства npm: backend и frontend — одна установка в корне)"
+echo "==> Пакеты (рабочие пространства npm: apps/hub и apps/desk — одна установка в корне)"
 cd "$ROOT"
 npm ci --include=dev
 
-echo "==> Фронтенд"
-npm run build --workspace frontend
+echo "==> Экраны (apps/desk)"
+npm run build --workspace @tillo/desk
 
-echo "==> Бэкенд (сервер одним файлом: backend/dist/index.js)"
-npm run build --workspace backend
-cd "$ROOT/backend"
+echo "==> Сервер (apps/hub, одним файлом: dist/index.js)"
+npm run build --workspace @tillo/hub
+cd "$ROOT/apps/hub"
 rm -rf public
-cp -r "$ROOT/frontend/dist" public
+cp -r "$ROOT/apps/desk/dist" public
 find public -name "*.b64" -delete
 
-echo "==> Готово: backend/dist/index.js + backend/public"
+echo "==> Готово: apps/hub/dist/index.js + apps/hub/public"

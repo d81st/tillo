@@ -53,7 +53,7 @@ Tillo — **ядро и подключаемые модули** в одном п
 Экран кассы — `apps/hall/ui/`: разделы в `src/features/<раздел>/`, общее (запросы, формат денег и времени, состояние
 зала, детали интерфейса) — в `src/shared/`. Экран ничего не считает сам: цену, возврат и остаток даёт сервер зала.
 
-## Бэкенд (`backend/src`)
+## Бэкенд (`apps/hub/src`)
 
 ```
 server.ts               сервер Fastify: адреса модулей (NATIVE_ROUTES), журнал, номер запроса
@@ -95,8 +95,8 @@ core/expenses/
 
 **Новая раскладка (решение владельца 13.12, переезд по одному модулю):** отрасль целиком — в `modules/<отрасль>/`
 (схемы, серверные функции, экран, окна, миграции; описание — `modules/README.md`, учебник — `docs/textbook/`).
-Проект — рабочие пространства npm (`backend`, `frontend`, одна установка в корне); сервер собирается одним файлом
-(`backend/scripts/build-index.js`), пути к файлам на диске — только через `backend/src/paths.ts`.
+Проект — рабочие пространства npm (`apps/hub` — сервер, `apps/desk` — экраны; одна установка в корне; касса ПК-клуба — `apps/hall`); сервер собирается одним файлом
+(`apps/hub/scripts/build-server.mjs`), пути к файлам на диске — только через `apps/hub/src/paths.ts`.
 
 ### Правила
 
@@ -154,7 +154,7 @@ export const trustRoutes: NativeRoutes = (r) => {
 - Контекст бизнеса (RLS), ключ повтора, ошибки (`HttpError`, коды базы), ETag и 304, заголовки защиты, сжатие и
   тело JSON (до 200 КБ) — общие, в `http/native.ts`; ответы те же, что были у Express.
 
-## Фронтенд (`frontend/src`)
+## Фронтенд (`apps/desk/src`)
 
 ```
 app/                    оболочка, маршруты, меню
@@ -393,7 +393,7 @@ industries/hotel/
 
 ### Проверки кода (ESLint и GitHub)
 
-- **ESLint** — `backend/eslint.config.mjs` и `frontend/eslint.config.mjs` (`npm run lint`). Правила — о настоящих ошибках, не о
+- **ESLint** — `apps/hub/eslint.config.mjs` и `apps/desk/eslint.config.mjs` (`npm run lint`). Правила — о настоящих ошибках, не о
   стиле: забытый `await` (`no-floating-promises`; намеренно без ожидания — `void`), обещание вместо обычной функции,
   неиспользуемый код и отключения правил без нужды; на экранах — правила хуков React и правила Solid (разобранные props,
   условный `return` в компоненте, `map` вместо `<For>`, строка в `style`). Правило реактивности Solid выключено: наши хуки
@@ -407,7 +407,7 @@ industries/hotel/
 
 Вместо опроса «что нового» раз в несколько секунд сервер сам сообщает экранам бизнеса, что поменялось.
 
-**Сервер** (`backend/src/core/live`):
+**Сервер** (`apps/hub/src/core/live`):
 
 1. Поток `GET /api/live` (text/event-stream, вход обязателен). Событие — только названия тем, без данных:
    `event: change`, `data: {"topics":["audit","products"]}`. Данные экран берёт обычным запросом, где действуют
@@ -424,7 +424,7 @@ industries/hotel/
    один экземпляр; станет несколько — заменить на LISTEN/NOTIFY Postgres с тем же `publish`/`subscribe`.
 6. Открытые адреса без входа (QR-меню, оплата по ссылке) тему сами не сообщают — при необходимости `changed(тема, бизнес)`.
 
-**Экран** (`frontend/src/solid/shared/live.ts`, `hooks.ts`):
+**Экран** (`apps/desk/src/solid/shared/live.ts`, `hooks.ts`):
 
 1. Один поток на вкладку для всех экранов (fetch, не EventSource: нужен заголовок входа). Переподключение — с
    номером последнего события; паузы 1–30 с; скрытая вкладка через минуту отключается; сменился вход — поток заново.
@@ -463,5 +463,5 @@ industries/hotel/
 
 ## Проверка перед отправкой в `main`
 
-Перенос кода не меняет поведение. После каждого шага: `npx tsc --noEmit` (backend), `npx tsc -b` и
-`npx vite build` (frontend), тесты API (`TEST_DATABASE_URL=… npm test`), прогон страниц в браузере.
+Перенос кода не меняет поведение. После каждого шага: `npx tsc --noEmit` (apps/hub), `npx tsc -b` и
+`npx vite build` (apps/desk), тесты API (`TEST_DATABASE_URL=… npm test`), прогон страниц в браузере.

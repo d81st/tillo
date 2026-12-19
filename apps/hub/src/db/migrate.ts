@@ -9,7 +9,7 @@ export const MIGRATIONS_DIR = join(SERVER_SRC, 'db', 'migrations');
 /** Модули отраслей: у каждого свои миграции в <папка модуля>/migrations (ядро + модули, шаг 5) */
 const INDUSTRIES_DIR = join(SERVER_SRC, 'industries');
 
-/** Где искать миграции: ядро, отрасли в backend/src/industries и отрасли в одной папке modules/ */
+/** Где искать миграции: ядро, отрасли в apps/hub/src/industries и отрасли в одной папке modules/ */
 export interface MigrationRoots {
   core: string;
   industries: string;

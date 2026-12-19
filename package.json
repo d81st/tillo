@@ -3,15 +3,15 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "backend",
-    "frontend"
+    "apps/hub",
+    "apps/desk"
   ],
   "scripts": {
-    "dev:server": "npm run dev --workspace backend",
-    "dev:web": "npm run dev --workspace frontend",
-    "typecheck": "npm run typecheck --workspace backend && npm run typecheck --workspace frontend",
-    "lint": "npm run lint --workspace backend && npm run lint --workspace frontend",
-    "test": "npm test --workspace backend",
+    "dev:hub": "npm run dev --workspace @tillo/hub",
+    "dev:desk": "npm run dev --workspace @tillo/desk",
+    "typecheck": "npm run typecheck --workspace @tillo/hub && npm run typecheck --workspace @tillo/desk",
+    "lint": "npm run lint --workspace @tillo/hub && npm run lint --workspace @tillo/desk",
+    "test": "npm test --workspace @tillo/hub",
     "build": "bash scripts/build.sh"
   }
 }

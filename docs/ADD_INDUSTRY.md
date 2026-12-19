@@ -4,7 +4,7 @@
 долги, смены, отчёты, сотрудники, аудит, настройки) не меняется: оно берёт у модуля описание и части. Схема и правила —
 `docs/ARCHITECTURE.md`, раздел «Ядро и модули отраслей»; ход перехода — `docs/PLATFORM_PLAN.md`, раздел 13.
 
-Образец готовой отрасли — «Автоэкспертиза» (`backend/src/industries/expertise/`, `frontend/src/industries/expertise/`):
+Образец готовой отрасли — «Автоэкспертиза» (`apps/hub/src/industries/expertise/`, `apps/desk/src/industries/expertise/`):
 она сделана этой же заготовкой и доработана под дело (автомобиль, эксперт, статусы).
 
 ## 1. Быстро: заготовка одной командой
@@ -14,23 +14,23 @@ node scripts/new-industry.mjs <ключ> "<Название>" [--icon=scan] [--s
 ```
 
 - Ключ — латиница в нижнем регистре и цифры, 3–16 знаков, без подчёркиваний (он станет частью имён таблиц, прав и адресов).
-- `--icon` — значок из `frontend/src/shared/icons.tsx`; `--sphere` — сфера из `SPHERE_LIST` (`catalog/directions.ts`).
+- `--icon` — значок из `apps/desk/src/shared/icons.tsx`; `--sphere` — сфера из `SPHERE_LIST` (`catalog/directions.ts`).
 - `--dry` — показать, что будет создано, ничего не меняя. Повторный запуск с тем же ключом ничего не делает.
 
 Заготовка — «записи с клиентом, суммой, статусом и оплатой в общую кассу». Создаёт:
 
 | Где | Что |
 |---|---|
-| `backend/src/industries/<ключ>/` | `<ключ>.manifest.ts` (модуль и права), `.types.ts`, `.schema.ts`, `.service.ts`, `.routes.ts`, `.report.ts` (выручка в отчёте), `index.ts` |
-| `backend/src/industries/<ключ>/migrations/NNN_<ключ>.sql` | таблица записей с защитой по бизнесам (RLS); номер — следующий свободный по всем папкам |
-| `frontend/src/industries/<ключ>/` | страница со списком, поиском, фильтром по статусу, формой и окном оплаты; запросы; `<ключ>.screen.ts` (меню, строка кассы, подписи аудита, права в «Сотрудниках») |
+| `apps/hub/src/industries/<ключ>/` | `<ключ>.manifest.ts` (модуль и права), `.types.ts`, `.schema.ts`, `.service.ts`, `.routes.ts`, `.report.ts` (выручка в отчёте), `index.ts` |
+| `apps/hub/src/industries/<ключ>/migrations/NNN_<ключ>.sql` | таблица записей с защитой по бизнесам (RLS); номер — следующий свободный по всем папкам |
+| `apps/desk/src/industries/<ключ>/` | страница со списком, поиском, фильтром по статусу, формой и окном оплаты; запросы; `<ключ>.screen.ts` (меню, строка кассы, подписи аудита, права в «Сотрудниках») |
 
 И подключает отрасль в четырёх местах сборки — единственных, где ядро встречается с отраслями:
 
-1. `backend/src/catalog/directions.ts` — модуль в реестре и вид бизнеса в `INDUSTRY_LIST`;
-2. `backend/src/server.ts` — адрес `/api/<ключ>` (строка в `NATIVE_ROUTES`);
-3. `backend/src/modules.ts` — часть отчёта (и другие части: бот, баллы доверия, держатель чека);
-4. `frontend/src/app/modules.ts` — описание экрана.
+1. `apps/hub/src/catalog/directions.ts` — модуль в реестре и вид бизнеса в `INDUSTRY_LIST`;
+2. `apps/hub/src/server.ts` — адрес `/api/<ключ>` (строка в `NATIVE_ROUTES`);
+3. `apps/hub/src/modules.ts` — часть отчёта (и другие части: бот, баллы доверия, держатель чека);
+4. `apps/desk/src/app/modules.ts` — описание экрана.
 
 Не нашёл место сборки (файл поменяли) — скрипт ничего не пишет и говорит, что подключить вручную: смысл тот же, строки в
 этих четырёх файлах по образцу соседних отраслей.
@@ -63,7 +63,7 @@ node scripts/new-industry.mjs <ключ> "<Название>" [--icon=scan] [--s
 
 Если у отрасли есть формулы, которые нужны и серверу (итоги в документе), и экрану (живой расчёт в форме), не заводите две
 копии: положите чистый код в подпапку модуля (`industries/<отрасль>/<часть>/`), подключите её на экране псевдонимом в
-`frontend/vite.config.ts` и `frontend/tsconfig.json` (образец — `@expertise-valuation`) и добавьте тест, который следит, что в
+`apps/desk/vite.config.ts` и `apps/desk/tsconfig.json` (образец — `@expertise-valuation`) и добавьте тест, который следит, что в
 папке нет базы, Node и чужих модулей (образец — `valuation.pure.test.ts`). Справочники — JSON рядом с кодом
 (`import … with { type: 'json' }`); большие данные, которые нужны только серверу, — отдельным файлом `*.server.ts`, не
 попадающим в общий `index.ts`.
@@ -71,11 +71,11 @@ node scripts/new-industry.mjs <ключ> "<Название>" [--icon=scan] [--s
 ## 3. Что проверить перед отправкой
 
 ```
-cd backend && npx tsc --noEmit && TEST_DATABASE_URL=… npm test
-cd ../frontend && npx tsc -b && npm run build
+cd apps/hub && npx tsc --noEmit && TEST_DATABASE_URL=… npm test
+cd ../desk && npx tsc -b && npm run build
 ```
 
-- Добавить в `backend/src/api.test.ts` тест отрасли (образец — «автоэкспертиза: …»): включение модуля, права, ввод, оплата
+- Добавить в `apps/hub/src/api.test.ts` тест отрасли (образец — «автоэкспертиза: …»): включение модуля, права, ввод, оплата
   в кассу и в отчёт, выключенный модуль (`MODULE_OFF`).
 - Права и пресеты ролей, закреплённые в `permissions.test.ts` и в тесте «сотрудники …», смотрят только «прошлое»
   (ядро и прежние модули): новая отрасль их не ломает и править их не нужно.
@@ -99,8 +99,8 @@ cd ../frontend && npx tsc -b && npm run build
 
 ```
 node scripts/new-industry.mjs demo "Демо"
-(cd backend && npx tsc --noEmit && TEST_DATABASE_URL=… npm test) && (cd frontend && npx tsc -b)
+(cd apps/hub && npx tsc --noEmit && TEST_DATABASE_URL=… npm test) && (cd apps/desk && npx tsc -b)
 # убрать пробную отрасль:
-git checkout -- backend/src/server.ts backend/src/catalog/directions.ts backend/src/modules.ts frontend/src/app/modules.ts
-rm -rf backend/src/industries/demo frontend/src/industries/demo
+git checkout -- apps/hub/src/server.ts apps/hub/src/catalog/directions.ts apps/hub/src/modules.ts apps/desk/src/app/modules.ts
+rm -rf apps/hub/src/industries/demo apps/desk/src/industries/demo
 ```

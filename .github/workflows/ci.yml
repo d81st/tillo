@@ -33,7 +33,7 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
     defaults:
       run:
-        working-directory: backend
+        working-directory: apps/hub
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -66,13 +66,13 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci
       - name: Проверка типов
-        working-directory: frontend
+        working-directory: apps/desk
         run: npx tsc -b
       - name: ESLint
-        working-directory: frontend
+        working-directory: apps/desk
         run: npm run lint
       - name: Сборка
-        working-directory: frontend
+        working-directory: apps/desk
         run: npx vite build
       - name: Сервер собирается одним файлом
-        run: npm run build --workspace backend
+        run: npm run build --workspace @tillo/hub

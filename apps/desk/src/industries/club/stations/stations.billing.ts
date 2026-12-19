@@ -1,7 +1,7 @@
 import type { ActiveSession } from './stations.types';
 
 /**
- * Те же формулы, что на сервере (backend/src/industries/club/sessions/sessions.billing.ts) — только для отображения.
+ * Те же формулы, что на сервере (apps/hub/src/industries/club/sessions/sessions.billing.ts) — только для отображения.
  * Деньги при закрытии всегда считает сервер.
  */
 
