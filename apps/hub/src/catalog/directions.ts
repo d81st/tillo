@@ -11,7 +11,7 @@
 import { CORE_PERMISSIONS } from './core.manifest.js';
 import type { PermissionSpec, StaffRole } from './manifest.js';
 import { BOOKINGS_MODULE } from '../../../../modules/club/bookings/bookings.manifest.js';
-import { CAFE_MODULE } from '../industries/cafe/cafe.manifest.js';
+import { CAFE_MODULE } from '../../../../modules/cafe/cafe.manifest.js';
 import { DEBTS_MODULE } from '../core/debts/debts.manifest.js';
 import { DELIVERY_MODULE } from '../industries/delivery/delivery.manifest.js';
 import { EXPENSES_MODULE } from '../../../../modules/expenses/expenses.manifest.js';

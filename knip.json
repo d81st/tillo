@@ -25,7 +25,8 @@
       "ignoreDependencies": [
         "solid-js",
         "zod",
-        "pg"
+        "pg",
+        "qrcode"
       ]
     },
     "apps/hub": {

@@ -20,7 +20,6 @@ import { hotelRoutes } from './industries/hotel/index.js';
 import { shopRoutes } from './industries/shop/index.js';
 import { platformRoutes } from './core/platform/index.js';
 import { salonRoutes } from './industries/salon/index.js';
-import { cafeRoutes, publicMenuRoutes } from './industries/cafe/index.js';
 import { usersRoutes } from './core/users/index.js';
 import { customersRoutes } from './core/customers/index.js';
 import { reportsRoutes, summaryRoutes } from './core/reports/index.js';
@@ -60,8 +59,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/shop', shopRoutes],
   ['/api/platform', platformRoutes],
   ['/api/salon', salonRoutes],
-  ['/api/cafe', cafeRoutes],
-  ['/api/public/menu', publicMenuRoutes],
   ['/api/users', usersRoutes],
   ['/api/customers', customersRoutes],
   ['/api/reports', reportsRoutes],

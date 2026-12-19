@@ -4,6 +4,7 @@
  * только тип (`import type { ServerFns }`) — серверный код в браузер не попадает.
  */
 import { auditFns } from '@modules/audit/audit.server.js';
+import { cafeFns } from '@modules/cafe/cafe.server.js';
 import { bookingsFns } from '@modules/club/bookings/bookings.server.js';
 import { membershipsFns } from '@modules/club/memberships/memberships.server.js';
 import { planFns } from '@modules/club/plan/plan.server.js';
@@ -17,6 +18,8 @@ import { shiftsFns } from '@modules/shifts/shifts.server.js';
 
 export const SERVER_FNS = {
   audit: auditFns,
+  /** Кафе: части — ветки (rpc.cafe.orders.pay()) */
+  cafe: cafeFns,
   /** Отрасль клуба: части — ветки (rpc.club.plan.get()) */
   club: {
     bookings: bookingsFns,

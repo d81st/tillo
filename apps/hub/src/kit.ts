@@ -7,7 +7,9 @@
 // Серверные функции: функция вошедшего сотрудника и открытая (http/rpc.ts)
 export { fn, openFn, type FnMeta } from './http/rpc.js';
 // База: пул в контексте бизнеса (RLS), запрос, транзакция, числа из pg
-export { pool, query, asSystem } from './db/pool.js';
+export { pool, query, asSystem, withBusinessContext } from './db/pool.js';
+/** Ограничение частоты для функций без входа (QR-меню гостя) */
+export { rateLimit } from './http/rate-limit.js';
 export { withTx, num, numOrNull, setReason, type Db } from './core/lib/db.js';
 // Настройки сервера (адрес сайта, ключи из окружения)
 export { config } from './config.js';
@@ -28,14 +30,15 @@ export { shiftSummary } from './core/reports/index.js';
 export type { Channel as CashChannel } from './core/reports/reports.filter.js';
 // Настройки бизнеса (чек-листы смены и т. п.) и товары (сумма строки продажи)
 export { getSettings } from './core/lib/settings.js';
-export { lineAmount } from './core/products/index.js';
+/** Товар к продаже: проверка, остаток, списание со склада (оплата заказа кафе — как продажа бара) */
+export { assertForSale, assertSellable, lineAmount, loadForSale, takeStock } from './core/products/index.js';
 export { businessDayRange } from './core/lib/period.js';
 export { businessLocalNow, inWindow, minutesUntil, timeToMinutes, todayInBusinessTz } from './core/lib/clock.js';
 // Оплата: способы, расчёт (деньги, долг, предоплата), клиент по ссылке или новый, телефон, баллы лояльности
 export { methodLabel, settle, settlementSchema } from './core/lib/settlement.js';
 export { customerRefSchema, resolveCustomer } from './core/lib/customers.js';
 export { normalizePhone } from './core/lib/phone.js';
-export { earnPoints, loyaltyInputSchema, redeemPoints } from './core/lib/loyalty.js';
+export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints } from './core/lib/loyalty.js';
 // Договоры ядра, к которым модуль подключает свои части: отчёт, баллы доверия, держатели продажи бара
 export { periodCond, periodParams, type ReportFilter, type ReportPart } from './core/reports/index.js';
 export { businessTz, countByCustomer, offpeakSql, type TrustSource } from './core/trust/index.js';

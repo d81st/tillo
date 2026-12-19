@@ -3085,69 +3085,69 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const cook = await login('cook1', 'cook-pass-12');
 
       // Столы ведёт администратор
-      assert.equal((await api('POST', '/cafe/tables', { name: 'Стол 1' }, waiter)).status, 403);
-      const t1 = await ok('POST', '/cafe/tables', { name: 'Стол 1', zone: 'Зал', seats: 4 }, admin);
-      const t2 = await ok('POST', '/cafe/tables', { name: 'Стол 2', zone: 'Терраса', seats: 2 }, admin);
+      assert.equal((await asApi(rpc(waiter).cafe.tables.save({ name: 'Стол 1' }))).status, 403);
+      const t1 = await rpc(admin).cafe.tables.save({ name: 'Стол 1', zone: 'Зал', seats: 4 });
+      const t2 = await rpc(admin).cafe.tables.save({ name: 'Стол 2', zone: 'Терраса', seats: 2 });
       const plov = await ok('POST', '/products', { name: 'Плов', price: 35000, costPrice: 15000, unit: 'portion', trackStock: false, category: 'Горячее' }, owner);
       const tea = await ok('POST', '/products', { name: 'Чай зелёный', price: 5000, costPrice: 500, trackStock: false, category: 'Напитки' }, owner);
       const cola = await ok('POST', '/products', { name: 'Кола 0.5', price: 9000, costPrice: 6000, trackStock: true, stockQty: 2, category: 'Напитки' }, owner);
 
       // Официант открывает заказ на стол; второй заказ на тот же стол — нельзя
-      const o = await ok('POST', '/cafe/orders', { tableId: t1.id, guests: 3 }, waiter);
-      assert.equal((await api('POST', '/cafe/orders', { tableId: t1.id }, waiter)).data.code, 'TABLE_BUSY');
-      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: plov.id }, waiter);
-      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: plov.id, qty: 2 }, waiter);
-      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: tea.id, qty: 2, note: 'без сахара' }, waiter);
+      const o = await rpc(waiter).cafe.orders.open({ tableId: t1.id, guests: 3 });
+      assert.equal((await asApi(rpc(waiter).cafe.orders.open({ tableId: t1.id }))).data.code, 'TABLE_BUSY');
+      await rpc(waiter).cafe.orders.addItem({ id: o.id, productId: plov.id });
+      await rpc(waiter).cafe.orders.addItem({ id: o.id, productId: plov.id, qty: 2 });
+      await rpc(waiter).cafe.orders.addItem({ id: o.id, productId: tea.id, qty: 2, note: 'без сахара' });
       // Сколько колы есть — столько и заказать
-      assert.equal((await api('POST', `/cafe/orders/${o.id}/items`, { productId: cola.id, qty: 3 }, waiter)).data.code, 'OUT_OF_STOCK');
-      let ord = await ok('POST', `/cafe/orders/${o.id}/items`, { productId: cola.id, qty: 1 }, waiter);
-      const plovLine = ord.items.find((i: any) => i.productId === plov.id);
+      assert.equal((await asApi(rpc(waiter).cafe.orders.addItem({ id: o.id, productId: cola.id, qty: 3 }))).data.code, 'OUT_OF_STOCK');
+      let ord = await rpc(waiter).cafe.orders.addItem({ id: o.id, productId: cola.id, qty: 1 });
+      const plovLine = ord.items.find((i: any) => i.productId === plov.id)!;
       assert.equal(plovLine.qty, 3, 'одинаковые позиции складываются');
       assert.equal(ord.total, 3 * 35000 + 2 * 5000 + 9000);
       assert.equal(ord.newCount, 3);
 
       // До отправки на кухню повар ничего не видит; оплатить неотправленное нельзя
-      assert.equal((await ok('GET', '/cafe/kitchen', undefined, cook)).length, 0);
-      await ok('PUT', `/cafe/items/${plovLine.id}`, { qty: 2 }, waiter);
-      ord = await ok('POST', `/cafe/orders/${o.id}/send`, {}, waiter);
+      assert.equal((await rpc(cook).cafe.kitchen.queue()).length, 0);
+      await rpc(waiter).cafe.orders.updateItem({ itemId: plovLine.id, qty: 2 });
+      ord = await rpc(waiter).cafe.orders.send({ id: o.id });
       assert.equal(ord.newCount, 0);
-      const kitchen = await ok('GET', '/cafe/kitchen', undefined, cook);
+      const kitchen = await rpc(cook).cafe.kitchen.queue();
       assert.equal(kitchen.length, 3);
-      assert.equal(kitchen.find((k: any) => k.name === 'Чай зелёный').note, 'без сахара');
+      assert.equal(kitchen.find((k: any) => k.name === 'Чай зелёный')?.note, 'без сахара');
       assert.equal(kitchen[0].tableName, 'Стол 1');
       // После кухни количество не поменять
-      assert.equal((await api('PUT', `/cafe/items/${plovLine.id}`, { qty: 5 }, waiter)).data.code, 'SENT');
+      assert.equal((await asApi(rpc(waiter).cafe.orders.updateItem({ itemId: plovLine.id, qty: 5 }))).data.code, 'SENT');
 
       // Повар: готовлю → готово; официант статусы кухни не ставит, а подаёт
-      assert.equal((await api('POST', `/cafe/items/${plovLine.id}/status`, { status: 'cooking' }, waiter)).status, 403);
-      await ok('POST', `/cafe/items/${plovLine.id}/status`, { status: 'cooking' }, cook);
-      ord = await ok('POST', `/cafe/items/${plovLine.id}/status`, { status: 'ready' }, cook);
+      assert.equal((await asApi(rpc(waiter).cafe.kitchen.setStatus({ itemId: plovLine.id, status: 'cooking' }))).status, 403);
+      await rpc(cook).cafe.kitchen.setStatus({ itemId: plovLine.id, status: 'cooking' });
+      ord = await rpc(cook).cafe.kitchen.setStatus({ itemId: plovLine.id, status: 'ready' });
       assert.equal(ord.readyCount, 1);
-      assert.equal((await api('POST', `/cafe/items/${plovLine.id}/status`, { status: 'served' }, cook)).status, 403);
-      await ok('POST', `/cafe/items/${plovLine.id}/status`, { status: 'served' }, waiter);
+      assert.equal((await asApi(rpc(cook).cafe.kitchen.setStatus({ itemId: plovLine.id, status: 'served' }))).status, 403);
+      await rpc(waiter).cafe.kitchen.setStatus({ itemId: plovLine.id, status: 'served' });
       // Напиток — подали сразу, без кухни
-      const teaLine = ord.items.find((i: any) => i.productId === tea.id);
-      await ok('POST', `/cafe/items/${teaLine.id}/status`, { status: 'served' }, waiter);
+      const teaLine = ord.items.find((i: any) => i.productId === tea.id)!;
+      await rpc(waiter).cafe.kitchen.setStatus({ itemId: teaLine.id, status: 'served' });
 
       // Отмена позиции с кухни: официанту — нельзя, кассиру — с причиной
-      const colaLine = ord.items.find((i: any) => i.productId === cola.id);
-      assert.equal((await api('POST', `/cafe/items/${colaLine.id}/cancel`, { reason: 'передумали' }, waiter)).status, 403);
-      assert.equal((await api('POST', `/cafe/items/${colaLine.id}/cancel`, {}, operator)).data.field, 'reason');
-      ord = await ok('POST', `/cafe/items/${colaLine.id}/cancel`, { reason: 'Гость передумал' }, operator);
+      const colaLine = ord.items.find((i: any) => i.productId === cola.id)!;
+      assert.equal((await asApi(rpc(waiter).cafe.orders.cancelItem({ itemId: colaLine.id, reason: 'передумали' }))).status, 403);
+      assert.equal((await asApi(rpc().cafe.orders.cancelItem({ itemId: colaLine.id }))).data.field, 'reason');
+      ord = await rpc().cafe.orders.cancelItem({ itemId: colaLine.id, reason: 'Гость передумал' });
       assert.equal(ord.total, 2 * 35000 + 2 * 5000);
 
       // Пересадка за другой стол
-      ord = await ok('POST', `/cafe/orders/${o.id}/move`, { tableId: t2.id }, waiter);
+      ord = await rpc(waiter).cafe.orders.move({ id: o.id, tableId: t2.id });
       assert.equal(ord.tableName, 'Стол 2');
 
       // Счёт: официант без права оплаты — нет; кассир — через кассу смены
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 100000 });
-      assert.equal((await api('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' }, waiter)).status, 403);
+      assert.equal((await asApi(rpc(waiter).cafe.orders.pay({ id: o.id, payRest: 'cash' }))).status, 403);
       // Оплата заказа — новый чек и списание склада: «Бар» и остатки узнают сразу (живые данные)
       const liveLib = await import('./core/live/index.js');
       const liveTopics: string[] = [];
       const liveSub = liveLib.subscribe((await ok('GET', '/auth/me')).businessId, undefined, (ev) => liveTopics.push(...ev.topics));
-      const paid = await ok('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' });
+      const paid = await rpc().cafe.orders.pay({ id: o.id, payRest: 'cash' });
       await new Promise((r) => setTimeout(r, 300));
       liveSub.unsubscribe();
       const moved = (await pool.query(`SELECT 1 FROM stock_moves WHERE sale_id = $1`, [paid.saleId])).rowCount;
@@ -3159,30 +3159,30 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const lines = (await pool.query('SELECT product_name, qty, amount FROM sale_items WHERE sale_id = $1 ORDER BY id', [paid.saleId])).rows;
       assert.equal(lines.length, 2, 'отменённая кола не в чеке');
       // Стол свободен, кухня пустая, кола осталась на складе
-      const board = await ok('GET', '/cafe/board', undefined, waiter);
+      const board = await rpc(waiter).cafe.orders.board();
       assert.equal(board.orders.filter((x: any) => x.tableId === t2.id).length, 0);
-      assert.equal((await ok('GET', '/cafe/kitchen', undefined, cook)).length, 0);
+      assert.equal((await rpc(cook).cafe.kitchen.queue()).length, 0);
       assert.equal((await ok('GET', '/products', undefined, owner)).find((p: any) => p.id === cola.id).stockQty, 2);
-      assert.equal((await api('POST', `/cafe/orders/${o.id}/items`, { productId: tea.id }, waiter)).data.code, 'NOT_ACTIVE');
+      assert.equal((await asApi(rpc(waiter).cafe.orders.addItem({ id: o.id, productId: tea.id }))).data.code, 'NOT_ACTIVE');
 
       // С собой: скидка 10% администратором; кола списывается со склада при оплате
-      const take = await ok('POST', '/cafe/orders', { tableId: null, label: 'Самса с собой' }, waiter);
-      await ok('POST', `/cafe/orders/${take.id}/items`, { productId: cola.id, qty: 2 }, waiter);
-      await ok('POST', `/cafe/orders/${take.id}/send`, {}, waiter);
-      const disc = await api('POST', `/cafe/orders/${take.id}/pay`, { payRest: 'card', discount: { percent: 10 } }, admin);
+      const take = await rpc(waiter).cafe.orders.open({ tableId: null, label: 'Самса с собой' });
+      await rpc(waiter).cafe.orders.addItem({ id: take.id, productId: cola.id, qty: 2 });
+      await rpc(waiter).cafe.orders.send({ id: take.id });
+      const disc = await asApi(rpc(admin).cafe.orders.pay({ id: take.id, payRest: 'card', discount: { percent: 10 } }));
       assert.equal(disc.data.field, 'reason');
-      const paid2 = await ok('POST', `/cafe/orders/${take.id}/pay`, { payRest: 'card', discount: { percent: 10, reason: 'Постоянный гость' } }, admin);
+      const paid2 = await rpc(admin).cafe.orders.pay({ id: take.id, payRest: 'card', discount: { percent: 10, reason: 'Постоянный гость' } });
       assert.equal(paid2.discount, 1800);
       assert.equal(paid2.total, 16200);
       assert.equal((await ok('GET', '/products', undefined, owner)).find((p: any) => p.id === cola.id).stockQty, 0);
 
       // Пустой заказ официант отменяет сам; модуль выключен — раздел закрыт
-      const empty = await ok('POST', '/cafe/orders', { tableId: t1.id }, waiter);
-      assert.equal((await ok('POST', `/cafe/orders/${empty.id}/cancel`, {}, waiter)).status, 'cancelled');
+      const empty = await rpc(waiter).cafe.orders.open({ tableId: t1.id });
+      assert.equal((await rpc(waiter).cafe.orders.cancel({ id: empty.id })).status, 'cancelled');
     } finally {
       await setModules(oldModules);
     }
-    assert.equal((await api('GET', '/cafe/board')).data.code, 'MODULE_OFF');
+    assert.equal((await asApi(rpc().cafe.orders.board())).data.code, 'MODULE_OFF');
   });
 
   test('кафе: варианты и добавки блюд, обслуживание в счёте за столом', async () => {
@@ -3210,29 +3210,29 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const menu = await ok('GET', '/products', undefined, waiter);
       assert.equal(menu.find((p: any) => p.id === kebab.id).options.length, 4);
 
-      const t = await ok('POST', '/cafe/tables', { name: 'Стол В' }, admin);
-      await ok('PUT', '/cafe/settings', { servicePct: 10 }, admin);
-      assert.equal((await api('PUT', '/cafe/settings', { servicePct: 50 }, admin)).status, 400);
-      const o = await ok('POST', '/cafe/orders', { tableId: t.id }, waiter);
+      const t = await rpc(admin).cafe.tables.save({ name: 'Стол В' });
+      await rpc(admin).cafe.settings.save({ servicePct: 10 });
+      assert.equal((await asApi(rpc(admin).cafe.settings.save({ servicePct: 50 }))).status, 400);
+      const o = await rpc(waiter).cafe.orders.open({ tableId: t.id });
       // Без выбора мяса — нельзя; два варианта мяса — нельзя
-      assert.match((await api('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id }, waiter)).data.error, /Мясо/);
-      assert.equal((await api('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id, options: [beef.id, lamb.id] }, waiter)).status, 400);
-      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id, options: [lamb.id, sauce.id], qty: 2 }, waiter);
-      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id, options: [lamb.id, sauce.id] }, waiter);
-      let ord = await ok('POST', `/cafe/orders/${o.id}/items`, { productId: kebab.id, options: [beef.id, onion.id] }, waiter);
+      assert.match((await asApi(rpc(waiter).cafe.orders.addItem({ id: o.id, productId: kebab.id }))).data.error, /Мясо/);
+      assert.equal((await asApi(rpc(waiter).cafe.orders.addItem({ id: o.id, productId: kebab.id, options: [beef.id, lamb.id] }))).status, 400);
+      await rpc(waiter).cafe.orders.addItem({ id: o.id, productId: kebab.id, options: [lamb.id, sauce.id], qty: 2 });
+      await rpc(waiter).cafe.orders.addItem({ id: o.id, productId: kebab.id, options: [lamb.id, sauce.id] });
+      let ord = await rpc(waiter).cafe.orders.addItem({ id: o.id, productId: kebab.id, options: [beef.id, onion.id] });
       // Одинаковые варианты — одна строка, другие — отдельная; цена — с прибавками
       assert.equal(ord.items.length, 2);
-      const lambLine = ord.items.find((i: any) => i.options.some((x: any) => x.name === 'Баранина'));
+      const lambLine = ord.items.find((i: any) => i.options.some((x: any) => x.name === 'Баранина'))!;
       assert.equal(lambLine.qty, 3);
       assert.equal(lambLine.price, 25000 + 5000 + 2000);
       assert.equal(ord.total, 3 * 32000 + 25000);
-      ord = await ok('POST', `/cafe/orders/${o.id}/send`, {}, waiter);
-      const kitchen = await ok('GET', '/cafe/kitchen');
-      assert.deepEqual(kitchen.find((k: any) => k.orderId === o.id && k.qty === 3).options, ['Баранина', 'Соус']);
+      ord = await rpc(waiter).cafe.orders.send({ id: o.id });
+      const kitchen = await rpc().cafe.kitchen.queue();
+      assert.deepEqual(kitchen.find((k: any) => k.orderId === o.id && k.qty === 3)?.options, ['Баранина', 'Соус']);
 
       // Счёт за столом: обслуживание 10% от суммы после скидки
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 100000 });
-      const paid = await ok('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash', discount: { amount: 1000, reason: 'Ждали долго' } }, admin);
+      const paid = await rpc(admin).cafe.orders.pay({ id: o.id, payRest: 'cash', discount: { amount: 1000, reason: 'Ждали долго' } });
       assert.equal(paid.service, 12000);
       assert.equal(paid.total, 121000 - 1000 + 12000);
       assert.equal(paid.serviceAmount, 12000);
@@ -3240,13 +3240,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const sale = (await pool.query('SELECT total FROM sales WHERE id = $1', [paid.saleId])).rows[0];
       assert.equal(Number(sale.total), 132000);
       // С собой — без обслуживания
-      const take = await ok('POST', '/cafe/orders', { tableId: null }, waiter);
-      await ok('POST', `/cafe/orders/${take.id}/items`, { productId: kebab.id, options: [beef.id] }, waiter);
-      await ok('POST', `/cafe/orders/${take.id}/send`, {}, waiter);
-      const paid2 = await ok('POST', `/cafe/orders/${take.id}/pay`, { payRest: 'card' }, admin);
+      const take = await rpc(waiter).cafe.orders.open({ tableId: null });
+      await rpc(waiter).cafe.orders.addItem({ id: take.id, productId: kebab.id, options: [beef.id] });
+      await rpc(waiter).cafe.orders.send({ id: take.id });
+      const paid2 = await rpc(admin).cafe.orders.pay({ id: take.id, payRest: 'card' });
       assert.equal(paid2.service, 0);
       assert.equal(paid2.total, 25000);
-      await ok('PUT', '/cafe/settings', { servicePct: 0 }, admin);
+      await rpc(admin).cafe.settings.save({ servicePct: 0 });
     } finally {
       await setModules(oldModules);
     }
@@ -3317,71 +3317,71 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
         (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
       const waiter = await login('waiter1', 'waiter-pass-1');
       const waiterId = (await ok('GET', '/auth/me', undefined, waiter)).id;
-      const t = await ok('POST', '/cafe/tables', { name: 'Бронь-стол', seats: 6 }, admin);
+      const t = await rpc(admin).cafe.tables.save({ name: 'Бронь-стол', seats: 6 });
       const lagman = await ok('POST', '/products', { name: 'Лагман', price: 30000, costPrice: 12000, trackStock: false, category: 'Горячее' }, owner);
 
       // Бронь на завтра 19:00 на 2 часа; пересечение на том же столе — нельзя, рядом по времени — можно
       const at = new Date(Date.now() + 26 * 3600_000);
       at.setMinutes(0, 0, 0);
-      const r1 = await ok('POST', '/cafe/reservations', { tableId: t.id, customerName: 'Гость Брони', phone: '+998 90 111 22 33', guests: 4, startsAt: at.toISOString(), minutes: 120 }, waiter);
+      const r1 = await rpc(waiter).cafe.reservations.save({ tableId: t.id, customerName: 'Гость Брони', phone: '+998 90 111 22 33', guests: 4, startsAt: at.toISOString(), minutes: 120 });
       assert.equal(r1.status, 'booked');
-      const clash = await api('POST', '/cafe/reservations', { tableId: t.id, customerName: 'Другой', startsAt: new Date(at.getTime() + 3600_000).toISOString() }, waiter);
+      const clash = await asApi(rpc(waiter).cafe.reservations.save({ tableId: t.id, customerName: 'Другой', startsAt: new Date(at.getTime() + 3600_000).toISOString() }));
       assert.equal(clash.data.code, 'TABLE_BOOKED');
-      const r2 = await ok('POST', '/cafe/reservations', { tableId: t.id, customerName: 'Поздний', startsAt: new Date(at.getTime() + 2 * 3600_000).toISOString() }, waiter);
+      const r2 = await rpc(waiter).cafe.reservations.save({ tableId: t.id, customerName: 'Поздний', startsAt: new Date(at.getTime() + 2 * 3600_000).toISOString() });
       const { config } = await import('./config.js');
       const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: config.businessTimezone }).format(new Date(at.getTime() + 2 * 3600_000));
-      const day = await ok('GET', `/cafe/reservations?date=${ymd}`, undefined, waiter);
+      const day = await rpc(waiter).cafe.reservations.day({ date: ymd });
       assert.ok(day.some((x: any) => x.id === r2.id), 'бронь в списке дня');
-      assert.equal((await api('POST', `/cafe/reservations/${r2.id}/no-show`, {}, waiter)).status, 400, 'время ещё не наступило');
-      await ok('POST', `/cafe/reservations/${r2.id}/cancel`, { reason: 'Перенесли' }, waiter);
+      assert.equal((await asApi(rpc(waiter).cafe.reservations.noShow({ id: r2.id }))).status, 400, 'время ещё не наступило');
+      await rpc(waiter).cafe.reservations.cancel({ id: r2.id, reason: 'Перенесли' });
       // Перенесли бронь на сейчас — гость пришёл: открывается заказ за столом
       const now = new Date(Date.now() + 60_000).toISOString();
-      await ok('PUT', `/cafe/reservations/${r1.id}`, { tableId: t.id, customerId: r1.customerId, guests: 4, startsAt: now, minutes: 120 }, waiter);
-      const hall = await ok('GET', '/cafe/board', undefined, waiter);
+      await rpc(waiter).cafe.reservations.save({ id: r1.id, tableId: t.id, customerId: r1.customerId, guests: 4, startsAt: now, minutes: 120 });
+      const hall = await rpc(waiter).cafe.orders.board();
       assert.ok(hall.reservations.some((x: any) => x.id === r1.id), 'бронь видна в зале');
-      const arrived = await ok('POST', `/cafe/reservations/${r1.id}/arrive`, {}, waiter);
+      const arrived = await rpc(waiter).cafe.reservations.arrive({ id: r1.id });
       assert.equal(arrived.status, 'arrived');
       assert.ok(arrived.orderId);
-      assert.equal((await api('POST', `/cafe/reservations/${r1.id}/arrive`, {}, waiter)).data.code, 'RESERVATION_CLOSED');
+      assert.equal((await asApi(rpc(waiter).cafe.reservations.arrive({ id: r1.id }))).data.code, 'RESERVATION_CLOSED');
 
       // Заказ и оплата с чаевыми 5 000 наличными: в кассе, но не выручка
       const before = await ok('GET', '/reports?period=today', undefined, owner);
-      await ok('POST', `/cafe/orders/${arrived.orderId}/items`, { productId: lagman.id, qty: 2 }, waiter);
-      await ok('POST', `/cafe/orders/${arrived.orderId}/send`, {}, waiter);
-      const paid = await ok('POST', `/cafe/orders/${arrived.orderId}/pay`, { payRest: 'card', tip: { amount: 5000, method: 'cash' } });
+      await rpc(waiter).cafe.orders.addItem({ id: arrived.orderId, productId: lagman.id, qty: 2 });
+      await rpc(waiter).cafe.orders.send({ id: arrived.orderId });
+      const paid = await rpc().cafe.orders.pay({ id: arrived.orderId, payRest: 'card', tip: { amount: 5000, method: 'cash' } });
       assert.equal(paid.tip, 5000);
       const after = await ok('GET', '/reports?period=today', undefined, owner);
       assert.equal(after.cash.tips - before.cash.tips, 5000);
       assert.equal(after.kpi.revenue - before.kpi.revenue, paid.due, 'чаевые не в выручке');
 
       // Отчёт по официантам: официант видит только себя, управляющий — всех
-      const q = `from=${ymd.slice(0, 4)}-01-01&to=${ymd}`;
-      const mine = await ok('GET', `/cafe/waiters?${q}`, undefined, waiter);
+      const q = { from: `${ymd.slice(0, 4)}-01-01`, to: ymd };
+      const mine = await rpc(waiter).cafe.waiters.report(q);
       assert.ok(mine.rows.every((x: any) => x.userId === waiterId));
-      const all = await ok('GET', `/cafe/waiters?${q}`, undefined, owner);
-      const w = all.rows.find((x: any) => x.userId === waiterId);
+      const all = await rpc(owner).cafe.waiters.report(q);
+      const w = all.rows.find((x: any) => x.userId === waiterId)!;
       assert.ok(w.orders >= 1 && w.tips >= 5000 && w.tipsOwed >= 5000);
 
       // Выдача чаевых — изъятие из кассы смены; больше остатка — нельзя; владелец кассу не трогает
-      assert.equal((await api('POST', '/cafe/tips/payout', { userId: waiterId, amount: 3000 }, owner)).status, 403);
-      assert.equal((await api('POST', '/cafe/tips/payout', { userId: waiterId, amount: w.tipsOwed + 1 })).data.field, 'amount');
-      await ok('POST', '/cafe/tips/payout', { userId: waiterId, amount: w.tipsOwed });
-      const w2 = (await ok('GET', `/cafe/waiters?${q}`, undefined, owner)).rows.find((x: any) => x.userId === waiterId);
+      assert.equal((await asApi(rpc(owner).cafe.waiters.payoutTips({ userId: waiterId, amount: 3000 }))).status, 403);
+      assert.equal((await asApi(rpc().cafe.waiters.payoutTips({ userId: waiterId, amount: w.tipsOwed + 1 }))).data.field, 'amount');
+      await rpc().cafe.waiters.payoutTips({ userId: waiterId, amount: w.tipsOwed });
+      const w2 = (await rpc(owner).cafe.waiters.report(q)).rows.find((x: any) => x.userId === waiterId)!;
       assert.equal(w2.tipsOwed, 0);
 
       // QR-меню: ссылка у управляющего, меню — без входа; чужой код — 404; смена кода гасит старый
-      assert.equal((await api('GET', '/cafe/menu-link', undefined, waiter)).status, 403);
-      const { token } = await ok('GET', '/cafe/menu-link', undefined, admin);
-      const pub = await fetch(`${base}/public/menu/${token}?t=${t.id}`);
-      assert.equal(pub.status, 200);
-      const menu = await pub.json();
+      assert.equal((await asApi(rpc(waiter).cafe.menu.link())).status, 403);
+      const { token } = await rpc(admin).cafe.menu.link();
+      // Гость — без входа: клиент без заголовка Authorization
+      const guest = createRpcClient<ServerFns>({ url: `${base}/rpc`, toError: (f) => Object.assign(new Error(f.body.error), f) as RpcFailure }).cafe.menu;
+      const menu = await guest.guest({ token, table: t.id });
       assert.equal(menu.table, 'Бронь-стол');
       assert.ok(menu.categories.some((c: any) => c.items.some((i: any) => i.name === 'Лагман' && i.price === 30000)));
       assert.equal(JSON.stringify(menu).includes('costPrice'), false, 'себестоимость гостю не видна');
-      assert.equal((await fetch(`${base}/public/menu/nonexistenttoken123`)).status, 404);
-      const fresh = await ok('POST', '/cafe/menu-link/reset', {}, admin);
+      assert.equal((await asApi(guest.guest({ token: 'nonexistenttoken123' }))).status, 404);
+      const fresh = await rpc(admin).cafe.menu.resetLink();
       assert.notEqual(fresh.token, token);
-      assert.equal((await fetch(`${base}/public/menu/${token}`)).status, 404);
+      assert.equal((await asApi(guest.guest({ token }))).status, 404);
     } finally {
       await setModules(oldModules);
     }
@@ -3448,11 +3448,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.deepEqual([await stock(rice.id), await stock(meat.id), await stock(egg.id)], [5000, 3000, 30]);
 
       // Кафе: сырьё в заказ не добавить; оплата заказа списывает продукты. Кухня не встаёт, если продукта не хватает
-      const o = await ok('POST', '/cafe/orders', {}, admin);
-      assert.equal((await api('POST', `/cafe/orders/${o.id}/items`, { productId: egg.id }, admin)).status, 400);
-      await ok('POST', `/cafe/orders/${o.id}/items`, { productId: plov.id, qty: 31 }, admin);
-      await ok('POST', `/cafe/orders/${o.id}/send`, {}, admin);
-      await ok('POST', `/cafe/orders/${o.id}/pay`, { payRest: 'cash' }, admin);
+      const o = await rpc(admin).cafe.orders.open({});
+      assert.equal((await asApi(rpc(admin).cafe.orders.addItem({ id: o.id, productId: egg.id }))).status, 400);
+      await rpc(admin).cafe.orders.addItem({ id: o.id, productId: plov.id, qty: 31 });
+      await rpc(admin).cafe.orders.send({ id: o.id });
+      await rpc(admin).cafe.orders.pay({ id: o.id, payRest: 'cash' });
       assert.equal(await stock(egg.id), -1, 'яиц не хватило — ушли в минус, а не остановили кассу');
       assert.equal(await stock(rice.id), 5000 - 31 * 150);
       list = await ok('GET', '/products', undefined, owner);
@@ -5709,7 +5709,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       'POST /api/devices/pair',
       'POST /api/club-app/pair',
       'POST /api/telegram/webhook',
-      'GET /api/public/menu/:token',
+      'POST /api/rpc/cafe/menu/guest',
       'GET /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)',
       'POST /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)/pay',
       'POST /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)/decline',

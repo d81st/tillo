@@ -13,7 +13,7 @@ import { bookingsScreen } from '@modules/club/bookings/bookings.screen';
 import { tournamentsScreen } from '@modules/club/tournaments/tournaments.screen';
 import { schoolScreen } from '../industries/school/school.screen';
 import { salonScreen } from '../industries/salon/salon.screen';
-import { cafeScreen } from '../industries/cafe/cafe.screen';
+import { cafeScreen } from '@modules/cafe/cafe.screen';
 import { shopScreen } from '../industries/shop/shop.screen';
 import { deliveryScreen } from '../industries/delivery/delivery.screen';
 import { hotelScreen } from '../industries/hotel/hotel.screen';

@@ -193,7 +193,7 @@ export const trustRoutes: NativeRoutes = (r) => {
 - Адрес сайта для ссылок (`https://…`) — `requestOrigin(req)` из `http/request.ts`, не `req.protocol` Fastify.
 - Файл в ответ — `return sendBytes(reply, bytes, { 'Content-Type': …, 'Content-Disposition': … })`: без ETag, как `res.end` у Express.
 - Общие настройки всего раздела (обычно `module`) — `withDefaults(r, { module: 'cafe' })`; два модуля сразу — `module: ['stations', 'bookings']`; файлы фич раздела отдают
-  `function xxxRoutes(r: NativeRouter)`, а `*.routes.ts` раздела собирает их (пример — `industries/cafe/cafe.routes.ts`).
+  `function xxxRoutes(r: NativeRouter)`, а `*.routes.ts` раздела собирает их (пример — `core/settings/settings.routes.ts`).
 - Файлы маршрутов не импортируют `server.ts` (общие заголовки — `http/shared.ts`): иначе круговой импорт через `modules.ts`.
 - Контекст бизнеса (RLS), ключ повтора, ошибки (`HttpError`, коды базы), ETag и 304, заголовки защиты, сжатие и
   тело JSON (до 200 КБ) — общие, в `http/native.ts`; ответы те же, что были у Express.
@@ -248,12 +248,12 @@ industries/hotel/
 «Учебный центр» (`industries/school/school.page.solid.tsx`), «Все мои бизнесы» (`core/platform/platform.businesses.page.solid.tsx`),
 «Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
 «Магазин» (`industries/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
-и меню для гостя (`industries/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
+и меню для гостя (`modules/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
 «Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
 карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`), «Настройки» (`core/settings/settings.page.solid.tsx`: вкладки ядра и модулей,
 карточки модулей во вкладке «Клуб»; точки, план зала и тарифы — пока на React через мост, до перевода «Столов»),
 «Брони» (`modules/club/bookings/bookings.page.solid.tsx`; окно запуска сессии — на React через мост),
-«Зал» кафе (`industries/cafe/cafe.page.solid.tsx`: заказ, счёт, брони столов; редактор вариантов блюда — у «Бара», на React),
+«Зал» кафе (`modules/cafe/cafe.page.solid.tsx`: заказ, счёт, брони столов; редактор вариантов блюда — у «Бара», на React),
 «Столы» — касса клуба (`modules/club/stations/stations.page.solid.tsx`: карта зала, карточки, окна старта, сессии, оплаты, абонементы;
 доска зала на пульте — та же, через мост `islandOf(…, { nested: true })`).
 
