@@ -16,6 +16,7 @@ import { expensesFns } from '@modules/expenses/expenses.server.js';
 import { hotelFns } from '@modules/hotel/hotel.server.js';
 import { payrollFns } from '@modules/payroll/payroll.server.js';
 import { pultFns } from '@modules/pult/pult.server.js';
+import { salonFns } from '@modules/salon/salon.server.js';
 import { shiftsFns } from '@modules/shifts/shifts.server.js';
 import { shopFns } from '@modules/shop/shop.server.js';
 
@@ -37,6 +38,7 @@ export const SERVER_FNS = {
   hotel: hotelFns,
   payroll: payrollFns,
   pult: pultFns,
+  salon: salonFns,
   shifts: shiftsFns,
   shop: shopFns,
 };

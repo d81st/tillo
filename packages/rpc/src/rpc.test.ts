@@ -40,10 +40,21 @@ const router = {
       throw new Boom('секрет сервера');
     }),
   },
+  files: {
+    /** Файл во входе: oRPC шлёт multipart, функция получает File */
+    upload: base
+      .input(z.object({ name: z.string(), file: z.file().max(1000) }))
+      .handler(async ({ input }) => ({ name: input.name, size: input.file.size, type: input.file.type, text: await input.file.text() })),
+    /** Файл в ответе: клиент получает File с тем же содержимым и типом */
+    download: base
+      .route({ method: 'GET' })
+      .input(z.object({ id: z.number() }))
+      .handler(({ input }) => new File([`файл ${input.id}`], `${input.id}.txt`, { type: 'text/plain' })),
+  },
 };
 
 const app = Fastify();
-mountRpc(app, { router, prefix: '/rpc', context: (request, reply) => ({ request, reply }) });
+mountRpc(app, { router, prefix: '/rpc', context: (request, reply) => ({ request, reply }), files: { limit: 4096 } });
 let url = '';
 
 class AppError extends Error {
@@ -108,10 +119,30 @@ test('адрес без функции — 404 в виде { error }', async () 
 
 test('список функций с описанием', () => {
   const list = listProcedures<Meta>(router).map((p) => [p.path.join('.'), p.read, p.meta.open ?? false]);
+  assert.deepEqual(listProcedures<Meta>(router).find((p) => p.path.join('.') === 'files.upload')?.inputKeys, ['name', 'file']);
   assert.deepEqual(list, [
     ['ping', true, true],
     ['notes.add', false, false],
     ['notes.fail', false, false],
     ['notes.crash', false, false],
+    ['files.upload', false, false],
+    ['files.download', true, false],
   ]);
+});
+
+test('файлы: во входе — multipart с лимитом размера, в ответе — File', async () => {
+  const photo = new File(['привет'], 'a.txt', { type: 'text/plain' });
+  const r = await client('ok').files.upload({ name: 'снимок', file: photo });
+  assert.deepEqual(r, { name: 'снимок', size: photo.size, type: 'text/plain', text: 'привет' });
+  // Больше лимита функции (схема) — 400; больше лимита запроса — 413 до чтения тела
+  await assert.rejects(client('ok').files.upload({ name: 'x', file: new File(['x'.repeat(2000)], 'b.txt') }), (e: AppError) => e.status === 400 && e.field === 'file');
+  await assert.rejects(client('ok').files.upload({ name: 'x', file: new File(['x'.repeat(5000)], 'c.txt') }), (e: AppError) => e.status === 413);
+  const file = await client('ok').files.download({ id: 7 });
+  assert.ok(file instanceof Blob);
+  assert.equal(await file.text(), 'файл 7');
+  assert.equal(file.type, 'text/plain');
+});
+
+test('файлы: JSON-функции той же области работают как раньше', async () => {
+  assert.equal(await client().ping(), 'pong');
 });

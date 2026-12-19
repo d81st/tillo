@@ -232,12 +232,15 @@ export function apiFailure(status: number, d: { error?: string; code?: string; f
 
 /**
  * Отправка вызова серверной функции (shared/rpc.ts): тот же вход, ключ повтора, повтор при обрыве связи и обновление
- * токена, что у api(). Тело готовит oRPC (JSON), ответ разбирает тоже он. Ключ повтора уходит с каждым вызовом —
- * сервер занимает его только у изменяющих функций.
+ * токена, что у api(). Тело готовит oRPC (JSON или multipart с файлом), ответ разбирает тоже он (в том числе файл).
+ * Ключ повтора уходит с каждым JSON-вызовом — сервер занимает его только у изменяющих функций.
  */
 export async function rpcFetch(request: Request): Promise<Response> {
-  const body = request.method === 'GET' ? undefined : await request.text();
-  const sig = accessToken ? `RPC ${request.url} ${body ?? ''}` : null;
+  // Файл во входе (z.file()): oRPC шлёт multipart — тело байтами, не текстом (текст испортил бы файл).
+  // Ключа повтора у такой загрузки нет, как не было у apiBinary: граница multipart своя у каждого вызова
+  const files = (request.headers.get('content-type') ?? '').startsWith('multipart/form-data');
+  const body = request.method === 'GET' ? undefined : files ? await request.arrayBuffer() : await request.text();
+  const sig = accessToken && !files ? `RPC ${request.url} ${body ?? ''}` : null;
   const key = sig ? keyFor(sig) : undefined;
   const send = async () => {
     const headers = new Headers(request.headers);

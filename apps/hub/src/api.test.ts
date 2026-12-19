@@ -2418,9 +2418,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await ok('GET', '/settings/business')).industry, 'salon');
 
     // Услуги ведёт администратор, кассир — нет
-    const cut = await ok('POST', '/salon/services', { name: 'Стрижка', price: 50000, durationMin: 30 }, admin);
-    const beard = await ok('POST', '/salon/services', { name: 'Борода', price: 30000, durationMin: 20, commissionPct: 50 }, admin);
-    assert.equal((await api('POST', '/salon/services', { name: 'X', price: 1, durationMin: 10 })).status, 403);
+    const cut = await rpc(admin).salon.services.save({ name: 'Стрижка', price: 50000, durationMin: 30 });
+    const beard = await rpc(admin).salon.services.save({ name: 'Борода', price: 30000, durationMin: 20, commissionPct: 50 });
+    assert.equal((await asApi(rpc().salon.services.save({ name: 'X', price: 1, durationMin: 10 }))).status, 403);
 
     // Мастер — отдельная роль со своим входом и процентом
     const m = await ok('POST', '/users', { username: 'master1', password: 'master-pass-1', fullName: 'Азиз', role: 'master', commissionPct: 40 }, admin);
@@ -2428,7 +2428,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const loginAs = async (u: string, pw: string) =>
       (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
     const master = await loginAs('master1', 'master-pass-1');
-    const masters = await ok('GET', '/salon/masters');
+    const masters = await rpc().salon.masters.day({});
     assert.ok(masters.some((x: any) => x.id === m.id && x.commissionPct === 40));
 
     // Смена нужна для оплаты
@@ -2438,42 +2438,42 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // (force: время «через 2 часа» ночью выпадает за часы салона — тест не должен зависеть от времени суток)
     const at = new Date(Date.now() + 2 * 3600_000);
     at.setSeconds(0, 0);
-    const b1 = await ok('POST', '/salon/visits', { kind: 'booking', force: true, masterId: m.id, startsAt: at.toISOString(), serviceIds: [cut.id, beard.id], customer: { customerName: 'Тимур', phone: '+998901112233' } });
+    const b1 = await rpc().salon.visits.create({ kind: 'booking', force: true, masterId: m.id, startsAt: at.toISOString(), serviceIds: [cut.id, beard.id], customer: { customerName: 'Тимур', phone: '+998901112233' } });
     assert.equal(b1.status, 'booked');
-    assert.equal(new Date(b1.endsAt).getTime() - new Date(b1.startsAt).getTime(), 50 * 60_000, 'длительность — сумма услуг');
-    assert.equal((await api('POST', '/salon/visits', { kind: 'booking', force: true, masterId: m.id, startsAt: new Date(at.getTime() + 20 * 60_000).toISOString(), serviceIds: [cut.id] })).data.code, 'BUSY');
-    await ok('POST', '/salon/visits', { kind: 'booking', force: true, masterId: m2.id, startsAt: at.toISOString(), serviceIds: [cut.id] });
+    assert.equal(new Date(b1.endsAt!).getTime() - new Date(b1.startsAt!).getTime(), 50 * 60_000, 'длительность — сумма услуг');
+    assert.equal((await asApi(rpc().salon.visits.create({ kind: 'booking', force: true, masterId: m.id, startsAt: new Date(at.getTime() + 20 * 60_000).toISOString(), serviceIds: [cut.id] }))).data.code, 'BUSY');
+    await rpc().salon.visits.create({ kind: 'booking', force: true, masterId: m2.id, startsAt: at.toISOString(), serviceIds: [cut.id] });
 
     // Живая очередь «к любому мастеру»: мастер видит её и берёт клиента себе
-    const q = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [cut.id], customer: { customerName: 'Без записи' } });
+    const q = await rpc().salon.visits.create({ kind: 'queue', serviceIds: [cut.id], customer: { customerName: 'Без записи' } });
     assert.equal(q.status, 'waiting');
-    const mine = await ok('GET', '/salon/visits', undefined, master);
+    const mine = await rpc(master).salon.visits.day({});
     assert.ok(mine.visits.some((v: any) => v.id === q.id), 'мастер видит общую очередь');
     assert.ok(mine.visits.every((v: any) => v.masterId === m.id || v.masterId === null), 'мастер не видит чужие записи');
     // Мастер не может записать к другому мастеру и не принимает оплату без права
-    assert.equal((await api('POST', '/salon/visits', { kind: 'booking', masterId: m2.id, startsAt: at.toISOString(), serviceIds: [] }, master)).status, 403);
-    const started = await ok('POST', `/salon/visits/${q.id}/start`, {}, master);
+    assert.equal((await asApi(rpc(master).salon.visits.create({ kind: 'booking', masterId: m2.id, startsAt: at.toISOString(), serviceIds: [] }))).status, 403);
+    const started = await rpc(master).salon.visits.start({ id: q.id });
     assert.equal(started.status, 'in_service');
     assert.equal(started.masterId, m.id);
     // Второго клиента параллельно не взять
-    assert.equal((await api('POST', `/salon/visits/${b1.id}/start`, {}, master)).data.code, 'MASTER_BUSY');
+    assert.equal((await asApi(rpc(master).salon.visits.start({ id: b1.id }))).data.code, 'MASTER_BUSY');
     // Мастер добавил бороду и воск из товаров, закончил
-    await ok('PUT', `/salon/visits/${q.id}`, { serviceIds: [cut.id, beard.id] }, master);
+    await rpc(master).salon.visits.update({ id: q.id, serviceIds: [cut.id, beard.id] });
     const prod = (await ok('GET', '/products', undefined, admin)).find((p: any) => p.isActive && p.trackStock && p.stockQty > 0)
       ?? (await ok('POST', '/products', { name: 'Воск', price: 20000, trackStock: true, stockQty: 5 }, admin));
     const prodId = prod.id;
     if (!prod.stockQty) await ok('POST', `/products/${prodId}/stock`, { kind: 'in', qty: 5 });
     const prodPrice = (await ok('GET', '/products', undefined, admin)).find((p: any) => p.id === prodId).price;
     await ok('POST', '/sales', { items: [{ productId: prodId, qty: 1 }], visitId: q.id }, master);
-    assert.equal((await api('POST', `/salon/visits/${q.id}/close`, { payRest: 'cash' }, master)).status, 403, 'деньги принимает кассир');
-    const fin = await ok('POST', `/salon/visits/${q.id}/finish`, {}, master);
+    assert.equal((await asApi(rpc(master).salon.visits.close({ id: q.id, payRest: 'cash' }))).status, 403, 'деньги принимает кассир');
+    const fin = await rpc(master).salon.visits.finish({ id: q.id });
     assert.equal(fin.status, 'finished');
 
     // Смену не сдать, пока клиент не рассчитан
     await assert.rejects(rpc().shifts.close({ cashActual: 0 }), rpcFails(409, 'ACTIVE_VISITS'));
 
     // Кассир принимает оплату: услуги 80 000 + товар; мастеру 40% со стрижки и 50% с бороды
-    const paid = await ok('POST', `/salon/visits/${q.id}/close`, { payRest: 'cash' });
+    const paid = await rpc().salon.visits.close({ id: q.id, payRest: 'cash' });
     assert.equal(paid.status, 'done');
     assert.equal(paid.servicesAmount, 80000);
     assert.equal(paid.productsAmount, prodPrice);
@@ -2481,13 +2481,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(paid.commissionAmount, 20000 + 15000);
     const pay = await pool.query(`SELECT SUM(amount)::int AS s FROM payments WHERE ref_type = 'visit' AND ref_id = $1 AND source = 'visit'`, [q.id]);
     assert.equal(pay.rows[0].s, 80000 + prodPrice);
-    assert.equal((await api('POST', `/salon/visits/${q.id}/close`, { payRest: 'cash' })).data.code, 'NOT_ACTIVE', 'дважды не оплатить');
+    assert.equal((await asApi(rpc().salon.visits.close({ id: q.id, payRest: 'cash' }))).data.code, 'NOT_ACTIVE', 'дважды не оплатить');
 
     // Заработок: мастер видит только себя, владелец — всех
-    const myEarn = await ok('GET', '/salon/earnings', undefined, master);
+    const myEarn = await rpc(master).salon.earnings({});
     assert.equal(myEarn.length, 1);
     assert.equal(myEarn[0].commission, 35000);
-    assert.ok((await ok('GET', '/salon/earnings', undefined, owner)).some((r: any) => r.masterId === m.id));
+    assert.ok((await rpc(owner).salon.earnings({})).some((r: any) => r.masterId === m.id));
 
     // Выручка смены считает услуги салона и деньги в кассе
     const shift = (await rpc().shifts.current()).shift!;
@@ -2495,11 +2495,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(shift.cash.services >= 80000 + prodPrice);
 
     // Запись отменяется, «не пришёл» — отдельно
-    assert.equal((await ok('POST', `/salon/visits/${b1.id}/cancel`, { noShow: true })).status, 'no_show');
+    assert.equal((await rpc().salon.visits.cancel({ id: b1.id, noShow: true })).status, 'no_show');
 
     // Выключили салон — его разделы закрыты
     await setModules(me.modules);
-    assert.equal((await api('GET', '/salon/visits')).data.code, 'MODULE_OFF');
+    assert.equal((await asApi(rpc().salon.visits.day({}))).data.code, 'MODULE_OFF');
     await ok('PUT', '/settings/business', { ...biz }, owner);
   });
 
@@ -2699,7 +2699,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const lastText = () => String([...calls].reverse().find((x) => x.method !== 'answerCallbackQuery' && x.body.text)?.body.text ?? '');
 
     try {
-      const svc = await ok('POST', '/salon/services', { name: 'Маникюр', price: 80000, durationMin: 60 }, admin);
+      const svc = await rpc(admin).salon.services.save({ name: 'Маникюр', price: 80000, durationMin: 60 });
       const m = await ok('POST', '/users', { username: 'nail1', password: 'nail-pass-1', fullName: 'Лола', role: 'master', commissionPct: 30 }, admin);
       const today = (await ok('GET', '/settings/business', undefined, owner)).timezone ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date()) : '';
       const addD = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -2708,50 +2708,50 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const offDay = addD(today, 2);
 
       // Без графика мастер работает в часы салона
-      let sch = await ok('GET', '/salon/schedules', undefined, admin);
-      assert.equal(sch.masters.find((x: any) => x.id === m.id).custom, false);
+      let sch = await rpc(admin).salon.masters.schedules();
+      assert.equal(sch.masters.find((x: any) => x.id === m.id)!.custom, false);
       // График: каждый день 09:00–18:00, кроме одного дня недели — выходной. Кассир график не меняет
       const week = [1, 2, 3, 4, 5, 6, 7].map((dow) => (dow === dowOf(offDay) ? { dow, from: null, to: null } : { dow, from: '09:00', to: '18:00' }));
-      assert.equal((await api('PUT', `/salon/schedules/${m.id}`, { custom: true, week })).status, 403);
-      assert.equal((await api('PUT', `/salon/schedules/${m.id}`, { custom: true, week: [{ dow: 1, from: '18:00', to: '09:00' }] }, admin)).data.field, 'week');
-      await ok('PUT', `/salon/schedules/${m.id}`, { custom: true, week }, admin);
-      sch = await ok('GET', '/salon/schedules', undefined, admin);
-      assert.equal(sch.masters.find((x: any) => x.id === m.id).week.length, 7);
+      assert.equal((await asApi(rpc().salon.masters.saveSchedule({ userId: m.id, custom: true, week }))).status, 403);
+      assert.equal((await asApi(rpc(admin).salon.masters.saveSchedule({ userId: m.id, custom: true, week: [{ dow: 1, from: '18:00', to: '09:00' }] }))).data.field, 'week');
+      await rpc(admin).salon.masters.saveSchedule({ userId: m.id, custom: true, week });
+      sch = await rpc(admin).salon.masters.schedules();
+      assert.equal(sch.masters.find((x: any) => x.id === m.id)!.week.length, 7);
 
       // Свободное время: по графику, шаг 15 минут, последняя запись успевает до 18:00
-      const slots = await ok('GET', `/salon/slots?date=${tomorrow}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin);
+      const slots = await rpc(admin).salon.masters.slots({ date: tomorrow, masterId: m.id, serviceIds: String(svc.id).split(',').map(Number) });
       assert.equal(slots.slots[0].time, '09:00');
-      assert.equal(slots.slots.at(-1).time, '17:00');
-      assert.equal((await ok('GET', `/salon/slots?date=${offDay}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin)).slots.length, 0, 'выходной по графику');
-      const mastersOff = await ok('GET', `/salon/masters?date=${offDay}`, undefined, admin);
-      assert.equal(mastersOff.find((x: any) => x.id === m.id).hours, null);
+      assert.equal(slots.slots.at(-1)?.time, '17:00');
+      assert.equal((await rpc(admin).salon.masters.slots({ date: offDay, masterId: m.id, serviceIds: String(svc.id).split(',').map(Number) })).slots.length, 0, 'выходной по графику');
+      const mastersOff = await rpc(admin).salon.masters.day({ date: offDay });
+      assert.equal(mastersOff.find((x: any) => x.id === m.id)!.hours, null);
 
       // Запись вне графика — только с подтверждением
       const lateAt = new Date(`${tomorrow}T19:00:00+05:00`).toISOString();
-      const late = await api('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: lateAt, serviceIds: [svc.id] }, admin);
+      const late = await asApi(rpc(admin).salon.visits.create({ kind: 'booking', masterId: m.id, startsAt: lateAt, serviceIds: [svc.id] }));
       assert.equal(late.data.code, 'OUTSIDE_SCHEDULE');
-      const forced = await ok('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: lateAt, serviceIds: [svc.id], force: true }, admin);
-      await ok('POST', `/salon/visits/${forced.id}/cancel`, {}, admin);
+      const forced = await rpc(admin).salon.visits.create({ kind: 'booking', masterId: m.id, startsAt: lateAt, serviceIds: [svc.id], force: true });
+      await rpc(admin).salon.visits.cancel({ id: forced.id });
       // Занятое время пропадает из свободного
-      const at10 = await ok('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: new Date(`${tomorrow}T10:00:00+05:00`).toISOString(), serviceIds: [svc.id] }, admin);
-      const busySlots = (await ok('GET', `/salon/slots?date=${tomorrow}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin)).slots.map((x: any) => x.time);
+      const at10 = await rpc(admin).salon.visits.create({ kind: 'booking', masterId: m.id, startsAt: new Date(`${tomorrow}T10:00:00+05:00`).toISOString(), serviceIds: [svc.id] });
+      const busySlots = (await rpc(admin).salon.masters.slots({ date: tomorrow, masterId: m.id, serviceIds: String(svc.id).split(',').map(Number) })).slots.map((x: any) => x.time);
       assert.ok(!busySlots.includes('10:00') && !busySlots.includes('09:15') && busySlots.includes('09:00') && busySlots.includes('11:00'));
-      await ok('POST', `/salon/visits/${at10.id}/cancel`, {}, admin);
+      await rpc(admin).salon.visits.cancel({ id: at10.id });
 
       // Выходной на дату: в этот день мастер не принимает; на записи в этот день — предупреждение
-      const off = await ok('POST', '/salon/day-offs', { userId: m.id, day: tomorrow, note: 'Больничный' }, admin);
+      const off = await rpc(admin).salon.masters.addDayOff({ userId: m.id, day: tomorrow, note: 'Больничный' });
       assert.equal(off.days, 1);
-      assert.equal((await ok('GET', `/salon/slots?date=${tomorrow}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin)).slots.length, 0);
-      const offId = (await ok('GET', '/salon/schedules', undefined, admin)).masters.find((x: any) => x.id === m.id).dayOffs[0].id;
-      await ok('DELETE', `/salon/day-offs/${offId}`, undefined, admin);
-      assert.ok((await ok('GET', `/salon/slots?date=${tomorrow}&masterId=${m.id}&serviceIds=${svc.id}`, undefined, admin)).slots.length > 10);
+      assert.equal((await rpc(admin).salon.masters.slots({ date: tomorrow, masterId: m.id, serviceIds: String(svc.id).split(',').map(Number) })).slots.length, 0);
+      const offId = (await rpc(admin).salon.masters.schedules()).masters.find((x: any) => x.id === m.id)!.dayOffs[0].id;
+      await rpc(admin).salon.masters.removeDayOff({ id: offId });
+      assert.ok((await rpc(admin).salon.masters.slots({ date: tomorrow, masterId: m.id, serviceIds: String(svc.id).split(',').map(Number) })).slots.length > 10);
 
       // Запись через бота выключена — ссылка не открывает запись
       await msg({ text: '/start s1' });
       assert.doesNotMatch(lastText(), /записаться в/);
       // Владелец включает запись через Telegram и напоминание за 2 часа
-      assert.equal((await api('PUT', '/salon/settings', { onlineBooking: true, remindMin: 120, daysAhead: 14 })).status, 403);
-      const st = await ok('PUT', '/salon/settings', { onlineBooking: true, remindMin: 120, daysAhead: 14 }, owner);
+      assert.equal((await asApi(rpc().salon.settings.save({ onlineBooking: true, remindMin: 120, daysAhead: 14 }))).status, 403);
+      const st = await rpc(owner).salon.settings.save({ onlineBooking: true, remindMin: 120, daysAhead: 14 });
       assert.equal(st.onlineBooking, true);
 
       // Клиент по ссылке салона: номер → сразу выбор услуги
@@ -2792,8 +2792,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM visits WHERE tg_chat_id = $1 AND status = 'booked'`, [chat.id])).rows[0].n, 3);
       await pool.query(`UPDATE visits SET status = 'cancelled' WHERE tg_chat_id = $1 AND id <> $2`, [chat.id, v.id]);
       // Запись видна салону, с пометкой «из Telegram»
-      const board = await ok('GET', `/salon/visits?date=${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(v.starts_at))}`, undefined, admin);
-      assert.equal(board.visits.find((x: any) => x.id === v.id).source, 'telegram');
+      const board = await rpc(admin).salon.visits.day({ date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(v.starts_at)) });
+      assert.equal(board.visits.find((x) => x.id === v.id)?.source, 'telegram');
       // и в ленте «Только что» на пульте
       const feed = await ok('GET', '/reports/activity?limit=50', undefined, admin);
       assert.ok(feed.rows.some((r: any) => r.kind === 'visit_online' && r.by === 'Telegram'));
@@ -2806,15 +2806,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await press(`bxy:1:${v.id}`);
       assert.equal((await pool.query('SELECT status FROM visits WHERE id = $1', [v.id])).rows[0].status, 'cancelled');
       // Чужую запись не отменить
-      const other = await ok('POST', '/salon/visits', { kind: 'booking', masterId: m.id, startsAt: new Date(`${addD(today, 3)}T12:00:00+05:00`).toISOString(), serviceIds: [svc.id], force: true, customer: { customerName: 'Другой', phone: '+998905556677' } }, admin);
+      const other = await rpc(admin).salon.visits.create({ kind: 'booking', masterId: m.id, startsAt: new Date(`${addD(today, 3)}T12:00:00+05:00`).toISOString(), serviceIds: [svc.id], force: true, customer: { customerName: 'Другой', phone: '+998905556677' } });
       await press(`bxy:1:${other.id}`);
       assert.equal((await pool.query('SELECT status FROM visits WHERE id = $1', [other.id])).rows[0].status, 'booked');
 
       // Напоминание: запись кассиром на клиента с этим номером, через час. Записали давно — напоминаем один раз
-      const soon = await ok('POST', '/salon/visits', {
+      const soon = await rpc(admin).salon.visits.create({
         kind: 'booking', masterId: m.id, startsAt: new Date(Date.now() + 60 * 60_000).toISOString(), serviceIds: [svc.id], force: true,
         customer: { phone: '+998901112233' },
-      }, admin);
+      });
       await pool.query(`UPDATE visits SET created_at = now() - interval '1 day' WHERE id = $1`, [soon.id]);
       calls.length = 0;
       await telegramTick();
@@ -2827,26 +2827,26 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.ok(!calls.some((c) => /Напоминаем о записи/.test(String(c.body.text))), 'без повтора');
       await press(`rc:1:${soon.id}`);
       assert.ok((await pool.query('SELECT client_confirmed_at FROM visits WHERE id = $1', [soon.id])).rows[0].client_confirmed_at);
-      assert.equal((await ok('GET', `/salon/visits/${soon.id}`, undefined, admin)).clientConfirmed, true);
+      assert.equal((await rpc(admin).salon.visits.get({ id: soon.id })).clientConfirmed, true);
       // Записались только что (внутри окна напоминания) — не напоминаем
-      const otherMaster = (await ok('GET', '/salon/masters', undefined, admin)).find((x: any) => x.id !== m.id).id;
-      const fresh = await ok('POST', '/salon/visits', {
+      const otherMaster = (await rpc(admin).salon.masters.day({})).find((x: any) => x.id !== m.id)!.id;
+      const fresh = await rpc(admin).salon.visits.create({
         kind: 'booking', masterId: otherMaster, startsAt: new Date(Date.now() + 90 * 60_000).toISOString(), serviceIds: [svc.id], force: true,
         customer: { phone: '+998901112233' },
-      }, admin);
+      });
       calls.length = 0;
       await telegramTick();
       assert.ok(!calls.some((c) => /Напоминаем о записи/.test(String(c.body.text))));
       // Салон отменил запись — клиенту приходит сообщение
       calls.length = 0;
-      await ok('POST', `/salon/visits/${fresh.id}/cancel`, {}, admin);
+      await rpc(admin).salon.visits.cancel({ id: fresh.id });
       await new Promise((r) => setTimeout(r, 300));
       assert.ok(calls.some((c) => /отменена салоном/.test(String(c.body.text))));
-      await ok('POST', `/salon/visits/${soon.id}/cancel`, {}, admin);
-      await ok('POST', `/salon/visits/${other.id}/cancel`, {}, admin);
+      await rpc(admin).salon.visits.cancel({ id: soon.id });
+      await rpc(admin).salon.visits.cancel({ id: other.id });
     } finally {
       tgLib.setTelegramSender(null);
-      await ok('PUT', '/salon/settings', { onlineBooking: false, remindMin: 120, daysAhead: 14 }, owner);
+      await rpc(owner).salon.settings.save({ onlineBooking: false, remindMin: 120, daysAhead: 14 });
       await setModules(oldModules);
     }
   });
@@ -3270,25 +3270,25 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
         const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
         if (p.warehouseQty) await ok('POST', `/products/${id}/stock`, { kind: 'to_bar', qty: p.warehouseQty }, admin);
       }
-      const color = await ok('POST', '/salon/services', { name: 'Окрашивание', price: 150000, durationMin: 90 }, admin);
+      const color = await rpc(admin).salon.services.save({ name: 'Окрашивание', price: 150000, durationMin: 90 });
 
-      assert.equal((await api('PUT', `/salon/services/${color.id}/materials`, { items: [{ ingredientId: paint.id, qty: 60 }] }, master)).status, 403, 'мастер материалы не настраивает');
-      assert.equal((await api('PUT', `/salon/services/${color.id}/materials`, { items: [{ ingredientId: paint.id, qty: 60 }, { ingredientId: paint.id, qty: 10 }] }, admin)).status, 400);
-      const mat = await ok('PUT', `/salon/services/${color.id}/materials`, { items: [{ ingredientId: paint.id, qty: 60 }, { ingredientId: gloves.id, qty: 1 }] }, admin);
+      assert.equal((await asApi(rpc(master).salon.services.saveMaterials({ id: color.id, items: [{ ingredientId: paint.id, qty: 60 }] }))).status, 403, 'мастер материалы не настраивает');
+      assert.equal((await asApi(rpc(admin).salon.services.saveMaterials({ id: color.id, items: [{ ingredientId: paint.id, qty: 60 }, { ingredientId: paint.id, qty: 10 }] }))).status, 400);
+      const mat = await rpc(admin).salon.services.saveMaterials({ id: color.id, items: [{ ingredientId: paint.id, qty: 60 }, { ingredientId: gloves.id, qty: 1 }] });
       // 60 г × 200 000/кг + 1 × 1 000 = 13 000
       assert.equal(mat.cost, 13000);
-      assert.equal((await ok('GET', '/salon/services', undefined, admin)).find((x: any) => x.id === color.id).materials.cost, 13000);
-      assert.equal((await ok('GET', '/salon/services', undefined, master)).find((x: any) => x.id === color.id).materials, null, 'цены закупки мастеру не видны');
+      assert.equal((await rpc(admin).salon.services.list()).find((x: any) => x.id === color.id)!.materials?.cost, 13000);
+      assert.equal((await rpc(master).salon.services.list()).find((x: any) => x.id === color.id)!.materials, null, 'цены закупки мастеру не видны');
       // Материал услуги — продукт; блюдом с техкартой стать не может
       assert.equal((await api('PUT', `/products/${paint.id}/recipe`, { items: [{ ingredientId: gloves.id, qty: 1 }] }, owner)).status, 400);
 
       // Визит: две услуги окрашивания → 120 г краски и 2 пары перчаток
       const before = await ok('GET', '/reports?period=today', undefined, owner);
-      const v = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [color.id], customer: { customerName: 'Мадина' } });
-      await ok('POST', `/salon/visits/${v.id}/start`, {}, master);
-      await ok('PUT', `/salon/visits/${v.id}`, { serviceIds: [color.id, color.id] }, master);
-      await ok('POST', `/salon/visits/${v.id}/finish`, {}, master);
-      const paid = await ok('POST', `/salon/visits/${v.id}/close`, { payRest: 'cash' });
+      const v = await rpc().salon.visits.create({ kind: 'queue', serviceIds: [color.id], customer: { customerName: 'Мадина' } });
+      await rpc(master).salon.visits.start({ id: v.id });
+      await rpc(master).salon.visits.update({ id: v.id, serviceIds: [color.id, color.id] });
+      await rpc(master).salon.visits.finish({ id: v.id });
+      const paid = await rpc().salon.visits.close({ id: v.id, payRest: 'cash' });
       assert.equal(paid.status, 'done');
       assert.deepEqual([await stock(paint.id), await stock(gloves.id)], [1000 - 120, 48]);
       const row = (await pool.query('SELECT materials_cost FROM visits WHERE id = $1', [v.id])).rows[0];
@@ -3301,7 +3301,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
       // Продукт из материалов не удаляется физически
       assert.equal((await ok('DELETE', `/products/${gloves.id}`, undefined, owner)).hidden, true);
-      await ok('PUT', `/salon/services/${color.id}/materials`, { items: [] }, admin);
+      await rpc(admin).salon.services.saveMaterials({ id: color.id, items: [] });
     } finally {
       await setModules(oldModules);
     }
@@ -4125,14 +4125,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const users = await ok('GET', '/users', undefined, owner);
     const adm = users.users.find((u: { username: string }) => u.username === 'adm');
     await pool.query('UPDATE users SET is_master = TRUE WHERE id = $1', [adm.id]);
-    const svc = await ok('POST', '/salon/services', { name: 'Абонемент-стрижка', price: 80000, durationMin: 30 }, owner);
-    const plan = await ok('POST', '/salon/passes/plans', { name: '5 стрижек', visits: 5, price: 300000, serviceId: svc.id }, owner);
-    const sold = await ok('POST', '/salon/passes/sell', { planId: plan.id, customer: { customerName: 'Абонемент Салон' }, payRest: 'cash' }, admin);
+    const svc = await rpc(owner).salon.services.save({ name: 'Абонемент-стрижка', price: 80000, durationMin: 30 });
+    const plan = await rpc(owner).salon.passes.savePlan({ name: '5 стрижек', visits: 5, price: 300000, serviceId: svc.id });
+    const sold = await rpc(admin).salon.passes.sell({ planId: plan.id, customer: { customerName: 'Абонемент Салон' }, payRest: 'cash' });
     assert.equal(sold.visitsLeft, 5);
-    const visit = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [svc.id], customer: { customerId: sold.customerId } }, admin);
-    await ok('POST', `/salon/visits/${visit.id}/start`, { masterId: adm.id }, admin);
-    await ok('POST', `/salon/visits/${visit.id}/finish`, {}, admin);
-    const paid = await ok('POST', `/salon/visits/${visit.id}/close`, { salonPassId: sold.id, settlement: { payments: [] } }, admin);
+    const visit = await rpc(admin).salon.visits.create({ kind: 'queue', serviceIds: [svc.id], customer: { customerId: sold.customerId } });
+    await rpc(admin).salon.visits.start({ id: visit.id, masterId: adm.id });
+    await rpc(admin).salon.visits.finish({ id: visit.id });
+    const paid = await rpc(admin).salon.visits.close({ id: visit.id, salonPassId: sold.id, settlement: { payments: [] } });
     assert.equal(paid.paymentMethod, 'membership');
     assert.equal(paid.passAmount, 80000);
     const left = await pool.query('SELECT visits_left FROM customer_salon_passes WHERE id = $1', [sold.id]);
@@ -4146,24 +4146,24 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const users = await ok('GET', '/users', undefined, owner);
     const adm = users.users.find((u: { username: string }) => u.username === 'adm');
     await pool.query('UPDATE users SET is_master = TRUE WHERE id = $1', [adm.id]);
-    const svc = await ok('POST', '/salon/services', { name: 'Сертификат-укладка', price: 80000, durationMin: 30 }, owner);
-    const card = await ok('POST', '/salon/gifts/sell', { amount: 100000, recipientName: 'Маме', payRest: 'cash' }, admin);
+    const svc = await rpc(owner).salon.services.save({ name: 'Сертификат-укладка', price: 80000, durationMin: 30 });
+    const card = await rpc(admin).salon.gifts.sell({ amount: 100000, recipientName: 'Маме', payRest: 'cash' });
     assert.equal(card.balance, 100000);
     assert.equal(String(card.code).length, 8);
-    const found = await ok('GET', `/salon/gifts/lookup?code=${card.code}`, undefined, admin);
+    const found = await rpc(admin).salon.gifts.lookup({ code: card.code });
     assert.equal(found.id, card.id);
-    const visit = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [svc.id] }, admin);
-    await ok('POST', `/salon/visits/${visit.id}/start`, { masterId: adm.id }, admin);
-    await ok('POST', `/salon/visits/${visit.id}/finish`, {}, admin);
-    const paid = await ok('POST', `/salon/visits/${visit.id}/close`, { giftCardId: card.id, settlement: { payments: [] } }, admin);
+    const visit = await rpc(admin).salon.visits.create({ kind: 'queue', serviceIds: [svc.id] });
+    await rpc(admin).salon.visits.start({ id: visit.id, masterId: adm.id });
+    await rpc(admin).salon.visits.finish({ id: visit.id });
+    const paid = await rpc(admin).salon.visits.close({ id: visit.id, giftCardId: card.id, settlement: { payments: [] } });
     assert.equal(paid.paymentMethod, 'certificate');
     assert.equal(paid.giftAmount, 80000);
     assert.equal((await pool.query(`SELECT count(*)::int AS n FROM payments WHERE ref_type = 'visit' AND ref_id = $1`, [visit.id])).rows[0].n, 0);
     assert.equal((await pool.query('SELECT balance FROM salon_gift_cards WHERE id = $1', [card.id])).rows[0].balance, '20000');
-    const again = await ok('POST', '/salon/visits', { kind: 'queue', serviceIds: [svc.id] }, admin);
-    await ok('POST', `/salon/visits/${again.id}/start`, { masterId: adm.id }, admin);
-    await ok('POST', `/salon/visits/${again.id}/finish`, {}, admin);
-    const rest = await ok('POST', `/salon/visits/${again.id}/close`, { giftCardId: card.id, payRest: 'cash', settlement: { payments: [] } }, admin);
+    const again = await rpc(admin).salon.visits.create({ kind: 'queue', serviceIds: [svc.id] });
+    await rpc(admin).salon.visits.start({ id: again.id, masterId: adm.id });
+    await rpc(admin).salon.visits.finish({ id: again.id });
+    const rest = await rpc(admin).salon.visits.close({ id: again.id, giftCardId: card.id, payRest: 'cash', settlement: { payments: [] } });
     assert.equal(rest.paymentMethod, 'mixed');
     assert.equal(rest.giftAmount, 20000);
     const cash = await pool.query(`SELECT amount FROM payments WHERE ref_type = 'visit' AND ref_id = $1`, [again.id]);
@@ -4176,35 +4176,37 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const me = await ok('GET', '/auth/me', undefined, owner);
     await setModules([...new Set([...me.modules, 'salon'])]);
     const customer = await ok('POST', '/customers', { name: 'Краска Клиент' }, admin);
-    const note = await ok('POST', `/salon/customers/${customer.id}/colors`, { formula: '7/1 + оксид 6% 1:1, 35 мин' }, admin);
+    const note = await rpc(admin).salon.history.addColor({ id: customer.id, formula: '7/1 + оксид 6% 1:1, 35 мин' });
     assert.equal(note.formula.startsWith('7/1'), true);
-    const visit = await ok('POST', '/salon/visits', { kind: 'queue', customer: { customerId: customer.id } }, admin);
-    const linked = await ok('POST', `/salon/customers/${customer.id}/colors`, { formula: 'корни 6/0', visitId: visit.id }, admin);
+    const visit = await rpc(admin).salon.visits.create({ kind: 'queue', customer: { customerId: customer.id } });
+    const linked = await rpc(admin).salon.history.addColor({ id: customer.id, formula: 'корни 6/0', visitId: visit.id });
     assert.equal(linked.visitId, visit.id);
-    const stranger = await ok('POST', '/salon/visits', { kind: 'queue' }, admin);
-    assert.equal((await api('POST', `/salon/customers/${customer.id}/colors`, { formula: 'чужой визит', visitId: stranger.id }, admin)).status, 400);
+    const stranger = await rpc(admin).salon.visits.create({ kind: 'queue' });
+    assert.equal((await asApi(rpc(admin).salon.history.addColor({ id: customer.id, formula: 'чужой визит', visitId: stranger.id }))).status, 400);
     const jpeg = Buffer.from(
       '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGf/9k=',
       'base64',
     );
-    const up = await fetch(`${base}/salon/customers/${customer.id}/photos?visitId=${visit.id}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'image/jpeg' },
-      body: jpeg,
-    });
-    const uploaded = Buffer.from(await up.arrayBuffer());
-    assert.equal(up.status, 201, uploaded.toString());
-    const photo = JSON.parse(uploaded.toString()) as { id: number };
-    const got = await fetch(`${base}/salon/photos/${photo.id}`, { headers: { Authorization: `Bearer ${admin}` } });
-    assert.equal(got.headers.get('content-type'), 'image/jpeg');
-    assert.equal(Buffer.from(await got.arrayBuffer()).length, jpeg.length);
-    const hist = await ok('GET', `/salon/customers/${customer.id}/history`, undefined, admin);
+    // Фото — файл во входе функции (multipart) и файл в ответе
+    const photo = await rpc(admin).salon.history.addPhoto({ id: customer.id, visitId: visit.id, photo: new File([jpeg], 'p.jpg', { type: 'image/jpeg' }) });
+    assert.equal(photo.visitId, visit.id);
+    const got = await rpc(admin).salon.history.photo({ id: photo.id });
+    assert.equal(got.type, 'image/jpeg');
+    assert.equal(Buffer.from(await got.arrayBuffer()).equals(jpeg), true, 'фото возвращается байт в байт');
+    // Не JPEG и слишком большое — отказ с понятным текстом; запрос больше 1 МБ — 413 до чтения тела
+    const png = await asApi(rpc(admin).salon.history.addPhoto({ id: customer.id, photo: new File([jpeg], 'p.png', { type: 'image/png' }) }));
+    assert.deepEqual([png.status, png.data.error], [400, 'Пришлите фото JPEG']);
+    const big = await asApi(rpc(admin).salon.history.addPhoto({ id: customer.id, photo: new File([Buffer.alloc(600 * 1024)], 'b.jpg', { type: 'image/jpeg' }) }));
+    assert.deepEqual([big.status, big.data.error], [400, 'Фото больше 500 КБ']);
+    const huge = await asApi(rpc(admin).salon.history.addPhoto({ id: customer.id, photo: new File([Buffer.alloc(1100 * 1024)], 'h.jpg', { type: 'image/jpeg' }) }));
+    assert.equal(huge.status, 413, 'больше 1 МБ — отказ до чтения тела (лимит Fastify и свой — одинаковые)');
+    const hist = await rpc(admin).salon.history.get({ id: customer.id });
     assert.equal(hist.colors.length, 2);
     assert.equal(hist.photos[0].id, photo.id);
     assert.equal(hist.photos[0].canHide, true);
-    await ok('POST', `/salon/photos/${photo.id}/hide`, {}, admin);
-    assert.equal((await fetch(`${base}/salon/photos/${photo.id}`, { headers: { Authorization: `Bearer ${admin}` } })).status, 404);
-    assert.equal((await ok('GET', `/salon/customers/${customer.id}/history`, undefined, admin)).photos.length, 0);
+    await rpc(admin).salon.history.hidePhoto({ id: photo.id });
+    assert.equal((await asApi(rpc(admin).salon.history.photo({ id: photo.id }))).status, 404);
+    assert.equal((await rpc(admin).salon.history.get({ id: customer.id })).photos.length, 0);
   });
 
   test('магазин: заказ поставщику становится приходом, раньше кончается — раньше списывается', async () => {
@@ -5789,7 +5791,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const native = (await import('./http/native.js')).listNativeRoutes((await import('./server.js')).NATIVE_ROUTES);
     for (const r of native) if (r.method === 'GET') gets.push(r.path);
     const byId = gets.filter((g) => g.startsWith('/api/') && /:[A-Za-z]*id\b/i.test(g) && !/\/public\//.test(g));
-    assert.ok(byId.length > 20, `адресов с номером: ${byId.length}`);
+    // Серверные функции, которые читают по номеру: поле входа id или …Id (номер визита, клиента, проживания)
+    const { listProcedures } = await import('@tillo/rpc/server');
+    const idKey = (k: string) => k === 'id' || /Id$/.test(k);
+    const fnsById = listProcedures((await import('./server-fns.js')).SERVER_FNS).filter((p) => p.read && !p.meta.open && p.inputKeys.some(idKey));
+    assert.ok(byId.length + fnsById.length > 20, `адресов и функций с номером: ${byId.length} + ${fnsById.length}`);
 
     // Чужой бизнес B: свой владелец, те же включённые модули, что у бизнеса A
     const bId = (await pool.query(`SELECT id FROM businesses WHERE id <> 1 ORDER BY id LIMIT 1`)).rows[0]?.id;
@@ -5828,6 +5834,28 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
         const b = await get(path, alien);
         if (b.status === 429) throttled.push(path);
         if (b.status === 200 && !empty(b.json) && b.text === a.text) leaks.push(path);
+      }
+    }
+    // Те же проверки для функций: номер — в каждое поле-номер входа; ответ-файл сравнивается содержимым
+    const callFn = async (path: string[], input: Record<string, number>, token: string) => {
+      let fnc: any = rpc(token);
+      for (const k of path) fnc = fnc[k];
+      try {
+        const out = await fnc(input);
+        return { ok: true, text: out instanceof Blob ? await out.text() : JSON.stringify(out), out };
+      } catch (e) {
+        if ((e as RpcFailure).status === 429) throttled.push(path.join('.'));
+        return { ok: false, text: '', out: null };
+      }
+    };
+    for (const p of fnsById) {
+      for (let id = 1; id <= 30; id++) {
+        const input = Object.fromEntries(p.inputKeys.filter(idKey).map((k) => [k, id]));
+        const a = await callFn(p.path, input, owner);
+        if (!a.ok) continue;
+        if (!empty(a.out) && a.text !== '') compared++;
+        const b = await callFn(p.path, input, alien);
+        if (b.ok && !empty(b.out) && b.text === a.text) leaks.push(`rpc.${p.path.join('.')}(${JSON.stringify(input)})`);
       }
     }
     assert.ok(compared > 30, `проверка не пустая: у владельца A найдено объектов — ${compared}`);

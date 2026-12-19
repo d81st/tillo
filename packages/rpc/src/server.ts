@@ -40,6 +40,12 @@ export function isRead(procedure: AnyProcedure): boolean {
   return procedure['~orpc'].route.method === 'GET';
 }
 
+/** Имена полей входа-объекта (zod: `.shape`); вход не объект или без схемы — пусто */
+function inputKeysOf(procedure: AnyProcedure): string[] {
+  const shape = (procedure['~orpc'].inputSchema as { shape?: Record<string, unknown> } | undefined)?.shape;
+  return shape ? Object.keys(shape) : [];
+}
+
 /**
  * Первая ошибка проверки входных данных (схема zod или любая Standard Schema): текст и путь к полю.
  * oRPC проверяет вход после прослоек, объявленных до `.input()`, и бросает ORPCError с причиной ValidationError.
@@ -57,11 +63,13 @@ export interface ProcedureInfo<Meta> {
   path: string[];
   meta: Meta;
   read: boolean;
+  /** Поля входа, если вход — объект zod (проверки безопасности подставляют номера в поля вида id / customerId) */
+  inputKeys: string[];
 }
 
 /** Все функции дерева (лениво подгружаемые ветки не поддерживаются: дерево собирается целиком при старте) */
 export function listProcedures<Meta = Record<string, unknown>>(router: AnyRouter, path: string[] = []): ProcedureInfo<Meta>[] {
-  if (isProcedure(router)) return [{ path, meta: metaOf<Meta>(router), read: isRead(router) }];
+  if (isProcedure(router)) return [{ path, meta: metaOf<Meta>(router), read: isRead(router), inputKeys: inputKeysOf(router) }];
   const out: ProcedureInfo<Meta>[] = [];
   for (const [key, child] of Object.entries(router as Record<string, AnyRouter>)) out.push(...listProcedures<Meta>(child, [...path, key]));
   return out;
@@ -75,6 +83,13 @@ export interface MountOptions<Ctx extends Context> {
   context: (request: FastifyRequest, reply: FastifyReply) => Ctx;
   /** Ответ на адрес внутри prefix, которому не соответствует ни одна функция */
   notFound?: Failure;
+  /**
+   * Файлы во входе функций (`z.file()`): клиент oRPC отправляет такой вход как multipart/form-data, тело читает oRPC.
+   * limit — наибольший размер запроса в байтах; больше или без Content-Length — ошибка до чтения тела:
+   * tooLarge() приложения (чтобы её перевёл свой обработчик ошибок) или Error со statusCode 413.
+   * Без этой настройки multipart разбирает (или отвергает) сама область Fastify.
+   */
+  files?: { limit: number; tooLarge?: () => Error };
 }
 
 /**
@@ -86,9 +101,28 @@ export interface MountOptions<Ctx extends Context> {
 export function mountRpc<Ctx extends Context>(scope: FastifyInstance, opts: MountOptions<Ctx>): void {
   const handler = new RPCHandler(opts.router);
   const notFound = opts.notFound ?? { status: 404, body: { error: 'Not found', code: 'NOT_FOUND' } };
-  scope.all(`${opts.prefix}/*`, async (request, reply) => {
-    const { matched } = await handler.handle(request, reply, { prefix: opts.prefix, context: opts.context(request, reply) });
-    if (!matched) return reply.code(notFound.status).type('application/json; charset=utf-8').send(JSON.stringify(notFound.body));
-    return reply;
+  const mount = (s: FastifyInstance) =>
+    s.all(`${opts.prefix}/*`, async (request, reply) => {
+      const { matched } = await handler.handle(request, reply, { prefix: opts.prefix, context: opts.context(request, reply) });
+      if (!matched) return reply.code(notFound.status).type('application/json; charset=utf-8').send(JSON.stringify(notFound.body));
+      return reply;
+    });
+  const files = opts.files;
+  if (!files) {
+    mount(scope);
+    return;
+  }
+  // Своя область: разборщик multipart не трогает тело (его читает oRPC из потока) и проверяет только размер
+  const tooLarge = files.tooLarge ?? (() => Object.assign(new Error('Файл слишком большой'), { statusCode: 413 }));
+  void scope.register(async (s) => {
+    s.addContentTypeParser('multipart/form-data', (request, _payload, done) => {
+      const length = Number(request.headers['content-length']);
+      if (!Number.isFinite(length) || length > files.limit) {
+        done(tooLarge(), undefined);
+        return;
+      }
+      done(null, undefined);
+    });
+    mount(s);
   });
 }

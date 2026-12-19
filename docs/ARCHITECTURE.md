@@ -253,7 +253,7 @@ industries/hotel/
 «Автоэкспертиза» (`industries/expertise/expertise.page.solid.tsx`, редактор заключения — `case.page.solid.tsx`),
 «Магазин» (`modules/shop/shop.page.solid.tsx`), кафе — всё, кроме зала: «Кухня», «Официанты», пречек, наклейки QR
 и меню для гостя (`modules/cafe/cafe.*.page.solid.tsx`; зал переходит вместе с кассой).
-«Записи» салона (`industries/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
+«Записи» салона (`modules/salon/salon.page.solid.tsx` со всеми окнами), «Клиенты» (`core/customers/customers.page.solid.tsx`,
 карточка клиента), «Должники» (`core/debts/debts.page.solid.tsx`), тестовая оплата (`core/payments/payments.test.page.solid.tsx`), «Отчёты» (`core/reports/reports.page.solid.tsx`), «Настройки» (`core/settings/settings.page.solid.tsx`: вкладки ядра и модулей,
 карточки модулей во вкладке «Клуб»; точки, план зала и тарифы — пока на React через мост, до перевода «Столов»),
 «Брони» (`modules/club/bookings/bookings.page.solid.tsx`; окно запуска сессии — на React через мост),

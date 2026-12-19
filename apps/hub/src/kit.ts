@@ -32,6 +32,8 @@ export type { Channel as CashChannel } from './core/reports/reports.filter.js';
 export { getSettings } from './core/lib/settings.js';
 /** Товар к продаже: проверка, остаток, списание со склада (оплата заказа кафе — как продажа бара) */
 export { assertForSale, assertSellable, lineAmount, loadForSale, takeStock } from './core/products/index.js';
+/** Расход материалов по рецепту: проверка ингредиентов, себестоимость, списание (услуги салона) */
+export { assertIngredients, lockIngredients, recipeCost, takeIngredients, type RecipeLine } from './core/products/index.js';
 export { businessDayRange } from './core/lib/period.js';
 export { businessLocalNow, inWindow, minutesUntil, timeToMinutes, todayInBusinessTz } from './core/lib/clock.js';
 // Оплата: способы, расчёт (деньги, долг, предоплата), клиент по ссылке или новый, телефон, баллы лояльности

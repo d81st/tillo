@@ -157,5 +157,7 @@ export function mountServerFns(api: FastifyInstance, router: AnyRouter): void {
     prefix: '/api/rpc',
     context: (request, reply) => ({ request, reply }),
     notFound: { status: 404, body: { error: 'Not found' } },
+    // Файлы во входе (фото клиента салона и др.): запрос целиком — не больше 1 МБ, свой предел — в схеме функции
+    files: { limit: 1024 * 1024, tooLarge: () => new HttpError(413, 'Файл слишком большой', 'TOO_LARGE') },
   });
 }

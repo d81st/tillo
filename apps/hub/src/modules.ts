@@ -14,7 +14,7 @@ import { longSessionTick, sessionSaleHolder, sessionsReport, sessionsTrust } fro
 import { bookingsReport, bookingsTrust } from '@modules/club/bookings/index.js';
 import { membershipsReport, membershipsTrust } from '@modules/club/memberships/index.js';
 import { tournamentsReport, tournamentsTrust } from '@modules/club/tournaments/index.js';
-import { salonBot, salonRemind, salonReport, visitSaleHolder } from './industries/salon/index.js';
+import { salonBot, salonRemind, salonReport, visitSaleHolder } from '@modules/salon/index.js';
 import { hotelArrival, hotelBot, hotelReport } from '@modules/hotel/index.js';
 import { schoolBot, schoolRemindTick, schoolReport } from './industries/school/index.js';
 import { shopBot } from '@modules/shop/index.js';
