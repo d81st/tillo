@@ -3,6 +3,7 @@
  * Нужны самому shared/ и нескольким разделам; типы одного раздела живут в его <раздел>.types.ts.
  */
 import type { Industry, ModuleKey } from '@catalog';
+import type { Booking } from '@modules/club/bookings/bookings.types';
 
 /** Значок точки — выбирает владелец; категорий у точек нет */
 export type StationIcon = 'station' | 'gamepad' | 'billiard' | 'vr';
@@ -80,36 +81,8 @@ export type TrustStatus = 'reliable' | 'normal' | 'watch' | 'stop';
 
 export type ExpenseCategory = 'purchase' | 'salary' | 'rent' | 'utilities' | 'other' | 'prize';
 
-export type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'no_show';
-
-export interface Booking {
-  id: number;
-  stationId: number;
-  stationName: string;
-  stationZone: string;
-  customerId: number | null;
-  customerName: string;
-  customerPhone: string;
-  startsAt: string;
-  endsAt: string;
-  minutes: number;
-  /** «Без лимита» (VIP): стол до закрытия клуба, оплата по факту */
-  unlimited: boolean;
-  status: BookingStatus;
-  /** Время наступило, клиента ждём */
-  waiting: boolean;
-  /** Опаздывает дольше допустимого */
-  late: boolean;
-  playersCount: number | null;
-  note: string;
-  sessionId: number | null;
-  createdBy: string | null;
-  createdAt: string;
-  closedBy: string | null;
-  closedAt: string | null;
-  cancelReason: string;
-}
-
+/** Бронь точки клуба — тип модуля броней (сводка пульта показывает ближайшие) */
+export type { Booking, BookingStatus } from '@modules/club/bookings/bookings.types';
 export interface Summary {
   business: { name: string; openTime: string; closeTime: string };
   stations: { total: number; busy: number; timeUp: number; paused: number };

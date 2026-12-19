@@ -2,6 +2,7 @@ import type { BookingBody } from './bookings.schema.js';
 import { audit, businessDayRange, config, type Db, getSettings, HttpError, pool, query, resolveCustomer, withTx } from '@hub/kit';
 import { businessTime, expireBookings } from './bookings.expiry.js';
 import { BOOKING_MIN_MINUTES } from './bookings.schema.js';
+import type { Booking, BookingDay } from './bookings.types.js';
 
 const BOOKING_COLS = `
   b.id, b.station_id, st.name AS station_name, st.zone AS station_zone, b.customer_id, c.name AS customer_name,
@@ -16,7 +17,7 @@ const BOOKING_FROM = `
   LEFT JOIN users u ON u.id = b.created_by
   LEFT JOIN users cu ON cu.id = b.closed_by`;
 
-function bookingView(r: Record<string, unknown>, graceMin: number) {
+function bookingView(r: Record<string, unknown>, graceMin: number): Booking {
   const starts = new Date(r.starts_at as string);
   const ends = new Date(r.ends_at as string);
   const now = Date.now();
@@ -43,9 +44,9 @@ function bookingView(r: Record<string, unknown>, graceMin: number) {
     note: (r.note as string) ?? '',
     sessionId: (r.session_id as number | null) ?? null,
     createdBy: (r.created_by as string | null) ?? null,
-    createdAt: r.created_at,
+    createdAt: new Date(r.created_at as string).toISOString(),
     closedBy: (r.closed_by as string | null) ?? null,
-    closedAt: r.closed_at ?? null,
+    closedAt: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
     cancelReason: (r.cancel_reason as string) ?? '',
   };
 }
@@ -147,7 +148,7 @@ async function loadBooking(db: Db, id: number, forUpdate = false) {
 }
 
 /** Брони на день клуба (все статусы) вместе со списком точек и настройками броней */
-export async function dayBookings(date: string) {
+export async function dayBookings(date: string): Promise<BookingDay> {
   const range = await businessDayRange(pool, date, date);
   await expireBookings(pool);
   const s = await getSettings(pool);

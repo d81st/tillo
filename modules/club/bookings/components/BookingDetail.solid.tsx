@@ -7,7 +7,7 @@ import { Card } from '@/solid/components/ui/parts.solid';
 import { Button, Sheet, kvGrid, useAction, useConfirm } from '@/solid/shared/ui';
 import { bookingRange } from '../bookings.time';
 import { BookingBadge } from './day.solid';
-import * as bookingsApi from '../bookings.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Бронь (как BookingDetail.tsx): время, клиент, кто записал и кто закрыл; «Клиент пришёл», «Изменить», «Отменить»,
@@ -82,7 +82,7 @@ export default function BookingDetail(props: { b: Booking; onClose: () => void; 
                   reason: { label: 'Причина *', required: true, placeholder: 'Клиент перенёс / передумал' },
                 });
                 if (!c.ok) return;
-                const r = await run(() => bookingsApi.cancelBooking(b().id, { reason: c.reason }), { success: 'Бронь отменена' });
+                const r = await run(() => rpc.club.bookings.cancel({ id: b().id, reason: c.reason }), { success: 'Бронь отменена' });
                 if (r) props.onChanged();
               }}
             >
@@ -96,7 +96,7 @@ export default function BookingDetail(props: { b: Booking; onClose: () => void; 
               onClick={async () => {
                 const c = await confirm({ title: 'Клиент не пришёл?', message: 'Стол освободится, неявка запишется в историю клиента.', confirmText: 'Не пришёл', danger: true });
                 if (!c.ok) return;
-                const r = await run(() => bookingsApi.markNoShow(b().id), { success: 'Отмечено: не пришёл' });
+                const r = await run(() => rpc.club.bookings.noShow({ id: b().id }), { success: 'Отмечено: не пришёл' });
                 if (r) props.onChanged();
               }}
             >

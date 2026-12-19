@@ -2,14 +2,13 @@
 import { Show } from 'solid-js';
 import { formatTime, isoDate, plural } from '@/shared/format';
 import type { PultCtx } from '@/shared/screens';
-import type { Booking } from '@/shared/types';
 import { DashKpi } from '@modules/pult/components/parts.solid';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { useNavigate } from '@/solid/shared/router';
 import { useSummary } from '@/solid/shared/summary';
 import { BOOKING_TOPICS } from '../../../bookings/bookings.time';
-import * as bookingsApi from '../../../bookings/bookings.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Пульт: плитка «Брони сегодня» (как StationsPultKpis.tsx; занятость зала — в шапке панели «Зал»). Бронь с другого
@@ -23,7 +22,7 @@ export default function StationsPultKpis(props: PultCtx & { i: number }) {
   const dayISO = () => isoDate(new Date(props.window.from));
   const bk = createLiveQuery({
     source: () => [withBookings(), dayISO(), props.refreshKey] as const,
-    fetch: ([on, d]) => (on ? bookingsApi.listBookings<{ rows: Booking[] }>(d) : Promise.resolve(null)),
+    fetch: ([on, d]) => (on ? rpc.club.bookings.day({ date: d }) : Promise.resolve(null)),
     topics: BOOKING_TOPICS,
     pollMs: 60000,
   });

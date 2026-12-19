@@ -2029,7 +2029,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('брони: пересечения запрещены, стол держится под бронь, «пришёл» превращает бронь в сессию, неявки', { skip: nearMidnight }, async () => {
     // Модуль включает владелец; бронируют кассир и администратор, владелец только смотрит
     const mods = (await ok('GET', '/auth/me', undefined, owner)).modules as string[];
-    assert.equal((await api('GET', '/bookings', undefined, owner)).data.code, 'MODULE_OFF');
+    const bk = (t = operator) => rpc(t).club.bookings;
+    await assert.rejects(bk(owner).day({}), rpcFails(403, 'MODULE_OFF'));
     assert.equal((await api('PUT', '/settings/modules', { modules: ['bar', 'bookings'] }, owner)).data.field, 'modules');
     await ok('PUT', '/settings/modules', { modules: [...mods, 'bookings'] }, owner);
     const stA = await ok('POST', '/stations', { name: 'Бронь A', zone: 'B', hourlyRate: 60000, sortOrder: 50 }, owner);
@@ -2038,16 +2039,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     const inMin = (m: number) => ({ startsAt: new Date(Date.now() + m * 60_000).toISOString() });
     const booking = { stationId: stA.id, customerName: 'Бронь Клиент', phone: '+998 90 777 88 99', ...inMin(60), minutes: 60 };
-    assert.equal((await api('POST', '/bookings', booking, owner)).status, 403);
-    const b1 = await ok('POST', '/bookings', booking);
+    await assert.rejects(bk(owner).save(booking), rpcFails(403));
+    const b1 = await bk().save(booking);
     assert.equal(b1.status, 'booked');
     assert.equal(b1.minutes, 60);
     // Пересечение и прошлое время
-    const clash = await api('POST', '/bookings', { ...booking, ...inMin(90) });
-    assert.equal(clash.data.code, 'BOOKING_OVERLAP');
-    assert.equal((await api('POST', '/bookings', { ...booking, ...inMin(-60) })).data.field, 'startsAt');
-    assert.equal((await api('POST', '/bookings', { ...booking, ...inMin(60 * 24 * 400) })).data.field, 'startsAt');
-    assert.equal((await api('POST', '/bookings', { ...booking, minutes: 5 })).data.field, 'minutes');
+    await assert.rejects(bk().save({ ...booking, ...inMin(90) }), rpcFails(409, 'BOOKING_OVERLAP'));
+    assert.equal((await rpcError(bk().save({ ...booking, ...inMin(-60) })))?.body.field, 'startsAt');
+    assert.equal((await rpcError(bk().save({ ...booking, ...inMin(60 * 24 * 400) })))?.body.field, 'startsAt');
+    assert.equal((await rpcError(bk().save({ ...booking, minutes: 5 })))?.body.field, 'minutes');
 
     // Клиент без брони: «без лимита» за 2 часа до брони — нельзя; «по времени» — только до её начала
     assert.equal((await api('POST', '/sessions/start', { stationId: stA.id })).data.code, 'BOOKING_SOON');
@@ -2058,14 +2058,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', `/sessions/${walk.id}/cancel`);
 
     // Бронь началась — стол держится для клиента; «Пришёл» — старт по брони
-    const b2 = await ok('POST', '/bookings', { ...booking, stationId: stB.id, ...inMin(0), minutes: 120 });
+    const b2 = await bk().save({ ...booking, stationId: stB.id, ...inMin(0), minutes: 120 });
     assert.equal((await api('POST', '/sessions/start', { stationId: stB.id, mode: 'time', minutes: 30 })).data.code, 'BOOKED_NOW');
     const sum = await ok('GET', '/summary', undefined, owner);
     assert.ok(sum.bookings.upcoming.some((x: any) => x.id === b2.id && x.waiting));
     const s2 = await ok('POST', '/sessions/start', { stationId: stB.id, mode: 'time', minutes: 120, bookingId: b2.id });
     assert.equal(s2.customerName, 'Бронь Клиент');
-    const day = await ok('GET', '/bookings', undefined, owner);
-    assert.equal(day.rows.find((x: any) => x.id === b2.id).status, 'arrived');
+    const day = await bk(owner).day({});
+    assert.equal(day.rows.find((x) => x.id === b2.id)?.status, 'arrived');
     assert.equal((await api('POST', '/sessions/start', { stationId: stB.id, bookingId: b2.id })).data.code, 'BOOKING_CLOSED');
     await ok('POST', `/sessions/${s2.id}/cancel`);
 
@@ -2073,18 +2073,18 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('PUT', `/stations/${stA.id}`, { name: 'Бронь A', zone: 'B', hourlyRate: 60000, groupEnabled: false, isActive: false, sortOrder: 50, icon: 'station' }, owner)).data.code, 'HAS_BOOKINGS');
 
     // Неявка: прошло «не пришёл» минут — бронь закрывается сама, стол свободен
-    const b3 = await ok('POST', '/bookings', { ...booking, stationId: stB.id, ...inMin(5), minutes: 30 });
+    const b3 = await bk().save({ ...booking, stationId: stB.id, ...inMin(5), minutes: 30 });
     await pool.query(`UPDATE bookings SET starts_at = now() - interval '40 minutes', ends_at = now() - interval '10 minutes' WHERE id = $1`, [b3.id]);
-    const after = await ok('GET', '/bookings', undefined, owner);
-    assert.equal(after.rows.find((x: any) => x.id === b3.id).status, 'no_show');
+    const after = await bk(owner).day({});
+    assert.equal(after.rows.find((x) => x.id === b3.id)?.status, 'no_show');
 
     // Отмена — с причиной; изменить закрытую бронь нельзя
-    assert.equal((await api('POST', `/bookings/${b1.id}/cancel`, { reason: 'x' })).data.field, 'reason');
-    await ok('POST', `/bookings/${b1.id}/cancel`, { reason: 'Клиент перенёс' });
-    assert.equal((await api('PUT', `/bookings/${b1.id}`, booking)).data.code, 'BOOKING_CLOSED');
+    await assert.rejects(bk().cancel({ id: b1.id, reason: 'x' }), rpcFails(400, 'VALIDATION', 'reason'));
+    await bk().cancel({ id: b1.id, reason: 'Клиент перенёс' });
+    assert.equal((await rpcError(bk().save({ ...booking, id: b1.id })))?.body.code, 'BOOKING_CLOSED');
 
     // История клиента и отчёт
-    const hist = await ok('GET', `/bookings/customers/${b1.customerId}`, undefined, owner);
+    const hist = await bk(owner).ofCustomer({ customerId: b1.customerId! });
     assert.deepEqual([hist.total, hist.arrived, hist.noShow, hist.cancelled], [3, 1, 1, 1]);
     const rep = await ok('GET', '/reports', undefined, owner);
     assert.equal(rep.bookings.total >= 2, true);
@@ -2095,11 +2095,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const tzName = process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent';
     const closeBefore = (await pool.query(`SELECT close_time FROM business_settings WHERE business_id = 1`)).rows[0].close_time;
     await pool.query(`UPDATE business_settings SET close_time = ((now() + interval '6 hours') AT TIME ZONE $1)::time WHERE business_id = 1`, [tzName]);
-    const vip = await ok('POST', '/bookings', { stationId: stB.id, customerName: 'VIP Гость', ...inMin(10), unlimited: true });
+    const vip = await bk().save({ stationId: stB.id, customerName: 'VIP Гость', ...inMin(10), unlimited: true });
     assert.equal(vip.unlimited, true);
     assert.ok(vip.minutes > 300 && vip.minutes <= 360, String(vip.minutes));
-    assert.equal((await api('POST', '/bookings', { ...booking, stationId: stB.id, ...inMin(180) })).data.code, 'BOOKING_OVERLAP');
-    assert.equal((await api('POST', '/bookings', { ...booking, stationId: stB.id, ...inMin(30), minutes: undefined })).data.field, 'minutes');
+    assert.equal((await rpcError(bk().save({ ...booking, stationId: stB.id, ...inMin(180) })))?.body.code, 'BOOKING_OVERLAP');
+    assert.equal((await rpcError(bk().save({ ...booking, stationId: stB.id, ...inMin(30), minutes: undefined })))?.body.field, 'minutes');
     const vipSession = await ok('POST', '/sessions/start', { stationId: stB.id, bookingId: vip.id });
     assert.equal(vipSession.mode, 'unlimited');
     await ok('POST', `/sessions/${vipSession.id}/cancel`);
@@ -2108,8 +2108,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Мини-календарь: брони по дням месяца, отменённые не считаются; месяц — строго YYYY-MM
     const tz = process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent';
     const month = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
-    const cal = await ok('GET', `/bookings/month?month=${month}`, undefined, owner);
-    const calTotal = cal.days.reduce((n: number, d: any) => n + d.booked + d.done, 0);
+    const cal = await bk(owner).month({ month });
+    const calTotal = cal.days.reduce((n, d) => n + d.booked + d.done, 0);
     const dbTotal = (
       await pool.query(
         `SELECT COUNT(*)::int AS n FROM bookings WHERE business_id = 1 AND status <> 'cancelled' AND to_char(starts_at AT TIME ZONE $1, 'YYYY-MM') = $2`,
@@ -2118,11 +2118,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     ).rows[0].n;
     assert.equal(calTotal, dbTotal);
     for (const bad of ['2026-13', '2026-1', "2026-01'--", '', '2026-01-01']) {
-      assert.equal((await api('GET', `/bookings/month?month=${encodeURIComponent(bad)}`, undefined, owner)).status, 400, bad);
+      await assert.rejects(bk(owner).month({ month: bad }), rpcFails(400), bad);
     }
 
     // Выключить модуль, пока есть ожидаемые брони, нельзя
-    await ok('POST', '/bookings', { ...booking, ...inMin(300) });
+    await bk().save({ ...booking, ...inMin(300) });
     assert.equal((await api('PUT', '/settings/modules', { modules: mods }, owner)).data.code, 'MODULE_BUSY');
   });
   test('план зала: этажи, комнаты и место точек сохраняются целиком, с проверками', async () => {
@@ -3971,7 +3971,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(hold.rows.length, 1);
     assert.equal(hold.rows[0].customer_id, null);
     assert.match(hold.rows[0].note, /Турнир/);
-    assert.equal((await api('POST', '/bookings', { stationId: station.id, customerName: 'Другой гость', startsAt: at, minutes: 30 })).data.code, 'BOOKING_OVERLAP');
+    assert.equal((await rpcError(rpc().club.bookings.save({ stationId: station.id, customerName: 'Другой гость', startsAt: at, minutes: 30 })))?.body.code, 'BOOKING_OVERLAP');
     d = await play(fin, 2, 0);
     const released = await pool.query(`SELECT status FROM bookings WHERE tournament_match_id = $1`, [fin.id]);
     assert.ok(released.rows.length === 1 && released.rows[0].status === 'cancelled');

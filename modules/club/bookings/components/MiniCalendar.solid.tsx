@@ -6,12 +6,7 @@ import { fromISO, toISO } from '@/shared/date-iso';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Calendar } from '@/solid/components/ui/calendar.solid';
 import { BOOKING_TOPICS } from '../bookings.time';
-import * as bookingsApi from '../bookings.api';
-
-interface MonthResp {
-  month: string;
-  days: Array<{ date: string; booked: number; done: number }>;
-}
+import { rpc } from '@/shared/rpc';
 
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
@@ -21,7 +16,7 @@ const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
  * Живые данные: бронь, записанная или отменённая где угодно, сразу меняет точки — без опроса раз в минуту.
  */
 export default function MiniCalendar(props: { value: string; onChange: (date: string) => void; month: string; onMonth: (m: string) => void }) {
-  const data = createLiveQuery({ source: () => props.month, fetch: (m) => bookingsApi.monthCounts<MonthResp>(m), topics: BOOKING_TOPICS, key: 'date' });
+  const data = createLiveQuery({ source: () => props.month, fetch: (m) => rpc.club.bookings.month({ month: m }), topics: BOOKING_TOPICS, key: 'date' });
   const counts = createMemo(() => {
     const d = data.data();
     return new Map((d && d.month === props.month ? d.days : []).map((x) => [x.date, { booked: x.booked, done: x.done }]));

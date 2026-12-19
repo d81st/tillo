@@ -11,14 +11,13 @@ import { usePageRefresh, useSummaryRefresh } from '@/solid/shared/summary';
 import { Icon } from '@/solid/shared/icons.solid';
 import { Alert, Card } from '@/solid/components/ui/parts.solid';
 import { Button, Chips, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction } from '@/solid/shared/ui';
-import type { BookingDay } from './bookings.types';
 import { BOOKING_TOPICS, bookingRange, nextNoShowAt, withClock } from './bookings.time';
 import { BookingBadge, DayBar } from './components/day.solid';
 import BookingDetail from './components/BookingDetail.solid';
 import BookingSheet from './components/BookingSheet.solid';
 import StartSessionSheet from '../stations/components/StartSessionSheet.solid';
 import MiniCalendar from './components/MiniCalendar.solid';
-import * as bookingsApi from './bookings.api';
+import { rpc } from '@/shared/rpc';
 
 
 /**
@@ -42,7 +41,7 @@ export default function BookingsPage() {
     setMonth(v.slice(0, 7));
     setCalOpen(false);
   };
-  const data = createLiveQuery({ source: date, fetch: (d) => bookingsApi.listBookings<BookingDay>(d), topics: BOOKING_TOPICS, pollMs: 30000 });
+  const data = createLiveQuery({ source: date, fetch: (d) => rpc.club.bookings.day({ date: d }), topics: BOOKING_TOPICS, pollMs: 30000 });
   usePageRefresh(() => data.refresh());
   const now = createNow(30_000);
   const [edit, setEdit] = createSignal<{ booking?: Booking; stationId?: number } | null>(null);

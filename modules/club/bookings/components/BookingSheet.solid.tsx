@@ -10,7 +10,7 @@ import TimePicker from '@/solid/shared/TimePicker.solid';
 import { Input, NativeSelect } from '@/solid/components/ui/parts.solid';
 import { Chips, DurationStepper, Field, Sheet, SheetActions, formRow, useAction, useFormError } from '@/solid/shared/ui';
 import type { BookingDay } from '../bookings.types';
-import * as bookingsApi from '../bookings.api';
+import { rpc } from '@/shared/rpc';
 
 const DURATIONS = [60, 120, 180, 240];
 /** Значение чипа «Без лимита» */
@@ -72,20 +72,23 @@ export default function BookingSheet(props: {
   });
 
   async function submit() {
-    if (!form.valid()) return;
+    // Точку и длительность проверила форма — здесь только сказать это типам (null на сервер не уходит)
+    const st = stationId();
+    const m = minutes();
+    if (!form.valid() || !st) return;
     const c = customer();
     // Дата и время — как на часах телефона; на сервер — точный момент (так же время и показывается)
     const body = {
-      stationId: stationId(),
+      stationId: st,
       startsAt: new Date(`${date()}T${time()}:00`).toISOString(),
-      minutes: unlimited() ? undefined : minutes(),
+      minutes: unlimited() || m === null ? undefined : m,
       unlimited: unlimited(),
       customerId: c.customerId,
       customerName: c.customerId ? undefined : c.customerName.trim(),
       phone: c.customerId ? undefined : c.phone || undefined,
       note: note().trim(),
     };
-    const r = await run(() => bookingsApi.saveBooking<Booking>(booking?.id, body), { success: booking ? 'Бронь изменена' : 'Бронь записана', onError: form.handle });
+    const r = await run(() => rpc.club.bookings.save({ ...body, id: booking?.id }), { success: booking ? 'Бронь изменена' : 'Бронь записана', onError: form.handle });
     if (r) props.onDone(r);
   }
 

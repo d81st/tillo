@@ -39,7 +39,6 @@ import { telegramRoutes } from './core/telegram/index.js';
 import { clubAppRoutes, pcHallRoutes } from './industries/pchall/index.js';
 import { expertiseRoutes } from './industries/expertise/index.js';
 import { stationsRoutes } from '@modules/club/stations/index.js';
-import { bookingsRoutes } from '@modules/club/bookings/index.js';
 import { sessionsRoutes } from '@modules/club/sessions/index.js';
 import { productsRoutes } from './core/products/index.js';
 import { salesRoutes } from './core/sales/index.js';
@@ -90,7 +89,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/club-app', clubAppRoutes],
   ['/api/expertise', expertiseRoutes],
   ['/api/stations', stationsRoutes],
-  ['/api/bookings', bookingsRoutes],
   ['/api/sessions', sessionsRoutes],
   ['/api/products', productsRoutes],
   ['/api/sales', salesRoutes],

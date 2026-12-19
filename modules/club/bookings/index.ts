@@ -1,4 +1,3 @@
-export { bookingsRoutes } from './bookings.routes.js';
 /** Пульт и сводка: ближайшие брони и статистика за период */
 /** Старт сессии проверяет, не мешает ли он ближайшей брони */
 export { assertNoBookingConflict, businessTime } from './bookings.expiry.js';
