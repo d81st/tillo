@@ -1,6 +1,6 @@
 // Сверка переезда отрасли клуба в modules/club (учебник, глава 13): те же экраны до и после переноса файлов.
 // Только просмотр и окна без записи: зал и карточки точек, окно старта, история, брони, турниры, настройки клуба
-// (точки, план зала, тарифы), пульт с залом, телефон. Таймеры «свободен N мин» могут отличаться на минуту.
+// (точки, план зала, тарифы), пульт с залом, телефон; окно оплаты и карточка идущей сессии. Таймеры «свободен N мин» могут отличаться на минуту.
 // Модули «Точки» и «Брони» сценарий включает сам (PARITY_DB — суперпользователь тестовой базы): с выключенным
 // модулем обе стороны показывают «Модуль выключен» и совпадают — сверка ничего не проверила бы. Так же — две идущие
 // игры, если идущих нет (карточка сессии, пауза, таймеры).
@@ -56,6 +56,19 @@ export default async function club({ side, open, shot, settle, errors }) {
     await page.getByRole('dialog').waitFor();
     await settle(page, 1200);
     await shot(page, side, 'd2-start-sheet');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    // Окно оплаты идущей игры (счёт с сервера) и карточка сессии с чеками бара
+    await page.getByRole('button', { name: 'Закрыть', exact: true }).first().click();
+    await page.getByRole('dialog').waitFor();
+    await settle(page, 1500);
+    await shot(page, side, 'd2a-payment');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: /^Открыть сессию/ }).first().click();
+    await page.getByRole('dialog').waitFor();
+    await settle(page, 1500);
+    await shot(page, side, 'd2c-session');
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     // Абонементы: проданные и тарифы для продажи

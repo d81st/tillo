@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { api, ApiError } from '@/shared/api';
+import { ApiError } from '@/shared/api';
 import { serverNow } from '@/shared/clock';
 import { formatDuration, formatUZS, itemQtyLabel } from '@/shared/format';
 import LoyaltyBlock from '@/core/loyalty/components/LoyaltyBlock.solid';
@@ -19,32 +19,12 @@ import { coverage, hoursText } from '../../memberships/memberships.model';
 import type { Membership } from '../../memberships/memberships.types';
 import { FORGOTTEN_AFTER_MIN, liveSession, sessionForgotten } from '../stations.billing';
 import type { ActiveSession } from '../stations.types';
-import type { BarSale } from '../../sessions/sessions.types';
+import type { BarSale, SessionPreview } from '../../sessions/sessions.types';
 import { SESSION_TOPICS } from './SessionSheet.solid';
-
-interface Preview {
-  minutes: number;
-  startedAt: string;
-  pausedSeconds: number;
-  plannedMinutes: number | null;
-  packageName: string | null;
-  amount: number;
-  /** Сумма за время при досрочном завершении (по факту, не дороже купленного); null — не применимо */
-  earlyAmount: number | null;
-  hourlyRate: number;
-  barAmount: number;
-  barSales: BarSale[];
-  totalAmount: number;
-  paidAmount: number;
-  debtAmount: number;
-  customerId: number | null;
-  customerName: string | null;
-  customerDiscountPct: number;
-  serverNow: string;
-}
+import { rpc } from '@/shared/rpc';
 
 /** Черновой счёт из уже известных данных карточки: окно оплаты открывается сразу, сервер потом уточняет цифры */
-function seedPreview(s: ActiveSession & { barSales?: BarSale[] }): Preview {
+function seedPreview(s: ActiveSession & { barSales?: BarSale[] }): SessionPreview {
   const now = serverNow();
   const live = liveSession(s, now);
   return {
@@ -56,11 +36,14 @@ function seedPreview(s: ActiveSession & { barSales?: BarSale[] }): Preview {
     amount: live.timeAmount,
     earlyAmount: live.earlyAmount,
     hourlyRate: s.hourlyRate,
+    mode: s.mode,
     barAmount: s.barAmount,
+    barItems: (s.barSales ?? []).flatMap((x) => x.items),
     barSales: s.barSales ?? [],
     totalAmount: live.timeAmount + s.barAmount,
     paidAmount: s.paidAmount,
     debtAmount: s.debtAmount,
+    remainingToPay: Math.max(0, live.timeAmount + s.barAmount - s.paidAmount - s.debtAmount),
     customerId: s.customerId,
     customerName: s.customerName,
     customerDiscountPct: s.customerDiscountPct,
@@ -85,7 +68,7 @@ function discountFromPercent(base: number, pct: number) {
 export default function PaymentSheet(props: { sessionId: number; stationName: string; seed?: (ActiveSession & { barSales?: BarSale[] }) | null; onClose: () => void; onDone: () => void }) {
   const { user, can, hasModule } = useAuth();
   const { run, pending } = useAction();
-  const q = createLiveQuery({ fetch: () => api<Preview>(`/api/sessions/${props.sessionId}/preview`), topics: SESSION_TOPICS });
+  const q = createLiveQuery({ fetch: () => rpc.club.sessions.preview({ id: props.sessionId }), topics: SESSION_TOPICS });
   if (props.seed) q.setData(seedPreview(props.seed));
   // Принять оплату можно только по счёту сервера: черновик из карточки лишь показывает цифры без ожидания
   const fresh = () => q.updatedAt() !== null;
@@ -214,7 +197,7 @@ export default function PaymentSheet(props: { sessionId: number; stationName: st
               membershipId: membership()?.id,
               loyalty: loyaltyBody(loyalty().customerId ? { customerId: loyalty().customerId!, redeem: cc.redeem } : null),
             };
-            const r = await run(() => api<{ totalAmount: number }>(`/api/sessions/${props.sessionId}/close`, { method: 'POST', body }), {
+            const r = await run(() => rpc.club.sessions.close({ ...body, id: props.sessionId }), {
               success: `${props.stationName}: сессия закрыта`,
               onError: (e) => {
                 if (e instanceof ApiError && e.code === 'LONG_SESSION') {

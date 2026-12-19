@@ -4,20 +4,21 @@ import { assertNoBookingConflict } from '../bookings/index.js';
 import { calcAmount, calcBarTotal } from './sessions.billing.js';
 import { liveNumbers, sessionBarSales } from './sessions.service.js';
 import { loadActiveSessionView, loadStation, lockActive } from './sessions.context.js';
+import type { SessionDetail, SessionPreview } from './sessions.types.js';
 import { extendSessionSchema, unextendSessionSchema, moveSessionSchema, setSessionCustomerSchema } from './sessions.live.schema.js';
 
-export async function getSession(id: number) {
+export async function getSession(id: number): Promise<SessionDetail> {
   const view = await loadActiveSessionView(pool, id);
   const barSales = await sessionBarSales(pool, id);
-  return ({ ...view, barSales, serverNow: new Date() });
+  return { ...view, barSales, serverNow: new Date().toISOString() };
 }
 
-export async function previewClose(id: number) {
+export async function previewClose(id: number): Promise<SessionPreview> {
   const view = await loadActiveSessionView(pool, id);
   const barSales = await sessionBarSales(pool, id);
   // Сумма бара — по чекам, а не по позициям: одна продажа из 3 позиций не утраивается
   const barAmount = calcBarTotal(barSales);
-  return ({
+  return {
     minutes: view.minutes,
     startedAt: view.startedAt,
     pausedSeconds: view.pausedSeconds,
@@ -37,8 +38,8 @@ export async function previewClose(id: number) {
     customerId: view.customerId,
     customerName: view.customerName,
     customerDiscountPct: view.customerDiscountPct,
-    serverNow: new Date(),
-  });
+    serverNow: new Date().toISOString(),
+  };
 }
 
 export async function pauseSession(id: number) {

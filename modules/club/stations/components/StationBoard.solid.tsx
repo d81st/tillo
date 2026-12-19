@@ -16,7 +16,7 @@ import PaymentSheet from './PaymentSheet.solid';
 import SessionSheet from './SessionSheet.solid';
 import StartSessionSheet from './StartSessionSheet.solid';
 import StationCard from './StationCard.solid';
-import * as stationsApi from '../stations.api';
+import { rpc } from '@/shared/rpc';
 
 export interface BoardMap {
   floor: PlanFloor;
@@ -91,7 +91,7 @@ export default function StationBoard(props: {
       confirmText: 'Перенести',
     });
     if (!c.ok) return;
-    const r = await run(() => stationsApi.moveSession(a.id, { stationId: to.id }), { success: `Игра перенесена на «${to.name}»` });
+    const r = await run(() => rpc.club.sessions.move({ id: a.id, stationId: to.id }), { success: `Игра перенесена на «${to.name}»` });
     if (r) changed();
   };
   const byId = () => new Map(props.stations.map((s) => [s.id, s]));
@@ -114,18 +114,18 @@ export default function StationBoard(props: {
     const sess = st.activeSession;
     if (!sess) return;
     const resume = !!sess.pausedAt;
-    const r = await run(() => stationsApi.sessionAction(sess.id, resume ? 'resume' : 'pause', {}), { success: resume ? `${st.name}: время снова идёт` : `${st.name}: на паузе` });
+    const r = await run(() => (resume ? rpc.club.sessions.resume({ id: sess.id }) : rpc.club.sessions.pause({ id: sess.id })), { success: resume ? `${st.name}: время снова идёт` : `${st.name}: на паузе` });
     if (r) changed();
   };
   const onExtend = async (st: Station) => {
     const id = st.activeSession?.id;
     if (!id) return;
-    const r = await run(() => stationsApi.extendSession(id, { minutes: 30 }));
+    const r = await run(() => rpc.club.sessions.extend({ id, minutes: 30 }));
     if (!r) return;
     changed();
     // Нажали по ошибке — убрать прямо из уведомления
     toast.action(`${st.name}: +30 минут`, 'Отменить', async () => {
-      const u = await run(() => stationsApi.unextendSession(id, { minutes: 30 }), { success: `${st.name}: продление убрано` });
+      const u = await run(() => rpc.club.sessions.unextend({ id, minutes: 30 }), { success: `${st.name}: продление убрано` });
       if (u) changed();
     });
   };

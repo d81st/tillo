@@ -11,3 +11,11 @@ export const setSessionCustomerSchema = z.object({
   customerName: z.string().trim().max(100).optional(),
   phone: z.string().max(30).optional(),
 });
+
+const id = z.number().int().positive();
+
+export const sessionIdSchema = z.object({ id });
+export const extendSchema = extendSessionSchema.extend({ id });
+export const unextendSchema = unextendSessionSchema.extend({ id });
+export const moveSchema = moveSessionSchema.extend({ id });
+export const customerSchema = setSessionCustomerSchema.extend({ id });

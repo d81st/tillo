@@ -4,6 +4,7 @@ import { resolveLimit, resolveRate } from './sessions.rates.js';
 import { assertNoBookingConflict, businessTime } from '../bookings/index.js';
 import { loadActiveSessionView, loadStation } from './sessions.context.js';
 import { startSchema, quoteSessionSchema } from './sessions.start.schema.js';
+import type { SessionQuote } from './sessions.types.js';
 
 /**
  * Старт с опозданием: когда на самом деле начали играть (сейчас − late минут) — только если это не задевает
@@ -46,7 +47,7 @@ async function lateStartAt(db: Db, stationId: number, late: number, shiftId: num
   return startAt;
 }
 
-export async function quoteSession(b: z.infer<typeof quoteSessionSchema>) {
+export async function quoteSession(b: z.infer<typeof quoteSessionSchema>): Promise<SessionQuote> {
   const station = await loadStation(pool, b.stationId);
   const db = pool;
   // Предпросмотр: при опоздании конец и тариф — от фактического начала игры (проверки — при старте)
@@ -54,15 +55,15 @@ export async function quoteSession(b: z.infer<typeof quoteSessionSchema>) {
   const rate = await resolveRate(db, station, b.rateKind, b.playersCount ?? (station.group_enabled ? 1 : undefined), at);
   const limit = await resolveLimit(db, b, rate.rate, station.zone, at);
   const now = at.getTime();
-  return ({
+  return {
     hourlyRate: rate.rate,
     rateKind: rate.rateKind,
     ratePlanName: rate.ratePlanName,
     plannedMinutes: limit.plannedMinutes,
     fixedAmount: limit.fixedAmount,
     packageName: limit.packageName,
-    endsAt: limit.plannedMinutes !== null ? new Date(now + limit.plannedMinutes * 60000) : null,
-  });
+    endsAt: limit.plannedMinutes !== null ? new Date(now + limit.plannedMinutes * 60000).toISOString() : null,
+  };
 }
 
 export async function startSession(b: z.infer<typeof startSchema>, user: AuthUser) {

@@ -17,7 +17,7 @@ import { Badge, Button, EmptyState, IconButton, Menu, Sheet, SheetActions, Skele
 import { liveSession } from '../stations.billing';
 import type { ActiveSession, Station } from '../stations.types';
 import type { SessionDetail } from '../../sessions/sessions.types';
-import * as stationsApi from '../stations.api';
+import { rpc } from '@/shared/rpc';
 
 /** Плитки сводки: подпись мелкими заглавными, значение под ней */
 const tile = 'min-h-14 min-w-0 rounded-md bg-surface-2 px-3 py-2.5 text-left';
@@ -42,7 +42,7 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
   const [gone, setGone] = createSignal(false);
   const q = createLiveQuery({
     fetch: () =>
-      stationsApi.getSession<SessionDetail>(props.sessionId).catch((e) => {
+      rpc.club.sessions.get({ id: props.sessionId }).catch((e) => {
         if (e instanceof ApiError && e.status === 404) setGone(true);
         throw e;
       }),
@@ -56,8 +56,9 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
   const [moving, setMoving] = createSignal(false);
   const [assign, setAssign] = createSignal(false);
 
-  const act = async (path: string, body: unknown, success?: string) => {
-    const r = await run(() => stationsApi.sessionAction(props.sessionId, path, body), { success });
+  /** Действие над идущей сессией: после успеха — свежая карточка и сообщение доске */
+  const act = async (call: (id: number) => Promise<unknown>, success?: string) => {
+    const r = await run(() => call(props.sessionId), { success });
     if (r) {
       await q.refresh();
       props.onChanged();
@@ -97,21 +98,21 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
             const out: MenuItem[] = [];
             if (limited() && can('session.start') && !isOwner()) {
               const extend = async (minutes: number) => {
-                if (!(await act('extend', { minutes }))) return;
-                toast.action(`Продлено на ${formatDuration(minutes)}`, 'Отменить', () => act('unextend', { minutes }, 'Продление убрано'));
+                if (!(await act((id) => rpc.club.sessions.extend({ id, minutes })))) return;
+                toast.action(`Продлено на ${formatDuration(minutes)}`, 'Отменить', () => act((id) => rpc.club.sessions.unextend({ id, minutes }), 'Продление убрано'));
               };
               out.push({ label: 'Продлить на 30 минут', icon: 'plus', onClick: () => void extend(30) });
               out.push({ label: 'Продлить на 1 час', icon: 'plus', onClick: () => void extend(60) });
               // Продлили по ошибке — убрать можно только добавленное продлениями, купленное при старте остаётся
               const ext = s().extendedMinutes ?? 0;
-              if (ext > 30) out.push({ label: 'Убрать 30 минут продления', icon: 'minus', onClick: () => void act('unextend', { minutes: 30 }, 'Убрано 30 минут продления') });
+              if (ext > 30) out.push({ label: 'Убрать 30 минут продления', icon: 'minus', onClick: () => void act((id) => rpc.club.sessions.unextend({ id, minutes: 30 }), 'Убрано 30 минут продления') });
               if (ext > 0) {
                 out.push({
                   label: `Убрать продление (${formatDuration(ext)})`,
                   icon: 'minus',
                   onClick: async () => {
                     const c = await confirm({ title: 'Убрать продление?', message: `Время сессии уменьшится на ${formatDuration(ext)} — до купленного при старте. Действие попадёт в журнал.`, confirmText: 'Убрать' });
-                    if (c.ok) await act('unextend', {}, 'Продление убрано');
+                    if (c.ok) await act((id) => rpc.club.sessions.unextend({ id }), 'Продление убрано');
                   },
                 });
               }
@@ -133,7 +134,7 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
                     reason: { label: 'Причина', placeholder: 'Ошибочный старт', required: true },
                   });
                   if (!c.ok) return;
-                  const r = await run(() => stationsApi.cancelSession(props.sessionId, { reason: c.reason }), { success: 'Сессия отменена' });
+                  const r = await run(() => rpc.club.sessions.cancel({ id: props.sessionId, reason: c.reason }), { success: 'Сессия отменена' });
                   if (r) {
                     props.onChanged();
                     props.onClose();
@@ -165,7 +166,7 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
                 footer={
                   <div class={sheetActions}>
                     <Show when={!isOwner() && (can('session.start') || can('session.close'))}>
-                      <Button tone="warning" icon={s().pausedAt ? 'play' : 'pause'} loading={pending()} onClick={() => void act(s().pausedAt ? 'resume' : 'pause', {}, s().pausedAt ? 'Сессия продолжена' : 'Сессия на паузе')}>
+                      <Button tone="warning" icon={s().pausedAt ? 'play' : 'pause'} loading={pending()} onClick={() => void act((id) => (s().pausedAt ? rpc.club.sessions.resume({ id }) : rpc.club.sessions.pause({ id })), s().pausedAt ? 'Сессия продолжена' : 'Сессия на паузе')}>
                         {s().pausedAt ? 'Продолжить' : 'Пауза'}
                       </Button>
                     </Show>
@@ -369,7 +370,7 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
                   pending={pending()}
                   onClose={() => setMoving(false)}
                   onMove={async (stationId) => {
-                    const r = await act('move', { stationId }, 'Сессия перенесена');
+                    const r = await act((id) => rpc.club.sessions.move({ id, stationId }), 'Сессия перенесена');
                     if (r) setMoving(false);
                   }}
                 />
@@ -380,7 +381,7 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
                   pending={pending()}
                   onClose={() => setAssign(false)}
                   onSave={async (c) => {
-                    const r = await act('customer', { customerId: c.customerId, customerName: c.customerName.trim(), phone: c.phone || undefined }, 'Клиент назначен');
+                    const r = await act((id) => rpc.club.sessions.setCustomer({ id, customerId: c.customerId, customerName: c.customerName.trim(), phone: c.phone || undefined }), 'Клиент назначен');
                     if (r) setAssign(false);
                   }}
                 />

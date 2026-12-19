@@ -31,3 +31,11 @@ export const closeSchema = z.object({
   // Сессия дольше 6 часов без пакета: кассир подтвердил, что сумма верная
   longConfirmed: z.boolean().optional(),
 });
+
+const id = z.number().int().positive();
+
+/** Закрыть сессию номер id с оплатой */
+export const closeSessionSchema = closeSchema.extend({ id });
+
+/** Отменить ошибочный старт: причина — в аудит (до 200 символов) */
+export const cancelSessionSchema = z.object({ id, reason: z.string().optional().default('') });

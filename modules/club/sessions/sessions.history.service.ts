@@ -1,16 +1,19 @@
 import { type AuthUser, can, config, likeContains, num, query, todayInBusinessTz } from '@hub/kit';
+import type { HistoryQuery } from './sessions.history.schema.js';
 import { sessionHistoryView } from './sessions.service.js';
+import type { SessionPage } from './sessions.types.js';
 
-export async function sessionHistory(q: Record<string, unknown>, user: AuthUser) {
-  let from = typeof q.from === 'string' ? q.from : null;
-  let to = typeof q.to === 'string' ? q.to : null;
-  const stationId = q.stationId ? Number(q.stationId) : null;
-  const search = typeof q.q === 'string' ? q.q.trim() : '';
-  const method = typeof q.method === 'string' ? q.method : '';
-  const status = typeof q.status === 'string' ? q.status : '';
-  const shiftId = q.shiftId ? Number(q.shiftId) : null;
-  const limit = Math.min(Math.max(Number(q.limit ?? 50) || 50, 1), 200);
-  const offset = Math.max(Number(q.offset ?? 0) || 0, 0);
+/** История сессий: страница, поиск и фильтры. «Показать ещё» растит limit — больше 200 строк за раз не отдаём */
+export async function sessionHistory(q: HistoryQuery, user: AuthUser): Promise<SessionPage> {
+  let from = q.from ?? null;
+  let to = q.to ?? null;
+  const stationId = q.stationId ?? null;
+  const search = q.q?.trim() ?? '';
+  const method = q.method ?? '';
+  const status = q.status ?? '';
+  const shiftId = q.shiftId ?? null;
+  const limit = Math.min(Math.max(q.limit ?? 50, 1), 200);
+  const offset = Math.max(q.offset ?? 0, 0);
 
   const conditions: string[] = [`se.status <> 'active'`];
   const params: unknown[] = [];
@@ -72,11 +75,11 @@ export async function sessionHistory(q: Record<string, unknown>, user: AuthUser)
       params.slice(0, params.length - 2),
     ),
   ]);
-  return ({
+  return {
     rows: rows.rows.map(sessionHistoryView),
     total: total.rows[0].n,
     sum: num(total.rows[0].sum),
     limit,
     offset,
-  });
+  };
 }

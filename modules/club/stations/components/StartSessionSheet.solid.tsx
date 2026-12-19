@@ -19,16 +19,8 @@ import { Alert, Card, Input } from '@/solid/components/ui/parts.solid';
 import { RadioCard, RadioGroup } from '@/solid/components/ui/radio-group.solid';
 import { Button, Chips, DurationStepper, Field, FormStep, MoneyInput, MoreFields, Segmented, Sheet, SheetActions, Switch, fieldMsg, itemSub, itemTitle, qtyBox, useAction, useFormError } from '@/solid/shared/ui';
 import type { Station } from '../stations.types';
-import * as stationsApi from '../stations.api';
-
-interface Quote {
-  hourlyRate: number;
-  ratePlanName: string | null;
-  plannedMinutes: number | null;
-  fixedAmount: number | null;
-  packageName: string | null;
-  endsAt: string | null;
-}
+import type { SessionQuote } from '../../sessions/sessions.types';
+import { rpc } from '@/shared/rpc';
 
 const TIME_CHIPS = [30, 60, 120, 180];
 const AMOUNT_CHIPS = [10000, 15000, 20000, 30000, 50000];
@@ -99,7 +91,7 @@ export default function StartSessionSheet(props: {
   const [lateMin, setLateMin] = createSignal<number | null>(10);
   const [lateReason, setLateReason] = createSignal('');
   const late = () => (lateOn() ? (lateMin() ?? 0) : 0);
-  const [quote, setQuote] = createSignal<Quote | null>(null);
+  const [quote, setQuote] = createSignal<SessionQuote | null>(null);
   const [quoteErr, setQuoteErr] = createSignal('');
 
   onMount(() => {
@@ -162,8 +154,8 @@ export default function StartSessionSheet(props: {
       }
       let alive = true;
       onCleanup(() => (alive = false));
-      stationsApi
-        .quoteSession<Quote>(body)
+      rpc.club.sessions
+        .quote(body)
         .then((q) => {
           if (!alive) return;
           setQuote(q);
@@ -192,9 +184,9 @@ export default function StartSessionSheet(props: {
     const body = {
       stationId: station.id,
       mode: m,
-      minutes: m === 'time' ? minutes() : undefined,
-      amount: m === 'amount' ? amount() : undefined,
-      packageId: m === 'package' ? packageId() : undefined,
+      minutes: m === 'time' ? (minutes() ?? undefined) : undefined,
+      amount: m === 'amount' ? (amount() ?? undefined) : undefined,
+      packageId: m === 'package' ? (packageId() ?? undefined) : undefined,
       playersCount: station.groupEnabled ? players() : undefined,
       rateKind: station.groupEnabled ? rateKind() : undefined,
       customerId: c.customerId,
@@ -212,7 +204,7 @@ export default function StartSessionSheet(props: {
       lateMinutes: late() || undefined,
       lateReason: late() ? lateReason().trim() : undefined,
     };
-    const r = await run(() => stationsApi.startSession(body), { success: `Старт: ${station.name}`, onError: form.handle });
+    const r = await run(() => rpc.club.sessions.start(body), { success: `Старт: ${station.name}`, onError: form.handle });
     if (r) props.onDone();
   }
 

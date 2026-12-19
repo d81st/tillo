@@ -12,16 +12,12 @@ import { usePageRefresh } from '@/solid/shared/summary';
 import { NativeSelect } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Switch, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions } from '@/solid/shared/ui';
 import type { SessionRow } from '../sessions/sessions.types';
-import * as stationsApi from './stations.api';
 import { rpc } from '@/shared/rpc';
 
 const PAGE = 30;
 type Status = 'all' | 'closed' | 'cancelled';
-interface Page {
-  rows: SessionRow[];
-  total: number;
-  sum: number;
-}
+/** Фильтры истории — те же, что принимает функция сервера */
+type HistoryFilters = NonNullable<Parameters<typeof rpc.club.sessions.history>[0]>;
 
 function toRange(from: string, to: string) {
   return { from: new Date(`${from}T00:00:00`).toISOString(), to: new Date(`${addDays(to, 1)}T00:00:00`).toISOString() };
@@ -116,26 +112,23 @@ export default function HistoryPage() {
   const stations = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations'] });
 
   // Фильтры без числа строк: сменились — снова первая страница
-  const filters = createMemo(() => {
-    const p = new URLSearchParams();
-    if (full() && !shiftId()) {
-      const r = toRange(from(), to());
-      p.set('from', r.from);
-      p.set('to', r.to);
-    }
-    if (dq().trim()) p.set('q', dq().trim());
+  const filters = createMemo((): HistoryFilters => {
+    const f: HistoryFilters = {};
+    if (full() && !shiftId()) Object.assign(f, toRange(from(), to()));
+    if (dq().trim()) f.q = dq().trim();
     // Из отчёта смены: «все сессии смены»
-    if (shiftId()) p.set('shiftId', shiftId()!);
-    if (stationId()) p.set('stationId', stationId());
-    if (method()) p.set('method', method());
-    if (status() !== 'all') p.set('status', status());
-    return p.toString();
+    if (shiftId()) f.shiftId = Number(shiftId());
+    if (stationId()) f.stationId = Number(stationId());
+    if (method()) f.method = method() as HistoryFilters['method'];
+    if (status() !== 'all') f.status = status() as HistoryFilters['status'];
+    return f;
   });
+  const filtersKey = createMemo(() => JSON.stringify(filters()));
   // «Показать ещё» помнит, для каких фильтров нажато: фильтры сменились — снова первая страница
   const [more, setMore] = createSignal<{ filters: string; limit: number } | null>(null);
-  const limit = () => (more()?.filters === filters() ? more()!.limit : PAGE);
-  const source = createMemo(() => `limit=${limit()}&offset=0${filters() ? `&${filters()}` : ''}`);
-  const data = createLiveQuery({ source, fetch: (s) => stationsApi.listSessionsByQuery<Page>(s), topics: ['sessions'] });
+  const limit = () => (more()?.filters === filtersKey() ? more()!.limit : PAGE);
+  const source = createMemo(() => ({ ...filters(), limit: limit(), offset: 0 }));
+  const data = createLiveQuery({ source, fetch: (s) => rpc.club.sessions.history(s), topics: ['sessions'] });
   usePageRefresh(data.refresh);
   const rows = () => data.data()?.rows ?? [];
   const total = () => data.data()?.total ?? 0;
@@ -300,7 +293,7 @@ export default function HistoryPage() {
           </Show>
         </Show>
         <Show when={rows().length < total()}>
-          <Button tone="secondary" block loading={data.loading()} onClick={() => setMore({ filters: filters(), limit: rows().length + PAGE })}>
+          <Button tone="secondary" block loading={data.loading()} onClick={() => setMore({ filters: filtersKey(), limit: rows().length + PAGE })}>
             Показать ещё ({total() - rows().length})
           </Button>
         </Show>

@@ -7,8 +7,6 @@ import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { BOOKING_TOPICS } from '../../../bookings/bookings.time';
 import { rpc } from '@/shared/rpc';
-import type { SessionRow } from '../../../sessions/sessions.types';
-import * as stationsApi from '../../stations.api';
 import { useLiveStations } from '../../stations.live';
 import { DayTimeline, TimelineLegend } from './DayTimeline.solid';
 
@@ -30,7 +28,7 @@ export default function StationsPultTimeline(props: PultCtx) {
   });
   const sess = createLiveQuery({
     source: () => [props.window.from, props.window.to, props.refreshKey] as const,
-    fetch: ([from, to]) => stationsApi.listClosedSessions<{ rows: SessionRow[] }>(encodeURIComponent(new Date(from).toISOString()), encodeURIComponent(new Date(to).toISOString())),
+    fetch: ([from, to]) => rpc.club.sessions.history({ from: new Date(from).toISOString(), to: new Date(to).toISOString(), status: 'closed', limit: 200 }),
     topics: ['sessions'],
     pollMs: 60000,
   });

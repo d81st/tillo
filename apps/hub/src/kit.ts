@@ -42,10 +42,3 @@ export { businessTz, countByCustomer, offpeakSql, type TrustSource } from './cor
 export type { SaleHolder } from './core/sales/index.js';
 // Telegram: отправка, оповещения владельцу
 export { escapeHtml, OWNER_KB, ownerAlertTargets, send } from './core/telegram/index.js';
-/**
- * Адреса API по-старому — только пока модуль не переведён на серверные функции (отрасль клуба, учебник, глава 13).
- * Новым модулям не нужны: функция объявляется через fn, вход — схемой.
- */
-export { withDefaults, type NativeRouter, type NativeRoutes, type RouteOptions } from './http/native.js';
-export type { FastifyRequest } from 'fastify';
-export { parseBody, parseId } from './middleware/errors.js';

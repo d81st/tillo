@@ -1,5 +1,6 @@
 import { type Db, num, numOrNull } from '@hub/kit';
 import type { ActiveSession } from '../stations/stations.types.js';
+import type { BarSale, BarSaleItem, SessionPayMethod, SessionRow } from './sessions.types.js';
 import { billableSeconds, calcEarlyCharge, calcMinutes, calcTimeCharge, type SessionMode } from './sessions.billing.js';
 
 /** Колонки активной/закрытой сессии для построения ответа */
@@ -98,7 +99,7 @@ export async function sessionBarTotal(db: Db, sessionId: number): Promise<number
 }
 
 /** Чеки бара на сессии с позициями — позиции агрегируются внутри своего чека */
-export async function sessionBarSales(db: Db, sessionId: number) {
+export async function sessionBarSales(db: Db, sessionId: number): Promise<BarSale[]> {
   const { rows } = await db.query(
     `SELECT s.id, s.created_at, s.total, s.created_by,
             COALESCE(json_agg(json_build_object('name', si.product_name, 'qty', si.qty,
@@ -113,10 +114,10 @@ export async function sessionBarSales(db: Db, sessionId: number) {
   );
   return rows.map((r) => ({
     id: r.id as number,
-    createdAt: r.created_at as Date,
+    createdAt: (r.created_at as Date).toISOString(),
     total: num(r.total),
     createdBy: r.created_by as number,
-    items: r.items as Array<{ name: string; qty: number; unitPrice: number; amount: number }>,
+    items: r.items as BarSaleItem[],
   }));
 }
 
@@ -188,36 +189,38 @@ export function activeSessionView(row: SessionRowDb, extra: ActiveSessionExtra, 
   };
 }
 
-export function sessionHistoryView(r: Record<string, unknown>) {
+/** Закрытая или отменённая сессия для истории: время строкой ISO, деньги числом */
+export function sessionHistoryView(r: Record<string, unknown>): SessionRow {
+  const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : null);
   return {
-    id: r.id,
-    stationId: r.station_id,
-    stationName: r.station_name,
-    stationZone: r.station_zone,
-    status: r.status,
-    startedAt: r.started_at,
-    endedAt: r.ended_at,
-    hourlyRate: r.hourly_rate,
-    minutes: r.minutes,
+    id: r.id as number,
+    stationId: r.station_id as number,
+    stationName: r.station_name as string,
+    stationZone: r.station_zone as string,
+    status: r.status as SessionRow['status'],
+    startedAt: iso(r.started_at)!,
+    endedAt: iso(r.ended_at),
+    hourlyRate: r.hourly_rate as number,
+    minutes: r.minutes as number | null,
     amount: numOrNull(r.amount),
     amountFinal: numOrNull(r.amount_final),
     barAmount: numOrNull(r.bar_amount) ?? 0,
     discountAmount: num(r.discount_amount),
-    discountReason: r.discount_reason,
+    discountReason: r.discount_reason as string,
     totalDue: numOrNull(r.total_due) ?? numOrNull(r.amount_final),
     debtAmount: num(r.debt_amount),
-    paymentMethod: r.payment_method,
-    note: r.note,
-    playersCount: r.players_count,
-    rateKind: r.rate_kind,
-    mode: r.mode,
-    plannedMinutes: r.planned_minutes,
-    pausedSeconds: r.paused_seconds,
+    paymentMethod: r.payment_method as SessionPayMethod | null,
+    note: r.note as string,
+    playersCount: r.players_count as number | null,
+    rateKind: r.rate_kind as SessionRow['rateKind'],
+    mode: r.mode as SessionMode,
+    plannedMinutes: r.planned_minutes as number | null,
+    pausedSeconds: r.paused_seconds as number,
     lateMinutes: Number(r.late_minutes ?? 0),
     lateReason: (r.late_reason as string) ?? '',
     customerName: (r.customer_display as string) || (r.customer_name as string) || null,
-    openedBy: r.opened_by_name ?? null,
-    closedBy: r.closed_by_name ?? null,
-    shiftId: r.shift_id,
+    openedBy: (r.opened_by_name as string | null) ?? null,
+    closedBy: (r.closed_by_name as string | null) ?? null,
+    shiftId: r.shift_id as number | null,
   };
 }

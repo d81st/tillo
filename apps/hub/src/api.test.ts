@@ -48,6 +48,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     });
   /** Ошибка вызова функции или null, если вызов прошёл, — для проверок «чем отказал» (код, поле, текст) */
   const rpcError = (p: Promise<unknown>) => p.then(() => null, (e: RpcFailure) => e);
+  /** Вызов функции в форме старого api(): { status, data } — проверки «чем отказал» и ответ одной записью */
+  const asApi = (p: Promise<unknown>) =>
+    p.then(
+      (data) => ({ status: 200, data: data as any }),
+      (e: RpcFailure) => ({ status: e.status, data: e.body as any }),
+    );
   const rpcFails = (status: number, code?: string, field?: string) => (e: RpcFailure) =>
     e.status === status && (code === undefined || e.body.code === code) && (field === undefined || e.body.field === field);
   async function ok(method: string, path: string, body?: unknown, token = operator) {
@@ -151,14 +157,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('без открытой смены старт запрещён (NO_SHIFT)', async () => {
-    const r = await api('POST', '/sessions/start', { stationId: 1 });
+    const r = await asApi(rpc().club.sessions.start({ stationId: 1 }));
     assert.equal(r.status, 409);
     assert.equal(r.data.code, 'NO_SHIFT');
     await rpc().shifts.open({ cashStart: 100000 });
   });
 
   test('регресс: одна продажа из 3 позиций — сумма бара равна sales.total, а не утроена', async () => {
-    const s = await ok('POST', '/sessions/start', { stationId: 1 });
+    const s = await rpc().club.sessions.start({ stationId: 1 });
     const sale = await ok('POST', '/sales', {
       sessionId: s.id,
       items: [
@@ -169,7 +175,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     });
     assert.equal(sale.total, 23000);
 
-    const preview = await ok('GET', `/sessions/${s.id}/preview`);
+    const preview = await rpc().club.sessions.preview({ id: s.id });
     assert.equal(preview.barAmount, 23000);
     assert.equal(preview.barItems.length, 3);
     assert.equal(preview.totalAmount, preview.amount + 23000);
@@ -179,9 +185,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(st.activeSession?.barAmount, 23000);
 
     await age(s.id, 60);
-    const closed = await ok('POST', `/sessions/${s.id}/close`, {
-      settlement: { payments: [{ method: 'cash', amount: 30000 + 23000 }] },
-    });
+    const closed = await rpc().club.sessions.close({ id: s.id, settlement: { payments: [{ method: 'cash', amount: 30000 + 23000 }] }, });
     assert.equal(closed.barAmount, 23000);
     assert.equal(closed.amount, 30000);
     assert.equal(closed.totalAmount, 53000);
@@ -330,14 +334,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('скидка: без права — 403; с правом — нужна причина и учитывается лимит', async () => {
-    const s = await ok('POST', '/sessions/start', { stationId: 2 });
+    const s = await rpc().club.sessions.start({ stationId: 2 });
     await age(s.id, 60);
-    const noPerm = await api('POST', `/sessions/${s.id}/close`, {
-      settlement: { payments: [{ method: 'cash', amount: 27000 }] },
-      discount: { percent: 10, reason: 'Постоянный' },
-    });
+    const noPerm = await asApi(rpc().club.sessions.close({ id: s.id, settlement: { payments: [{ method: 'cash', amount: 27000 }] },
+      discount: { percent: 10, reason: 'Постоянный' }, }));
     assert.equal(noPerm.status, 403);
-    const noReason = await api('POST', `/sessions/${s.id}/close`, { settlement: { payments: [] }, discount: { percent: 10, reason: '' } }, admin);
+    const noReason = await asApi(rpc(admin).club.sessions.close({ id: s.id, settlement: { payments: [] }, discount: { percent: 10, reason: '' } }));
     assert.equal(noReason.status, 400);
     assert.equal(noReason.data.field, 'discountReason');
     // смешанная оплата + остаток в долг; «Должники» и «Клиенты» узнают о долге с кассы сразу (живые данные)
@@ -345,15 +347,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const me = await ok('GET', '/auth/me', undefined, admin);
     const liveTopics: string[] = [];
     const liveSub = liveLib.subscribe(me.businessId, undefined, (ev) => liveTopics.push(...ev.topics));
-    const closed = await ok(
-      'POST',
-      `/sessions/${s.id}/close`,
-      {
-        settlement: { payments: [{ method: 'cash', amount: 10000 }, { method: 'card', amount: 10000 }], debt: { customerName: 'Равшан', phone: '+998 91 234 45 55' } },
-        discount: { percent: 10, reason: 'Постоянный клиент' },
-      },
-      admin,
-    );
+    const closed = await rpc(admin).club.sessions.close({
+      id: s.id,
+      settlement: { payments: [{ method: 'cash', amount: 10000 }, { method: 'card', amount: 10000 }], debt: { customerName: 'Равшан', phone: '+998 91 234 45 55' } },
+      discount: { percent: 10, reason: 'Постоянный клиент' },
+    });
     assert.equal(closed.discount, 3000);
     assert.equal(closed.totalAmount, 27000);
     assert.equal(closed.debtAmount, 7000);
@@ -364,20 +362,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('оплата не сходится с суммой — ошибка, ничего не записано', async () => {
-    const s = await ok('POST', '/sessions/start', { stationId: 2 });
+    const s = await rpc().club.sessions.start({ stationId: 2 });
     await age(s.id, 30);
-    const r = await api('POST', `/sessions/${s.id}/close`, { settlement: { payments: [{ method: 'cash', amount: 1000 }] } });
+    const r = await asApi(rpc().club.sessions.close({ id: s.id, settlement: { payments: [{ method: 'cash', amount: 1000 }] } }));
     assert.equal(r.status, 400);
     assert.equal(r.data.code, 'UNDERPAID');
     const still = await pool.query(`SELECT status FROM sessions WHERE id = $1`, [s.id]);
     assert.equal(still.rows[0].status, 'active');
-    await ok('POST', `/sessions/${s.id}/cancel`, {}, admin);
+    await rpc(admin).club.sessions.cancel({ id: s.id });
   });
 
   test('режим «по сумме» с предоплатой, пауза и продление', async () => {
-    const q = await ok('POST', '/sessions/quote', { stationId: 2, mode: 'amount', amount: 15000 });
+    const q = await rpc().club.sessions.quote({ stationId: 2, mode: 'amount', amount: 15000 });
     assert.equal(q.plannedMinutes, 30);
-    const s = await ok('POST', '/sessions/start', {
+    const s = await rpc().club.sessions.start({
       stationId: 2,
       mode: 'amount',
       amount: 15000,
@@ -385,67 +383,67 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     });
     assert.equal(s.plannedMinutes, 30);
     assert.equal(s.paidAmount, 15000);
-    await ok('POST', `/sessions/${s.id}/pause`);
-    await ok('POST', `/sessions/${s.id}/resume`);
-    const ext = await ok('POST', `/sessions/${s.id}/extend`, { minutes: 30 });
+    await rpc().club.sessions.pause({ id: s.id });
+    await rpc().club.sessions.resume({ id: s.id });
+    const ext = await rpc().club.sessions.extend({ id: s.id, minutes: 30 });
     assert.equal(ext.plannedMinutes, 60);
     assert.equal(ext.fixedAmount, 30000);
     // 40 минут игры, из них 10 на паузе → 30 оплачиваемых, но куплено 60 минут за 30 000
     await pool.query(`UPDATE sessions SET started_at = now() - interval '40 minutes' + interval '5 seconds', paused_seconds = 600 WHERE id = $1`, [s.id]);
-    const pv = await ok('GET', `/sessions/${s.id}/preview`);
+    const pv = await rpc().club.sessions.preview({ id: s.id });
     assert.equal(pv.minutes, 30);
     assert.equal(pv.amount, 30000);
     assert.equal(pv.remainingToPay, 15000);
-    const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'cash', billAt: pv.serverNow });
+    const closed = await rpc().club.sessions.close({ id: s.id, payRest: 'cash', billAt: pv.serverNow });
     assert.equal(closed.prepaid, 15000);
     assert.equal(closed.paidNow, 15000);
     assert.equal(closed.paymentMethod, 'mixed');
   });
 
   test('предоплата частью: внесли часть при старте, остаток — при закрытии', async () => {
-    const start = (prepay: object) => api('POST', '/sessions/start', { stationId: 2, mode: 'time', minutes: 60, prepay, prepayPartial: true });
+    const start = (prepay: object) => asApi(rpc().club.sessions.start({ stationId: 2, mode: 'time', minutes: 60, prepay, prepayPartial: true }));
     // Часть — только деньгами, не больше стоимости и не ноль
     assert.equal((await start({ payments: [], debt: { customerName: 'Частичный' } })).data.field, 'prepay');
     assert.equal((await start({ payments: [{ method: 'cash', amount: 40000 }] })).data.field, 'prepay');
     assert.equal((await start({ payments: [] })).data.field, 'prepay');
     const r = await start({ payments: [{ method: 'cash', amount: 10000 }] });
-    assert.equal(r.status, 201, JSON.stringify(r.data));
+    assert.equal(r.status, 200, JSON.stringify(r.data));
     const s = r.data;
     assert.equal(s.fixedAmount, 30000);
     assert.equal(s.paidAmount, 10000);
     assert.equal(s.remainingToPay, 20000);
     // Без части — как раньше: вся сумма или долг
-    assert.equal((await api('POST', '/sessions/start', { stationId: 3, mode: 'time', minutes: 60, prepay: { payments: [{ method: 'cash', amount: 10000 }] } })).data.code, 'UNDERPAID');
+    assert.equal((await asApi(rpc().club.sessions.start({ stationId: 3, mode: 'time', minutes: 60, prepay: { payments: [{ method: 'cash', amount: 10000 }] } }))).data.code, 'UNDERPAID');
     await pool.query(`UPDATE sessions SET started_at = now() - interval '60 minutes' + interval '5 seconds' WHERE id = $1`, [s.id]);
-    const pv = await ok('GET', `/sessions/${s.id}/preview`);
+    const pv = await rpc().club.sessions.preview({ id: s.id });
     assert.equal(pv.remainingToPay, 20000);
-    const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'card', billAt: pv.serverNow });
+    const closed = await rpc().club.sessions.close({ id: s.id, payRest: 'card', billAt: pv.serverNow });
     assert.equal(closed.prepaid, 10000);
     assert.equal(closed.paidNow, 20000);
     assert.equal(closed.paymentMethod, 'mixed');
   });
 
   test('досрочное завершение по факту и отмена ошибочного продления', async () => {
-    const s = await ok('POST', '/sessions/start', { stationId: 2, mode: 'time', minutes: 60, prepay: { payments: [{ method: 'cash', amount: 30000 }] } });
+    const s = await rpc().club.sessions.start({ stationId: 2, mode: 'time', minutes: 60, prepay: { payments: [{ method: 'cash', amount: 30000 }] } });
     assert.equal(s.fixedAmount, 30000);
     // «+30 минут» по ошибке — убираем; купленное при старте убрать нельзя
-    const ext = await ok('POST', `/sessions/${s.id}/extend`, { minutes: 30 });
+    const ext = await rpc().club.sessions.extend({ id: s.id, minutes: 30 });
     assert.equal(ext.plannedMinutes, 90);
     assert.equal(ext.extendedMinutes, 30);
-    const back = await ok('POST', `/sessions/${s.id}/unextend`, { minutes: 30 });
+    const back = await rpc().club.sessions.unextend({ id: s.id, minutes: 30 });
     assert.equal(back.plannedMinutes, 60);
     assert.equal(back.fixedAmount, 30000);
     assert.equal(back.extendedMinutes, 0);
-    assert.equal((await api('POST', `/sessions/${s.id}/unextend`, {})).data.code, 'NOTHING_TO_UNDO');
+    assert.equal((await asApi(rpc().club.sessions.unextend({ id: s.id }))).data.code, 'NOTHING_TO_UNDO');
     const log = await pool.query(`SELECT action FROM audit_log WHERE entity_id = $1 AND action IN ('session.extend', 'session.unextend') ORDER BY id`, [s.id]);
     assert.deepEqual(log.rows.map((r) => r.action), ['session.extend', 'session.unextend']);
 
     // Сыграли 30 минут из 60 — досрочно платят по тарифу, лишняя предоплата возвращается
     await age(s.id, 30);
-    const pv = await ok('GET', `/sessions/${s.id}/preview`);
+    const pv = await rpc().club.sessions.preview({ id: s.id });
     assert.equal(pv.amount, 30000);
     assert.equal(pv.earlyAmount, 15000);
-    const closed = await ok('POST', `/sessions/${s.id}/close`, { early: true, refundMethod: 'cash', billAt: pv.serverNow });
+    const closed = await rpc().club.sessions.close({ id: s.id, early: true, refundMethod: 'cash', billAt: pv.serverNow });
     assert.equal(closed.amount, 15000);
     assert.equal(closed.refund, 15000);
     const row = await pool.query(`SELECT early_finish, amount_final FROM sessions WHERE id = $1`, [s.id]);
@@ -454,11 +452,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await pool.query(`SELECT 1 FROM audit_log WHERE entity_id = $1 AND action = 'session.early_finish'`, [s.id])).rowCount, 1);
 
     // Купленное время вышло — «досрочно» уже не применяется: обычный расчёт
-    const s2 = await ok('POST', '/sessions/start', { stationId: 2, mode: 'time', minutes: 30, prepay: { payments: [{ method: 'cash', amount: 15000 }] } });
+    const s2 = await rpc().club.sessions.start({ stationId: 2, mode: 'time', minutes: 30, prepay: { payments: [{ method: 'cash', amount: 15000 }] } });
     await age(s2.id, 31);
-    const pv2 = await ok('GET', `/sessions/${s2.id}/preview`);
+    const pv2 = await rpc().club.sessions.preview({ id: s2.id });
     assert.equal(pv2.earlyAmount, null);
-    const c2 = await ok('POST', `/sessions/${s2.id}/close`, { early: true, payRest: 'cash', billAt: pv2.serverNow });
+    const c2 = await rpc().club.sessions.close({ id: s2.id, early: true, payRest: 'cash', billAt: pv2.serverNow });
     assert.equal(c2.amount, 15500);
   });
 
@@ -514,14 +512,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
        RETURNING id`,
     );
     const [s1, s2, s3, s4] = st.rows.map((r) => r.id);
-    const start = (body: object, token = operator) => api('POST', '/sessions/start', { mode: 'unlimited', ...body }, token);
+    const start = (body: { stationId: number } & Record<string, unknown>, token = operator) => asApi(rpc(token).club.sessions.start({ mode: 'unlimited', ...body }));
     try {
       // Причина обязательна; не больше, чем разрешил клуб (по умолчанию 30 мин); время считает сервер
       assert.equal((await start({ stationId: s1, lateMinutes: 20 })).data.field, 'lateReason');
       assert.equal((await start({ stationId: s1, lateMinutes: 40, lateReason: 'Забыл включить' })).data.code, 'LATE_TOO_LONG');
       assert.equal((await start({ stationId: s1, lateMinutes: 500, lateReason: 'Забыл включить' })).status, 400);
       const r = await start({ stationId: s1, lateMinutes: 20, lateReason: 'Забыл включить' });
-      assert.equal(r.status, 201, JSON.stringify(r.data));
+      assert.equal(r.status, 200, JSON.stringify(r.data));
       assert.equal(r.data.lateMinutes, 20);
       assert.equal(r.data.lateReason, 'Забыл включить');
       const ageMin = (Date.now() - new Date(r.data.startedAt).getTime()) / 60000;
@@ -531,7 +529,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(log.rows[0].new_value.lateMinutes, 20);
       assert.equal(log.rows[0].note, 'Забыл включить');
       // «Отменить в первые 5 минут» — от настоящего нажатия «Старт», а не от времени «задним числом»
-      await ok('POST', `/sessions/${r.data.id}/cancel`, { reason: 'Ошиблись столом' });
+      await rpc().club.sessions.cancel({ id: r.data.id, reason: 'Ошиблись столом' });
 
       // Точка освободилась только что — назад на её прошлое время нельзя (иначе это время оплатят дважды)
       const overlap = await start({ stationId: s1, lateMinutes: 10, lateReason: 'Забыл включить' });
@@ -540,15 +538,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // С лимитом: опоздание меньше купленного; до конца остаётся недоигранное
       assert.equal((await start({ stationId: s2, mode: 'time', minutes: 15, lateMinutes: 20, lateReason: 'Не успел' })).data.field, 'lateMinutes');
       const lim = await start({ stationId: s2, mode: 'time', minutes: 60, lateMinutes: 20, lateReason: 'Не успел' });
-      assert.equal(lim.status, 201, JSON.stringify(lim.data));
+      assert.equal(lim.status, 200, JSON.stringify(lim.data));
       assert.ok(lim.data.remainingSeconds > 39 * 60 && lim.data.remainingSeconds <= 40 * 60 + 5, String(lim.data.remainingSeconds));
-      await ok('POST', `/sessions/${lim.data.id}/cancel`, {});
+      await rpc().club.sessions.cancel({ id: lim.data.id });
 
       // Сессию перенесли с точки — её время на старой точке тоже занято
-      const moved = await ok('POST', '/sessions/start', { stationId: s3, mode: 'unlimited' });
-      await ok('POST', `/sessions/${moved.id}/move`, { stationId: s4 });
+      const moved = await rpc().club.sessions.start({ stationId: s3, mode: 'unlimited' });
+      await rpc().club.sessions.move({ id: moved.id, stationId: s4 });
       assert.equal((await start({ stationId: s3, lateMinutes: 10, lateReason: 'Забыл включить' })).data.code, 'LATE_OVERLAP');
-      await ok('POST', `/sessions/${moved.id}/cancel`, {});
+      await rpc().club.sessions.cancel({ id: moved.id });
 
       // Не раньше открытия смены
       await pool.query(`UPDATE shifts SET opened_at = now() - interval '5 minutes' WHERE id = $1`, [shiftRow.id]);
@@ -571,9 +569,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('перенос на занятую точку запрещён, на свободную — вместе с баром', async () => {
-    const a = await ok('POST', '/sessions/start', { stationId: 1 });
-    const b = await ok('POST', '/sessions/start', { stationId: 2 });
-    const busy = await api('POST', `/sessions/${a.id}/move`, { stationId: 2 });
+    const a = await rpc().club.sessions.start({ stationId: 1 });
+    const b = await rpc().club.sessions.start({ stationId: 2 });
+    const busy = await asApi(rpc().club.sessions.move({ id: a.id, stationId: 2 }));
     assert.equal(busy.status, 409);
     // Старый экран — номером сессии, новый — общим «за что» (ref): оба кладут товар в чек стола
     await ok('POST', '/sales', { sessionId: a.id, items: [{ productId: productIds[2], qty: 1 }] });
@@ -587,13 +585,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const listed = (await ok('GET', '/sales')).filter((x: any) => x.ref?.type === 'session' && x.ref.id === a.id);
     assert.equal(listed.length, 2);
     assert.equal(listed[0].refLabel, 'PS 1');
-    const moved = await ok('POST', `/sessions/${a.id}/move`, { stationId: 3 });
+    const moved = await rpc().club.sessions.move({ id: a.id, stationId: 3 });
     assert.equal(moved.stationId, 3);
     assert.equal(moved.barAmount, 10000);
-    const pv = await ok('GET', `/sessions/${a.id}/preview`);
+    const pv = await rpc().club.sessions.preview({ id: a.id });
     assert.equal(pv.barAmount, 10000);
-    await ok('POST', `/sessions/${a.id}/close`, { settlement: { payments: [{ method: 'cash', amount: pv.remainingToPay }] } });
-    await ok('POST', `/sessions/${b.id}/cancel`);
+    await rpc().club.sessions.close({ id: a.id, settlement: { payments: [{ method: 'cash', amount: pv.remainingToPay }] } });
+    await rpc().club.sessions.cancel({ id: b.id });
   });
 
   test('долг: оплата частями по старшим долгам и списание', async () => {
@@ -768,9 +766,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('смена не закрывается при активной сессии; закрытие считает расхождение', async () => {
-    const s = await ok('POST', '/sessions/start', { stationId: 1 });
+    const s = await rpc().club.sessions.start({ stationId: 1 });
     await assert.rejects(rpc().shifts.close({ cashActual: 0 }), rpcFails(409, 'ACTIVE_SESSIONS'));
-    await ok('POST', `/sessions/${s.id}/cancel`);
+    await rpc().club.sessions.cancel({ id: s.id });
     // Кассир сам принимает товар на бар (без отдельного склада приход идёт прямо на бар)
     const bar0 = (await rpc().shifts.current()).shift!.barExpected![0];
     await ok('POST', `/products/${bar0.productId}/stock`, { kind: 'in', qty: 5 });
@@ -871,10 +869,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const big = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'x'.repeat(300_000), password: 'x' }) });
     assert.equal(big.status, 413);
     // Неверная дата в фильтре — 400, а не ошибка сервера
-    assert.equal((await api('GET', '/sessions?from=abc', undefined, owner)).status, 400);
+    assert.equal((await asApi(rpc(owner).club.sessions.history({ from: 'abc' }))).status, 400);
   });
   test('владелец не запускает и не останавливает время, не ведёт сессии — только наблюдает', async () => {
-    const start = await api('POST', '/sessions/start', { stationId: 3 }, owner);
+    const start = await asApi(rpc(owner).club.sessions.start({ stationId: 3 }));
     assert.equal(start.status, 403);
     // Смену открывает и сдаёт кассир, бар продаёт кассир — владелец только проверяет
     await assert.rejects(rpc(owner).shifts.open({ cashStart: 0 }), rpcFails(403));
@@ -884,16 +882,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Сотрудника с открытой сменой не отключить — смена осталась бы ничьей
     const opId = (await pool.query(`SELECT id FROM users WHERE username = 'op'`)).rows[0].id;
     assert.equal((await api('POST', `/users/${opId}/active`, { isActive: false }, owner)).data.code, 'SHIFT_OPEN');
-    const s = await ok('POST', '/sessions/start', { stationId: 3 });
+    const s = await rpc().club.sessions.start({ stationId: 3 });
     // Точку с идущей сессией не выключить
     const st3 = (await rpc(admin).club.stations.list()).find((x) => x.id === 3)!;
     const off = await rpcError(rpc(admin).club.stations.save({ id: 3, name: st3.name, zone: st3.zone, hourlyRate: st3.hourlyRate, groupEnabled: false, isActive: false, sortOrder: st3.sortOrder, icon: st3.icon }));
     assert.equal(off?.body.code, 'ACTIVE_SESSIONS');
     await age(s.id, 30);
-    assert.equal((await api('POST', `/sessions/${s.id}/pause`, {}, owner)).data.code, 'OWNER_NO_SESSIONS');
-    assert.equal((await api('POST', `/sessions/${s.id}/cancel`, { reason: 'тест' }, owner)).data.code, 'OWNER_NO_SESSIONS');
+    assert.equal((await asApi(rpc(owner).club.sessions.pause({ id: s.id }))).data.code, 'OWNER_NO_SESSIONS');
+    assert.equal((await asApi(rpc(owner).club.sessions.cancel({ id: s.id, reason: 'тест' }))).data.code, 'OWNER_NO_SESSIONS');
     // Аварийной остановки владельцем больше нет — останавливает администратор или кассир
-    assert.equal((await api('POST', `/sessions/${s.id}/close`, { payRest: 'cash', emergencyReason: 'Поломка приставки' }, owner)).status, 403);
+    assert.equal((await asApi(rpc(owner).club.sessions.close({ id: s.id, payRest: 'cash', emergencyReason: 'Поломка приставки' }))).status, 403);
     // Скидки, расходы, отмена операций, приход товара — тоже не владелец
     const me = await ok('GET', '/auth/me', undefined, owner);
     for (const perm of ['session.close', 'session.void', 'discount.apply', 'expenses.manage', 'bar.sell', 'sales.refund', 'visits.manage']) {
@@ -903,7 +901,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.ok(me.permissions.includes(perm), `у владельца есть ${perm}`);
     }
     assert.equal((await api('POST', '/products/receipts', { items: [{ productId: productIds[2], qty: 1, unitCost: 1000 }] }, owner)).data.code, 'OWNER_HANDS_OFF');
-    const closed = await ok('POST', `/sessions/${s.id}/close`, { payRest: 'cash' }, admin);
+    const closed = await rpc(admin).club.sessions.close({ id: s.id, payRest: 'cash' });
     assert.equal(closed.totalAmount, 20000);
   });
   test('автоэкспертиза: новая отрасль подключается без правок ядра — дела, эксперт видит своё, оплата в кассу и выручку, выдача после оплаты', async () => {
@@ -1920,13 +1918,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const st2 = await rpc(own2).club.stations.save({ name: 'Стол А', hourlyRate: 20000 });
     const op2 = (await loginAs('op2', 'op2-password')).data.token;
     await rpc(op2).shifts.open({ cashStart: 0 });
-    assert.equal((await api('POST', '/sessions/start', { stationId: 1 }, op2)).status, 404);
-    const s2 = await ok('POST', '/sessions/start', { stationId: st2.id }, op2);
+    assert.equal((await asApi(rpc(op2).club.sessions.start({ stationId: 1 }))).status, 404);
+    const s2 = await rpc(op2).club.sessions.start({ stationId: st2.id });
     assert.equal((await pool.query(`SELECT business_id FROM sessions WHERE id = $1`, [s2.id])).rows[0].business_id, created.id);
     assert.ok(!(await rpc().club.stations.list()).some((x) => x.id === st2.id));
     // Без модуля «Долги» закрыть сессию в долг нельзя, даже запросом в обход интерфейса
     await age(s2.id, 30);
-    assert.equal((await api('POST', `/sessions/${s2.id}/close`, { settlement: { payments: [], debt: { customerName: 'Обход' } } }, op2)).data.code, 'MODULE_OFF');
+    assert.equal((await asApi(rpc(op2).club.sessions.close({ id: s2.id, settlement: { payments: [], debt: { customerName: 'Обход' } } }))).data.code, 'MODULE_OFF');
     assert.equal((await pool.query(`SELECT count(*)::int AS n FROM debts WHERE business_id = $1`, [created.id])).rows[0].n, 0);
     // Связанные модули: бот без долгов и бронь без точек не включаются
     const noDebts = await api('PUT', '/settings/modules', { modules: ['stations', 'shifts', 'telegram'] }, own2);
@@ -2051,24 +2049,24 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await rpcError(bk().save({ ...booking, minutes: 5 })))?.body.field, 'minutes');
 
     // Клиент без брони: «без лимита» за 2 часа до брони — нельзя; «по времени» — только до её начала
-    assert.equal((await api('POST', '/sessions/start', { stationId: stA.id })).data.code, 'BOOKING_SOON');
-    assert.equal((await api('POST', '/sessions/start', { stationId: stA.id, mode: 'time', minutes: 90 })).data.code, 'BOOKING_SOON');
-    const walk = await ok('POST', '/sessions/start', { stationId: stA.id, mode: 'time', minutes: 30 });
+    assert.equal((await asApi(rpc().club.sessions.start({ stationId: stA.id }))).data.code, 'BOOKING_SOON');
+    assert.equal((await asApi(rpc().club.sessions.start({ stationId: stA.id, mode: 'time', minutes: 90 }))).data.code, 'BOOKING_SOON');
+    const walk = await rpc().club.sessions.start({ stationId: stA.id, mode: 'time', minutes: 30 });
     // Продлить за начало брони нельзя
-    assert.equal((await api('POST', `/sessions/${walk.id}/extend`, { minutes: 60 })).data.code, 'BOOKING_SOON');
-    await ok('POST', `/sessions/${walk.id}/cancel`);
+    assert.equal((await asApi(rpc().club.sessions.extend({ id: walk.id, minutes: 60 }))).data.code, 'BOOKING_SOON');
+    await rpc().club.sessions.cancel({ id: walk.id });
 
     // Бронь началась — стол держится для клиента; «Пришёл» — старт по брони
     const b2 = await bk().save({ ...booking, stationId: stB.id, ...inMin(0), minutes: 120 });
-    assert.equal((await api('POST', '/sessions/start', { stationId: stB.id, mode: 'time', minutes: 30 })).data.code, 'BOOKED_NOW');
+    assert.equal((await asApi(rpc().club.sessions.start({ stationId: stB.id, mode: 'time', minutes: 30 }))).data.code, 'BOOKED_NOW');
     const sum = await ok('GET', '/summary', undefined, owner);
     assert.ok(sum.bookings.upcoming.some((x: any) => x.id === b2.id && x.waiting));
-    const s2 = await ok('POST', '/sessions/start', { stationId: stB.id, mode: 'time', minutes: 120, bookingId: b2.id });
+    const s2 = await rpc().club.sessions.start({ stationId: stB.id, mode: 'time', minutes: 120, bookingId: b2.id });
     assert.equal(s2.customerName, 'Бронь Клиент');
     const day = await bk(owner).day({});
     assert.equal(day.rows.find((x) => x.id === b2.id)?.status, 'arrived');
-    assert.equal((await api('POST', '/sessions/start', { stationId: stB.id, bookingId: b2.id })).data.code, 'BOOKING_CLOSED');
-    await ok('POST', `/sessions/${s2.id}/cancel`);
+    assert.equal((await asApi(rpc().club.sessions.start({ stationId: stB.id, bookingId: b2.id }))).data.code, 'BOOKING_CLOSED');
+    await rpc().club.sessions.cancel({ id: s2.id });
 
     // Точку с бронями не выключить
     assert.equal((await rpcError(rpc(owner).club.stations.save({ id: stA.id, name: 'Бронь A', zone: 'B', hourlyRate: 60000, groupEnabled: false, isActive: false, sortOrder: 50, icon: 'station' })))?.body.code, 'HAS_BOOKINGS');
@@ -2101,9 +2099,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(vip.minutes > 300 && vip.minutes <= 360, String(vip.minutes));
     assert.equal((await rpcError(bk().save({ ...booking, stationId: stB.id, ...inMin(180) })))?.body.code, 'BOOKING_OVERLAP');
     assert.equal((await rpcError(bk().save({ ...booking, stationId: stB.id, ...inMin(30), minutes: undefined })))?.body.field, 'minutes');
-    const vipSession = await ok('POST', '/sessions/start', { stationId: stB.id, bookingId: vip.id });
+    const vipSession = await rpc().club.sessions.start({ stationId: stB.id, bookingId: vip.id });
     assert.equal(vipSession.mode, 'unlimited');
-    await ok('POST', `/sessions/${vipSession.id}/cancel`);
+    await rpc().club.sessions.cancel({ id: vipSession.id });
     await pool.query(`UPDATE business_settings SET close_time = $1 WHERE business_id = 1`, [closeBefore]);
 
     // Мини-календарь: брони по дням месяца, отменённые не считаются; месяц — строго YYYY-MM
@@ -2386,7 +2384,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // «%» и «_» в старых поисках — обычные символы, а не «всё подряд»
     assert.equal((await ok('GET', '/customers?q=%25', undefined, owner)).length, 0);
     assert.equal((await ok('GET', '/customers?q=_', undefined, owner)).length, 0);
-    assert.equal((await ok('GET', '/sessions?q=%25%25', undefined, owner)).rows.length, 0);
+    assert.equal((await rpc(owner).club.sessions.history({ q: '%%' })).rows.length, 0);
     assert.equal((await rpc(owner).audit.list({ q: '%' })).rows.length, 0);
     assert.equal((await ok('GET', '/debts/debtors?q=%25', undefined, owner)).rows.length, 0);
     // Очень длинный ввод обрезается и не ломает запрос
@@ -3626,14 +3624,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(after.kpi.revenue, before.kpi.revenue, 'в выручку — когда минуты сыграны');
 
     // Сессия 90 минут на PS: время оплачено абонементом, бар — деньгами
-    const s1 = await ok('POST', '/sessions/start', { stationId: ps.id, customerId: m.customerId });
+    const s1 = await rpc().club.sessions.start({ stationId: ps.id, customerId: m.customerId });
     await age(s1.id, 90);
     await ok('POST', '/sales', { items: [{ productId: productIds[2], qty: 1 }], sessionId: s1.id });
     // Оплата бара на сессии меняет чеки дня — «Бар» узнаёт об этом сразу (живые данные)
     const liveLib = await import('./core/live/index.js');
     const liveTopics: string[] = [];
     const liveSub = liveLib.subscribe((await ok('GET', '/auth/me')).businessId, undefined, (ev) => liveTopics.push(...ev.topics));
-    const c1 = await ok('POST', `/sessions/${s1.id}/close`, { membershipId: m.id, payRest: 'cash' });
+    const c1 = await rpc().club.sessions.close({ id: s1.id, membershipId: m.id, payRest: 'cash' });
     await new Promise((r) => setTimeout(r, 300));
     liveSub.unsubscribe();
     assert.ok(liveTopics.includes('sales'), `темы: ${liveTopics.join(', ')}`);
@@ -3647,31 +3645,31 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(rev.kpi.revenue - after.kpi.revenue, 45000 + 5000, 'выручка сессии — как обычно');
 
     // Зона: абонемент PlayStation на VR не работает
-    const s2 = await ok('POST', '/sessions/start', { stationId: vr.id, customerId: m.customerId });
+    const s2 = await rpc().club.sessions.start({ stationId: vr.id, customerId: m.customerId });
     await age(s2.id, 30);
-    assert.match((await api('POST', `/sessions/${s2.id}/close`, { membershipId: m.id, payRest: 'cash' })).data.error, /зоны «PlayStation»/);
-    await ok('POST', `/sessions/${s2.id}/close`, { payRest: 'cash' });
+    assert.match((await asApi(rpc().club.sessions.close({ id: s2.id, membershipId: m.id, payRest: 'cash' }))).data.error, /зоны «PlayStation»/);
+    await rpc().club.sessions.close({ id: s2.id, payRest: 'cash' });
 
     // Нехватка: на абонементе 60 минут, сыграли 90 — 60 минут абонементом, 30 доплатой
     const m2 = await mem().sell({ planId: small.id, customer: { customerId: m.customerId }, payRest: 'card' });
-    const s3 = await ok('POST', '/sessions/start', { stationId: ps.id, customerId: m.customerId });
+    const s3 = await rpc().club.sessions.start({ stationId: ps.id, customerId: m.customerId });
     await age(s3.id, 90);
-    const c3 = await ok('POST', `/sessions/${s3.id}/close`, { membershipId: m2.id, payRest: 'cash' });
+    const c3 = await rpc().club.sessions.close({ id: s3.id, membershipId: m2.id, payRest: 'cash' });
     assert.equal(c3.membershipMinutes, 60);
     assert.equal(c3.membershipAmount, 30000);
     assert.equal(c3.paidNow, 15000);
     // Пустой абонемент и чужой клиент — нельзя
-    const s4 = await ok('POST', '/sessions/start', { stationId: ps.id, customerName: 'Другой гость' });
+    const s4 = await rpc().club.sessions.start({ stationId: ps.id, customerName: 'Другой гость' });
     await age(s4.id, 10);
-    assert.equal((await api('POST', `/sessions/${s4.id}/close`, { membershipId: m.id, payRest: 'cash' })).data.field, 'membershipId', 'чужой абонемент');
-    assert.equal((await api('POST', `/sessions/${s4.id}/close`, { membershipId: m2.id, payRest: 'cash' })).data.field, 'membershipId');
-    await ok('POST', `/sessions/${s4.id}/close`, { payRest: 'cash' });
+    assert.equal((await asApi(rpc().club.sessions.close({ id: s4.id, membershipId: m.id, payRest: 'cash' }))).data.field, 'membershipId', 'чужой абонемент');
+    assert.equal((await asApi(rpc().club.sessions.close({ id: s4.id, membershipId: m2.id, payRest: 'cash' }))).data.field, 'membershipId');
+    await rpc().club.sessions.close({ id: s4.id, payRest: 'cash' });
     // Просроченный — нельзя
     await pool.query(`UPDATE customer_memberships SET expires_at = now() - interval '1 day' WHERE id = $1`, [m.id]);
-    const s5 = await ok('POST', '/sessions/start', { stationId: ps.id, customerId: m.customerId });
+    const s5 = await rpc().club.sessions.start({ stationId: ps.id, customerId: m.customerId });
     await age(s5.id, 10);
-    assert.equal((await api('POST', `/sessions/${s5.id}/close`, { membershipId: m.id, payRest: 'cash' })).data.code, 'MEMBERSHIP_EXPIRED');
-    await ok('POST', `/sessions/${s5.id}/close`, { payRest: 'cash' });
+    assert.equal((await asApi(rpc().club.sessions.close({ id: s5.id, membershipId: m.id, payRest: 'cash' }))).data.code, 'MEMBERSHIP_EXPIRED');
+    await rpc().club.sessions.close({ id: s5.id, payRest: 'cash' });
     await pool.query(`UPDATE customer_memberships SET expires_at = now() + interval '20 days' WHERE id = $1`, [m.id]);
 
     // Отмена: кассир не может; админ — с возвратом за остаток 510 из 600 минут
@@ -3752,29 +3750,29 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const cust = await ok('POST', '/customers', { name: 'Бонусный Гость', phone: '+998 90 555 44 33', consent: true }, owner);
     // Выключено — баллы не копятся
     assert.equal((await api('PUT', '/loyalty/settings', { on: true, earnPct: 5, maxRedeemPct: 50 })).status, 403, 'настройки — у владельца');
-    const s0 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
+    const s0 = await rpc().club.sessions.start({ stationId: st.id, customerId: cust.id });
     await age(s0.id, 60);
-    await ok('POST', `/sessions/${s0.id}/close`, { payRest: 'cash' });
+    await rpc().club.sessions.close({ id: s0.id, payRest: 'cash' });
     assert.equal((await ok('GET', `/loyalty/customers/${cust.id}`)).balance, 0);
 
     await ok('PUT', '/loyalty/settings', { on: true, earnPct: 5, maxRedeemPct: 50 }, owner);
     // Час за 60 000 — 5% = 3 000 баллов
-    const s1 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
+    const s1 = await rpc().club.sessions.start({ stationId: st.id, customerId: cust.id });
     await age(s1.id, 60);
-    const c1 = await ok('POST', `/sessions/${s1.id}/close`, { payRest: 'cash' });
+    const c1 = await rpc().club.sessions.close({ id: s1.id, payRest: 'cash' });
     assert.equal(c1.pointsEarned, 3000);
     let card = await ok('GET', `/loyalty/customers/${cust.id}?base=60000`);
     assert.equal(card.balance, 3000);
     assert.equal(card.canRedeem, 3000);
 
     // Списать больше баланса или больше половины счёта — нельзя
-    const s2 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
+    const s2 = await rpc().club.sessions.start({ stationId: st.id, customerId: cust.id });
     await age(s2.id, 60);
-    assert.equal((await api('POST', `/sessions/${s2.id}/close`, { payRest: 'cash', loyalty: { customerId: cust.id, redeem: 5000 } })).data.field, 'loyalty');
+    assert.equal((await asApi(rpc().club.sessions.close({ id: s2.id, payRest: 'cash', loyalty: { customerId: cust.id, redeem: 5000 } }))).data.field, 'loyalty');
     const before = await ok('GET', '/reports?period=today', undefined, owner);
-    const c2 = await ok('POST', `/sessions/${s2.id}/close`, { payRest: 'cash', loyalty: { customerId: cust.id, redeem: 3000 } });
+    const c2 = await rpc().club.sessions.close({ id: s2.id, payRest: 'cash', loyalty: { customerId: cust.id, redeem: 3000 } });
     assert.equal(c2.pointsUsed, 3000);
-    assert.equal(c2.totalAmount ?? c2.totalDue ?? 57000, 57000);
+    assert.equal(c2.totalAmount, 57000);
     // Списание — скидка: выручка 57 000, в кассе 57 000; за деньги снова начислено 5%
     const after = await ok('GET', '/reports?period=today', undefined, owner);
     assert.equal(after.kpi.revenue - before.kpi.revenue, 57000);
@@ -3812,10 +3810,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     await ok('PUT', '/loyalty/settings', { on: false, earnPct: 5, maxRedeemPct: 50 }, owner);
     // Выключили — списать нельзя
-    const s3 = await ok('POST', '/sessions/start', { stationId: st.id, customerId: cust.id });
+    const s3 = await rpc().club.sessions.start({ stationId: st.id, customerId: cust.id });
     await age(s3.id, 30);
-    assert.equal((await api('POST', `/sessions/${s3.id}/close`, { payRest: 'cash', loyalty: { customerId: cust.id, redeem: 100 } })).data.code, 'LOYALTY_OFF');
-    await ok('POST', `/sessions/${s3.id}/close`, { payRest: 'cash' });
+    assert.equal((await asApi(rpc().club.sessions.close({ id: s3.id, payRest: 'cash', loyalty: { customerId: cust.id, redeem: 100 } }))).data.code, 'LOYALTY_OFF');
+    await rpc().club.sessions.close({ id: s3.id, payRest: 'cash' });
   });
 
   test('Точки пачкой с характеристиками (ПК — не точка сайта); итоги дня владельцу в Telegram — привязка по одноразовой ссылке', async () => {
@@ -3883,7 +3881,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await api('PUT', '/telegram/owner', { daily: true, dailyHour: 0, longHours: 1 }, owner)).status, 400);
       const free = (await rpc().club.stations.list()).find((x) => x.isActive && !x.activeSession)!;
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-      const long = await ok('POST', '/sessions/start', { stationId: free.id });
+      const long = await rpc().club.sessions.start({ stationId: free.id });
       const longTexts = () => texts().filter((x) => x.startsWith('⏰'));
       calls.length = 0;
       await age(long.id, 5 * 60);
@@ -3912,7 +3910,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('PUT', '/telegram/owner', { daily: true, dailyHour: 0 }, owner);
       assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 0);
       assert.equal((await appPool.query('SELECT * FROM session_alerts')).rowCount, 0);
-      await ok('POST', `/sessions/${long.id}/cancel`, { reason: 'Тест' }, admin);
+      await rpc(admin).club.sessions.cancel({ id: long.id, reason: 'Тест' });
       await ok('DELETE', '/telegram/owner', undefined, owner);
       assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).linked, false);
     } finally {
@@ -4539,9 +4537,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(lines.map((l: any) => [l.name, l.ikpu, l.qty, l.amount]), [['QR-напиток', '02202001001000000', 2, 24000], ['Без ИКПУ', '02202001001000099', 1, 3000]]);
     // Время клуба — одной строкой с ИКПУ услуг
     const st = await rpc(owner).club.stations.save({ name: 'Чек-точка', hourlyRate: 60000 });
-    const ses = await ok('POST', '/sessions/start', { stationId: st.id });
+    const ses = await rpc().club.sessions.start({ stationId: st.id });
     await age(ses.id, 30);
-    await ok('POST', `/sessions/${ses.id}/close`, { payRest: 'card' });
+    await rpc().club.sessions.close({ id: ses.id, payRest: 'card' });
     await pay.processFiscalQueue();
     const rs = (await ok('GET', '/fiscal/receipts', undefined, owner)).find((r: any) => r.ref?.type === 'session' && r.ref.id === ses.id);
     assert.equal(rs.status, 'done');
@@ -5582,7 +5580,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(cur.expectedCash, undefined, 'деньги смены — нет');
     assert.equal(cur.cashStart, undefined);
     await assert.rejects(rpc(waiter).shifts.get({ id: cur.id }), rpcFails(403));
-    for (const path of ['/sales', '/sessions', '/online-payments']) assert.equal((await api('GET', path, undefined, waiter)).status, 403, path);
+    for (const path of ['/sales', '/online-payments']) assert.equal((await api('GET', path, undefined, waiter)).status, 403, path);
+    await assert.rejects(rpc(waiter).club.sessions.history({}), rpcFails(403));
     assert.equal((await api('POST', '/online-payments', { amount: 5000 }, waiter)).status, 403);
 
     // Кривые параметры — ошибка запроса, а не сервера
@@ -5629,15 +5628,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('длинная сессия не закрывается без подтверждения суммы', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const free = (await rpc().club.stations.list()).find((x) => x.isActive && !x.activeSession)!;
-    const s = await ok('POST', '/sessions/start', { stationId: free.id });
+    const s = await rpc().club.sessions.start({ stationId: free.id });
     await age(s.id, 6 * 60 + 5);
-    const amount = (await ok('GET', `/sessions/${s.id}/preview`)).totalAmount;
-    const body = { settlement: { payments: [{ method: 'cash', amount }] } };
-    const no = await api('POST', `/sessions/${s.id}/close`, body);
+    const amount = (await rpc().club.sessions.preview({ id: s.id })).totalAmount;
+    const body = { settlement: { payments: [{ method: 'cash' as const, amount }] } };
+    const no = await asApi(rpc().club.sessions.close({ ...body, id: s.id }));
     assert.equal(no.status, 400);
     assert.equal(no.data.code, 'LONG_SESSION');
     assert.equal((await rpc().club.stations.list()).find((x) => x.id === free.id)?.activeSession?.id, s.id, 'сессия всё ещё идёт');
-    const yes = await ok('POST', `/sessions/${s.id}/close`, { ...body, longConfirmed: true });
+    const yes = await rpc().club.sessions.close({ id: s.id, ...body, longConfirmed: true });
     assert.equal(yes.totalAmount, amount);
   });
 
