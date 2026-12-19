@@ -4,14 +4,15 @@
   "type": "module",
   "workspaces": [
     "apps/hub",
-    "apps/desk"
+    "apps/desk",
+    "packages/rpc"
   ],
   "scripts": {
     "dev:hub": "npm run dev --workspace @tillo/hub",
     "dev:desk": "npm run dev --workspace @tillo/desk",
-    "typecheck": "npm run typecheck --workspace @tillo/hub && npm run typecheck --workspace @tillo/desk",
-    "lint": "npm run lint --workspace @tillo/hub && npm run lint --workspace @tillo/desk",
-    "test": "npm test --workspace @tillo/hub",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm test --workspace @tillo/hub && npm test --workspace @tillo/rpc",
     "build": "bash scripts/build.sh"
   }
 }

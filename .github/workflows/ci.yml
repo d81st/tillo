@@ -1,6 +1,6 @@
 # Проверки сайта на каждую отправку в main: то же, что перед отправкой по CLAUDE.md, — только само.
 # Сервер: типы, ESLint, тесты API на настоящем PostgreSQL 16 (тесты сами готовят схему и роль tillo_app, как в Supabase).
-# Экраны: типы, ESLint, сборка. Касса ПК-клуба проверяется отдельно (hall-ci.yml).
+# Экраны: типы, ESLint, сборка. Свои пакеты (packages/): типы, ESLint, тесты. Касса ПК-клуба — отдельно (hall-ci.yml).
 name: Проверки сайта
 
 on:
@@ -76,3 +76,20 @@ jobs:
         run: npx vite build
       - name: Сервер собирается одним файлом
         run: npm run build --workspace @tillo/hub
+
+  packages:
+    name: Пакеты — типы, ESLint, тесты
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      # Каждый пакет — как отдельная библиотека: свои типы, ESLint и тесты (без базы и без приложения)
+      - name: '@tillo/rpc'
+        working-directory: packages/rpc
+        run: npx tsc --noEmit && npm run lint && npm test

@@ -10,6 +10,8 @@ import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
 import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
 import { collectChanges, publishChanges } from '../core/live/index.js';
+import type { AnyRouter } from '@orpc/server';
+import { mountServerFns } from './rpc.js';
 
 /**
  * Родные маршруты Fastify (docs/STACK_REVIEW.md, раздел 7). Все модули сайта — здесь (Express убран 12.12);
@@ -106,8 +108,8 @@ function parseError(): Error {
   return Object.assign(new Error('Неверный JSON'), { statusCode: 400, type: 'entity.parse.failed' });
 }
 
-/** Плагин Fastify: общий порядок обработки и маршруты модулей */
-export function nativeApi(mounts: NativeMounts) {
+/** Плагин Fastify: общий порядок обработки, маршруты модулей и серверные функции (http/rpc.ts) */
+export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } = {}) {
   return async (api: FastifyInstance) => {
     // Те же заголовки защиты, сжатие и CORS, что у Express; затем «не хранить» и время сервера
     const chain = [...sharedMiddleware, apiHeaders];
@@ -214,6 +216,8 @@ export function nativeApi(mounts: NativeMounts) {
         { prefix },
       );
     }
+    // Серверные функции — в той же области: те же заголовки, разбор JSON, ETag и обработчик ошибок
+    if (opts.serverFns) mountServerFns(api, opts.serverFns);
   };
 }
 

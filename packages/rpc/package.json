@@ -1,0 +1,27 @@
+{
+  "name": "@tillo/rpc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": "./src/server.ts",
+    "./client": "./src/client.ts"
+  },
+  "dependencies": {
+    "@orpc/client": "~1.17.4",
+    "@orpc/server": "~1.17.4"
+  },
+  "description": "Серверные функции поверх oRPC для Fastify: подключение, ошибки в виде { error, ... }, клиент с типами",
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "peerDependencies": {
+    "fastify": "^5.0.0"
+  },
+  "devDependencies": {
+    "fastify": "~5.12.9",
+    "zod": "^4.6.7"
+  }
+}

@@ -6,6 +6,8 @@ import { healthRoutes } from './http/health.js';
 import { registerModules } from './modules.js';
 import type { AuthUser } from './middleware/auth.js';
 import { nativeApi, type NativeMounts } from './http/native.js';
+import type { AnyRouter } from '@orpc/server';
+import { SERVER_FNS } from './server-fns.js';
 import { suppliersRoutes } from './core/suppliers/index.js';
 import { payrollRoutes } from './core/payroll/index.js';
 import { membershipsRoutes } from './industries/club/memberships/index.js';
@@ -134,7 +136,7 @@ function requestId(headers: Record<string, string | string[] | undefined>): stri
   return randomUUID();
 }
 
-export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
+export function createServer(opts: { log?: boolean; serverFns?: AnyRouter } = {}): FastifyInstance {
   const fallback = createFallback();
   const server = Fastify({
     logger: opts.log ? { level: process.env.LOG_LEVEL ?? 'info', base: null } : false,
@@ -193,7 +195,7 @@ export function createServer(opts: { log?: boolean } = {}): FastifyInstance {
     rest.addContentTypeParser('*', (_req, _payload, done) => done(null));
     rest.all('/*', toFallback);
   });
-  server.register(nativeApi(NATIVE_ROUTES));
+  server.register(nativeApi(NATIVE_ROUTES, { serverFns: opts.serverFns ?? SERVER_FNS }));
   // Потоки живых данных не закрываются сами: без этого остановка сервера ждала бы их до таймаута
   server.addHook('preClose', (done) => {
     closeLiveStreams();

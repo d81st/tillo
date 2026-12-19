@@ -129,10 +129,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const RETRY_DELAYS_MS = [500, 1500];
 
 /** Изменяющий запрос с ключом повтора: при обрыве связи — ещё попытки с тем же ключом */
-async function sendOnce(path: string, method: string, body: unknown, key: string): Promise<Response> {
+function sendOnce(path: string, method: string, body: unknown, key: string): Promise<Response> {
+  return retrying(() => doFetch(path, method, body, key));
+}
+
+async function retrying(send: () => Promise<Response>): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await doFetch(path, method, body, key);
+      return await send();
     } catch (err) {
       if (attempt >= RETRY_DELAYS_MS.length || !navigator.onLine) throw err;
       await sleep(RETRY_DELAYS_MS[attempt]);
@@ -210,18 +214,59 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     if (res.ok && etag && text) rememberEtag(path, etag, text);
     else etagCache.delete(path);
   }
-  if (!res.ok) {
-    const d = data as { error?: string; code?: string; field?: string };
-    if (res.status === 409) apiEvents.dispatchEvent(new CustomEvent('conflict', { detail: d.code }));
-    // Клуб заблокирован администратором системы — выходим и показываем причину на экране входа
-    if (res.status === 403 && d.code === 'BUSINESS_BLOCKED') {
-      logoutReason = d.error ?? 'Клуб заблокирован';
+  if (!res.ok) throw apiFailure(res.status, data as { error?: string; code?: string; field?: string });
+  return data as T;
+}
+
+/** Отказ сервера → ApiError; заодно общие последствия: конфликт данных и заблокированный клуб (и для серверных функций) */
+export function apiFailure(status: number, d: { error?: string; code?: string; field?: string }): ApiError {
+  if (status === 409) apiEvents.dispatchEvent(new CustomEvent('conflict', { detail: d.code }));
+  // Клуб заблокирован администратором системы — выходим и показываем причину на экране входа
+  if (status === 403 && d.code === 'BUSINESS_BLOCKED') {
+    logoutReason = d.error ?? 'Клуб заблокирован';
+    setToken(null);
+    apiEvents.dispatchEvent(new Event('unauthorized'));
+  }
+  return new ApiError(status, d.error ?? 'Ошибка запроса', d.code, d.field);
+}
+
+/**
+ * Отправка вызова серверной функции (shared/rpc.ts): тот же вход, ключ повтора, повтор при обрыве связи и обновление
+ * токена, что у api(). Тело готовит oRPC (JSON), ответ разбирает тоже он. Ключ повтора уходит с каждым вызовом —
+ * сервер занимает его только у изменяющих функций.
+ */
+export async function rpcFetch(request: Request): Promise<Response> {
+  const body = request.method === 'GET' ? undefined : await request.text();
+  const sig = accessToken ? `RPC ${request.url} ${body ?? ''}` : null;
+  const key = sig ? keyFor(sig) : undefined;
+  const send = async () => {
+    const headers = new Headers(request.headers);
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+    if (key) headers.set('Idempotency-Key', key);
+    const device = getDevice();
+    if (device) headers.set('X-Device-Token', device.token);
+    const sentAt = Date.now();
+    const res = await fetch(request.url, { method: request.method, headers, body, credentials: 'same-origin', signal: request.signal });
+    if (!res.headers.get('X-From-Cache')) setServerNow(res.headers.get('X-Server-Now'), sentAt);
+    return res;
+  };
+  let res: Response;
+  try {
+    res = await retrying(send);
+  } catch {
+    if (sig && key) unsureKeys.set(sig, { key, at: Date.now() });
+    throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
+  }
+  if (sig) unsureKeys.delete(sig);
+  if (res.status === 401) {
+    if (await refreshToken()) res = await send();
+    if (res.status === 401) {
       setToken(null);
       apiEvents.dispatchEvent(new Event('unauthorized'));
+      throw new ApiError(401, 'Сессия истекла, войдите заново', 'AUTH_REQUIRED');
     }
-    throw new ApiError(res.status, d.error ?? 'Ошибка запроса', d.code, d.field);
   }
-  return data as T;
+  return res;
 }
 
 async function authed(path: string, method: string, body: BodyInit | undefined, contentType?: string, extra?: Record<string, string>): Promise<Response> {

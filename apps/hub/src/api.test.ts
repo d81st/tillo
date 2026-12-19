@@ -223,6 +223,94 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await send('bad key!', water)).status, 400);
   });
 
+  test('серверные функции (oRPC): вход, модуль, права, вход данных, контекст бизнеса, ключ повтора, живые темы', async () => {
+    const { fn, openFn } = await import('./http/rpc.js');
+    const { createRpcClient } = await import('@tillo/rpc/client');
+    const { z } = await import('zod');
+    const { query } = await import('./db/pool.js');
+    const liveLib = await import('./core/live/index.js');
+    let calls = 0;
+    const fns = {
+      t: {
+        me: fn.route({ method: 'GET' }).handler(async ({ context }) => {
+          // Запрос идёт в контексте бизнеса сотрудника (RLS): без него роль приложения не видит ни одной строки
+          const { rows } = await query<{ name: string }>('SELECT name FROM stations ORDER BY id LIMIT 1');
+          return { name: context.user.fullName, station: rows[0]?.name ?? null, at: new Date('2026-01-02T03:04:05Z') };
+        }),
+        add: fn
+          .meta({ module: 'expenses', perms: ['expenses.manage'], live: ['expenses'] })
+          .input(z.object({ amount: z.number().positive('Сумма должна быть больше нуля'), note: z.string().max(5) }))
+          .handler(({ input }) => ({ n: ++calls, amount: input.amount })),
+        salon: fn.meta({ module: 'salon' }).handler(() => 'салон'),
+        fail: fn.handler((): never => {
+          throw new (class extends Error {})('секрет сервера');
+        }),
+        ping: openFn.route({ method: 'GET' }).handler(() => 'pong'),
+      },
+    };
+    const { createServer } = await import('./server.js');
+    const app = createServer({ serverFns: fns });
+    const url = `${await app.listen({ port: 0, host: '127.0.0.1' })}/api/rpc`;
+    type Failure = Error & { status: number; body: { error: string; code?: string; field?: string } };
+    const rpc = (token?: string, key?: string) =>
+      createRpcClient<typeof fns>({
+        url,
+        fetch: (req) => {
+          if (token) req.headers.set('Authorization', `Bearer ${token}`);
+          if (key) req.headers.set('Idempotency-Key', key);
+          return fetch(req);
+        },
+        toError: (f) => Object.assign(new Error(f.body.error), f) as Failure,
+      });
+    const fails = (status: number, code?: string, field?: string) => (e: Failure) =>
+      e.status === status && (code === undefined || e.body.code === code) && (field === undefined || e.body.field === field);
+    const mods = (await pool.query<{ modules: string[] }>('SELECT modules FROM business_settings WHERE business_id = 1')).rows[0].modules;
+    await setModules([...mods.filter((m) => m !== 'salon'), 'expenses']);
+    try {
+      // Чтение: вход, контекст бизнеса, дата приходит датой
+      const me = await rpc(operator).t.me();
+      assert.equal(me.name, 'Кассир');
+      assert.equal(me.station, 'PS 1');
+      assert.ok(me.at instanceof Date);
+      await assert.rejects(rpc().t.me(), fails(401, 'AUTH_REQUIRED'));
+      assert.equal(await rpc().t.ping(), 'pong');
+
+      // Права и модуль — те же ответы, что у адресов
+      await assert.rejects(rpc(operator).t.add({ amount: 1, note: '' }), fails(403, 'FORBIDDEN'));
+      await assert.rejects(rpc(admin).t.salon(), fails(403, 'MODULE_OFF'));
+
+      // Неверный вход: 400 с полем; свой текст схемы — по-русски, стандартный текст zod — «Неверные данные»
+      await assert.rejects(rpc(admin).t.add({ amount: -5, note: '' }), (e: Failure) => fails(400, 'VALIDATION', 'amount')(e) && e.message === 'Сумма должна быть больше нуля');
+      await assert.rejects(rpc(admin).t.add({ amount: 5, note: 'слишком длинно' }), (e: Failure) => fails(400, 'VALIDATION', 'note')(e) && e.message === 'Неверные данные');
+      assert.equal(calls, 0);
+
+      // Чужая ошибка: 500 без подробностей
+      await assert.rejects(rpc(admin).t.fail(), (e: Failure) => e.status === 500 && !e.message.includes('секрет'));
+
+      // Изменение: живая тема после успеха; повтор с тем же ключом — тот же ответ без второго вызова
+      const topics: string[] = [];
+      const sub = liveLib.subscribe(1, undefined, (ev) => topics.push(...ev.topics));
+      const first = await rpc(admin, 'rpc-key-0001').t.add({ amount: 7, note: '' });
+      const again = await rpc(admin, 'rpc-key-0001').t.add({ amount: 7, note: '' });
+      assert.deepEqual(again, first);
+      assert.equal(calls, 1);
+      await assert.rejects(rpc(admin, 'rpc-key-0001').t.add({ amount: 8, note: '' }), fails(422, 'IDEMPOTENCY_MISMATCH'));
+      liveLib.flushLive();
+      sub.unsubscribe();
+      assert.ok(topics.includes('expenses'), `темы: ${topics.join(', ')}`);
+      // Чтение ключ повтора не занимает
+      await rpc(operator, 'rpc-key-0002').t.me();
+      assert.equal((await pool.query(`SELECT 1 FROM idempotency_keys WHERE key = 'rpc-key-0002'`)).rowCount, 0);
+
+      // Нет такой функции — 404
+      const res = await fetch(`${url}/t/nope`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin}` }, body: '{}' });
+      assert.equal(res.status, 404);
+    } finally {
+      await setModules(mods);
+      await app.close();
+    }
+  });
+
   test('скидка: без права — 403; с правом — нужна причина и учитывается лимит', async () => {
     const s = await ok('POST', '/sessions/start', { stationId: 2 });
     await age(s.id, 60);
@@ -5540,6 +5628,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const routes: Array<{ method: string; path: string }> = [];
     const native = (await import('./http/native.js')).listNativeRoutes((await import('./server.js')).NATIVE_ROUTES);
     for (const r of native) routes.push({ method: r.method, path: r.path });
+    // Серверные функции (http/rpc.ts): POST /api/rpc/<модуль>/<функция>; открытая — только через openFn и сюда, в OPEN
+    const { listProcedures } = await import('@tillo/rpc/server');
+    for (const p of listProcedures((await import('./server-fns.js')).SERVER_FNS)) routes.push({ method: 'POST', path: `/api/rpc/${p.path.join('/')}` });
     const api = routes.filter((r) => r.path.startsWith('/api/'));
     assert.ok(api.length > 100, `найдено адресов: ${api.length}`);
 
