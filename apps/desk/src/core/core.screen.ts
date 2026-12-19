@@ -14,7 +14,7 @@ export const coreScreen: ScreenModule = {
     { path: '/debtors', load: solidPage(() => import('./debts/debts.page.solid')), module: 'debts', perms: ['debts.manage', 'reports.view'], title: 'Должники' },
     // Клиенты с долгами и историей — тем, кто работает с деньгами клиентов (права собираются из модулей, как на сервере)
     { path: '/customers', load: solidPage(() => import('./customers/customers.page.solid')), perms: () => screens().flatMap((s) => s.customerPerms ?? []), title: 'Клиенты' },
-    { path: '/expenses', load: solidPage(() => import('./expenses/expenses.page.solid')), module: 'expenses', perms: ['expenses.manage', 'reports.view'], title: 'Расходы' },
+    { path: '/expenses', load: solidPage(() => import('@modules/expenses/expenses.page.solid')), module: 'expenses', perms: ['expenses.manage', 'reports.view'], title: 'Расходы' },
     { path: '/staff', load: solidPage(() => import('./staff/staff.page.solid')), perms: ['staff.manage'], title: 'Сотрудники' },
     { path: '/payroll', load: solidPage(() => import('./payroll/payroll.page.solid')), perms: ['payroll.manage'], title: 'Зарплата' },
     { path: '/audit', load: solidPage(() => import('./audit/audit.page.solid')), perms: ['audit.view'], title: 'Аудит' },

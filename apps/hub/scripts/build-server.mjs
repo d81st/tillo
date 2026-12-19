@@ -8,14 +8,22 @@ import { build } from 'esbuild';
 import { rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-/** Свои пакеты (@tillo/…) — вшить: найти файл по полю exports их package.json, как это делает Node */
+/**
+ * Свои пути — вшить, а не оставить внешними (packages: 'external' считает пакетом всё, что не начинается с точки):
+ * - @tillo/… — свои пакеты: файл по полю exports их package.json, как это делает Node;
+ * - @hub/kit и @modules/… — короткие пути из tsconfig. esbuild берёт tsconfig ближайший к файлу, а у modules/ своего
+ *   нет: без этого импорт из модуля молча стал бы «внешним пакетом» и сервер упал бы при запуске.
+ */
 const ownPackages = {
   name: 'own-packages',
   setup(b) {
     b.onResolve({ filter: /^@tillo\// }, (args) => ({ path: createRequire(args.importer || root).resolve(args.path) }));
+    b.onResolve({ filter: /^@hub\/kit$/ }, () => ({ path: join(root, 'src/kit.ts') }));
+    b.onResolve({ filter: /^@modules\// }, (args) => ({ path: join(root, '../../modules', args.path.slice('@modules/'.length).replace(/\.js$/, '.ts')) }));
   },
 };
 rmSync(new URL('../dist', import.meta.url), { recursive: true, force: true });

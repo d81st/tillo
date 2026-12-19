@@ -26,6 +26,9 @@
       "@modules/*": [
         "../../modules/*"
       ],
+      "@hub/kit": [
+        "../hub/src/kit.ts"
+      ],
       "@catalog": [
         "../hub/src/catalog/directions.ts"
       ],

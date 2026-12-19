@@ -1,12 +1,9 @@
-import { pool, query } from '../../db/pool.js';
-import { HttpError } from '../../middleware/errors.js';
-import { audit } from '../lib/audit.js';
-import { num } from '../lib/db.js';
-import { getOpenShift } from '../lib/shift.js';
-import { businessDayRange } from '../lib/period.js';
-import { todayInBusinessTz } from '../lib/clock.js';
-import type { CreateExpenseInput, ExpenseFilter } from './expenses.schema.js';
-import type { ExpenseList } from './expenses.types.js';
+import { audit, businessDayRange, getOpenShift, HttpError, num, pool, query, todayInBusinessTz } from '@hub/kit';
+import type { createExpenseSchema, ExpenseFilter } from './expenses.schema.js';
+import type { ExpenseCategory, ExpenseList, ExpensePayMethod } from './expenses.types.js';
+import type { z } from 'zod';
+
+/** Работа «Расходов» с базой: только сервер (вызывают серверные функции expenses.server.ts) */
 
 /** Расходы за период или смену: строки, итог и разбивка по категориям и способам оплаты */
 export async function listExpenses(f: ExpenseFilter): Promise<ExpenseList> {
@@ -27,20 +24,20 @@ export async function listExpenses(f: ExpenseFilter): Promise<ExpenseList> {
   if (f.method) conds.push(`e.payment_method = ${p(f.method)}`);
   const where = conds.join(' AND ');
   const [rows, byCat] = await Promise.all([
-    query(
+    query<{ id: number; amount: string; category: ExpenseCategory; payment_method: ExpensePayMethod; comment: string; created_at: Date; shift_id: number | null; created_by: string | null }>(
       `SELECT e.id, e.amount, e.category, e.payment_method, e.comment, e.created_at, e.shift_id,
               COALESCE(NULLIF(u.full_name, ''), u.username) AS created_by
        FROM expenses e LEFT JOIN users u ON u.id = e.created_by
        WHERE ${where} ORDER BY e.created_at DESC LIMIT 500`,
       params,
     ),
-    query(
+    query<{ category: ExpenseCategory; payment_method: ExpensePayMethod; total: string }>(
       `SELECT e.category, e.payment_method, COALESCE(SUM(e.amount), 0)::bigint AS total
        FROM expenses e WHERE ${where} GROUP BY 1, 2`,
       params,
     ),
   ]);
-  const byCategory: Record<string, number> = {};
+  const byCategory: Partial<Record<ExpenseCategory, number>> = {};
   let cash = 0;
   let card = 0;
   for (const r of byCat.rows) {
@@ -62,14 +59,14 @@ export async function listExpenses(f: ExpenseFilter): Promise<ExpenseList> {
     total: cash + card,
     cash,
     card,
-    byCategory: Object.entries(byCategory)
+    byCategory: (Object.entries(byCategory) as Array<[ExpenseCategory, number]>)
       .map(([category, total]) => ({ category, total }))
       .sort((a, b) => b.total - a.total),
   };
 }
 
 /** Новый расход. Привязка к открытой смене — для сверки кассы; без смены расход идёт только в отчёты */
-export async function createExpense(input: CreateExpenseInput, userId: number): Promise<{ id: number; shiftId: number | null }> {
+export async function createExpense(input: z.output<typeof createExpenseSchema>, userId: number): Promise<{ id: number; shiftId: number | null }> {
   const shift = await getOpenShift(pool);
   const { rows } = await query<{ id: number }>(
     `INSERT INTO expenses (amount, category, payment_method, comment, shift_id, created_by)

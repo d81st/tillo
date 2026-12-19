@@ -1,15 +1,14 @@
 /** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '../../shared/format';
-import type { ExpenseCategory } from '../../shared/types';
-import { period } from '../../shared/validate';
-import { useAuth } from '../../solid/shared/auth';
-import DataTable, { type Column } from '../../solid/shared/DataTable.solid';
-import DatePicker from '../../solid/shared/DatePicker.solid';
-import { createLiveQuery, createMediaQuery } from '../../solid/shared/hooks';
-import { usePageRefresh, useSummaryRefresh } from '../../solid/shared/summary';
-import { Card, CardTitle } from '../../solid/components/ui/parts.solid';
+import { addDays, EXPENSE_LABELS, formatDateTime, formatUZS, isoDate, todayISO } from '@/shared/format';
+import { period } from '@/shared/validate';
+import { useAuth } from '@/solid/shared/auth';
+import DataTable, { type Column } from '@/solid/shared/DataTable.solid';
+import DatePicker from '@/solid/shared/DatePicker.solid';
+import { createLiveQuery, createMediaQuery } from '@/solid/shared/hooks';
+import { usePageRefresh, useSummaryRefresh } from '@/solid/shared/summary';
+import { Card, CardTitle } from '@/solid/components/ui/parts.solid';
 import {
   Badge,
   Button,
@@ -33,18 +32,10 @@ import {
   periodPanel,
   useAction,
   useConfirm,
-} from '../../solid/shared/ui';
+} from '@/solid/shared/ui';
+import { rpc } from '@/shared/rpc';
 import ExpenseSheet from './components/ExpenseSheet.solid';
 import type { Expense } from './expenses.types';
-import * as expensesApi from './expenses.api';
-
-interface Resp {
-  rows: Expense[];
-  total: number;
-  cash: number;
-  card: number;
-  byCategory: Array<{ category: ExpenseCategory; total: number }>;
-}
 
 type Preset = 'today' | '7d' | 'month' | 'custom';
 
@@ -57,8 +48,9 @@ const PRESETS: Array<{ value: Preset; label: string }> = [
 ];
 
 /**
- * Расходы: владелец смотрит период, а не смену. Живые данные: расход, записанный на кассе (смена, зарплата, приз
- * турнира, оплата поставщику, приход товара), появляется здесь сам — сервер сообщает тему expenses.
+ * Расходы: владелец смотрит период, а не смену. Данные — серверными функциями (`rpc.expenses.*`, expenses.server.ts):
+ * тип ответа приходит с сервера, а не задаётся экраном. Живые данные: расход, записанный на кассе (смена, зарплата,
+ * приз турнира, оплата поставщику, приход товара), появляется здесь сам — сервер сообщает тему expenses.
  */
 export default function ExpensesPage() {
   const { can } = useAuth();
@@ -80,7 +72,7 @@ export default function ExpensesPage() {
 
   const data = createLiveQuery({
     source: () => [range().from, range().to, cat()] as const,
-    fetch: ([from, to, c]) => expensesApi.listExpenses<Resp>(from, to, c ? `&category=${c}` : ''),
+    fetch: ([from, to, c]) => rpc.expenses.list({ from, to, category: c || undefined }),
     topics: ['expenses'],
   });
   const reload = async () => {
@@ -95,7 +87,7 @@ export default function ExpensesPage() {
   const del = async (e: Expense) => {
     const c = await confirm({ title: 'Удалить расход?', message: `${formatUZS(e.amount)} — ${e.comment || EXPENSE_LABELS[e.category]}`, confirmText: 'Удалить', danger: true });
     if (!c.ok) return;
-    const r = await run(() => expensesApi.removeExpense(e.id), { success: 'Расход удалён' });
+    const r = await run(() => rpc.expenses.remove({ id: e.id }), { success: 'Расход удалён' });
     if (r) void reload();
   };
 

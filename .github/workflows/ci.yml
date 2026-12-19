@@ -71,6 +71,9 @@ jobs:
       - name: ESLint
         working-directory: apps/desk
         run: npm run lint
+      - name: ESLint модулей (modules/)
+        working-directory: modules
+        run: npx eslint .
       - name: Сборка
         working-directory: apps/desk
         run: npx vite build

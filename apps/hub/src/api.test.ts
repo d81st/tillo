@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
+import { createRpcClient } from '@tillo/rpc/client';
+import type { ServerFns } from './server-fns.js';
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -32,6 +34,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const data = await res.json().catch(() => ({}));
     return { status: res.status, data: data as any };
   }
+  /** Серверные функции (http/rpc.ts) — тем же клиентом, что у экранов; ошибка несёт status и body ({ error, code, field }) */
+  type RpcFailure = Error & { status: number; body: { error: string; code?: string; field?: string } };
+  const rpc = (token = operator, key?: string) =>
+    createRpcClient<ServerFns>({
+      url: `${base}/rpc`,
+      fetch: (req) => {
+        req.headers.set('Authorization', `Bearer ${token}`);
+        if (key) req.headers.set('Idempotency-Key', key);
+        return fetch(req);
+      },
+      toError: (f) => Object.assign(new Error(f.body.error), f) as RpcFailure,
+    });
+  const rpcFails = (status: number, code?: string, field?: string) => (e: RpcFailure) =>
+    e.status === status && (code === undefined || e.body.code === code) && (field === undefined || e.body.field === field);
   async function ok(method: string, path: string, body?: unknown, token = operator) {
     const r = await api(method, path, body, token);
     assert.ok(r.status < 300, `${method} ${path} → ${r.status} ${JSON.stringify(r.data)}`);
@@ -620,8 +636,51 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await assert.rejects(pool.query(`UPDATE payments SET review_status = 'pending' WHERE id = $1`, [pay.paymentId]), /утверждено/);
   });
 
+  test('расходы (серверные функции): права, запись в смену, список с отбором, удаление, живая тема, аудит', async () => {
+    const shiftId = (await ok('GET', '/shifts/current')).shift.id as number;
+    const liveLib = await import('./core/live/index.js');
+    const topics: string[] = [];
+    const sub = liveLib.subscribe(1, undefined, (ev) => topics.push(...ev.topics));
+    // Без права — 403; неверная сумма — 400 под полем, текстом схемы
+    await assert.rejects(rpc(operator).expenses.create({ amount: 100, category: 'rent', paymentMethod: 'card' }), rpcFails(403, 'FORBIDDEN'));
+    await assert.rejects(rpc(admin).expenses.create({ amount: 0, category: 'rent', paymentMethod: 'card' }), (e: RpcFailure) => rpcFails(400, 'VALIDATION', 'amount')(e) && e.message === 'Сумма должна быть больше нуля');
+    // Запись: в открытую смену, комментарий без пробелов по краям
+    const created = await rpc(admin).expenses.create({ amount: 1500, category: 'rent', paymentMethod: 'card', comment: '  Аренда  ' });
+    assert.equal(created.shiftId, shiftId);
+    const list = await rpc(admin).expenses.list({});
+    const row = list.rows.find((r) => r.id === created.id)!;
+    assert.equal(row.comment, 'Аренда');
+    assert.equal(row.createdBy, 'Админ');
+    assert.ok(row.createdAt instanceof Date, 'дата — датой');
+    assert.equal(list.total, list.cash + list.card);
+    assert.equal(list.card, list.rows.filter((r) => r.paymentMethod === 'card').reduce((a, r) => a + r.amount, 0));
+    // Отбор по категории, способу оплаты и смене
+    const rent = await rpc(owner).expenses.list({ category: 'rent' });
+    assert.ok(rent.rows.length > 0 && rent.rows.every((r) => r.category === 'rent'));
+    assert.deepEqual(rent.byCategory.map((c) => c.category), ['rent']);
+    assert.ok((await rpc(admin).expenses.list({ method: 'cash' })).rows.every((r) => r.paymentMethod === 'cash'));
+    assert.ok((await rpc(admin).expenses.list({ shiftId })).rows.some((r) => r.id === created.id));
+    await assert.rejects(rpc(admin).expenses.list({ from: '19.12.2026' }), rpcFails(400, 'VALIDATION', 'from'));
+    // Удаление мягкое и с аудитом; второй раз — 404
+    assert.deepEqual(await rpc(admin).expenses.remove({ id: created.id }), { ok: true });
+    assert.ok(!(await rpc(admin).expenses.list({})).rows.some((r) => r.id === created.id));
+    await assert.rejects(rpc(admin).expenses.remove({ id: created.id }), rpcFails(404));
+    const actions = (await pool.query(`SELECT action FROM audit_log WHERE entity = 'expense' AND entity_id = $1 ORDER BY id`, [created.id])).rows.map((r) => r.action);
+    assert.deepEqual(actions, ['expense.create', 'expense.delete']);
+    // Расход сданной смены не удаляется
+    const closed = await pool.query<{ id: number }>(`SELECT id FROM shifts WHERE business_id = 1 AND status <> 'open' ORDER BY id LIMIT 1`);
+    if (closed.rows[0]) {
+      const old = await pool.query<{ id: number }>(`INSERT INTO expenses (business_id, amount, category, payment_method, comment, shift_id) VALUES (1, 700, 'other', 'cash', 'старое', $1) RETURNING id`, [closed.rows[0].id]);
+      await assert.rejects(rpc(admin).expenses.remove({ id: old.rows[0].id }), (e: RpcFailure) => e.status === 400 && e.message === 'Расход уже вошёл в сданную смену');
+      await pool.query('DELETE FROM expenses WHERE id = $1', [old.rows[0].id]);
+    }
+    liveLib.flushLive();
+    sub.unsubscribe();
+    assert.ok(topics.includes('expenses'), `темы: ${topics.join(', ')}`);
+  });
+
   test('отчёт: каналы сходятся с выручкой, долгами и расходами', async () => {
-    await ok('POST', '/expenses', { amount: 4000, category: 'purchase', paymentMethod: 'cash', comment: 'Вода' }, admin);
+    await rpc(admin).expenses.create({ amount: 4000, category: 'purchase', paymentMethod: 'cash', comment: 'Вода' });
     await ok('POST', '/shifts/cash-movements', { kind: 'withdrawal', amount: 20000, comment: 'Инкассация' }, owner);
     const rep = await ok('GET', '/reports?shift=current', undefined, owner);
     const k = rep.kpi;
@@ -1882,9 +1941,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['debts'] }, own3);
     // С включёнными «Долгами» чужой клиент всё равно не виден
     assert.equal((await api('GET', `/debts/customers/${business1Customer}`, undefined, own3)).status, 404);
-    for (const path of ['/stations', '/shifts/current', '/products', '/expenses']) {
+    for (const path of ['/stations', '/shifts/current', '/products']) {
       assert.equal((await api('GET', path, undefined, own3)).data.code, 'MODULE_OFF', path);
     }
+    await assert.rejects(rpc(own3).expenses.list({}), rpcFails(403, 'MODULE_OFF'));
     // Владелец сам долг не записывает — это делает кассир с правом на долги
     assert.equal((await api('POST', '/debts', { customerName: 'Сардор', amount: 15000 }, own3)).status, 403);
     await ok('POST', '/users', { username: 'op3debts', password: 'op3-password', fullName: 'Кассир 3', role: 'operator', permissions: ['session.close', 'debts.manage'] }, own3);

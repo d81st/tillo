@@ -10,8 +10,9 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "paths": {
-      "@modules/*": ["../../modules/*"]
+      "@modules/*": ["../../modules/*"],
+      "@hub/kit": ["./src/kit.ts"]
     }
   },
-  "include": ["src/**/*.ts", "../../modules/**/*.server.ts", "../../modules/**/*.test.ts"]
+  "include": ["src/**/*.ts", "../../modules/**/*.ts"]
 }

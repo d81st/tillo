@@ -5,9 +5,9 @@ import { EXPENSE_LABELS, formatDateTime, formatTime, formatUZS } from '../../sha
 import { MONEY_TOPICS } from '../../shared/live.topics';
 import { screens } from '../../shared/screens';
 import type { ModuleKey } from '../../shared/types';
-import ExpenseSheet from '../expenses/components/ExpenseSheet.solid';
-import * as expensesApi from '../expenses/expenses.api';
-import type { Expense } from '../expenses/expenses.types';
+import ExpenseSheet from '@modules/expenses/components/ExpenseSheet.solid';
+import type { Expense } from '@modules/expenses/expenses.types';
+import { rpc } from '../../shared/rpc';
 import { useAuth } from '../../solid/shared/auth';
 import DataTable from '../../solid/shared/DataTable.solid';
 import { createLiveQuery, createMediaQuery } from '../../solid/shared/hooks';
@@ -55,7 +55,7 @@ export default function ShiftPage() {
   // Модуль «Расходы» выключен — расходы смены не запрашиваем (сервер ответил бы «модуль выключен»)
   const expenses = createLiveQuery({
     source: () => [shiftId(), withExpenses() && canAny('expenses.manage', 'reports.view')] as const,
-    fetch: ([id, on]) => (id && on ? expensesApi.listShiftExpenses<{ rows: Expense[] }>(id) : Promise.resolve({ rows: [] as Expense[] })),
+    fetch: ([id, on]): Promise<{ rows: Expense[] }> => (id && on ? rpc.expenses.list({ shiftId: id }) : Promise.resolve({ rows: [] })),
     topics: ['expenses', 'shifts'],
   });
   // Владелец и администратор видят все смены; кассир и оператор — свои (только просмотр)

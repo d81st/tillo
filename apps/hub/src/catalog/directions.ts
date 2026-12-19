@@ -14,7 +14,7 @@ import { BOOKINGS_MODULE } from '../industries/club/bookings/bookings.manifest.j
 import { CAFE_MODULE } from '../industries/cafe/cafe.manifest.js';
 import { DEBTS_MODULE } from '../core/debts/debts.manifest.js';
 import { DELIVERY_MODULE } from '../industries/delivery/delivery.manifest.js';
-import { EXPENSES_MODULE } from '../core/expenses/expenses.manifest.js';
+import { EXPENSES_MODULE } from '../../../../modules/expenses/expenses.manifest.js';
 import { HOTEL_MODULE } from '../industries/hotel/hotel.manifest.js';
 import { BAR_MODULE } from '../core/sales/bar.manifest.js';
 import { PCHALL_MODULE } from '../industries/pchall/pchall.manifest.js';

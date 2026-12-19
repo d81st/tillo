@@ -7,8 +7,9 @@
   и `@tillo/desk`, один `package-lock.json`): `npm ci` в корне. Сервер собирается одним файлом (`apps/hub/dist/index.js`), отрасли переезжают в `modules/`.
   Общий код — в `packages/` как библиотека без импортов из Tillo (`packages/README.md`); серверные функции — oRPC
   (`@tillo/rpc`, прослойка `apps/hub/src/http/rpc.ts`, клиент `apps/desk/src/shared/rpc.ts`; учебник, глава 6).
+  Модуль в одной папке — по образцу `modules/expenses/` (правила — `docs/ARCHITECTURE.md`, «Модуль в одной папке»; учебник, глава 7).
 - Render выкатывает каждую отправку в `main` на прод сразу. Перед отправкой: проверка типов
-  (`apps/hub: npx tsc --noEmit`, `apps/desk: npx tsc -b`), ESLint (`npm run lint` в `apps/hub` и `apps/desk`),
+  (`apps/hub: npx tsc --noEmit`, `apps/desk: npx tsc -b`), ESLint (`npm run lint` в `apps/hub` и `apps/desk`, `npx eslint .` в `modules`),
   пакеты `packages/*` (`npx tsc --noEmit && npm run lint && npm test` в папке пакета; правила — `packages/README.md`),
   сборка экранов и тесты API (`TEST_DATABASE_URL=… npm test` в `apps/hub`). Те же проверки после каждой отправки
   запускает GitHub (`.github/workflows/ci.yml`, касса ПК-клуба — `hall-ci.yml`): результат смотреть так же, как сборку

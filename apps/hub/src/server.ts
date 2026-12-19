@@ -16,7 +16,6 @@ import { planRoutes } from './industries/club/plan/index.js';
 import { deliveryRoutes } from './industries/delivery/index.js';
 import { auditRoutes } from './core/audit/index.js';
 import { trustRoutes } from './core/trust/index.js';
-import { expensesRoutes } from './core/expenses/index.js';
 import { searchRoutes } from './core/search/index.js';
 import { announcementsRoutes } from './core/announcements/index.js';
 import { groupsRoutes } from './core/groups/index.js';
@@ -61,7 +60,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/live', liveRoutes],
   ['/api/audit', auditRoutes],
   ['/api/trust', trustRoutes],
-  ['/api/expenses', expensesRoutes],
   ['/api/search', searchRoutes],
   ['/api/announcements', announcementsRoutes],
   ['/api/groups', groupsRoutes],

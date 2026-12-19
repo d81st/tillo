@@ -13,7 +13,8 @@
    ```
 3. **Новая сборка**: `npm run build --workspace @tillo/desk`, затем `npx vite preview --port 4174 --strictPort` (из `apps/desk`).
    `vite preview` переправляет `/api` на порт 3000 (`vite.config.ts`).
-4. **Сценарий** — по образцу `scenarios/pult.mjs`, затем:
+4. **Сценарий** — по образцу `scenarios/pult.mjs` (только экраны) или `scenarios/expenses.mjs` (экраны и сервер: каждая
+   сторона — свой собранный сервер `bash scripts/start.sh` на своём порту, `PARITY_OLD`/`PARITY_NEW`; учебник, глава 7), затем:
    ```bash
    node scripts/parity/parity.mjs scripts/parity/scenarios/pult.mjs /tmp/out-pult
    python3 scripts/parity/pixdiff.py /tmp/out-pult           # снимки: совпало / сколько пикселей и где

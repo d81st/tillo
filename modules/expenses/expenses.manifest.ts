@@ -1,4 +1,4 @@
-import { defineModule } from '../../catalog/manifest.js';
+import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 
 /** Расходы: закупки, зарплата, аренда — в отчётах и прибыли */
 export const EXPENSES_MODULE = defineModule({

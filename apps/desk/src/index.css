@@ -7,6 +7,8 @@
 @layer theme, base, legacy, components, utilities;
 
 @import 'tailwindcss';
+/* Классы ищутся в папке приложения (apps/desk) сами; экраны модулей лежат снаружи — modules/ (учебник, глава 7) */
+@source '../../../modules';
 @import 'tw-animate-css';
 @import './ua-restore.css' layer(legacy);
 @import './industries/club/plan/components/plan.css' layer(legacy);

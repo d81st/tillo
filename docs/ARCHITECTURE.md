@@ -98,6 +98,36 @@ core/expenses/
 Проект — рабочие пространства npm (`apps/hub` — сервер, `apps/desk` — экраны; одна установка в корне; касса ПК-клуба — `apps/hall`); сервер собирается одним файлом
 (`apps/hub/scripts/build-server.mjs`), пути к файлам на диске — только через `apps/hub/src/paths.ts`.
 
+### Модуль в одной папке (`modules/<модуль>/`, пилот — «Расходы», 19.12)
+
+Новый код модуля и переезжающие модули — сюда (учебник, глава 7; образец — `modules/expenses/`):
+
+```
+modules/expenses/
+  expenses.manifest.ts        модуль: ключ, права, зависимости (общий для сервера и экрана)
+  expenses.types.ts           постоянные и типы данных без библиотек — экран импортирует отсюда и значения
+  expenses.schema.ts          проверка входа (zod) — только сервер; экран — разве что `import type`
+  expenses.service.ts         работа с базой (как *.service.ts в apps/hub): не знает про запрос
+  expenses.server.ts          серверные функции: meta (модуль, права, темы), вход (схема), вызов сервиса
+  expenses.page.solid.tsx     экран; components/ — окна
+  migrations/NNN_*.sql        таблицы модуля (номер — общий по всем папкам)
+```
+
+1. **Из ядра сервера — только `@hub/kit`** (`apps/hub/src/kit.ts`): функции `fn`/`openFn`, база, `HttpError`, аудит,
+   смена, время бизнеса. Нужного там нет — добавить в набор одной строкой, а не импортировать внутренности `apps/hub`.
+   Исключение — `*.manifest.ts`: он общий с экраном и берёт `defineModule` прямо из `apps/hub/src/catalog/manifest.ts`.
+2. **Серверная функция** — `fn.meta({ module, perms, live }).input(схема).handler(...)`; читающая — ещё
+   `.route({ method: 'GET' })`. Тема живых данных — в `live`, явно. Ветка модуля подключается строкой в
+   `apps/hub/src/server-fns.ts`. Старые адреса модуля убираются, если ими пользуется только сайт.
+3. **Экран вызывает `rpc.<модуль>.<функция>(...)`** (`@/shared/rpc`) — тип ответа приходит с сервера; свой тип
+   ответа экран не придумывает. Из `*.server.ts`, `*.service.ts`, `*.schema.ts` экран импортирует только `import type`
+   (сборка экранов не видит `@hub/kit` и не пропустит серверный код).
+4. **Даты из функций — `Date`**, а не строки (протокол oRPC); в типах данных — `Date`.
+5. **Внутри модуля пути относительные, к экранам — `@/…`** (общие детали `apps/desk/src`), к другим модулям — `@modules/…`.
+6. **Проверки модулей**: типы — проектами приложений (`apps/hub` проверяет `modules/**/*.ts`, `apps/desk` —
+   `modules/**/*.solid.tsx`), ESLint — `modules/eslint.config.mjs` (`cd modules && npx eslint .`), тесты — в
+   `apps/hub/src/api.test.ts` вызовами функций (`rpc(token).expenses.list(...)`), сверка экранов — `scripts/parity`.
+
 ### Правила
 
 1. **`*.routes.ts` — только HTTP.** Права (`requirePerm`), модуль (`requireModule`), разбор тела и
@@ -393,14 +423,14 @@ industries/hotel/
 
 ### Проверки кода (ESLint и GitHub)
 
-- **ESLint** — `apps/hub/eslint.config.mjs` и `apps/desk/eslint.config.mjs` (`npm run lint`). Правила — о настоящих ошибках, не о
+- **ESLint** — `apps/hub/eslint.config.mjs`, `apps/desk/eslint.config.mjs` (`npm run lint`) и `modules/eslint.config.mjs` (`cd modules && npx eslint .`). Правила — о настоящих ошибках, не о
   стиле: забытый `await` (`no-floating-promises`; намеренно без ожидания — `void`), обещание вместо обычной функции,
   неиспользуемый код и отключения правил без нужды; на экранах — правила хуков React и правила Solid (разобранные props,
   условный `return` в компоненте, `map` вместо `<For>`, строка в `style`). Правило реактивности Solid выключено: наши хуки
   принимают функции в объекте настроек, и оно даёт сотни ложных срабатываний — вернуть на Solid 2. Отключение правила
   в строке — только с объяснением, почему здесь так нужно.
 - **GitHub проверяет каждую отправку** (`.github/workflows/ci.yml`): сервер — типы, ESLint, тесты API на PostgreSQL 16;
-  экраны — типы, ESLint, сборка. Касса ПК-клуба на Node — `hall-ci.yml` (типы, тесты, сборка экрана кассира, типы
+  экраны — типы, ESLint, сборка, ESLint модулей; пакеты `packages/*` — типы, ESLint, тесты. Касса ПК-клуба на Node — `hall-ci.yml` (типы, тесты, сборка экрана кассира, типы
   программы на Tauri); сборки под Windows — `hall-pc.yml`, `hall-app.yml`.
 
 ### Живые данные (сервер сообщает экранам о переменах)
