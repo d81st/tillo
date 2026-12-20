@@ -148,7 +148,7 @@ modules/expenses/
    `@hub/kit`. Если ответ ядра не описан типом (срезы отраслей), тип ответа задаёт сервис модуля — один раз, а не экран.
 6. **Проверки модулей**: типы — проектами приложений (`apps/hub` проверяет `modules/**/*.ts`, `apps/desk` —
    `modules/**/*.solid.tsx`), ESLint — `modules/eslint.config.mjs` (`cd modules && npx eslint .`), тесты — в
-   `apps/hub/src/api.test.ts` вызовами функций (`rpc(token).expenses.list(...)`), сверка экранов — `scripts/parity`.
+   `apps/hub/src/api-tests/<модуль>.ts` (подключение — `src/api.test.ts`, место в прогоне — первый аргумент `test`) вызовами функций (`rpc(token).expenses.list(...)`), сверка экранов — `scripts/parity`.
 
 ### Правила
 
@@ -186,7 +186,7 @@ export const trustRoutes: NativeRoutes = (r) => {
 };
 ```
 
-- Вход нужен по умолчанию; адрес без входа — только `{ open: true }` (и в список открытых в `api.test.ts`).
+- Вход нужен по умолчанию; адрес без входа — только `{ open: true }` (и в список открытых в `api-tests/security.ts`).
 - `module` и `perms` — как `requireModule` и `requirePerm`; права видит проверка «матрица прав». Своя проверка
   сотрудника (например, «только владелец») — `guard: (user) => …`, она идёт до контекста бизнеса и ключа повтора.
   Проверка, которая должна идти раньше прав (например, «владелец не ведёт игры»), — `preGuard: (user) => …`.

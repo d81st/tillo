@@ -24,7 +24,7 @@ export default tseslint.config(
   },
   {
     // Тесты разбирают ответы API без описанных типов
-    files: ['**/*.test.ts', 'src/**/*.testkit.ts'],
+    files: ['**/*.test.ts', 'src/**/*.testkit.ts', 'src/api-tests/**/*.ts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },
   {
