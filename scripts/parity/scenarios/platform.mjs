@@ -12,6 +12,8 @@ export default async function platform({ side, open, shot, settle, errors }) {
 
     const menu = async (item) => {
       await page.locator('tbody tr').nth(1).getByRole('button').last().click();
+      // Меню встаёт на место за кадр-другой: нажатие раньше заставило бы Playwright прокрутить страницу к меню
+      await settle(page, 400);
       await page.getByRole('menuitem', { name: item }).click();
       await page.getByRole('dialog').waitFor();
       await settle(page, 1200);

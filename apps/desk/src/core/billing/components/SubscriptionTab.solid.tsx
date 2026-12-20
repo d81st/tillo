@@ -6,7 +6,8 @@ import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Alert, Card, CardTitle } from '../../../solid/components/ui/parts.solid';
 import { Badge, EmptyState, ErrorState, Skeleton, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle } from '../../../solid/shared/ui';
-import { STATE_LABELS, STATE_TONES, daysText, subscriptionLine } from '../billing.text';
+import SubscriptionNow from './SubscriptionNow.solid';
+import { STATE_LABELS, STATE_TONES, daysText } from '../billing.text';
 import { rpc } from '../../../shared/rpc';
 
 const monthsText = (n: number) => `${n} ${plural(n, 'месяц', 'месяца', 'месяцев')}`;
@@ -30,12 +31,7 @@ export default function SubscriptionTab() {
               <CardTitle>
                 <Icon name="shield" size={20} /> Подписка «{user()?.businessName}»<Badge tone={STATE_TONES[s().state]}>{STATE_LABELS[s().state]}</Badge>
               </CardTitle>
-              <div class="rounded-md bg-surface-2 px-3 py-2.5">
-                <div class="text-[15px] font-semibold">{subscriptionLine(s())}</div>
-                <Show when={s().planName}>
-                  <div class="mt-0.5 text-[13px] text-muted-foreground">Тариф «{s().planName}»</div>
-                </Show>
-              </div>
+              <SubscriptionNow subscription={s()} />
               <Show when={s().state === 'expired'}>
                 <Alert variant="danger" class="mt-3">
                   <Icon name="lock" size={20} />

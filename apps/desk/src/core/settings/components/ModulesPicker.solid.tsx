@@ -10,11 +10,18 @@ import { Switch, itemSub, itemTitle, useConfirm } from '../../../solid/shared/ui
 import { moduleNames, pickerGrid, pickerGroups, requirementsOf, tileClass, tileIconClass, toggleModule, type Direction } from '../settings.modules';
 
 /**
- * Все модули на одном экране (как ModulesPicker.tsx): постоянные — с замком, остальные — переключатели.
+ * Все модули на одном экране: постоянные — с замком, остальные — переключатели.
  * Направления — только те, что бывают в одном заведении с этой отраслью; другие — отдельным бизнесом.
  * Связанные модули включаются и выключаются вместе (settings.modules.ts).
  */
-export default function ModulesPicker(props: { value: ModuleKey[]; onChange: (v: ModuleKey[]) => void; disabled?: boolean; industry: string }) {
+export default function ModulesPicker(props: {
+  value: ModuleKey[];
+  onChange: (v: ModuleKey[]) => void;
+  disabled?: boolean;
+  industry: string;
+  /** Ссылка «Все мои бизнесы» — не на первом входе, где бизнес ещё не создан до конца */
+  showBusinessesLink?: boolean;
+}) {
   const confirm = useConfirm();
   const groups = () => pickerGroups(props.value, props.industry);
   const toggle = async (k: ModuleKey, on: boolean) => {
@@ -70,10 +77,13 @@ export default function ModulesPicker(props: { value: ModuleKey[]; onChange: (v:
           <div class="flex items-start gap-2 rounded-[var(--radius-sm)] bg-surface-2 px-3 py-2.5 text-[13px] text-muted-foreground">
             <Icon name="info" size={16} class="mt-0.5 flex-none" />
             <span>
-              {moduleNames(groups().others)} — отдельные заведения со своей кассой и сотрудниками. Для них создайте отдельный бизнес в{' '}
-              <Link to="/businesses" class="text-primary underline-offset-2 hover:underline">
-                «Все мои бизнесы»
-              </Link>
+              {moduleNames(groups().others)} — отдельные заведения со своей кассой и сотрудниками. Для них создайте отдельный бизнес
+              <Show when={props.showBusinessesLink !== false} fallback=" после настройки этого">
+                {' '}в{' '}
+                <Link to="/businesses" class="text-primary underline-offset-2 hover:underline">
+                  «Все мои бизнесы»
+                </Link>
+              </Show>
               .
             </span>
           </div>

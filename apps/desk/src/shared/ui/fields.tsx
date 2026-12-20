@@ -1,30 +1,10 @@
-import { cloneElement, isValidElement, useEffect, useId, useRef, type InputHTMLAttributes, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useId, type ReactNode } from 'react';
 import { Field as FieldRoot, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { NativeSelect } from '@/components/ui/native-select';
-import { Switch as UiSwitch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { cn } from '@/lib/utils';
-import { formatNumber, parseMoney } from '../format';
-import { Icon } from '../icons';
-import * as c from './classes';
-import { CHIP_TONE, chipsScroll, moneyAddon, moneyInput, segmentCount, segmentedBlock } from './classes';
 
-export { fieldMsg, formStack } from './classes';
-
-/* ============================== Формы ============================== */
-
-/** Поле поиска с лупой слева; className — для обёртки, остальное уходит в <input> */
-export function SearchBox({ className, type = 'search', ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <div className={cn('relative', className)}>
-      <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3 [transform:translateY(-50%)] text-faint" />
-      <Input type={type} className="pl-10" {...props} />
-    </div>
-  );
-}
+/* Поле формы для оставшихся частей оболочки на React; страницы — solid/shared/ui/fields.solid.tsx */
 
 /** Поля, к которым подпись привязывается по id: тап по подписи ставит курсор в поле */
 const LABELABLE: unknown[] = ['input', 'select', 'textarea', Input, Textarea, NativeSelect];
@@ -47,7 +27,7 @@ export function Field({
   className?: string;
 }) {
   const uid = useId();
-  const control = isValidElement<{ id?: string }>(children) && (LABELABLE.includes(children.type) || children.type === MoneyInput) ? children : null;
+  const control = isValidElement<{ id?: string }>(children) && (LABELABLE.includes(children.type)) ? children : null;
   const controlId = control ? (control.props.id ?? uid) : undefined;
   const labelId = `${uid}-label`;
   return (
@@ -66,158 +46,5 @@ export function Field({
       {control ? cloneElement(control, { id: controlId }) : children}
       {error ? <FieldError>{error}</FieldError> : hint ? <FieldDescription>{hint}</FieldDescription> : null}
     </FieldRoot>
-  );
-}
-
-/** Ввод суммы с разделителями разрядов: «150 000» */
-export function MoneyInput({
-  value,
-  onChange,
-  placeholder = '0',
-  autoFocus,
-  id,
-  disabled,
-}: {
-  value: number | null;
-  onChange: (v: number | null) => void;
-  placeholder?: string;
-  autoFocus?: boolean;
-  id?: string;
-  disabled?: boolean;
-}) {
-  return (
-    <InputGroup>
-      <InputGroupInput
-        id={id}
-        type="text"
-        className={moneyInput}
-        inputMode="numeric"
-        autoComplete="off"
-        value={value === null ? '' : formatNumber(value)}
-        placeholder={placeholder}
-        autoFocus={autoFocus}
-        disabled={disabled}
-        onChange={(e) => {
-          const v = parseMoney(e.target.value);
-          onChange(v === null ? null : Math.min(v, 999_999_999));
-        }}
-      />
-      <InputGroupAddon className={moneyAddon}>сум</InputGroupAddon>
-    </InputGroup>
-  );
-}
-
-export function Switch({
-  checked,
-  onChange,
-  label,
-  description,
-  disabled,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: ReactNode;
-  description?: ReactNode;
-  disabled?: boolean;
-}) {
-  return (
-    <label data-slot="switch-row" className={cn(c.switchRow, disabled && c.switchRowDisabled)}>
-      <span className={c.switchRowText}>
-        <span className={c.switchRowLabel}>{label}</span>
-        {description && <span className={c.switchRowDesc}>{description}</span>}
-      </span>
-      <UiSwitch checked={checked} disabled={disabled} onCheckedChange={onChange} />
-    </label>
-  );
-}
-
-/** Значение варианта для Radix: пустая строка у Radix — «ничего не выбрано», поэтому с префиксом («Все» = '' тоже выбирается) */
-const key = (v: string | number) => `v:${v}`;
-
-export function Segmented<T extends string>({
-  options,
-  value,
-  onChange,
-  block,
-}: {
-  options: Array<{ value: T; label: ReactNode; count?: number; disabled?: boolean }>;
-  value: T;
-  onChange: (v: T) => void;
-  block?: boolean;
-}) {
-  return (
-    <ToggleGroup
-      type="single"
-      value={key(value)}
-      // Повторное нажатие на выбранный вариант не снимает выбор
-      onValueChange={(v) => {
-        const o = options.find((x) => key(x.value) === v);
-        if (o) onChange(o.value);
-      }}
-      // Во всю ширину: варианты в одну строку и равной ширины; не помещаются — листаются, а не переносятся «лесенкой»
-      className={block ? segmentedBlock : undefined}
-    >
-      {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={key(o.value)} disabled={o.disabled}>
-          {o.label}
-          {o.count !== undefined && (
-            <span className={segmentCount}>{o.count}</span>
-          )}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
-
-/** На телефоне — одной строкой с прокруткой до краёв экрана (в окне — до краёв окна), края тают */
-
-/** Если выбранная «таблетка» в прокручиваемой строке не видна целиком — прокрутить к ней */
-function useScrollToActive(ref: React.RefObject<HTMLElement>, on: boolean, dep: unknown) {
-  useEffect(() => {
-    if (!on) return;
-    const box = ref.current;
-    const active = box?.querySelector<HTMLElement>('[data-state=on],[data-state=active]');
-    if (!active || !box || box.scrollWidth <= box.clientWidth) return;
-    const left = active.offsetLeft - box.offsetLeft;
-    if (left < box.scrollLeft || left + active.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: left - 12, behavior: 'smooth' });
-  }, [ref, on, dep]);
-}
-
-/** Фильтры-«таблетки» на shadcn ToggleGroup (variant="chips"); значение — строка или число */
-export function Chips<T extends string | number>({
-  options,
-  value,
-  onChange,
-  scroll,
-  className,
-}: {
-  options: Array<{ value: T; label: ReactNode; tone?: 'danger' | 'warning' }>;
-  value: T | null;
-  onChange: (v: T) => void;
-  className?: string;
-  /** Фильтры вверху страницы: на телефоне — одной строкой с прокруткой, а не «лесенкой» в три ряда */
-  scroll?: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useScrollToActive(ref, !!scroll, value);
-  return (
-    <ToggleGroup
-      ref={ref}
-      type="single"
-      variant="chips"
-      value={value === null ? '' : key(value)}
-      // Повторное нажатие на выбранный фильтр не снимает выбор
-      onValueChange={(v) => {
-        const o = options.find((x) => key(x.value) === v);
-        if (o) onChange(o.value);
-      }}
-      className={cn(scroll && chipsScroll, className)}
-    >
-      {options.map((o) => (
-        <ToggleGroupItem key={key(o.value)} value={key(o.value)} className={o.tone && CHIP_TONE[o.tone]}>
-          {o.label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
   );
 }

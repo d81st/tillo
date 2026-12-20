@@ -14,7 +14,7 @@ import { Icon } from '../../shared/icons.solid';
 type Div = JSX.HTMLAttributes<HTMLDivElement>;
 
 /** as — другой тег вместо div (как asChild у React: <Card asChild><section>…) */
-const slot = (name: string, base: string) => (props: Div & { as?: 'section' | 'div' | 'aside' }) => {
+const slot = (name: string, base: string) => (props: Div & { as?: 'section' | 'div' | 'aside' | 'form'; onSubmit?: (e: SubmitEvent) => void }) => {
   const [local, rest] = splitProps(props, ['class', 'as']);
   return <Dynamic component={local.as ?? 'div'} data-slot={name} class={cn(base, local.class)} {...rest} />;
 };

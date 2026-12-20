@@ -82,6 +82,7 @@ export function Island<P extends object>({ component, props }: { component: Comp
       },
       switchBusiness: (businessId, to) => live.auth.current.switchBusiness(businessId, to),
       enterBusiness: (token, to) => live.auth.current.enterBusiness(token, to),
+      login: (username, password) => live.auth.current.login(username, password),
       logout: () => live.auth.current.logout(),
       reloadUser: () => live.auth.current.reloadUser(),
     };

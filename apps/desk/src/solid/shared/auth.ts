@@ -6,10 +6,13 @@ import { useShell } from '../shell';
  * читают сигнал оболочки, поэтому разметка обновляется сама, когда меняются пользователь, права или модули.
  */
 export function useAuth() {
-  const { auth, switchBusiness, enterBusiness } = useShell();
+  const { auth, switchBusiness, enterBusiness, login, logout, reloadUser } = useShell();
   return {
     switchBusiness,
     enterBusiness,
+    login,
+    logout,
+    reloadUser,
     user: (): User | null => auth().user,
     can: (perm: Permission) => auth().can(perm),
     canAny: (...perms: Permission[]) => auth().canAny(...perms),

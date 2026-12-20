@@ -13,13 +13,13 @@ import { solidPage } from '../solid/page';
 // Экраны ядра и модулей — в реестр до первого маршрута
 registerScreens();
 
-const LoginPage = lazy(() => import('../core/auth/auth.login.page'));
-const DevicePairPage = lazy(() => import('../core/auth/auth.device.page'));
-const RegisterPage = lazy(() => import('../core/auth/auth.register.page'));
+const LoginPage = lazy(solidPage(() => import('../core/auth/auth.login.page.solid')));
+const DevicePairPage = lazy(solidPage(() => import('../core/auth/auth.device.page.solid')));
+const RegisterPage = lazy(solidPage(() => import('../core/auth/auth.register.page.solid')));
 const PultPage = lazy(solidPage(() => import('@modules/pult/pult.page.solid')));
-const ChangePasswordPage = lazy(() => import('../core/auth/auth.password.page'));
-const PlatformPage = lazy(() => import('../core/platform/platform.page'));
-const OnboardingPage = lazy(() => import('../core/auth/auth.onboarding.page'));
+const ChangePasswordPage = lazy(solidPage(() => import('../core/auth/auth.password.page.solid')));
+const PlatformPage = lazy(solidPage(() => import('../core/platform/platform.page.solid')));
+const OnboardingPage = lazy(solidPage(() => import('../core/auth/auth.onboarding.page.solid')));
 
 /** Страницы модулей (ядра и отраслей) из реестра экрана; код каждой грузится, только когда её открыли */
 const PAGES = screens()

@@ -38,6 +38,8 @@ export interface Shell {
   switchBusiness: (businessId: number, to?: string) => Promise<void>;
   /** Войти по выданному серверу входу (новый бизнес) и открыть адрес */
   enterBusiness: (token: string, to?: string) => Promise<void>;
+  /** Войти логином и паролем (страница входа) */
+  login: (username: string, password: string) => Promise<void>;
   /** Выйти из аккаунта (на сервере и в оболочке) */
   logout: () => Promise<void>;
   /** Перечитать вход: права и модули после их изменения */
