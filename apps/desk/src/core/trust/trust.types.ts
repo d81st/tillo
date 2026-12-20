@@ -6,29 +6,6 @@ export interface TrustPreset {
   label: string;
   points: number;
 }
-interface TrustPart {
-  key: string;
-  label: string;
-  unit: string;
-  count: number;
-  weight: number;
-  points: number;
-}
-export interface CustomerTrust {
-  on: boolean;
-  points: number;
-  manual: number;
-  level: string;
-  levelIndex: number;
-  levels: TrustLevel[];
-  nextLevel: string | null;
-  toNext: number | null;
-  debtMin: number;
-  debtOpen: boolean;
-  parts: TrustPart[];
-  presets: TrustPreset[];
-  entries: Array<{ id: number; delta: number; reason: string; createdAt: string; by: string | null }>;
-}
 interface TrustRuleInfo {
   key: string;
   label: string;
@@ -48,23 +25,4 @@ export interface TrustSettings {
   offpeakTo: number;
   rules: TrustRuleInfo[];
   defaults: { levels: TrustLevel[]; presets: TrustPreset[] };
-}
-interface TrustOverviewRow {
-  id: number;
-  name: string;
-  phone: string | null;
-  points: number;
-  level: string;
-  levelIndex: number;
-  debtOpen: boolean;
-  debt: number;
-}
-export interface TrustOverview {
-  on: boolean;
-  debtMin: number;
-  total: number;
-  below: number;
-  debtorsBelow: number;
-  byLevel: Array<{ name: string; count: number }>;
-  rows: TrustOverviewRow[];
 }

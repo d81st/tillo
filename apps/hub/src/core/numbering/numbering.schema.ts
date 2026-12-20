@@ -15,7 +15,3 @@ export const numberingConfigSchema = z.object({
   reset: z.enum(RESET_PERIODS, { message: 'Выберите, когда счёт начинается заново' }),
   strict: z.boolean(),
 });
-
-export const nextQuery = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД').optional() });
-
-export const infoQuery = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД').optional(), exclude: z.coerce.number().int().positive().optional() });

@@ -1,1 +1,1 @@
-export { loyaltyRoutes } from './loyalty.routes.js';
+export { loyaltyFns } from './loyalty.server.js';

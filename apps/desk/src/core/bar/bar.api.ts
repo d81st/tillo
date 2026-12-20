@@ -17,8 +17,6 @@ export const removeSale = <T = unknown>(saleId: string | number, body?: unknown)
 /** GET /api/products/top?limit=8 */
 export const topProducts = <T = unknown>() => api<T>('/api/products/top?limit=8');
 
-/** GET /api/suppliers */
-export const listSuppliers = <T = unknown>() => api<T>('/api/suppliers');
 
 /** POST /api/products/receipts */
 export const createReceipt = <T = unknown>(body: unknown) => api<T>('/api/products/receipts', { method: 'POST', body });
@@ -42,11 +40,7 @@ export const listProductMoves = <T = unknown>(productId: string | number) => api
 /** POST /api/products/{productId}/stock */
 export const moveStock = <T = unknown>(productId: string | number, body: unknown) => api<T>(`/api/products/${productId}/stock`, { method: 'POST', body });
 
-/** GET /api/suppliers/{supplierId} */
-export const getSupplier = <T = unknown>(supplierId: string | number) => api<T>(`/api/suppliers/${supplierId}`);
 
-/** POST /api/suppliers/{supplierId}/payments */
-export const paySupplier = <T = unknown>(supplierId: string | number, body: unknown) => api<T>(`/api/suppliers/${supplierId}/payments`, { method: 'POST', body });
 
 /** POST /api/sales */
 export const createSale = <T = unknown>(body: unknown) => api<T>('/api/sales', { method: 'POST', body });
@@ -67,9 +61,6 @@ export const setProductOptions = <T = unknown>(productId: string | number, body:
 export const saveProduct = <T = unknown>(id: number | null | undefined, body: unknown) =>
   id ? api<T>(`/api/products/${id}`, { method: 'PUT', body }) : api<T>('/api/products', { method: 'POST', body });
 
-/** Изменить поставщика (PUT /api/suppliers/{id}) или создать (POST /api/suppliers), если id нет */
-export const saveSupplier = <T = unknown>(id: number | null | undefined, body: unknown) =>
-  id ? api<T>(`/api/suppliers/${id}`, { method: 'PUT', body }) : api<T>('/api/suppliers', { method: 'POST', body });
 
 /** PUT /api/products/:id/recipe — состав блюда целиком; пустой список убирает техкарту */
 export const saveRecipe = <T = unknown>(productId: string | number, body: unknown) => api<T>(`/api/products/${productId}/recipe`, { method: 'PUT', body });

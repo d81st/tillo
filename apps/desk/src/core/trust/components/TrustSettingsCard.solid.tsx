@@ -7,8 +7,8 @@ import { Icon } from '../../../solid/shared/icons.solid';
 import { Card, CardTitle, Input } from '../../../solid/components/ui/parts.solid';
 import { Button, Field, NumberStepper, Skeleton, Switch, formRow, useFormError, useToast } from '../../../solid/shared/ui';
 import TrustOverviewSheet from './TrustOverviewSheet.solid';
-import * as trustApi from '../trust.api';
 import type { TrustLevel, TrustPreset, TrustSettings } from '../trust.types';
+import { rpc } from '../../../shared/rpc';
 
 const num = (v: string) => (v.trim() === '' || v === '-' ? NaN : Number(v.replace(',', '.')));
 const summary = 'min-h-10 cursor-pointer py-2 text-[14px] font-semibold text-primary';
@@ -36,7 +36,7 @@ export default function TrustSettingsCard() {
   const edit = () => can('settings.manage');
   const [overview, setOverview] = createSignal(false);
   const a = createAutosaveForm<TrustSettings, Form>({
-    fetch: () => trustApi.settings(),
+    fetch: () => rpc.trust.settings(),
     topics: ['trust'],
     toForm: (s) => ({
       on: s.on,
@@ -60,7 +60,7 @@ export default function TrustSettingsCard() {
         offpeakFrom: Math.round(num(f.from)),
         offpeakTo: Math.round(num(f.to)),
       };
-      const r = await trustApi.saveSettings(body);
+      const r = await rpc.trust.saveSettings(body);
       toast.success('Настройки сохранены');
       return r;
     },

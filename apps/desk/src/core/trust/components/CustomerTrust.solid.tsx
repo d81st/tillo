@@ -6,8 +6,10 @@ import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Input, Progress } from '../../../solid/components/ui/parts.solid';
 import { Badge, Button, Field, MoneyInput, Segmented, Sheet, SheetActions, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../solid/shared/ui';
-import * as trustApi from '../trust.api';
-import type { CustomerTrust as Data } from '../trust.types';
+import { rpc } from '../../../shared/rpc';
+
+/** Баллы клиента — как их отдаёт сервер (rpc.trust.customer) */
+type Data = Awaited<ReturnType<typeof rpc.trust.customer>>;
 
 const sign = (n: number) => `${n > 0 ? '+' : '−'}${formatNumber(Math.abs(n))}`;
 
@@ -18,7 +20,7 @@ const sign = (n: number) => `${n > 0 ? '+' : '−'}${formatNumber(Math.abs(n))}`
  */
 export default function CustomerTrust(props: { customerId: number }) {
   const { can } = useAuth();
-  const q = createLiveQuery({ source: () => props.customerId, fetch: (id) => trustApi.customer(id), topics: ['trust', 'debts', 'sessions'] });
+  const q = createLiveQuery({ source: () => props.customerId, fetch: (id) => rpc.trust.customer({ id }), topics: ['trust', 'debts', 'sessions'] });
   const [adjusting, setAdjusting] = createSignal(false);
   const d = () => q.data();
   return (
@@ -121,7 +123,7 @@ function AdjustSheet(props: { customerId: number; presets: Data['presets']; onCl
   async function submit() {
     const a = amount();
     if (!form.valid() || !a) return;
-    const r = await run(() => trustApi.adjust(props.customerId, { delta: mode() === 'add' ? a : -a, reason: reason().trim() }), { success: 'Баллы обновлены', onError: form.handle });
+    const r = await run(() => rpc.trust.adjust({ id: props.customerId, delta: mode() === 'add' ? a : -a, reason: reason().trim() }), { success: 'Баллы обновлены', onError: form.handle });
     if (r) props.onDone(r);
   }
   return (

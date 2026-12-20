@@ -3,8 +3,8 @@ import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Card, CardTitle, Input } from '../../../solid/components/ui/parts.solid';
 import { Button, Chips, Field, Skeleton, Switch, useAction, useFormError } from '../../../solid/shared/ui';
-import * as numberingApi from '../numbering.api';
 import type { NumberingView, ResetPeriod } from '../numbering.types';
+import { rpc } from '../../../shared/rpc';
 
 const RESET_OPTIONS: Array<{ value: ResetPeriod; label: string }> = [
   { value: 'day', label: 'Каждый день' },
@@ -42,7 +42,7 @@ function SeriesForm(props: { view: NumberingView; onSaved: (v: NumberingView) =>
   const form = useFormError(() => [['pattern', !pattern().includes('{N') && 'В шаблоне нужна метка порядкового номера {N}']]);
   const save = async () => {
     if (!form.valid()) return;
-    const r = await run(() => numberingApi.save(props.view.series, { pattern: pattern().trim(), reset: reset(), strict: strict() }), { success: 'Нумерация сохранена', onError: form.handle });
+    const r = await run(() => rpc.numbering.save({ series: props.view.series, pattern: pattern().trim(), reset: reset(), strict: strict() }), { success: 'Нумерация сохранена', onError: form.handle });
     if (r) {
       setPattern(r.pattern);
       setReset(r.reset);
@@ -74,7 +74,7 @@ function SeriesForm(props: { view: NumberingView; onSaved: (v: NumberingView) =>
             tone="ghost"
             disabled={pending()}
             onClick={async () => {
-              const r = await run(() => numberingApi.save(v().series, { pattern: v().defaultPattern, reset: v().defaultReset, strict: false }), { success: 'Возвращено умолчание' });
+              const r = await run(() => rpc.numbering.save({ series: v().series, pattern: v().defaultPattern, reset: v().defaultReset, strict: false }), { success: 'Возвращено умолчание' });
               if (r) {
                 setPattern(r.pattern);
                 setReset(r.reset);
@@ -96,7 +96,7 @@ function SeriesForm(props: { view: NumberingView; onSaved: (v: NumberingView) =>
  * нет рядов — карточки нет. Живые данные (тема numbering): ряд, изменённый в другом окне, обновится сам.
  */
 export default function NumberingSettingsCard() {
-  const q = createLiveQuery({ fetch: () => numberingApi.list(), topics: ['numbering'], key: 'series' });
+  const q = createLiveQuery({ fetch: () => rpc.numbering.list(), topics: ['numbering'], key: 'series' });
   return (
     <Show when={!(q.data() && q.data()!.length === 0)}>
       <Card as="section" class="flex flex-col gap-3">

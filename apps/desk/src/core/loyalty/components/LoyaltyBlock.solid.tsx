@@ -7,7 +7,7 @@ import CustomerPicker from '../../customers/components/CustomerPicker.solid';
 import { emptyCustomer, type CustomerValue } from '../../customers/customers.value';
 import { pointsFor } from '../loyalty.model';
 import type { LoyaltyChoice } from '../loyalty.types';
-import * as loyaltyApi from '../loyalty.api';
+import { rpc } from '../../../shared/rpc';
 
 /**
  * «Бонусы клиента» в окне оплаты (как LoyaltyBlock.tsx): чьи баллы (клиент счёта или найденный по телефону),
@@ -23,12 +23,12 @@ export default function LoyaltyBlock(props: {
   value: LoyaltyChoice;
   onChange: (v: LoyaltyChoice) => void;
 }) {
-  const status = createLiveQuery({ fetch: () => loyaltyApi.status() });
+  const status = createLiveQuery({ fetch: () => rpc.loyalty.status() });
   const [picked, setPicked] = createSignal<CustomerValue>(emptyCustomer);
   const cid = () => props.customerId ?? picked().customerId ?? null;
   const card = createLiveQuery({
     source: () => [cid(), props.base, !!status.data()?.on] as const,
-    fetch: ([id, base, on]) => (id && on ? loyaltyApi.customer(id, base) : Promise.resolve(null)),
+    fetch: ([id, base, on]) => (id && on ? rpc.loyalty.customer({ id, base: base === undefined ? undefined : Math.max(0, Math.floor(base)) }) : Promise.resolve(null)),
   });
   const [useIt, setUseIt] = createSignal(false);
   const can = () => card.data()?.canRedeem ?? 0;

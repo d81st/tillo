@@ -7,7 +7,7 @@ import { createAutosaveForm } from '../../../solid/shared/autosave';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Card, CardTitle } from '../../../solid/components/ui/parts.solid';
 import { Field, NumberStepper, Skeleton, Switch, formRow, useFormError, useToast } from '../../../solid/shared/ui';
-import * as loyaltyApi from '../loyalty.api';
+import { rpc } from '../../../shared/rpc';
 
 interface Settings {
   on: boolean;
@@ -32,12 +32,12 @@ export default function LoyaltySettingsCard() {
   const { can, user } = useAuth();
   const toast = useToast();
   const a = createAutosaveForm<Settings, Form>({
-    fetch: () => loyaltyApi.settings<Settings>(),
+    fetch: () => rpc.loyalty.settings(),
     topics: ['loyalty', 'customers', ...MONEY_TOPICS],
     toForm: (d) => ({ on: d.on, earn: String(d.earnPct || 3), max: String(d.maxRedeemPct) }),
     ready: (): boolean => edit() && form.valid(),
     save: async (f): Promise<Settings> => {
-      const r: Settings = await loyaltyApi.saveSettings<Settings>({ on: f.on, earnPct: earnN() || 0, maxRedeemPct: Number(f.max) || 0 });
+      const r: Settings = await rpc.loyalty.saveSettings({ on: f.on, earnPct: earnN() || 0, maxRedeemPct: Number(f.max) || 0 });
       toast.success('Настройки сохранены');
       return r;
     },

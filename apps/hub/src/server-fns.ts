@@ -8,6 +8,12 @@ import { authFns } from './core/auth/index.js';
 import { billingFns } from './core/billing/index.js';
 import { platformFns } from './core/platform/index.js';
 import { signupFns } from './core/signup/index.js';
+import { groupsFns } from './core/groups/index.js';
+import { loyaltyFns } from './core/loyalty/index.js';
+import { numberingFns } from './core/numbering/index.js';
+import { searchFns } from './core/search/index.js';
+import { suppliersFns } from './core/suppliers/index.js';
+import { trustFns } from './core/trust/index.js';
 import { auditFns } from '@modules/audit/audit.server.js';
 import { cafeFns } from '@modules/cafe/cafe.server.js';
 import { bookingsFns } from '@modules/club/bookings/bookings.server.js';
@@ -29,12 +35,18 @@ import { shiftsFns } from '@modules/shifts/shifts.server.js';
 import { shopFns } from '@modules/shop/shop.server.js';
 
 export const SERVER_FNS = {
-  /** Ядро: вход, регистрация, аккаунт, подписка и панель администратора системы */
+  /** Ядро: вход, регистрация, аккаунт, подписка, панель администратора системы и другие части ядра */
   account: accountFns,
   auth: authFns,
   billing: billingFns,
   platform: platformFns,
   signup: signupFns,
+  groups: groupsFns,
+  loyalty: loyaltyFns,
+  numbering: numberingFns,
+  search: searchFns,
+  suppliers: suppliersFns,
+  trust: trustFns,
   audit: auditFns,
   /** Кафе: части — ветки (rpc.cafe.orders.pay()) */
   cafe: cafeFns,

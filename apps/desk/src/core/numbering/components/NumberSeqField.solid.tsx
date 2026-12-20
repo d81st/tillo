@@ -1,8 +1,7 @@
 import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
 import { Field } from '../../../solid/shared/ui';
 import { Input } from '../../../solid/components/ui/parts.solid';
-import * as numberingApi from '../numbering.api';
-import type { NumberInfo } from '../numbering.api';
+import { rpc } from '../../../shared/rpc';
 
 /**
  * Поле номера документа : вводится только порядковый номер, остальное — по шаблону бизнеса и дате.
@@ -19,13 +18,13 @@ export default function NumberSeqField(props: {
   disabled?: boolean;
   label?: string;
 }) {
-  const [info, setInfo] = createSignal<NumberInfo | null>(null);
+  const [info, setInfo] = createSignal<Awaited<ReturnType<typeof rpc.numbering.info>> | null>(null);
   const validDate = () => /^\d{4}-\d{2}-\d{2}$/.test(props.date);
   createEffect(
     on([() => props.series, () => props.date, () => props.excludeId, validDate], ([series, date, ex, ok]) => {
       if (!ok) return;
       let off = false;
-      numberingApi.info(series, date, ex).then(
+      rpc.numbering.info({ series, date, exclude: ex }).then(
         (r) => !off && setInfo(r),
         () => !off && setInfo(null),
       );

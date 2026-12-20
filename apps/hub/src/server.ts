@@ -8,12 +8,6 @@ import type { AuthUser } from './middleware/auth.js';
 import { nativeApi, type NativeMounts } from './http/native.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
-import { suppliersRoutes } from './core/suppliers/index.js';
-import { trustRoutes } from './core/trust/index.js';
-import { searchRoutes } from './core/search/index.js';
-import { groupsRoutes } from './core/groups/index.js';
-import { loyaltyRoutes } from './core/loyalty/index.js';
-import { numberingRoutes } from './core/numbering/index.js';
 import { usersRoutes } from './core/users/index.js';
 import { customersRoutes } from './core/customers/index.js';
 import { reportsRoutes, summaryRoutes } from './core/reports/index.js';
@@ -36,12 +30,6 @@ registerModules();
 export const NATIVE_ROUTES: NativeMounts = [
   ['/api/health', healthRoutes],
   ['/api/live', liveRoutes],
-  ['/api/trust', trustRoutes],
-  ['/api/search', searchRoutes],
-  ['/api/groups', groupsRoutes],
-  ['/api/loyalty', loyaltyRoutes],
-  ['/api/numbering', numberingRoutes],
-  ['/api/suppliers', suppliersRoutes],
   ['/api/users', usersRoutes],
   ['/api/customers', customersRoutes],
   ['/api/reports', reportsRoutes],

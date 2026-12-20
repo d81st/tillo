@@ -5,7 +5,7 @@ import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Input } from '../../../solid/components/ui/parts.solid';
 import { Badge, Button, EmptyState, ErrorState, Field, MoneyInput, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../solid/shared/ui';
-import * as barApi from '../bar.api';
+import { rpc } from '../../../shared/rpc';
 
 interface Supplier {
   id: number;
@@ -34,7 +34,7 @@ const TOPICS = ['suppliers', 'products', 'expenses'];
  */
 export default function SuppliersSheet(props: { onClose: () => void }) {
   const { can } = useAuth();
-  const list = createLiveQuery({ fetch: () => barApi.listSuppliers<{ suppliers: Supplier[]; totalDebt: number | null }>(), topics: TOPICS });
+  const list = createLiveQuery({ fetch: () => rpc.suppliers.list(), topics: TOPICS });
   const [open, setOpen] = createSignal<number | null>(null);
   const [editing, setEditing] = createSignal<Supplier | 'new' | null>(null);
   const manager = () => can('bar.manage');
@@ -105,7 +105,7 @@ export default function SuppliersSheet(props: { onClose: () => void }) {
 
 function SupplierCardSheet(props: { id: number; onClose: () => void; onEdit: (s: Supplier) => void }) {
   const { can, hasModule } = useAuth();
-  const card = createLiveQuery({ fetch: () => barApi.getSupplier<SupplierCard>(props.id), topics: TOPICS });
+  const card = createLiveQuery({ fetch: () => rpc.suppliers.card({ id: props.id }), topics: TOPICS });
   const [paying, setPaying] = createSignal(false);
   const s = card.data;
   const canPay = () => can('expenses.manage') && hasModule('expenses');
@@ -231,7 +231,7 @@ function PaySheet(props: { supplier: SupplierCard; onClose: () => void; onDone: 
   async function submit() {
     if (!form.valid()) return;
     const sum = amount() ?? 0;
-    const r = await run(() => barApi.paySupplier(props.supplier.id, { amount: sum, method: method(), note: note().trim() }), {
+    const r = await run(() => rpc.suppliers.pay({ id: props.supplier.id, amount: sum, method: method(), note: note().trim() }), {
       success: `Оплачено ${formatUZS(sum)} — «${props.supplier.name}»`,
       onError: form.handle,
     });
@@ -278,7 +278,7 @@ function SupplierEditSheet(props: { supplier: Supplier | null; onClose: () => vo
   const form = useFormError(() => [['name', !name().trim() && 'Укажите название поставщика']]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => barApi.saveSupplier(supplier?.id, { name: name().trim(), phone: phone().trim(), note: note().trim(), isActive: isActive() }), {
+    const r = await run(() => rpc.suppliers.save({ id: supplier?.id, name: name().trim(), phone: phone().trim(), note: note().trim(), isActive: isActive() }), {
       success: supplier ? 'Поставщик сохранён' : 'Поставщик добавлен',
       onError: form.handle,
     });

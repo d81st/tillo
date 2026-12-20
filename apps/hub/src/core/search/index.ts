@@ -1,1 +1,1 @@
-export { searchRoutes } from './search.routes.js';
+export { searchFns } from './search.server.js';

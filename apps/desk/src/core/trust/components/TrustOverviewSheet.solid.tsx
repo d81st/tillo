@@ -4,7 +4,7 @@ import { formatNumber, formatPhone, formatUZS } from '../../../shared/format';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Input } from '../../../solid/components/ui/parts.solid';
 import { Badge, ErrorState, Segmented, Sheet, Skeleton, lineLabel, lineRow, lineStack, lineValue } from '../../../solid/shared/ui';
-import * as trustApi from '../trust.api';
+import { rpc } from '../../../shared/rpc';
 
 type Filter = 'all' | 'below' | 'debtors';
 
@@ -14,7 +14,7 @@ type Filter = 'all' | 'below' | 'debtors';
  * Живые данные: изменили порог или уровни (тема trust), появился долг или оплата — список пересчитается сам.
  */
 export default function TrustOverviewSheet(props: { onClose: () => void }) {
-  const q = createLiveQuery({ fetch: () => trustApi.overview(), topics: ['trust', 'customers', 'debts'] });
+  const q = createLiveQuery({ fetch: () => rpc.trust.overview(), topics: ['trust', 'customers', 'debts'] });
   const [filter, setFilter] = createSignal<Filter>('all');
   const [search, setSearch] = createSignal('');
   const rows = () => {

@@ -9,6 +9,7 @@ import { Input } from '../../../solid/components/ui/parts.solid';
 import { Button, EmptyState, Field, IconButton, MoneyInput, NumberStepper, SearchBox, Segmented, Sheet, SheetActions, Skeleton, cardItem, cardList, fieldMsg, itemMain, itemSide, itemSub, itemTitle, useAction, useToast } from '../../../solid/shared/ui';
 import BarcodeScanner from './BarcodeScanner.solid';
 import * as barApi from '../bar.api';
+import { rpc } from '../../../shared/rpc';
 
 interface Line {
   product: Product;
@@ -36,7 +37,7 @@ export default function ReceiptSheet(props: { products: Product[]; onClose: () =
   const [paid, setPaid] = createSignal<'none' | 'cash' | 'card'>('none');
   // Сколько оплатить сейчас; пусто — весь приход
   const [paidAmount, setPaidAmount] = createSignal<number | null>(null);
-  const suppliers = createLiveQuery({ fetch: () => barApi.listSuppliers<{ suppliers: Array<{ id: number; name: string; isActive: boolean; debt?: number }> }>(), topics: SUPPLIER_TOPICS });
+  const suppliers = createLiveQuery({ fetch: () => rpc.suppliers.list(), topics: SUPPLIER_TOPICS });
   const known = () => (suppliers.data()?.suppliers ?? []).find((x) => x.name.toLowerCase() === supplier().trim().toLowerCase());
   const [error, setError] = createSignal('');
   const canPay = () => can('expenses.manage') && hasModule('expenses');

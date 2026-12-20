@@ -7,6 +7,7 @@ import { Button, Field, MoneyInput, NumberStepper, Sheet, SheetActions, useActio
 import type { Product } from '../../catalog/catalog.types';
 import * as barApi from '../bar.api';
 import { printLabels, type Batch, type SupplierOrder } from '../shopTools.shared';
+import { rpc } from '../../../shared/rpc';
 
 /**
  * Ценники, заказ поставщику и сроки (как ShopTools.tsx у кассы бара). Живые данные: товары и цены (тема products),
@@ -95,7 +96,7 @@ function OrdersSheet(props: { onClose: () => void }) {
   const { user } = useAuth();
   const { run, pending } = useAction();
   const orders = createLiveQuery({ fetch: () => barApi.listSupplierOrders<SupplierOrder[]>(), topics: ['products'] });
-  const suppliers = createLiveQuery({ fetch: () => barApi.listSuppliers<{ suppliers: Array<{ id: number; name: string; isActive: boolean }> }>(), topics: ['suppliers'] });
+  const suppliers = createLiveQuery({ fetch: () => rpc.suppliers.list(), topics: ['suppliers'] });
   const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
   const [supplierId, setSupplierId] = createSignal('');
   const [productId, setProductId] = createSignal('');

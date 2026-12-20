@@ -1,0 +1,69 @@
+// Сверка частей ядра, которые переходят с адресов на серверные функции (учебник, глава 27 и дальше): настройки бизнеса
+// (бонусы, баллы доверия, нумерация), клиенты и карточка клиента, поставщики в баре, быстрый поиск. Только просмотр.
+export default async function core({ side, open, shot, settle, errors }) {
+  {
+    const { ctx, page, base, errors: e } = await open(side, { user: 'owner' });
+    await page.goto(`${base}/settings?tab=business`);
+    await settle(page, 2500);
+    await shot(page, side, 's1-business');
+    for (const [title, name] of [['Бонусы клиентам', 's2-loyalty'], ['Баллы доверия', 's3-trust']]) {
+      const el = page.getByText(title, { exact: false }).first();
+      if (await el.count()) {
+        await el.scrollIntoViewIfNeeded();
+        await settle(page, 600);
+        await shot(page, side, name);
+      }
+    }
+    await page.goto(`${base}/customers`);
+    await page.locator('tbody tr').first().waitFor();
+    await settle(page, 1500);
+    await shot(page, side, 'c1-customers');
+    await page.locator('tbody tr').first().click();
+    await settle(page, 2000);
+    await shot(page, side, 'c2-card');
+
+    await page.goto(`${base}/bar`);
+    await settle(page, 2500);
+    await shot(page, side, 'b1-bar');
+    // на компьютере склад и поставщики — кнопками над товарами
+    const sup = page.getByRole('button', { name: 'Поставщики' }).first();
+    if (await sup.count()) {
+      await sup.click();
+      await page.getByRole('dialog').waitFor();
+      await settle(page, 1500);
+      await shot(page, side, 'b2-suppliers');
+      const row = page.getByRole('dialog').getByText('ООО Напитки').first();
+      if (await row.count()) {
+        await row.click();
+        await settle(page, 1500);
+        await shot(page, side, 'b3-supplier-card');
+        await page.keyboard.press('Escape');
+        await settle(page, 400);
+      }
+      await page.keyboard.press('Escape');
+      await settle(page, 500);
+    }
+
+    await page.keyboard.press('Control+k');
+    await settle(page, 600);
+    await page.keyboard.type('PS');
+    await settle(page, 1500);
+    await shot(page, side, 'q1-search');
+    errors[`${side}-owner`] = e;
+    await ctx.close();
+  }
+  {
+    // баллы доверия — у бизнеса с модулем долгов
+    const { ctx, page, base, errors: e } = await open(side, { user: 'own3debts' });
+    await page.goto(`${base}/settings?tab=business`);
+    await settle(page, 2500);
+    const el = page.getByText('Баллы доверия', { exact: false }).first();
+    if (await el.count()) {
+      await el.scrollIntoViewIfNeeded();
+      await settle(page, 600);
+      await shot(page, side, 't1-trust');
+    }
+    errors[`${side}-debts`] = e;
+    await ctx.close();
+  }
+}

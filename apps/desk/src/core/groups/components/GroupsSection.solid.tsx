@@ -7,7 +7,8 @@ import { Icon } from '../../../solid/shared/icons.solid';
 import { Card, Input } from '../../../solid/components/ui/parts.solid';
 import { Badge, Button, Field, Menu, Sheet, SheetActions, Switch, useAction, useConfirm, useFormError } from '../../../solid/shared/ui';
 import type { Group, GroupBusiness, GroupsView } from '../groups.types';
-import * as groupsApi from '../groups.api';
+import { rpc } from '../../../shared/rpc';
+import type { GroupShareKey } from '@catalog';
 
 const iconOf = (industry: string) => INDUSTRIES.find((i) => i.value === industry)?.icon ?? 'grid';
 
@@ -23,7 +24,7 @@ function GroupSheet(props: { group: Group | null; candidates: GroupBusiness[]; o
   ]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => (group ? groupsApi.renameGroup<GroupsView>(group.id, { name: name().trim() }) : groupsApi.createGroup<GroupsView>({ name: name().trim(), businessIds: picked() })), {
+    const r = await run(() => (group ? rpc.groups.rename({ id: group.id, name: name().trim() }) : rpc.groups.create({ name: name().trim(), businessIds: picked() })), {
       success: group ? 'Название сохранено' : 'Группа создана',
       onError: form.handle,
     });
@@ -71,7 +72,7 @@ function GroupCard(props: { group: Group; candidates: GroupBusiness[]; onChange:
 
   const toggle = async (key: string, on: boolean) => {
     const next = on ? [...active(), key] : active().filter((k) => k !== key);
-    const r = await run(() => groupsApi.setShares<GroupsView>(g().id, next), { success: 'Сохранено' });
+    const r = await run(() => rpc.groups.setShares({ id: g().id, shares: next as GroupShareKey[] }), { success: 'Сохранено' });
     if (r) props.onChange(r);
   };
   const remove = async (b: GroupBusiness) => {
@@ -83,17 +84,17 @@ function GroupCard(props: { group: Group; candidates: GroupBusiness[]; onChange:
       danger: true,
     });
     if (!c.ok) return;
-    const r = await run(() => groupsApi.removeFromGroup<GroupsView>(g().id, b.businessId), { success: last ? 'Группа распущена' : 'Бизнес убран из группы' });
+    const r = await run(() => rpc.groups.remove({ id: g().id, businessId: b.businessId }), { success: last ? 'Группа распущена' : 'Бизнес убран из группы' });
     if (r) props.onChange(r);
   };
   const dissolve = async () => {
     const c = await confirm({ title: `Распустить «${g().name}»?`, message: 'Бизнесы станут отдельными. Их данные не пропадут.', confirmText: 'Распустить', danger: true });
     if (!c.ok) return;
-    const r = await run(() => groupsApi.dissolveGroup<GroupsView>(g().id), { success: 'Группа распущена' });
+    const r = await run(() => rpc.groups.dissolve({ id: g().id }), { success: 'Группа распущена' });
     if (r) props.onChange(r);
   };
   const add = async (b: GroupBusiness) => {
-    const r = await run(() => groupsApi.addToGroup<GroupsView>(g().id, b.businessId), { success: `«${b.name}» в группе` });
+    const r = await run(() => rpc.groups.add({ id: g().id, businessId: b.businessId }), { success: `«${b.name}» в группе` });
     if (r) props.onChange(r);
   };
 
@@ -183,7 +184,7 @@ function GroupCard(props: { group: Group; candidates: GroupBusiness[]; onChange:
  * функции, которые поддерживают все бизнесы группы. Живые данные (тема groups): изменение с другого устройства видно сразу.
  */
 export default function GroupsSection(props: { onChanged?: () => void }) {
-  const q = createLiveQuery({ fetch: () => groupsApi.listGroups<GroupsView>(), topics: ['groups'] });
+  const q = createLiveQuery({ fetch: () => rpc.groups.list(), topics: ['groups'] });
   const [creating, setCreating] = createSignal(false);
   const total = () => {
     const d = q.data();

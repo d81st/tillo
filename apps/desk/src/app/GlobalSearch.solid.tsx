@@ -1,6 +1,6 @@
 import { Dialog as K } from '@kobalte/core/dialog';
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from 'solid-js';
-import { api } from '../shared/api';
+import { rpc } from '../shared/rpc';
 import { formatPhone, formatTime, formatUZS } from '../shared/format';
 import { createDebounced } from '../solid/shared/hooks';
 import { Icon, type IconName } from '../solid/shared/icons.solid';
@@ -47,7 +47,7 @@ export default function GlobalSearch(props: { pages: Array<{ to: string; label: 
         return;
       }
       setLoading(true);
-      api<SearchResp>(`/api/search?q=${encodeURIComponent(s)}`)
+      rpc.search.find({ q: s })
         .then((d) => my === seq && setData(d))
         .catch(() => my === seq && setData(null))
         .finally(() => my === seq && setLoading(false));

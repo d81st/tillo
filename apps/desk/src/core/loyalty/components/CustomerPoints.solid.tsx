@@ -5,7 +5,7 @@ import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Input } from '../../../solid/components/ui/parts.solid';
 import { Button, Field, MoneyInput, Segmented, Sheet, SheetActions, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../solid/shared/ui';
-import * as loyaltyApi from '../loyalty.api';
+import { rpc } from '../../../shared/rpc';
 
 const KIND: Record<string, string> = { earn: 'Начислено', redeem: 'Списано', adjust: 'Поправка' };
 
@@ -15,7 +15,7 @@ const KIND: Record<string, string> = { earn: 'Начислено', redeem: 'Сп
  */
 export default function CustomerPoints(props: { customerId: number }) {
   const { can } = useAuth();
-  const q = createLiveQuery({ source: () => props.customerId, fetch: (id) => loyaltyApi.customer(id), topics: ['loyalty', 'sessions', 'sales', 'salon', 'cafe', 'hotel', 'shop'] });
+  const q = createLiveQuery({ source: () => props.customerId, fetch: (id) => rpc.loyalty.customer({ id }), topics: ['loyalty', 'sessions', 'sales', 'salon', 'cafe', 'hotel', 'shop'] });
   const [adjusting, setAdjusting] = createSignal(false);
   const d = () => q.data();
   return (
@@ -78,7 +78,7 @@ function AdjustSheet(props: { customerId: number; balance: number; onClose: () =
   async function submit() {
     const a = amount();
     if (!form.valid() || !a) return;
-    const r = await run(() => loyaltyApi.adjust(props.customerId, { delta: mode() === 'add' ? a : -a, reason: reason().trim() }), { success: 'Баллы обновлены', onError: form.handle });
+    const r = await run(() => rpc.loyalty.adjust({ id: props.customerId, delta: mode() === 'add' ? a : -a, reason: reason().trim() }), { success: 'Баллы обновлены', onError: form.handle });
     if (r) props.onDone();
   }
   return (
