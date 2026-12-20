@@ -1,6 +1,6 @@
 import { MODULES } from '../lib/modules.js';
 import { z } from 'zod';
-import { INDUSTRIES } from '../lib/settings.js';
+import { IDLE_LOGOUT_MIN, INDUSTRIES } from '../lib/settings.js';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -30,7 +30,7 @@ export const businessSchema = z.object({
   checklistOpen: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
   checklistClose: z.array(z.string().trim().min(1).max(80, 'Пункт чек-листа — до 80 символов')).max(20, 'Не больше 20 пунктов').optional(),
   // Автовыход сотрудников при простое: 0 — выключен
-  idleLogoutMin: z.union([z.literal(0), z.literal(15), z.literal(30), z.literal(60)]).optional(),
+  idleLogoutMin: z.literal(IDLE_LOGOUT_MIN).optional(),
 });
 
 // ---------- Модули клуба ----------

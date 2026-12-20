@@ -6,7 +6,7 @@ import { useShell } from '../../../solid/shell';
 import { useSummaryRefresh } from '../../../solid/shared/summary';
 import { Button, useAction } from '../../../solid/shared/ui';
 import ModulesPicker from './ModulesPicker.solid';
-import * as settingsApi from '../settings.api';
+import { rpc } from '@/shared/rpc';
 
 const sameSet = (a: ModuleKey[], b: ModuleKey[]) => [...a].sort().join() === [...b].sort().join();
 
@@ -47,7 +47,7 @@ export default function ModulesTab() {
             class="max-[600px]:w-full"
             loading={pending()}
             onClick={async () => {
-              const r = await run(() => settingsApi.updateModules({ modules: modules() }), { success: 'Модули сохранены' });
+              const r = await run(() => rpc.settings.saveModules({ modules: modules() }), { success: 'Модули сохранены' });
               if (r) {
                 await shell.reloadUser();
                 void refreshSummary();

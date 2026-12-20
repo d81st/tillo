@@ -3,6 +3,10 @@ import { INDUSTRIES, type Industry } from '../../catalog/directions.js';
 
 export { INDUSTRIES };
 
+/** Автовыход сотрудников при простое, минут; 0 — выключен. Один список на схему входа и тип настроек */
+export const IDLE_LOGOUT_MIN = [0, 15, 30, 60] as const;
+type IdleLogoutMin = (typeof IDLE_LOGOUT_MIN)[number];
+
 export interface BusinessSettings {
   name: string;
   phone: string;
@@ -32,7 +36,7 @@ export interface BusinessSettings {
   checklistClose: string[];
   /** Владелец сам работает за кассой: открывает смену, продаёт, принимает оплату */
   /** Автовыход сотрудников при простое, минут; 0 — выключен */
-  idleLogoutMin: number;
+  idleLogoutMin: IdleLogoutMin;
 }
 
 export async function getSettings(db: Db): Promise<BusinessSettings> {
@@ -64,6 +68,7 @@ export async function getSettings(db: Db): Promise<BusinessSettings> {
     lateStartMaxMin: Number(r.late_start_max_min ?? 30),
     checklistOpen: r.checklist_open ?? [],
     checklistClose: r.checklist_close ?? [],
-    idleLogoutMin: Number(r.idle_logout_min ?? 0),
+    // Пишется только через схему настроек (IDLE_LOGOUT_MIN) — другого значения в базе нет
+    idleLogoutMin: Number(r.idle_logout_min ?? 0) as IdleLogoutMin,
   };
 }

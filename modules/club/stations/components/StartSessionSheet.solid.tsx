@@ -3,8 +3,7 @@ import { cn } from '@/lib/utils';
 import { formatDuration, formatTime, formatUZS } from '@/shared/format';
 import { intRange, money } from '@/shared/validate';
 import type { Booking, SessionMode } from '@/shared/types';
-import type { BusinessSettings, Package } from '@/core/settings/settings.types';
-import * as settingsApi from '@/core/settings/settings.api';
+import type { Package } from '@/core/settings/settings.types';
 import { emptyCustomer, type CustomerValue } from '@/core/customers/customers.value';
 import CustomerPicker from '@/core/customers/components/CustomerPicker.solid';
 import PaymentPicker from '@/core/payments/components/PaymentPicker.solid';
@@ -94,12 +93,10 @@ export default function StartSessionSheet(props: {
   const [quoteErr, setQuoteErr] = createSignal('');
 
   onMount(() => {
-    settingsApi
-      .getBusiness<BusinessSettings>()
+    rpc.settings.business()
       .then((s) => setLateMax(s.lateStartMaxMin ?? 0))
       .catch(() => setLateMax(0));
-    settingsApi
-      .listActivePackages<Package[]>()
+    rpc.settings.packages.list({ active: true })
       .then((ps) => setPackages(ps.filter((p) => !p.zone || p.zone === station.zone)))
       .catch(() => setPackages([]));
   });

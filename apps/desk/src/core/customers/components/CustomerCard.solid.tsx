@@ -9,9 +9,7 @@ import { trustVars } from '../../debts/debts.trust';
 import type { DebtHistory } from '../../debts/debts.types';
 import { rpc } from '@/shared/rpc';
 import CustomerPoints from '../../loyalty/components/CustomerPoints.solid';
-import type { BusinessSettings } from '../../settings/settings.types';
-import { botInvite, type TelegramInfo } from '../../settings/settings.telegram';
-import * as settingsApi from '../../settings/settings.api';
+import { botInvite } from '../../settings/settings.telegram';
 import CustomerTrust from '../../trust/components/CustomerTrust.solid';
 import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
@@ -28,7 +26,7 @@ import CustomerEditSheet from './CustomerEditSheet.solid';
 function CustomerInfoSheet(props: { detail: CustomerDetail; onClose: () => void }) {
   const { hasModule } = useAuth();
   const withDebts = () => hasModule('debts');
-  const settings = createLiveQuery({ fetch: () => settingsApi.getBusiness<BusinessSettings>(), topics: ['settings'] });
+  const settings = createLiveQuery({ fetch: () => rpc.settings.business(), topics: ['settings'] });
   const modules = createCustomerModules();
   const sections = createMemo(() =>
     modules()
@@ -167,7 +165,7 @@ export default function CustomerCard(props: { customerId: number; onClose: () =>
   const modules = createCustomerModules();
   const actions = createMemo(() => modules().flatMap((m) => m.actions ?? []).filter((x) => !x.module || hasModule(x.module)));
   const action = () => actions().find((x) => `action:${x.key}` === open());
-  const bot = createLiveQuery({ fetch: () => settingsApi.getTelegramInfo<TelegramInfo>() });
+  const bot = createLiveQuery({ fetch: () => rpc.telegram.info() });
   const toast = useToast();
   const copyInvite = async () => {
     const link = bot.data()?.link;

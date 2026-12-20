@@ -2,8 +2,7 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import { formatDateTime, formatUZS, plural } from '../../shared/format';
 import type { Product } from '../catalog/catalog.types';
 import { KpiCard } from '../reports/components/KpiCard.solid';
-import * as settingsApi from '../settings/settings.api';
-import type { BusinessSettings } from '../settings/settings.types';
+import { rpc } from '@/shared/rpc';
 import { useAuth } from '../../solid/shared/auth';
 import { createLiveQuery } from '../../solid/shared/hooks';
 import { useLocation, useNavigate } from '../../solid/shared/router';
@@ -94,7 +93,7 @@ function CountList(props: { onOpen: (id: number) => void; bindRefresh: (fn: () =
   const { user, can } = useAuth();
   const counts = createLiveQuery({ fetch: () => barApi.listCounts<StockCount[]>(), topics: ['products'], pollMs: 30000 });
   const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
-  const settings = createLiveQuery({ fetch: () => settingsApi.getBusiness<BusinessSettings>(), topics: ['settings'] });
+  const settings = createLiveQuery({ fetch: () => rpc.settings.business(), topics: ['settings'] });
   props.bindRefresh(() => counts.refresh());
   const [starting, setStarting] = createSignal(false);
   // Владелец товар не двигает — ревизии смотрит, но не начинает

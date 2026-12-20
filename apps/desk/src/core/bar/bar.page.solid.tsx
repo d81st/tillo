@@ -2,8 +2,7 @@ import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { formatTime, formatUZS, itemQtyLabel, kgText, methodLabel, plural } from '../../shared/format';
 import { screens, type ProductAction } from '../../shared/screens';
 import type { Product, SaleRow } from '../catalog/catalog.types';
-import * as settingsApi from '../settings/settings.api';
-import type { BusinessSettings } from '../settings/settings.types';
+import { rpc } from '@/shared/rpc';
 import { useAuth } from '../../solid/shared/auth';
 import { createBarcodeWedge, createLiveQuery, createMediaQuery } from '../../solid/shared/hooks';
 import { Icon, type IconName } from '../../solid/shared/icons.solid';
@@ -43,7 +42,7 @@ export default function BarPage() {
   const { run } = useAction();
   const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'], pollMs: 30000 });
   const sales = createLiveQuery({ fetch: () => barApi.listSales<SaleRow[]>(), topics: ['sales'], pollMs: 30000 });
-  const settings = createLiveQuery({ fetch: () => settingsApi.getBusiness<BusinessSettings>(), topics: ['settings'] });
+  const settings = createLiveQuery({ fetch: () => rpc.settings.business(), topics: ['settings'] });
   // Действия модулей в меню товара (кафе: варианты и добавки)
   const productActions = () => screens().flatMap((x) => x.productActions ?? []).filter((a) => !a.module || hasModule(a.module));
   // Склад отдельно от бара (настройка клуба): продают только с бара, на бар выдают со склада

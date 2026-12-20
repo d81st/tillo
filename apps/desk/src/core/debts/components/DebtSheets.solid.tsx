@@ -5,8 +5,6 @@ import { money, phone } from '../../../shared/validate';
 import CustomerPicker from '../../customers/components/CustomerPicker.solid';
 import { emptyCustomer, type CustomerValue } from '../../customers/customers.value';
 import { rpc } from '@/shared/rpc';
-import type { BusinessSettings } from '../../settings/settings.types';
-import * as settingsApi from '../../settings/settings.api';
 import DatePicker from '../../../solid/shared/DatePicker.solid';
 import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
@@ -24,7 +22,7 @@ import { TrustBadge } from './TrustBadge.solid';
 export function NewDebtSheet(props: { initial?: CustomerValue; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const { user } = useAuth();
-  const settings = createLiveQuery({ fetch: () => settingsApi.getBusiness<BusinessSettings>() });
+  const settings = createLiveQuery({ fetch: () => rpc.settings.business() });
   const [customer, setCustomer] = createSignal<CustomerValue>(props.initial ?? { ...emptyCustomer });
   const [amount, setAmount] = createSignal<number | null>(null);
   const [reason, setReason] = createSignal('');

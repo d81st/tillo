@@ -1,12 +1,9 @@
-import type { FastifyRequest } from 'fastify';
 import type { NativeRoutes } from '../../http/native.js';
 import { rateLimit } from '../../http/rate-limit.js';
 import { asSystem } from '../../db/pool.js';
-import { HttpError, parseBody, parseId } from '../../middleware/errors.js';
-import { deviceSchema, pairSchema, policySchema } from './devices.schema.js';
-import { claimCode, createDevice, deviceInfo, listDevices, newCode, renameDevice, resolveDevice, revokeDevice, setPolicy } from './devices.service.js';
-
-const p = (req: FastifyRequest) => parseId((req.params as Record<string, string>).id);
+import { HttpError, parseBody } from '../../middleware/errors.js';
+import { pairSchema } from './devices.schema.js';
+import { claimCode, deviceInfo, resolveDevice } from './devices.service.js';
 
 /** Подбор кода: 6 цифр — поэтому мало попыток с одного адреса */
 const pairLimiter = rateLimit({
@@ -16,7 +13,10 @@ const pairLimiter = rateLimit({
   message: { error: 'Слишком много попыток. Подождите 15 минут.', code: 'RATE_LIMIT' },
 });
 
-/** Устройства кассы (планшеты по коду). Родные маршруты Fastify. */
+/**
+ * Устройства кассы (планшеты по коду): адреса, которые зовёт само устройство — подключение по коду и экран входа.
+ * Управление устройствами — серверные функции `devices.server.ts`. Родные маршруты Fastify.
+ */
 export const devicesRoutes: NativeRoutes = (r) => {
   /** Планшет вводит код из CRM — без входа сотрудника */
   r.post('/pair', { open: true, rateLimit: pairLimiter }, async (req) => {
@@ -32,18 +32,4 @@ export const devicesRoutes: NativeRoutes = (r) => {
       return deviceInfo(device);
     }),
   );
-
-  // Управление устройствами — у того, кто ведёт настройки бизнеса
-  const manage = { perms: ['settings.manage' as const] };
-  r.get('/', manage, async () => listDevices());
-  r.post('/', manage, async (req, reply) => {
-    const name = parseBody(deviceSchema, req.body).name;
-    const out = await createDevice(name, req.user!);
-    reply.code(201);
-    return out;
-  });
-  r.put('/policy', manage, async (req) => setPolicy(parseBody(policySchema, req.body).devicesOnly, req.user!));
-  r.put('/:id(^\\d+$)', manage, async (req) => renameDevice(p(req), parseBody(deviceSchema, req.body).name, req.user!));
-  r.post('/:id(^\\d+$)/code', manage, async (req) => newCode(p(req), req.user!));
-  r.post('/:id(^\\d+$)/revoke', manage, async (req) => revokeDevice(p(req), req.user!));
 };

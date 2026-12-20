@@ -1,4 +1,4 @@
-export { filesRoutes } from './files.routes.js';
+export { filesFns } from './files.server.js';
 /** Подключить владельца вложений — вид дела, к которому можно прикладывать файлы (подключение — src/modules.ts) */
 export { registerFileOwner } from './files.owners.js';
 /** Сколько файлов приложено к делу — для проверок «заполнено» в отраслях */

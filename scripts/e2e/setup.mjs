@@ -21,7 +21,7 @@ export async function setup({ base, rootUser = 'root', rootPass = 'root-password
   const first = (await fn('auth/login', { username: biz.owner.username, password: biz.owner.tempPassword })).token;
   await fn('auth/changePassword', { currentPassword: biz.owner.tempPassword, newPassword: 'e2e-owner-pass' }, first);
   const owner = (await fn('auth/login', { username: biz.owner.username, password: 'e2e-owner-pass' })).token;
-  await call('PUT', '/settings/modules', { modules: ['stations', 'bar', 'shifts', 'debts', 'expenses'] }, owner);
+  await fn('settings/saveModules', { modules: ['stations', 'bar', 'shifts', 'debts', 'expenses'] }, owner);
   const st = await fn('club/stations/save', { name: 'E2E Стол 1', zone: '', hourlyRate: 60000 }, owner);
   await fn('club/stations/save', { name: 'E2E Стол 2', zone: '', hourlyRate: 30000 }, owner);
   const cola = await call('POST', '/products', { name: 'Cola', price: 10000, category: 'drink', costPrice: 6000, stockQty: 50, trackStock: true }, owner);

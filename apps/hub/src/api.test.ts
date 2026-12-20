@@ -491,8 +491,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('склад и бар: приход на склад, продажа только с бара, выдача не больше склада, выключение склада', async () => {
-    const biz = await ok('GET', '/settings/business', undefined, owner);
-    await ok('PUT', '/settings/business', { ...biz, separateWarehouse: true }, owner);
+    const biz = await rpc(owner).settings.business();
+    await rpc(owner).settings.saveBusiness({ ...biz, separateWarehouse: true });
     const prod = await ok('POST', '/products', { name: 'Склад-тест', price: 5000, trackStock: true }, admin);
     // Кассир сам принимает приход — он идёт на склад; с бара продать нечего
     const got = await ok('POST', `/products/${prod.id}/stock`, { kind: 'in', qty: 10 });
@@ -515,7 +515,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const moves = await ok('GET', `/products/${prod.id}/moves`);
     assert.ok(moves.some((m: any) => m.kind === 'to_bar' && m.location === 'warehouse' && m.qtyDelta === -3));
     // Склад выключили — остатки склада переезжают на бар
-    await ok('PUT', '/settings/business', { ...biz, separateWarehouse: false }, owner);
+    await rpc(owner).settings.saveBusiness({ ...biz, separateWarehouse: false });
     const p = (await ok('GET', '/products')).find((x: any) => x.id === prod.id);
     assert.equal(p.stockQty, 7);
     assert.equal(p.warehouseQty, 0);
@@ -575,8 +575,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await start({ stationId: fresh.rows[0].id, lateMinutes: 15, lateReason: 'Забыл включить' })).data.code, 'LATE_BEFORE_SHIFT');
 
       // Клуб может выключить; значение настройки проверяется
-      const bs = await ok('GET', '/settings/business', undefined, owner);
-      const putBs = (patch: object) => api('PUT', '/settings/business', { name: bs.name, phone: '', address: '', openTime: bs.openTime, closeTime: bs.closeTime, ...patch }, owner);
+      const bs = await rpc(owner).settings.business();
+      const putBs = (patch: object) => asApi(rpc(owner).settings.saveBusiness({ name: bs.name, phone: '', address: '', openTime: bs.openTime, closeTime: bs.closeTime, ...patch }));
       assert.equal((await putBs({ lateStartMaxMin: 500 })).data.field, 'lateStartMaxMin');
       assert.equal((await putBs({ lateStartMaxMin: 0 })).status, 200);
       assert.equal((await start({ stationId: fresh.rows[0].id, lateMinutes: 2, lateReason: 'Забыл включить' })).data.code, 'LATE_START_OFF');
@@ -825,12 +825,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('передача смены: чек-листы из настроек, записка следующей смене, лишние пункты отбрасываются', async () => {
-    const biz = await ok('GET', '/settings/business', undefined, owner);
-    const put = (extra: object) => api('PUT', '/settings/business', { ...biz, ...extra }, owner);
+    const biz = await rpc(owner).settings.business();
+    const put = (extra: object) => asApi(rpc(owner).settings.saveBusiness({ ...biz, ...extra }));
     assert.equal((await put({ checklistOpen: Array.from({ length: 21 }, (_, i) => `пункт ${i}`) })).status, 400);
     assert.equal((await put({ checklistOpen: ['x'.repeat(81)] })).status, 400);
-    assert.equal((await api('PUT', '/settings/business', { ...biz, checklistOpen: ['a'] })).status, 403, 'кассир не меняет настройки');
-    await ok('PUT', '/settings/business', { ...biz, checklistOpen: ['Проверить джойстики', 'Пересчитать кассу'], checklistClose: ['Протереть столы'] }, owner);
+    assert.equal((await asApi(rpc().settings.saveBusiness({ ...biz, checklistOpen: ['a'] }))).status, 403, 'кассир не меняет настройки');
+    await rpc(owner).settings.saveBusiness({ ...biz, checklistOpen: ['Проверить джойстики', 'Пересчитать кассу'], checklistClose: ['Протереть столы'] });
 
     const h0 = await rpc().shifts.handover();
     assert.deepEqual(h0.checklistOpen, ['Проверить джойстики', 'Пересчитать кассу']);
@@ -851,7 +851,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(h1.note?.text, note);
     assert.equal(h1.note?.shiftId, closed.id);
     assert.ok(h1.note?.closedAt instanceof Date, 'дата — датой');
-    await ok('PUT', '/settings/business', { ...biz, checklistOpen: [], checklistClose: [] }, owner);
+    await rpc(owner).settings.saveBusiness({ ...biz, checklistOpen: [], checklistClose: [] });
   });
 
   test('объявления: пишет и снимает владелец, читают все; лимиты и срок', async () => {
@@ -1222,37 +1222,38 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       sample,
       defaultTemplate: async () => defaultTpl,
     });
-    const raw = (method: string, path: string, token: string, body?: Buffer, name = 'tpl.docx') =>
-      fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'X-File-Name': encodeURIComponent(name), 'Content-Type': 'application/octet-stream' }, body: body as never });
+    // Шаблон — файл во входе функции, пример и сам шаблон — файл в ответе
+    const upload = (token: string, buf: Buffer, name = 'tpl.docx') => asApi(rpc(token).documents.saveTemplate({ kind: 'test_doc', file: new File([new Uint8Array(buf)], name) }));
+    const bytes = async (f: Promise<Blob>) => Buffer.from(await (await f).arrayBuffer());
     try {
       // Видят и меняют только владелец и администратор
-      assert.equal((await api('GET', '/documents', undefined, operator)).status, 403);
-      const kinds = await ok('GET', '/documents', undefined, owner);
-      const k = kinds.find((x: { kind: string }) => x.kind === 'test_doc');
+      assert.equal((await asApi(rpc().documents.list())).status, 403);
+      const kinds = await rpc(owner).documents.list();
+      const k = kinds.find((x: { kind: string }) => x.kind === 'test_doc')!;
       assert.deepEqual([k.source, k.version, k.fields.length], ['default', 0, 3]);
-      assert.equal((await api('GET', '/documents/net_takogo/sample', undefined, owner)).status, 404);
+      assert.equal((await asApi(rpc(owner).documents.sample({ kind: 'net_takogo' }))).status, 404);
 
       // Пока шаблон стандартный: пробный документ собирается по образцу
-      const s0 = Buffer.from(await (await raw('GET', '/documents/test_doc/sample', owner)).arrayBuffer());
+      const s0 = await bytes(rpc(owner).documents.sample({ kind: 'test_doc' }));
       assert.equal(docxText(s0), 'Стандартный № Т-1');
 
       // Загрузка: не Word, макросы, неизвестная метка, неисправная разметка — отказ с причиной; шаблон не меняется
-      const bad = async (buf: Buffer) => (await raw('PUT', '/documents/test_doc/template', owner, buf)).json() as Promise<{ error: string; code: string }>;
+      const bad = async (buf: Buffer) => (await upload(owner, buf)).data as { error: string; code: string };
       assert.equal((await bad(Buffer.from('просто текст'.repeat(20)))).code, 'TEMPLATE_INVALID');
       assert.match((await bad(makeDocx(['x'], { 'word/vbaProject.bin': 'm' }))).error, /макросы/);
       const typo = await bad(makeDocx(['Номер {nomer}, владелец {owner}']));
       assert.equal(typo.code, 'TEMPLATE_UNKNOWN_FIELDS');
       assert.match(typo.error, /\{nomer\}/);
       assert.equal((await bad(makeDocx(['{#items}{name}']))).code, 'TEMPLATE_INVALID');
-      assert.equal((await raw('PUT', '/documents/test_doc/template', operator, makeDocx(['{number}']))).status, 403);
-      assert.equal((await ok('GET', '/documents', undefined, owner)).find((x: { kind: string }) => x.kind === 'test_doc').source, 'default');
+      assert.equal((await upload(operator, makeDocx(['{number}']))).status, 403);
+      assert.equal((await rpc(owner).documents.list()).find((x: { kind: string }) => x.kind === 'test_doc')!.source, 'default');
 
       // Свой шаблон: загрузился, версия 1, пробный документ уже по нему
       const own = makeDocx(['Заключение № {number} — {owner}', '{#items}', '{idx}) {name}', '{/items}']);
-      const up = await (await raw('PUT', '/documents/test_doc/template', owner, own, 'Мой бланк.docx')).json() as { source: string; name: string; version: number; uploadedBy: string };
+      const up = (await upload(owner, own, 'Мой бланк.docx')).data as { source: string; name: string; version: number; uploadedBy: string };
       assert.deepEqual([up.source, up.name, up.version, up.uploadedBy], ['custom', 'Мой бланк.docx', 1, 'Владелец']);
-      assert.equal(docxText(Buffer.from(await (await raw('GET', '/documents/test_doc/sample', owner)).arrayBuffer())), 'Заключение № Т-1 — Иванов Иван\n1) Бампер');
-      assert.equal(Buffer.compare(Buffer.from(await (await raw('GET', '/documents/test_doc/template', owner)).arrayBuffer()), own), 0, 'скачивается тот же файл');
+      assert.equal(docxText(await bytes(rpc(owner).documents.sample({ kind: 'test_doc' }))), 'Заключение № Т-1 — Иванов Иван\n1) Бампер');
+      assert.equal(Buffer.compare(await bytes(rpc(owner).documents.template({ kind: 'test_doc' })), own), 0, 'скачивается тот же файл');
 
       // Сборка по данным дела: из памяти, пока данные те же; выдача запоминается, правка после выдачи видна
       const me = await rpc(owner).auth.me();
@@ -1273,9 +1274,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'document.issue' AND entity_id = 777`)).rowCount);
 
       // Новый шаблон сбрасывает готовые документы; возврат стандартного — тоже
-      await raw('PUT', '/documents/test_doc/template', owner, makeDocx(['Новый бланк {number}']));
+      await upload(owner, makeDocx(['Новый бланк {number}']));
       assert.equal(docxText((await run(data, hash1, false)).buffer), 'Новый бланк 5-1/12/26');
-      const back = await (await raw('DELETE', '/documents/test_doc/template', owner)).json() as { source: string };
+      const back = await rpc(owner).documents.resetTemplate({ kind: 'test_doc' });
       assert.equal(back.source, 'default');
       assert.equal(docxText((await run(data, hash1, false)).buffer), 'Стандартный № 5-1/12/26');
       assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'document.template_reset'`)).rowCount);
@@ -1554,17 +1555,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const jpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(400)]);
       const png = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(400)]);
       const pdf = () => Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(400)]);
-      const raw = async (method: string, path: string, body: Buffer | undefined, token: string, headers: Record<string, string> = {}) => {
-        const res = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, ...headers }, body: body ? new Uint8Array(body) : undefined });
-        const buf = Buffer.from(await res.arrayBuffer());
-        let data: any = {};
-        try {
-          data = JSON.parse(buf.toString('utf8'));
-        } catch {
-          /* файл */
-        }
-        return { status: res.status, data, buf, headers: res.headers };
+      // Сам файл — ответ функции: код, заголовки и байты, как их получает браузер
+      const getRaw = async (id: number, token: string) => {
+        const res = await fetch(`${base}/rpc/files/get`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ json: { id } }) });
+        return { status: res.status, buf: Buffer.from(await res.arrayBuffer()), headers: res.headers };
       };
+      const get = (id: number, token: string) => asApi(rpc(token).files.get({ id }));
       const loginAs = async (u: string, pw: string) =>
         (await rpc('').auth.login({ username: u, password: pw })).token;
       const ex1 = await rpc(admin).users.create({ username: 'fil1', password: 'files-pass-1', fullName: 'Эксперт Фото', role: 'master' });
@@ -1572,12 +1568,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const exp1 = await loginAs('fil1', 'files-pass-1');
       const exp2 = await loginAs('fil2', 'files-pass-2');
       const made = await rpc(admin).expertise.cases.save({ carModel: 'Chevrolet Cobalt', plate: '01F001AA', fee: 0, receivedOn: '2026-12-05', expertId: await expertProfile(ex1.id), number: '05-4/12/07' });
-      const up = (token: string, bytes: Buffer, q = '', refId: number = made.id, refType = 'expertise_case') =>
-        raw('POST', `/files?refType=${refType}&refId=${refId}${q}`, bytes, token, { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent('Передний бампер.jpg') });
+      // Файл во входе функции (multipart): имя — у самого файла
+      const up = (token: string, bytes: Buffer, caption = '', refId: number = made.id, refType = 'expertise_case') =>
+        asApi(rpc(token).files.upload({ refType, refId, caption, file: new File([new Uint8Array(bytes)], 'Передний бампер.jpg') }));
 
-      assert.equal((await ok('GET', '/files/status', undefined, admin)).enabled, true);
+      assert.equal((await rpc(admin).files.status()).enabled, true);
       // Страница вправе показывать картинки из загруженного файла (blob:) — иначе открытые фото были бы пустыми
-      assert.match((await fetch(base + '/files/status', { headers: { Authorization: `Bearer ${admin}` } })).headers.get('content-security-policy') ?? '', /img-src 'self' data: blob:/);
+      const statusRes = await fetch(`${base}/rpc/files/status`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: '{"json":{}}' });
+      assert.match(statusRes.headers.get('content-security-policy') ?? '', /img-src 'self' data: blob:/);
       // Вид без владельца, чужое содержимое под видом фото, пустой файл
       assert.equal((await up(admin, jpeg(), '', made.id, 'nothing')).data.field, 'refType');
       assert.equal((await up(admin, Buffer.from('<script>alert(1)</script>'.padEnd(300, ' ')))).data.code, 'FILE_TYPE');
@@ -1586,7 +1584,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
       // Загрузка: название по-русски, подпись, тип по содержимому; дубль — нельзя
       const first = jpeg();
-      const f1 = (await up(admin, first, '&caption=' + encodeURIComponent('Перед слева'))).data;
+      const f1 = (await up(admin, first, 'Перед слева')).data;
       assert.equal(f1.name, 'Передний бампер.jpg');
       assert.equal(f1.caption, 'Перед слева');
       assert.equal(f1.mime, 'image/jpeg');
@@ -1594,40 +1592,43 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const f2 = (await up(admin, png())).data;
       const f3 = (await up(admin, pdf())).data;
       assert.deepEqual([f2.mime, f3.mime, f3.kind], ['image/png', 'application/pdf', 'pdf']);
-      assert.deepEqual((await ok('GET', `/files?refType=expertise_case&refId=${made.id}`, undefined, admin)).map((x: { id: number }) => x.id), [f1.id, f2.id, f3.id]);
+      assert.deepEqual((await rpc(admin).files.list({ refType: 'expertise_case', refId: made.id })).map((x: { id: number }) => x.id), [f1.id, f2.id, f3.id]);
 
       // Выдача: байты те же, тип из содержимого, браузеру запрещено угадывать и исполнять
-      const got = await raw('GET', `/files/${f1.id}`, undefined, admin);
+      const got = await getRaw(f1.id, admin);
       assert.equal(got.status, 200);
-      assert.ok(got.buf.equals(first));
-      assert.equal(got.headers.get('content-type'), 'image/jpeg');
+      const blob = await rpc(admin).files.get({ id: f1.id });
+      assert.ok(Buffer.from(await blob.arrayBuffer()).equals(first));
+      assert.equal(blob.type, 'image/jpeg');
+      // Протокол функций везёт файл частью multipart: браузер не откроет его как страницу, даже по прямой ссылке
+      assert.match(got.headers.get('content-type') ?? '', /^multipart\/form-data/);
       assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
       assert.match(got.headers.get('content-security-policy') ?? '', /sandbox/);
 
       // Подпись, порядок (список обязан быть полным), удаление — файл больше не отдаётся
-      assert.equal((await ok('PATCH', `/files/${f2.id}`, { caption: 'Задний бампер' }, admin)).caption, 'Задний бампер');
-      const re = await ok('POST', '/files/reorder', { refType: 'expertise_case', refId: made.id, ids: [f3.id, f1.id, f2.id] }, admin);
+      assert.equal((await rpc(admin).files.setCaption({ id: f2.id, caption: 'Задний бампер' })).caption, 'Задний бампер');
+      const re = await rpc(admin).files.reorder({ refType: 'expertise_case', refId: made.id, ids: [f3.id, f1.id, f2.id] });
       assert.deepEqual(re.map((x: { id: number }) => x.id), [f3.id, f1.id, f2.id]);
-      assert.equal((await api('POST', '/files/reorder', { refType: 'expertise_case', refId: made.id, ids: [f3.id, f1.id] }, admin)).data.code, 'FILES_CHANGED');
-      await ok('DELETE', `/files/${f3.id}`, undefined, admin);
-      assert.equal((await raw('GET', `/files/${f3.id}`, undefined, admin)).status, 404);
-      assert.equal((await ok('GET', `/files?refType=expertise_case&refId=${made.id}`, undefined, admin)).length, 2);
+      assert.equal((await asApi(rpc(admin).files.reorder({ refType: 'expertise_case', refId: made.id, ids: [f3.id, f1.id] }))).data.code, 'FILES_CHANGED');
+      await rpc(admin).files.remove({ id: f3.id });
+      assert.equal((await get(f3.id, admin)).status, 404);
+      assert.equal((await rpc(admin).files.list({ refType: 'expertise_case', refId: made.id })).length, 2);
       // Тот же файл после удаления можно приложить снова
       assert.equal((await up(admin, Buffer.from(first))).data.code, 'DUPLICATE_FILE', 'f1 ещё не удалён');
       assert.ok((await pool.query(`SELECT 1 FROM audit_log WHERE action = 'file.delete' AND entity_id = $1`, [f3.id])).rowCount);
 
       // Эксперт: свои дела — смотрит и прикладывает; чужой эксперт и кассир без прав — «не найдено»
-      assert.equal((await up(exp1, jpeg())).status, 201);
-      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, exp1)).status, 200);
+      assert.equal((await up(exp1, jpeg())).status, 200);
+      assert.equal((await get(f1.id, exp1)).status, 200);
       assert.equal((await up(exp2, jpeg())).status, 404);
-      assert.equal((await raw('GET', `/files?refType=expertise_case&refId=${made.id}`, undefined, exp2)).status, 404);
-      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, exp2)).status, 404);
-      assert.equal((await api('PATCH', `/files/${f1.id}`, { caption: 'чужой' }, exp2)).status, 404);
-      assert.equal((await api('DELETE', `/files/${f1.id}`, undefined, exp2)).status, 404);
-      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, owner)).status, 200, 'владелец — офис, файлы видит');
+      assert.equal((await asApi(rpc(exp2).files.list({ refType: 'expertise_case', refId: made.id }))).status, 404);
+      assert.equal((await get(f1.id, exp2)).status, 404);
+      assert.equal((await asApi(rpc(exp2).files.setCaption({ id: f1.id, caption: 'чужой' }))).status, 404);
+      assert.equal((await asApi(rpc(exp2).files.remove({ id: f1.id }))).status, 404);
+      assert.equal((await get(f1.id, owner)).status, 200, 'владелец — офис, файлы видит');
       await rpc(admin).users.create({ username: 'filw', password: 'files-pass-3', fullName: 'Официант', role: 'waiter' });
       const waiter = await loginAs('filw', 'files-pass-3');
-      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, waiter)).status, 404, 'сотрудник без прав на дела — не найдено');
+      assert.equal((await get(f1.id, waiter)).status, 404, 'сотрудник без прав на дела — не найдено');
       assert.equal((await up(waiter, jpeg())).status, 404);
       assert.ok(ex2.id);
 
@@ -1638,12 +1639,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Закрытое дело (выдано) — файлы менять нельзя, смотреть можно
       await pool.query(`UPDATE expertise_cases SET status = 'issued' WHERE id = $1`, [made.id]);
       assert.equal((await up(admin, jpeg())).data.code, 'CLOSED');
-      assert.equal((await api('DELETE', `/files/${f1.id}`, undefined, admin)).data.code, 'CLOSED');
-      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, admin)).status, 200);
+      assert.equal((await asApi(rpc(admin).files.remove({ id: f1.id }))).data.code, 'CLOSED');
+      assert.equal((await get(f1.id, admin)).status, 200);
 
       // Модуль выключен — вложения закрыты
       await setModules(mods);
-      assert.equal((await raw('GET', `/files/${f1.id}`, undefined, admin)).status, 403);
+      assert.equal((await get(f1.id, admin)).status, 403);
     } finally {
       await setModules(mods);
     }
@@ -1769,8 +1770,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const opd = (await rpc('').auth.login({ username: 'opd', password: 'opd-password' })).token;
     await pool.query(`UPDATE business_settings SET credit_limit_normal = 30000, debt_term_days = 7 WHERE business_id = 1`);
     // Лимит «Надёжного» не меньше «Обычного»; срок — не больше года
-    const bs = await ok('GET', '/settings/business', undefined, owner);
-    const putBs = (patch: object) => api('PUT', '/settings/business', { name: bs.name, phone: '', address: '', openTime: bs.openTime, closeTime: bs.closeTime, ...patch }, owner);
+    const bs = await rpc(owner).settings.business();
+    const putBs = (patch: object) => asApi(rpc(owner).settings.saveBusiness({ name: bs.name, phone: '', address: '', openTime: bs.openTime, closeTime: bs.closeTime, ...patch }));
     assert.equal((await putBs({ creditLimitNormal: 50000, creditLimitReliable: 10000 })).data.field, 'creditLimitReliable');
     assert.equal((await putBs({ debtTermDays: 400 })).data.field, 'debtTermDays');
     const cust = await rpc(owner).customers.create({ name: 'Лимитов', phone: '+998 90 111 22 33', consent: true });
@@ -1915,7 +1916,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(me2.onboardingDone, false);
     assert.deepEqual(me2.modules, []);
     await assert.rejects(rpc(own2).club.stations.list(), rpcFails(403, 'MODULE_OFF'));
-    await ok('POST', '/settings/onboarding', { name: 'Клуб 2', modules: ['stations', 'shifts'] }, own2);
+    await rpc(own2).settings.onboarding({ name: 'Клуб 2', modules: ['stations', 'shifts'] });
     const me2b = await rpc(own2).auth.me();
     assert.equal(me2b.onboardingDone, true);
     assert.deepEqual(me2b.modules, ['stations', 'shifts']);
@@ -1930,7 +1931,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(staff.users.map((u: any) => u.username), ['own2']);
     const audit2 = await rpc(own2).audit.list({});
     assert.ok(audit2.rows.length > 0 && audit2.rows.every((e) => e.action.startsWith('platform.') || e.action.startsWith('settings.')));
-    const biz = await ok('GET', '/settings/business', undefined, own2);
+    const biz = await rpc(own2).settings.business();
     assert.equal(biz.name, 'Клуб 2');
 
     // Чужие записи по номеру недоступны — ни прочитать, ни изменить
@@ -1956,20 +1957,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await asApi(rpc(op2).club.sessions.close({ id: s2.id, settlement: { payments: [], debt: { customerName: 'Обход' } } }))).data.code, 'MODULE_OFF');
     assert.equal((await pool.query(`SELECT count(*)::int AS n FROM debts WHERE business_id = $1`, [created.id])).rows[0].n, 0);
     // Связанные модули: бот без долгов и бронь без точек не включаются
-    const noDebts = await api('PUT', '/settings/modules', { modules: ['stations', 'shifts', 'telegram'] }, own2);
+    const noDebts = await asApi(rpc(own2).settings.saveModules({ modules: ['stations', 'shifts', 'telegram'] }));
     assert.equal(noDebts.status, 400);
     assert.equal(noDebts.data.field, 'modules');
-    assert.equal((await api('PUT', '/settings/modules', { modules: ['shifts', 'bookings'] }, own2)).status, 400);
+    assert.equal((await asApi(rpc(own2).settings.saveModules({ modules: ['shifts', 'bookings'] }))).status, 400);
     // Модуль с незакрытой работой выключить нельзя
-    assert.equal((await api('PUT', '/settings/modules', { modules: ['shifts'] }, own2)).data.code, 'MODULE_BUSY');
+    assert.equal((await asApi(rpc(own2).settings.saveModules({ modules: ['shifts'] }))).data.code, 'MODULE_BUSY');
 
     // Клуб «только долги»: без точек, бара и смен — долг принимается и оплачивается без смены
     const c3 = await rpc(root.token).platform.createBusiness({ name: 'Клуб 3', ownerUsername: 'own3debts', ownerFullName: 'Третий' });
     const t3 = (await loginAs('own3debts', c3.owner.tempPassword)).data.token;
     await rpc(t3).auth.changePassword({ currentPassword: c3.owner.tempPassword, newPassword: 'own3-password' });
     const own3 = (await loginAs('own3debts', 'own3-password')).data.token;
-    assert.equal((await api('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['telegram'] }, own3)).data.field, 'modules');
-    await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['debts'] }, own3);
+    assert.equal((await asApi(rpc(own3).settings.onboarding({ name: 'Клуб 3', modules: ['telegram'] }))).data.field, 'modules');
+    await rpc(own3).settings.onboarding({ name: 'Клуб 3', modules: ['debts'] });
     // С включёнными «Долгами» чужой клиент всё равно не виден
     assert.equal((await asApi(rpc(own3).debts.ledger({ id: business1Customer }))).status, 404);
     assert.equal((await api('GET', '/products', undefined, own3)).data.code, 'MODULE_OFF');
@@ -2005,7 +2006,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(s3.customers.length >= 1 && s3.customers.every((c: any) => c.name.startsWith('Сар')), JSON.stringify(s3.customers));
     assert.equal((await rpc(own3).search.find({ q: "PS" })).stations.length, 0);
     // Пока клиенты должны, «Долги» не выключить — иначе долги пропали бы из виду
-    assert.equal((await api('PUT', '/settings/modules', { modules: [] }, own3)).data.code, 'MODULE_BUSY');
+    assert.equal((await asApi(rpc(own3).settings.saveModules({ modules: [] }))).data.code, 'MODULE_BUSY');
 
     // Опрос без лишнего трафика: данные не изменились — 304 без тела; изменились — снова 200.
     // Сводка клуба без точек, смен и бара их не считает; время сервера — в заголовке, не в теле
@@ -2059,8 +2060,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const mods = (await rpc(owner).auth.me()).modules as string[];
     const bk = (t = operator) => rpc(t).club.bookings;
     await assert.rejects(bk(owner).day({}), rpcFails(403, 'MODULE_OFF'));
-    assert.equal((await api('PUT', '/settings/modules', { modules: ['bar', 'bookings'] }, owner)).data.field, 'modules');
-    await ok('PUT', '/settings/modules', { modules: [...mods, 'bookings'] }, owner);
+    assert.equal((await asApi(rpc(owner).settings.saveModules({ modules: ['bar', 'bookings'] }))).data.field, 'modules');
+    await rpc(owner).settings.saveModules({ modules: [...mods, 'bookings'] as never });
     const stA = await rpc(owner).club.stations.save({ name: 'Бронь A', zone: 'B', hourlyRate: 60000, sortOrder: 50 });
     const stB = await rpc(owner).club.stations.save({ name: 'Бронь B', zone: 'B', hourlyRate: 60000, sortOrder: 51 });
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
@@ -2151,7 +2152,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Выключить модуль, пока есть ожидаемые брони, нельзя
     await bk().save({ ...booking, ...inMin(300) });
-    assert.equal((await api('PUT', '/settings/modules', { modules: mods }, owner)).data.code, 'MODULE_BUSY');
+    assert.equal((await asApi(rpc(owner).settings.saveModules({ modules: mods as never }))).data.code, 'MODULE_BUSY');
   });
   test('план зала: этажи, комнаты и место точек сохраняются целиком, с проверками', async () => {
     const plan = (token = operator) => rpc(token).club.plan;
@@ -2442,9 +2443,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Включаем салон (вместе с тем, что уже было включено)
     const me = await rpc(owner).auth.me();
     await setModules([...new Set([...me.modules, 'salon', 'bar', 'shifts'])]);
-    const biz = await ok('GET', '/settings/business', undefined, owner);
-    await ok('PUT', '/settings/business', { ...biz, industry: 'salon' }, owner);
-    assert.equal((await ok('GET', '/settings/business')).industry, 'salon');
+    const biz = await rpc(owner).settings.business();
+    await rpc(owner).settings.saveBusiness({ ...biz, industry: 'salon' });
+    assert.equal((await rpc().settings.business()).industry, 'salon');
 
     // Услуги ведёт администратор, кассир — нет
     const cut = await rpc(admin).salon.services.save({ name: 'Стрижка', price: 50000, durationMin: 30 });
@@ -2529,7 +2530,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Выключили салон — его разделы закрыты
     await setModules(me.modules);
     assert.equal((await asApi(rpc().salon.visits.day({}))).data.code, 'MODULE_OFF');
-    await ok('PUT', '/settings/business', { ...biz }, owner);
+    await rpc(owner).settings.saveBusiness({ ...biz });
   });
 
   test('несколько бизнесов в одном аккаунте: новый бизнес, переключение, сводка, общий пароль, подключение входа', async () => {
@@ -2561,7 +2562,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(b.user.username, 'multi');
     assert.deepEqual(b.user.businesses.map((x: any) => x.businessId), [businessA, businessB]);
     // Бизнесы не видят друг друга: в новом — ни клиентов, ни сотрудников первого
-    await ok('POST', '/settings/onboarding', { name: 'Салон Ислома', modules: ['salon', 'shifts', 'debts'] }, b.token);
+    await rpc(b.token).settings.onboarding({ name: 'Салон Ислома', modules: ['salon', 'shifts', 'debts'] });
     assert.equal((await rpc(b.token).customers.list({})).length, 0);
     const staffB = await rpc(b.token).users.list();
     assert.equal(staffB.users.length, 1);
@@ -2726,7 +2727,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     try {
       const svc = await rpc(admin).salon.services.save({ name: 'Маникюр', price: 80000, durationMin: 60 });
       const m = await rpc(admin).users.create({ username: 'nail1', password: 'nail-pass-1', fullName: 'Лола', role: 'master', commissionPct: 30 });
-      const today = (await ok('GET', '/settings/business', undefined, owner)).timezone ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date()) : '';
+      const today = (await rpc(owner).settings.business()).timezone ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date()) : '';
       const addD = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
       const tomorrow = addD(today, 1);
       const dowOf = (d: string) => { const x = new Date(`${d}T12:00:00Z`).getUTCDay(); return x === 0 ? 7 : x; };
@@ -2877,8 +2878,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('магазин: отрасль, штрихкод уникален, приход от поставщика с оплатой из кассы', async () => {
-    const biz = await ok('GET', '/settings/business', undefined, owner);
-    await ok('PUT', '/settings/business', { ...biz, industry: 'shop' }, owner);
+    const biz = await rpc(owner).settings.business();
+    await rpc(owner).settings.saveBusiness({ ...biz, industry: 'shop' });
     assert.equal((await rpc(owner).auth.me()).industry, 'shop');
     try {
       const me = await rpc(owner).auth.me();
@@ -2926,13 +2927,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.ok(list.some((x: any) => x.supplier === 'ООО Напитки' && x.items.length === 2 && x.itemsCount === 2));
       // Владелец за кассой не работает: старый переключатель «сам за кассой» больше ничего не включает
       assert.equal((await rpc(owner).auth.me()).permissions.includes('bar.sell'), false);
-      await ok('PUT', '/settings/business', { ...biz, industry: 'shop', ownerWorks: true }, owner);
+      await rpc(owner).settings.saveBusiness({ ...biz, industry: 'shop', ownerWorks: true } as never);
       const ownerNow = await rpc(owner).auth.me();
       assert.ok(!ownerNow.permissions.includes('bar.sell') && !ownerNow.permissions.includes('shift.open'));
       const sale = await api('POST', '/sales', { items: [{ productId: a.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 12000 }] } }, owner);
       assert.equal(sale.status, 403, 'владелец не продаёт');
     } finally {
-      await ok('PUT', '/settings/business', { ...biz, ownerWorks: false }, owner);
+      await rpc(owner).settings.saveBusiness({ ...biz, ownerWorks: false } as never);
     }
     assert.equal((await rpc(owner).auth.me()).permissions.includes('bar.sell'), false);
   });
@@ -3496,8 +3497,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('ревизия склада: считают кассиры, проводит админ, продажи во время ревизии не искажают итог', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-    const biz = await ok('GET', '/settings/business', undefined, owner);
-    if (biz.separateWarehouse) await ok('PUT', '/settings/business', { ...biz, separateWarehouse: false }, owner);
+    const biz = await rpc(owner).settings.business();
+    if (biz.separateWarehouse) await rpc(owner).settings.saveBusiness({ ...biz, separateWarehouse: false });
     const stock = async (id: number) => (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id).stockQty;
     // Отдельная категория, чтобы ревизия не задела товары других тестов
     const cat = 'Ревизия-тест';
@@ -3712,8 +3713,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       authFn('login', { username, password }, device ? { 'X-Device-Token': device } : {});
     const cookieOf = (r: { headers: Headers }) => (r.headers.getSetCookie?.() ?? []).find((c) => c.startsWith('gc_refresh='))?.split(';')[0] ?? '';
 
-    assert.equal((await api('POST', '/devices', { name: 'Касса 1' })).status, 403, 'кассир устройства не заводит');
-    const d = await ok('POST', '/devices', { name: 'Касса 1' }, owner);
+    assert.equal((await asApi(rpc().devices.create({ name: 'Касса 1' }))).status, 403, 'кассир устройства не заводит');
+    const d = await rpc(owner).devices.create({ name: 'Касса 1' });
     assert.match(d.code, /^\d{6}$/);
     const pair = (code: string) => fetch(base + '/devices/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
     const wrong = d.code === '000000' ? '111111' : '000000';
@@ -3735,13 +3736,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const me = await (await fetch(base + '/devices/me', { headers: { 'X-Device-Token': token } })).json();
     assert.ok(me.staff.some((x: any) => x.username === 'op'));
     assert.equal((await fetch(base + '/devices/me', { headers: { 'X-Device-Token': 'nope' } })).status, 401);
-    const list = await ok('GET', '/devices', undefined, owner);
-    assert.equal(list.devices.find((x: any) => x.id === d.id).status, 'active');
+    const list = await rpc(owner).devices.list();
+    assert.equal(list.devices.find((x: any) => x.id === d.id)!.status, 'active');
 
     try {
       // Правило «только с касс»: личный телефон кассира больше не входит, касса — входит; админ — откуда угодно
       const oldCookie = cookieOf(await login('op'));
-      await ok('PUT', '/devices/policy', { devicesOnly: true }, owner);
+      await rpc(owner).devices.setPolicy({ devicesOnly: true });
       assert.equal((await authFn('refresh', {}, { Cookie: oldCookie })).status, 401, 'вход с телефона закрыт сразу');
       const denied = await login('op');
       assert.equal(denied.status, 403);
@@ -3753,17 +3754,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const refreshed = await authFn('refresh', {}, { Cookie: devCookie });
       assert.equal(refreshed.status, 200, 'вход на кассе обновляется');
       const devCookie2 = cookieOf(refreshed);
-      assert.equal((await ok('GET', '/devices', undefined, owner)).devices.find((x: any) => x.id === d.id).lastUser, 'Кассир');
+      assert.equal((await rpc(owner).devices.list()).devices.find((x: any) => x.id === d.id)!.lastUser, 'Кассир');
 
       // Отключили устройство — вход на нём закрыт, ключ не действует
-      await ok('POST', `/devices/${d.id}/revoke`, {}, owner);
+      await rpc(owner).devices.revoke({ id: d.id });
       const after = await authFn('refresh', {}, { Cookie: devCookie2 });
       assert.equal(after.status, 401);
       const again = await login('op', token);
       assert.equal(again.status, 401);
       assert.equal((await again.json()).code, 'DEVICE_REVOKED');
     } finally {
-      await ok('PUT', '/devices/policy', { devicesOnly: false }, owner);
+      await rpc(owner).devices.setPolicy({ devicesOnly: false });
       // Правило сбросило токены кассира — остальные тесты работают со свежим входом
       operator = (await (await login('op')).json()).token;
     }
@@ -3868,9 +3869,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
         body: JSON.stringify({ update_id: 1, message: { message_id: 1, chat: { id: chatId, type: 'private' }, from: { id: chatId, first_name: 'Босс' }, text } }),
       });
     try {
-      assert.equal((await api('GET', '/telegram/owner')).status, 403, 'кассиру итоги бизнеса не положены');
-      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).linked, false);
-      const link = await ok('POST', '/telegram/owner/link', undefined, owner);
+      assert.equal((await asApi(rpc().telegram.owner())).status, 403, 'кассиру итоги бизнеса не положены');
+      assert.equal((await rpc(owner).telegram.owner()).linked, false);
+      const link = await rpc(owner).telegram.ownerLink();
       const m = /start=u([0-9a-f]{32})$/.exec(link.url);
       assert.ok(m, link.url);
       // Чужой или выдуманный код — не привязывает
@@ -3878,7 +3879,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.match(texts().at(-1)!, /устарела/);
       await hook(`/start u${m![1]}`);
       assert.match(texts().at(-1)!, /Готово/);
-      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).linked, true);
+      assert.equal((await rpc(owner).telegram.owner()).linked, true);
       // Код одноразовый
       await hook(`/start u${m![1]}`, 7703);
       assert.match(texts().at(-1)!, /устарела/);
@@ -3892,7 +3893,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.doesNotMatch(texts().join('\n'), /Выручка/);
 
       // Вечерняя рассылка — один раз в день после выбранного часа
-      await ok('PUT', '/telegram/owner', { daily: true, dailyHour: 0 }, owner);
+      await rpc(owner).telegram.saveOwner({ daily: true, dailyHour: 0 });
       calls.length = 0;
       await tgLib.telegramTick();
       assert.equal(texts().filter((x) => /Итоги дня/.test(x)).length, 1);
@@ -3902,8 +3903,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await appPool.query('SELECT * FROM owner_telegram')).rowCount, 0);
 
       // Сессию забыли закрыть: предупреждение после выбранного числа часов и ещё одно — после суток
-      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 6, 'по умолчанию — через 6 часов');
-      assert.equal((await api('PUT', '/telegram/owner', { daily: true, dailyHour: 0, longHours: 1 }, owner)).status, 400);
+      assert.equal((await rpc(owner).telegram.owner()).longHours, 6, 'по умолчанию — через 6 часов');
+      assert.equal((await asApi(rpc(owner).telegram.saveOwner({ daily: true, dailyHour: 0, longHours: 1 }))).status, 400);
       const free = (await rpc().club.stations.list()).find((x) => x.isActive && !x.activeSession)!;
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const long = await rpc().club.sessions.start({ stationId: free.id });
@@ -3926,18 +3927,18 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await tgLib.telegramTick();
       assert.equal(longTexts().length, 2, 'после «больше суток» — тишина');
       // Выключено — не пишет и о новых
-      await ok('PUT', '/telegram/owner', { daily: true, dailyHour: 0, longHours: 0 }, owner);
-      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 0);
+      await rpc(owner).telegram.saveOwner({ daily: true, dailyHour: 0, longHours: 0 });
+      assert.equal((await rpc(owner).telegram.owner()).longHours, 0);
       await pool.query('DELETE FROM session_alerts');
       await tgLib.telegramTick();
       assert.equal(longTexts().length, 2);
       // Настройки без longHours (старая страница) порог не сбрасывают
-      await ok('PUT', '/telegram/owner', { daily: true, dailyHour: 0 }, owner);
-      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).longHours, 0);
+      await rpc(owner).telegram.saveOwner({ daily: true, dailyHour: 0 });
+      assert.equal((await rpc(owner).telegram.owner()).longHours, 0);
       assert.equal((await appPool.query('SELECT * FROM session_alerts')).rowCount, 0);
       await rpc(admin).club.sessions.cancel({ id: long.id, reason: 'Тест' });
-      await ok('DELETE', '/telegram/owner', undefined, owner);
-      assert.equal((await ok('GET', '/telegram/owner', undefined, owner)).linked, false);
+      await rpc(owner).telegram.unlinkOwner();
+      assert.equal((await rpc(owner).telegram.owner()).linked, false);
     } finally {
       tgLib.setTelegramSender(null, null);
     }
@@ -3989,7 +3990,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const fin = d.matches.find((m: any) => m.round === 3);
     const station = (await rpc().club.stations.list())[0];
     const me = await rpc(owner).auth.me();
-    if (!me.modules.includes('bookings')) await ok('PUT', '/settings/modules', { modules: [...me.modules, 'bookings'] }, owner);
+    if (!me.modules.includes('bookings')) await rpc(owner).settings.saveModules({ modules: [...me.modules, 'bookings'] });
     const at = new Date(Date.now() + 7200_000).toISOString();
     d = await tn().schedule({ id: t.id, matchId: fin.id, scheduledAt: at, stationIds: [station.id], minutes: 90 });
     assert.deepEqual(d.matches.find((m: any) => m.id === fin.id).stations, [station.name]);
@@ -4097,20 +4098,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('автовыход при простое: настройка бизнеса, только для сотрудников', async () => {
-    const biz = await ok('GET', '/settings/business', undefined, owner);
+    const biz = await rpc(owner).settings.business();
     assert.equal(biz.idleLogoutMin, 0);
     assert.equal((await rpc().auth.me()).idleLogoutMin, 0);
     const base = { name: biz.name, phone: biz.phone, address: biz.address, openTime: biz.openTime, closeTime: biz.closeTime };
-    assert.equal((await api('PUT', '/settings/business', { ...base, idleLogoutMin: 20 }, owner)).status, 400);
-    assert.equal((await api('PUT', '/settings/business', { ...base, idleLogoutMin: 15 })).status, 403);
+    assert.equal((await asApi(rpc(owner).settings.saveBusiness({ ...base, idleLogoutMin: 20 as never }))).status, 400);
+    assert.equal((await asApi(rpc().settings.saveBusiness({ ...base, idleLogoutMin: 15 }))).status, 403);
     try {
-      await ok('PUT', '/settings/business', { ...base, idleLogoutMin: 15 }, owner);
+      await rpc(owner).settings.saveBusiness({ ...base, idleLogoutMin: 15 });
       assert.equal((await rpc().auth.me()).idleLogoutMin, 15);
       assert.equal((await rpc(admin).auth.me()).idleLogoutMin, 15);
       // Владельца автовыход не касается
       assert.equal((await rpc(owner).auth.me()).idleLogoutMin, 0);
     } finally {
-      await ok('PUT', '/settings/business', { ...base, idleLogoutMin: 0 }, owner);
+      await rpc(owner).settings.saveBusiness({ ...base, idleLogoutMin: 0 });
     }
   });
 
@@ -4227,8 +4228,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('магазин: заказ поставщику становится приходом, раньше кончается — раньше списывается', async () => {
-    const biz = await ok('GET', '/settings/business', undefined, owner);
-    if (biz.separateWarehouse) await ok('PUT', '/settings/business', { ...biz, separateWarehouse: false }, owner);
+    const biz = await rpc(owner).settings.business();
+    if (biz.separateWarehouse) await rpc(owner).settings.saveBusiness({ ...biz, separateWarehouse: false });
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const product = await ok('POST', '/products', { name: 'Молоко-срок', price: 8000, costPrice: 5000, trackStock: true, stockQty: 0 }, owner);
     const supplier = await rpc(owner).suppliers.save({ name: 'Молочный двор' });
@@ -4287,9 +4288,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     let tok = (await login('grp', 'grp-pass-12')).token;
     const A = c.id as number;
     const cafe = await rpc(tok).account.createBusiness({ name: 'Кафе Группы', industry: 'cafe' });
-    await ok('POST', '/settings/onboarding', { name: 'Кафе Группы', modules: ['cafe', 'bar', 'shifts'] }, cafe.token);
+    await rpc(cafe.token).settings.onboarding({ name: 'Кафе Группы', modules: ['cafe', 'bar', 'shifts'] });
     const hotel = await rpc(cafe.token).account.createBusiness({ name: 'Отель Группы', industry: 'hotel' });
-    await ok('POST', '/settings/onboarding', { name: 'Отель Группы', modules: ['hotel', 'shifts'] }, hotel.token);
+    await rpc(hotel.token).settings.onboarding({ name: 'Отель Группы', modules: ['hotel', 'shifts'] });
     const B = cafe.user.businessId as number;
     const C = hotel.user.businessId as number;
     tok = hotel.token;
@@ -4346,7 +4347,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await rpc(first).auth.changePassword({ currentPassword: c.owner.tempPassword, newPassword: 'grp2-pass-12' });
     const A = c.id as number;
     const cafe = await rpc((await login('grp2', 'grp2-pass-12')).token).account.createBusiness({ name: 'Кафе Баллов', industry: 'cafe' });
-    await ok('POST', '/settings/onboarding', { name: 'Кафе Баллов', modules: ['cafe', 'bar'] }, cafe.token);
+    await rpc(cafe.token).settings.onboarding({ name: 'Кафе Баллов', modules: ['cafe', 'bar'] });
     const B = cafe.user.businessId as number;
     const tokB = cafe.token as string;
     const tokA = (await rpc(tokB).auth.switch({ businessId: A })).token as string;
@@ -4417,11 +4418,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await rpc(first).auth.changePassword({ currentPassword: c.owner.tempPassword, newPassword: 'grp3-pass-12' });
     const A = c.id as number;
     const cafe = await rpc((await login('grp3', 'grp3-pass-12')).token).account.createBusiness({ name: 'Кафе Каталога', industry: 'cafe' });
-    await ok('POST', '/settings/onboarding', { name: 'Кафе Каталога', modules: ['cafe', 'bar'] }, cafe.token);
+    await rpc(cafe.token).settings.onboarding({ name: 'Кафе Каталога', modules: ['cafe', 'bar'] });
     const B = cafe.user.businessId as number;
     const tokB = cafe.token as string;
     const tokA = (await rpc(tokB).auth.switch({ businessId: A })).token as string;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...(await rpc(tokA).auth.me()).modules, 'bar'])] }, tokA);
+    await rpc(tokA).settings.saveModules({ modules: [...new Set([...(await rpc(tokA).auth.me()).modules, 'bar'])] as never });
 
     await ok('POST', '/products', { name: 'Кола', price: 8000, barcode: '4780001', trackStock: true, stockQty: 10 }, tokA);
     await ok('POST', '/products', { name: 'Чипсы', price: 5000 }, tokA);
@@ -4471,15 +4472,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const me = await rpc(owner).auth.me();
     const base: string[] = me.modules.filter((m: string) => !['salon', 'hotel', 'cafe', 'shop', 'delivery'].includes(m));
     await setModules(base);
-    const salon = await api('PUT', '/settings/modules', { modules: [...base, 'salon'] }, owner);
+    const salon = await asApi(rpc(owner).settings.saveModules({ modules: [...base, 'salon'] as never }));
     assert.equal(salon.data.code, 'OWN_BUSINESS');
     assert.match(salon.data.error, /отдельный бизнес/);
-    assert.equal((await api('PUT', '/settings/modules', { modules: [...base, 'hotel'] }, owner)).data.code, 'OWN_BUSINESS');
-    assert.equal((await api('PUT', '/settings/modules', { modules: [...new Set([...base, 'bar', 'shop'])] }, owner)).data.code, 'OWN_BUSINESS');
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...base, 'cafe', 'bar'])] }, owner);
+    assert.equal((await asApi(rpc(owner).settings.saveModules({ modules: [...base, 'hotel'] as never }))).data.code, 'OWN_BUSINESS');
+    assert.equal((await asApi(rpc(owner).settings.saveModules({ modules: [...new Set([...base, 'bar', 'shop'])] as never }))).data.code, 'OWN_BUSINESS');
+    await rpc(owner).settings.saveModules({ modules: [...new Set([...base, 'cafe', 'bar'])] as never });
     // Салон, включённый до правила, не выключается сам и не мешает сохранять остальное
     await setModules([...base, 'salon']);
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...base, 'salon', 'cafe', 'bar'])] }, owner);
+    await rpc(owner).settings.saveModules({ modules: [...new Set([...base, 'salon', 'cafe', 'bar'])] as never });
     await setModules(me.modules);
   });
 
@@ -5084,7 +5085,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const B = u.businessId as number;
     // Входит своим паролем; бизнес пустой — чужих данных в нём нет
     assert.equal((await asApi(rpc('').auth.login({ username: 'jasur', password: 'jasur-pass-1' }))).status, 200);
-    await ok('POST', '/settings/onboarding', { name: 'Чайхана Новая', modules: ['cafe', 'bar'], industry: 'cafe' }, tok);
+    await rpc(tok).settings.onboarding({ name: 'Чайхана Новая', modules: ['cafe', 'bar'], industry: 'cafe' });
     assert.equal((await ok('GET', '/products', undefined, tok)).length, 0);
 
     // Администратор системы видит, откуда бизнес и телефон для связи; прежние бизнесы работают без ограничения
@@ -5152,8 +5153,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Отрасль «ПК-клуб»: компьютеры ведёт приложение, на сайте — точки (приставки), бар, смены; чужой отрасли в списке нет
     const pcClub = await rpc(tok).account.createBusiness({ name: 'ПК-клуб Тест', industry: 'pc_club' });
     assert.equal(pcClub.user.industry, 'pc_club');
-    await ok('POST', '/settings/onboarding', { name: 'ПК-клуб Тест', industry: 'pc_club', modules: ['stations', 'bar', 'shifts', 'debts'] }, pcClub.token);
-    assert.equal((await api('PUT', '/settings/modules', { modules: ['stations', 'bar', 'shifts', 'debts', 'salon'] }, pcClub.token)).data.code, 'OWN_BUSINESS');
+    await rpc(pcClub.token).settings.onboarding({ name: 'ПК-клуб Тест', industry: 'pc_club', modules: ['stations', 'bar', 'shifts', 'debts'] });
+    assert.equal((await asApi(rpc(pcClub.token).settings.saveModules({ modules: ['stations', 'bar', 'shifts', 'debts', 'salon'] }))).data.code, 'OWN_BUSINESS');
     assert.equal((await asApi(rpc(tok).account.createBusiness({ name: 'Клиника', industry: 'clinic' as never }))).status, 400);
     await rpc(root).platform.billing.removePlan({ id: plan.id });
     await rpc(root).platform.billing.removePlan({ id: hidden.id });
@@ -5200,7 +5201,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const base = [...new Set([...(was.modules as string[]).filter((m) => m !== 'pchall'), 'stations', 'bar'])];
       await setModules(base);
       await pool.query(`UPDATE business_settings SET module_since = '{}'::jsonb WHERE business_id = 1`);
-      await ok('PUT', '/settings/modules', { modules: [...base, 'pchall'] }, owner);
+      await rpc(owner).settings.saveModules({ modules: [...base, 'pchall'] as never });
       const since = (await pool.query('SELECT module_since FROM business_settings WHERE business_id = 1')).rows[0].module_since;
       assert.ok(since.pchall && !since.bar, 'отмечен только что включённый модуль');
       q = (await rpc(owner).billing.mine()).quote;
@@ -5251,7 +5252,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const first = (await login('botshop', c.owner.tempPassword)).token;
       await rpc(first).auth.changePassword({ currentPassword: c.owner.tempPassword, newPassword: 'botshop-pass-1' });
       const boss = (await login('botshop', 'botshop-pass-1')).token as string;
-      await ok('POST', '/settings/onboarding', { name: 'Маркет Бот', industry: 'shop', modules: ['shop', 'bar', 'shifts', 'debts', 'telegram', 'delivery'] }, boss);
+      await rpc(boss).settings.onboarding({ name: 'Маркет Бот', industry: 'shop', modules: ['shop', 'bar', 'shifts', 'debts', 'telegram', 'delivery'] });
       const S = c.id as number;
       await rpc(boss).users.create({ username: 'botadm', password: 'botadm-pass-1', fullName: 'Админ', role: 'admin' });
       const adm = (await login('botadm', 'botadm-pass-1')).token as string;
@@ -5269,7 +5270,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(st.onlineOrders, true);
 
       // Владелец подключил свой Telegram — ему придёт новый заказ
-      const ownerLink = await ok('POST', '/telegram/owner/link', undefined, boss);
+      const ownerLink = await rpc(boss).telegram.ownerLink();
       await msg({ text: `/start u${/start=u([0-9a-f]{32})$/.exec(ownerLink.url)![1]}` }, BOSS);
 
       // Клиент пришёл по ссылке: знакомство, номер — и сразу каталог только этого магазина

@@ -45,6 +45,8 @@ const router = {
     upload: base
       .input(z.object({ name: z.string(), file: z.file().max(1000) }))
       .handler(async ({ input }) => ({ name: input.name, size: input.file.size, type: input.file.type, text: await input.file.text() })),
+    /** Свой предел запроса (files.limit по запросу): большой файл только здесь */
+    uploadLarge: base.input(z.object({ file: z.file().max(10_000) })).handler(({ input }) => ({ size: input.file.size })),
     /** Файл в ответе: клиент получает File с тем же содержимым и типом */
     download: base
       .route({ method: 'GET' })
@@ -54,7 +56,7 @@ const router = {
 };
 
 const app = Fastify();
-mountRpc(app, { router, prefix: '/rpc', context: (request, reply) => ({ request, reply }), files: { limit: 4096 } });
+mountRpc(app, { router, prefix: '/rpc', context: (request, reply) => ({ request, reply }), files: { limit: (request) => (request.url.endsWith('/files/uploadLarge') ? 16_384 : 4096) } });
 let url = '';
 
 class AppError extends Error {
@@ -126,6 +128,7 @@ test('список функций с описанием', () => {
     ['notes.fail', false, false],
     ['notes.crash', false, false],
     ['files.upload', false, false],
+    ['files.uploadLarge', false, false],
     ['files.download', true, false],
   ]);
 });
@@ -137,6 +140,9 @@ test('файлы: во входе — multipart с лимитом размера
   // Больше лимита функции (схема) — 400; больше лимита запроса — 413 до чтения тела
   await assert.rejects(client('ok').files.upload({ name: 'x', file: new File(['x'.repeat(2000)], 'b.txt') }), (e: AppError) => e.status === 400 && e.field === 'file');
   await assert.rejects(client('ok').files.upload({ name: 'x', file: new File(['x'.repeat(5000)], 'c.txt') }), (e: AppError) => e.status === 413);
+  // Предел по запросу: у функции больших файлов он свой, у остальных — прежний
+  assert.deepEqual(await client('ok').files.uploadLarge({ file: new File(['x'.repeat(9000)], 'd.txt') }), { size: 9000 });
+  await assert.rejects(client('ok').files.uploadLarge({ file: new File(['x'.repeat(20_000)], 'e.txt') }), (e: AppError) => e.status === 413);
   const file = await client('ok').files.download({ id: 7 });
   assert.ok(file instanceof Blob);
   assert.equal(await file.text(), 'файл 7');

@@ -85,11 +85,12 @@ export interface MountOptions<Ctx extends Context> {
   notFound?: Failure;
   /**
    * Файлы во входе функций (`z.file()`): клиент oRPC отправляет такой вход как multipart/form-data, тело читает oRPC.
-   * limit — наибольший размер запроса в байтах; больше или без Content-Length — ошибка до чтения тела:
+   * limit — наибольший размер запроса в байтах (число или по запросу — например, свой у функции загрузки больших
+   * файлов); больше или без Content-Length — ошибка до чтения тела:
    * tooLarge() приложения (чтобы её перевёл свой обработчик ошибок) или Error со statusCode 413.
    * Без этой настройки multipart разбирает (или отвергает) сама область Fastify.
    */
-  files?: { limit: number; tooLarge?: () => Error };
+  files?: { limit: number | ((request: FastifyRequest) => number); tooLarge?: () => Error };
 }
 
 /**
@@ -117,7 +118,8 @@ export function mountRpc<Ctx extends Context>(scope: FastifyInstance, opts: Moun
   void scope.register(async (s) => {
     s.addContentTypeParser('multipart/form-data', (request, _payload, done) => {
       const length = Number(request.headers['content-length']);
-      if (!Number.isFinite(length) || length > files.limit) {
+      const limit = typeof files.limit === 'function' ? files.limit(request) : files.limit;
+      if (!Number.isFinite(length) || length > limit) {
         done(tooLarge(), undefined);
         return;
       }

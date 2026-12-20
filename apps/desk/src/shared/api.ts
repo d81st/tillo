@@ -288,45 +288,6 @@ export async function rpcFetch(request: Request): Promise<Response> {
   return res;
 }
 
-async function authed(path: string, method: string, body: BodyInit | undefined, contentType?: string, extra?: Record<string, string>): Promise<Response> {
-  const headers: Record<string, string> = { ...extra };
-  if (contentType) headers['Content-Type'] = contentType;
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  const device = getDevice();
-  if (device) headers['X-Device-Token'] = device.token;
-  return fetch(path, { method, headers, credentials: 'same-origin', body });
-}
-
-/** Файл, не JSON: фото клиента. Тот же вход и обновление токена, что у api(). */
-export async function apiBinary<T>(path: string, body: Blob, contentType: string, headers?: Record<string, string>, method = 'POST'): Promise<T> {
-  let res: Response;
-  try {
-    res = await authed(path, method, body, contentType, headers);
-  } catch {
-    throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
-  }
-  if (res.status === 401 && (await refreshToken())) res = await authed(path, method, body, contentType, headers);
-  const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string; field?: string };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? 'Ошибка запроса', data.code, data.field);
-  return data as T;
-}
-
-/** Файл с сервера (картинка, документ). Адрес в <img> не подходит: туда не встаёт токен входа. */
-export async function apiBlob(path: string): Promise<Blob> {
-  let res: Response;
-  try {
-    res = await authed(path, 'GET', undefined);
-  } catch {
-    throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
-  }
-  if (res.status === 401 && (await refreshToken())) res = await authed(path, 'GET', undefined);
-  if (!res.ok) {
-    const d = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-    throw new ApiError(res.status, d.error ?? 'Не удалось открыть файл', d.code);
-  }
-  return res.blob();
-}
-
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Ошибка';
 }

@@ -15,6 +15,19 @@ export default async function core({ side, open, shot, settle, errors }) {
         await shot(page, side, name);
       }
     }
+    // низ вкладки «Клуб»: шаблоны документов и бот для клиентов
+    await page.getByText('Шаблоны документов', { exact: false }).first().scrollIntoViewIfNeeded().catch(() => {});
+    await settle(page, 600);
+    await shot(page, side, 's4-documents');
+    await page.mouse.wheel(0, 5000);
+    await settle(page, 600);
+    await shot(page, side, 's5-bottom');
+    for (const tab of ['modules', 'devices', 'rates', 'account']) {
+      await page.goto(`${base}/settings?tab=${tab}`);
+      await settle(page, 2500);
+      await shot(page, side, `s6-${tab}`);
+    }
+
     await page.goto(`${base}/customers`);
     await page.locator('tbody tr').first().waitFor();
     await settle(page, 1500);

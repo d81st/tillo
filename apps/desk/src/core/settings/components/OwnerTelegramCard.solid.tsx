@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
-import { api } from '../../../shared/api';
+import { rpc } from '@/shared/rpc';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Card, CardTitle, NativeSelect } from '../../../solid/components/ui/parts.solid';
@@ -23,7 +23,7 @@ const HOURS = Array.from({ length: 24 }, (_, h) => h);
  * остаётся на случай, если живой канал оборван.
  */
 export default function OwnerTelegramCard() {
-  const q = createLiveQuery({ fetch: () => api<OwnerTg>('/api/telegram/owner'), topics: ['telegram'] });
+  const q = createLiveQuery({ fetch: () => rpc.telegram.owner(), topics: ['telegram'] });
   const { run, pending } = useAction();
   const confirm = useConfirm();
   const [waiting, setWaiting] = createSignal(false);
@@ -31,7 +31,7 @@ export default function OwnerTelegramCard() {
   const connect = async () => {
     // Окно открываем сразу по нажатию — иначе браузер телефона заблокирует его как всплывающее
     const w = window.open('about:blank', '_blank');
-    const r = await run(() => api<{ url: string }>('/api/telegram/owner/link', { method: 'POST', body: {} }));
+    const r = await run(() => rpc.telegram.ownerLink());
     if (!r) {
       w?.close();
       return;
@@ -44,13 +44,13 @@ export default function OwnerTelegramCard() {
     const s = q.data();
     if (!s) return;
     const body = { daily: s.daily, dailyHour: s.dailyHour, longHours: s.longHours, ...patch };
-    const r = await run(() => api<OwnerTg>('/api/telegram/owner', { method: 'PUT', body }), { success: 'Сохранено' });
+    const r = await run(() => rpc.telegram.saveOwner(body), { success: 'Сохранено' });
     if (r) q.setData(r);
   };
   const unlink = async () => {
     const ok = await confirm({ title: 'Отключить итоги в Telegram?', message: 'Сообщения перестанут приходить. Подключить снова можно в любой момент.', confirmText: 'Отключить', danger: true });
     if (!ok.ok) return;
-    const r = await run(() => api<OwnerTg>('/api/telegram/owner', { method: 'DELETE' }), { success: 'Telegram отключён' });
+    const r = await run(() => rpc.telegram.unlinkOwner(), { success: 'Telegram отключён' });
     if (r) q.setData(r);
   };
 

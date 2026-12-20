@@ -3,15 +3,15 @@ import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Card, CardTitle } from '../../../solid/components/ui/parts.solid';
 import { Button, useToast } from '../../../solid/shared/ui';
-import { botInvite, type TelegramInfo } from '../settings.telegram';
-import * as settingsApi from '../settings.api';
+import { botInvite } from '../settings.telegram';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Настройки → Клуб: подключён ли бот для клиентов и ссылка, которую клуб даёт клиентам (как TelegramBot.tsx).
  * Живые данные (тема settings): модуль включили или выключили в другом окне — карточка обновится сама.
  */
 export default function TelegramBotCard() {
-  const info = createLiveQuery({ fetch: () => settingsApi.getTelegramInfo<TelegramInfo>(), topics: ['settings'] });
+  const info = createLiveQuery({ fetch: () => rpc.telegram.info(), topics: ['settings'] });
   const toast = useToast();
   const copy = async (text: string, done: string) => {
     try {

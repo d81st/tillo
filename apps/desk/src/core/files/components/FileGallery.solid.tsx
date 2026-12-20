@@ -5,7 +5,7 @@ import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Input } from '../../../solid/components/ui/parts.solid';
 import { Button, IconButton, Sheet, SheetActions, Skeleton, useAction, useConfirm, useToast } from '../../../solid/shared/ui';
-import * as filesApi from '../files.api';
+import { rpc } from '@/shared/rpc';
 import { shrinkImage } from '../shrinkImage';
 import { blobCache, loadBlob } from '../files.blobs';
 import type { FileItem } from '../files.types';
@@ -58,8 +58,8 @@ function Thumb(props: { file: FileItem; onOpen: () => void }) {
  * подписи, порядок, удаление. Живые данные (тема files): снимок, загруженный с телефона эксперта, появляется сам.
  */
 export default function FileGallery(props: { refType: string; refId: number; canEdit: boolean; title?: string }) {
-  const status = createLiveQuery({ fetch: () => filesApi.status() });
-  const list = createLiveQuery({ source: () => [props.refType, props.refId] as const, fetch: ([t, id]) => filesApi.list(t, id), topics: ['files'] });
+  const status = createLiveQuery({ fetch: () => rpc.files.status() });
+  const list = createLiveQuery({ source: () => [props.refType, props.refId] as const, fetch: ([t, id]) => rpc.files.list({ refType: t, refId: id }), topics: ['files'] });
   const toast = useToast();
   const [busy, setBusy] = createSignal(false);
   const [open, setOpen] = createSignal<number | null>(null);
@@ -76,7 +76,8 @@ export default function FileGallery(props: { refType: string; refId: number; can
       try {
         const isPdf = file.type === 'application/pdf';
         const body = isPdf ? file : await shrinkImage(file);
-        await filesApi.upload(props.refType, props.refId, body, isPdf ? file.name : file.name.replace(/\.[^.]+$/, '') + '.jpg');
+        const name = isPdf ? file.name : file.name.replace(/\.[^.]+$/, '') + '.jpg';
+        await rpc.files.upload({ refType: props.refType, refId: props.refId, file: new File([body], name, { type: body.type }) });
         added += 1;
       } catch (e) {
         problems.push(`${file.name}: ${e instanceof ApiError || e instanceof Error ? e.message : 'не удалось загрузить'}`);
@@ -151,7 +152,7 @@ function Viewer(props: { file: FileItem; index: number; all: FileItem[]; canEdit
 
   const saveCaption = async () => {
     if (caption().trim() === props.file.caption) return;
-    const r = await run(() => filesApi.setCaption(props.file.id, caption().trim()), { success: 'Подпись сохранена' });
+    const r = await run(() => rpc.files.setCaption({ id: props.file.id, caption: caption().trim() }), { success: 'Подпись сохранена' });
     if (r) props.onChanged(props.all.map((f) => (f.id === props.file.id ? r : f)));
   };
   const move = async (delta: -1 | 1) => {
@@ -159,14 +160,14 @@ function Viewer(props: { file: FileItem; index: number; all: FileItem[]; canEdit
     const j = props.index + delta;
     if (j < 0 || j >= ids.length) return;
     [ids[props.index], ids[j]] = [ids[j], ids[props.index]];
-    const r = await run(() => filesApi.reorder(props.refType, props.refId, ids));
+    const r = await run(() => rpc.files.reorder({ refType: props.refType, refId: props.refId, ids }));
     if (r) props.onChanged(r);
   };
   const del = async () => {
     const c = await confirm({ title: 'Удалить файл?', message: props.file.caption || props.file.name, confirmText: 'Удалить', danger: true });
     if (!c.ok) return;
     const id = props.file.id;
-    const r = await run(() => filesApi.remove(id), { success: 'Файл удалён' });
+    const r = await run(() => rpc.files.remove({ id }), { success: 'Файл удалён' });
     if (r) {
       blobCache.delete(id);
       props.onChanged(props.all.filter((f) => f.id !== id));

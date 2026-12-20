@@ -35,6 +35,14 @@ export default async function expertise({ side, open, shot, settle, errors }) {
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     if (ids.issued) await visit(`/expertise/${ids.issued}`, 'x3-case-issued', 3500);
     if (ids.open) await visit(`/expertise/${ids.open}`, 'x4-case-open', 3500);
+    // шаблоны документов (бланк заключения) — в настройках бизнеса, пока модуль включён
+    await visit('/settings?tab=business', 'x5-settings', 2500);
+    const tpl = page.getByText('Шаблоны документов', { exact: false }).first();
+    if (await tpl.count()) {
+      await tpl.scrollIntoViewIfNeeded();
+      await settle(page, 800);
+      await shot(page, side, 'x6-templates');
+    }
     errors[`${side}-desk`] = e;
     await ctx.close();
   }

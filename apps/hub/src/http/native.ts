@@ -145,7 +145,7 @@ export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } 
 
     // ETag и 304 — как у Express: метка у каждого ответа с телом, а опрос без изменений (GET, 2xx) получает пустой 304
     api.addHook('onSend', async (request, reply, payload) => {
-      if ((reply as unknown as Record<symbol, boolean>)[NO_ETAG] || reply.hasHeader('etag') || (typeof payload !== 'string' && !Buffer.isBuffer(payload))) return payload;
+      if (reply.hasHeader('etag') || (typeof payload !== 'string' && !Buffer.isBuffer(payload))) return payload;
       const tag = etag(payload, { weak: true });
       reply.header('ETag', tag);
       const s = reply.statusCode;
@@ -250,20 +250,6 @@ function wrap(opts: RouteOptions, handler: Handler, topic: string) {
     const run = () => respond(request, reply, handler, topic);
     return user ? withBusinessContext(user.businessId, run, user.id) : run();
   };
-}
-
-const NO_ETAG = Symbol('noEtag');
-
-/**
- * Отдать файл как res.set(...) + res.end(bytes) у Express: свои заголовки, без ETag и 304.
- * Content-Type с типом text/* или JSON получает charset=utf-8, как у res.set Express.
- */
-export function sendBytes(reply: FastifyReply, bytes: Buffer, headers: Record<string, string>): FastifyReply {
-  const out = { ...headers };
-  const ct = out['Content-Type'];
-  if (ct && !/;\s*charset\s*=/i.test(ct) && /^(text\/|application\/(javascript|json))/i.test(ct.split(';')[0])) out['Content-Type'] = `${ct}; charset=utf-8`;
-  (reply as unknown as Record<symbol, boolean>)[NO_ETAG] = true;
-  return reply.headers(out).send(bytes);
 }
 
 async function respond(request: FastifyRequest, reply: FastifyReply, handler: Handler, topic: string): Promise<FastifyReply> {

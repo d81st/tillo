@@ -1,6 +1,6 @@
 import { createSignal, For, Match, Show, Switch } from 'solid-js';
 import { formatDate, formatPhone, formatUZS } from '@/shared/format';
-import { saveFile } from '@/core/documents/documents.api';
+import { saveFile } from '@/shared/save-file';
 import FileGallery from '@/core/files/components/FileGallery.solid';
 import { createMediaQuery } from '@/solid/shared/hooks';
 import { Icon } from '@/solid/shared/icons.solid';

@@ -1,4 +1,5 @@
 export { telegramRoutes } from './telegram.routes.js';
+export { telegramFns } from './telegram.server.js';
 /** Рассылки раз в 5 минут: запускает сервер при старте, тесты вызывают один такт; модули подключают свои */
 export { registerTelegramTick, startTelegramScheduler, telegramTick } from './telegram.notify.js';
 /** Низкоуровневая отправка в Telegram: настройка вебхука при старте, имя бота; подмена отправки — для тестов */

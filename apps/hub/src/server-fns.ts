@@ -10,6 +10,11 @@ import { platformFns } from './core/platform/index.js';
 import { signupFns } from './core/signup/index.js';
 import { customersFns } from './core/customers/index.js';
 import { debtsFns } from './core/debts/index.js';
+import { devicesFns } from './core/devices/index.js';
+import { documentsFns } from './core/documents/index.js';
+import { filesFns } from './core/files/index.js';
+import { settingsFns } from './core/settings/index.js';
+import { telegramFns } from './core/telegram/index.js';
 import { usersFns } from './core/users/index.js';
 import { groupsFns } from './core/groups/index.js';
 import { loyaltyFns } from './core/loyalty/index.js';
@@ -46,11 +51,16 @@ export const SERVER_FNS = {
   signup: signupFns,
   customers: customersFns,
   debts: debtsFns,
+  devices: devicesFns,
+  documents: documentsFns,
+  files: filesFns,
   groups: groupsFns,
   loyalty: loyaltyFns,
   numbering: numberingFns,
   search: searchFns,
+  settings: settingsFns,
   suppliers: suppliersFns,
+  telegram: telegramFns,
   trust: trustFns,
   users: usersFns,
   audit: auditFns,

@@ -10,7 +10,7 @@ import type { Industry, ModuleKey } from '../../shared/types';
 import { INDUSTRIES } from '../../shared/industry';
 import IndustryPicker from '../../solid/shared/IndustryPicker.solid';
 import ModulesPicker from '../settings/components/ModulesPicker.solid';
-import { settingsApi } from '../settings';
+import { rpc } from '@/shared/rpc';
 
 /** Первый вход владельца нового клуба: название и модули. Потом всё меняется в настройках */
 export default function OnboardingPage() {
@@ -33,7 +33,7 @@ export default function OnboardingPage() {
     setError('');
     setBusy(true);
     try {
-      await settingsApi.completeOnboarding({ name: name().trim(), modules: modules(), industry: industry() });
+      await rpc.settings.onboarding({ name: name().trim(), modules: modules(), industry: industry() });
       await reloadUser();
     } catch (err) {
       setError(errorMessage(err));

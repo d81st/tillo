@@ -4,7 +4,8 @@ import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Card, CardTitle } from '../../../solid/components/ui/parts.solid';
 import { Button, Skeleton, useAction, useConfirm } from '../../../solid/shared/ui';
-import * as documentsApi from '../documents.api';
+import { rpc } from '@/shared/rpc';
+import { saveFile } from '@/shared/save-file';
 import type { TemplateView } from '../documents.types';
 
 const SOURCE_TEXT = { custom: 'Свой шаблон', default: 'Стандартный шаблон', none: 'Шаблона нет' } as const;
@@ -19,10 +20,10 @@ function Row(props: { view: TemplateView; onChange: (v: TemplateView) => void })
     input.value = '';
     if (!file) return;
     if (v().source === 'custom' && !(await confirm({ title: 'Заменить шаблон?', message: 'Новые документы будут собираться по новому файлу. Уже выданные не меняются.', confirmText: 'Заменить' })).ok) return;
-    const r = await run(() => documentsApi.upload(v().kind, file, file.name), { success: 'Шаблон загружен' });
+    const r = await run(() => rpc.documents.saveTemplate({ kind: v().kind, file }), { success: 'Шаблон загружен' });
     if (r) props.onChange(r);
   };
-  const download = (fn: () => Promise<Blob>, name: string) => void run(async () => documentsApi.saveFile(await fn(), name));
+  const download = (fn: () => Promise<Blob>, name: string) => void run(async () => saveFile(await fn(), name));
   return (
     <div class="flex flex-col gap-2">
       <div class="font-semibold">{v().label}</div>
@@ -37,10 +38,10 @@ function Row(props: { view: TemplateView; onChange: (v: TemplateView) => void })
           Загрузить свой шаблон
         </Button>
         <Show when={v().source !== 'none'}>
-          <Button tone="ghost" disabled={pending()} onClick={() => download(() => documentsApi.template(v().kind), v().name ?? `${v().kind}.docx`)}>
+          <Button tone="ghost" disabled={pending()} onClick={() => download(() => rpc.documents.template({ kind: v().kind }), v().name ?? `${v().kind}.docx`)}>
             Скачать шаблон
           </Button>
-          <Button tone="ghost" disabled={pending()} onClick={() => download(() => documentsApi.sample(v().kind), 'пример.docx')}>
+          <Button tone="ghost" disabled={pending()} onClick={() => download(() => rpc.documents.sample({ kind: v().kind }), 'пример.docx')}>
             Пробный документ
           </Button>
         </Show>
@@ -50,7 +51,7 @@ function Row(props: { view: TemplateView; onChange: (v: TemplateView) => void })
             disabled={pending()}
             onClick={async () => {
               if (!(await confirm({ title: 'Вернуть стандартный шаблон?', message: 'Свой шаблон будет удалён с сервера. Выданные документы не меняются.', confirmText: 'Вернуть' })).ok) return;
-              const r = await run(() => documentsApi.reset(v().kind), { success: 'Возвращён стандартный шаблон' });
+              const r = await run(() => rpc.documents.resetTemplate({ kind: v().kind }), { success: 'Возвращён стандартный шаблон' });
               if (r) props.onChange(r);
             }}
           >
@@ -86,7 +87,7 @@ function Row(props: { view: TemplateView; onChange: (v: TemplateView) => void })
  * карточки нет. Живые данные (тема documents): шаблон, загруженный в другом окне, появится сам.
  */
 export default function DocumentTemplatesCard() {
-  const q = createLiveQuery({ fetch: () => documentsApi.list(), topics: ['documents'], key: 'kind' });
+  const q = createLiveQuery({ fetch: () => rpc.documents.list(), topics: ['documents'], key: 'kind' });
   return (
     <Show when={!(q.data() && q.data()!.length === 0)}>
       <Card as="section" class="flex flex-col gap-3">

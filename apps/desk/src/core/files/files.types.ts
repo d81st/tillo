@@ -11,8 +11,3 @@ export interface FileItem {
   createdAt: string;
   createdBy: string | null;
 }
-
-export interface FilesStatus {
-  enabled: boolean;
-  maxBytes: number;
-}

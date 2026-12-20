@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
-import { api } from '../../../shared/api';
+import { rpc } from '@/shared/rpc';
 import { formatAgo, formatDateTime } from '../../../shared/format';
 import { required } from '../../../shared/validate';
 import { createLiveQuery, createNow } from '../../../solid/shared/hooks';
@@ -17,10 +17,6 @@ interface Device {
   lastUser: string | null;
   userAgent: string;
   createdAt: string;
-}
-interface DevicesView {
-  devicesOnly: boolean;
-  devices: Device[];
 }
 interface Code {
   id: number;
@@ -70,10 +66,10 @@ function NameSheet(props: { device: Device | null; onClose: () => void; onDone: 
     if (!form.valid()) return;
     const n = name().trim();
     if (device) {
-      const r = await run(() => api(`/api/devices/${device.id}`, { method: 'PUT', body: { name: n } }), { success: 'Сохранено', onError: form.handle });
+      const r = await run(() => rpc.devices.rename({ id: device.id, name: n }), { success: 'Сохранено', onError: form.handle });
       if (r) props.onDone(null, n);
     } else {
-      const r = await run(() => api<Code>('/api/devices', { method: 'POST', body: { name: n } }), { onError: form.handle });
+      const r = await run(() => rpc.devices.create({ name: n }), { onError: form.handle });
       if (r) props.onDone(r, n);
     }
   }
@@ -99,7 +95,7 @@ function NameSheet(props: { device: Device | null; onClose: () => void; onDone: 
  * кодом — каждые 4.
  */
 export default function DevicesTab() {
-  const q = createLiveQuery({ fetch: () => api<DevicesView>('/api/devices'), topics: ['devices'], pollMs: 15_000 });
+  const q = createLiveQuery({ fetch: () => rpc.devices.list(), topics: ['devices'], pollMs: 15_000 });
   const { run, pending } = useAction();
   const confirm = useConfirm();
   const [adding, setAdding] = createSignal<Device | 'new' | null>(null);
@@ -120,13 +116,13 @@ export default function DevicesTab() {
       const ok = await confirm({ title: `Подключить «${d.name}» заново?`, message: 'Нужно, если сменили планшет или очистили браузер. Старое подключение перестанет работать после ввода нового кода.', confirmText: 'Получить код' });
       if (!ok.ok) return;
     }
-    const r = await run(() => api<Code>(`/api/devices/${d.id}/code`, { method: 'POST', body: {} }));
+    const r = await run(() => rpc.devices.newCode({ id: d.id }));
     if (r) setCode({ code: r, name: d.name });
   };
   const revoke = async (d: Device) => {
     const ok = await confirm({ title: `Отключить «${d.name}»?`, message: 'Сотрудник на нём сразу выйдет, войти на этом устройстве больше нельзя. Подключить снова можно новым кодом.', confirmText: 'Отключить', danger: true });
     if (!ok.ok) return;
-    const r = await run(() => api<DevicesView>(`/api/devices/${d.id}/revoke`, { method: 'POST', body: {} }), { success: 'Устройство отключено' });
+    const r = await run(() => rpc.devices.revoke({ id: d.id }), { success: 'Устройство отключено' });
     if (r) q.setData(r);
   };
   const setPolicy = async (on: boolean) => {
@@ -134,7 +130,7 @@ export default function DevicesTab() {
       const ok = await confirm({ title: 'Подключённых касс пока нет', message: 'Если включить сейчас, кассиры не смогут войти, пока вы не подключите хотя бы одно устройство. Включить всё равно?', confirmText: 'Включить', danger: true });
       if (!ok.ok) return;
     }
-    const r = await run(() => api<DevicesView>('/api/devices/policy', { method: 'PUT', body: { devicesOnly: on } }), { success: on ? 'Сотрудники смены входят только с касс' : 'Вход с любых устройств' });
+    const r = await run(() => rpc.devices.setPolicy({ devicesOnly: on }), { success: on ? 'Сотрудники смены входят только с касс' : 'Вход с любых устройств' });
     if (r) q.setData(r);
   };
   const sub = (d: Device) => {

@@ -6,7 +6,7 @@ import { Icon } from '@/solid/shared/icons.solid';
 import { Card, CardTitle } from '@/solid/components/ui/parts.solid';
 import { Field, NumberStepper, formStack, useToast } from '@/solid/shared/ui';
 import { saveBusinessPart } from '@/core/settings/settings.part';
-import * as settingsApi from '@/core/settings/settings.api';
+import { rpc } from '@/shared/rpc';
 import type { BusinessSettings } from '@/core/settings/settings.types';
 
 const errorOf = (text: string) => {
@@ -23,7 +23,7 @@ export default function StationsSettingsCard() {
   const toast = useToast();
   const editable = () => can('settings.manage');
   const a = createAutosaveForm<BusinessSettings, { text: string }>({
-    fetch: () => settingsApi.getBusiness<BusinessSettings>(),
+    fetch: () => rpc.settings.business(),
     topics: ['settings'],
     toForm: (d) => ({ text: String(d.lateStartMaxMin) }),
     ready: (f) => editable() && !errorOf(f.text),

@@ -3,19 +3,20 @@ import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../lib/audit.js';
 import { businessLocalNow, inWindow, timeToMinutes } from '../lib/clock.js';
 import type { PackageInput, RatePlanInput } from './settings.rates.schema.js';
+import type { Package, RatePlan } from './settings.types.js';
 
-function planView(r: Record<string, unknown>) {
+function planView(r: Record<string, unknown>): RatePlan {
   return {
-    id: r.id,
-    name: r.name,
-    zone: r.zone,
-    stationId: r.station_id,
+    id: r.id as number,
+    name: r.name as string,
+    zone: r.zone as string | null,
+    stationId: r.station_id as number | null,
     startsAt: String(r.starts_at).slice(0, 5),
     endsAt: String(r.ends_at).slice(0, 5),
-    daysMask: r.days_mask,
-    hourlyRate: r.hourly_rate,
-    priority: r.priority,
-    isActive: r.is_active,
+    daysMask: r.days_mask as number,
+    hourlyRate: r.hourly_rate as number,
+    priority: r.priority as number,
+    isActive: r.is_active as boolean,
   };
 }
 
@@ -55,21 +56,21 @@ export async function removeRatePlan(id: number, userId: number) {
   return ({ ok: true, deactivated: !!used.rowCount });
 }
 
-function packageView(r: Record<string, unknown>) {
+function packageView(r: Record<string, unknown>): Package {
   const from = r.available_from ? String(r.available_from).slice(0, 5) : null;
   const to = r.available_to ? String(r.available_to).slice(0, 5) : null;
   return {
-    id: r.id,
-    name: r.name,
-    zone: r.zone,
-    kind: r.kind,
-    minutes: r.minutes,
+    id: r.id as number,
+    name: r.name as string,
+    zone: r.zone as string | null,
+    kind: r.kind as Package['kind'],
+    minutes: r.minutes as number | null,
     untilTime: r.until_time ? String(r.until_time).slice(0, 5) : null,
-    price: r.price,
+    price: r.price as number,
     availableFrom: from,
     availableTo: to,
-    isActive: r.is_active,
-    sortOrder: r.sort_order,
+    isActive: r.is_active as boolean,
+    sortOrder: r.sort_order as number,
     availableNow: !from || !to || inWindow(businessLocalNow().minutesOfDay, timeToMinutes(from), timeToMinutes(to)),
   };
 }

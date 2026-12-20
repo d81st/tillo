@@ -10,9 +10,6 @@ import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
 import { reportsRoutes, summaryRoutes } from './core/reports/index.js';
 import { devicesRoutes } from './core/devices/index.js';
-import { filesRoutes } from './core/files/index.js';
-import { documentsRoutes } from './core/documents/index.js';
-import { settingsRoutes } from './core/settings/index.js';
 import { fiscalRoutes, integrationsRoutes, onlinePaymentsRoutes, publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
 import { clubAppRoutes } from '@modules/pchall/index.js';
@@ -30,9 +27,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/reports', reportsRoutes],
   ['/api/summary', summaryRoutes],
   ['/api/devices', devicesRoutes],
-  ['/api/files', filesRoutes],
-  ['/api/documents', documentsRoutes],
-  ['/api/settings', settingsRoutes],
   ['/api/public/pay', publicPayRoutes],
   ['/api/integrations', integrationsRoutes],
   ['/api/online-payments', onlinePaymentsRoutes],

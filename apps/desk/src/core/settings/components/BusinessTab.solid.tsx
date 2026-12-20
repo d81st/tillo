@@ -17,7 +17,7 @@ import NumberingSettingsCard from '../../numbering/components/NumberingSettingsC
 import DocumentTemplatesCard from '../../documents/components/DocumentTemplatesCard.solid';
 import TelegramBotCard from './TelegramBotCard.solid';
 import type { BusinessSettings } from '../settings.types';
-import * as settingsApi from '../settings.api';
+import { rpc } from '@/shared/rpc';
 
 /** Чек-лист набирается по пункту на строку */
 const linesOf = (t: string) =>
@@ -87,7 +87,7 @@ function BusinessCards() {
   const errorsOf = (f: Form) => businessErrors(f, withDebts(), withShifts());
 
   const a = createAutosaveForm<BusinessSettings, Form>({
-    fetch: () => settingsApi.getBusiness<BusinessSettings>(),
+    fetch: () => rpc.settings.business(),
     topics: ['settings'],
     toForm: (d) => ({
       s: { ...d, phone: d.phone ? maskPhone(d.phone) : '' },
@@ -99,7 +99,7 @@ function BusinessCards() {
     ready: (f) => editable() && Object.keys(errorsOf(f)).length === 0,
     save: async (f) => {
       const s = f.s;
-      await settingsApi.updateBusiness({
+      await rpc.settings.saveBusiness({
         name: s.name.trim(),
         phone: s.phone,
         address: s.address,
@@ -211,7 +211,7 @@ function BusinessCards() {
                 <Segmented
                   block
                   value={String(s().idleLogoutMin ?? 0)}
-                  onChange={(v) => editable() && setS({ idleLogoutMin: Number(v) })}
+                  onChange={(v) => editable() && setS({ idleLogoutMin: Number(v) as BusinessSettings['idleLogoutMin'] })}
                   options={[
                     { value: '0', label: 'Выкл.', disabled: !editable() },
                     { value: '15', label: '15 мин', disabled: !editable() },

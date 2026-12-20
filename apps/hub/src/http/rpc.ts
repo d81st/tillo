@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AnyRouter } from '@tillo/rpc/server';
-import { inputIssue, isRead, metaOf, mountRpc, serverFns, toRpcError } from '@tillo/rpc/server';
+import { inputIssue, isRead, listProcedures, metaOf, mountRpc, serverFns, toRpcError } from '@tillo/rpc/server';
 import { withBusinessContext } from '../db/pool.js';
 import { authenticate, can, type AuthUser } from '../middleware/auth.js';
 import { errorResponse, HttpError } from '../middleware/errors.js';
@@ -54,6 +54,11 @@ export type FnMeta = {
    * вернул бы старый токен без cookie — устройство осталось бы без сессии.
    */
   setsCookie?: boolean;
+  /**
+   * Файл во входе больше обычного предела запроса (1 МБ): свой предел запроса целиком, в байтах — вложения дела,
+   * шаблон документа. Размер самого файла по-прежнему проверяет схема входа (`z.file().max(...)`).
+   */
+  fileLimit?: number;
 };
 
 interface FnContext {
@@ -166,12 +171,21 @@ async function guarded<T>(context: FnContext, path: readonly string[], meta: FnM
 
 /** Подключить дерево функций: POST /api/rpc/<модуль>/<функция> (внутри nativeApi — общие заголовки, разбор JSON, журнал) */
 export function mountServerFns(api: FastifyInstance, router: AnyRouter): void {
+  const fileLimits = new Map(
+    listProcedures<FnMeta>(router)
+      .filter((p) => p.meta.fileLimit)
+      .map((p) => [`/api/rpc/${p.path.join('/')}`, p.meta.fileLimit!]),
+  );
   mountRpc<FnContext>(api, {
     router,
     prefix: '/api/rpc',
     context: (request, reply) => ({ request, reply }),
     notFound: { status: 404, body: { error: 'Not found' } },
-    // Файлы во входе (фото клиента салона и др.): запрос целиком — не больше 1 МБ, свой предел — в схеме функции
-    files: { limit: 1024 * 1024, tooLarge: () => new HttpError(413, 'Файл слишком большой', 'TOO_LARGE') },
+    // Файлы во входе (фото клиента салона и др.): запрос целиком — не больше 1 МБ или meta.fileLimit функции;
+    // предел самого файла — в схеме функции
+    files: {
+      limit: (request) => fileLimits.get(request.url.split('?')[0]) ?? 1024 * 1024,
+      tooLarge: () => new HttpError(413, 'Файл слишком большой', 'TOO_LARGE'),
+    },
   });
 }

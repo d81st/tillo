@@ -3,7 +3,6 @@ import { cn } from '@/lib/utils';
 import { formatDuration, formatUZS } from '@/shared/format';
 import { intRange, money, required, time } from '@/shared/validate';
 import type { Package, RatePlan } from '@/core/settings/settings.types';
-import * as settingsApi from '@/core/settings/settings.api';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Icon } from '@/solid/shared/icons.solid';
@@ -55,7 +54,7 @@ function PlanSheet(props: { plan: RatePlan | null; zones: string[]; onClose: () 
   async function submit() {
     if (!form.valid()) return;
     const body = { name: name().trim(), zone: zone() || null, stationId: null, startsAt: startsAt(), endsAt: endsAt(), daysMask: mask(), hourlyRate: rate() ?? 0, priority: Number(priority()) || 0, isActive: active() };
-    const r = await run(() => settingsApi.saveRatePlan(plan?.id, body), { success: 'Тариф сохранён', onError: form.handle });
+    const r = await run(() => rpc.settings.ratePlans.save({ ...body, id: plan?.id }), { success: 'Тариф сохранён', onError: form.handle });
     if (r) props.onDone();
   }
   return (
@@ -137,7 +136,7 @@ function PackageSheet(props: { pkg: Package | null; zones: string[]; onClose: ()
       isActive: active(),
       sortOrder: pkg?.sortOrder ?? 0,
     };
-    const r = await run(() => settingsApi.savePackage(pkg?.id, body), { success: 'Пакет сохранён', onError: form.handle });
+    const r = await run(() => rpc.settings.packages.save({ ...body, id: pkg?.id }), { success: 'Пакет сохранён', onError: form.handle });
     if (r) props.onDone();
   }
   return (
@@ -198,8 +197,8 @@ export default function RatesTab() {
   const { can } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const plans = createLiveQuery({ fetch: () => settingsApi.listRatePlans<RatePlan[]>(), topics: ['settings'] });
-  const pkgs = createLiveQuery({ fetch: () => settingsApi.listPackages<Package[]>(), topics: ['settings'] });
+  const plans = createLiveQuery({ fetch: () => rpc.settings.ratePlans.list(), topics: ['settings'] });
+  const pkgs = createLiveQuery({ fetch: () => rpc.settings.packages.list({}), topics: ['settings'] });
   const stations = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations'] });
   const zones = () => [...new Set((stations.data() ?? []).map((x) => x.zone).filter(Boolean))];
   const [planEdit, setPlanEdit] = createSignal<RatePlan | 'new' | null>(null);
@@ -248,7 +247,7 @@ export default function RatesTab() {
                         label={p.name}
                         items={[
                           { label: 'Изменить', icon: 'edit', onClick: () => setPlanEdit(p) },
-                          { label: 'Удалить', icon: 'trash', danger: true, onClick: () => void del('тарифный план', () => settingsApi.removeRatePlan(p.id), plans.refresh) },
+                          { label: 'Удалить', icon: 'trash', danger: true, onClick: () => void del('тарифный план', () => rpc.settings.ratePlans.remove({ id: p.id }), plans.refresh) },
                         ]}
                       />
                     </Show>
@@ -293,7 +292,7 @@ export default function RatesTab() {
                         label={p.name}
                         items={[
                           { label: 'Изменить', icon: 'edit', onClick: () => setPkgEdit(p) },
-                          { label: 'Удалить', icon: 'trash', danger: true, onClick: () => void del('пакет', () => settingsApi.removePackage(p.id), pkgs.refresh) },
+                          { label: 'Удалить', icon: 'trash', danger: true, onClick: () => void del('пакет', () => rpc.settings.packages.remove({ id: p.id }), pkgs.refresh) },
                         ]}
                       />
                     </Show>

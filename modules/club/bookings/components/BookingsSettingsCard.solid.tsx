@@ -6,7 +6,7 @@ import { Icon } from '@/solid/shared/icons.solid';
 import { Card, CardTitle } from '@/solid/components/ui/parts.solid';
 import { Field, NumberStepper, formRow, formStack, useToast } from '@/solid/shared/ui';
 import { saveBusinessPart } from '@/core/settings/settings.part';
-import * as settingsApi from '@/core/settings/settings.api';
+import { rpc } from '@/shared/rpc';
 import type { BusinessSettings } from '@/core/settings/settings.types';
 
 interface Texts {
@@ -36,7 +36,7 @@ export default function BookingsSettingsCard() {
   const toast = useToast();
   const editable = () => can('settings.manage');
   const a = createAutosaveForm<BusinessSettings, Texts>({
-    fetch: () => settingsApi.getBusiness<BusinessSettings>(),
+    fetch: () => rpc.settings.business(),
     topics: ['settings'],
     toForm: (d) => ({ grace: String(d.bookingGraceMin), noShow: String(d.bookingNoShowMin), days: String(d.bookingDaysAhead) }),
     ready: (f) => editable() && Object.keys(errorsOf(f)).length === 0,
