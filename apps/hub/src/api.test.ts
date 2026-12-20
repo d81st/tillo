@@ -4515,31 +4515,31 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('онлайн-оплата по QR и фискальный чек: ключи мерчанта, тестовый провайдер, очередь с повторами', async () => {
     // Без подключения QR в кассе нет
-    assert.equal((await ok('GET', '/online-payments/config')).on, false);
-    assert.equal((await api('POST', '/online-payments', { amount: 5000 })).data.code, 'ONLINE_OFF');
-    assert.equal((await api('GET', '/integrations')).status, 403, 'ключи провайдеров — у владельца и администратора');
+    assert.equal((await rpc().payments.online.config()).on, false);
+    assert.equal((await asApi(rpc().payments.online.create({ amount: 5000 }))).data.code, 'ONLINE_OFF');
+    assert.equal((await asApi(rpc().payments.integrations.list())).status, 403, 'ключи провайдеров — у владельца и администратора');
 
     // Payme: ключи сохраняются зашифрованными; сохранить можно и выключенным
-    assert.equal((await api('PUT', '/integrations/online', { provider: 'payme', settings: {} }, owner)).data.field, 'settings.merchantId');
-    const pm = await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-123' }, secrets: { key: 'super-secret-key-1' }, isActive: false }, owner);
+    assert.equal((await asApi(rpc(owner).payments.integrations.save({ kind: 'online', provider: 'payme', settings: {} }))).data.field, 'settings.merchantId');
+    const pm = await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'payme', settings: { merchantId: 'm-123' }, secrets: { key: 'super-secret-key-1' }, isActive: false });
     assert.equal(pm.isActive, false);
     assert.equal(pm.secretsSet.key, true);
     assert.match(pm.hookUrl, /\/api\/public\/pay\/payme\/hook\/[A-Za-z0-9_-]{24}$/);
     const stored = (await pool.query(`SELECT secrets FROM integrations WHERE provider = 'payme'`)).rows[0].secrets as string;
     assert.ok(stored.startsWith('v1:') && !stored.includes('super-secret-key-1'), 'в базе ключ только зашифрованный');
-    assert.ok(!JSON.stringify(await ok('GET', '/integrations', undefined, owner)).includes('super-secret-key-1'), 'ключ не возвращается');
+    assert.ok(!JSON.stringify(await rpc(owner).payments.integrations.list()).includes('super-secret-key-1'), 'ключ не возвращается');
     // Повторное сохранение без ключа — прежний ключ остаётся
-    assert.equal((await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-456' }, isActive: false }, owner)).secretsSet.key, true);
+    assert.equal((await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'payme', settings: { merchantId: 'm-456' }, isActive: false })).secretsSet.key, true);
     assert.equal((await api('POST', '/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', {})).status, 404);
-    assert.equal((await ok('GET', '/online-payments/config')).on, false);
+    assert.equal((await rpc().payments.online.config()).on, false);
 
     // Тестовый провайдер: QR → страница «банка» → оплачено → проводим в продаже
-    await ok('PUT', '/integrations/online', { provider: 'test' }, owner);
-    assert.deepEqual(await ok('GET', '/online-payments/config'), { on: true, provider: 'test', title: 'Тестовая оплата', test: true });
+    await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'test' });
+    assert.deepEqual(await rpc().payments.online.config(), { on: true, provider: 'test', title: 'Тестовая оплата', test: true });
     const prod = await ok('POST', '/products', { name: 'QR-напиток', price: 12000, ikpu: '02202001001000000', trackStock: false }, owner);
     const sellOnline = (id: number, amount = 12000) =>
       api('POST', '/sales', { items: [{ productId: prod.id, qty: 1 }], settlement: { payments: [{ method: 'online', amount, onlinePaymentId: id }] } });
-    const op = await ok('POST', '/online-payments', { amount: 12000, purpose: 'sale', description: 'Бар' });
+    const op = await rpc().payments.online.create({ amount: 12000, purpose: 'sale', description: 'Бар' });
     assert.equal(op.status, 'pending');
     assert.equal(op.test, true);
     const token = op.payUrl.split('/pay/test/')[1];
@@ -4550,35 +4550,35 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(page.status, 'pending');
     await ok('POST', `/public/pay/test/${token}/pay`);
     await ok('POST', `/public/pay/test/${token}/pay`); // повторное нажатие — не ошибка
-    assert.equal((await ok('GET', `/online-payments/${op.id}`)).status, 'paid');
+    assert.equal((await rpc().payments.online.get({ id: op.id })).status, 'paid');
     assert.equal((await sellOnline(op.id, 11000)).data.field, 'payments', 'сумма не совпадает');
-    assert.equal((await api('POST', `/online-payments/${op.id}/cancel`)).data.code, 'ONLINE_PAID');
-    assert.equal((await ok('GET', '/online-payments?state=unused')).some((x: any) => x.id === op.id), true, 'оплачено, но ещё не проведено');
+    assert.equal((await asApi(rpc().payments.online.cancel({ id: op.id }))).data.code, 'ONLINE_PAID');
+    assert.equal((await rpc().payments.online.list({ state: "unused" })).some((x: any) => x.id === op.id), true, 'оплачено, но ещё не проведено');
     const sale = (await sellOnline(op.id)).data;
     assert.equal(sale.paymentMethod, 'online');
-    assert.equal((await ok('GET', `/online-payments/${op.id}`)).used, true);
+    assert.equal((await rpc().payments.online.get({ id: op.id })).used, true);
     assert.equal((await sellOnline(op.id)).data.code, 'ONLINE_USED', 'одна оплата — один расчёт');
     const payRow = (await pool.query(`SELECT method, amount FROM payments WHERE sale_id = $1`, [sale.id])).rows[0];
     assert.deepEqual({ method: payRow.method, amount: Number(payRow.amount) }, { method: 'online', amount: 12000 });
     // Гость отказался; чужую заявку кассир по ссылке не проведёт
-    const op2 = await ok('POST', '/online-payments', { amount: 5000 });
+    const op2 = await rpc().payments.online.create({ amount: 5000 });
     await ok('POST', `/public/pay/test/${op2.payUrl.split('/pay/test/')[1]}/decline`);
-    assert.equal((await ok('GET', `/online-payments/${op2.id}`)).status, 'cancelled');
-    assert.equal((await api('POST', '/online-payments', { amount: 500 })).data.field, 'amount');
+    assert.equal((await rpc().payments.online.get({ id: op2.id })).status, 'cancelled');
+    assert.equal((await asApi(rpc().payments.online.create({ amount: 500 }))).data.field, 'amount');
     // Удалили чек — оплату надо вернуть гостю: заявка снова в «не проведённых»
     await ok('DELETE', `/sales/${sale.id}`, { reason: 'Ошибка' }, admin);
-    assert.equal((await ok('GET', '/online-payments?state=unused')).find((x: any) => x.id === op.id)?.voided, true);
+    assert.equal((await rpc().payments.online.list({ state: "unused" })).find((x: any) => x.id === op.id)?.voided, true);
 
     // Фискальный чек: тестовая касса, ИКПУ — 17 цифр
     const pay = await import('./core/payments/index.js');
-    assert.equal((await api('PUT', '/integrations/fiscal', { provider: 'test', settings: { serviceIkpu: '123' } }, owner)).data.field, 'settings.serviceIkpu');
+    assert.equal((await asApi(rpc(owner).payments.integrations.save({ kind: 'fiscal', provider: 'test', settings: { serviceIkpu: '123' } }))).data.field, 'settings.serviceIkpu');
     const ikpu = { serviceIkpu: '10305001001000000', goodsIkpu: '02202001001000099' };
-    await ok('PUT', '/integrations/fiscal', { provider: 'test', settings: ikpu }, owner);
+    await rpc(owner).payments.integrations.save({ kind: 'fiscal', provider: 'test', settings: ikpu });
     const plain = await ok('POST', '/products', { name: 'Без ИКПУ', price: 3000, trackStock: false }, owner);
     const s2 = await ok('POST', '/sales', { items: [{ productId: prod.id, qty: 2 }, { productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 20000 }, { method: 'card', amount: 7000 }] } });
     await pay.processFiscalQueue();
-    let receipts = await ok('GET', '/fiscal/receipts', undefined, owner);
-    const r2 = receipts.find((r: any) => r.saleId === s2.id && r.kind === 'sale');
+    let receipts = await rpc(owner).payments.fiscal.receipts({});
+    const r2 = receipts.find((r: any) => r.saleId === s2.id && r.kind === 'sale')!;
     assert.equal(r2.status, 'done');
     assert.match(r2.fiscalSign, /^TEST-/);
     assert.deepEqual([r2.total, r2.cash, r2.cashless], [27000, 20000, 7000]);
@@ -4590,23 +4590,23 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await age(ses.id, 30);
     await rpc().club.sessions.close({ id: ses.id, payRest: 'card' });
     await pay.processFiscalQueue();
-    const rs = (await ok('GET', '/fiscal/receipts', undefined, owner)).find((r: any) => r.ref?.type === 'session' && r.ref.id === ses.id);
+    const rs = (await rpc(owner).payments.fiscal.receipts({})).find((r: any) => r.ref?.type === 'session' && r.ref.id === ses.id)!;
     assert.equal(rs.status, 'done');
     assert.equal((await pool.query('SELECT lines FROM fiscal_receipts WHERE id = $1', [rs.id])).rows[0].lines[0].ikpu, '10305001001000000');
 
     // Касса не отвечает: чек ждёт повтора, оплата проведена
-    await ok('PUT', '/integrations/fiscal', { provider: 'test', settings: { ...ikpu, simulate: 'fail' } }, owner);
+    await rpc(owner).payments.integrations.save({ kind: 'fiscal', provider: 'test', settings: { ...ikpu, simulate: 'fail' } });
     const s3 = await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
     await pay.processFiscalQueue();
-    let r3 = (await ok('GET', '/fiscal/receipts?status=pending', undefined, owner)).find((r: any) => r.saleId === s3.id);
+    let r3 = (await rpc(owner).payments.fiscal.receipts({ status: "pending" })).find((r: any) => r.saleId === s3.id)!;
     assert.equal(r3.attempts, 1);
     assert.match(r3.error, /не отвечает/);
-    assert.ok(new Date(r3.nextTryAt).getTime() > Date.now(), 'следующая попытка — позже');
-    assert.equal((await ok('GET', '/fiscal/summary', undefined, owner)).pending >= 1, true);
-    await ok('PUT', '/integrations/fiscal', { provider: 'test', settings: ikpu }, owner);
-    r3 = await ok('POST', `/fiscal/receipts/${r3.id}/retry`, {}, owner);
+    assert.ok(new Date(r3.nextTryAt!).getTime() > Date.now(), 'следующая попытка — позже');
+    assert.equal((await rpc(owner).payments.fiscal.summary()).pending >= 1, true);
+    await rpc(owner).payments.integrations.save({ kind: 'fiscal', provider: 'test', settings: ikpu });
+    r3 = await rpc(owner).payments.fiscal.retry({ id: r3.id });
     assert.equal(r3.status, 'done');
-    assert.equal((await api('POST', `/fiscal/receipts/${r3.id}/retry`, {}, owner)).data.code, 'NOT_RETRYABLE');
+    assert.equal((await asApi(rpc(owner).payments.fiscal.retry({ id: r3.id }))).data.code, 'NOT_RETRYABLE');
 
     // Возврат части товара — чек возврата по возвращённой позиции; удаление пробитого чека — отмена
     const item = (await pool.query('SELECT id FROM sale_items WHERE sale_id = $1 AND product_id = $2', [s2.id, prod.id])).rows[0].id;
@@ -4618,8 +4618,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const s5 = await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
     await ok('DELETE', `/sales/${s5.id}`, { reason: 'Ошибка' }, admin);
     await pay.processFiscalQueue();
-    receipts = await ok('GET', '/fiscal/receipts', undefined, owner);
-    const ret = receipts.find((r: any) => r.saleId === s2.id && r.kind === 'refund');
+    receipts = await rpc(owner).payments.fiscal.receipts({});
+    const ret = receipts.find((r: any) => r.saleId === s2.id && r.kind === 'refund')!;
     assert.deepEqual([ret.status, ret.total, ret.cash, ret.cashless], ['done', 12000, 0, 12000]);
     const refundLines = (await pool.query('SELECT lines FROM fiscal_receipts WHERE id = $1', [ret.id])).rows[0].lines;
     assert.deepEqual(refundLines.map((l: any) => [l.ikpu, l.qty, l.amount]), [['02202001001000000', 1, 12000]]);
@@ -4633,7 +4633,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [], debt: debtor } }, admin);
     await pay.processFiscalQueue();
     const debtorId = (await pool.query(`SELECT id FROM customers WHERE business_id = 1 AND phone = '+998901119900'`)).rows[0].id as number;
-    const debtReceipts = async () => (await ok('GET', '/fiscal/receipts', undefined, owner)).filter((r: any) => r.source === 'debt' || r.title === 'Отмена погашения долга');
+    const debtReceipts = async () => (await rpc(owner).payments.fiscal.receipts({})).filter((r: any) => r.source === 'debt' || r.title === 'Отмена погашения долга');
     const debtPayments = async () =>
       (await pool.query(`SELECT p.id, p.amount FROM payments p JOIN debts d ON d.id = p.debt_id WHERE p.source = 'debt' AND d.customer_id = $1 AND p.voided_at IS NULL ORDER BY p.id`, [debtorId])).rows;
     assert.equal((await debtReceipts()).length, 0, 'пока клиент не платил, чека на долг нет');
@@ -4654,7 +4654,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await rpc(admin).debts.voidPayment({ id: dp[0].id, reason: 'Вернули деньги' });
     await pay.processFiscalQueue();
     dr = await debtReceipts();
-    const debtRefund = dr.find((r: any) => r.kind === 'refund');
+    const debtRefund = dr.find((r: any) => r.kind === 'refund')!;
     assert.deepEqual([dr.length, debtRefund.status, debtRefund.total, debtRefund.cash], [2, 'done', 5000, 5000]);
     // Погашение отменили целиком до отправки — чек не уходит
     await rpc(admin).debts.pay({ id: debtorId, amount: 3000, method: 'card' });
@@ -4665,12 +4665,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(dr.map((r: any) => r.status).sort(), ['cancelled', 'done', 'done']);
 
     // Кассир видеть очередь чеков не может
-    assert.equal((await api('GET', '/fiscal/receipts')).status, 403);
+    assert.equal((await asApi(rpc().payments.fiscal.receipts({}))).status, 403);
 
     // Отключили — касса снова без QR и без чеков
-    await ok('DELETE', '/integrations/online', undefined, owner);
-    await ok('DELETE', '/integrations/fiscal', undefined, owner);
-    assert.equal((await ok('GET', '/online-payments/config')).on, false);
+    await rpc(owner).payments.integrations.remove({ kind: 'online' });
+    await rpc(owner).payments.integrations.remove({ kind: 'fiscal' });
+    assert.equal((await rpc().payments.online.config()).on, false);
     const before = Number((await pool.query('SELECT COUNT(*) FROM fiscal_receipts')).rows[0].count);
     await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
     assert.equal(Number((await pool.query('SELECT COUNT(*) FROM fiscal_receipts')).rows[0].count), before);
@@ -4685,72 +4685,72 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     };
 
     /* ---------- Payme Merchant API ---------- */
-    const pm = await ok('PUT', '/integrations/online', { provider: 'payme', settings: { merchantId: 'm-777', accountField: 'order_id' }, secrets: { key: 'payme-key-1', testKey: 'payme-test-1' } }, owner);
+    const pm = await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'payme', settings: { merchantId: 'm-777', accountField: 'order_id' }, secrets: { key: 'payme-key-1', testKey: 'payme-test-1' } });
     assert.equal(pm.isActive, true);
     const pmHook = new URL(pm.hookUrl).pathname.replace(/^\/api/, '');
-    const rpc = (method: string, params: object, key: string | null = 'payme-key-1') =>
+    const payme = (method: string, params: object, key: string | null = 'payme-key-1') =>
       raw(pmHook, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Basic ' + Buffer.from(`Paycom:${key}`).toString('base64') } : {}) },
         body: JSON.stringify({ jsonrpc: '2.0', id: 42, method, params }),
       });
-    const order = await ok('POST', '/online-payments', { amount: 15000, description: 'Payme-проверка' });
+    const order = await rpc().payments.online.create({ amount: 15000, description: 'Payme-проверка' });
     assert.match(order.payUrl, /^https:\/\/checkout\.paycom\.uz\//);
-    assert.equal(Buffer.from(order.payUrl.split('/').pop(), 'base64').toString(), `m=m-777;ac.order_id=${order.id};a=1500000`);
+    assert.equal(Buffer.from(order.payUrl.split('/').pop()!, 'base64').toString(), `m=m-777;ac.order_id=${order.id};a=1500000`);
     const acc = { order_id: String(order.id) };
 
     // Без ключа и с чужим ключом — отказ; ответ всегда HTTP 200, ошибка — в поле error
-    let r = await rpc('CheckPerformTransaction', { amount: 1500000, account: acc }, null);
+    let r = await payme('CheckPerformTransaction', { amount: 1500000, account: acc }, null);
     assert.deepEqual([r.status, r.data.error.code, r.data.id], [200, -32504, 42]);
-    assert.equal((await rpc('CheckPerformTransaction', { amount: 1500000, account: acc }, 'wrong')).data.error.code, -32504);
-    assert.equal((await rpc('NoSuchMethod', {})).data.error.code, -32601);
+    assert.equal((await payme('CheckPerformTransaction', { amount: 1500000, account: acc }, 'wrong')).data.error.code, -32504);
+    assert.equal((await payme('NoSuchMethod', {})).data.error.code, -32601);
     // Ключ песочницы тоже принимается
-    assert.deepEqual((await rpc('CheckPerformTransaction', { amount: 1500000, account: acc }, 'payme-test-1')).data.result, { allow: true });
-    assert.equal((await rpc('CheckPerformTransaction', { amount: 1400000, account: acc })).data.error.code, -31001, 'сумма не та');
-    assert.equal((await rpc('CheckPerformTransaction', { amount: 1500000, account: { order_id: '999999' } })).data.error.code, -31050);
+    assert.deepEqual((await payme('CheckPerformTransaction', { amount: 1500000, account: acc }, 'payme-test-1')).data.result, { allow: true });
+    assert.equal((await payme('CheckPerformTransaction', { amount: 1400000, account: acc })).data.error.code, -31001, 'сумма не та');
+    assert.equal((await payme('CheckPerformTransaction', { amount: 1500000, account: { order_id: '999999' } })).data.error.code, -31050);
 
     const t0 = Date.now();
-    r = await rpc('CreateTransaction', { id: 'pm-tx-1', time: t0, amount: 1500000, account: acc });
+    r = await payme('CreateTransaction', { id: 'pm-tx-1', time: t0, amount: 1500000, account: acc });
     assert.deepEqual([r.data.result.state, r.data.result.transaction], [1, String(order.id)]);
     const created = r.data.result.create_time;
     // Повтор того же — тот же ответ; другая транзакция по этой заявке — нельзя
-    assert.equal((await rpc('CreateTransaction', { id: 'pm-tx-1', time: t0, amount: 1500000, account: acc })).data.result.create_time, created);
-    assert.equal((await rpc('CreateTransaction', { id: 'pm-tx-2', time: t0, amount: 1500000, account: acc })).data.error.code, -31052);
-    assert.equal((await rpc('CheckPerformTransaction', { amount: 1500000, account: acc })).data.error.code, -31052);
-    assert.deepEqual((await rpc('CheckTransaction', { id: 'pm-tx-1' })).data.result, { create_time: created, perform_time: 0, cancel_time: 0, transaction: String(order.id), state: 1, reason: null });
+    assert.equal((await payme('CreateTransaction', { id: 'pm-tx-1', time: t0, amount: 1500000, account: acc })).data.result.create_time, created);
+    assert.equal((await payme('CreateTransaction', { id: 'pm-tx-2', time: t0, amount: 1500000, account: acc })).data.error.code, -31052);
+    assert.equal((await payme('CheckPerformTransaction', { amount: 1500000, account: acc })).data.error.code, -31052);
+    assert.deepEqual((await payme('CheckTransaction', { id: 'pm-tx-1' })).data.result, { create_time: created, perform_time: 0, cancel_time: 0, transaction: String(order.id), state: 1, reason: null });
 
-    r = await rpc('PerformTransaction', { id: 'pm-tx-1' });
+    r = await payme('PerformTransaction', { id: 'pm-tx-1' });
     assert.equal(r.data.result.state, 2);
     const performed = r.data.result.perform_time;
-    assert.equal((await rpc('PerformTransaction', { id: 'pm-tx-1' })).data.result.perform_time, performed, 'повтор проведения — тот же ответ');
-    assert.equal((await ok('GET', `/online-payments/${order.id}`)).status, 'paid');
+    assert.equal((await payme('PerformTransaction', { id: 'pm-tx-1' })).data.result.perform_time, performed, 'повтор проведения — тот же ответ');
+    assert.equal((await rpc().payments.online.get({ id: order.id })).status, 'paid');
     // Проведённую оплату Payme отменить не может — возврат клуб делает сам
-    assert.equal((await rpc('CancelTransaction', { id: 'pm-tx-1', reason: 5 })).data.error.code, -31007);
-    assert.equal((await rpc('PerformTransaction', { id: 'nope' })).data.error.code, -31003);
+    assert.equal((await payme('CancelTransaction', { id: 'pm-tx-1', reason: 5 })).data.error.code, -31007);
+    assert.equal((await payme('PerformTransaction', { id: 'nope' })).data.error.code, -31003);
     // Оплаченную заявку второй раз не оплатить
-    assert.equal((await rpc('CheckPerformTransaction', { amount: 1500000, account: acc })).data.error.code, -31051);
+    assert.equal((await payme('CheckPerformTransaction', { amount: 1500000, account: acc })).data.error.code, -31051);
 
     // Отмена до проведения
-    const order2 = await ok('POST', '/online-payments', { amount: 5000 });
-    await rpc('CreateTransaction', { id: 'pm-tx-3', time: Date.now(), amount: 500000, account: { order_id: String(order2.id) } });
-    r = await rpc('CancelTransaction', { id: 'pm-tx-3', reason: 3 });
+    const order2 = await rpc().payments.online.create({ amount: 5000 });
+    await payme('CreateTransaction', { id: 'pm-tx-3', time: Date.now(), amount: 500000, account: { order_id: String(order2.id) } });
+    r = await payme('CancelTransaction', { id: 'pm-tx-3', reason: 3 });
     assert.equal(r.data.result.state, -1);
-    assert.equal((await rpc('CancelTransaction', { id: 'pm-tx-3', reason: 3 })).data.result.cancel_time, r.data.result.cancel_time);
-    assert.equal((await rpc('PerformTransaction', { id: 'pm-tx-3' })).data.error.code, -31008);
-    assert.equal((await ok('GET', `/online-payments/${order2.id}`)).status, 'cancelled');
-    assert.equal((await rpc('CheckTransaction', { id: 'pm-tx-3' })).data.result.reason, 3);
+    assert.equal((await payme('CancelTransaction', { id: 'pm-tx-3', reason: 3 })).data.result.cancel_time, r.data.result.cancel_time);
+    assert.equal((await payme('PerformTransaction', { id: 'pm-tx-3' })).data.error.code, -31008);
+    assert.equal((await rpc().payments.online.get({ id: order2.id })).status, 'cancelled');
+    assert.equal((await payme('CheckTransaction', { id: 'pm-tx-3' })).data.result.reason, 3);
 
     // Сверка за период
-    const st = await rpc('GetStatement', { from: t0 - 1000, to: Date.now() + 1000 });
+    const st = await payme('GetStatement', { from: t0 - 1000, to: Date.now() + 1000 });
     assert.deepEqual(st.data.result.transactions.map((x: any) => [x.id, x.amount, x.state, x.account.order_id]), [['pm-tx-1', 1500000, 2, String(order.id)], ['pm-tx-3', 500000, -1, String(order2.id)]]);
     // Уведомления от имени чужого бизнеса по нашему адресу не пройдут: ключ свой у каждого бизнеса
     assert.equal((await raw('/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 404);
 
     /* ---------- Click Shop API ---------- */
-    const ck = await ok('PUT', '/integrations/online', { provider: 'click', settings: { serviceId: '1001', merchantId: '2002' }, secrets: { secretKey: 'click-secret-1' } }, owner);
+    const ck = await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'click', settings: { serviceId: '1001', merchantId: '2002' }, secrets: { secretKey: 'click-secret-1' } });
     const ckHook = new URL(ck.hookUrl).pathname.replace(/^\/api/, '');
     const md5 = (x: string) => createHash('md5').update(x).digest('hex');
-    const corder = await ok('POST', '/online-payments', { amount: 20000, description: 'Click-проверка' });
+    const corder = await rpc().payments.online.create({ amount: 20000, description: 'Click-проверка' });
     assert.match(corder.payUrl, new RegExp(`^https://my\\.click\\.uz/services/pay\\?service_id=1001&merchant_id=2002&amount=20000&transaction_param=${corder.id}$`));
     const click = (f: Record<string, string>, secret = 'click-secret-1') => {
       const fields: Record<string, string> = { click_trans_id: '5551', service_id: '1001', click_paydoc_id: '9001', merchant_trans_id: String(corder.id), amount: '20000.00', error: '0', error_note: 'Success', sign_time: '2026-11-17 08:00:00', ...f };
@@ -4768,17 +4768,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await click({ action: '1', merchant_prepare_id: String(corder.id), click_trans_id: '5552' })).data.error, -6);
     r = await click({ action: '1', merchant_prepare_id: String(corder.id) });
     assert.deepEqual([r.data.error, r.data.merchant_confirm_id], [0, corder.id]);
-    assert.equal((await ok('GET', `/online-payments/${corder.id}`)).status, 'paid');
+    assert.equal((await rpc().payments.online.get({ id: corder.id })).status, 'paid');
     assert.equal((await click({ action: '1', merchant_prepare_id: String(corder.id) })).data.error, -4, 'повтор завершения — «уже оплачено»');
     assert.equal((await click({ action: '0' })).data.error, -4);
 
     // Click сообщил, что списать не удалось — заявка отменена
-    const corder2 = await ok('POST', '/online-payments', { amount: 7000 });
+    const corder2 = await rpc().payments.online.create({ amount: 7000 });
     await click({ action: '0', click_trans_id: '6661', merchant_trans_id: String(corder2.id), amount: '7000' });
     r = await click({ action: '1', click_trans_id: '6661', merchant_trans_id: String(corder2.id), merchant_prepare_id: String(corder2.id), amount: '7000', error: '-5017', error_note: 'Недостаточно средств' });
     assert.equal(r.data.error, -9);
-    assert.equal((await ok('GET', `/online-payments/${corder2.id}`)).status, 'cancelled');
-    await ok('DELETE', '/integrations/online', undefined, owner);
+    assert.equal((await rpc().payments.online.get({ id: corder2.id })).status, 'cancelled');
+    await rpc(owner).payments.integrations.remove({ kind: 'online' });
   });
 
   test('ПК-зал: приложение подключается кодом из CRM, присылает компьютеры, статусы и сессии без дублей; выручка — в отчёте за период', { skip: nearMidnight }, async () => {
@@ -5002,7 +5002,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Онлайн-пополнение: без подключённой онлайн-оплаты ссылки не будет; касса узнаёт об этом из heartbeat
     assert.deepEqual((await appCall('POST', '/heartbeat', {}, key)).data.online, { on: false, provider: '', title: '', test: false });
     assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', guestName: 'Азиз', amount: 20000 }, key)).data.code, 'ONLINE_OFF');
-    await ok('PUT', '/integrations/online', { provider: 'test' }, owner);
+    await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'test' });
     assert.deepEqual((await appCall('POST', '/heartbeat', {}, key)).data.online, { on: true, provider: 'test', title: 'Тестовая оплата', test: true });
     assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', amount: 500 }, key)).status, 400, 'онлайн — от 1 000 сум');
     assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', amount: 20000 })).status, 401);
@@ -5017,15 +5017,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual((await appCall('GET', '/online-topups', undefined, key)).data.topups.map((t: any) => [t.id, t.status, t.amount, t.guestExtId, t.applied]), [[ot.data.id, 'paid', 20000, 'g-1', false]]);
     assert.equal((await appCall('GET', `/online-topups/${ot.data.id}`, undefined, key)).data.status, 'paid');
     // Кассир сайта такую оплату «не проведённой» не видит — её проводит касса зала
-    assert.ok(!(await ok('GET', '/online-payments?state=unused', undefined, owner)).some((x: any) => x.description.startsWith('Пополнение баланса ПК-зала')));
-    assert.ok((await ok('GET', '/online-payments', undefined, owner)).some((x: any) => x.description === 'Пополнение баланса ПК-зала: Азиз' && x.status === 'paid'));
+    assert.ok(!(await rpc(owner).payments.online.list({ state: "unused" })).some((x: any) => x.description.startsWith('Пополнение баланса ПК-зала')));
+    assert.ok((await rpc(owner).payments.online.list({})).some((x: any) => x.description === 'Пополнение баланса ПК-зала: Азиз' && x.status === 'paid'));
     // Касса зачислила и подтвердила; повторное подтверждение — не ошибка
     await appCall('POST', `/online-topups/${ot.data.id}/applied`, {}, key);
     assert.equal((await appCall('POST', `/online-topups/${ot.data.id}/applied`, {}, key)).status, 200);
     assert.deepEqual((await appCall('GET', '/online-topups', undefined, key)).data.topups, []);
     assert.equal((await appCall('GET', `/online-topups/${ot.data.id}`, undefined, key)).data.applied, true);
     assert.equal((await appCall('GET', '/online-topups/999999', undefined, key)).status, 404);
-    await ok('DELETE', '/integrations/online', undefined, owner);
+    await rpc(owner).payments.integrations.remove({ kind: 'online' });
 
     // Лицензия кассы: без ключа подписи сервер лицензий не выдаёт (касса работает без проверки); с ключом — подписанная, действует неделю
     assert.deepEqual((await appCall('GET', '/license?machine=KASSA-1', undefined, key)).data, { configured: false });
@@ -5646,9 +5646,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(cur.expectedCash, undefined, 'деньги смены — нет');
     assert.equal(cur.cashStart, undefined);
     await assert.rejects(rpc(waiter).shifts.get({ id: cur.id }), rpcFails(403));
-    for (const path of ['/sales', '/online-payments']) assert.equal((await api('GET', path, undefined, waiter)).status, 403, path);
+    assert.equal((await api('GET', '/sales', undefined, waiter)).status, 403);
+    await assert.rejects(rpc(waiter).payments.online.list({}), rpcFails(403));
     await assert.rejects(rpc(waiter).club.sessions.history({}), rpcFails(403));
-    assert.equal((await api('POST', '/online-payments', { amount: 5000 }, waiter)).status, 403);
+    assert.equal((await asApi(rpc(waiter).payments.online.create({ amount: 5000 }))).status, 403);
 
     // Кривые параметры — ошибка запроса, а не сервера
     await assert.rejects(rpc(owner).shifts.list({ limit: -5 }), rpcFails(400, 'VALIDATION', 'limit'));
@@ -5661,19 +5662,19 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('тестовая онлайн-оплата сама выключается через сутки — продлить можно повторным сохранением', async () => {
-    await ok('PUT', '/integrations/online', { provider: 'test' }, owner);
-    assert.equal((await ok('GET', '/online-payments/config')).on, true);
-    const v = (await ok('GET', '/integrations', undefined, owner)).online;
+    await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'test' });
+    assert.equal((await rpc().payments.online.config()).on, true);
+    const v = (await rpc(owner).payments.integrations.list()).online!;
     assert.ok(v.testUntil && new Date(v.testUntil).getTime() > Date.now() + 23 * 3_600_000);
     await pool.query(`UPDATE integrations SET updated_at = now() - interval '25 hours' WHERE kind = 'online'`);
-    assert.equal((await ok('GET', '/online-payments/config')).on, false);
-    assert.equal((await api('POST', '/online-payments', { amount: 5000 })).data.code, 'ONLINE_OFF', 'тестовая оплата больше не выставляется');
-    const off = (await ok('GET', '/integrations', undefined, owner)).online;
+    assert.equal((await rpc().payments.online.config()).on, false);
+    assert.equal((await asApi(rpc().payments.online.create({ amount: 5000 }))).data.code, 'ONLINE_OFF', 'тестовая оплата больше не выставляется');
+    const off = (await rpc(owner).payments.integrations.list()).online!;
     assert.equal(off.isActive, false);
     assert.ok(off.testUntil, 'видно, что сутки теста прошли');
-    await ok('PUT', '/integrations/online', { provider: 'test' }, owner);
-    assert.equal((await ok('GET', '/online-payments/config')).on, true, 'сохранили ещё раз — снова на сутки');
-    await ok('DELETE', '/integrations/online', undefined, owner);
+    await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'test' });
+    assert.equal((await rpc().payments.online.config()).on, true, 'сохранили ещё раз — снова на сутки');
+    await rpc(owner).payments.integrations.remove({ kind: 'online' });
   });
 
   test('публичная оплата: тестовую страницу с одного адреса часто не открыть, уведомления провайдеров не режутся', async () => {

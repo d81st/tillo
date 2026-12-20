@@ -7,7 +7,6 @@ import { screens, type AccessCtx, type AlertItem, type PultCtx, type PultScreen 
 import type { ModuleKey } from '@/shared/types';
 import QuickPos from '@/core/bar/components/QuickPos.solid';
 
-import * as paymentsApi from '@/core/payments/payments.api';
 import type { Report } from '@/core/reports/reports.types';
 import { rpc } from '@/shared/rpc';
 import { loadReport } from '@/core/reports/reports.rpc';
@@ -78,10 +77,10 @@ export default function PultPage() {
   });
   const today = createMemo(() => isoDate(new Date(now())));
 
-  const payCfg = createLiveQuery({ fetch: () => paymentsApi.onlineConfig<{ on: boolean; test: boolean }>(), topics: ['online-payments', 'settings'], pollMs: 60_000, refreshMs: 600_000 });
+  const payCfg = createLiveQuery({ fetch: () => rpc.payments.online.config(), topics: ['online-payments', 'settings'], pollMs: 60_000, refreshMs: 600_000 });
   // Оплачено по QR, но в расчёт не попало — деньги гостя надо провести или вернуть (видно тем, кто принимает деньги)
   const qrUnused = createLiveQuery({
-    fetch: () => paymentsApi.listOnlinePayments<Array<{ id: number; amount: number }>>('unused').catch(() => []),
+    fetch: () => rpc.payments.online.list({ state: 'unused' }).catch(() => []),
     topics: ['online-payments', 'sessions', 'sales', 'payments', 'cafe', 'hotel', 'shop', 'salon'],
     pollMs: 60_000,
   });

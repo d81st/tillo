@@ -9,7 +9,7 @@ import { nativeApi, type NativeMounts } from './http/native.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
 import { devicesRoutes } from './core/devices/index.js';
-import { fiscalRoutes, integrationsRoutes, onlinePaymentsRoutes, publicPayRoutes } from './core/payments/index.js';
+import { publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
 import { clubAppRoutes } from '@modules/pchall/index.js';
 import { productsRoutes } from './core/products/index.js';
@@ -25,9 +25,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/live', liveRoutes],
   ['/api/devices', devicesRoutes],
   ['/api/public/pay', publicPayRoutes],
-  ['/api/integrations', integrationsRoutes],
-  ['/api/online-payments', onlinePaymentsRoutes],
-  ['/api/fiscal', fiscalRoutes],
   ['/api/telegram', telegramRoutes],
   ['/api/club-app', clubAppRoutes],
   ['/api/products', productsRoutes],

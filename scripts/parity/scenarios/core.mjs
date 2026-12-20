@@ -22,7 +22,7 @@ export default async function core({ side, open, shot, settle, errors }) {
     await page.mouse.wheel(0, 5000);
     await settle(page, 600);
     await shot(page, side, 's5-bottom');
-    for (const tab of ['modules', 'devices', 'rates', 'account']) {
+    for (const tab of ['modules', 'devices', 'payments', 'rates', 'account']) {
       await page.goto(`${base}/settings?tab=${tab}`);
       await settle(page, 2500);
       await shot(page, side, `s6-${tab}`);

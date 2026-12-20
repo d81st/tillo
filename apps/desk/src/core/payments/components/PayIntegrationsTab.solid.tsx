@@ -5,8 +5,8 @@ import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Alert, Card, CardTitle, Input } from '../../../solid/components/ui/parts.solid';
 import { Badge, Button, Chips, EmptyState, Field, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError, useToast } from '../../../solid/shared/ui';
 import { resetOnlineConfig } from '../payments.config';
-import type { FiscalReceipt, FiscalSummary, IntegrationView, IntegrationsView, OnlinePayment, ProviderInfo } from '../payments.types';
-import * as paymentsApi from '../payments.api';
+import type { FiscalReceipt, IntegrationView, ProviderInfo } from '../payments.types';
+import { rpc } from '@/shared/rpc';
 
 type Kind = 'online' | 'fiscal';
 
@@ -41,7 +41,7 @@ function ProviderForm(props: { kind: Kind; providers: ProviderInfo[]; current: I
   );
 
   async function save() {
-    const r = await run(() => paymentsApi.saveIntegration<IntegrationView>(props.kind, { provider: provider(), settings: settings(), secrets: secrets(), isActive: active() }), {
+    const r = await run(() => rpc.payments.integrations.save({ kind: props.kind,  provider: provider(), settings: settings(), secrets: secrets(), isActive: active() }), {
       success: prov()?.ready ? 'Подключение сохранено' : 'Ключи сохранены — провайдер включится, когда подключение будет готово',
       onError: form.handle,
     });
@@ -54,7 +54,7 @@ function ProviderForm(props: { kind: Kind; providers: ProviderInfo[]; current: I
   async function remove() {
     const c = await confirm({ title: props.kind === 'online' ? 'Отключить оплату по QR?' : 'Отключить кассу?', message: 'Сохранённые ключи удалятся. Проведённые оплаты и чеки останутся.', confirmText: 'Отключить', danger: true });
     if (!c.ok) return;
-    const r = await run(() => paymentsApi.removeIntegration(props.kind), { success: 'Отключено' });
+    const r = await run(() => rpc.payments.integrations.remove({ kind: props.kind }), { success: 'Отключено' });
     if (r) {
       resetOnlineConfig();
       props.onSaved();
@@ -162,11 +162,11 @@ const STATUS: Record<FiscalReceipt['status'], { label: string; tone: 'neutral' |
 function Receipts() {
   const { run } = useAction();
   const topics = ['fiscal', ...MONEY_TOPICS];
-  const list = createLiveQuery({ fetch: () => paymentsApi.listReceipts<FiscalReceipt[]>(), topics, pollMs: 15000 });
-  const sum = createLiveQuery({ fetch: () => paymentsApi.fiscalSummary<FiscalSummary>(), topics, pollMs: 15000 });
+  const list = createLiveQuery({ fetch: () => rpc.payments.fiscal.receipts({}), topics, pollMs: 15000 });
+  const sum = createLiveQuery({ fetch: () => rpc.payments.fiscal.summary(), topics, pollMs: 15000 });
   const items = () => (list.data() ?? []).slice(0, 20);
   async function retry(id: number) {
-    const r = await run(() => paymentsApi.retryReceipt<FiscalReceipt>(id), {});
+    const r = await run(() => rpc.payments.fiscal.retry({ id }), {});
     if (r) {
       void list.refresh();
       void sum.refresh();
@@ -225,7 +225,7 @@ function Receipts() {
 
 /** Оплачено по QR, но в расчёт не попало (кассир закрыл окно) или чек потом удалили — деньги надо вернуть или провести */
 function UnusedOnline() {
-  const list = createLiveQuery({ fetch: () => paymentsApi.listOnlinePayments<OnlinePayment[]>('unused'), topics: ['online-payments', ...MONEY_TOPICS], pollMs: 30000 });
+  const list = createLiveQuery({ fetch: () => rpc.payments.online.list({ state: 'unused' }), topics: ['online-payments', ...MONEY_TOPICS], pollMs: 30000 });
   const items = () => list.data() ?? [];
   return (
     <Show when={items().length > 0}>
@@ -252,7 +252,7 @@ function UnusedOnline() {
  * оплата по QR, о которой сообщил провайдер, — без опроса раз в 15–30 секунд.
  */
 export default function PayIntegrationsTab() {
-  const data = createLiveQuery({ fetch: () => paymentsApi.getIntegrations<IntegrationsView>(), topics: ['integrations'] });
+  const data = createLiveQuery({ fetch: () => rpc.payments.integrations.list(), topics: ['integrations'] });
   const badge = (v: IntegrationView | null, list: ProviderInfo[]) => {
     if (!v) return <Badge>не подключено</Badge>;
     const p = list.find((x) => x.id === v.provider);

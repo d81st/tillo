@@ -5,7 +5,7 @@ import { Badge, Button, spinner } from '../../../solid/shared/ui';
 import { Card } from '../../../solid/components/ui/parts.solid';
 import { cn } from '@/lib/utils';
 import type { OnlinePayment } from '../payments.types';
-import * as paymentsApi from '../payments.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Оплата по QR (как OnlinePayBox.tsx): кассир показывает гостю код на сумму счёта, гость платит в приложении банка,
@@ -38,7 +38,7 @@ export default function OnlinePayBox(props: { total: number; value: OnlinePaymen
         if (!id) return;
         const timer = setInterval(async () => {
           try {
-            const fresh = await paymentsApi.getOnlinePayment<OnlinePayment>(id);
+            const fresh = await rpc.payments.online.get({ id });
             if (props.value?.id === id && fresh.status !== props.value.status) props.onChange(fresh);
           } catch {
             // Сеть мигнула — спросим ещё раз через 2 секунды
@@ -54,8 +54,8 @@ export default function OnlinePayBox(props: { total: number; value: OnlinePaymen
     setError('');
     try {
       // Сумма изменилась — старая заявка больше не нужна
-      if (props.value && props.value.status === 'pending') void paymentsApi.cancelOnlinePayment(props.value.id).catch(() => {});
-      props.onChange(await paymentsApi.createOnlinePayment<OnlinePayment>({ amount: props.total, purpose: 'other' }));
+      if (props.value && props.value.status === 'pending') void rpc.payments.online.cancel({ id: props.value.id }).catch(() => {});
+      props.onChange(await rpc.payments.online.create({ amount: props.total, purpose: 'other' }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось создать оплату');
     } finally {
@@ -67,7 +67,7 @@ export default function OnlinePayBox(props: { total: number; value: OnlinePaymen
     if (!props.value) return;
     setBusy(true);
     try {
-      props.onChange(await paymentsApi.cancelOnlinePayment<OnlinePayment>(props.value.id));
+      props.onChange(await rpc.payments.online.cancel({ id: props.value.id }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось отменить');
     } finally {

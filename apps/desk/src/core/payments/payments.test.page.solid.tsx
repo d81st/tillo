@@ -1,7 +1,6 @@
 import { createSignal, onMount, Show } from 'solid-js';
 import { formatUZS } from '../../shared/format';
 import { useLocation } from '../../solid/shared/router';
-import * as paymentsApi from './payments.api';
 
 interface TestPay {
   amount: number;
@@ -16,6 +15,17 @@ interface TestPay {
  * Тестовая страница «банка» (`/pay/test/:token`, без входа): так гость увидит оплату по QR, когда подключат Click / Payme / Uzum.
  * Деньги не списываются — кнопка только сообщает кассе, что оплата прошла (или гость отказался).
  */
+/**
+ * Тестовая страница «банка» открывается у гостя без входа: адреса `/api/public/pay/test/…` (как у настоящего провайдера —
+ * чужая страница по ссылке из QR), обычный fetch без токена сотрудника.
+ */
+async function publicCall(path: string, method = 'GET'): Promise<TestPay> {
+  const r = await fetch(`/api/public/pay/test/${path}`, { method, headers: { 'Content-Type': 'application/json' } });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data as { error?: string }).error ?? 'Ссылка на оплату не найдена');
+  return data as TestPay;
+}
+
 export default function TestPayPage() {
   const location = useLocation();
   const token = () => decodeURIComponent(location().pathname.split('/')[3] ?? '');
@@ -25,14 +35,14 @@ export default function TestPayPage() {
 
   onMount(() => {
     document.title = 'Оплата — тест';
-    paymentsApi.testPayPage<TestPay>(token()).then(setPay, (e) => setError(e instanceof Error ? e.message : 'Ссылка не найдена'));
+    publicCall(encodeURIComponent(token())).then(setPay, (e) => setError(e instanceof Error ? e.message : 'Ссылка не найдена'));
   });
 
   async function act(action: 'pay' | 'decline') {
     setBusy(true);
     setError('');
     try {
-      setPay(await paymentsApi.testPayAction<TestPay>(token(), action));
+      setPay(await publicCall(`${encodeURIComponent(token())}/${action}`, 'POST'));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не получилось');
     } finally {
