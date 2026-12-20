@@ -143,13 +143,15 @@ export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } 
       payload.once('error', (e) => done(e, undefined));
     });
 
-    // ETag и 304 — как у Express: метка у каждого ответа с телом, а опрос без изменений (GET, 2xx) получает пустой 304
+    // ETag и 304 — как у Express: метка у каждого ответа с телом, а опрос без изменений (GET, 2xx) получает пустой 304.
+    // Читающая серверная функция (POST с пометкой X-Tillo-Read, http/rpc.ts) — так же: экран опрашивает и её
     api.addHook('onSend', async (request, reply, payload) => {
       if (reply.hasHeader('etag') || (typeof payload !== 'string' && !Buffer.isBuffer(payload))) return payload;
       const tag = etag(payload, { weak: true });
       reply.header('ETag', tag);
       const s = reply.statusCode;
-      if (!READ.has(request.method) || !((s >= 200 && s < 300) || s === 304) || !fresh(request.headers, { etag: tag })) return payload;
+      const read = READ.has(request.method) || reply.getHeader('x-tillo-read') === '1';
+      if (!read || !((s >= 200 && s < 300) || s === 304) || !fresh(request.headers, { etag: tag })) return payload;
       reply.code(304);
       reply.removeHeader('content-type');
       // null — Fastify не ставит Content-Length, как и Express у 304

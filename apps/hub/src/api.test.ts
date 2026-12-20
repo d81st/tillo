@@ -46,6 +46,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       },
       toError: (f) => Object.assign(new Error(f.body.error), f) as RpcFailure,
     });
+  /** Отчёт и сводка: поля частей отраслей (срезы по точкам, выручка услуг, брони) сервер собирает по реестру модулей — проверки читают их как есть */
+  const report = (token: string, input: Parameters<ReturnType<typeof rpc>['reports']['full']>[0] = {}) => rpc(token).reports.full(input) as Promise<any>;
+  const summary = (token: string) => rpc(token).reports.summary() as Promise<any>;
   /** Ошибка вызова функции или null, если вызов прошёл, — для проверок «чем отказал» (код, поле, текст) */
   const rpcError = (p: Promise<unknown>) => p.then(() => null, (e: RpcFailure) => e);
   /** Вызов функции в форме старого api(): { status, data } — проверки «чем отказал» и ответ одной записью */
@@ -219,6 +222,27 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const write = await call('pult/announcements/create', { text: 'Проверка метки' });
     assert.equal(write.status, 200);
     assert.equal(write.headers.get('X-Tillo-Read'), null, 'изменяющая — в кэш не попадает');
+  });
+
+  test('опрос функций без лишнего трафика: читающая с тем же ETag — 304 без тела, изменяющая — всегда целиком', async () => {
+    const call = (path: string, input: unknown, etag?: string) =>
+      fetch(`${base}/rpc/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner}`, ...(etag ? { 'If-None-Match': etag, 'Cache-Control': 'max-age=0' } : {}) },
+        body: JSON.stringify({ json: input }),
+      });
+    const first = await call('settings/business', {});
+    const tag = first.headers.get('etag')!;
+    assert.ok(tag);
+    const again = await call('settings/business', {}, tag);
+    assert.equal(again.status, 304);
+    assert.equal(await again.text(), '');
+    // Другой вход — другой ответ и своя метка
+    assert.equal((await call('customers/list', { q: 'zzz' }, tag)).status, 200);
+    // Изменяющая функция с той же меткой не отвечает 304, даже если тело совпало бы
+    const w1 = await call('pult/announcements/create', { text: 'Проверка 304' });
+    const w2 = await call('pult/announcements/create', { text: 'Проверка 304 ещё' }, w1.headers.get('etag') ?? undefined);
+    assert.equal(w2.status, 200);
   });
 
   test('ключ повтора: тот же запрос с тем же ключом не проводит продажу второй раз', async () => {
@@ -635,7 +659,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const pay = hist.events.find((e: any) => e.type === 'payment')!;
     assert.equal(pay.review!.status, 'pending');
     assert.equal(pay.user, 'Админ');
-    assert.equal((await ok('GET', '/summary', undefined, owner)).debts.unapprovedCount, 1);
+    assert.equal((await summary(owner)).debts.unapprovedCount, 1);
     // Администратор утверждать не может, владелец — может
     assert.equal((await asApi(rpc(admin).debts.approve({ paymentIds: [pay.paymentId] }))).status, 403);
     // Даже с правом утверждать своё погашение не утвердить и не оспорить — «четыре глаза»
@@ -703,7 +727,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('отчёт: каналы сходятся с выручкой, долгами и расходами', async () => {
     await rpc(admin).expenses.create({ amount: 4000, category: 'purchase', paymentMethod: 'cash', comment: 'Вода' });
     await rpc(owner).shifts.cashMovement({ kind: 'withdrawal', amount: 20000, comment: 'Инкассация' });
-    const rep = await ok('GET', '/reports?shift=current', undefined, owner);
+    const rep = await report(owner, { shift: 'current' });
     const k = rep.kpi;
     // Выручка = оплаты сессий и бара (наличные + карта) + новые долги из сессий и бара
     const paidForSales = rep.cash.sessions + rep.cash.bar + rep.card.sessions + rep.card.bar + rep.cash.refunds + rep.card.refunds;
@@ -713,24 +737,24 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(rep.cash.expenses, 4000);
     assert.equal(rep.debts.repaidCash, 5000);
 
-    const sum = await ok('GET', '/summary');
+    const sum = await summary(operator);
     assert.equal(sum.shift.revenue, k.revenue);
     const shift = await rpc().shifts.current();
     assert.equal(shift.shift?.expectedCash, 100000 + rep.cash.totalIn - 4000 - 20000);
   });
 
   test('«только что» на пульте: последние события по модулям, новые сверху', async () => {
-    const r = await ok('GET', '/reports/activity?limit=50', undefined, owner);
+    const r = await rpc(owner).reports.activity({ limit: 50 });
     assert.ok(r.rows.length > 0);
     const kinds = new Set(r.rows.map((x: any) => x.kind));
     assert.ok(kinds.has('start') && kinds.has('close'), [...kinds].join(','));
     const times = r.rows.map((x: any) => new Date(x.at).getTime());
     assert.deepEqual(times, [...times].sort((a, b) => b - a));
-    const start = r.rows.find((x: any) => x.kind === 'start');
+    const start = r.rows.find((x: any) => x.kind === 'start')!;
     assert.ok(start.place && start.by);
     // Лимит соблюдается, кривой лимит не ломает запрос
-    assert.equal((await ok('GET', '/reports/activity?limit=2')).rows.length, 2);
-    assert.ok(Array.isArray((await ok('GET', '/reports/activity?limit=abc')).rows));
+    assert.equal((await rpc().reports.activity({ limit: 2 })).rows.length, 2);
+    assert.equal((await asApi(rpc().reports.activity({ limit: 'abc' as never }))).status, 400);
   });
 
   test('быстрый поиск: клиенты, точки, сессия по номеру, товары; ввод не превращается в шаблон', async () => {
@@ -756,7 +780,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('права: кассир не видит отчёты и не управляет сотрудниками', async () => {
-    assert.equal((await api('GET', '/reports')).status, 403);
+    assert.equal((await asApi(report(operator, {}))).status, 403);
     assert.equal((await asApi(rpc().users.list())).status, 403);
     assert.equal((await api('POST', '/products', { name: 'X', price: 1 })).status, 403);
   });
@@ -837,7 +861,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     const opened = await rpc().shifts.open({ cashStart: 0, checklist: ['Пересчитать кассу', 'Чужой пункт', '<b>взлом</b>'] });
     assert.deepEqual(opened.checklist.open, ['Пересчитать кассу']);
-    assert.deepEqual((await ok('GET', '/summary')).shift.checklist, { done: 1, total: 2 }, 'пульт видит отметки чек-листа');
+    assert.deepEqual((await summary(operator)).shift.checklist, { done: 1, total: 2 }, 'пульт видит отметки чек-листа');
     const note = 'PS 3 — сломан джойстик. <script>alert(1)</script>';
     await assert.rejects(rpc().shifts.close({ cashActual: 0, handoverNote: 'я'.repeat(1001) }), rpcFails(400, 'VALIDATION', 'handoverNote'));
     const barCount = (await rpc().shifts.current()).shift!.barExpected!.map((r) => ({ productId: r.productId, actual: r.expected }));
@@ -989,14 +1013,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
       // Оплата — в смену, в общую кассу и в выручку отрасли; больше остатка нельзя; сумма дела не меньше оплаченного
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-      const before = await ok('GET', '/reports?period=today', undefined, owner);
+      const before = await report(owner, {});
       const p1 = await rpc(admin).expertise.cases.pay({ id: made.id, amount: 40_000, payments: [{ method: 'cash', amount: 40_000 }] });
       assert.equal(p1.settled, 40_000);
       assert.equal((await asApi(rpc(admin).expertise.cases.pay({ id: made.id, amount: 70_000, payments: [{ method: 'cash', amount: 70_000 }] }))).data.field, 'amount');
       assert.equal((await asApi(rpc(admin).expertise.cases.save({ id: made.id, ...body, fee: 30_000 }))).data.field, 'fee');
       assert.equal((await asApi(rpc(admin).expertise.cases.setStatus({ id: made.id, status: 'cancelled' }))).data.code, 'HAS_PAYMENTS');
       await rpc(admin).expertise.cases.pay({ id: made.id, amount: 60_000, payments: [{ method: 'card', amount: 60_000 }] });
-      const after = await ok('GET', '/reports?period=today', undefined, owner);
+      const after = await report(owner, {});
       assert.equal((after.cash.expertise ?? 0) - (before.cash.expertise ?? 0), 40_000, 'наличные — строка кассы отрасли');
       assert.equal((after.card.expertise ?? 0) - (before.card.expertise ?? 0), 60_000, 'карта — тоже по строке отрасли');
       assert.equal((after.directions.expertiseRevenue ?? 0) - (before.directions.expertiseRevenue ?? 0), 100_000);
@@ -1985,7 +2009,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const paid3 = await rpc(op3).debts.pay({ id: d3.customerId, amount: 5000, method: 'cash' });
     assert.equal(paid3.remaining, 10000);
     assert.equal((await pool.query(`SELECT shift_id FROM payments WHERE debt_id = $1`, [d3.id])).rows[0].shift_id, null);
-    const sum3 = await ok('GET', '/summary', undefined, own3);
+    const sum3 = await summary(own3);
     assert.equal(sum3.debts.total, 10000);
     assert.equal(sum3.debts.unapprovedTotal, 5000);
     // «Не сходится» — с комментарием; потом можно утвердить
@@ -1998,7 +2022,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await rpc(own3).debts.approve({ paymentIds: [a3.paymentId] });
     assert.equal((await rpc(own3).debts.approvals({})).rows.length, 0);
     // «Только что» в клубе без точек: погашения и долги, без чужих событий
-    const act3 = await ok('GET', '/reports/activity', undefined, own3);
+    const act3 = await rpc(own3).reports.activity({});
     assert.ok(act3.rows.length > 0 && act3.rows.every((x: any) => ['repay', 'debt'].includes(x.kind)), JSON.stringify(act3.rows));
     // Поиск в клубе без точек и бара: только клиенты, и только свои
     const s3 = await rpc(own3).search.find({ q: "Сар" });
@@ -2010,19 +2034,24 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Опрос без лишнего трафика: данные не изменились — 304 без тела; изменились — снова 200.
     // Сводка клуба без точек, смен и бара их не считает; время сервера — в заголовке, не в теле
-    const get = (path: string, etag?: string) =>
-      // Как клиент: fetch с If-None-Match сам добавил бы Cache-Control: no-cache, и Express ответил бы целиком
-      fetch(base + path, { headers: { Authorization: `Bearer ${own3}`, ...(etag ? { 'If-None-Match': etag, 'Cache-Control': 'max-age=0' } : {}) } });
-    const p1 = await get('/summary');
+    // Сводка — читающая функция: экран шлёт If-None-Match (shared/api.ts, rpcFetch), сервер отвечает 304 без тела
+    const get = (etag?: string) =>
+      // Как клиент: fetch с If-None-Match сам добавил бы Cache-Control: no-cache, и сервер ответил бы целиком
+      fetch(`${base}/rpc/reports/summary`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${own3}`, 'Content-Type': 'application/json', ...(etag ? { 'If-None-Match': etag, 'Cache-Control': 'max-age=0' } : {}) },
+        body: '{"json":{}}',
+      });
+    const p1 = await get();
     const sumEtag = p1.headers.get('etag')!;
     assert.ok(sumEtag);
     assert.equal(p1.headers.get('cache-control'), 'no-store');
     assert.ok(p1.headers.get('x-server-now'));
-    const body1 = await p1.json();
+    const body1 = (await p1.json()).json;
     assert.equal(body1.serverNow, undefined);
     assert.deepEqual(body1.stations, { total: 0, busy: 0, timeUp: 0, paused: 0 });
     assert.equal(body1.shift, null);
-    const p2 = await get('/summary', sumEtag);
+    const p2 = await get(sumEtag);
     assert.equal(p2.status, 304);
     assert.equal(await p2.text(), '');
     assert.ok(p2.headers.get('x-server-now'));
@@ -2034,9 +2063,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const badId = await fetch(base + '/health', { headers: { 'X-Request-Id': 'a b<script>' } });
     assert.match(badId.headers.get('x-request-id') ?? '', /^[0-9a-f-]{36}$/);
     await rpc(op3).debts.pay({ id: d3.customerId, amount: 1000, method: 'card' });
-    const p3 = await get('/summary', sumEtag);
+    const p3 = await get(sumEtag);
     assert.equal(p3.status, 200);
-    assert.equal((await p3.json()).debts.unapprovedTotal, 1000);
+    assert.equal((await p3.json()).json.debts.unapprovedTotal, 1000);
 
     // Блокировка клуба: вход и уже выданные токены перестают работать; разблокировка возвращает доступ
     await rpc(root.token).platform.block({ id: created.id, reason: 'Не оплачено' });
@@ -2089,7 +2118,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Бронь началась — стол держится для клиента; «Пришёл» — старт по брони
     const b2 = await bk().save({ ...booking, stationId: stB.id, ...inMin(0), minutes: 120 });
     assert.equal((await asApi(rpc().club.sessions.start({ stationId: stB.id, mode: 'time', minutes: 30 }))).data.code, 'BOOKED_NOW');
-    const sum = await ok('GET', '/summary', undefined, owner);
+    const sum = await summary(owner);
     assert.ok(sum.bookings.upcoming.some((x: any) => x.id === b2.id && x.waiting));
     const s2 = await rpc().club.sessions.start({ stationId: stB.id, mode: 'time', minutes: 120, bookingId: b2.id });
     assert.equal(s2.customerName, 'Бронь Клиент');
@@ -2115,7 +2144,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // История клиента и отчёт
     const hist = await bk(owner).ofCustomer({ customerId: b1.customerId! });
     assert.deepEqual([hist.total, hist.arrived, hist.noShow, hist.cancelled], [3, 1, 1, 1]);
-    const rep = await ok('GET', '/reports', undefined, owner);
+    const rep = await report(owner, {});
     assert.equal(rep.bookings.total >= 2, true);
     // Журнал
     const log = await pool.query(`SELECT action FROM audit_log WHERE entity = 'booking' ORDER BY id`);
@@ -2408,7 +2437,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // «Только что»: долги клиентов (имя и сумма) — только тем, кто видит должников
     const me = await rpc().auth.me();
     assert.ok(!me.permissions.includes('debts.manage') && !me.permissions.includes('reports.view'), 'кассир без прав на долги');
-    const opRows = (await ok('GET', '/reports/activity?limit=50')).rows;
+    const opRows = (await rpc().reports.activity({ limit: 50 })).rows;
     assert.ok(!opRows.some((r: any) => r.kind === 'debt' || r.kind === 'repay'), 'кассир не видит долги в ленте');
 
     // «%» и «_» в старых поисках — обычные символы, а не «всё подряд»
@@ -2568,7 +2597,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(staffB.users.length, 1);
     assert.equal(staffB.users[0].sharedLogin, true);
     // Лента «Только что» у бизнеса без бара и столов: первой в ней идёт часть салона — типы колонок не спорят
-    assert.ok(Array.isArray((await ok('GET', '/reports/activity?limit=12', undefined, b.token)).rows));
+    assert.ok(Array.isArray((await rpc(b.token).reports.activity({ limit: 12 })).rows));
 
     // Следующий вход открывает последний бизнес; переключение — только в свои бизнесы
     const again = (await login('multi', 'multi-pass-1')).data;
@@ -2821,7 +2850,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const board = await rpc(admin).salon.visits.day({ date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' }).format(new Date(v.starts_at)) });
       assert.equal(board.visits.find((x) => x.id === v.id)?.source, 'telegram');
       // и в ленте «Только что» на пульте
-      const feed = await ok('GET', '/reports/activity?limit=50', undefined, admin);
+      const feed = await rpc(admin).reports.activity({ limit: 50 });
       assert.ok(feed.rows.some((r: any) => r.kind === 'visit_online' && r.by === 'Telegram'));
 
       // «Мои записи» и отмена клиентом
@@ -2950,7 +2979,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     if (p.warehouseQty) await ok('POST', `/products/${ap.id}/stock`, { kind: 'to_bar', qty: 5000 }, owner);
 
     // 0,450 кг × 24 000 = 10 800 сум; остаток −450 г
-    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const before = await report(owner, {});
     const sale = await ok('POST', '/sales', { items: [{ productId: ap.id, qty: 450 }], settlement: { payments: [{ method: 'cash', amount: 10800 }] } });
     assert.equal(Number(sale.total ?? sale.sale?.total ?? 10800), 10800);
     const row = (await pool.query('SELECT amount, qty, qty_unit, unit_price FROM sale_items WHERE product_id = $1', [ap.id])).rows[0];
@@ -2958,7 +2987,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
     assert.equal(p.stockQty, 4550);
     // Себестоимость: 0,45 × 16 000 = 7 200 (а не 450 × 16 000)
-    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    const after = await report(owner, {});
     assert.equal(after.directions.cogs - before.directions.cogs, 7200);
     // Больше, чем есть, не продать; сообщение — в килограммах
     const over = await api('POST', '/sales', { items: [{ productId: ap.id, qty: 5000 }], settlement: { payments: [{ method: 'cash', amount: 120000 }] } });
@@ -3010,7 +3039,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok((await ok('GET', `/sales/returnable?q=%23${saleId}`, undefined, admin)).some((x: any) => x.id === saleId));
     assert.ok((await ok('GET', `/sales/returnable?q=${encodeURIComponent('орех')}`, undefined, admin)).some((x: any) => x.id === saleId));
 
-    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const before = await report(owner, {});
     const cashBefore = (await rpc().shifts.current()).shift!.expectedCash;
     // Без причины — нельзя; больше купленного — нельзя
     assert.equal((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 1, restock: true }], method: 'cash', reason: '' }, admin)).data.field, 'reason');
@@ -3026,7 +3055,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(await stock(nuts.id), n0 - 500, 'брак на полку не вернулся');
     // Касса смены: минус 26 000; выручка −26 000; себестоимость −6 000 (только то, что на полке)
     assert.equal((await rpc().shifts.current()).shift!.expectedCash, cashBefore - 26000);
-    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    const after = await report(owner, {});
     assert.equal(before.directions.barRevenue - after.directions.barRevenue, 26000);
     assert.equal(before.directions.cogs - after.directions.cogs, 6000);
     assert.equal(after.directions.returns - (before.directions.returns ?? 0), 26000);
@@ -3309,7 +3338,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await api('PUT', `/products/${paint.id}/recipe`, { items: [{ ingredientId: gloves.id, qty: 1 }] }, owner)).status, 400);
 
       // Визит: две услуги окрашивания → 120 г краски и 2 пары перчаток
-      const before = await ok('GET', '/reports?period=today', undefined, owner);
+      const before = await report(owner, {});
       const v = await rpc().salon.visits.create({ kind: 'queue', serviceIds: [color.id], customer: { customerName: 'Мадина' } });
       await rpc(master).salon.visits.start({ id: v.id });
       await rpc(master).salon.visits.update({ id: v.id, serviceIds: [color.id, color.id] });
@@ -3322,7 +3351,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const moves = (await pool.query('SELECT visit_id, comment FROM stock_moves WHERE product_id = $1 ORDER BY id DESC LIMIT 1', [paint.id])).rows[0];
       assert.equal(moves.visit_id, v.id);
       assert.match(moves.comment, /Услуга «Окрашивание»/);
-      const after = await ok('GET', '/reports?period=today', undefined, owner);
+      const after = await report(owner, {});
       assert.equal(after.directions.cogs - before.directions.cogs, 26000, 'материалы — в себестоимости');
 
       // Продукт из материалов не удаляется физически
@@ -3371,12 +3400,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await asApi(rpc(waiter).cafe.reservations.arrive({ id: r1.id }))).data.code, 'RESERVATION_CLOSED');
 
       // Заказ и оплата с чаевыми 5 000 наличными: в кассе, но не выручка
-      const before = await ok('GET', '/reports?period=today', undefined, owner);
+      const before = await report(owner, {});
       await rpc(waiter).cafe.orders.addItem({ id: arrived.orderId, productId: lagman.id, qty: 2 });
       await rpc(waiter).cafe.orders.send({ id: arrived.orderId });
       const paid = await rpc().cafe.orders.pay({ id: arrived.orderId, payRest: 'card', tip: { amount: 5000, method: 'cash' } });
       assert.equal(paid.tip, 5000);
-      const after = await ok('GET', '/reports?period=today', undefined, owner);
+      const after = await report(owner, {});
       assert.equal(after.cash.tips - before.cash.tips, 5000);
       assert.equal(after.kpi.revenue - before.kpi.revenue, paid.due, 'чаевые не в выручке');
 
@@ -3459,12 +3488,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
       // Касса: сырьё не продать; 2 плова списывают 300 г риса, 200 г мяса, 2 яйца
       assert.equal((await api('POST', '/sales', { items: [{ productId: rice.id, qty: 100 }], settlement: { payments: [{ method: 'cash', amount: 0 }] } })).status, 400);
-      const before = await ok('GET', '/reports?period=today', undefined, owner);
+      const before = await report(owner, {});
       const sale = await ok('POST', '/sales', { items: [{ productId: plov.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 70000 }] } });
       assert.deepEqual([await stock(rice.id), await stock(meat.id), await stock(egg.id)], [4700, 2800, 28]);
       const line = (await pool.query('SELECT unit_cost FROM sale_items WHERE sale_id = $1', [sale.id])).rows[0];
       assert.equal(line.unit_cost, 11300);
-      const after = await ok('GET', '/reports?period=today', undefined, owner);
+      const after = await report(owner, {});
       assert.equal(after.directions.cogs - before.directions.cogs, 22600);
       const moves = (await pool.query(`SELECT comment FROM stock_moves WHERE sale_id = $1 AND product_id = $2`, [sale.id, rice.id])).rows;
       assert.match(moves[0].comment, /Техкарта «Плов \(техкарта\)» × 2/);
@@ -3637,7 +3666,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const small = await mem(owner).savePlan({ name: '1 час', minutes: 60, price: 30000 });
 
     // Продажа: только за деньги, сумма должна сойтись; деньги — предоплата
-    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const before = await report(owner, {});
     assert.equal((await rpcError(mem().sell({ planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, settlement: { payments: [{ method: 'cash', amount: 1000 }] } })))?.body.field, 'payments');
     assert.equal((await rpcError(mem().sell({ planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, settlement: { payments: [], debt: { reason: 'x' } } } as never)))?.body.field, 'debt');
     const m = await mem().sell({ planId: plan.id, customer: { customerName: 'Абонент', phone: '+998907770011' }, payRest: 'cash' });
@@ -3645,7 +3674,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(m.minutesLeft, 600);
     assert.equal(m.state, 'active');
     assert.ok(m.expiresAt);
-    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    const after = await report(owner, {});
     assert.equal(after.cash.prepaid - before.cash.prepaid, 250000, 'деньги абонемента — предоплата в кассе');
     assert.equal(after.kpi.revenue, before.kpi.revenue, 'в выручку — когда минуты сыграны');
 
@@ -3667,7 +3696,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(c1.paymentMethod, 'mixed');
     const left = (await mem().ofCustomer({ customerId: m.customerId })).find((x) => x.id === m.id);
     assert.equal(left?.minutesLeft, 510);
-    const rev = await ok('GET', '/reports?period=today', undefined, owner);
+    const rev = await report(owner, {});
     assert.equal(rev.kpi.revenue - after.kpi.revenue, 45000 + 5000, 'выручка сессии — как обычно');
 
     // Зона: абонемент PlayStation на VR не работает
@@ -3795,12 +3824,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const s2 = await rpc().club.sessions.start({ stationId: st.id, customerId: cust.id });
     await age(s2.id, 60);
     assert.equal((await asApi(rpc().club.sessions.close({ id: s2.id, payRest: 'cash', loyalty: { customerId: cust.id, redeem: 5000 } }))).data.field, 'loyalty');
-    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const before = await report(owner, {});
     const c2 = await rpc().club.sessions.close({ id: s2.id, payRest: 'cash', loyalty: { customerId: cust.id, redeem: 3000 } });
     assert.equal(c2.pointsUsed, 3000);
     assert.equal(c2.totalAmount, 57000);
     // Списание — скидка: выручка 57 000, в кассе 57 000; за деньги снова начислено 5%
-    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    const after = await report(owner, {});
     assert.equal(after.kpi.revenue - before.kpi.revenue, 57000);
     assert.equal(after.cash.sessions - before.cash.sessions, 57000);
     assert.equal(c2.pointsEarned, 2850);
@@ -3947,7 +3976,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('турниры: запись и взносы, сетка с проходами, результаты и сброс, финал и места, приз, отмена с возвратом', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const tn = (token = operator) => rpc(token).club.tournaments;
-    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const before = await report(owner, {});
     const startsAt = new Date(Date.now() + 3600_000).toISOString();
     const t = await tn(owner).save({ name: 'Кубок FIFA', game: 'FIFA 25', entryFee: 50000, prizeFund: 150000, prizes: '1 место — 100 000', startsAt });
     assert.equal(t.status, 'registration');
@@ -4019,7 +4048,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await rpcError(tn(owner).payPrize({ id: t.id, teamId: d.winnerTeamId, amount: 100000, method: 'cash' })))?.status, 403);
     d = await tn().payPrize({ id: t.id, teamId: d.winnerTeamId, amount: 100000, method: 'cash', note: '1 место' });
     assert.equal(d.prizesPaid, 100000);
-    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    const after = await report(owner, {});
     assert.equal(after.directions.tournamentRevenue - before.directions.tournamentRevenue, 250000);
     assert.equal(after.kpi.revenue - before.kpi.revenue, 250000, 'взносы — выручка');
     assert.equal(after.cash.tournaments - before.cash.tournaments, 250000);
@@ -4810,7 +4839,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(hall.pcs.map((p: any) => [p.name, p.status]), [['ПК 2', 'free'], ['ПК 1', 'busy']]);
 
     // Сессии: принятые, повторы, отклонённые с причиной
-    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const before = await report(owner, {});
     const iso = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString();
     const s1 = { extId: 'S-1', pcExtId: 'pc-1', startedAt: iso(60), endedAt: iso(5), minutes: 55, amount: 22000, discount: 2000, cash: 12000, card: 10000, operator: 'Кассир ПК', tariff: 'VIP час' };
     const s2 = { extId: 'S-2', pcExtId: 'pc-2', startedAt: iso(30), endedAt: iso(1), minutes: 29, amount: 15000, other: 15000, customerName: 'Гость ПК' };
@@ -4827,13 +4856,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(Number((await pool.query(`SELECT COUNT(*) FROM pc_sessions WHERE ext_id IN ('S-1', 'S-2')`)).rows[0].count), 2);
 
     // Отчёт за период: выручка ПК-зала и деньги по каналам; смена сайта — без них
-    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    const after = await report(owner, {});
     assert.equal(after.kpi.revenue - before.kpi.revenue, 37000);
     assert.equal(after.directions.pcRevenue - (before.directions.pcRevenue ?? 0), 37000);
     assert.equal(after.cash.pcHall - before.cash.pcHall, 12000);
     assert.equal(after.card.pcHall - before.card.pcHall, 10000);
     assert.equal(after.cash.totalIn - before.cash.totalIn, 12000);
-    assert.equal((await ok('GET', '/reports?shift=current', undefined, owner)).cash.pcHall, 0);
+    assert.equal((await report(owner, { shift: 'current' })).cash.pcHall, 0);
     const list = await rpc(owner).pchall.sessions({});
     const row = list.find((x: any) => x.extId === 'S-1')!;
     assert.deepEqual([row.pcName, row.minutes, row.amount, row.operator], ['ПК 1', 55, 22000, 'Кассир ПК']);
@@ -4842,7 +4871,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(hall.today.revenue >= 37000);
 
     // Баланс гостя: пополнение — деньги и выручка сразу; часть сессии с баланса второй раз в выручку не идёт
-    const rep0 = await ok('GET', '/reports?period=today', undefined, owner);
+    const rep0 = await report(owner, {});
     const t1 = { extId: 'T-1', guestExtId: 'g-1', guestName: 'Азиз', guestPhone: '+998901230001', amount: 50000, bonus: 5000, cash: 30000, card: 20000, at: iso(30), balanceAfter: 55000, operator: 'Кассир ПК' };
     const tBad = { extId: 'T-2', guestExtId: 'g-1', amount: 10000, cash: 1000, at: iso(20) };
     const tu = (await appCall('POST', '/topups', { topups: [t1, tBad, { extId: 'T-3' }, t1] }, key)).data;
@@ -4858,7 +4887,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Возврат остатка гостю — деньги из кассы приложения; бонуса у возврата не бывает
     assert.match((await appCall('POST', '/topups', { topups: [{ extId: 'T-9', kind: 'refund', guestExtId: 'g-1', amount: 1000, bonus: 1, cash: 1000, at: iso(1) }] }, key)).data.rejected[0].error, /бонуса/);
     await appCall('POST', '/topups', { topups: [{ extId: 'T-5', kind: 'refund', guestExtId: 'g-1', amount: 10000, cash: 10000, at: iso(1), balanceAfter: 30000 }] }, key);
-    const rep1 = await ok('GET', '/reports?period=today', undefined, owner);
+    const rep1 = await report(owner, {});
     assert.equal(rep1.directions.pcRevenue - rep0.directions.pcRevenue, 50000 + 1000 - 10000 + (20000 - 15000));
     assert.equal(rep1.cash.pcHall - rep0.cash.pcHall, 30000 + 1000 - 10000 + 5000);
     assert.equal(rep1.card.pcHall - rep0.card.pcHall, 20000);
@@ -4918,7 +4947,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const cat = (await appCall('GET', '/products', undefined, key)).data.products;
     assert.deepEqual(cat.filter((x: any) => [cola.id, chips.id].includes(x.id)).map((x: any) => [x.name, x.price, x.trackStock, x.stock]), [['Кола 0,5', 8000, true, 10], ['Чипсы', 12000, true, 1]]);
     assert.equal((await appCall('GET', '/products')).status, 401);
-    const barRep0 = await ok('GET', '/reports?period=today', undefined, owner);
+    const barRep0 = await report(owner, {});
     // Две колы и две пачки чипсов (на сайте пачка одна — касса продала, значит продано: склад уходит в минус).
     // 20 000 — наличными, 20 000 — с баланса гостя (эти деньги уже пришли пополнением)
     const bs = { extId: 'B-1', at: iso(3), operator: 'Дильшод', pcName: 'ПК 1', guestExtId: 'g-1', guestName: 'Азиз', items: [{ productId: cola.id, name: 'Кола 0,5', price: 8000, qty: 2 }, { productId: chips.id, name: 'Чипсы', price: 12000, qty: 2 }], total: 40000, cash: 20000, balance: 20000 };
@@ -4929,7 +4958,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.match(barOut.rejected[1].error, /Пропавший/);
     const prods = await ok('GET', '/products', undefined, owner);
     assert.deepEqual([prods.find((x: any) => x.id === cola.id).stockQty, prods.find((x: any) => x.id === chips.id).stockQty], [8, -1]);
-    const barRep1 = await ok('GET', '/reports?period=today', undefined, owner);
+    const barRep1 = await report(owner, {});
     assert.equal(barRep1.directions.barRevenue - barRep0.directions.barRevenue, 20000, 'с баланса — не выручка бара: она пришла пополнением');
     assert.equal(barRep1.directions.cogs - barRep0.directions.cogs, 2 * 5000 + 2 * 7000);
     assert.equal(barRep1.cash.bar - barRep0.cash.bar, 20000);
@@ -5471,11 +5500,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Оплата — только при открытой смене, в долг не пишется
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-    const before = await ok('GET', '/reports?period=today', undefined, owner);
+    const before = await report(owner, {});
     const paid = await rpc().school.enrollments.pay({ id: en.enrollmentId, payments: [{ method: 'cash', amount: curCharge.amount + 50_000 }] });
     assert.equal(paid.balance, 50_000 - prevCharge.amount);
     assert.equal((await asApi(rpc().school.enrollments.pay({ id: en.enrollmentId, payments: [] }))).status, 400);
-    const after = await ok('GET', '/reports?period=today', undefined, owner);
+    const after = await report(owner, {});
     assert.equal(after.cash.tuition - (before.cash.tuition ?? 0), curCharge.amount + 50_000, 'оплата обучения — в кассе и в выручке');
     assert.equal(after.directions.tuitionRevenue - (before.directions.tuitionRevenue ?? 0), curCharge.amount + 50_000);
 

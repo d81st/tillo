@@ -8,9 +8,9 @@ import type { ModuleKey } from '@/shared/types';
 import QuickPos from '@/core/bar/components/QuickPos.solid';
 
 import * as paymentsApi from '@/core/payments/payments.api';
-import * as reportsApi from '@/core/reports/reports.api';
 import type { Report } from '@/core/reports/reports.types';
 import { rpc } from '@/shared/rpc';
+import { loadReport } from '@/core/reports/reports.rpc';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery, createMediaQuery, createNow } from '@/solid/shared/hooks';
 import { useTerms } from '@/solid/shared/industry';
@@ -26,7 +26,6 @@ import { ActivityFeed, BarToday, DebtsPanel, HourlyChart, MoneyToday } from './c
 import { Panel, calm, legend } from './components/parts.solid';
 import { Announcements } from './components/Team.solid';
 import { businessDayWindow } from './pult.time';
-import type { ActivityItem } from '@/shared/screens';
 
 type Tab = 'main' | 'alerts' | 'today';
 const none = <T,>() => Promise.resolve(null as T | null);
@@ -88,18 +87,18 @@ export default function PultPage() {
   });
   const rep = createLiveQuery({
     source: () => [showMoney(), today()] as const,
-    fetch: ([on, d]) => (on ? reportsApi.loadBrief<Report>(d, d) : none<Report>()),
+    fetch: ([on, d]) => (on ? loadReport({ from: d, to: d, brief: true }) : none<Report>()),
     topics: MONEY_TOPICS,
     pollMs: 60_000,
   });
   // Вчера меняется редко (поздно закрытая сессия) — перечитать раз в 10 минут
   const repY = createLiveQuery({
     source: () => [showMoney(), today()] as const,
-    fetch: ([on, d]) => (on ? reportsApi.loadBrief<Report>(addDays(d, -1), addDays(d, -1)) : none<Report>()),
+    fetch: ([on, d]) => (on ? loadReport({ from: addDays(d, -1), to: addDays(d, -1), brief: true }) : none<Report>()),
     pollMs: 600_000,
     refreshMs: 600_000,
   });
-  const act = createLiveQuery({ fetch: () => reportsApi.loadActivity<{ rows: ActivityItem[] }>(), topics: MONEY_TOPICS, pollMs: 20_000 });
+  const act = createLiveQuery({ fetch: () => rpc.reports.activity({}), topics: MONEY_TOPICS, pollMs: 20_000 });
   const calls = createLiveQuery({ source: seeDebts, fetch: (on) => (on ? rpc.debts.calls() : none<Awaited<ReturnType<typeof rpc.debts.calls>>>()), topics: ['debts', 'customers'], pollMs: 120_000, key: 'customerId' });
   const ann = createLiveQuery({ fetch: () => rpc.pult.announcements.list(), topics: ['announcements'], pollMs: 120_000 });
   const refreshAll = async () => {

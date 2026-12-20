@@ -58,6 +58,26 @@ export default async function core({ side, open, shot, settle, errors }) {
       await settle(page, 500);
     }
 
+    // отчёты: период, смена, раскрытие строки до операций
+    for (const [label, name] of [['Сегодня', 'r1-today'], ['7 дней', 'r2-week'], ['Текущая смена', 'r3-shift']]) {
+      if (!page.url().endsWith('/reports')) {
+        await page.goto(`${base}/reports`);
+        await settle(page, 2500);
+      }
+      const btn = page.getByRole('radio', { name: label }).or(page.getByRole('button', { name: label, exact: true })).first();
+      if (!(await btn.count())) continue;
+      await btn.click();
+      await settle(page, 2500);
+      await shot(page, side, name);
+    }
+    const line = page.locator('main button.w-full.text-left:not([disabled])').first();
+    if (await line.count()) {
+      await line.scrollIntoViewIfNeeded();
+      await line.click();
+      await settle(page, 2000);
+      await shot(page, side, 'r4-details');
+    }
+
     await page.goto(`${base}/staff`);
     await settle(page, 2500);
     await shot(page, side, 'u1-staff');

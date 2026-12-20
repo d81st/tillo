@@ -25,11 +25,11 @@ export function getToken(): string | null {
 }
 
 /**
- * Последний ответ на каждый GET: ETag + тело. Повторный запрос идёт с If-None-Match,
+ * Последний ответ на каждый GET и на каждый вызов читающей функции: ETag + тело. Повторный запрос идёт с If-None-Match,
  * и если данные не изменились, сервер отвечает 304 без тела — берём тело отсюда.
  * Только в памяти вкладки; при выходе очищается.
  */
-const MAX_ETAG_ENTRIES = 100;
+const MAX_ETAG_ENTRIES = 200;
 const etagCache = new Map<string, { etag: string; body: string }>();
 
 function rememberEtag(path: string, etag: string, body: string) {
@@ -263,6 +263,12 @@ export async function rpcFetch(request: Request): Promise<Response> {
     if (key) headers.set('Idempotency-Key', key);
     const device = getDevice();
     if (device) headers.set('X-Device-Token', device.token);
+    // Повторный вызов читающей функции с тем же входом: данные не изменились — сервер ответит 304 без тела
+    const cached = sig ? etagCache.get(sig) : undefined;
+    if (cached) {
+      headers.set('If-None-Match', cached.etag);
+      headers.set('Cache-Control', 'max-age=0');
+    }
     const sentAt = Date.now();
     const res = await fetch(request.url, { method: request.method, headers, body, credentials: 'same-origin', signal: request.signal });
     if (!res.headers.get('X-From-Cache')) setServerNow(res.headers.get('X-Server-Now'), sentAt);
@@ -284,6 +290,14 @@ export async function rpcFetch(request: Request): Promise<Response> {
       apiEvents.dispatchEvent(new Event('unauthorized'));
       throw new ApiError(401, 'Сессия истекла, войдите заново', 'AUTH_REQUIRED');
     }
+  }
+  if (sig) {
+    // 304 — тело из прошлого ответа той же функции с тем же входом; запоминаем только ответы читающих функций (JSON)
+    const cached = etagCache.get(sig);
+    if (res.status === 304 && cached) return new Response(cached.body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const etag = res.headers.get('ETag');
+    if (res.ok && etag && res.headers.get('X-Tillo-Read') === '1' && (res.headers.get('Content-Type') ?? '').includes('json')) rememberEtag(sig, etag, await res.clone().text());
+    else etagCache.delete(sig);
   }
   return res;
 }

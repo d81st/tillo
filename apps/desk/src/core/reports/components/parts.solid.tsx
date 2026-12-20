@@ -7,7 +7,8 @@ import { Icon } from '../../../solid/shared/icons.solid';
 import { Money, fieldMsg, lineLabel, lineRow, lineValue } from '../../../solid/shared/ui';
 import { compact, EXPENSE_COLORS } from '../reports.csv';
 import type { DetailRow, Report } from '../reports.types';
-import * as reportsApi from '../reports.api';
+import { rpc } from '@/shared/rpc';
+import { detailsInput } from '../reports.rpc';
 
 /** Строка отчёта, которая раскрывается до операций, из которых состоит сумма (как XLine в parts.tsx) */
 export function XLine(props: { label: JSX.Element; value: number; tone?: 'in' | 'out' | 'debt' | 'card'; query: string; details?: string; sub?: boolean; icon?: IconName }) {
@@ -18,7 +19,7 @@ export function XLine(props: { label: JSX.Element; value: number; tone?: 'in' | 
   const load = async () => {
     setErr('');
     try {
-      setRows(await reportsApi.loadReportDetails<DetailRow[]>(props.query, props.details));
+      setRows(await rpc.reports.details(detailsInput(props.query, props.details!)));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Ошибка');
     }

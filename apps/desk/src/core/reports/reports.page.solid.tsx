@@ -13,7 +13,7 @@ import { Button, Chips, ErrorState, Field, SkeletonGrid, Toolbar, periodPanel } 
 import { createReportScreens, ReportBody } from './components/ReportBody.solid';
 import { exportCsv, type ReportModules } from './reports.csv';
 import type { Report } from './reports.types';
-import * as reportsApi from './reports.api';
+import { loadReport, periodInput } from './reports.rpc';
 
 type Preset = 'shift' | 'today' | 'yesterday' | '7d' | 'month' | 'prev_month' | 'custom';
 
@@ -61,7 +61,7 @@ export default function ReportsPage() {
   const [custom, setCustom] = createSignal({ from: addDays(todayISO(), -6), to: todayISO() });
   const effective = (): Preset => (preset() === 'shift' && summary() && !summary()!.shift ? 'today' : preset());
   const query = createMemo(() => presetRange(effective(), custom()));
-  const rep = createLiveQuery({ source: query, fetch: (q) => reportsApi.loadReportByQuery<Report>(q), topics: MONEY_TOPICS, pollMs: 60000, key: 'key' });
+  const rep = createLiveQuery({ source: query, fetch: (q) => loadReport(periodInput(q)), topics: MONEY_TOPICS, pollMs: 60000, key: 'key' });
   const mods = createReportScreens();
   const cashLines = createCashLines();
   usePageRefresh(() => rep.refresh());

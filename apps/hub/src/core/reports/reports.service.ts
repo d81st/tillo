@@ -4,7 +4,7 @@ import { buildReport } from './reports.build.js';
 import { coreNumbers } from './reports.core.js';
 import { reportDetails } from './reports.details.js';
 import { HttpError } from '../../middleware/errors.js';
-import { can, seesShiftMoney } from '../../middleware/auth.js';
+import { can } from '../../middleware/auth.js';
 import { businessDayRange } from '../lib/period.js';
 import { getOpenShift } from '../lib/shift.js';
 import { getSettings } from '../lib/settings.js';
@@ -102,10 +102,6 @@ export async function buildSummary(canSeeMoney: boolean, modules: readonly Modul
     },
     lowStock: lowStock.rows[0].n,
   };
-}
-
-export async function todayBrief(user: AuthUser) {
-  return await buildSummary(can(user, 'reports.view'), user.modules, user.businessId, seesShiftMoney(user));
 }
 
 /** Что части отраслей показывают рядом с отчётом за период (брони клуба); пульту — пустое */

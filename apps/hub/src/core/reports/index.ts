@@ -1,4 +1,4 @@
-export { reportsRoutes, summaryRoutes } from './reports.routes.js';
+export { reportsFns } from './reports.server.js';
 /** Цифры сводки для других модулей: «Все мои бизнесы», смены, должники */
 export { coreNumbers, outstandingDebts } from './reports.core.js';
 /** Деньги смены: отчёт за смену, сводка в шапке, модуль «Смены» */

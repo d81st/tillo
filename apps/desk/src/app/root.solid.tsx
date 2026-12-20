@@ -10,7 +10,7 @@ import {
   type AnyRoute,
 } from '@tanstack/solid-router';
 import { createEffect, createMemo, createSignal, ErrorBoundary, Match, on, onCleanup, Show, Suspense, Switch, type Component, type JSX } from 'solid-js';
-import { api } from '../shared/api';
+import { rpc } from '@/shared/rpc';
 import { MONEY_TOPICS } from '../shared/live.topics';
 import { screens, type ScreenPage } from '../shared/screens';
 import type { ModuleKey, Permission, Summary } from '../shared/types';
@@ -68,7 +68,8 @@ let refreshSummary: () => Promise<void> = async () => {};
  * без них — раз в 30.
  */
 function SummaryQuery(props: { ms: number }) {
-  const q = createLiveQuery({ queryKey: ['summary'], fetch: () => api<Summary>('/api/summary'), topics: SUMMARY_TOPICS, pollMs: props.ms, refreshMs: props.ms });
+  // Поля частей отраслей (точки, брони) сервер собирает по реестру модулей — их описывает экран (Summary)
+  const q = createLiveQuery({ queryKey: ['summary'], fetch: () => rpc.reports.summary() as Promise<Summary>, topics: SUMMARY_TOPICS, pollMs: props.ms, refreshMs: props.ms });
   // Каждый ответ сервера (updatedAt) — новое значение для оболочки
   createEffect(on(q.updatedAt, () => setSummary(q.data())));
   refreshSummary = q.refresh;

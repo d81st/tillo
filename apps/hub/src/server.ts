@@ -8,7 +8,6 @@ import type { AuthUser } from './middleware/auth.js';
 import { nativeApi, type NativeMounts } from './http/native.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
-import { reportsRoutes, summaryRoutes } from './core/reports/index.js';
 import { devicesRoutes } from './core/devices/index.js';
 import { fiscalRoutes, integrationsRoutes, onlinePaymentsRoutes, publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
@@ -24,8 +23,6 @@ registerModules();
 export const NATIVE_ROUTES: NativeMounts = [
   ['/api/health', healthRoutes],
   ['/api/live', liveRoutes],
-  ['/api/reports', reportsRoutes],
-  ['/api/summary', summaryRoutes],
   ['/api/devices', devicesRoutes],
   ['/api/public/pay', publicPayRoutes],
   ['/api/integrations', integrationsRoutes],

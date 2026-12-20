@@ -66,9 +66,9 @@ for (const c of clubs) {
       await jitter(Math.random() * 10000);
       let n = 0;
       while (Date.now() < stop) {
-        await req(token, 'GET', '/summary');
+        await fn(token, 'reports/summary');
         await fn(token, 'club/stations/list');
-        if (n % 2 === 0) await req(token, 'GET', '/reports/activity?limit=12', undefined, '/reports/activity');
+        if (n % 2 === 0) await fn(token, 'reports/activity', { limit: 12 });
         n++;
         await jitter(10000);
       }
