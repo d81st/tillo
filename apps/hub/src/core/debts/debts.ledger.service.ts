@@ -4,8 +4,9 @@ import { num } from '../lib/db.js';
 import { creditHistory, effectiveLimit, type TrustStatus } from '../lib/credit.js';
 import { getSettings } from '../lib/settings.js';
 import { DEBT_ROWS } from './debts.sql.js';
+import type { DebtLedger } from './debts.types.js';
 
-export async function customerLedger(id: number) {
+export async function customerLedger(id: number): Promise<DebtLedger> {
   const c = await query(
     `SELECT c.id, c.name, c.phone, c.trust_status, c.credit_limit, c.consent_at,
             g.id AS g_id, g.name AS g_name, g.phone AS g_phone, g.trust_status AS g_status

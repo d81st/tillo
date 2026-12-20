@@ -4,8 +4,9 @@ import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../lib/audit.js';
 import { withTx, num, type Db } from '../lib/db.js';
 import { approvePaymentsSchema, disputePaymentSchema } from './debts.approvals.schema.js';
+import type { ApprovalRow } from './debts.types.js';
 
-export async function listApprovals(status: string) {
+export async function listApprovals(status: string): Promise<{ rows: ApprovalRow[] }> {
   const { rows } = await query(
     `SELECT p.id, p.created_at, p.created_by, p.amount, p.method, p.shift_id, p.review_status, p.review_note, p.reviewed_at,
             c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone,

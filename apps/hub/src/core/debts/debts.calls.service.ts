@@ -7,8 +7,9 @@ import { getSettings } from '../lib/settings.js';
 import { todayInBusinessTz } from '../lib/clock.js';
 import { config } from '../../config.js';
 import { markRemindedSchema } from './debts.calls.schema.js';
+import type { CallRow } from './debts.types.js';
 
-export async function callList() {
+export async function callList(): Promise<{ businessName: string; rows: CallRow[] }> {
   const s = await getSettings(pool);
   const { rows } = await query(
     `SELECT c.id, c.name, c.phone, c.trust_status,

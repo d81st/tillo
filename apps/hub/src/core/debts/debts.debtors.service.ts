@@ -3,8 +3,9 @@ import { MAX_SEARCH, likeContains } from '../lib/like.js';
 import { num } from '../lib/db.js';
 import { outstandingDebts } from '../reports/index.js';
 import { DEBT_ROWS } from './debts.sql.js';
+import type { Debtor } from './debts.types.js';
 
-export async function listDebtors(status: string, q: string, sort: string) {
+export async function listDebtors(status: string, q: string, sort: string): Promise<{ kpi: { activeTotal: number; debtorsCount: number; avgDebt: number }; rows: Debtor[] }> {
   const params: unknown[] = [];
   let search = '';
   if (q) {
@@ -37,7 +38,7 @@ export async function listDebtors(status: string, q: string, sort: string) {
     params,
   );
   const outstanding = await outstandingDebts(pool);
-  const list = rows.map((r) => ({
+  const list = rows.map((r): Debtor => ({
     customerId: r.id,
     name: r.name,
     phone: r.phone,

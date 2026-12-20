@@ -12,6 +12,7 @@ import { Link } from '@/solid/shared/Link.solid';
 import { SkeletonBar } from '@/solid/components/ui/parts.solid';
 import { lineLabel, lineRow, lineStack, lineValue } from '@/solid/shared/ui';
 import { CountUp, calm } from './parts.solid';
+import type { CallRow } from '@/core/debts/debts.types';
 
 /* ==================== «Только что» ==================== */
 
@@ -212,13 +213,6 @@ export function HourlyChart(props: { today: Report['byHour']; yesterday: Report[
 }
 
 /* ==================== Долги ==================== */
-
-export interface CallRow {
-  customerId: number;
-  name: string;
-  balance: number;
-  overdueDays: number;
-}
 
 const tags = 'mt-1 flex flex-wrap gap-1.5';
 const tag = 'rounded-[99px] bg-surface-2 px-[9px] py-1 text-[12px] font-bold text-muted-foreground no-underline';

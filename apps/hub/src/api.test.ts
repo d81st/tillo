@@ -663,23 +663,23 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(pay.user, 'Админ');
     assert.equal((await summary(owner)).debts.unapprovedCount, 1);
     // Администратор утверждать не может, владелец — может
-    assert.equal((await asApi(rpc(admin).debts.approve({ paymentIds: [pay.paymentId] }))).status, 403);
+    assert.equal((await asApi(rpc(admin).debts.approve({ paymentIds: [pay.paymentId!] }))).status, 403);
     // Даже с правом утверждать своё погашение не утвердить и не оспорить — «четыре глаза»
     await pool.query(`UPDATE users SET permissions = '{"debts.approve": true}' WHERE username = 'adm'`);
-    assert.equal((await asApi(rpc(admin).debts.approve({ paymentIds: [pay.paymentId] }))).data.code, 'OWN_PAYMENT');
-    assert.equal((await asApi(rpc(admin).debts.dispute({ id: pay.paymentId, note: 'проверка' }))).data.code, 'OWN_PAYMENT');
+    assert.equal((await asApi(rpc(admin).debts.approve({ paymentIds: [pay.paymentId!] }))).data.code, 'OWN_PAYMENT');
+    assert.equal((await asApi(rpc(admin).debts.dispute({ id: pay.paymentId!, note: 'проверка' }))).data.code, 'OWN_PAYMENT');
     await pool.query(`UPDATE users SET permissions = '{}' WHERE username = 'adm'`);
     const list = await rpc(owner).debts.approvals({});
     assert.deepEqual(list.rows.map((r: any) => r.paymentId), [pay.paymentId]);
     assert.equal(list.rows[0].receivedBy, 'Админ');
-    assert.equal((await rpc(owner).debts.approve({ paymentIds: [pay.paymentId] })).approved, 1);
+    assert.equal((await rpc(owner).debts.approve({ paymentIds: [pay.paymentId!] })).approved, 1);
     const h2 = await rpc(owner).debts.ledger({ id: rav.customerId });
     const pay2 = h2.events.find((e: any) => e.type === 'payment')!;
     assert.equal(pay2.review!.status, 'approved');
     assert.equal(pay2.review!.by, 'Владелец');
     assert.equal(pay2.canVoid, false);
     // Утверждённое окончательно: ни отменить через API, ни изменить в базе
-    assert.equal((await asApi(rpc(admin).debts.voidPayment({ id: pay.paymentId, reason: 'тест' }))).status, 400);
+    assert.equal((await asApi(rpc(admin).debts.voidPayment({ id: pay.paymentId!, reason: 'тест' }))).status, 400);
     await assert.rejects(pool.query(`UPDATE payments SET review_status = 'pending' WHERE id = $1`, [pay.paymentId]), /утверждено/);
   });
 
@@ -1865,7 +1865,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await rpc(admin).debts.pay({ id: cust.id, amount: 10000, method: 'cash' });
     const h2 = await rpc(admin).debts.ledger({ id: cust.id });
     const pay = h2.events.find((e: any) => e.type === 'payment')!;
-    await rpc(admin).debts.voidPayment({ id: pay.paymentId, reason: 'Не та сумма' });
+    await rpc(admin).debts.voidPayment({ id: pay.paymentId!, reason: 'Не та сумма' });
     const h3 = await rpc(admin).debts.ledger({ id: cust.id });
     assert.equal(h3.remaining, 30000);
     assert.ok(h3.events.some((e: any) => e.type === 'correction' && e.title === 'Оплата отменена: Не та сумма'));
