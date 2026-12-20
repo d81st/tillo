@@ -15,7 +15,7 @@ import { Button, Field, Sheet, SheetActions, cartLine, fieldMsg, itemSub, itemTi
 import { canAdd, type CartItem } from '../bar.cart.store';
 import type { BarCart } from '../bar.cart.solid';
 import WeightSheet from './WeightSheet.solid';
-import * as barApi from '../bar.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Оформление продажи из общей корзины (как CheckoutSheet.tsx). По умолчанию — «в общую кассу» наличными: обычная
@@ -68,8 +68,8 @@ export default function CheckoutSheet(props: { cart: BarCart; onClose: () => voi
             settlement: payTotal() > 0 ? buildFixedSettlement(choice(), payTotal()) : { payments: [] },
             loyalty: loyaltyBody(loyalty().customerId ? { customerId: loyalty().customerId!, redeem: redeem() } : null),
           }
-        : { items, ref: { type: h?.type, id: h?.id } };
-    const r = await run(() => barApi.createSale(body), {
+        : { items, ref: { type: h!.type, id: h!.id } };
+    const r = await run(() => rpc.sales.create(body), {
       success: h ? h.done : `Продажа ${formatUZS(payTotal())} записана${redeem() ? `, баллами ${formatUZS(redeem())}` : ''}`,
       onError: form.handle,
     });

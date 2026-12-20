@@ -1,7 +1,6 @@
 import { createSignal, For, Show } from 'solid-js';
 import { formatTime, formatUZS } from '@/shared/format';
 import type { Product } from '@/core/catalog/catalog.types';
-import * as barApi from '@/core/bar/bar.api';
 import ProductBrowser from '@/core/bar/components/ProductBrowser.solid';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
@@ -265,7 +264,7 @@ export default function OrderSheet(props: { initial: CafeOrder; tables: CafeTabl
  * Меню живое (тема products): блюдо, выключенное или добавленное в каталоге, сразу видно.
  */
 function MenuPicker(props: { onClose: () => void; onPick: (p: Product, extra?: { options: number[]; qty: number; note: string }) => Promise<boolean>; counts: Record<number, number> }) {
-  const menu = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
+  const menu = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
   // Заказ считает порции; товар на вес пробивают через кассу
   const list = () => (menu.data() ?? []).filter((p) => p.isActive && p.forSale !== false && !p.byWeight);
   const [choosing, setChoosing] = createSignal<Product | null>(null);

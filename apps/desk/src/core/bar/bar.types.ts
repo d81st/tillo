@@ -35,6 +35,3 @@ export interface StockCountItem {
   delta: number | null;
 }
 
-export interface StockCountDetail extends StockCount {
-  items: StockCountItem[];
-}

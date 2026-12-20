@@ -2,7 +2,6 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatPhone, formatUZS } from '@/shared/format';
 import type { Product } from '@/core/catalog/catalog.types';
-import * as barApi from '@/core/bar/bar.api';
 import ShopTools from '@/core/bar/components/ShopTools.solid';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
@@ -122,7 +121,7 @@ export default function ShopPage() {
 /** Новый заказ: товары — из того же каталога, что на кассе (живой список: новый товар или цена видны сразу) */
 function NewShopOrder(props: { delivery: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
+  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
   const [q, setQ] = createSignal('');
   const [name, setName] = createSignal('');
   const [phone, setPhone] = createSignal('');

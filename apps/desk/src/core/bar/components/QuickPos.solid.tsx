@@ -1,6 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
 import { formatUZS } from '../../../shared/format';
-import type { Product } from '../../catalog/catalog.types';
 import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
@@ -11,7 +10,7 @@ import { Button, EmptyState, Skeleton, cartBar, productCard, productGrid, produc
 import { createBarCart } from '../bar.cart.solid';
 import { canAdd } from '../bar.cart.store';
 import CheckoutSheet from './CheckoutSheet.solid';
-import * as barApi from '../bar.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Быстрая продажа бара с пульта (как QuickPos.tsx): закреплённые + топ товаров. Остатки на плитках живые: продали на другой кассе или приняли приход — цифра меняется сразу
@@ -20,7 +19,7 @@ import * as barApi from '../bar.api';
 export default function QuickPos(props: { onSold?: () => void }) {
   const { can } = useAuth();
   const refreshSummary = useSummaryRefresh();
-  const top = createLiveQuery({ fetch: () => barApi.topProducts<Product[]>(), topics: ['products', 'sales'], pollMs: 60000 });
+  const top = createLiveQuery({ fetch: () => rpc.products.top({}), topics: ['products', 'sales'], pollMs: 60000 });
   const cart = createBarCart();
   const [checkout, setCheckout] = createSignal(false);
   // Товар на вес продают в «Кассе» — там окно ввода веса

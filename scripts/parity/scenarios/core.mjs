@@ -78,6 +78,21 @@ export default async function core({ side, open, shot, settle, errors }) {
       await shot(page, side, 'r4-details');
     }
 
+    // касса бара: окна прихода и возврата, ревизия склада
+    for (const [label, name] of [['Приход', 'b4-receipt'], ['Приходы', 'b4-receipts'], ['Возврат', 'b5-return'], ['Склад и бар', 'b6-stock'], ['Остатки', 'b6-stock']]) {
+      await page.goto(`${base}/bar`);
+      await settle(page, 2000);
+      const btn = page.getByRole('button', { name: label, exact: true }).first();
+      if (!(await btn.count())) continue;
+      await btn.click();
+      await page.getByRole('dialog').waitFor().catch(() => {});
+      await settle(page, 1500);
+      await shot(page, side, name);
+    }
+    await page.goto(`${base}/stock-count`);
+    await settle(page, 2500);
+    await shot(page, side, 'b7-count');
+
     await page.goto(`${base}/staff`);
     await settle(page, 2500);
     await shot(page, side, 'u1-staff');

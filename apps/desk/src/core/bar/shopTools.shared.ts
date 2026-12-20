@@ -1,28 +1,6 @@
 import { formatUZS } from '../../shared/format';
 
-/** Инструменты магазина (ценники, заказ поставщику, сроки): типы и печать ценников — общие для React и Solid */
-
-export interface Batch {
-  id: number;
-  name: string;
-  qty: number;
-  byWeight: boolean;
-  expiresOn: string;
-  location: string;
-}
-interface OrderLine {
-  productId: number;
-  name: string;
-  qty: number;
-  unitCost: number;
-  expiresOn: string | null;
-}
-export interface SupplierOrder {
-  id: number;
-  supplierName: string;
-  status: string;
-  items: OrderLine[];
-}
+/** Инструменты магазина: печать ценников (типы заказов поставщику и сроков — с сервера, `rpc.products.*`) */
 
 export function printLabels(rows: Array<{ name: string; price: number; barcode: string; copies: number }>) {
   const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);

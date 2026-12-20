@@ -1,6 +1,5 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { formatDateTime, formatUZS, plural } from '../../shared/format';
-import type { Product } from '../catalog/catalog.types';
 import { KpiCard } from '../reports/components/KpiCard.solid';
 import { rpc } from '@/shared/rpc';
 import { useAuth } from '../../solid/shared/auth';
@@ -34,8 +33,7 @@ import {
 import BarcodeScanner from './components/BarcodeScanner.solid';
 import CountRow from './components/CountRow.solid';
 import { diffCost, itemDiff, placeName } from './bar.count';
-import type { StockCount, StockCountDetail, StockCountItem } from './bar.types';
-import * as barApi from './bar.api';
+import type { StockCount, StockCountItem } from './bar.types';
 
 function StatusBadge(props: { c: StockCount }) {
   return (
@@ -54,7 +52,7 @@ function StartSheet(props: { separate: boolean; categories: string[]; onClose: (
   const [category, setCategory] = createSignal('');
   const [note, setNote] = createSignal('');
   async function submit() {
-    const r = await run(() => barApi.startCount<StockCountDetail>({ location: location(), category: category(), note: note().trim() }), { success: 'Ревизия начата' });
+    const r = await run(() => rpc.products.counts.start({ location: location(), category: category(), note: note().trim() }), { success: 'Ревизия начата' });
     if (r) props.onStarted(r.id);
   }
   return (
@@ -91,8 +89,8 @@ function StartSheet(props: { separate: boolean; categories: string[]; onClose: (
 /** Список ревизий: открытые сверху, у проведённых — недостача и излишек. Ревизию, начатую на другом телефоне, видно сразу */
 function CountList(props: { onOpen: (id: number) => void; bindRefresh: (fn: () => Promise<void>) => void }) {
   const { user, can } = useAuth();
-  const counts = createLiveQuery({ fetch: () => barApi.listCounts<StockCount[]>(), topics: ['products'], pollMs: 30000 });
-  const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
+  const counts = createLiveQuery({ fetch: () => rpc.products.counts.list(), topics: ['products'], pollMs: 30000 });
+  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
   const settings = createLiveQuery({ fetch: () => rpc.settings.business(), topics: ['settings'] });
   props.bindRefresh(() => counts.refresh());
   const [starting, setStarting] = createSignal(false);
@@ -184,7 +182,7 @@ function CountView(props: { id: number; onBack: () => void; bindRefresh: (fn: ()
   const toast = useToast();
   const confirm = useConfirm();
   const { run, pending } = useAction();
-  const data = createLiveQuery({ fetch: () => barApi.getCount<StockCountDetail>(props.id), topics: ['products'], key: 'productId' });
+  const data = createLiveQuery({ fetch: () => rpc.products.counts.get({ id: props.id }), topics: ['products'], key: 'productId' });
   props.bindRefresh(() => data.refresh());
   const [q, setQ] = createSignal('');
   const [filter, setFilter] = createSignal<Filter>('all');
@@ -213,7 +211,7 @@ function CountView(props: { id: number; onBack: () => void; bindRefresh: (fn: ()
 
   const save = async (it: StockCountItem, qty: number | null) => {
     try {
-      const r = await barApi.setCountItem<{ countedQty: number | null; expectedQty: number | null }>(props.id, it.productId, { countedQty: qty });
+      const r = await rpc.products.counts.setItem({ id: props.id, productId: it.productId, countedQty: qty });
       const cur = c();
       if (cur)
         data.setData({
@@ -232,13 +230,13 @@ function CountView(props: { id: number; onBack: () => void; bindRefresh: (fn: ()
       confirmText: 'Провести',
     });
     if (!ok.ok) return;
-    const r = await run(() => barApi.finishCount<StockCountDetail>(props.id), { success: 'Ревизия проведена' });
+    const r = await run(() => rpc.products.counts.finish({ id: props.id }), { success: 'Ревизия проведена' });
     if (r) void data.refresh();
   }
   async function cancel() {
     const ok = await confirm({ title: `Отменить ревизию №${props.id}?`, message: 'Остатки не изменятся, подсчёт сохранится в истории.', confirmText: 'Отменить ревизию', danger: true });
     if (!ok.ok) return;
-    const r = await run(() => barApi.cancelCount(props.id), { success: 'Ревизия отменена' });
+    const r = await run(() => rpc.products.counts.cancel({ id: props.id }), { success: 'Ревизия отменена' });
     if (r) void data.refresh();
   }
 

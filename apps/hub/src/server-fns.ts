@@ -20,7 +20,9 @@ import { groupsFns } from './core/groups/index.js';
 import { loyaltyFns } from './core/loyalty/index.js';
 import { numberingFns } from './core/numbering/index.js';
 import { paymentsFns } from './core/payments/index.js';
+import { productsFns } from './core/products/index.js';
 import { reportsFns } from './core/reports/index.js';
+import { salesFns } from './core/sales/index.js';
 import { searchFns } from './core/search/index.js';
 import { suppliersFns } from './core/suppliers/index.js';
 import { trustFns } from './core/trust/index.js';
@@ -60,7 +62,9 @@ export const SERVER_FNS = {
   loyalty: loyaltyFns,
   numbering: numberingFns,
   payments: paymentsFns,
+  products: productsFns,
   reports: reportsFns,
+  sales: salesFns,
   search: searchFns,
   settings: settingsFns,
   suppliers: suppliersFns,

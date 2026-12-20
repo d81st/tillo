@@ -178,7 +178,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('регресс: одна продажа из 3 позиций — сумма бара равна sales.total, а не утроена', async () => {
     const s = await rpc().club.sessions.start({ stationId: 1 });
-    const sale = await ok('POST', '/sales', {
+    const sale = await rpc().sales.create({
       sessionId: s.id,
       items: [
         { productId: productIds[0], qty: 1 },
@@ -206,7 +206,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('склад: продажа списывает остаток, ноль не продаётся', async () => {
-    const r = await api('POST', '/sales', { items: [{ productId: productIds[1], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 8000 }] } });
+    const r = await asApi(rpc().sales.create({ items: [{ productId: productIds[1], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 8000 }] } }));
     assert.equal(r.status, 409);
     assert.equal(r.data.code, 'OUT_OF_STOCK');
     const { rows } = await pool.query('SELECT stock_qty FROM products WHERE id = $1', [productIds[0]]);
@@ -247,12 +247,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('ключ повтора: тот же запрос с тем же ключом не проводит продажу второй раз', async () => {
     const send = async (key: string, body: unknown) => {
-      const res = await fetch(base + '/sales', {
+      // Как экран: функция продажи с ключом повтора; ответ — в обёртке oRPC (успех — json, отказ — json.data)
+      const res = await fetch(`${base}/rpc/sales/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${operator}`, 'Idempotency-Key': key },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ json: body }),
       });
-      return { status: res.status, replayed: res.headers.get('Idempotent-Replayed'), data: (await res.json().catch(() => ({}))) as any };
+      const raw = (await res.json().catch(() => ({}))) as { json?: any };
+      return { status: res.status, replayed: res.headers.get('Idempotent-Replayed'), data: res.ok ? raw.json : raw.json?.data };
     };
     const water = { items: [{ productId: productIds[2], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 5000 }] } };
     const count = async () => Number((await pool.query(`SELECT count(*) FROM sales WHERE business_id = 1`)).rows[0].count);
@@ -260,7 +262,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Ответ не дошёл, кассир нажал ещё раз — тот же ответ, продажа одна
     const first = await send('key-sale-0001', water);
-    assert.equal(first.status, 201, JSON.stringify(first.data));
+    assert.equal(first.status, 200, JSON.stringify(first.data));
     const again = await send('key-sale-0001', water);
     assert.equal(again.status, first.status);
     assert.equal(again.replayed, 'true');
@@ -269,7 +271,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Два нажатия одновременно: проведено одно, второе — «уже выполняется» или тот же ответ
     const both = await Promise.all([send('key-sale-0002', water), send('key-sale-0002', water)]);
-    assert.deepEqual(both.map((r) => r.status).sort(), both.some((r) => r.status === 409) ? [201, 409] : [201, 201]);
+    assert.deepEqual(both.map((r) => r.status).sort(), both.some((r) => r.status === 409) ? [200, 409] : [200, 200]);
     assert.equal(await count(), before + 2);
 
     // Тот же ключ с другой суммой — не повтор: ничего не проводим
@@ -517,33 +519,33 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('склад и бар: приход на склад, продажа только с бара, выдача не больше склада, выключение склада', async () => {
     const biz = await rpc(owner).settings.business();
     await rpc(owner).settings.saveBusiness({ ...biz, separateWarehouse: true });
-    const prod = await ok('POST', '/products', { name: 'Склад-тест', price: 5000, trackStock: true }, admin);
+    const prod = await rpc(admin).products.save({ name: 'Склад-тест', price: 5000, trackStock: true });
     // Кассир сам принимает приход — он идёт на склад; с бара продать нечего
-    const got = await ok('POST', `/products/${prod.id}/stock`, { kind: 'in', qty: 10 });
+    const got = await rpc().products.moveStock({ id: prod.id, kind: 'in', qty: 10 });
     assert.deepEqual(got, { stockQty: 0, warehouseQty: 10 });
-    const sell = (qty: number) => api('POST', '/sales', { items: [{ productId: prod.id, qty }], settlement: { payments: [{ method: 'cash', amount: 5000 * qty }] } });
+    const sell = (qty: number) => asApi(rpc().sales.create({ items: [{ productId: prod.id, qty }], settlement: { payments: [{ method: 'cash', amount: 5000 * qty }] } }));
     const none = await sell(1);
     assert.equal(none.data.code, 'OUT_OF_STOCK');
     assert.match(none.data.error, /на баре нет/);
     // Выдать больше, чем на складе, нельзя
-    assert.equal((await api('POST', `/products/${prod.id}/stock`, { kind: 'to_bar', qty: 11 })).data.code, 'NOT_ENOUGH');
-    assert.deepEqual(await ok('POST', `/products/${prod.id}/stock`, { kind: 'to_bar', qty: 3 }), { stockQty: 3, warehouseQty: 7 });
+    assert.equal((await asApi(rpc().products.moveStock({ id: prod.id, kind: 'to_bar', qty: 11 }))).data.code, 'NOT_ENOUGH');
+    assert.deepEqual(await rpc().products.moveStock({ id: prod.id, kind: 'to_bar', qty: 3 }), { stockQty: 3, warehouseQty: 7 });
     assert.equal((await sell(4)).data.code, 'OUT_OF_STOCK');
-    await ok('POST', '/sales', { items: [{ productId: prod.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 10000 }] } });
-    assert.deepEqual(await ok('POST', `/products/${prod.id}/stock`, { kind: 'to_warehouse', qty: 1 }), { stockQty: 0, warehouseQty: 8 });
+    await rpc().sales.create({ items: [{ productId: prod.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 10000 }] } });
+    assert.deepEqual(await rpc().products.moveStock({ id: prod.id, kind: 'to_warehouse', qty: 1 }), { stockQty: 0, warehouseQty: 8 });
     // Списание — не больше, чем есть, и с причиной; всё видно владельцу в журнале
-    assert.equal((await api('POST', `/products/${prod.id}/stock`, { kind: 'writeoff', qty: 9, location: 'warehouse', comment: 'Бой' })).data.code, 'NOT_ENOUGH');
-    await ok('POST', `/products/${prod.id}/stock`, { kind: 'writeoff', qty: 1, location: 'warehouse', comment: 'Бой' });
+    assert.equal((await asApi(rpc().products.moveStock({ id: prod.id, kind: 'writeoff', qty: 9, location: 'warehouse', comment: 'Бой' }))).data.code, 'NOT_ENOUGH');
+    await rpc().products.moveStock({ id: prod.id, kind: 'writeoff', qty: 1, location: 'warehouse', comment: 'Бой' });
     const log = await pool.query(`SELECT action FROM audit_log WHERE entity = 'product' AND entity_id = $1 ORDER BY id`, [prod.id]);
     assert.deepEqual(log.rows.map((r) => r.action), ['stock.in', 'stock.to_bar', 'stock.to_warehouse', 'stock.writeoff']);
-    const moves = await ok('GET', `/products/${prod.id}/moves`);
+    const moves = await rpc().products.moves({ id: prod.id });
     assert.ok(moves.some((m: any) => m.kind === 'to_bar' && m.location === 'warehouse' && m.qtyDelta === -3));
     // Склад выключили — остатки склада переезжают на бар
     await rpc(owner).settings.saveBusiness({ ...biz, separateWarehouse: false });
-    const p = (await ok('GET', '/products')).find((x: any) => x.id === prod.id);
+    const p = (await rpc().products.list()).find((x: any) => x.id === prod.id)!;
     assert.equal(p.stockQty, 7);
     assert.equal(p.warehouseQty, 0);
-    assert.equal((await api('POST', `/products/${prod.id}/stock`, { kind: 'to_bar', qty: 1 })).status, 400);
+    assert.equal((await asApi(rpc().products.moveStock({ id: prod.id, kind: 'to_bar', qty: 1 }))).status, 400);
     // Отрицательный остаток больше не включить: продажа сверх бара запрещена всегда
     assert.equal((await sell(8)).data.code, 'OUT_OF_STOCK');
   });
@@ -619,15 +621,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const busy = await asApi(rpc().club.sessions.move({ id: a.id, stationId: 2 }));
     assert.equal(busy.status, 409);
     // Старый экран — номером сессии, новый — общим «за что» (ref): оба кладут товар в чек стола
-    await ok('POST', '/sales', { sessionId: a.id, items: [{ productId: productIds[2], qty: 1 }] });
-    await ok('POST', '/sales', { ref: { type: 'session', id: a.id }, items: [{ productId: productIds[2], qty: 1 }] });
+    await rpc().sales.create({ sessionId: a.id, items: [{ productId: productIds[2], qty: 1 }] });
+    await rpc().sales.create({ ref: { type: 'session', id: a.id }, items: [{ productId: productIds[2], qty: 1 }] });
     // В чек, которого нет у модулей, и в оплату с чеком одновременно — нельзя
-    assert.equal((await api('POST', '/sales', { ref: { type: 'nope', id: a.id }, items: [{ productId: productIds[2], qty: 1 }] })).status, 400);
+    assert.equal((await asApi(rpc().sales.create({ ref: { type: 'nope', id: a.id }, items: [{ productId: productIds[2], qty: 1 }] }))).status, 400);
     assert.equal(
-      (await api('POST', '/sales', { ref: { type: 'session', id: a.id }, settlement: { payments: [] }, items: [{ productId: productIds[2], qty: 1 }] })).status,
+      (await asApi(rpc().sales.create({ ref: { type: 'session', id: a.id }, settlement: { payments: [] }, items: [{ productId: productIds[2], qty: 1 }] }))).status,
       400,
     );
-    const listed = (await ok('GET', '/sales')).filter((x: any) => x.ref?.type === 'session' && x.ref.id === a.id);
+    const listed = (await rpc().sales.list({})).filter((x: any) => x.ref?.type === 'session' && x.ref.id === a.id);
     assert.equal(listed.length, 2);
     assert.equal(listed[0].refLabel, 'PS 1');
     const moved = await rpc().club.sessions.move({ id: a.id, stationId: 3 });
@@ -782,7 +784,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('права: кассир не видит отчёты и не управляет сотрудниками', async () => {
     assert.equal((await asApi(report(operator, {}))).status, 403);
     assert.equal((await asApi(rpc().users.list())).status, 403);
-    assert.equal((await api('POST', '/products', { name: 'X', price: 1 })).status, 403);
+    assert.equal((await asApi(rpc().products.save({ name: 'X', price: 1 }))).status, 403);
   });
 
   test('сотрудники: нельзя снять с себя staff.manage и понизить последнего владельца', async () => {
@@ -816,7 +818,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await rpc().club.sessions.cancel({ id: s.id });
     // Кассир сам принимает товар на бар (без отдельного склада приход идёт прямо на бар)
     const bar0 = (await rpc().shifts.current()).shift!.barExpected![0];
-    await ok('POST', `/products/${bar0.productId}/stock`, { kind: 'in', qty: 5 });
+    await rpc().products.moveStock({ id: bar0.productId, kind: 'in', qty: 5 });
     const cur = (await rpc().shifts.current()).shift!;
     const barExpected = cur.barExpected!;
     // Ревизия бара обязательна: без пересчёта смену не сдать
@@ -923,7 +925,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await assert.rejects(rpc(owner).shifts.open({ cashStart: 0 }), rpcFails(403));
     await rpc().shifts.open({ cashStart: 0 });
     await assert.rejects(rpc(owner).shifts.close({ cashActual: 0 }), rpcFails(403));
-    assert.equal((await api('POST', '/sales', { items: [{ productId: productIds[2], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 5000 }] } }, owner)).status, 403);
+    assert.equal((await asApi(rpc(owner).sales.create({ items: [{ productId: productIds[2], qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 5000 }] } }))).status, 403);
     // Сотрудника с открытой сменой не отключить — смена осталась бы ничьей
     const opId = (await pool.query(`SELECT id FROM users WHERE username = 'op'`)).rows[0].id;
     assert.equal((await asApi(rpc(owner).users.setActive({ id: opId, isActive: false }))).data.code, 'SHIFT_OPEN');
@@ -945,7 +947,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     for (const perm of ['reports.view', 'audit.view', 'staff.manage', 'settings.manage', 'shift.confirm', 'debts.approve', 'bar.manage']) {
       assert.ok((me.permissions as string[]).includes(perm), `у владельца есть ${perm}`);
     }
-    assert.equal((await api('POST', '/products/receipts', { items: [{ productId: productIds[2], qty: 1, unitCost: 1000 }] }, owner)).data.code, 'OWNER_HANDS_OFF');
+    assert.equal((await asApi(rpc(owner).products.receipts.create({ items: [{ productId: productIds[2], qty: 1, unitCost: 1000 }] }))).data.code, 'OWNER_HANDS_OFF');
     const closed = await rpc(admin).club.sessions.close({ id: s.id, payRest: 'cash' });
     assert.equal(closed.totalAmount, 20000);
   });
@@ -1944,7 +1946,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const me2b = await rpc(own2).auth.me();
     assert.equal(me2b.onboardingDone, true);
     assert.deepEqual(me2b.modules, ['stations', 'shifts']);
-    assert.equal((await api('GET', '/products', undefined, own2)).data.code, 'MODULE_OFF');
+    assert.equal((await asApi(rpc(own2).products.list())).data.code, 'MODULE_OFF');
 
     // Пустой клуб: ни точек, ни клиентов, ни сотрудников, ни аудита первого клуба
     assert.equal((await rpc(own2).club.stations.list()).length, 0);
@@ -1997,7 +1999,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await rpc(own3).settings.onboarding({ name: 'Клуб 3', modules: ['debts'] });
     // С включёнными «Долгами» чужой клиент всё равно не виден
     assert.equal((await asApi(rpc(own3).debts.ledger({ id: business1Customer }))).status, 404);
-    assert.equal((await api('GET', '/products', undefined, own3)).data.code, 'MODULE_OFF');
+    assert.equal((await asApi(rpc(own3).products.list())).data.code, 'MODULE_OFF');
     await assert.rejects(rpc(own3).club.stations.list(), rpcFails(403, 'MODULE_OFF'));
     await assert.rejects(rpc(own3).shifts.current(), rpcFails(403, 'MODULE_OFF'));
     await assert.rejects(rpc(own3).expenses.list({}), rpcFails(403, 'MODULE_OFF'));
@@ -2518,12 +2520,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await asApi(rpc(master).salon.visits.start({ id: b1.id }))).data.code, 'MASTER_BUSY');
     // Мастер добавил бороду и воск из товаров, закончил
     await rpc(master).salon.visits.update({ id: q.id, serviceIds: [cut.id, beard.id] });
-    const prod = (await ok('GET', '/products', undefined, admin)).find((p: any) => p.isActive && p.trackStock && p.stockQty > 0)
-      ?? (await ok('POST', '/products', { name: 'Воск', price: 20000, trackStock: true, stockQty: 5 }, admin));
+    const prod = (await rpc(admin).products.list()).find((p: any) => p.isActive && p.trackStock && p.stockQty > 0)
+      ?? (await rpc(admin).products.save({ name: 'Воск', price: 20000, trackStock: true, stockQty: 5 }));
     const prodId = prod.id;
-    if (!prod.stockQty) await ok('POST', `/products/${prodId}/stock`, { kind: 'in', qty: 5 });
-    const prodPrice = (await ok('GET', '/products', undefined, admin)).find((p: any) => p.id === prodId).price;
-    await ok('POST', '/sales', { items: [{ productId: prodId, qty: 1 }], visitId: q.id }, master);
+    if (!(prod as { stockQty?: number }).stockQty) await rpc().products.moveStock({ id: prodId, kind: 'in', qty: 5 });
+    const prodPrice = (await rpc(admin).products.list()).find((p: any) => p.id === prodId)!.price;
+    await rpc(master).sales.create({ items: [{ productId: prodId, qty: 1 }], visitId: q.id });
     assert.equal((await asApi(rpc(master).salon.visits.close({ id: q.id, payRest: 'cash' }))).status, 403, 'деньги принимает кассир');
     const fin = await rpc(master).salon.visits.finish({ id: q.id });
     assert.equal(fin.status, 'finished');
@@ -2914,52 +2916,52 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const me = await rpc(owner).auth.me();
       await setModules([...new Set([...me.modules, 'bar', 'expenses', 'shifts'])]);
       // Штрихкод: второй продаваемый товар с тем же кодом не создать
-      const a = await ok('POST', '/products', { name: 'Кола 1л', price: 12000, costPrice: 8000, barcode: '4780001112223', trackStock: true, stockQty: 5 }, owner);
-      const dup = await api('POST', '/products', { name: 'Кола копия', price: 12000, barcode: '4780001112223' }, owner);
+      const a = await rpc(owner).products.save({ name: 'Кола 1л', price: 12000, costPrice: 8000, barcode: '4780001112223', trackStock: true, stockQty: 5 });
+      const dup = await asApi(rpc(owner).products.save({ name: 'Кола копия', price: 12000, barcode: '4780001112223' }));
       assert.equal(dup.status, 409);
       assert.equal(dup.data.field, 'barcode');
       assert.match(dup.data.error, /Кола 1л/);
-      const b = await ok('POST', '/products', { name: 'Сахар 1кг', price: 15000, costPrice: 11000, unit: 'kg', trackStock: true, stockQty: 0 }, owner);
-      assert.equal((await api('PUT', `/products/${b.id}`, { name: 'Сахар 1кг', price: 15000, barcode: '4780001112223' }, owner)).data.field, 'barcode');
+      const b = await rpc(owner).products.save({ name: 'Сахар 1кг', price: 15000, costPrice: 11000, unit: 'kg', trackStock: true, stockQty: 0 });
+      assert.equal((await asApi(rpc(owner).products.save({ id: b.id, name: 'Сахар 1кг', price: 15000, barcode: '4780001112223' }))).data.field, 'barcode');
       // Скрытый товар код не держит
-      const hidden = await ok('POST', '/products', { name: 'Старый', price: 1000, barcode: '999000111', isActive: false }, owner);
-      await ok('POST', '/products', { name: 'Новый', price: 1000, barcode: '999000111' }, owner);
+      const hidden = await rpc(owner).products.save({ name: 'Старый', price: 1000, barcode: '999000111', isActive: false });
+      await rpc(owner).products.save({ name: 'Новый', price: 1000, barcode: '999000111' });
       void hidden;
 
       // Приход документом: остатки растут, закупочная цена обновляется
-      const before = (await ok('GET', '/products', undefined, owner)).find((p: any) => p.id === a.id);
-      const r = await ok('POST', '/products/receipts', {
+      const before = (await rpc(owner).products.list()).find((p: any) => p.id === a.id)!;
+      const r = await rpc().products.receipts.create({
         supplier: 'ООО Напитки', items: [{ productId: a.id, qty: 24, unitCost: 8500 }, { productId: b.id, qty: 10, unitCost: 11500 }],
       });
       assert.equal(r.total, 24 * 8500 + 10 * 11500);
-      const after = await ok('GET', '/products', undefined, owner);
-      const pa = after.find((p: any) => p.id === a.id);
+      const after = await rpc(owner).products.list();
+      const pa = after.find((p: any) => p.id === a.id)!;
       assert.equal(pa.stockQty + (pa.warehouseQty ?? 0) - before.stockQty - (before.warehouseQty ?? 0), 24);
       assert.equal(pa.costPrice, 8500);
-      assert.equal(after.find((p: any) => p.id === b.id).costPrice, 11500);
+      assert.equal(after.find((p: any) => p.id === b.id)!.costPrice, 11500);
       // Оплата поставщику: кассиру без права на расходы — нельзя
-      const noRight = await api('POST', '/products/receipts', { items: [{ productId: a.id, qty: 1, unitCost: 8500 }], paidMethod: 'cash' });
+      const noRight = await asApi(rpc().products.receipts.create({ items: [{ productId: a.id, qty: 1, unitCost: 8500 }], paidMethod: 'cash' }));
       assert.equal(noRight.status, 403);
       // Повтор товара в одном приходе — ошибка
-      assert.equal((await api('POST', '/products/receipts', { items: [{ productId: a.id, qty: 1, unitCost: 1 }, { productId: a.id, qty: 2, unitCost: 1 }] }, admin)).data.field, 'items');
+      assert.equal((await asApi(rpc(admin).products.receipts.create({ items: [{ productId: a.id, qty: 1, unitCost: 1 }, { productId: a.id, qty: 2, unitCost: 1 }] }))).data.field, 'items');
       // Оплата из кассы — расход «Закупка» в открытой смене
       const shift = (await rpc().shifts.current()).shift;
-      const paid = await api('POST', '/products/receipts', { supplier: 'Рынок', items: [{ productId: b.id, qty: 5, unitCost: 11000 }], paidMethod: 'cash' }, admin);
+      const paid = await asApi(rpc(admin).products.receipts.create({ supplier: 'Рынок', items: [{ productId: b.id, qty: 5, unitCost: 11000 }], paidMethod: 'cash' }));
       if (shift) {
-        assert.equal(paid.status, 201);
+        assert.equal(paid.status, 200);
         const exp = (await pool.query('SELECT amount, category, payment_method, shift_id FROM expenses WHERE id = $1', [paid.data.expenseId])).rows[0];
         assert.deepEqual([Number(exp.amount), exp.category, exp.payment_method, exp.shift_id], [55000, 'purchase', 'cash', shift.id]);
       } else {
         assert.equal(paid.data.code, 'NO_SHIFT');
       }
-      const list = await ok('GET', '/products/receipts');
+      const list = await rpc().products.receipts.list();
       assert.ok(list.some((x: any) => x.supplier === 'ООО Напитки' && x.items.length === 2 && x.itemsCount === 2));
       // Владелец за кассой не работает: старый переключатель «сам за кассой» больше ничего не включает
       assert.equal((await rpc(owner).auth.me()).permissions.includes('bar.sell'), false);
       await rpc(owner).settings.saveBusiness({ ...biz, industry: 'shop', ownerWorks: true } as never);
       const ownerNow = await rpc(owner).auth.me();
       assert.ok(!ownerNow.permissions.includes('bar.sell') && !ownerNow.permissions.includes('shift.open'));
-      const sale = await api('POST', '/sales', { items: [{ productId: a.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 12000 }] } }, owner);
+      const sale = await asApi(rpc(owner).sales.create({ items: [{ productId: a.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 12000 }] } }));
       assert.equal(sale.status, 403, 'владелец не продаёт');
     } finally {
       await rpc(owner).settings.saveBusiness({ ...biz, ownerWorks: false } as never);
@@ -2970,86 +2972,84 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('магазин: продажа на вес — цена за кг, остаток в граммах, себестоимость, приход и перевод на вес', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     // Яблоки на вес: 24 000 сум/кг, закупка 16 000/кг, на остатке 5 кг (в граммах)
-    const ap = await ok('POST', '/products', { name: 'Яблоки', price: 24000, costPrice: 16000, byWeight: true, unit: 'pcs', trackStock: true, stockQty: 5000, lowStockThreshold: 1000 }, owner);
-    let p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
+    const ap = await rpc(owner).products.save({ name: 'Яблоки', price: 24000, costPrice: 16000, byWeight: true, unit: 'pcs', trackStock: true, stockQty: 5000, lowStockThreshold: 1000 });
+    let p = (await rpc(owner).products.list()).find((x: any) => x.id === ap.id)!;
     assert.equal(p.byWeight, true);
     assert.equal(p.unit, 'kg', 'на вес — всегда килограммы');
     const loc = p.stockQty + (p.warehouseQty ?? 0);
     assert.equal(loc, 5000);
-    if (p.warehouseQty) await ok('POST', `/products/${ap.id}/stock`, { kind: 'to_bar', qty: 5000 }, owner);
+    if (p.warehouseQty) await rpc(owner).products.moveStock({ id: ap.id, kind: 'to_bar', qty: 5000 });
 
     // 0,450 кг × 24 000 = 10 800 сум; остаток −450 г
     const before = await report(owner, {});
-    const sale = await ok('POST', '/sales', { items: [{ productId: ap.id, qty: 450 }], settlement: { payments: [{ method: 'cash', amount: 10800 }] } });
-    assert.equal(Number(sale.total ?? sale.sale?.total ?? 10800), 10800);
+    const sale = await rpc().sales.create({ items: [{ productId: ap.id, qty: 450 }], settlement: { payments: [{ method: 'cash', amount: 10800 }] } });
+    assert.equal(Number(sale.total ?? (sale as any).sale?.total ?? 10800), 10800);
     const row = (await pool.query('SELECT amount, qty, qty_unit, unit_price FROM sale_items WHERE product_id = $1', [ap.id])).rows[0];
     assert.deepEqual([Number(row.amount), row.qty, row.qty_unit, row.unit_price], [10800, 450, 1000, 24000]);
-    p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
+    p = (await rpc(owner).products.list()).find((x: any) => x.id === ap.id)!;
     assert.equal(p.stockQty, 4550);
     // Себестоимость: 0,45 × 16 000 = 7 200 (а не 450 × 16 000)
     const after = await report(owner, {});
     assert.equal(after.directions.cogs - before.directions.cogs, 7200);
     // Больше, чем есть, не продать; сообщение — в килограммах
-    const over = await api('POST', '/sales', { items: [{ productId: ap.id, qty: 5000 }], settlement: { payments: [{ method: 'cash', amount: 120000 }] } });
+    const over = await asApi(rpc().sales.create({ items: [{ productId: ap.id, qty: 5000 }], settlement: { payments: [{ method: 'cash', amount: 120000 }] } }));
     assert.equal(over.data.code, 'OUT_OF_STOCK');
     assert.match(over.data.error, /4,55 кг/);
     // Штучный товар — не больше 99 за раз, даже если схема пропускает граммы
-    const piece = await ok('POST', '/products', { name: 'Жвачка', price: 1000, trackStock: false }, owner);
-    assert.equal((await api('POST', '/sales', { items: [{ productId: piece.id, qty: 150 }], settlement: { payments: [{ method: 'cash', amount: 150000 }] } })).status, 400);
+    const piece = await rpc(owner).products.save({ name: 'Жвачка', price: 1000, trackStock: false });
+    assert.equal((await asApi(rpc().sales.create({ items: [{ productId: piece.id, qty: 150 }], settlement: { payments: [{ method: 'cash', amount: 150000 }] } }))).status, 400);
 
     // Приход 2,5 кг по 15 000/кг = 37 500 сум
-    const rec = await ok('POST', '/products/receipts', { items: [{ productId: ap.id, qty: 2500, unitCost: 15000 }] });
+    const rec = await rpc().products.receipts.create({ items: [{ productId: ap.id, qty: 2500, unitCost: 15000 }] });
     assert.equal(rec.total, 37500);
 
     // Обратно в штуки: граммы → килограммы (с округлением), и снова на вес
-    await ok('PUT', `/products/${ap.id}`, { name: 'Яблоки', price: 24000, costPrice: 15000, byWeight: false, unit: 'kg', trackStock: true, lowStockThreshold: 1 }, owner);
-    p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
+    await rpc(owner).products.save({ id: ap.id, name: 'Яблоки', price: 24000, costPrice: 15000, byWeight: false, unit: 'kg', trackStock: true, lowStockThreshold: 1 });
+    p = (await rpc(owner).products.list()).find((x: any) => x.id === ap.id)!;
     assert.equal(p.stockQty + (p.warehouseQty ?? 0), 7, '7 050 г → 7 кг');
-    await ok('PUT', `/products/${ap.id}`, { name: 'Яблоки', price: 24000, costPrice: 15000, byWeight: true, trackStock: true, lowStockThreshold: 1000 }, owner);
-    p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === ap.id);
+    await rpc(owner).products.save({ id: ap.id, name: 'Яблоки', price: 24000, costPrice: 15000, byWeight: true, trackStock: true, lowStockThreshold: 1000 });
+    p = (await rpc(owner).products.list()).find((x: any) => x.id === ap.id)!;
     assert.equal(p.stockQty + (p.warehouseQty ?? 0), 7000);
   });
 
   test('магазин: возврат товара — частичный, на полку и в брак, деньги из кассы, отчёт и лимиты', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-    const tea = await ok('POST', '/products', { name: 'Чай 100г', price: 10000, costPrice: 6000, trackStock: true, stockQty: 20 }, owner);
-    const nuts = await ok('POST', '/products', { name: 'Орехи', price: 80000, costPrice: 50000, byWeight: true, trackStock: true, stockQty: 3000 }, owner);
+    const tea = await rpc(owner).products.save({ name: 'Чай 100г', price: 10000, costPrice: 6000, trackStock: true, stockQty: 20 });
+    const nuts = await rpc(owner).products.save({ name: 'Орехи', price: 80000, costPrice: 50000, byWeight: true, trackStock: true, stockQty: 3000 });
     const stock = async (id: number) => {
-      const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
+      const p = (await rpc(owner).products.list()).find((x: any) => x.id === id)!;
       return p.stockQty + (p.warehouseQty ?? 0);
     };
     const t0 = await stock(tea.id);
     const n0 = await stock(nuts.id);
-    if ((await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === tea.id).warehouseQty) {
-      await ok('POST', `/products/${tea.id}/stock`, { kind: 'to_bar', qty: 20 }, owner);
-      await ok('POST', `/products/${nuts.id}/stock`, { kind: 'to_bar', qty: 3000 }, owner);
+    if ((await rpc(owner).products.list()).find((x: any) => x.id === tea.id)!.warehouseQty) {
+      await rpc(owner).products.moveStock({ id: tea.id, kind: 'to_bar', qty: 20 });
+      await rpc(owner).products.moveStock({ id: nuts.id, kind: 'to_bar', qty: 3000 });
     }
     // Чек: 3 чая (30 000) + 0,5 кг орехов (40 000) = 70 000
-    const sale = await ok('POST', '/sales', { items: [{ productId: tea.id, qty: 3 }, { productId: nuts.id, qty: 500 }], settlement: { payments: [{ method: 'cash', amount: 70000 }] } });
-    const saleId = sale.id ?? sale.sale?.id ?? (await pool.query('SELECT MAX(id) AS id FROM sales')).rows[0].id;
+    const sale = await rpc().sales.create({ items: [{ productId: tea.id, qty: 3 }, { productId: nuts.id, qty: 500 }], settlement: { payments: [{ method: 'cash', amount: 70000 }] } });
+    const saleId = sale.id ?? (sale as any).sale?.id ?? (await pool.query('SELECT MAX(id) AS id FROM sales')).rows[0].id;
 
     // Кассир по умолчанию возвраты не делает; администратор — может
-    assert.equal((await api('GET', `/sales/${saleId}/return-info`)).status, 403);
-    const info = await ok('GET', `/sales/${saleId}/return-info`, undefined, admin);
+    assert.equal((await asApi(rpc().sales.returnInfo({ id: saleId }))).status, 403);
+    const info = await rpc(admin).sales.returnInfo({ id: saleId });
     assert.equal(info.blocker, null);
-    const teaLine = info.items.find((i: any) => i.name === 'Чай 100г');
-    const nutLine = info.items.find((i: any) => i.name === 'Орехи');
+    const teaLine = info.items.find((i: any) => i.name === 'Чай 100г')!;
+    const nutLine = info.items.find((i: any) => i.name === 'Орехи')!;
     assert.equal(nutLine.qtyUnit, 1000);
     // Найти чек по номеру и по товару
-    assert.ok((await ok('GET', `/sales/returnable?q=%23${saleId}`, undefined, admin)).some((x: any) => x.id === saleId));
-    assert.ok((await ok('GET', `/sales/returnable?q=${encodeURIComponent('орех')}`, undefined, admin)).some((x: any) => x.id === saleId));
+    assert.ok((await rpc(admin).sales.returnable({ q: `#${saleId}` })).some((x: any) => x.id === saleId));
+    assert.ok((await rpc(admin).sales.returnable({ q: 'орех' })).some((x: any) => x.id === saleId));
 
     const before = await report(owner, {});
     const cashBefore = (await rpc().shifts.current()).shift!.expectedCash;
     // Без причины — нельзя; больше купленного — нельзя
-    assert.equal((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 1, restock: true }], method: 'cash', reason: '' }, admin)).data.field, 'reason');
-    assert.match((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 4, restock: true }], method: 'cash', reason: 'Передумал' }, admin)).data.error, /не больше 3/);
+    assert.equal((await asApi(rpc(admin).sales.createReturn({ id: saleId, items: [{ saleItemId: teaLine.id, qty: 1, restock: true }], method: 'cash', reason: '' }))).data.field, 'reason');
+    assert.match((await asApi(rpc(admin).sales.createReturn({ id: saleId, items: [{ saleItemId: teaLine.id, qty: 4, restock: true }], method: 'cash', reason: 'Передумал' }))).data.error, /не больше 3/);
 
     // Возврат: 1 чай на полку (10 000) + 0,2 кг орехов в брак (16 000) = 26 000 наличными
-    const r1 = await ok('POST', `/sales/${saleId}/returns`, {
-      items: [{ saleItemId: teaLine.id, qty: 1, restock: true }, { saleItemId: nutLine.id, qty: 200, restock: false }],
-      method: 'cash', reason: 'Передумал, орехи горькие',
-    }, admin);
+    const r1 = await rpc(admin).sales.createReturn({ id: saleId, items: [{ saleItemId: teaLine.id, qty: 1, restock: true }, { saleItemId: nutLine.id, qty: 200, restock: false }],
+      method: 'cash', reason: 'Передумал, орехи горькие', });
     assert.equal(r1.total, 26000);
     assert.equal(await stock(tea.id), t0 - 3 + 1, 'чай вернулся на полку');
     assert.equal(await stock(nuts.id), n0 - 500, 'брак на полку не вернулся');
@@ -3061,15 +3061,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(after.directions.returns - (before.directions.returns ?? 0), 26000);
 
     // Остаток чека: 2 чая и 0,3 кг — последние единицы возвращаются ровно на остаток суммы
-    const r2 = await ok('POST', `/sales/${saleId}/returns`, {
-      items: [{ saleItemId: teaLine.id, qty: 2, restock: true }, { saleItemId: nutLine.id, qty: 300, restock: true }], method: 'card', reason: 'Вернул всё',
-    }, admin);
+    const r2 = await rpc(admin).sales.createReturn({ id: saleId, items: [{ saleItemId: teaLine.id, qty: 2, restock: true }, { saleItemId: nutLine.id, qty: 300, restock: true }], method: 'card', reason: 'Вернул всё', });
     assert.equal(r2.total, 20000 + 24000);
     assert.equal(r1.total + r2.total, 70000, 'вернули ровно сумму чека');
-    assert.match((await api('POST', `/sales/${saleId}/returns`, { items: [{ saleItemId: teaLine.id, qty: 1, restock: true }], method: 'cash', reason: 'Ещё' }, admin)).data.error, /не больше 0/);
+    assert.match((await asApi(rpc(admin).sales.createReturn({ id: saleId, items: [{ saleItemId: teaLine.id, qty: 1, restock: true }], method: 'cash', reason: 'Ещё' }))).data.error, /не больше 0/);
     // Чек с возвратом не удалить; в списке продаж видно, сколько вернули
-    assert.equal((await api('DELETE', `/sales/${saleId}`, { reason: 'тест' }, admin)).data.code, 'HAS_RETURNS');
-    const listed = (await ok('GET', '/sales', undefined, admin)).find((x: any) => x.id === saleId);
+    assert.equal((await asApi(rpc(admin).sales.remove({ id: saleId, reason: 'тест' }))).data.code, 'HAS_RETURNS');
+    const listed = (await rpc(admin).sales.list({})).find((x: any) => x.id === saleId)!;
     assert.equal(listed.returned, 70000);
     assert.equal(listed.editable, false);
     const audit = (await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'sale.return' AND entity_id = $1`, [saleId])).rows[0].n;
@@ -3078,26 +3076,26 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('магазин: поставщики — приход в долг и частично, оплата долга, лимиты и права', async () => {
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 500000 });
-    const soap = await ok('POST', '/products', { name: 'Мыло', price: 7000, costPrice: 4000, trackStock: true, stockQty: 0 }, owner);
+    const soap = await rpc(owner).products.save({ name: 'Мыло', price: 7000, costPrice: 4000, trackStock: true, stockQty: 0 });
     // Справочник: название уникально без учёта регистра; кассир не заводит
     const sup = await rpc(owner).suppliers.save({ name: 'Оптовик Чорсу', phone: '+998901234567' });
     assert.equal((await asApi(rpc(owner).suppliers.save({ name: 'оптовик чорсу' }))).data.field, 'name');
     assert.equal((await asApi(rpc().suppliers.save({ name: 'Кассирский' }))).status, 403);
 
     // Приход 100 шт × 4 000 = 400 000: оплачено сразу 150 000 наличными, остаток — долг
-    const r1 = await ok('POST', '/products/receipts', { supplierId: sup.id, items: [{ productId: soap.id, qty: 100, unitCost: 4000 }], paidMethod: 'cash', paidAmount: 150000 }, admin);
+    const r1 = await rpc(admin).products.receipts.create({ supplierId: sup.id, items: [{ productId: soap.id, qty: 100, unitCost: 4000 }], paidMethod: 'cash', paidAmount: 150000 });
     assert.deepEqual([r1.total, r1.paid, r1.debt], [400000, 150000, 250000]);
     // Второй приход по названию поставщика (найдётся тот же) — целиком в долг
-    const r2 = await ok('POST', '/products/receipts', { supplier: 'ОПТОВИК ЧОРСУ', items: [{ productId: soap.id, qty: 10, unitCost: 4000 }] });
+    const r2 = await rpc().products.receipts.create({ supplier: 'ОПТОВИК ЧОРСУ', items: [{ productId: soap.id, qty: 10, unitCost: 4000 }] });
     assert.equal(r2.supplierId, sup.id);
     let card = await rpc(owner).suppliers.card({ id: sup.id });
     assert.deepEqual([card.bought, card.paid, card.debt, card.receipts], [440000, 150000, 290000, 2]);
     assert.equal(card.receiptsList.find((x: any) => x.id === r1.id)!.paidAtReceipt, 150000);
     // Новое название — новый поставщик
-    const r3 = await ok('POST', '/products/receipts', { supplier: 'Ферма Каримова', items: [{ productId: soap.id, qty: 1, unitCost: 4000 }] });
+    const r3 = await rpc().products.receipts.create({ supplier: 'Ферма Каримова', items: [{ productId: soap.id, qty: 1, unitCost: 4000 }] });
     assert.notEqual(r3.supplierId, sup.id);
     // Оплаченного больше суммы прихода не бывает
-    assert.equal((await api('POST', '/products/receipts', { supplierId: sup.id, items: [{ productId: soap.id, qty: 1, unitCost: 4000 }], paidMethod: 'card', paidAmount: 5000 }, admin)).data.field, 'paidAmount');
+    assert.equal((await asApi(rpc(admin).products.receipts.create({ supplierId: sup.id, items: [{ productId: soap.id, qty: 1, unitCost: 4000 }], paidMethod: 'card', paidAmount: 5000 }))).data.field, 'paidAmount');
 
     // Оплата долга: кассиру без права на расходы и владельцу — нельзя; больше долга — нельзя
     assert.equal((await asApi(rpc(owner).suppliers.pay({ id: sup.id, amount: 1000, method: 'cash' }))).status, 403, 'владелец не платит из кассы');
@@ -3143,9 +3141,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await asApi(rpc(waiter).cafe.tables.save({ name: 'Стол 1' }))).status, 403);
       const t1 = await rpc(admin).cafe.tables.save({ name: 'Стол 1', zone: 'Зал', seats: 4 });
       const t2 = await rpc(admin).cafe.tables.save({ name: 'Стол 2', zone: 'Терраса', seats: 2 });
-      const plov = await ok('POST', '/products', { name: 'Плов', price: 35000, costPrice: 15000, unit: 'portion', trackStock: false, category: 'Горячее' }, owner);
-      const tea = await ok('POST', '/products', { name: 'Чай зелёный', price: 5000, costPrice: 500, trackStock: false, category: 'Напитки' }, owner);
-      const cola = await ok('POST', '/products', { name: 'Кола 0.5', price: 9000, costPrice: 6000, trackStock: true, stockQty: 2, category: 'Напитки' }, owner);
+      const plov = await rpc(owner).products.save({ name: 'Плов', price: 35000, costPrice: 15000, unit: 'portion', trackStock: false, category: 'Горячее' });
+      const tea = await rpc(owner).products.save({ name: 'Чай зелёный', price: 5000, costPrice: 500, trackStock: false, category: 'Напитки' });
+      const cola = await rpc(owner).products.save({ name: 'Кола 0.5', price: 9000, costPrice: 6000, trackStock: true, stockQty: 2, category: 'Напитки' });
 
       // Официант открывает заказ на стол; второй заказ на тот же стол — нельзя
       const o = await rpc(waiter).cafe.orders.open({ tableId: t1.id, guests: 3 });
@@ -3217,7 +3215,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const board = await rpc(waiter).cafe.orders.board();
       assert.equal(board.orders.filter((x: any) => x.tableId === t2.id).length, 0);
       assert.equal((await rpc(cook).cafe.kitchen.queue()).length, 0);
-      assert.equal((await ok('GET', '/products', undefined, owner)).find((p: any) => p.id === cola.id).stockQty, 2);
+      assert.equal((await rpc(owner).products.list()).find((p: any) => p.id === cola.id)!.stockQty, 2);
       assert.equal((await asApi(rpc(waiter).cafe.orders.addItem({ id: o.id, productId: tea.id }))).data.code, 'NOT_ACTIVE');
 
       // С собой: скидка 10% администратором; кола списывается со склада при оплате
@@ -3229,7 +3227,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const paid2 = await rpc(admin).cafe.orders.pay({ id: take.id, payRest: 'card', discount: { percent: 10, reason: 'Постоянный гость' } });
       assert.equal(paid2.discount, 1800);
       assert.equal(paid2.total, 16200);
-      assert.equal((await ok('GET', '/products', undefined, owner)).find((p: any) => p.id === cola.id).stockQty, 0);
+      assert.equal((await rpc(owner).products.list()).find((p: any) => p.id === cola.id)!.stockQty, 0);
 
       // Пустой заказ официант отменяет сам; модуль выключен — раздел закрыт
       const empty = await rpc(waiter).cafe.orders.open({ tableId: t1.id });
@@ -3248,22 +3246,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const login = async (u: string, pw: string) =>
         (await rpc('').auth.login({ username: u, password: pw })).token;
       const waiter = await login('waiter1', 'waiter-pass-1');
-      const kebab = await ok('POST', '/products', { name: 'Шашлык (вар.)', price: 25000, costPrice: 10000, trackStock: false }, owner);
+      const kebab = await rpc(owner).products.save({ name: 'Шашлык (вар.)', price: 25000, costPrice: 10000, trackStock: false });
       // Группа выбора из одного варианта и вариант без группы — ошибки
-      assert.equal((await api('PUT', `/products/${kebab.id}/options`, { options: [{ kind: 'one', group: 'Мясо', name: 'Баранина' }] }, owner)).data.field, 'options');
-      assert.equal((await api('PUT', `/products/${kebab.id}/options`, { options: [{ kind: 'one', name: 'Баранина' }] }, owner)).data.field, 'options');
-      assert.equal((await api('PUT', `/products/${kebab.id}/options`, { options: [] }, waiter)).status, 403);
-      const saved = await ok('PUT', `/products/${kebab.id}/options`, {
-        options: [
+      assert.equal((await asApi(rpc(owner).products.setOptions({ id: kebab.id, options: [{ kind: 'one', group: 'Мясо', name: 'Баранина' }] }))).data.field, 'options');
+      assert.equal((await asApi(rpc(owner).products.setOptions({ id: kebab.id, options: [{ kind: 'one', name: 'Баранина' }] }))).data.field, 'options');
+      assert.equal((await asApi(rpc(waiter).products.setOptions({ id: kebab.id, options: [] }))).status, 403);
+      const saved = await rpc(owner).products.setOptions({ id: kebab.id, options: [
           { kind: 'one', group: 'Мясо', name: 'Говядина', priceDelta: 0 },
           { kind: 'one', group: 'Мясо', name: 'Баранина', priceDelta: 5000 },
           { kind: 'add', name: 'Лук', priceDelta: 0 },
           { kind: 'add', name: 'Соус', priceDelta: 2000 },
-        ],
-      }, owner);
+        ], });
       const [beef, lamb, onion, sauce] = saved.options;
-      const menu = await ok('GET', '/products', undefined, waiter);
-      assert.equal(menu.find((p: any) => p.id === kebab.id).options.length, 4);
+      const menu = await rpc(waiter).products.list();
+      assert.equal(menu.find((p: any) => p.id === kebab.id)!.options.length, 4);
 
       const t = await rpc(admin).cafe.tables.save({ name: 'Стол В' });
       await rpc(admin).cafe.settings.save({ servicePct: 10 });
@@ -3315,15 +3311,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const master = (await rpc('').auth.login({ username: 'master1', password: 'master-pass-1' })).token;
       const stock = async (id: number) => {
-        const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
+        const p = (await rpc(owner).products.list()).find((x: any) => x.id === id)!;
         return p.stockQty + (p.warehouseQty ?? 0);
       };
       // Краска на вес (200 000 сум/кг), перчатки поштучно (1 000)
-      const paint = await ok('POST', '/products', { name: 'Краска 7.1', price: 0, costPrice: 200000, byWeight: true, trackStock: true, stockQty: 1000, forSale: false }, owner);
-      const gloves = await ok('POST', '/products', { name: 'Перчатки', price: 0, costPrice: 1000, trackStock: true, stockQty: 50, forSale: false }, owner);
+      const paint = await rpc(owner).products.save({ name: 'Краска 7.1', price: 0, costPrice: 200000, byWeight: true, trackStock: true, stockQty: 1000, forSale: false });
+      const gloves = await rpc(owner).products.save({ name: 'Перчатки', price: 0, costPrice: 1000, trackStock: true, stockQty: 50, forSale: false });
       for (const id of [paint.id, gloves.id]) {
-        const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
-        if (p.warehouseQty) await ok('POST', `/products/${id}/stock`, { kind: 'to_bar', qty: p.warehouseQty }, admin);
+        const p = (await rpc(owner).products.list()).find((x: any) => x.id === id)!;
+        if (p.warehouseQty) await rpc(admin).products.moveStock({ id, kind: 'to_bar', qty: p.warehouseQty });
       }
       const color = await rpc(admin).salon.services.save({ name: 'Окрашивание', price: 150000, durationMin: 90 });
 
@@ -3335,7 +3331,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await rpc(admin).salon.services.list()).find((x: any) => x.id === color.id)!.materials?.cost, 13000);
       assert.equal((await rpc(master).salon.services.list()).find((x: any) => x.id === color.id)!.materials, null, 'цены закупки мастеру не видны');
       // Материал услуги — продукт; блюдом с техкартой стать не может
-      assert.equal((await api('PUT', `/products/${paint.id}/recipe`, { items: [{ ingredientId: gloves.id, qty: 1 }] }, owner)).status, 400);
+      assert.equal((await asApi(rpc(owner).products.saveRecipe({ id: paint.id, items: [{ ingredientId: gloves.id, qty: 1 }] }))).status, 400);
 
       // Визит: две услуги окрашивания → 120 г краски и 2 пары перчаток
       const before = await report(owner, {});
@@ -3355,7 +3351,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(after.directions.cogs - before.directions.cogs, 26000, 'материалы — в себестоимости');
 
       // Продукт из материалов не удаляется физически
-      assert.equal((await ok('DELETE', `/products/${gloves.id}`, undefined, owner)).hidden, true);
+      assert.equal((await rpc(owner).products.remove({ id: gloves.id })).hidden, true);
       await rpc(admin).salon.services.saveMaterials({ id: color.id, items: [] });
     } finally {
       await setModules(oldModules);
@@ -3373,7 +3369,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const waiter = await login('waiter1', 'waiter-pass-1');
       const waiterId = (await rpc(waiter).auth.me()).id;
       const t = await rpc(admin).cafe.tables.save({ name: 'Бронь-стол', seats: 6 });
-      const lagman = await ok('POST', '/products', { name: 'Лагман', price: 30000, costPrice: 12000, trackStock: false, category: 'Горячее' }, owner);
+      const lagman = await rpc(owner).products.save({ name: 'Лагман', price: 30000, costPrice: 12000, trackStock: false, category: 'Горячее' });
 
       // Бронь на завтра 19:00 на 2 часа; пересечение на том же столе — нельзя, рядом по времени — можно
       const at = new Date(Date.now() + 26 * 3600_000);
@@ -3449,47 +3445,47 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     try {
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const stock = async (id: number) => {
-        const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
+        const p = (await rpc(owner).products.list()).find((x: any) => x.id === id)!;
         return p.stockQty + (p.warehouseQty ?? 0);
       };
       // Сырьё: рис и мясо на вес (цена закупки за кг), яйца поштучно; на экранах продажи их нет
-      const rice = await ok('POST', '/products', { name: 'Рис девзира', price: 0, costPrice: 12000, byWeight: true, trackStock: true, stockQty: 5000, forSale: false }, owner);
-      const meat = await ok('POST', '/products', { name: 'Баранина', price: 0, costPrice: 80000, byWeight: true, trackStock: true, stockQty: 3000, forSale: false }, owner);
-      const egg = await ok('POST', '/products', { name: 'Яйцо', price: 0, costPrice: 1500, trackStock: true, stockQty: 30, forSale: false }, owner);
+      const rice = await rpc(owner).products.save({ name: 'Рис девзира', price: 0, costPrice: 12000, byWeight: true, trackStock: true, stockQty: 5000, forSale: false });
+      const meat = await rpc(owner).products.save({ name: 'Баранина', price: 0, costPrice: 80000, byWeight: true, trackStock: true, stockQty: 3000, forSale: false });
+      const egg = await rpc(owner).products.save({ name: 'Яйцо', price: 0, costPrice: 1500, trackStock: true, stockQty: 30, forSale: false });
       for (const id of [rice.id, meat.id, egg.id]) {
-        const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
-        if (p.warehouseQty) await ok('POST', `/products/${id}/stock`, { kind: 'to_bar', qty: p.warehouseQty }, admin);
+        const p = (await rpc(owner).products.list()).find((x: any) => x.id === id)!;
+        if (p.warehouseQty) await rpc(admin).products.moveStock({ id, kind: 'to_bar', qty: p.warehouseQty });
       }
-      const plov = await ok('POST', '/products', { name: 'Плов (техкарта)', price: 35000, costPrice: 0, trackStock: true, stockQty: 0, unit: 'portion' }, owner);
+      const plov = await rpc(owner).products.save({ name: 'Плов (техкарта)', price: 35000, costPrice: 0, trackStock: true, stockQty: 0, unit: 'portion' });
 
       // Права и проверки состава
-      assert.equal((await api('PUT', `/products/${plov.id}/recipe`, { items: [{ ingredientId: rice.id, qty: 150 }] })).status, 403, 'кассир техкарты не правит');
-      assert.equal((await api('PUT', `/products/${plov.id}/recipe`, { items: [{ ingredientId: plov.id, qty: 1 }] }, owner)).status, 400, 'не из самого себя');
-      assert.equal((await api('PUT', `/products/${plov.id}/recipe`, { items: [{ ingredientId: rice.id, qty: 100 }, { ingredientId: rice.id, qty: 50 }] }, owner)).status, 400, 'без повторов');
-      const rec = await ok('PUT', `/products/${plov.id}/recipe`, { items: [{ ingredientId: rice.id, qty: 150 }, { ingredientId: meat.id, qty: 100 }, { ingredientId: egg.id, qty: 1 }] }, owner);
+      assert.equal((await asApi(rpc().products.saveRecipe({ id: plov.id, items: [{ ingredientId: rice.id, qty: 150 }] }))).status, 403, 'кассир техкарты не правит');
+      assert.equal((await asApi(rpc(owner).products.saveRecipe({ id: plov.id, items: [{ ingredientId: plov.id, qty: 1 }] }))).status, 400, 'не из самого себя');
+      assert.equal((await asApi(rpc(owner).products.saveRecipe({ id: plov.id, items: [{ ingredientId: rice.id, qty: 100 }, { ingredientId: rice.id, qty: 50 }] }))).status, 400, 'без повторов');
+      const rec = await rpc(owner).products.saveRecipe({ id: plov.id, items: [{ ingredientId: rice.id, qty: 150 }, { ingredientId: meat.id, qty: 100 }, { ingredientId: egg.id, qty: 1 }] });
       // 150 г × 12 000/кг + 100 г × 80 000/кг + 1 × 1 500 = 1 800 + 8 000 + 1 500
       assert.equal(rec.cost, 11300);
       assert.equal(rec.items.length, 3);
-      const salad = await ok('POST', '/products', { name: 'Салат', price: 15000, trackStock: false }, owner);
-      assert.equal((await api('PUT', `/products/${salad.id}/recipe`, { items: [{ ingredientId: plov.id, qty: 1 }] }, owner)).status, 400, 'блюдо не продукт другого блюда');
-      assert.equal((await api('PUT', `/products/${rice.id}/recipe`, { items: [{ ingredientId: egg.id, qty: 1 }] }, owner)).status, 400, 'у продукта техкарты нет своей техкарты');
-      const weighed = await ok('POST', '/products', { name: 'Курага', price: 60000, byWeight: true, trackStock: false }, owner);
-      assert.equal((await api('PUT', `/products/${weighed.id}/recipe`, { items: [{ ingredientId: egg.id, qty: 1 }] }, owner)).status, 400, 'на вес техкарты нет');
-      assert.equal((await api('PUT', `/products/${plov.id}`, { name: 'Плов (техкарта)', price: 35000, byWeight: true }, owner)).data.field, 'byWeight');
+      const salad = await rpc(owner).products.save({ name: 'Салат', price: 15000, trackStock: false });
+      assert.equal((await asApi(rpc(owner).products.saveRecipe({ id: salad.id, items: [{ ingredientId: plov.id, qty: 1 }] }))).status, 400, 'блюдо не продукт другого блюда');
+      assert.equal((await asApi(rpc(owner).products.saveRecipe({ id: rice.id, items: [{ ingredientId: egg.id, qty: 1 }] }))).status, 400, 'у продукта техкарты нет своей техкарты');
+      const weighed = await rpc(owner).products.save({ name: 'Курага', price: 60000, byWeight: true, trackStock: false });
+      assert.equal((await asApi(rpc(owner).products.saveRecipe({ id: weighed.id, items: [{ ingredientId: egg.id, qty: 1 }] }))).status, 400, 'на вес техкарты нет');
+      assert.equal((await asApi(rpc(owner).products.save({ id: plov.id, name: 'Плов (техкарта)', price: 35000, byWeight: true }))).data.field, 'byWeight');
 
       // В списке: состав, себестоимость из продуктов, своего остатка у блюда нет; сырьё помечено
-      let list = await ok('GET', '/products', undefined, owner);
-      const pl = list.find((x: any) => x.id === plov.id);
+      let list = await rpc(owner).products.list();
+      const pl = list.find((x: any) => x.id === plov.id)!;
       assert.equal(pl.costPrice, 11300);
       assert.equal(pl.trackStock, false);
-      assert.equal(pl.recipe.items.length, 3);
-      assert.equal(list.find((x: any) => x.id === rice.id).forSale, false);
-      assert.ok(!(await ok('GET', '/products/top?limit=24')).some((x: any) => x.id === rice.id), 'сырья нет в быстрых товарах');
+      assert.equal(pl.recipe!.items.length, 3);
+      assert.equal(list.find((x: any) => x.id === rice.id)!.forSale, false);
+      assert.ok(!(await rpc().products.top({ limit: 24 })).some((x: any) => x.id === rice.id), 'сырья нет в быстрых товарах');
 
       // Касса: сырьё не продать; 2 плова списывают 300 г риса, 200 г мяса, 2 яйца
-      assert.equal((await api('POST', '/sales', { items: [{ productId: rice.id, qty: 100 }], settlement: { payments: [{ method: 'cash', amount: 0 }] } })).status, 400);
+      assert.equal((await asApi(rpc().sales.create({ items: [{ productId: rice.id, qty: 100 }], settlement: { payments: [{ method: 'cash', amount: 0 }] } }))).status, 400);
       const before = await report(owner, {});
-      const sale = await ok('POST', '/sales', { items: [{ productId: plov.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 70000 }] } });
+      const sale = await rpc().sales.create({ items: [{ productId: plov.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 70000 }] } });
       assert.deepEqual([await stock(rice.id), await stock(meat.id), await stock(egg.id)], [4700, 2800, 28]);
       const line = (await pool.query('SELECT unit_cost FROM sale_items WHERE sale_id = $1', [sale.id])).rows[0];
       assert.equal(line.unit_cost, 11300);
@@ -3499,7 +3495,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.match(moves[0].comment, /Техкарта «Плов \(техкарта\)» × 2/);
 
       // Удалили чек — продукты вернулись
-      await ok('DELETE', `/sales/${sale.id}`, { reason: 'ошибка' }, admin);
+      await rpc(admin).sales.remove({ id: sale.id, reason: 'ошибка' });
       assert.deepEqual([await stock(rice.id), await stock(meat.id), await stock(egg.id)], [5000, 3000, 30]);
 
       // Кафе: сырьё в заказ не добавить; оплата заказа списывает продукты. Кухня не встаёт, если продукта не хватает
@@ -3510,14 +3506,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await rpc(admin).cafe.orders.pay({ id: o.id, payRest: 'cash' });
       assert.equal(await stock(egg.id), -1, 'яиц не хватило — ушли в минус, а не остановили кассу');
       assert.equal(await stock(rice.id), 5000 - 31 * 150);
-      list = await ok('GET', '/products', undefined, owner);
-      assert.equal(list.find((x: any) => x.id === egg.id).outOfStock, true);
+      list = await rpc(owner).products.list();
+      assert.equal(list.find((x: any) => x.id === egg.id)!.outOfStock, true);
 
       // Техкарту убрали — блюдо снова обычный товар
-      const cleared = await ok('PUT', `/products/${plov.id}/recipe`, { items: [] }, owner);
+      const cleared = await rpc(owner).products.saveRecipe({ id: plov.id, items: [] });
       assert.equal(cleared.items.length, 0);
       // Продукт из техкарты не удаляется физически — скрывается
-      const del = await ok('DELETE', `/products/${meat.id}`, undefined, owner);
+      const del = await rpc(owner).products.remove({ id: meat.id });
       assert.equal(del.hidden, true);
     } finally {
       await setModules(oldModules);
@@ -3528,38 +3524,38 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const biz = await rpc(owner).settings.business();
     if (biz.separateWarehouse) await rpc(owner).settings.saveBusiness({ ...biz, separateWarehouse: false });
-    const stock = async (id: number) => (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id).stockQty;
+    const stock = async (id: number) => (await rpc(owner).products.list()).find((x: any) => x.id === id)!.stockQty;
     // Отдельная категория, чтобы ревизия не задела товары других тестов
     const cat = 'Ревизия-тест';
-    const juice = await ok('POST', '/products', { name: 'Сок яблочный', price: 9000, costPrice: 6000, trackStock: true, stockQty: 20, category: cat }, owner);
-    const nuts = await ok('POST', '/products', { name: 'Фисташки', price: 120000, costPrice: 90000, byWeight: true, trackStock: true, stockQty: 2000, category: cat }, owner);
-    const gum = await ok('POST', '/products', { name: 'Жвачка мята', price: 3000, costPrice: 1500, trackStock: true, stockQty: 10, category: cat }, owner);
+    const juice = await rpc(owner).products.save({ name: 'Сок яблочный', price: 9000, costPrice: 6000, trackStock: true, stockQty: 20, category: cat });
+    const nuts = await rpc(owner).products.save({ name: 'Фисташки', price: 120000, costPrice: 90000, byWeight: true, trackStock: true, stockQty: 2000, category: cat });
+    const gum = await rpc(owner).products.save({ name: 'Жвачка мята', price: 3000, costPrice: 1500, trackStock: true, stockQty: 10, category: cat });
 
-    assert.equal((await api('POST', '/products/counts', { category: cat }, owner)).status, 403, 'владелец товар не двигает');
-    const c = await ok('POST', '/products/counts', { category: cat, note: 'Конец месяца' });
+    assert.equal((await asApi(rpc(owner).products.counts.start({ category: cat }))).status, 403, 'владелец товар не двигает');
+    const c = await rpc().products.counts.start({ category: cat, note: 'Конец месяца' });
     assert.equal(c.status, 'open');
     assert.equal(c.items.length, 3);
-    assert.equal((await api('POST', '/products/counts', { category: cat })).data.code, 'COUNT_OPEN', 'вторая открытая ревизия на баре — нельзя');
+    assert.equal((await asApi(rpc().products.counts.start({ category: cat }))).data.code, 'COUNT_OPEN', 'вторая открытая ревизия на баре — нельзя');
 
     // Сок: в системе 20, на полке 18 → недостача 2 × 6 000; фисташки: 2 000 г, насчитали 2 150 г → излишек 150 г × 90 000/кг
-    const r1 = await ok('PUT', `/products/counts/${c.id}/items/${juice.id}`, { countedQty: 18 });
+    const r1 = await rpc().products.counts.setItem({ id: c.id, productId: juice.id, countedQty: 18 });
     assert.equal(r1.expectedQty, 20);
-    await ok('PUT', `/products/counts/${c.id}/items/${nuts.id}`, { countedQty: 2150 }, admin);
+    await rpc(admin).products.counts.setItem({ id: c.id, productId: nuts.id, countedQty: 2150 });
     // Жвачку сначала отметили, потом сняли отметку — её не трогаем
-    await ok('PUT', `/products/counts/${c.id}/items/${gum.id}`, { countedQty: 3 });
-    await ok('PUT', `/products/counts/${c.id}/items/${gum.id}`, { countedQty: null });
+    await rpc().products.counts.setItem({ id: c.id, productId: gum.id, countedQty: 3 });
+    await rpc().products.counts.setItem({ id: c.id, productId: gum.id, countedQty: null });
 
     // После подсчёта сок продолжают продавать: 3 штуки
-    await ok('POST', '/sales', { items: [{ productId: juice.id, qty: 3 }], settlement: { payments: [{ method: 'cash', amount: 27000 }] } });
+    await rpc().sales.create({ items: [{ productId: juice.id, qty: 3 }], settlement: { payments: [{ method: 'cash', amount: 27000 }] } });
     assert.equal(await stock(juice.id), 17);
 
-    const view = await ok('GET', `/products/counts/${c.id}`);
+    const view = await rpc().products.counts.get({ id: c.id });
     assert.equal(view.countedItems, 2);
-    assert.equal(view.items.find((i: any) => i.productId === gum.id).countedQty, null);
+    assert.equal(view.items.find((i: any) => i.productId === gum.id)!.countedQty, null);
 
-    assert.equal((await api('POST', `/products/counts/${c.id}/finish`, {})).status, 403, 'кассир не проводит');
-    assert.equal((await api('POST', `/products/counts/${c.id}/finish`, {}, owner)).status, 403, 'владелец не проводит');
-    const done = await ok('POST', `/products/counts/${c.id}/finish`, {}, admin);
+    assert.equal((await asApi(rpc().products.counts.finish({ id: c.id }))).status, 403, 'кассир не проводит');
+    assert.equal((await asApi(rpc(owner).products.counts.finish({ id: c.id }))).status, 403, 'владелец не проводит');
+    const done = await rpc(admin).products.counts.finish({ id: c.id });
     assert.equal(done.status, 'done');
     // 17 + (18 − 20) = 15: три проданных после подсчёта не «вернулись» и не потерялись
     assert.equal(await stock(juice.id), 15);
@@ -3571,30 +3567,30 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const mv = (await pool.query(`SELECT qty_delta, kind, comment FROM stock_moves WHERE count_id = $1 AND product_id = $2`, [c.id, juice.id])).rows[0];
     assert.deepEqual([mv.qty_delta, mv.kind], [-2, 'revision']);
     assert.match(mv.comment, new RegExp(`Ревизия №${c.id}`));
-    assert.equal((await api('PUT', `/products/counts/${c.id}/items/${gum.id}`, { countedQty: 1 })).data.code, 'NOT_OPEN');
-    assert.equal((await api('POST', `/products/counts/${c.id}/finish`, {}, admin)).data.code, 'NOT_OPEN');
+    assert.equal((await asApi(rpc().products.counts.setItem({ id: c.id, productId: gum.id, countedQty: 1 }))).data.code, 'NOT_OPEN');
+    assert.equal((await asApi(rpc(admin).products.counts.finish({ id: c.id }))).data.code, 'NOT_OPEN');
 
     // Новую можно начать и отменить; пустую — не провести
-    const c2 = await ok('POST', '/products/counts', { category: cat });
-    assert.equal((await api('POST', `/products/counts/${c2.id}/finish`, {}, admin)).data.code, 'EMPTY');
-    assert.equal((await ok('POST', `/products/counts/${c2.id}/cancel`, {}, admin)).status, 'cancelled');
-    const list = await ok('GET', '/products/counts', undefined, owner);
+    const c2 = await rpc().products.counts.start({ category: cat });
+    assert.equal((await asApi(rpc(admin).products.counts.finish({ id: c2.id }))).data.code, 'EMPTY');
+    assert.equal((await rpc(admin).products.counts.cancel({ id: c2.id })).status, 'cancelled');
+    const list = await rpc(owner).products.counts.list();
     assert.ok(list.find((x: any) => x.id === c.id && x.status === 'done' && x.changedItems === 2), 'владелец видит итог');
-    assert.equal((await api('POST', '/products/counts', { category: 'Нет такой' })).data.code, 'EMPTY');
+    assert.equal((await asApi(rpc().products.counts.start({ category: 'Нет такой' }))).data.code, 'EMPTY');
   });
   test('удаление товара: попавший в ревизию скрывается, а не падает; новый с вариантами удаляется насовсем', async () => {
     const cat = 'Удаление-тест';
-    const counted = await ok('POST', '/products', { name: 'Только в ревизии', price: 1000, trackStock: true, category: cat }, admin);
-    const c = await ok('POST', '/products/counts', { category: cat });
+    const counted = await rpc(admin).products.save({ name: 'Только в ревизии', price: 1000, trackStock: true, category: cat });
+    const c = await rpc().products.counts.start({ category: cat });
     assert.ok(c.items.some((x: any) => x.productId === counted.id), 'товар без движений попал в ревизию');
     // Раньше: внешний ключ ревизии → 500
-    assert.deepEqual(await ok('DELETE', `/products/${counted.id}`, undefined, admin), { ok: true, hidden: true });
-    await ok('POST', `/products/counts/${c.id}/cancel`, {}, admin);
-    const plain = await ok('POST', '/products', { name: 'С вариантами', price: 1000, category: cat }, admin);
-    await ok('PUT', `/products/${plain.id}/options`, { options: [{ kind: 'add', name: 'Лёд' }] }, admin);
-    assert.deepEqual(await ok('DELETE', `/products/${plain.id}`, undefined, admin), { ok: true, hidden: false });
+    assert.deepEqual(await rpc(admin).products.remove({ id: counted.id }), { ok: true, hidden: true });
+    await rpc(admin).products.counts.cancel({ id: c.id });
+    const plain = await rpc(admin).products.save({ name: 'С вариантами', price: 1000, category: cat });
+    await rpc(admin).products.setOptions({ id: plain.id, options: [{ kind: 'add', name: 'Лёд' }] });
+    assert.deepEqual(await rpc(admin).products.remove({ id: plain.id }), { ok: true, hidden: false });
     assert.equal((await pool.query('SELECT 1 FROM products WHERE id = $1', [plain.id])).rowCount, 0);
-    assert.equal((await api('DELETE', `/products/${plain.id}`, undefined, admin)).status, 404);
+    assert.equal((await asApi(rpc(admin).products.remove({ id: plain.id }))).status, 404);
   });
 
   test('зарплата: оклад, смены, процент мастера, премии и штрафы, аванс из кассы, выплата остатка, права', async () => {
@@ -3681,7 +3677,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Сессия 90 минут на PS: время оплачено абонементом, бар — деньгами
     const s1 = await rpc().club.sessions.start({ stationId: ps.id, customerId: m.customerId });
     await age(s1.id, 90);
-    await ok('POST', '/sales', { items: [{ productId: productIds[2], qty: 1 }], sessionId: s1.id });
+    await rpc().sales.create({ items: [{ productId: productIds[2], qty: 1 }], sessionId: s1.id });
     // Оплата бара на сессии меняет чеки дня — «Бар» узнаёт об этом сразу (живые данные)
     const liveLib = await import('./core/live/index.js');
     const liveTopics: string[] = [];
@@ -3845,21 +3841,21 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const set = await rpc(owner).loyalty.settings();
     assert.ok(set.outstanding >= 4000 && set.customers >= 1);
     // Быстрая продажа: начисление, списание частью чека, удаление чека откатывает баллы
-    const pr = await ok('POST', '/products', { name: 'Бонус-товар', price: 20000, costPrice: 5000, trackStock: false }, owner);
-    const sale1 = await ok('POST', '/sales', { items: [{ productId: pr.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 40000 }] }, loyalty: { customerId: cust.id, redeem: 0 } });
+    const pr = await rpc(owner).products.save({ name: 'Бонус-товар', price: 20000, costPrice: 5000, trackStock: false });
+    const sale1 = await rpc().sales.create({ items: [{ productId: pr.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 40000 }] }, loyalty: { customerId: cust.id, redeem: 0 } });
     assert.equal(sale1.pointsEarned, 2000);
     assert.equal((await rpc().loyalty.customer({ id: cust.id })).balance, 6000);
-    const sale2 = await ok('POST', '/sales', { items: [{ productId: pr.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 14000 }] }, loyalty: { customerId: cust.id, redeem: 6000 } });
+    const sale2 = await rpc().sales.create({ items: [{ productId: pr.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 14000 }] }, loyalty: { customerId: cust.id, redeem: 6000 } });
     assert.equal(sale2.total, 14000);
     assert.equal(sale2.pointsUsed, 6000);
     assert.equal(sale2.pointsEarned, 700);
     assert.equal((await rpc().loyalty.customer({ id: cust.id })).balance, 700);
     const items2 = (await pool.query('SELECT SUM(amount)::int AS s FROM sale_items WHERE sale_id = $1', [sale2.id])).rows[0].s;
     assert.equal(items2, 14000, 'баллы распределены по позициям');
-    await ok('DELETE', `/sales/${sale2.id}`, { reason: 'Ошибка' }, admin);
+    await rpc(admin).sales.remove({ id: sale2.id, reason: 'Ошибка' });
     assert.equal((await rpc().loyalty.customer({ id: cust.id })).balance, 6000, 'удаление чека: списанные вернулись, начисленные сняты');
     // Возврат половины чека — снимаем половину начисленного
-    const ret = await api('POST', `/sales/${sale1.id}/returns`, { items: [{ saleItemId: (await pool.query('SELECT id FROM sale_items WHERE sale_id = $1', [sale1.id])).rows[0].id, qty: 1, restock: true }], method: 'cash', reason: 'Не подошло' }, admin);
+    const ret = await asApi(rpc(admin).sales.createReturn({ id: sale1.id, items: [{ saleItemId: (await pool.query('SELECT id FROM sale_items WHERE sale_id = $1', [sale1.id])).rows[0].id, qty: 1, restock: true }], method: 'cash', reason: 'Не подошло' }));
     assert.ok(ret.status === 200 || ret.status === 201, JSON.stringify(ret.data));
     assert.equal((await rpc().loyalty.customer({ id: cust.id })).balance, 5000, 'возврат половины чека — снята половина начисленного');
 
@@ -4260,20 +4256,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const biz = await rpc(owner).settings.business();
     if (biz.separateWarehouse) await rpc(owner).settings.saveBusiness({ ...biz, separateWarehouse: false });
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-    const product = await ok('POST', '/products', { name: 'Молоко-срок', price: 8000, costPrice: 5000, trackStock: true, stockQty: 0 }, owner);
+    const product = await rpc(owner).products.save({ name: 'Молоко-срок', price: 8000, costPrice: 5000, trackStock: true, stockQty: 0 });
     const supplier = await rpc(owner).suppliers.save({ name: 'Молочный двор' });
-    const order = await ok('POST', '/products/supplier-orders', {
+    const order = await rpc(owner).products.supplierOrders.create({
       supplierId: supplier.id,
       items: [
         { productId: product.id, qty: 2, unitCost: 5000, expiresOn: '2026-11-13' },
         { productId: product.id, qty: 3, unitCost: 5000, expiresOn: '2026-12-01' },
       ],
-    }, owner);
+    });
     assert.equal(Number((await pool.query('SELECT stock_qty FROM products WHERE id = $1', [product.id])).rows[0].stock_qty), 0);
-    const got = await ok('POST', `/products/supplier-orders/${order.id}/receive`, { paidMethod: null }, admin);
+    const got = await rpc(admin).products.supplierOrders.receive({ id: order.id, paidMethod: null });
     assert.equal(got.itemsCount, 2);
     assert.equal(Number((await pool.query('SELECT stock_qty FROM products WHERE id = $1', [product.id])).rows[0].stock_qty), 5);
-    await ok('POST', '/sales', { items: [{ productId: product.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 16000 }] } }, admin);
+    await rpc(admin).sales.create({ items: [{ productId: product.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 16000 }] } });
     const left = await pool.query<{ expires_on: Date | string; qty: number }>(
       'SELECT expires_on, qty FROM product_batches WHERE product_id = $1 AND qty > 0 ORDER BY expires_on',
       [product.id],
@@ -4282,8 +4278,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const exp = left.rows[0].expires_on;
     assert.equal(exp instanceof Date ? exp.toISOString().slice(0, 10) : String(exp).slice(0, 10), '2026-12-01');
     assert.equal(Number(left.rows[0].qty), 3);
-    const extra = await ok('POST', '/products/supplier-orders', { supplierId: supplier.id, items: [{ productId: product.id, qty: 9, unitCost: 1000 }] }, owner);
-    await ok('POST', `/products/supplier-orders/${extra.id}/cancel`, {}, owner);
+    const extra = await rpc(owner).products.supplierOrders.create({ supplierId: supplier.id, items: [{ productId: product.id, qty: 9, unitCost: 1000 }] });
+    await rpc(owner).products.supplierOrders.cancel({ id: extra.id });
     assert.equal(Number((await pool.query('SELECT stock_qty FROM products WHERE id = $1', [product.id])).rows[0].stock_qty), 3);
   });
 
@@ -4453,11 +4449,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const tokA = (await rpc(tokB).auth.switch({ businessId: A })).token as string;
     await rpc(tokA).settings.saveModules({ modules: [...new Set([...(await rpc(tokA).auth.me()).modules, 'bar'])] as never });
 
-    await ok('POST', '/products', { name: 'Кола', price: 8000, barcode: '4780001', trackStock: true, stockQty: 10 }, tokA);
-    await ok('POST', '/products', { name: 'Чипсы', price: 5000 }, tokA);
-    await ok('POST', '/products', { name: 'Кола 0.5', price: 9000, barcode: '4780001' }, tokB);
-    await ok('POST', '/products', { name: 'Плов', price: 30000, trackStock: false }, tokB);
-    const list = async (t: string) => (await ok('GET', '/products', undefined, t)) as any[];
+    await rpc(tokA).products.save({ name: 'Кола', price: 8000, barcode: '4780001', trackStock: true, stockQty: 10 });
+    await rpc(tokA).products.save({ name: 'Чипсы', price: 5000 });
+    await rpc(tokB).products.save({ name: 'Кола 0.5', price: 9000, barcode: '4780001' });
+    await rpc(tokB).products.save({ name: 'Плов', price: 30000, trackStock: false });
+    const list = async (t: string) => (await rpc(t).products.list()) as any[];
     const byName = async (t: string, n: string) => (await list(t)).find((x) => x.name === n);
 
     const g = await rpc(tokA).groups.create({ name: 'Тимур Групп', businessIds: [A, B] });
@@ -4476,23 +4472,23 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Цена группы: клуб поменял — у кафе своя цена не тронута; кафе вернулось к цене группы
     const colaA = await byName(tokA, 'Кола');
-    await ok('PUT', `/products/${colaA.id}`, { name: 'Кола', price: 10000, barcode: '4780001', trackStock: true }, tokA);
+    await rpc(tokA).products.save({ id: colaA.id, name: 'Кола', price: 10000, barcode: '4780001', trackStock: true });
     assert.equal((await list(tokB)).find((x) => x.barcode === '4780001').price, 9000);
-    await ok('PUT', `/products/${colaB[0].id}`, { name: 'Кола', price: 9500, barcode: '4780001', ownPrice: false }, tokB);
+    await rpc(tokB).products.save({ id: colaB[0].id, name: 'Кола', price: 9500, barcode: '4780001', ownPrice: false });
     assert.equal((await byName(tokA, 'Кола')).price, 9500, 'цена группы — у всех без своей цены');
     // Новый товар в одном бизнесе — появляется во всех
-    await ok('POST', '/products', { name: 'Сок яблочный', price: 7000, ikpu: '02202001001000001' }, tokB);
+    await rpc(tokB).products.save({ name: 'Сок яблочный', price: 7000, ikpu: '02202001001000001' });
     const juiceA = await byName(tokA, 'Сок яблочный');
     assert.deepEqual([juiceA.price, juiceA.ikpu, juiceA.stockQty], [7000, '02202001001000001', 0]);
     // Удалили у себя — скрыт только у себя
-    await ok('DELETE', `/products/${juiceA.id}`, undefined, tokA);
+    await rpc(tokA).products.remove({ id: juiceA.id });
     assert.equal((await byName(tokB, 'Сок яблочный')).isActive, true);
 
     // Выключили общий каталог — товары остались у каждого, связь снята
     await rpc(tokA).groups.setShares({ id: gid, shares: [] });
     const after = await byName(tokB, 'Чипсы');
     assert.deepEqual([after.inGroupCatalog, after.price], [false, 5000]);
-    await ok('PUT', `/products/${after.id}`, { name: 'Чипсы', price: 6000 }, tokB);
+    await rpc(tokB).products.save({ id: after.id, name: 'Чипсы', price: 6000 });
     assert.equal((await byName(tokA, 'Чипсы')).price, 5000, 'без общего каталога цены независимы');
     await rpc(tokA).groups.dissolve({ id: gid });
   });
@@ -4536,9 +4532,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Тестовый провайдер: QR → страница «банка» → оплачено → проводим в продаже
     await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'test' });
     assert.deepEqual(await rpc().payments.online.config(), { on: true, provider: 'test', title: 'Тестовая оплата', test: true });
-    const prod = await ok('POST', '/products', { name: 'QR-напиток', price: 12000, ikpu: '02202001001000000', trackStock: false }, owner);
+    const prod = await rpc(owner).products.save({ name: 'QR-напиток', price: 12000, ikpu: '02202001001000000', trackStock: false });
     const sellOnline = (id: number, amount = 12000) =>
-      api('POST', '/sales', { items: [{ productId: prod.id, qty: 1 }], settlement: { payments: [{ method: 'online', amount, onlinePaymentId: id }] } });
+      asApi(rpc().sales.create({ items: [{ productId: prod.id, qty: 1 }], settlement: { payments: [{ method: 'online', amount, onlinePaymentId: id }] } }));
     const op = await rpc().payments.online.create({ amount: 12000, purpose: 'sale', description: 'Бар' });
     assert.equal(op.status, 'pending');
     assert.equal(op.test, true);
@@ -4566,7 +4562,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await rpc().payments.online.get({ id: op2.id })).status, 'cancelled');
     assert.equal((await asApi(rpc().payments.online.create({ amount: 500 }))).data.field, 'amount');
     // Удалили чек — оплату надо вернуть гостю: заявка снова в «не проведённых»
-    await ok('DELETE', `/sales/${sale.id}`, { reason: 'Ошибка' }, admin);
+    await rpc(admin).sales.remove({ id: sale.id, reason: 'Ошибка' });
     assert.equal((await rpc().payments.online.list({ state: "unused" })).find((x: any) => x.id === op.id)?.voided, true);
 
     // Фискальный чек: тестовая касса, ИКПУ — 17 цифр
@@ -4574,8 +4570,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await asApi(rpc(owner).payments.integrations.save({ kind: 'fiscal', provider: 'test', settings: { serviceIkpu: '123' } }))).data.field, 'settings.serviceIkpu');
     const ikpu = { serviceIkpu: '10305001001000000', goodsIkpu: '02202001001000099' };
     await rpc(owner).payments.integrations.save({ kind: 'fiscal', provider: 'test', settings: ikpu });
-    const plain = await ok('POST', '/products', { name: 'Без ИКПУ', price: 3000, trackStock: false }, owner);
-    const s2 = await ok('POST', '/sales', { items: [{ productId: prod.id, qty: 2 }, { productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 20000 }, { method: 'card', amount: 7000 }] } });
+    const plain = await rpc(owner).products.save({ name: 'Без ИКПУ', price: 3000, trackStock: false });
+    const s2 = await rpc().sales.create({ items: [{ productId: prod.id, qty: 2 }, { productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 20000 }, { method: 'card', amount: 7000 }] } });
     await pay.processFiscalQueue();
     let receipts = await rpc(owner).payments.fiscal.receipts({});
     const r2 = receipts.find((r: any) => r.saleId === s2.id && r.kind === 'sale')!;
@@ -4596,7 +4592,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Касса не отвечает: чек ждёт повтора, оплата проведена
     await rpc(owner).payments.integrations.save({ kind: 'fiscal', provider: 'test', settings: { ...ikpu, simulate: 'fail' } });
-    const s3 = await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
+    const s3 = await rpc().sales.create({ items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
     await pay.processFiscalQueue();
     let r3 = (await rpc(owner).payments.fiscal.receipts({ status: "pending" })).find((r: any) => r.saleId === s3.id)!;
     assert.equal(r3.attempts, 1);
@@ -4610,13 +4606,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Возврат части товара — чек возврата по возвращённой позиции; удаление пробитого чека — отмена
     const item = (await pool.query('SELECT id FROM sale_items WHERE sale_id = $1 AND product_id = $2', [s2.id, prod.id])).rows[0].id;
-    await ok('POST', `/sales/${s2.id}/returns`, { items: [{ saleItemId: item, qty: 1, restock: true }], method: 'card', reason: 'Не тот вкус' }, admin);
-    const s4 = await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
+    await rpc(admin).sales.createReturn({ id: s2.id, items: [{ saleItemId: item, qty: 1, restock: true }], method: 'card', reason: 'Не тот вкус' });
+    const s4 = await rpc().sales.create({ items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
     await pay.processFiscalQueue();
-    await ok('DELETE', `/sales/${s4.id}`, { reason: 'Ошибка' }, admin);
+    await rpc(admin).sales.remove({ id: s4.id, reason: 'Ошибка' });
     // Удалили до отправки — чек не уходит
-    const s5 = await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
-    await ok('DELETE', `/sales/${s5.id}`, { reason: 'Ошибка' }, admin);
+    const s5 = await rpc().sales.create({ items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
+    await rpc(admin).sales.remove({ id: s5.id, reason: 'Ошибка' });
     await pay.processFiscalQueue();
     receipts = await rpc(owner).payments.fiscal.receipts({});
     const ret = receipts.find((r: any) => r.saleId === s2.id && r.kind === 'refund')!;
@@ -4629,8 +4625,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Погашение долга: долговая часть в чек продажи не входит — чек на неё пробивается, когда клиент платит
     await setModules([...(await rpc(owner).auth.me()).modules, 'debts']);
     const debtor = { customerName: 'Чек Должник', phone: '+998901119900' };
-    await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 1000 }], debt: debtor } }, admin);
-    await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [], debt: debtor } }, admin);
+    await rpc(admin).sales.create({ items: [{ productId: plain.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 1000 }], debt: debtor } });
+    await rpc(admin).sales.create({ items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [], debt: debtor } });
     await pay.processFiscalQueue();
     const debtorId = (await pool.query(`SELECT id FROM customers WHERE business_id = 1 AND phone = '+998901119900'`)).rows[0].id as number;
     const debtReceipts = async () => (await rpc(owner).payments.fiscal.receipts({})).filter((r: any) => r.source === 'debt' || r.title === 'Отмена погашения долга');
@@ -4672,10 +4668,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await rpc(owner).payments.integrations.remove({ kind: 'fiscal' });
     assert.equal((await rpc().payments.online.config()).on, false);
     const before = Number((await pool.query('SELECT COUNT(*) FROM fiscal_receipts')).rows[0].count);
-    await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
+    await rpc().sales.create({ items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 3000 }] } });
     assert.equal(Number((await pool.query('SELECT COUNT(*) FROM fiscal_receipts')).rows[0].count), before);
-    const list = await ok('GET', '/products', undefined, owner);
-    assert.equal(list.find((x: { id: number; ikpu: string }) => x.id === prod.id).ikpu, '02202001001000000');
+    const list = await rpc(owner).products.list();
+    assert.equal(list.find((x: { id: number; ikpu: string }) => x.id === prod.id)!.ikpu, '02202001001000000');
   });
 
   test('Payme и Click: уведомления провайдеров — проверка, создание, проведение, отмена, подпись, повторы', async () => {
@@ -4940,8 +4936,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(appP.tariffs[0].bands[0].days, [5, 6, 0]);
     assert.equal(appP.version, 3);
     // Бар в кассе зала: каталог с сайта, продажи кассы — обычные продажи бара со списанием склада
-    const cola = await ok('POST', '/products', { name: 'Кола 0,5', price: 8000, costPrice: 5000, trackStock: true, stockQty: 10 }, owner);
-    const chips = await ok('POST', '/products', { name: 'Чипсы', price: 12000, costPrice: 7000, trackStock: true, stockQty: 1 }, owner);
+    const cola = await rpc(owner).products.save({ name: 'Кола 0,5', price: 8000, costPrice: 5000, trackStock: true, stockQty: 10 });
+    const chips = await rpc(owner).products.save({ name: 'Чипсы', price: 12000, costPrice: 7000, trackStock: true, stockQty: 1 });
     const hb1 = (await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.productsHash;
     assert.match(hb1, /^[0-9a-f]{32}$/);
     const cat = (await appCall('GET', '/products', undefined, key)).data.products;
@@ -4956,8 +4952,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(barOut.duplicates, ['B-1']);
     assert.deepEqual(barOut.rejected.map((r: any) => r.extId), ['B-2', 'B-3']);
     assert.match(barOut.rejected[1].error, /Пропавший/);
-    const prods = await ok('GET', '/products', undefined, owner);
-    assert.deepEqual([prods.find((x: any) => x.id === cola.id).stockQty, prods.find((x: any) => x.id === chips.id).stockQty], [8, -1]);
+    const prods = await rpc(owner).products.list();
+    assert.deepEqual([prods.find((x: any) => x.id === cola.id)!.stockQty, prods.find((x: any) => x.id === chips.id)!.stockQty], [8, -1]);
     const barRep1 = await report(owner, {});
     assert.equal(barRep1.directions.barRevenue - barRep0.directions.barRevenue, 20000, 'с баланса — не выручка бара: она пришла пополнением');
     assert.equal(barRep1.directions.cogs - barRep0.directions.cogs, 2 * 5000 + 2 * 7000);
@@ -4967,7 +4963,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual([Number(pcSale.total), Number(pcSale.balance), pcSale.payment_method, pcSale.shift_id, pcSale.kept_by], [20000, 20000, 'cash', null, 'pchall']);
     assert.match(pcSale.note, /Касса ПК-зала · ПК 1 · Азиз/);
     // Деньги — в кассе зала: на сайте такую продажу не удалить и не вернуть
-    const del = (await api('DELETE', `/sales/${pcSale.id}`, { reason: 'ошибка' }, admin)).data;
+    const del = (await asApi(rpc(admin).sales.remove({ id: pcSale.id, reason: 'ошибка' }))).data;
     assert.deepEqual([del.code, del.error], ['KEPT_SALE', 'Продажа из кассы ПК-зала — её деньги в кассе зала, здесь она не удаляется']);
     // Каталог изменился (остаток) — касса узнаёт по отпечатку
     assert.notEqual((await appCall('POST', '/heartbeat', { pcs: [] }, key)).data.productsHash, hb1);
@@ -5115,7 +5111,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Входит своим паролем; бизнес пустой — чужих данных в нём нет
     assert.equal((await asApi(rpc('').auth.login({ username: 'jasur', password: 'jasur-pass-1' }))).status, 200);
     await rpc(tok).settings.onboarding({ name: 'Чайхана Новая', modules: ['cafe', 'bar'], industry: 'cafe' });
-    assert.equal((await ok('GET', '/products', undefined, tok)).length, 0);
+    assert.equal((await rpc(tok).products.list()).length, 0);
 
     // Администратор системы видит, откуда бизнес и телефон для связи; прежние бизнесы работают без ограничения
     const row = (await rpc(root).platform.businesses()).find((x: any) => x.id === B);
@@ -5133,13 +5129,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Пробный период закончился: льготные дни — работает, дальше — только просмотр
     await pool.query(`UPDATE businesses SET trial_until = now() - interval '1 day' WHERE id = $1`, [B]);
     assert.equal(await state(tok), 'grace');
-    await ok('POST', '/products', { name: 'Чай', price: 5000, trackStock: false }, tok);
+    await rpc(tok).products.save({ name: 'Чай', price: 5000, trackStock: false });
     await pool.query(`UPDATE businesses SET trial_until = now() - interval '5 days' WHERE id = $1`, [B]);
     const me = await rpc(tok).auth.me();
     assert.deepEqual([me.subscription.state, me.subscription.readOnly], ['expired', true]);
-    const denied = await api('POST', '/products', { name: 'Плов', price: 30000, trackStock: false }, tok);
+    const denied = await asApi(rpc(tok).products.save({ name: 'Плов', price: 30000, trackStock: false }));
     assert.deepEqual([denied.status, denied.data.code], [402, 'SUBSCRIPTION_EXPIRED']);
-    assert.equal((await ok('GET', '/products', undefined, tok)).length, 1, 'данные видны');
+    assert.equal((await rpc(tok).products.list()).length, 1, 'данные видны');
     // Серверные функции — так же: читающая работает, изменяющая — нет (раньше любая функция считалась изменяющей)
     assert.ok(Array.isArray((await rpc(tok).pult.announcements.list()).rows), 'чтение функцией при закончившейся подписке');
     assert.deepEqual(
@@ -5155,7 +5151,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     mine = await rpc(tok).billing.mine();
     assert.deepEqual([mine.subscription.state, mine.subscription.planName, mine.payments.length, mine.payments[0].amount], ['paid', 'Базовый', 1, 150000]);
     assert.ok(mine.subscription.daysLeft! >= 28 && mine.subscription.daysLeft! <= 31);
-    await ok('POST', '/products', { name: 'Плов', price: 30000, trackStock: false }, tok);
+    await rpc(tok).products.save({ name: 'Плов', price: 30000, trackStock: false });
     // Сам себе оплату владелец не запишет
     assert.equal((await asApi(rpc(tok).platform.billing.recordPayment({ businessId: B, planId: plan.id, months: 1, amount: 150000 }))).status, 403);
     await rpc(root).platform.billing.recordPayment({ businessId: B, months: 2, amount: 300000 });
@@ -5285,10 +5281,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const S = c.id as number;
       await rpc(boss).users.create({ username: 'botadm', password: 'botadm-pass-1', fullName: 'Админ', role: 'admin' });
       const adm = (await login('botadm', 'botadm-pass-1')).token as string;
-      const cola = await ok('POST', '/products', { name: 'Кола 1л', price: 12000, costPrice: 8000, category: 'Напитки', trackStock: true, stockQty: 3 }, boss);
-      const chips = await ok('POST', '/products', { name: 'Чипсы', price: 8000, category: 'Снеки', trackStock: false }, boss);
-      await ok('POST', '/products', { name: 'Сок', price: 9000, category: 'Напитки', trackStock: true, stockQty: 0 }, boss);
-      await ok('POST', '/products', { name: 'Сыр', price: 90000, category: 'Сыры', byWeight: true, trackStock: false }, boss);
+      const cola = await rpc(boss).products.save({ name: 'Кола 1л', price: 12000, costPrice: 8000, category: 'Напитки', trackStock: true, stockQty: 3 });
+      const chips = await rpc(boss).products.save({ name: 'Чипсы', price: 8000, category: 'Снеки', trackStock: false });
+      await rpc(boss).products.save({ name: 'Сок', price: 9000, category: 'Напитки', trackStock: true, stockQty: 0 });
+      await rpc(boss).products.save({ name: 'Сыр', price: 90000, category: 'Сыры', byWeight: true, trackStock: false });
 
       // Приём заказов включает тот, кто управляет настройками; ссылка ведёт в каталог этого магазина
       let st = await rpc(boss).shop.settings();
@@ -5357,7 +5353,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.deepEqual([o1.source, o1.status, o1.fulfillment, o1.address, o1.customerName, o1.total], ['telegram', 'open', 'delivery', 'Чиланзар 5, дом 12, кв. 40', 'Дильноза', 32000]);
       assert.deepEqual(o1.items.map((i: any) => [i.name, i.qty]), [['Кола 1л', 2], ['Чипсы', 1]]);
       assert.equal(Number((await pool.query('SELECT COUNT(*) FROM telegram_carts WHERE chat_id = $1', [CLIENT])).rows[0].count), 0);
-      assert.equal((await ok('GET', '/products', undefined, boss)).find((x: any) => x.id === cola.id).stockQty, 3);
+      assert.equal((await rpc(boss).products.list()).find((x: any) => x.id === cola.id)!.stockQty, 3);
       // Владельцу — новый заказ; клиенту — подтверждение
       assert.match(to(BOSS).join('\n'), new RegExp(`Новый заказ №${o1.id}`));
       assert.match(to(BOSS).join('\n'), /Доставка: Чиланзар 5/);
@@ -5373,7 +5369,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal((await asApi(rpc(adm).delivery.advance({ id: o1.id }))).data.code, 'NOT_ACTIVE', 'вручённый заказ дальше не двигается');
       assert.ok(!(await rpc(adm).delivery.orders()).some((x) => x.id === o1.id), 'вручённый — не в списке курьера');
       await new Promise((r) => setTimeout(r, 300));
-      assert.equal((await ok('GET', '/products', undefined, boss)).find((x: any) => x.id === cola.id).stockQty, 1);
+      assert.equal((await rpc(boss).products.list()).find((x: any) => x.id === cola.id)!.stockQty, 1);
       const told = to(CLIENT).join('\n');
       assert.match(told, new RegExp(`Заказ №${o1.id} оплачен`));
       assert.match(told, /передан курьеру/);
@@ -5428,7 +5424,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Товар раскупили, пока он лежал в корзине, — заказ не создаётся
       await press(`oc:${S}:0:0`);
       await press(button(/Кола 1л/));
-      await ok('PUT', `/products/${cola.id}`, { name: 'Кола 1л', price: 12000, category: 'Напитки', trackStock: true, isActive: false }, boss);
+      await rpc(boss).products.save({ id: cola.id, name: 'Кола 1л', price: 12000, category: 'Напитки', trackStock: true, isActive: false });
       await press(`of:${S}`);
       assert.match(lastNote(), /Корзина пуста/);
       assert.equal(chips.id > 0, true);
@@ -5646,7 +5642,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(cur.expectedCash, undefined, 'деньги смены — нет');
     assert.equal(cur.cashStart, undefined);
     await assert.rejects(rpc(waiter).shifts.get({ id: cur.id }), rpcFails(403));
-    assert.equal((await api('GET', '/sales', undefined, waiter)).status, 403);
+    assert.equal((await asApi(rpc(waiter).sales.list({}))).status, 403);
     await assert.rejects(rpc(waiter).payments.online.list({}), rpcFails(403));
     await assert.rejects(rpc(waiter).club.sessions.history({}), rpcFails(403));
     assert.equal((await asApi(rpc(waiter).payments.online.create({ amount: 5000 }))).status, 403);
@@ -5655,9 +5651,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await assert.rejects(rpc(owner).shifts.list({ limit: -5 }), rpcFails(400, 'VALIDATION', 'limit'));
     await assert.rejects(rpc(owner).audit.list({ limit: -1 }), rpcFails(400, 'VALIDATION', 'limit'));
     await assert.rejects(rpc(owner).customers.list({ limit: -1 }), rpcFails(400, 'VALIDATION', 'limit'));
-    for (const path of ['/products/top?limit=-1', '/sales?limit=-1']) {
-      assert.ok((await api('GET', path, undefined, owner)).status < 500, path);
-    }
+    await assert.rejects(rpc(owner).products.top({ limit: -1 }), rpcFails(400, 'VALIDATION', 'limit'));
+    await assert.rejects(rpc(owner).sales.list({ limit: -1 }), rpcFails(400, 'VALIDATION', 'limit'));
     assert.equal((await asApi(rpc(owner).customers.create({ name: 'Нуль\u0000байт' }))).status < 500, true);
   });
 
@@ -5728,10 +5723,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
   test('родные маршруты Fastify отвечают как Express: заголовки, ETag и 304, ошибки тела, вход и права', async () => {
     const { NATIVE_ROUTES } = await import('./server.js');
-    // Товары переходят на функции последними — пока на них проверяем общие заголовки родных маршрутов
-    assert.ok(NATIVE_ROUTES.some(([p]) => p === '/api/products'), 'товары — на родных маршрутах');
+    // Адресами остались только протоколы устройств и чужих серверов; общие заголовки, ETag и 304 — у всех ответов,
+    // проверяем на читающей функции (её экран опрашивает так же, как раньше адреса)
+    assert.ok(NATIVE_ROUTES.some(([p]) => p === '/api/devices'), 'подключение кассы — на родных маршрутах');
+    const list = (extra: Record<string, string> = {}, auth = true) =>
+      fetch(`${base}/rpc/products/list`, { method: 'POST', headers: { ...(auth ? headers : {}), 'Content-Type': 'application/json', ...extra }, body: '{"json":{}}' });
     const headers = { Authorization: `Bearer ${owner}` };
-    const r1 = await fetch(base + '/products', { headers });
+    const r1 = await list();
     assert.equal(r1.status, 200);
     for (const h of ['content-security-policy', 'permissions-policy', 'x-server-now', 'x-request-id']) assert.ok(r1.headers.get(h), h);
     assert.equal(r1.headers.get('cache-control'), 'no-store');
@@ -5739,7 +5737,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const tag = r1.headers.get('etag')!;
     assert.match(tag, /^W\/"/);
     // Как клиент: fetch с If-None-Match сам добавил бы Cache-Control: no-cache, и сервер ответил бы целиком
-    const r2 = await fetch(base + '/products', { headers: { ...headers, 'If-None-Match': tag, 'Cache-Control': 'max-age=0' } });
+    const r2 = await list({ 'If-None-Match': tag, 'Cache-Control': 'max-age=0' });
     assert.equal(r2.status, 304);
     assert.equal(await r2.text(), '');
     // Тело — как express.json: битый JSON и не объект — 400, слишком большое — 413, пустое — пустой объект
@@ -5750,7 +5748,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(await put('5'), { status: 400, data: { error: 'Неверный JSON' } });
     assert.deepEqual(await put(`{"a":"${'x'.repeat(210 * 1024)}"}`), { status: 413, data: { error: 'Слишком большой запрос' } });
     // Вход и права — те же проверки: без токена 401, без права 403
-    assert.equal((await fetch(base + '/products')).status, 401);
+    assert.equal((await list({}, false)).status, 401);
     assert.equal((await asApi(rpc().users.list())).data.code, 'FORBIDDEN');
   });
 
@@ -5978,11 +5976,13 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
       // Себестоимость товаров видна только тем, кто ведёт товары и отчёты: у роли без этих прав — нули
       const cost = (rows: Array<{ costPrice: number }>) => rows.map((p) => p.costPrice);
-      assert.ok(cost(await ok('GET', '/products', undefined, owner)).some((c) => c > 0), 'владелец видит себестоимость');
+      assert.ok(cost(await rpc(owner).products.list()).some((c) => c > 0), 'владелец видит себестоимость');
       for (const role of Object.keys(tokens)) {
-        const seen = cost(await ok('GET', '/products', undefined, tokens[role]));
+        const seen = cost(await rpc(tokens[role]).products.list());
         const sees = perms[role].some((p) => ['bar.manage', 'reports.view', 'shop.manage'].includes(p));
         assert.equal(seen.some((c) => c > 0), sees, `роль ${role}: себестоимость ${sees ? 'видна' : 'скрыта'}`);
+        // Быстрые товары кассы — то же правило (раньше отдавали себестоимость всем)
+        if (!sees) assert.ok(cost(await rpc(tokens[role]).products.top({ limit: 24 })).every((c) => c === 0), `роль ${role}: в быстрых товарах себестоимость скрыта`);
       }
 
       // Адреса, где вход есть, а права на действие не требуется: список — для разбора и осознанных исключений
@@ -6091,12 +6091,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.match(a.res.headers.get('cache-control') ?? '', /no-transform/);
 
     // Ошибка проверки (400) — событий нет
-    assert.equal((await api('POST', '/products', { name: '' }, admin)).status, 400);
+    assert.equal((await asApi(rpc(admin).products.save({ name: '' } as never))).status, 400);
     await sleep(400);
     assert.equal(a.frames.length, 0, 'неуспешный запрос не сообщает экранам');
 
     // Успешное создание — тема модуля адреса
-    const prod = await ok('POST', '/products', { name: 'Живой товар', price: 7000 }, admin);
+    const prod = await rpc(admin).products.save({ name: 'Живой товар', price: 7000 });
     await until(() => a.frames.length === 1, 'событие о товаре');
     assert.equal(a.frames[0].event, 'change');
     assert.ok(a.frames[0].data!.topics!.includes('products'), JSON.stringify(a.frames[0]));
@@ -6105,15 +6105,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Смена цены пишется в журнал действий — тема audit; второй экран того же бизнеса тоже получает
     const b = await openLive(owner);
-    const full = (await ok('GET', '/products', undefined, admin)).find((x: { id: number }) => x.id === prod.id);
-    await ok('PUT', `/products/${prod.id}`, { ...full, price: 7500 }, admin);
+    const full = (await rpc(admin).products.list()).find((x: { id: number }) => x.id === prod.id);
+    await rpc(admin).products.save({ ...(full as any), id: prod.id, price: 7500 });
     await until(() => a.frames.length === 2 && b.frames.length === 1, 'событие о смене цены');
     assert.deepEqual(a.frames[1].data!.topics, ['audit', 'products']);
     assert.deepEqual(b.frames[0], a.frames[1]);
 
     // Обрыв: пока экрана нет, прошло изменение — при подключении с последним номером оно досылается
     a.close();
-    await ok('POST', '/products', { name: 'Без экрана', price: 1000 }, admin);
+    await rpc(admin).products.save({ name: 'Без экрана', price: 1000 });
     await sleep(400);
     const again = await openLive(admin, firstId);
     await until(() => again.frames.length === 2 && b.frames.length === 2, 'досылка пропущенного');
@@ -6125,7 +6125,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Чтение (GET) событий не порождает
     const before = b.frames.length;
-    await ok('GET', '/products', undefined, admin);
+    await rpc(admin).products.list();
     await sleep(400);
     assert.equal(b.frames.length, before);
 

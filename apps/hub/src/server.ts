@@ -12,8 +12,6 @@ import { devicesRoutes } from './core/devices/index.js';
 import { publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
 import { clubAppRoutes } from '@modules/pchall/index.js';
-import { productsRoutes } from './core/products/index.js';
-import { salesRoutes } from './core/sales/index.js';
 import { closeLiveStreams, liveRoutes } from './core/live/index.js';
 
 // Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
@@ -27,8 +25,6 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/public/pay', publicPayRoutes],
   ['/api/telegram', telegramRoutes],
   ['/api/club-app', clubAppRoutes],
-  ['/api/products', productsRoutes],
-  ['/api/sales', salesRoutes],
 ];
 
 /**

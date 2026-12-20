@@ -77,7 +77,7 @@ for (const c of clubs) {
   loops.push((async () => {
     await jitter(Math.random() * 20000);
     while (Date.now() < stop) {
-      await req(c.op, 'POST', '/sales', { items: [{ productId: c.s.productId, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 10000 }] } }, '/sales');
+      await fn(c.op, 'sales/create', { items: [{ productId: c.s.productId, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 10000 }] } });
       await fn(c.op, 'club/sessions/preview', { id: c.session });
       await jitter(20000);
     }

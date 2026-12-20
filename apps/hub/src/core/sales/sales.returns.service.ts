@@ -1,3 +1,4 @@
+import type { MethodLabel } from '../lib/settlement.js';
 import { z } from 'zod';
 import { reverseSaleLoyalty } from '../lib/loyalty.js';
 import { queueSaleRefund } from '../lib/fiscal.js';
@@ -58,13 +59,13 @@ export async function returnableSales(q: string) {
   );
   return (
     rows.map((r) => ({
-      id: r.id,
-      createdAt: r.created_at,
+      id: r.id as number,
+      createdAt: r.created_at as Date,
       total: num(r.total),
-      paymentMethod: r.payment_method,
-      createdBy: r.created_by,
+      paymentMethod: r.payment_method as MethodLabel,
+      createdBy: r.created_by as string,
       returned: num(r.returned),
-      items: r.items ?? [],
+      items: (r.items ?? []) as Array<{ name: string; qty: number; qtyUnit: number }>,
     }))
   );
 }

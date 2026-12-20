@@ -1,3 +1,4 @@
+import type { MethodLabel } from '../lib/settlement.js';
 import { query } from '../../db/pool.js';
 import { reverseSaleLoyalty } from '../lib/loyalty.js';
 import { queueSaleRefund } from '../lib/fiscal.js';
@@ -121,21 +122,22 @@ export async function listSales(f: SalesFilter) {
   );
   return (
     rows.map((r) => ({
-      id: r.id,
-      createdAt: r.created_at,
+      id: r.id as number,
+      createdAt: r.created_at as Date,
       total: num(r.total),
-      paymentMethod: r.payment_method,
+      paymentMethod: r.payment_method as MethodLabel | null,
       // Чек отрасли, куда положен товар (стол клуба, визит салона), и его имя
       ref: r.ref_type ? { type: r.ref_type as string, id: r.ref_id as number } : null,
       refLabel: (r.ref_label as string | null) ?? null,
-      customerName: r.customer_name,
-      note: r.note,
-      createdBy: r.created_by_name || r.created_by,
-      createdById: r.created_by_id,
+      customerName: r.customer_name as string | null,
+      note: r.note as string,
+      createdBy: (r.created_by_name || r.created_by) as string,
+      createdById: r.created_by_id as number,
       editable: r.shift_status === 'open' && (!saleHolder(r.ref_type) || r.payment_method === null) && num(r.returned) === 0,
       // Сколько вернули покупателю по этому чеку
       returned: num(r.returned),
-      items: r.items,
+      // qtyUnit 1000 — товар на вес, qty в граммах
+      items: r.items as Array<{ name: string; qty: number; amount: number; qtyUnit: number }>,
     }))
   );
 }

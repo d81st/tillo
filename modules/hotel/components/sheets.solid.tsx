@@ -4,8 +4,6 @@ import { createLiveQuery } from '@/solid/shared/hooks';
 import { Button, Field, Sheet, SheetActions, useAction } from '@/solid/shared/ui';
 import { Input } from '@/solid/components/ui/parts.solid';
 import { cn } from '@/lib/utils';
-import type { Product } from '@/core/catalog';
-import * as barApi from '@/core/bar/bar.api';
 import LoyaltyBlock from '@/core/loyalty/components/LoyaltyBlock.solid';
 import { loyaltyBody } from '@/core/loyalty/loyalty.model';
 import type { LoyaltyChoice } from '@/core/loyalty/loyalty.types';
@@ -198,7 +196,7 @@ export function Prepay(props: { stay: Stay; onClose: () => void; onDone: () => v
 /** Мини-бар и услуги на номер. Живые данные: запись с другого устройства видна сразу (тема hotel) */
 export function Minibar(props: { stayId: number; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
+  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
   const charges = createLiveQuery({ fetch: () => rpc.hotel.stays.charges({ id: props.stayId }), topics: ['hotel'] });
   const [q, setQ] = createSignal('');
   const [changed, setChanged] = createSignal(false);

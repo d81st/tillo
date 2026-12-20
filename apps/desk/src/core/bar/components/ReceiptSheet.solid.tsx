@@ -8,8 +8,7 @@ import { Icon } from '../../../solid/shared/icons.solid';
 import { Input } from '../../../solid/components/ui/parts.solid';
 import { Button, EmptyState, Field, IconButton, MoneyInput, NumberStepper, SearchBox, Segmented, Sheet, SheetActions, Skeleton, cardItem, cardList, fieldMsg, itemMain, itemSide, itemSub, itemTitle, useAction, useToast } from '../../../solid/shared/ui';
 import BarcodeScanner from './BarcodeScanner.solid';
-import * as barApi from '../bar.api';
-import { rpc } from '../../../shared/rpc';
+import { rpc } from '@/shared/rpc';
 
 interface Line {
   product: Product;
@@ -78,13 +77,15 @@ export default function ReceiptSheet(props: { products: Product[]; onClose: () =
     if (bad) return setError(`«${bad.product.name}»: укажите количество и закупочную цену`);
     const t = total();
     if (paid() !== 'none' && paidAmount() !== null && paidAmount()! > t) return setError('Оплачено больше суммы прихода');
+    const method = paid();
+    const amount = paidAmount();
     const r = await run(
       () =>
-        barApi.createReceipt<{ total: number }>({
+        rpc.products.receipts.create({
           supplier: supplier().trim(),
           items: lines.map((l) => ({ productId: l.product.id, qty: qtyOf(l), unitCost: l.cost ?? 0, expiresOn: l.expires || null })),
-          paidMethod: paid() === 'none' ? null : paid(),
-          paidAmount: paid() !== 'none' && paidAmount() !== null ? paidAmount() : undefined,
+          paidMethod: method === 'none' ? null : method,
+          paidAmount: method !== 'none' && amount !== null ? amount : undefined,
         }),
       { success: 'Приход сохранён' },
     );
@@ -236,22 +237,9 @@ export default function ReceiptSheet(props: { products: Product[]; onClose: () =
   );
 }
 
-interface Receipt {
-  id: number;
-  supplier: string;
-  total: number;
-  itemsCount: number;
-  paidMethod: 'cash' | 'card' | null;
-  /** Оплачено при приходе */
-  paidAtReceipt?: number;
-  createdAt: string;
-  createdBy: string | null;
-  items: Array<{ name: string; qty: number; unitCost: number; byWeight?: boolean }>;
-}
-
 /** Последние приходы (как ReceiptsSheet): кто, когда, от кого, на сколько. Приход с другой кассы появляется сам */
 export function ReceiptsSheet(props: { onClose: () => void }) {
-  const data = createLiveQuery({ fetch: () => barApi.listReceipts<Receipt[]>(), topics: ['products'] });
+  const data = createLiveQuery({ fetch: () => rpc.products.receipts.list(), topics: ['products'] });
   const [open, setOpen] = createSignal<number | null>(null);
   return (
     <Sheet title="Приходы товара" onClose={props.onClose} wide>

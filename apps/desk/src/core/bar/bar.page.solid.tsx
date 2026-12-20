@@ -23,7 +23,6 @@ import ShopTools from './components/ShopTools.solid';
 import StockOverviewSheet from './components/StockOverviewSheet.solid';
 import SuppliersSheet from './components/SuppliersSheet.solid';
 import WeightSheet from './components/WeightSheet.solid';
-import * as barApi from './bar.api';
 
 /**
  * Бар / касса (как bar.page.tsx): товары плитками, общая корзина, продажи за сегодня, склад, возвраты, поставщики.
@@ -40,8 +39,8 @@ export default function BarPage() {
   const confirm = useConfirm();
   const toast = useToast();
   const { run } = useAction();
-  const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'], pollMs: 30000 });
-  const sales = createLiveQuery({ fetch: () => barApi.listSales<SaleRow[]>(), topics: ['sales'], pollMs: 30000 });
+  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'], pollMs: 30000 });
+  const sales = createLiveQuery({ fetch: () => rpc.sales.list({}), topics: ['sales'], pollMs: 30000 });
   const settings = createLiveQuery({ fetch: () => rpc.settings.business(), topics: ['settings'] });
   // Действия модулей в меню товара (кафе: варианты и добавки)
   const productActions = () => screens().flatMap((x) => x.productActions ?? []).filter((a) => !a.module || hasModule(a.module));
@@ -182,7 +181,7 @@ export default function BarPage() {
               reason: can('session.void') ? { label: 'Причина', required: true } : undefined,
             });
             if (!c.ok) return;
-            const r = await run(() => barApi.removeSale(s.id, { reason: c.reason }), { success: 'Продажа удалена' });
+            const r = await run(() => rpc.sales.remove({ id: s.id, reason: c.reason }), { success: 'Продажа удалена' });
             if (r) done();
           }}
         />
@@ -206,7 +205,7 @@ export default function BarPage() {
             onClick: async () => {
               const c = await confirm({ title: `Удалить «${p.name}»?`, message: 'Если товар уже продавался, он будет скрыт, история сохранится.', confirmText: 'Удалить', danger: true });
               if (!c.ok) return;
-              await run(() => barApi.removeProduct(p.id), { success: 'Товар удалён' });
+              await run(() => rpc.products.remove({ id: p.id }), { success: 'Товар удалён' });
             },
           },
         ]

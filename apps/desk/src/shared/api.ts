@@ -25,16 +25,16 @@ export function getToken(): string | null {
 }
 
 /**
- * Последний ответ на каждый GET и на каждый вызов читающей функции: ETag + тело. Повторный запрос идёт с If-None-Match,
+ * Последний ответ на каждый вызов читающей функции: ETag + тело. Повторный вызов идёт с If-None-Match,
  * и если данные не изменились, сервер отвечает 304 без тела — берём тело отсюда.
  * Только в памяти вкладки; при выходе очищается.
  */
 const MAX_ETAG_ENTRIES = 200;
 const etagCache = new Map<string, { etag: string; body: string }>();
 
-function rememberEtag(path: string, etag: string, body: string) {
-  etagCache.delete(path);
-  etagCache.set(path, { etag, body });
+function rememberEtag(sig: string, etag: string, body: string) {
+  etagCache.delete(sig);
+  etagCache.set(sig, { etag, body });
   if (etagCache.size > MAX_ETAG_ENTRIES) etagCache.delete(etagCache.keys().next().value!);
 }
 
@@ -138,13 +138,8 @@ function keyFor(sig: string): string {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** Паузы перед повтором изменяющего запроса, когда ответ не дошёл */
+/** Паузы перед повтором вызова, когда ответ не дошёл */
 const RETRY_DELAYS_MS = [500, 1500];
-
-/** Изменяющий запрос с ключом повтора: при обрыве связи — ещё попытки с тем же ключом */
-function sendOnce(path: string, method: string, body: unknown, key: string): Promise<Response> {
-  return retrying(() => doFetch(path, method, body, key));
-}
 
 async function retrying(send: () => Promise<Response>): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
@@ -155,79 +150,6 @@ async function retrying(send: () => Promise<Response>): Promise<Response> {
       await sleep(RETRY_DELAYS_MS[attempt]);
     }
   }
-}
-
-async function doFetch(path: string, method: string, body: unknown, idempotencyKey?: string): Promise<Response> {
-  const headers: Record<string, string> = {};
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  // Касса клуба: ключ устройства — сервер привязывает к нему вход
-  const device = getDevice();
-  if (device) headers['X-Device-Token'] = device.token;
-  const cached = method === 'GET' ? etagCache.get(path) : undefined;
-  if (cached) {
-    headers['If-None-Match'] = cached.etag;
-    // Иначе браузер сам добавит Cache-Control: no-cache, и сервер всегда ответит полностью
-    headers['Cache-Control'] = 'max-age=0';
-  }
-  const sentAt = Date.now();
-  const res = await fetch(path, {
-    method,
-    headers,
-    credentials: 'same-origin',
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  // Копия из кэша service worker (нет связи) несёт старое время — по ней часы не сверяем
-  if (!res.headers.get('X-From-Cache')) setServerNow(res.headers.get('X-Server-Now'), sentAt);
-  return res;
-}
-
-export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
-  const method = options.method ?? 'GET';
-  // Изменяющий запрос вошедшего сотрудника — с ключом повтора (вход, регистрация и чтение — без него)
-  const sig = method !== 'GET' && accessToken ? `${method} ${path} ${JSON.stringify(options.body ?? null)}` : null;
-  const key = sig ? keyFor(sig) : undefined;
-  let res: Response;
-  try {
-    res = key ? await sendOnce(path, method, options.body, key) : await doFetch(path, method, options.body);
-  } catch {
-    // Исход неизвестен: операция могла пройти. Тот же запрос пойдёт с этим же ключом
-    if (sig && key) unsureKeys.set(sig, { key, at: Date.now() });
-    throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
-  }
-  if (sig) unsureKeys.delete(sig);
-
-  if (res.status === 401) {
-    // Access-токен истёк — пробуем обновить и повторить запрос один раз
-    if (await refreshToken()) {
-      res = await doFetch(path, method, options.body, key);
-    }
-    if (res.status === 401) {
-      setToken(null);
-      apiEvents.dispatchEvent(new Event('unauthorized'));
-      throw new ApiError(401, 'Сессия истекла, войдите заново', 'AUTH_REQUIRED');
-    }
-  }
-
-  // Данные не изменились — тело из прошлого ответа (разбираем заново: у каждого вызова свой объект)
-  const cached = method === 'GET' ? etagCache.get(path) : undefined;
-  if (res.status === 304 && cached) return JSON.parse(cached.body) as T;
-
-  const text = await res.text().catch(() => '');
-  let data: unknown;
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = {};
-  }
-  if (method === 'GET') {
-    const etag = res.headers.get('ETag');
-    if (res.ok && etag && text) rememberEtag(path, etag, text);
-    else etagCache.delete(path);
-  }
-  if (!res.ok) throw apiFailure(res.status, data as { error?: string; code?: string; field?: string });
-  return data as T;
 }
 
 /** Отказ сервера → ApiError; заодно общие последствия: конфликт данных и заблокированный клуб (и для серверных функций) */
@@ -246,8 +168,8 @@ export function apiFailure(status: number, d: { error?: string; code?: string; f
 const LOGIN_FN = /^\/api\/rpc\/auth\/login$/;
 
 /**
- * Отправка вызова серверной функции (shared/rpc.ts): тот же вход, ключ повтора, повтор при обрыве связи и обновление
- * токена, что у api(). Тело готовит oRPC (JSON или multipart с файлом), ответ разбирает тоже он (в том числе файл).
+ * Отправка вызова серверной функции (shared/rpc.ts) — единственный путь экрана к серверу: вход, ключ повтора, повтор
+ * при обрыве связи, обновление токена и 304 для опроса читающих функций. Тело готовит oRPC (JSON или multipart с файлом), ответ разбирает тоже он (в том числе файл).
  * Ключ повтора уходит с каждым JSON-вызовом — сервер занимает его только у изменяющих функций.
  */
 export async function rpcFetch(request: Request): Promise<Response> {

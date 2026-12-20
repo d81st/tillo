@@ -4,10 +4,8 @@ import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Input, NativeSelect } from '../../../solid/components/ui/parts.solid';
 import { Button, Field, MoneyInput, NumberStepper, Sheet, SheetActions, useAction } from '../../../solid/shared/ui';
-import type { Product } from '../../catalog/catalog.types';
-import * as barApi from '../bar.api';
-import { printLabels, type Batch, type SupplierOrder } from '../shopTools.shared';
-import { rpc } from '../../../shared/rpc';
+import { rpc } from '@/shared/rpc';
+import { printLabels } from '../shopTools.shared';
 
 /**
  * Ценники, заказ поставщику и сроки (как ShopTools.tsx у кассы бара). Живые данные: товары и цены (тема products),
@@ -46,7 +44,7 @@ export default function ShopTools() {
 }
 
 function LabelsSheet(props: { onClose: () => void }) {
-  const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
+  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
   const [q, setQ] = createSignal('');
   const [picked, setPicked] = createSignal<number[]>([]);
   const [copies, setCopies] = createSignal('1');
@@ -95,9 +93,9 @@ function LabelsSheet(props: { onClose: () => void }) {
 function OrdersSheet(props: { onClose: () => void }) {
   const { user } = useAuth();
   const { run, pending } = useAction();
-  const orders = createLiveQuery({ fetch: () => barApi.listSupplierOrders<SupplierOrder[]>(), topics: ['products'] });
+  const orders = createLiveQuery({ fetch: () => rpc.products.supplierOrders.list(), topics: ['products'] });
   const suppliers = createLiveQuery({ fetch: () => rpc.suppliers.list(), topics: ['suppliers'] });
-  const products = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products'] });
+  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
   const [supplierId, setSupplierId] = createSignal('');
   const [productId, setProductId] = createSignal('');
   const [qty, setQty] = createSignal('1');
@@ -118,7 +116,7 @@ function OrdersSheet(props: { onClose: () => void }) {
   }
   async function save() {
     const r = await run(
-      () => barApi.createSupplierOrder({ supplierId: Number(supplierId()), items: lines().map(({ productId: id, qty: q, unitCost, expiresOn }) => ({ productId: id, qty: q, unitCost, expiresOn })) }),
+      () => rpc.products.supplierOrders.create({ supplierId: Number(supplierId()), items: lines().map(({ productId: id, qty: q, unitCost, expiresOn }) => ({ productId: id, qty: q, unitCost, expiresOn })) }),
       { success: 'Заказ поставщику записан' },
     );
     if (r) {
@@ -137,11 +135,11 @@ function OrdersSheet(props: { onClose: () => void }) {
               <div class="text-muted-foreground">{o.items.map((i) => `${i.name} × ${i.qty}${i.expiresOn ? ` до ${i.expiresOn}` : ''}`).join(', ')}</div>
               <div class="mt-2 flex gap-2">
                 <Show when={!handsOff()}>
-                  <Button size="sm" tone="primary" disabled={pending()} onClick={() => void run(() => barApi.receiveSupplierOrder(o.id, { paidMethod: null }), { success: 'Товар принят на склад' }).then(() => orders.refresh())}>
+                  <Button size="sm" tone="primary" disabled={pending()} onClick={() => void run(() => rpc.products.supplierOrders.receive({ id: o.id, paidMethod: null }), { success: 'Товар принят на склад' }).then(() => orders.refresh())}>
                     Принять
                   </Button>
                 </Show>
-                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => barApi.cancelSupplierOrder(o.id), { success: 'Заказ отменён' }).then(() => orders.refresh())}>
+                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => rpc.products.supplierOrders.cancel({ id: o.id }), { success: 'Заказ отменён' }).then(() => orders.refresh())}>
                   Отменить
                 </Button>
               </div>
@@ -198,7 +196,7 @@ function OrdersSheet(props: { onClose: () => void }) {
 }
 
 function ExpirySheet(props: { onClose: () => void }) {
-  const batches = createLiveQuery({ fetch: () => barApi.listBatches<Batch[]>(60), topics: ['products', 'sales', 'shop'] });
+  const batches = createLiveQuery({ fetch: () => rpc.products.batches({ days: 60 }), topics: ['products', 'sales', 'shop'] });
   const today = todayISO();
   return (
     <Sheet title="Сроки годности" onClose={props.onClose}>

@@ -11,6 +11,9 @@ import { recipesByProduct } from './products.recipe.service.js';
 import { groupPrices, pushProductToGroup } from './products.group.js';
 import type { AuthUser } from '../../middleware/auth.js';
 
+/** Себестоимость и закупочные цены видят те, кто ведёт товары, склад и отчёты; официант, кассир и повар — только цену продажи */
+export const seesProductCost = (user: AuthUser) => can(user, 'bar.manage') || can(user, 'reports.view') || can(user, 'shop.manage');
+
 export async function listProducts(user: AuthUser) {
   const onlyActive = !can(user, 'bar.manage');
   const [{ rows }, opts, recipes, prices] = await Promise.all([
@@ -19,8 +22,7 @@ export async function listProducts(user: AuthUser) {
     recipesByProduct(pool),
     groupPrices(),
   ]);
-  // Себестоимость и закупочные цены видят те, кто ведёт товары, склад и отчёты; официант, кассир и повар — только цену продажи
-  const seesCost = can(user, 'bar.manage') || can(user, 'reports.view') || can(user, 'shop.manage');
+  const seesCost = seesProductCost(user);
   return rows.map((r) => {
     const recipe = recipes.get(r.id as number);
     // Блюдо по техкарте: себестоимость — из продуктов, своего остатка нет
@@ -59,7 +61,8 @@ export async function setProductOptions(id: number, b: z.infer<typeof setProduct
   return ({ options: (await optionsByProduct(pool)).get(id) ?? [] });
 }
 
-export async function topProducts(limit: number) {
+/** Быстрые товары кассы; себестоимость — только тем, кто видит её и в списке товаров */
+export async function topProducts(limit: number, seesCost: boolean) {
   const { rows } = await query(
     `SELECT ${PRODUCT_COLS.split(',').map((c) => 'p.' + c.trim()).join(', ')},
             COALESCE(t.qty, 0) AS sold_qty
@@ -75,7 +78,7 @@ export async function topProducts(limit: number) {
      LIMIT $1`,
     [limit],
   );
-  return (rows.map(productView));
+  return rows.map((r) => ({ ...productView(r), ...(seesCost ? {} : { costPrice: 0 }) }));
 }
 
 export async function createProduct(d: z.infer<typeof productSchema>, userId: number) {

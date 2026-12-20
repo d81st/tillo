@@ -4,10 +4,9 @@ import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { useNavigate } from '../../../solid/shared/router';
 import { Button, EmptyState, Sheet, SheetActions, Skeleton, useAction } from '../../../solid/shared/ui';
-import type { Product } from '../../catalog/catalog.types';
 import { addToCart, cartLines, cartTotal, type Cart } from '../cart.lines';
 import ProductBrowser from './ProductBrowser.solid';
-import * as barApi from '../bar.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Добавить товары в чек стола (или визита салона): позиции сразу идут в чек, оплата — при закрытии (как AddItemsSheet.tsx).
@@ -24,7 +23,7 @@ export default function AddItemsSheet(props: {
   const { can } = useAuth();
   const navigate = useNavigate();
   const { run, pending } = useAction();
-  const q = createLiveQuery({ fetch: () => barApi.listProducts<Product[]>(), topics: ['products', 'sales'] });
+  const q = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products', 'sales'] });
   const products = createMemo(() => (q.data() ? q.data()!.filter((x) => x.isActive && x.forSale !== false && !x.byWeight) : q.error() ? [] : null));
   const [cart, setCart] = createSignal<Cart>({});
   const lines = () => (products() ? cartLines(cart(), products()!) : []);
@@ -32,7 +31,7 @@ export default function AddItemsSheet(props: {
 
   async function submit() {
     const r = await run(
-      () => barApi.createSale({ ref: props.visitId ? { type: 'visit', id: props.visitId } : { type: 'session', id: props.sessionId }, items: lines().map((l) => ({ productId: l.product.id, qty: l.qty })) }),
+      () => rpc.sales.create({ ref: props.visitId ? { type: 'visit', id: props.visitId } : { type: 'session', id: props.sessionId! }, items: lines().map((l) => ({ productId: l.product.id, qty: l.qty })) }),
       { success: `Добавлено на ${props.stationName}: ${formatUZS(total())}` },
     );
     if (r) props.onDone();

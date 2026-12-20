@@ -74,7 +74,7 @@ export function subscribeCart(fn: () => void) {
 export const cartSnapshot = () => items;
 
 /** Сколько ещё можно положить: со складом — не больше остатка */
-export function canAdd(p: Pick<Product, 'trackStock' | 'stockQty' | 'byWeight'>, inCart: number) {
+export function canAdd(p: Pick<CartItem, 'trackStock' | 'stockQty' | 'byWeight'>, inCart: number) {
   return inCart < maxOf(p) && (!p.trackStock || p.stockQty - inCart > 0);
 }
 

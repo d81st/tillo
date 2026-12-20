@@ -10,7 +10,7 @@ import { Button, Field, FormStep, MoneyInput, MoreFields, NumberStepper, Segment
 import { recipeError, recipeTotal, type RecipeLine } from '../recipe';
 import BarcodeScanner from './BarcodeScanner.solid';
 import RecipeEditor from './RecipeEditor.solid';
-import * as barApi from '../bar.api';
+import { rpc } from '@/shared/rpc';
 
 /** Вес в кг строкой: пусто — можно, иначе число от 0 до 100 000 кг */
 function kgCheck(v: string, msg: string): string | false {
@@ -126,9 +126,9 @@ export function ProductSheet(props: {
     const recipeChanged = JSON.stringify(items) !== JSON.stringify(initialLines.map((l) => ({ ingredientId: l.ingredientId, qty: Number(l.qty) })));
     const r = await run(
       async () => {
-        const saved = await barApi.saveProduct<{ id?: number }>(product?.id, body);
+        const saved = await rpc.products.save({ ...body, id: product?.id });
         const id = product?.id ?? saved.id;
-        if (id && recipeChanged) await barApi.saveRecipe(id, { items });
+        if (id && recipeChanged) await rpc.products.saveRecipe({ id, items });
         return saved;
       },
       { success: product ? 'Товар сохранён' : 'Товар добавлен', onError: form.handle },
@@ -332,7 +332,7 @@ export function StockSheet(props: { product: Product; separate: boolean; readOnl
   const [cost, setCost] = createSignal<number | null>(untrack(() => props.product.costPrice || null));
   const [comment, setComment] = createSignal('');
   const productId = untrack(() => props.product.id);
-  const moves = createLiveQuery({ fetch: () => barApi.listProductMoves<Move[]>(productId).catch(() => [] as Move[]), topics: ['products', 'sales'] });
+  const moves = createLiveQuery({ fetch: () => rpc.products.moves({ id: productId }).catch(() => [] as Move[]), topics: ['products', 'sales'] });
   // Товар на вес: всё в граммах, на экране — килограммы
   const w = () => !!p().byWeight;
   const unit = () => (w() ? 'кг' : UNIT_LABELS[p().unit]);
@@ -389,7 +389,7 @@ export function StockSheet(props: { product: Product; separate: boolean; readOnl
     const k = kind();
     const x = n();
     const r = await run(
-      () => barApi.moveStock(productId, { kind: k, qty: x, location: props.separate ? where() : undefined, unitCost: k === 'in' ? (cost() ?? undefined) : undefined, comment: comment().trim() }),
+      () => rpc.products.moveStock({ id: productId, kind: k, qty: x, location: props.separate ? where() : undefined, unitCost: k === 'in' ? (cost() ?? undefined) : undefined, comment: comment().trim() }),
       { success: k === 'to_bar' ? `Выдано в бар: ${show(x)} ${unit()}` : k === 'to_warehouse' ? `Возвращено на склад: ${show(x)} ${unit()}` : 'Остаток обновлён', onError: form.handle },
     );
     if (r) props.onDone();

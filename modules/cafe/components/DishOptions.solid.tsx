@@ -3,7 +3,7 @@ import { createStore } from 'solid-js/store';
 import { cn } from '@/lib/utils';
 import { formatUZS } from '@/shared/format';
 import type { Product } from '@/core/catalog/catalog.types';
-import * as barApi from '@/core/bar/bar.api';
+import { rpc } from '@/shared/rpc';
 import { Input } from '@/solid/components/ui/parts.solid';
 import { Button, Field, IconButton, MoneyInput, Segmented, Sheet, SheetActions, fieldMsg, useAction } from '@/solid/shared/ui';
 
@@ -26,7 +26,7 @@ export default function DishOptionsEditor(props: { product: Product; onClose: ()
     const clean = rows.filter((r) => r.name.trim());
     if (clean.some((r) => r.kind === 'one' && !r.group.trim())) return setError('У варианта «один из» укажите группу — например, «Размер» или «Мясо»');
     const res = await run(
-      () => barApi.setProductOptions(product.id, { options: clean.map((r) => ({ kind: r.kind, group: r.group.trim(), name: r.name.trim(), priceDelta: r.priceDelta ?? 0 })) }),
+      () => rpc.products.setOptions({ id: product.id, options: clean.map((r) => ({ kind: r.kind, group: r.group.trim(), name: r.name.trim(), priceDelta: r.priceDelta ?? 0 })) }),
       { success: 'Варианты сохранены', onError: (e) => (setError(e instanceof Error ? e.message : 'Ошибка'), true) },
     );
     if (res) props.onDone();

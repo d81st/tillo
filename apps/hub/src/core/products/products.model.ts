@@ -31,28 +31,60 @@ export async function assertBarcodeFree(db: Db, barcode: string, exceptId?: numb
   if (rows[0]) throw new HttpError(409, `Этот штрихкод уже у товара «${rows[0].name}»`, 'DUPLICATE', 'barcode');
 }
 
-export function productView(r: Record<string, unknown>) {
+/** Товар в списках кассы и склада — как его отдаёт сервер; экран берёт этот тип из функций `rpc.products.*` */
+export interface ProductView {
+  id: number;
+  name: string;
+  price: number;
+  category: string;
+  isActive: boolean;
+  sortOrder: number;
+  costPrice: number;
+  /** Остаток на баре — с него продают */
+  stockQty: number;
+  /** На складе (если клуб ведёт склад отдельно от бара) */
+  warehouseQty: number;
+  lowStockThreshold: number;
+  unit: (typeof UNITS)[number];
+  /** На вес: цена и себестоимость за кг, остатки — в граммах */
+  byWeight: boolean;
+  trackStock: boolean;
+  barcode: string;
+  /** Код ИКПУ для фискального чека; пусто — ещё не заполнен */
+  ikpu: string;
+  isPinned: boolean;
+  /** false — сырьё для техкарт: на складе есть, на экранах продажи нет */
+  forSale: boolean;
+  /** Общий каталог группы бизнесов: товар связан с карточкой группы */
+  inGroupCatalog: boolean;
+  /** Своя цена в этом бизнесе (цена группы на него не действует) */
+  ownPrice: boolean;
+  lowStock: boolean;
+  outOfStock: boolean;
+}
+
+export function productView(r: Record<string, unknown>): ProductView {
   const stock = Number(r.stock_qty);
   const threshold = Number(r.low_stock_threshold);
   return {
-    id: r.id,
-    name: r.name,
-    price: r.price,
-    category: r.category,
-    isActive: r.is_active,
-    sortOrder: r.sort_order,
-    costPrice: r.cost_price,
+    id: r.id as number,
+    name: r.name as string,
+    price: r.price as number,
+    category: r.category as string,
+    isActive: r.is_active as boolean,
+    sortOrder: r.sort_order as number,
+    costPrice: Number(r.cost_price ?? 0),
     stockQty: stock,
     // На складе (если клуб ведёт склад отдельно от бара); продают только с бара
     warehouseQty: Number(r.warehouse_qty ?? 0),
     lowStockThreshold: threshold,
-    unit: r.unit,
+    unit: r.unit as ProductView['unit'],
     // На вес: цена за кг, остаток в граммах
     byWeight: !!r.by_weight,
-    trackStock: r.track_stock,
-    barcode: r.barcode,
+    trackStock: r.track_stock as boolean,
+    barcode: (r.barcode as string) ?? '',
     ikpu: (r.ikpu as string) ?? '',
-    isPinned: r.is_pinned,
+    isPinned: r.is_pinned as boolean,
     // Сырьё для техкарт: на складе есть, на экранах продажи — нет
     forSale: r.for_sale !== false,
     // Общий каталог группы: товар связан с карточкой группы; ownPrice — своя цена в этом бизнесе

@@ -1,4 +1,4 @@
-export { productsRoutes } from './products.routes.js';
+export { productsFns } from './products.server.js';
 /** Общий каталог группы бизнесов: сверка при включении и снятие связи */
 export { syncGroupCatalog, unlinkGroupCatalog } from './products.group.js';
 /** Сумма строки и подпись количества (штуки или вес) — общие для кассы, кафе и смены */

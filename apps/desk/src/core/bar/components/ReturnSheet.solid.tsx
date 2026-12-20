@@ -2,12 +2,12 @@ import { createSignal, For, Show, untrack } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatUZS, itemQtyLabel, kgText, methodLabel, parseKg } from '../../../shared/format';
-import type { ReturnInfo, ReturnableSale } from '../../catalog/catalog.types';
+import type { ReturnInfo } from '../../catalog/catalog.types';
 import { createDebounced, createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Alert, Input } from '../../../solid/components/ui/parts.solid';
 import { Badge, EmptyState, ErrorState, Field, NumberStepper, SearchBox, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction } from '../../../solid/shared/ui';
-import * as barApi from '../bar.api';
+import { rpc } from '@/shared/rpc';
 
 const REASONS = ['Передумал', 'Брак', 'Не подошёл', 'Просрочен'];
 
@@ -32,7 +32,7 @@ export default function ReturnSheet(props: { saleId?: number; readOnly?: boolean
 function FindSale(props: { onClose: () => void; onPick: (id: number) => void }) {
   const [q, setQ] = createSignal('');
   const debounced = createDebounced(() => q().trim());
-  const list = createLiveQuery({ source: debounced, fetch: (s) => barApi.listReturnable<ReturnableSale[]>(encodeURIComponent(s)), topics: ['sales'] });
+  const list = createLiveQuery({ source: debounced, fetch: (s) => rpc.sales.returnable({ q: s }), topics: ['sales'] });
   return (
     <Sheet title="Возврат товара" onClose={props.onClose}>
       <div class="text-[14px] text-muted-foreground">Найдите чек: номер с чека (например 125) или название товара. Показаны оплаченные чеки за 30 дней.</div>
@@ -71,7 +71,7 @@ function FindSale(props: { onClose: () => void; onPick: (id: number) => void }) 
 }
 
 function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => void; onClose: () => void; onDone: () => void }) {
-  const info = createLiveQuery({ fetch: () => barApi.getReturnInfo<ReturnInfo>(props.saleId), topics: ['sales'] });
+  const info = createLiveQuery({ fetch: () => rpc.sales.returnInfo({ id: props.saleId }), topics: ['sales'] });
   const { run, pending } = useAction();
   const [picks, setPicks] = createStore<Record<number, Pick>>({});
   const [method, setMethod] = createSignal<'cash' | 'card' | null>(null);
@@ -102,7 +102,7 @@ function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => 
     const t = total();
     const how = m();
     const r = await run(
-      () => barApi.createReturn(props.saleId, { items: chosen().map((it) => ({ saleItemId: it.id, qty: qtyOf(it), restock: picks[it.id]?.restock ?? true })), method: how, reason: reason().trim() }),
+      () => rpc.sales.createReturn({ id: props.saleId, items: chosen().map((it) => ({ saleItemId: it.id, qty: qtyOf(it), restock: picks[it.id]?.restock ?? true })), method: how, reason: reason().trim() }),
       { success: `Возврат ${formatUZS(t)} — ${how === 'cash' ? 'отдайте наличные из кассы' : 'верните на карту покупателя'}` },
     );
     if (r) props.onDone();

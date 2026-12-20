@@ -3,7 +3,6 @@ import { formatDuration, formatUZS, plural } from '@/shared/format';
 import { intRange, money, required } from '@/shared/validate';
 import type { Product } from '@/core/catalog/catalog.types';
 import { recipeError, recipeTotal, type RecipeLine } from '@/core/bar/recipe';
-import * as barApi from '@/core/bar/bar.api';
 import RecipeEditor from '@/core/bar/components/RecipeEditor.solid';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
@@ -19,7 +18,7 @@ function ServiceSheet(props: { s: SalonService | null; categories: string[]; onC
   const { hasModule } = useAuth();
   // Материалы берут со склада — только если склад (каталог) включён
   const withStock = hasModule('bar');
-  const products = createLiveQuery({ fetch: () => (withStock ? barApi.listProducts<Product[]>() : Promise.resolve([] as Product[])), topics: withStock ? ['products'] : [] });
+  const products = createLiveQuery({ fetch: () => (withStock ? rpc.products.list() : Promise.resolve([] as Product[])), topics: withStock ? ['products'] : [] });
   const initialLines: RecipeLine[] = (s?.materials?.items ?? []).map((i) => ({ ingredientId: i.ingredientId, qty: String(i.qty) }));
   const [lines, setLines] = createSignal<RecipeLine[]>(initialLines);
   const materialsCost = () => recipeTotal(lines(), products.data() ?? []);

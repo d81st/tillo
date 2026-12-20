@@ -3,7 +3,6 @@ import { cn } from '@/lib/utils';
 import { ApiError } from '@/shared/api';
 import { serverNow } from '@/shared/clock';
 import { formatClock, formatDuration, formatPhone, formatTime, formatUZS, itemQtyLabel } from '@/shared/format';
-import * as barApi from '@/core/bar/bar.api';
 import AddItemsSheet from '@/core/bar/components/AddItemsSheet.solid';
 import { emptyCustomer, type CustomerValue } from '@/core/customers/customers.value';
 import CustomerPicker from '@/core/customers/components/CustomerPicker.solid';
@@ -300,7 +299,7 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
                                     onClick={async () => {
                                       const c = await confirm({ title: 'Убрать из чека?', message: `${formatUZS(sale.total)} — товар вернётся на склад.`, confirmText: 'Убрать', danger: true });
                                       if (!c.ok) return;
-                                      const r = await run(() => barApi.removeSale(sale.id), { success: 'Позиция убрана' });
+                                      const r = await run(() => rpc.sales.remove({ id: sale.id }), { success: 'Позиция убрана' });
                                       if (r) {
                                         await q.refresh();
                                         props.onChanged();
