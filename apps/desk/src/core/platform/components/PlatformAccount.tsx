@@ -12,7 +12,7 @@ import { userCard, userName } from '../../../app/shell';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { authApi } from '../../auth';
+import { rpc } from '../../../shared/rpc';
 
 /**
  * Аккаунт администратора системы на странице платформы: кто вошёл, выход, тема и смена пароля.
@@ -115,7 +115,7 @@ export default function PlatformAccount() {
           loading={pending}
           onClick={async () => {
             if (!form.valid()) return;
-            const r = await run(() => authApi.changePassword<{ token: string }>({ currentPassword: cur, newPassword: next }), { success: 'Пароль изменён', onError: form.handle });
+            const r = await run(() => rpc.auth.changePassword({ currentPassword: cur, newPassword: next }), { success: 'Пароль изменён', onError: form.handle });
             if (r) {
               setToken(r.token);
               setCur('');

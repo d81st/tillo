@@ -45,7 +45,8 @@ export function setRefreshCookie(reply: FastifyReply, token: string | null) {
   const parts = [
     `${REFRESH_COOKIE}=${encodeURIComponent(token ?? '')}`,
     `Max-Age=${Math.floor(maxAgeMs / 1000)}`,
-    'Path=/api/auth',
+    // Только функциям входа (rpc.auth.*): остальным запросам cookie не уходит
+    'Path=/api/rpc/auth',
     `Expires=${new Date(Date.now() + maxAgeMs).toUTCString()}`,
     'HttpOnly',
   ];

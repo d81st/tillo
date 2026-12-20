@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { PERM_MODULE } from './modules';
-import { api, apiEvents, getToken, refreshToken, setToken } from './api';
+import { apiEvents, getToken, refreshToken, setToken } from './api';
+import { rpc } from './rpc';
 import type { ModuleKey, Permission, User } from './types';
 
 interface AuthState {
@@ -32,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         // Токен есть — проверяем; нет — пробуем refresh-cookie
         if (getToken() || (await refreshToken())) {
-          const me = await api<User>('/api/auth/me');
+          const me = await rpc.auth.me();
           if (alive) setUser(me);
         }
       } catch {
@@ -53,13 +54,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    const data = await api<{ token: string; user: User }>('/api/auth/login', { method: 'POST', body: { username, password } });
+    const data = await rpc.auth.login({ username, password });
     setToken(data.token);
     setUser(data.user);
   }, []);
 
   const reloadUser = useCallback(async () => {
-    setUser(await api<User>('/api/auth/me'));
+    setUser(await rpc.auth.me());
   }, []);
 
   const enterBusiness = useCallback(async (token: string, to = '/') => {
@@ -71,14 +72,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const switchBusiness = useCallback(
     async (businessId: number, to?: string) => {
-      const data = await api<{ token: string; user: User }>('/api/auth/switch', { method: 'POST', body: { businessId } });
+      const data = await rpc.auth.switch({ businessId });
       await enterBusiness(data.token, to);
     },
     [enterBusiness],
   );
 
   const logout = useCallback(async () => {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    await rpc.auth.logout().catch(() => {});
     // Кэш данных офлайн-режима не должен пережить выход из аккаунта
     if ('caches' in window) caches.delete('tillo-api').catch(() => {});
     setToken(null);

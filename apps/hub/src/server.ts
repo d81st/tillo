@@ -14,15 +14,10 @@ import { searchRoutes } from './core/search/index.js';
 import { groupsRoutes } from './core/groups/index.js';
 import { loyaltyRoutes } from './core/loyalty/index.js';
 import { numberingRoutes } from './core/numbering/index.js';
-import { platformRoutes } from './core/platform/index.js';
 import { usersRoutes } from './core/users/index.js';
 import { customersRoutes } from './core/customers/index.js';
 import { reportsRoutes, summaryRoutes } from './core/reports/index.js';
 import { devicesRoutes } from './core/devices/index.js';
-import { billingRoutes, platformBillingRoutes } from './core/billing/index.js';
-import { authRoutes } from './core/auth/index.js';
-import { signupRoutes } from './core/signup/index.js';
-import { accountRoutes } from './core/account/index.js';
 import { filesRoutes } from './core/files/index.js';
 import { documentsRoutes } from './core/documents/index.js';
 import { settingsRoutes } from './core/settings/index.js';
@@ -47,17 +42,11 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/loyalty', loyaltyRoutes],
   ['/api/numbering', numberingRoutes],
   ['/api/suppliers', suppliersRoutes],
-  ['/api/platform', platformRoutes],
   ['/api/users', usersRoutes],
   ['/api/customers', customersRoutes],
   ['/api/reports', reportsRoutes],
   ['/api/summary', summaryRoutes],
   ['/api/devices', devicesRoutes],
-  ['/api/billing', billingRoutes],
-  ['/api/platform/billing', platformBillingRoutes],
-  ['/api/auth', authRoutes],
-  ['/api/signup', signupRoutes],
-  ['/api/account', accountRoutes],
   ['/api/files', filesRoutes],
   ['/api/documents', documentsRoutes],
   ['/api/settings', settingsRoutes],

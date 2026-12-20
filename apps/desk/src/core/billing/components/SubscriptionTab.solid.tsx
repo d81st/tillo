@@ -7,8 +7,7 @@ import { Icon } from '../../../solid/shared/icons.solid';
 import { Alert, Card, CardTitle } from '../../../solid/components/ui/parts.solid';
 import { Badge, EmptyState, ErrorState, Skeleton, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle } from '../../../solid/shared/ui';
 import { STATE_LABELS, STATE_TONES, daysText, subscriptionLine } from '../billing.text';
-import type { MySubscription } from '../billing.types';
-import * as billingApi from '../billing.api';
+import { rpc } from '../../../shared/rpc';
 
 const monthsText = (n: number) => `${n} ${plural(n, 'месяц', 'месяца', 'месяцев')}`;
 
@@ -19,7 +18,7 @@ const monthsText = (n: number) => `${n} ${plural(n, 'месяц', 'месяца'
  */
 export default function SubscriptionTab() {
   const { user } = useAuth();
-  const data = createLiveQuery({ fetch: () => billingApi.loadSubscription<MySubscription>(), topics: ['billing'], pollMs: 120000 });
+  const data = createLiveQuery({ fetch: () => rpc.billing.mine(), topics: ['billing'], pollMs: 120000 });
   return (
     <Show when={data.data()} fallback={<Show when={data.error()} fallback={<Skeleton lines={5} />}>{<ErrorState message={data.error()} onRetry={() => void data.refresh()} />}</Show>}>
       {(d) => {

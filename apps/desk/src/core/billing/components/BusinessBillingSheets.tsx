@@ -6,9 +6,9 @@ import { intRange, money } from '../../../shared/validate';
 import type { Subscription } from '../../../shared/types';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import * as billingApi from '../billing.api';
 import SubscriptionNow from './SubscriptionNow';
-import type { BillingPayment, BillingPlan, PlatformBilling, Quote } from '../billing.types';
+import type { BillingPayment, BillingPlan, Quote } from '../billing.types';
+import { rpc } from '../../../shared/rpc';
 
 /** Что администратору системы нужно знать о бизнесе, чтобы принять оплату или изменить доступ */
 export interface BillingBusiness {
@@ -36,8 +36,8 @@ export function PaymentSheet({ business, onClose, onSaved }: { business: Billing
 
   useEffect(() => {
     let alive = true;
-    billingApi
-      .loadPlatformBilling<PlatformBilling>()
+    rpc.platform.billing
+      .get()
       .then((d) => {
         if (!alive) return;
         const list = d.plans.filter((p) => p.isActive || p.id === business.planId);
@@ -45,12 +45,12 @@ export function PaymentSheet({ business, onClose, onSaved }: { business: Billing
         setPlanId((cur) => cur ?? list[0]?.id ?? null);
       })
       .catch(() => alive && setPlans([]));
-    billingApi
-      .businessQuote<Quote>(business.id)
+    rpc.platform.billing
+      .quote({ businessId: business.id })
       .then((d) => alive && setQuote(d))
       .catch(() => undefined);
-    billingApi
-      .businessPayments<BillingPayment[]>(business.id)
+    rpc.platform.billing
+      .payments({ businessId: business.id })
       .then((d) => alive && setHistory(d))
       .catch(() => alive && setHistory([]));
     return () => {
@@ -74,7 +74,7 @@ export function PaymentSheet({ business, onClose, onSaved }: { business: Billing
   ]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => billingApi.recordPayment(business.id, { planId, months: m, amount: amount ?? 0, note: note.trim() }), {
+    const r = await run(() => rpc.platform.billing.recordPayment({ businessId: business.id, planId, months: m, amount: amount ?? 0, note: note.trim() }), {
       success: 'Оплата принята, срок продлён',
       onError: form.handle,
     });
@@ -176,7 +176,7 @@ export function AccessSheet({ business, onClose, onSaved }: { business: BillingB
       onClose();
       return;
     }
-    const r = await run(() => billingApi.setAccess(business.id, body), { success: 'Доступ изменён' });
+    const r = await run(() => rpc.platform.billing.setAccess({ businessId: business.id, ...body }), { success: 'Доступ изменён' });
     if (r) onSaved();
   }
   return (

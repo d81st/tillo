@@ -14,7 +14,7 @@ import { Avatar, AvatarFallback, Card, CardTitle, Input } from '../../../solid/c
 import { Button, Field, Segmented, formStack, kvGrid, useAction, useConfirm, useFormError } from '../../../solid/shared/ui';
 import MyPayCard from '@modules/payroll/components/MyPayCard.solid';
 import OwnerTelegramCard from './OwnerTelegramCard.solid';
-import * as authApi from '../../auth/auth.api';
+import { rpc } from '../../../shared/rpc';
 
 /**
  * Аккаунт (как AccountTab.tsx): кто вошёл и куда, выход, своя зарплата, итоги в Telegram, тема и смена пароля.
@@ -126,7 +126,7 @@ export default function AccountTab() {
               loading={pending()}
               onClick={async () => {
                 if (!form.valid()) return;
-                const r = await run(() => authApi.changePassword<{ token: string }>({ currentPassword: cur(), newPassword: next() }), { success: 'Пароль изменён', onError: form.handle });
+                const r = await run(() => rpc.auth.changePassword({ currentPassword: cur(), newPassword: next() }), { success: 'Пароль изменён', onError: form.handle });
                 if (r) {
                   setToken(r.token);
                   setCur('');

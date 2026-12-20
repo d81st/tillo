@@ -5,6 +5,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { loadAuthUser, type AuthUser } from '../../middleware/auth.js';
 import { accountBusinesses, isManagerRole, pickLoginMember } from '../lib/account.js';
 import { passwordMatches } from '../lib/password.js';
+import { isoDates } from '../lib/iso.js';
 
 /** Неудачи старше этого срока забываются: опечатки утром не копятся к вечеру */
 const FAIL_MEMORY_MS = 30 * 60 * 1000;
@@ -172,7 +173,7 @@ export async function changePassword(accountId: number, currentPassword: string,
 
 /** Что знает о себе вошедший: роль, права, модули, бизнесы для переключателя */
 export async function userPayload(u: AuthUser) {
-  return {
+  return isoDates({
     id: u.id,
     username: u.username,
     fullName: u.fullName,
@@ -192,5 +193,5 @@ export async function userPayload(u: AuthUser) {
     subscription: u.subscription,
     // Все бизнесы этого входа — для переключателя в шапке
     businesses: u.role === 'superadmin' ? [] : await accountBusinesses(u.id),
-  };
+  });
 }

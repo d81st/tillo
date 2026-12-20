@@ -1,7 +1,7 @@
 import { asSystem, pool, withBusinessContext } from '../../db/pool.js';
 import { withTx } from '../lib/db.js';
 import { HttpError } from '../../middleware/errors.js';
-import { accountBusinesses, accountMemberships, isManagerRole } from '../lib/account.js';
+import { accountBusinesses, accountMemberships, isManagerRole, type Membership } from '../lib/account.js';
 import { passwordMatches } from '../lib/password.js';
 import { isolationEnforced } from '../lib/isolation.js';
 import { insertBusiness } from '../lib/business.js';
@@ -65,8 +65,8 @@ export async function overviewFor(memberId: number, currentBusinessId: number | 
   const businesses: Array<{
     businessId: number;
     name: string;
-    industry: string;
-    role: string;
+    industry: Membership['industry'];
+    role: Membership['role'];
     blocked: boolean;
     current: boolean;
     numbers: Brief | null;

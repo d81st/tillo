@@ -7,7 +7,7 @@ import { loginBrand, loginCard, loginPage } from '../../app/shell';
 import { password as passwordRule, required } from '../../shared/validate';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import * as authApi from './auth.api';
+import { rpc } from '../../shared/rpc';
 
 /** Первый вход с временным паролем: пока его не сменить, остальное приложение закрыто */
 export default function ChangePasswordPage() {
@@ -30,7 +30,7 @@ export default function ChangePasswordPage() {
     setError('');
     setBusy(true);
     try {
-      const data = await authApi.changePassword<{ token: string }>({ currentPassword: current.trim(), newPassword: next });
+      const data = await rpc.auth.changePassword({ currentPassword: current.trim(), newPassword: next });
       setToken(data.token);
       await reloadUser();
     } catch (err) {

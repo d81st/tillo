@@ -56,6 +56,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     );
   const rpcFails = (status: number, code?: string, field?: string) => (e: RpcFailure) =>
     e.status === status && (code === undefined || e.body.code === code) && (field === undefined || e.body.field === field);
+  /**
+   * Функция входа, как её зовёт браузер: свои заголовки (refresh-cookie, ключ кассы) и ответ целиком — код, Set-Cookie
+   * и тело без обёртки oRPC (успех — результат, отказ — { error, code, field })
+   */
+  async function authFn(name: string, input: unknown = {}, headers: Record<string, string> = {}) {
+    const res = await fetch(`${base}/rpc/auth/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ json: input }) });
+    const raw = (await res.json().catch(() => ({}))) as { json?: any };
+    const data = res.ok ? raw.json : (raw.json?.data ?? { error: raw.json?.message });
+    return { status: res.status, headers: res.headers, json: async () => data };
+  }
   async function ok(method: string, path: string, body?: unknown, token = operator) {
     const r = await api(method, path, body, token);
     assert.ok(r.status < 300, `${method} ${path} → ${r.status} ${JSON.stringify(r.data)}`);
@@ -144,7 +154,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     server = fastify.server;
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
     const login = async (u: string) =>
-      (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: 'secret1' }) })).json()).token;
+      (await rpc('').auth.login({ username: u, password: 'secret1' })).token;
     owner = await login('owner');
     admin = await login('adm');
     operator = await login('op');
@@ -344,9 +354,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(noReason.data.field, 'discountReason');
     // смешанная оплата + остаток в долг; «Должники» и «Клиенты» узнают о долге с кассы сразу (живые данные)
     const liveLib = await import('./core/live/index.js');
-    const me = await ok('GET', '/auth/me', undefined, admin);
+    const me = await rpc(admin).auth.me();
     const liveTopics: string[] = [];
-    const liveSub = liveLib.subscribe(me.businessId, undefined, (ev) => liveTopics.push(...ev.topics));
+    const liveSub = liveLib.subscribe(me.businessId!, undefined, (ev) => liveTopics.push(...ev.topics));
     const closed = await rpc(admin).club.sessions.close({
       id: s.id,
       settlement: { payments: [{ method: 'cash', amount: 10000 }, { method: 'card', amount: 10000 }], debt: { customerName: 'Равшан', phone: '+998 91 234 45 55' } },
@@ -462,7 +472,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('кассир видит свои смены и отчёт смены, но не чужие', async () => {
     const list = await rpc().shifts.list({ limit: 50 });
-    const me = (await ok('GET', '/auth/me')).id;
+    const me = (await rpc().auth.me()).id;
     assert.ok(list.every((r) => r.openedById === me || r.closedById === me));
     const cur = await rpc().shifts.current();
     assert.ok(Array.isArray(cur.shift?.byStation));
@@ -753,7 +763,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const admUser = list.users.find((u: any) => u.username === 'adm');
     assert.equal((await api('PUT', `/users/${admUser.id}`, { fullName: 'Админ', role: 'admin', writeoffLimit: 99_000_000 }, admin)).status, 403);
     assert.equal((await api('POST', `/users/${admUser.id}/password`, { newPassword: 'other-pass-1' }, owner)).status, 200);
-    admin = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'adm', password: 'other-pass-1' }) })).json()).token;
+    admin = (await rpc('').auth.login({ username: 'adm', password: 'other-pass-1' })).token;
     const grant = await api('POST', '/users', { username: 'opx', password: 'opx-password', fullName: 'Кассир X', role: 'operator', permissions: ['session.start', 'debts.approve'] }, admin);
     assert.equal(grant.status, 403);
     assert.equal(grant.data.field, 'permissions');
@@ -864,9 +874,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.deepEqual(h, { ok: true });
     const short = await api('POST', '/users', { username: 'shortpw', password: '1234567', fullName: 'Тест', role: 'operator' }, owner);
     assert.equal(short.status, 400);
-    const self = await api('POST', '/auth/change-password', { currentPassword: 'secret1', newPassword: '1234567' }, owner);
+    const self = await asApi(rpc(owner).auth.changePassword({ currentPassword: 'secret1', newPassword: '1234567' }));
     assert.equal(self.status, 400);
-    const big = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'x'.repeat(300_000), password: 'x' }) });
+    const big = await authFn('login', { username: 'x'.repeat(300_000), password: 'x' });
     assert.equal(big.status, 413);
     // Неверная дата в фильтре — 400, а не ошибка сервера
     assert.equal((await asApi(rpc(owner).club.sessions.history({ from: 'abc' }))).status, 400);
@@ -893,12 +903,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Аварийной остановки владельцем больше нет — останавливает администратор или кассир
     assert.equal((await asApi(rpc(owner).club.sessions.close({ id: s.id, payRest: 'cash', emergencyReason: 'Поломка приставки' }))).status, 403);
     // Скидки, расходы, отмена операций, приход товара — тоже не владелец
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     for (const perm of ['session.close', 'session.void', 'discount.apply', 'expenses.manage', 'bar.sell', 'sales.refund', 'visits.manage']) {
-      assert.ok(!me.permissions.includes(perm), `у владельца нет ${perm}`);
+      assert.ok(!(me.permissions as string[]).includes(perm), `у владельца нет ${perm}`);
     }
     for (const perm of ['reports.view', 'audit.view', 'staff.manage', 'settings.manage', 'shift.confirm', 'debts.approve', 'bar.manage']) {
-      assert.ok(me.permissions.includes(perm), `у владельца есть ${perm}`);
+      assert.ok((me.permissions as string[]).includes(perm), `у владельца есть ${perm}`);
     }
     assert.equal((await api('POST', '/products/receipts', { items: [{ productId: productIds[2], qty: 1, unitCost: 1000 }] }, owner)).data.code, 'OWNER_HANDS_OFF');
     const closed = await rpc(admin).club.sessions.close({ id: s.id, payRest: 'cash' });
@@ -909,9 +919,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Модуль включается прямо в настройках бизнеса: список модулей в базе больше не переписывается под каждую отрасль
     await setModules([...mods, 'expertise']);
     try {
-      assert.ok((await ok('GET', '/auth/me', undefined, admin)).modules.includes('expertise'));
+      assert.ok((await rpc(admin).auth.me()).modules.includes('expertise'));
       const loginAs = async (u: string, pw: string) =>
-        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+        (await rpc('').auth.login({ username: u, password: pw })).token;
       const ex1 = await ok('POST', '/users', { username: 'exp1', password: 'expert-pass-1', fullName: 'Эксперт Один', role: 'master' }, admin);
       const ex2 = await ok('POST', '/users', { username: 'exp2', password: 'expert-pass-2', fullName: 'Эксперт Два', role: 'master' }, admin);
       // Заполняет дело целиком (данные заключения, владелец, фото) — чтобы проверять переходы статусов
@@ -925,7 +935,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       };
       const exp1 = await loginAs('exp1', 'expert-pass-1');
       const exp2 = await loginAs('exp2', 'expert-pass-2');
-      const me1 = await ok('GET', '/auth/me', undefined, exp1);
+      const me1 = await rpc(exp1).auth.me();
       assert.ok(me1.permissions.includes('expertise.own') && !me1.permissions.includes('expertise.manage') && !me1.permissions.includes('expertise.pay'));
       assert.deepEqual((await rpc(admin).expertise.experts.list({})).map((e: { id: number }) => e.id).sort(), [await expertProfile(ex1.id), await expertProfile(ex2.id)].sort());
 
@@ -1012,7 +1022,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await setModules([...mods, 'expertise']);
     try {
       const loginAs = async (u: string, pw: string) =>
-        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+        (await rpc('').auth.login({ username: u, password: pw })).token;
       const ex = await ok('POST', '/users', { username: 'det1', password: 'detail-pass-1', fullName: 'Эксперт Данные', role: 'master' }, admin);
       await ok('POST', '/users', { username: 'det2', password: 'detail-pass-2', fullName: 'Эксперт Чужой Д', role: 'master' }, admin);
       const exp1 = await loginAs('det1', 'detail-pass-1');
@@ -1234,7 +1244,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(Buffer.compare(Buffer.from(await (await raw('GET', '/documents/test_doc/template', owner)).arrayBuffer()), own), 0, 'скачивается тот же файл');
 
       // Сборка по данным дела: из памяти, пока данные те же; выдача запоминается, правка после выдачи видна
-      const me = await ok('GET', '/auth/me', undefined, owner);
+      const me = await rpc(owner).auth.me();
       const user = { ...me, id: me.id, businessId: me.businessId ?? 1, modules: me.modules } as never;
       const data = { number: '5-1/12/26', owner: 'Сидоров', items: [{ idx: 1, name: 'Капот' }, { idx: 2, name: 'Дверь' }] };
       const hash1 = contentHash(data);
@@ -1445,7 +1455,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const made: number[] = [];
     try {
       const { docxText } = await import('./core/documents/documents.testkit.js');
-      const loginAs = async (u: string, pw: string) => (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      const loginAs = async (u: string, pw: string) => (await rpc('').auth.login({ username: u, password: pw })).token;
       const exA = await ok('POST', '/users', { username: 'concl1', password: 'expert-pass-1', fullName: 'Эксперт Заключений', role: 'master' }, admin);
       await ok('POST', '/users', { username: 'concl2', password: 'expert-pass-2', fullName: 'Эксперт Чужой', role: 'master' }, admin);
       const tokA = await loginAs('concl1', 'expert-pass-1');
@@ -1545,7 +1555,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
         return { status: res.status, data, buf, headers: res.headers };
       };
       const loginAs = async (u: string, pw: string) =>
-        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+        (await rpc('').auth.login({ username: u, password: pw })).token;
       const ex1 = await ok('POST', '/users', { username: 'fil1', password: 'files-pass-1', fullName: 'Эксперт Фото', role: 'master' }, admin);
       const ex2 = await ok('POST', '/users', { username: 'fil2', password: 'files-pass-2', fullName: 'Эксперт Чужой', role: 'master' }, admin);
       const exp1 = await loginAs('fil1', 'files-pass-1');
@@ -1629,7 +1639,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
   test('баллы доверия: по умолчанию выключены, порог закрывает долг, баллы по истории и вручную, веса, неизменяемый журнал', async () => {
     await ok('POST', '/users', { username: 'opt', password: 'opt-password', fullName: 'Кассир Т', role: 'operator', permissions: ['session.start', 'bar.sell', 'debts.manage'] }, owner);
-    const opt = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opt', password: 'opt-password' }) })).json()).token;
+    const opt = (await rpc('').auth.login({ username: 'opt', password: 'opt-password' })).token;
     const tz = process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent';
     const settings = await ok('GET', '/trust/settings', undefined, owner);
     assert.equal(settings.on, false);
@@ -1745,7 +1755,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('долги: журнал неизменяем, балансы сходятся, лимиты, стоп-лист, исправление, «кому позвонить»', async () => {
     // Кассир с правом на долги
     await ok('POST', '/users', { username: 'opd', password: 'opd-password', fullName: 'Кассир Д', role: 'operator', permissions: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'debts.manage'] }, owner);
-    const opd = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opd', password: 'opd-password' }) })).json()).token;
+    const opd = (await rpc('').auth.login({ username: 'opd', password: 'opd-password' })).token;
     await pool.query(`UPDATE business_settings SET credit_limit_normal = 30000, debt_term_days = 7 WHERE business_id = 1`);
     // Лимит «Надёжного» не меньше «Обычного»; срок — не больше года
     const bs = await ok('GET', '/settings/business', undefined, owner);
@@ -1858,7 +1868,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('много клубов: суперадмин регистрирует клуб, но не видит данных; клубы не видят друг друга', async () => {
     const loginAs = async (username: string, password: string) => {
-      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const r = await authFn('login', { username, password });
       return { status: r.status, data: (await r.json()) as any };
     };
     const root = (await loginAs('root', 'root-password-1')).data;
@@ -1868,17 +1878,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await assert.rejects(rpc(root.token).club.stations.list(), rpcFails(403, 'PLATFORM_ONLY'));
     assert.equal((await api('GET', '/customers', undefined, root.token)).data.code, 'PLATFORM_ONLY');
     // А платформа закрыта владельцу клуба
-    assert.equal((await api('GET', '/platform/businesses', undefined, owner)).status, 403);
+    assert.equal((await asApi(rpc(owner).platform.businesses())).status, 403);
 
     // Логин уникален во всей системе
-    const dupLogin = await api('POST', '/platform/businesses', { name: 'Клуб 2', ownerUsername: 'ADM', ownerFullName: 'Х' }, root.token);
+    const dupLogin = await asApi(rpc(root.token).platform.createBusiness({ name: 'Клуб 2', ownerUsername: 'ADM', ownerFullName: 'Х' }));
     assert.equal(dupLogin.status, 409);
-    const created = await ok('POST', '/platform/businesses', { name: 'Клуб 2', ownerUsername: 'own2', ownerFullName: 'Второй владелец' }, root.token);
+    const created = await rpc(root.token).platform.createBusiness({ name: 'Клуб 2', ownerUsername: 'own2', ownerFullName: 'Второй владелец' });
     assert.match(created.owner.tempPassword, /^[a-z2-9]{5}-[a-z2-9]{5}$/);
-    const businesses = await ok('GET', '/platform/businesses', undefined, root.token);
+    const businesses = await rpc(root.token).platform.businesses();
     assert.equal(businesses.length, 2);
-    assert.equal(businesses[1].owner.username, 'own2');
-    assert.equal(businesses[1].owner.mustChangePassword, true);
+    assert.equal(businesses[1].owner!.username, 'own2');
+    assert.equal(businesses[1].owner!.mustChangePassword, true);
     assert.equal(Object.keys(businesses[1]).includes('revenue'), false);
 
     // Временный пароль: до смены — только смена пароля
@@ -1886,16 +1896,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(first.user.mustChangePassword, true);
     assert.equal((await api('GET', '/customers', undefined, first.token)).data.code, 'PASSWORD_CHANGE_REQUIRED');
     await assert.rejects(rpc(first.token).club.stations.list(), rpcFails(403, 'PASSWORD_CHANGE_REQUIRED'));
-    await ok('POST', '/auth/change-password', { currentPassword: created.owner.tempPassword, newPassword: 'own2-password' }, first.token);
+    await rpc(first.token).auth.changePassword({ currentPassword: created.owner.tempPassword, newPassword: 'own2-password' });
     const own2 = (await loginAs('own2', 'own2-password')).data.token;
 
     // Новый клуб начинает без модулей: окно первого входа, владелец выбирает сам
-    const me2 = await ok('GET', '/auth/me', undefined, own2);
+    const me2 = await rpc(own2).auth.me();
     assert.equal(me2.onboardingDone, false);
     assert.deepEqual(me2.modules, []);
     await assert.rejects(rpc(own2).club.stations.list(), rpcFails(403, 'MODULE_OFF'));
     await ok('POST', '/settings/onboarding', { name: 'Клуб 2', modules: ['stations', 'shifts'] }, own2);
-    const me2b = await ok('GET', '/auth/me', undefined, own2);
+    const me2b = await rpc(own2).auth.me();
     assert.equal(me2b.onboardingDone, true);
     assert.deepEqual(me2b.modules, ['stations', 'shifts']);
     assert.equal((await api('GET', '/products', undefined, own2)).data.code, 'MODULE_OFF');
@@ -1943,9 +1953,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('PUT', '/settings/modules', { modules: ['shifts'] }, own2)).data.code, 'MODULE_BUSY');
 
     // Клуб «только долги»: без точек, бара и смен — долг принимается и оплачивается без смены
-    const c3 = await ok('POST', '/platform/businesses', { name: 'Клуб 3', ownerUsername: 'own3debts', ownerFullName: 'Третий' }, root.token);
+    const c3 = await rpc(root.token).platform.createBusiness({ name: 'Клуб 3', ownerUsername: 'own3debts', ownerFullName: 'Третий' });
     const t3 = (await loginAs('own3debts', c3.owner.tempPassword)).data.token;
-    await ok('POST', '/auth/change-password', { currentPassword: c3.owner.tempPassword, newPassword: 'own3-password' }, t3);
+    await rpc(t3).auth.changePassword({ currentPassword: c3.owner.tempPassword, newPassword: 'own3-password' });
     const own3 = (await loginAs('own3debts', 'own3-password')).data.token;
     assert.equal((await api('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['telegram'] }, own3)).data.field, 'modules');
     await ok('POST', '/settings/onboarding', { name: 'Клуб 3', modules: ['debts'] }, own3);
@@ -2017,15 +2027,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await p3.json()).debts.unapprovedTotal, 1000);
 
     // Блокировка клуба: вход и уже выданные токены перестают работать; разблокировка возвращает доступ
-    await ok('POST', `/platform/businesses/${created.id}/block`, { reason: 'Не оплачено' }, root.token);
+    await rpc(root.token).platform.block({ id: created.id, reason: 'Не оплачено' });
     assert.equal((await loginAs('own2', 'own2-password')).data.code, 'BUSINESS_BLOCKED');
     assert.equal((await api('GET', '/customers', undefined, op2)).data.code, 'BUSINESS_BLOCKED');
     await assert.rejects(rpc(op2).club.stations.list(), rpcFails(403, 'BUSINESS_BLOCKED'));
     assert.ok((await rpc().club.stations.list()).length > 0);
-    await ok('POST', `/platform/businesses/${created.id}/unblock`, {}, root.token);
+    await rpc(root.token).platform.unblock({ id: created.id });
 
     // Сброс пароля владельца: новый временный пароль и запись в журнале клуба
-    const reset = await ok('POST', `/platform/businesses/${created.id}/reset-owner-password`, {}, root.token);
+    const reset = await rpc(root.token).platform.resetOwnerPassword({ id: created.id });
     assert.equal((await loginAs('own2', 'own2-password')).status, 401);
     const again = (await loginAs('own2', reset.owner.tempPassword)).data;
     assert.equal(again.user.mustChangePassword, true);
@@ -2035,7 +2045,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('брони: пересечения запрещены, стол держится под бронь, «пришёл» превращает бронь в сессию, неявки', { skip: nearMidnight }, async () => {
     // Модуль включает владелец; бронируют кассир и администратор, владелец только смотрит
-    const mods = (await ok('GET', '/auth/me', undefined, owner)).modules as string[];
+    const mods = (await rpc(owner).auth.me()).modules as string[];
     const bk = (t = operator) => rpc(t).club.bookings;
     await assert.rejects(bk(owner).day({}), rpcFails(403, 'MODULE_OFF'));
     assert.equal((await api('PUT', '/settings/modules', { modules: ['bar', 'bookings'] }, owner)).data.field, 'modules');
@@ -2220,11 +2230,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(calls.length, 2);
 
       // Администратор системы видит, что сообщения включены, и шлёт пробное
-      const root = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'root', password: 'root-password-1' }) })).json()).token;
-      assert.deepEqual(await ok('GET', '/platform/alerts', undefined, root), { enabled: true, bot: true, group: true });
-      assert.deepEqual(await ok('POST', '/platform/alerts/test', {}, root), { ok: true });
+      const root = (await rpc('').auth.login({ username: 'root', password: 'root-password-1' })).token;
+      assert.deepEqual(await rpc(root).platform.alerts(), { enabled: true, bot: true, group: true });
+      assert.deepEqual(await rpc(root).platform.testAlert(), { ok: true });
       assert.match(String(calls.at(-1)!.body.text), /Проверка/);
-      assert.equal((await api('GET', '/platform/alerts', undefined, owner)).status, 403);
+      assert.equal((await asApi(rpc(owner).platform.alerts())).status, 403);
 
       // В группе бот отвечает только на /chatid — номером группы
       const hook = (u: object) =>
@@ -2384,7 +2394,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await pool.query(`SELECT deleted_at FROM announcements WHERE id = $1`, [an2])).rows[0].deleted_at, null);
 
     // «Только что»: долги клиентов (имя и сумма) — только тем, кто видит должников
-    const me = await ok('GET', '/auth/me');
+    const me = await rpc().auth.me();
     assert.ok(!me.permissions.includes('debts.manage') && !me.permissions.includes('reports.view'), 'кассир без прав на долги');
     const opRows = (await ok('GET', '/reports/activity?limit=50')).rows;
     assert.ok(!opRows.some((r: any) => r.kind === 'debt' || r.kind === 'repay'), 'кассир не видит долги в ленте');
@@ -2419,7 +2429,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('салон: услуги, мастера, запись и живая очередь, мастер со своего телефона, оплата и процент мастеру', async () => {
     // Включаем салон (вместе с тем, что уже было включено)
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     await setModules([...new Set([...me.modules, 'salon', 'bar', 'shifts'])]);
     const biz = await ok('GET', '/settings/business', undefined, owner);
     await ok('PUT', '/settings/business', { ...biz, industry: 'salon' }, owner);
@@ -2434,7 +2444,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const m = await ok('POST', '/users', { username: 'master1', password: 'master-pass-1', fullName: 'Азиз', role: 'master', commissionPct: 40 }, admin);
     const m2 = await ok('POST', '/users', { username: 'master2', password: 'master-pass-2', fullName: 'Бек', role: 'master', commissionPct: 30 }, admin);
     const loginAs = async (u: string, pw: string) =>
-      (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      (await rpc('').auth.login({ username: u, password: pw })).token;
     const master = await loginAs('master1', 'master-pass-1');
     const masters = await rpc().salon.masters.day({});
     assert.ok(masters.some((x: any) => x.id === m.id && x.commissionPct === 40));
@@ -2513,14 +2523,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('несколько бизнесов в одном аккаунте: новый бизнес, переключение, сводка, общий пароль, подключение входа', async () => {
     const login = async (username: string, password: string) => {
-      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const r = await authFn('login', { username, password });
       return { status: r.status, data: (await r.json()) as any };
     };
     const root = (await login('root', 'root-password-1')).data.token;
     const reg = async (name: string, ownerUsername: string, password: string) => {
-      const c = await ok('POST', '/platform/businesses', { name, ownerUsername, ownerFullName: 'Ислом' }, root);
+      const c = await rpc(root).platform.createBusiness({ name, ownerUsername, ownerFullName: 'Ислом' });
       const first = (await login(ownerUsername, c.owner.tempPassword)).data.token;
-      await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: password }, first);
+      await rpc(first).auth.changePassword({ currentPassword: c.owner.tempPassword, newPassword: password });
       return c.id as number;
     };
     const businessA = await reg('Бильярд Ислома', 'multi', 'multi-pass-1');
@@ -2529,9 +2539,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(a.user.businesses.length, 1);
 
     // Новый бизнес добавляет владелец — и сразу в него переходит
-    assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'salon' })).status, 403, 'кассир не добавляет');
-    assert.equal((await api('POST', '/account/businesses', { name: 'X', industry: 'bakery' }, a.token)).data.field, 'industry');
-    const b = await ok('POST', '/account/businesses', { name: 'Салон Ислома', industry: 'salon' }, a.token);
+    assert.equal((await asApi(rpc().account.createBusiness({ name: 'X', industry: 'salon' }))).status, 403, 'кассир не добавляет');
+    assert.equal((await asApi(rpc(a.token).account.createBusiness({ name: 'X', industry: 'bakery' as never }))).data.field, 'industry');
+    const b = await rpc(a.token).account.createBusiness({ name: 'Салон Ислома', industry: 'salon' });
     const businessB = b.user.businessId;
     assert.notEqual(businessB, businessA);
     assert.equal(b.user.industry, 'salon');
@@ -2551,23 +2561,23 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Следующий вход открывает последний бизнес; переключение — только в свои бизнесы
     const again = (await login('multi', 'multi-pass-1')).data;
     assert.equal(again.user.businessId, businessB);
-    const back = await ok('POST', '/auth/switch', { businessId: businessA }, again.token);
+    const back = await rpc(again.token).auth.switch({ businessId: businessA });
     assert.equal(back.user.businessId, businessA);
     assert.equal(back.user.industry, 'game_club');
-    assert.equal((await api('POST', '/auth/switch', { businessId: 1 }, back.token)).data.code, 'NOT_MEMBER');
+    assert.equal((await asApi(rpc(back.token).auth.switch({ businessId: 1 }))).data.code, 'NOT_MEMBER');
     assert.equal((await login('multi', 'multi-pass-1')).data.user.businessId, businessA);
 
     // Сводка «Все мои бизнесы»: каждый бизнес отдельно и итог
-    const ov = await ok('GET', '/account/overview', undefined, back.token);
+    const ov = await rpc(back.token).account.overview();
     assert.equal(ov.businesses.length, 2);
-    assert.ok(ov.businesses.find((x: any) => x.businessId === businessA).current);
-    assert.equal(typeof ov.businesses[1].numbers.revenue, 'number');
+    assert.ok(ov.businesses.find((x: any) => x.businessId === businessA)!.current);
+    assert.equal(typeof ov.businesses[1].numbers!.revenue, 'number');
     assert.equal(ov.businesses[1].debts, 0);
-    assert.equal(ov.total.numbers.revenue, ov.businesses[0].numbers.revenue + ov.businesses[1].numbers.revenue);
-    assert.equal((await api('GET', '/account/overview', undefined, root)).status, 403);
+    assert.equal(ov.total!.numbers.revenue, ov.businesses[0].numbers!.revenue + ov.businesses[1].numbers!.revenue);
+    assert.equal((await asApi(rpc(root).account.overview())).status, 403);
 
     // Пароль общий: сменили из второго бизнеса — новым паролем входим везде
-    await ok('POST', '/auth/change-password', { currentPassword: 'multi-pass-1', newPassword: 'multi-pass-2' }, b.token);
+    await rpc(b.token).auth.changePassword({ currentPassword: 'multi-pass-1', newPassword: 'multi-pass-2' });
     assert.equal((await login('multi', 'multi-pass-1')).status, 401);
     const c = (await login('multi', 'multi-pass-2')).data;
     // Сотрудник со входом из другого бизнеса: пароль ему здесь не сбросить
@@ -2576,25 +2586,25 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
     // Подключить второй вход: раньше на третий бизнес был свой логин
     const businessC = await reg('Филиал', 'multi2', 'multi2-pass');
-    assert.equal((await api('POST', '/account/link', { username: 'multi2', password: 'wrong' }, c.token)).data.code, 'BAD_CREDENTIALS');
-    assert.equal((await api('POST', '/account/link', { username: 'multi', password: 'multi-pass-2' }, c.token)).data.code, 'SAME_ACCOUNT');
-    const linked = await ok('POST', '/account/link', { username: 'multi2', password: 'multi2-pass' }, c.token);
+    assert.equal((await asApi(rpc(c.token).account.link({ username: 'multi2', password: 'wrong' }))).data.code, 'BAD_CREDENTIALS');
+    assert.equal((await asApi(rpc(c.token).account.link({ username: 'multi', password: 'multi-pass-2' }))).data.code, 'SAME_ACCOUNT');
+    const linked = await rpc(c.token).account.link({ username: 'multi2', password: 'multi2-pass' });
     assert.equal(linked.linked, 1);
     assert.deepEqual(linked.businesses.map((x: any) => x.businessId).sort(), [businessA, businessB, businessC].sort());
     assert.equal((await login('multi2', 'multi2-pass')).status, 401, 'старый вход больше не работает');
     const d = (await login('multi', 'multi-pass-2')).data;
-    const inC = await ok('POST', '/auth/switch', { businessId: businessC }, d.token);
+    const inC = await rpc(d.token).auth.switch({ businessId: businessC });
     assert.equal(inC.user.businessName, 'Филиал');
     assert.equal(inC.user.username, 'multi');
 
     // Безопасность паролей: свой пароль — только с текущим; чужой общий вход не сбросить
-    const me = (await ok('GET', '/auth/me', undefined, owner)).id;
+    const me = (await rpc(owner).auth.me()).id;
     assert.equal((await api('POST', `/users/${me}/password`, { newPassword: 'takeover-1' }, owner)).data.code, 'OWN_PASSWORD', 'украденной сессией свой пароль не сменить');
     // Администратор этого клуба подключил вход своего собственного бизнеса — владелец клуба больше не сбрасывает ему пароль
     const sp = await ok('POST', '/users', { username: 'spanx', password: 'spanx-pass-1', fullName: 'Администратор со своим бизнесом', role: 'admin' }, owner);
     await reg('Свой бизнес администратора', 'spanown', 'spanown-pass');
     const spanTok = (await login('spanx', 'spanx-pass-1')).data.token;
-    await ok('POST', '/account/link', { username: 'spanown', password: 'spanown-pass' }, spanTok);
+    await rpc(spanTok).account.link({ username: 'spanown', password: 'spanown-pass' });
     assert.equal((await api('POST', `/users/${sp.id}/password`, { newPassword: 'takeover-2' }, owner)).data.code, 'SHARED_LOGIN', 'чужой бизнес администратора не забрать сбросом пароля');
     assert.equal((await ok('GET', '/users', undefined, owner)).users.find((x: any) => x.id === sp.id).sharedLogin, true);
     assert.equal((await login('spanx', 'spanx-pass-1')).status, 200);
@@ -2604,16 +2614,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Переключение бизнесов — только у владельца и администратора
     await ok('POST', '/users', { username: 'solo1', password: 'solo1-pass-1', fullName: 'Кассир', role: 'operator' }, owner);
     const soloTok = (await login('solo1', 'solo1-pass-1')).data.token;
-    assert.equal((await api('POST', '/account/link', { username: 'spanown', password: 'spanown-pass' }, soloTok)).status, 403, 'кассир вход не подключает');
-    assert.equal((await api('POST', '/auth/switch', { businessId: businessA }, soloTok)).status, 403, 'кассир бизнесы не переключает');
-    assert.equal((await ok('GET', '/auth/me', undefined, soloTok)).businesses.length, 1);
+    assert.equal((await asApi(rpc(soloTok).account.link({ username: 'spanown', password: 'spanown-pass' }))).status, 403, 'кассир вход не подключает');
+    assert.equal((await asApi(rpc(soloTok).auth.switch({ businessId: businessA }))).status, 403, 'кассир бизнесы не переключает');
+    assert.equal((await rpc(soloTok).auth.me()).businesses.length, 1);
     // Вход сотрудника к себе не подключить: у сотрудника в каждом бизнесе отдельный логин
-    const inA = await ok('POST', '/auth/switch', { businessId: businessA }, d.token);
-    assert.equal((await api('POST', '/account/link', { username: 'solo1', password: 'solo1-pass-1' }, inA.token)).data.code, 'NOT_MANAGER');
+    const inA = await rpc(d.token).auth.switch({ businessId: businessA });
+    assert.equal((await asApi(rpc(inA.token).account.link({ username: 'solo1', password: 'solo1-pass-1' }))).data.code, 'NOT_MANAGER');
 
     // Владелец добавляет администратора из своего другого бизнеса — без пароля
     await ok('POST', '/users', { username: 'adma', password: 'adma-pass-12', fullName: 'Управляющий', role: 'admin' }, inA.token);
-    const inB = await ok('POST', '/auth/switch', { businessId: businessB }, inA.token);
+    const inB = await rpc(inA.token).auth.switch({ businessId: businessB! });
     const cand = await ok('GET', '/users/attachable-admins', undefined, inB.token);
     const adma = cand.find((x: any) => x.username === 'adma');
     assert.ok(adma, 'администратор бизнеса А виден в списке');
@@ -2622,32 +2632,28 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('POST', '/users/attach-admin', { accountId: adma.accountId }, inB.token)).data.code, 'DUPLICATE');
     const admaLogin = (await login('adma', 'adma-pass-12')).data;
     assert.deepEqual(admaLogin.user.businesses.map((x: any) => x.businessId).sort(), [businessA, businessB].sort());
-    const admaB = await ok('POST', '/auth/switch', { businessId: businessB }, admaLogin.token);
+    const admaB = await rpc(admaLogin.token).auth.switch({ businessId: businessB! });
     assert.equal(admaB.user.role, 'admin');
     assert.equal(admaB.user.businessId, businessB);
 
     // Смена пароля выкидывает другие устройства: refresh-cookie другого устройства больше не работает
-    const dev1 = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'spanx', password: 'spanx-pass-1' }) });
+    const dev1 = await authFn('login', { username: 'spanx', password: 'spanx-pass-1' });
     const cookie1 = (dev1.headers.get('set-cookie') ?? '').split(';')[0];
     assert.ok(cookie1.includes('='), 'refresh-cookie выдана');
-    const dev2 = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'spanx', password: 'spanx-pass-1' }) });
-    await ok('POST', '/auth/change-password', { currentPassword: 'spanx-pass-1', newPassword: 'spanx-pass-2' }, ((await dev2.json()) as any).token);
-    assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: cookie1 } })).status, 401, 'сессия другого устройства закрыта');
-    assert.equal((await api('GET', '/auth/me', undefined, ((await dev1.json()) as any).token)).status, 401, 'access-токен другого устройства тоже погашен');
+    const dev2 = await authFn('login', { username: 'spanx', password: 'spanx-pass-1' });
+    await rpc(((await dev2.json()) as any).token).auth.changePassword({ currentPassword: 'spanx-pass-1', newPassword: 'spanx-pass-2' });
+    assert.equal((await authFn('refresh', {}, { Cookie: cookie1 })).status, 401, 'сессия другого устройства закрыта');
+    assert.equal((await asApi(rpc(((await dev1.json()) as any).token).auth.me())).status, 401, 'access-токен другого устройства тоже погашен');
   });
 
   test('повтор украденного refresh гасит все сессии аккаунта, гонка вкладок — нет', async () => {
-    const cookiePair = (res: Response) => {
+    const cookiePair = (res: { headers: Headers }) => {
       const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') ?? ''];
       const line = list.find((c) => c.startsWith('gc_refresh=')) ?? '';
       return line.split(';')[0];
     };
     const loginDev = async () => {
-      const res = await fetch(base + '/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'reuse1', password: 'reuse-pass-1' }),
-      });
+      const res = await authFn('login', { username: 'reuse1', password: 'reuse-pass-1' });
       const data = (await res.json()) as { token: string };
       assert.equal(res.status, 200);
       return { cookie: cookiePair(res), token: data.token };
@@ -2657,35 +2663,35 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     process.env.REFRESH_REUSE_GRACE_MS = '0';
     const dev1 = await loginDev();
     const dev2 = await loginDev();
-    const rotated = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev1.cookie } });
+    const rotated = await authFn('refresh', {}, { Cookie: dev1.cookie });
     assert.equal(rotated.status, 200);
     const cookie1b = cookiePair(rotated);
     const token1b = ((await rotated.json()) as { token: string }).token;
-    const stolen = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev1.cookie } });
+    const stolen = await authFn('refresh', {}, { Cookie: dev1.cookie });
     assert.equal(stolen.status, 401);
     assert.equal(((await stolen.json()) as { code: string }).code, 'SESSION_REUSE');
-    assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: cookie1b } })).status, 401, 'новая сессия того же устройства погашена');
-    assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev2.cookie } })).status, 401, 'второе устройство погашено');
-    assert.equal((await api('GET', '/auth/me', undefined, dev1.token)).status, 401);
-    assert.equal((await api('GET', '/auth/me', undefined, token1b)).status, 401);
-    assert.equal((await api('GET', '/auth/me', undefined, dev2.token)).status, 401);
+    assert.equal((await authFn('refresh', {}, { Cookie: cookie1b })).status, 401, 'новая сессия того же устройства погашена');
+    assert.equal((await authFn('refresh', {}, { Cookie: dev2.cookie })).status, 401, 'второе устройство погашено');
+    assert.equal((await asApi(rpc(dev1.token).auth.me())).status, 401);
+    assert.equal((await asApi(rpc(token1b).auth.me())).status, 401);
+    assert.equal((await asApi(rpc(dev2.token).auth.me())).status, 401);
 
     process.env.REFRESH_REUSE_GRACE_MS = '60000';
     const dev3 = await loginDev();
-    const rot = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev3.cookie } });
+    const rot = await authFn('refresh', {}, { Cookie: dev3.cookie });
     assert.equal(rot.status, 200);
     const cookie3b = cookiePair(rot);
-    const race = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: dev3.cookie } });
+    const race = await authFn('refresh', {}, { Cookie: dev3.cookie });
     assert.equal(race.status, 401);
     assert.equal(((await race.json()) as { code: string }).code, 'REFRESH_RACE');
-    assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: cookie3b } })).status, 200, 'гонка двух вкладок не гасит новую сессию');
+    assert.equal((await authFn('refresh', {}, { Cookie: cookie3b })).status, 200, 'гонка двух вкладок не гасит новую сессию');
     delete process.env.REFRESH_REUSE_GRACE_MS;
   });
 
   test('салон: график мастеров, свободное время, запись через Telegram, напоминание и отмена', async () => {
     const tgLib = await import('./core/telegram/index.js');
     const { telegramTick } = await import('./core/telegram/index.js');
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'salon', 'telegram', 'shifts'])]);
     const calls: Array<{ method: string; body: any }> = [];
@@ -2862,9 +2868,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('магазин: отрасль, штрихкод уникален, приход от поставщика с оплатой из кассы', async () => {
     const biz = await ok('GET', '/settings/business', undefined, owner);
     await ok('PUT', '/settings/business', { ...biz, industry: 'shop' }, owner);
-    assert.equal((await ok('GET', '/auth/me', undefined, owner)).industry, 'shop');
+    assert.equal((await rpc(owner).auth.me()).industry, 'shop');
     try {
-      const me = await ok('GET', '/auth/me', undefined, owner);
+      const me = await rpc(owner).auth.me();
       await setModules([...new Set([...me.modules, 'bar', 'expenses', 'shifts'])]);
       // Штрихкод: второй продаваемый товар с тем же кодом не создать
       const a = await ok('POST', '/products', { name: 'Кола 1л', price: 12000, costPrice: 8000, barcode: '4780001112223', trackStock: true, stockQty: 5 }, owner);
@@ -2908,16 +2914,16 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const list = await ok('GET', '/products/receipts');
       assert.ok(list.some((x: any) => x.supplier === 'ООО Напитки' && x.items.length === 2 && x.itemsCount === 2));
       // Владелец за кассой не работает: старый переключатель «сам за кассой» больше ничего не включает
-      assert.equal((await ok('GET', '/auth/me', undefined, owner)).permissions.includes('bar.sell'), false);
+      assert.equal((await rpc(owner).auth.me()).permissions.includes('bar.sell'), false);
       await ok('PUT', '/settings/business', { ...biz, industry: 'shop', ownerWorks: true }, owner);
-      const ownerNow = await ok('GET', '/auth/me', undefined, owner);
+      const ownerNow = await rpc(owner).auth.me();
       assert.ok(!ownerNow.permissions.includes('bar.sell') && !ownerNow.permissions.includes('shift.open'));
       const sale = await api('POST', '/sales', { items: [{ productId: a.id, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 12000 }] } }, owner);
       assert.equal(sale.status, 403, 'владелец не продаёт');
     } finally {
       await ok('PUT', '/settings/business', { ...biz, ownerWorks: false }, owner);
     }
-    assert.equal((await ok('GET', '/auth/me', undefined, owner)).permissions.includes('bar.sell'), false);
+    assert.equal((await rpc(owner).auth.me()).permissions.includes('bar.sell'), false);
   });
 
   test('магазин: продажа на вес — цена за кг, остаток в граммах, себестоимость, приход и перевод на вес', async () => {
@@ -3081,12 +3087,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('кафе: столы, заказ официанта, кухня, подача, оплата через кассу, отмены и скидка', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       const login = async (u: string, pw: string) =>
-        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+        (await rpc('').auth.login({ username: u, password: pw })).token;
       await ok('POST', '/users', { username: 'waiter1', password: 'waiter-pass-1', fullName: 'Жасур', role: 'waiter' }, admin);
       await ok('POST', '/users', { username: 'cook1', password: 'cook-pass-12', fullName: 'Шеф', role: 'cook' }, admin);
       const waiter = await login('waiter1', 'waiter-pass-1');
@@ -3154,7 +3160,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Оплата заказа — новый чек и списание склада: «Бар» и остатки узнают сразу (живые данные)
       const liveLib = await import('./core/live/index.js');
       const liveTopics: string[] = [];
-      const liveSub = liveLib.subscribe((await ok('GET', '/auth/me')).businessId, undefined, (ev) => liveTopics.push(...ev.topics));
+      const liveSub = liveLib.subscribe((await rpc().auth.me()).businessId!, undefined, (ev) => liveTopics.push(...ev.topics));
       const paid = await rpc().cafe.orders.pay({ id: o.id, payRest: 'cash' });
       await new Promise((r) => setTimeout(r, 300));
       liveSub.unsubscribe();
@@ -3194,12 +3200,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('кафе: варианты и добавки блюд, обслуживание в счёте за столом', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       const login = async (u: string, pw: string) =>
-        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+        (await rpc('').auth.login({ username: u, password: pw })).token;
       const waiter = await login('waiter1', 'waiter-pass-1');
       const kebab = await ok('POST', '/products', { name: 'Шашлык (вар.)', price: 25000, costPrice: 10000, trackStock: false }, owner);
       // Группа выбора из одного варианта и вариант без группы — ошибки
@@ -3261,12 +3267,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('салон: материалы услуги списываются при оплате визита, себестоимость в отчёте, мастер цены закупки не видит', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'salon', 'bar', 'shifts'])]);
     try {
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-      const master = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'master1', password: 'master-pass-1' }) })).json()).token;
+      const master = (await rpc('').auth.login({ username: 'master1', password: 'master-pass-1' })).token;
       const stock = async (id: number) => {
         const p = (await ok('GET', '/products', undefined, owner)).find((x: any) => x.id === id);
         return p.stockQty + (p.warehouseQty ?? 0);
@@ -3316,15 +3322,15 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('кафе: бронь стола → заказ, чаевые официанту и выдача из кассы, QR-меню без входа', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const login = async (u: string, pw: string) =>
-        (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+        (await rpc('').auth.login({ username: u, password: pw })).token;
       const waiter = await login('waiter1', 'waiter-pass-1');
-      const waiterId = (await ok('GET', '/auth/me', undefined, waiter)).id;
+      const waiterId = (await rpc(waiter).auth.me()).id;
       const t = await rpc(admin).cafe.tables.save({ name: 'Бронь-стол', seats: 6 });
       const lagman = await ok('POST', '/products', { name: 'Лагман', price: 30000, costPrice: 12000, trackStock: false, category: 'Горячее' }, owner);
 
@@ -3396,7 +3402,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('техкарты: блюдо списывает продукты на кассе и в кафе, себестоимость из продуктов, сырьё не продаётся', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     const oldModules = me.modules;
     await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
@@ -3638,7 +3644,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     // Оплата бара на сессии меняет чеки дня — «Бар» узнаёт об этом сразу (живые данные)
     const liveLib = await import('./core/live/index.js');
     const liveTopics: string[] = [];
-    const liveSub = liveLib.subscribe((await ok('GET', '/auth/me')).businessId, undefined, (ev) => liveTopics.push(...ev.topics));
+    const liveSub = liveLib.subscribe((await rpc().auth.me()).businessId!, undefined, (ev) => liveTopics.push(...ev.topics));
     const c1 = await rpc().club.sessions.close({ id: s1.id, membershipId: m.id, payRest: 'cash' });
     await new Promise((r) => setTimeout(r, 300));
     liveSub.unsubscribe();
@@ -3692,8 +3698,8 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('устройства кассы: подключение кодом, вход только с касс для сотрудников смены, отключение закрывает вход', async () => {
     const login = (username: string, device?: string, password = 'secret1') =>
-      fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(device ? { 'X-Device-Token': device } : {}) }, body: JSON.stringify({ username, password }) });
-    const cookieOf = (r: Response) => (r.headers.getSetCookie?.() ?? []).find((c) => c.startsWith('gc_refresh='))?.split(';')[0] ?? '';
+      authFn('login', { username, password }, device ? { 'X-Device-Token': device } : {});
+    const cookieOf = (r: { headers: Headers }) => (r.headers.getSetCookie?.() ?? []).find((c) => c.startsWith('gc_refresh='))?.split(';')[0] ?? '';
 
     assert.equal((await api('POST', '/devices', { name: 'Касса 1' })).status, 403, 'кассир устройства не заводит');
     const d = await ok('POST', '/devices', { name: 'Касса 1' }, owner);
@@ -3703,9 +3709,9 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await pair(wrong)).status, 400);
     // Планшет вводит код без входа сотрудника — открытые «Настройки → Устройства» всё равно узнают (живые данные)
     const liveLib = await import('./core/live/index.js');
-    const bizId = (await ok('GET', '/auth/me', undefined, owner)).businessId;
+    const bizId = (await rpc(owner).auth.me()).businessId;
     const liveTopics: string[] = [];
-    const liveSub = liveLib.subscribe(bizId, undefined, (ev) => liveTopics.push(...ev.topics));
+    const liveSub = liveLib.subscribe(bizId!, undefined, (ev) => liveTopics.push(...ev.topics));
     const pr = await pair(d.code);
     assert.equal(pr.status, 200);
     await new Promise((r) => setTimeout(r, 300));
@@ -3725,7 +3731,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       // Правило «только с касс»: личный телефон кассира больше не входит, касса — входит; админ — откуда угодно
       const oldCookie = cookieOf(await login('op'));
       await ok('PUT', '/devices/policy', { devicesOnly: true }, owner);
-      assert.equal((await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: oldCookie } })).status, 401, 'вход с телефона закрыт сразу');
+      assert.equal((await authFn('refresh', {}, { Cookie: oldCookie })).status, 401, 'вход с телефона закрыт сразу');
       const denied = await login('op');
       assert.equal(denied.status, 403);
       assert.equal((await denied.json()).code, 'DEVICE_REQUIRED');
@@ -3733,14 +3739,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       assert.equal(onDevice.status, 200);
       const devCookie = cookieOf(onDevice);
       assert.equal((await login('adm', undefined, 'other-pass-1')).status, 200, 'администратор входит откуда угодно');
-      const refreshed = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: devCookie } });
+      const refreshed = await authFn('refresh', {}, { Cookie: devCookie });
       assert.equal(refreshed.status, 200, 'вход на кассе обновляется');
       const devCookie2 = cookieOf(refreshed);
       assert.equal((await ok('GET', '/devices', undefined, owner)).devices.find((x: any) => x.id === d.id).lastUser, 'Кассир');
 
       // Отключили устройство — вход на нём закрыт, ключ не действует
       await ok('POST', `/devices/${d.id}/revoke`, {}, owner);
-      const after = await fetch(base + '/auth/refresh', { method: 'POST', headers: { Cookie: devCookie2 } });
+      const after = await authFn('refresh', {}, { Cookie: devCookie2 });
       assert.equal(after.status, 401);
       const again = await login('op', token);
       assert.equal(again.status, 401);
@@ -3971,7 +3977,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     d = await play(semis[1], 0, 2);
     const fin = d.matches.find((m: any) => m.round === 3);
     const station = (await rpc().club.stations.list())[0];
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     if (!me.modules.includes('bookings')) await ok('PUT', '/settings/modules', { modules: [...me.modules, 'bookings'] }, owner);
     const at = new Date(Date.now() + 7200_000).toISOString();
     d = await tn().schedule({ id: t.id, matchId: fin.id, scheduledAt: at, stationIds: [station.id], minutes: 90 });
@@ -4020,7 +4026,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('гостиница: предоплата при отмене и раннем выезде не теряется, мини-бар можно убрать', async () => {
-    const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
+    const oldModules: string[] = (await rpc(owner).auth.me()).modules;
     await setModules([...new Set([...oldModules, 'hotel', 'bar'])]);
     try {
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 100000 });
@@ -4082,35 +4088,27 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   test('автовыход при простое: настройка бизнеса, только для сотрудников', async () => {
     const biz = await ok('GET', '/settings/business', undefined, owner);
     assert.equal(biz.idleLogoutMin, 0);
-    assert.equal((await ok('GET', '/auth/me')).idleLogoutMin, 0);
+    assert.equal((await rpc().auth.me()).idleLogoutMin, 0);
     const base = { name: biz.name, phone: biz.phone, address: biz.address, openTime: biz.openTime, closeTime: biz.closeTime };
     assert.equal((await api('PUT', '/settings/business', { ...base, idleLogoutMin: 20 }, owner)).status, 400);
     assert.equal((await api('PUT', '/settings/business', { ...base, idleLogoutMin: 15 })).status, 403);
     try {
       await ok('PUT', '/settings/business', { ...base, idleLogoutMin: 15 }, owner);
-      assert.equal((await ok('GET', '/auth/me')).idleLogoutMin, 15);
-      assert.equal((await ok('GET', '/auth/me', undefined, admin)).idleLogoutMin, 15);
+      assert.equal((await rpc().auth.me()).idleLogoutMin, 15);
+      assert.equal((await rpc(admin).auth.me()).idleLogoutMin, 15);
       // Владельца автовыход не касается
-      assert.equal((await ok('GET', '/auth/me', undefined, owner)).idleLogoutMin, 0);
+      assert.equal((await rpc(owner).auth.me()).idleLogoutMin, 0);
     } finally {
       await ok('PUT', '/settings/business', { ...base, idleLogoutMin: 0 }, owner);
     }
   });
 
   test('платформа: входы сотрудников без данных клиентов', async () => {
-    const rootRes = await fetch(base + '/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (Linux) Chrome/120.0' },
-      body: JSON.stringify({ username: 'root', password: 'root-password-1' }),
-    });
+    const rootRes = await authFn('login', { username: 'root', password: 'root-password-1' }, { 'User-Agent': 'Mozilla/5.0 (Linux) Chrome/120.0' });
     const root = ((await rootRes.json()) as { token: string }).token;
     // Второй вход того же человека с того же браузера — не новая строка, а счётчик у устройства
-    await fetch(base + '/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (Linux) Chrome/120.0' },
-      body: JSON.stringify({ username: 'root', password: 'root-password-1' }),
-    });
-    const view = await ok('GET', '/platform/security', undefined, root);
+    await authFn('login', { username: 'root', password: 'root-password-1' }, { 'User-Agent': 'Mozilla/5.0 (Linux) Chrome/120.0' });
+    const view = await rpc(root).platform.security();
     const mine = view.people.find((p: { username: string }) => p.username === 'root');
     assert.ok(mine, 'свой вход виден');
     assert.equal(mine.online, true);
@@ -4123,11 +4121,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.ok(Array.isArray(view.closed));
     assert.equal(JSON.stringify(view).includes('password'), false);
     assert.equal(JSON.stringify(view).includes('token_hash'), false);
-    assert.equal((await api('GET', '/platform/security', undefined, operator)).status, 403);
+    assert.equal((await asApi(rpc().platform.security())).status, 403);
   });
 
   test('салон: абонемент списывает визит и не берёт деньги за услугу второй раз', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     await setModules([...new Set([...me.modules, 'salon', 'shifts'])]);
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const users = await ok('GET', '/users', undefined, owner);
@@ -4148,7 +4146,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('салон: сертификат закрывает визит на остаток и не берёт эти деньги второй раз', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     await setModules([...new Set([...me.modules, 'salon', 'shifts'])]);
     if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
     const users = await ok('GET', '/users', undefined, owner);
@@ -4181,7 +4179,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('салон: формула краски и фото остаются у клиента', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     await setModules([...new Set([...me.modules, 'salon'])]);
     const customer = await ok('POST', '/customers', { name: 'Краска Клиент' }, admin);
     const note = await rpc(admin).salon.history.addColor({ id: customer.id, formula: '7/1 + оксид 6% 1:1, 35 мин' });
@@ -4249,7 +4247,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('гостиница: сезон фиксирует цену ночей, паспорт виден на доске', async () => {
-    const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
+    const oldModules: string[] = (await rpc(owner).auth.me()).modules;
     await setModules([...new Set([...oldModules, 'hotel'])]);
     const room = await rpc(admin).hotel.rooms.create({ name: 'Сезон-1', nightlyRate: 100000 });
     await rpc(admin).hotel.seasons.save({ name: 'Новый год', startsOn: '2027-01-01', endsOn: '2027-01-10', nightlyRate: 300000 });
@@ -4268,18 +4266,18 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('группы бизнесов: владелец объединяет свои бизнесы, общий отчёт; чужие и уже сгруппированные — нельзя', async () => {
     const login = async (username: string, password: string) => {
-      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const r = await authFn('login', { username, password });
       return (await r.json()) as any;
     };
     const root = (await login('root', 'root-password-1')).token;
-    const c = await ok('POST', '/platform/businesses', { name: 'Клуб Группы', ownerUsername: 'grp', ownerFullName: 'Ислом' }, root);
+    const c = await rpc(root).platform.createBusiness({ name: 'Клуб Группы', ownerUsername: 'grp', ownerFullName: 'Ислом' });
     const first = (await login('grp', c.owner.tempPassword)).token;
-    await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: 'grp-pass-12' }, first);
+    await rpc(first).auth.changePassword({ currentPassword: c.owner.tempPassword, newPassword: 'grp-pass-12' });
     let tok = (await login('grp', 'grp-pass-12')).token;
     const A = c.id as number;
-    const cafe = await ok('POST', '/account/businesses', { name: 'Кафе Группы', industry: 'cafe' }, tok);
+    const cafe = await rpc(tok).account.createBusiness({ name: 'Кафе Группы', industry: 'cafe' });
     await ok('POST', '/settings/onboarding', { name: 'Кафе Группы', modules: ['cafe', 'bar', 'shifts'] }, cafe.token);
-    const hotel = await ok('POST', '/account/businesses', { name: 'Отель Группы', industry: 'hotel' }, cafe.token);
+    const hotel = await rpc(cafe.token).account.createBusiness({ name: 'Отель Группы', industry: 'hotel' });
     await ok('POST', '/settings/onboarding', { name: 'Отель Группы', modules: ['hotel', 'shifts'] }, hotel.token);
     const B = cafe.user.businessId as number;
     const C = hotel.user.businessId as number;
@@ -4307,11 +4305,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await api('PUT', `/groups/${id}`, { name: 'Взлом' }, owner)).status, 404);
 
     // Общий отчёт: итог группы — сумма её бизнесов
-    const ov = await ok('GET', '/account/overview', undefined, tok);
+    const ov = await rpc(tok).account.overview();
     const og = ov.groups.find((x: any) => x.id === id);
     const members = ov.businesses.filter((b: any) => b.groupId === id);
     assert.equal(members.length, 3);
-    assert.equal(og.total.numbers.revenue, members.reduce((s: number, b: any) => s + b.numbers.revenue, 0));
+    assert.equal(og!.total!.numbers.revenue, members.reduce((s: number, b: any) => s + b.numbers.revenue, 0));
 
     g = await ok('PUT', `/groups/${id}`, { name: 'Сеть Ислома' }, tok);
     assert.equal(g.groups[0].name, 'Сеть Ислома');
@@ -4328,19 +4326,19 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('группа: общие клиенты (поиск, карточка, общий стоп-лист) и общие баллы по телефону; выключили — баллы вернулись', async () => {
     const login = async (username: string, password: string) => {
-      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const r = await authFn('login', { username, password });
       return (await r.json()) as any;
     };
     const root = (await login('root', 'root-password-1')).token;
-    const c = await ok('POST', '/platform/businesses', { name: 'Клуб Баллов', ownerUsername: 'grp2', ownerFullName: 'Бек' }, root);
+    const c = await rpc(root).platform.createBusiness({ name: 'Клуб Баллов', ownerUsername: 'grp2', ownerFullName: 'Бек' });
     const first = (await login('grp2', c.owner.tempPassword)).token;
-    await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: 'grp2-pass-12' }, first);
+    await rpc(first).auth.changePassword({ currentPassword: c.owner.tempPassword, newPassword: 'grp2-pass-12' });
     const A = c.id as number;
-    const cafe = await ok('POST', '/account/businesses', { name: 'Кафе Баллов', industry: 'cafe' }, (await login('grp2', 'grp2-pass-12')).token);
+    const cafe = await rpc((await login('grp2', 'grp2-pass-12')).token).account.createBusiness({ name: 'Кафе Баллов', industry: 'cafe' });
     await ok('POST', '/settings/onboarding', { name: 'Кафе Баллов', modules: ['cafe', 'bar'] }, cafe.token);
     const B = cafe.user.businessId as number;
     const tokB = cafe.token as string;
-    const tokA = (await ok('POST', '/auth/switch', { businessId: A }, tokB)).token as string;
+    const tokA = (await rpc(tokB).auth.switch({ businessId: A })).token as string;
 
     // В клубе: клиент с телефоном и 500 баллов
     await ok('PUT', '/loyalty/settings', { on: true, earnPct: 10, maxRedeemPct: 50 }, tokA);
@@ -4399,20 +4397,20 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('группа: общий каталог — карточки общие (по штрихкоду и названию), своя цена, остатки у каждого свои', async () => {
     const login = async (username: string, password: string) => {
-      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const r = await authFn('login', { username, password });
       return (await r.json()) as any;
     };
     const root = (await login('root', 'root-password-1')).token;
-    const c = await ok('POST', '/platform/businesses', { name: 'Клуб Каталога', ownerUsername: 'grp3', ownerFullName: 'Тимур' }, root);
+    const c = await rpc(root).platform.createBusiness({ name: 'Клуб Каталога', ownerUsername: 'grp3', ownerFullName: 'Тимур' });
     const first = (await login('grp3', c.owner.tempPassword)).token;
-    await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: 'grp3-pass-12' }, first);
+    await rpc(first).auth.changePassword({ currentPassword: c.owner.tempPassword, newPassword: 'grp3-pass-12' });
     const A = c.id as number;
-    const cafe = await ok('POST', '/account/businesses', { name: 'Кафе Каталога', industry: 'cafe' }, (await login('grp3', 'grp3-pass-12')).token);
+    const cafe = await rpc((await login('grp3', 'grp3-pass-12')).token).account.createBusiness({ name: 'Кафе Каталога', industry: 'cafe' });
     await ok('POST', '/settings/onboarding', { name: 'Кафе Каталога', modules: ['cafe', 'bar'] }, cafe.token);
     const B = cafe.user.businessId as number;
     const tokB = cafe.token as string;
-    const tokA = (await ok('POST', '/auth/switch', { businessId: A }, tokB)).token as string;
-    await ok('PUT', '/settings/modules', { modules: [...new Set([...(await ok('GET', '/auth/me', undefined, tokA)).modules, 'bar'])] }, tokA);
+    const tokA = (await rpc(tokB).auth.switch({ businessId: A })).token as string;
+    await ok('PUT', '/settings/modules', { modules: [...new Set([...(await rpc(tokA).auth.me()).modules, 'bar'])] }, tokA);
 
     await ok('POST', '/products', { name: 'Кола', price: 8000, barcode: '4780001', trackStock: true, stockQty: 10 }, tokA);
     await ok('POST', '/products', { name: 'Чипсы', price: 5000 }, tokA);
@@ -4459,7 +4457,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('модули: в игровом клубе можно кухню (кафе), а салон и гостиница — отдельным бизнесом; включённое раньше остаётся', async () => {
-    const me = await ok('GET', '/auth/me', undefined, owner);
+    const me = await rpc(owner).auth.me();
     const base: string[] = me.modules.filter((m: string) => !['salon', 'hotel', 'cafe', 'shop', 'delivery'].includes(m));
     await setModules(base);
     const salon = await api('PUT', '/settings/modules', { modules: [...base, 'salon'] }, owner);
@@ -4588,7 +4586,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(receipts.find((r: any) => r.saleId === s5.id && r.kind === 'sale')?.status, 'cancelled');
     assert.equal(receipts.some((r: any) => r.saleId === s5.id && r.kind === 'refund'), false);
     // Погашение долга: долговая часть в чек продажи не входит — чек на неё пробивается, когда клиент платит
-    await setModules([...(await ok('GET', '/auth/me', undefined, owner)).modules, 'debts']);
+    await setModules([...(await rpc(owner).auth.me()).modules, 'debts']);
     const debtor = { customerName: 'Чек Должник', phone: '+998901119900' };
     await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 2 }], settlement: { payments: [{ method: 'cash', amount: 1000 }], debt: debtor } }, admin);
     await ok('POST', '/sales', { items: [{ productId: plain.id, qty: 1 }], settlement: { payments: [], debt: debtor } }, admin);
@@ -5013,7 +5011,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     let credit = await rpc(owner).pchall.credit();
     assert.deepEqual([credit.configured, credit.levels.map((l: any) => l.name), credit.levels.map((l: any) => l.suggested)], [false, ['Новичок', 'Постоянный', 'Проверенный', 'VIP'], [0, 0, 50000, 150000]]);
     assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, [], 'пока лимиты не заданы — долга нет');
-    const opt = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'opt', password: 'opt-password' }) })).json()).token;
+    const opt = (await rpc('').auth.login({ username: 'opt', password: 'opt-password' })).token;
     const trustCfg = await ok('GET', '/trust/settings', undefined, owner);
     const saveTrust = (patch: object) => api('PUT', '/trust/settings', { ...Object.fromEntries(['on', 'debtMin', 'levels', 'presets', 'weights', 'longSessionMin', 'offpeakFrom', 'offpeakTo'].map((k) => [k, trustCfg[k]])), ...patch }, owner);
     const gc = await ok('POST', '/customers', { name: 'Азиз из клуба', phone: '+998 90 123 00 01', consent: true }, owner);
@@ -5047,79 +5045,82 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('регистрация и подписка: бизнес регистрируется сам, пробный период, после окончания — только просмотр, оплата продлевает', async () => {
-    const post = async (path: string, body: unknown) => {
-      const r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      return { status: r.status, data: (await r.json().catch(() => ({}))) as any };
-    };
-    const root = (await post('/auth/login', { username: 'root', password: 'root-password-1' })).data.token as string;
+    const signup = (body: Parameters<ReturnType<typeof rpc>['signup']['register']>[0]) => asApi(rpc('').signup.register(body));
+    const root = (await rpc('').auth.login({ username: 'root', password: 'root-password-1' })).token;
     const form = { businessName: 'Чайхана Новая', fullName: 'Жасур', phone: '90 123 45 67', username: 'jasur', password: 'jasur-pass-1' };
-    const state = async (t: string) => (await ok('GET', '/auth/me', undefined, t)).subscription.state;
+    const state = async (t: string) => (await rpc(t).auth.me()).subscription.state;
 
     // По умолчанию регистрация закрыта; открывает её только администратор системы
-    assert.deepEqual(await ok('GET', '/signup', undefined, ''), { open: false, trialDays: 14 });
-    assert.equal((await post('/signup', form)).data.code, 'SIGNUP_CLOSED');
+    assert.deepEqual(await rpc('').signup.info(), { open: false, trialDays: 14 });
+    assert.equal((await signup(form)).data.code, 'SIGNUP_CLOSED');
     const settings = { signupOpen: true, trialDays: 7, graceDays: 2, payContact: 'Telegram @tillo' };
-    assert.equal((await api('PUT', '/platform/billing/settings', settings, owner)).status, 403);
-    await ok('PUT', '/platform/billing/settings', settings, root);
-    assert.deepEqual(await ok('GET', '/signup', undefined, ''), { open: true, trialDays: 7 });
+    assert.equal((await asApi(rpc(owner).platform.billing.saveSettings(settings))).status, 403);
+    await rpc(root).platform.billing.saveSettings(settings);
+    assert.deepEqual(await rpc('').signup.info(), { open: true, trialDays: 7 });
 
     // Проверки формы: занятый логин, телефон, короткий пароль, ловушка для ботов
-    assert.equal((await post('/signup', { ...form, username: 'owner' })).data.field, 'username');
-    assert.equal((await post('/signup', { ...form, phone: '123' })).data.field, 'phone');
-    assert.equal((await post('/signup', { ...form, password: 'short' })).data.field, 'password');
-    assert.equal((await post('/signup', { ...form, website: 'http://spam' })).status, 400);
+    assert.equal((await signup({ ...form, username: 'owner' })).data.field, 'username');
+    assert.equal((await signup({ ...form, phone: '123' })).data.field, 'phone');
+    assert.equal((await signup({ ...form, password: 'short' })).data.field, 'password');
+    assert.equal((await signup({ ...form, website: 'http://spam' })).status, 400);
 
-    const reg = await post('/signup', form);
-    assert.equal(reg.status, 201, JSON.stringify(reg.data));
+    const reg = await signup(form);
+    assert.equal(reg.status, 200, JSON.stringify(reg.data));
     const tok = reg.data.token as string;
     const u = reg.data.user;
     assert.deepEqual([u.role, u.businessName, u.mustChangePassword, u.onboardingDone], ['owner', 'Чайхана Новая', false, false]);
     assert.deepEqual([u.subscription.state, u.subscription.daysLeft, u.subscription.readOnly], ['trial', 7, false]);
     const B = u.businessId as number;
     // Входит своим паролем; бизнес пустой — чужих данных в нём нет
-    assert.equal((await post('/auth/login', { username: 'jasur', password: 'jasur-pass-1' })).status, 200);
+    assert.equal((await asApi(rpc('').auth.login({ username: 'jasur', password: 'jasur-pass-1' }))).status, 200);
     await ok('POST', '/settings/onboarding', { name: 'Чайхана Новая', modules: ['cafe', 'bar'], industry: 'cafe' }, tok);
     assert.equal((await ok('GET', '/products', undefined, tok)).length, 0);
 
     // Администратор системы видит, откуда бизнес и телефон для связи; прежние бизнесы работают без ограничения
-    const row = (await ok('GET', '/platform/businesses', undefined, root)).find((x: any) => x.id === B);
-    assert.deepEqual([row.signupSource, row.contactPhone, row.subscription.state], ['self', '+998901234567', 'trial']);
+    const row = (await rpc(root).platform.businesses()).find((x: any) => x.id === B);
+    assert.deepEqual([row!.signupSource, row!.contactPhone, row!.subscription.state], ['self', '+998901234567', 'trial']);
     assert.equal(await state(owner), 'free');
 
     // Тарифы ведёт администратор системы; владелец видит действующие и как оплатить
-    const plan = await ok('POST', '/platform/billing/plans', { name: 'Базовый', price: 150000, description: 'Одна точка' }, root);
-    const hidden = await ok('POST', '/platform/billing/plans', { name: 'Старый', price: 1, isActive: false }, root);
-    let mine = await ok('GET', '/billing', undefined, tok);
+    const plan = await rpc(root).platform.billing.savePlan({ name: 'Базовый', price: 150000, description: 'Одна точка' });
+    const hidden = await rpc(root).platform.billing.savePlan({ name: 'Старый', price: 1, isActive: false });
+    let mine = await rpc(tok).billing.mine();
     assert.deepEqual([mine.subscription.state, mine.plans.map((x: any) => x.name), mine.payContact, mine.payments.length], ['trial', ['Базовый'], 'Telegram @tillo', 0]);
-    assert.equal((await api('GET', '/billing')).status, 403, 'кассиру подписка не показывается');
-    assert.equal((await api('GET', '/platform/billing', undefined, tok)).status, 403);
+    assert.equal((await asApi(rpc().billing.mine())).status, 403, 'кассиру подписка не показывается');
+    assert.equal((await asApi(rpc(tok).platform.billing.get())).status, 403);
 
     // Пробный период закончился: льготные дни — работает, дальше — только просмотр
     await pool.query(`UPDATE businesses SET trial_until = now() - interval '1 day' WHERE id = $1`, [B]);
     assert.equal(await state(tok), 'grace');
     await ok('POST', '/products', { name: 'Чай', price: 5000, trackStock: false }, tok);
     await pool.query(`UPDATE businesses SET trial_until = now() - interval '5 days' WHERE id = $1`, [B]);
-    const me = await ok('GET', '/auth/me', undefined, tok);
+    const me = await rpc(tok).auth.me();
     assert.deepEqual([me.subscription.state, me.subscription.readOnly], ['expired', true]);
     const denied = await api('POST', '/products', { name: 'Плов', price: 30000, trackStock: false }, tok);
     assert.deepEqual([denied.status, denied.data.code], [402, 'SUBSCRIPTION_EXPIRED']);
     assert.equal((await ok('GET', '/products', undefined, tok)).length, 1, 'данные видны');
-    assert.equal((await post('/auth/login', { username: 'jasur', password: 'jasur-pass-1' })).status, 200, 'войти можно');
-    assert.equal((await ok('GET', '/billing', undefined, tok)).subscription.state, 'expired');
+    // Серверные функции — так же: читающая работает, изменяющая — нет (раньше любая функция считалась изменяющей)
+    assert.ok(Array.isArray((await rpc(tok).pult.announcements.list()).rows), 'чтение функцией при закончившейся подписке');
+    assert.deepEqual(
+      await rpcError(rpc(tok).pult.announcements.create({ text: 'Плов' })).then((e) => [e?.status, e?.body.code]),
+      [402, 'SUBSCRIPTION_EXPIRED'],
+    );
+    assert.equal((await asApi(rpc('').auth.login({ username: 'jasur', password: 'jasur-pass-1' }))).status, 200, 'войти можно');
+    assert.equal((await rpc(tok).billing.mine()).subscription.state, 'expired');
 
     // Оплата: срок от сегодня, тариф и история; повторная оплата продлевает от конца срока
-    assert.equal((await api('POST', `/platform/billing/businesses/${B}/payments`, { planId: 999999, months: 1, amount: 1 }, root)).data.field, 'planId');
-    await ok('POST', `/platform/billing/businesses/${B}/payments`, { planId: plan.id, months: 1, amount: 150000, note: 'наличными' }, root);
-    mine = await ok('GET', '/billing', undefined, tok);
+    assert.equal((await asApi(rpc(root).platform.billing.recordPayment({ businessId: B, planId: 999999, months: 1, amount: 1 }))).data.field, 'planId');
+    await rpc(root).platform.billing.recordPayment({ businessId: B, planId: plan.id, months: 1, amount: 150000, note: 'наличными' });
+    mine = await rpc(tok).billing.mine();
     assert.deepEqual([mine.subscription.state, mine.subscription.planName, mine.payments.length, mine.payments[0].amount], ['paid', 'Базовый', 1, 150000]);
-    assert.ok(mine.subscription.daysLeft >= 28 && mine.subscription.daysLeft <= 31);
+    assert.ok(mine.subscription.daysLeft! >= 28 && mine.subscription.daysLeft! <= 31);
     await ok('POST', '/products', { name: 'Плов', price: 30000, trackStock: false }, tok);
     // Сам себе оплату владелец не запишет
-    assert.equal((await api('POST', `/platform/billing/businesses/${B}/payments`, { planId: plan.id, months: 1, amount: 150000 }, tok)).status, 403);
-    await ok('POST', `/platform/billing/businesses/${B}/payments`, { months: 2, amount: 300000 }, root);
-    const days = (await ok('GET', '/auth/me', undefined, tok)).subscription.daysLeft;
-    assert.ok(days >= 88 && days <= 93, `три месяца подряд, а не от сегодня: ${days}`);
-    assert.equal((await ok('GET', `/platform/billing/businesses/${B}/payments`, undefined, root)).length, 2);
+    assert.equal((await asApi(rpc(tok).platform.billing.recordPayment({ businessId: B, planId: plan.id, months: 1, amount: 150000 }))).status, 403);
+    await rpc(root).platform.billing.recordPayment({ businessId: B, months: 2, amount: 300000 });
+    const days = (await rpc(tok).auth.me()).subscription.daysLeft;
+    assert.ok(days! >= 88 && days! <= 93, `три месяца подряд, а не от сегодня: ${days}`);
+    assert.equal((await rpc(root).platform.billing.payments({ businessId: B })).length, 2);
     // Оплаты записаны в журнал бизнеса — владелец их видит
     assert.equal(Number((await pool.query(`SELECT COUNT(*) FROM audit_log WHERE business_id = $1 AND action = 'platform.subscription_payment'`, [B])).rows[0].count), 2);
 
@@ -5127,63 +5128,63 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     await pool.query(`UPDATE businesses SET paid_until = now() - interval '10 days', trial_until = now() - interval '40 days' WHERE id = $1`, [B]);
     assert.equal(await state(tok), 'expired');
     const day = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
-    await ok('PUT', `/platform/billing/businesses/${B}/access`, { trialUntil: day }, root);
+    await rpc(root).platform.billing.setAccess({ businessId: B, trialUntil: day });
     assert.equal(await state(tok), 'trial');
     await pool.query(`UPDATE businesses SET trial_until = now() - interval '40 days' WHERE id = $1`, [B]);
-    await ok('PUT', `/platform/billing/businesses/${B}/access`, { free: true }, root);
+    await rpc(root).platform.billing.setAccess({ businessId: B, free: true });
     assert.equal(await state(tok), 'free');
-    assert.equal((await api('PUT', `/platform/billing/businesses/${B}/access`, {}, root)).status, 400);
+    assert.equal((await asApi(rpc(root).platform.billing.setAccess({ businessId: B }))).status, 400);
 
     // Новый бизнес владельца получает свой пробный период; тариф можно удалить — история оплат остаётся
-    const second = await ok('POST', '/account/businesses', { name: 'Чайхана 2', industry: 'cafe' }, tok);
+    const second = await rpc(tok).account.createBusiness({ name: 'Чайхана 2', industry: 'cafe' });
     assert.equal(second.user.subscription.state, 'trial');
     // Отрасль «ПК-клуб»: компьютеры ведёт приложение, на сайте — точки (приставки), бар, смены; чужой отрасли в списке нет
-    const pcClub = await ok('POST', '/account/businesses', { name: 'ПК-клуб Тест', industry: 'pc_club' }, tok);
+    const pcClub = await rpc(tok).account.createBusiness({ name: 'ПК-клуб Тест', industry: 'pc_club' });
     assert.equal(pcClub.user.industry, 'pc_club');
     await ok('POST', '/settings/onboarding', { name: 'ПК-клуб Тест', industry: 'pc_club', modules: ['stations', 'bar', 'shifts', 'debts'] }, pcClub.token);
     assert.equal((await api('PUT', '/settings/modules', { modules: ['stations', 'bar', 'shifts', 'debts', 'salon'] }, pcClub.token)).data.code, 'OWN_BUSINESS');
-    assert.equal((await api('POST', '/account/businesses', { name: 'Клиника', industry: 'clinic' }, tok)).status, 400);
-    await ok('DELETE', `/platform/billing/plans/${plan.id}`, undefined, root);
-    await ok('DELETE', `/platform/billing/plans/${hidden.id}`, undefined, root);
-    assert.equal((await ok('GET', `/platform/billing/businesses/${B}/payments`, undefined, root))[1].planName, 'Базовый');
+    assert.equal((await asApi(rpc(tok).account.createBusiness({ name: 'Клиника', industry: 'clinic' as never }))).status, 400);
+    await rpc(root).platform.billing.removePlan({ id: plan.id });
+    await rpc(root).platform.billing.removePlan({ id: hidden.id });
+    assert.equal((await rpc(root).platform.billing.payments({ businessId: B }))[1].planName, 'Базовый');
     // Закрыли регистрацию — снова нельзя
-    await ok('PUT', '/platform/billing/settings', { signupOpen: false, trialDays: 14, graceDays: 3, payContact: '' }, root);
-    assert.equal((await post('/signup', { ...form, username: 'jasur2' })).data.code, 'SIGNUP_CLOSED');
+    await rpc(root).platform.billing.saveSettings({ signupOpen: false, trialDays: 14, graceDays: 3, payContact: '' });
+    assert.equal((await signup({ ...form, username: 'jasur2' })).data.code, 'SIGNUP_CLOSED');
   });
 
   test('подписка по модулям: цена = ядро + модули, за компьютер сверх включённых, пробный срок нового модуля, год = 10 месяцев', async () => {
-    const root = ((await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'root', password: 'root-password-1' }) })).json()) as any).token as string;
+    const root = ((await (await authFn('login', { username: 'root', password: 'root-password-1' })).json()) as any).token as string;
     const was = (await pool.query('SELECT modules, module_since FROM business_settings WHERE business_id = 1')).rows[0];
     const settings = { signupOpen: false, trialDays: 14, graceDays: 3, payContact: '' };
     try {
       // Цены не заданы — владельцу ничего не показывается
-      assert.equal((await ok('GET', '/billing', undefined, owner)).quote.priced, false);
+      assert.equal((await rpc(owner).billing.mine()).quote.priced, false);
       await setModules(['stations', 'bar', 'pchall']);
       await pool.query(`UPDATE business_settings SET module_since = '{}'::jsonb WHERE business_id = 1`);
-      await ok('PUT', '/platform/billing/settings', { ...settings, corePrice: 100000, yearMonths: 10, moduleTrialDays: 14 }, root);
+      await rpc(root).platform.billing.saveSettings({ ...settings, corePrice: 100000, yearMonths: 10, moduleTrialDays: 14 });
       // Цены ведёт только администратор системы; неизвестный модуль и «единицы» у модуля без единиц — отказ
       const prices = [
         { module: 'bar', price: 20000, unitPrice: 0, includedUnits: 0 },
         { module: 'pchall', price: 50000, unitPrice: 3000, includedUnits: 2 },
       ];
-      assert.equal((await api('PUT', '/platform/billing/prices', { prices }, owner)).status, 403);
-      assert.equal((await api('PUT', '/platform/billing/prices', { prices: [{ module: 'nope', price: 1, unitPrice: 0, includedUnits: 0 }] }, root)).status, 400);
-      assert.equal((await api('PUT', '/platform/billing/prices', { prices: [{ module: 'bar', price: 1, unitPrice: 5, includedUnits: 0 }] }, root)).status, 400);
-      const saved = await ok('PUT', '/platform/billing/prices', { prices }, root);
+      assert.equal((await asApi(rpc(owner).platform.billing.savePrices({ prices }))).status, 403);
+      assert.equal((await asApi(rpc(root).platform.billing.savePrices({ prices: [{ module: 'nope', price: 1, unitPrice: 0, includedUnits: 0 }] }))).status, 400);
+      assert.equal((await asApi(rpc(root).platform.billing.savePrices({ prices: [{ module: 'bar', price: 1, unitPrice: 5, includedUnits: 0 }] }))).status, 400);
+      const saved = await rpc(root).platform.billing.savePrices({ prices });
       assert.deepEqual(saved.prices.find((x: any) => x.module === 'pchall'), { module: 'pchall', label: 'ПК-зал', price: 50000, unitPrice: 3000, includedUnits: 2, unitLabel: 'компьютер' });
       // К компьютерам, что остались от других проверок, добавляем пять; сверх двух включённых — по 3 000
       const have = (await pool.query('SELECT COUNT(*)::int AS n FROM pc_hosts WHERE business_id = 1 AND is_active')).rows[0].n as number;
       const pcCost = 50000 + Math.max(0, have + 5 - 2) * 3000;
       for (let i = 1; i <= 5; i++) await pool.query(`INSERT INTO pc_hosts (business_id, ext_id, name) VALUES (1, $1, $2)`, [`bill-${i}`, `ПК ${i}`]);
-      let q = (await ok('GET', '/billing', undefined, owner)).quote;
+      let q = (await rpc(owner).billing.mine()).quote;
       assert.equal(q.priced, true);
       assert.equal(q.lines[0].amount, 100000);
-      assert.equal(q.lines.find((l: any) => l.title === 'ПК-зал').amount, pcCost);
+      assert.equal(q.lines.find((l: any) => l.title === 'ПК-зал')!.amount, pcCost);
       assert.equal(q.month, 100000 + 20000 + pcCost);
       assert.equal(q.year, q.month * 10, 'год вперёд — десять месяцев');
-      assert.match(q.lines.find((l: any) => l.title === 'ПК-зал').note, new RegExp(`${have + 5} компьютер.*из них 2 включено`));
+      assert.match(q.lines.find((l: any) => l.title === 'ПК-зал')!.note, new RegExp(`${have + 5} компьютер.*из них 2 включено`));
       // Администратор видит цену чужого бизнеса, не заходя в него
-      assert.equal((await ok('GET', '/platform/billing/businesses/1/quote', undefined, root)).month, q.month);
+      assert.equal((await rpc(root).platform.billing.quote({ businessId: 1 })).month, q.month);
       // Модуль, включённый только что, первые 14 дней бесплатен; повторное включение срок не обновляет
       const base = [...new Set([...(was.modules as string[]).filter((m) => m !== 'pchall'), 'stations', 'bar'])];
       await setModules(base);
@@ -5191,12 +5192,12 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       await ok('PUT', '/settings/modules', { modules: [...base, 'pchall'] }, owner);
       const since = (await pool.query('SELECT module_since FROM business_settings WHERE business_id = 1')).rows[0].module_since;
       assert.ok(since.pchall && !since.bar, 'отмечен только что включённый модуль');
-      q = (await ok('GET', '/billing', undefined, owner)).quote;
-      assert.equal(q.lines.find((l: any) => l.title === 'ПК-зал').amount, 0);
-      assert.match(q.lines.find((l: any) => l.title === 'ПК-зал').note, /пробный срок до/);
+      q = (await rpc(owner).billing.mine()).quote;
+      assert.equal(q.lines.find((l: any) => l.title === 'ПК-зал')!.amount, 0);
+      assert.match(q.lines.find((l: any) => l.title === 'ПК-зал')!.note, /пробный срок до/);
       assert.equal(q.month, 100000 + 20000, 'в цене пока ядро и бар');
       await pool.query(`UPDATE business_settings SET module_since = jsonb_set(module_since, '{pchall}', to_jsonb(to_char(now() - interval '20 days', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))) WHERE business_id = 1`);
-      assert.equal((await ok('GET', '/billing', undefined, owner)).quote.lines.find((l: any) => l.title === 'ПК-зал').amount, pcCost);
+      assert.equal((await rpc(owner).billing.mine()).quote.lines.find((l: any) => l.title === 'ПК-зал')!.amount, pcCost);
     } finally {
       await pool.query(`DELETE FROM pc_hosts WHERE ext_id LIKE 'bill-%'`);
       await pool.query('DELETE FROM billing_module_prices');
@@ -5230,14 +5231,14 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     };
     const to = (chat: number) => calls.filter((c) => c.method === 'sendMessage' && Number(c.body.chat_id) === chat).map((c) => String(c.body.text));
     const login = async (username: string, password: string) =>
-      (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) })).json()) as any;
+      (await (await authFn('login', { username, password })).json()) as any;
 
     try {
       // Отдельный магазин со своим владельцем и администратором
       const root = (await login('root', 'root-password-1')).token;
-      const c = await ok('POST', '/platform/businesses', { name: 'Маркет Бот', ownerUsername: 'botshop', ownerFullName: 'Шахзод', industry: 'shop' }, root);
+      const c = await rpc(root).platform.createBusiness({ name: 'Маркет Бот', ownerUsername: 'botshop', ownerFullName: 'Шахзод', industry: 'shop' });
       const first = (await login('botshop', c.owner.tempPassword)).token;
-      await ok('POST', '/auth/change-password', { currentPassword: c.owner.tempPassword, newPassword: 'botshop-pass-1' }, first);
+      await rpc(first).auth.changePassword({ currentPassword: c.owner.tempPassword, newPassword: 'botshop-pass-1' });
       const boss = (await login('botshop', 'botshop-pass-1')).token as string;
       await ok('POST', '/settings/onboarding', { name: 'Маркет Бот', industry: 'shop', modules: ['shop', 'bar', 'shifts', 'debts', 'telegram', 'delivery'] }, boss);
       const S = c.id as number;
@@ -5415,7 +5416,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal((await asApi(rpc().school.courses.save({ name: 'Английский A1', monthlyPrice: 400_000 }))).status < 300, true, 'администратор центра тоже заводит курсы');
     const course = await rpc(owner).school.courses.save({ name: 'IELTS', monthlyPrice: 600_000, description: 'Подготовка к экзамену' });
     const teacher = await ok('POST', '/users', { username: 'teacher1', password: 'teacher-pass-1', fullName: 'Малика', role: 'master' }, admin);
-    const tToken = (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'teacher1', password: 'teacher-pass-1' }) })).json()).token;
+    const tToken = (await rpc('').auth.login({ username: 'teacher1', password: 'teacher-pass-1' })).token;
     const MWF = [0, 2, 4];
     const group = await rpc(owner).school.groups.save({
       courseId: course.id, name: 'IELTS вечер', teacherId: teacher.id, room: '2', days: MWF, startsAt: '18:00', durationMin: 90,
@@ -5584,7 +5585,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
 
   test('сотрудник без денежных прав не видит деньги: долги клиентов, смену, продажи, онлайн-оплаты', async () => {
     const login = async (u: string, pw: string) =>
-      (await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u, password: pw }) })).json()).token;
+      (await rpc('').auth.login({ username: u, password: pw })).token;
     await ok('POST', '/users', { username: 'waiter-audit', password: 'waiter-pass-9', fullName: 'Официант', role: 'waiter' }, admin);
     const waiter = await login('waiter-audit', 'waiter-pass-9');
     const cu = await ok('POST', '/customers', { name: 'Должник Аудит', phone: '+998 90 111 22 99' }, owner);
@@ -5665,7 +5666,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   });
 
   test('гостиница: номера и сезонные цены заводят владелец и администратор, ресепшн (кассир) — нет', async () => {
-    const oldModules: string[] = (await ok('GET', '/auth/me', undefined, owner)).modules;
+    const oldModules: string[] = (await rpc(owner).auth.me()).modules;
     await setModules([...new Set([...oldModules, 'hotel'])]);
     try {
       const season = { name: 'Праздники', startsOn: '2027-03-20', endsOn: '2027-03-25', nightlyRate: 400000 };
@@ -5726,10 +5727,11 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const OPEN = new Set([
       'GET /api/health/',
       'GET /api/health/db',
-      'POST /api/auth/login',
-      'POST /api/auth/logout',
-      'GET /api/signup/',
-      'POST /api/signup/',
+      'POST /api/rpc/auth/login',
+      // rpc.auth.refresh тоже без токена, но без refresh-cookie отвечает 401 — в этот список не входит
+      'POST /api/rpc/auth/logout',
+      'POST /api/rpc/signup/info',
+      'POST /api/rpc/signup/register',
       'POST /api/devices/pair',
       'POST /api/club-app/pair',
       'POST /api/telegram/webhook',
@@ -5812,7 +5814,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const alienUser = (await pool.query<{ username: string }>(`UPDATE users SET password_hash = $2, is_active = TRUE WHERE business_id = $1 AND role = 'owner' RETURNING username`, [bId, await bcrypt.hash('secret1', 4)])).rows[0].username;
     await pool.query(`UPDATE business_settings SET modules = (SELECT modules FROM business_settings WHERE business_id = 1) WHERE business_id = $1`, [bId]);
     await pool.query(`UPDATE businesses SET status = 'active' WHERE id = $1`, [bId]);
-    const loginRes = await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: alienUser, password: 'secret1' }) })).json();
+    const loginRes = await (await authFn('login', { username: alienUser, password: 'secret1' })).json();
     const alien = loginRes.token as string;
     assert.ok(alien, `владелец чужого бизнеса вошёл: ${JSON.stringify(loginRes)}`);
 
@@ -5888,10 +5890,10 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
       const perms: Record<string, string[]> = {};
       for (const role of Object.keys(ROLE_PRESETS).filter((r) => r !== 'superadmin' && r !== 'owner')) {
         await pool.query(`INSERT INTO users (business_id, username, password_hash, full_name, role) VALUES (1, $1, $2, $1, $3) ON CONFLICT DO NOTHING`, [`perm_${role}`, hash, role]);
-        const res = await (await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: `perm_${role}`, password: 'secret1' }) })).json();
+        const res = await (await authFn('login', { username: `perm_${role}`, password: 'secret1' })).json();
         assert.ok(res.token, `роль ${role} вошла: ${JSON.stringify(res)}`);
         tokens[role] = res.token;
-        perms[role] = (await ok('GET', '/auth/me', undefined, res.token)).permissions;
+        perms[role] = (await rpc(res.token).auth.me()).permissions;
       }
       const port = new URL(base).port;
       const bad: string[] = [];
@@ -5938,7 +5940,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     const bcrypt = (await import('bcryptjs')).default;
     await pool.query(`INSERT INTO users (business_id, username, password_hash, full_name, role) VALUES (1, 'pause_user', $1, 'Пауза', 'operator')`, [await bcrypt.hash('right-pass-1', 4)]);
     const login = async (password: string) => {
-      const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'Pause_User', password }) });
+      const r = await authFn('login', { username: 'Pause_User', password });
       return { status: r.status, data: (await r.json()) as any };
     };
     const row = async () => (await pool.query(`SELECT failed_logins, locked_until, last_failed_at FROM users WHERE username = 'pause_user'`)).rows[0];

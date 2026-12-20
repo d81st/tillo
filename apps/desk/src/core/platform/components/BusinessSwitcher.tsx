@@ -7,10 +7,10 @@ import { ROLE_LABELS } from '../../../shared/format';
 import { required } from '../../../shared/validate';
 import { Badge, Field, Sheet, SheetActions, useAction, useFormError, useToast } from '../../../shared/ui';
 import IndustryPicker from '../../../shared/IndustryPicker';
-import type { Business, Industry, User } from '../../../shared/types';
+import type { Business, Industry } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
-import { accountApi } from '../../account';
+import { rpc } from '../../../shared/rpc';
 
 const industryIcon = (i: Industry) => INDUSTRIES.find((x) => x.value === i)?.icon ?? 'grid';
 const row =
@@ -104,10 +104,10 @@ function AddBusinessSheet({ onClose, onBack }: { onClose: () => void; onBack: ()
   ]);
 
   async function submit() {
-    if (!form.valid()) return;
+    if (!form.valid() || !industry) return;
     await run(
       async () => {
-        const r = await accountApi.createBusiness<{ token: string; user: User }>({ name: name.trim(), industry });
+        const r = await rpc.account.createBusiness({ name: name.trim(), industry });
         await enterBusiness(r.token, '/');
       },
       { onError: form.handle },
@@ -151,7 +151,7 @@ function LinkLoginSheet({ onClose, onBack }: { onClose: () => void; onBack: () =
   async function submit() {
     if (!form.valid()) return;
     const r = await run(
-      () => accountApi.linkAccount<{ linked: number }>({ username: username.trim(), password }),
+      () => rpc.account.link({ username: username.trim(), password }),
       { onError: form.handle },
     );
     if (!r) return;

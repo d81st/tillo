@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import type { Industry } from '../catalog/directions.js';
 import { config } from '../config.js';
 import { HttpError } from './errors.js';
 import { asSystem, query } from '../db/pool.js';
@@ -18,12 +19,12 @@ export interface AuthUser {
   businessId: number | null;
   businessName: string | null;
   businessBlocked: boolean;
-  /** Временный пароль: до смены доступны только /auth/me, /auth/change-password, /auth/logout */
+  /** Временный пароль: до смены доступны только rpc.auth.me, changePassword и logout */
   mustChangePassword: boolean;
   /** Включённые модули клуба (у суперадмина — пусто) */
   modules: ModuleKey[];
   /** Отрасль клуба: подписи на экране */
-  industry: string;
+  industry: Industry;
   /** Владелец уже прошёл окно первого входа */
   onboardingDone: boolean;
   /** Основная запись аккаунта (логин и пароль): одна на все бизнесы человека */
@@ -118,7 +119,7 @@ async function loadAuthUserOnce(id: number): Promise<AuthUser | null> {
     businessBlocked: r.business_status === 'blocked',
     mustChangePassword: r.must_change_password,
     modules: r.modules ?? [],
-    industry: r.industry ?? 'game_club',
+    industry: (r.industry ?? 'game_club') as Industry,
     onboardingDone: r.onboarding_done ?? true,
     accountId: r.account_id,
     sessionEpoch: r.session_epoch ?? 0,
@@ -129,8 +130,11 @@ async function loadAuthUserOnce(id: number): Promise<AuthUser | null> {
   } as AuthUser;
 }
 
-/** Пока пароль временный, открыты только эти адреса */
-const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/change-password', '/api/auth/logout'];
+/**
+ * Пока пароль временный, открыты только эти функции. Путь функции для проверок — /api/<ветка>/<функция>
+ * (rpc.auth.me → /api/auth/me, http/rpc.ts), у адресов — сам адрес.
+ */
+const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/changePassword', '/api/auth/logout'];
 
 /**
  * Подписка закончилась: данные видны (GET), менять нельзя. Открытыми остаются вход и пароль,

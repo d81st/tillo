@@ -1,8 +1,13 @@
 /**
- * Дерево серверных функций Tillo (учебник, глава 6): ветка — модуль (`modules/<модуль>/<модуль>.server.ts`), лист —
- * функция. Адрес — POST /api/rpc/<модуль>/<функция>; экран вызывает `rpc.<модуль>.<функция>(...)` и берёт отсюда
+ * Дерево серверных функций Tillo (учебник, глава 6): ветка — модуль (`modules/<модуль>/<модуль>.server.ts`) или часть
+ * ядра (`core/<часть>/<часть>.server.ts`), лист — функция. Адрес — POST /api/rpc/<модуль>/<функция>; экран вызывает `rpc.<модуль>.<функция>(...)` и берёт отсюда
  * только тип (`import type { ServerFns }`) — серверный код в браузер не попадает.
  */
+import { accountFns } from './core/account/index.js';
+import { authFns } from './core/auth/index.js';
+import { billingFns } from './core/billing/index.js';
+import { platformFns } from './core/platform/index.js';
+import { signupFns } from './core/signup/index.js';
 import { auditFns } from '@modules/audit/audit.server.js';
 import { cafeFns } from '@modules/cafe/cafe.server.js';
 import { bookingsFns } from '@modules/club/bookings/bookings.server.js';
@@ -24,6 +29,12 @@ import { shiftsFns } from '@modules/shifts/shifts.server.js';
 import { shopFns } from '@modules/shop/shop.server.js';
 
 export const SERVER_FNS = {
+  /** Ядро: вход, регистрация, аккаунт, подписка и панель администратора системы */
+  account: accountFns,
+  auth: authFns,
+  billing: billingFns,
+  platform: platformFns,
+  signup: signupFns,
   audit: auditFns,
   /** Кафе: части — ветки (rpc.cafe.orders.pay()) */
   cafe: cafeFns,

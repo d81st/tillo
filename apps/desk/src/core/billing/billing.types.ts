@@ -1,4 +1,3 @@
-import type { Subscription } from '../../shared/types';
 
 /** Тариф подписки на Tillo */
 export interface BillingPlan {
@@ -21,16 +20,6 @@ export interface BillingPayment {
   createdAt: string;
 }
 
-/** Вкладка «Подписка» у владельца */
-export interface MySubscription {
-  subscription: Subscription;
-  plans: BillingPlan[];
-  payContact: string;
-  graceDays: number;
-  payments: BillingPayment[];
-  quote: Quote;
-}
-
 export interface PlatformSettings {
   signupOpen: boolean;
   trialDays: number;
@@ -39,13 +28,6 @@ export interface PlatformSettings {
   corePrice: number;
   yearMonths: number;
   moduleTrialDays: number;
-}
-
-/** Вкладка «Подписка и тарифы» у администратора системы */
-export interface PlatformBilling {
-  settings: PlatformSettings;
-  plans: BillingPlan[];
-  prices: ModulePrice[];
 }
 
 /** Цена модуля: в месяц и за единицу сверх включённых (ПК-зал — за компьютер) */

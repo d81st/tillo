@@ -1,12 +1,12 @@
 /** @jsxImportSource solid-js */
 import { createSignal } from 'solid-js';
-import type { Industry, User } from '../../../shared/types';
+import type { Industry } from '../../../shared/types';
 import { required } from '../../../shared/validate';
 import { useAuth } from '../../../solid/shared/auth';
 import IndustryPicker from '../../../solid/shared/IndustryPicker.solid';
 import { Input } from '../../../solid/components/ui/parts.solid';
 import { Field, Sheet, SheetActions, useAction, useFormError } from '../../../solid/shared/ui';
-import * as accountApi from '../../account/account.api';
+import { rpc } from '../../../shared/rpc';
 
 /** Новый бизнес под тем же входом (как AddBusinessSheet в BusinessSwitcher.tsx — тот остаётся в шапке на React) */
 export default function AddBusinessSheet(props: { onClose: () => void; onBack: () => void }) {
@@ -20,10 +20,11 @@ export default function AddBusinessSheet(props: { onClose: () => void; onBack: (
   ]);
 
   async function submit() {
-    if (!form.valid()) return;
+    const kind = industry();
+    if (!form.valid() || !kind) return;
     await run(
       async () => {
-        const r = await accountApi.createBusiness<{ token: string; user: User }>({ name: name().trim(), industry: industry() });
+        const r = await rpc.account.createBusiness({ name: name().trim(), industry: kind });
         await enterBusiness(r.token, '/');
       },
       { onError: form.handle },

@@ -49,6 +49,11 @@ export type FnMeta = {
    * пришёл бы пустым объектом; поэтому повтор с тем же ключом выполняет функцию заново. Ставить, только если это безопасно.
    */
   fileOutput?: boolean;
+  /**
+   * Функция выдаёт cookie входа (смена бизнеса, смена пароля, новый бизнес): без ключа повтора. Запомненный ответ
+   * вернул бы старый токен без cookie — устройство осталось бы без сессии.
+   */
+  setsCookie?: boolean;
 };
 
 interface FnContext {
@@ -63,8 +68,9 @@ export const fn = base.use(async ({ context, procedure, path, next }, input) => 
   const meta = metaOf<FnMeta>(procedure);
   if (meta.open) throw new Error(`Серверная функция ${path.join('.')}: open — только через openFn`);
   return guarded(context, path, meta, async () => {
-    const user = await checkUser(context.request, context.reply, meta, path);
-    return withBusinessContext(user.businessId, () => run(context, isRead(procedure), meta, user, input, () => next({ context: { user } })), user.id);
+    const read = isRead(procedure);
+    const user = await checkUser(context.request, context.reply, meta, path, read);
+    return withBusinessContext(user.businessId, () => run(context, read, meta, user, input, () => next({ context: { user } })), user.id);
   });
 });
 
@@ -80,8 +86,9 @@ export const openFn = base.meta({ open: true }).use(async ({ context, procedure,
 /** Адрес функции для проверок входа: /api/<модуль>/<функция> — те же правила, что у адресов (суперадмин, подписка) */
 const logicalPath = (path: readonly string[]) => `/api/${path.join('/')}`;
 
-async function checkUser(request: FastifyRequest, reply: FastifyReply, meta: FnMeta, path: readonly string[]): Promise<AuthUser> {
-  const user = await authenticate(request.headers.authorization, 'POST', logicalPath(path));
+async function checkUser(request: FastifyRequest, reply: FastifyReply, meta: FnMeta, path: readonly string[], read: boolean): Promise<AuthUser> {
+  // Читающая функция — как GET у адреса: при закончившейся подписке данные видны
+  const user = await authenticate(request.headers.authorization, read ? 'GET' : 'POST', logicalPath(path));
   request.user = user;
   // Для строки журнала (server.ts)
   (request.raw as { user?: AuthUser }).user = user;
@@ -108,7 +115,7 @@ async function run<R extends { output: unknown }>(
   next: () => R | PromiseLike<R>,
 ): Promise<R> {
   const { request, reply } = context;
-  const claim = read || meta.fileOutput ? null : await claimRequest(request.raw, user, 'POST', request.url, input ?? null);
+  const claim = read || meta.fileOutput || meta.setsCookie ? null : await claimRequest(request.raw, user, 'POST', request.url, input ?? null);
   if (claim?.replay) {
     reply.header('Idempotent-Replayed', 'true');
     return { output: claim.replay.body, context: {} } as unknown as R;

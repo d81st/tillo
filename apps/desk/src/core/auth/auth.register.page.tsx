@@ -5,13 +5,12 @@ import Logo from '../../shared/Logo';
 import { errorMessage } from '../../shared/api';
 import { useAuth } from '../../shared/auth';
 import { maskPhone, plural } from '../../shared/format';
-import type { User } from '../../shared/types';
 import { Button, Field, IconButton, fieldMsg, spinner, useFormError } from '../../shared/ui';
 import { login as loginRule, password as passwordRule, phone as phoneRule, required } from '../../shared/validate';
 import { loginBrand, loginCard, loginPage } from '../../app/shell';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import * as authApi from './auth.api';
+import { rpc } from '../../shared/rpc';
 
 interface SignupInfo {
   open: boolean;
@@ -35,8 +34,8 @@ export default function RegisterPage() {
 
   useEffect(() => {
     let alive = true;
-    authApi
-      .signupInfo<SignupInfo>()
+    rpc.signup
+      .info()
       .then((d) => alive && setInfo(d))
       .catch(() => alive && setInfo({ open: false, trialDays: 0 }));
     return () => {
@@ -58,7 +57,7 @@ export default function RegisterPage() {
     setError('');
     setBusy(true);
     try {
-      const data = await authApi.signup<{ token: string; user: User }>({
+      const data = await rpc.signup.register({
         businessName: businessName.trim(),
         fullName: fullName.trim(),
         phone,

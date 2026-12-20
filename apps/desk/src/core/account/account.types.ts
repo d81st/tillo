@@ -1,4 +1,4 @@
-import type { Business, Industry, Subscription } from '../../shared/types';
+import type { Industry, Subscription } from '../../shared/types';
 
 /** Цифры бизнеса за период — «Все мои бизнесы» */
 export interface BusinessNumbers {
@@ -9,22 +9,6 @@ export interface BusinessNumbers {
   cardNet: number;
   checks: number;
   avgCheck: number;
-}
-
-export interface AccountOverview {
-  from: string;
-  to: string;
-  businesses: Array<Business & {
-    current: boolean;
-    numbers: BusinessNumbers | null;
-    previous: BusinessNumbers | null;
-    shiftOpen: boolean | null;
-    debts: number | null;
-    groupId?: number | null;
-  }>;
-  /** Группы владельца: общий отчёт — итог по бизнесам группы */
-  groups?: Array<{ id: number; name: string; businessIds: number[]; total: { numbers: BusinessNumbers; previous: BusinessNumbers } | null }>;
-  total: { numbers: BusinessNumbers; previous: BusinessNumbers } | null;
 }
 
 export interface PlatformBusiness {

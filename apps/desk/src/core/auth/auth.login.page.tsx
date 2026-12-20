@@ -12,7 +12,7 @@ import { loginBrand, loginCard, loginPage } from '../../app/shell';
 import { required } from '../../shared/validate';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import * as authApi from './auth.api';
+import { rpc } from '../../shared/rpc';
 
 /**
  * Недавние логины на этом устройстве (без паролей): работнику с отдельными логинами в двух бизнесах
@@ -96,8 +96,8 @@ export default function LoginPage() {
   const [signup, setSignup] = useState<{ open: boolean; trialDays: number } | null>(null);
   useEffect(() => {
     let alive = true;
-    authApi
-      .signupInfo<{ open: boolean; trialDays: number }>()
+    rpc.signup
+      .info()
       .then((d) => alive && setSignup(d))
       .catch(() => {});
     return () => {

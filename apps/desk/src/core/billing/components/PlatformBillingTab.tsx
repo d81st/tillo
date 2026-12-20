@@ -7,8 +7,8 @@ import { intRange, money, required } from '../../../shared/validate';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import * as billingApi from '../billing.api';
-import type { BillingPlan, ModulePrice, PlatformBilling, PlatformSettings } from '../billing.types';
+import type { BillingPlan, ModulePrice, PlatformSettings } from '../billing.types';
+import { rpc } from '../../../shared/rpc';
 
 function PlanSheet({ plan, onClose, onSaved }: { plan: BillingPlan | null; onClose: () => void; onSaved: () => void }) {
   const { run, pending } = useAction();
@@ -22,7 +22,7 @@ function PlanSheet({ plan, onClose, onSaved }: { plan: BillingPlan | null; onClo
   ]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => billingApi.savePlan(plan?.id ?? null, { name: name.trim(), price: price ?? 0, description: description.trim(), isActive }), {
+    const r = await run(() => rpc.platform.billing.savePlan({ id: plan?.id, name: name.trim(), price: price ?? 0, description: description.trim(), isActive }), {
       success: 'Тариф сохранён',
       onError: form.handle,
     });
@@ -64,7 +64,7 @@ function SettingsCard({ settings, onSaved }: { settings: PlatformSettings; onSav
   const changed = signupOpen !== settings.signupOpen || trialDays !== String(settings.trialDays) || graceDays !== String(settings.graceDays) || payContact.trim() !== settings.payContact;
   async function save() {
     if (!form.valid()) return;
-    const r = await run(() => billingApi.saveSettings({ signupOpen, trialDays: Number(trialDays), graceDays: Number(graceDays), payContact: payContact.trim(), corePrice: settings.corePrice, yearMonths: settings.yearMonths, moduleTrialDays: settings.moduleTrialDays }), {
+    const r = await run(() => rpc.platform.billing.saveSettings({ signupOpen, trialDays: Number(trialDays), graceDays: Number(graceDays), payContact: payContact.trim(), corePrice: settings.corePrice, yearMonths: settings.yearMonths, moduleTrialDays: settings.moduleTrialDays }), {
       success: 'Настройки сохранены',
       onError: form.handle,
     });
@@ -121,11 +121,11 @@ function PricesCard({ settings, prices, onSaved }: { settings: PlatformSettings;
   async function save() {
     if (!form.valid()) return;
     const a = await run(
-      () => billingApi.saveSettings({ ...settings, corePrice: core ?? 0, yearMonths: Number(yearMonths), moduleTrialDays: Number(trial) }),
+      () => rpc.platform.billing.saveSettings({ ...settings, corePrice: core ?? 0, yearMonths: Number(yearMonths), moduleTrialDays: Number(trial) }),
       { onError: form.handle },
     );
     if (!a) return;
-    const b = await run(() => billingApi.savePrices(rows.map((r) => ({ module: r.module, price: r.price, unitPrice: r.unitLabel ? r.unitPrice : 0, includedUnits: r.unitLabel ? r.includedUnits : 0 }))), { success: 'Цены сохранены' });
+    const b = await run(() => rpc.platform.billing.savePrices({ prices: rows.map((r) => ({ module: r.module, price: r.price, unitPrice: r.unitLabel ? r.unitPrice : 0, includedUnits: r.unitLabel ? r.includedUnits : 0 })) }), { success: 'Цены сохранены' });
     if (b) onSaved();
   }
   return (
@@ -181,7 +181,7 @@ function PricesCard({ settings, prices, onSaved }: { settings: PlatformSettings;
 
 /** Администратор системы → «Подписка и тарифы»: регистрация, пробный период и список тарифов */
 export default function PlatformBillingTab() {
-  const data = usePolling(() => billingApi.loadPlatformBilling<PlatformBilling>(), 120000);
+  const data = usePolling(() => rpc.platform.billing.get(), 120000);
   const confirm = useConfirm();
   const { run } = useAction();
   const [edit, setEdit] = useState<BillingPlan | 'new' | null>(null);
@@ -231,7 +231,7 @@ export default function PlatformBillingTab() {
                           danger: true,
                         });
                         if (!ok.ok) return;
-                        const r = await run(() => billingApi.removePlan(p.id), { success: 'Тариф удалён' });
+                        const r = await run(() => rpc.platform.billing.removePlan({ id: p.id }), { success: 'Тариф удалён' });
                         if (r) void data.refresh();
                       },
                     },

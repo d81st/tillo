@@ -2,6 +2,8 @@
  * API-клиент: access-токен + автообновление по refresh-cookie,
  * единая обработка 401 (на логин), 409 (конфликт → событие для перезагрузки данных), офлайн.
  */
+import { createRpcClient } from '@tillo/rpc/client';
+import type { ServerFns } from '../../../hub/src/server-fns';
 import { setServerNow } from './clock';
 import { getDevice } from './device';
 
@@ -73,21 +75,32 @@ export function setLogoutReason(message: string) {
 
 let refreshing: Promise<boolean> | null = null;
 
+/**
+ * Функции сессии (rpc.auth.refresh) — своим клиентом, без обновления токена при 401: обновление и есть этот вызов.
+ * Refresh-cookie браузер отправляет сам — её путь /api/rpc/auth.
+ */
+const session = createRpcClient<ServerFns>({
+  url: '/api/rpc',
+  fetch: (request) => fetch(request, { credentials: 'same-origin' }),
+  toError: ({ status, body }) => new ApiError(status, (body as { error?: string }).error ?? 'Ошибка запроса', (body as { code?: string }).code),
+});
+
 async function attemptRefresh(retried: boolean): Promise<boolean> {
-  const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' });
-  const data = (await res.json().catch(() => ({}))) as { token?: string; user?: unknown; code?: string; error?: string };
-  // Другая вкладка успела обновить ту же куку. Повторяем один раз: в банке уже новая.
-  if (res.status === 401 && data.code === 'REFRESH_RACE' && !retried) {
-    await new Promise((r) => setTimeout(r, 300));
-    return attemptRefresh(true);
-  }
-  if (!res.ok || !data.token) {
-    if (data.code === 'SESSION_REUSE' && data.error) logoutReason = data.error;
+  try {
+    const data = await session.auth.refresh();
+    setToken(data.token);
+    apiEvents.dispatchEvent(new CustomEvent('refreshed', { detail: data.user }));
+    return true;
+  } catch (err) {
+    const e = err instanceof ApiError ? err : null;
+    // Другая вкладка успела обновить ту же куку. Повторяем один раз: в банке уже новая.
+    if (e?.status === 401 && e.code === 'REFRESH_RACE' && !retried) {
+      await new Promise((r) => setTimeout(r, 300));
+      return attemptRefresh(true);
+    }
+    if (e?.code === 'SESSION_REUSE') logoutReason = e.message;
     return false;
   }
-  setToken(data.token);
-  apiEvents.dispatchEvent(new CustomEvent('refreshed', { detail: data.user }));
-  return true;
 }
 
 /** Обновить access-токен по httpOnly refresh-cookie (один запрос на всех) */
@@ -185,8 +198,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   }
   if (sig) unsureKeys.delete(sig);
 
-  const isAuthCall = path.startsWith('/api/auth/login') || path.startsWith('/api/auth/refresh');
-  if (res.status === 401 && !isAuthCall) {
+  if (res.status === 401) {
     // Access-токен истёк — пробуем обновить и повторить запрос один раз
     if (await refreshToken()) {
       res = await doFetch(path, method, options.body, key);
@@ -230,6 +242,9 @@ export function apiFailure(status: number, d: { error?: string; code?: string; f
   return new ApiError(status, d.error ?? 'Ошибка запроса', d.code, d.field);
 }
 
+/** Вход: 401 на нём — неверный пароль, а не истёкшая сессия */
+const LOGIN_FN = /^\/api\/rpc\/auth\/login$/;
+
 /**
  * Отправка вызова серверной функции (shared/rpc.ts): тот же вход, ключ повтора, повтор при обрыве связи и обновление
  * токена, что у api(). Тело готовит oRPC (JSON или multipart с файлом), ответ разбирает тоже он (в том числе файл).
@@ -261,7 +276,8 @@ export async function rpcFetch(request: Request): Promise<Response> {
     throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
   }
   if (sig) unsureKeys.delete(sig);
-  if (res.status === 401) {
+  // Неверный пароль при входе — ответ, а не истёкшая сессия: обновлять нечего
+  if (res.status === 401 && !LOGIN_FN.test(new URL(request.url, location.href).pathname)) {
     if (await refreshToken()) res = await send();
     if (res.status === 401) {
       setToken(null);

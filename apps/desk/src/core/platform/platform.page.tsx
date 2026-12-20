@@ -16,8 +16,8 @@ import { BusinessSheet, CredentialsSheet, type Credentials } from './components/
 import PlatformBusinesses from './components/PlatformBusinesses';
 import AlertsStatus from './components/AlertsStatus';
 import PlatformAccount from './components/PlatformAccount';
-import { ActiveLogins, ClosedLogins, type SecurityView } from './components/PlatformLogins';
-import * as platformApi from './platform.api';
+import { ActiveLogins, ClosedLogins } from './components/PlatformLogins';
+import { rpc } from '../../shared/rpc';
 
 type Tab = 'businesses' | 'billing' | 'logins' | 'closed';
 
@@ -29,8 +29,8 @@ export default function PlatformPage() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const tab = (['businesses', 'billing', 'logins', 'closed'].includes(params.get('tab') ?? '') ? params.get('tab') : 'businesses') as Tab;
-  const data = usePolling(() => platformApi.listBusinesses<PlatformBusiness[]>(), 60000);
-  const security = usePolling(() => platformApi.loadSecurity<SecurityView>(), 20000);
+  const data = usePolling(() => rpc.platform.businesses(), 60000);
+  const security = usePolling(() => rpc.platform.security(), 20000);
   const [edit, setEdit] = useState<PlatformBusiness | 'new' | null>(null);
   const [creds, setCreds] = useState<Credentials | null>(null);
   const [account, setAccount] = useState(false);

@@ -3,4 +3,3 @@ export { default as SubscriptionBanner } from './components/SubscriptionBanner';
 export { default as PlatformBillingTab } from './components/PlatformBillingTab';
 export { AccessSheet, PaymentSheet } from './components/BusinessBillingSheets';
 export { STATE_LABELS, STATE_TONES, subscriptionLine } from './billing.text';
-export * as billingApi from './billing.api';

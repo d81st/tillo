@@ -16,8 +16,13 @@ export const createBusinessSchema = z.object({
   industry: z.enum(INDUSTRIES).optional(),
 });
 
-export const renameBusinessSchema = z.object({ name: z.string().trim().min(1, 'Укажите название клуба').max(60) });
+const renameBusinessSchema = z.object({ name: z.string().trim().min(1, 'Укажите название клуба').max(60) });
 
-export const businessStatusSchema = z.object({ reason: z.string().trim().max(300).optional().default('') });
+const businessStatusSchema = z.object({ reason: z.string().trim().max(300).optional().default('') });
 
 export type CreateBusinessInput = z.infer<typeof createBusinessSchema>;
+
+const id = z.number().int().positive();
+export const businessIdSchema = z.object({ id });
+export const renameInputSchema = renameBusinessSchema.extend({ id });
+export const statusInputSchema = businessStatusSchema.extend({ id });

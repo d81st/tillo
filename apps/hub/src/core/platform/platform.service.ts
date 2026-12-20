@@ -10,6 +10,7 @@ import { DEFAULT_GRACE_DAYS, subscriptionOf } from '../lib/subscription.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { CreateBusinessInput } from './platform.schema.js';
+import type { Role } from '../lib/permissions.js';
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
@@ -171,7 +172,7 @@ interface SessionRow extends QueryResultRow {
   ip: string | null;
   username: string;
   full_name: string;
-  role: string;
+  role: Role;
   last_seen_at?: Date | null;
   business_id: number | null;
   business_name: string | null;
@@ -180,7 +181,7 @@ interface SessionRow extends QueryResultRow {
 
 interface LockedRow extends QueryResultRow {
   username: string;
-  role: string;
+  role: Role;
   failed_logins: number;
   locked_until: Date;
   business_name: string | null;
@@ -235,7 +236,7 @@ export async function securityOverview() {
   });
 
   const people = new Map<number, {
-    userId: number; username: string; fullName: string; role: string; businessId: number | null; businessName: string | null;
+    userId: number; username: string; fullName: string; role: Role; businessId: number | null; businessName: string | null;
     lastSeenAt: Date | null; online: boolean; sessionCount: number; devices: Map<string, DeviceView>;
   }>();
   for (const r of data.open) {

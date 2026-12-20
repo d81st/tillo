@@ -1,4 +1,5 @@
 import { asSystem, query } from '../../db/pool.js';
+import type { Industry } from '../../catalog/directions.js';
 import { effectivePermissions, type Permission, type Role } from './permissions.js';
 import { PERM_MODULE, type ModuleKey } from './modules.js';
 
@@ -12,7 +13,7 @@ export interface Membership {
   memberId: number;
   businessId: number;
   name: string;
-  industry: string;
+  industry: Industry;
   role: Role;
   isActive: boolean;
   blocked: boolean;
@@ -64,7 +65,7 @@ export async function accountMemberships(memberId: number): Promise<Membership[]
     memberId: r.id,
     businessId: r.business_id,
     name: r.name,
-    industry: r.industry ?? 'game_club',
+    industry: (r.industry ?? 'game_club') as Industry,
     role: r.role,
     isActive: r.is_active,
     blocked: r.status === 'blocked',

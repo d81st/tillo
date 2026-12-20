@@ -8,7 +8,7 @@ import type { PlatformBusiness } from '../../account';
 import { Alert } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
-import * as platformApi from '../platform.api';
+import { rpc } from '../../../shared/rpc';
 
 export interface Credentials {
   title: string;
@@ -80,12 +80,12 @@ export function BusinessSheet({
   async function submit() {
     if (!form.valid()) return;
     if (business) {
-      const r = await run(() => platformApi.updateBusiness(business.id, { name: name.trim() }), { success: 'Название сохранено', onError: form.handle });
+      const r = await run(() => rpc.platform.renameBusiness({ id: business.id, name: name.trim() }), { success: 'Название сохранено', onError: form.handle });
       if (r) onSaved();
       return;
     }
     const r = await run(
-      () => platformApi.createBusiness<{ id: number; owner: { username: string; tempPassword: string } }>({ name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim(), industry }),
+      () => rpc.platform.createBusiness({ name: name.trim(), ownerUsername: username.trim(), ownerFullName: fullName.trim(), industry }),
       { success: 'Бизнес зарегистрирован', onError: form.handle },
     );
     if (r) onCreated({ title: 'Бизнес зарегистрирован', businessName: name.trim(), username: r.owner.username, tempPassword: r.owner.tempPassword });

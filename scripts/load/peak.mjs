@@ -33,17 +33,22 @@ async function req(token, method, path, body, label) {
     return null;
   }
 }
+/** Серверная функция: POST /api/rpc/<путь> с входом в обёртке oRPC; в задержках — как «fn <путь>» */
+async function fn(token, path, input) {
+  const r = await req(token, 'POST', `/rpc/${path}`, { json: input ?? {} }, `fn ${path}`);
+  return r && { status: r.status, json: async () => (await r.json()).json };
+}
 const q = (a, p) => a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))];
 
 console.log(`Готовлю ${CLUBS} клубов…`);
 const clubs = [];
 for (let i = 0; i < CLUBS; i++) {
   const s = await setup({ base: BASE });
-  const login = async (u, p) => (await (await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: u, password: p }) })).json()).token;
+  const login = async (u, p) => (await (await fn('', 'auth/login', { username: u, password: p })).json()).token;
   const op = await login(s.opUser, s.opPass);
   const adm = await login(s.admUser, s.admPass);
-  await req(op, 'POST', '/shifts/open', { cashStart: 100000 });
-  const sess = await (await req(op, 'POST', '/sessions/start', { stationId: s.stationId }))?.json();
+  await fn(op, 'shifts/open', { cashStart: 100000 });
+  const sess = await (await fn(op, 'club/sessions/start', { stationId: s.stationId }))?.json();
   clubs.push({ s, op, adm, owner: s.ownerToken, session: sess?.id });
 }
 console.log(`Нагрузка ${SECONDS} с…`);
@@ -62,7 +67,7 @@ for (const c of clubs) {
       let n = 0;
       while (Date.now() < stop) {
         await req(token, 'GET', '/summary');
-        await req(token, 'GET', '/stations');
+        await fn(token, 'club/stations/list');
         if (n % 2 === 0) await req(token, 'GET', '/reports/activity?limit=12', undefined, '/reports/activity');
         n++;
         await jitter(10000);
@@ -73,7 +78,7 @@ for (const c of clubs) {
     await jitter(Math.random() * 20000);
     while (Date.now() < stop) {
       await req(c.op, 'POST', '/sales', { items: [{ productId: c.s.productId, qty: 1 }], settlement: { payments: [{ method: 'cash', amount: 10000 }] } }, '/sales');
-      await req(c.op, 'GET', `/sessions/${c.session}/preview`, undefined, '/sessions/:id/preview');
+      await fn(c.op, 'club/sessions/preview', { id: c.session });
       await jitter(20000);
     }
   })());

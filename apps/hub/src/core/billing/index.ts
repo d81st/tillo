@@ -1,1 +1,1 @@
-export { billingRoutes, platformBillingRoutes } from './billing.routes.js';
+export { billingFns } from './billing.server.js';

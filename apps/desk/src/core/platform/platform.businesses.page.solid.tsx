@@ -13,10 +13,10 @@ import { Card } from '../../solid/components/ui/parts.solid';
 import { Badge, Button, Chips, EmptyState, ErrorState, SkeletonGrid, Toolbar, miniStat, useAction } from '../../solid/shared/ui';
 import { DeltaPill, KpiCard } from '../reports/components/KpiCard.solid';
 import { pctChange } from '../reports/components/kpi.classes';
-import type { AccountOverview, BusinessNumbers } from '../account';
-import * as accountApi from '../account/account.api';
+import type { BusinessNumbers } from '../account';
 import GroupsSection from '../groups/components/GroupsSection.solid';
 import AddBusinessSheet from './components/AddBusinessSheet.solid';
+import { rpc } from '../../shared/rpc';
 
 type Preset = 'today' | 'yesterday' | '7d' | 'month' | 'prev_month';
 
@@ -71,7 +71,7 @@ export default function BusinessesPage() {
   const { run, pending } = useAction();
   const [preset, setPreset] = createStoredSignal<Preset>('tillo.businesses.preset', 'today');
   const r = createMemo(() => range(preset()));
-  const ov = createLiveQuery({ source: r, fetch: (x) => accountApi.loadOverview<AccountOverview>(x.from, x.to), pollMs: 60000, key: 'businessId' });
+  const ov = createLiveQuery({ source: r, fetch: (x) => rpc.account.overview({ from: x.from, to: x.to }), pollMs: 60000, key: 'businessId' });
   usePageRefresh(ov.refresh);
   const data = () => ov.data();
   const word = () => prevWord(r().from, r().to);

@@ -10,7 +10,7 @@ import type { Industry } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import type { Credentials } from './BusinessSheets';
 import { AccessSheet, PaymentSheet, STATE_LABELS, STATE_TONES, subscriptionLine } from '../../billing';
-import * as platformApi from '../platform.api';
+import { rpc } from '../../../shared/rpc';
 
 type Filter = 'all' | 'active' | 'blocked' | 'waiting' | 'trial' | 'ending' | 'self';
 
@@ -120,7 +120,7 @@ export default function PlatformBusinesses({
               danger: true,
             });
             if (!ok.ok) return;
-            const r = await run(() => platformApi.resetOwnerPassword<{ owner: { username: string; tempPassword: string } }>(b.id));
+            const r = await run(() => rpc.platform.resetOwnerPassword({ id: b.id }));
             if (r) {
               onCredentials({ title: 'Новый временный пароль', businessName: b.name, username: r.owner.username, tempPassword: r.owner.tempPassword });
               onChanged();
@@ -132,7 +132,7 @@ export default function PlatformBusinesses({
               label: 'Разблокировать',
               icon: 'check',
               onClick: async () => {
-                const r = await run(() => platformApi.unblockBusiness(b.id), { success: 'Бизнес разблокирован' });
+                const r = await run(() => rpc.platform.unblock({ id: b.id }), { success: 'Бизнес разблокирован' });
                 if (r) onChanged();
               },
             }
@@ -149,7 +149,7 @@ export default function PlatformBusinesses({
                   reason: { label: 'Причина', placeholder: 'Не оплачено' },
                 });
                 if (!ok.ok) return;
-                const r = await run(() => platformApi.blockBusiness(b.id, { reason: ok.reason }), { success: 'Бизнес заблокирован' });
+                const r = await run(() => rpc.platform.block({ id: b.id, reason: ok.reason }), { success: 'Бизнес заблокирован' });
                 if (r) onChanged();
               },
             },

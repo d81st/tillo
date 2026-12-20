@@ -58,7 +58,11 @@ async function open(side, { width = 1440, height = 900, mobile = false, theme = 
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   if (user) {
-    const r = await page.request.post(`${base}/api/auth/login`, { data: { username: user, password: PASS[user] } });
+    // Вход — серверная функция rpc.auth.login (вход в обёртке oRPC); сборка до неё — адрес /api/auth/login.
+    // Refresh-cookie остаётся в браузере сверки
+    const creds = { username: user, password: PASS[user] };
+    let r = await page.request.post(`${base}/api/rpc/auth/login`, { data: { json: creds } });
+    if (r.status() === 404) r = await page.request.post(`${base}/api/auth/login`, { data: creds });
     if (!r.ok()) throw new Error(`вход ${user}: ${r.status()}`);
   }
   return { ctx, page, base, errors };
