@@ -1,5 +1,7 @@
-import { createEffect, createRoot, createSignal, getOwner, on, onCleanup, type Accessor } from 'solid-js';
+import { createEffect, createRoot, createSignal, getOwner, on, onCleanup, untrack, type Accessor } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
+import { QueryObserver, type QueryObserverOptions, type QueryObserverResult } from '@tanstack/query-core';
+import { queryClient } from './query';
 import { errorMessage } from '../../shared/api';
 import { liveConnected, onLive } from './live';
 import { onSecond, serverNow } from '../../shared/clock';
@@ -7,6 +9,7 @@ import { onSecond, serverNow } from '../../shared/clock';
 /**
  * Общие «хуки» для страниц на Solid — те же правила, что у shared/hooks.ts на React.
  * Загрузка данных собрана здесь (createLiveQuery), а не в createResource: при переходе на Solid 2 меняется только этот файл.
+ * Внутри — кэш TanStack Query (./query.ts); страницы Query напрямую не трогают.
  */
 
 export interface LiveQuery<T> {
@@ -17,6 +20,17 @@ export interface LiveQuery<T> {
   updatedAt: Accessor<number | null>;
   refresh: () => Promise<void>;
   setData: (d: T) => void;
+}
+
+let instances = 0;
+
+/** Копия данных для хранилища экрана (structuredClone; то, что не копируется, — как есть) */
+function copyOf<T>(d: T): T {
+  try {
+    return structuredClone(d);
+  } catch {
+    return d;
+  }
 }
 
 export interface LiveQueryOptions<T, S> {
@@ -37,6 +51,12 @@ export interface LiveQueryOptions<T, S> {
   refreshMs?: number;
   /** Ключ строк в массивах для слияния (по умолчанию id): строка с тем же ключом остаётся тем же объектом */
   key?: string;
+  /**
+   * Ключ общего кэша (TanStack Query): одинаковый у всех экранов, которые читают одни и те же данные, — запрос один,
+   * а вернувшись в раздел, экран сразу видит данные из кэша. К ключу добавляется источник (source). Без ключа данные
+   * держит только этот экран
+   */
+  queryKey?: readonly unknown[];
 }
 
 /**
@@ -55,61 +75,66 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
   const [loading, setLoading] = createSignal(true);
   const [updatedAt, setUpdatedAt] = createSignal<number | null>(null);
   const key = opts.key ?? 'id';
-  let seq = 0;
-  let current = source();
-  let inflight: Promise<void> | null = null;
+  const own = ++instances;
+
+  // В хранилище экрана — копия: reconcile меняет объекты на месте, а данные кэша общие для экранов с одним ключом
+  const put = (d: T) => setStore('value', reconcile(copyOf(d), { key, merge: true }) as never);
+
+  const optionsFor = (s: S): QueryObserverOptions<T, Error> => ({
+    queryKey: opts.queryKey ? [...opts.queryKey, s] : ['live', own, s],
+    queryFn: () => opts.fetch(s),
+    // Без общего ключа данные нужны только этому экрану: ушёл — запись в кэше не держим
+    gcTime: opts.queryKey ? 5 * 60_000 : 0,
+  });
+  let current = untrack(source);
+  const observer = new QueryObserver<T, Error>(queryClient, optionsFor(current));
+
+  // Каждый ответ и setData — новый объект (structuralSharing выключен): по нему видно, что данные новые
+  let seen: T | undefined;
+  let wasFetching = false;
   let again = false;
-  let missed = false;
-
-  const put = (d: T) => setStore('value', reconcile(d, { key, merge: true }) as never);
-
-  const load = async () => {
-    const my = ++seq;
-    try {
-      const d = await opts.fetch(current);
-      if (my !== seq) return;
-      put(d);
-      setError('');
-      setUpdatedAt(Date.now());
-    } catch (err) {
-      if (my !== seq) return;
-      setError(errorMessage(err));
-    } finally {
-      if (my === seq) setLoading(false);
+  const apply = (r: QueryObserverResult<T, Error>) => {
+    if (r.data !== undefined && r.data !== seen) {
+      seen = r.data;
+      put(r.data);
+      setUpdatedAt(r.dataUpdatedAt);
     }
+    if (!r.isFetching) {
+      setError(r.error ? errorMessage(r.error) : '');
+      // Загрузка — пока для нынешнего источника нет ни данных, ни ответа (прежние данные остаются на экране)
+      setLoading(r.status === 'pending');
+    }
+    // Перемена пришла во время запроса — после него ещё раз
+    if (wasFetching && !r.isFetching && again) {
+      again = false;
+      void refresh();
+    }
+    wasFetching = r.isFetching;
   };
 
   /** Перечитать; если запрос уже идёт — ещё раз после него (перемена могла прийти после его начала) */
-  const refresh = (): Promise<void> => {
-    if (inflight) {
-      again = true;
-      return inflight;
-    }
-    const p: Promise<void> = load().finally(() => {
-      // Сменился источник — этот запрос уже не текущий, очередь ведёт новый
-      if (inflight !== p) return;
-      inflight = null;
-      if (again) {
-        again = false;
-        void refresh();
-      }
-    });
-    inflight = p;
-    return p;
+  const refresh = async (): Promise<void> => {
+    if (observer.getCurrentResult().isFetching) again = true;
+    await observer.refetch({ cancelRefetch: false });
   };
 
+  onCleanup(observer.subscribe(apply));
+
   createEffect(
-    on(source, (s) => {
-      current = s;
-      setLoading(true);
-      // Новый источник — запрос заново, не дожидаясь прежнего (его ответ отбросится)
-      inflight = null;
-      again = false;
-      void refresh();
-    }),
+    on(
+      source,
+      (s) => {
+        current = s;
+        // Новый источник — свой запрос; ответ на прежний к экрану уже не придёт
+        again = false;
+        observer.setOptions(optionsFor(s));
+      },
+      { defer: true },
+    ),
   );
 
   const hidden = () => document.visibilityState === 'hidden';
+  let missed = false;
   const topics = opts.topics ?? [];
   if (topics.length) {
     onCleanup(
@@ -154,7 +179,7 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
     window.removeEventListener('offline', sync);
   });
 
-  return { data: () => store.value, error, loading, updatedAt, refresh, setData: put };
+  return { data: () => store.value, error, loading, updatedAt, refresh, setData: (d) => queryClient.setQueryData(optionsFor(current).queryKey, d) };
 }
 
 /**

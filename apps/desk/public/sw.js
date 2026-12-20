@@ -1,6 +1,7 @@
 /* Service worker Tillo.
-   Оболочка — в кэше (открывается без сети), API GET — сначала сеть, при обрыве — последняя копия
-   (пульт показывает последние данные с баннером «нет связи»). Авторизация и изменения данных — только сеть. */
+   Оболочка — в кэше (открывается без сети), чтение данных — сначала сеть, при обрыве — последняя копия
+   (пульт показывает последние данные с баннером «нет связи»). Авторизация и изменения данных — только сеть.
+   Чтение — это GET по адресу /api/… и читающая серверная функция (POST /api/rpc/…, ответ с X-Tillo-Read: 1). */
 const SHELL_CACHE = 'tillo-shell-v2';
 const API_CACHE = 'tillo-api';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
@@ -37,10 +38,49 @@ function markOffline(resp) {
   return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });
 }
 
+/**
+ * Ключ копии для вызова функции: адрес + отпечаток тела (вход функции). В кэш кладётся как GET — Cache API не хранит POST.
+ * Тело — только JSON: загрузка файла (multipart) — изменение, её не кэшируем.
+ */
+async function rpcKey(req, url) {
+  const body = await req.clone().text();
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+  const hex = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+  return new Request(`${url.origin}${url.pathname}?in=${hex}`);
+}
+
+/** Серверная функция: сеть; ответ читающей функции — в кэш; без сети — последняя копия того же вызова или обрыв как есть */
+function rpcResponse(req, url) {
+  const key = rpcKey(req, url);
+  return fetch(req)
+    .then((resp) => {
+      if (resp.ok && resp.headers.get('X-Tillo-Read') === '1') {
+        const copy = resp.clone();
+        key.then((k) => caches.open(API_CACHE).then((c) => c.put(k, copy)));
+      }
+      return resp;
+    })
+    .catch((err) =>
+      key
+        .then((k) => caches.match(k))
+        .then((cached) => {
+          if (cached) return markOffline(cached);
+          throw err;
+        }),
+    );
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) return;
+  if (req.method === 'POST' && url.pathname.startsWith('/api/rpc/')) {
+    // Вход и сессия — только сеть; загрузка файла — тоже
+    if (url.pathname.startsWith('/api/rpc/auth/') || !(req.headers.get('content-type') ?? '').includes('json')) return;
+    event.respondWith(rpcResponse(req, url));
+    return;
+  }
+  if (req.method !== 'GET') return;
 
   if (url.pathname.startsWith('/api/')) {
     // Поток живых данных не кэшируется: он бесконечный, копия в кэш никогда бы не дописалась

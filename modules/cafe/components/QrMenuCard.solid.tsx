@@ -13,7 +13,7 @@ import { rpc } from '@/shared/rpc';
  * Живые данные (тема cafe): ссылку сменили в другом окне — здесь сразу новая.
  */
 export default function QrMenuCard() {
-  const q = createLiveQuery({ fetch: () => rpc.cafe.menu.link(), topics: ['cafe'] });
+  const q = createLiveQuery({ queryKey: ['cafe.menu.link'], fetch: () => rpc.cafe.menu.link(), topics: ['cafe'] });
   const navigate = useNavigate();
   const { run, pending } = useAction();
   const confirm = useConfirm();

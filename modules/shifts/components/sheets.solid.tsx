@@ -126,7 +126,7 @@ export function CloseShiftSheet(props: { s: ShiftSummary; onClose: () => void; o
   const [note, setNote] = createSignal('');
   const [handoverNote, setHandoverNote] = createSignal('');
   const [done, setDone] = createSignal<string[]>([]);
-  const handover = createLiveQuery({ fetch: () => rpc.shifts.handover(), topics: HANDOVER_TOPICS });
+  const handover = createLiveQuery({ queryKey: ['shifts.handover'], fetch: () => rpc.shifts.handover(), topics: HANDOVER_TOPICS });
   const diff = () => (cash() === null ? null : cash()! - s().expectedCash);
   // Модуль может запретить сдачу: идут сессии — сначала закрыть их
   const block = () => screens().map((x) => x.shift?.closeBlock?.(s())).find(Boolean) ?? null;

@@ -22,7 +22,7 @@ const STATE: Record<Membership['state'], { label: string; tone: 'success' | 'neu
 /** Продать абонемент: клиент, тариф, оплата сразу (без долга) */
 function SellSheet(props: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const plans = createLiveQuery({ fetch: () => rpc.club.memberships.plans(), topics: ['memberships'] });
+  const plans = createLiveQuery({ queryKey: ['club.memberships.plans'], fetch: () => rpc.club.memberships.plans(), topics: ['memberships'] });
   const active = () => (plans.data() ?? []).filter((p) => p.isActive);
   const [planId, setPlanId] = createSignal<number | null>(null);
   const [customer, setCustomer] = createSignal<CustomerValue>(emptyCustomer);

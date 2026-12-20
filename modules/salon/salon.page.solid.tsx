@@ -39,7 +39,7 @@ export default function SalonPage() {
   const day = createLiveQuery({ source: date, fetch: (d) => rpc.salon.visits.day({ date: d }), topics: ['salon'], pollMs: 15000 });
   // Мастера с рабочими часами на выбранный день (выходной — видно сразу)
   const masters = createLiveQuery({ source: date, fetch: (d) => rpc.salon.masters.day({ date: d }), topics: ['salon', 'users'], pollMs: 30000 });
-  const services = createLiveQuery({ fetch: () => rpc.salon.services.list(), topics: ['salon'] });
+  const services = createLiveQuery({ queryKey: ['salon.services.list'], fetch: () => rpc.salon.services.list(), topics: ['salon'] });
   const isMaster = createMemo(() => !!masters.data()?.some((m) => m.id === user()?.id));
   const earn = createLiveQuery({ source: isMaster, fetch: (m) => (m ? rpc.salon.earnings({}) : Promise.resolve([] as MasterEarning[])), topics: ['salon'], pollMs: 30000, key: 'masterId' });
   const [creating, setCreating] = createSignal<'booking' | 'queue' | null>(null);

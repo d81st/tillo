@@ -13,7 +13,7 @@ import { rpc } from '@/shared/rpc';
  * добавили стол в настройках на другом устройстве — наклейка для него появится, пока страница открыта.
  */
 export default function MenuQrPrintPage() {
-  const link = createLiveQuery({ fetch: () => rpc.cafe.menu.link(), topics: ['cafe'], key: 'token' });
+  const link = createLiveQuery({ queryKey: ['cafe.menu.link'], fetch: () => rpc.cafe.menu.link(), topics: ['cafe'], key: 'token' });
   const tables = createLiveQuery({ fetch: () => rpc.cafe.tables.list({ all: true }), topics: ['cafe'] });
   const [codes, setCodes] = createSignal<Array<{ key: string; title: string; src: string }> | null>(null);
   // Коды перерисовываются, только когда сменились ссылка или столы (их названия и состав)

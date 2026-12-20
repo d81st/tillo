@@ -109,7 +109,7 @@ export default function HistoryPage() {
   const [filtersOpen, setFiltersOpen] = createSignal(false);
   const [detail, setDetail] = createSignal<SessionRow | null>(null);
   const dq = createDebounced(q, 350);
-  const stations = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations'] });
+  const stations = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations'] });
 
   // Фильтры без числа строк: сменились — снова первая страница
   const filters = createMemo((): HistoryFilters => {

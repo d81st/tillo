@@ -115,7 +115,7 @@ function ServiceSheet(props: { s: SalonService | null; categories: string[]; onC
  */
 export default function ServicesTab() {
   const { can } = useAuth();
-  const data = createLiveQuery({ fetch: () => rpc.salon.services.list(), topics: ['salon'] });
+  const data = createLiveQuery({ queryKey: ['salon.services.list'], fetch: () => rpc.salon.services.list(), topics: ['salon'] });
   const [edit, setEdit] = createSignal<SalonService | 'new' | null>(null);
   const all = () => data.data() ?? [];
   const categories = () => [...new Set(all().map((s) => s.category).filter(Boolean))];

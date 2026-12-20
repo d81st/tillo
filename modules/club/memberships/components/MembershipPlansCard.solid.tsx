@@ -69,7 +69,7 @@ function PlanSheet(props: { plan: MembershipPlan | null; zones: string[]; onClos
 export default function MembershipPlansCard(props: { zones: string[] }) {
   const { can } = useAuth();
   const manage = () => can('stations.manage');
-  const plans = createLiveQuery({ fetch: () => rpc.club.memberships.plans(), topics: ['memberships'] });
+  const plans = createLiveQuery({ queryKey: ['club.memberships.plans'], fetch: () => rpc.club.memberships.plans(), topics: ['memberships'] });
   const [edit, setEdit] = createSignal<MembershipPlan | 'new' | null>(null);
   return (
     <Card as="section" class="flex flex-col gap-2.5">

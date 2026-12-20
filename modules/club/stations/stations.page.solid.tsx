@@ -38,8 +38,8 @@ export default function StationsPage() {
   const [viewPref, setView] = createStoredSignal<View>('tillo.stations.view', 'auto');
   const [floorPref, setFloor] = createStoredSignal<number>('tillo.stations.floor', 0);
   const [mode, setMode] = createStoredSignal<MapMode>('tillo.stations.mapmode', 'live');
-  const st = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: SESSION_TOPICS, pollMs: 10000 });
-  const planQ = createLiveQuery({ fetch: () => rpc.club.plan.get(), topics: ['plan', 'stations'], pollMs: 60000 });
+  const st = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: SESSION_TOPICS, pollMs: 10000 });
+  const planQ = createLiveQuery({ queryKey: ['club.plan.get'], fetch: () => rpc.club.plan.get(), topics: ['plan', 'stations'], pollMs: 60000 });
   const canHeat = () => can('reports.view');
   const heatOn = () => mode() === 'heat' && canHeat();
   const heatQ = createLiveQuery({

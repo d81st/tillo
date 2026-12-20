@@ -26,7 +26,7 @@ export default function StationsPultBoard(props: PultCtx) {
   const navigate = useNavigate();
   // Точки — общий живой запрос пульта: доска, «Требует внимания» и игры за день делят одни данные
   const st = useLiveStations();
-  const planQ = createLiveQuery({ fetch: () => rpc.club.plan.get(), topics: ['plan', 'stations'], pollMs: 60000 });
+  const planQ = createLiveQuery({ queryKey: ['club.plan.get'], fetch: () => rpc.club.plan.get(), topics: ['plan', 'stations'], pollMs: 60000 });
   const [viewPref, setView] = createStoredSignal<View>('tillo.stations.view', 'auto');
   const [floorPref, setFloor] = createStoredSignal<number>('tillo.stations.floor', 0);
   createEffect(

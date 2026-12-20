@@ -210,6 +210,17 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
     assert.equal(rows[0].stock_qty, 9);
   });
 
+  test('офлайн-режим: ответ читающей функции помечен для service worker, изменяющей — нет', async () => {
+    const call = (path: string, input: unknown) =>
+      fetch(`${base}/rpc/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` }, body: JSON.stringify({ json: input }) });
+    const read = await call('club/stations/list', {});
+    assert.equal(read.status, 200);
+    assert.equal(read.headers.get('X-Tillo-Read'), '1', 'читающая функция — копия ляжет в кэш экрана');
+    const write = await call('pult/announcements/create', { text: 'Проверка метки' });
+    assert.equal(write.status, 200);
+    assert.equal(write.headers.get('X-Tillo-Read'), null, 'изменяющая — в кэш не попадает');
+  });
+
   test('ключ повтора: тот же запрос с тем же ключом не проводит продажу второй раз', async () => {
     const send = async (key: string, body: unknown) => {
       const res = await fetch(base + '/sales', {

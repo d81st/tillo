@@ -23,8 +23,8 @@ import { rpc } from '@/shared/rpc';
  */
 export default function PlanEditor() {
   const uid = `pe${createUniqueId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const planQ = createLiveQuery({ fetch: () => rpc.club.plan.get(), topics: ['plan'] });
-  const stQ = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations'] });
+  const planQ = createLiveQuery({ queryKey: ['club.plan.get'], fetch: () => rpc.club.plan.get(), topics: ['plan'] });
+  const stQ = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations'] });
   const { run, pending } = useAction();
   const confirm = useConfirm();
 

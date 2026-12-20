@@ -201,7 +201,7 @@ export default function RatesTab() {
   const { run } = useAction();
   const plans = createLiveQuery({ fetch: () => settingsApi.listRatePlans<RatePlan[]>(), topics: ['settings'] });
   const pkgs = createLiveQuery({ fetch: () => settingsApi.listPackages<Package[]>(), topics: ['settings'] });
-  const stations = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations'] });
+  const stations = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations'] });
   const zones = () => [...new Set((stations.data() ?? []).map((x) => x.zone).filter(Boolean))];
   const [planEdit, setPlanEdit] = createSignal<RatePlan | 'new' | null>(null);
   const [pkgEdit, setPkgEdit] = createSignal<Package | 'new' | null>(null);

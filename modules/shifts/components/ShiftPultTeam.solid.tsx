@@ -24,7 +24,7 @@ export default function ShiftPultTeam(props: PultCtx) {
   const shift = () => sm()?.shift ?? null;
   // Номер смены — отдельно: сводка обновляется часто, а записку перечитываем, только когда сменилась смена
   const shiftId = createMemo(() => shift()?.id ?? null);
-  const ho = createLiveQuery({ source: shiftId, fetch: () => rpc.shifts.handover(), topics: HANDOVER_TOPICS });
+  const ho = createLiveQuery({ queryKey: ['shifts.handover'], source: shiftId, fetch: () => rpc.shifts.handover(), topics: HANDOVER_TOPICS });
   return (
     <Panel
       title="Смена"

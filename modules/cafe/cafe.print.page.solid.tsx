@@ -20,7 +20,7 @@ export default function PrintOrderPage() {
   const { user } = useAuth();
   const id = createMemo(() => location().pathname.split('/')[3] ?? '');
   const order = createLiveQuery({ source: id, fetch: (oid) => rpc.cafe.orders.get({ id: Number(oid) }) });
-  const settings = createLiveQuery({ fetch: () => rpc.cafe.settings.get() });
+  const settings = createLiveQuery({ queryKey: ['cafe.settings.get'], fetch: () => rpc.cafe.settings.get() });
   let printed = false;
   createEffect(() => {
     if (order.data() && settings.data() && !printed) {

@@ -115,6 +115,8 @@ async function run<R extends { output: unknown }>(
   next: () => R | PromiseLike<R>,
 ): Promise<R> {
   const { request, reply } = context;
+  // Ответ читающей функции service worker экрана запоминает для офлайн-режима (apps/desk/public/sw.js)
+  if (read) reply.header('X-Tillo-Read', '1');
   const claim = read || meta.fileOutput || meta.setsCookie ? null : await claimRequest(request.raw, user, 'POST', request.url, input ?? null);
   if (claim?.replay) {
     reply.header('Idempotent-Replayed', 'true');

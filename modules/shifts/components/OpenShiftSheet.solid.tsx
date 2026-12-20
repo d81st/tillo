@@ -15,7 +15,7 @@ export default function OpenShiftSheet(props: { onClose: () => void; onDone: () 
   const { run, pending } = useAction();
   const [cash, setCash] = createSignal<number | null>(null);
   const [note, setNote] = createSignal('');
-  const handover = createLiveQuery({ fetch: () => rpc.shifts.handover(), topics: HANDOVER_TOPICS });
+  const handover = createLiveQuery({ queryKey: ['shifts.handover'], fetch: () => rpc.shifts.handover(), topics: HANDOVER_TOPICS });
   const [done, setDone] = createSignal<string[]>([]);
   const form = useFormError(() => [['cashStart', money(cash(), 'Пересчитайте кассу и укажите сумму — можно 0', 0)]]);
   async function submit() {

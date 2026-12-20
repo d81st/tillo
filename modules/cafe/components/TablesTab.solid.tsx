@@ -50,7 +50,7 @@ function TableSheet(props: { t: CafeTable | null; zones: string[]; onClose: () =
 /** Обслуживание (%) — добавляется к счёту за столом; с собой — без него. Изменили в другом окне — значение обновится само */
 function ServiceCard() {
   const { can } = useAuth();
-  const data = createLiveQuery({ fetch: () => rpc.cafe.settings.get(), topics: ['cafe'] });
+  const data = createLiveQuery({ queryKey: ['cafe.settings.get'], fetch: () => rpc.cafe.settings.get(), topics: ['cafe'] });
   const { run, pending } = useAction();
   const [pct, setPct] = createSignal<string | null>(null);
   const value = () => pct() ?? String(data.data()?.servicePct ?? 0);

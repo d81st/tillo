@@ -26,6 +26,7 @@
     "@radix-ui/react-toggle-group": "1.2.1",
     "@radix-ui/react-tooltip": "1.4.1",
     "@tailwindcss/vite": "4.3.5",
+    "@tanstack/query-core": "5.108.9",
     "@tillo/rpc": "0.1.0",
     "@zxing/browser": "0.1.5",
     "@zxing/library": "0.21.3",

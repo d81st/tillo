@@ -160,7 +160,7 @@ export default function StationsTab() {
   const { can } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = createLiveQuery({ fetch: () => rpc.club.stations.list(), topics: ['stations', 'sessions'] });
+  const data = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations', 'sessions'] });
   const desktop = createMediaQuery('(min-width: 1024px)');
   const [edit, setEdit] = createSignal<Station | 'new' | null>(null);
   const [bulk, setBulk] = createSignal(false);
