@@ -6,17 +6,12 @@ import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Input } from '../../../solid/components/ui/parts.solid';
 import { Chips, Field, FormStep, MoneyInput, MoreFields, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, useAction, useFormError } from '../../../solid/shared/ui';
-import type { CreditHistory, Customer, CustomerRef } from '../customers.types';
+import type { Customer } from '../customers.types';
 import { createCustomerModules } from '../customers.modules.solid';
 import { emptyCustomer, type CustomerValue } from '../customers.value';
 import CustomerPicker from './CustomerPicker.solid';
-import * as customersApi from '../customers.api';
+import { rpc } from '@/shared/rpc';
 
-interface Detail extends Customer {
-  limit: number;
-  credit: CreditHistory;
-  guarantor: CustomerRef | null;
-}
 
 /**
  * Новый клиент или изменение данных (как CustomerEditSheet.tsx): имя, телефон, доверие и лимит, поручитель, скидка,
@@ -43,7 +38,7 @@ export default function CustomerEditSheet(props: { customer: Customer | null; on
   const [limit, setLimit] = createSignal<number | null>(customer?.personalLimit ?? null);
   const [consent, setConsent] = createSignal(!!customer?.consentAt);
   const [guarantor, setGuarantor] = createSignal<CustomerValue>({ ...emptyCustomer });
-  const detail = createLiveQuery({ fetch: () => (customer ? customersApi.getCustomer<Detail>(customer.id) : Promise.resolve(null)) });
+  const detail = createLiveQuery({ fetch: () => (customer ? rpc.customers.card({ id: customer.id }) : Promise.resolve(null)) });
   // Поручитель — из первого ответа сервера; дальше его выбирает человек
   createEffect(
     on(
@@ -77,7 +72,7 @@ export default function CustomerEditSheet(props: { customer: Customer | null; on
       consent: consent(),
       ...(customer && manager() && withDebts() ? { trustStatus: status(), personalLimit: limit(), statusReason: statusReason().trim() } : {}),
     };
-    const r = await run(() => customersApi.saveCustomer(customer?.id, body), { success: customer ? 'Клиент сохранён' : 'Клиент добавлен', onError: form.handle });
+    const r = await run<unknown>(() => (customer ? rpc.customers.update({ ...body, id: customer.id }) : rpc.customers.create(body)), { success: customer ? 'Клиент сохранён' : 'Клиент добавлен', onError: form.handle });
     if (r) props.onDone();
   }
   return (

@@ -12,22 +12,22 @@ function view(r: Record<string, unknown>, openShiftBy: number | null) {
   const role = r.role as Role;
   const overrides = (r.permissions ?? {}) as Record<string, boolean>;
   return {
-    id: r.id,
-    username: r.username,
-    fullName: r.full_name,
+    id: r.id as number,
+    username: r.username as string,
+    fullName: r.full_name as string,
     role,
-    isActive: r.is_active,
+    isActive: r.is_active as boolean,
     permissions: effectivePermissions(role, overrides),
     customized: role !== 'owner' && Object.keys(overrides).length > 0,
-    discountLimitPct: role === 'owner' ? 100 : r.discount_limit_pct,
+    discountLimitPct: role === 'owner' ? 100 : (r.discount_limit_pct as number),
     writeoffLimit: role === 'owner' ? null : Number(r.writeoff_limit),
     // Салон: работает мастером и его процент от услуг (роль «Мастер» — всегда мастер)
     isMaster: role === 'master' || !!r.is_master,
     commissionPct: Number(r.commission_pct ?? 0),
     // Входит общим логином аккаунта (основная запись — в другом бизнесе): пароль здесь не меняется
     sharedLogin: r.account_id !== null && r.account_id !== undefined,
-    lastSeenAt: r.last_seen_at,
-    createdAt: r.created_at,
+    lastSeenAt: r.last_seen_at as Date | null,
+    createdAt: r.created_at as Date,
     onShift: openShiftBy === r.id,
   };
 }

@@ -1,7 +1,6 @@
 import { createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../../shared/format';
-import type { Permission, Role } from '../../shared/types';
 import { useAuth } from '../../solid/shared/auth';
 import { createLiveQuery } from '../../solid/shared/hooks';
 import { usePageRefresh } from '../../solid/shared/summary';
@@ -10,13 +9,8 @@ import { Badge, Button, EmptyState, ErrorState, Menu, Sheet, Skeleton, Toolbar, 
 import { PasswordSheet, StaffSheet } from './components/StaffSheet.solid';
 import { STAFF_GROUPS } from './staff.perms';
 import type { StaffUser } from './staff.types';
-import * as staffApi from './staff.api';
+import { rpc } from '@/shared/rpc';
 
-interface Resp {
-  users: StaffUser[];
-  permissions: Permission[];
-  presets: Record<Role, Permission[]>;
-}
 type Attachable = Array<{ accountId: number; username: string; fullName: string; business: string }>;
 
 /**
@@ -28,7 +22,7 @@ export default function StaffPage() {
   const { user: me } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = createLiveQuery({ fetch: () => staffApi.listUsers<Resp>(), topics: ['users', 'shifts'] });
+  const data = createLiveQuery({ fetch: () => rpc.users.list(), topics: ['users', 'shifts'] });
   usePageRefresh(data.refresh);
   const [edit, setEdit] = createSignal<StaffUser | 'new' | null>(null);
   const [pwdFor, setPwdFor] = createSignal<StaffUser | null>(null);
@@ -36,7 +30,7 @@ export default function StaffPage() {
   // Владелец нескольких бизнесов: администраторы других его бизнесов, которых можно добавить сюда без пароля
   const attachable = createLiveQuery({
     source: () => me()?.role,
-    fetch: (role) => (role === 'owner' ? staffApi.listAttachableAdmins<Attachable>() : Promise.resolve([] as Attachable)),
+    fetch: (role) => (role === 'owner' ? rpc.users.attachableAdmins() : Promise.resolve([] as Attachable)),
     topics: ['users'],
     key: 'accountId',
   });
@@ -51,7 +45,7 @@ export default function StaffPage() {
       danger: u.isActive,
     });
     if (!c.ok) return;
-    const r = await run(() => staffApi.setActive(u.id, { isActive: !u.isActive }), { success: u.isActive ? 'Сотрудник отключён' : 'Сотрудник включён' });
+    const r = await run(() => rpc.users.setActive({ id: u.id, isActive: !u.isActive }), { success: u.isActive ? 'Сотрудник отключён' : 'Сотрудник включён' });
     if (r) void data.refresh();
   };
 
@@ -167,7 +161,7 @@ export default function StaffPage() {
                     tone="primary"
                     size="sm"
                     onClick={async () => {
-                      const r = await run(() => staffApi.attachAdmin({ accountId: a.accountId }), { success: `${a.fullName || a.username} — администратор и здесь` });
+                      const r = await run(() => rpc.users.attachAdmin({ accountId: a.accountId }), { success: `${a.fullName || a.username} — администратор и здесь` });
                       if (r) {
                         setAttach(false);
                         void data.refresh();

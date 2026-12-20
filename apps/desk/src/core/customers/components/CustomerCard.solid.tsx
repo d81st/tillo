@@ -7,7 +7,7 @@ import { HistorySheet, NewDebtSheet, PaySheet } from '../../debts/components/Deb
 import { TrustBadge } from '../../debts/components/TrustBadge.solid';
 import { trustVars } from '../../debts/debts.trust';
 import type { DebtHistory } from '../../debts/debts.types';
-import * as debtsApi from '../../debts/debts.api';
+import { rpc } from '@/shared/rpc';
 import CustomerPoints from '../../loyalty/components/CustomerPoints.solid';
 import type { BusinessSettings } from '../../settings/settings.types';
 import { botInvite, type TelegramInfo } from '../../settings/settings.telegram';
@@ -23,7 +23,6 @@ import { infoSection, infoTitle } from '../customers.classes';
 import { createCustomerModules } from '../customers.modules.solid';
 import type { Customer, CustomerDetail } from '../customers.types';
 import CustomerEditSheet from './CustomerEditSheet.solid';
-import * as customersApi from '../customers.api';
 
 /** «ⓘ Подробнее»: уровень доверия по цветам, как возвращает, поручитель, брони, визиты, данные */
 function CustomerInfoSheet(props: { detail: CustomerDetail; onClose: () => void }) {
@@ -156,11 +155,11 @@ export default function CustomerCard(props: { customerId: number; onClose: () =>
   const canDebts = () => withDebts() && canAny('debts.manage', 'reports.view');
   const manage = () => can('debts.manage');
   const canEdit = () => canAny('session.start', 'debts.manage', 'settings.manage');
-  const detail = createLiveQuery({ source: () => props.customerId, fetch: (id) => customersApi.getCustomer<CustomerDetail>(id), topics: ['customers', 'debts', 'sessions', 'bookings'] });
+  const detail = createLiveQuery({ source: () => props.customerId, fetch: (id) => rpc.customers.card({ id: Number(id) }), topics: ['customers', 'debts', 'sessions', 'bookings'] });
   const debtSource = createMemo(() => (canDebts() ? props.customerId : 0));
   const debt = createLiveQuery<DebtHistory | null, number>({
     source: debtSource,
-    fetch: (id) => (id ? debtsApi.customerLedger<DebtHistory>(id) : Promise.resolve(null)),
+    fetch: (id) => (id ? rpc.debts.ledger({ id: Number(id) }) : Promise.resolve(null)),
     topics: ['debts'],
   });
   const [open, setOpen] = createSignal<string | null>(null);

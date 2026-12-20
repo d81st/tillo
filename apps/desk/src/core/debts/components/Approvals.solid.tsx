@@ -7,7 +7,7 @@ import { usePageRefresh, useSummaryRefresh } from '../../../solid/shared/summary
 import { Alert, Card } from '../../../solid/components/ui/parts.solid';
 import { Badge, Button, EmptyState, ErrorState, Skeleton, kpi, kpiLabel, kpiValue, lineStack, useAction, useConfirm } from '../../../solid/shared/ui';
 import type { ApprovalRow, ReviewStatus } from '../debts.types';
-import * as debtsApi from '../debts.api';
+import { rpc } from '@/shared/rpc';
 
 export function ReviewBadge(props: { status: ReviewStatus }) {
   return (
@@ -44,7 +44,7 @@ export default function Approvals(props: { onHistory: (customerId: number) => vo
   const refreshSummary = useSummaryRefresh();
   const confirm = useConfirm();
   const { run, pending } = useAction();
-  const data = createLiveQuery({ fetch: () => debtsApi.listApprovals<{ rows: ApprovalRow[] }>(), topics: ['debts'], pollMs: 30000, key: 'paymentId' });
+  const data = createLiveQuery({ fetch: () => rpc.debts.approvals({}), topics: ['debts'], pollMs: 30000, key: 'paymentId' });
   usePageRefresh(() => data.refresh());
   const canApprove = () => can('debts.approve');
   // «Четыре глаза»: своё погашение утверждает другой человек
@@ -54,7 +54,7 @@ export default function Approvals(props: { onHistory: (customerId: number) => vo
     void refreshSummary();
   };
   const approve = async (ids: number[], what: string) => {
-    const r = await run(() => debtsApi.approvePayments<{ approved: number }>({ paymentIds: ids }), { success: `Утверждено: ${what}` });
+    const r = await run(() => rpc.debts.approve({ paymentIds: ids }), { success: `Утверждено: ${what}` });
     if (r) reload();
   };
   // По дням: список — сами дни (строки), погашения дня — те же объекты хранилища; живое обновление не пересоздаёт
@@ -144,7 +144,7 @@ export default function Approvals(props: { onHistory: (customerId: number) => vo
                                         reason: { label: 'Что не так', required: true, placeholder: 'В кассе на 5000 меньше' },
                                       });
                                       if (!c.ok) return;
-                                      const res = await run(() => debtsApi.disputePayment(r.paymentId, { note: c.reason }), { success: 'Отмечено' });
+                                      const res = await run(() => rpc.debts.dispute({ id: r.paymentId, note: c.reason }), { success: 'Отмечено' });
                                       if (res) reload();
                                     }}
                                   >

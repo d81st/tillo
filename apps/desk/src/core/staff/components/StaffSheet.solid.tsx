@@ -11,7 +11,7 @@ import { Alert, Input, NativeSelect } from '../../../solid/components/ui/parts.s
 import { Field, FormStep, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, formRow, useAction, useFormError } from '../../../solid/shared/ui';
 import { GROUPS } from '../staff.perms';
 import type { StaffUser } from '../staff.types';
-import * as staffApi from '../staff.api';
+import { rpc } from '@/shared/rpc';
 
 export type Presets = Record<Role, Permission[]>;
 
@@ -89,14 +89,13 @@ export function StaffSheet(props: { u: StaffUser | null; presets: Presets; onClo
     if (!form.valid()) return;
     const body = {
       fullName: fullName().trim(),
-      role: role(),
+      role: role() as Exclude<Role, 'superadmin'>, // администратора системы здесь не выбрать
       permissions: isOwner() ? undefined : perms(),
       discountLimitPct: Number(discountLimit()) || 0,
       writeoffLimit: writeoff() ?? 0,
       ...(staffFields() ? { isMaster: role() === 'master' || isMaster(), commissionPct: Number(commission()) || 0 } : {}),
-      ...(u ? {} : { username: username().trim(), password: password() }),
     };
-    const r = await run(() => staffApi.saveUser(u?.id, body), { success: u ? 'Сотрудник сохранён' : 'Сотрудник добавлен', onError: form.handle });
+    const r = await run<unknown>(() => (u ? rpc.users.update({ ...body, id: u.id }) : rpc.users.create({ ...body, username: username().trim(), password: password() })), { success: u ? 'Сотрудник сохранён' : 'Сотрудник добавлен', onError: form.handle });
     if (r) props.onDone();
   }
 
@@ -242,7 +241,7 @@ export function PasswordSheet(props: { u: StaffUser; onClose: () => void }) {
   const form = useFormError(() => [['newPassword', passwordRule(pwd())]]);
   async function submit() {
     if (!form.valid()) return;
-    const r = await run(() => staffApi.resetPassword(props.u.id, { newPassword: pwd() }), { success: 'Пароль изменён', onError: form.handle });
+    const r = await run(() => rpc.users.password({ id: props.u.id, newPassword: pwd() }), { success: 'Пароль изменён', onError: form.handle });
     if (r) props.onClose();
   }
   return (

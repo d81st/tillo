@@ -9,6 +9,7 @@ import { creditHistory, effectiveLimit, type TrustStatus } from '../lib/credit.j
 import { getSettings } from '../lib/settings.js';
 import { assertPerm, isManager, type AuthUser } from '../../middleware/auth.js';
 import type { CustomerInput, CustomerUpdateInput } from './customers.schema.js';
+import type { Customer } from './customers.types.js';
 
 /** Остаток долга по клиентам (подзапрос без размножения строк) */
 const CUSTOMER_DEBT_SQL = `
@@ -20,29 +21,29 @@ const CUSTOMER_DEBT_SQL = `
   WHERE d.voided_at IS NULL
   GROUP BY d.customer_id`;
 
-function view(r: Record<string, unknown>) {
+function view(r: Record<string, unknown>): Customer {
   return {
-    id: r.id,
-    name: r.name,
-    phone: r.phone,
-    note: r.note,
-    defaultDiscountPct: r.default_discount_pct,
-    isActive: r.is_active,
-    createdAt: r.created_at,
+    id: r.id as number,
+    name: r.name as string,
+    phone: r.phone as string,
+    note: r.note as string,
+    defaultDiscountPct: r.default_discount_pct as number,
+    isActive: r.is_active as boolean,
+    createdAt: r.created_at as Date,
     debt: Math.max(0, num(r.remaining)),
-    trustStatus: r.trust_status,
+    trustStatus: r.trust_status as TrustStatus,
     personalLimit: r.credit_limit === null || r.credit_limit === undefined ? null : num(r.credit_limit),
-    guarantorId: r.guarantor_id ?? null,
-    consentAt: r.consent_at ?? null,
+    guarantorId: (r.guarantor_id as number | null) ?? null,
+    consentAt: (r.consent_at as Date | null) ?? null,
     visits: r.visits === undefined ? undefined : Number(r.visits),
-    lastVisit: r.last_visit ?? null,
+    lastVisit: (r.last_visit as Date | null) ?? null,
   };
 }
 
 // Поиск/список клиентов (автокомплит по имени и телефону)
 
 /** Поиск и список клиентов: по имени и телефону, недавние сверху */
-export async function listCustomers(q: string, limit: number) {
+export async function listCustomers(q: string, limit: number): Promise<Customer[]> {
   const params: unknown[] = [];
   let where = 'c.is_active';
   if (q) {
@@ -73,12 +74,12 @@ export async function listCustomers(q: string, limit: number) {
 }
 
 /** Клиенты других бизнесов группы по поиску: только имя, телефон и статус — без долгов и истории того бизнеса */
-async function groupCandidates(groupId: number, businessId: number, q: string) {
+async function groupCandidates(groupId: number, businessId: number, q: string): Promise<Customer[]> {
   const digits = q.slice(0, MAX_SEARCH).replace(/[^0-9]/g, '');
   const params: unknown[] = [groupId, businessId, likeContains(q)];
   if (digits.length >= 3) params.push(`%${digits}%`);
   const { rows } = await asSystem(() =>
-    query<{ id: number; name: string; phone: string; trust_status: string; business: string }>(
+    query<{ id: number; name: string; phone: string; trust_status: TrustStatus; business: string }>(
       `SELECT DISTINCT ON (c.phone) c.id, c.name, c.phone, c.trust_status, b.name AS business
        FROM customers c JOIN businesses b ON b.id = c.business_id
        WHERE b.group_id = $1 AND c.business_id <> $2 AND c.is_active AND c.phone <> ''
@@ -140,9 +141,9 @@ export async function getCustomerCard(id: number) {
   if (!rows[0]) throw new HttpError(404, 'Клиент не найден');
   const [credit, settings] = await Promise.all([creditHistory(pool, id), getSettings(pool)]);
   const guarantor = rows[0].guarantor_id
-    ? (await query('SELECT id, name, phone, trust_status FROM customers WHERE id = $1', [rows[0].guarantor_id])).rows[0]
+    ? (await query<{ id: number; name: string; phone: string; trust_status: TrustStatus }>('SELECT id, name, phone, trust_status FROM customers WHERE id = $1', [rows[0].guarantor_id])).rows[0]
     : null;
-  const sessions = await query(
+  const sessions = await query<{ id: number; started_at: Date; ended_at: Date | null; minutes: number; total: string; payment_method: string; station_name: string }>(
     `SELECT se.id, se.started_at, se.ended_at, se.minutes, COALESCE(se.total_due, se.amount_final) AS total,
             se.payment_method, st.name AS station_name
      FROM sessions se JOIN stations st ON st.id = se.station_id

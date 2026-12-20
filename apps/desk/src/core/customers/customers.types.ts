@@ -1,20 +1,8 @@
+import type { rpc } from '@/shared/rpc';
 import type { TrustStatus } from '../../shared/types';
 
-export interface CreditHistory {
-  debtsCount: number;
-  totalBorrowed: number;
-  closedCount: number;
-  onTimeCount: number;
-  writtenOffCount: number;
-  onTimeRate: number | null;
-  avgDaysToRepay: number | null;
-  maxOverdueDays: number;
-  currentOverdueDays: number;
-  balance: number;
-  nextDueDate: string | null;
-  suggestedStatus: TrustStatus;
-  suggestion: string;
-}
+/** Кредитная история клиента — тип с сервера (`rpc.customers.card`) */
+export type CreditHistory = CustomerDetail['credit'];
 
 export interface CustomerRef {
   id: number;
@@ -23,30 +11,8 @@ export interface CustomerRef {
   trustStatus: TrustStatus;
 }
 
-export interface Customer {
-  id: number;
-  name: string;
-  phone: string;
-  note: string;
-  defaultDiscountPct: number;
-  isActive: boolean;
-  createdAt: string;
-  debt: number;
-  trustStatus: TrustStatus;
-  /** Личный лимит; null — лимит по статусу из настроек клуба */
-  personalLimit: number | null;
-  guarantorId: number | null;
-  consentAt: string | null;
-  visits?: number;
-  lastVisit?: string | null;
-  /** Клиент другого бизнеса группы (общие клиенты): название того бизнеса */
-  fromGroup?: string;
-}
+/** Клиент в списке — тип с сервера (`apps/hub/src/core/customers/customers.types.ts`, даты — строками) */
+export type Customer = Awaited<ReturnType<typeof rpc.customers.list>>[number];
 
 /** Карточка клиента: данные, лимит, кредитная история, поручитель и последние визиты */
-export interface CustomerDetail extends Customer {
-  limit: number;
-  credit: CreditHistory;
-  guarantor: CustomerRef | null;
-  sessions: Array<{ id: number; startedAt: string; minutes: number; total: number; paymentMethod: string; stationName: string }>;
-}
+export type CustomerDetail = Awaited<ReturnType<typeof rpc.customers.card>>;

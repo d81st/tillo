@@ -15,12 +15,8 @@ import Approvals from './components/Approvals.solid';
 import { HistorySheet, NewDebtSheet, PaySheet } from './components/DebtSheets.solid';
 import { TrustBadge } from './components/TrustBadge.solid';
 import type { CallRow, Debtor } from './debts.types';
-import * as debtsApi from './debts.api';
+import { rpc } from '@/shared/rpc';
 
-interface DebtorsResp {
-  kpi: { activeTotal: number; debtorsCount: number; avgDebt: number };
-  rows: Debtor[];
-}
 type Tab = 'approve' | 'calls' | 'active' | 'closed';
 type PayTarget = Pick<Debtor, 'customerId' | 'name' | 'phone' | 'remaining'>;
 
@@ -42,13 +38,13 @@ function reminderResult(r: CallRow): string {
 function CallsList(props: { onHistory: (id: number) => void; onPay: (r: CallRow) => void }) {
   const { can } = useAuth();
   const toast = useToast();
-  const data = createLiveQuery({ fetch: () => debtsApi.listCalls<{ businessName: string; rows: CallRow[] }>(), topics: ['debts'], pollMs: 60000, key: 'customerId' });
+  const data = createLiveQuery({ fetch: () => rpc.debts.calls(), topics: ['debts'], pollMs: 60000, key: 'customerId' });
   usePageRefresh(() => data.refresh());
   const [promiseFor, setPromiseFor] = createSignal<number | null>(null);
   const mark = (id: number, channel: 'call' | 'sms', outcome?: 'no_answer' | 'today' | 'promised', promiseDate?: string) => {
     if (!can('debts.manage')) return;
-    debtsApi
-      .markReminded(id, { channel, outcome, promiseDate })
+    rpc.debts
+      .remind({ id, channel, outcome, promiseDate })
       .then(() => {
         setPromiseFor(null);
         void data.refresh();
@@ -186,7 +182,7 @@ export default function DebtorsPage() {
     fetch: (key) => {
       // «статус|сортировка|поиск»; в поиске сам может быть «|» — берём всё после второго разделителя
       const [status, s] = key.split('|');
-      return debtsApi.listDebtors<DebtorsResp>(status, s, encodeURIComponent(key.slice(status.length + s.length + 2)));
+      return rpc.debts.debtors({ status: status === 'closed' ? 'closed' : 'active', sort: s, q: key.slice(status.length + s.length + 2) });
     },
     topics: ['debts', 'customers'],
     pollMs: 30000,
@@ -218,7 +214,7 @@ export default function DebtorsPage() {
       reason: { label: 'Причина *', required: true },
     });
     if (!c.ok) return;
-    const r = await run(() => debtsApi.writeOff(d.customerId, { reason: c.reason }), { success: 'Долг списан' });
+    const r = await run(() => rpc.debts.writeOff({ id: d.customerId, reason: c.reason }), { success: 'Долг списан' });
     if (r) void reload();
   };
   const pay = (d: PayTarget) => setPaying({ customerId: d.customerId, name: d.name, phone: d.phone, remaining: d.remaining });

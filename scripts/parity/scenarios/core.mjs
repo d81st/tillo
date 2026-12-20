@@ -1,5 +1,6 @@
 // Сверка частей ядра, которые переходят с адресов на серверные функции (учебник, глава 27 и дальше): настройки бизнеса
-// (бонусы, баллы доверия, нумерация), клиенты и карточка клиента, поставщики в баре, быстрый поиск. Только просмотр.
+// (бонусы, баллы доверия, нумерация), клиенты и карточка клиента, поставщики в баре, сотрудники, должники, быстрый поиск.
+// Только просмотр.
 export default async function core({ side, open, shot, settle, errors }) {
   {
     const { ctx, page, base, errors: e } = await open(side, { user: 'owner' });
@@ -44,6 +45,10 @@ export default async function core({ side, open, shot, settle, errors }) {
       await settle(page, 500);
     }
 
+    await page.goto(`${base}/staff`);
+    await settle(page, 2500);
+    await shot(page, side, 'u1-staff');
+
     await page.keyboard.press('Control+k');
     await settle(page, 600);
     await page.keyboard.type('PS');
@@ -63,6 +68,29 @@ export default async function core({ side, open, shot, settle, errors }) {
       await settle(page, 600);
       await shot(page, side, 't1-trust');
     }
+    // долги: вкладки должников, карточка клиента с кредитной историей, пульт со списком «позвонить»
+    for (const [tab, name] of [['active', 'd1-active'], ['calls', 'd2-calls'], ['closed', 'd3-closed'], ['approve', 'd4-approve']]) {
+      await page.goto(`${base}/debtors?tab=${tab}`);
+      await settle(page, 2500);
+      await shot(page, side, name);
+    }
+    await page.goto(`${base}/customers`);
+    await page.locator('tbody tr').first().waitFor();
+    await settle(page, 1500);
+    await shot(page, side, 'd5-customers');
+    await page.locator('tbody tr').first().click();
+    await settle(page, 2500);
+    await shot(page, side, 'd6-card');
+    for (const [title, name] of [['История долгов', 'd6a-history'], ['Изменить данные', 'd6b-edit']]) {
+      await page.getByText(title, { exact: true }).first().click();
+      await settle(page, 2000);
+      await shot(page, side, name);
+      await page.keyboard.press('Escape');
+      await settle(page, 600);
+    }
+    await page.goto(`${base}/`);
+    await settle(page, 3000);
+    await shot(page, side, 'd7-pult');
     errors[`${side}-debts`] = e;
     await ctx.close();
   }

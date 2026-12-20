@@ -26,9 +26,9 @@ export async function setup({ base, rootUser = 'root', rootPass = 'root-password
   await fn('club/stations/save', { name: 'E2E Стол 2', zone: '', hourlyRate: 30000 }, owner);
   const cola = await call('POST', '/products', { name: 'Cola', price: 10000, category: 'drink', costPrice: 6000, stockQty: 50, trackStock: true }, owner);
   const opName = `e2e_op_${stamp}`;
-  await call('POST', '/users', { username: opName, password: 'e2e-op-pass1', fullName: 'Кассир E2E', role: 'operator' }, owner);
-  await call('POST', '/customers', { name: 'Должник Е2Е', phone: '+998901234567', consent: true }, owner);
+  await fn('users/create', { username: opName, password: 'e2e-op-pass1', fullName: 'Кассир E2E', role: 'operator' }, owner);
+  await fn('customers/create', { name: 'Должник Е2Е', phone: '+998901234567', consent: true }, owner);
   const adm = `e2e_adm_${stamp}`;
-  await call('POST', '/users', { username: adm, password: 'e2e-adm-pass1', fullName: 'Админ E2E', role: 'admin' }, owner);
+  await fn('users/create', { username: adm, password: 'e2e-adm-pass1', fullName: 'Админ E2E', role: 'admin' }, owner);
   return { admUser: adm, admPass: 'e2e-adm-pass1', business: biz, ownerUser: biz.owner.username, ownerPass: 'e2e-owner-pass', opUser: opName, opPass: 'e2e-op-pass1', ownerToken: owner, stationId: st.id, productId: cola.id };
 }

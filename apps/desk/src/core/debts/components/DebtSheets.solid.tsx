@@ -1,12 +1,10 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO } from '../../../shared/format';
 import type { IconName } from '../../../shared/icon-paths';
-import type { TrustStatus } from '../../../shared/types';
 import { money, phone } from '../../../shared/validate';
 import CustomerPicker from '../../customers/components/CustomerPicker.solid';
 import { emptyCustomer, type CustomerValue } from '../../customers/customers.value';
-import type { CreditHistory } from '../../customers/customers.types';
-import * as customersApi from '../../customers/customers.api';
+import { rpc } from '@/shared/rpc';
 import type { BusinessSettings } from '../../settings/settings.types';
 import * as settingsApi from '../../settings/settings.api';
 import DatePicker from '../../../solid/shared/DatePicker.solid';
@@ -20,11 +18,8 @@ import type { DebtHistory, Debtor } from '../debts.types';
 import { printStatement } from '../debts.print';
 import { ReviewBadge } from './Approvals.solid';
 import { TrustBadge } from './TrustBadge.solid';
-import * as debtsApi from '../debts.api';
 
 /** Окна по долгам клиента (как DebtSheets.tsx): записать долг, принять оплату, журнал (история), исправление записи */
-
-type CardInfo = { limit: number; credit: CreditHistory; trustStatus: TrustStatus };
 
 export function NewDebtSheet(props: { initial?: CustomerValue; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
@@ -38,7 +33,7 @@ export function NewDebtSheet(props: { initial?: CustomerValue; onClose: () => vo
   // Долг и лимит выбранного клиента — живые (темы debts, customers): долг, записанный на кассе только что, уже учтён
   const card = createLiveQuery({
     source: () => customer().customerId ?? null,
-    fetch: (id) => (id ? customersApi.getCustomer<CardInfo>(id) : Promise.resolve(null)),
+    fetch: (id) => (id ? rpc.customers.card({ id: Number(id) }) : Promise.resolve(null)),
     topics: ['debts', 'customers'],
   });
   const term = () => settings.data()?.debtTermDays ?? 14;
@@ -57,7 +52,7 @@ export function NewDebtSheet(props: { initial?: CustomerValue; onClose: () => vo
     const cu = customer();
     const r = await run(
       () =>
-        debtsApi.createDebt({
+        rpc.debts.create({
           customerId: cu.customerId,
           customerName: cu.customerId ? undefined : cu.customerName.trim(),
           phone: cu.customerId ? undefined : cu.phone || undefined,
@@ -128,7 +123,7 @@ export function PaySheet(props: { d: Pick<Debtor, 'customerId' | 'name' | 'phone
   const form = useFormError(() => [['amount', money(amount(), 'Укажите сумму оплаты')]]);
   async function submit() {
     if (over() || !form.valid()) return;
-    const r = await run(() => debtsApi.payDebt<{ remaining: number; closed: boolean }>(d.customerId, { amount: amount() ?? 0, method: method() }), {
+    const r = await run(() => rpc.debts.pay({ id: d.customerId, amount: amount() ?? 0, method: method() }), {
       success: (amount() ?? 0) >= d.remaining ? 'Долг закрыт' : 'Оплата принята',
       onError: form.handle,
     });
@@ -180,7 +175,7 @@ export function HistorySheet(props: { customerId: number; onClose: () => void; o
   const confirm = useConfirm();
   const { run } = useAction();
   const manager = () => user()?.role === 'owner' || user()?.role === 'admin';
-  const h = createLiveQuery({ source: () => props.customerId, fetch: (id) => debtsApi.customerLedger<DebtHistory>(id), topics: ['debts'] });
+  const h = createLiveQuery({ source: () => props.customerId, fetch: (id) => rpc.debts.ledger({ id: Number(id) }), topics: ['debts'] });
   const d = () => h.data();
   const events = createMemo(() => [...(d()?.events ?? [])].reverse());
   const [correcting, setCorrecting] = createSignal<{ debtId: number; max: number; title: string } | null>(null);
@@ -198,7 +193,7 @@ export function HistorySheet(props: { customerId: number; onClose: () => void; o
         onClick: async () => {
           const c = await confirm({ title: 'Отменить оплату?', message: `${formatUZS(-e.amount)} вернётся в долг. В журнале появится запись с причиной.`, confirmText: 'Отменить оплату', danger: true, reason: { label: 'Причина', required: true } });
           if (!c.ok) return;
-          const r = await run(() => debtsApi.voidPayment(e.paymentId!, { reason: c.reason }), { success: 'Оплата отменена' });
+          const r = await run(() => rpc.debts.voidPayment({ id: e.paymentId!, reason: c.reason }), { success: 'Оплата отменена' });
           if (r) changed();
         },
       });
@@ -307,7 +302,7 @@ function CorrectSheet(props: { debtId: number; max: number; title: string; onClo
   ]);
   async function submit() {
     if (tooMuch() || !form.valid()) return;
-    const r = await run(() => debtsApi.correctDebt(props.debtId, { amount: amount() ?? 0, reason: reason().trim() }), { success: 'Долг исправлен', onError: form.handle });
+    const r = await run(() => rpc.debts.correct({ id: props.debtId, amount: amount() ?? 0, reason: reason().trim() }), { success: 'Долг исправлен', onError: form.handle });
     if (r) props.onDone();
   }
   return (

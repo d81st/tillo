@@ -8,6 +8,9 @@ import { authFns } from './core/auth/index.js';
 import { billingFns } from './core/billing/index.js';
 import { platformFns } from './core/platform/index.js';
 import { signupFns } from './core/signup/index.js';
+import { customersFns } from './core/customers/index.js';
+import { debtsFns } from './core/debts/index.js';
+import { usersFns } from './core/users/index.js';
 import { groupsFns } from './core/groups/index.js';
 import { loyaltyFns } from './core/loyalty/index.js';
 import { numberingFns } from './core/numbering/index.js';
@@ -41,12 +44,15 @@ export const SERVER_FNS = {
   billing: billingFns,
   platform: platformFns,
   signup: signupFns,
+  customers: customersFns,
+  debts: debtsFns,
   groups: groupsFns,
   loyalty: loyaltyFns,
   numbering: numberingFns,
   search: searchFns,
   suppliers: suppliersFns,
   trust: trustFns,
+  users: usersFns,
   audit: auditFns,
   /** Кафе: части — ветки (rpc.cafe.orders.pay()) */
   cafe: cafeFns,

@@ -13,7 +13,7 @@ import CustomerCard from './components/CustomerCard.solid';
 import CustomerEditSheet from './components/CustomerEditSheet.solid';
 import { createCustomerModules } from './customers.modules.solid';
 import type { Customer } from './customers.types';
-import * as customersApi from './customers.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Клиенты: поиск, список (на компьютере — таблица), карточка рядом со списком. Живые данные (темы customers и debts):
@@ -27,7 +27,7 @@ export default function CustomersPage() {
   const withDebts = () => hasModule('debts');
   const [q, setQ] = createSignal('');
   const dq = createDebounced(q, 300);
-  const data = createLiveQuery({ source: dq, fetch: (text) => customersApi.listCustomers<Customer[]>(encodeURIComponent(text)), topics: ['customers', 'debts'], key: 'id' });
+  const data = createLiveQuery({ source: dq, fetch: (text) => rpc.customers.list({ q: text, limit: 200 }), topics: ['customers', 'debts'], key: 'id' });
   const [creating, setCreating] = createSignal(false);
   const [card, setCard] = createSignal<number | null>(null);
   // Из быстрого поиска: /customers?open=ID — сразу открыть карточку
@@ -149,7 +149,7 @@ export default function CustomersPage() {
                         onClick={async () => {
                           // Клиент другого бизнеса группы: заводим его карточку здесь и открываем
                           if (!c.fromGroup) return setCard(c.id);
-                          const r = await customersApi.adoptCustomer<{ id: number }>(c.id).catch(() => null);
+                          const r = await rpc.customers.adopt({ id: c.id }).catch(() => null);
                           if (r) {
                             void data.refresh();
                             setCard(r.id);

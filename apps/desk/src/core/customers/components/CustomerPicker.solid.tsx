@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { TrustBadge } from '../../debts/components/TrustBadge.solid';
 import type { Customer } from '../customers.types';
 import { emptyCustomer, type CustomerValue } from '../customers.value';
-import * as customersApi from '../customers.api';
+import { rpc } from '@/shared/rpc';
 
 /**
  * Клиент (как CustomerPicker.tsx): поиск по имени/телефону в справочнике — чтобы долги и история привязывались,
@@ -40,8 +40,8 @@ export default function CustomerPicker(props: {
         return;
       }
       let alive = true;
-      customersApi
-        .searchCustomers<Customer[]>(encodeURIComponent(text.trim()))
+      rpc.customers
+        .list({ q: text.trim(), limit: 6 })
         .then((r) => alive && setResults(r))
         .catch(() => alive && setResults([]));
       onCleanup(() => (alive = false));
@@ -52,7 +52,7 @@ export default function CustomerPicker(props: {
     setOpen(false);
     setQuery(c.name);
     // Клиент другого бизнеса группы — сначала заводим его карточку здесь
-    const id = c.fromGroup ? (await customersApi.adoptCustomer<{ id: number }>(c.id).catch(() => null))?.id : c.id;
+    const id = c.fromGroup ? (await rpc.customers.adopt({ id: c.id }).catch(() => null))?.id : c.id;
     if (!id) return;
     props.onChange({ customerId: id, customerName: c.name, phone: c.phone, discountPct: c.fromGroup ? 0 : c.defaultDiscountPct, debt: c.fromGroup ? 0 : c.debt, trustStatus: c.trustStatus });
   };

@@ -1,1 +1,1 @@
-export { debtsRoutes } from './debts.routes.js';
+export { debtsFns } from './debts.server.js';

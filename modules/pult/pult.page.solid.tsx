@@ -6,7 +6,7 @@ import { MONEY_TOPICS } from '@/shared/live.topics';
 import { screens, type AccessCtx, type AlertItem, type PultCtx, type PultScreen } from '@/shared/screens';
 import type { ModuleKey } from '@/shared/types';
 import QuickPos from '@/core/bar/components/QuickPos.solid';
-import * as debtsApi from '@/core/debts/debts.api';
+
 import * as paymentsApi from '@/core/payments/payments.api';
 import * as reportsApi from '@/core/reports/reports.api';
 import type { Report } from '@/core/reports/reports.types';
@@ -22,7 +22,7 @@ import { Tabs } from '@/solid/components/ui/tabs.solid';
 import { Button, Toolbar } from '@/solid/shared/ui';
 import { AttentionList, buildAlerts } from './components/Attention.solid';
 import { PultKpis } from './components/Kpis.solid';
-import { ActivityFeed, BarToday, DebtsPanel, HourlyChart, MoneyToday, type CallRow } from './components/panels.solid';
+import { ActivityFeed, BarToday, DebtsPanel, HourlyChart, MoneyToday } from './components/panels.solid';
 import { Panel, calm, legend } from './components/parts.solid';
 import { Announcements } from './components/Team.solid';
 import { businessDayWindow } from './pult.time';
@@ -100,7 +100,7 @@ export default function PultPage() {
     refreshMs: 600_000,
   });
   const act = createLiveQuery({ fetch: () => reportsApi.loadActivity<{ rows: ActivityItem[] }>(), topics: MONEY_TOPICS, pollMs: 20_000 });
-  const calls = createLiveQuery({ source: seeDebts, fetch: (on) => (on ? debtsApi.listCalls<{ rows: CallRow[] }>() : none<{ rows: CallRow[] }>()), topics: ['debts', 'customers'], pollMs: 120_000, key: 'customerId' });
+  const calls = createLiveQuery({ source: seeDebts, fetch: (on) => (on ? rpc.debts.calls() : none<Awaited<ReturnType<typeof rpc.debts.calls>>>()), topics: ['debts', 'customers'], pollMs: 120_000, key: 'customerId' });
   const ann = createLiveQuery({ fetch: () => rpc.pult.announcements.list(), topics: ['announcements'], pollMs: 120_000 });
   const refreshAll = async () => {
     setRefreshKey((k) => k + 1);

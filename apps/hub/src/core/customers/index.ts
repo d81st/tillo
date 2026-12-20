@@ -1,1 +1,1 @@
-export { customersRoutes } from './customers.routes.js';
+export { customersFns } from './customers.server.js';

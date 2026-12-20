@@ -1,1 +1,1 @@
-export { usersRoutes } from './users.routes.js';
+export { usersFns } from './users.server.js';

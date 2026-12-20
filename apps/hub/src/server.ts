@@ -8,14 +8,11 @@ import type { AuthUser } from './middleware/auth.js';
 import { nativeApi, type NativeMounts } from './http/native.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
-import { usersRoutes } from './core/users/index.js';
-import { customersRoutes } from './core/customers/index.js';
 import { reportsRoutes, summaryRoutes } from './core/reports/index.js';
 import { devicesRoutes } from './core/devices/index.js';
 import { filesRoutes } from './core/files/index.js';
 import { documentsRoutes } from './core/documents/index.js';
 import { settingsRoutes } from './core/settings/index.js';
-import { debtsRoutes } from './core/debts/index.js';
 import { fiscalRoutes, integrationsRoutes, onlinePaymentsRoutes, publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
 import { clubAppRoutes } from '@modules/pchall/index.js';
@@ -30,15 +27,12 @@ registerModules();
 export const NATIVE_ROUTES: NativeMounts = [
   ['/api/health', healthRoutes],
   ['/api/live', liveRoutes],
-  ['/api/users', usersRoutes],
-  ['/api/customers', customersRoutes],
   ['/api/reports', reportsRoutes],
   ['/api/summary', summaryRoutes],
   ['/api/devices', devicesRoutes],
   ['/api/files', filesRoutes],
   ['/api/documents', documentsRoutes],
   ['/api/settings', settingsRoutes],
-  ['/api/debts', debtsRoutes],
   ['/api/public/pay', publicPayRoutes],
   ['/api/integrations', integrationsRoutes],
   ['/api/online-payments', onlinePaymentsRoutes],
