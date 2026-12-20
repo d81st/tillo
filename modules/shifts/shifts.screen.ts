@@ -1,5 +1,6 @@
 import type { ScreenModule } from '@/shared/screens';
 import { solidPage } from '@/solid/page';
+import { currentShift, shiftHistory } from './shifts.data';
 
 /**
  * Экран «Смены» (учебник, глава 10): страница, пункт меню и части пульта. Пульт — ядро и про смену не знает:
@@ -7,7 +8,7 @@ import { solidPage } from '@/solid/page';
  */
 export const shiftsScreen: ScreenModule = {
   module: 'shifts',
-  pages: [{ path: '/shift', load: solidPage(() => import('./shifts.page.solid')), module: 'shifts', title: 'Смена' }],
+  pages: [{ path: '/shift', load: solidPage(() => import('./shifts.page.solid')), module: 'shifts', title: 'Смена', prefetch: [currentShift, shiftHistory] }],
   nav: [{ to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'], group: 'work', order: 90, tab: { order: 90 } }],
   pult: {
     team: { order: 10, load: () => import('./components/ShiftPultTeam.solid') },

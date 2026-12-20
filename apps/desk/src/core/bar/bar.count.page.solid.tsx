@@ -34,6 +34,8 @@ import BarcodeScanner from './components/BarcodeScanner.solid';
 import CountRow from './components/CountRow.solid';
 import { diffCost, itemDiff, placeName } from './bar.count';
 import type { StockCount, StockCountItem } from './bar.types';
+import { businessSettings } from '../settings/settings.data';
+import { productsList } from './bar.data';
 
 function StatusBadge(props: { c: StockCount }) {
   return (
@@ -90,8 +92,8 @@ function StartSheet(props: { separate: boolean; categories: string[]; onClose: (
 function CountList(props: { onOpen: (id: number) => void; bindRefresh: (fn: () => Promise<void>) => void }) {
   const { user, can } = useAuth();
   const counts = createLiveQuery({ fetch: () => rpc.products.counts.list(), topics: ['products'], pollMs: 30000 });
-  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
-  const settings = createLiveQuery({ fetch: () => rpc.settings.business(), topics: ['settings'] });
+  const products = createLiveQuery(productsList);
+  const settings = createLiveQuery(businessSettings);
   props.bindRefresh(() => counts.refresh());
   const [starting, setStarting] = createSignal(false);
   // Владелец товар не двигает — ревизии смотрит, но не начинает

@@ -6,6 +6,7 @@ import { Input, NativeSelect } from '../../../solid/components/ui/parts.solid';
 import { Button, Field, MoneyInput, NumberStepper, Sheet, SheetActions, useAction } from '../../../solid/shared/ui';
 import { rpc } from '@/shared/rpc';
 import { printLabels } from '../shopTools.shared';
+import { productsList } from '../bar.data';
 
 /**
  * Ценники, заказ поставщику и сроки (как ShopTools.tsx у кассы бара). Живые данные: товары и цены (тема products),
@@ -44,7 +45,7 @@ export default function ShopTools() {
 }
 
 function LabelsSheet(props: { onClose: () => void }) {
-  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
+  const products = createLiveQuery(productsList);
   const [q, setQ] = createSignal('');
   const [picked, setPicked] = createSignal<number[]>([]);
   const [copies, setCopies] = createSignal('1');
@@ -95,7 +96,7 @@ function OrdersSheet(props: { onClose: () => void }) {
   const { run, pending } = useAction();
   const orders = createLiveQuery({ fetch: () => rpc.products.supplierOrders.list(), topics: ['products'] });
   const suppliers = createLiveQuery({ fetch: () => rpc.suppliers.list(), topics: ['suppliers'] });
-  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
+  const products = createLiveQuery(productsList);
   const [supplierId, setSupplierId] = createSignal('');
   const [productId, setProductId] = createSignal('');
   const [qty, setQty] = createSignal('1');

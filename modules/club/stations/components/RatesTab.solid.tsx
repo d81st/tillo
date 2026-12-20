@@ -11,6 +11,7 @@ import { Card, Input, NativeSelect } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, DurationStepper, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, sectionTitle, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
 import MembershipPlansCard from '../../memberships/components/MembershipPlansCard.solid';
 import { rpc } from '@/shared/rpc';
+import { stationsList } from '../stations.data';
 
 const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
@@ -199,7 +200,7 @@ export default function RatesTab() {
   const { run } = useAction();
   const plans = createLiveQuery({ fetch: () => rpc.settings.ratePlans.list(), topics: ['settings'] });
   const pkgs = createLiveQuery({ fetch: () => rpc.settings.packages.list({}), topics: ['settings'] });
-  const stations = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations'] });
+  const stations = createLiveQuery(stationsList);
   const zones = () => [...new Set((stations.data() ?? []).map((x) => x.zone).filter(Boolean))];
   const [planEdit, setPlanEdit] = createSignal<RatePlan | 'new' | null>(null);
   const [pkgEdit, setPkgEdit] = createSignal<Package | 'new' | null>(null);

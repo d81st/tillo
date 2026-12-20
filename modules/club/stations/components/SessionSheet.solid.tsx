@@ -23,7 +23,7 @@ const tileLabel = 'text-[11px] font-bold tracking-[0.05em] text-muted-foreground
 const tileValue = 'mt-0.5 font-semibold [overflow-wrap:anywhere] max-[601px]:text-[14px]';
 
 /** Темы, после которых сессия и столы перечитываются: сессии, точки, продажи бара на стол */
-export const SESSION_TOPICS = ['sessions', 'stations', 'sales'];
+import { SESSION_TOPICS } from '../stations.data';
 
 /**
  * Активная сессия (как SessionSheet.tsx): крупный таймер, плитки, чек бара, «Итого к оплате», Пауза / Завершить, меню

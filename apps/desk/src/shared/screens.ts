@@ -1,6 +1,7 @@
 import type { Component, JSX as SolidJSX } from 'solid-js';
 import type { IconName } from './icon-paths';
 import type { ModuleKey, Permission, Role, Summary, User } from './types';
+import type { Prefetchable } from '../solid/shared/hooks';
 
 /**
  * Экран модуля (ядро + модули, шаг 6): страницы, пункты меню, вкладки, заголовки, значки и строки сводки, которые
@@ -338,6 +339,11 @@ export interface ScreenPage {
   public?: boolean;
   /** Заголовок раздела в шапке */
   title?: string;
+  /**
+   * Данные раздела, которые маршрут загружает заранее — при наведении на ссылку и при переходе (те же описания, что
+   * у страницы, `*.data.ts`): раздел открывается уже с данными, второго запроса нет
+   */
+  prefetch?: Prefetchable[];
 }
 
 export interface NavItem {

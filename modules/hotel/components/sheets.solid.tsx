@@ -9,6 +9,7 @@ import { loyaltyBody } from '@/core/loyalty/loyalty.model';
 import type { LoyaltyChoice } from '@/core/loyalty/loyalty.types';
 import type { Room, Stay, StayCharge } from '../hotel.types';
 import { rpc } from '@/shared/rpc';
+import { productsList } from '@/core/bar/bar.data';
 
 const digits = (v: string) => v.replace(/\D/g, '');
 /** Поле принимает только цифры: показывает ровно то, что принято (как управляемое поле React) */
@@ -196,7 +197,7 @@ export function Prepay(props: { stay: Stay; onClose: () => void; onDone: () => v
 /** Мини-бар и услуги на номер. Живые данные: запись с другого устройства видна сразу (тема hotel) */
 export function Minibar(props: { stayId: number; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
+  const products = createLiveQuery(productsList);
   const charges = createLiveQuery({ fetch: () => rpc.hotel.stays.charges({ id: props.stayId }), topics: ['hotel'] });
   const [q, setQ] = createSignal('');
   const [changed, setChanged] = createSignal(false);

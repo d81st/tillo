@@ -10,6 +10,7 @@ import { PasswordSheet, StaffSheet } from './components/StaffSheet.solid';
 import { STAFF_GROUPS } from './staff.perms';
 import type { StaffUser } from './staff.types';
 import { rpc } from '@/shared/rpc';
+import { staffList } from './staff.data';
 
 type Attachable = Array<{ accountId: number; username: string; fullName: string; business: string }>;
 
@@ -22,7 +23,7 @@ export default function StaffPage() {
   const { user: me } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = createLiveQuery({ fetch: () => rpc.users.list(), topics: ['users', 'shifts'] });
+  const data = createLiveQuery(staffList);
   usePageRefresh(data.refresh);
   const [edit, setEdit] = createSignal<StaffUser | 'new' | null>(null);
   const [pwdFor, setPwdFor] = createSignal<StaffUser | null>(null);

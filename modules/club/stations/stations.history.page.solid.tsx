@@ -12,6 +12,7 @@ import { NativeSelect } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Switch, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions } from '@/solid/shared/ui';
 import type { SessionRow } from '../sessions/sessions.types';
 import { rpc } from '@/shared/rpc';
+import { stationsList } from './stations.data';
 
 const PAGE = 30;
 type Status = 'all' | 'closed' | 'cancelled';
@@ -108,7 +109,7 @@ export default function HistoryPage() {
   const [filtersOpen, setFiltersOpen] = createSignal(false);
   const [detail, setDetail] = createSignal<SessionRow | null>(null);
   const dq = createDebounced(q, 350);
-  const stations = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations'] });
+  const stations = createLiveQuery(stationsList);
 
   // Фильтры без числа строк: сменились — снова первая страница
   const filters = createMemo((): HistoryFilters => {

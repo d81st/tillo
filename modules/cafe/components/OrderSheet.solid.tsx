@@ -13,6 +13,7 @@ import { ITEM_STATUS, serviceFor } from '../cafe.order';
 import DishOptionsPicker from './DishOptionsPicker.solid';
 import OrderPaySheet from './OrderPaySheet.solid';
 import { rpc } from '@/shared/rpc';
+import { productsList } from '@/core/bar/bar.data';
 
 /**
  * Заказ стола или с собой (как OrderSheet.tsx): блюда со статусами, «На кухню», «Подано», счёт, пречек, пересадка, отмена.
@@ -264,7 +265,7 @@ export default function OrderSheet(props: { initial: CafeOrder; tables: CafeTabl
  * Меню живое (тема products): блюдо, выключенное или добавленное в каталоге, сразу видно.
  */
 function MenuPicker(props: { onClose: () => void; onPick: (p: Product, extra?: { options: number[]; qty: number; note: string }) => Promise<boolean>; counts: Record<number, number> }) {
-  const menu = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
+  const menu = createLiveQuery(productsList);
   // Заказ считает порции; товар на вес пробивают через кассу
   const list = () => (menu.data() ?? []).filter((p) => p.isActive && p.forSale !== false && !p.byWeight);
   const [choosing, setChoosing] = createSignal<Product | null>(null);

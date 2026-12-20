@@ -15,7 +15,7 @@ import { MONEY_TOPICS } from '../shared/live.topics';
 import { screens, type ScreenPage } from '../shared/screens';
 import type { ModuleKey, Permission, Summary } from '../shared/types';
 import { ShellContext, type Shell, type ShellAuth, type ShellLocation } from '../solid/shell';
-import { createLiveQuery } from '../solid/shared/hooks';
+import { createLiveQuery, prefetchLive } from '../solid/shared/hooks';
 import { EmptyState, spinner } from '../solid/shared/ui';
 import AppShell, { registerPageRefresh } from './AppShell.solid';
 import { ConfirmHost, confirm } from './confirm.solid';
@@ -85,6 +85,12 @@ function SummaryScope() {
 }
 
 /* ---------------------------------- Проверки страниц ---------------------------------- */
+
+/** Раздел доступен этому сотруднику: модуль включён и право есть */
+const allowed = (page: ScreenPage) => {
+  const perms = permsOf(page) ?? [];
+  return (!page.module || session.hasModule(page.module)) && (!perms.length || session.canAny(...perms));
+};
 
 function Guarded(props: { page: ScreenPage; children: JSX.Element }) {
   const perms = () => permsOf(props.page) ?? [];
@@ -171,6 +177,10 @@ const shellPages = PAGES.filter((p) => !p.bare).map((p) => {
   return createRoute({
     getParentRoute: () => shellRoute,
     path: routePath(p.path),
+    // Данные раздела — заранее и без ожидания: страница присоединится к идущему запросу (общий кэш, createLiveQuery)
+    loader: () => {
+      if (p.prefetch && session.user() && allowed(p)) for (const d of p.prefetch) prefetchLive(d);
+    },
     component: () => (
       <Guarded page={p}>
         <Page />

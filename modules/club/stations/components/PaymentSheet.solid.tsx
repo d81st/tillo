@@ -19,7 +19,7 @@ import type { Membership } from '../../memberships/memberships.types';
 import { FORGOTTEN_AFTER_MIN, liveSession, sessionForgotten } from '../stations.billing';
 import type { ActiveSession } from '../stations.types';
 import type { BarSale, SessionPreview } from '../../sessions/sessions.types';
-import { SESSION_TOPICS } from './SessionSheet.solid';
+import { SESSION_TOPICS } from '../stations.data';
 import { rpc } from '@/shared/rpc';
 
 /** Черновой счёт из уже известных данных карточки: окно оплаты открывается сразу, сервер потом уточняет цифры */

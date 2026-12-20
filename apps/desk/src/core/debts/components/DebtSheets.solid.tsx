@@ -16,13 +16,14 @@ import type { DebtHistory, Debtor } from '../debts.types';
 import { printStatement } from '../debts.print';
 import { ReviewBadge } from './Approvals.solid';
 import { TrustBadge } from './TrustBadge.solid';
+import { businessSettings } from '../../settings/settings.data';
 
 /** Окна по долгам клиента (как DebtSheets.tsx): записать долг, принять оплату, журнал (история), исправление записи */
 
 export function NewDebtSheet(props: { initial?: CustomerValue; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const { user } = useAuth();
-  const settings = createLiveQuery({ fetch: () => rpc.settings.business() });
+  const settings = createLiveQuery(businessSettings);
   const [customer, setCustomer] = createSignal<CustomerValue>(props.initial ?? { ...emptyCustomer });
   const [amount, setAmount] = createSignal<number | null>(null);
   const [reason, setReason] = createSignal('');

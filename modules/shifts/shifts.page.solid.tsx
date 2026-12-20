@@ -1,7 +1,6 @@
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { EXPENSE_LABELS, formatDateTime, formatTime, formatUZS } from '@/shared/format';
-import { MONEY_TOPICS } from '@/shared/live.topics';
 import { screens } from '@/shared/screens';
 import type { ModuleKey } from '@/shared/types';
 import ExpenseSheet from '@modules/expenses/components/ExpenseSheet.solid';
@@ -20,6 +19,7 @@ import { HandoverNote } from './components/ShiftHandover.solid';
 import { BarRevisionView, CashBlock, CashMoveSheet, CloseShiftSheet, ConfirmShiftSheet, Diff, ShiftModuleReports, ShiftReportSheet, createModuleLine } from './components/sheets.solid';
 import { createCashLines } from '@/core/reports/reports.lines.solid';
 import type { ShiftListRow, ShiftSummary } from './shifts.types';
+import { currentShift, shiftHistory } from './shifts.data';
 
 /**
  * Смена (как shift.page.tsx): открытая смена — выручка, касса, карта, расходы, инкассация, отчёты модулей; прошлые
@@ -47,7 +47,7 @@ export default function ShiftPage() {
     ].join(' · ');
   const openHint = () => mods().find((x) => x.on && x.sh.openHint)?.sh.openHint ?? 'Откройте смену, чтобы принимать оплату. Касса начнёт считаться с этого момента.';
   const withExpenses = () => hasModule('expenses');
-  const cur = createLiveQuery({ fetch: () => rpc.shifts.current(), topics: MONEY_TOPICS, pollMs: 15000 });
+  const cur = createLiveQuery(currentShift);
   const s = () => cur.data()?.shift ?? null;
   const shiftId = () => s()?.id ?? null;
   // Модуль «Расходы» выключен — расходы смены не запрашиваем (сервер ответил бы «модуль выключен»)
@@ -57,7 +57,7 @@ export default function ShiftPage() {
     topics: ['expenses', 'shifts'],
   });
   // Владелец и администратор видят все смены; кассир и оператор — свои (только просмотр)
-  const history = createLiveQuery({ fetch: () => rpc.shifts.list({ limit: 20 }), topics: ['shifts'] });
+  const history = createLiveQuery(shiftHistory);
   const manager = () => canAny('reports.view', 'shift.confirm');
   const [reportId, setReportId] = createSignal<number | null>(null);
   // Записка прошлой смены и чек-листы — видны всю смену, пока она открыта

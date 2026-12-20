@@ -14,6 +14,7 @@ import CustomerEditSheet from './components/CustomerEditSheet.solid';
 import { createCustomerModules } from './customers.modules.solid';
 import type { Customer } from './customers.types';
 import { rpc } from '@/shared/rpc';
+import { customersList } from './customers.data';
 
 /**
  * Клиенты: поиск, список (на компьютере — таблица), карточка рядом со списком. Живые данные (темы customers и debts):
@@ -27,7 +28,7 @@ export default function CustomersPage() {
   const withDebts = () => hasModule('debts');
   const [q, setQ] = createSignal('');
   const dq = createDebounced(q, 300);
-  const data = createLiveQuery({ source: dq, fetch: (text) => rpc.customers.list({ q: text, limit: 200 }), topics: ['customers', 'debts'], key: 'id' });
+  const data = createLiveQuery({ ...customersList, source: dq });
   const [creating, setCreating] = createSignal(false);
   const [card, setCard] = createSignal<number | null>(null);
   // Из быстрого поиска: /customers?open=ID — сразу открыть карточку

@@ -5,6 +5,7 @@ import { activityPaid as paid } from '@/shared/activity';
 import type { ClubReport } from './stations.report';
 import { solidPage } from '@/solid/page';
 import { rpc } from '@/shared/rpc';
+import { hallPlan, stationsList } from './stations.data';
 
 const manageStations = (c: SettingsCtx) => c.canAny('stations.manage') && c.hasModule('stations');
 
@@ -12,7 +13,7 @@ const manageStations = (c: SettingsCtx) => c.canAny('stations.manage') && c.hasM
 export const stationsScreen: ScreenModule = {
   module: 'stations',
   pages: [
-    { path: '/stations', load: solidPage(() => import('./stations.page.solid')), module: 'stations', title: 'Столы' },
+    { path: '/stations', load: solidPage(() => import('./stations.page.solid')), module: 'stations', title: 'Столы', prefetch: [stationsList, hallPlan] },
     { path: '/history', load: solidPage(() => import('./stations.history.page.solid')), module: 'stations', perms: ['session.start', 'session.close', 'session.void', 'reports.view'], title: 'История' },
   ],
   nav: [

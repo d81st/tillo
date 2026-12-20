@@ -23,6 +23,8 @@ import ShopTools from './components/ShopTools.solid';
 import StockOverviewSheet from './components/StockOverviewSheet.solid';
 import SuppliersSheet from './components/SuppliersSheet.solid';
 import WeightSheet from './components/WeightSheet.solid';
+import { productsList, salesList } from './bar.data';
+import { businessSettings } from '../settings/settings.data';
 
 /**
  * Бар / касса (как bar.page.tsx): товары плитками, общая корзина, продажи за сегодня, склад, возвраты, поставщики.
@@ -39,9 +41,9 @@ export default function BarPage() {
   const confirm = useConfirm();
   const toast = useToast();
   const { run } = useAction();
-  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'], pollMs: 30000 });
-  const sales = createLiveQuery({ fetch: () => rpc.sales.list({}), topics: ['sales'], pollMs: 30000 });
-  const settings = createLiveQuery({ fetch: () => rpc.settings.business(), topics: ['settings'] });
+  const products = createLiveQuery(productsList);
+  const sales = createLiveQuery(salesList);
+  const settings = createLiveQuery(businessSettings);
   // Действия модулей в меню товара (кафе: варианты и добавки)
   const productActions = () => screens().flatMap((x) => x.productActions ?? []).filter((a) => !a.module || hasModule(a.module));
   // Склад отдельно от бара (настройка клуба): продают только с бара, на бар выдают со склада

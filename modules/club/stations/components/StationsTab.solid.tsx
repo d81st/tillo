@@ -13,6 +13,7 @@ import { Badge, Button, EmptyState, Field, Menu, MoneyInput, NumberStepper, Segm
 import { stIcon } from '../stations.classes';
 import type { Station } from '../stations.types';
 import { rpc } from '@/shared/rpc';
+import { stationsList } from '../stations.data';
 
 const iconOptions = () => STATION_ICONS.map((i) => ({ value: i as StationIcon, label: <Icon name={i} size={20} /> }));
 const specsPlaceholder = (icon: StationIcon) => (icon === 'billiard' ? 'Русский, 12 футов' : icon === 'vr' ? 'Quest 3, зона 2×2 м' : 'PS 5, 2 джойстика, 65"');
@@ -159,7 +160,7 @@ export default function StationsTab() {
   const { can } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
-  const data = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations', 'sessions'] });
+  const data = createLiveQuery(stationsList);
   const desktop = createMediaQuery('(min-width: 1024px)');
   const [edit, setEdit] = createSignal<Station | 'new' | null>(null);
   const [bulk, setBulk] = createSignal(false);

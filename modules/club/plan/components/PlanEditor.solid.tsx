@@ -10,6 +10,7 @@ import { FloorBase, ItemShape, OuterWall, PlanDefs, RoomShape, StationShape } fr
 import { STEP, clamp, extents, fromPlan, newId, snap, stationSize, type Draft, type DraftFloor, type Sel } from './draft';
 import PlanInspector from './PlanInspector.solid';
 import { rpc } from '@/shared/rpc';
+import { hallPlan, stationsList } from '../../stations/stations.data';
 
 /**
  * Редактор плана зала (как PlanEditor.tsx): этажи, комнаты, двери, касса, барная стойка, лестница и место каждой точки.
@@ -22,8 +23,8 @@ import { rpc } from '@/shared/rpc';
  */
 export default function PlanEditor() {
   const uid = `pe${createUniqueId().replace(/[^a-zA-Z0-9]/g, '')}`;
-  const planQ = createLiveQuery({ queryKey: ['club.plan.get'], fetch: () => rpc.club.plan.get(), topics: ['plan'] });
-  const stQ = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: ['stations'] });
+  const planQ = createLiveQuery(hallPlan);
+  const stQ = createLiveQuery(stationsList);
   const { run, pending } = useAction();
   const confirm = useConfirm();
 

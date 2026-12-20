@@ -10,6 +10,7 @@ import { Input } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, EmptyState, ErrorState, Field, Sheet, SheetActions, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm } from '@/solid/shared/ui';
 import TelegramOrdersSheet from './components/TelegramOrdersSheet.solid';
 import { rpc } from '@/shared/rpc';
+import { productsList } from '@/core/bar/bar.data';
 
 const STATUS = { open: 'Ждёт оплату', paid: 'Оплачен', cancelled: 'Отменён' } as const;
 
@@ -121,7 +122,7 @@ export default function ShopPage() {
 /** Новый заказ: товары — из того же каталога, что на кассе (живой список: новый товар или цена видны сразу) */
 function NewShopOrder(props: { delivery: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
-  const products = createLiveQuery({ fetch: () => rpc.products.list(), topics: ['products'] });
+  const products = createLiveQuery(productsList);
   const [q, setQ] = createSignal('');
   const [name, setName] = createSignal('');
   const [phone, setPhone] = createSignal('');

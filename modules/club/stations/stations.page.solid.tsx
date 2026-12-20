@@ -6,13 +6,12 @@ import { useLocation, useNavigate } from '@/solid/shared/router';
 import { usePageRefresh, useSummaryRefresh } from '@/solid/shared/summary';
 import { Button, Chips, EmptyState, ErrorState, Segmented, SkeletonGrid, Toolbar } from '@/solid/shared/ui';
 import type { MapMode } from '../plan/components/FloorPlanLive.solid';
-import { rpc } from '@/shared/rpc';
 import { loadReport } from '@/core/reports/reports.rpc';
 import MembershipsSheet from '../memberships/components/MembershipsSheet.solid';
 import type { ClubReport } from './stations.report';
 import type { Station } from './stations.types';
 import { stationsGrid } from './stations.classes';
-import { SESSION_TOPICS } from './components/SessionSheet.solid';
+import { hallPlan, stationsList } from './stations.data';
 import StationBoard from './components/StationBoard.solid';
 
 /** 'all' или название зоны (пустая строка — точки без зоны) */
@@ -37,8 +36,8 @@ export default function StationsPage() {
   const [viewPref, setView] = createStoredSignal<View>('tillo.stations.view', 'auto');
   const [floorPref, setFloor] = createStoredSignal<number>('tillo.stations.floor', 0);
   const [mode, setMode] = createStoredSignal<MapMode>('tillo.stations.mapmode', 'live');
-  const st = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list(), topics: SESSION_TOPICS, pollMs: 10000 });
-  const planQ = createLiveQuery({ queryKey: ['club.plan.get'], fetch: () => rpc.club.plan.get(), topics: ['plan', 'stations'], pollMs: 60000 });
+  const st = createLiveQuery(stationsList);
+  const planQ = createLiveQuery(hallPlan);
   const canHeat = () => can('reports.view');
   const heatOn = () => mode() === 'heat' && canHeat();
   const heatQ = createLiveQuery({

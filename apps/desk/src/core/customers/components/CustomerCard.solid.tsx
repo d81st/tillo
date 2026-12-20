@@ -21,12 +21,13 @@ import { infoSection, infoTitle } from '../customers.classes';
 import { createCustomerModules } from '../customers.modules.solid';
 import type { Customer, CustomerDetail } from '../customers.types';
 import CustomerEditSheet from './CustomerEditSheet.solid';
+import { businessSettings } from '../../settings/settings.data';
 
 /** «ⓘ Подробнее»: уровень доверия по цветам, как возвращает, поручитель, брони, визиты, данные */
 function CustomerInfoSheet(props: { detail: CustomerDetail; onClose: () => void }) {
   const { hasModule } = useAuth();
   const withDebts = () => hasModule('debts');
-  const settings = createLiveQuery({ fetch: () => rpc.settings.business(), topics: ['settings'] });
+  const settings = createLiveQuery(businessSettings);
   const modules = createCustomerModules();
   const sections = createMemo(() =>
     modules()

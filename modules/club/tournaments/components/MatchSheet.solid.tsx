@@ -8,6 +8,7 @@ import { Input } from '@/solid/components/ui/parts.solid';
 import { localParts, roundName, teamMap } from '../tournaments.model';
 import type { Match, TournamentDetail } from '../tournaments.types';
 import { rpc } from '@/shared/rpc';
+import { stationsList } from '../../stations/stations.data';
 
 /** Матч (как MatchSheet.tsx): счёт, кто прошёл (при ничьей), MVP; когда и на каких точках играют */
 export default function MatchSheet(props: { t: TournamentDetail; match: Match; onClose: () => void; onDone: (t: TournamentDetail) => void }) {
@@ -28,7 +29,7 @@ export default function MatchSheet(props: { t: TournamentDetail; match: Match; o
   const [time, setTime] = createSignal(sch?.time ?? '');
   const [stationIds, setStationIds] = createSignal<number[]>([...match.stationIds]);
   const [minutes, setMinutes] = createSignal(match.durationMin || 60);
-  const stations = createLiveQuery({ queryKey: ['club.stations.list'], fetch: () => rpc.club.stations.list() });
+  const stations = createLiveQuery(stationsList);
   const tie = () => Number(s1()) === Number(s2());
   const form = useFormError(() => [['winnerId', tie() && winner() !== match.team1Id && winner() !== match.team2Id && 'Ничья — выберите, кто проходит дальше']]);
   const running = t.status === 'running';

@@ -59,6 +59,30 @@ export interface LiveQueryOptions<T, S> {
   queryKey?: readonly unknown[];
 }
 
+/** Данные с общим ключом свежее этого не перечитываются при открытии раздела: их только что загрузил маршрут заранее */
+const FRESH_MS = 5_000;
+
+/**
+ * Запрос раздела с общим ключом — одно описание и для страницы (`createLiveQuery(описание)`), и для маршрута, который
+ * загружает данные заранее (`prefetch` в описании экрана, app/root.solid.tsx): при наведении на ссылку и при переходе.
+ * first — источник, с которым страница открывается (у поиска — пустая строка); без него — источник по умолчанию.
+ */
+export type LiveData<T, S = true> = Omit<LiveQueryOptions<T, S>, 'source' | 'queryKey'> & { queryKey: readonly unknown[]; first?: S };
+export const liveData = <T, S = true>(d: LiveData<T, S>) => d;
+
+/** Что нужно маршруту из описания запроса — подходит любое `LiveData<T, S>` */
+export interface Prefetchable {
+  queryKey: readonly unknown[];
+  fetch: (s: never) => Promise<unknown>;
+  first?: unknown;
+}
+
+/** Загрузить заранее в общий кэш: страница потом присоединится к идущему запросу или сразу возьмёт готовые данные */
+export function prefetchLive(d: Prefetchable): void {
+  const s = 'first' in d ? d.first : true;
+  void queryClient.prefetchQuery({ queryKey: [...d.queryKey, s], queryFn: () => (d.fetch as (s: unknown) => Promise<unknown>)(s), staleTime: FRESH_MS, gcTime: 5 * 60_000 });
+}
+
 /**
  * Данные экрана: загрузка, затем — живые обновления по темам, а пока канала нет — опрос (pollMs).
  *
@@ -85,6 +109,8 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
     queryFn: () => opts.fetch(s),
     // Без общего ключа данные нужны только этому экрану: ушёл — запись в кэше не держим
     gcTime: opts.queryKey ? 5 * 60_000 : 0,
+    // Только что загруженное маршрутом заранее не перечитываем второй раз; живые темы и опрос — как обычно
+    staleTime: opts.queryKey ? FRESH_MS : 0,
   });
   let current = untrack(source);
   const observer = new QueryObserver<T, Error>(queryClient, optionsFor(current));
