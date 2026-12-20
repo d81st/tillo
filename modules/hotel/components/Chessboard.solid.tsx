@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For } from 'solid-js';
 import { addDays } from '@/shared/format';
 import type { Room } from '../hotel.types';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { formatDate, formatPhone, formatUZS, methodLabel, todayISO } from '@/shared/format';
 import { useAuth } from '@/solid/shared/auth';

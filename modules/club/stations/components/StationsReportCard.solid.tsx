@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For } from 'solid-js';
 import { formatDuration, formatUZS } from '@/shared/format';
 import { Icon } from '@/solid/shared/icons.solid';

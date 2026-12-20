@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Tooltip as K } from '@kobalte/core/tooltip';
 import { createSignal, mergeProps, type JSX } from 'solid-js';
 import { tooltipContent } from '@/components/ui/classes';
@@ -11,7 +10,7 @@ import { tooltipContent } from '@/components/ui/classes';
  * обработчики и объединяет ref — так кнопка бывает сразу и с подсказкой, и кнопкой меню. data-state снаружи (меню)
  * главнее подсказки — как при вложенных asChild у Radix.
  */
-export function Tooltip(props: { label: JSX.Element; trigger: (p: Record<string, unknown>) => JSX.Element; triggerProps?: Record<string, unknown> }) {
+export function Tooltip(props: { label: JSX.Element; trigger: (p: Record<string, unknown>) => JSX.Element; triggerProps?: Record<string, unknown>; placement?: 'top' | 'bottom' }) {
   // Состояние подсказки на кнопке — как data-state у Radix («closed» / «delayed-open»)
   const [open, setOpen] = createSignal(false);
   // Нажали кнопку — подсказка молчит, пока мышь не уйдёт с кнопки (как у Radix). Kobalte прячет её по клику,
@@ -37,7 +36,7 @@ export function Tooltip(props: { label: JSX.Element; trigger: (p: Record<string,
     onBlur: () => setHushed(true),
   };
   return (
-    <K openDelay={500} closeDelay={0} gutter={6} placement="top" open={hushed() ? false : undefined} onOpenChange={setOpen}>
+    <K openDelay={500} closeDelay={0} gutter={6} placement={props.placement ?? 'top'} open={hushed() ? false : undefined} onOpenChange={setOpen}>
       <K.Trigger {...props.triggerProps} {...chain(own, props.triggerProps)} as={(p: Record<string, unknown>) => props.trigger(mergeProps(p, { get 'data-state'() { return (props.triggerProps?.['data-state'] as string | undefined) ?? (open() && !hushed() ? 'delayed-open' : 'closed'); } }))} />
       <K.Portal>
         <K.Content data-slot="tooltip-content" class={tooltipContent}>

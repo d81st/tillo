@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Index, Show } from 'solid-js';
 import { ROLE_LABELS } from '../../../shared/format';
 import { termsFor } from '../../../shared/industry';

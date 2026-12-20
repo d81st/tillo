@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
 import { errorMessage } from '../../../shared/api';
 import { formatNumber, plural } from '../../../shared/format';

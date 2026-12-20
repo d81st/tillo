@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import type { JSX } from 'solid-js';
 import type { IconName } from '../../../shared/icon-paths';
 import { Icon } from '../../../solid/shared/icons.solid';

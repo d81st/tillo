@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Popover as K } from '@kobalte/core/popover';
 import { splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';

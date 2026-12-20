@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Match, Show, Switch } from 'solid-js';
 import { formatDate, formatPhone, formatUZS } from '@/shared/format';
 import { saveFile } from '@/core/documents/documents.api';

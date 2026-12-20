@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { lazy, Suspense, type Component, type JSX } from 'solid-js';
 import type { SolidPartLoader } from '../../shared/screens';
 

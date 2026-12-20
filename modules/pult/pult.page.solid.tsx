@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, mergeProps, Show, type JSX } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { cn } from '@/lib/utils';

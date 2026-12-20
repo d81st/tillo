@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
 import { isoDate } from '@/shared/format';
 import type { PultCtx } from '@/shared/screens';

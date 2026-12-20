@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Dialog as K } from '@kobalte/core/dialog';
 import { splitProps, type JSX, type ComponentProps } from 'solid-js';
 import { cn } from '@/lib/utils';

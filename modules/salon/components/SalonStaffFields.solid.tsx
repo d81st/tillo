@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
 import type { StaffFieldsProps } from '@/shared/screens';
 import { Field, NumberStepper, Switch } from '@/solid/shared/ui';

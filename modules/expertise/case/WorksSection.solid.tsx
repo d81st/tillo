@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Index, Show } from 'solid-js';
 import { NORM_COLUMNS, NORM_COLUMN_LABELS, vehicleParts, type CaseDetails, type WorkKind } from '../valuation/index';
 import { formatUZS } from '@/shared/format';

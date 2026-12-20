@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Show } from 'solid-js';
 import { BRAND } from '../../shared/brand';
 import Logo from '../../solid/shared/Logo.solid';

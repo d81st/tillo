@@ -1,10 +1,9 @@
 import { INDUSTRY_LIST, SPHERE_LIST, SPHERE_LABELS, sphereOf, type Sphere } from '@catalog';
-import { useAuth } from './auth';
 import type { Industry, ModuleKey } from './types';
-import type { IconName } from './icons';
-import { termsFor, type Terms } from './industry.terms';
+import type { IconName } from './icon-paths';
+import { termsFor } from './industry.terms';
 
-export { termsFor, type Terms };
+export { termsFor };
 
 /**
  * Отрасли: название, стартовые модули и подписи на экране.
@@ -26,11 +25,3 @@ export const SPHERES = SPHERE_LIST.map((s) => ({ ...s, industries: INDUSTRIES.fi
 
 /** «Развлечения» для отрасли «Игровой клуб» */
 export const sphereLabel = (industry: string | null | undefined): string => SPHERE_LABELS[sphereOf(industry ?? 'game_club')];
-
-export function useIndustry(): Industry {
-  return (useAuth().user?.industry as Industry | undefined) ?? 'game_club';
-}
-
-export function useTerms(): Terms {
-  return termsFor(useIndustry());
-}

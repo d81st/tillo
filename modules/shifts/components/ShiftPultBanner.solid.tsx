@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Show } from 'solid-js';
 import { useAuth } from '@/solid/shared/auth';
 import { Icon } from '@/solid/shared/icons.solid';

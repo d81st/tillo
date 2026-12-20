@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Show, type JSX } from 'solid-js';
 import { formatTime, formatUZS } from '@/shared/format';
 import type { Summary } from '@/shared/types';

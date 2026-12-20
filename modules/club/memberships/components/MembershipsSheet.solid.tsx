@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { formatDate, formatUZS } from '@/shared/format';
 import { emptyCustomer, type CustomerValue } from '@/core/customers/customers.value';

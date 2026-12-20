@@ -1,7 +1,6 @@
-/** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { ALWAYS_ON } from '../../../shared/modules';
-import type { IconName } from '../../../shared/icons';
+import type { IconName } from '../../../shared/icon-paths';
 import type { ModuleKey } from '../../../shared/types';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Link } from '../../../solid/shared/Link.solid';

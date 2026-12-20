@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createMemo, For, on, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { beep } from '@/shared/beep';

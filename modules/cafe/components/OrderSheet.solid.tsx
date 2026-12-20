@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { formatTime, formatUZS } from '@/shared/format';
 import type { Product } from '@/core/catalog/catalog.types';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
 import { Field } from '../../../solid/shared/ui';
 import { Input } from '../../../solid/components/ui/parts.solid';

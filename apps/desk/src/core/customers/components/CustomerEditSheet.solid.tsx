@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, on, Show } from 'solid-js';
 import { formatUZS, maskPhone, TRUST_LABELS } from '../../../shared/format';
 import type { TrustStatus } from '../../../shared/types';

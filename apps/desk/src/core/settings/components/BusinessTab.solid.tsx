@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, on, Show } from 'solid-js';
 import { maskPhone, phoneIsValid } from '../../../shared/format';
 import { intOf } from '../../../shared/validate';

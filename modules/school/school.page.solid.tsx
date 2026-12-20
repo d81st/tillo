@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Match, Show, Switch } from 'solid-js';
 import { formatUZS } from '@/shared/format';
 import { useAuth } from '@/solid/shared/auth';

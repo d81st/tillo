@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import { categoryLabel, formatQty, formatUZS, kgText } from '../../../shared/format';
 import { Icon } from '../../../solid/shared/icons.solid';

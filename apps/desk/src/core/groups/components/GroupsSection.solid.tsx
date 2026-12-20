@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { plural } from '../../../shared/format';
 import { INDUSTRIES } from '../../../shared/industry';

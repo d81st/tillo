@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { ApiError } from '@/shared/api';
 import { formatDateTime } from '@/shared/format';

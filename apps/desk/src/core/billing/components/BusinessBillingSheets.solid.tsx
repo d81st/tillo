@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { addDays, formatDate, formatUZS, plural, todayISO } from '../../../shared/format';
 import DatePicker from '../../../solid/shared/DatePicker.solid';

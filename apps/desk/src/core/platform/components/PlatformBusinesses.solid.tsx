@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Match, Show, Switch } from 'solid-js';
 import { INDUSTRIES, INDUSTRY_LABELS, sphereLabel } from '../../../shared/industry';
 import { formatAgo, formatDate, formatPhone } from '../../../shared/format';

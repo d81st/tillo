@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { DropdownMenu as K } from '@kobalte/core/dropdown-menu';
 import { splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { formatDuration, formatUZS, plural } from '@/shared/format';
 import { intRange, money, required } from '@/shared/validate';

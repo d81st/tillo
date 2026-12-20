@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { Icon } from '@/solid/shared/icons.solid';
 import { Card, Input, NativeSelect } from '@/solid/components/ui/parts.solid';

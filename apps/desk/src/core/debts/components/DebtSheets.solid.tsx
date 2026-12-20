@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { addDays, formatDate, formatDateTime, formatPhone, formatUZS, todayISO } from '../../../shared/format';
 import type { IconName } from '../../../shared/icon-paths';

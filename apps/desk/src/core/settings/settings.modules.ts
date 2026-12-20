@@ -1,5 +1,5 @@
 import { DIRECTIONS, dependentsOf, MODULE_LABELS, MODULE_REQUIRES, needsOwnBusiness, withRequirements } from '../../shared/modules';
-import type { ConfirmFn } from '../../shared/ui/confirm';
+import type { ConfirmFn } from '../../shared/ui/feedback.types';
 import type { ModuleKey } from '../../shared/types';
 
 /**

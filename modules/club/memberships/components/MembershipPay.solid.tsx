@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Show } from 'solid-js';
 import { formatUZS, plural } from '@/shared/format';
 import { createLiveQuery } from '@/solid/shared/hooks';

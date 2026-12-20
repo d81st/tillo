@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, Show } from 'solid-js';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { EmptyState, ErrorState, Skeleton } from '@/solid/shared/ui';

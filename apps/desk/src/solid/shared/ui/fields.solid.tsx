@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { children, createEffect, createSignal, createUniqueId, Index, on, Show, splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { Input, Switch as UiSwitch } from '../../components/ui/parts.solid';

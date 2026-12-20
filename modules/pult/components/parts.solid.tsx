@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, on, onCleanup, Show, type Accessor, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatNumber } from '@/shared/format';

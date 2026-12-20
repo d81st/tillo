@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { formatQty, formatUZS, todayISO } from '../../../shared/format';
 import { useAuth } from '../../../solid/shared/auth';

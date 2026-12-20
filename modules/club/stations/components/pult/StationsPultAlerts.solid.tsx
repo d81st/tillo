@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createMemo, onCleanup } from 'solid-js';
 import { formatDuration, formatTime } from '@/shared/format';
 import type { AlertItem, PultCtx } from '@/shared/screens';

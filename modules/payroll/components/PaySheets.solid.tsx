@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Show } from 'solid-js';
 import { formatUZS } from '@/shared/format';
 import { Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '@/solid/shared/ui';

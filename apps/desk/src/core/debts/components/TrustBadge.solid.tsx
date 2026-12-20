@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { TRUST_LABELS, TRUST_TONES } from '../../../shared/format';
 import type { TrustStatus } from '../../../shared/types';
 import { Badge } from '../../../solid/shared/ui';

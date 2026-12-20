@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatAgo, formatUZS, initials, ROLE_LABELS } from '../../shared/format';

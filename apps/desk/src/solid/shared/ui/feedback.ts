@@ -1,7 +1,7 @@
 import { createSignal } from 'solid-js';
 import { ApiError, errorMessage } from '../../../shared/api';
-import type { ConfirmFn } from '../../../shared/ui/confirm';
-import type { ToastApi } from '../../../shared/ui/feedback';
+import type { ConfirmFn } from '../../../shared/ui/feedback.types';
+import type { ToastApi } from '../../../shared/ui/feedback.types';
 import { useShell } from '../../shell';
 
 /** Уведомления оболочки (Sonner): на телефоне сверху, на компьютере справа внизу */

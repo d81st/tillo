@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, onMount, Show } from 'solid-js';
 import { Button, Field, MoneyInput, Sheet, SheetActions, useAction } from '@/solid/shared/ui';
 import type { CreditView } from '../pchall.types';

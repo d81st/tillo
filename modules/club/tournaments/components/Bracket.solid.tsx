@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, For, Show, type JSX } from 'solid-js';
 import { formatDateTime } from '@/shared/format';
 import { cn } from '@/lib/utils';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, onMount, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { calendarClassNames as k, calendarRoot } from '@/components/ui/classes';

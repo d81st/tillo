@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { CAR_MODELS, detectPlateKind, ownerNameError, plateError } from './valuation/index';
 import { formatDate, formatPhone, formatUZS, todayISO } from '@/shared/format';

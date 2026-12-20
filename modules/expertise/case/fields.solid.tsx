@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, Show, type JSX } from 'solid-js';
 import {
   PLATE_FORMATS,

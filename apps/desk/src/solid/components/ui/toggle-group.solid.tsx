@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createContext, createSignal, splitProps, useContext, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { toggleGroupVariants, toggleItemVariants } from '@/components/ui/classes';

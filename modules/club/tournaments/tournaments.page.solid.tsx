@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Match, Show, Switch } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatUZS, plural } from '@/shared/format';

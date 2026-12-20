@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { LOGO_COLORS, LOGO_PATHS } from '../../shared/logo.paths';
 
 /** Знак Tillo (как shared/Logo.tsx) */

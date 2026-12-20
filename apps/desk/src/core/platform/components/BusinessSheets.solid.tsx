@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { SPHERES } from '../../../shared/industry';
 import type { Industry } from '../../../shared/types';

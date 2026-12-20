@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { formatDate } from '../../../shared/format';
 import { createLiveQuery } from '../../../solid/shared/hooks';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { formatDate, formatUZS, plural } from '../../../shared/format';
 import { useAuth } from '../../../solid/shared/auth';

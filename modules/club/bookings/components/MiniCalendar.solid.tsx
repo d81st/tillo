@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, For } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { todayISO } from '@/shared/format';

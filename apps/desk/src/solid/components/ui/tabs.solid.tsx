@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, createUniqueId, For, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { tabsListBar, tabsListChips, tabsTriggerBar, tabsTriggerChips } from '../../../components/ui/classes';

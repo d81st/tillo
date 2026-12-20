@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Index, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { activityPaid } from '@/shared/activity';

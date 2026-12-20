@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, Index, Show } from 'solid-js';
 import { TOTAL_LOSS_PCT, explainTotals, repairShareOfValue, totalSlices, type TotalLineId } from '../valuation/index';
 import { formatUZS } from '@/shared/format';

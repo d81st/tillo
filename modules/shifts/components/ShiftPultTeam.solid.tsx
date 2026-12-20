@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, Show } from 'solid-js';
 import { formatDateTime, formatTime } from '@/shared/format';
 import type { ActivityItem, PultCtx } from '@/shared/screens';

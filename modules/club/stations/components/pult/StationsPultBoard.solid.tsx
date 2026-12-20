@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createMemo, on, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import type { PultCtx } from '@/shared/screens';

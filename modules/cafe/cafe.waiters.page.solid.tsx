@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { addDays, formatUZS, plural, todayISO } from '@/shared/format';
 import { money } from '@/shared/validate';

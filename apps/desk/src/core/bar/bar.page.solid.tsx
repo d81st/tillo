@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { formatTime, formatUZS, itemQtyLabel, kgText, methodLabel, plural } from '../../shared/format';
 import { screens, type ProductAction } from '../../shared/screens';

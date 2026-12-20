@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js';
 import { BRAND } from '@/shared/brand';
 import { formatUZS } from '@/shared/format';

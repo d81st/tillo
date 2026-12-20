@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Index, Show } from 'solid-js';
 import { formatUZS, todayISO } from '@/shared/format';
 import { intRange, money, required, time as timeRule } from '@/shared/validate';

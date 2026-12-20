@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Index, Show, untrack } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { cn } from '@/lib/utils';

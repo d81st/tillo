@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { formatDateTime, formatUZS } from '../../../shared/format';
 import { MONEY_TOPICS } from '../../../shared/live.topics';

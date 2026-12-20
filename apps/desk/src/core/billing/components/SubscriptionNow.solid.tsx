@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
 import type { Subscription } from '../../../shared/types';
 import { subscriptionLine } from '../billing.text';

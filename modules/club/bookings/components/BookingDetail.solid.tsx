@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
 import { formatDate, formatDateTime, formatDuration, formatPhone, formatTime } from '@/shared/format';
 import type { Booking } from '@/shared/types';

@@ -1,10 +1,9 @@
-/** @jsxImportSource solid-js */
 import { splitProps, type JSX } from 'solid-js';
 import { useShell } from '../shell';
 
 /**
- * Ссылка на адрес сайта (как Link у react-router): настоящий <a href> — открыть в новой вкладке, скопировать адрес;
- * обычное нажатие — переход внутри сайта, без перезагрузки.
+ * Ссылка на адрес сайта: настоящий <a href> — открыть в новой вкладке, скопировать адрес; обычное нажатие — переход
+ * внутри сайта, без перезагрузки; навели мышь или поставили фокус — код раздела подгружается заранее.
  */
 export function Link(props: JSX.AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) {
   const [local, rest] = splitProps(props, ['to', 'onClick']);
@@ -12,6 +11,8 @@ export function Link(props: JSX.AnchorHTMLAttributes<HTMLAnchorElement> & { to: 
   return (
     <a
       href={local.to}
+      onPointerEnter={() => shell.preload?.(local.to)}
+      onFocus={() => shell.preload?.(local.to)}
       {...rest}
       onClick={(e) => {
         if (typeof local.onClick === 'function') local.onClick(e);

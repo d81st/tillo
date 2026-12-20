@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { MONEY_TOPICS } from '../../shared/live.topics';
 import { createMemo, createSignal, Show } from 'solid-js';
 import { BRAND } from '../../shared/brand';

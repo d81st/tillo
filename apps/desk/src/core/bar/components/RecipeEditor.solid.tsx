@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Index, Show } from 'solid-js';
 import { formatUZS, UNIT_LABELS } from '../../../shared/format';
 import type { Product } from '../../catalog/catalog.types';

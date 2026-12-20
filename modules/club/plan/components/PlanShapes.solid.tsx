@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show, type JSX } from 'solid-js';
 import type { PlanFloor, PlanItem, PlanRect, PlanRoom } from '../plan.types';
 import { fitFont, type MapStatus } from './plan.shapes';

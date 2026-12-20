@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { formatDateTime, formatUZS, methodLabel } from '@/shared/format';
 import { InfoSection } from '@/core/customers/components/InfoSection.solid';

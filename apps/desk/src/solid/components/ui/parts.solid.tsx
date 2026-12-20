@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { children as resolveChildren, createRenderEffect, splitProps, type JSX } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import type { VariantProps } from 'class-variance-authority';

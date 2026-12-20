@@ -1,14 +1,12 @@
-// Проверка кода экранов (ESLint). Правила — о настоящих ошибках: забытый await, правила хуков React, ошибки Solid
+// Проверка кода экранов (ESLint). Правила — о настоящих ошибках: забытый await, ошибки Solid
 // (разобранные props, условный return в компоненте, map вместо For) — то, что проверка типов пропускает.
 import js from '@eslint/js';
-import reactHooks from 'eslint-plugin-react-hooks';
 import solid from 'eslint-plugin-solid/configs/typescript';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-/** Экраны на Solid: *.solid.tsx, *.solid.ts и общие детали в src/solid (кроме моста island.tsx — он на React) */
-const SOLID = ['src/**/*.solid.tsx', 'src/**/*.solid.ts', 'src/solid/**/*.{ts,tsx}'];
-const REACT_IN_SOLID = ['src/solid/island.tsx', 'src/solid/page.ts'];
+/** Экраны на Solid: *.solid.tsx, *.solid.ts, общие детали в src/solid и оболочка в src/app */
+const SOLID = ['src/**/*.solid.tsx', 'src/**/*.solid.ts', 'src/solid/**/*.{ts,tsx}', 'src/app/**/*.ts'];
 
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**', 'public/**'] },
@@ -31,14 +29,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/**/*.{ts,tsx}'],
-    ignores: SOLID.filter((g) => !g.startsWith('src/solid/')).concat(['src/solid/**/*.solid.tsx', 'src/solid/shared/**', 'src/solid/components/**', 'src/solid/shell.ts']),
-    plugins: { 'react-hooks': reactHooks },
-    rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' },
-  },
-  {
     files: SOLID,
-    ignores: REACT_IN_SOLID,
     ...solid,
     rules: {
       ...solid.rules,

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { SPHERES } from '../../shared/industry';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, onCleanup, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatAgo, formatNumber } from '../../../shared/format';

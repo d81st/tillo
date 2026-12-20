@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { formatPhone, formatUZS, maskPhone } from '../../../shared/format';
 import { createDebounced } from '../../../solid/shared/hooks';

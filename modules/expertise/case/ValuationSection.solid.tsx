@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Index, Show } from 'solid-js';
 import { CONDITION_SCALE, carModelInfo, minAnalogs, suggestCarClass, type CaseDetails } from '../valuation/index';
 import { formatDate, formatNumber, formatUZS } from '@/shared/format';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Show } from 'solid-js';
 import { formatUZS } from '@/shared/format';
 import CustomerPicker from '@/core/customers/components/CustomerPicker.solid';

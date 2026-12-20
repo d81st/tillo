@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, on, Show } from 'solid-js';
 import { formatNumber } from '../../../shared/format';
 import { createLiveQuery } from '../../../solid/shared/hooks';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Match, Show, Switch } from 'solid-js';
 import { useAuth } from '../../solid/shared/auth';
 import { useLocation, useNavigate } from '../../solid/shared/router';

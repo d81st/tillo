@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Button, Sheet } from '../../../solid/shared/ui';

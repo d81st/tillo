@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Match, Show, Switch } from 'solid-js';
 import { formatAgo, formatDate, formatDateTime, formatTime, plural, ROLE_LABELS } from '../../../shared/format';
 import { createMediaQuery } from '../../../solid/shared/hooks';

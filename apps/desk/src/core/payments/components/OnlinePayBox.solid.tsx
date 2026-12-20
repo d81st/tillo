@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
 import QRCode from 'qrcode';
 import { formatUZS } from '../../../shared/format';

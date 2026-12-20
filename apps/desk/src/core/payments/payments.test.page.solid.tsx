@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, onMount, Show } from 'solid-js';
 import { formatUZS } from '../../shared/format';
 import { useLocation } from '../../solid/shared/router';

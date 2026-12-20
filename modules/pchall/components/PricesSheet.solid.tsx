@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Index, onMount, Show } from 'solid-js';
 import { Input, NativeSelect } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, Field, MoneyInput, Segmented, Sheet, SheetActions, formRow, useAction } from '@/solid/shared/ui';

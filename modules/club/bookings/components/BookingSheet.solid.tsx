@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { addDays, formatDuration, todayISO } from '@/shared/format';
 import { required, time as timeRule } from '@/shared/validate';

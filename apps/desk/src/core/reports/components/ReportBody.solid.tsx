@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, For, Index, Show, type Accessor, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { EXPENSE_LABELS, formatDate, formatDateTime, formatUZS, kgText } from '../../../shared/format';

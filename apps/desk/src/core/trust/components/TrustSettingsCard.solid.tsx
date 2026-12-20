@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, Index, Show } from 'solid-js';
 import { errorMessage } from '../../../shared/api';
 import { formatNumber } from '../../../shared/format';

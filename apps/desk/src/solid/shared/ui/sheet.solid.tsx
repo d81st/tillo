@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog.solid';
 import { sheetActions } from '../../../shared/ui/classes';

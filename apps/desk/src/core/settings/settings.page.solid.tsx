@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createMemo, For, lazy, on, Suspense, type Component } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { screens, type SettingsCtx } from '../../shared/screens';

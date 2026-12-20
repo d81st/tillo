@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { addDays, formatDate, formatPhone, plural, todayISO } from '@/shared/format';

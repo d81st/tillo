@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { intRange, required } from '@/shared/validate';
 import { useAuth } from '@/solid/shared/auth';

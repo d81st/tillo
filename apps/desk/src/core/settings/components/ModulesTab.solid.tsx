@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
 import { onLive } from '../../../solid/shared/live';
 import type { ModuleKey } from '../../../shared/types';

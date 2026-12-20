@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Badge, Chips, ErrorState, SearchBox, Sheet, SheetActions, Skeleton } from '@/solid/shared/ui';

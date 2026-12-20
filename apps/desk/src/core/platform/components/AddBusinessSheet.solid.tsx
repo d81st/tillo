@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal } from 'solid-js';
 import type { Industry } from '../../../shared/types';
 import { required } from '../../../shared/validate';
@@ -8,7 +7,7 @@ import { Input } from '../../../solid/components/ui/parts.solid';
 import { Field, Sheet, SheetActions, useAction, useFormError } from '../../../solid/shared/ui';
 import { rpc } from '../../../shared/rpc';
 
-/** Новый бизнес под тем же входом (как AddBusinessSheet в BusinessSwitcher.tsx — тот остаётся в шапке на React) */
+/** Новый бизнес под тем же входом: из переключателя бизнесов в шапке и со страницы «Все мои бизнесы» */
 export default function AddBusinessSheet(props: { onClose: () => void; onBack: () => void }) {
   const { enterBusiness } = useAuth();
   const { run, pending } = useAction();

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal } from 'solid-js';
 import { EXPENSE_LABELS } from '@/shared/format';
 import { Chips, Field, MoneyInput, Segmented, Sheet, SheetActions, useAction, useFormError } from '@/solid/shared/ui';

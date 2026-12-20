@@ -246,7 +246,13 @@ industries/hotel/
 
 ### Экраны на Solid (переход по разделам, шаг 3 смены стека)
 
-Экраны переходят с React на SolidJS по одному: Solid-страница встаёт «островом» в оболочку React
+**С 20.12 весь сайт — на Solid, React удалён** (учебник, главы 25–26). Корень приложения — `app/root.solid.tsx`:
+маршруты TanStack Router (`@tanstack/solid-router`) строятся из реестра экранов (`shared/screens.ts`), там же проверки
+входа и прав, сводка бизнеса и оболочка (`solid/shell.ts`) для страниц. Оболочка раздела — `app/AppShell.solid.tsx`,
+вход — `app/session.ts`, уведомления — `app/toast.solid.tsx` (solid-sonner), подтверждение — `app/confirm.solid.tsx`.
+Ниже — история перехода; правила деталей, загрузки и сверки по-прежнему действуют.
+
+Экраны переходили с React на SolidJS по одному: Solid-страница встаёт «островом» в оболочку React
 (меню, шапка, окна подтверждения пока на React). Редкие разделы — первыми, касса, смены и бар — последними,
 оболочка — в самом конце. На Solid уже: «Аудит» (`modules/audit/audit.page.solid.tsx`), «Расходы»
 (`modules/expenses/expenses.page.solid.tsx`), «Зарплата» (`modules/payroll/payroll.page.solid.tsx`),
@@ -265,11 +271,13 @@ industries/hotel/
 «Столы» — касса клуба (`modules/club/stations/stations.page.solid.tsx`: карта зала, карточки, окна старта, сессии, оплаты, абонементы;
 доска зала на пульте — та же, через мост `islandOf(…, { nested: true })`).
 
-1. **Файл на Solid** — `*.solid.tsx`, первая строка `/** @jsxImportSource solid-js */`. Сборщик отдаёт такие файлы
-   (и исходники `.jsx` из `node_modules` — Kobalte) компилятору Solid, остальное — React; `tsc -b` проверяет оба.
-2. **Маршрут** — в `<модуль>.screen.ts`: `load: solidPage(() => import('./audit/audit.page.solid'))`. `solid/page.ts`
-   подгружает мост (`solid/island.tsx`) вместе со страницей — solid-js не попадает в главный пакет.
-3. **Мост** даёт странице оболочку через `useShell()`; страница пользуется обёртками из `solid/shared/`:
+1. **Файл на Solid** — `*.solid.tsx` (что JSX — это Solid, сказано один раз в `tsconfig.json`: `jsxImportSource`). Сборщик отдаёт такие файлы
+   (и исходники `.jsx` из `node_modules` — Kobalte, TanStack Router) компилятору Solid.
+2. **Маршрут** — в `<модуль>.screen.ts`: `load: solidPage(() => import('./audit/audit.page.solid'))` — код страницы
+   грузится по первому открытию (или заранее, когда навели на ссылку: `Link` зовёт `preload`). Адрес с параметром —
+   как раньше (`/m/:token`), корень сам переводит его в путь TanStack (`/m/$token`). Параметры адреса — обычные строки
+   (`?tab=account`): у роутера свои `parseSearch`/`stringifySearch` без JSON-кавычек.
+3. **Оболочка** даёт странице всё нужное через `useShell()`; страница пользуется обёртками из `solid/shared/`:
    `useAuth()` (`can`, `hasModule`, `switchBusiness`, `enterBusiness` — переход в другой бизнес и вход в новый), `useNavigate`/`useLocation`, `usePageRefresh` (потянуть вниз),
    `useSummaryRefresh`, `createLiveQuery` — загрузка с живыми обновлениями (при переходе на Solid 2
    меняется только `solid/shared/hooks.ts`), `useToast`/`useConfirm`/`useAction`, `useFormError` (ошибки полей формы).

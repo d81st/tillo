@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Index, Show, untrack } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatUZS } from '../../../shared/format';

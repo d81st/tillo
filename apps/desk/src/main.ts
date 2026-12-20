@@ -1,15 +1,10 @@
 // Первым: ключи прежнего названия переносятся до того, как модули прочитают хранилище (вход, тема, корзина)
 import './shared/storageMigrate';
-// До React: переводчик браузера не должен ронять экран
+// До первой отрисовки: переводчик браузера не должен ронять экран
 import './shared/translateGuard';
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
-import App from './app/App';
-import ErrorBoundary from './app/ErrorBoundary';
-import IdleGuard from './app/IdleGuard';
-import { AuthProvider } from './shared/auth';
-import { ConfirmProvider, ToastProvider } from './shared/ui';
+import { createComponent, render } from 'solid-js/web';
+import { App } from './app/root.solid';
+import { startSession } from './app/session';
 // Шрифты лежат в самом приложении: быстрее, без чужих серверов и работают в офлайн-режиме
 import '@fontsource-variable/manrope/wght.css';
 import '@fontsource/unbounded/cyrillic-600.css';
@@ -22,7 +17,6 @@ import '@fontsource/jetbrains-mono/cyrillic-700.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './index.css';
 import { applyTheme, getTheme } from './shared/theme';
-import { TooltipProvider } from '@/components/ui/tooltip';
 
 // Тема — до первой отрисовки, чтобы экран не мигал
 applyTheme(getTheme());
@@ -34,21 +28,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <BrowserRouter>
-      <TooltipProvider>
-        <ToastProvider>
-          <ConfirmProvider>
-            <AuthProvider>
-              <IdleGuard />
-              <ErrorBoundary full>
-                <App />
-              </ErrorBoundary>
-            </AuthProvider>
-          </ConfirmProvider>
-        </ToastProvider>
-      </TooltipProvider>
-    </BrowserRouter>
-  </React.StrictMode>,
-);
+// Вход поднимается сразу (refresh-cookie), приложение — на Solid с TanStack Router (app/root.solid.tsx)
+startSession();
+render(() => createComponent(App, {}), document.getElementById('root')!);

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatDate, formatPhone, formatUZS, initials, TRUST_LABELS } from '../../../shared/format';

@@ -1,6 +1,5 @@
-import type { JSX as SolidJSX } from 'solid-js';
-import type { ComponentType } from 'react';
-import type { IconName } from './icons';
+import type { Component, JSX as SolidJSX } from 'solid-js';
+import type { IconName } from './icon-paths';
 import type { ModuleKey, Permission, Role, Summary, User } from './types';
 
 /**
@@ -324,7 +323,7 @@ interface SettingsCard {
   load: SolidPartLoader<Record<string, never>>;
 }
 
-type PageLoader = () => Promise<{ default: ComponentType }>;
+type PageLoader = () => Promise<{ default: Component }>;
 
 export interface ScreenPage {
   path: string;

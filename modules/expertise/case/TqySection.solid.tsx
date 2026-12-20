@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { EMPTY_TQY, GEOMETRY_LEVELS, GEOMETRY_LABEL, TQY_ACTIONS, tqyTable, type CaseDetails, type TqyAction } from '../valuation/index';
 import { cn } from '@/lib/utils';

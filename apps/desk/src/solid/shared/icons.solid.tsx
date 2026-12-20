@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { cn } from '@/lib/utils';
 import { ICON_PATHS, type IconName } from '../../shared/icon-paths';
 

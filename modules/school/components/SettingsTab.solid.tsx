@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createSignal, For, Show } from 'solid-js';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Icon } from '@/solid/shared/icons.solid';

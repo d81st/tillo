@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { formatDateTime, formatUZS, plural } from '@/shared/format';
 import { IconButton, kvGrid } from '@/solid/shared/ui';

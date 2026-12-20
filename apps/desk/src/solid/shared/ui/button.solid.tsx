@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Show, splitProps, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { Button as UiButton } from '../../components/ui/button.solid';

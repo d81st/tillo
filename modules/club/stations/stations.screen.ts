@@ -1,5 +1,5 @@
 import type { ScreenModule, SettingsCtx } from '@/shared/screens';
-import { signalTimeUp } from '@/shared/summary';
+import { signalTimeUp } from '@/shared/timeup';
 import { formatDate, formatDuration, formatUZS, zoneLabel } from '@/shared/format';
 import { activityPaid as paid } from '@/shared/activity';
 import type { ClubReport } from './stations.report';

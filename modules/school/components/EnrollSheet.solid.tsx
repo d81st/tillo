@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { formatPhone, formatUZS, todayISO } from '@/shared/format';
 import { Input, NativeSelect } from '@/solid/components/ui/parts.solid';

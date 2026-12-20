@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createContext, createSignal, useContext, type JSX } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { radioCard, radioCardItem, radioDot, radioGroup } from '@/components/ui/classes';

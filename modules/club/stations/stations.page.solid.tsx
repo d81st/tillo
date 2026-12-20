@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createMemo, createSignal, Show } from 'solid-js';
 import { addDays, todayISO, zoneLabel } from '@/shared/format';
 import * as reportsApi from '@/core/reports/reports.api';

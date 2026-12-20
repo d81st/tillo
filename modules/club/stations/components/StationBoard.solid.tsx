@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { unwrap } from 'solid-js/store';
 import { apiEvents } from '@/shared/api';

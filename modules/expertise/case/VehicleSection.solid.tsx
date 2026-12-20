@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show } from 'solid-js';
 import { CAR_MODELS } from '../valuation/index';
 import { Input, NativeSelect } from '@/solid/components/ui/parts.solid';

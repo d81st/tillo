@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createContext, createSignal, useContext, splitProps, type JSX } from 'solid-js';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { For, Show, type JSX } from 'solid-js';
 import { Alert, Card, Empty, EmptyContent, EmptyDescription, EmptyMedia, EmptyTitle, SkeletonBar } from '../../components/ui/parts.solid';
 import { errorState, errorText, skeletonCard, skeletonStack, skeletonWidth } from '../../../shared/ui/classes';

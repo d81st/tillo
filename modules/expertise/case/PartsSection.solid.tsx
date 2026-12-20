@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createMemo, For, Index, Show } from 'solid-js';
 import { defaultMaterials, type CaseDetails } from '../valuation/index';
 import { formatUZS } from '@/shared/format';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, createUniqueId, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatClock, formatTime, formatUZS } from '@/shared/format';

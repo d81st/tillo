@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { serviceFor } from './cafe.order';
 import { createEffect, createMemo, For, Show } from 'solid-js';
 import { BRAND } from '@/shared/brand';

@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { createEffect, createSignal, on, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { formatQty, formatUZS, kgText, parseKg } from '../../../shared/format';

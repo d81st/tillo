@@ -1,4 +1,3 @@
-/** @jsxImportSource solid-js */
 import { Show } from 'solid-js';
 import { intOf } from '@/shared/validate';
 import { useAuth } from '@/solid/shared/auth';

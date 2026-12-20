@@ -50,7 +50,7 @@
     },
     "apps/desk": {
       "entry": [
-        "src/main.tsx"
+        "src/main.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx}"
