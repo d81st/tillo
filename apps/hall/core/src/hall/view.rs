@@ -7,16 +7,17 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::bookings::{BookingRules, BookingView, upcoming};
+use super::ids::{GameId, PackageId, PcId};
 use super::prices::{NewPackage, package_row};
 use super::report::Event;
 use super::rules::{DiscountRules, GuestRules, ReferralRules, Tier, load};
-use super::sessions::{SessionView, view as session_view};
+use super::sessions::{SessionStatus, SessionView, view as session_view};
 use super::settings::{AppsControl, flag};
 use super::shifts::{Flow, ShiftView};
 use super::staff::{Rights, Role};
 use super::{Hall, all, one};
 use crate::billing::{MINUTE, Tariff};
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 use crate::protocol::NetKind;
 
 const DAY: i64 = 86_400_000;
@@ -43,7 +44,7 @@ pub enum PcStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MapPc {
-    pub id: i64,
+    pub id: PcId,
     pub ext_id: String,
     pub name: String,
     pub zone: String,
@@ -66,7 +67,7 @@ pub struct MapPc {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Package {
-    pub id: i64,
+    pub id: PackageId,
     #[serde(flatten)]
     pub package: NewPackage,
 }
@@ -74,7 +75,7 @@ pub struct Package {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameStat {
-    pub id: i64,
+    pub id: GameId,
     pub name: String,
     pub total: i64,
     pub pcs: usize,
@@ -138,7 +139,7 @@ impl ShiftView {
 
 /// Компьютер из базы, без сессии и броней
 struct Pc {
-    id: i64,
+    id: PcId,
     ext_id: String,
     name: String,
     zone: String,
@@ -157,14 +158,14 @@ fn pcs(c: &Connection) -> Result<Vec<Pc>> {
 
 impl Hall {
     /// Карта зала. `presence` — что о компьютере знает связь
-    pub fn map(&self, now: i64, presence: impl Fn(i64) -> Presence) -> Result<Vec<MapPc>> {
+    pub fn map(&self, now: i64, presence: impl Fn(PcId) -> Presence) -> Result<Vec<MapPc>> {
         let c = self.read();
-        let mut sessions: HashMap<i64, SessionView> = all(c, "SELECT id FROM sessions WHERE status IN ('active', 'paused')", [], |r| r.get(0))?
+        let mut sessions: HashMap<PcId, SessionView> = all(c, "SELECT id FROM sessions WHERE status IN ('active', 'paused')", [], |r| r.get(0))?
             .into_iter()
             .map(|id| session_view(c, id, now).map(|v| (v.pc_id, v)))
             .collect::<Result<_>>()?;
         let hold_from = now + load::<BookingRules>(c, "bookingRules")?.hold_before_min * MINUTE;
-        let mut next: HashMap<i64, BookingView> = HashMap::new();
+        let mut next: HashMap<PcId, BookingView> = HashMap::new();
         // По возрастанию начала: первая у компьютера — ближайшая
         for b in upcoming(c, now)? {
             next.entry(b.pc_id).or_insert(b);
@@ -175,7 +176,7 @@ impl Hall {
             let session = sessions.remove(&pc.id);
             let next_booking = next.remove(&pc.id);
             let status = match &session {
-                Some(s) if s.status == "paused" => PcStatus::Paused,
+                Some(s) if s.status == SessionStatus::Paused => PcStatus::Paused,
                 Some(_) => PcStatus::Busy,
                 None if pc.service => PcStatus::Service,
                 None if p.online => PcStatus::Free,
@@ -209,7 +210,7 @@ impl Hall {
             all(self.read(), "SELECT zone, hourly_rate, bands FROM tariffs ORDER BY zone", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         rows.into_iter()
             .map(|(zone, hourly_rate, bands)| {
-                let bands = serde_json::from_str(&bands).map_err(|_| Error::hall("BROKEN", "Тариф в базе испорчен"))?;
+                let bands = serde_json::from_str(&bands).map_err(|_| Error::hall(Code::Broken, "Тариф в базе испорчен"))?;
                 Ok(Tariff { zone, hourly_rate, bands, discount_pct: 0 })
             })
             .collect()
@@ -227,13 +228,13 @@ impl Hall {
 
     pub fn own_prices(&self) -> Result<()> {
         if self.prices_from_site()? {
-            Err(Error::hall("PRICES_FROM_SITE", "Цены задаёт владелец на сайте Tillo: Настройки → «ПК-зал» → «Цены зала»"))
+            Err(Error::hall(Code::PricesFromSite, "Цены задаёт владелец на сайте Tillo: Настройки → «ПК-зал» → «Цены зала»"))
         } else {
             Ok(())
         }
     }
 
-    pub fn zone_of(&self, pc: i64) -> Result<String> {
+    pub fn zone_of(&self, pc: PcId) -> Result<String> {
         Ok(super::pcs::pc(self.read(), pc)?.zone)
     }
 
@@ -271,7 +272,7 @@ impl Hall {
     }
 
     /// Имя и версия программы каждого компьютера
-    pub fn versions(&self) -> Result<Vec<(i64, String, String)>> {
+    pub fn versions(&self) -> Result<Vec<(PcId, String, String)>> {
         all(self.read(), "SELECT id, name, version FROM pcs WHERE removed_at IS NULL ORDER BY sort, id", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
 
@@ -283,7 +284,7 @@ impl Hall {
 
     /// Без права — отказ с этими словами. Зовётся в той же работе, что и само действие: отнять право посередине нельзя
     pub fn need(&self, role: Role, right: Right, refusal: &'static str) -> Result<()> {
-        if self.rights_of(role)?.has(right) { Ok(()) } else { Err(Error::hall("FORBIDDEN", refusal)) }
+        if self.rights_of(role)?.has(right) { Ok(()) } else { Err(Error::hall(Code::Forbidden, refusal)) }
     }
 
     /// Смена глазами этого сотрудника
@@ -312,13 +313,13 @@ impl Hall {
             .zip(0..)
             .map(|(_, i): (_, i64)| one(c, "SELECT date(?1 / 1000, 'unixepoch')", [from + i * DAY + tz], |r| r.get(0)).map(Option::unwrap_or_default));
         let labels: Vec<String> = labels.collect::<Result<_>>()?;
-        let rows: Vec<(i64, String, i64, i64)> = all(
+        let rows: Vec<(GameId, String, i64, PcId)> = all(
             c,
             "SELECT l.game_id, g.name, l.at, l.pc_id FROM game_launches l JOIN games g ON g.id = l.game_id WHERE l.at >= ?1 ORDER BY l.at",
             [from],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
-        let mut games: Vec<(GameStat, HashSet<i64>)> = Vec::new();
+        let mut games: Vec<(GameStat, HashSet<PcId>)> = Vec::new();
         for (id, name, at, pc) in rows {
             let Some(day) = usize::try_from((at - from).div_euclid(DAY)).ok().filter(|d| *d < days) else { continue };
             let i = games.iter().position(|g| g.0.id == id).unwrap_or_else(|| {

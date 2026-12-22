@@ -7,28 +7,22 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::ids::StaffId;
 use super::passwords::{Answer, Question};
 use super::rules::{load, save};
-use super::{About, By, Hall, all, cut, log, one, passwords, run, trim};
-use crate::errors::{Error, Result};
+use super::{About, By, Hall, all, cut, log, new_id, one, passwords, run, trim};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
+use crate::words::words;
 
 const TOKEN_MS: i64 = 16 * 3_600_000;
 const MAX_FAILED: i64 = 5;
 const LOCK_MS: i64 = 60_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    Admin,
-    Operator,
-}
-
-impl Role {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Admin => "admin",
-            Self::Operator => "operator",
-        }
+words! {
+    pub enum Role {
+        Admin = "admin",
+        Operator = "operator",
     }
 }
 
@@ -54,7 +48,7 @@ impl Default for Rights {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StaffView {
-    pub id: i64,
+    pub id: StaffId,
     pub login: String,
     pub name: String,
     pub role: Role,
@@ -118,13 +112,12 @@ struct Staff {
 
 fn from_row(r: &Row) -> rusqlite::Result<Staff> {
     let user_id: Option<i64> = r.get("cloud_user_id")?;
-    let role: String = r.get("role")?;
     Ok(Staff {
         view: StaffView {
             id: r.get("id")?,
             login: r.get("login")?,
             name: r.get("name")?,
-            role: if role == "admin" { Role::Admin } else { Role::Operator },
+            role: r.get("role")?,
             active: r.get("active")?,
             cloud: user_id.is_some(),
         },
@@ -140,8 +133,8 @@ fn find(c: &Connection, tail: &str, p: impl Params) -> Result<Option<Staff>> {
     one(c, &format!("SELECT * FROM staff {tail}"), p, from_row)
 }
 
-fn by_id(c: &Connection, id: i64) -> Result<Staff> {
-    find(c, "WHERE id = ?1", [id])?.ok_or_else(|| Error::hall("NOT_FOUND", "Сотрудник не найден"))
+fn by_id(c: &Connection, id: StaffId) -> Result<Staff> {
+    find(c, "WHERE id = ?1", [id])?.ok_or_else(|| Error::hall(Code::NotFound, "Сотрудник не найден"))
 }
 
 fn lower(login: &str) -> String {
@@ -154,26 +147,26 @@ fn sha(token: &str) -> String {
 
 fn check_name(name: &str) -> Result<String> {
     let name = trim(name);
-    if name.is_empty() { Err(Error::hall("VALIDATION", "Укажите имя сотрудника")) } else { Ok(cut(name, 60)) }
+    if name.is_empty() { Err(Error::hall(Code::Validation, "Укажите имя сотрудника")) } else { Ok(cut(name, 60)) }
 }
 
 fn check_password(p: &str) -> Result<()> {
-    if p.encode_utf16().count() < 6 { Err(Error::hall("VALIDATION", "Пароль — минимум 6 символов")) } else { Ok(()) }
+    if p.encode_utf16().count() < 6 { Err(Error::hall(Code::Validation, "Пароль — минимум 6 символов")) } else { Ok(()) }
 }
 
 /// Вышел со всех устройств
-fn forget(c: &Connection, id: i64) -> Result<()> {
+fn forget(c: &Tx, id: StaffId) -> Result<()> {
     run(c, "DELETE FROM staff_tokens WHERE staff_id = ?1", [id])?;
     Ok(())
 }
 
 /// Проверка пароля. Счётчик неверных записывается и при отказе, поэтому отказ — внутри `Ok`
-fn enter(c: &Connection, now: i64, answer: &Answer) -> Result<Result<Entered>> {
-    let bad = || Error::hall("BAD_CREDENTIALS", "Неверный логин или пароль");
+fn enter(c: &Tx, now: i64, answer: &Answer<StaffId>) -> Result<Result<Entered>> {
+    let bad = || Error::hall(Code::BadCredentials, "Неверный логин или пароль");
     let Some(id) = answer.who else { return Ok(Err(bad())) };
     let s = by_id(c, id)?;
     if s.locked_until.is_some_and(|t| t > now) {
-        return Ok(Err(Error::hall("LOCKED", "Слишком много неверных паролей — подождите минуту")));
+        return Ok(Err(Error::hall(Code::Locked, "Слишком много неверных паролей — подождите минуту")));
     }
     let set = |failed: i64, until: Option<i64>| run(c, "UPDATE staff SET failed = ?1, locked_until = ?2 WHERE id = ?3", (failed, until, s.view.id));
     if !s.view.active || !answer.fits(Some(&s.password)) {
@@ -209,37 +202,37 @@ impl Hall {
         self.write(|c| {
             let login = lower(&p.login);
             if !(3..=30).contains(&login.len()) || !login.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)) {
-                return Err(Error::hall("VALIDATION", "Логин — от 3 символов: латиница, цифры и _ . -"));
+                return Err(Error::hall(Code::Validation, "Логин — от 3 символов: латиница, цифры и _ . -"));
             }
             let name = check_name(&p.name)?;
             check_password(&p.password)?;
             if find(c, "WHERE login = ?1", [&login])?.is_some() {
-                return Err(Error::hall("DUPLICATE", "Такой логин уже есть"));
+                return Err(Error::hall(Code::Duplicate, "Такой логин уже есть"));
             }
             run(
                 c,
                 "INSERT INTO staff (login, name, password_hash, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                (&login, &name, passwords::hash(&p.password)?, p.role.name(), by.now),
+                (&login, &name, passwords::hash(&p.password)?, p.role, by.now),
             )?;
-            let id = c.last_insert_rowid();
+            let id = new_id(c);
             log(c, by, "staff.add", About::default(), &json!({ "name": name, "login": login, "role": p.role }))?;
             Ok((by_id(c, id)?.view, vec![]))
         })
     }
 
     /// Имя, роль, доступ и пароль. Отключённый и сменивший пароль выходят со всех устройств
-    pub fn edit_staff(&mut self, by: By, id: i64, p: &StaffEdit) -> Result<StaffView> {
+    pub fn edit_staff(&mut self, by: By, id: StaffId, p: &StaffEdit) -> Result<StaffView> {
         self.write(|c| {
             let cur = by_id(c, id)?;
             if cur.view.cloud {
-                return Err(Error::hall("CLOUD_STAFF", "Сотрудник с сайта Tillo: имя, роль, доступ и пароль меняются на сайте"));
+                return Err(Error::hall(Code::CloudStaff, "Сотрудник с сайта Tillo: имя, роль, доступ и пароль меняются на сайте"));
             }
             let (role, active) = (p.role.unwrap_or(cur.view.role), p.active.unwrap_or(cur.view.active));
             // Администраторы с сайта не в счёт: отключат кассу от сайта — и в неё не войдёт никто
             if cur.view.role == Role::Admin && cur.view.active && (role != Role::Admin || !active) {
                 let other = "SELECT 1 FROM staff WHERE role = 'admin' AND active = 1 AND cloud_user_id IS NULL AND id <> ?1";
                 if one(c, other, [id], |_| Ok(()))?.is_none() {
-                    return Err(Error::hall("LAST_ADMIN", "Это единственный администратор самой кассы — администраторы с сайта его не заменят"));
+                    return Err(Error::hall(Code::LastAdmin, "Это единственный администратор самой кассы — администраторы с сайта его не заменят"));
                 }
             }
             p.password.as_deref().map_or(Ok(()), check_password)?;
@@ -248,7 +241,7 @@ impl Hall {
             run(
                 c,
                 "UPDATE staff SET name = ?1, role = ?2, active = ?3, password_hash = ?4, failed = 0, locked_until = NULL WHERE id = ?5",
-                (&name, role.name(), active, password, id),
+                (&name, role, active, password, id),
             )?;
             if !active || p.password.is_some() {
                 forget(c, id)?;
@@ -262,13 +255,13 @@ impl Hall {
     }
 
     /// Чем закрыт вход сотрудника — чтобы проверить пароль в стороне от зала
-    pub fn staff_question(&self, now: i64, login: &str) -> Result<Question> {
+    pub fn staff_question(&self, now: i64, login: &str) -> Result<Question<StaffId>> {
         let s = find(self.read(), "WHERE login = ?1", [lower(login)])?;
         let stored = s.as_ref().filter(|s| s.view.active && s.locked_until.is_none_or(|t| t <= now)).map(|s| s.password.clone());
         Ok(Question { who: s.map(|s| s.view.id), stored })
     }
 
-    pub fn enter(&mut self, now: i64, answer: &Answer) -> Result<Entered> {
+    pub fn enter(&mut self, now: i64, answer: &Answer<StaffId>) -> Result<Entered> {
         self.write(|c| Ok((enter(c, now, answer)?, vec![])))?
     }
 
@@ -303,7 +296,7 @@ impl Hall {
             let login = lower(&u.login);
             if let Some(clash) = find(c, "WHERE login = ?1 AND (cloud_user_id IS NULL OR cloud_user_id <> ?2)", (&login, u.user_id))? {
                 if !clash.view.cloud {
-                    return Err(Error::hall("DUPLICATE", "Такой логин уже есть у сотрудника кассы"));
+                    return Err(Error::hall(Code::Duplicate, "Такой логин уже есть у сотрудника кассы"));
                 }
                 // Логин когда-то был у другого сотрудника сайта — тот уходит из кассы
                 let free = cut(&format!("{}~{}", clash.view.login, clash.view.id), 40);
@@ -314,13 +307,13 @@ impl Hall {
             let n = run(
                 c,
                 "UPDATE staff SET login = ?1, name = ?2, role = ?3, active = 1, password_hash = ?4, cloud_version = ?5, failed = 0, locked_until = NULL WHERE cloud_user_id = ?6",
-                (&login, &name, u.role.name(), &hash, &u.version, u.user_id),
+                (&login, &name, u.role, &hash, &u.version, u.user_id),
             )?;
             if n == 0 {
                 run(
                     c,
                     "INSERT INTO staff (login, name, password_hash, role, created_at, cloud_user_id, cloud_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    (&login, &name, &hash, u.role.name(), now, u.user_id, &u.version),
+                    (&login, &name, &hash, u.role, now, u.user_id, &u.version),
                 )?;
             }
             Ok(((), vec![]))
@@ -344,7 +337,7 @@ impl Hall {
                         run(
                             c,
                             "UPDATE staff SET name = ?1, role = ?2, password_hash = '', cloud_version = ?3 WHERE id = ?4",
-                            (cut(&u.name, 60), u.role.name(), &u.version, id),
+                            (cut(&u.name, 60), u.role, &u.version, id),
                         )?;
                         forget(c, id)?;
                     }

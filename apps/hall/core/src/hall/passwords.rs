@@ -6,7 +6,7 @@
 use aes_gcm::aead::{OsRng, rand_core::RngCore};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 
 fn derive(secret: &str, salt: &[u8], len: usize) -> Option<Vec<u8>> {
     let mut out = vec![0; len];
@@ -19,32 +19,32 @@ fn derive(secret: &str, salt: &[u8], len: usize) -> Option<Vec<u8>> {
 pub(super) fn hash(secret: &str) -> Result<String> {
     let mut salt = [0u8; 16];
     OsRng.fill_bytes(&mut salt);
-    let hash = derive(secret, &salt, 32).ok_or_else(|| Error::hall("BROKEN", "Пароль не сохранился"))?;
+    let hash = derive(secret, &salt, 32).ok_or_else(|| Error::hall(Code::Broken, "Пароль не сохранился"))?;
     Ok(format!("s1:{}:{}", STANDARD.encode(salt), STANDARD.encode(hash)))
 }
 
 /// Что проверить. Кого искали и чем закрыт вход; вход заперт или такого нет — проверять нечего
 #[derive(Debug)]
-pub struct Question {
-    pub(super) who: Option<i64>,
+pub struct Question<Who> {
+    pub(super) who: Option<Who>,
     pub(super) stored: Option<String>,
 }
 
 #[derive(Debug)]
-pub struct Answer {
-    pub(super) who: Option<i64>,
+pub struct Answer<Who> {
+    pub(super) who: Option<Who>,
     /// Запись, к которой секрет подошёл
     right: Option<String>,
 }
 
-impl Question {
+impl<Who> Question<Who> {
     /// Тяжёлый расчёт: звать там, где он никого не задержит
-    pub fn check(self, secret: &str) -> Answer {
+    pub fn check(self, secret: &str) -> Answer<Who> {
         Answer { who: self.who, right: self.stored.filter(|s| matches(Some(s), secret)) }
     }
 }
 
-impl Answer {
+impl<Who> Answer<Who> {
     /// Подошёл — и запись с тех пор не сменили
     pub(super) fn fits(&self, stored: Option<&str>) -> bool {
         self.right.is_some() && self.right.as_deref() == stored

@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::check::{self, Obj, absent, int, int_in, int_opt, ints, list, text, text_opt, trimmed};
+use crate::words::words;
 
 pub const PROTOCOL_VERSION: i64 = 1;
 /// Снимок экрана в base64 — не больше; остальные сообщения короткие
@@ -33,12 +34,12 @@ pub enum NetKind {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum GameKind {
-    Steam,
-    Epic,
-    Exe,
+words! {
+    pub enum GameKind {
+        Steam = "steam",
+        Epic = "epic",
+        Exe = "exe",
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

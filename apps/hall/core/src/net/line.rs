@@ -10,8 +10,9 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 
 use super::kassa::Kassa;
 use super::link::{BadCode, GamesReport, Order, Reported, Screen, Seat};
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 use crate::hall::By;
+use crate::hall::{GameId, PcId};
 use crate::protocol::{FromPc, NetKind, PROTOCOL_VERSION, ToPc, close};
 
 /// До ключа — только короткие сообщения: большой пакет — чужая программа в сети
@@ -210,12 +211,12 @@ async fn hello(wire: &mut Wire, kassa: &Kassa, key: String, m: Machine) -> Talk<
 }
 
 /// Занять место компьютера. Экран считает и место выдаёт один и тот же поток, одним действием — между ними ничего не случится
-async fn join(kassa: &Kassa, pc: i64, m: Machine) -> Talk<Known> {
+async fn join(kassa: &Kassa, pc: PcId, m: Machine) -> Talk<Known> {
     let link = kassa.link.clone();
     let known = kassa.hall.ask(move |h, now| {
         h.pc_connected(now, pc, &m.name, &m.version)?;
         let hall_id = h.hall_id()?;
-        let state = h.screens(now, &[pc].into())?.pop().ok_or_else(|| Error::hall("PC_NOT_FOUND", "Компьютер не найден"))?.1;
+        let state = h.screens(now, &[pc].into())?.pop().ok_or_else(|| Error::hall(Code::PcNotFound, "Компьютер не найден"))?.1;
         let seat = link.join(pc, m.name, m.net, state);
         let screen = seat.screen.borrow().clone();
         Ok(Known { seat, screen, hall_id })
@@ -354,7 +355,7 @@ async fn report(kassa: &Kassa, seat: &Seat, m: FromPc) -> Result<()> {
             }
         }
         FromPc::Call {} => kassa.hall.ask(move |h, now| h.call_admin(now, pc)).await?,
-        FromPc::Launch { game_id, at } => kassa.hall.ask(move |h, now| h.game_launched(now, pc, game_id, at)).await?,
+        FromPc::Launch { game_id, at } => kassa.hall.ask(move |h, now| h.game_launched(now, pc, GameId(game_id), at)).await?,
         // Второе знакомство на том же соединении ничего не меняет
         _ => {}
     }
@@ -366,20 +367,20 @@ fn refused(id: i64, e: &Error) -> ToPc {
         Error::Hall { code, message } => (*code, message.clone()),
         broken => {
             eprintln!("[link] {broken}");
-            ("INTERNAL", "Не получилось — подойдите к администратору".to_owned())
+            (Code::Internal, "Не получилось — подойдите к администратору".to_owned())
         }
     };
-    ToPc::Result { id, ok: false, code: Some(code.to_owned()), message: Some(message), pay_url: None, amount: None, expires_at: None }
+    ToPc::Result { id, ok: false, code: Some(code.to_string()), message: Some(message), pay_url: None, amount: None, expires_at: None }
 }
 
 async fn wish(wire: &mut Wire, desk: &mpsc::Sender<Wish>, id: i64, w: Wish) -> Talk<()> {
     match desk.try_send(w) {
         Ok(()) => Ok(()),
-        Err(_) => wire.say(&refused(id, &Error::hall("BUSY", "Подождите: касса ещё отвечает на прошлую просьбу"))).await,
+        Err(_) => wire.say(&refused(id, &Error::hall(Code::Busy, "Подождите: касса ещё отвечает на прошлую просьбу"))).await,
     }
 }
 
-async fn guest_desk(kassa: Kassa, pc: i64, mut inbox: mpsc::Receiver<Wish>, results: mpsc::Sender<ToPc>) {
+async fn guest_desk(kassa: Kassa, pc: PcId, mut inbox: mpsc::Receiver<Wish>, results: mpsc::Sender<ToPc>) {
     let done = |id| ToPc::Result { id, ok: true, code: None, message: None, pay_url: None, amount: None, expires_at: None };
     while let Some(w) = inbox.recv().await {
         let answer = match w {

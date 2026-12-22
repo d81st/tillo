@@ -1,34 +1,32 @@
 //! Чем платят и как это попадает в кассу смены.
 
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::guests::GuestView;
+use super::ids::{OpId, SaleId, SessionId, ShiftId};
 use super::{By, run};
-use crate::errors::{Error, Result};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
+use crate::words::words;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Part {
-    Cash,
-    Card,
-    Other,
-    /// С баланса гостя: через кассу смены эти деньги не идут
-    Balance,
+words! {
+    pub enum Part {
+        Cash = "cash",
+        Card = "card",
+        Other = "other",
+        /// С баланса гостя: через кассу смены эти деньги не идут
+        Balance = "balance",
+    }
+
+    pub(super) enum Way {
+        Sale = "sale",
+        Refund = "refund",
+    }
 }
 
 impl Part {
     /// Через кассу — в том порядке, в каком возвращают, если способ не выбран
     pub(super) const DRAWER: [Self; 3] = [Self::Cash, Self::Card, Self::Other];
-
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Cash => "cash",
-            Self::Card => "card",
-            Self::Other => "other",
-            Self::Balance => "balance",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,30 +81,24 @@ impl Payment {
     /// Части не отрицательные; с баланса платит только гость с аккаунтом и не больше, чем есть
     pub(super) fn check(&self, guest: Option<&GuestView>) -> Result<()> {
         if [self.cash, self.card, self.other, self.balance].iter().any(|v| *v < 0) {
-            return Err(Error::hall("VALIDATION", "Оплата — целые неотрицательные суммы"));
+            return Err(Error::hall(Code::Validation, "Оплата — целые неотрицательные суммы"));
         }
         match guest {
-            None if self.balance > 0 => Err(Error::hall("VALIDATION", "С баланса платит только гость с аккаунтом")),
+            None if self.balance > 0 => Err(Error::hall(Code::Validation, "С баланса платит только гость с аккаунтом")),
             Some(g) if self.balance > g.balance => {
-                Err(Error::hall("NO_BALANCE", format!("На балансе {} сум — не хватает {}", g.balance, self.balance - g.balance)))
+                Err(Error::hall(Code::NoBalance, format!("На балансе {} сум — не хватает {}", g.balance, self.balance - g.balance)))
             }
             _ => Ok(()),
         }
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Way {
-    Sale,
-    Refund,
-}
-
 /// За что деньги: время в сессии, баланс гостя или бар
 #[derive(Clone, Copy)]
 pub(super) enum Of {
-    Session(i64),
-    Guest(i64),
-    Bar(i64),
+    Session(SessionId),
+    Guest(OpId),
+    Bar(SaleId),
 }
 
 /// Сумма для человека: «12 000»
@@ -123,15 +115,15 @@ pub(super) fn grouped(n: i64, space: char) -> String {
 }
 
 /// Движение денег в кассе смены: продажа — плюс, возврат — минус
-pub(super) fn record(c: &Connection, shift: i64, of: Of, p: &Payment, by: By, way: Way) -> Result<()> {
+pub(super) fn record(c: &Tx, shift: ShiftId, of: Of, p: &Payment, by: By, way: Way) -> Result<()> {
     let (session, guest_op, bar) = match of {
         Of::Session(id) => (Some(id), None, None),
         Of::Guest(id) => (None, Some(id), None),
         Of::Bar(id) => (None, None, Some(id)),
     };
-    let (kind, sign) = match way {
-        Way::Sale => ("sale", 1),
-        Way::Refund => ("refund", -1),
+    let sign = match way {
+        Way::Sale => 1,
+        Way::Refund => -1,
     };
     for m in Part::DRAWER {
         let v = p.get(m);
@@ -139,7 +131,7 @@ pub(super) fn record(c: &Connection, shift: i64, of: Of, p: &Payment, by: By, wa
             run(
                 c,
                 "INSERT INTO money (at, shift_id, session_id, guest_op_id, bar_sale_id, kind, method, amount, operator) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                (by.now, shift, session, guest_op, bar, kind, m.name(), sign * v, by.operator),
+                (by.now, shift, session, guest_op, bar, way, m, sign * v, by.operator),
             )?;
         }
     }

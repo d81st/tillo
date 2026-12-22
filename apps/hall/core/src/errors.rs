@@ -2,13 +2,84 @@
 
 use std::fmt;
 
+use crate::words::words;
+
 pub type Result<T> = std::result::Result<T, Error>;
+
+words! {
+    /// Код отказа: по нему экран кассы и программа ПК решают, что показать
+    pub enum Code {
+        Ambiguous = "AMBIGUOUS",
+        Auth = "AUTH",
+        BadBackup = "BAD_BACKUP",
+        BadCredentials = "BAD_CREDENTIALS",
+        BadLogin = "BAD_LOGIN",
+        Booked = "BOOKED",
+        BookingClosed = "BOOKING_CLOSED",
+        Broken = "BROKEN",
+        Busy = "BUSY",
+        Cert = "CERT",
+        CloudStaff = "CLOUD_STAFF",
+        CodeBusy = "CODE_BUSY",
+        ConfirmLarge = "CONFIRM_LARGE",
+        CreditLimit = "CREDIT_LIMIT",
+        Duplicate = "DUPLICATE",
+        Expired = "EXPIRED",
+        Forbidden = "FORBIDDEN",
+        GuestBusy = "GUEST_BUSY",
+        GuestOff = "GUEST_OFF",
+        Internal = "INTERNAL",
+        LastAdmin = "LAST_ADMIN",
+        Locked = "LOCKED",
+        NotActive = "NOT_ACTIVE",
+        NotEnoughCash = "NOT_ENOUGH_CASH",
+        NotFound = "NOT_FOUND",
+        NotNewGuest = "NOT_NEW_GUEST",
+        NotOnSale = "NOT_ON_SALE",
+        NoBackups = "NO_BACKUPS",
+        NoBalance = "NO_BALANCE",
+        NoCloud = "NO_CLOUD",
+        NoMac = "NO_MAC",
+        NoPcs = "NO_PCS",
+        NoSession = "NO_SESSION",
+        NoShift = "NO_SHIFT",
+        NoTariff = "NO_TARIFF",
+        Offline = "OFFLINE",
+        OnlineOff = "ONLINE_OFF",
+        OutOfStock = "OUT_OF_STOCK",
+        PaymentMismatch = "PAYMENT_MISMATCH",
+        PcBooked = "PC_BOOKED",
+        PcBusy = "PC_BUSY",
+        PcNotFound = "PC_NOT_FOUND",
+        PcNoAnswer = "PC_NO_ANSWER",
+        PcOffline = "PC_OFFLINE",
+        PcService = "PC_SERVICE",
+        PricesFromSite = "PRICES_FROM_SITE",
+        RateLimit = "RATE_LIMIT",
+        ReferralPaid = "REFERRAL_PAID",
+        ReleaseBad = "RELEASE_BAD",
+        Reserved = "RESERVED",
+        RulesRequired = "RULES_REQUIRED",
+        SetupDone = "SETUP_DONE",
+        ShiftOpen = "SHIFT_OPEN",
+        ShotsOff = "SHOTS_OFF",
+        ShotFailed = "SHOT_FAILED",
+        ShotTimeout = "SHOT_TIMEOUT",
+        Stopped = "STOPPED",
+        TooLittle = "TOO_LITTLE",
+        TopupMin = "TOPUP_MIN",
+        Unlimited = "UNLIMITED",
+        Validation = "VALIDATION",
+        WakeFailed = "WAKE_FAILED",
+        WrongZone = "WRONG_ZONE",
+    }
+}
 
 #[derive(Debug)]
 pub enum Error {
-    /// Отказ с кодом (`NO_SHIFT`, `PC_BUSY`, `NOT_FOUND`…): по нему касса решает, что показать
+    /// Отказ: что-то не так с просьбой, а не с кассой
     Hall {
-        code: &'static str,
+        code: Code,
         message: String,
     },
     Db(rusqlite::Error),
@@ -16,7 +87,7 @@ pub enum Error {
 }
 
 impl Error {
-    pub fn hall(code: &'static str, message: impl Into<String>) -> Self {
+    pub fn hall(code: Code, message: impl Into<String>) -> Self {
         Self::Hall { code, message: message.into() }
     }
 }

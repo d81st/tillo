@@ -29,7 +29,7 @@ use super::front::SLOW;
 use super::kassa::Kassa;
 use crate::backup::Backups;
 use crate::check::Obj;
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 use crate::hall::{By, Hall, Role, StaffView};
 
 const BODY_MAX: usize = 256 * 1024;
@@ -75,16 +75,16 @@ impl<S: Sync> FromRequestParts<S> for Who {
 }
 
 /// Номер в адресе; не число — такого адреса нет
-struct Nth(i64);
+struct Nth<T>(T);
 
-impl<S: Send + Sync> FromRequestParts<S> for Nth {
+impl<S: Send + Sync, T: From<i64>> FromRequestParts<S> for Nth<T> {
     type Rejection = Refusal;
     async fn from_request_parts(parts: &mut Parts, state: &S) -> std::result::Result<Self, Refusal> {
         let text = Path::<String>::from_request_parts(parts, state).await.map(|p| p.0).unwrap_or_default();
         if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
             return Err(nowhere());
         }
-        text.parse().map(Self).map_err(|_| nowhere())
+        text.parse().map(|n: i64| Self(T::from(n))).map_err(|_| nowhere())
     }
 }
 
@@ -94,17 +94,17 @@ struct Form<T>(T);
 impl<S: Sync, T: DeserializeOwned> FromRequest<S> for Form<T> {
     type Rejection = Refusal;
     async fn from_request(req: Request, _: &S) -> std::result::Result<Self, Refusal> {
-        let body = timeout(SLOW, to_bytes(req.into_body(), BODY_MAX)).await.map_err(|_| Error::hall("VALIDATION", "Запрос не дошёл целиком"))?;
-        let bytes = body.map_err(|_| Error::hall("VALIDATION", "Слишком большой запрос"))?;
+        let body = timeout(SLOW, to_bytes(req.into_body(), BODY_MAX)).await.map_err(|_| Error::hall(Code::Validation, "Запрос не дошёл целиком"))?;
+        let bytes = body.map_err(|_| Error::hall(Code::Validation, "Слишком большой запрос"))?;
         let value: Value = if bytes.is_empty() {
             json!({})
         } else {
-            serde_json::from_slice(&bytes).map_err(|_| Error::hall("VALIDATION", "Запрос не разобрать"))?
+            serde_json::from_slice(&bytes).map_err(|_| Error::hall(Code::Validation, "Запрос не разобрать"))?
         };
         serde_path_to_error::deserialize(value).map(|Obj(form)| Self(form)).map_err(|e| {
             let field = e.path().iter().next().map(ToString::to_string).filter(|f| f != "?").or_else(|| missing(&e.inner().to_string()));
             Refusal {
-                status: StatusCode::BAD_REQUEST, body: json!({ "error": "Неверные данные", "code": "VALIDATION", "field": field.unwrap_or_default() })
+                code: Code::Validation, body: json!({ "error": "Неверные данные", "code": Code::Validation, "field": field.unwrap_or_default() })
             }
         })
     }
@@ -119,31 +119,83 @@ fn missing(e: &str) -> Option<String> {
 
 #[derive(Debug)]
 pub struct Refusal {
-    status: StatusCode,
+    code: Code,
     body: Value,
 }
 
-fn status_of(code: &str) -> StatusCode {
+/// У каждого отказа — свой ответ HTTP. Новый код компилятор попросит вписать и сюда
+fn status_of(code: Code) -> StatusCode {
     match code {
-        "AUTH" | "BAD_CREDENTIALS" => StatusCode::UNAUTHORIZED,
-        "FORBIDDEN" => StatusCode::FORBIDDEN,
-        "NOT_FOUND" | "PC_NOT_FOUND" => StatusCode::NOT_FOUND,
-        "PC_BUSY" | "PC_SERVICE" | "PC_OFFLINE" | "PC_NO_ANSWER" | "NO_SHIFT" | "NO_BALANCE" | "GUEST_BUSY" | "GUEST_OFF" | "SHIFT_OPEN" | "NOT_ACTIVE"
-        | "DUPLICATE" | "LAST_ADMIN" | "SETUP_DONE" | "NO_CLOUD" | "ONLINE_OFF" | "PRICES_FROM_SITE" => StatusCode::CONFLICT,
-        "LOCKED" | "RATE_LIMIT" => StatusCode::TOO_MANY_REQUESTS,
-        "CLOUD_DOWN" | "STOPPED" => StatusCode::SERVICE_UNAVAILABLE,
-        "INTERNAL" => StatusCode::INTERNAL_SERVER_ERROR,
-        _ => StatusCode::BAD_REQUEST,
+        Code::Auth | Code::BadCredentials => StatusCode::UNAUTHORIZED,
+        Code::Forbidden => StatusCode::FORBIDDEN,
+        Code::NotFound | Code::PcNotFound => StatusCode::NOT_FOUND,
+        Code::PcBusy
+        | Code::PcService
+        | Code::PcOffline
+        | Code::PcNoAnswer
+        | Code::NoShift
+        | Code::NoBalance
+        | Code::GuestBusy
+        | Code::GuestOff
+        | Code::ShiftOpen
+        | Code::NotActive
+        | Code::Duplicate
+        | Code::LastAdmin
+        | Code::SetupDone
+        | Code::NoCloud
+        | Code::OnlineOff
+        | Code::PricesFromSite => StatusCode::CONFLICT,
+        Code::Locked | Code::RateLimit => StatusCode::TOO_MANY_REQUESTS,
+        Code::Stopped => StatusCode::SERVICE_UNAVAILABLE,
+        Code::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        Code::Ambiguous
+        | Code::BadBackup
+        | Code::BadLogin
+        | Code::Booked
+        | Code::BookingClosed
+        | Code::Broken
+        | Code::Busy
+        | Code::Cert
+        | Code::CloudStaff
+        | Code::CodeBusy
+        | Code::ConfirmLarge
+        | Code::CreditLimit
+        | Code::Expired
+        | Code::NotEnoughCash
+        | Code::NotNewGuest
+        | Code::NotOnSale
+        | Code::NoBackups
+        | Code::NoMac
+        | Code::NoPcs
+        | Code::NoSession
+        | Code::NoTariff
+        | Code::Offline
+        | Code::OutOfStock
+        | Code::PaymentMismatch
+        | Code::PcBooked
+        | Code::ReferralPaid
+        | Code::ReleaseBad
+        | Code::Reserved
+        | Code::RulesRequired
+        | Code::ShotsOff
+        | Code::ShotFailed
+        | Code::ShotTimeout
+        | Code::TooLittle
+        | Code::TopupMin
+        | Code::Unlimited
+        | Code::Validation
+        | Code::WakeFailed
+        | Code::WrongZone => StatusCode::BAD_REQUEST,
     }
 }
 
 impl From<Error> for Refusal {
     fn from(e: Error) -> Self {
         match e {
-            Error::Hall { code, message } => Self { status: status_of(code), body: json!({ "error": message, "code": code }) },
+            Error::Hall { code, message } => Self { code, body: json!({ "error": message, "code": code }) },
             broken => {
                 eprintln!("[api] {broken}");
-                Self { status: StatusCode::INTERNAL_SERVER_ERROR, body: json!({ "error": "Ошибка сервера зала", "code": "INTERNAL" }) }
+                Self { code: Code::Internal, body: json!({ "error": "Ошибка сервера зала", "code": Code::Internal }) }
             }
         }
     }
@@ -151,16 +203,16 @@ impl From<Error> for Refusal {
 
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
-        (self.status, Json(self.body)).into_response()
+        (status_of(self.code), Json(self.body)).into_response()
     }
 }
 
 fn sign_in() -> Error {
-    Error::hall("AUTH", "Войдите в кассу")
+    Error::hall(Code::Auth, "Войдите в кассу")
 }
 
 pub(super) fn nowhere() -> Refusal {
-    Error::hall("NOT_FOUND", "Нет такого адреса").into()
+    Error::hall(Code::NotFound, "Нет такого адреса").into()
 }
 
 type Answer<T = Value> = std::result::Result<Json<T>, Refusal>;
@@ -202,7 +254,7 @@ impl Gate {
 
     fn check(&self, ip: IpAddr) -> Result<()> {
         if self.fails().get(&ip).is_some_and(|f| f.0 >= TRIES_MAX) {
-            return Err(Error::hall("RATE_LIMIT", "Слишком много попыток входа — подождите несколько минут"));
+            return Err(Error::hall(Code::RateLimit, "Слишком много попыток входа — подождите несколько минут"));
         }
         Ok(())
     }
@@ -231,7 +283,7 @@ async fn signed_in(State(app): State<App>, mut req: Request, next: Next) -> std:
 
 async fn admin_only(who: Who, req: Request, next: Next) -> std::result::Result<Response, Refusal> {
     if who.0.role != Role::Admin {
-        return Err(Error::hall("FORBIDDEN", "Это может только администратор кассы").into());
+        return Err(Error::hall(Code::Forbidden, "Это может только администратор кассы").into());
     }
     Ok(next.run(req).await)
 }
@@ -250,7 +302,7 @@ fn host_name(headers: &HeaderMap) -> &str {
 async fn this_computer(req: Request, next: Next) -> std::result::Result<Response, Refusal> {
     let local = req.extensions().get::<Peer>().is_some_and(|p| p.0.ip().to_canonical().is_loopback());
     if !local || !matches!(host_name(req.headers()), "localhost" | "127.0.0.1" | "[::1]" | "tauri.localhost") {
-        return Err(Error::hall("FORBIDDEN", "Первая настройка — только с компьютера кассы").into());
+        return Err(Error::hall(Code::Forbidden, "Первая настройка — только с компьютера кассы").into());
     }
     Ok(next.run(req).await)
 }
@@ -264,7 +316,7 @@ async fn visitors(req: Request, next: Next) -> Response {
         let from = text.parse::<Uri>().ok().and_then(|u| u.authority().map(ToString::to_string));
         let here = req.headers().get(header::HOST).and_then(|h| h.to_str().ok());
         if from.as_deref() != here {
-            return Refusal::from(Error::hall("FORBIDDEN", "Запрос с чужого сайта")).into_response();
+            return Refusal::from(Error::hall(Code::Forbidden, "Запрос с чужого сайта")).into_response();
         }
     }
     // Защита Chromium от запросов в локальную сеть спрашивает отдельно

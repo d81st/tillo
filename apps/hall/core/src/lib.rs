@@ -16,3 +16,4 @@ pub mod net;
 mod plans;
 pub mod protocol;
 pub mod secrets;
+mod words;

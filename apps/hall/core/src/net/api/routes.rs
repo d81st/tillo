@@ -14,9 +14,10 @@ use tokio::task::spawn_blocking;
 use super::{Answer, App, Form, Nth, Peer, Who, done, forms, token_of};
 use crate::backup::{Backups, Kind};
 use crate::billing::Tariff;
-use crate::check::{Exact, Text, Whole};
+use crate::check::{Exact, Id, Text, Whole};
 use crate::db::Db;
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
+use crate::hall::{BookingId, GameId, GuestId, PackageId, PcId, SessionId, ShiftId, StaffId};
 use crate::hall::{
     Buy, Hall, MapPc, NewBooking, NewGuest, NewPackage, NewSale, NewStaff, Package, Part, Right, Rights, Role, ShiftView, StaffEdit, Switch, Tier,
 };
@@ -41,7 +42,7 @@ pub fn staff() -> Router<App> {
         // Компьютеры
         .route(
             "/pcs/{id}/call/ack",
-            post(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.just(who, move |h, by, _| h.answer_call(by, id)).await }),
+            post(|State(app): State<App>, who: Who, Nth(id): Nth<PcId>| async move { app.just(who, move |h, by, _| h.answer_call(by, id)).await }),
         )
         .route("/pcs/{id}/wake", post(wake))
         .route("/pcs/{id}/service", post(service))
@@ -54,7 +55,7 @@ pub fn staff() -> Router<App> {
         .route("/bookings", get(bookings).post(book))
         .route(
             "/bookings/{id}/cancel",
-            post(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.act(who, move |h, by, _| h.cancel_booking(by, id)).await }),
+            post(|State(app): State<App>, who: Who, Nth(id): Nth<BookingId>| async move { app.act(who, move |h, by, _| h.cancel_booking(by, id)).await }),
         )
         // Сессии
         .route("/quote", post(quote))
@@ -65,16 +66,17 @@ pub fn staff() -> Router<App> {
         .route("/sessions/{id}/extend", post(extend))
         .route(
             "/sessions/{id}/pause",
-            post(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.act(who, move |h, by, _| h.pause_session(by, id, None)).await }),
+            post(|State(app): State<App>, who: Who, Nth(id): Nth<SessionId>| async move { app.act(who, move |h, by, _| h.pause_session(by, id, None)).await }),
         )
         .route(
             "/sessions/{id}/resume",
-            post(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.act(who, move |h, by, _| h.resume_session(by, id)).await }),
+            post(|State(app): State<App>, who: Who, Nth(id): Nth<SessionId>| async move { app.act(who, move |h, by, _| h.resume_session(by, id)).await }),
         )
         .route("/sessions/{id}/move", post(move_session))
         .route(
             "/sessions/{id}/stop",
-            get(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.act(who, move |h, by, _| h.preview_stop(id, by.now)).await }).post(stop),
+            get(|State(app): State<App>, who: Who, Nth(id): Nth<SessionId>| async move { app.act(who, move |h, by, _| h.preview_stop(id, by.now)).await })
+                .post(stop),
         )
         // Бар
         .route("/bar", get(bar))
@@ -83,12 +85,13 @@ pub fn staff() -> Router<App> {
         .route("/guests", get(guests).post(add_guest))
         .route(
             "/guests/{id}",
-            get(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.act(who, move |h, by, _| h.guest_card(id, by.now)).await }).put(edit_guest),
+            get(|State(app): State<App>, who: Who, Nth(id): Nth<GuestId>| async move { app.act(who, move |h, by, _| h.guest_card(id, by.now)).await })
+                .put(edit_guest),
         )
         .route("/guests/{id}/topup", post(top_up))
         .route(
             "/guests/{id}/renew",
-            post(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.act(who, move |h, by, _| h.renew_guest(by, id)).await }),
+            post(|State(app): State<App>, who: Who, Nth(id): Nth<GuestId>| async move { app.act(who, move |h, by, _| h.renew_guest(by, id)).await }),
         )
         .route("/guests/{id}/credit", post(credit))
         .route("/guests/{id}/payout", post(payout))
@@ -127,7 +130,7 @@ pub fn admin() -> Router<App> {
         .route("/pcs/{id}", put(rename_pc).delete(remove_pc))
         .route(
             "/pcs/{id}/code",
-            post(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.act(who, move |h, by, _| h.new_pair_code(by.now, id)).await }),
+            post(|State(app): State<App>, who: Who, Nth(id): Nth<PcId>| async move { app.act(who, move |h, by, _| h.new_pair_code(by.now, id)).await }),
         )
         .route("/tariffs", put(set_tariff))
         .route("/tariffs/remove", post(remove_tariff))
@@ -139,7 +142,7 @@ pub fn admin() -> Router<App> {
         .route("/games/{id}", put(edit_game))
         .route(
             "/games/{id}/remove",
-            post(|State(app): State<App>, who: Who, Nth(id): Nth| async move { app.just(who, move |h, by, _| h.remove_game(by, id)).await }),
+            post(|State(app): State<App>, who: Who, Nth(id): Nth<GameId>| async move { app.just(who, move |h, by, _| h.remove_game(by, id)).await }),
         )
         .route("/apps-control", get(apps_control).put(set_apps_control))
         .route("/screenshots", get(screenshots).put(set_screenshots))
@@ -171,7 +174,7 @@ pub async fn setup(State(app): State<App>, Form(f): Form<forms::Setup>) -> Answe
         .hall
         .ask(move |h, now| {
             if !h.no_staff()? {
-                return Err(Error::hall("SETUP_DONE", "Касса уже настроена"));
+                return Err(Error::hall(Code::SetupDone, "Касса уже настроена"));
             }
             // Сначала сотрудник: неверный логин — и название не меняется
             h.add_staff(crate::hall::By { now, operator: "" }, &boss)?;
@@ -193,7 +196,7 @@ pub async fn login(State(app): State<App>, Extension(peer): Extension<Peer>, For
     let out = enter(&app.kassa, f.login.take(), f.password.take()).await;
     match &out {
         Ok(_) => app.house.gate.count(ip, true),
-        Err(e) if e.body["code"] == "BAD_CREDENTIALS" => app.house.gate.count(ip, false),
+        Err(e) if e.code == Code::BadCredentials => app.house.gate.count(ip, false),
         Err(_) => {}
     }
     out
@@ -218,7 +221,7 @@ fn license() -> Value {
 }
 
 async fn no_cloud(_: Who) -> Answer {
-    Err(Error::hall("NO_CLOUD", "В этой кассе связь с сайтом выключена").into())
+    Err(Error::hall(Code::NoCloud, "В этой кассе связь с сайтом выключена").into())
 }
 
 async fn updates(State(app): State<App>, who: Who) -> Answer {
@@ -231,7 +234,7 @@ async fn updates(State(app): State<App>, who: Who) -> Answer {
 }
 
 async fn rollout(_: Who) -> Answer {
-    Err(Error::hall("RELEASE_BAD", "Этот выпуск нельзя раздавать: нет проверенной подписи или файла").into())
+    Err(Error::hall(Code::ReleaseBad, "Этот выпуск нельзя раздавать: нет проверенной подписи или файла").into())
 }
 
 /* ============================== Зал ============================== */
@@ -296,21 +299,21 @@ async fn import_pcs(State(app): State<App>, who: Who, Form(f): Form<forms::PcImp
     app.act(who, move |h, by, _| h.import_pcs(by, &f.text.take(), f.dry_run)).await
 }
 
-async fn rename_pc(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Pc>) -> Answer {
+async fn rename_pc(State(app): State<App>, who: Who, Nth(id): Nth<PcId>, Form(f): Form<forms::Pc>) -> Answer {
     app.just(who, move |h, by, _| h.rename_pc(by, id, &f.name.take(), Some(&f.zone.take()), f.mac.map(Text::take).as_deref())).await
 }
 
-async fn remove_pc(State(app): State<App>, who: Who, Nth(id): Nth) -> Answer {
+async fn remove_pc(State(app): State<App>, who: Who, Nth(id): Nth<PcId>) -> Answer {
     app.kassa.remove_pc(who.0.name, id).await?;
     Ok(done())
 }
 
-async fn wake(State(app): State<App>, who: Who, Nth(id): Nth) -> Answer {
+async fn wake(State(app): State<App>, who: Who, Nth(id): Nth<PcId>) -> Answer {
     app.kassa.wake(&who.0.name, id).await?;
     Ok(Json(json!({ "sent": true })))
 }
 
-async fn service(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::On>) -> Answer {
+async fn service(State(app): State<App>, who: Who, Nth(id): Nth<PcId>, Form(f): Form<forms::On>) -> Answer {
     app.just(who, move |h, by, _| h.set_service(by, id, f.on)).await
 }
 
@@ -318,24 +321,24 @@ fn delivered(ok: bool) -> Json<Value> {
     Json(json!({ "delivered": ok }))
 }
 
-async fn message(State(app): State<App>, _: Who, Nth(id): Nth, Form(f): Form<forms::Message>) -> Json<Value> {
+async fn message(State(app): State<App>, _: Who, Nth(id): Nth<PcId>, Form(f): Form<forms::Message>) -> Json<Value> {
     delivered(app.kassa.message(id, &f.text.take()).await)
 }
 
-async fn power(State(app): State<App>, _: Who, Nth(id): Nth, Form(f): Form<forms::Power>) -> Json<Value> {
+async fn power(State(app): State<App>, _: Who, Nth(id): Nth<PcId>, Form(f): Form<forms::Power>) -> Json<Value> {
     delivered(app.kassa.power(id, f.action).await)
 }
 
-async fn volume(State(app): State<App>, _: Who, Nth(id): Nth, Form(f): Form<forms::Volume>) -> Json<Value> {
+async fn volume(State(app): State<App>, _: Who, Nth(id): Nth<PcId>, Form(f): Form<forms::Volume>) -> Json<Value> {
     delivered(app.kassa.volume(id, f.level.get()).await)
 }
 
-async fn sound(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Muted>) -> Answer {
+async fn sound(State(app): State<App>, who: Who, Nth(id): Nth<PcId>, Form(f): Form<forms::Muted>) -> Answer {
     app.just(who, move |h, by, _| h.set_muted(by, id, f.muted)).await
 }
 
 /// Кто смотрел экран гостя, остаётся в журнале
-async fn screenshot(State(app): State<App>, who: Who, Nth(id): Nth) -> Answer<impl Serialize> {
+async fn screenshot(State(app): State<App>, who: Who, Nth(id): Nth<PcId>) -> Answer<impl Serialize> {
     let shot = app.kassa.screenshot(id).await?;
     app.work(who, move |h, by, _| h.note_pc(by, "pc.screenshot", Some(id), &json!({}))).await?;
     Ok(Json(shot))
@@ -362,7 +365,7 @@ async fn bookings(State(app): State<App>, who: Who, Query(q): Args) -> Answer {
     app.act(who, move |h, by, _| {
         let (from, to) = (arg(&q, "from").unwrap_or(by.now - 12 * HOUR), arg(&q, "to").unwrap_or(by.now + 36 * HOUR));
         if to.saturating_sub(from) > 8 * 24 * HOUR {
-            return Err(Error::hall("VALIDATION", "Период брони — не больше недели"));
+            return Err(Error::hall(Code::Validation, "Период брони — не больше недели"));
         }
         Ok(json!({ "bookings": h.bookings(from, to)?, "rules": h.booking_rules()? }))
     })
@@ -386,8 +389,8 @@ async fn quote(State(app): State<App>, who: Who, Form(f): Form<forms::Quote>) ->
         if let Some(session) = f.session_id {
             return h.quote_extend(session.get(), buy, by.now);
         }
-        let pc = f.pc_id.ok_or_else(|| Error::hall("VALIDATION", "Укажите компьютер"))?;
-        h.quote(&h.zone_of(pc.get())?, f.guest_id.map(Whole::get), buy, by.now)
+        let pc = f.pc_id.ok_or_else(|| Error::hall(Code::Validation, "Укажите компьютер"))?;
+        h.quote(&h.zone_of(pc.get())?, f.guest_id.map(Id::get), buy, by.now)
     })
     .await
 }
@@ -400,7 +403,7 @@ async fn sessions(State(app): State<App>, who: Who, Query(q): Args) -> Answer<im
     let current = q.get("shift").is_some_and(|s| s == "current");
     app.act(who, move |h, by, _| {
         // Смена закрыта — и сессий текущей смены нет
-        let shift = if current { Some(h.current_shift()?.map_or(-1, |s| s.id)) } else { None };
+        let shift = if current { Some(h.current_shift()?.map_or(ShiftId(-1), |s| s.id)) } else { None };
         h.closed_sessions(by.now, 100, shift)
     })
     .await
@@ -411,13 +414,13 @@ async fn offline(State(app): State<App>, _: Who) -> Answer<impl Serialize> {
 }
 
 async fn pause_offline(State(app): State<App>, who: Who, Form(f): Form<forms::PauseOffline>) -> Answer {
-    let only = f.ids.map(|ids| ids.take().into_iter().map(Whole::get).collect());
+    let only = f.ids.map(|ids| ids.take().into_iter().map(Id::get).collect());
     let sessions = app.kassa.pause_offline(who.0.name, only).await?;
     Ok(Json(json!({ "paused": sessions.len(), "sessions": sessions })))
 }
 
 /// Подарить время или оштрафовать — каждому своё право
-async fn adjust(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Adjust>) -> Answer<impl Serialize> {
+async fn adjust(State(app): State<App>, who: Who, Nth(id): Nth<SessionId>, Form(f): Form<forms::Adjust>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, role| {
         let minutes = f.minutes.get();
         let (right, refusal) = if minutes > 0 {
@@ -431,15 +434,15 @@ async fn adjust(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<fo
     .await
 }
 
-async fn extend(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Extend>) -> Answer<impl Serialize> {
+async fn extend(State(app): State<App>, who: Who, Nth(id): Nth<SessionId>, Form(f): Form<forms::Extend>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, _| h.extend_session(by, id, f.purchase.0.into(), &f.payment.0.into())).await
 }
 
-async fn move_session(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Move>) -> Answer<impl Serialize> {
+async fn move_session(State(app): State<App>, who: Who, Nth(id): Nth<SessionId>, Form(f): Form<forms::Move>) -> Answer<impl Serialize> {
     Ok(Json(app.kassa.move_session(who.0.name, id, f.to_pc_id.get(), f.ignore_booking).await?))
 }
 
-async fn stop(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Stop>) -> Answer<impl Serialize> {
+async fn stop(State(app): State<App>, who: Who, Nth(id): Nth<SessionId>, Form(f): Form<forms::Stop>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, _| h.stop_session(by, id, &f.payment.0.into(), f.refund_to)).await
 }
 
@@ -465,22 +468,22 @@ async fn add_guest(State(app): State<App>, who: Who, Form(f): Form<forms::GuestN
     app.act(who, move |h, by, _| h.add_guest(by, &NewGuest::from(f))).await
 }
 
-async fn edit_guest(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::GuestChange>) -> Answer<impl Serialize> {
+async fn edit_guest(State(app): State<App>, who: Who, Nth(id): Nth<GuestId>, Form(f): Form<forms::GuestChange>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, role| {
         // Лимит долга — это доверие клуба
         if f.credit_limit.is_some() && role != Role::Admin {
-            return Err(Error::hall("FORBIDDEN", "Лимит долга назначает администратор"));
+            return Err(Error::hall(Code::Forbidden, "Лимит долга назначает администратор"));
         }
         h.edit_guest(by, id, &f.into())
     })
     .await
 }
 
-async fn top_up(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::TopUp>) -> Answer<impl Serialize> {
+async fn top_up(State(app): State<App>, who: Who, Nth(id): Nth<GuestId>, Form(f): Form<forms::TopUp>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, _| h.top_up(by, id, &f.pay(), &f.note.take(), f.confirmed)).await
 }
 
-async fn credit(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Credit>) -> Answer<impl Serialize> {
+async fn credit(State(app): State<App>, who: Who, Nth(id): Nth<GuestId>, Form(f): Form<forms::Credit>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, role| {
         h.need(role, Right::Credit, "Давать в долг может администратор")?;
         h.lend(by, id, f.amount.map(Whole::get))
@@ -488,7 +491,7 @@ async fn credit(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<fo
     .await
 }
 
-async fn payout(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Payout>) -> Answer<impl Serialize> {
+async fn payout(State(app): State<App>, who: Who, Nth(id): Nth<GuestId>, Form(f): Form<forms::Payout>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, role| {
         h.need(role, Right::Payout, "Выдавать остаток баланса деньгами может администратор")?;
         h.pay_out(by, id, f.amount.get(), Part::from(f.method), &f.note.take())
@@ -503,7 +506,7 @@ async fn shifts(State(app): State<App>, who: Who) -> Answer<impl Serialize> {
 }
 
 /// X (смена открыта) и Z (сдана): в них вся выручка
-async fn shift_report(State(app): State<App>, who: Who, Nth(id): Nth) -> Answer<impl Serialize> {
+async fn shift_report(State(app): State<App>, who: Who, Nth(id): Nth<ShiftId>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, role| {
         h.need(role, Right::Revenue, "Отчёт смены с выручкой может снять администратор")?;
         h.shift_report(by.now, id, by.operator)
@@ -554,7 +557,7 @@ async fn remove_tariff(State(app): State<App>, who: Who, Form(f): Form<forms::Zo
     .await
 }
 
-async fn save_package(app: &App, who: Who, id: Option<i64>, f: forms::Package) -> Answer {
+async fn save_package(app: &App, who: Who, id: Option<PackageId>, f: forms::Package) -> Answer {
     app.act(who, move |h, by, _| {
         h.own_prices()?;
         Ok(json!({ "id": h.save_package(by, id, &NewPackage::from(f))? }))
@@ -566,11 +569,11 @@ async fn add_package(State(app): State<App>, who: Who, Form(f): Form<forms::Pack
     save_package(&app, who, None, f).await
 }
 
-async fn edit_package(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Package>) -> Answer {
+async fn edit_package(State(app): State<App>, who: Who, Nth(id): Nth<PackageId>, Form(f): Form<forms::Package>) -> Answer {
     save_package(&app, who, Some(id), f).await
 }
 
-async fn remove_package(State(app): State<App>, who: Who, Nth(id): Nth) -> Answer {
+async fn remove_package(State(app): State<App>, who: Who, Nth(id): Nth<PackageId>) -> Answer {
     app.just(who, move |h, by, _| h.own_prices().and_then(|()| h.remove_package(by, id))).await
 }
 
@@ -682,7 +685,7 @@ async fn add_game(State(app): State<App>, who: Who, Form(f): Form<forms::Game>) 
     app.act(who, move |h, by, _| h.save_game(by, None, &f.into())).await
 }
 
-async fn edit_game(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::Game>) -> Answer<impl Serialize> {
+async fn edit_game(State(app): State<App>, who: Who, Nth(id): Nth<GameId>, Form(f): Form<forms::Game>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, _| h.save_game(by, Some(id), &f.into())).await
 }
 
@@ -741,7 +744,7 @@ async fn add_staff(State(app): State<App>, who: Who, Form(f): Form<forms::StaffN
     app.act(who, move |h, by, _| h.add_staff(by, &NewStaff::from(f))).await
 }
 
-async fn edit_staff(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): Form<forms::StaffChange>) -> Answer<impl Serialize> {
+async fn edit_staff(State(app): State<App>, who: Who, Nth(id): Nth<StaffId>, Form(f): Form<forms::StaffChange>) -> Answer<impl Serialize> {
     app.act(who, move |h, by, _| h.edit_staff(by, id, &StaffEdit::from(f))).await
 }
 
@@ -751,10 +754,10 @@ async fn edit_staff(State(app): State<App>, who: Who, Nth(id): Nth, Form(f): For
 async fn with_backups<T: Send + 'static>(app: &App, f: impl FnOnce(&Backups, &std::path::Path) -> Result<T> + Send + 'static) -> Result<T> {
     let house = app.house.clone();
     let work = move || {
-        let (db, backups) = house.backups.as_ref().ok_or_else(|| Error::hall("NO_BACKUPS", "В этой кассе копии базы выключены"))?;
+        let (db, backups) = house.backups.as_ref().ok_or_else(|| Error::hall(Code::NoBackups, "В этой кассе копии базы выключены"))?;
         f(backups, db)
     };
-    spawn_blocking(work).await.unwrap_or_else(|_| Err(Error::hall("INTERNAL", "Копия базы не получилась")))
+    spawn_blocking(work).await.unwrap_or_else(|_| Err(Error::hall(Code::Internal, "Копия базы не получилась")))
 }
 
 async fn backups_view(app: &App) -> Result<Value> {

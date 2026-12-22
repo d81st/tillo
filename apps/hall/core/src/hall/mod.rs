@@ -11,6 +11,7 @@ mod bar;
 mod bookings;
 mod games;
 mod guests;
+mod ids;
 mod import;
 mod links;
 mod money;
@@ -34,7 +35,7 @@ use rusqlite::{CachedStatement, Connection, OptionalExtension, Params, Row};
 use serde_json::Value;
 
 use crate::check::trim;
-use crate::db::Db;
+use crate::db::{Db, Tx};
 use crate::errors::Result;
 use crate::protocol::UpdateOffer;
 
@@ -42,6 +43,7 @@ pub use bar::{Item, NewSale, Product, SaleItem, SaleView};
 pub use bookings::{BookingRules, BookingView, NewBooking};
 pub use games::{ListedGame, NewGame};
 pub use guests::{Discount, GuestCard, GuestEdit, GuestView, Listed, Named, NewGuest, Referral, SiteCredit, SiteGuest};
+pub use ids::{BookingId, GameId, GuestId, OpId, PackageId, PcId, ProductId, SaleId, SessionId, ShiftId, StaffId, TopupId};
 pub use import::{Import, ImportAction, ImportLine};
 pub use links::{LinkBreak, LinkHistory, Worst};
 pub use money::{Part, Payment};
@@ -70,13 +72,13 @@ pub struct Hall {
     db: Db,
     /// Смещение часов клуба от UTC в минутах (Ташкент: +300)
     tz: i64,
-    changed: BTreeSet<i64>,
+    changed: BTreeSet<PcId>,
     /// Какая бронь сейчас на экране компьютера
-    shown: HashMap<i64, i64>,
+    shown: HashMap<PcId, BookingId>,
     /// Когда касса последний раз отметилась, что работает
     stamped_at: i64,
     /// Компьютер → сессия, у которой из кассы выключили звук. Только в памяти: после перезапуска звук обычный
-    muted: HashMap<i64, String>,
+    muted: HashMap<PcId, String>,
     /// Выпуск программы ПК, который раздаём
     release: Option<UpdateOffer>,
 }
@@ -93,7 +95,7 @@ impl Hall {
     }
 
     /// Все компьютеры зала
-    pub fn pc_ids(&self) -> Result<Vec<i64>> {
+    pub fn pc_ids(&self) -> Result<Vec<PcId>> {
         pcs::every(self.read())
     }
 
@@ -111,12 +113,12 @@ impl Hall {
     }
 
     /// Экраны посчитать не удалось — вернуть их в список
-    pub fn put_back_changed(&mut self, pcs: BTreeSet<i64>) {
+    pub fn put_back_changed(&mut self, pcs: BTreeSet<PcId>) {
         self.changed.extend(pcs);
     }
 
     /// Компьютеры, у которых что-то изменилось с прошлого вызова: им пора послать новое состояние
-    pub fn take_changed(&mut self) -> BTreeSet<i64> {
+    pub fn take_changed(&mut self) -> BTreeSet<PcId> {
         std::mem::take(&mut self.changed)
     }
 
@@ -125,8 +127,8 @@ impl Hall {
     }
 
     /// Проверить и записать — всё или ничего. Вторым возвращаются компьютеры, которых это касается
-    fn write<T>(&mut self, f: impl FnOnce(&Connection) -> Result<(T, Vec<i64>)>) -> Result<T> {
-        let (out, pcs) = self.db.tx(|tx| f(tx))?;
+    fn write<T>(&mut self, f: impl FnOnce(&Tx) -> Result<(T, Vec<PcId>)>) -> Result<T> {
+        let (out, pcs) = self.db.tx(f)?;
         self.changed.extend(pcs);
         Ok(out)
     }
@@ -135,7 +137,10 @@ impl Hall {
 fn prepare<'c>(c: &'c Connection, sql: &str) -> Result<CachedStatement<'c>> {
     #[cfg(debug_assertions)]
     crate::plans::check(c, sql);
-    Ok(c.prepare_cached(sql)?)
+    let q = c.prepare_cached(sql)?;
+    // `UPDATE … RETURNING` — тоже чтение строк; но и он — только внутри записи
+    debug_assert!(q.readonly() || !c.is_autocommit(), "запись мимо транзакции: {sql}");
+    Ok(q)
 }
 
 /// Одна строка или ничего
@@ -147,18 +152,23 @@ fn all<T>(c: &Connection, sql: &str, p: impl Params, f: impl FnMut(&Row) -> rusq
     Ok(prepare(c, sql)?.query_map(p, f)?.collect::<rusqlite::Result<_>>()?)
 }
 
-fn run(c: &Connection, sql: &str, p: impl Params) -> Result<usize> {
+fn run(c: &Tx, sql: &str, p: impl Params) -> Result<usize> {
     Ok(prepare(c, sql)?.execute(p)?)
+}
+
+/// Номер только что добавленной строки
+fn new_id<T: From<i64>>(c: &Tx) -> T {
+    T::from(c.last_insert_rowid())
 }
 
 /// О чём запись в журнале
 #[derive(Default, Clone, Copy)]
 struct About {
-    pc: Option<i64>,
-    session: Option<i64>,
+    pc: Option<PcId>,
+    session: Option<SessionId>,
 }
 
-fn log(c: &Connection, by: By, kind: &str, about: About, data: &Value) -> Result<()> {
+fn log(c: &Tx, by: By, kind: &str, about: About, data: &Value) -> Result<()> {
     run(
         c,
         "INSERT INTO events (at, kind, pc_id, session_id, operator, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",

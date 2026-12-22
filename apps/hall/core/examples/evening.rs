@@ -9,12 +9,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tillo_hall_core::billing::{Band, Tariff};
 use tillo_hall_core::db::Db;
-use tillo_hall_core::errors::{Error, Result};
+use tillo_hall_core::errors::{Code, Error, Result};
 use tillo_hall_core::hall::{
     AppsControl, BookingRules, Buy, By, DiscountRules, Enrollment, GuestEdit, GuestRules, Hall, LoggedIn, NewBooking, NewGame, NewGuest, NewPackage, NewSale,
     NewStaff, Offline, OnlineTopup, Part, Payment, Product, ReferralRules, Rights, SiteCredit, SiteGuest, SitePackage, SiteStaff, StaffEdit, Start, Starting,
     Switch, Tier,
 };
+use tillo_hall_core::hall::{BookingId, GameId, GuestId, PackageId, PcId, SessionId, ShiftId, StaffId, TopupId};
 
 #[derive(Deserialize)]
 struct Step {
@@ -34,17 +35,17 @@ enum Op {
         mac: String,
     },
     RenamePc {
-        id: i64,
+        id: PcId,
         name: String,
         zone: Option<String>,
         mac: Option<String>,
     },
     Service {
-        id: i64,
+        id: PcId,
         on: bool,
     },
     RemovePc {
-        id: i64,
+        id: PcId,
     },
     Tariff {
         zone: String,
@@ -55,11 +56,11 @@ enum Op {
         zone: String,
     },
     SavePackage {
-        id: Option<i64>,
+        id: Option<PackageId>,
         package: NewPackage,
     },
     RemovePackage {
-        id: i64,
+        id: PackageId,
     },
     SitePrices {
         tariffs: Vec<Tariff>,
@@ -67,7 +68,7 @@ enum Op {
     },
     Quote {
         zone: String,
-        guest_id: Option<i64>,
+        guest_id: Option<GuestId>,
         purchase: Buy,
     },
     OpenShift {
@@ -84,10 +85,10 @@ enum Op {
     },
     CurrentShift,
     Start {
-        pc_id: i64,
+        pc_id: PcId,
         guest_name: String,
-        guest_id: Option<i64>,
-        booking_id: Option<i64>,
+        guest_id: Option<GuestId>,
+        booking_id: Option<BookingId>,
         #[serde(default)]
         ignore_booking: bool,
         purchase: Option<Buy>,
@@ -97,83 +98,83 @@ enum Op {
         meanwhile: Vec<Step>,
     },
     Extend {
-        id: i64,
+        id: SessionId,
         purchase: Buy,
         payment: Payment,
     },
     QuoteExtend {
-        id: i64,
+        id: SessionId,
         purchase: Buy,
     },
     Pause {
-        id: i64,
+        id: SessionId,
         at: Option<i64>,
     },
     Resume {
-        id: i64,
+        id: SessionId,
     },
     Move {
-        id: i64,
-        to: i64,
+        id: SessionId,
+        to: PcId,
         online: bool,
         ignore_booking: bool,
     },
     Adjust {
-        id: i64,
+        id: SessionId,
         minutes: i64,
         reason: String,
     },
     PreviewStop {
-        id: i64,
+        id: SessionId,
     },
     Stop {
-        id: i64,
+        id: SessionId,
         payment: Payment,
         refund_to: Option<Part>,
     },
     Session {
-        id: i64,
+        id: SessionId,
     },
     Tick,
     AddGuest {
         guest: NewGuest,
     },
     EditGuest {
-        id: i64,
+        id: GuestId,
         edit: GuestEdit,
     },
     RenewGuest {
-        id: i64,
+        id: GuestId,
     },
     TopUp {
-        id: i64,
+        id: GuestId,
         payment: Payment,
         note: String,
         confirmed: bool,
     },
     PayOut {
-        id: i64,
+        id: GuestId,
         amount: i64,
         method: Part,
         note: String,
     },
     Lend {
-        id: i64,
+        id: GuestId,
         amount: Option<i64>,
     },
     SaveOnline {
         topup: OnlineTopup,
     },
     UpdateOnline {
-        id: i64,
+        id: TopupId,
         status: String,
     },
     Online {
-        id: i64,
+        id: TopupId,
     },
     WaitingOnline,
     Login {
-        pc_id: i64,
+        pc_id: PcId,
         login: String,
         pin: String,
         accept: bool,
@@ -182,10 +183,10 @@ enum Op {
         meanwhile: Vec<Step>,
     },
     Logout {
-        pc_id: i64,
+        pc_id: PcId,
     },
     GuestCard {
-        id: i64,
+        id: GuestId,
     },
     Guests {
         q: String,
@@ -215,14 +216,14 @@ enum Op {
         booking: NewBooking,
     },
     CancelBooking {
-        id: i64,
+        id: BookingId,
     },
     Bookings {
         from: i64,
         to: i64,
     },
     BookingOf {
-        id: i64,
+        id: PcId,
     },
     Catalog {
         list: Vec<Product>,
@@ -236,7 +237,7 @@ enum Op {
         staff: NewStaff,
     },
     EditStaff {
-        id: i64,
+        id: StaffId,
         edit: StaffEdit,
     },
     Enter {
@@ -265,12 +266,12 @@ enum Op {
         rights: Rights,
     },
     LinkLost {
-        id: i64,
+        id: PcId,
         at: i64,
         power: bool,
     },
     LinkBack {
-        id: i64,
+        id: PcId,
     },
     Started {
         restored: bool,
@@ -281,18 +282,18 @@ enum Op {
     Drops,
     PauseOffline {
         offline: Vec<Offline>,
-        ids: Option<Vec<i64>>,
+        ids: Option<Vec<SessionId>>,
     },
     Events,
     /// Код этого компьютера, выданный этим же сервером; `kind`: own — свой, hall — общий, bad — неверный
     Claim {
         kind: String,
-        id: i64,
+        id: PcId,
         machine: String,
         version: String,
     },
     NewCode {
-        id: i64,
+        id: PcId,
     },
     Enroll {
         zone: String,
@@ -301,7 +302,7 @@ enum Op {
     Enrollment,
     /// Подключение по ключу, выданному этим же сервером
     Hello {
-        id: i64,
+        id: PcId,
         machine: String,
         version: String,
     },
@@ -323,34 +324,34 @@ enum Op {
         name: String,
     },
     Mute {
-        id: i64,
+        id: PcId,
         on: bool,
     },
     Call {
-        id: i64,
+        id: PcId,
     },
     AnswerCall {
-        id: i64,
+        id: PcId,
     },
     SaveGame {
-        id: Option<i64>,
+        id: Option<GameId>,
         game: NewGame,
     },
     RemoveGame {
-        id: i64,
+        id: GameId,
     },
     Launched {
-        id: i64,
-        game: i64,
+        id: PcId,
+        game: GameId,
         at: Option<i64>,
     },
     SpentNow,
     Shifts,
     Closed {
-        shift: Option<i64>,
+        shift: Option<ShiftId>,
     },
     Report {
-        id: i64,
+        id: ShiftId,
     },
 }
 
@@ -362,7 +363,7 @@ fn wait(h: &mut Hall, given: &mut Given, by: By, start: Starting, answers: bool,
         h.confirm_start(By { now, ..by }, start).map(|v| json!(v))
     } else {
         h.cancel_start(start)?;
-        Err(Error::hall("PC_NO_ANSWER", ""))
+        Err(Error::hall(Code::PcNoAnswer, ""))
     };
     Ok(json!({ "meanwhile": inner, "started": said(out) }))
 }
@@ -370,8 +371,8 @@ fn wait(h: &mut Hall, given: &mut Given, by: By, start: Starting, answers: bool,
 /// Коды и ключи, выданные за этот запуск: у каждого сервера они свои
 #[derive(Default)]
 struct Given {
-    codes: HashMap<i64, String>,
-    keys: HashMap<i64, String>,
+    codes: HashMap<PcId, String>,
+    keys: HashMap<PcId, String>,
 }
 
 fn without_code(e: Enrollment) -> Value {
@@ -512,7 +513,7 @@ fn run(h: &mut Hall, given: &mut Given, step: Step) -> Result<Value> {
         Op::Report { id } => json!(h.shift_report(by.now, id, by.operator)?),
         Op::Tick => {
             let t = h.tick(by.now)?;
-            json!({ "closed": t.closed, "failed": t.failed.iter().map(|(id, _)| id).chain(t.trouble.iter().map(|_| &0)).collect::<Vec<_>>() })
+            json!({ "closed": t.closed, "failed": t.failed.iter().map(|(id, _)| id).chain(t.trouble.iter().map(|_| &SessionId(0))).collect::<Vec<_>>() })
         }
     })
 }

@@ -13,6 +13,7 @@ use tillo_hall_core::backup::Backups;
 use tillo_hall_core::db::Db;
 use tillo_hall_core::errors::{Error, Result};
 use tillo_hall_core::hall::{Buy, By, GuestEdit, Hall, NewGuest, Payment, Switch};
+use tillo_hall_core::hall::{GuestId, PcId, SessionId};
 use tillo_hall_core::net::api::{App, Gate, House};
 use tillo_hall_core::net::ui::Ui;
 use tillo_hall_core::net::{Kassa, NewSession, Options, PayLink, cert, discovery::Discovery, front};
@@ -33,10 +34,10 @@ enum Op {
         mac: String,
     },
     NewCode {
-        id: i64,
+        id: PcId,
     },
     RemovePc {
-        id: i64,
+        id: PcId,
     },
     Enroll,
     Tariff {
@@ -50,62 +51,62 @@ enum Op {
         guest: NewGuest,
     },
     EditGuest {
-        id: i64,
+        id: GuestId,
         edit: GuestEdit,
     },
     TopUp {
-        id: i64,
+        id: GuestId,
         cash: i64,
     },
     GuestBalance {
-        id: i64,
+        id: GuestId,
     },
     Switch {
         what: Switch,
         on: bool,
     },
     Start {
-        pc_id: i64,
+        pc_id: PcId,
         purchase: Option<Buy>,
         payment: Payment,
     },
     Stop {
-        id: i64,
+        id: SessionId,
         payment: Payment,
     },
     Session {
-        id: i64,
+        id: SessionId,
     },
     Move {
-        id: i64,
-        to: i64,
+        id: SessionId,
+        to: PcId,
     },
     PauseOffline,
     Offline,
     Message {
-        id: i64,
+        id: PcId,
         text: String,
     },
     Volume {
-        id: i64,
+        id: PcId,
         level: i64,
     },
     Power {
-        id: i64,
+        id: PcId,
         action: PowerAction,
     },
     Screenshot {
-        id: i64,
+        id: PcId,
     },
     Wake {
-        id: i64,
+        id: PcId,
     },
     /// Что ответит сеть на команду включения
     WakeWorks {
         on: bool,
     },
     About {
-        id: i64,
+        id: PcId,
     },
     Events,
     LinkHistory,
@@ -177,7 +178,7 @@ impl Desk {
     }
 }
 
-fn pay_link(guest: i64, amount: i64) -> PayLink {
+fn pay_link(guest: GuestId, amount: i64) -> PayLink {
     PayLink { pay_url: format!("https://pay.example/{guest}"), amount, expires_at: None }
 }
 

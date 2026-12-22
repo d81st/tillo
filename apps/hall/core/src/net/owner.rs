@@ -7,8 +7,9 @@ use std::thread;
 
 use tokio::sync::{mpsc, oneshot};
 
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 use crate::hall::Hall;
+use crate::hall::PcId;
 use crate::protocol::PcState;
 
 /// Часы кассы, мс; в проверках подставляются свои
@@ -29,7 +30,7 @@ pub struct Owner(mpsc::Sender<Order>);
 
 impl Owner {
     /// Отдать зал потоку. `show` получает экраны, изменившиеся от каждой работы, — звать это самому не нужно и забыть нельзя
-    pub fn start(mut hall: Hall, clock: Clock, show: impl Fn(Vec<(i64, PcState)>) + Send + 'static) -> std::io::Result<Self> {
+    pub fn start(mut hall: Hall, clock: Clock, show: impl Fn(Vec<(PcId, PcState)>) + Send + 'static) -> std::io::Result<Self> {
         let (jobs, mut inbox) = mpsc::channel(256);
         thread::Builder::new().name("hall".to_owned()).spawn(move || {
             let mut closed = None;
@@ -79,7 +80,7 @@ impl Owner {
             let out = f(hall, now);
             Box::new(move || drop(tx.send(out)))
         });
-        self.0.send(Order::Do(job)).await.map_err(|_| Error::hall("STOPPED", "Касса закрывается"))?;
-        rx.await.map_err(|_| Error::hall("INTERNAL", "Не получилось — подойдите к администратору"))?
+        self.0.send(Order::Do(job)).await.map_err(|_| Error::hall(Code::Stopped, "Касса закрывается"))?;
+        rx.await.map_err(|_| Error::hall(Code::Internal, "Не получилось — подойдите к администратору"))?
     }
 }

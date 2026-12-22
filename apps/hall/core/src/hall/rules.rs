@@ -6,11 +6,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::ids::GuestId;
 use super::money::grouped;
 use super::pcs::every;
 use super::{About, By, Hall, log, one, run, trim};
 use crate::billing::ROUND_TO;
-use crate::errors::{Error, Result};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
 
 /// Ступень: с суммы `from` — `percent` процентов
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,10 +73,10 @@ impl GuestRules {
 
 pub(super) fn load<T: DeserializeOwned + Default>(c: &Connection, key: &str) -> Result<T> {
     let raw: Option<String> = one(c, "SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))?;
-    raw.map_or_else(|| Ok(T::default()), |v| serde_json::from_str(&v).map_err(|_| Error::hall("BROKEN", format!("Настройка {key} в базе испорчена"))))
+    raw.map_or_else(|| Ok(T::default()), |v| serde_json::from_str(&v).map_err(|_| Error::hall(Code::Broken, format!("Настройка {key} в базе испорчена"))))
 }
 
-pub(super) fn save(c: &Connection, key: &str, value: &Value) -> Result<()> {
+pub(super) fn save(c: &Tx, key: &str, value: &Value) -> Result<()> {
     run(c, "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, value.to_string()))?;
     Ok(())
 }
@@ -107,14 +109,14 @@ pub(super) fn bonus_for(c: &Connection, amount: i64) -> Result<i64> {
 }
 
 /// Сколько гость потратил на время с даты правил скидок
-pub(super) fn spent_by(c: &Connection, guest: i64) -> Result<i64> {
+pub(super) fn spent_by(c: &Connection, guest: GuestId) -> Result<i64> {
     let since = discount_rules(c)?.since.unwrap_or(0);
     let sql = "SELECT COALESCE(SUM(charge), 0) FROM sessions WHERE guest_id = ?1 AND status = 'done' AND started_at >= ?2";
     Ok(one(c, sql, (guest, since), |r| r.get(0))?.unwrap_or(0))
 }
 
 /// Скидка гостя сейчас, %; разовому гостю — нет
-pub(super) fn discount_for(c: &Connection, guest: Option<i64>) -> Result<i64> {
+pub(super) fn discount_for(c: &Connection, guest: Option<GuestId>) -> Result<i64> {
     let Some(guest) = guest else { return Ok(0) };
     let tiers = discount_rules(c)?.tiers;
     if tiers.is_empty() {
@@ -128,7 +130,7 @@ pub(super) fn discount_for(c: &Connection, guest: Option<i64>) -> Result<i64> {
 pub(super) fn check_min_topup(c: &Connection, amount: i64) -> Result<()> {
     let min = guest_rules(c)?.min_topup;
     if min > 0 && amount < min {
-        Err(Error::hall("TOPUP_MIN", format!("Минимальная сумма пополнения — {} сум", grouped(min, ' '))))
+        Err(Error::hall(Code::TopupMin, format!("Минимальная сумма пополнения — {} сум", grouped(min, ' '))))
     } else {
         Ok(())
     }
@@ -143,7 +145,7 @@ impl Hall {
     pub fn set_bonus_tiers(&mut self, by: By, tiers: &[Tier]) -> Result<Vec<Tier>> {
         self.write(|c| {
             let tiers = sorted(tiers, 5, 100).ok_or_else(|| {
-                Error::hall("VALIDATION", "Бонус: сумма пополнения — больше нуля и без повторов, процент — от 1 до 100, не больше пяти ступеней")
+                Error::hall(Code::Validation, "Бонус: сумма пополнения — больше нуля и без повторов, процент — от 1 до 100, не больше пяти ступеней")
             })?;
             save(c, "bonusTiers", &json!(tiers))?;
             log(c, by, "bonus.rules", About::default(), &json!({ "tiers": tiers }))?;
@@ -153,8 +155,9 @@ impl Hall {
 
     pub fn set_discount_rules(&mut self, by: By, rules: &DiscountRules) -> Result<DiscountRules> {
         self.write(|c| {
-            let tiers = sorted(&rules.tiers, 8, 50)
-                .ok_or_else(|| Error::hall("VALIDATION", "Скидки: потрачено — больше нуля и без повторов, процент — от 1 до 50, не больше восьми ступеней"))?;
+            let tiers = sorted(&rules.tiers, 8, 50).ok_or_else(|| {
+                Error::hall(Code::Validation, "Скидки: потрачено — больше нуля и без повторов, процент — от 1 до 50, не больше восьми ступеней")
+            })?;
             let next = DiscountRules { tiers, ..rules.clone() };
             save(c, "discountRules", &json!(next))?;
             log(c, by, "discount.rules", About::default(), &json!(next))?;
@@ -165,7 +168,7 @@ impl Hall {
     pub fn set_referral_rules(&mut self, by: By, rules: ReferralRules) -> Result<ReferralRules> {
         self.write(|c| {
             if ![rules.inviter_bonus, rules.friend_bonus, rules.min_topup].iter().all(|v| (0..=10_000_000).contains(v)) {
-                return Err(Error::hall("VALIDATION", "Суммы — целое число сумов, не больше 10 000 000"));
+                return Err(Error::hall(Code::Validation, "Суммы — целое число сумов, не больше 10 000 000"));
             }
             save(c, "referralRules", &json!(rules))?;
             log(c, by, "referral.rules", About::default(), &json!(rules))?;
@@ -175,7 +178,7 @@ impl Hall {
 
     pub fn set_guest_rules(&mut self, by: By, rules: &GuestRules) -> Result<GuestRules> {
         self.write(|c| {
-            let invalid = |text: &str| Err(Error::hall("VALIDATION", text));
+            let invalid = |text: &str| Err(Error::hall(Code::Validation, text));
             let r = GuestRules { rules_text: trim(&rules.rules_text.replace("\r\n", "\n")).to_owned(), ..rules.clone() };
             let chars = r.rules_text.encode_utf16().count();
             if !(0..=10_000_000).contains(&r.min_topup) || !(0..=100_000_000).contains(&r.confirm_topup) {

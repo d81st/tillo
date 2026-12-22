@@ -4,11 +4,14 @@ use rusqlite::{Connection, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::ids::{GuestId, PackageId};
 use super::pcs::every;
 use super::rules::{discount_for, discount_rules};
-use super::{About, By, Hall, all, log, one, run, trim};
+use super::sessions::Mode;
+use super::{About, By, Hall, all, log, new_id, one, run, trim};
 use crate::billing::{Band, DAY_MINUTES, PackageLength, Tariff, normalize_days, on_sale, round_up_percent};
-use crate::errors::{Error, Result};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
 
 /// Сессия и пакет — не длиннее трёх суток
 pub(super) const MAX_MINUTES: i64 = 3 * DAY_MINUTES;
@@ -19,15 +22,15 @@ pub(super) const MAX_MINUTES: i64 = 3 * DAY_MINUTES;
 pub enum Buy {
     Time { minutes: i64 },
     Amount { amount: i64 },
-    Package { package_id: i64 },
+    Package { package_id: PackageId },
 }
 
 impl Buy {
-    pub(super) fn mode(self) -> &'static str {
+    pub(super) fn mode(self) -> Mode {
         match self {
-            Self::Time { .. } => "time",
-            Self::Amount { .. } => "amount",
-            Self::Package { .. } => "package",
+            Self::Time { .. } => Mode::Time,
+            Self::Amount { .. } => Mode::Amount,
+            Self::Package { .. } => Mode::Package,
         }
     }
 }
@@ -76,49 +79,49 @@ pub(super) fn packages(c: &Connection) -> Result<Vec<NewPackage>> {
 }
 
 /// Тариф зоны (своего нет — общий) со скидкой гостя
-pub(super) fn tariff_for(c: &Connection, zone: &str, guest: Option<i64>) -> Result<Tariff> {
+pub(super) fn tariff_for(c: &Connection, zone: &str, guest: Option<GuestId>) -> Result<Tariff> {
     let sql = "SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ?1";
     let found = match one(c, sql, [zone], tariff_row)? {
         Some(t) => Some(t),
         None => one(c, sql, [""], tariff_row)?,
     };
     let Some((zone, hourly_rate, bands)) = found else {
-        return Err(Error::hall("NO_TARIFF", if zone.is_empty() { "Не задан тариф".to_owned() } else { format!("Для зоны «{zone}» не задан тариф") }));
+        return Err(Error::hall(Code::NoTariff, if zone.is_empty() { "Не задан тариф".to_owned() } else { format!("Для зоны «{zone}» не задан тариф") }));
     };
     Ok(Tariff {
         zone,
         hourly_rate,
-        bands: serde_json::from_str(&bands).map_err(|_| Error::hall("BROKEN", "Тариф в базе испорчен"))?,
+        bands: serde_json::from_str(&bands).map_err(|_| Error::hall(Code::Broken, "Тариф в базе испорчен"))?,
         discount_pct: discount_for(c, guest)?,
     })
 }
 
 /// Сколько минут и денег в покупке, если время пойдёт с момента `from`: старт — сейчас, продление — с конца купленного
-pub(super) fn quote(c: &Connection, zone: &str, guest: Option<i64>, buy: Buy, from: i64, now: i64, tz: i64) -> Result<Block> {
+pub(super) fn quote(c: &Connection, zone: &str, guest: Option<GuestId>, buy: Buy, from: i64, now: i64, tz: i64) -> Result<Block> {
     let tariff = tariff_for(c, zone, guest)?;
     match buy {
         Buy::Time { minutes } => {
             if !(1..=MAX_MINUTES).contains(&minutes) {
-                return Err(Error::hall("VALIDATION", "Время — от 1 минуты до 3 суток"));
+                return Err(Error::hall(Code::Validation, "Время — от 1 минуты до 3 суток"));
             }
             Ok(Block { minutes, amount: tariff.price_for_minutes(from, minutes, tz), title: String::new() })
         }
         Buy::Amount { amount } => {
             if amount < 1 {
-                return Err(Error::hall("VALIDATION", "Укажите сумму"));
+                return Err(Error::hall(Code::Validation, "Укажите сумму"));
             }
             match tariff.minutes_for_amount(from, amount, tz, MAX_MINUTES) {
-                0 => Err(Error::hall("TOO_LITTLE", "На эту сумму не хватает и на минуту")),
+                0 => Err(Error::hall(Code::TooLittle, "На эту сумму не хватает и на минуту")),
                 minutes => Ok(Block { minutes, amount, title: String::new() }),
             }
         }
         Buy::Package { package_id } => {
-            let p = one(c, &format!("{PACKAGES} AND id = ?1"), [package_id], package_row)?.ok_or_else(|| Error::hall("NOT_FOUND", "Пакет не найден"))?;
+            let p = one(c, &format!("{PACKAGES} AND id = ?1"), [package_id], package_row)?.ok_or_else(|| Error::hall(Code::NotFound, "Пакет не найден"))?;
             if !p.zone.is_empty() && p.zone != zone {
-                return Err(Error::hall("WRONG_ZONE", format!("Пакет «{}» — для зоны «{}»", p.name, p.zone)));
+                return Err(Error::hall(Code::WrongZone, format!("Пакет «{}» — для зоны «{}»", p.name, p.zone)));
             }
             if !on_sale(p.sale_from.zip(p.sale_to), now, tz) {
-                return Err(Error::hall("NOT_ON_SALE", format!("Пакет «{}» сейчас не продаётся", p.name)));
+                return Err(Error::hall(Code::NotOnSale, format!("Пакет «{}» сейчас не продаётся", p.name)));
             }
             let length = p.until_minute.map_or(PackageLength::Minutes(p.minutes.unwrap_or(0)), PackageLength::Until);
             // Скидка на пакеты — только если клуб так решил
@@ -129,16 +132,16 @@ pub(super) fn quote(c: &Connection, zone: &str, guest: Option<i64>, buy: Buy, fr
     }
 }
 
-fn save_tariff(c: &Connection, zone: &str, hourly_rate: i64, bands: &[Band]) -> Result<()> {
+fn save_tariff(c: &Tx, zone: &str, hourly_rate: i64, bands: &[Band]) -> Result<()> {
     if hourly_rate < 0 {
-        return Err(Error::hall("VALIDATION", "Цена часа — целое число сумов"));
+        return Err(Error::hall(Code::Validation, "Цена часа — целое число сумов"));
     }
     let day = 0..=DAY_MINUTES;
     if !bands.iter().all(|b| day.contains(&b.from) && day.contains(&b.to) && b.hourly_rate >= 0 && b.from != b.to) {
-        return Err(Error::hall("VALIDATION", "Промежуток тарифа задан неверно"));
+        return Err(Error::hall(Code::Validation, "Промежуток тарифа задан неверно"));
     }
     if bands.iter().flat_map(|b| &b.days).any(|d| *d > 6) {
-        return Err(Error::hall("VALIDATION", "Дни недели в тарифе заданы неверно"));
+        return Err(Error::hall(Code::Validation, "Дни недели в тарифе заданы неверно"));
     }
     let bands: Vec<Band> = bands.iter().map(|b| Band { days: normalize_days(&b.days), ..b.clone() }).collect();
     run(
@@ -150,16 +153,16 @@ fn save_tariff(c: &Connection, zone: &str, hourly_rate: i64, bands: &[Band]) -> 
     Ok(())
 }
 
-fn save_package(c: &Connection, id: Option<i64>, p: &NewPackage) -> Result<i64> {
+fn save_package(c: &Tx, id: Option<PackageId>, p: &NewPackage) -> Result<PackageId> {
     let name = trim(&p.name);
     if name.is_empty() {
-        return Err(Error::hall("VALIDATION", "Укажите название пакета"));
+        return Err(Error::hall(Code::Validation, "Укажите название пакета"));
     }
     if p.minutes.is_none() == p.until_minute.is_none() {
-        return Err(Error::hall("VALIDATION", "У пакета задаётся либо длительность, либо время окончания"));
+        return Err(Error::hall(Code::Validation, "У пакета задаётся либо длительность, либо время окончания"));
     }
     if p.minutes.is_some_and(|m| !(1..=MAX_MINUTES).contains(&m)) {
-        return Err(Error::hall("VALIDATION", "Длительность пакета — от 1 минуты до 3 суток"));
+        return Err(Error::hall(Code::Validation, "Длительность пакета — от 1 минуты до 3 суток"));
     }
     let zone = trim(&p.zone);
     let Some(id) = id else {
@@ -168,14 +171,14 @@ fn save_package(c: &Connection, id: Option<i64>, p: &NewPackage) -> Result<i64> 
             "INSERT INTO packages (name, zone, minutes, until_minute, price, sale_from, sale_to) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             (name, zone, p.minutes, p.until_minute, p.price, p.sale_from, p.sale_to),
         )?;
-        return Ok(c.last_insert_rowid());
+        return Ok(new_id(c));
     };
     let n = run(
         c,
         "UPDATE packages SET name = ?1, zone = ?2, minutes = ?3, until_minute = ?4, price = ?5, sale_from = ?6, sale_to = ?7 WHERE id = ?8 AND active = 1",
         (name, zone, p.minutes, p.until_minute, p.price, p.sale_from, p.sale_to, id),
     )?;
-    if n == 0 { Err(Error::hall("NOT_FOUND", "Пакет не найден")) } else { Ok(id) }
+    if n == 0 { Err(Error::hall(Code::NotFound, "Пакет не найден")) } else { Ok(id) }
 }
 
 impl Hall {
@@ -197,7 +200,7 @@ impl Hall {
         self.write(|c| {
             let zone = trim(zone);
             if zone.is_empty() {
-                return Err(Error::hall("VALIDATION", "Общий тариф не удаляется — измените его цену"));
+                return Err(Error::hall(Code::Validation, "Общий тариф не удаляется — измените его цену"));
             }
             let Some(was) = one(c, "DELETE FROM tariffs WHERE zone = ?1 RETURNING hourly_rate", [zone], |r| r.get::<_, i64>(0))? else {
                 return Ok(((), vec![]));
@@ -208,7 +211,7 @@ impl Hall {
     }
 
     /// Новый пакет (`id` пуст) или правка действующего
-    pub fn save_package(&mut self, by: By, id: Option<i64>, p: &NewPackage) -> Result<i64> {
+    pub fn save_package(&mut self, by: By, id: Option<PackageId>, p: &NewPackage) -> Result<PackageId> {
         self.write(|c| {
             let was: Option<i64> = one(c, "SELECT price FROM packages WHERE id = ?1", [id], |r| r.get(0))?;
             let id = save_package(c, id, p)?;
@@ -218,7 +221,7 @@ impl Hall {
     }
 
     /// Пакет убирают из продажи; в уже проданных сессиях он остаётся
-    pub fn remove_package(&mut self, by: By, id: i64) -> Result<()> {
+    pub fn remove_package(&mut self, by: By, id: PackageId) -> Result<()> {
         self.write(|c| {
             let sql = "UPDATE packages SET active = 0 WHERE id = ?1 AND active = 1 RETURNING name, price";
             let Some((name, was)) = one(c, sql, [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? else {
@@ -237,10 +240,10 @@ impl Hall {
             for t in tariffs {
                 save_tariff(c, &t.zone, t.hourly_rate, &t.bands)?;
             }
-            let was: Vec<i64> = all(c, "SELECT id FROM packages WHERE active = 1", [], |r| r.get(0))?;
+            let was: Vec<PackageId> = all(c, "SELECT id FROM packages WHERE active = 1", [], |r| r.get(0))?;
             let mut keep = Vec::new();
             for p in packages {
-                let found: Option<i64> = one(c, "SELECT id FROM packages WHERE cloud_key = ?1", [&p.key], |r| r.get(0))?;
+                let found: Option<PackageId> = one(c, "SELECT id FROM packages WHERE cloud_key = ?1", [&p.key], |r| r.get(0))?;
                 if let Some(id) = found {
                     run(c, "UPDATE packages SET active = 1 WHERE id = ?1", [id])?;
                 }
@@ -257,7 +260,7 @@ impl Hall {
         })
     }
 
-    pub fn quote(&self, zone: &str, guest: Option<i64>, buy: Buy, now: i64) -> Result<Block> {
+    pub fn quote(&self, zone: &str, guest: Option<GuestId>, buy: Buy, now: i64) -> Result<Block> {
         quote(self.read(), zone, guest, buy, now, now, self.tz)
     }
 }

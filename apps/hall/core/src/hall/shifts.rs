@@ -6,9 +6,12 @@ use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::json;
 
-use super::money::grouped;
-use super::{About, By, Hall, all, cut, log, new_ext_id, one, run, trim};
-use crate::errors::{Error, Result};
+use super::ids::ShiftId;
+use super::money::{Part, Way, grouped};
+use super::wallet::Kind;
+use super::{About, By, Hall, all, cut, log, new_ext_id, new_id, one, run, trim};
+use crate::errors::{Code, Error, Result};
+use crate::words::words;
 
 /// Деньги одним способом: продажи, возвраты (без минуса) и итог
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -32,11 +35,18 @@ pub struct BarTotal {
     pub total: i64,
 }
 
+words! {
+    pub enum ShiftStatus {
+        Open = "open",
+        Closed = "closed",
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShiftView {
-    pub id: i64,
-    pub status: String,
+    pub id: ShiftId,
+    pub status: ShiftStatus,
     pub opened_at: i64,
     pub opened_by: String,
     pub cash_start: i64,
@@ -65,35 +75,35 @@ pub struct ShiftView {
     pub money_hidden: bool,
 }
 
-pub(super) fn open_shift_id(c: &Connection) -> Result<Option<i64>> {
+pub(super) fn open_shift_id(c: &Connection) -> Result<Option<ShiftId>> {
     one(c, "SELECT id FROM shifts WHERE status = 'open'", [], |r| r.get(0))
 }
 
-pub(super) fn require_shift(c: &Connection) -> Result<i64> {
-    open_shift_id(c)?.ok_or_else(|| Error::hall("NO_SHIFT", "Сначала откройте смену"))
+pub(super) fn require_shift(c: &Connection) -> Result<ShiftId> {
+    open_shift_id(c)?.ok_or_else(|| Error::hall(Code::NoShift, "Сначала откройте смену"))
 }
 
-pub(super) fn view(c: &Connection, id: i64) -> Result<ShiftView> {
-    let sums: HashMap<(String, String), i64> =
+pub(super) fn view(c: &Connection, id: ShiftId) -> Result<ShiftView> {
+    let sums: HashMap<(Part, Way), i64> =
         all(c, "SELECT method, kind, SUM(amount) FROM money WHERE shift_id = ?1 GROUP BY method, kind", [id], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?
             .into_iter()
             .collect();
-    let flow = |method: &str| {
-        let sum = |kind: &str| sums.get(&(method.to_owned(), kind.to_owned())).copied().unwrap_or(0);
-        let (sales, refunds) = (sum("sale"), -sum("refund"));
+    let flow = |method: Part| {
+        let sum = |way: Way| sums.get(&(method, way)).copied().unwrap_or(0);
+        let (sales, refunds) = (sum(Way::Sale), -sum(Way::Refund));
         Flow { sales, refunds, net: sales - refunds }
     };
-    let ops: HashMap<String, (i64, i64)> =
+    let ops: HashMap<Kind, (i64, i64)> =
         all(c, "SELECT kind, SUM(amount), SUM(bonus) FROM guest_ops WHERE shift_id = ?1 GROUP BY kind", [id], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
             .into_iter()
             .collect();
-    let op = |kind: &str| ops.get(kind).copied().unwrap_or((0, 0));
-    let (topups, bonuses) = op("topup");
+    let op = |kind: Kind| ops.get(&kind).copied().unwrap_or((0, 0));
+    let (topups, bonuses) = op(Kind::Topup);
     let collections = all(c, "SELECT at, amount, note, operator FROM cash_out WHERE shift_id = ?1 ORDER BY id", [id], |r| {
         Ok(CashOut { at: r.get(0)?, amount: r.get(1)?, note: r.get(2)?, operator: r.get(3)? })
     })?;
     let collected = collections.iter().map(|x| x.amount).sum();
-    let cash = flow("cash");
+    let cash = flow(Part::Cash);
     let bar =
         one(c, "SELECT COUNT(*), COALESCE(SUM(total), 0) FROM bar_sales WHERE shift_id = ?1", [id], |r| Ok(BarTotal { count: r.get(0)?, total: r.get(1)? }))?
             .unwrap_or(BarTotal { count: 0, total: 0 });
@@ -114,8 +124,8 @@ pub(super) fn view(c: &Connection, id: i64) -> Result<ShiftView> {
             cash_counted,
             note: r.get(7)?,
             cash,
-            card: flow("card"),
-            other: flow("other"),
+            card: flow(Part::Card),
+            other: flow(Part::Other),
             collected,
             collections,
             cash_expected,
@@ -123,31 +133,31 @@ pub(super) fn view(c: &Connection, id: i64) -> Result<ShiftView> {
             sessions_started,
             // Принято и выдано — только деньги: бонус сверху считается отдельно, сгоревший при выдаче не считается
             topups: topups - bonuses,
-            payouts: op("payout").1 - op("payout").0,
-            from_balance: -(op("spend").0 + op("return").0),
+            payouts: op(Kind::Payout).1 - op(Kind::Payout).0,
+            from_balance: -(op(Kind::Spend).0 + op(Kind::Return).0),
             bonuses,
             bar,
             money_hidden: false,
         })
     })?
-    .ok_or_else(|| Error::hall("NOT_FOUND", "Смена не найдена"))
+    .ok_or_else(|| Error::hall(Code::NotFound, "Смена не найдена"))
 }
 
 impl Hall {
     pub fn open_shift(&mut self, by: By, cash_start: i64) -> Result<ShiftView> {
         self.write(|c| {
             if cash_start < 0 {
-                return Err(Error::hall("VALIDATION", "Наличные на начало смены — целое неотрицательное число"));
+                return Err(Error::hall(Code::Validation, "Наличные на начало смены — целое неотрицательное число"));
             }
             if open_shift_id(c)?.is_some() {
-                return Err(Error::hall("SHIFT_OPEN", "Смена уже открыта"));
+                return Err(Error::hall(Code::ShiftOpen, "Смена уже открыта"));
             }
             run(
                 c,
                 "INSERT INTO shifts (ext_id, status, opened_at, opened_by, cash_start) VALUES (?1, 'open', ?2, ?3, ?4)",
                 (new_ext_id(), by.now, by.operator, cash_start),
             )?;
-            let id = c.last_insert_rowid();
+            let id = new_id(c);
             log(c, by, "shift.open", About::default(), &json!({ "cashStart": cash_start }))?;
             Ok((view(c, id)?, vec![]))
         })
@@ -157,13 +167,13 @@ impl Hall {
     pub fn collect_cash(&mut self, by: By, amount: i64, note: &str, hide_money: bool) -> Result<ShiftView> {
         self.write(|c| {
             if amount < 1 {
-                return Err(Error::hall("VALIDATION", "Сумма — целое число больше нуля"));
+                return Err(Error::hall(Code::Validation, "Сумма — целое число больше нуля"));
             }
             let id = require_shift(c)?;
             let expected = view(c, id)?.cash_expected;
             if amount > expected {
                 return Err(Error::hall(
-                    "NOT_ENOUGH_CASH",
+                    Code::NotEnoughCash,
                     if hide_money {
                         "Столько наличных в кассе быть не должно — проверьте сумму".to_owned()
                     } else {
@@ -182,7 +192,7 @@ impl Hall {
     pub fn close_shift(&mut self, by: By, cash_counted: i64, note: &str) -> Result<ShiftView> {
         self.write(|c| {
             if cash_counted < 0 {
-                return Err(Error::hall("VALIDATION", "Пересчитанные наличные — целое неотрицательное число"));
+                return Err(Error::hall(Code::Validation, "Пересчитанные наличные — целое неотрицательное число"));
             }
             let id = require_shift(c)?;
             run(
@@ -207,7 +217,7 @@ impl Hall {
         open_shift_id(c)?.map(|id| view(c, id)).transpose()
     }
 
-    pub fn shift(&self, id: i64) -> Result<ShiftView> {
+    pub fn shift(&self, id: ShiftId) -> Result<ShiftView> {
         view(self.read(), id)
     }
 }

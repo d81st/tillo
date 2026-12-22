@@ -7,18 +7,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::guests::guest;
+use super::ids::{GuestId, ProductId, SaleId, SessionId};
 use super::money::{Of, Payment, Way, record};
 use super::shifts::require_shift;
 use super::wallet::{Entry, Kind, post};
-use super::{About, By, Hall, all, cut, log, new_ext_id, one, run};
-use crate::errors::{Error, Result};
+use super::{About, By, Hall, all, cut, log, new_ext_id, new_id, one, run};
+use crate::errors::{Code, Error, Result};
 
 const MAX_QTY: i64 = 99;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Product {
-    pub id: i64,
+    pub id: ProductId,
     pub name: String,
     pub price: i64,
     pub category: String,
@@ -30,7 +31,7 @@ pub struct Product {
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
-    pub product_id: i64,
+    pub product_id: ProductId,
     pub qty: i64,
 }
 
@@ -40,14 +41,14 @@ pub struct NewSale {
     pub items: Vec<Item>,
     pub payment: Payment,
     /// К какой сессии покупка: в чеке будут компьютер и гость
-    pub session_id: Option<i64>,
-    pub guest_id: Option<i64>,
+    pub session_id: Option<SessionId>,
+    pub guest_id: Option<GuestId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaleItem {
-    pub product_id: i64,
+    pub product_id: ProductId,
     pub name: String,
     pub price: i64,
     pub qty: i64,
@@ -57,7 +58,7 @@ pub struct SaleItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaleView {
-    pub id: i64,
+    pub id: SaleId,
     pub ext_id: String,
     pub at: i64,
     pub total: i64,
@@ -77,7 +78,7 @@ fn products(c: &Connection) -> Result<Vec<Product>> {
     })
 }
 
-fn view(c: &Connection, id: i64) -> Result<SaleView> {
+fn view(c: &Connection, id: SaleId) -> Result<SaleView> {
     let items = all(c, "SELECT product_id, name, price, qty FROM bar_items WHERE sale_id = ?1 ORDER BY id", [id], |r| {
         let (price, qty): (i64, i64) = (r.get(2)?, r.get(3)?);
         Ok(SaleItem { product_id: r.get(0)?, name: r.get(1)?, price, qty, amount: price * qty })
@@ -99,18 +100,18 @@ fn view(c: &Connection, id: i64) -> Result<SaleView> {
             items,
         })
     })?
-    .ok_or_else(|| Error::hall("NOT_FOUND", "Продажа не найдена"))
+    .ok_or_else(|| Error::hall(Code::NotFound, "Продажа не найдена"))
 }
 
 /// Корзина по каталогу: цена — кассы, а не кассира; больше, чем есть на баре, не продать
 fn basket(c: &Connection, items: &[Item]) -> Result<Vec<(Product, i64)>> {
     if items.is_empty() {
-        return Err(Error::hall("VALIDATION", "Корзина пуста"));
+        return Err(Error::hall(Code::Validation, "Корзина пуста"));
     }
-    let mut qty: Vec<(i64, i64)> = Vec::new();
+    let mut qty: Vec<(ProductId, i64)> = Vec::new();
     for i in items {
         if i.qty < 1 {
-            return Err(Error::hall("VALIDATION", "Количество — целое число от 1"));
+            return Err(Error::hall(Code::Validation, "Количество — целое число от 1"));
         }
         match qty.iter_mut().find(|q| q.0 == i.product_id) {
             Some(q) => q.1 += i.qty,
@@ -120,13 +121,13 @@ fn basket(c: &Connection, items: &[Item]) -> Result<Vec<(Product, i64)>> {
     let catalog = products(c)?;
     qty.into_iter()
         .map(|(id, n)| {
-            let p = catalog.iter().find(|p| p.id == id).ok_or_else(|| Error::hall("NOT_FOUND", "Товара нет в каталоге — обновите список товаров"))?;
+            let p = catalog.iter().find(|p| p.id == id).ok_or_else(|| Error::hall(Code::NotFound, "Товара нет в каталоге — обновите список товаров"))?;
             if n > MAX_QTY {
-                return Err(Error::hall("VALIDATION", format!("«{}»: не больше {MAX_QTY} шт за раз", p.name)));
+                return Err(Error::hall(Code::Validation, format!("«{}»: не больше {MAX_QTY} шт за раз", p.name)));
             }
             if p.track_stock && p.stock < n {
                 let left = if p.stock <= 0 { "на баре нет".to_owned() } else { format!("на баре только {} шт", p.stock) };
-                return Err(Error::hall("OUT_OF_STOCK", format!("«{}»: {left}", p.name)));
+                return Err(Error::hall(Code::OutOfStock, format!("«{}»: {left}", p.name)));
             }
             Ok((p.clone(), n))
         })
@@ -137,7 +138,7 @@ impl Hall {
     /// Каталог с сайта целиком. Из остатка сайта вычитается проданное здесь, о чём сайт ещё не знает
     pub fn apply_catalog(&mut self, list: &[Product]) -> Result<()> {
         self.write(|c| {
-            let pending: HashMap<i64, i64> = all(
+            let pending: HashMap<ProductId, i64> = all(
                 c,
                 "SELECT i.product_id, SUM(i.qty) FROM bar_sales s CROSS JOIN bar_items i ON i.sale_id = s.id WHERE s.synced_at IS NULL GROUP BY i.product_id",
                 [],
@@ -165,15 +166,15 @@ impl Hall {
             let total: i64 = lines.iter().map(|(p, n)| p.price * n).sum();
             let pay = &i.payment;
             if [pay.cash, pay.card, pay.other, pay.balance].iter().any(|v| *v < 0) {
-                return Err(Error::hall("VALIDATION", "Суммы оплаты — целые неотрицательные числа"));
+                return Err(Error::hall(Code::Validation, "Суммы оплаты — целые неотрицательные числа"));
             }
             if pay.total() != total {
-                return Err(Error::hall("PAYMENT_MISMATCH", format!("К оплате {total} сум — сумма оплаты не совпадает")));
+                return Err(Error::hall(Code::PaymentMismatch, format!("К оплате {total} сум — сумма оплаты не совпадает")));
             }
-            let session: Option<(String, Option<i64>, String)> = match i.session_id {
+            let session: Option<(String, Option<GuestId>, String)> = match i.session_id {
                 Some(id) => Some(
                     one(c, "SELECT pc_name, guest_id, guest_name FROM sessions WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                        .ok_or_else(|| Error::hall("NOT_FOUND", "Сессия не найдена"))?,
+                        .ok_or_else(|| Error::hall(Code::NotFound, "Сессия не найдена"))?,
                 ),
                 None => None,
             };
@@ -181,13 +182,13 @@ impl Hall {
             let buyer = guest_id.map(|id| guest(c, id, by.now)).transpose()?;
             if pay.balance > 0 {
                 let Some(g) = &buyer else {
-                    return Err(Error::hall("VALIDATION", "С баланса платит только гость с аккаунтом"));
+                    return Err(Error::hall(Code::Validation, "С баланса платит только гость с аккаунтом"));
                 };
                 if !g.active {
-                    return Err(Error::hall("GUEST_OFF", format!("Аккаунт гостя «{}» закрыт", g.name)));
+                    return Err(Error::hall(Code::GuestOff, format!("Аккаунт гостя «{}» закрыт", g.name)));
                 }
                 if g.money() < pay.balance {
-                    return Err(Error::hall("NO_BALANCE", format!("На балансе деньгами {} сум — бонус тратится только на время", g.money())));
+                    return Err(Error::hall(Code::NoBalance, format!("На балансе деньгами {} сум — бонус тратится только на время", g.money())));
                 }
             }
             let shift = require_shift(c)?;
@@ -199,7 +200,7 @@ impl Hall {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 (new_ext_id(), by.now, shift, i.session_id, guest_id, name, pc_name, total, pay.cash, pay.card, pay.other, pay.balance, by.operator),
             )?;
-            let id = c.last_insert_rowid();
+            let id = new_id(c);
             for (p, n) in &lines {
                 run(c, "INSERT INTO bar_items (sale_id, product_id, name, price, qty) VALUES (?1, ?2, ?3, ?4, ?5)", (id, p.id, &p.name, p.price, n))?;
                 if p.track_stock {

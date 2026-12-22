@@ -15,8 +15,9 @@ use tokio::time::{MissedTickBehavior, interval};
 use super::link::{Blocked, GamesReport, Link, Reported};
 use super::owner::{Clock, Owner};
 use super::wake;
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 use crate::hall::{Answer, Buy, By, Hall, LoggedIn, OfflineSession, Payment, Presence, Question, SessionView, Start, Starting};
+use crate::hall::{BookingId, GuestId, PcId, SessionId};
 use crate::protocol::{FromPc, PowerAction, ShotMime, ToPc};
 
 /// Сколько чего ждать; в проверках — меньше
@@ -42,7 +43,7 @@ impl Default for Options {
 
 type Soon<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// Ссылка на онлайн-оплату: гость и сумма. Даёт её тот, у кого есть связь с сайтом
-pub type Topup = Arc<dyn Fn(i64, i64) -> Soon<Result<PayLink>> + Send + Sync>;
+pub type Topup = Arc<dyn Fn(GuestId, i64) -> Soon<Result<PayLink>> + Send + Sync>;
 /// Разбудить компьютер по сетевому адресу; возвращает, во сколько сетей ушла команда
 pub type Waker = Arc<dyn Fn(String) -> Soon<usize> + Send + Sync>;
 
@@ -66,10 +67,10 @@ pub struct Shot {
 /// Кого и на каких условиях посадить
 #[derive(Debug, Clone)]
 pub struct NewSession {
-    pub pc_id: i64,
+    pub pc_id: PcId,
     pub guest_name: String,
-    pub guest_id: Option<i64>,
-    pub booking_id: Option<i64>,
+    pub guest_id: Option<GuestId>,
+    pub booking_id: Option<BookingId>,
     pub ignore_booking: bool,
     pub buy: Option<Buy>,
     pub payment: Payment,
@@ -140,7 +141,7 @@ impl Kassa {
                 _ = beat.tick() => self.show_spent().await,
             };
             match done {
-                Err(Error::Hall { code: "STOPPED", .. }) => return,
+                Err(Error::Hall { code: Code::Stopped, .. }) => return,
                 Err(e) => eprintln!("[kassa] {e}"),
                 Ok(()) => {}
             }
@@ -170,7 +171,7 @@ impl Kassa {
         let kassa = self.clone();
         whole(async move {
             let start = match kassa.begin(&operator, s.clone()).await {
-                Err(Error::Hall { code: "PC_OFFLINE", message }) => {
+                Err(Error::Hall { code: Code::PcOffline, message }) => {
                     kassa.wake_for(&operator, s.pc_id, message).await?;
                     // Пока компьютер включался, его могли занять или забронировать: всё проверяется заново
                     kassa.begin(&operator, s).await?
@@ -188,8 +189,8 @@ impl Kassa {
     }
 
     /// Компьютер выключен, а адрес известен — включаем и ждём. `refusal` — что ответить, если адреса нет
-    async fn wake_for(&self, operator: &str, pc: i64, refusal: String) -> Result<()> {
-        let offline = |why: &str| Error::hall("PC_OFFLINE", format!("{refusal}{why}"));
+    async fn wake_for(&self, operator: &str, pc: PcId, refusal: String) -> Result<()> {
+        let offline = |why: &str| Error::hall(Code::PcOffline, format!("{refusal}{why}"));
         if self.hall.ask(move |h, _| Ok(h.mac_of(pc).is_err())).await? {
             return Err(offline(""));
         }
@@ -207,7 +208,7 @@ impl Kassa {
                 if agreed {
                     return h.confirm_start(By { now, operator: &operator }, start);
                 }
-                let e = Error::hall("PC_NO_ANSWER", format!("«{}» не ответил — время не запущено, деньги не приняты", start.pc_name()));
+                let e = Error::hall(Code::PcNoAnswer, format!("«{}» не ответил — время не запущено, деньги не приняты", start.pc_name()));
                 h.cancel_start(start)?;
                 Err(e)
             })
@@ -215,7 +216,7 @@ impl Kassa {
     }
 
     /// Гость сел сам. ПИН проверяет свободное ядро: касса в это время работает
-    pub async fn login(&self, pc: i64, login: String, pin: String, accept_rules: bool) -> Result<()> {
+    pub async fn login(&self, pc: PcId, login: String, pin: String, accept_rules: bool) -> Result<()> {
         let question = self.hall.ask(move |h, now| h.guest_question(now, &login)).await?;
         let answer = self.check(question, pin).await?;
         let (kassa, link) = (self.clone(), self.link.clone());
@@ -229,9 +230,9 @@ impl Kassa {
     }
 
     /// Проверить ПИН или пароль на свободном ядре; лишние ждут своей очереди, а не памяти
-    pub async fn check(&self, question: Question, secret: String) -> Result<Answer> {
-        let _core = self.checking.acquire().await.map_err(|_| Error::hall("STOPPED", "Касса закрывается"))?;
-        spawn_blocking(move || question.check(&secret)).await.map_err(|_| Error::hall("INTERNAL", "Не получилось — подойдите к администратору"))
+    pub async fn check<Who: Send + 'static>(&self, question: Question<Who>, secret: String) -> Result<Answer<Who>> {
+        let _core = self.checking.acquire().await.map_err(|_| Error::hall(Code::Stopped, "Касса закрывается"))?;
+        spawn_blocking(move || question.check(&secret)).await.map_err(|_| Error::hall(Code::Internal, "Не получилось — подойдите к администратору"))
     }
 
     /// Гость пополняет баланс с экрана: ссылка для QR
@@ -239,11 +240,11 @@ impl Kassa {
         let question = self.hall.ask(move |h, now| h.guest_question(now, &login)).await?;
         let answer = self.check(question, pin).await?;
         let guest = self.hall.ask(move |h, now| h.check_guest(now, &answer).and_then(|g| h.check_topup(amount).map(|()| g.id))).await?;
-        let pay = self.topup.as_ref().ok_or_else(|| Error::hall("ONLINE_OFF", "Онлайн-пополнение недоступно — пополните баланс у администратора"))?;
+        let pay = self.topup.as_ref().ok_or_else(|| Error::hall(Code::OnlineOff, "Онлайн-пополнение недоступно — пополните баланс у администратора"))?;
         pay(guest, amount).await
     }
 
-    pub async fn move_session(&self, operator: String, id: i64, to: i64, ignore_booking: bool) -> Result<SessionView> {
+    pub async fn move_session(&self, operator: String, id: SessionId, to: PcId, ignore_booking: bool) -> Result<SessionView> {
         let link = self.link.clone();
         self.hall.ask(move |h, now| h.move_session(By { now, operator: &operator }, id, to, link.online(to), ignore_booking)).await
     }
@@ -255,13 +256,13 @@ impl Kassa {
     }
 
     /// «Пауза всем, кто пропал» — с момента, когда каждый пропал
-    pub async fn pause_offline(&self, operator: String, only: Option<Vec<i64>>) -> Result<Vec<SessionView>> {
+    pub async fn pause_offline(&self, operator: String, only: Option<Vec<SessionId>>) -> Result<Vec<SessionView>> {
         let link = self.link.clone();
         self.hall.ask(move |h, now| h.pause_offline(By { now, operator: &operator }, &link.offline(&h.pc_ids()?), only.as_deref())).await
     }
 
     /// Убрать компьютер из зала: его программа отключается
-    pub async fn remove_pc(&self, operator: String, id: i64) -> Result<()> {
+    pub async fn remove_pc(&self, operator: String, id: PcId) -> Result<()> {
         let link = self.link.clone();
         self.hall
             .ask(move |h, now| {
@@ -273,10 +274,10 @@ impl Kassa {
     }
 
     /// Включить компьютер по сети
-    pub async fn wake(&self, operator: &str, pc: i64) -> Result<()> {
+    pub async fn wake(&self, operator: &str, pc: PcId) -> Result<()> {
         let mac = self.hall.ask(move |h, _| h.mac_of(pc)).await?;
         if (self.waker)(mac).await == 0 {
-            return Err(Error::hall("WAKE_FAILED", "Команда включения не ушла: у компьютера кассы нет сети"));
+            return Err(Error::hall(Code::WakeFailed, "Команда включения не ушла: у компьютера кассы нет сети"));
         }
         let operator = operator.to_owned();
         self.hall.ask(move |h, now| h.note_wake(By { now, operator: &operator }, pc)).await
@@ -284,64 +285,64 @@ impl Kassa {
 
     /* ---------- Разовые поручения: подтвердил — да ---------- */
 
-    async fn confirmed(&self, pc: i64, say: impl FnOnce(i64) -> ToPc + Send + 'static) -> bool {
+    async fn confirmed(&self, pc: PcId, say: impl FnOnce(i64) -> ToPc + Send + 'static) -> bool {
         matches!(self.link.order(pc, self.options.ack, say).await, Some(FromPc::Ack { ok: true, .. }))
     }
 
-    pub async fn message(&self, pc: i64, text: &str) -> bool {
+    pub async fn message(&self, pc: PcId, text: &str) -> bool {
         let text = text.chars().take(300).collect();
         self.confirmed(pc, |id| ToPc::Message { id, text }).await
     }
 
-    pub async fn volume(&self, pc: i64, level: i64) -> bool {
+    pub async fn volume(&self, pc: PcId, level: i64) -> bool {
         self.confirmed(pc, move |id| ToPc::Volume { id, level: level.clamp(0, 100) }).await
     }
 
-    pub async fn power(&self, pc: i64, action: PowerAction) -> bool {
+    pub async fn power(&self, pc: PcId, action: PowerAction) -> bool {
         self.link.powered(pc, (self.clock)());
         self.confirmed(pc, move |id| ToPc::Power { id, action }).await
     }
 
     /// Снимок экрана — если администратор разрешил
-    pub async fn screenshot(&self, pc: i64) -> Result<Shot> {
+    pub async fn screenshot(&self, pc: PcId) -> Result<Shot> {
         if !self.hall.ask(|h, _| h.screenshots_allowed()).await? {
-            return Err(Error::hall("SHOTS_OFF", "Снимки экрана выключены. Включить: Настройки → Клуб → «Снимок экрана ПК»"));
+            return Err(Error::hall(Code::ShotsOff, "Снимки экрана выключены. Включить: Настройки → Клуб → «Снимок экрана ПК»"));
         }
         if !self.link.online(pc) {
-            return Err(Error::hall("OFFLINE", "Компьютер не на связи"));
+            return Err(Error::hall(Code::Offline, "Компьютер не на связи"));
         }
         match self.link.order(pc, self.options.shot, |id| ToPc::Shot { id }).await {
             Some(FromPc::Shot { ok: true, mime: Some(mime), data: Some(data), width, height, .. }) if !data.is_empty() => {
                 Ok(Shot { mime, data, width, height, at: (self.clock)() })
             }
-            Some(FromPc::Shot { error, .. }) => Err(Error::hall("SHOT_FAILED", error.unwrap_or_else(|| "Компьютер не смог сделать снимок".to_owned()))),
-            _ => Err(Error::hall("SHOT_TIMEOUT", "Компьютер не прислал снимок. Возможно, на нём старая версия программы — обновите её")),
+            Some(FromPc::Shot { error, .. }) => Err(Error::hall(Code::ShotFailed, error.unwrap_or_else(|| "Компьютер не смог сделать снимок".to_owned()))),
+            _ => Err(Error::hall(Code::ShotTimeout, "Компьютер не прислал снимок. Возможно, на нём старая версия программы — обновите её")),
         }
     }
 
     /* ---------- Что известно о компьютере ---------- */
 
-    pub fn online(&self, pc: i64) -> bool {
+    pub fn online(&self, pc: PcId) -> bool {
         self.link.online(pc)
     }
 
-    pub fn presence(&self, pc: i64) -> Presence {
+    pub fn presence(&self, pc: PcId) -> Presence {
         self.link.presence(pc)
     }
 
-    pub fn lost_at(&self, pc: i64) -> Option<i64> {
+    pub fn lost_at(&self, pc: PcId) -> Option<i64> {
         self.link.lost_at(pc)
     }
 
-    pub fn reported(&self, pc: i64) -> Option<Reported> {
+    pub fn reported(&self, pc: PcId) -> Option<Reported> {
         self.link.reported(pc)
     }
 
-    pub fn games(&self, pc: i64) -> Option<GamesReport> {
+    pub fn games(&self, pc: PcId) -> Option<GamesReport> {
         self.link.games(pc)
     }
 
-    pub fn blocked(&self, pc: i64) -> Vec<Blocked> {
+    pub fn blocked(&self, pc: PcId) -> Vec<Blocked> {
         self.link.blocked(pc)
     }
 
@@ -354,5 +355,5 @@ impl Kassa {
 
 /// Довести до конца, даже если ждать ответа уже некому
 async fn whole<T: Send + 'static>(work: impl Future<Output = Result<T>> + Send + 'static) -> Result<T> {
-    tokio::spawn(work).await.unwrap_or_else(|_| Err(Error::hall("INTERNAL", "Не получилось — подойдите к администратору")))
+    tokio::spawn(work).await.unwrap_or_else(|_| Err(Error::hall(Code::Internal, "Не получилось — подойдите к администратору")))
 }

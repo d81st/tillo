@@ -4,9 +4,10 @@ use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::money::Part;
+use super::ids::{PcId, SessionId, ShiftId};
+use super::money::{Part, Way};
 use super::sessions::{SessionView, view as session_view};
-use super::shifts::{ShiftView, view as shift_view};
+use super::shifts::{ShiftStatus, ShiftView, view as shift_view};
 use super::{Hall, all, one};
 use crate::errors::Result;
 
@@ -15,8 +16,8 @@ use crate::errors::Result;
 pub struct Event {
     pub at: i64,
     pub kind: String,
-    pub pc_id: Option<i64>,
-    pub session_id: Option<i64>,
+    pub pc_id: Option<PcId>,
+    pub session_id: Option<SessionId>,
     pub operator: String,
     pub data: Value,
 }
@@ -29,11 +30,12 @@ pub struct ByMethod {
 }
 
 impl ByMethod {
-    fn set(&mut self, method: &str, v: i64) {
+    fn set(&mut self, method: Part, v: i64) {
         match method {
-            m if m == Part::Cash.name() => self.cash = v,
-            m if m == Part::Card.name() => self.card = v,
-            _ => self.other = v,
+            Part::Cash => self.cash = v,
+            Part::Card => self.card = v,
+            // С баланса гостя через кассу смены не платят: такой строки в деньгах смены нет
+            Part::Other | Part::Balance => self.other = v,
         }
     }
 }
@@ -100,29 +102,29 @@ impl Hall {
     }
 
     /// Завершённые сессии — новые сверху; `shift` — только этой смены
-    pub fn closed_sessions(&self, now: i64, limit: i64, shift: Option<i64>) -> Result<Vec<SessionView>> {
+    pub fn closed_sessions(&self, now: i64, limit: i64, shift: Option<ShiftId>) -> Result<Vec<SessionView>> {
         let c = self.read();
         let last = "ORDER BY ended_at DESC, id DESC LIMIT ?1";
-        let ids: Vec<i64> = match shift {
+        let ids: Vec<SessionId> = match shift {
             Some(shift) => all(c, &format!("SELECT id FROM sessions WHERE status = 'done' AND shift_id = ?2 {last}"), (limit, shift), |r| r.get(0))?,
             None => all(c, &format!("SELECT id FROM sessions WHERE status = 'done' {last}"), [limit], |r| r.get(0))?,
         };
         ids.into_iter().map(|id| session_view(c, id, now)).collect()
     }
 
-    pub fn shift_report(&self, now: i64, id: i64, by: &str) -> Result<ShiftReport> {
+    pub fn shift_report(&self, now: i64, id: ShiftId, by: &str) -> Result<ShiftReport> {
         let c = self.read();
         let shift = shift_view(c, id)?;
         let (mut sales, mut refunds) = (BySource::default(), BySource::default());
         let sql = "SELECT CASE WHEN bar_sale_id IS NOT NULL THEN 'bar' WHEN guest_op_id IS NOT NULL THEN 'balance' ELSE 'time' END, kind, method, SUM(amount)
                    FROM money WHERE shift_id = ?1 GROUP BY 1, 2, 3";
-        let sums: Vec<(String, String, String, i64)> = all(c, sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
-        for (source, kind, method, total) in sums {
-            let (to, total) = if kind == "sale" { (&mut sales, total) } else { (&mut refunds, -total) };
+        let sums: Vec<(String, Way, Part, i64)> = all(c, sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        for (source, way, method, total) in sums {
+            let (to, total) = if way == Way::Sale { (&mut sales, total) } else { (&mut refunds, -total) };
             match source.as_str() {
-                "bar" => to.bar.set(&method, total),
-                "balance" => to.balance.set(&method, total),
-                _ => to.time.set(&method, total),
+                "bar" => to.bar.set(method, total),
+                "balance" => to.balance.set(method, total),
+                _ => to.time.set(method, total),
             }
         }
         let until = shift.closed_at.unwrap_or(now);
@@ -131,7 +133,7 @@ impl Hall {
             number(c, sql, (kind, shift.opened_at, until))
         };
         Ok(ShiftReport {
-            kind: if shift.status == "open" { "X" } else { "Z" },
+            kind: if shift.status == ShiftStatus::Open { "X" } else { "Z" },
             club: super::screen::club_name(c)?,
             at: now,
             by: by.to_owned(),

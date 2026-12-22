@@ -9,6 +9,7 @@ use serde::Serialize;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 
+use crate::hall::PcId;
 use crate::hall::{Offline, Presence, SpentNow};
 use crate::protocol::{FoundGame, FromPc, NetKind, PcState, Sound, ToPc, UpdateReport, close};
 
@@ -88,7 +89,7 @@ struct Line {
 
 /// Тот же компьютер — со стороны его задачи
 pub(super) struct Seat {
-    pub pc: i64,
+    pub pc: PcId,
     pub serial: u64,
     pub screen: watch::Receiver<Screen>,
     pub spent: watch::Receiver<Option<SpentNow>>,
@@ -106,11 +107,11 @@ pub(super) enum BadCode {
 
 #[derive(Default)]
 struct State {
-    lines: HashMap<i64, Line>,
-    lost: HashMap<i64, i64>,
+    lines: HashMap<PcId, Line>,
+    lost: HashMap<PcId, i64>,
     /// Когда компьютер выключили из кассы: пропажа сразу после этого — не обрыв
-    powered: HashMap<i64, i64>,
-    refused_wifi: HashSet<i64>,
+    powered: HashMap<PcId, i64>,
+    refused_wifi: HashSet<PcId>,
     bad_codes: Vec<i64>,
     codes_closed_until: i64,
 }
@@ -134,7 +135,7 @@ impl Link {
     }
 
     /// Новые экраны от зала. Такой же, как был, — не отправляется
-    pub fn show(&self, screens: Vec<(i64, PcState)>) {
+    pub fn show(&self, screens: Vec<(PcId, PcState)>) {
         let state = self.state();
         for (pc, new) in screens {
             let Some(line) = state.lines.get(&pc) else { continue };
@@ -166,7 +167,7 @@ impl Link {
 
     /// Компьютер назвал себя. Зовёт поток-хозяин зала сразу после того, как посчитал экран: ни одно изменение между
     /// этими двумя событиями не потеряется. Прежнее подключение этого компьютера закрывается само — его ящик исчез
-    pub fn join(&self, pc: i64, machine: String, net: Option<NetKind>, state: PcState) -> Seat {
+    pub fn join(&self, pc: PcId, machine: String, net: Option<NetKind>, state: PcState) -> Seat {
         let serial = self.serials.fetch_add(1, Ordering::Relaxed);
         let (screen_tx, screen) = watch::channel(Screen { rev: 1, state: Arc::new(state) });
         let (spent_tx, spent) = watch::channel(None);
@@ -197,7 +198,7 @@ impl Link {
 
     /// Связь оборвалась. `None` — это подключение уже заменено новым или закрыто кассой; иначе — с какого момента
     /// компьютера нет и не выключили ли его из кассы
-    pub fn leave(&self, pc: i64, serial: u64, last_seen: i64, now: i64) -> Option<(i64, bool)> {
+    pub fn leave(&self, pc: PcId, serial: u64, last_seen: i64, now: i64) -> Option<(i64, bool)> {
         let mut s = self.state();
         if s.lines.get(&pc)?.serial != serial {
             return None;
@@ -210,7 +211,7 @@ impl Link {
     }
 
     /// Отключить компьютер: ключ больше не действует
-    pub fn revoke(&self, pc: i64) {
+    pub fn revoke(&self, pc: PcId) {
         if let Some(line) = self.state().lines.remove(&pc) {
             drop(line.orders.try_send(Order::Close(close::REVOKED, "revoked")));
         }
@@ -220,32 +221,32 @@ impl Link {
         self.state().lines.clear();
     }
 
-    pub fn online(&self, pc: i64) -> bool {
+    pub fn online(&self, pc: PcId) -> bool {
         self.state().lines.contains_key(&pc)
     }
 
     /// Имя машины, которая сейчас на связи под этим компьютером
-    pub fn machine(&self, pc: i64) -> Option<String> {
+    pub fn machine(&self, pc: PcId) -> Option<String> {
         self.state().lines.get(&pc).map(|l| l.machine.clone())
     }
 
-    pub fn presence(&self, pc: i64) -> Presence {
+    pub fn presence(&self, pc: PcId) -> Presence {
         let s = self.state();
         let line = s.lines.get(&pc);
         Presence { online: line.is_some(), net: line.and_then(|l| l.net), wifi_refused: s.refused_wifi.contains(&pc) }
     }
 
     /// С какого момента компьютера нет; на связи или с запуска не подключался — пусто
-    pub fn lost_at(&self, pc: i64) -> Option<i64> {
+    pub fn lost_at(&self, pc: PcId) -> Option<i64> {
         self.state().lost.get(&pc).copied()
     }
 
-    pub fn offline(&self, pcs: &[i64]) -> Vec<Offline> {
+    pub fn offline(&self, pcs: &[PcId]) -> Vec<Offline> {
         let s = self.state();
         pcs.iter().filter(|pc| !s.lines.contains_key(pc)).map(|pc| Offline { pc_id: *pc, since: s.lost.get(pc).copied() }).collect()
     }
 
-    pub fn refuse_wifi(&self, pc: i64) {
+    pub fn refuse_wifi(&self, pc: PcId) {
         self.state().refused_wifi.insert(pc);
     }
 
@@ -265,33 +266,33 @@ impl Link {
         BadCode::Flood
     }
 
-    pub fn reported(&self, pc: i64) -> Option<Reported> {
+    pub fn reported(&self, pc: PcId) -> Option<Reported> {
         self.state().lines.get(&pc)?.reported.clone()
     }
 
-    pub fn games(&self, pc: i64) -> Option<GamesReport> {
+    pub fn games(&self, pc: PcId) -> Option<GamesReport> {
         self.state().lines.get(&pc)?.games.clone()
     }
 
-    pub fn blocked(&self, pc: i64) -> Vec<Blocked> {
+    pub fn blocked(&self, pc: PcId) -> Vec<Blocked> {
         self.state().lines.get(&pc).map(|l| l.blocked.clone()).unwrap_or_default()
     }
 
     /// Записать, что компьютер сообщил о себе
-    fn note<T>(&self, pc: i64, serial: u64, f: impl FnOnce(&mut Line) -> T) -> Option<T> {
+    fn note<T>(&self, pc: PcId, serial: u64, f: impl FnOnce(&mut Line) -> T) -> Option<T> {
         self.state().lines.get_mut(&pc).filter(|l| l.serial == serial).map(f)
     }
 
-    pub fn set_reported(&self, pc: i64, serial: u64, r: Reported) {
+    pub fn set_reported(&self, pc: PcId, serial: u64, r: Reported) {
         self.note(pc, serial, |l| l.reported = Some(r));
     }
 
-    pub fn set_games(&self, pc: i64, serial: u64, g: GamesReport) {
+    pub fn set_games(&self, pc: PcId, serial: u64, g: GamesReport) {
         self.note(pc, serial, |l| l.games = Some(g));
     }
 
     /// Компьютер закрыл программу. Да — пора записать в журнал: не чаще раза в минуту на программу
-    pub fn set_blocked(&self, pc: i64, serial: u64, name: &str, path: &str, now: i64) -> bool {
+    pub fn set_blocked(&self, pc: PcId, serial: u64, name: &str, path: &str, now: i64) -> bool {
         let key = path.to_lowercase();
         self.note(pc, serial, |l| {
             if let Some(b) = l.blocked.iter_mut().find(|b| b.path.to_lowercase() == key) {
@@ -309,20 +310,20 @@ impl Link {
     }
 
     /// Дошёл ли компьютер до состояния, которое нужно сейчас (или более нового). Отказал, пропал, не успел — нет
-    pub async fn settled(&self, pc: i64, within: Duration) -> bool {
+    pub async fn settled(&self, pc: PcId, within: Duration) -> bool {
         let Some((want, mut applied)) = self.state().lines.get(&pc).map(|l| (l.screen.borrow().rev, l.applied.clone())) else { return false };
         matches!(timeout(within, applied.wait_for(|a| a.rev >= want)).await, Ok(Ok(a)) if a.ok)
     }
 
     /// Дождаться, пока компьютер подключится
-    pub async fn wait_online(&self, pc: i64, within: Duration) -> bool {
+    pub async fn wait_online(&self, pc: PcId, within: Duration) -> bool {
         let mut came = self.came.subscribe();
         let wait = async { while !self.online(pc) && came.changed().await.is_ok() {} };
         timeout(within, wait).await.is_ok() && self.online(pc)
     }
 
     /// Поручить компьютеру разовое дело и дождаться ответа
-    pub async fn order(&self, pc: i64, within: Duration, say: impl FnOnce(i64) -> ToPc + Send + 'static) -> Option<FromPc> {
+    pub async fn order(&self, pc: PcId, within: Duration, say: impl FnOnce(i64) -> ToPc + Send + 'static) -> Option<FromPc> {
         let orders = self.state().lines.get(&pc)?.orders.clone();
         let (reply, answer) = oneshot::channel();
         timeout(within, async {
@@ -333,7 +334,7 @@ impl Link {
         .ok()?
     }
 
-    pub fn powered(&self, pc: i64, now: i64) {
+    pub fn powered(&self, pc: PcId, now: i64) {
         self.state().powered.insert(pc, now);
     }
 }

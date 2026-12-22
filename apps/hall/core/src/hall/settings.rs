@@ -8,10 +8,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Sha256;
 
+use super::ids::PcId;
 use super::pcs::{every, pc};
 use super::rules::save;
 use super::{About, By, Hall, all, cut, log, new_ext_id, one, run, trim};
-use crate::errors::{Error, Result};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
 use crate::protocol::{Cleanup, ExitPin, UpdateOffer};
 
 /// Сколько экран гостя показывает «администратор идёт»
@@ -57,7 +59,7 @@ pub(super) fn flag(c: &Connection, key: &str) -> Result<Option<String>> {
     one(c, "SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
 }
 
-pub(super) fn put(c: &Connection, key: &str, value: Option<&str>) -> Result<()> {
+pub(super) fn put(c: &Tx, key: &str, value: Option<&str>) -> Result<()> {
     match value {
         Some(v) => run(c, "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, v))?,
         None => run(c, "DELETE FROM settings WHERE key = ?1", [key])?,
@@ -102,7 +104,7 @@ impl Hall {
         self.write(|c| {
             if let Some(pin) = pin {
                 if !(6..=8).contains(&pin.len()) || !pin.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(Error::hall("VALIDATION", "ПИН выхода — от 6 до 8 цифр"));
+                    return Err(Error::hall(Code::Validation, "ПИН выхода — от 6 до 8 цифр"));
                 }
                 let mut salt = [0u8; 16];
                 OsRng.fill_bytes(&mut salt);
@@ -126,7 +128,7 @@ impl Hall {
                     continue;
                 }
                 if !is_full_path(path) {
-                    return Err(Error::hall("VALIDATION", format!("Полный путь к программе или папке: «{path}»")));
+                    return Err(Error::hall(Code::Validation, format!("Полный путь к программе или папке: «{path}»")));
                 }
                 allowed_apps.push(path.to_owned());
             }
@@ -164,11 +166,11 @@ impl Hall {
     }
 
     /// Выключить звук на компьютере до конца идущей сессии: у следующего гостя он обычный
-    pub fn set_muted(&mut self, by: By, id: i64, on: bool) -> Result<()> {
+    pub fn set_muted(&mut self, by: By, id: PcId, on: bool) -> Result<()> {
         let session = self.write(|c| {
             let session: Option<String> = one(c, "SELECT ext_id FROM sessions WHERE pc_id = ?1 AND status IN ('active', 'paused')", [id], |r| r.get(0))?;
             if on && session.is_none() {
-                return Err(Error::hall("NO_SESSION", "Звук выключают у идущей сессии: компьютер свободен"));
+                return Err(Error::hall(Code::NoSession, "Звук выключают у идущей сессии: компьютер свободен"));
             }
             log(c, by, if on { "pc.mute" } else { "pc.unmute" }, About { pc: Some(id), session: None }, &json!({}))?;
             Ok((session, vec![id]))
@@ -181,7 +183,7 @@ impl Hall {
     }
 
     /// Гость зовёт администратора. Повторное нажатие, пока не ответили, ничего не меняет
-    pub fn call_admin(&mut self, now: i64, id: i64) -> Result<()> {
+    pub fn call_admin(&mut self, now: i64, id: PcId) -> Result<()> {
         self.write(|c| {
             let n = run(c, "UPDATE pcs SET call_at = ?1, call_ack_at = NULL WHERE id = ?2 AND removed_at IS NULL AND call_at IS NULL", (now, id))?;
             if n == 0 {
@@ -193,7 +195,7 @@ impl Hall {
     }
 
     /// Кассир нажал «Иду»: гость видит это несколько секунд
-    pub fn answer_call(&mut self, by: By, id: i64) -> Result<()> {
+    pub fn answer_call(&mut self, by: By, id: PcId) -> Result<()> {
         self.write(|c| {
             pc(c, id)?;
             run(c, "UPDATE pcs SET call_at = NULL, call_ack_at = ?1 WHERE id = ?2", (by.now, id))?;
@@ -205,8 +207,10 @@ impl Hall {
     /// «Администратор идёт» гаснет само
     pub(super) fn clear_coming(&mut self, now: i64) -> Result<()> {
         self.write(|c| {
-            let stale = all(c, "UPDATE pcs SET call_ack_at = NULL WHERE call_ack_at <= ?1 RETURNING id", [now - COMING_MS], |r| r.get(0))?;
-            Ok(((), stale))
+            let sql = "UPDATE pcs SET call_ack_at = NULL WHERE call_ack_at <= ?1 RETURNING id, removed_at IS NULL";
+            let stale: Vec<(PcId, bool)> = all(c, sql, [now - COMING_MS], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            // У компьютера, который успели убрать из зала, экрана уже нет
+            Ok(((), stale.into_iter().filter(|x| x.1).map(|x| x.0).collect()))
         })
     }
 }

@@ -2,6 +2,7 @@
 //!
 //! Шаги схемы второй раз не описаны: `schema.sql` пишет `npm run core:cases` из `apps/hall/src/db.ts`.
 
+use std::ops::Deref;
 use std::path::Path;
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -14,6 +15,17 @@ fn steps() -> impl Iterator<Item = &'static str> {
 }
 
 pub struct Db(Connection);
+
+/// Запись в базу, открытая [`Db::tx`]. Писать можно только через неё, а получить её иначе нельзя: запись мимо «всё или ничего» не
+/// соберётся. Читать через неё — как через обычное соединение
+pub struct Tx<'a>(Transaction<'a>);
+
+impl Deref for Tx<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.0
+    }
+}
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
@@ -32,10 +44,10 @@ impl Db {
     }
 
     /// Всё или ничего: ошибка (и паника) внутри — откат. `&mut` не даёт начать вторую транзакцию внутри первой
-    pub fn tx<T>(&mut self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
-        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    pub fn tx<T>(&mut self, f: impl FnOnce(&Tx) -> Result<T>) -> Result<T> {
+        let tx = Tx(self.0.transaction_with_behavior(TransactionBehavior::Immediate)?);
         let out = f(&tx)?;
-        tx.commit()?;
+        tx.0.commit()?;
         Ok(out)
     }
 

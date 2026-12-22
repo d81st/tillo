@@ -10,10 +10,11 @@ use serde::Serialize;
 
 use super::bookings::hold;
 use super::games::{ListedGame, games};
+use super::ids::PcId;
 use super::money::grouped;
 use super::prices::{NewPackage, packages, tariff_for};
 use super::rules::{GuestRules, guest_rules};
-use super::sessions::Session;
+use super::sessions::{Session, SessionStatus};
 use super::settings::{AppsControl, cleanup, exit_pin, flag};
 use super::{Hall, all, one};
 use crate::billing::{days_label, on_sale};
@@ -26,7 +27,7 @@ const MAX_LINES: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpentNow {
-    pub pc_id: i64,
+    pub pc_id: PcId,
     pub session_id: String,
     pub minutes: i64,
     pub sum: i64,
@@ -34,7 +35,7 @@ pub struct SpentNow {
 
 /// Сам компьютер
 struct Place {
-    id: i64,
+    id: PcId,
     name: String,
     zone: String,
     service: bool,
@@ -42,7 +43,7 @@ struct Place {
     version: String,
 }
 
-fn place(c: &Connection, id: i64) -> Result<Option<Place>> {
+fn place(c: &Connection, id: PcId) -> Result<Option<Place>> {
     one(c, "SELECT name, zone, service, call_at IS NOT NULL, call_ack_at IS NOT NULL, version FROM pcs WHERE id = ?1 AND removed_at IS NULL", [id], |r| {
         let call = match (r.get(3)?, r.get(4)?) {
             (true, _) => CallState::Wait,
@@ -113,7 +114,7 @@ fn spent(c: &Connection, s: &Session, now: i64, tz: i64) -> Result<Spent> {
 
 impl Hall {
     /// Экраны этих компьютеров. Убранных из зала в ответе нет
-    pub fn screens(&self, now: i64, pcs: &BTreeSet<i64>) -> Result<Vec<(i64, PcState)>> {
+    pub fn screens(&self, now: i64, pcs: &BTreeSet<PcId>) -> Result<Vec<(PcId, PcState)>> {
         if pcs.is_empty() {
             return Ok(Vec::new());
         }
@@ -133,7 +134,7 @@ impl Hall {
         let id = pc.id;
         // Начатый старт — уже открытый экран: именно это компьютер и должен подтвердить
         let s = one(c, "SELECT * FROM sessions WHERE pc_id = ?1 AND status IN ('starting', 'active', 'paused')", [id], Session::from_row)?;
-        let paused = s.as_ref().is_some_and(|s| s.status == "paused");
+        let paused = s.as_ref().is_some_and(|s| s.status == SessionStatus::Paused);
         let reservation = if s.is_some() { None } else { hold(c, id, now)?.map(|b| Reservation { guest: b.guest_name, from: b.from, to: b.to }) };
         let session = match &s {
             None => None,

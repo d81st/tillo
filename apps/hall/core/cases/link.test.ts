@@ -496,11 +496,15 @@ describe('связь с компьютерами: только Rust', { concurre
     // Мусор вместо запроса и молчание порт не занимают
     const junk = netConnect(k.port, '127.0.0.1', () => junk.end('\x00\x01'));
     // Node.js открывает ту же базу и берёт тот же сертификат — программам на ПК ничего не менять
-    const node = new Hall(new Db(k.db), { licenseKey: '' });
+    const db = new Db(k.db);
+    const node = new Hall(db, { licenseKey: '' });
+    closers.push(() => db.close());
     assert.equal(node.tlsFingerprint, k.fingerprint);
     // И наоборот
     const path = join(root, 'from-node.db');
-    const mine = new Hall(new Db(path), { licenseKey: '' }).tlsFingerprint;
+    const own = new Db(path);
+    const mine = new Hall(own, { licenseKey: '' }).tlsFingerprint;
+    own.close();
     assert.equal((await rustKassa(path)).fingerprint, mine);
   });
 

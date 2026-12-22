@@ -7,30 +7,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::guests::{GuestView, guest, referral_of};
+use super::ids::{GuestId, OpId, PcId, SessionId, ShiftId, TopupId};
 use super::money::{Of, Part, Payment, Way, grouped, record};
 use super::rules::{bonus_for, check_min_topup, guest_rules, referral_rules};
 use super::shifts::{open_shift_id, require_shift};
-use super::{About, By, Hall, all, cut, log, new_ext_id, one, run};
-use crate::errors::{Error, Result};
+use super::{About, By, Hall, all, cut, log, new_ext_id, new_id, one, run};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
+use crate::words::words;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
-    Topup,
-    Payout,
-    Spend,
-    Return,
-    Import,
-}
-
-impl Kind {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Topup => "topup",
-            Self::Payout => "payout",
-            Self::Spend => "spend",
-            Self::Return => "return",
-            Self::Import => "import",
-        }
+words! {
+    /// Вид движения по балансу
+    pub enum Kind {
+        Topup = "topup",
+        Payout = "payout",
+        Spend = "spend",
+        Return = "return",
+        Import = "import",
     }
 }
 
@@ -42,8 +35,8 @@ pub(super) struct Entry<'a> {
     /// Сколько из суммы — бонус, с тем же знаком
     pub bonus: i64,
     pub money: Payment,
-    pub shift: Option<i64>,
-    pub session: Option<i64>,
+    pub shift: Option<ShiftId>,
+    pub session: Option<SessionId>,
     pub note: &'a str,
     /// Сайту об этом знать не нужно: долг и подарки деньгами не были
     pub quiet: bool,
@@ -52,9 +45,9 @@ pub(super) struct Entry<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpView {
-    pub id: i64,
+    pub id: OpId,
     pub at: i64,
-    pub kind: String,
+    pub kind: Kind,
     pub amount: i64,
     pub bonus: i64,
     pub cash: i64,
@@ -66,18 +59,18 @@ pub struct OpView {
 }
 
 /// Движение по балансу — внутри записи того, кто двигает деньги. Возвращает номер движения
-pub(super) fn post(c: &Connection, by: By, id: i64, kind: Kind, amount: i64, e: &Entry) -> Result<i64> {
+pub(super) fn post(c: &Tx, by: By, id: GuestId, kind: Kind, amount: i64, e: &Entry) -> Result<OpId> {
     if amount == 0 {
-        return Err(Error::hall("VALIDATION", "Сумма — целое число сумов, не ноль"));
+        return Err(Error::hall(Code::Validation, "Сумма — целое число сумов, не ноль"));
     }
     let g = guest(c, id, by.now)?;
     let (balance, bonus) = (g.balance + amount, g.bonus + e.bonus);
     if balance < 0 {
-        return Err(Error::hall("NO_BALANCE", format!("На балансе {} сум — не хватает {}", g.balance, -balance)));
+        return Err(Error::hall(Code::NoBalance, format!("На балансе {} сум — не хватает {}", g.balance, -balance)));
     }
     // Бонус меняется в ту же сторону, что и баланс, и не выходит за него
     if e.bonus.signum() * amount.signum() < 0 || e.bonus.abs() > amount.abs() || !(0..=balance).contains(&bonus) {
-        return Err(Error::hall("VALIDATION", "Бонус посчитан неверно"));
+        return Err(Error::hall(Code::Validation, "Бонус посчитан неверно"));
     }
     run(c, "UPDATE guests SET balance = ?1, bonus = ?2 WHERE id = ?3", (balance, bonus, id))?;
     let made;
@@ -95,7 +88,7 @@ pub(super) fn post(c: &Connection, by: By, id: i64, kind: Kind, amount: i64, e: 
             ext_id,
             id,
             by.now,
-            kind.name(),
+            kind,
             amount,
             e.bonus,
             e.money.cash,
@@ -109,10 +102,10 @@ pub(super) fn post(c: &Connection, by: By, id: i64, kind: Kind, amount: i64, e: 
             e.quiet.then_some(by.now),
         ],
     )?;
-    Ok(c.last_insert_rowid())
+    Ok(new_id(c))
 }
 
-pub(super) fn ops(c: &Connection, id: i64, limit: i64) -> Result<Vec<OpView>> {
+pub(super) fn ops(c: &Connection, id: GuestId, limit: i64) -> Result<Vec<OpView>> {
     let sql =
         "SELECT id, at, kind, amount, bonus, cash, card, other, balance_after, operator, note FROM guest_ops WHERE guest_id = ?1 ORDER BY id DESC LIMIT ?2";
     all(c, sql, (id, limit), |r| {
@@ -133,7 +126,7 @@ pub(super) fn ops(c: &Connection, id: i64, limit: i64) -> Result<Vec<OpView>> {
 }
 
 /// Списать за время: бонус уходит первым, поэтому свои деньги гостя лежат дольше. Сколько ушло бонусом — помнит сессия
-pub(super) fn spend(c: &Connection, by: By, id: i64, session: i64, shift: Option<i64>, amount: i64, note: &str) -> Result<()> {
+pub(super) fn spend(c: &Tx, by: By, id: GuestId, session: SessionId, shift: Option<ShiftId>, amount: i64, note: &str) -> Result<()> {
     let bonus = guest(c, id, by.now)?.bonus.min(amount);
     post(c, by, id, Kind::Spend, -amount, &Entry { bonus: -bonus, shift, session: Some(session), note, ..Entry::default() })?;
     if bonus > 0 {
@@ -143,13 +136,13 @@ pub(super) fn spend(c: &Connection, by: By, id: i64, session: i64, shift: Option
 }
 
 /// Дать в долг с момента `at`: сумма ложится на баланс, долг растёт на столько же. Деньги не двигаются
-pub(super) fn lend(c: &Connection, by: By, at: i64, id: i64, amount: i64, pc: Option<i64>) -> Result<()> {
+pub(super) fn lend(c: &Tx, by: By, at: i64, id: GuestId, amount: i64, pc: Option<PcId>) -> Result<()> {
     if amount <= 0 {
-        return Err(Error::hall("VALIDATION", "Сумма долга — целое число сумов"));
+        return Err(Error::hall(Code::Validation, "Сумма долга — целое число сумов"));
     }
     let g = guest(c, id, by.now)?;
     if amount > g.available_credit() {
-        return Err(Error::hall("CREDIT_LIMIT", "Выше лимита долга для этого гостя"));
+        return Err(Error::hall(Code::CreditLimit, "Выше лимита долга для этого гостя"));
     }
     post(c, By { now: at, ..by }, id, Kind::Topup, amount, &Entry { note: "В долг (постоплата)", quiet: true, ..Entry::default() })?;
     run(c, "UPDATE guests SET debt = debt + ?1 WHERE id = ?2", (amount, id))?;
@@ -157,7 +150,7 @@ pub(super) fn lend(c: &Connection, by: By, at: i64, id: i64, amount: i64, pc: Op
 }
 
 /// После игры и пополнения долг гасится деньгами с баланса; бонус его не гасит
-pub(super) fn settle_debt(c: &Connection, by: By, id: i64) -> Result<()> {
+pub(super) fn settle_debt(c: &Tx, by: By, id: GuestId) -> Result<()> {
     let g = guest(c, id, by.now)?;
     let pay = g.debt.min(g.money());
     if pay <= 0 {
@@ -169,7 +162,7 @@ pub(super) fn settle_debt(c: &Connection, by: By, id: i64) -> Result<()> {
 }
 
 /// Первое пополнение друга от минимума: бонус обоим
-fn pay_referral(c: &Connection, by: By, friend: i64, amount: i64) -> Result<()> {
+fn pay_referral(c: &Tx, by: By, friend: GuestId, amount: i64) -> Result<()> {
     let rules = referral_rules(c)?;
     if rules.inviter_bonus <= 0 && rules.friend_bonus <= 0 {
         return Ok(());
@@ -203,8 +196,8 @@ fn burned(bonus: i64, amount: i64, cashable: i64) -> i64 {
 #[serde(rename_all = "camelCase")]
 pub struct OnlineTopup {
     /// Номер заявки на сайте
-    pub id: i64,
-    pub guest_id: i64,
+    pub id: TopupId,
+    pub guest_id: GuestId,
     pub amount: i64,
     pub pay_url: String,
     pub status: String,
@@ -215,8 +208,8 @@ pub struct OnlineTopup {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OnlineTopupView {
-    pub id: i64,
-    pub guest_id: i64,
+    pub id: TopupId,
+    pub guest_id: GuestId,
     pub guest_name: String,
     pub amount: i64,
     pub pay_url: String,
@@ -229,7 +222,7 @@ pub struct OnlineTopupView {
 }
 
 struct Paid {
-    guest: i64,
+    guest: GuestId,
     amount: i64,
     applied: bool,
 }
@@ -239,7 +232,7 @@ fn paid_row(r: &Row) -> rusqlite::Result<Paid> {
 }
 
 /// Оплата с сайта — на баланс, один раз. Смена не нужна; открыта — пополнение видно в ней как «прочее»
-fn apply_online(c: &Connection, now: i64, site_id: i64, id: i64, amount: i64) -> Result<bool> {
+fn apply_online(c: &Tx, now: i64, site_id: TopupId, id: GuestId, amount: i64) -> Result<bool> {
     let ext_id = format!("online-{site_id}");
     if one(c, "SELECT 1 FROM guest_ops WHERE ext_id = ?1", [&ext_id], |_| Ok(()))?.is_some() {
         return Ok(false);
@@ -247,7 +240,7 @@ fn apply_online(c: &Connection, now: i64, site_id: i64, id: i64, amount: i64) ->
     let by = By { now, operator: "онлайн" };
     let g = guest(c, id, now)?;
     if amount <= 0 {
-        return Err(Error::hall("VALIDATION", "Сумма онлайн-пополнения — целое число сумов"));
+        return Err(Error::hall(Code::Validation, "Сумма онлайн-пополнения — целое число сумов"));
     }
     let shift = open_shift_id(c)?;
     let money = Payment { other: amount, ..Payment::default() };
@@ -264,22 +257,22 @@ fn apply_online(c: &Connection, now: i64, site_id: i64, id: i64, amount: i64) ->
 
 impl Hall {
     /// Пополнение на кассе. Бонус считает касса по правилам клуба; с денег, которыми гасится долг, бонуса нет
-    pub fn top_up(&mut self, by: By, id: i64, p: &Payment, note: &str, confirmed: bool) -> Result<GuestView> {
+    pub fn top_up(&mut self, by: By, id: GuestId, p: &Payment, note: &str, confirmed: bool) -> Result<GuestView> {
         self.write(|c| {
             let g = guest(c, id, by.now)?;
             if !g.active {
-                return Err(Error::hall("GUEST_OFF", format!("Аккаунт гостя «{}» закрыт", g.name)));
+                return Err(Error::hall(Code::GuestOff, format!("Аккаунт гостя «{}» закрыт", g.name)));
             }
             Payment { balance: 0, ..*p }.check(None)?;
             let amount = p.drawer();
             if amount <= 0 || p.balance != 0 {
-                return Err(Error::hall("VALIDATION", "Укажите сумму пополнения — наличными или картой"));
+                return Err(Error::hall(Code::Validation, "Укажите сумму пополнения — наличными или картой"));
             }
             check_min_topup(c, amount)?;
             // Крупная сумма — защита от лишнего нуля
             let big = guest_rules(c)?.confirm_topup;
             if big > 0 && amount >= big && !confirmed {
-                return Err(Error::hall("CONFIRM_LARGE", format!("Сумма {} сум крупная — подтвердите пополнение", grouped(amount, ' '))));
+                return Err(Error::hall(Code::ConfirmLarge, format!("Сумма {} сум крупная — подтвердите пополнение", grouped(amount, ' '))));
             }
             let shift = require_shift(c)?;
             let bonus = bonus_for(c, (amount - g.debt).max(0))?;
@@ -294,16 +287,16 @@ impl Hall {
 
     /// Выдать остаток деньгами: только то, что гость положил сам. Бонус сгорает в той же доле, иначе пополнить, забрать
     /// обратно и оставить бонус себе можно было бы по кругу
-    pub fn pay_out(&mut self, by: By, id: i64, amount: i64, method: Part, note: &str) -> Result<GuestView> {
+    pub fn pay_out(&mut self, by: By, id: GuestId, amount: i64, method: Part, note: &str) -> Result<GuestView> {
         self.write(|c| {
             let g = guest(c, id, by.now)?;
             if amount <= 0 {
-                return Err(Error::hall("VALIDATION", "Укажите сумму выдачи"));
+                return Err(Error::hall(Code::Validation, "Укажите сумму выдачи"));
             }
             let cashable = (g.money() - g.debt).max(0);
             if amount > cashable {
                 return Err(Error::hall(
-                    "NO_BALANCE",
+                    Code::NoBalance,
                     if g.bonus > 0 {
                         format!("Выдать можно до {cashable} сум: бонус {} сум деньгами не выдаётся", g.bonus)
                     } else {
@@ -323,7 +316,7 @@ impl Hall {
     }
 
     /// Дать гостю в долг; без суммы — всё, что доступно
-    pub fn lend(&mut self, by: By, id: i64, amount: Option<i64>) -> Result<GuestView> {
+    pub fn lend(&mut self, by: By, id: GuestId, amount: Option<i64>) -> Result<GuestView> {
         self.write(|c| {
             let g = guest(c, id, by.now)?;
             let available = g.available_credit();
@@ -333,7 +326,7 @@ impl Hall {
                 } else {
                     "Этому гостю не открыт долг (постоплата)"
                 };
-                return Err(Error::hall("CREDIT_LIMIT", why));
+                return Err(Error::hall(Code::CreditLimit, why));
             }
             lend(c, by, by.now, id, amount.unwrap_or(available), None)?;
             Ok((guest(c, id, by.now)?, vec![]))
@@ -354,7 +347,7 @@ impl Hall {
     }
 
     /// Сайт сообщил состояние заявки; оплачено — деньги на баланс. Возвращает, зачислено ли сейчас
-    pub fn update_online(&mut self, now: i64, id: i64, status: &str) -> Result<bool> {
+    pub fn update_online(&mut self, now: i64, id: TopupId, status: &str) -> Result<bool> {
         self.write(|c| {
             let Some(t) = one(c, "SELECT guest_id, amount, applied_at IS NOT NULL FROM online_topups WHERE id = ?1", [id], paid_row)? else {
                 return Ok((false, vec![]));
@@ -369,7 +362,7 @@ impl Hall {
         })
     }
 
-    pub fn online(&self, id: i64, now: i64) -> Result<OnlineTopupView> {
+    pub fn online(&self, id: TopupId, now: i64) -> Result<OnlineTopupView> {
         let c = self.read();
         let sql = "SELECT id, guest_id, amount, pay_url, status, test, expires_at, created_at, applied_at IS NOT NULL FROM online_topups WHERE id = ?1";
         let mut t = one(c, sql, [id], |r| {
@@ -387,14 +380,14 @@ impl Hall {
                 balance: 0,
             })
         })?
-        .ok_or_else(|| Error::hall("NOT_FOUND", "Онлайн-пополнение не найдено"))?;
+        .ok_or_else(|| Error::hall(Code::NotFound, "Онлайн-пополнение не найдено"))?;
         let g = guest(c, t.guest_id, now)?;
         (t.guest_name, t.balance) = (g.name, g.balance);
         Ok(t)
     }
 
     /// Заявки, которые ещё не оплачены и не закрыты
-    pub fn waiting_online(&self) -> Result<Vec<i64>> {
+    pub fn waiting_online(&self) -> Result<Vec<TopupId>> {
         all(self.read(), "SELECT id FROM online_topups WHERE applied_at IS NULL AND status = 'pending' ORDER BY id", [], |r| r.get(0))
     }
 }

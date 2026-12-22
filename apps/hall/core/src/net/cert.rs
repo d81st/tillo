@@ -12,7 +12,7 @@ use tokio_rustls::rustls::pki_types::pem::PemObject;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio_rustls::rustls::{ServerConfig, crypto::ring};
 
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 use crate::hall::Hall;
 
 #[derive(Serialize, Deserialize)]
@@ -30,7 +30,7 @@ pub struct Tls {
 }
 
 fn broken(what: impl std::fmt::Display) -> Error {
-    Error::hall("CERT", format!("Сертификат кассы не создан: {what}"))
+    Error::hall(Code::Cert, format!("Сертификат кассы не создан: {what}"))
 }
 
 impl Identity {

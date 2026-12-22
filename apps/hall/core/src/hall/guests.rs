@@ -4,12 +4,14 @@ use rusqlite::{Connection, Row};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
+use super::ids::{GuestId, PcId};
 use super::passwords::{Answer, Question};
 use super::rules::{GuestRules, Tier, discount_for, discount_rules, guest_rules, spent_by};
-use super::sessions::{SessionView, guest_session, view as session_view};
+use super::sessions::{SessionStatus, SessionView, guest_session, view as session_view};
 use super::wallet::{Entry, Kind, OpView, ops, post};
-use super::{About, By, Hall, all, cut, log, new_ext_id, one, passwords, run, trim};
-use crate::errors::{Error, Result};
+use super::{About, By, Hall, all, cut, log, new_ext_id, new_id, one, passwords, run, trim};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
 
 const MAX_FAILED: i64 = 5;
 /// Дольше, чем у сотрудников: ПИН короткий, а подбирать его можно прямо с игрового компьютера
@@ -20,7 +22,7 @@ const MAX_CREDIT: i64 = 100_000_000;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GuestView {
-    pub id: i64,
+    pub id: GuestId,
     pub ext_id: String,
     pub name: String,
     pub phone: String,
@@ -60,7 +62,7 @@ struct Guest {
     pin_hash: Option<String>,
     failed: i64,
     locked_until: Option<i64>,
-    referrer: Option<i64>,
+    referrer: Option<GuestId>,
     referral_paid_at: Option<i64>,
     view: GuestView,
 }
@@ -113,20 +115,20 @@ fn find(c: &Connection, tail: &str, p: impl rusqlite::Params, now: i64) -> Resul
     all(c, &format!("{SELECT} {tail}"), p, |r| Guest::from_row(r, &rules, &hash, now))
 }
 
-fn row(c: &Connection, id: i64, now: i64) -> Result<Guest> {
-    find(c, "WHERE g.id = ?1", [id], now)?.pop().ok_or_else(|| Error::hall("NOT_FOUND", "Гость не найден"))
+fn row(c: &Connection, id: GuestId, now: i64) -> Result<Guest> {
+    find(c, "WHERE g.id = ?1", [id], now)?.pop().ok_or_else(|| Error::hall(Code::NotFound, "Гость не найден"))
 }
 
 fn by_login(c: &Connection, login: &str, now: i64) -> Result<Option<Guest>> {
     Ok(find(c, "WHERE g.login = ?1", [login], now)?.pop())
 }
 
-pub(super) fn guest(c: &Connection, id: i64, now: i64) -> Result<GuestView> {
+pub(super) fn guest(c: &Connection, id: GuestId, now: i64) -> Result<GuestView> {
     Ok(row(c, id, now)?.view)
 }
 
 /// Кто привёл и выплачены ли уже бонусы
-pub(super) fn referral_of(c: &Connection, id: i64, now: i64) -> Result<(Option<i64>, bool)> {
+pub(super) fn referral_of(c: &Connection, id: GuestId, now: i64) -> Result<(Option<GuestId>, bool)> {
     let g = row(c, id, now)?;
     Ok((g.referrer, g.referral_paid_at.is_some()))
 }
@@ -146,19 +148,19 @@ fn clean_phone(s: &str) -> String {
 
 fn check_name(name: &str) -> Result<String> {
     let name = cut(trim(name), 80);
-    if name.is_empty() { Err(Error::hall("VALIDATION", "Укажите имя гостя")) } else { Ok(name) }
+    if name.is_empty() { Err(Error::hall(Code::Validation, "Укажите имя гостя")) } else { Ok(name) }
 }
 
-fn check_login(c: &Connection, login: Option<&str>, except: i64) -> Result<Option<String>> {
+fn check_login(c: &Connection, login: Option<&str>, except: Option<GuestId>) -> Result<Option<String>> {
     let l = lower(login.unwrap_or(""));
     if l.is_empty() {
         return Ok(None);
     }
     if !(3..=20).contains(&l.len()) || !l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b)) {
-        return Err(Error::hall("VALIDATION", "Логин гостя — от 3 до 20 символов: латиница, цифры и _ . -"));
+        return Err(Error::hall(Code::Validation, "Логин гостя — от 3 до 20 символов: латиница, цифры и _ . -"));
     }
-    match one(c, "SELECT 1 FROM guests WHERE login = ?1 AND id <> ?2", (&l, except), |_| Ok(()))? {
-        Some(()) => Err(Error::hall("DUPLICATE", format!("Логин «{l}» уже занят"))),
+    match one(c, "SELECT 1 FROM guests WHERE login = ?1 AND id IS NOT ?2", (&l, except), |_| Ok(()))? {
+        Some(()) => Err(Error::hall(Code::Duplicate, format!("Логин «{l}» уже занят"))),
         None => Ok(Some(l)),
     }
 }
@@ -167,12 +169,12 @@ fn check_pin(pin: &str) -> Result<String> {
     if (4..=8).contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit()) {
         passwords::hash(pin)
     } else {
-        Err(Error::hall("VALIDATION", "ПИН — от 4 до 8 цифр"))
+        Err(Error::hall(Code::Validation, "ПИН — от 4 до 8 цифр"))
     }
 }
 
 fn need_login() -> Error {
-    Error::hall("VALIDATION", "ПИН задаётся вместе с логином")
+    Error::hall(Code::Validation, "ПИН задаётся вместе с логином")
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -230,7 +232,7 @@ pub struct SiteCredit {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Named {
-    pub id: i64,
+    pub id: GuestId,
     pub name: String,
 }
 
@@ -286,27 +288,27 @@ fn find_referrer(c: &Connection, text: &str, now: i64) -> Result<Option<GuestVie
         p.len() >= 7 && (p.ends_with(&d) || d.ends_with(&p))
     });
     if found.len() > 1 {
-        return Err(Error::hall("AMBIGUOUS", format!("Этот номер подходит нескольким гостям ({}) — введите его целиком или назовите логин", found.len())));
+        return Err(Error::hall(Code::Ambiguous, format!("Этот номер подходит нескольким гостям ({}) — введите его целиком или назовите логин", found.len())));
     }
     Ok(found.pop().map(|g| g.view))
 }
 
-fn set_referrer(c: &Connection, id: i64, referrer: Option<&GuestView>, now: i64) -> Result<()> {
+fn set_referrer(c: &Tx, id: GuestId, referrer: Option<&GuestView>, now: i64) -> Result<()> {
     let g = row(c, id, now)?;
     if g.referral_paid_at.is_some_and(|at| at != 0) {
-        return Err(Error::hall("REFERRAL_PAID", "Бонусы за этого друга уже выплачены — менять нельзя"));
+        return Err(Error::hall(Code::ReferralPaid, "Бонусы за этого друга уже выплачены — менять нельзя"));
     }
     if let Some(r) = referrer {
         if r.id == id {
-            return Err(Error::hall("VALIDATION", "Нельзя назвать себя"));
+            return Err(Error::hall(Code::Validation, "Нельзя назвать себя"));
         }
         if !r.active {
-            return Err(Error::hall("GUEST_OFF", "Аккаунт пригласившего закрыт"));
+            return Err(Error::hall(Code::GuestOff, "Аккаунт пригласившего закрыт"));
         }
         // Бонусы — за нового гостя: иначе на знакомого можно записать всех, кто ходит в клуб давно
         let paid = "SELECT 1 FROM guest_ops WHERE guest_id = ?1 AND kind = 'topup' AND cash + card + other > 0";
         if g.referrer != Some(r.id) && one(c, paid, [id], |_| Ok(()))?.is_some() {
-            return Err(Error::hall("NOT_NEW_GUEST", "Гость уже пополнял баланс — пригласившего называют до первого пополнения"));
+            return Err(Error::hall(Code::NotNewGuest, "Гость уже пополнял баланс — пригласившего называют до первого пополнения"));
         }
     }
     run(c, "UPDATE guests SET referrer_id = ?1 WHERE id = ?2", (referrer.map(|r| r.id), id))?;
@@ -314,12 +316,12 @@ fn set_referrer(c: &Connection, id: i64, referrer: Option<&GuestView>, now: i64)
 }
 
 /// Кассир назвал, кто привёл гостя; пусто — убрать
-fn name_referrer(c: &Connection, by: By, id: i64, text: &str) -> Result<()> {
+fn name_referrer(c: &Tx, by: By, id: GuestId, text: &str) -> Result<()> {
     let text = trim(text);
     if text.is_empty() {
         return set_referrer(c, id, None, by.now);
     }
-    let r = find_referrer(c, text, by.now)?.ok_or_else(|| Error::hall("NOT_FOUND", format!("Гость с логином или телефоном «{text}» не найден")))?;
+    let r = find_referrer(c, text, by.now)?.ok_or_else(|| Error::hall(Code::NotFound, format!("Гость с логином или телефоном «{text}» не найден")))?;
     set_referrer(c, id, Some(&r), by.now)?;
     log(c, by, "guest.referrer", About::default(), &json!({ "guest": guest(c, id, by.now)?.name, "referrer": r.name }))
 }
@@ -336,14 +338,14 @@ fn referral(c: &Connection, g: &Guest) -> Result<Referral> {
 }
 
 /// Вход гостя: логин и ПИН. Счётчик неверных попыток записывается и при отказе, поэтому отказ — внутри `Ok`
-fn verify(c: &Connection, answer: &Answer, now: i64) -> Result<Result<GuestView>> {
+fn verify(c: &Tx, answer: &Answer<GuestId>, now: i64) -> Result<Result<GuestView>> {
     let Some(id) = answer.who else {
-        return Ok(Err(Error::hall("BAD_LOGIN", "Неверный логин или ПИН")));
+        return Ok(Err(Error::hall(Code::BadLogin, "Неверный логин или ПИН")));
     };
     let g = row(c, id, now)?;
     let set = |failed: i64, until: Option<i64>| run(c, "UPDATE guests SET failed = ?1, locked_until = ?2 WHERE id = ?3", (failed, until, g.view.id));
     if g.locked_until.is_some_and(|t| t > now) {
-        return Ok(Err(Error::hall("LOCKED", "Слишком много неверных ПИН — подождите пять минут или подойдите к администратору")));
+        return Ok(Err(Error::hall(Code::Locked, "Слишком много неверных ПИН — подождите пять минут или подойдите к администратору")));
     }
     if !g.view.active || !answer.fits(g.pin_hash.as_deref()) {
         if g.failed + 1 >= MAX_FAILED {
@@ -351,7 +353,7 @@ fn verify(c: &Connection, answer: &Answer, now: i64) -> Result<Result<GuestView>
         } else {
             set(g.failed + 1, None)?
         };
-        return Ok(Err(Error::hall("BAD_LOGIN", "Неверный логин или ПИН")));
+        return Ok(Err(Error::hall(Code::BadLogin, "Неверный логин или ПИН")));
     }
     if g.failed != 0 || g.locked_until.is_some() {
         set(0, None)?;
@@ -364,7 +366,7 @@ impl Hall {
     pub fn add_guest(&mut self, by: By, p: &NewGuest) -> Result<GuestView> {
         self.write(|c| {
             let name = check_name(&p.name)?;
-            let login = check_login(c, p.login.as_deref(), 0)?;
+            let login = check_login(c, p.login.as_deref(), None)?;
             let pin = if p.pin.is_empty() { None } else { Some(check_pin(&p.pin)?) };
             if pin.is_some() && login.is_none() {
                 return Err(need_login());
@@ -374,7 +376,7 @@ impl Hall {
                 "INSERT INTO guests (ext_id, name, phone, login, pin_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 (new_ext_id(), &name, clean_phone(&p.phone), login, pin, by.now),
             )?;
-            let id = c.last_insert_rowid();
+            let id = new_id(c);
             let made = guest(c, id, by.now)?;
             if !p.referrer.is_empty() {
                 name_referrer(c, by, id, &p.referrer)?;
@@ -385,12 +387,12 @@ impl Hall {
     }
 
     /// Правка карточки: всё или ничего, вместе с журналом — сменить ПИН без следа нельзя
-    pub fn edit_guest(&mut self, by: By, id: i64, p: &GuestEdit) -> Result<GuestView> {
+    pub fn edit_guest(&mut self, by: By, id: GuestId, p: &GuestEdit) -> Result<GuestView> {
         self.write(|c| {
             let cur = row(c, id, by.now)?;
             let name = p.name.as_deref().map_or(Ok(cur.view.name), check_name)?;
             let login = match &p.login {
-                Some(l) => check_login(c, l.as_deref(), id)?,
+                Some(l) => check_login(c, l.as_deref(), Some(id))?,
                 None => cur.view.login,
             };
             let pin = match &p.pin {
@@ -409,7 +411,7 @@ impl Hall {
             )?;
             if let Some(limit) = p.credit_limit {
                 if !(0..=MAX_CREDIT).contains(&limit) {
-                    return Err(Error::hall("VALIDATION", "Лимит долга — целое число сумов от 0 до 100 000 000"));
+                    return Err(Error::hall(Code::Validation, "Лимит долга — целое число сумов от 0 до 100 000 000"));
                 }
                 run(c, "UPDATE guests SET credit_limit = ?1 WHERE id = ?2", (limit, id))?;
                 log(c, by, "guest.credit_limit", About::default(), &json!({ "guest": name, "limit": limit }))?;
@@ -425,7 +427,7 @@ impl Hall {
     }
 
     /// Администратор продлил аккаунт: срок считается заново
-    pub fn renew_guest(&mut self, by: By, id: i64) -> Result<GuestView> {
+    pub fn renew_guest(&mut self, by: By, id: GuestId) -> Result<GuestView> {
         self.write(|c| {
             let name = row(c, id, by.now)?.view.name;
             run(c, "UPDATE guests SET renewed_at = ?1 WHERE id = ?2", (by.now, id))?;
@@ -435,27 +437,27 @@ impl Hall {
     }
 
     /// Чем закрыт вход этого гостя — чтобы проверить ПИН в стороне от зала
-    pub fn guest_question(&self, now: i64, login: &str) -> Result<Question> {
+    pub fn guest_question(&self, now: i64, login: &str) -> Result<Question<GuestId>> {
         let g = by_login(self.read(), &lower(login), now)?;
         let stored = g.as_ref().filter(|g| g.view.active && g.locked_until.is_none_or(|t| t <= now)).and_then(|g| g.pin_hash.clone());
         Ok(Question { who: g.map(|g| g.view.id), stored })
     }
 
     /// Подошёл ли ПИН; неверные считаются, после пяти вход закрыт на пять минут
-    pub fn check_guest(&mut self, now: i64, answer: &Answer) -> Result<GuestView> {
+    pub fn check_guest(&mut self, now: i64, answer: &Answer<GuestId>) -> Result<GuestView> {
         self.write(|c| Ok((verify(c, answer, now)?, vec![])))?
     }
 
     /// Проверить логин и ПИН, срок и согласие с правилами — всё, что решается до самой сессии
-    pub(super) fn admit(&mut self, now: i64, pc: i64, answer: &Answer, accept_rules: bool) -> Result<GuestView> {
+    pub(super) fn admit(&mut self, now: i64, pc: PcId, answer: &Answer<GuestId>, accept_rules: bool) -> Result<GuestView> {
         let g = self.check_guest(now, answer)?;
         let rules = guest_rules(self.read())?;
         if g.expired {
-            return Err(Error::hall("EXPIRED", format!("Аккаунт не использовался больше {} дн. и закрыт — подойдите к администратору", rules.expire_days)));
+            return Err(Error::hall(Code::Expired, format!("Аккаунт не использовался больше {} дн. и закрыт — подойдите к администратору", rules.expire_days)));
         }
         if !rules.rules_text.is_empty() && g.rules_accepted_at.is_none() {
             if !accept_rules {
-                return Err(Error::hall("RULES_REQUIRED", "Нужно согласие с правилами клуба"));
+                return Err(Error::hall(Code::RulesRequired, "Нужно согласие с правилами клуба"));
             }
             self.write(|c| {
                 run(c, "UPDATE guests SET rules_hash = ?1, rules_at = ?2 WHERE id = ?3", (rules.hash(), now, g.id))?;
@@ -489,7 +491,7 @@ impl Hall {
                 let name = cut(if g.name.is_empty() { "Гость" } else { &g.name }, 80);
                 run(c, "INSERT INTO guests (ext_id, name, phone, created_at) VALUES (?1, ?2, ?3, ?4)", (cut(&g.ext_id, 64), name, clean_phone(&g.phone), now))?;
                 if g.balance > 0 {
-                    post(c, By { now, operator: "" }, c.last_insert_rowid(), Kind::Import, g.balance, &Entry { note: "Баланс с сайта", ..Entry::default() })?;
+                    post(c, By { now, operator: "" }, new_id(c), Kind::Import, g.balance, &Entry { note: "Баланс с сайта", ..Entry::default() })?;
                 }
                 n += 1;
             }
@@ -497,7 +499,7 @@ impl Hall {
         })
     }
 
-    pub fn guest(&self, id: i64, now: i64) -> Result<GuestView> {
+    pub fn guest(&self, id: GuestId, now: i64) -> Result<GuestView> {
         guest(self.read(), id, now)
     }
 
@@ -524,10 +526,10 @@ impl Hall {
     }
 
     /// Карточка: баланс, идущая сессия, последние движения, друзья и скидка
-    pub fn guest_card(&self, id: i64, now: i64) -> Result<GuestCard> {
+    pub fn guest_card(&self, id: GuestId, now: i64) -> Result<GuestCard> {
         let c = self.read();
         let g = row(c, id, now)?;
-        let session = guest_session(c, id)?.filter(|s| s.status != "starting").map(|s| session_view(c, s.id, now)).transpose()?;
+        let session = guest_session(c, id)?.filter(|s| s.status != SessionStatus::Starting).map(|s| session_view(c, s.id, now)).transpose()?;
         let spent = spent_by(c, id)?;
         let next = discount_rules(c)?.tiers.into_iter().find(|t| t.from > spent);
         Ok(GuestCard {

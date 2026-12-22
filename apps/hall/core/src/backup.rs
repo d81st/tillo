@@ -11,7 +11,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 
 use crate::db::Db;
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 
 const KEEP: usize = 14;
 const KEEP_BEFORE_RESTORE: usize = 3;
@@ -55,11 +55,11 @@ impl Backups {
         Self { db_path: db_path.into(), dir: dir.into(), tz_offset_min }
     }
 
-    /// Копия базы прямо сейчас — целостная, даже пока касса работает
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
+    /// Копия базы прямо сейчас — целостная, даже пока касса работает
     pub fn make(&self, db: &Db, kind: Kind, now: i64) -> Result<BackupInfo> {
         fs::create_dir_all(&self.dir)?;
         let name = free_name(&self.dir, now, self.tz_offset_min, kind);
@@ -98,10 +98,10 @@ impl Backups {
 
     /// Поставить копию при следующем запуске. Проверяется сейчас и целиком: испорченная рабочую базу не заменит
     pub fn request_restore(&self, name: &str) -> Result<BackupInfo> {
-        let info = self.info(name).ok_or_else(|| Error::hall("NOT_FOUND", "Такой копии нет"))?;
+        let info = self.info(name).ok_or_else(|| Error::hall(Code::NotFound, "Такой копии нет"))?;
         let path = self.dir.join(&info.name);
         if !is_whole(&path).unwrap_or(false) {
-            return Err(Error::hall("BAD_BACKUP", "Копия повреждена — выберите другую"));
+            return Err(Error::hall(Code::BadBackup, "Копия повреждена — выберите другую"));
         }
         fs::write(marker_of(&self.db_path), text(&path)?)?;
         Ok(info)

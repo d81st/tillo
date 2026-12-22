@@ -3,12 +3,14 @@
 
 use std::collections::HashMap;
 
-use rusqlite::Connection;
 use serde::Serialize;
 
+use super::ids::PcId;
 use super::{Hall, all, one, run};
 use crate::billing::MINUTE;
+use crate::db::Tx;
 use crate::errors::Result;
+use crate::words::words;
 
 const DAY: i64 = 86_400_000;
 /// Свободный компьютер вернулся быстрее — обрыв; дольше — его, скорее всего, просто выключили
@@ -22,11 +24,22 @@ const KASSA_GAP_MS: i64 = 90_000;
 const KEEP_MS: i64 = 180 * DAY;
 const LIMIT: usize = 200;
 
+words! {
+    pub enum BreakKind {
+        Lost = "lost",
+        /// Выключили из кассы
+        Power = "power",
+        /// Обновлялась программа
+        Update = "update",
+        /// Не работала сама касса; в базе — `lost` без компьютера
+        Kassa = "kassa",
+    }
+}
+
 /// Одна запись; пропавшие одновременно — вместе
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkBreak {
-    /// lost, power (выключили из кассы), update (обновлялась программа), kassa
-    pub kind: String,
+    pub kind: BreakKind,
     pub from: i64,
     /// Когда вернулся последний; пусто — кто-то до сих пор не на связи
     pub to: Option<i64>,
@@ -57,9 +70,9 @@ pub struct LinkHistory {
 }
 
 struct Row {
-    pc: Option<i64>,
+    pc: Option<PcId>,
     name: String,
-    kind: String,
+    kind: BreakKind,
     from: i64,
     to: Option<i64>,
     playing: bool,
@@ -68,21 +81,21 @@ struct Row {
 
 impl Row {
     fn fault(&self, now: i64) -> bool {
-        self.kind == "lost" && self.pc.is_some() && (self.playing || self.to.unwrap_or(now) - self.from < OFF_AFTER_MS)
+        self.kind == BreakKind::Lost && self.pc.is_some() && (self.playing || self.to.unwrap_or(now) - self.from < OFF_AFTER_MS)
     }
 }
 
 /// Одного вида и почти одновременно — одна группа
 fn group(rows: Vec<Row>) -> Vec<Vec<Row>> {
     let mut groups: Vec<Vec<Row>> = Vec::new();
-    let mut open: HashMap<String, usize> = HashMap::new();
+    let mut open: HashMap<BreakKind, usize> = HashMap::new();
     for r in rows {
         if r.pc.is_some() {
             if let Some(&i) = open.get(&r.kind).filter(|i| r.from - groups[**i][0].from <= TOGETHER_MS) {
                 groups[i].push(r);
                 continue;
             }
-            open.insert(r.kind.clone(), groups.len());
+            open.insert(r.kind, groups.len());
         }
         groups.push(vec![r]);
     }
@@ -102,7 +115,7 @@ fn distinct<T: PartialEq>(list: impl Iterator<Item = T>) -> Vec<T> {
 fn describe(part: &[Row], now: i64) -> LinkBreak {
     let r = &part[0];
     LinkBreak {
-        kind: if r.pc.is_none() { "kassa".to_owned() } else { r.kind.clone() },
+        kind: if r.pc.is_none() { BreakKind::Kassa } else { r.kind },
         from: r.from,
         to: part.iter().map(|r| r.to).collect::<Option<Vec<_>>>().and_then(|t| t.into_iter().max()),
         pcs: distinct(part.iter().filter(|r| r.pc.is_some()).map(|r| r.name.clone())),
@@ -111,27 +124,27 @@ fn describe(part: &[Row], now: i64) -> LinkBreak {
     }
 }
 
-fn stamp(c: &Connection, now: i64) -> Result<()> {
+fn stamp(c: &Tx, now: i64) -> Result<()> {
     run(c, "INSERT INTO settings (key, value) VALUES ('aliveAt', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [now.to_string()])?;
     Ok(())
 }
 
 impl Hall {
     /// Компьютер пропал. `at` — последний сигнал от него; `power` — его только что выключили из кассы
-    pub fn link_lost(&mut self, pc: i64, at: i64, power: bool) -> Result<()> {
+    pub fn link_lost(&mut self, pc: PcId, at: i64, power: bool) -> Result<()> {
         self.write(|c| {
             let guest: Option<String> = one(c, "SELECT guest_name FROM sessions WHERE pc_id = ?1 AND status IN ('active', 'paused')", [pc], |r| r.get(0))?;
             run(
                 c,
                 "INSERT INTO link_breaks (pc_id, pc_name, version, kind, from_ms, playing, guest_name) SELECT id, name, version, ?1, ?2, ?3, ?4 FROM pcs WHERE id = ?5",
-                (if power { "power" } else { "lost" }, at, guest.is_some(), guest.unwrap_or_default(), pc),
+                (if power { BreakKind::Power } else { BreakKind::Lost }, at, guest.is_some(), guest.unwrap_or_default(), pc),
             )?;
             Ok(((), vec![]))
         })
     }
 
     /// Компьютер снова на связи. С другой версией программы — это было обновление, а не обрыв
-    pub fn link_back(&mut self, now: i64, pc: i64) -> Result<()> {
+    pub fn link_back(&mut self, now: i64, pc: PcId) -> Result<()> {
         self.write(|c| {
             back(c, now, pc)?;
             Ok(((), vec![]))
@@ -157,14 +170,14 @@ impl Hall {
     /// Касса работает: отметка раз в полминуты
     pub(super) fn alive(&mut self, now: i64) -> Result<()> {
         if (now - self.stamped_at).abs() >= ALIVE_EVERY_MS {
-            stamp(self.read(), now)?;
+            self.write(|c| Ok((stamp(c, now)?, vec![])))?;
             self.stamped_at = now;
         }
         Ok(())
     }
 
     /// Обрывы за сегодня по компьютерам — те же, что в истории
-    pub fn drops_today(&self, now: i64) -> Result<HashMap<i64, i64>> {
+    pub fn drops_today(&self, now: i64) -> Result<HashMap<PcId, i64>> {
         let tz = self.tz * MINUTE;
         let start = (now + tz).div_euclid(DAY) * DAY - tz;
         let sql = "SELECT pc_id, COUNT(*) FROM link_breaks WHERE from_ms >= ?1 AND kind = 'lost' AND pc_id IS NOT NULL
@@ -179,7 +192,7 @@ impl Hall {
             Ok(Row { pc: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, from: r.get(3)?, to: r.get(4)?, playing: r.get(5)?, guest: r.get(6)? })
         })?;
         let (mut items, mut together) = (Vec::new(), 0);
-        let mut worst: Vec<(i64, Worst)> = Vec::new();
+        let mut worst: Vec<(PcId, Worst)> = Vec::new();
         for g in group(rows) {
             if distinct(g.iter().map(|r| r.pc)).len() >= TOGETHER_PCS {
                 together += i64::from(g.iter().any(|r| r.fault(now)));
@@ -208,7 +221,7 @@ impl Hall {
     }
 }
 
-pub(super) fn back(c: &Connection, now: i64, pc: i64) -> Result<()> {
+pub(super) fn back(c: &Tx, now: i64, pc: PcId) -> Result<()> {
     run(
         c,
         "UPDATE link_breaks SET to_ms = MAX(from_ms, ?1),

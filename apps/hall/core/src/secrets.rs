@@ -83,13 +83,17 @@ fn key_of(text: &str) -> Option<[u8; 32]> {
     GeneralPurpose::new(&alphabet::STANDARD, lenient).decode(clean).ok()?.try_into().ok()
 }
 
-/// Права — только владельцу (на Windows их задаёт папка установки)
+/// Права — только владельцу (на Windows их задаёт папка установки). Сначала рядом, потом на место одним переименованием: свет,
+/// погасший посреди записи, не оставит половину ключа
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    let part = path.with_extension("part");
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    let mut f = o.open(path)?;
+    let mut f = o.open(&part)?;
     f.write_all(text.as_bytes())?;
-    f.sync_all()
+    f.sync_all()?;
+    drop(f);
+    fs::rename(part, path)
 }

@@ -113,7 +113,22 @@ impl<'de, const MIN: i64, const MAX: i64> Deserialize<'de> for Whole<MIN, MAX> {
     }
 }
 
-pub type Id = Whole<1, SAFE>;
+/// Номер строки базы — сразу своего типа: `Id<PcId>`, `Id<GuestId>`
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Id<T>(T);
+
+impl<T> Id<T> {
+    pub fn get(self) -> T {
+        self.0
+    }
+}
+
+impl<'de, T: From<i64>> Deserialize<'de> for Id<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        int_in::<D, 1, SAFE>(d).map(|n| Self(T::from(n)))
+    }
+}
+
 pub type Money = Whole<0, 1_000_000_000>;
 /// Минута суток; 1440 — конец
 pub type Minute = Whole<0, 1440>;

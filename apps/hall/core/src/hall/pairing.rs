@@ -7,12 +7,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::ids::PcId;
 use super::pcs::{insert, pc};
 use super::rules::save;
 use super::settings::{flag, put};
 use super::{About, By, Hall, cut, log, one, run, trim};
 use crate::billing::MINUTE;
-use crate::errors::{Error, Result};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
 
 const CODE_MS: i64 = 10 * MINUTE;
 /// Общий код зала — час: за это время программу ставят на компьютеры по очереди
@@ -39,7 +41,7 @@ pub struct Enrollment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Paired {
-    pub pc_id: i64,
+    pub pc_id: PcId,
     pub key: String,
     pub name: String,
 }
@@ -66,11 +68,11 @@ fn free_code(c: &Connection) -> Result<String> {
             return Ok(code);
         }
     }
-    Err(Error::hall("CODE_BUSY", "Не удалось выдать код — попробуйте ещё раз"))
+    Err(Error::hall(Code::CodeBusy, "Не удалось выдать код — попробуйте ещё раз"))
 }
 
 /// Новый код компьютера. Прежний ключ действует, пока новым кодом не воспользовались
-pub(super) fn new_code(c: &Connection, now: i64, id: i64) -> Result<PairCode> {
+pub(super) fn new_code(c: &Tx, now: i64, id: PcId) -> Result<PairCode> {
     let (code, expires_at) = (free_code(c)?, now + CODE_MS);
     run(c, "UPDATE pcs SET pair_code_hash = ?1, pair_expires = ?2 WHERE id = ?3", (hash(&code), expires_at, id))?;
     Ok(PairCode { code, expires_at })
@@ -82,7 +84,7 @@ fn enrollment(c: &Connection, now: i64) -> Result<Option<Enrollment>> {
 
 /// Компьютер по общему коду: уже заведённый с этим именем машины, но без ключа, или новый. Свой ключ есть — отказ: такой
 /// переподключают его собственным кодом
-fn enroll(c: &Connection, now: i64, e: &Enrollment, machine: &str) -> Result<Option<i64>> {
+fn enroll(c: &Tx, now: i64, e: &Enrollment, machine: &str) -> Result<Option<PcId>> {
     let known =
         one(c, "SELECT id, key_hash IS NOT NULL FROM pcs WHERE machine = ?1 AND removed_at IS NULL", [cut(machine, 100)], |r| Ok((r.get(0)?, r.get(1)?)))?;
     if let Some((id, has_key)) = known {
@@ -109,7 +111,7 @@ fn enroll(c: &Connection, now: i64, e: &Enrollment, machine: &str) -> Result<Opt
 }
 
 impl Hall {
-    pub fn new_pair_code(&mut self, now: i64, id: i64) -> Result<PairCode> {
+    pub fn new_pair_code(&mut self, now: i64, id: PcId) -> Result<PairCode> {
         self.write(|c| {
             pc(c, id)?;
             Ok((new_code(c, now, id)?, vec![]))
@@ -164,12 +166,12 @@ impl Hall {
     }
 
     /// Компьютер по ключу
-    pub fn pc_by_key(&self, key: &str) -> Result<Option<(i64, String)>> {
+    pub fn pc_by_key(&self, key: &str) -> Result<Option<(PcId, String)>> {
         one(self.read(), "SELECT id, name FROM pcs WHERE key_hash = ?1 AND removed_at IS NULL", [hash(key)], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// Компьютер подключился: что за машина и какая на ней версия программы. Обрыв связи на этом закончился
-    pub fn pc_connected(&mut self, now: i64, id: i64, machine: &str, version: &str) -> Result<()> {
+    pub fn pc_connected(&mut self, now: i64, id: PcId, machine: &str, version: &str) -> Result<()> {
         self.write(|c| {
             if !version.is_empty() {
                 run(c, "UPDATE pcs SET machine = ?1, version = ?2 WHERE id = ?3", (cut(machine, 100), cut(version, 40), id))?;
@@ -180,7 +182,7 @@ impl Hall {
     }
 
     /// Запись в журнал о компьютере, сделанная не кассиром: закрыта программа, пришёл клон диска, перебирают коды
-    pub fn note_pc(&mut self, by: By, kind: &'static str, id: Option<i64>, data: &Value) -> Result<()> {
+    pub fn note_pc(&mut self, by: By, kind: &'static str, id: Option<PcId>, data: &Value) -> Result<()> {
         self.write(|c| {
             log(c, by, kind, About { pc: id, session: None }, data)?;
             Ok(((), vec![]))

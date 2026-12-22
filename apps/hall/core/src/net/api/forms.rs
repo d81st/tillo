@@ -8,6 +8,7 @@ use crate::hall::{
     AppsControl, BookingRules, Buy, DiscountRules, GuestEdit, GuestRules, Item, NewBooking, NewGame, NewGuest, NewPackage, NewSale, NewStaff, Part, Payment,
     ReferralRules, Rights, Role, StaffEdit, Tier,
 };
+use crate::hall::{BookingId, GuestId, PackageId, PcId, ProductId, SessionId};
 use crate::net::kassa::NewSession;
 use crate::protocol::{GameKind, PowerAction};
 
@@ -241,7 +242,7 @@ impl From<Pay> for Payment {
 pub enum Purchase {
     Time { minutes: Minutes },
     Amount { amount: Sum },
-    Package { package_id: Id },
+    Package { package_id: Id<PackageId> },
 }
 
 impl From<Purchase> for Buy {
@@ -257,23 +258,23 @@ impl From<Purchase> for Buy {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Quote {
-    pub pc_id: Option<Id>,
-    pub session_id: Option<Id>,
-    pub guest_id: Option<Id>,
+    pub pc_id: Option<Id<PcId>>,
+    pub session_id: Option<Id<SessionId>>,
+    pub guest_id: Option<Id<GuestId>>,
     pub purchase: Obj<Purchase>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Start {
-    pc_id: Id,
+    pc_id: Id<PcId>,
     #[serde(default)]
     guest_name: Text<0, 80>,
-    guest_id: Option<Id>,
+    guest_id: Option<Id<GuestId>>,
     purchase: Option<Obj<Purchase>>,
     #[serde(default)]
     payment: Obj<Pay>,
-    booking_id: Option<Id>,
+    booking_id: Option<Id<BookingId>>,
     #[serde(default)]
     ignore_booking: bool,
 }
@@ -283,8 +284,8 @@ impl From<Start> for NewSession {
         Self {
             pc_id: s.pc_id.get(),
             guest_name: s.guest_name.take(),
-            guest_id: s.guest_id.map(Whole::get),
-            booking_id: s.booking_id.map(Whole::get),
+            guest_id: s.guest_id.map(Id::get),
+            booking_id: s.booking_id.map(Id::get),
             ignore_booking: s.ignore_booking,
             buy: s.purchase.map(|p| p.0.into()),
             payment: s.payment.0.into(),
@@ -302,7 +303,7 @@ pub struct Extend {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Move {
-    pub to_pc_id: Id,
+    pub to_pc_id: Id<PcId>,
     #[serde(default)]
     pub ignore_booking: bool,
 }
@@ -323,7 +324,7 @@ pub struct Adjust {
 
 #[derive(Deserialize)]
 pub struct PauseOffline {
-    pub ids: Option<Few<Id, 500>>,
+    pub ids: Option<Few<Id<SessionId>, 500>>,
 }
 
 /* ---------- Брони ---------- */
@@ -332,13 +333,13 @@ pub struct PauseOffline {
 #[serde(rename_all = "camelCase")]
 pub struct Booking {
     #[serde(default)]
-    pc_ids: Few<Id, 40>,
+    pc_ids: Few<Id<PcId>, 40>,
     #[serde(default)]
     zone: Text<0, 30>,
     count: Option<Whole<1, 40>>,
     from: Whole<{ i64::MIN }, { i64::MAX }>,
     to: Whole<{ i64::MIN }, { i64::MAX }>,
-    guest_id: Option<Id>,
+    guest_id: Option<Id<GuestId>>,
     guest_name: Text<1, 80>,
     #[serde(default)]
     phone: Text<0, 30>,
@@ -349,12 +350,12 @@ pub struct Booking {
 impl From<Booking> for NewBooking {
     fn from(b: Booking) -> Self {
         Self {
-            pc_ids: b.pc_ids.take().into_iter().map(Whole::get).collect(),
+            pc_ids: b.pc_ids.take().into_iter().map(Id::get).collect(),
             zone: b.zone.take(),
             count: b.count.and_then(|n| usize::try_from(n.get()).ok()).unwrap_or(0),
             from: b.from.get(),
             to: b.to.get(),
-            guest_id: b.guest_id.map(Whole::get),
+            guest_id: b.guest_id.map(Id::get),
             guest_name: b.guest_name.take(),
             phone: b.phone.take(),
             note: b.note.take(),
@@ -383,7 +384,7 @@ impl Bookings {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BarItem {
-    product_id: Id,
+    product_id: Id<ProductId>,
     qty: Whole<1, 99>,
 }
 
@@ -392,8 +393,8 @@ struct BarItem {
 pub struct Sale {
     items: Few<Obj<BarItem>, 50>,
     payment: Obj<Pay>,
-    session_id: Option<Id>,
-    guest_id: Option<Id>,
+    session_id: Option<Id<SessionId>>,
+    guest_id: Option<Id<GuestId>>,
 }
 
 impl From<Sale> for NewSale {
@@ -401,8 +402,8 @@ impl From<Sale> for NewSale {
         Self {
             items: s.items.take().into_iter().map(|Obj(i)| Item { product_id: i.product_id.get(), qty: i.qty.get() }).collect(),
             payment: s.payment.0.into(),
-            session_id: s.session_id.map(Whole::get),
-            guest_id: s.guest_id.map(Whole::get),
+            session_id: s.session_id.map(Id::get),
+            guest_id: s.guest_id.map(Id::get),
         }
     }
 }

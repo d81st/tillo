@@ -20,7 +20,7 @@ const exe = process.env.EVENING_EXE ?? fileURLToPath(new URL(`../target/debug/ex
 const SEED = Number(process.env.SEED ?? 1);
 const EVENINGS = Number(process.env.EVENINGS ?? 6);
 const PARTS = 4;
-const STEPS = 450;
+const STEPS = Number(process.env.STEPS ?? 450);
 const MIN = 60_000;
 
 type Step = { op: string; now: number; operator: string; [k: string]: unknown };
@@ -119,6 +119,11 @@ class Node {
   async reply(s: Step): Promise<Reply> {
     this.pushed = new Map();
     const out = await this.said(() => this.run(s));
+    // Пока компьютер думал над стартом, часы ушли: наигранное сверяем на конец действия — его и так обновляют отдельно
+    for (const now of this.hall.spentNow()) {
+      const session = (this.pushed.get(now.pcId) as { session?: { spent?: object | null } } | undefined)?.session;
+      if (session?.spent) session.spent = { minutes: now.minutes, sum: now.sum };
+    }
     const screens = [...this.pushed].sort(([a], [b]) => a - b);
     return { ...out, screens: same(screens) as unknown[], changed: screens.map(([id]) => id) };
   }
@@ -606,7 +611,11 @@ describe('вечера', { concurrency: 3 }, () => {
           await act(0, 'editGuest', { id: 1, edit: { active: false } });
           await act(0, 'catalog', { list: [pack(1, 'Кола', 20)] });
           await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 1 }], payment: { balance: 5000 }, guestId: 1 } });
+          await act(0, 'start', { ...seat, pcId: 3, guestId: 1, purchase: null, payment: {}, ignoreBooking: true });
+          await act(0, 'topUp', { id: 1, payment: { cash: 5000 }, note: '', confirmed: true });
           await act(0, 'editGuest', { id: 1, edit: { active: true } });
+          await act(0, 'importPcs', { text: 'ПК 30;VIP;AA-BB-CC-DD-EE-01\nПК 31', dryRun: false });
+          await act(0, 'importPcs', { text: '', dryRun: false });
           await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 8 }], payment: { balance: 40_000 }, guestId: 1 } });
           await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 1 }], payment: { cash: 1 } } });
           await act(0, 'report', { id: 1 });

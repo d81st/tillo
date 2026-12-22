@@ -5,10 +5,11 @@ use std::collections::HashSet;
 use serde::Serialize;
 use serde_json::json;
 
+use super::ids::PcId;
 use super::pcs::{insert, normalize_mac};
 use super::sessions::open_on;
 use super::{About, By, Hall, log, one, trim};
-use crate::errors::{Error, Result};
+use crate::errors::{Code, Error, Result};
 
 const HEADER: [&str; 11] = ["name", "имя", "название", "компьютер", "пк", "pc", "hostname", "host", "№", "номер", "computer"];
 
@@ -97,7 +98,7 @@ impl Hall {
                 let long = |s: &str, n: usize| s.encode_utf16().count() > n;
                 let fresh = seen.insert(name.to_lowercase());
                 let exists =
-                    one(c, "SELECT id, zone FROM pcs WHERE name = ?1 AND removed_at IS NULL", [&name], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+                    one(c, "SELECT id, zone FROM pcs WHERE name = ?1 AND removed_at IS NULL", [&name], |r| Ok((r.get::<_, PcId>(0)?, r.get::<_, String>(1)?)))?;
                 let moves = exists.as_ref().filter(|(_, was)| *was != zone).map(|(id, _)| *id);
                 let problem = if name.is_empty() {
                     "Нет названия компьютера".to_owned()
@@ -120,10 +121,10 @@ impl Hall {
                 lines.push(ImportLine { name, zone, mac, line: i + 1, problem, action });
             }
             if lines.is_empty() {
-                return Err(Error::hall("VALIDATION", "В списке нет ни одного компьютера"));
+                return Err(Error::hall(Code::Validation, "В списке нет ни одного компьютера"));
             }
             if lines.len() > 200 {
-                return Err(Error::hall("VALIDATION", "В списке больше 200 компьютеров — загрузите частями"));
+                return Err(Error::hall(Code::Validation, "В списке больше 200 компьютеров — загрузите частями"));
             }
             let count = |a: ImportAction| lines.iter().filter(|l| l.action == a).count();
             let (added, updated, problems) = (count(ImportAction::Add), count(ImportAction::Update), count(ImportAction::Skip));
@@ -132,7 +133,7 @@ impl Hall {
                 return Ok((out, vec![]));
             }
             if problems > 0 {
-                return Err(Error::hall("VALIDATION", format!("В списке {problems} строк с ошибками — исправьте их или уберите")));
+                return Err(Error::hall(Code::Validation, format!("В списке {problems} строк с ошибками — исправьте их или уберите")));
             }
             let mut changed = Vec::new();
             for l in &out.lines {
@@ -142,7 +143,7 @@ impl Hall {
                     continue;
                 }
                 let sql = "UPDATE pcs SET zone = ?1, mac = CASE WHEN ?2 <> '' THEN ?2 ELSE mac END WHERE name = ?3 AND removed_at IS NULL RETURNING id";
-                changed.extend(one(c, sql, (&l.zone, &l.mac, &l.name), |r| r.get::<_, i64>(0))?);
+                changed.extend(one(c, sql, (&l.zone, &l.mac, &l.name), |r| r.get::<_, PcId>(0))?);
             }
             log(c, by, "pc.import", About::default(), &json!({ "added": added, "updated": updated }))?;
             Ok((out, changed))
@@ -150,16 +151,16 @@ impl Hall {
     }
 
     /// Сетевой адрес платы — чтобы включить компьютер по сети
-    pub fn mac_of(&self, id: i64) -> Result<String> {
+    pub fn mac_of(&self, id: PcId) -> Result<String> {
         let c = self.read();
         let name = super::pcs::pc(c, id)?.name;
         let mac: Option<String> = one(c, "SELECT mac FROM pcs WHERE id = ?1", [id], |r| r.get(0))?;
         mac.filter(|m| !m.is_empty())
-            .ok_or_else(|| Error::hall("NO_MAC", format!("У «{name}» не указан сетевой адрес (MAC): впишите его в карточке компьютера")))
+            .ok_or_else(|| Error::hall(Code::NoMac, format!("У «{name}» не указан сетевой адрес (MAC): впишите его в карточке компьютера")))
     }
 
     /// Команда включения ушла в сеть
-    pub fn note_wake(&mut self, by: By, id: i64) -> Result<()> {
+    pub fn note_wake(&mut self, by: By, id: PcId) -> Result<()> {
         let mac = self.mac_of(id)?;
         self.write(|c| {
             log(c, by, "pc.wake", About { pc: Some(id), session: None }, &json!({ "mac": mac }))?;

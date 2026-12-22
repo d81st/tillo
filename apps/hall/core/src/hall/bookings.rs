@@ -6,11 +6,14 @@ use rusqlite::{Connection, Params, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::ids::{BookingId, GuestId, PcId};
 use super::pcs::{Pc, every};
 use super::rules::{load, save};
-use super::{About, By, Hall, all, cut, log, new_ext_id, one, run, trim};
+use super::{About, By, Hall, all, cut, log, new_ext_id, new_id, one, run, trim};
 use crate::billing::{MINUTE, minute_of_day};
-use crate::errors::{Error, Result};
+use crate::db::Tx;
+use crate::errors::{Code, Error, Result};
+use crate::words::words;
 
 const MIN_LEN: i64 = 15 * MINUTE;
 const MAX_LEN: i64 = 12 * 60 * MINUTE;
@@ -31,20 +34,29 @@ impl Default for BookingRules {
     }
 }
 
+words! {
+    pub enum BookingStatus {
+        Booked = "booked",
+        Arrived = "arrived",
+        Cancelled = "cancelled",
+        NoShow = "noshow",
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BookingView {
-    pub id: i64,
+    pub id: BookingId,
     pub ext_id: String,
-    pub pc_id: i64,
+    pub pc_id: PcId,
     pub pc_name: String,
     pub zone: String,
-    pub guest_id: Option<i64>,
+    pub guest_id: Option<GuestId>,
     pub guest_name: String,
     pub phone: String,
     pub from: i64,
     pub to: i64,
-    pub status: String,
+    pub status: BookingStatus,
     pub note: String,
     pub created_by: String,
 }
@@ -54,14 +66,14 @@ pub struct BookingView {
 pub struct NewBooking {
     /// Названные компьютеры; пусто — любые свободные зоны, `count` штук
     #[serde(default)]
-    pub pc_ids: Vec<i64>,
+    pub pc_ids: Vec<PcId>,
     #[serde(default)]
     pub zone: String,
     #[serde(default)]
     pub count: usize,
     pub from: i64,
     pub to: i64,
-    pub guest_id: Option<i64>,
+    pub guest_id: Option<GuestId>,
     pub guest_name: String,
     #[serde(default)]
     pub phone: String,
@@ -72,8 +84,8 @@ pub struct NewBooking {
 /// Кто садится за компьютер, который может держать бронь
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Comer {
-    pub booking: Option<i64>,
-    pub guest: Option<i64>,
+    pub booking: Option<BookingId>,
+    pub guest: Option<GuestId>,
     /// Кассир подтвердил: сажаем, несмотря на чужую бронь
     pub anyway: bool,
 }
@@ -105,8 +117,8 @@ fn first(c: &Connection, tail: &str, p: impl Params) -> Result<Option<BookingVie
     Ok(find(c, tail, p)?.into_iter().next())
 }
 
-fn booking(c: &Connection, id: i64) -> Result<BookingView> {
-    first(c, "WHERE b.id = ?1", [id])?.ok_or_else(|| Error::hall("NOT_FOUND", "Бронь не найдена"))
+fn booking(c: &Connection, id: BookingId) -> Result<BookingView> {
+    first(c, "WHERE b.id = ?1", [id])?.ok_or_else(|| Error::hall(Code::NotFound, "Бронь не найдена"))
 }
 
 fn rules(c: &Connection) -> Result<BookingRules> {
@@ -114,12 +126,12 @@ fn rules(c: &Connection) -> Result<BookingRules> {
 }
 
 /// Другая бронь компьютера в этот отрезок
-fn busy(c: &Connection, pc: i64, from: i64, to: i64) -> Result<Option<BookingView>> {
+fn busy(c: &Connection, pc: PcId, from: i64, to: i64) -> Result<Option<BookingView>> {
     first(c, "WHERE b.pc_id = ?1 AND b.status = 'booked' AND b.from_ms < ?2 AND b.to_ms > ?3", (pc, to, from))
 }
 
 /// Бронь, которая держит компьютер сейчас: скоро начнётся или уже идёт, а гостя ещё ждут
-pub(super) fn hold(c: &Connection, pc: i64, now: i64) -> Result<Option<BookingView>> {
+pub(super) fn hold(c: &Connection, pc: PcId, now: i64) -> Result<Option<BookingView>> {
     let until = now + rules(c)?.hold_before_min * MINUTE;
     first(c, "WHERE b.pc_id = ?1 AND b.status = 'booked' AND b.from_ms <= ?2 AND b.to_ms > ?3 ORDER BY b.from_ms LIMIT 1", (pc, until, now))
 }
@@ -131,7 +143,7 @@ pub(super) fn upcoming(c: &Connection, now: i64) -> Result<Vec<BookingView>> {
 }
 
 /// Ближайшая бронь компьютера
-pub(super) fn next(c: &Connection, pc: i64, now: i64) -> Result<Option<BookingView>> {
+pub(super) fn next(c: &Connection, pc: PcId, now: i64) -> Result<Option<BookingView>> {
     first(c, "WHERE b.pc_id = ?1 AND b.status = 'booked' AND b.to_ms > ?2 ORDER BY b.from_ms LIMIT 1", (pc, now))
 }
 
@@ -143,7 +155,7 @@ fn hhmm(ms: i64, tz: i64) -> String {
 
 /// Чужого гостя на забронированный компьютер не посадить. Своя бронь (по номеру или тот же аккаунт) возвращается —
 /// её закроет [`arrive`]
-pub(super) fn check(c: &Connection, pc: &Pc, who: Comer, now: i64, tz: i64) -> Result<Option<i64>> {
+pub(super) fn check(c: &Connection, pc: &Pc, who: Comer, now: i64, tz: i64) -> Result<Option<BookingId>> {
     let Some(h) = hold(c, pc.id, now)? else {
         // Гость пришёл раньше, чем бронь начала держать компьютер
         return who.booking.map(|id| Ok((booking(c, id)?.pc_id == pc.id).then_some(id))).transpose().map(Option::flatten);
@@ -154,20 +166,20 @@ pub(super) fn check(c: &Connection, pc: &Pc, who: Comer, now: i64, tz: i64) -> R
     if who.anyway {
         return Ok(None);
     }
-    Err(Error::hall("RESERVED", format!("«{}» забронирован с {} на «{}»", pc.name, hhmm(h.from, tz), h.guest_name)))
+    Err(Error::hall(Code::Reserved, format!("«{}» забронирован с {} на «{}»", pc.name, hhmm(h.from, tz), h.guest_name)))
 }
 
 /// Гость пришёл: бронь закрывается, дальше — обычная сессия
-pub(super) fn arrive(c: &Connection, id: i64, now: i64) -> Result<()> {
+pub(super) fn arrive(c: &Tx, id: BookingId, now: i64) -> Result<()> {
     run(c, "UPDATE bookings SET status = 'arrived', closed_at = ?1 WHERE id = ?2 AND status = 'booked'", (now, id))?;
     Ok(())
 }
 
 /// Гость не пришёл. За компьютером ещё играет другой — виноват не гость: ждём, пока освободится, и столько же минут после.
 /// Время брони вышло — снимается в любом случае
-fn expire(c: &Connection, now: i64) -> Result<Vec<i64>> {
+fn expire(c: &Tx, now: i64) -> Result<Vec<PcId>> {
     let limit = now - rules(c)?.no_show_min * MINUTE;
-    let due: Vec<(i64, i64)> = all(
+    let due: Vec<(BookingId, PcId)> = all(
         c,
         "SELECT id, pc_id FROM bookings b WHERE status = 'booked' AND from_ms <= ?1 AND (to_ms <= ?2 OR NOT EXISTS (
            SELECT 1 FROM sessions s WHERE s.pc_id = b.pc_id AND (s.status IN ('starting', 'active', 'paused') OR (s.status = 'done' AND s.ended_at > ?1))))",
@@ -185,31 +197,31 @@ fn expire(c: &Connection, now: i64) -> Result<Vec<i64>> {
 }
 
 /// Компьютеры, на которые встанет бронь
-fn choose(c: &Connection, i: &NewBooking, tz: i64) -> Result<Vec<i64>> {
+fn choose(c: &Connection, i: &NewBooking, tz: i64) -> Result<Vec<PcId>> {
     if i.pc_ids.is_empty() {
         return choose_in_zone(c, i);
     }
-    let mut pcs: Vec<(i64, String)> = Vec::new();
+    let mut pcs: Vec<(PcId, String)> = Vec::new();
     for id in &i.pc_ids {
         if pcs.iter().any(|p| p.0 == *id) {
             continue;
         }
         let name = one(c, "SELECT name FROM pcs WHERE id = ?1 AND removed_at IS NULL", [id], |r| r.get(0))?;
-        pcs.push((*id, name.ok_or_else(|| Error::hall("NOT_FOUND", "Компьютер не найден"))?));
+        pcs.push((*id, name.ok_or_else(|| Error::hall(Code::NotFound, "Компьютер не найден"))?));
     }
     for (id, name) in &pcs {
         if let Some(b) = busy(c, *id, i.from, i.to)? {
-            return Err(Error::hall("BOOKED", format!("«{name}» уже забронирован {}–{} на «{}»", hhmm(b.from, tz), hhmm(b.to, tz), b.guest_name)));
+            return Err(Error::hall(Code::Booked, format!("«{name}» уже забронирован {}–{} на «{}»", hhmm(b.from, tz), hhmm(b.to, tz), b.guest_name)));
         }
     }
     Ok(pcs.into_iter().map(|p| p.0).collect())
 }
 
-fn choose_in_zone(c: &Connection, i: &NewBooking) -> Result<Vec<i64>> {
+fn choose_in_zone(c: &Connection, i: &NewBooking) -> Result<Vec<PcId>> {
     if !(1..=40).contains(&i.count) {
-        return Err(Error::hall("VALIDATION", "Сколько компьютеров — от 1 до 40"));
+        return Err(Error::hall(Code::Validation, "Сколько компьютеров — от 1 до 40"));
     }
-    let ids: Vec<i64> = all(c, "SELECT id FROM pcs WHERE removed_at IS NULL AND zone = ?1 AND service = 0 ORDER BY sort, id", [&i.zone], |r| r.get(0))?;
+    let ids: Vec<PcId> = all(c, "SELECT id FROM pcs WHERE removed_at IS NULL AND zone = ?1 AND service = 0 ORDER BY sort, id", [&i.zone], |r| r.get(0))?;
     let mut free = Vec::new();
     for id in ids {
         if free.len() < i.count && busy(c, id, i.from, i.to)?.is_none() {
@@ -218,7 +230,7 @@ fn choose_in_zone(c: &Connection, i: &NewBooking) -> Result<Vec<i64>> {
     }
     if free.len() < i.count {
         let zone = if i.zone.is_empty() { "без зоны" } else { &i.zone };
-        return Err(Error::hall("NO_PCS", format!("В зоне «{zone}» на это время свободно {} из {} нужных компьютеров", free.len(), i.count)));
+        return Err(Error::hall(Code::NoPcs, format!("В зоне «{zone}» на это время свободно {} из {} нужных компьютеров", free.len(), i.count)));
     }
     Ok(free)
 }
@@ -227,7 +239,7 @@ impl Hall {
     pub fn set_booking_rules(&mut self, by: By, r: BookingRules) -> Result<BookingRules> {
         self.write(|c| {
             if ![r.hold_before_min, r.no_show_min].iter().all(|v| (0..=240).contains(v)) {
-                return Err(Error::hall("VALIDATION", "Минуты — целое число от 0 до 240"));
+                return Err(Error::hall(Code::Validation, "Минуты — целое число от 0 до 240"));
             }
             save(c, "bookingRules", &json!(r))?;
             log(c, by, "booking.rules", About::default(), &json!(r))?;
@@ -239,7 +251,7 @@ impl Hall {
     pub fn book(&mut self, by: By, i: &NewBooking) -> Result<Vec<BookingView>> {
         let tz = self.tz;
         self.write(|c| {
-            let invalid = |text: &str| Err(Error::hall("VALIDATION", text));
+            let invalid = |text: &str| Err(Error::hall(Code::Validation, text));
             if i.from < by.now - 5 * MINUTE {
                 return invalid("Начало брони уже прошло");
             }
@@ -264,7 +276,7 @@ impl Hall {
                     "INSERT INTO bookings (ext_id, pc_id, guest_id, guest_name, phone, from_ms, to_ms, note, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     (new_ext_id(), pc, i.guest_id, &name, &phone, i.from, i.to, cut(trim(&i.note), 200), by.operator, by.now),
                 )?;
-                made.push(booking(c, c.last_insert_rowid())?);
+                made.push(booking(c, new_id(c))?);
             }
             let names: Vec<&str> = made.iter().map(|b| b.pc_name.as_str()).collect();
             log(c, by, "booking.add", About::default(), &json!({ "guest": i.guest_name, "pcs": names, "from": i.from, "to": i.to }))?;
@@ -274,10 +286,10 @@ impl Hall {
     }
 
     /// Гость отказался; пришедшая бронь не снимается
-    pub fn cancel_booking(&mut self, by: By, id: i64) -> Result<BookingView> {
+    pub fn cancel_booking(&mut self, by: By, id: BookingId) -> Result<BookingView> {
         self.write(|c| {
-            if booking(c, id)?.status != "booked" {
-                return Err(Error::hall("BOOKING_CLOSED", "Бронь уже закрыта"));
+            if booking(c, id)?.status != BookingStatus::Booked {
+                return Err(Error::hall(Code::BookingClosed, "Бронь уже закрыта"));
             }
             run(c, "UPDATE bookings SET status = 'cancelled', closed_at = ?1 WHERE id = ?2", (by.now, id))?;
             let b = booking(c, id)?;
@@ -293,7 +305,7 @@ impl Hall {
     }
 
     /// Что держит компьютер и что на нём ближайшее
-    pub fn booking_of(&self, pc: i64, now: i64) -> Result<(Option<BookingView>, Option<BookingView>)> {
+    pub fn booking_of(&self, pc: PcId, now: i64) -> Result<(Option<BookingView>, Option<BookingView>)> {
         Ok((hold(self.read(), pc, now)?, next(self.read(), pc, now)?))
     }
 
@@ -307,9 +319,9 @@ impl Hall {
             }
             // Брони, которые скоро начнутся или идут
             let soon = now + rules(c)?.hold_before_min * MINUTE + 2 * 60 * MINUTE;
-            let near: Vec<i64> =
+            let near: Vec<PcId> =
                 all(c, "SELECT DISTINCT pc_id FROM bookings WHERE status = 'booked' AND from_ms <= ?1 AND to_ms > ?2", (soon, now), |r| r.get(0))?;
-            let watch: BTreeSet<i64> = near.into_iter().chain(was.keys().copied()).chain(expired.iter().copied()).collect();
+            let watch: BTreeSet<PcId> = near.into_iter().chain(was.keys().copied()).chain(expired.iter().copied()).collect();
             let (mut shown, mut changed) = (HashMap::new(), expired);
             for pc in watch {
                 let h = hold(c, pc, now)?.map(|b| b.id);
