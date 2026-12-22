@@ -14,7 +14,7 @@ use super::money::grouped;
 use super::prices::{NewPackage, packages, tariff_for};
 use super::rules::{GuestRules, guest_rules};
 use super::sessions::Session;
-use super::settings::{AppsControl, exit_pin, flag};
+use super::settings::{AppsControl, cleanup, exit_pin, flag};
 use super::{Hall, all, one};
 use crate::billing::{days_label, on_sale};
 use crate::errors::Result;
@@ -70,7 +70,7 @@ impl Common {
         Ok(Self {
             club: club_name(c)?,
             exit_pin: exit_pin(c)?,
-            cleanup: Cleanup { accounts: flag(c, "cleanupAccounts")?.as_deref() != Some("0"), apps: flag(c, "cleanupApps")?.as_deref() != Some("0") },
+            cleanup: cleanup(c)?,
             screenshots: flag(c, "screenshots")?.as_deref() == Some("1"),
             apps: super::rules::load(c, "appsControl")?,
             rules: guest_rules(c)?,

@@ -175,7 +175,7 @@ const S = {
   payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
   shiftOpen: z.object({ cashStart: money }),
   barSale: z.object({
-    items: z.array(z.object({ productId: id, qty: z.number().int().min(1).max(99) })).min(1).max(50),
+    items: z.array(z.object({ productId: id, qty: z.number().int().min(1).max(99) })).max(50),
     payment: z.object({ cash: money.optional(), card: money.optional(), other: money.optional(), balance: money.optional() }),
     sessionId: id.optional(),
     guestId: id.optional(),
@@ -234,7 +234,7 @@ export function createHallServer(o: HallServerOptions): Server {
     };
     const key = String(req.headers['x-pc-key'] ?? '');
     if (req.method !== 'GET' || key.length < 20 || !hall.pcByKey(key)) return fail(401, 'Нет доступа');
-    const version = decodeURIComponent(url.pathname.slice('/api/pc-update/'.length));
+    const version = decodePath(url.pathname.slice('/api/pc-update/'.length));
     const ro = hall.rollout;
     const r = ro && ro.version === version ? hall.updates?.get(version) : null;
     if (!r) return fail(404, 'Такой выпуск не раздаётся');
@@ -677,7 +677,7 @@ export function createHallServer(o: HallServerOptions): Server {
   route('GET', '/api/staff', 'admin', () => staff.list());
   route('POST', '/api/staff', 'admin', (c) => staff.create(S.staffNew.parse(c.body), c.staff.name));
   route('PUT', '/api/staff/:id', 'admin', (c) => staff.update(pcId(c), S.staffEdit.parse(c.body), c.staff.name));
-  route('GET', '/api/journal', 'staff', () => hall.events(200));
+  route('GET', '/api/journal', 'staff', (c) => hall.journalFor(c.staff.role, 200));
   route('GET', '/api/links', 'staff', (c) => hall.links.history(z.coerce.number().int().min(1).max(180).catch(7).parse(c.query.get('days') ?? 7)));
 
   /* ---------- Связь с сайтом ---------- */
@@ -720,13 +720,15 @@ export function createHallServer(o: HallServerOptions): Server {
     res.end(JSON.stringify(data));
   };
 
+  /** Список компьютеров — до 40 000 знаков, а кириллица занимает по два байта */
+  const BODY_MAX = 256 * 1024;
   const readBody = (req: IncomingMessage): Promise<unknown> =>
     new Promise((resolve, reject) => {
       let size = 0;
       const chunks: Buffer[] = [];
       req.on('data', (ch: Buffer) => {
         size += ch.length;
-        if (size > 64 * 1024) {
+        if (size > BODY_MAX) {
           reject(new HallError('VALIDATION', 'Слишком большой запрос'));
           req.destroy();
           return;
@@ -754,7 +756,8 @@ export function createHallServer(o: HallServerOptions): Server {
         const header = req.headers.authorization ?? '';
         const token = header.startsWith('Bearer ') ? header.slice(7) : '';
         const who = staff.byToken(token);
-        if (r.access === 'local' && !isLocal(ip)) throw new HallError('FORBIDDEN', 'Первая настройка — только с компьютера кассы');
+        // Имя в запросе — тоже своё: сайт, чей адрес подменили на 127.0.0.1, назовёт себя
+        if (r.access === 'local' && !(isLocal(ip) && /^(localhost|127\.0\.0\.1|\[::1\]|tauri\.localhost)(:\d+)?$/.test(req.headers.host ?? ''))) throw new HallError('FORBIDDEN', 'Первая настройка — только с компьютера кассы');
         if ((r.access === 'staff' || r.access === 'admin') && !who) throw new HallError('AUTH', 'Войдите в кассу');
         if (r.access === 'admin' && who?.role !== 'admin') throw new HallError('FORBIDDEN', 'Это может только администратор кассы');
         const body = req.method === 'GET' ? undefined : await readBody(req);
@@ -817,7 +820,12 @@ export function createHallServer(o: HallServerOptions): Server {
   }
 
   const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://hall');
+    // Адрес присылает кто угодно из сети зала: неразборчивый — отказ, а не падение кассы
+    const url = URL.parse(req.url ?? '/', 'http://hall');
+    if (!url) {
+      res.writeHead(400).end();
+      return;
+    }
     const origin = req.headers.origin;
     if (origin && APP_ORIGINS.has(origin) && url.pathname.startsWith('/api/')) {
       res.setHeader('Access-Control-Allow-Origin', origin);
@@ -831,6 +839,11 @@ export function createHallServer(o: HallServerOptions): Server {
         res.writeHead(204).end();
         return;
       }
+    }
+    // Чужой сайт, открытый в браузере на компьютере кассы, — не экран кассы, хоть запрос и пришёл с этого компьютера
+    if (origin && !APP_ORIGINS.has(origin) && URL.parse(origin)?.host !== req.headers.host && url.pathname.startsWith('/api/')) {
+      json(res, 403, { error: 'Запрос с чужого сайта', code: 'FORBIDDEN' });
+      return;
     }
     if (url.pathname.startsWith('/api/pc-update/')) pcUpdate(req, res, url);
     else if (url.pathname.startsWith('/api/')) void api(req, res, url);

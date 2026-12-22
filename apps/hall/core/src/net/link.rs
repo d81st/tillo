@@ -9,7 +9,7 @@ use serde::Serialize;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 
-use crate::hall::{Offline, SpentNow};
+use crate::hall::{Offline, Presence, SpentNow};
 use crate::protocol::{FoundGame, FromPc, NetKind, PcState, Sound, ToPc, UpdateReport, close};
 
 /// Windows выключается не мгновенно: ждёт программы, ставит обновления
@@ -49,7 +49,9 @@ pub struct Reported {
     pub locked: bool,
     pub session_id: Option<String>,
     pub at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sound: Option<Sound>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateReport>,
 }
 
@@ -227,8 +229,10 @@ impl Link {
         self.state().lines.get(&pc).map(|l| l.machine.clone())
     }
 
-    pub fn net(&self, pc: i64) -> Option<NetKind> {
-        self.state().lines.get(&pc).and_then(|l| l.net)
+    pub fn presence(&self, pc: i64) -> Presence {
+        let s = self.state();
+        let line = s.lines.get(&pc);
+        Presence { online: line.is_some(), net: line.and_then(|l| l.net), wifi_refused: s.refused_wifi.contains(&pc) }
     }
 
     /// С какого момента компьютера нет; на связи или с запуска не подключался — пусто
@@ -243,10 +247,6 @@ impl Link {
 
     pub fn refuse_wifi(&self, pc: i64) {
         self.state().refused_wifi.insert(pc);
-    }
-
-    pub fn wifi_refused(&self, pc: i64) -> bool {
-        self.state().refused_wifi.contains(&pc)
     }
 
     pub fn codes_closed(&self, now: i64) -> bool {

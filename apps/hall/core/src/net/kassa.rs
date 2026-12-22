@@ -16,8 +16,8 @@ use super::link::{Blocked, GamesReport, Link, Reported};
 use super::owner::{Clock, Owner};
 use super::wake;
 use crate::errors::{Error, Result};
-use crate::hall::{Answer, Buy, By, Hall, LoggedIn, OfflineSession, Payment, Question, SessionView, Start, Starting};
-use crate::protocol::{FromPc, NetKind, PowerAction, ShotMime, ToPc};
+use crate::hall::{Answer, Buy, By, Hall, LoggedIn, OfflineSession, Payment, Presence, Question, SessionView, Start, Starting};
+use crate::protocol::{FromPc, PowerAction, ShotMime, ToPc};
 
 /// Сколько чего ждать; в проверках — меньше
 #[derive(Debug, Clone, Copy)]
@@ -116,11 +116,16 @@ impl Kassa {
     pub fn new(hall: Hall, clock: Clock, options: Options, waker: Option<Waker>, topup: Option<Topup>) -> std::io::Result<Self> {
         let link = Link::new();
         let screens = link.clone();
-        let (hall, _thread) = Owner::start(hall, clock.clone(), move |list| screens.show(list))?;
+        let hall = Owner::start(hall, clock.clone(), move |list| screens.show(list))?;
         let waker = waker.unwrap_or_else(|| Arc::new(|mac| Box::pin(async move { wake::send(&mac).await })));
         // Половина ядер — людям: остальные нужны самой кассе и её экрану
         let cores = available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 4));
         Ok(Self(Arc::new(Parts { hall, link, clock, options, greeting: Semaphore::new(64), checking: Semaphore::new(cores), waker, topup })))
+    }
+
+    /// Время кассы
+    pub fn now(&self) -> i64 {
+        (self.clock)()
     }
 
     /// Ход времени: раз в секунду — сроки сессий и брони, с каждым пингом — наигранное без лимита
@@ -320,12 +325,8 @@ impl Kassa {
         self.link.online(pc)
     }
 
-    pub fn net(&self, pc: i64) -> Option<NetKind> {
-        self.link.net(pc)
-    }
-
-    pub fn wifi_refused(&self, pc: i64) -> bool {
-        self.link.wifi_refused(pc)
+    pub fn presence(&self, pc: i64) -> Presence {
+        self.link.presence(pc)
     }
 
     pub fn lost_at(&self, pc: i64) -> Option<i64> {
@@ -344,9 +345,10 @@ impl Kassa {
         self.link.blocked(pc)
     }
 
-    /// Отпустить все компьютеры: касса закрывается
-    pub fn close(&self) {
+    /// Касса закрывается: отпустить компьютеры, доделать начатое, закрыть базу
+    pub async fn close(&self) {
         self.link.close_all();
+        self.hall.close().await;
     }
 }
 

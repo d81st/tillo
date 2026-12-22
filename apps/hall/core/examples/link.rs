@@ -9,9 +9,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tillo_hall_core::backup::Backups;
 use tillo_hall_core::db::Db;
 use tillo_hall_core::errors::{Error, Result};
 use tillo_hall_core::hall::{Buy, By, GuestEdit, Hall, NewGuest, Payment, Switch};
+use tillo_hall_core::net::api::{App, Gate, House};
+use tillo_hall_core::net::ui::Ui;
 use tillo_hall_core::net::{Kassa, NewSession, Options, PayLink, cert, discovery::Discovery, front};
 use tillo_hall_core::protocol::PowerAction;
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
@@ -163,7 +166,7 @@ impl Desk {
                 Ok(Value::Null)
             }
             Op::About { id } => Ok(json!({
-                "online": k.online(id), "net": k.net(id), "lostAt": k.lost_at(id).is_some(), "wifiRefused": k.wifi_refused(id),
+                "online": k.online(id), "net": k.presence(id).net, "lostAt": k.lost_at(id).is_some(), "wifiRefused": k.presence(id).wifi_refused,
                 "locked": k.reported(id).map(|r| r.locked), "games": k.games(id).map(|g| g.found.len()), "blocked": k.blocked(id).iter().map(|b| b.count).collect::<Vec<_>>(),
             })),
             Op::Events => self.hall(|h, _| h.events(200).map(|e| e.into_iter().map(|e| e.kind).collect::<Vec<_>>())).await,
@@ -184,9 +187,12 @@ async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let ms = |i: usize| Duration::from_millis(args[i].parse().unwrap());
     let shift = Arc::new(AtomicI64::new(0));
+    // LINK_NOW — часы стоят и идут только по команде: ответы двух серверов можно сравнить до миллисекунды
+    let frozen: Option<i64> = std::env::var("LINK_NOW").ok().map(|v| v.parse().unwrap());
     let clock = {
         let shift = shift.clone();
-        Arc::new(move || i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap() + shift.load(Ordering::SeqCst))
+        let real = || i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap();
+        Arc::new(move || frozen.unwrap_or_else(real) + shift.load(Ordering::SeqCst))
     };
     let mut hall = Hall::new(Db::open(Path::new(&args[1])).unwrap(), 300).unwrap();
     let tls = cert::tls(&mut hall).unwrap();
@@ -210,11 +216,18 @@ async fn main() {
     let discovery = Discovery::bind(0).await.unwrap();
     let udp = discovery.port().unwrap();
     println!("{}", json!({ "port": port, "strange": strange, "udp": udp, "fingerprint": tls.fingerprint }));
-    tokio::spawn(front::listen(listener, tls.clone(), front::routes(kassa.clone()), front::is_loopback));
+    let db = std::path::PathBuf::from(&args[1]);
+    let backups = Backups::new(&db, db.with_extension("copies"), 300);
+    let house = House { port, fingerprint: tls.fingerprint.clone(), backups: Some((db, backups)), restart: None, gate: Gate::default() };
+    let ui = std::env::var("HALL_UI").map_or_else(|_| Ui::default(), |dir| Ui::load(Path::new(&dir)).unwrap());
+    let routes = front::routes(App { kassa: kassa.clone(), house: Arc::new(house) }, ui);
+    tokio::spawn(front::listen(listener, tls.clone(), routes.clone(), front::is_loopback));
     // Тот же вход, но всякий адрес на нём — чужой
-    tokio::spawn(front::listen(foreign, tls, front::routes(kassa.clone()), |_| false));
+    tokio::spawn(front::listen(foreign, tls, routes, |_| false));
     tokio::spawn(discovery.answer(kassa.clone(), port));
-    tokio::spawn(kassa.clone().keep_time());
+    if frozen.is_none() {
+        tokio::spawn(kassa.clone().keep_time());
+    }
 
     let desk = Arc::new(Desk { kassa, shift, wake_works });
     let mut lines = BufReader::new(stdin()).lines();

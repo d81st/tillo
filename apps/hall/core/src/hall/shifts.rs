@@ -60,6 +60,9 @@ pub struct ShiftView {
     pub from_balance: i64,
     pub bonuses: i64,
     pub bar: BarTotal,
+    /// Деньги скрыты от того, кто смотрит
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub money_hidden: bool,
 }
 
 pub(super) fn open_shift_id(c: &Connection) -> Result<Option<i64>> {
@@ -123,6 +126,7 @@ pub(super) fn view(c: &Connection, id: i64) -> Result<ShiftView> {
             from_balance: -(op("spend").0 + op("return").0),
             bonuses,
             bar,
+            money_hidden: false,
         })
     })?
     .ok_or_else(|| Error::hall("NOT_FOUND", "Смена не найдена"))

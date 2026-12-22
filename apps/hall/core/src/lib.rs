@@ -7,6 +7,7 @@
 
 pub mod backup;
 pub mod billing;
+mod check;
 pub mod db;
 pub mod errors;
 pub mod hall;

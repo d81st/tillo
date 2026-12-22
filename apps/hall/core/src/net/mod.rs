@@ -6,6 +6,7 @@
 //!   компьютер его подтвердил. Медленный компьютер не копит очередь и никого не задерживает;
 //! - до ключа компьютера обслуживает другая функция, чем после: перепутать нельзя.
 
+pub mod api;
 pub mod cert;
 pub mod discovery;
 pub mod front;
@@ -13,6 +14,7 @@ mod kassa;
 mod line;
 mod link;
 pub mod owner;
+pub mod ui;
 pub mod wake;
 
 pub use kassa::{Kassa, NewSession, Options, PayLink, Shot, Topup};

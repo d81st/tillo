@@ -40,7 +40,7 @@ pub struct Block {
     pub title: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewPackage {
     pub name: String,
@@ -66,7 +66,7 @@ fn tariff_row(r: &Row) -> rusqlite::Result<(String, i64, String)> {
 
 const PACKAGES: &str = "SELECT name, zone, minutes, until_minute, price, sale_from, sale_to FROM packages WHERE active = 1";
 
-fn package_row(r: &Row) -> rusqlite::Result<NewPackage> {
+pub(super) fn package_row(r: &Row) -> rusqlite::Result<NewPackage> {
     Ok(NewPackage { name: r.get(0)?, zone: r.get(1)?, minutes: r.get(2)?, until_minute: r.get(3)?, price: r.get(4)?, sale_from: r.get(5)?, sale_to: r.get(6)? })
 }
 

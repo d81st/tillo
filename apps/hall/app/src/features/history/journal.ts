@@ -171,7 +171,7 @@ export function describe(e: JournalEvent, pc: string): string {
     case 'shift.collect':
       return `Забрали из кассы ${sum(n(d.amount))}${d.note ? ` — ${String(d.note)}` : ''}`;
     case 'shift.close':
-      return `Смена сдана: пересчитано ${sum(n(d.cashCounted))}${n(d.discrepancy) ? `, расхождение ${signed(n(d.discrepancy))} сум` : ', касса сошлась'}`;
+      return `Смена сдана: пересчитано ${sum(n(d.cashCounted))}${d.moneyHidden ? '' : n(d.discrepancy) ? `, расхождение ${signed(n(d.discrepancy))} сум` : ', касса сошлась'}`;
     default:
       return e.kind;
   }

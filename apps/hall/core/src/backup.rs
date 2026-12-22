@@ -56,6 +56,10 @@ impl Backups {
     }
 
     /// Копия базы прямо сейчас — целостная, даже пока касса работает
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn make(&self, db: &Db, kind: Kind, now: i64) -> Result<BackupInfo> {
         fs::create_dir_all(&self.dir)?;
         let name = free_name(&self.dir, now, self.tz_offset_min, kind);

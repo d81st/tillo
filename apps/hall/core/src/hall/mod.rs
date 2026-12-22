@@ -25,6 +25,7 @@ mod sessions;
 mod settings;
 mod shifts;
 mod staff;
+mod view;
 mod wallet;
 
 use std::collections::{BTreeSet, HashMap};
@@ -32,6 +33,7 @@ use std::collections::{BTreeSet, HashMap};
 use rusqlite::{Connection, OptionalExtension, Params, Row};
 use serde_json::Value;
 
+use crate::check::trim;
 use crate::db::Db;
 use crate::errors::Result;
 use crate::protocol::UpdateOffer;
@@ -54,6 +56,7 @@ pub use sessions::{LoggedIn, Offline, OfflineSession, SessionView, Start, Starti
 pub use settings::{AppsControl, Switch};
 pub use shifts::{CashOut, Flow, ShiftView};
 pub use staff::{Entered, LoginKind, NewStaff, Rights, Role, SiteStaff, StaffEdit, StaffView};
+pub use view::{GameStat, GameStats, MapPc, Package, PcStatus, Presence, Right};
 pub use wallet::{OnlineTopup, OnlineTopupView, OpView};
 
 /// Кто и когда: часы и сотрудник приходят снаружи, поэтому один и тот же вечер можно повторить секунда в секунду
@@ -83,6 +86,10 @@ impl Hall {
         // Сервер выключили посреди старта: компьютер не подтвердил — сессии не было
         db.conn().execute("UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'", [])?;
         Ok(Self { db, tz, changed: BTreeSet::new(), shown: HashMap::new(), stamped_at: 0, muted: HashMap::new(), release: None })
+    }
+
+    pub fn tz(&self) -> i64 {
+        self.tz
     }
 
     /// Все компьютеры зала
@@ -152,11 +159,6 @@ fn log(c: &Connection, by: By, kind: &str, about: About, data: &Value) -> Result
         (by.now, kind, about.pc, about.session, by.operator, data.to_string()),
     )?;
     Ok(())
-}
-
-/// Пробелы по краям — те же, что убирает `trim()` в JavaScript
-fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
 /// Первые `n` знаков — счёт как у `slice()` в JavaScript (UTF-16)

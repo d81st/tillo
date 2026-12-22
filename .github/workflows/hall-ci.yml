@@ -80,7 +80,16 @@ jobs:
       - name: Сверка — деньги и сообщения
         run: cargo test --locked
         working-directory: apps/hall/core
-      - name: Сверка — одна база на двух серверах
+      - name: Сверка — база, вечера, связь и запросы экрана на двух серверах
         run: npm run core:base
         env:
           SEED: ${{ github.run_number }}
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Настоящая программа ПК против кассы на Rust
+        run: |
+          (cd core && cargo build --locked --bin tillo-hall)
+          exe="$PWD/core/target/debug/tillo-hall"
+          [ -f "$exe.exe" ] && exe="$(cygpath -w "$exe.exe")"
+          cd pc && HALL_E2E=1 HALL_EXE="$exe" dotnet test --project tests/TilloPc.Tests

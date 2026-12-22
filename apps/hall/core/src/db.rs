@@ -19,6 +19,8 @@ impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;")?;
+        // Обычно помнятся 16 разобранных запросов, а карта зала с сессиями задаёт больше: каждый раз разбирались бы заново
+        conn.set_prepared_statement_cache_capacity(256);
         let mut db = Self(conn);
         db.migrate()?;
         Ok(db)

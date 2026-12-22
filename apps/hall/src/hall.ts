@@ -2428,6 +2428,13 @@ export class Hall {
       .map((r) => ({ at: r.at, kind: r.kind, pcId: r.pc_id, sessionId: r.session_id, operator: r.operator, data: JSON.parse(r.data) as unknown }));
   }
 
+  /** Журнал для сотрудника: без права видеть выручку — без того, сколько должно было лежать в кассе и сошлась ли она */
+  journalFor(role: 'admin' | 'operator', limit: number): ReturnType<Hall['events']> {
+    const all = this.events(limit);
+    if (this.can(role, 'revenue')) return all;
+    return all.map((e) => (e.kind === 'shift.close' ? { ...e, data: { cashCounted: (e.data as { cashCounted: number }).cashCounted, moneyHidden: true } } : e));
+  }
+
   /** Запись в журнал действий снаружи — для того, что делается мимо сессий и денег (завели гостя, сменили ПИН) */
   note(kind: string, operator: string, data: Record<string, unknown> = {}): void {
     this.log(kind, { operator, data });

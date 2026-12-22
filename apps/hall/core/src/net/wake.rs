@@ -2,7 +2,8 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 
-use if_addrs::{IfAddr, get_if_addrs};
+use if_addrs::{IfAddr, Interface, get_if_addrs};
+use serde::Serialize;
 use tokio::net::UdpSocket;
 
 /// Адрес уже проверен залом: «AA:BB:CC:DD:EE:FF»
@@ -31,6 +32,27 @@ pub fn targets() -> Vec<Ipv4Addr> {
         }
     }
     out
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Adapter {
+    pub name: String,
+    pub address: Ipv4Addr,
+    /// По имени: точнее система без особых прав не скажет
+    pub wifi: bool,
+}
+
+/// Адреса кассы в сети клуба — по ним её видят компьютеры
+pub fn adapters() -> Vec<Adapter> {
+    let own = |i: Interface| match i.addr {
+        IfAddr::V4(a) if !a.ip.is_loopback() && !a.ip.is_link_local() => {
+            let name = i.name.to_lowercase();
+            let wifi = ["wifi", "wi-fi", "wlan", "wireless", "беспровод"].iter().any(|w| name.contains(w));
+            Some(Adapter { name: i.name, address: a.ip, wifi })
+        }
+        _ => None,
+    };
+    get_if_addrs().unwrap_or_default().into_iter().filter_map(own).collect()
 }
 
 /// Отправить во все сети. Возвращает, во сколько ушло

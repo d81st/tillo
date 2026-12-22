@@ -12,7 +12,7 @@ use super::pcs::{every, pc};
 use super::rules::save;
 use super::{About, By, Hall, all, cut, log, new_ext_id, one, run, trim};
 use crate::errors::{Error, Result};
-use crate::protocol::{ExitPin, UpdateOffer};
+use crate::protocol::{Cleanup, ExitPin, UpdateOffer};
 
 /// Сколько экран гостя показывает «администратор идёт»
 const COMING_MS: i64 = 15_000;
@@ -69,6 +69,11 @@ pub(super) fn exit_pin(c: &Connection) -> Result<Option<ExitPin>> {
     Ok(flag(c, "exitPin")?.and_then(|v| serde_json::from_str(&v).ok()))
 }
 
+/// Что убирать после гостя
+pub(super) fn cleanup(c: &Connection) -> Result<Cleanup> {
+    Ok(Cleanup { accounts: flag(c, "cleanupAccounts")?.as_deref() != Some("0"), apps: flag(c, "cleanupApps")?.as_deref() != Some("0") })
+}
+
 impl Hall {
     pub fn set_switch(&mut self, by: By, what: Switch, on: bool) -> Result<()> {
         self.write(|c| {
@@ -78,6 +83,10 @@ impl Hall {
             // Запрет Wi-Fi никого не отключает (у гостя может идти игра): он действует со следующего подключения
             Ok(((), if what == Switch::Wifi { vec![] } else { every(c)? }))
         })
+    }
+
+    pub fn cleanup(&self) -> Result<Cleanup> {
+        cleanup(self.read())
     }
 
     pub fn wifi_allowed(&self) -> Result<bool> {

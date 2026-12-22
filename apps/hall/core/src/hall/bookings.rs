@@ -124,6 +124,11 @@ pub(super) fn hold(c: &Connection, pc: i64, now: i64) -> Result<Option<BookingVi
     first(c, "WHERE b.pc_id = ?1 AND b.status = 'booked' AND b.from_ms <= ?2 AND b.to_ms > ?3 ORDER BY b.from_ms LIMIT 1", (pc, until, now))
 }
 
+/// Все ещё не закончившиеся брони по времени начала
+pub(super) fn upcoming(c: &Connection, now: i64) -> Result<Vec<BookingView>> {
+    find(c, "WHERE b.status = 'booked' AND b.to_ms > ?1 ORDER BY b.from_ms, b.id", [now])
+}
+
 /// Ближайшая бронь компьютера
 pub(super) fn next(c: &Connection, pc: i64, now: i64) -> Result<Option<BookingView>> {
     first(c, "WHERE b.pc_id = ?1 AND b.status = 'booked' AND b.to_ms > ?2 ORDER BY b.from_ms LIMIT 1", (pc, now))

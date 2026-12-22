@@ -65,41 +65,42 @@ struct Guest {
     view: GuestView,
 }
 
-const SELECT: &str = "SELECT g.*, (SELECT MAX(at) FROM guest_ops WHERE guest_id = g.id AND kind <> 'import') AS last_op,
-    (SELECT MAX(started_at) FROM sessions WHERE guest_id = g.id) AS last_session FROM guests g";
+const SELECT: &str = "SELECT g.id, g.ext_id, g.name, g.phone, g.login, g.balance, g.bonus, g.active, g.debt, g.created_at, g.renewed_at, g.credit_limit, g.cloud_limit, g.cloud_level,
+    g.rules_hash, g.rules_at, g.pin_hash, g.failed, g.locked_until, g.referrer_id, g.referral_paid_at,
+    (SELECT MAX(at) FROM guest_ops WHERE guest_id = g.id AND kind <> 'import'),
+    (SELECT MAX(started_at) FROM sessions WHERE guest_id = g.id) FROM guests g";
 
 impl Guest {
-    fn from_row(r: &Row, rules: &GuestRules, now: i64) -> rusqlite::Result<Self> {
-        let created_at: i64 = r.get("created_at")?;
-        let times: [Option<i64>; 3] = [r.get("renewed_at")?, r.get("last_op")?, r.get("last_session")?];
+    fn from_row(r: &Row, rules: &GuestRules, hash: &str, now: i64) -> rusqlite::Result<Self> {
+        let created_at: i64 = r.get(9)?;
+        let times: [Option<i64>; 3] = [r.get(10)?, r.get(21)?, r.get(22)?];
         let last_active_at = times.into_iter().flatten().fold(created_at, i64::max);
-        let (manual, cloud): (i64, i64) = (r.get("credit_limit")?, r.get("cloud_limit")?);
-        let accepted: Option<String> = r.get("rules_hash")?;
-        let hash = rules.hash();
-        let pin_hash: Option<String> = r.get("pin_hash")?;
+        let (manual, cloud): (i64, i64) = (r.get(11)?, r.get(12)?);
+        let accepted: Option<String> = r.get(14)?;
+        let pin_hash: Option<String> = r.get(16)?;
         Ok(Self {
-            failed: r.get("failed")?,
-            locked_until: r.get("locked_until")?,
-            referrer: r.get("referrer_id")?,
-            referral_paid_at: r.get("referral_paid_at")?,
+            failed: r.get(17)?,
+            locked_until: r.get(18)?,
+            referrer: r.get(19)?,
+            referral_paid_at: r.get(20)?,
             view: GuestView {
-                id: r.get("id")?,
-                ext_id: r.get("ext_id")?,
-                name: r.get("name")?,
-                phone: r.get("phone")?,
-                login: r.get("login")?,
+                id: r.get(0)?,
+                ext_id: r.get(1)?,
+                name: r.get(2)?,
+                phone: r.get(3)?,
+                login: r.get(4)?,
                 has_pin: pin_hash.as_deref().is_some_and(|p| !p.is_empty()),
-                balance: r.get("balance")?,
-                bonus: r.get("bonus")?,
-                active: r.get("active")?,
+                balance: r.get(5)?,
+                bonus: r.get(6)?,
+                active: r.get(7)?,
                 created_at,
                 last_active_at,
                 expired: rules.expire_days > 0 && now - last_active_at > rules.expire_days * DAY_MS,
-                rules_accepted_at: if !hash.is_empty() && accepted.as_deref() == Some(&hash) { r.get("rules_at")? } else { None },
+                rules_accepted_at: if !hash.is_empty() && accepted.as_deref() == Some(hash) { r.get(15)? } else { None },
                 credit_limit: if manual > 0 { manual } else { cloud },
                 credit_source: if manual > 0 { Some("manual") } else { (cloud > 0).then_some("site") },
-                credit_level: if manual > 0 { String::new() } else { r.get("cloud_level")? },
-                debt: r.get("debt")?,
+                credit_level: if manual > 0 { String::new() } else { r.get(13)? },
+                debt: r.get(8)?,
             },
             pin_hash,
         })
@@ -108,7 +109,8 @@ impl Guest {
 
 fn find(c: &Connection, tail: &str, p: impl rusqlite::Params, now: i64) -> Result<Vec<Guest>> {
     let rules = guest_rules(c)?;
-    all(c, &format!("{SELECT} {tail}"), p, |r| Guest::from_row(r, &rules, now))
+    let hash = rules.hash();
+    all(c, &format!("{SELECT} {tail}"), p, |r| Guest::from_row(r, &rules, &hash, now))
 }
 
 fn row(c: &Connection, id: i64, now: i64) -> Result<Guest> {

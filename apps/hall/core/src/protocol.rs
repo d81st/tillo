@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::check::{absent, int, int_in, int_opt, ints, list, text, text_opt, trimmed};
+use crate::check::{self, Obj, absent, int, int_in, int_opt, ints, list, text, text_opt, trimmed};
 
 pub const PROTOCOL_VERSION: i64 = 1;
 /// Снимок экрана в base64 — не больше; остальные сообщения короткие
@@ -209,7 +209,7 @@ impl FromPc {
     /// действует последний, как в `JSON.parse`
     pub fn parse(raw: &str) -> Option<Self> {
         let v: serde_json::Value = serde_json::from_str(raw).ok()?;
-        serde_json::from_value(v).ok()
+        serde_json::from_value::<Obj<Self>>(v).ok().map(|m| m.0)
     }
 }
 
@@ -401,93 +401,4 @@ pub enum ToPc {
         code: String,
         message: String,
     },
-}
-
-/// Проверки полей — как у zod: длина в символах Unicode, целое — и `5`, и `5.0`, `null` вместо «нет поля» не принимается
-mod check {
-    use serde::de::{Deserialize, Deserializer, Error, Visitor};
-
-    /// Наибольшее целое, которое JavaScript хранит точно
-    const SAFE: i64 = 9_007_199_254_740_991;
-
-    struct IntVisitor;
-    impl Visitor<'_> for IntVisitor {
-        type Value = i64;
-        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-            f.write_str("целое число")
-        }
-        fn visit_i64<E: Error>(self, v: i64) -> Result<i64, E> {
-            if v.abs_diff(0) <= SAFE.unsigned_abs() { Ok(v) } else { Err(E::custom("слишком большое число")) }
-        }
-        fn visit_u64<E: Error>(self, v: u64) -> Result<i64, E> {
-            self.visit_i64(i64::try_from(v).map_err(E::custom)?)
-        }
-        #[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "проверено строкой выше: целое и в пределах SAFE")]
-        fn visit_f64<E: Error>(self, v: f64) -> Result<i64, E> {
-            if v.trunc() == v && v.abs() <= SAFE as f64 { Ok(v as i64) } else { Err(E::custom("не целое число")) }
-        }
-    }
-
-    pub fn int<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
-        d.deserialize_any(IntVisitor)
-    }
-
-    pub fn int_in<'de, D: Deserializer<'de>, const MIN: i64, const MAX: i64>(d: D) -> Result<i64, D::Error> {
-        let v = int(d)?;
-        if (MIN..=MAX).contains(&v) { Ok(v) } else { Err(D::Error::custom("число вне пределов")) }
-    }
-
-    pub fn int_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
-        int(d).map(Some)
-    }
-
-    /// Целое как элемент списка
-    struct Int(i64);
-    impl<'de> Deserialize<'de> for Int {
-        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            int(d).map(Int)
-        }
-    }
-
-    pub fn list<'de, D: Deserializer<'de>, T: Deserialize<'de>, const MAX: usize>(d: D) -> Result<Vec<T>, D::Error> {
-        let v = Vec::<T>::deserialize(d)?;
-        if v.len() <= MAX { Ok(v) } else { Err(D::Error::custom("слишком длинный список")) }
-    }
-
-    pub fn ints<'de, D: Deserializer<'de>, const MAX: usize>(d: D) -> Result<Vec<i64>, D::Error> {
-        Ok(list::<D, Int, MAX>(d)?.into_iter().map(|x| x.0).collect())
-    }
-
-    fn fits<E: Error>(s: String, min: usize, max: usize) -> Result<String, E> {
-        let n = s.chars().count();
-        if n >= min && n <= max { Ok(s) } else { Err(E::custom("длина текста")) }
-    }
-
-    pub fn text<'de, D: Deserializer<'de>, const MIN: usize, const MAX: usize>(d: D) -> Result<String, D::Error> {
-        fits(String::deserialize(d)?, MIN, MAX)
-    }
-
-    pub fn text_opt<'de, D: Deserializer<'de>, const MAX: usize>(d: D) -> Result<Option<String>, D::Error> {
-        text::<D, 0, MAX>(d).map(Some)
-    }
-
-    pub fn text_nullish<'de, D: Deserializer<'de>, const MAX: usize>(d: D) -> Result<Option<Option<String>>, D::Error> {
-        Option::<String>::deserialize(d)?.map(|s| fits(s, 0, MAX)).transpose().map(Some)
-    }
-
-    /// Пробелы по краям — как `String.trim` в JavaScript: с меткой порядка байтов, но без U+0085
-    pub fn trimmed<'de, D: Deserializer<'de>, const MIN: usize, const MAX: usize>(d: D) -> Result<String, D::Error> {
-        let s = String::deserialize(d)?;
-        fits(s.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')).to_owned(), MIN, MAX)
-    }
-
-    pub fn pair_code<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-        let s = String::deserialize(d)?;
-        if s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit()) { Ok(s) } else { Err(D::Error::custom("нужны шесть цифр")) }
-    }
-
-    /// Поле может отсутствовать, но если пришло — разбирается по-настоящему (для `Option<Option<T>>` `null` — это значение)
-    pub fn absent<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
-        T::deserialize(d).map(Some)
-    }
 }

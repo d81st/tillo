@@ -17,6 +17,7 @@ namespace TilloPc.Tests;
 public sealed class HallE2eTests : IAsyncLifetime
 {
   private Process? _hall;
+  private string? _home;
   private HttpClient _http = null!;
   private int _port;
   private int _udpPort;
@@ -32,7 +33,9 @@ public sealed class HallE2eTests : IAsyncLifetime
     }
     _port = FreePort();
     _udpPort = FreeUdpPort();
-    var psi = new ProcessStartInfo("node", ["--disable-warning=ExperimentalWarning", "--import", "tsx", "src/playground.ts"])
+    // HALL_EXE — касса на Rust вместо кассы на Node.js: те же проверки, та же программа ПК
+    var exe = Environment.GetEnvironmentVariable("HALL_EXE");
+    var psi = new ProcessStartInfo(exe ?? "node", exe is null ? ["--disable-warning=ExperimentalWarning", "--import", "tsx", "src/playground.ts"] : [])
     {
       WorkingDirectory = dir,
       RedirectStandardOutput = true,
@@ -40,6 +43,11 @@ public sealed class HallE2eTests : IAsyncLifetime
       UseShellExecute = false,
     };
     psi.Environment["PLAY_EMPTY"] = "1";
+    if (exe is not null)
+    {
+      _home = Directory.CreateTempSubdirectory("tillo-e2e-").FullName;
+      psi.Environment["HALL_DB"] = Path.Combine(_home, "hall.db");
+    }
     psi.Environment["HALL_PORT"] = _port.ToString();
     psi.Environment["HALL_DISCOVERY_PORT"] = _udpPort.ToString();
     _hall = Process.Start(psi)!;
@@ -60,6 +68,7 @@ public sealed class HallE2eTests : IAsyncLifetime
     foreach (var l in _links) await l.DisposeAsync();
     StopHall();
     _http?.Dispose();
+    if (_home is not null) Directory.Delete(_home, recursive: true);
   }
 
   [Fact]
