@@ -94,10 +94,11 @@ pub(super) fn view(c: &Connection, id: i64) -> Result<ShiftView> {
     })?;
     let collected = collections.iter().map(|x| x.amount).sum();
     let cash = flow("cash");
-    let bar = c.query_row("SELECT COUNT(*), COALESCE(SUM(total), 0) FROM bar_sales WHERE shift_id = ?1", [id], |r| {
-        Ok(BarTotal { count: r.get(0)?, total: r.get(1)? })
-    })?;
-    let sessions_started = c.query_row("SELECT COUNT(*) FROM sessions WHERE shift_id = ?1 AND status <> 'cancelled'", [id], |r| r.get(0))?;
+    let bar =
+        one(c, "SELECT COUNT(*), COALESCE(SUM(total), 0) FROM bar_sales WHERE shift_id = ?1", [id], |r| Ok(BarTotal { count: r.get(0)?, total: r.get(1)? }))?
+            .unwrap_or(BarTotal { count: 0, total: 0 });
+    let started = "SELECT COUNT(*) FROM sessions WHERE shift_id = ?1 AND status <> 'cancelled'";
+    let sessions_started = one(c, started, [id], |r| r.get(0))?.unwrap_or(0);
     one(c, "SELECT status, opened_at, opened_by, cash_start, closed_at, closed_by, cash_counted, note FROM shifts WHERE id = ?1", [id], |r| {
         let cash_start: i64 = r.get(3)?;
         let cash_counted: Option<i64> = r.get(6)?;

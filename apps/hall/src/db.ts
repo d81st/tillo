@@ -480,6 +480,18 @@ export const STEPS: string[] = [
   CREATE INDEX idx_link_breaks_from ON link_breaks (from_ms);
   CREATE INDEX idx_link_breaks_open ON link_breaks (pc_id) WHERE to_ms IS NULL;
   `,
+  `
+  -- За год в базе сто тысяч сессий. Без этих указателей касса раз в секунду читала их все, а список гостей открывался 15 секунд
+  CREATE INDEX idx_sessions_status ON sessions (status, ended_at);
+  CREATE INDEX idx_sessions_shift ON sessions (shift_id, status, ended_at);
+  CREATE INDEX idx_sessions_pc ON sessions (pc_id, status, ended_at);
+  CREATE INDEX idx_sessions_guest ON sessions (guest_id, started_at) WHERE guest_id IS NOT NULL;
+  DROP INDEX idx_sessions_open;
+  CREATE INDEX idx_blocks_session ON session_blocks (session_id);
+  CREATE INDEX idx_guest_ops_shift ON guest_ops (shift_id, kind);
+  CREATE INDEX idx_guest_ops_seen ON guest_ops (guest_id, at) WHERE kind <> 'import';
+  CREATE INDEX idx_bar_sales_unsynced ON bar_sales (id) WHERE synced_at IS NULL;
+  `,
 ];
 
 function migrate(db: Db): void {

@@ -37,7 +37,7 @@
   `npm run playground` (живой зал на имитаторах). К сайту не подключён и на Render не собирается.
 - `apps/hall/core/` — сервер зала на Rust, переносится по частям рядом с Node.js (план — `docs/HALL_RUST_REVIEW.md`, раздел 3; учебник, глава 43).
   Правильный ответ — нынешний TypeScript. Меняешь `billing.ts`, `protocol.ts`, `secrets.ts`, `backup.ts`, `guests.ts`, `bookings.ts`, `bar.ts`, `staff.ts`, `links.ts`, `report.ts`, `games.ts`, `hall.ts` — меняй и Rust (`core/src/hall/`, сверка `core/cases/hall.test.ts`); `agents.ts`, `transport.ts`, `discovery.ts`, `wol.ts`, `cert.ts` — `core/src/net/` (сверка `core/cases/link.test.ts`); `api.ts` — `core/src/net/api/` (сверка `core/cases/api.test.ts`); новый шаг базы в `db.ts` —
-  отправить и `core/src/schema.sql` (его пишет `core:cases`). Проверка: `cd apps/hall && npm run core:cases && (cd core && cargo fmt --check &&
+  отправить и `core/src/schema.sql` (его пишет `core:cases`). Запрос, который читает растущую таблицу (сессии, журнал, деньги…) целиком, проверки не пропускают (`scripts/plans.mjs`, `core/src/plans.rs`): нужен указатель. Проверка: `cd apps/hall && npm run core:cases && (cd core && cargo fmt --check &&
   cargo clippy --all-targets && cargo test) && npm run core:base`.
 - `apps/hall/pc/` — программа игрового ПК (C#, .NET 10). Проверки: `cd apps/hall/pc && dotnet test --project tests/TilloPc.Tests`
   (сквозная — при установленных пакетах `apps/hall/`). На Windows её собирает и запускает GitHub Actions

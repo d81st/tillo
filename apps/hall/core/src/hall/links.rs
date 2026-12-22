@@ -146,7 +146,7 @@ impl Hall {
             if let Some(prev) = prev {
                 run(c, "INSERT INTO link_breaks (kind, from_ms, to_ms) VALUES ('lost', ?1, ?2)", (prev, now))?;
             }
-            run(c, "DELETE FROM link_breaks WHERE to_ms IS NOT NULL AND to_ms < ?1", [now - KEEP_MS])?;
+            run(c, "DELETE FROM link_breaks WHERE from_ms < ?1 AND to_ms < ?1", [now - KEEP_MS])?;
             stamp(c, now)?;
             Ok(((), vec![]))
         })?;

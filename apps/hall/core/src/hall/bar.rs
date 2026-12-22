@@ -139,7 +139,7 @@ impl Hall {
         self.write(|c| {
             let pending: HashMap<i64, i64> = all(
                 c,
-                "SELECT i.product_id, SUM(i.qty) FROM bar_items i JOIN bar_sales s ON s.id = i.sale_id WHERE s.synced_at IS NULL GROUP BY i.product_id",
+                "SELECT i.product_id, SUM(i.qty) FROM bar_sales s CROSS JOIN bar_items i ON i.sale_id = s.id WHERE s.synced_at IS NULL GROUP BY i.product_id",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?

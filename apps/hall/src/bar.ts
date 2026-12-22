@@ -101,7 +101,7 @@ export class Bar {
   applyCatalog(list: BarProduct[]): void {
     const pending = new Map<number, number>();
     for (const r of this.db.all<{ product_id: number; qty: number }>(
-      `SELECT i.product_id, SUM(i.qty) AS qty FROM bar_items i JOIN bar_sales s ON s.id = i.sale_id WHERE s.synced_at IS NULL GROUP BY i.product_id`,
+      `SELECT i.product_id, SUM(i.qty) AS qty FROM bar_sales s CROSS JOIN bar_items i ON i.sale_id = s.id WHERE s.synced_at IS NULL GROUP BY i.product_id`,
     )) pending.set(r.product_id, r.qty);
     this.db.tx(() => {
       this.db.run('UPDATE bar_products SET active = 0');

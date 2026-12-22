@@ -197,8 +197,7 @@ export class Guests {
     const needle = q.trim().toLowerCase();
     const rows = this.db.all<GuestRow>(
       `SELECT g.*, (SELECT MAX(at) FROM guest_ops WHERE guest_id = g.id AND kind <> 'import') AS last_op, (SELECT MAX(started_at) FROM sessions WHERE guest_id = g.id) AS last_session
-       FROM guests g LEFT JOIN (SELECT guest_id, MAX(id) AS last FROM guest_ops GROUP BY guest_id) o ON o.guest_id = g.id
-       ORDER BY g.active DESC, COALESCE(o.last, 0) DESC, g.id DESC`,
+       FROM guests g ORDER BY g.active DESC, COALESCE((SELECT MAX(id) FROM guest_ops WHERE guest_id = g.id), 0) DESC, g.id DESC`,
     );
     // Фильтр в коде: в SQLite LOWER() не знает кириллицы
     const digits = needle.replace(/\D/g, '');

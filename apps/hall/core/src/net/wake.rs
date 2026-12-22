@@ -2,7 +2,7 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 
-use if_addrs::{IfAddr, Interface, get_if_addrs};
+use if_addrs::{IfAddr, Ifv4Addr, Interface, get_if_addrs};
 use serde::Serialize;
 use tokio::net::UdpSocket;
 
@@ -20,15 +20,21 @@ pub fn magic_packet(mac: &str) -> Option<[u8; 102]> {
     parts.next().is_none().then_some(packet)
 }
 
+/// Работающие сети кассы; выдернутый кабель и спящий мост — не сеть
+fn networks() -> impl Iterator<Item = (String, Ifv4Addr)> {
+    get_if_addrs().unwrap_or_default().into_iter().filter(Interface::is_oper_up).filter_map(|i| match i.addr {
+        IfAddr::V4(a) if !a.ip.is_loopback() => Some((i.name, a)),
+        _ => None,
+    })
+}
+
 /// Широковещательные адреса всех сетей кассы и общий
 pub fn targets() -> Vec<Ipv4Addr> {
     let mut out = vec![Ipv4Addr::BROADCAST];
-    for i in get_if_addrs().unwrap_or_default() {
-        if let IfAddr::V4(a) = i.addr {
-            let to = Ipv4Addr::from_bits(a.ip.to_bits() | !a.netmask.to_bits());
-            if !a.ip.is_loopback() && !out.contains(&to) {
-                out.push(to);
-            }
+    for (_, a) in networks() {
+        let to = Ipv4Addr::from_bits(a.ip.to_bits() | !a.netmask.to_bits());
+        if !out.contains(&to) {
+            out.push(to);
         }
     }
     out
@@ -44,15 +50,8 @@ pub struct Adapter {
 
 /// Адреса кассы в сети клуба — по ним её видят компьютеры
 pub fn adapters() -> Vec<Adapter> {
-    let own = |i: Interface| match i.addr {
-        IfAddr::V4(a) if !a.ip.is_loopback() && !a.ip.is_link_local() => {
-            let name = i.name.to_lowercase();
-            let wifi = ["wifi", "wi-fi", "wlan", "wireless", "беспровод"].iter().any(|w| name.contains(w));
-            Some(Adapter { name: i.name, address: a.ip, wifi })
-        }
-        _ => None,
-    };
-    get_if_addrs().unwrap_or_default().into_iter().filter_map(own).collect()
+    let wifi = |name: &str| ["wifi", "wi-fi", "wlan", "wireless", "беспровод"].iter().any(|w| name.to_lowercase().contains(w));
+    networks().filter(|(_, a)| !a.ip.is_link_local()).map(|(name, a)| Adapter { wifi: wifi(&name), name, address: a.ip }).collect()
 }
 
 /// Отправить во все сети. Возвращает, во сколько ушло

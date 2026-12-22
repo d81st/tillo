@@ -102,8 +102,12 @@ impl Hall {
     /// Завершённые сессии — новые сверху; `shift` — только этой смены
     pub fn closed_sessions(&self, now: i64, limit: i64, shift: Option<i64>) -> Result<Vec<SessionView>> {
         let c = self.read();
-        let sql = "SELECT id FROM sessions WHERE status = 'done' AND (?1 IS NULL OR shift_id = ?1) ORDER BY ended_at DESC, id DESC LIMIT ?2";
-        all(c, sql, (shift, limit), |r| r.get(0))?.into_iter().map(|id| session_view(c, id, now)).collect()
+        let last = "ORDER BY ended_at DESC, id DESC LIMIT ?1";
+        let ids: Vec<i64> = match shift {
+            Some(shift) => all(c, &format!("SELECT id FROM sessions WHERE status = 'done' AND shift_id = ?2 {last}"), (limit, shift), |r| r.get(0))?,
+            None => all(c, &format!("SELECT id FROM sessions WHERE status = 'done' {last}"), [limit], |r| r.get(0))?,
+        };
+        ids.into_iter().map(|id| session_view(c, id, now)).collect()
     }
 
     pub fn shift_report(&self, now: i64, id: i64, by: &str) -> Result<ShiftReport> {

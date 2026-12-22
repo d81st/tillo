@@ -505,7 +505,7 @@ impl Hall {
     pub fn guests(&self, q: &str, limit: usize, now: i64) -> Result<Vec<Listed>> {
         let c = self.read();
         let (needle, d) = (lower(q), digits(q));
-        let order = "LEFT JOIN (SELECT guest_id, MAX(id) AS last FROM guest_ops GROUP BY guest_id) o ON o.guest_id = g.id ORDER BY g.active DESC, COALESCE(o.last, 0) DESC, g.id DESC";
+        let order = "ORDER BY g.active DESC, COALESCE((SELECT MAX(id) FROM guest_ops WHERE guest_id = g.id), 0) DESC, g.id DESC";
         // Фильтр в коде: LOWER() в SQLite не знает кириллицы
         let fits = |g: &GuestView| {
             needle.is_empty()

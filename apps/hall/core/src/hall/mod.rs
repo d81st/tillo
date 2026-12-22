@@ -30,7 +30,7 @@ mod wallet;
 
 use std::collections::{BTreeSet, HashMap};
 
-use rusqlite::{Connection, OptionalExtension, Params, Row};
+use rusqlite::{CachedStatement, Connection, OptionalExtension, Params, Row};
 use serde_json::Value;
 
 use crate::check::trim;
@@ -132,17 +132,23 @@ impl Hall {
     }
 }
 
+fn prepare<'c>(c: &'c Connection, sql: &str) -> Result<CachedStatement<'c>> {
+    #[cfg(debug_assertions)]
+    crate::plans::check(c, sql);
+    Ok(c.prepare_cached(sql)?)
+}
+
 /// Одна строка или ничего
 fn one<T>(c: &Connection, sql: &str, p: impl Params, f: impl FnOnce(&Row) -> rusqlite::Result<T>) -> Result<Option<T>> {
-    Ok(c.prepare_cached(sql)?.query_row(p, f).optional()?)
+    Ok(prepare(c, sql)?.query_row(p, f).optional()?)
 }
 
 fn all<T>(c: &Connection, sql: &str, p: impl Params, f: impl FnMut(&Row) -> rusqlite::Result<T>) -> Result<Vec<T>> {
-    Ok(c.prepare_cached(sql)?.query_map(p, f)?.collect::<rusqlite::Result<_>>()?)
+    Ok(prepare(c, sql)?.query_map(p, f)?.collect::<rusqlite::Result<_>>()?)
 }
 
 fn run(c: &Connection, sql: &str, p: impl Params) -> Result<usize> {
-    Ok(c.prepare_cached(sql)?.execute(p)?)
+    Ok(prepare(c, sql)?.execute(p)?)
 }
 
 /// О чём запись в журнале

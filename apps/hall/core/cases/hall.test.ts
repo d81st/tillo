@@ -628,6 +628,7 @@ describe('вечера', { concurrency: 3 }, () => {
           await act(0, 'siteStaff', { list: [] });
           // Экран компьютера: вызов, звук, список игр, ПИН выхода, запуск только из списка, общий код
         await act(0, 'saveGame', { id: null, game: { name: 'CS2', category: 'Шутеры', kind: 'steam', launch: '730', args: '', zones: [] } });
+        await act(0, 'saveGame', { id: null, game: { name: 'CS2 ещё раз', category: '', kind: 'steam', launch: '730', args: '', zones: [] } });
         await act(0, 'saveGame', { id: null, game: { name: 'VIP-игра', category: '', kind: 'exe', launch: 'C:\\vip.exe', args: '-w', zones: ['VIP'] } });
         await act(0, 'exitPin', { pin: '123456' });
         await act(0, 'apps', { rules: { allowOnly: true, allowedApps: ['C:\\Tools\\'] } });

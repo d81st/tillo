@@ -12,5 +12,7 @@ pub mod db;
 pub mod errors;
 pub mod hall;
 pub mod net;
+#[cfg(debug_assertions)]
+mod plans;
 pub mod protocol;
 pub mod secrets;

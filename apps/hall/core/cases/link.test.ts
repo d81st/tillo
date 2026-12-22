@@ -110,7 +110,8 @@ interface RustKassa extends Kassa {
 let started = 0;
 async function rustKassa(db = join(root, `${++started}.db`)): Promise<RustKassa> {
   const child = spawn(exe, [db, String(ACK), String(PING)], { stdio: ['pipe', 'pipe', process.env.LINK_LOG ? 'inherit' : 'ignore'] });
-  closers.push(() => child.kill());
+  // Windows не отдаёт файл базы, пока программа не закрылась совсем
+  closers.push(() => new Promise((r) => (child.exitCode === null ? (child.once('exit', r), child.kill()) : r(null))));
   const waiting = new Map<number, (r: Reply) => void>();
   const lines = createInterface({ input: child.stdout! });
   const hello = await new Promise<any>((resolve, reject) => {

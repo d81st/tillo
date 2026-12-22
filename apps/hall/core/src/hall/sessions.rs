@@ -119,7 +119,7 @@ impl Session {
         let tariff: Tariff = serde_json::from_str(&self.tariff).map_err(|_| Error::hall("BROKEN", "Тариф сессии в базе испорчен"))?;
         let bought = if self.ends_at.is_some() {
             let planned = self.planned_minutes.unwrap_or(0);
-            let sold: i64 = c.query_row("SELECT COALESCE(SUM(minutes), 0) FROM session_blocks WHERE session_id = ?1", [self.id], |r| r.get(0))?;
+            let sold: i64 = one(c, "SELECT COALESCE(SUM(minutes), 0) FROM session_blocks WHERE session_id = ?1", [self.id], |r| r.get(0))?.unwrap_or(0);
             // Снятые штрафом минуты не возвращаются: они считаются сыгранными сразу после игры гостя
             let fined = (sold - planned).max(0);
             for s in &mut segments {

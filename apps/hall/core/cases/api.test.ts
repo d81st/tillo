@@ -69,13 +69,14 @@ async function nodeKassa(name: string): Promise<Kassa> {
   const hub = new AgentHub(hall, { ackTimeoutMs: 400, pingMs: 60_000 });
   const server = createHallServer({ hall, hub, staff: new Staff(db, now), uiDir: ui, backups: new Backups(db, path, join(root, `${name}.copies`), now, 300) });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  closers.push(() => hub.close());
+  closers.push(() => (hub.close(), server.close(), db.close()));
   return { port: (server.address() as AddressInfo).port, tokens: {}, sims: new Map(), forward: async (ms) => ((mine.t += ms), hall.tick()) };
 }
 
 async function rustKassa(name: string): Promise<Kassa> {
   const child = spawn(exe, [join(root, `${name}.db`), '400', '60000'], { stdio: ['pipe', 'pipe', process.env.LINK_LOG ? 'inherit' : 'ignore'], env: { ...process.env, LINK_NOW: String(clock.t), HALL_UI: ui } });
-  closers.push(() => child.kill());
+  // Windows не отдаёт файл базы, пока программа не закрылась совсем
+  closers.push(() => new Promise((r) => (child.exitCode === null ? (child.once('exit', r), child.kill()) : r(null))));
   const lines = createInterface({ input: child.stdout! });
   const { port } = await new Promise<{ port: number }>((r) => lines.once('line', (l) => r(JSON.parse(l))));
   const waiting = new Map<number, () => void>();

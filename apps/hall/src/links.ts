@@ -96,7 +96,7 @@ export class Links {
     const now = this.now();
     const prev = Number(this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'aliveAt'`)?.value ?? 0);
     if (!restored && prev > 0 && now - prev > KASSA_GAP_MS) this.db.run(`INSERT INTO link_breaks (kind, from_ms, to_ms) VALUES ('lost', ?, ?)`, prev, now);
-    this.db.run('DELETE FROM link_breaks WHERE to_ms IS NOT NULL AND to_ms < ?', now - KEEP_MS);
+    this.db.run('DELETE FROM link_breaks WHERE from_ms < ?1 AND to_ms < ?1', now - KEEP_MS);
     this.stampedAt = 0;
     this.alive();
   }
