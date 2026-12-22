@@ -117,15 +117,23 @@ begin
   Result := FileExists(EdgePath(''));
 end;
 
-{ WebView2 (движок окна программы): ставится вместе с Edge в Windows 11 и обновлённой Windows 10 }
-function HasWebView2: Boolean;
+{ WebView2 (движок окна программы): ставится вместе с Edge в Windows 11 и обновлённой Windows 10, бывает и отдельно.
+  Ищем по записи Edge Update (в обеих ветках реестра) и по папке установки }
+function WebView2Key(Root: Integer; Path: String): Boolean;
 var
   V: String;
 begin
+  Result := RegQueryStringValue(Root, Path + '\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V) and (V <> '') and (V <> '0.0.0.0');
+end;
+
+function HasWebView2: Boolean;
+begin
   Result :=
-    (RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V) and (V <> '') and (V <> '0.0.0.0')) or
-    (RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V) and (V <> '') and (V <> '0.0.0.0')) or
-    (RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V) and (V <> '') and (V <> '0.0.0.0'));
+    WebView2Key(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients') or
+    WebView2Key(HKLM64, 'SOFTWARE\Microsoft\EdgeUpdate\Clients') or
+    WebView2Key(HKCU, 'Software\Microsoft\EdgeUpdate\Clients') or
+    DirExists(ExpandConstant('{commonpf32}\Microsoft\EdgeWebView\Application')) or
+    DirExists(ExpandConstant('{commonpf64}\Microsoft\EdgeWebView\Application'));
 end;
 
 { Окно программы: есть в этом установщике и в Windows есть WebView2 }

@@ -45,7 +45,12 @@ if ($WithApp) {
   if (-not (Test-Path $window)) { throw 'Нет окна программы TilloKassaApp.exe' }
   $shell = New-Object -ComObject WScript.Shell
   $target = $shell.CreateShortcut((Join-Path $env:PUBLIC 'Desktop\Касса Tillo.lnk')).TargetPath
-  if ($target -ne $window) { throw "Ярлык «Касса Tillo» ведёт не в окно программы: $target" }
+  if ($target -ne $window) {
+    # Что поставилось и что нашлось: ярлыки рабочего стола и «Пуска», Edge и WebView2
+    Get-ChildItem (Join-Path $env:PUBLIC 'Desktop'), (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs') -Filter 'Касса*' -ErrorAction SilentlyContinue | Format-Table FullName | Out-Host
+    foreach ($d in "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application", "$env:ProgramFiles\Microsoft\EdgeWebView\Application", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application") { Write-Host "$d — $(Test-Path $d)" }
+    throw "Ярлык «Касса Tillo» ведёт не в окно программы: '$target'"
+  }
   $spare = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Касса Tillo (в браузере).lnk'
   if (-not (Test-Path $spare)) { throw 'Нет запасного ярлыка «Касса Tillo (в браузере)»' }
   Write-Host '✓ окно программы и ярлыки: «Касса Tillo» — окно, «(в браузере)» — запасной'
