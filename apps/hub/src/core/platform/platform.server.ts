@@ -4,6 +4,7 @@ import { superadminOnly } from '../../middleware/auth.js';
 import { isoDates } from '../lib/iso.js';
 import { alertsEnabled, sendTestAlert } from '../alerts/index.js';
 import { telegramEnabled } from '../telegram/index.js';
+import { metricsSnapshot } from '../metrics/index.js';
 import { platformBillingFns } from '../billing/billing.server.js';
 import { businessIdSchema, createBusinessSchema, renameInputSchema, statusInputSchema } from './platform.schema.js';
 import { createBusiness, listBusinesses, renameBusiness, resetOwnerPassword, securityOverview, setBusinessStatus } from './platform.service.js';
@@ -20,6 +21,8 @@ const read = sa.route({ method: 'GET' });
 export const platformFns = {
   /** Сообщения о сбоях: настроены ли (бот и группа) */
   alerts: read.input(none).handler(() => ({ enabled: alertsEnabled() && telegramEnabled(), bot: telegramEnabled(), group: alertsEnabled() })),
+  /** Замеры сервера с последней выкатки: время функций, медленные запросы к базе, соединения, цикл событий, память */
+  performance: read.input(none).handler(() => metricsSnapshot()),
   /** Пробное сообщение в группу сбоев */
   testAlert: sa.input(none).handler(() => sendTestAlert()),
   businesses: read.input(none).handler(async () => isoDates(await listBusinesses())),

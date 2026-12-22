@@ -17,11 +17,12 @@ import { cn } from '@/lib/utils';
 import { BusinessSheet, CredentialsSheet, type Credentials } from './components/BusinessSheets.solid';
 import PlatformBusinesses from './components/PlatformBusinesses.solid';
 import AlertsStatus from './components/AlertsStatus.solid';
+import PlatformPerformance from './components/PlatformPerformance.solid';
 import { ActiveLogins, ClosedLogins } from './components/PlatformLogins.solid';
 import { rpc } from '../../shared/rpc';
 
-type Tab = 'businesses' | 'billing' | 'logins' | 'closed';
-const TABS: Tab[] = ['businesses', 'billing', 'logins', 'closed'];
+type Tab = 'businesses' | 'billing' | 'logins' | 'closed' | 'performance';
+const TABS: Tab[] = ['businesses', 'billing', 'logins', 'closed', 'performance'];
 
 /**
  * Администратор системы: регистрирует бизнесы, блокирует их, сбрасывает пароль владельца и видит входы.
@@ -121,6 +122,7 @@ export default function PlatformPage() {
               { value: 'billing', label: 'Подписка' },
               { value: 'logins', label: `Входы${sec() ? ` · ${sec()!.totals.people}` : ''}` },
               { value: 'closed', label: `Закрытые${sec() ? ` · ${sec()!.closed.length}` : ''}` },
+              { value: 'performance', label: 'Скорость' },
             ]}
           >
             {(value) => (
@@ -146,6 +148,9 @@ export default function PlatformPage() {
                   <Show when={sec()} fallback={<Show when={security.loading()}>{<Skeleton lines={5} />}</Show>}>
                     {(v) => <ActiveLogins view={v()} />}
                   </Show>
+                </Match>
+                <Match when={value === 'performance'}>
+                  <PlatformPerformance />
                 </Match>
                 <Match when={value === 'closed'}>
                   <p class="mb-3 text-[13px] text-muted-foreground">Входы, закрытые за последние 7 дней: выход, смена пароля, смена бизнеса, блокировка.</p>

@@ -13,6 +13,7 @@ import { publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
 import { clubAppRoutes } from '@modules/pchall/index.js';
 import { closeLiveStreams, liveRoutes } from './core/live/index.js';
+import { SLOW_REQUEST_MS, callKey, recordRequest } from './core/metrics/index.js';
 
 // Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
 registerModules();
@@ -80,23 +81,21 @@ export function createServer(opts: { log?: boolean; serverFns?: AnyRouter } = {}
     raw.reqId = request.id;
     reply.raw.setHeader('X-Request-Id', request.id);
     const path = (raw.url ?? '/').split('?')[0].slice(0, 300);
-    // Журнал — только запросы API (без проверки «жив ли сервис»); строка запроса не пишется: в ней бывают ключи ссылок
-    if (opts.log && path.startsWith('/api/') && !path.startsWith('/api/health')) {
+    // Журнал и замеры — только запросы API (без проверки «жив ли сервис» и бесконечного потока живых данных);
+    // строка запроса не пишется: в ней бывают ключи ссылок
+    if (path.startsWith('/api/') && !path.startsWith('/api/health') && !path.startsWith('/api/live')) {
       const started = performance.now();
       reply.raw.once('close', () => {
         const res = reply.raw;
+        const status = res.writableFinished ? res.statusCode : 499;
+        const ms = performance.now() - started;
+        recordRequest(callKey(raw.method ?? 'GET', path), ms, status);
+        if (!opts.log) return;
         const user = (raw as { user?: AuthUser }).user;
-        request.log.info(
-          {
-            method: raw.method,
-            path,
-            status: res.writableFinished ? res.statusCode : 499,
-            ms: Math.round(performance.now() - started),
-            businessId: user?.businessId,
-            userId: user?.id,
-          },
-          'запрос',
-        );
+        const line = { method: raw.method, path, status, ms: Math.round(ms), businessId: user?.businessId, userId: user?.id };
+        // Медленный ответ — предупреждением: его видно в журнале Render среди тысяч обычных строк
+        if (ms >= SLOW_REQUEST_MS) request.log.warn(line, 'медленный запрос');
+        else request.log.info(line, 'запрос');
       });
     }
     done();

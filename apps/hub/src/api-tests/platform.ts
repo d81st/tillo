@@ -332,6 +332,20 @@ export default function platformTests() {
     assert.equal((await asApi(rpc().platform.security())).status, 403);
   });
 
+  test(705, 'платформа: замеры скорости — функции по времени, без данных бизнесов, только администратору системы', async () => {
+    const rootRes = await authFn('login', { username: 'root', password: 'root-password-1' });
+    const root = ((await rootRes.json()) as { token: string }).token;
+    await rpc(owner).customers.list({});
+    const v = await rpc(root).platform.performance();
+    const call = v.calls.find((c) => c.key === 'POST /api/rpc/customers/list');
+    assert.ok(call && call.count >= 1, 'вызов функции посчитан');
+    assert.ok(call.p95Ms >= call.p50Ms && call.maxMs >= call.p95Ms);
+    assert.ok(v.calls.every((c) => !/\/\d+(\/|$)/.test(c.key)), 'номера в адресах — :id');
+    assert.ok(v.eventLoop.p99Ms >= 0 && v.memory.rssMb > 0);
+    assert.ok(v.slowQueries.every((q) => !/'[^']*'/.test(q.sql) || q.sql.includes('$')), 'запросы — без значений');
+    assert.equal((await asApi(rpc(owner).platform.performance())).status, 403);
+  });
+
   test(830, 'регистрация и подписка: бизнес регистрируется сам, пробный период, после окончания — только просмотр, оплата продлевает', async () => {
     const signup = (body: Parameters<ReturnType<typeof rpc>['signup']['register']>[0]) => asApi(rpc('').signup.register(body));
     const root = (await rpc('').auth.login({ username: 'root', password: 'root-password-1' })).token;

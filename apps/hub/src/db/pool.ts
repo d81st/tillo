@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import { config } from '../config.js';
+import { recordPoolWait, recordQuery } from '../core/metrics/index.js';
 
 /**
  * Контекст клуба для запросов к базе.
@@ -28,10 +29,20 @@ interface DbContext extends DbMode {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function serialQuery(ctx: DbContext, args: any[]): Promise<unknown> {
   const client = ctx.client!;
-  const run = () => (client.query as (...a: unknown[]) => Promise<unknown>)(...args);
+  const run = () => timed(args, () => (client.query as (...a: unknown[]) => Promise<unknown>)(...args));
   const result = ctx.tail.then(run, run);
   ctx.tail = result.catch(() => undefined);
   return result;
+}
+
+/** Запрос к базе с замером: долгие попадают в список медленных (панель администратора системы, core/metrics) */
+async function timed<T>(args: unknown[], run: () => Promise<T>): Promise<T> {
+  const t0 = performance.now();
+  try {
+    return await run();
+  } finally {
+    recordQuery(args[0], performance.now() - t0);
+  }
 }
 
 const storage = new AsyncLocalStorage<DbContext>();
@@ -46,7 +57,7 @@ class ContextPool extends pg.Pool {
     const mode = ctx ?? NO_BUSINESS;
     return checkout(mode).then(async (client) => {
       try {
-        return await (client.query as (...a: unknown[]) => Promise<unknown>)(...args);
+        return await timed(args, () => (client.query as (...a: unknown[]) => Promise<unknown>)(...args));
       } finally {
         client.release();
       }
@@ -104,7 +115,9 @@ for (const p of [pool, systemPool]) {
 const prepared = new WeakMap<pg.PoolClient, string>();
 
 async function checkout(mode: DbMode): Promise<pg.PoolClient> {
+  const waitStart = performance.now();
   const client = mode.bypass ? await systemPool.connect() : await (pg.Pool.prototype.connect as () => Promise<pg.PoolClient>).call(pool);
+  recordPoolWait(performance.now() - waitStart);
   const key = `${mode.businessId ?? ''}|${mode.userId ?? ''}|${mode.bypass ? 'on' : 'off'}`;
   if (prepared.get(client) !== key) {
     try {
