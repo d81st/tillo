@@ -8,3 +8,5 @@ export { pchallSaleKeeper } from './pchall.bar.service.js';
 export { pchallTrust } from './pchall.trust.js';
 /** За что платят сверх цены модуля — за каждый компьютер (подключение — src/modules.ts) */
 export { pchallBillingUnit } from './pchall.billing.js';
+// Демо ПК-клуба для переговоров (глава 34)
+export { pchallDemo } from './pchall.demo.js';

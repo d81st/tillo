@@ -19,9 +19,11 @@ import { hotelArrival, hotelBot, hotelReport } from '@modules/hotel/index.js';
 import { schoolBot, schoolRemindTick, schoolReport } from '@modules/school/index.js';
 import { shopBot } from '@modules/shop/index.js';
 import { cafeReport } from '@modules/cafe/index.js';
-import { pchallBillingUnit, pchallReport, pchallSaleKeeper, pchallTrust } from '@modules/pchall/index.js';
+import { pchallBillingUnit, pchallDemo, pchallReport, pchallSaleKeeper, pchallTrust } from '@modules/pchall/index.js';
 import { registerBillingUnit } from './core/billing/billing.units.js';
 import { conclusionKind, expertiseFiles, expertiseNumbers, expertiseReport } from '@modules/expertise/index.js';
+import { registerDemoScenario } from './core/demo/index.js';
+import { clubDemo } from '@modules/club/demo/index.js';
 
 let done = false;
 
@@ -53,4 +55,7 @@ export function registerModules() {
   registerTelegramTick('гостиница: напоминание о заезде', hotelArrival);
   registerTelegramTick('клуб: долгие сессии владельцам', longSessionTick);
   registerTelegramTick('учебный центр: напоминание об оплате', schoolRemindTick);
+  // Демо-бизнесы для переговоров: каждая отрасль показывает себя своими функциями
+  registerDemoScenario(clubDemo);
+  registerDemoScenario(pchallDemo);
 }

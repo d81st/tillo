@@ -183,6 +183,8 @@ export function setupApi() {
     await fastify.listen({ port: 0, host: '127.0.0.1' });
     server = fastify.server;
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+    // Демо-бизнес наполняется функциями этого же сервера — его адрес в проверках случайный
+    (await import('../core/demo/index.js')).setDemoBase(base);
     const login = async (u: string) =>
       (await loginToken({ username: u, password: 'secret1' }));
     owner = await login('owner');

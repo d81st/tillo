@@ -515,4 +515,64 @@ export default function platformTests() {
       await pool.query('UPDATE business_settings SET modules = $1, module_since = $2 WHERE business_id = 1', [was.modules, was.module_since]);
     }
   });
+
+  test(990, 'демо-бизнес: наполняется функциями кассира с историей по дням, удаляется целиком, настоящий бизнес не удалить', async () => {
+    const root = await loginToken({ username: 'root', password: 'root-password-1' });
+    const kinds = (await rpc(root).platform.demo.scenarios()).map((x) => x.kind);
+    assert.deepEqual(kinds.sort(), ['game_club', 'pc_club']);
+    assert.equal((await asApi(rpc(owner).platform.demo.create({ kind: 'game_club' }))).status, 403, 'только администратору системы');
+    const before = (await pool.query('SELECT (SELECT COUNT(*) FROM sessions WHERE business_id = 1) + (SELECT COUNT(*) FROM payments WHERE business_id = 1) AS n')).rows[0].n;
+    const ready = async (id: number) => {
+      for (let i = 0; i < 240; i++) {
+        const d = (await rpc(root).platform.demo.list()).find((x) => x.id === id)!;
+        if (!d.building) return d;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      throw new Error('демо не наполнилось за минуту');
+    };
+    const club = await rpc(root).platform.demo.create({ kind: 'game_club', days: 2 });
+    const pc = await rpc(root).platform.demo.create({ kind: 'pc_club', days: 2 });
+    assert.equal((await ready(club.id)).error, null);
+    assert.equal((await ready(pc.id)).error, null);
+
+    // Вход демо — сразу, без первой настройки и смены пароля
+    const boss = await loginToken({ username: club.login, password: club.password });
+    const me = await rpc(boss).auth.me();
+    assert.equal(me.onboardingDone, true);
+    assert.equal(me.mustChangePassword, false);
+    // История — в прошлых днях: смены открыты в 12:00 и сданы в 23:55 своего дня, сессии и оплаты — в тех же днях
+    const days = await pool.query<{ d: string; opened: string; closed: string }>(
+      `SELECT (opened_at AT TIME ZONE 'Asia/Tashkent')::date::text AS d, to_char(opened_at AT TIME ZONE 'Asia/Tashkent', 'HH24:MI') AS opened,
+              to_char(closed_at AT TIME ZONE 'Asia/Tashkent', 'HH24:MI') AS closed
+       FROM shifts WHERE business_id = $1 AND closed_at IS NOT NULL ORDER BY opened_at`,
+      [club.id],
+    );
+    assert.equal(days.rows.length, 2);
+    assert.ok(days.rows.every((r) => r.opened === '12:00' && r.closed === '23:55'), JSON.stringify(days.rows));
+    const byDay = await pool.query<{ n: number }>(
+      `SELECT COUNT(DISTINCT (created_at AT TIME ZONE 'Asia/Tashkent')::date)::int AS n FROM payments WHERE business_id = $1 AND created_at < date_trunc('day', now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent'`,
+      [club.id],
+    );
+    assert.equal(byDay.rows[0].n, 2, 'оплаты разошлись по прошлым дням');
+    assert.ok((await rpc(boss).club.stations.list()).some((s) => s.activeSession), 'сейчас часть точек занята');
+    assert.ok((await pool.query('SELECT COUNT(*)::int AS n FROM pc_sessions WHERE business_id = $1', [pc.id])).rows[0].n > 20, 'ПК-клуб получил сессии от «кассы»');
+    // Защита журналов вернулась, права роли приложения — как были
+    assert.equal((await pool.query("SELECT COUNT(*)::int AS n FROM pg_trigger WHERE NOT tgisinternal AND tgenabled <> 'O'")).rows[0].n, 0);
+
+    // Удалить можно только демо — и только администратору системы
+    assert.equal((await asApi(rpc(root).platform.demo.remove({ id: 1 }))).data.code, 'NOT_DEMO');
+    assert.equal((await asApi(rpc(owner).platform.demo.remove({ id: club.id }))).status, 403);
+    await rpc(root).platform.demo.remove({ id: club.id });
+    await rpc(root).platform.demo.remove({ id: pc.id });
+    const left = await pool.query<{ n: number }>(
+      `SELECT (SELECT COUNT(*) FROM businesses WHERE id = ANY($1)) + (SELECT COUNT(*) FROM debt_ledger WHERE business_id = ANY($1))
+            + (SELECT COUNT(*) FROM payments WHERE business_id = ANY($1)) + (SELECT COUNT(*) FROM pc_sessions WHERE business_id = ANY($1)) AS n`,
+      [[club.id, pc.id]],
+    );
+    assert.equal(Number(left.rows[0].n), 0, 'от демо ничего не осталось');
+    assert.equal((await pool.query("SELECT COUNT(*)::int AS n FROM pg_trigger WHERE NOT tgisinternal AND tgenabled <> 'O'")).rows[0].n, 0);
+    assert.equal((await pool.query("SELECT has_table_privilege('tillo_app', 'bookings', 'DELETE') AS d")).rows[0].d, false, 'право удаления броней снова отозвано');
+    const after = (await pool.query('SELECT (SELECT COUNT(*) FROM sessions WHERE business_id = 1) + (SELECT COUNT(*) FROM payments WHERE business_id = 1) AS n')).rows[0].n;
+    assert.equal(after, before, 'настоящий бизнес не тронут');
+  });
 }

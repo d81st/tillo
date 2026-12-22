@@ -1,7 +1,7 @@
 import type { Db } from './db.js';
 
 /** Кто завёл бизнес: администратор системы, сам владелец при регистрации или владелец из другого своего бизнеса */
-export type SignupSource = 'platform' | 'self' | 'owner';
+export type SignupSource = 'platform' | 'self' | 'owner' | 'demo';
 
 /**
  * Новый бизнес с настройками и пробным периодом из настроек платформы.

@@ -90,4 +90,5 @@ export { withDefaults, type NativeRoutes } from './http/native.js';
 export { parseBody, parseId } from './middleware/errors.js';
 export { requestOrigin } from './http/request.js';
 export type { FastifyRequest } from 'fastify';
-
+// Демо-бизнес для переговоров: сценарий отрасли (глава 34)
+export type { DemoKit, DemoScenario } from './core/demo/index.js';
