@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { base, pool, appPool, owner, admin, operator, rpc, report, asApi, setModules, expertProfile, test, type RpcFailure } from './kit.js';
+import { base, pool, appPool, owner, admin, operator, rpc, report, asApi, setModules, expertProfile, test, type RpcFailure, loginToken } from './kit.js';
 
 /** Автоэкспертиза, нумерация, документы, вложения */
 export default function expertiseTests() {
@@ -10,7 +10,7 @@ export default function expertiseTests() {
     try {
       assert.ok((await rpc(admin).auth.me()).modules.includes('expertise'));
       const loginAs = async (u: string, pw: string) =>
-        (await rpc('').auth.login({ username: u, password: pw })).token;
+        (await loginToken({ username: u, password: pw }));
       const ex1 = await rpc(admin).users.create({ username: 'exp1', password: 'expert-pass-1', fullName: 'Эксперт Один', role: 'master' });
       const ex2 = await rpc(admin).users.create({ username: 'exp2', password: 'expert-pass-2', fullName: 'Эксперт Два', role: 'master' });
       // Заполняет дело целиком (данные заключения, владелец, фото) — чтобы проверять переходы статусов
@@ -111,7 +111,7 @@ export default function expertiseTests() {
     await setModules([...mods, 'expertise']);
     try {
       const loginAs = async (u: string, pw: string) =>
-        (await rpc('').auth.login({ username: u, password: pw })).token;
+        (await loginToken({ username: u, password: pw }));
       const ex = await rpc(admin).users.create({ username: 'det1', password: 'detail-pass-1', fullName: 'Эксперт Данные', role: 'master' });
       await rpc(admin).users.create({ username: 'det2', password: 'detail-pass-2', fullName: 'Эксперт Чужой Д', role: 'master' });
       const exp1 = await loginAs('det1', 'detail-pass-1');
@@ -545,7 +545,7 @@ export default function expertiseTests() {
     const made: number[] = [];
     try {
       const { docxText } = await import('../core/documents/documents.testkit.js');
-      const loginAs = async (u: string, pw: string) => (await rpc('').auth.login({ username: u, password: pw })).token;
+      const loginAs = async (u: string, pw: string) => (await loginToken({ username: u, password: pw }));
       const exA = await rpc(admin).users.create({ username: 'concl1', password: 'expert-pass-1', fullName: 'Эксперт Заключений', role: 'master' });
       await rpc(admin).users.create({ username: 'concl2', password: 'expert-pass-2', fullName: 'Эксперт Чужой', role: 'master' });
       const tokA = await loginAs('concl1', 'expert-pass-1');
@@ -640,7 +640,7 @@ export default function expertiseTests() {
       };
       const get = (id: number, token: string) => asApi(rpc(token).files.get({ id }));
       const loginAs = async (u: string, pw: string) =>
-        (await rpc('').auth.login({ username: u, password: pw })).token;
+        (await loginToken({ username: u, password: pw }));
       const ex1 = await rpc(admin).users.create({ username: 'fil1', password: 'files-pass-1', fullName: 'Эксперт Фото', role: 'master' });
       const ex2 = await rpc(admin).users.create({ username: 'fil2', password: 'files-pass-2', fullName: 'Эксперт Чужой', role: 'master' });
       const exp1 = await loginAs('fil1', 'files-pass-1');

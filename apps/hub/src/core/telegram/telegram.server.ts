@@ -10,6 +10,8 @@ const ownerSettingsSchema = z.object({
   dailyHour: z.number().int().min(0).max(23),
   // Через сколько часов сессии предупреждать; 0 — не предупреждать
   longHours: z.number().int().refine((h) => h === 0 || (h >= 2 && h <= 24), 'От 2 до 24 часов или 0').optional(),
+  // Вход в два шага: после пароля — код в этот Telegram
+  loginCode: z.boolean().optional(),
 });
 
 const tg = fn.meta({ live: ['telegram'] });

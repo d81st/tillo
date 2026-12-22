@@ -112,6 +112,7 @@ export default function securityTests() {
       'GET /api/health/',
       'GET /api/health/db',
       'POST /api/rpc/auth/login',
+      'POST /api/rpc/auth/loginCode',
       // rpc.auth.refresh тоже без токена, но без refresh-cookie отвечает 401 — в этот список не входит
       'POST /api/rpc/auth/logout',
       'POST /api/rpc/signup/info',

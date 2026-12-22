@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { base, pool, appPool, owner, admin, rpc, asApi, test } from './kit.js';
+import { base, pool, appPool, owner, admin, rpc, asApi, test, loginToken, authFn } from './kit.js';
 
 /** Telegram: сообщения о сбоях и бот */
 export default function telegramTests() {
@@ -30,7 +30,7 @@ export default function telegramTests() {
       assert.equal(calls.length, 2);
 
       // Администратор системы видит, что сообщения включены, и шлёт пробное
-      const root = (await rpc('').auth.login({ username: 'root', password: 'root-password-1' })).token;
+      const root = (await loginToken({ username: 'root', password: 'root-password-1' }));
       assert.deepEqual(await rpc(root).platform.alerts(), { enabled: true, bot: true, group: true });
       assert.deepEqual(await rpc(root).platform.testAlert(), { ok: true });
       assert.match(String(calls.at(-1)!.body.text), /Проверка/);
@@ -165,6 +165,127 @@ export default function telegramTests() {
       assert.equal((await pool.query('SELECT 1 FROM telegram_links WHERE chat_id = $1', [chat.id])).rowCount, 0);
     } finally {
       tgLib.setTelegramSender(null);
+    }
+  });
+
+  test(985, 'вход в два шага: код в Telegram после пароля, «Это не я», попытки; напоминания о подписке без повторов', async () => {
+    const tgLib = await import('../core/telegram/index.js');
+    const calls: Array<{ method: string; body: any }> = [];
+    let failSend = false;
+    tgLib.setTelegramSender(async (method, body) => {
+      calls.push({ method, body });
+      if (failSend && method === 'sendMessage') return { ok: false, description: 'нет связи' };
+      return { ok: true, result: { username: 'tillo_test_bot' } };
+    }, 'tillo_test_bot');
+    const hook = (u: object) =>
+      fetch(base + '/telegram/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': tgLib.webhookSecret() }, body: JSON.stringify({ update_id: 1, ...u }) });
+    const CHAT = 7771;
+    // Свой адрес — свой счётчик неудачных попыток входа (их уже накопили тесты до этого)
+    const IP = { 'X-Forwarded-For': '10.77.0.1' };
+    try {
+      // Отдельный бизнес со своим владельцем — состояние остальных тестов не трогаем
+      const root = await loginToken({ username: 'root', password: 'root-password-1' });
+      const biz = await rpc(root).platform.createBusiness({ name: 'Два шага', ownerUsername: 'twostep', ownerFullName: 'Владелец двух шагов' });
+      const first = await loginToken({ username: 'twostep', password: biz.owner.tempPassword });
+      await rpc(first).auth.changePassword({ currentPassword: biz.owner.tempPassword, newPassword: 'twostep-pass-1' });
+      const login = async () => (await authFn('login', { username: 'twostep', password: 'twostep-pass-1' }, IP)).json();
+      const boss = (await login()).token as string;
+      assert.ok(boss, 'без кода — обычный вход');
+      // Без привязанного Telegram включить вход с кодом нельзя — владелец закрыл бы себе вход
+      const noLink = await asApi(rpc(boss).telegram.saveOwner({ daily: true, dailyHour: 23, loginCode: true }));
+      assert.equal(noLink.data.code, 'TELEGRAM_NOT_LINKED');
+      const link = await rpc(boss).telegram.ownerLink();
+      await hook({ message: { message_id: 1, chat: { id: CHAT, type: 'private' }, from: { id: CHAT, first_name: 'Босс' }, text: `/start u${/start=u([0-9a-f]{32})$/.exec(link.url)![1]}` } });
+      const saved = await rpc(boss).telegram.saveOwner({ daily: true, dailyHour: 23, loginCode: true });
+      assert.equal(saved.loginCode, true);
+
+      // Пароль верный — билет, а код уходит в Telegram с кнопкой «Это не я»
+      const codeOf = () => {
+        const m = calls.filter((c) => c.method === 'sendMessage' && c.body.chat_id == CHAT).at(-1)!;
+        return { code: /<code>(\d{6})<\/code>/.exec(m.body.text)![1], button: m.body.reply_markup.inline_keyboard[0][0].callback_data as string, text: m.body.text as string };
+      };
+      const step1 = await login();
+      assert.equal(step1.twoStep, true);
+      assert.equal(step1.token, undefined, 'без кода токена нет');
+      assert.match(step1.ticket, /^[0-9a-f]{64}$/);
+      const sent = codeOf();
+      assert.match(sent.text, /Код входа в Tillo/);
+      assert.equal(sent.text.includes(step1.ticket), false, 'билет в Telegram не уходит');
+      const wrong = await authFn('loginCode', { ticket: step1.ticket, code: sent.code === '000000' ? '111111' : '000000' }, IP);
+      assert.equal(wrong.status, 400);
+      assert.equal((await wrong.json()).code, 'CODE_WRONG');
+      const done = await authFn('loginCode', { ticket: step1.ticket, code: sent.code }, IP);
+      assert.equal(done.status, 200);
+      const session = await done.json();
+      assert.equal((await rpc(session.token).auth.me()).username, 'twostep');
+      assert.equal((await authFn('loginCode', { ticket: step1.ticket, code: sent.code }, IP)).status, 401, 'билет одноразовый');
+
+      // «Это не я»: вход отменён, код больше не действует
+      const step2 = await login();
+      const second = codeOf();
+      await hook({ callback_query: { id: 'cq1', data: second.button, message: { message_id: 2, chat: { id: CHAT, type: 'private' } }, from: { id: CHAT } } });
+      assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /Вход отменён/);
+      assert.equal((await authFn('loginCode', { ticket: step2.ticket, code: second.code }, IP)).status, 401);
+      // Кнопка из чужого чата вход не отменяет
+      const step3 = await login();
+      const third = codeOf();
+      await hook({ callback_query: { id: 'cq2', data: third.button, message: { message_id: 3, chat: { id: 999, type: 'private' } }, from: { id: 999 } } });
+      // Пять неверных кодов — билет сгорает, верный код уже не поможет
+      for (let i = 0; i < 5; i++) await authFn('loginCode', { ticket: step3.ticket, code: third.code === '000000' ? '111111' : '000000' }, IP);
+      assert.equal((await authFn('loginCode', { ticket: step3.ticket, code: third.code }, IP)).status, 401);
+      // Telegram не принял сообщение — вход не начинается, билета нет
+      failSend = true;
+      const down = await authFn('login', { username: 'twostep', password: 'twostep-pass-1' }, IP);
+      assert.equal(down.status, 503);
+      assert.equal((await down.json()).code, 'TELEGRAM_SEND');
+      failSend = false;
+      assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM login_codes')).rows[0].n, 0, 'просроченных и сгоревших билетов не осталось');
+      // Неверный пароль кода не шлёт
+      const before = calls.length;
+      assert.equal((await authFn('login', { username: 'twostep', password: 'wrong-pass-1' }, IP)).status, 401);
+      assert.equal(calls.length, before);
+
+      // Напоминания о подписке: днём, по разу на срок, только владельцу с привязанным Telegram
+      const { subscriptionRemindTick } = await import('../core/billing/billing.remind.js');
+      const texts: string[] = [];
+      const fake = async (chat: string, text: string) => (chat === String(CHAT) ? (texts.push(text), true) : false);
+      const noon = new Date(Date.UTC(2027, 0, 10, 7, 0)); // 12:00 в Ташкенте
+      const setTrial = (msFromNoon: number) => pool.query('UPDATE businesses SET trial_until = $1, paid_until = NULL WHERE id = $2', [new Date(noon.getTime() + msFromNoon), biz.id]);
+      const DAY = 86_400_000;
+      await setTrial(2 * DAY + 3600_000);
+      await subscriptionRemindTick(fake, new Date(Date.UTC(2027, 0, 10, 20, 0))); // ночь — молчим
+      assert.equal(texts.length, 0);
+      await subscriptionRemindTick(fake, noon);
+      assert.equal(texts.length, 1);
+      assert.match(texts[0], /Пробный период заканчивается 12 января — через 3 дня/);
+      assert.match(texts[0], /«Два шага»/);
+      await subscriptionRemindTick(fake, noon);
+      assert.equal(texts.length, 1, 'то же напоминание второй раз не уходит');
+      await setTrial(DAY - 3600_000);
+      await subscriptionRemindTick(fake, noon);
+      assert.match(texts[1], /завтра/);
+      await setTrial(-DAY);
+      await subscriptionRemindTick(fake, noon);
+      assert.match(texts[2], /Подписка закончилась 9 января/);
+      await setTrial(-30 * DAY);
+      await subscriptionRemindTick(fake, noon);
+      assert.equal(texts.length, 3, 'давно закончившуюся подписку не будим');
+      await setTrial(-5 * DAY);
+      await subscriptionRemindTick(fake, noon);
+      assert.match(texts[3], /только просмотр/);
+      // Без ограничения — не напоминаем
+      await pool.query('UPDATE businesses SET billing_free = TRUE, trial_until = $1 WHERE id = $2', [new Date(noon.getTime() + DAY), biz.id]);
+      await subscriptionRemindTick(fake, noon);
+      assert.equal(texts.length, 4);
+      // Владелец потерял телефон: сброс пароля администратором системы выключает вход с кодом и сообщает в Telegram
+      const reset = await rpc(root).platform.resetOwnerPassword({ id: biz.id });
+      assert.match(calls.filter((c) => c.method === 'sendMessage' && c.body.chat_id == CHAT).at(-1)!.body.text, /сбросил ваш пароль/);
+      const afterReset = await (await authFn('login', { username: 'twostep', password: reset.owner.tempPassword }, IP)).json();
+      assert.ok(afterReset.token && !afterReset.twoStep, 'после сброса — вход без кода');
+      assert.equal((await pool.query(`SELECT login_code FROM owner_telegram WHERE chat_id = $1`, [String(CHAT)])).rows[0].login_code, false);
+      await pool.query('UPDATE owner_telegram SET chat_id = NULL, linked_at = NULL WHERE chat_id = $1', [String(CHAT)]);
+    } finally {
+      tgLib.setTelegramSender(null, null);
     }
   });
 }

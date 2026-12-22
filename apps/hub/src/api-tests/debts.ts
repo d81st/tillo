@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { pool, owner, admin, rpc, summary, asApi, setModules, test } from './kit.js';
+import { pool, owner, admin, rpc, summary, asApi, setModules, test, loginToken } from './kit.js';
 
 /** Долги и баллы доверия */
 export default function debtsTests() {
@@ -47,7 +47,7 @@ export default function debtsTests() {
   });
   test(390, 'баллы доверия: по умолчанию выключены, порог закрывает долг, баллы по истории и вручную, веса, неизменяемый журнал', async () => {
     await rpc(owner).users.create({ username: 'opt', password: 'opt-password', fullName: 'Кассир Т', role: 'operator', permissions: ['session.start', 'bar.sell', 'debts.manage'] });
-    const opt = (await rpc('').auth.login({ username: 'opt', password: 'opt-password' })).token;
+    const opt = (await loginToken({ username: 'opt', password: 'opt-password' }));
     const tz = process.env.BUSINESS_TIMEZONE || 'Asia/Tashkent';
     const settings = await rpc(owner).trust.settings();
     assert.equal(settings.on, false);
@@ -163,7 +163,7 @@ export default function debtsTests() {
   test(400, 'долги: журнал неизменяем, балансы сходятся, лимиты, стоп-лист, исправление, «кому позвонить»', async () => {
     // Кассир с правом на долги
     await rpc(owner).users.create({ username: 'opd', password: 'opd-password', fullName: 'Кассир Д', role: 'operator', permissions: ['session.start', 'session.close', 'bar.sell', 'shift.open', 'shift.close', 'debts.manage'] });
-    const opd = (await rpc('').auth.login({ username: 'opd', password: 'opd-password' })).token;
+    const opd = (await loginToken({ username: 'opd', password: 'opd-password' }));
     await pool.query(`UPDATE business_settings SET credit_limit_normal = 30000, debt_term_days = 7 WHERE business_id = 1`);
     // Лимит «Надёжного» не меньше «Обычного»; срок — не больше года
     const bs = await rpc(owner).settings.business();

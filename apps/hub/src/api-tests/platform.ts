@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { base, pool, owner, rpc, summary, rpcError, asApi, rpcFails, authFn, setModules, age, test } from './kit.js';
+import { base, pool, owner, rpc, summary, rpcError, asApi, rpcFails, authFn, setModules, age, test, loginToken } from './kit.js';
 
 /** Платформа, несколько бизнесов, регистрация и подписка */
 export default function platformTests() {
@@ -356,7 +356,7 @@ export default function platformTests() {
 
   test(830, 'регистрация и подписка: бизнес регистрируется сам, пробный период, после окончания — только просмотр, оплата продлевает', async () => {
     const signup = (body: Parameters<ReturnType<typeof rpc>['signup']['register']>[0]) => asApi(rpc('').signup.register(body));
-    const root = (await rpc('').auth.login({ username: 'root', password: 'root-password-1' })).token;
+    const root = (await loginToken({ username: 'root', password: 'root-password-1' }));
     const form = { businessName: 'Чайхана Новая', fullName: 'Жасур', phone: '90 123 45 67', username: 'jasur', password: 'jasur-pass-1' };
     const state = async (t: string) => (await rpc(t).auth.me()).subscription.state;
 

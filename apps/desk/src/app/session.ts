@@ -19,8 +19,18 @@ function can(perm: Permission): boolean {
   return !m || u.modules.includes(m);
 }
 
-async function login(username: string, password: string): Promise<void> {
+/** Вход по паролю. Включён вход с кодом из Telegram — сервер вернул билет второго шага (глава 33) */
+async function login(username: string, password: string): Promise<{ ticket: string; bot: string | null } | null> {
   const data = await rpc.auth.login({ username, password });
+  if ('twoStep' in data) return { ticket: data.ticket, bot: data.bot };
+  setToken(data.token);
+  setUser(data.user);
+  return null;
+}
+
+/** Второй шаг: код из Telegram */
+async function loginCode(ticket: string, code: string): Promise<void> {
+  const data = await rpc.auth.loginCode({ ticket, code });
   setToken(data.token);
   setUser(data.user);
 }
@@ -58,6 +68,7 @@ export const session = {
   canAny: (...perms: Permission[]) => perms.some((p) => can(p)),
   hasModule: (m: ModuleKey) => !!user()?.modules.includes(m),
   login,
+  loginCode,
   logout,
   reloadUser,
   enterBusiness,

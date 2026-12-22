@@ -6,6 +6,7 @@ import { botSections, type BotSection } from './telegram.sections.js';
 import { BTN_OWNER_TODAY, OWNER_KB, claimOwnerLink, ownerByChat, ownerSummaryText } from './telegram.owner.js';
 import { businessLocalNow } from '../lib/clock.js';
 import { DEFAULT_WEEKLY_DOW, DOW, HOURS, debtsText, formatPhone, historyText, notifyText } from './telegram.copy.js';
+import { rejectLoginCode } from '../auth/auth.twostep.js';
 
 /**
  * Бот для клиентов клуба: «Мои долги», «История», «Уведомления».
@@ -296,6 +297,23 @@ async function onCallback(cq: TgCallback) {
 
 /** Входящее обновление от Telegram (вебхук) */
 export async function handleUpdate(u: TgUpdate): Promise<void> {
+  // «Это не я» под кодом входа (глава 33) — владельцу, у которого нет привязки клиента, тоже отвечаем
+  const lc = /^lc:no:([0-9a-f]{16})$/.exec(u.callback_query?.data ?? '');
+  if (u.callback_query && lc) {
+    const cq = u.callback_query;
+    const chatId = cq.message?.chat.id;
+    const cancelled = chatId ? await asSystem(() => rejectLoginCode(lc[1], chatId)) : false;
+    await tg('answerCallbackQuery', { callback_query_id: cq.id, text: cancelled ? 'Вход отменён' : 'Этот вход уже завершён или отменён' });
+    if (chatId) {
+      await send(
+        chatId,
+        cancelled
+          ? '🛑 Вход отменён. Кто-то знает ваш пароль — смените его: «Аккаунт» → «Сменить пароль». Смена пароля закрывает все входы.'
+          : 'Этот код уже не действует. Если вход прошёл не вами — смените пароль в «Аккаунт» → «Сменить пароль»: это закроет все входы.',
+      );
+    }
+    return;
+  }
   if (u.callback_query) {
     await onCallback(u.callback_query);
     return;

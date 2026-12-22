@@ -11,6 +11,7 @@ interface OwnerTg {
   daily: boolean;
   dailyHour: number;
   longHours: number;
+  loginCode: boolean;
   botUsername: string | null;
 }
 
@@ -18,7 +19,7 @@ const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 /**
  * Итоги дня в Telegram — владельцу и управляющему (как OwnerTelegramCard.tsx): выручка, прибыль, касса по всем бизнесам
- * каждый вечер и предупреждение о забытой сессии. Подключение — одноразовой ссылкой (действует 15 минут).
+ * каждый вечер, предупреждение о забытой сессии, напоминание о подписке и вход с кодом (глава 33). Подключение — одноразовой ссылкой (действует 15 минут).
  * Живые данные (тема telegram): нажали «Запустить» в боте — карточка сама показывает «Подключён», кнопка «Проверить»
  * остаётся на случай, если живой канал оборван.
  */
@@ -40,15 +41,20 @@ export default function OwnerTelegramCard() {
     else window.location.href = r.url;
     setWaiting(true);
   };
-  const save = async (patch: Partial<Pick<OwnerTg, 'daily' | 'dailyHour' | 'longHours'>>) => {
+  const save = async (patch: Partial<Pick<OwnerTg, 'daily' | 'dailyHour' | 'longHours' | 'loginCode'>>) => {
     const s = q.data();
     if (!s) return;
-    const body = { daily: s.daily, dailyHour: s.dailyHour, longHours: s.longHours, ...patch };
+    const body = { daily: s.daily, dailyHour: s.dailyHour, longHours: s.longHours, loginCode: s.loginCode, ...patch };
     const r = await run(() => rpc.telegram.saveOwner(body), { success: 'Сохранено' });
     if (r) q.setData(r);
   };
   const unlink = async () => {
-    const ok = await confirm({ title: 'Отключить итоги в Telegram?', message: 'Сообщения перестанут приходить. Подключить снова можно в любой момент.', confirmText: 'Отключить', danger: true });
+    const ok = await confirm({
+      title: 'Отключить Telegram?',
+      message: `Итоги и напоминания перестанут приходить${q.data()?.loginCode ? ', вход с кодом выключится — останется только пароль' : ''}. Подключить снова можно в любой момент.`,
+      confirmText: 'Отключить',
+      danger: true,
+    });
     if (!ok.ok) return;
     const r = await run(() => rpc.telegram.unlinkOwner(), { success: 'Telegram отключён' });
     if (r) q.setData(r);
@@ -70,7 +76,7 @@ export default function OwnerTelegramCard() {
               fallback={
                 <>
                   <div class="text-[14px] text-muted-foreground">
-                    Каждый вечер — выручка, прибыль, наличные и смена по всем вашим бизнесам. И сводка «на сейчас» по кнопке в любой момент, и сообщение, если сессию забыли закрыть.
+                    Каждый вечер — выручка, прибыль, наличные и смена по всем вашим бизнесам. И сводка «на сейчас» по кнопке в любой момент, сообщение, если сессию забыли закрыть, напоминание об оплате подписки Tillo и, если включите, код для входа.
                   </div>
                   <Button tone="primary" icon="send" onClick={connect} loading={pending()}>
                     Подключить Telegram
@@ -109,6 +115,12 @@ export default function OwnerTelegramCard() {
                   </For>
                 </NativeSelect>
               </Field>
+              <Switch
+                checked={s().loginCode}
+                onChange={(v) => save({ loginCode: v })}
+                label="Вход с кодом из Telegram"
+                description="После пароля бот пришлёт 6 цифр: без вашего телефона в аккаунт не войти, даже зная пароль. На кассе, подключённой кодом из CRM, код не спрашивается"
+              />
               <Button tone="ghost" size="sm" class="self-start text-money-out" onClick={unlink}>
                 Отключить
               </Button>

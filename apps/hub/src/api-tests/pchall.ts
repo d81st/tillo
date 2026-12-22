@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { callName, lostFields, mergeShape, shapeOf, type Contract } from '@tillo/contract';
-import { base, pool, owner, admin, rpc, report, asApi, ok, setModules, nearMidnight, test } from './kit.js';
+import { base, pool, owner, admin, rpc, report, asApi, ok, setModules, nearMidnight, test, loginToken } from './kit.js';
 
 /**
  * Договор формата с установленной кассой ПК-клуба (contracts/club-app.json, учебник, глава 30): касса обновляется не вместе
@@ -301,7 +301,7 @@ export default function pchallTests() {
     let credit = await rpc(owner).pchall.credit();
     assert.deepEqual([credit.configured, credit.levels.map((l: any) => l.name), credit.levels.map((l: any) => l.suggested)], [false, ['Новичок', 'Постоянный', 'Проверенный', 'VIP'], [0, 0, 50000, 150000]]);
     assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, [], 'пока лимиты не заданы — долга нет');
-    const opt = (await rpc('').auth.login({ username: 'opt', password: 'opt-password' })).token;
+    const opt = (await loginToken({ username: 'opt', password: 'opt-password' }));
     const trustCfg = await rpc(owner).trust.settings();
     const saveTrust = (patch: object) => asApi(rpc(owner).trust.saveSettings(({ ...Object.fromEntries(['on', 'debtMin', 'levels', 'presets', 'weights', 'longSessionMin', 'offpeakFrom', 'offpeakTo'].map((k) => [k, (trustCfg as any)[k]])), ...patch }) as any));
     const gc = await rpc(owner).customers.create({ name: 'Азиз из клуба', phone: '+998 90 123 00 01', consent: true });

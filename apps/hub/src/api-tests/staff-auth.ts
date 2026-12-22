@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { base, pool, owner, admin, operator, rpc, report, asApi, rpcFails, authFn, legacyPerm, setAdmin, test } from './kit.js';
+import { base, pool, owner, admin, operator, rpc, report, asApi, rpcFails, authFn, legacyPerm, setAdmin, test, loginToken } from './kit.js';
 
 /** Сотрудники, вход и права */
 export default function staffAuthTests() {
@@ -23,7 +23,7 @@ export default function staffAuthTests() {
     const admUser = list.users.find((u: any) => u.username === 'adm')!;
     assert.equal((await asApi(rpc(admin).users.update({ id: admUser.id, fullName: 'Админ', role: 'admin', writeoffLimit: 99_000_000 }))).status, 403);
     assert.equal((await asApi(rpc(owner).users.password({ id: admUser.id, newPassword: 'other-pass-1' }))).status, 200);
-    setAdmin((await rpc('').auth.login({ username: 'adm', password: 'other-pass-1' })).token);
+    setAdmin((await loginToken({ username: 'adm', password: 'other-pass-1' })));
     const grant = await asApi(rpc(admin).users.create({ username: 'opx', password: 'opx-password', fullName: 'Кассир X', role: 'operator', permissions: ['session.start', 'debts.approve'] }));
     assert.equal(grant.status, 403);
     assert.equal(grant.data.field, 'permissions');
@@ -112,7 +112,7 @@ export default function staffAuthTests() {
 
   test(870, 'сотрудник без денежных прав не видит деньги: долги клиентов, смену, продажи, онлайн-оплаты', async () => {
     const login = async (u: string, pw: string) =>
-      (await rpc('').auth.login({ username: u, password: pw })).token;
+      (await loginToken({ username: u, password: pw }));
     await rpc(admin).users.create({ username: 'waiter-audit', password: 'waiter-pass-9', fullName: 'Официант', role: 'waiter' });
     const waiter = await login('waiter-audit', 'waiter-pass-9');
     const cu = await rpc(owner).customers.create({ name: 'Должник Аудит', phone: '+998 90 111 22 99' });

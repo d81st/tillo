@@ -5,7 +5,8 @@ import { asSystem } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { loadAuthUser, signToken } from '../../middleware/auth.js';
 import { isManagerRole } from '../lib/account.js';
-import { changePasswordSchema, loginSchema, switchSchema } from './auth.schema.js';
+import { changePasswordSchema, loginCodeSchema, loginSchema, switchSchema } from './auth.schema.js';
+import { finishLoginCode, loginCodeChat, startLoginCode } from './auth.twostep.js';
 import { SessionError, changePassword, claimRefresh, refreshDeviceId, revokeRefresh, switchTarget, userPayload, verifyCredentials } from './auth.service.js';
 import { REFRESH_COOKIE, completeLogin, deviceToken, issueRefresh, readCookie, sessionMeta, setRefreshCookie } from './auth.session.js';
 import { assertDevicePolicy, deviceById, memberOnDevice, resolveDevice, touchDevice } from '../devices/index.js';
@@ -37,8 +38,19 @@ export const authFns = {
         if (token && !device) throw new HttpError(401, 'Это устройство отключено от кассы — подключите его заново кодом из CRM', 'DEVICE_REVOKED');
         let member = await verifyCredentials(input.username, input.password);
         if (device) member = await memberOnDevice(member, device);
+        // Вход с кодом из Telegram (глава 33): пароль верный — билет и код в бот; касса — сама второй ключ
+        const twoStep = device ? null : await loginCodeChat(member);
+        if (twoStep) return startLoginCode(member, twoStep, sessionMeta(request));
         return completeLogin(reply, member, sessionMeta(request), device);
       }),
+    ),
+
+  /** Второй шаг входа: билет и код из Telegram → те же токены, что у обычного входа */
+  loginCode: openFn
+    .meta({ rateLimit: loginLimiter, invalid: 'Введите 6 цифр из Telegram' })
+    .input(loginCodeSchema)
+    .handler(({ input, context: { request, reply } }) =>
+      asSystem(async () => completeLogin(reply, await finishLoginCode(input.ticket, input.code), sessionMeta(request), null)),
     ),
 
   /** Новый access-токен по refresh-cookie (с ротацией) */

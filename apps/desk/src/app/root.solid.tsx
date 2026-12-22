@@ -262,6 +262,7 @@ function Root() {
     switchBusiness: session.switchBusiness,
     enterBusiness: session.enterBusiness,
     login: session.login,
+    loginCode: session.loginCode,
     logout: session.logout,
     reloadUser: session.reloadUser,
   };

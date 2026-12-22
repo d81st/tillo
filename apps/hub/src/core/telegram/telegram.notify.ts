@@ -4,6 +4,7 @@ import { allActiveLinks, send, updateLink, type TelegramLink } from './telegram.
 import { changeText, debtsText } from './telegram.copy.js';
 import { debtsByPhone, lastLedgerId, ledgerByPhone, type BusinessDebt } from './telegram.data.js';
 import { ownerDailyTick } from './telegram.owner.js';
+import { subscriptionRemindTick } from '../billing/billing.remind.js';
 
 /**
  * Рассылка напоминаний клиентам. Запускается раз в несколько минут (и при каждом пробуждении сервера);
@@ -44,6 +45,11 @@ export async function telegramTick(now: Date = new Date(), log = console.error):
       sent += await ownerDailyTick(send, now);
     } catch (err) {
       log('[telegram] итоги дня владельцам не отправлены:', err instanceof Error ? err.message : err);
+    }
+    try {
+      sent += await subscriptionRemindTick(send, now);
+    } catch (err) {
+      log('[telegram] напоминания о подписке не отправлены:', err instanceof Error ? err.message : err);
     }
     for (const t of extraTicks) {
       try {

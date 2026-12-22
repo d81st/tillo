@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { base, pool, appPool, owner, admin, rpc, report, asApi, setModules, test } from './kit.js';
+import { base, pool, appPool, owner, admin, rpc, report, asApi, setModules, test, loginToken } from './kit.js';
 
 /** Учебный центр */
 export default function schoolTests() {
@@ -15,7 +15,7 @@ export default function schoolTests() {
     assert.equal((await asApi(rpc().school.courses.save({ name: 'Английский A1', monthlyPrice: 400_000 }))).status < 300, true, 'администратор центра тоже заводит курсы');
     const course = await rpc(owner).school.courses.save({ name: 'IELTS', monthlyPrice: 600_000, description: 'Подготовка к экзамену' });
     const teacher = await rpc(admin).users.create({ username: 'teacher1', password: 'teacher-pass-1', fullName: 'Малика', role: 'master' });
-    const tToken = (await rpc('').auth.login({ username: 'teacher1', password: 'teacher-pass-1' })).token;
+    const tToken = (await loginToken({ username: 'teacher1', password: 'teacher-pass-1' }));
     const MWF = [0, 2, 4];
     const group = await rpc(owner).school.groups.save({
       courseId: course.id, name: 'IELTS вечер', teacherId: teacher.id, room: '2', days: MWF, startsAt: '18:00', durationMin: 90,

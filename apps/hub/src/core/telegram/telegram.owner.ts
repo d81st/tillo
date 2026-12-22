@@ -23,11 +23,12 @@ interface OwnerRow {
   daily: boolean;
   daily_hour: number;
   long_hours: number;
+  login_code: boolean;
   last_daily_on: string | null;
   linked_at: Date | null;
 }
 
-const COLS = 'account_id, chat_id, first_name, daily, daily_hour, long_hours, last_daily_on::text, linked_at';
+const COLS = 'account_id, chat_id, first_name, daily, daily_hour, long_hours, login_code, last_daily_on::text, linked_at';
 
 /** Основная запись аккаунта: у связанных записей других бизнесов — account_id */
 async function accountIdOf(memberId: number): Promise<number> {
@@ -45,6 +46,8 @@ export async function ownerStatus(memberId: number) {
     daily: r?.daily ?? true,
     dailyHour: r?.daily_hour ?? 23,
     longHours: r?.long_hours ?? 6,
+    // Вход в два шага: после пароля — код в этот Telegram (глава 33); без привязки не действует
+    loginCode: !!r?.chat_id && !!r?.login_code,
     botUsername: telegramBotUsername(),
   };
 }
@@ -66,14 +69,19 @@ export async function ownerLinkUrl(memberId: number): Promise<{ url: string; exp
   return { url: `https://t.me/${username}?start=u${token}`, expiresAt };
 }
 
-export async function updateOwnerSettings(memberId: number, d: { daily: boolean; dailyHour: number; longHours?: number }) {
+export async function updateOwnerSettings(memberId: number, d: { daily: boolean; dailyHour: number; longHours?: number; loginCode?: boolean }) {
   const accountId = await accountIdOf(memberId);
+  if (d.loginCode) {
+    // Включить вход с кодом можно только с привязанным Telegram — иначе владелец закроет себе вход
+    const { rows } = await asSystem(() => query('SELECT 1 FROM owner_telegram WHERE account_id = $1 AND chat_id IS NOT NULL AND blocked_at IS NULL', [accountId]));
+    if (!rows[0]) throw new HttpError(409, 'Сначала подключите Telegram — код входа придёт туда', 'TELEGRAM_NOT_LINKED');
+  }
   await asSystem(() =>
     query(
-      `INSERT INTO owner_telegram (account_id, daily, daily_hour, long_hours) VALUES ($1, $2, $3, COALESCE($4, 6))
+      `INSERT INTO owner_telegram (account_id, daily, daily_hour, long_hours, login_code) VALUES ($1, $2, $3, COALESCE($4, 6), COALESCE($5, FALSE))
        ON CONFLICT (account_id) DO UPDATE SET daily = EXCLUDED.daily, daily_hour = EXCLUDED.daily_hour,
-         long_hours = COALESCE($4, owner_telegram.long_hours)`,
-      [accountId, d.daily, d.dailyHour, d.longHours ?? null],
+         long_hours = COALESCE($4, owner_telegram.long_hours), login_code = COALESCE($5, owner_telegram.login_code)`,
+      [accountId, d.daily, d.dailyHour, d.longHours ?? null, d.loginCode ?? null],
     ),
   );
   return ownerStatus(memberId);

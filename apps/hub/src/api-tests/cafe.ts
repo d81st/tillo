@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRpcClient } from '@tillo/rpc/client';
 import type { ServerFns } from '../server-fns.js';
-import { base, pool, owner, admin, rpc, report, asApi, setModules, test, type RpcFailure } from './kit.js';
+import { base, pool, owner, admin, rpc, report, asApi, setModules, test, type RpcFailure, loginToken } from './kit.js';
 
 /** Кафе, техкарты, ревизия склада, товары */
 export default function cafeTests() {
@@ -12,7 +12,7 @@ export default function cafeTests() {
     await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       const login = async (u: string, pw: string) =>
-        (await rpc('').auth.login({ username: u, password: pw })).token;
+        (await loginToken({ username: u, password: pw }));
       await rpc(admin).users.create({ username: 'waiter1', password: 'waiter-pass-1', fullName: 'Жасур', role: 'waiter' });
       await rpc(admin).users.create({ username: 'cook1', password: 'cook-pass-12', fullName: 'Шеф', role: 'cook' });
       const waiter = await login('waiter1', 'waiter-pass-1');
@@ -125,7 +125,7 @@ export default function cafeTests() {
     await setModules([...new Set([...me.modules, 'cafe', 'bar', 'shifts'])]);
     try {
       const login = async (u: string, pw: string) =>
-        (await rpc('').auth.login({ username: u, password: pw })).token;
+        (await loginToken({ username: u, password: pw }));
       const waiter = await login('waiter1', 'waiter-pass-1');
       const kebab = await rpc(owner).products.save({ name: 'Шашлык (вар.)', price: 25000, costPrice: 10000, trackStock: false });
       // Группа выбора из одного варианта и вариант без группы — ошибки
@@ -191,7 +191,7 @@ export default function cafeTests() {
     try {
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
       const login = async (u: string, pw: string) =>
-        (await rpc('').auth.login({ username: u, password: pw })).token;
+        (await loginToken({ username: u, password: pw }));
       const waiter = await login('waiter1', 'waiter-pass-1');
       const waiterId = (await rpc(waiter).auth.me()).id;
       const t = await rpc(admin).cafe.tables.save({ name: 'Бронь-стол', seats: 6 });

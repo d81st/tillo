@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { base, pool, owner, admin, rpc, report, asApi, rpcFails, setModules, test } from './kit.js';
+import { base, pool, owner, admin, rpc, report, asApi, rpcFails, setModules, test, loginToken } from './kit.js';
 
 /** Салон */
 export default function salonTests() {
@@ -21,7 +21,7 @@ export default function salonTests() {
     const m = await rpc(admin).users.create({ username: 'master1', password: 'master-pass-1', fullName: 'Азиз', role: 'master', commissionPct: 40 });
     const m2 = await rpc(admin).users.create({ username: 'master2', password: 'master-pass-2', fullName: 'Бек', role: 'master', commissionPct: 30 });
     const loginAs = async (u: string, pw: string) =>
-      (await rpc('').auth.login({ username: u, password: pw })).token;
+      (await loginToken({ username: u, password: pw }));
     const master = await loginAs('master1', 'master-pass-1');
     const masters = await rpc().salon.masters.day({});
     assert.ok(masters.some((x: any) => x.id === m.id && x.commissionPct === 40));
@@ -281,7 +281,7 @@ export default function salonTests() {
     await setModules([...new Set([...me.modules, 'salon', 'bar', 'shifts'])]);
     try {
       if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
-      const master = (await rpc('').auth.login({ username: 'master1', password: 'master-pass-1' })).token;
+      const master = (await loginToken({ username: 'master1', password: 'master-pass-1' }));
       const stock = async (id: number) => {
         const p = (await rpc(owner).products.list()).find((x: any) => x.id === id)!;
         return p.stockQty + (p.warehouseQty ?? 0);

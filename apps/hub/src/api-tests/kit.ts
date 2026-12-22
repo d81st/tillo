@@ -184,7 +184,7 @@ export function setupApi() {
     server = fastify.server;
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
     const login = async (u: string) =>
-      (await rpc('').auth.login({ username: u, password: 'secret1' })).token;
+      (await loginToken({ username: u, password: 'secret1' }));
     owner = await login('owner');
     admin = await login('adm');
     operator = await login('op');
@@ -195,4 +195,11 @@ export function setupApi() {
     await appPool?.end();
     await pool?.end();
   });
+}
+
+/** Вход по паролю в тестах: токен; вход с кодом из Telegram (глава 33) здесь не ждём */
+export async function loginToken(input: { username: string; password: string }): Promise<string> {
+  const r = await rpc('').auth.login(input);
+  if ('twoStep' in r) throw new Error(`${input.username}: вход ждёт код из Telegram`);
+  return r.token;
 }

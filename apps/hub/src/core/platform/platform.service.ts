@@ -11,6 +11,8 @@ import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
 import type { CreateBusinessInput } from './platform.schema.js';
 import type { Role } from '../lib/permissions.js';
+import { deviceLabel } from '../lib/device-label.js';
+import { tg } from '../telegram/telegram.api.js';
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
@@ -136,21 +138,21 @@ export async function resetOwnerPassword(id: number, userId: number) {
          WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE COALESCE(account_id, id) = $1)`,
         [o.rows[0].id],
       );
+      // Сброс — путь восстановления и для владельца, потерявшего телефон: вход с кодом из Telegram выключаем (глава 33)
+      const code = await client.query<{ chat_id: string | null }>('UPDATE owner_telegram SET login_code = FALSE WHERE account_id = $1 AND login_code RETURNING chat_id', [o.rows[0].id]);
       // Запись видна владельцу в журнале клуба: сброс не может пройти незаметно
-      await businessAudit(client, id, userId, 'platform.owner_password_reset', { owner: o.rows[0].username });
-      return o.rows[0];
+      await businessAudit(client, id, userId, 'platform.owner_password_reset', { owner: o.rows[0].username, loginCodeOff: !!code.rowCount });
+      return { ...o.rows[0], codeChat: code.rows[0]?.chat_id ?? null };
     }),
   );
+  // Владелец узнаёт о сбросе в Telegram, даже если сбрасывал не он
+  if (owner.codeChat) {
+    await tg('sendMessage', {
+      chat_id: owner.codeChat,
+      text: '⚠️ Администратор системы Tillo сбросил ваш пароль, вход с кодом из Telegram выключен. Если вы об этом не просили — свяжитесь с администратором.',
+    }).catch(() => undefined);
+  }
   return ({ owner: { id: owner.id, username: owner.username, tempPassword: password } });
-}
-
-/** Короткое имя устройства из строки браузера. Сырой заголовок наружу не отдаём */
-function deviceLabel(ua: string | null): string {
-  if (!ua) return 'Не записано';
-  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
-  const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) && !/Chrome\//.test(ua) ? 'Safari' : '';
-  const label = [browser, os].filter(Boolean).join(' · ');
-  return label || 'Браузер';
 }
 
 const ENDED: Record<string, string> = {
