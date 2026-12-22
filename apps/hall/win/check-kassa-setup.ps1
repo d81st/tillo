@@ -43,13 +43,15 @@ if ($WithApp) {
   # Окно программы рядом со службой; ярлык «Касса Tillo» — на него, экран в Edge — запасной ярлык в меню «Пуск»
   $window = Join-Path $app 'TilloKassaApp.exe'
   if (-not (Test-Path $window)) { throw 'Нет окна программы TilloKassaApp.exe' }
-  $shell = New-Object -ComObject WScript.Shell
-  $target = $shell.CreateShortcut((Join-Path $env:PUBLIC 'Desktop\Касса Tillo.lnk')).TargetPath
-  if ($target -ne $window) {
+  # Куда ведёт ярлык — по самому файлу .lnk (путь в нём записан и обычными буквами, и в UTF-16): WScript.Shell
+  # на машине сборки отдаёт пустой TargetPath для ярлыка с русским именем
+  $bytes = [IO.File]::ReadAllBytes((Join-Path $env:PUBLIC 'Desktop\Касса Tillo.lnk'))
+  $target = [Text.Encoding]::Unicode.GetString($bytes) + [Text.Encoding]::Default.GetString($bytes)
+  if ($target -notmatch 'TilloKassaApp\.exe' -or $target -match 'msedge\.exe') {
     # Что поставилось и что нашлось: ярлыки рабочего стола и «Пуска», Edge и WebView2
     Get-ChildItem (Join-Path $env:PUBLIC 'Desktop'), (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs') -Filter 'Касса*' -ErrorAction SilentlyContinue | Format-Table FullName | Out-Host
     foreach ($d in "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application", "$env:ProgramFiles\Microsoft\EdgeWebView\Application", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application") { Write-Host "$d — $(Test-Path $d)" }
-    throw "Ярлык «Касса Tillo» ведёт не в окно программы: '$target'"
+    throw 'Ярлык «Касса Tillo» на рабочем столе ведёт не в окно программы TilloKassaApp.exe'
   }
   $spare = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Касса Tillo (в браузере).lnk'
   if (-not (Test-Path $spare)) { throw 'Нет запасного ярлыка «Касса Tillo (в браузере)»' }

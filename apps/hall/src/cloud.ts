@@ -69,6 +69,8 @@ const BATCH = 200;
 /** За один обмен — не больше стольких пачек: остальное уйдёт в следующий */
 /** Как часто касса спрашивает сайт о лимитах долга по уровням доверия */
 const CREDIT_EVERY_MS = 10 * 60_000;
+/** Список оплаченных онлайн-пополнений, когда ничего не ждём, — раз в 5 минут (на случай пропущенной отметки) */
+const TOPUPS_POLL_IDLE_MS = 5 * 60_000;
 const MAX_BATCHES = 10;
 
 class CloudError extends Error {
@@ -109,6 +111,12 @@ export class Cloud {
   private lastError: string | null = null;
   private skew: number | null = null;
   private online: CloudStatus['online'] = null;
+  /**
+   * Сколько оплаченных онлайн-пополнений ждёт на сайте (из ответа на отметку «на связи»); null — сайт не сообщает
+   * (старая версия) — тогда спрашиваем список каждый обмен, как раньше (учебник, глава 36)
+   */
+  private paidOnSite: number | null = null;
+  private lastTopupsPoll = 0;
 
   constructor(
     private readonly db: Db,
@@ -338,7 +346,7 @@ export class Cloud {
     const local = { tariffs: this.hall.listTariffs().slice(0, 30), packages: this.hall.listPackages().slice(0, 50).map(({ id: _id, ...p }) => p) };
     const pricesHash = createHash('sha256').update(JSON.stringify(local)).digest('hex');
     const prices = pricesHash === this.get('pricesHash') ? undefined : local;
-    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean }; pricesVersion?: number; productsHash?: string; staffHash?: string }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests, prices });
+    const out = await this.call<{ serverTime?: string; online?: { on: boolean; title: string; test: boolean }; pricesVersion?: number; productsHash?: string; staffHash?: string; onlineTopupsPaid?: number }>('POST', '/heartbeat', { version: this.version || undefined, pcs, guests, prices });
     if (prices) this.set('pricesHash', pricesHash);
     await this.pullPrices(out.pricesVersion ?? 0);
     await this.pullProducts(out.productsHash);
@@ -346,6 +354,7 @@ export class Cloud {
     await this.pullCredit(now);
     await this.pullLicense(now);
     if (out.online) this.online = { on: !!out.online.on, title: out.online.title ?? '', test: !!out.online.test };
+    if (typeof out.onlineTopupsPaid === 'number') this.paidOnSite = out.onlineTopupsPaid;
     this.lastHeartbeat = now;
     this.sentStatuses = statuses;
     for (const g of guests) this.sentBalances.set(g.extId, g.balance);
@@ -527,7 +536,16 @@ export class Cloud {
 
   /** Каждый обмен: оплаченные, но не зачисленные пополнения — на баланс */
   private async pullOnlineTopups(): Promise<void> {
+    // Список оплаченных — только когда он может быть не пуст: касса сама ждёт оплату (гость открыл QR), сайт сказал
+    // «есть оплаченные» или сайт об этом не сообщает; иначе раз в 5 минут на всякий случай. Без этого касса спрашивала
+    // каждые 15 секунд, и это было 9 из 10 её запросов к сайту в спокойное время
+    const waiting = this.hall.waitingOnlineTopups().length > 0;
+    const due = waiting || this.paidOnSite === null || this.paidOnSite > 0 || Date.now() - this.lastTopupsPoll >= TOPUPS_POLL_IDLE_MS;
+    if (!due) return;
+    this.lastTopupsPoll = Date.now();
     const out = await this.call<{ topups?: SiteTopup[] }>('GET', '/online-topups');
+    // Всё оплаченное забрали — до следующей отметки «на связи» ждать нечего
+    if (this.paidOnSite !== null) this.paidOnSite = 0;
     for (const t of out.topups ?? []) await this.settle(t);
     // Заявки, которые ждут оплату: истёк срок — сайт скажет «expired», касса перестанет их ждать
     for (const id of this.hall.waitingOnlineTopups().slice(0, 20)) {

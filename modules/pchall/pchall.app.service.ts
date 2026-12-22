@@ -91,7 +91,15 @@ export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{
     }
     if (b.prices) await client.query('UPDATE club_apps SET reported_prices = $2 WHERE id = $1', [app.id, JSON.stringify(b.prices)]);
     return { ok: true, serverTime: new Date().toISOString() };
-  }).then(async (out) => ({ ...out, online: await onlineConfig(), pricesVersion: await pricesVersion(), productsHash: await productsHash(), staffHash: await staffHash(app) }));
+  }).then(async (out) => ({
+    ...out,
+    online: await onlineConfig(),
+    pricesVersion: await pricesVersion(),
+    productsHash: await productsHash(),
+    staffHash: await staffHash(app),
+    // Оплаченные, но ещё не зачисленные онлайн-пополнения: касса спрашивает их список, только когда они есть (глава 36)
+    onlineTopupsPaid: await paidOnlineTopupsCount(),
+  }));
 }
 
 /* ---------- Онлайн-пополнение баланса гостя ---------- */
@@ -144,6 +152,14 @@ export async function getOnlineTopup(id: number) {
 }
 
 /** Оплачено, но касса ещё не зачислила: касса забирает этот список при каждом обмене */
+async function paidOnlineTopupsCount(): Promise<number> {
+  const { rows } = await query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM pc_online_topups t JOIN online_payments o ON o.id = t.online_payment_id
+     WHERE t.business_id = app_business_id() AND t.applied_at IS NULL AND o.status = 'paid'`,
+  );
+  return rows[0].n;
+}
+
 export async function paidOnlineTopups() {
   const { rows } = await query<OnlineTopupRow>(
     `SELECT t.id, t.online_payment_id, t.guest_ext, t.guest_name, t.applied_at

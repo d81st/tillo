@@ -37,6 +37,8 @@ interface Site {
   keys: Set<string>;
   pcs: Array<{ extId: string; name: string; zone: string }>;
   pcsPuts: number;
+  /** Сколько раз касса спросила список оплаченных онлайн-пополнений */
+  topupGets: number;
   statuses: Map<string, string>;
   /** Балансы гостей «на сейчас», как их сообщила касса */
   balances: Map<string, number>;
@@ -79,7 +81,7 @@ const licenseKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 
 async function fakeSite(now: () => number): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], credit: [], creditGets: 0, license: null, licenseMachines: [], onlineOn: true, online: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, topupGets: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], credit: [], creditGets: 0, license: null, licenseMachines: [], onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), now, close: async () => {},
   };
   const read = async (req: IncomingMessage) => {
@@ -121,7 +123,7 @@ async function fakeSite(now: () => number): Promise<Site> {
         for (const p of body.pcs) site.statuses.set(p.extId, p.status);
         for (const g of body.guests ?? []) site.balances.set(g.extId, g.balance);
         if (body.prices) site.reported = body.prices;
-        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0, staffHash: [...site.staff.values()].map((u) => `${u.userId}:${u.version}`).join('|') || 'none', productsHash: site.products.length ? JSON.stringify(site.products).length.toString(16) + site.products.map((p) => p.stock).join('.') : undefined });
+        return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0, staffHash: [...site.staff.values()].map((u) => `${u.userId}:${u.version}`).join('|') || 'none', productsHash: site.products.length ? JSON.stringify(site.products).length.toString(16) + site.products.map((p) => p.stock).join('.') : undefined, onlineTopupsPaid: [...site.online.values()].filter((t) => t.status === 'paid' && !t.applied).length });
       }
       if (req.method === 'POST' && path === '/sessions') {
         site.posts++;
@@ -205,6 +207,7 @@ async function fakeSite(now: () => number): Promise<Site> {
         site.online.set(t.id, t);
         return send(201, view(t));
       }
+      if (req.method === 'GET' && path === '/online-topups') site.topupGets++;
       if (req.method === 'GET' && path === '/online-topups') return send(200, { topups: [...site.online.values()].filter((t) => t.status === 'paid' && !t.applied).map(view) });
       const m = /^\/online-topups\/(\d+)(\/applied)?$/.exec(path);
       if (m) {
@@ -659,6 +662,8 @@ describe('связь с сайтом', () => {
     // Повторная проверка и обмен второй раз не зачисляют
     await cloud.checkOnlineTopup(t.id);
     site.online.get(t.id)!.applied = false;
+    // Касса оплату уже не ждёт: про «оплачено, не зачислено» узнаёт из отметки «на связи» и забирает следующим обменом
+    await cloud.sync();
     await cloud.sync();
     assert.equal(hall.guests.get(g.id).balance, 55_000);
     assert.equal(site.online.get(t.id)!.applied, true);
@@ -687,6 +692,26 @@ describe('связь с сайтом', () => {
     await assert.rejects(cloud.createOnlineTopup(g.id, 10_000, 'Дильшод'), (e: HallError) => e.code === 'CLOUD_DOWN');
     site.down = false;
     hall.setBonusTiers([]);
+  });
+
+  test('список оплаченных онлайн-пополнений — только когда он может быть не пуст (а не каждые 15 секунд)', async () => {
+    await cloud.sync(true);
+    const gets = site.topupGets;
+    for (let i = 0; i < 3; i++) await cloud.sync(true);
+    assert.equal(site.topupGets, gets, 'ничего не ждём и сайт сказал «оплаченных нет» — не спрашиваем');
+    // Оплата, которую касса сама не ждала (например, после переустановки): сайт сообщает в отметке «на связи»
+    const g = hall.guests.add({ name: 'Нодир', phone: '+998901114455' });
+    site.online.set(990, { id: 990, guestExtId: g.extId, amount: 20_000, status: 'paid', applied: false, expiresAt: new Date(site.now() + 15 * 60_000).toISOString() });
+    await cloud.sync(true); // отметка «на связи» приносит «оплаченных: 1»
+    await cloud.sync(true); // список забран, деньги на балансе
+    assert.equal(site.online.get(990)!.applied, true);
+    assert.equal(hall.guests.get(g.id).balance, 20_000);
+    // Касса сама ждёт оплату (гость открыл QR) — спрашивает каждый обмен, как раньше
+    await cloud.createOnlineTopup(g.id, 10_000, 'Дильшод');
+    const before = site.topupGets;
+    await cloud.sync(true);
+    await cloud.sync(true);
+    assert.equal(site.topupGets, before + 2);
   });
 
   test('сайт отключил приложение: очередь остаётся, новое подключение её отправляет', async () => {

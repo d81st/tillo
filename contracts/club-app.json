@@ -736,6 +736,11 @@
             }
           }
         },
+        "onlineTopupsPaid": {
+          "types": [
+            "number"
+          ]
+        },
         "pricesVersion": {
           "types": [
             "number"
