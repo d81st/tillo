@@ -645,7 +645,7 @@ export class Hall {
   }
 
   /** Новый компьютер зала и код, который вводят на нём при первом запуске программы */
-  addPc(p: { name: string; zone?: string; mac?: string }): { id: number; code: string; expiresAt: number } {
+  addPc(p: { name: string; zone?: string; mac?: string }, operator = ''): { id: number; code: string; expiresAt: number } {
     const name = p.name.trim();
     const mac = this.macOf(p.mac);
     if (!name) throw new HallError('VALIDATION', 'Укажите название компьютера');
@@ -653,7 +653,7 @@ export class Hall {
     this.license.assertPcCount((this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM pcs WHERE removed_at IS NULL')?.n ?? 0) + 1);
     const sort = (this.db.get<{ n: number }>('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM pcs')?.n ?? 1);
     const { id } = this.db.run('INSERT INTO pcs (ext_id, name, zone, sort, created_at, mac) VALUES (?, ?, ?, ?, ?, ?)', randomUUID(), name, (p.zone ?? '').trim(), sort, this.now(), mac);
-    this.log('pc.add', { pcId: id, data: { name } });
+    this.log('pc.add', { pcId: id, operator, data: { name } });
     return { id, ...this.newPairCode(id) };
   }
 
@@ -924,7 +924,7 @@ export class Hall {
     return out;
   }
 
-  renamePc(pcId: number, p: { name: string; zone?: string; mac?: string }): void {
+  renamePc(pcId: number, p: { name: string; zone?: string; mac?: string }, operator = ''): void {
     const pc = this.pcRow(pcId);
     const name = p.name.trim();
     if (!name) throw new HallError('VALIDATION', 'Укажите название компьютера');
@@ -932,8 +932,12 @@ export class Hall {
     const zone = (p.zone ?? pc.zone).trim();
     if (zone !== pc.zone && this.openSession(pcId)) throw new HallError('PC_BUSY', 'Зону меняют, когда на компьютере нет сессии');
     const mac = p.mac === undefined ? undefined : this.macOf(p.mac);
-    this.db.run('UPDATE pcs SET name = ?, zone = ?, mac = COALESCE(?, mac) WHERE id = ?', name, zone, mac ?? null, pcId);
-    void this.sync(pcId);
+    this.batch(() => {
+      this.db.run('UPDATE pcs SET name = ?, zone = ?, mac = COALESCE(?, mac) WHERE id = ?', name, zone, mac ?? null, pcId);
+      // Другая зона — другая цена часа
+      if (name !== pc.name || zone !== pc.zone) this.log('pc.rename', { pcId, operator, data: { was: pc.name, name, wasZone: pc.zone, zone } });
+      void this.sync(pcId);
+    });
   }
 
   /** На обслуживании: гостя не посадить, на экране — пометка */
@@ -960,8 +964,19 @@ export class Hall {
 
   /* ============================== Тарифы и пакеты ============================== */
 
-  /** Тариф зоны. Зона '' — общий тариф: он действует для зон, у которых своего нет */
-  setTariff(t: { zone?: string; hourlyRate: number; bands?: Band[] }): void {
+  /** Тариф зоны. Зона '' — общий тариф: он действует для зон, у которых своего нет. Прежняя цена остаётся в журнале */
+  setTariff(t: { zone?: string; hourlyRate: number; bands?: Band[] }, operator = ''): void {
+    const zone = (t.zone ?? '').trim();
+    const row = () => this.db.get<{ hourly_rate: number; bands: string }>('SELECT hourly_rate, bands FROM tariffs WHERE zone = ?', zone);
+    this.batch(() => {
+      const was = row();
+      this.putTariff(t);
+      this.log('prices.tariff', { operator, data: { zone, was: was?.hourly_rate ?? null, now: t.hourlyRate, bands: (was?.bands ?? '[]') !== row()!.bands } });
+      this.syncAll();
+    });
+  }
+
+  private putTariff(t: { zone?: string; hourlyRate: number; bands?: Band[] }): void {
     if (!Number.isInteger(t.hourlyRate) || t.hourlyRate < 0) throw new HallError('VALIDATION', 'Цена часа — целое число сумов');
     const bands: Band[] = (t.bands ?? []).map((b) => {
       const days = normalizeDays(b.days);
@@ -976,7 +991,6 @@ export class Hall {
       'INSERT INTO tariffs (zone, hourly_rate, bands) VALUES (?, ?, ?) ON CONFLICT (zone) DO UPDATE SET hourly_rate = excluded.hourly_rate, bands = excluded.bands',
       (t.zone ?? '').trim(), t.hourlyRate, JSON.stringify(bands),
     );
-    this.syncAll();
   }
 
   /** Тариф зоны; guestId — гость с аккаунтом: к тарифу добавляется его скидка по накопленным тратам */
@@ -1001,10 +1015,16 @@ export class Hall {
   }
 
   /** Убрать тариф зоны: зона снова считается по общему. Общий тариф не удаляется */
-  removeTariff(zone: string): void {
-    if (!zone.trim()) throw new HallError('VALIDATION', 'Общий тариф не удаляется — измените его цену');
-    this.db.run('DELETE FROM tariffs WHERE zone = ?', zone.trim());
-    this.syncAll();
+  removeTariff(name: string, operator = ''): void {
+    const zone = name.trim();
+    if (!zone) throw new HallError('VALIDATION', 'Общий тариф не удаляется — измените его цену');
+    this.batch(() => {
+      const was = this.db.get<{ hourly_rate: number }>('SELECT hourly_rate FROM tariffs WHERE zone = ?', zone);
+      if (!was) return;
+      this.db.run('DELETE FROM tariffs WHERE zone = ?', zone);
+      this.log('prices.tariff_remove', { operator, data: { zone, was: was.hourly_rate } });
+      this.syncAll();
+    });
   }
 
   /** Цены ведёт владелец на сайте: в кассе их не правят, касса забирает прайс при обмене */
@@ -1025,19 +1045,20 @@ export class Hall {
   applySitePrices(p: { tariffs: Array<{ zone: string; hourlyRate: number; bands: Band[] }>; packages: Array<Omit<Package, 'id'> & { key: string }> }): void {
     this.batch(() => {
       this.db.run('DELETE FROM tariffs');
-      for (const t of p.tariffs) this.setTariff(t);
+      for (const t of p.tariffs) this.putTariff(t);
       const keep = new Set<number>();
       for (const pkg of p.packages) {
         const found = this.db.get<{ id: number }>('SELECT id FROM packages WHERE cloud_key = ?', pkg.key);
         if (found) this.db.run('UPDATE packages SET active = 1 WHERE id = ?', found.id);
-        const id = this.savePackage({ ...pkg, id: found?.id });
+        const id = this.putPackage({ ...pkg, id: found?.id });
         this.db.run('UPDATE packages SET cloud_key = ? WHERE id = ?', pkg.key, id);
         keep.add(id);
       }
-      for (const r of this.db.all<{ id: number }>('SELECT id FROM packages WHERE active = 1')) if (!keep.has(r.id)) this.removePackage(r.id);
+      for (const r of this.db.all<{ id: number }>('SELECT id FROM packages WHERE active = 1')) if (!keep.has(r.id)) this.db.run('UPDATE packages SET active = 0 WHERE id = ?', r.id);
       this.db.run(`INSERT INTO settings (key, value) VALUES ('pricesFromSite', '1') ON CONFLICT (key) DO UPDATE SET value = '1'`);
+      this.log('prices.site', { data: { tariffs: p.tariffs.length, packages: p.packages.length } });
+      this.syncAll();
     });
-    this.log('prices.site', { data: { tariffs: p.tariffs.length, packages: p.packages.length } });
   }
 
   /** Касса отключена от сайта — цены снова ведёт сама (действующий прайс остаётся) */
@@ -1049,7 +1070,18 @@ export class Hall {
     return this.pcRow(pcId).zone;
   }
 
-  savePackage(p: Omit<Package, 'id'> & { id?: number }): number {
+  savePackage(p: Omit<Package, 'id'> & { id?: number }, operator = ''): number {
+    let id = 0;
+    this.batch(() => {
+      const was = p.id ? this.db.get<{ price: number }>('SELECT price FROM packages WHERE id = ?', p.id) : undefined;
+      id = this.putPackage(p);
+      this.log('prices.package', { operator, data: { name: p.name.trim(), was: was?.price ?? null, now: p.price } });
+      this.syncAll();
+    });
+    return id;
+  }
+
+  private putPackage(p: Omit<Package, 'id'> & { id?: number }): number {
     if (!p.name.trim()) throw new HallError('VALIDATION', 'Укажите название пакета');
     if ((p.minutes === null) === (p.untilMinute === null)) throw new HallError('VALIDATION', 'У пакета задаётся либо длительность, либо время окончания');
     if (p.minutes !== null && (p.minutes < 1 || p.minutes > MAX_MINUTES)) throw new HallError('VALIDATION', 'Длительность пакета — от 1 минуты до 3 суток');
@@ -1057,18 +1089,20 @@ export class Hall {
     if (p.id) {
       const r = this.db.run('UPDATE packages SET name = ?, zone = ?, minutes = ?, until_minute = ?, price = ?, sale_from = ?, sale_to = ? WHERE id = ? AND active = 1', ...args, p.id);
       if (!r.changes) throw new HallError('NOT_FOUND', 'Пакет не найден');
-      this.syncAll();
       return p.id;
     }
-    const id = this.db.run('INSERT INTO packages (name, zone, minutes, until_minute, price, sale_from, sale_to) VALUES (?, ?, ?, ?, ?, ?, ?)', ...args).id;
-    this.syncAll();
-    return id;
+    return this.db.run('INSERT INTO packages (name, zone, minutes, until_minute, price, sale_from, sale_to) VALUES (?, ?, ?, ?, ?, ?, ?)', ...args).id;
   }
 
   /** Пакет убирают из продажи; в уже проданных сессиях он остаётся */
-  removePackage(id: number): void {
-    this.db.run('UPDATE packages SET active = 0 WHERE id = ?', id);
-    this.syncAll();
+  removePackage(id: number, operator = ''): void {
+    this.batch(() => {
+      const was = this.db.get<{ name: string; price: number }>('SELECT name, price FROM packages WHERE id = ? AND active = 1', id);
+      if (!was) return;
+      this.db.run('UPDATE packages SET active = 0 WHERE id = ?', id);
+      this.log('prices.package_remove', { operator, data: { name: was.name, was: was.price } });
+      this.syncAll();
+    });
   }
 
   listPackages(): Package[] {

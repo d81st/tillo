@@ -201,3 +201,28 @@ test('связь: за другой компьютер не ответить; с
   for (let i = 0; hub.isOnline(other.id) && i < 50; i++) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual([hub.isOnline(silent.id), hub.isOnline(other.id)], [true, false]);
 });
+
+test('цены и зоны: кто, что и с какой на какую поменял — в журнале; отказ следа не оставляет', () => {
+  const e = setup();
+  const pc = e.pc('ПК 1');
+  const pack = { name: 'Ночь', zone: '', minutes: 480, untilMinute: null, price: 40_000, saleFrom: null, saleTo: null };
+  e.hall.setTariff({ hourlyRate: 1000 }, 'Шахзод');
+  e.hall.setTariff({ hourlyRate: 12_000, bands: [{ from: 0, to: 480, hourlyRate: 100 }] }, 'Шахзод');
+  const id = e.hall.savePackage(pack, 'Шахзод');
+  e.hall.savePackage({ ...pack, id, price: 500 }, 'Шахзод');
+  e.hall.removePackage(id, 'Шахзод');
+  e.hall.removePackage(id, 'Шахзод');
+  e.hall.renamePc(pc, { name: 'ПК 1', zone: 'VIP' }, 'Шахзод');
+  e.hall.renamePc(pc, { name: 'ПК 1', zone: 'VIP' }, 'Шахзод');
+  assert.throws(() => e.hall.setTariff({ hourlyRate: -1 }, 'Шахзод'), code('VALIDATION'));
+  assert.throws(() => e.hall.savePackage({ ...pack, id: 99 }, 'Шахзод'), code('NOT_FOUND'));
+  const log = e.hall.events().filter((x) => x.operator === 'Шахзод').reverse();
+  assert.deepEqual(log.map((x) => [x.kind, x.data]), [
+    ['prices.tariff', { zone: '', was: 12_000, now: 1000, bands: false }],
+    ['prices.tariff', { zone: '', was: 1000, now: 12_000, bands: true }],
+    ['prices.package', { name: 'Ночь', was: null, now: 40_000 }],
+    ['prices.package', { name: 'Ночь', was: 40_000, now: 500 }],
+    ['prices.package_remove', { name: 'Ночь', was: 500 }],
+    ['pc.rename', { was: 'ПК 1', name: 'ПК 1', wasZone: '', zone: 'VIP' }],
+  ]);
+});

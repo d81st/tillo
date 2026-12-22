@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
 /**
  * Локальная база сервера зала — один файл SQLite на компьютере администратора.
@@ -11,6 +11,8 @@ type Param = string | number | bigint | null;
 
 export class Db {
   private readonly db: DatabaseSync;
+  /** Разобранные запросы: экран зала — это сотни одинаковых запросов, и разбор текста стоил дороже самого чтения */
+  private readonly ready = new Map<string, StatementSync>();
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -22,17 +24,28 @@ export class Db {
     this.db.exec(sql);
   }
 
+  private prepare(sql: string): StatementSync {
+    let q = this.ready.get(sql);
+    if (!q) {
+      // Запросов в коде — сотни, не тысячи; предел — на случай текста, который собирается на ходу
+      if (this.ready.size >= 1000) this.ready.clear();
+      q = this.db.prepare(sql);
+      this.ready.set(sql, q);
+    }
+    return q;
+  }
+
   run(sql: string, ...params: Param[]): { changes: number; id: number } {
-    const r = this.db.prepare(sql).run(...params);
+    const r = this.prepare(sql).run(...params);
     return { changes: Number(r.changes), id: Number(r.lastInsertRowid) };
   }
 
   get<T extends Row = Row>(sql: string, ...params: Param[]): T | undefined {
-    return this.db.prepare(sql).get(...params) as T | undefined;
+    return this.prepare(sql).get(...params) as T | undefined;
   }
 
   all<T extends Row = Row>(sql: string, ...params: Param[]): T[] {
-    return this.db.prepare(sql).all(...params) as T[];
+    return this.prepare(sql).all(...params) as T[];
   }
 
   /** Всё или ничего. Внутри нельзя ждать (await): соединение одно, и чужой запрос попал бы в эту же транзакцию */

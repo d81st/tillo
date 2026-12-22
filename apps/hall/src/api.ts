@@ -363,9 +363,9 @@ export function createHallServer(o: HallServerOptions): Server {
     const b = S.pcImport.parse(c.body);
     return hall.importPcs(b.text, { dryRun: b.dryRun, operator: c.staff.name });
   });
-  route('POST', '/api/pcs', 'admin', (c) => hall.addPc(S.pc.parse(c.body)));
+  route('POST', '/api/pcs', 'admin', (c) => hall.addPc(S.pc.parse(c.body), c.staff.name));
   route('PUT', '/api/pcs/:id', 'admin', (c) => {
-    hall.renamePc(pcId(c), S.pc.parse(c.body));
+    hall.renamePc(pcId(c), S.pc.parse(c.body), c.staff.name);
     return { ok: true };
   });
   // Включить компьютер по сети (нужен MAC в карточке ПК)
@@ -414,25 +414,25 @@ export function createHallServer(o: HallServerOptions): Server {
 
   route('PUT', '/api/tariffs', 'admin', (c) => {
     hall.assertLocalPrices();
-    hall.setTariff(S.tariff.parse(c.body));
+    hall.setTariff(S.tariff.parse(c.body), c.staff.name);
     return hall.listTariffs();
   });
   route('POST', '/api/tariffs/remove', 'admin', (c) => {
     hall.assertLocalPrices();
-    hall.removeTariff(z.object({ zone: text(30).min(1) }).parse(c.body).zone);
+    hall.removeTariff(z.object({ zone: text(30).min(1) }).parse(c.body).zone, c.staff.name);
     return hall.listTariffs();
   });
   route('POST', '/api/packages', 'admin', (c) => {
     hall.assertLocalPrices();
-    return { id: hall.savePackage(S.pkg.parse(c.body)) };
+    return { id: hall.savePackage(S.pkg.parse(c.body), c.staff.name) };
   });
   route('PUT', '/api/packages/:id', 'admin', (c) => {
     hall.assertLocalPrices();
-    return { id: hall.savePackage({ ...S.pkg.parse(c.body), id: pcId(c) }) };
+    return { id: hall.savePackage({ ...S.pkg.parse(c.body), id: pcId(c) }, c.staff.name) };
   });
   route('DELETE', '/api/packages/:id', 'admin', (c) => {
     hall.assertLocalPrices();
-    hall.removePackage(pcId(c));
+    hall.removePackage(pcId(c), c.staff.name);
     return { ok: true };
   });
 

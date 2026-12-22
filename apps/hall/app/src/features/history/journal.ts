@@ -1,4 +1,4 @@
-import { clock, dayClock, duration, signed, sum } from '../../shared/format';
+import { clock, dayClock, duration, signed, sum, zoneName } from '../../shared/format';
 import type { JournalEvent } from '../../shared/types';
 
 const n = (v: unknown): number => (typeof v === 'number' ? v : 0);
@@ -11,6 +11,8 @@ export function describe(e: JournalEvent, pc: string): string {
   switch (e.kind) {
     case 'pc.add':
       return `Добавлен компьютер ${typeof d.name === 'string' ? d.name : pc}`;
+    case 'pc.rename':
+      return [t(d.was) !== t(d.name) && `Компьютер ${t(d.was)} переименован в ${t(d.name)}`, t(d.wasZone) !== t(d.zone) && `${t(d.name)}: зона «${zoneName(t(d.wasZone))}» → «${zoneName(t(d.zone))}»`].filter(Boolean).join('; ');
     case 'pc.pair':
       return `${pc}: программа подключена к кассе`;
     case 'pc.service':
@@ -115,6 +117,14 @@ export function describe(e: JournalEvent, pc: string): string {
       return `Убрана игра «${t(d.name)}»`;
     case 'prices.site':
       return `Цены обновлены с сайта: тарифов ${n(d.tariffs)}, пакетов ${n(d.packages)}`;
+    case 'prices.tariff':
+      return `Цена часа, зона «${zoneName(t(d.zone))}»: ${typeof d.was === 'number' ? `${sum(d.was)} → ` : ''}${sum(n(d.now))}${d.bands ? ', изменены цены по времени' : ''}`;
+    case 'prices.tariff_remove':
+      return `Убрана цена зоны «${zoneName(t(d.zone))}» (была ${sum(n(d.was))})`;
+    case 'prices.package':
+      return `Пакет «${t(d.name)}»: ${typeof d.was === 'number' ? `${sum(d.was)} → ` : 'новый, '}${sum(n(d.now))}`;
+    case 'prices.package_remove':
+      return `Пакет «${t(d.name)}» убран из продажи (был ${sum(n(d.was))})`;
     case 'discount.rules':
       return 'Изменены скидки гостям';
     case 'referral.rules':

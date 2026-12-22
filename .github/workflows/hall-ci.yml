@@ -82,3 +82,5 @@ jobs:
         working-directory: apps/hall/core
       - name: Сверка — одна база на двух серверах
         run: npm run core:base
+        env:
+          SEED: ${{ github.run_number }}

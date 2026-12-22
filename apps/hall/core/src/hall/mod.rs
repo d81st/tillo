@@ -1,0 +1,115 @@
+//! Зал: компьютеры, цены, смены и сессии — то же, что `apps/hall/src/hall.ts`.
+//!
+//! Три правила, которые в TypeScript держатся на внимательности, здесь держит компилятор (учебник, главы 45 и 46):
+//! - проверки и запись — в одной транзакции [`Hall::write`]; «посмотрел, подождал, записал» не получится: ждать внутри нельзя;
+//! - старт — два шага: [`Hall::begin_start`] отдаёт [`Starting`], его можно подтвердить или отменить, и только один раз;
+//! - компьютеры узнают о переменах после записи: список копится в [`Hall::take_changed`], отменённая запись в него не попадает.
+//!
+//! Ещё не перенесено: гости с балансом, брони, бар. Сессию гостя с балансом эти функции не трогают — отвечают `NOT_PORTED`.
+
+mod money;
+mod pcs;
+mod prices;
+mod sessions;
+mod shifts;
+
+use std::collections::BTreeSet;
+
+use rusqlite::{Connection, OptionalExtension, Params, Row};
+use serde_json::Value;
+
+use crate::db::Db;
+use crate::errors::Result;
+
+pub use money::{Part, Payment};
+pub use prices::{Block, Buy, NewPackage, SitePackage};
+pub use sessions::{SessionView, Start, Starting, StopPreview, Ticked};
+pub use shifts::{CashOut, Flow, ShiftView};
+
+/// Кто и когда: часы и сотрудник приходят снаружи, поэтому один и тот же вечер можно повторить секунда в секунду
+#[derive(Debug, Clone, Copy)]
+pub struct By<'a> {
+    pub now: i64,
+    pub operator: &'a str,
+}
+
+pub struct Hall {
+    db: Db,
+    /// Смещение часов клуба от UTC в минутах (Ташкент: +300)
+    tz: i64,
+    changed: BTreeSet<i64>,
+}
+
+impl Hall {
+    pub fn new(db: Db, tz: i64) -> Result<Self> {
+        // Сервер выключили посреди старта: компьютер не подтвердил — сессии не было
+        db.conn().execute("UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'", [])?;
+        Ok(Self { db, tz, changed: BTreeSet::new() })
+    }
+
+    /// Компьютеры, у которых что-то изменилось с прошлого вызова: им пора послать новое состояние
+    pub fn take_changed(&mut self) -> BTreeSet<i64> {
+        std::mem::take(&mut self.changed)
+    }
+
+    fn read(&self) -> &Connection {
+        self.db.conn()
+    }
+
+    /// Проверить и записать — всё или ничего. Вторым возвращаются компьютеры, которых это касается
+    fn write<T>(&mut self, f: impl FnOnce(&Connection) -> Result<(T, Vec<i64>)>) -> Result<T> {
+        let (out, pcs) = self.db.tx(|tx| f(tx))?;
+        self.changed.extend(pcs);
+        Ok(out)
+    }
+}
+
+/// Одна строка или ничего
+fn one<T>(c: &Connection, sql: &str, p: impl Params, f: impl FnOnce(&Row) -> rusqlite::Result<T>) -> Result<Option<T>> {
+    Ok(c.prepare_cached(sql)?.query_row(p, f).optional()?)
+}
+
+fn all<T>(c: &Connection, sql: &str, p: impl Params, f: impl FnMut(&Row) -> rusqlite::Result<T>) -> Result<Vec<T>> {
+    Ok(c.prepare_cached(sql)?.query_map(p, f)?.collect::<rusqlite::Result<_>>()?)
+}
+
+fn run(c: &Connection, sql: &str, p: impl Params) -> Result<usize> {
+    Ok(c.prepare_cached(sql)?.execute(p)?)
+}
+
+/// О чём запись в журнале
+#[derive(Default, Clone, Copy)]
+struct About {
+    pc: Option<i64>,
+    session: Option<i64>,
+}
+
+fn log(c: &Connection, by: By, kind: &str, about: About, data: &Value) -> Result<()> {
+    run(
+        c,
+        "INSERT INTO events (at, kind, pc_id, session_id, operator, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        (by.now, kind, about.pc, about.session, by.operator, data.to_string()),
+    )?;
+    Ok(())
+}
+
+/// Пробелы по краям — те же, что убирает `trim()` в JavaScript
+fn trim(s: &str) -> &str {
+    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+}
+
+/// Первые `n` знаков — счёт как у `slice()` в JavaScript (UTF-16)
+fn cut(s: &str, n: usize) -> String {
+    if s.len() <= n { s.to_owned() } else { String::from_utf16_lossy(&s.encode_utf16().take(n).collect::<Vec<_>>()) }
+}
+
+/// Номер для сайта — случайный UUID версии 4
+fn new_ext_id() -> String {
+    use aes_gcm::aead::{OsRng, rand_core::RngCore};
+    let mut b = [0u8; 16];
+    OsRng.fill_bytes(&mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    [&hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]].join("-")
+}

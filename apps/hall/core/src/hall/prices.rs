@@ -1,0 +1,257 @@
+//! Тарифы, пакеты и сколько стоит покупка.
+
+use rusqlite::{Connection, Row};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::pcs::every;
+use super::{About, By, Hall, all, log, one, run, trim};
+use crate::billing::{Band, DAY_MINUTES, PackageLength, Tariff, normalize_days, on_sale};
+use crate::errors::{Error, Result};
+
+/// Сессия и пакет — не длиннее трёх суток
+pub(super) const MAX_MINUTES: i64 = 3 * DAY_MINUTES;
+
+/// Что покупает гость: время, сумму или пакет
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "mode", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Buy {
+    Time { minutes: i64 },
+    Amount { amount: i64 },
+    Package { package_id: i64 },
+}
+
+impl Buy {
+    pub(super) fn mode(self) -> &'static str {
+        match self {
+            Self::Time { .. } => "time",
+            Self::Amount { .. } => "amount",
+            Self::Package { .. } => "package",
+        }
+    }
+}
+
+/// Покупка, переведённая в минуты и деньги
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Block {
+    pub minutes: i64,
+    pub amount: i64,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPackage {
+    pub name: String,
+    pub zone: String,
+    pub minutes: Option<i64>,
+    pub until_minute: Option<i64>,
+    pub price: i64,
+    pub sale_from: Option<i64>,
+    pub sale_to: Option<i64>,
+}
+
+/// Пакет из прайса сайта: `key` — его номер на сайте
+#[derive(Debug, Clone, Deserialize)]
+pub struct SitePackage {
+    pub key: String,
+    #[serde(flatten)]
+    pub package: NewPackage,
+}
+
+fn tariff_row(r: &Row) -> rusqlite::Result<(String, i64, String)> {
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+}
+
+/// Тариф зоны; своего нет — общий (зона '')
+pub(super) fn tariff_for(c: &Connection, zone: &str) -> Result<Tariff> {
+    let sql = "SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ?1";
+    let found = match one(c, sql, [zone], tariff_row)? {
+        Some(t) => Some(t),
+        None => one(c, sql, [""], tariff_row)?,
+    };
+    let Some((zone, hourly_rate, bands)) = found else {
+        return Err(Error::hall("NO_TARIFF", if zone.is_empty() { "Не задан тариф".to_owned() } else { format!("Для зоны «{zone}» не задан тариф") }));
+    };
+    Ok(Tariff {
+        zone, hourly_rate, bands: serde_json::from_str(&bands).map_err(|_| Error::hall("BROKEN", "Тариф в базе испорчен"))?, discount_pct: 0
+    })
+}
+
+/// Сколько минут и денег в покупке, если время пойдёт с момента `from`: старт — сейчас, продление — с конца купленного
+pub(super) fn quote(c: &Connection, zone: &str, buy: Buy, from: i64, now: i64, tz: i64) -> Result<Block> {
+    let tariff = tariff_for(c, zone)?;
+    match buy {
+        Buy::Time { minutes } => {
+            if !(1..=MAX_MINUTES).contains(&minutes) {
+                return Err(Error::hall("VALIDATION", "Время — от 1 минуты до 3 суток"));
+            }
+            Ok(Block { minutes, amount: tariff.price_for_minutes(from, minutes, tz), title: String::new() })
+        }
+        Buy::Amount { amount } => {
+            if amount < 1 {
+                return Err(Error::hall("VALIDATION", "Укажите сумму"));
+            }
+            match tariff.minutes_for_amount(from, amount, tz, MAX_MINUTES) {
+                0 => Err(Error::hall("TOO_LITTLE", "На эту сумму не хватает и на минуту")),
+                minutes => Ok(Block { minutes, amount, title: String::new() }),
+            }
+        }
+        Buy::Package { package_id } => {
+            let p =
+                one(c, "SELECT name, zone, minutes, until_minute, price, sale_from, sale_to FROM packages WHERE id = ?1 AND active = 1", [package_id], |r| {
+                    Ok(NewPackage {
+                        name: r.get(0)?,
+                        zone: r.get(1)?,
+                        minutes: r.get(2)?,
+                        until_minute: r.get(3)?,
+                        price: r.get(4)?,
+                        sale_from: r.get(5)?,
+                        sale_to: r.get(6)?,
+                    })
+                })?
+                .ok_or_else(|| Error::hall("NOT_FOUND", "Пакет не найден"))?;
+            if !p.zone.is_empty() && p.zone != zone {
+                return Err(Error::hall("WRONG_ZONE", format!("Пакет «{}» — для зоны «{}»", p.name, p.zone)));
+            }
+            if !on_sale(p.sale_from.zip(p.sale_to), now, tz) {
+                return Err(Error::hall("NOT_ON_SALE", format!("Пакет «{}» сейчас не продаётся", p.name)));
+            }
+            let length = p.until_minute.map_or(PackageLength::Minutes(p.minutes.unwrap_or(0)), PackageLength::Until);
+            Ok(Block { minutes: length.minutes(from, tz), amount: p.price, title: p.name })
+        }
+    }
+}
+
+fn save_tariff(c: &Connection, zone: &str, hourly_rate: i64, bands: &[Band]) -> Result<()> {
+    if hourly_rate < 0 {
+        return Err(Error::hall("VALIDATION", "Цена часа — целое число сумов"));
+    }
+    let day = 0..=DAY_MINUTES;
+    if !bands.iter().all(|b| day.contains(&b.from) && day.contains(&b.to) && b.hourly_rate >= 0 && b.from != b.to) {
+        return Err(Error::hall("VALIDATION", "Промежуток тарифа задан неверно"));
+    }
+    if bands.iter().flat_map(|b| &b.days).any(|d| *d > 6) {
+        return Err(Error::hall("VALIDATION", "Дни недели в тарифе заданы неверно"));
+    }
+    let bands: Vec<Band> = bands.iter().map(|b| Band { days: normalize_days(&b.days), ..b.clone() }).collect();
+    run(
+        c,
+        "INSERT INTO tariffs (zone, hourly_rate, bands) VALUES (?1, ?2, ?3)
+         ON CONFLICT (zone) DO UPDATE SET hourly_rate = excluded.hourly_rate, bands = excluded.bands",
+        (trim(zone), hourly_rate, json!(bands).to_string()),
+    )?;
+    Ok(())
+}
+
+fn save_package(c: &Connection, id: Option<i64>, p: &NewPackage) -> Result<i64> {
+    let name = trim(&p.name);
+    if name.is_empty() {
+        return Err(Error::hall("VALIDATION", "Укажите название пакета"));
+    }
+    if p.minutes.is_none() == p.until_minute.is_none() {
+        return Err(Error::hall("VALIDATION", "У пакета задаётся либо длительность, либо время окончания"));
+    }
+    if p.minutes.is_some_and(|m| !(1..=MAX_MINUTES).contains(&m)) {
+        return Err(Error::hall("VALIDATION", "Длительность пакета — от 1 минуты до 3 суток"));
+    }
+    let zone = trim(&p.zone);
+    let Some(id) = id else {
+        run(
+            c,
+            "INSERT INTO packages (name, zone, minutes, until_minute, price, sale_from, sale_to) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            (name, zone, p.minutes, p.until_minute, p.price, p.sale_from, p.sale_to),
+        )?;
+        return Ok(c.last_insert_rowid());
+    };
+    let n = run(
+        c,
+        "UPDATE packages SET name = ?1, zone = ?2, minutes = ?3, until_minute = ?4, price = ?5, sale_from = ?6, sale_to = ?7 WHERE id = ?8 AND active = 1",
+        (name, zone, p.minutes, p.until_minute, p.price, p.sale_from, p.sale_to, id),
+    )?;
+    if n == 0 { Err(Error::hall("NOT_FOUND", "Пакет не найден")) } else { Ok(id) }
+}
+
+impl Hall {
+    /// Цена зоны; зона '' — общая, для зон без своей. Прежняя цена остаётся в журнале
+    pub fn set_tariff(&mut self, by: By, zone: &str, hourly_rate: i64, bands: &[Band]) -> Result<()> {
+        self.write(|c| {
+            let zone = trim(zone);
+            let row = || one(c, "SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ?1", [zone], tariff_row);
+            let was = row()?;
+            save_tariff(c, zone, hourly_rate, bands)?;
+            let bands = row()?.map(|t| t.2) != Some(was.as_ref().map_or("[]", |t| &t.2).to_owned());
+            log(c, by, "prices.tariff", About::default(), &json!({ "zone": zone, "was": was.map(|t| t.1), "now": hourly_rate, "bands": bands }))?;
+            Ok(((), every(c)?))
+        })
+    }
+
+    /// Убрать тариф зоны: дальше она считается по общему
+    pub fn remove_tariff(&mut self, by: By, zone: &str) -> Result<()> {
+        self.write(|c| {
+            let zone = trim(zone);
+            if zone.is_empty() {
+                return Err(Error::hall("VALIDATION", "Общий тариф не удаляется — измените его цену"));
+            }
+            let Some(was) = one(c, "DELETE FROM tariffs WHERE zone = ?1 RETURNING hourly_rate", [zone], |r| r.get::<_, i64>(0))? else {
+                return Ok(((), vec![]));
+            };
+            log(c, by, "prices.tariff_remove", About::default(), &json!({ "zone": zone, "was": was }))?;
+            Ok(((), every(c)?))
+        })
+    }
+
+    /// Новый пакет (`id` пуст) или правка действующего
+    pub fn save_package(&mut self, by: By, id: Option<i64>, p: &NewPackage) -> Result<i64> {
+        self.write(|c| {
+            let was: Option<i64> = one(c, "SELECT price FROM packages WHERE id = ?1", [id], |r| r.get(0))?;
+            let id = save_package(c, id, p)?;
+            log(c, by, "prices.package", About::default(), &json!({ "name": trim(&p.name), "was": was, "now": p.price }))?;
+            Ok((id, every(c)?))
+        })
+    }
+
+    /// Пакет убирают из продажи; в уже проданных сессиях он остаётся
+    pub fn remove_package(&mut self, by: By, id: i64) -> Result<()> {
+        self.write(|c| {
+            let sql = "UPDATE packages SET active = 0 WHERE id = ?1 AND active = 1 RETURNING name, price";
+            let Some((name, was)) = one(c, sql, [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? else {
+                return Ok(((), vec![]));
+            };
+            log(c, by, "prices.package_remove", About::default(), &json!({ "name": name, "was": was }))?;
+            Ok(((), every(c)?))
+        })
+    }
+
+    /// Прайс с сайта целиком: тарифы заменяются, пакеты узнаются по номеру на сайте, остальные уходят из продажи.
+    /// Ошибка в любом месте — действующие цены не тронуты
+    pub fn apply_site_prices(&mut self, now: i64, tariffs: &[Tariff], packages: &[SitePackage]) -> Result<()> {
+        self.write(|c| {
+            run(c, "DELETE FROM tariffs", [])?;
+            for t in tariffs {
+                save_tariff(c, &t.zone, t.hourly_rate, &t.bands)?;
+            }
+            let was: Vec<i64> = all(c, "SELECT id FROM packages WHERE active = 1", [], |r| r.get(0))?;
+            let mut keep = Vec::new();
+            for p in packages {
+                let found: Option<i64> = one(c, "SELECT id FROM packages WHERE cloud_key = ?1", [&p.key], |r| r.get(0))?;
+                if let Some(id) = found {
+                    run(c, "UPDATE packages SET active = 1 WHERE id = ?1", [id])?;
+                }
+                let id = save_package(c, found, &p.package)?;
+                run(c, "UPDATE packages SET cloud_key = ?1 WHERE id = ?2", (&p.key, id))?;
+                keep.push(id);
+            }
+            for id in was.iter().filter(|id| !keep.contains(id)) {
+                run(c, "UPDATE packages SET active = 0 WHERE id = ?1", [id])?;
+            }
+            run(c, "INSERT INTO settings (key, value) VALUES ('pricesFromSite', '1') ON CONFLICT (key) DO UPDATE SET value = '1'", [])?;
+            log(c, By { now, operator: "" }, "prices.site", About::default(), &json!({ "tariffs": tariffs.len(), "packages": packages.len() }))?;
+            Ok(((), every(c)?))
+        })
+    }
+
+    pub fn quote(&self, zone: &str, buy: Buy, now: i64) -> Result<Block> {
+        quote(self.read(), zone, buy, now, now, self.tz)
+    }
+}

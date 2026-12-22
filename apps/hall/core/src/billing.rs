@@ -32,8 +32,13 @@ pub struct Tariff {
     pub hourly_rate: i64,
     pub bands: Vec<Band>,
     /// Скидка гостя, % (0–100); запоминается в сессии вместе с тарифом
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "none")]
     pub discount_pct: i64,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "так зовёт serde")]
+fn none(discount: &i64) -> bool {
+    *discount == 0
 }
 
 /// Отрезок игры (мс). Пауза закрывает отрезок, продолжение открывает новый; `to: None` — ещё играет
