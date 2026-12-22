@@ -11,6 +11,8 @@ const SAMPLES = 256;
 /** Медленный запрос к базе — от стольких мс; держим самые долгие по сумме */
 const SLOW_SQL_MS = 150;
 const SLOW_SQL_KEEP = 40;
+/** Строк замеров не больше: функций и адресов у сервера несколько сотен, остальное сводится в одну строку */
+const MAX_KEYS = 1000;
 /** Медленный ответ — в журнал предупреждением (видно в журнале Render без разбора всех строк) */
 export const SLOW_REQUEST_MS = 3000;
 
@@ -35,6 +37,8 @@ export const callKey = (method: string, path: string) => `${method} ${path.repla
 
 /** Ответ на запрос: сколько шёл и чем кончился */
 export function recordRequest(key: string, ms: number, status: number): void {
+  // Несуществующие адреса (сканеры ботов перебирают /api/что-угодно) — одной строкой, иначе строк без конца
+  if (!calls.has(key) && (status === 404 || calls.size >= MAX_KEYS)) key = status === 404 ? 'нет такого адреса (404)' : 'прочее';
   let c = calls.get(key);
   if (!c) calls.set(key, (c = { count: 0, errors: 0, totalMs: 0, maxMs: 0, samples: [], next: 0 }));
   c.count++;
@@ -90,7 +94,7 @@ export function metricsSnapshot() {
     since: new Date(since).toISOString(),
     uptimeSec: Math.round((Date.now() - since) / 1000),
     requests: rows.reduce((a, r) => a + r.count, 0),
-    calls: rows.slice(0, 60),
+    calls: rows,
     slowQueries: [...slowSql.entries()]
       .map(([sql, v]) => ({ sql, count: v.count, avgMs: Math.round(v.totalMs / v.count), maxMs: Math.round(v.maxMs), lastAt: new Date(v.lastAt).toISOString() }))
       .sort((a, b) => b.avgMs * b.count - a.avgMs * a.count),

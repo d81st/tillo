@@ -336,11 +336,19 @@ export default function platformTests() {
     const rootRes = await authFn('login', { username: 'root', password: 'root-password-1' });
     const root = ((await rootRes.json()) as { token: string }).token;
     await rpc(owner).customers.list({});
-    const v = await rpc(root).platform.performance();
+    // Перебор несуществующих адресов (сканеры) не заводит новых строк — память не растёт
+    for (const x of ['a1', 'b2', 'c3']) await fetch(`${base}/scan-${x}`);
+    // Замер пишется, когда ответ закрылся, — клиент может прочитать ответ чуть раньше: ждём до секунды
+    let v = await rpc(root).platform.performance();
+    for (let i = 0; i < 20 && !v.calls.some((c) => c.key === 'POST /api/rpc/customers/list'); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      v = await rpc(root).platform.performance();
+    }
     const call = v.calls.find((c) => c.key === 'POST /api/rpc/customers/list');
     assert.ok(call && call.count >= 1, 'вызов функции посчитан');
     assert.ok(call.p95Ms >= call.p50Ms && call.maxMs >= call.p95Ms);
     assert.ok(v.calls.every((c) => !/\/\d+(\/|$)/.test(c.key)), 'номера в адресах — :id');
+    assert.ok(!v.calls.some((c) => c.key.includes('scan-')), 'несуществующие адреса — одной строкой');
     assert.ok(v.eventLoop.p99Ms >= 0 && v.memory.rssMb > 0);
     assert.ok(v.slowQueries.every((q) => !/'[^']*'/.test(q.sql) || q.sql.includes('$')), 'запросы — без значений');
     assert.equal((await asApi(rpc(owner).platform.performance())).status, 403);
