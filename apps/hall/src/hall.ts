@@ -95,6 +95,8 @@ export interface SessionView {
   other: number;
   /** Часть оплаты, списанная с баланса гостя */
   balance: number;
+  /** Гость сел сам, своим логином: касса сообщает об этом звуком */
+  self: boolean;
 }
 
 /** Реферальная программа в один уровень: друг называет, кто его привёл; на первое пополнение друга оба получают бонус */
@@ -224,6 +226,7 @@ interface SessionRow extends Row {
   /** Сколько из оплаченного с баланса было бонусом */
   bonus: number;
   balance_after: number | null;
+  operator: string;
 }
 
 /** Завершённая сессия в том виде, в каком её принимает сайт (POST /api/club-app/sessions) */
@@ -1137,6 +1140,7 @@ export class Hall {
       card: s.card,
       other: s.other,
       balance: s.balance,
+      self: s.operator === 'гость',
     };
   }
 
@@ -1208,9 +1212,23 @@ export class Hall {
             paused,
             remainingMs: paused && s.ends_at !== null && s.paused_at !== null ? Math.max(0, s.ends_at - s.paused_at) : null,
             account: s.guest_id !== null,
+            spent: s.ends_at === null ? this.spentOf(s) : null,
           }
         : null,
     };
+  }
+
+  /** Сколько наиграно в сессии без лимита: та же сумма, что кассир увидит при завершении */
+  private spentOf(s: SessionRow): { minutes: number; sum: number } {
+    const { until, charge } = this.settle(s, this.now());
+    return { minutes: playedMinutes(this.segments(s.id).map((x) => ({ from: x.from, to: x.to ?? until })), until), sum: charge };
+  }
+
+  /** Наигранное по всем идущим сессиям без лимита — компьютеры показывают его гостям */
+  spentNow(): Array<{ pcId: number; sessionId: string; minutes: number; sum: number }> {
+    return this.db
+      .all<SessionRow>(`SELECT * FROM sessions WHERE status IN ('active', 'paused') AND ends_at IS NULL`)
+      .map((s) => ({ pcId: s.pc_id, sessionId: s.ext_id, ...this.spentOf(s) }));
   }
 
   /** Довести до компьютера текущее состояние. Не подтвердил — получит его при следующем подключении */

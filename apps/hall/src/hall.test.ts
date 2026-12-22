@@ -272,6 +272,37 @@ describe('зал', () => {
     assert.deepEqual([afterPause.playedMinutes, afterPause.charge, afterPause.refund, afterPause.card], [10, 2_000, 10_000, 2_000]);
   });
 
+  test('без лимита гость видит наигранное: касса присылает его сама, пока сумма растёт', async () => {
+    const e = await setup();
+    e.hall.setTariff({ hourlyRate: 12_000 });
+    const a = await e.pc('ПК 1');
+    const beat = () => (e.hub as unknown as { sendSpent(): void }).sendSpent();
+    const s = await e.hall.startSession({ pcId: a.id, guestName: 'Тимур' });
+    e.clock.t += 40 * MIN;
+    beat();
+    await a.sim.until(() => a.sim.state?.session?.spent?.sum === 8_000);
+    assert.deepEqual(a.sim.state!.session!.spent, { minutes: 40, sum: 8_000 });
+    assert.equal(e.hall.previewStop(s.id).charge, 8_000, 'гость видит ровно то, что возьмёт кассир');
+
+    // На паузе сумма стоит и видна на закрытом экране
+    await e.hall.pauseSession(s.id);
+    e.clock.t += 30 * MIN;
+    beat();
+    assert.deepEqual(e.hall.stateFor(a.id).session!.spent, { minutes: 40, sum: 8_000 });
+    await e.hall.resumeSession(s.id);
+
+    // Компьютер подключился заново — сумма приходит сразу, вместе с состоянием
+    e.clock.t += 5 * MIN;
+    await a.sim.connect();
+    assert.deepEqual(a.sim.state!.session!.spent, { minutes: 45, sum: 9_000 });
+    await e.hall.stopSession(s.id, { payment: { cash: 9_000 } });
+
+    // Купленное время: гость видит остаток, а не сумму
+    await e.hall.startSession({ pcId: a.id, purchase: { mode: 'time', minutes: 60 }, payment: { cash: 12_000 } });
+    assert.equal(a.sim.state!.session!.spent, null);
+    assert.deepEqual(e.hall.spentNow(), []);
+  });
+
   test('экран компьютера получает зону, цены зоны и пояс зала; правка цен доходит сразу', async () => {
     const e = await setup(':memory:', at('20:00'));
     e.hall.setTariff({ hourlyRate: 10_000, bands: [{ from: 23 * 60, to: 8 * 60, hourlyRate: 6_000 }] });

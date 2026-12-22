@@ -1,5 +1,6 @@
 import { createContext, createSignal, onCleanup, useContext, type Accessor, type ParentProps } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
+import { soundPrefs } from '../features/alerts/sound';
 import { get } from './api';
 import { setClubTz } from './format';
 import type { HallData, PcView, SessionView, StaffView } from './types';
@@ -83,8 +84,9 @@ export function HallProvider(props: ParentProps<{ me: StaffView }>) {
   };
 
   void refresh();
+  // Окно свёрнуто, а звук включён — спрашиваем дальше: сигнал нужен как раз тогда, когда на экран не смотрят
   const timer = setInterval(() => {
-    if (document.visibilityState === 'visible') void refresh();
+    if (document.visibilityState === 'visible' || soundPrefs().on) void refresh();
   }, POLL_MS);
   const onVisible = () => {
     if (document.visibilityState === 'visible') void refresh();

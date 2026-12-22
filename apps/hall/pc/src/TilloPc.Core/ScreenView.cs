@@ -51,6 +51,8 @@ public sealed record ScreenView
   public string Guest { get; init; } = "";
   /** Сколько осталось, мс. null — без лимита (или сессии нет) */
   public long? RemainingMs { get; init; }
+  /** Без лимита: сколько наиграно по кассе; null — время куплено заранее */
+  public SpentState? Spent { get; init; }
   /** Гость с аккаунтом — может закончить сам */
   public bool Account { get; init; }
   public TimeWarning Warning { get; init; }
@@ -79,7 +81,7 @@ public sealed record ScreenView
     if (state.Service) return view with { Mode = ScreenMode.Service };
     var s = state.Session;
     if (s is null) return view with { Mode = ScreenMode.Free };
-    view = view with { SessionId = s.Id, Guest = s.Guest, Account = s.Account };
+    view = view with { SessionId = s.Id, Guest = s.Guest, Account = s.Account, Spent = s.Spent };
     if (s.Paused) return view with { Mode = ScreenMode.Paused, RemainingMs = s.RemainingMs };
     // Сессия есть, но касса закрыла экран (например, ждёт подтверждения) — закрыто
     if (state.Locked) return view with { Mode = ScreenMode.Free };

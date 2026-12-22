@@ -1,4 +1,5 @@
 import { createEffect, createSignal, Match, onCleanup, Show, Switch } from 'solid-js';
+import { HallAlerts } from './features/alerts/HallAlerts';
 import { LoginPage, SetupPage } from './features/auth/AuthPages';
 import { BarPage } from './features/bar/BarPage';
 import { BookingsPage } from './features/bookings/BookingsPage';
@@ -203,6 +204,7 @@ function Shell(props: { onLogout: () => void }) {
                 )}
               </Show>
             </button>
+            <HallAlerts />
             <div class="hidden text-right leading-tight sm:block">
               <div class="max-w-40 truncate text-[13px] font-semibold">{me.name}</div>
               <div class="text-[12px] text-muted">{me.role === 'admin' ? 'администратор' : 'кассир'}</div>

@@ -302,6 +302,24 @@
               "null",
               "number"
             ]
+          },
+          "spent": {
+            "types": [
+              "null",
+              "object"
+            ],
+            "fields": {
+              "minutes": {
+                "types": [
+                  "number"
+                ]
+              },
+              "sum": {
+                "types": [
+                  "number"
+                ]
+              }
+            }
           }
         }
       },

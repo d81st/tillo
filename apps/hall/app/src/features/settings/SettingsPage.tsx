@@ -10,6 +10,7 @@ import { GuestRulesCard } from './GuestRulesCard';
 import { DiscountCard } from './DiscountCard';
 import { ReferralCard } from './ReferralCard';
 import { RightsCard } from './RightsCard';
+import { SoundsCard } from './SoundsCard';
 import { ScreenshotsCard } from './ScreenshotsCard';
 import { NetworkCard } from './NetworkCard';
 import { GamesTab } from './GamesTab';
@@ -66,6 +67,7 @@ export function SettingsPage(props: { initial?: SettingsTab }) {
         </Match>
         <Match when={tab() === 'club'}>
           <ClubTab />
+          <SoundsCard />
           <NetworkCard />
           <ExitPinCard />
           <CleanupCard />

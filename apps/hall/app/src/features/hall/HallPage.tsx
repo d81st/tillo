@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { Page } from '../../App';
 import { post } from '../../shared/api';
 import { countdown, duration, zoneName } from '../../shared/format';
@@ -36,29 +36,6 @@ export function HallPage(props: { go: (p: Page) => void }) {
   });
   const zones = createMemo(() => zonesOf(pcs()), undefined, { equals: (a, b) => a.length === b.length && a.every((z, i) => z === b[i]) });
   const calling = createMemo(() => pcs().filter((p) => p.callAt !== null));
-
-  // Новый вызов — короткий звуковой сигнал (звук может быть закрыт, пока на экране не было нажатий: тогда просто тихо)
-  let known = new Set<number>();
-  createEffect(() => {
-    const list = calling();
-    const fresh = list.filter((p) => !known.has(p.id));
-    known = new Set(list.map((p) => p.id));
-    if (fresh.length === 0) return;
-    try {
-      const ctx = new AudioContext();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.5);
-      osc.onended = () => void ctx.close();
-    } catch {
-      // без звука
-    }
-  });
 
   return (
     <Show

@@ -20,7 +20,8 @@
         "minWidth": 900,
         "minHeight": 600,
         "maximized": true,
-        "backgroundColor": "#0e1116"
+        "backgroundColor": "#0e1116",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"
       }
     ],
     "security": {

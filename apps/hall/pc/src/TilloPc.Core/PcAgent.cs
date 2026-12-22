@@ -357,6 +357,20 @@ public sealed class PcAgent
         break;
       }
 
+      case "spent":
+      {
+        // Наигранное в сессии без лимита. Опоздавшее сообщение прошлой сессии не должно попасть к новому гостю
+        var id = m!["sessionId"]?.GetValue<string>() ?? "";
+        var spent = new SpentState { Minutes = m["minutes"]?.GetValue<int>() ?? 0, Sum = m["sum"]?.GetValue<long>() ?? 0 };
+        lock (_gate)
+        {
+          if (_state?.Session is not { } s || s.Id != id) break;
+          _state = _state with { Session = s with { Spent = spent } };
+        }
+        Changed?.Invoke();
+        break;
+      }
+
       case "volume":
       {
         // Громкость из кассы — один раз, дальше гость меняет сам

@@ -152,6 +152,8 @@ export interface SessionView {
   other: number;
   /** Часть оплаты, списанная с баланса гостя */
   balance: number;
+  /** Гость сел сам, своим логином */
+  self?: boolean;
 }
 
 export type PcStatus = 'free' | 'busy' | 'paused' | 'service' | 'offline';

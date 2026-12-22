@@ -212,6 +212,22 @@ try {
     else { $notes.Add('- ✗ игра гостя после сессии не закрыта'); Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue; throw 'игра гостя после сессии не закрыта' }
 
   } catch { Fail '4' $_ }
+  # 4b. Без лимита: гость видит, на сколько наиграл, — сумму присылает касса
+  try {
+    FreePc
+    $u = Api POST '/api/sessions' @{ pcId = $id; guestName = 'Камол' }
+    Until { (Pc $id).reported.locked -eq $false } 'сессия без лимита' | Out-Null
+    Start-Sleep -Seconds 9
+    Ui $pc.Id -click 'Свернуть'
+    Start-Sleep -Seconds 1
+    Shot '08b-unlimited' 'Без лимита: в окошке наигранная сумма и сколько гость играет'
+    Api POST "/api/sessions/$($u.id)/pause" @{} | Out-Null
+    Start-Sleep -Seconds 2
+    Shot '08c-unlimited-paused' 'Без лимита, пауза: на закрытом экране — наигранное'
+    $sum = (Api GET "/api/sessions/$($u.id)/stop-preview" $null).toPay
+    Api POST "/api/sessions/$($u.id)/stop" @{ payment = @{ cash = $sum } } | Out-Null
+    Start-Sleep -Seconds 2
+  } catch { Fail '4b' $_ }
   # 5. Последние минуты: 5 минут — жёлтое окошко и предупреждение, потом «время вышло»
   try {
     FreePc

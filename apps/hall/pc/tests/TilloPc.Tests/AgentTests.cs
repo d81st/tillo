@@ -46,6 +46,23 @@ public class ScreenRulesTests
   }
 
   [Fact]
+  public void Spent_updates_only_its_own_session()
+  {
+    var h = new AgentHarness();
+    h.Welcome(AgentHarness.State(session: new { id = "s-1", guest = "Азиз", endsAt = (long?)null, paused = false, spent = new { minutes = 1, sum = 300 } }, locked: false));
+    Assert.Equal(300, h.Agent.View.Spent!.Sum);
+    h.Agent.Receive("{\"t\":\"spent\",\"sessionId\":\"s-1\",\"minutes\":10,\"sum\":2500}");
+    Assert.Equal(new SpentState { Minutes = 10, Sum = 2500 }, h.Agent.View.Spent);
+    // Опоздало от прошлого гостя — не показываем
+    h.Agent.Receive("{\"t\":\"spent\",\"sessionId\":\"s-0\",\"minutes\":99,\"sum\":99000}");
+    Assert.Equal(2500, h.Agent.View.Spent!.Sum);
+    h.Push(2, AgentHarness.State());
+    Assert.Null(h.Agent.View.Spent);
+    h.Agent.Receive("{\"t\":\"spent\",\"sessionId\":\"s-1\",\"minutes\":11,\"sum\":2800}");
+    Assert.Null(h.Agent.View.Spent);
+  }
+
+  [Fact]
   public void Unlimited_and_paused()
   {
     Assert.Equal(ScreenMode.Session, ScreenView.From(S(new SessionState { Id = "1", EndsAt = null }, locked: false), 999_999_999, true, true).Mode);
@@ -53,6 +70,10 @@ public class ScreenRulesTests
     Assert.Equal(ScreenMode.Paused, p.Mode);
     Assert.Equal(42 * 60_000, p.RemainingMs);
     Assert.True(p.Locked);
+    // Без лимита гость видит наигранное; у купленного времени его нет
+    var u = ScreenView.From(S(new SessionState { Id = "1", Spent = new SpentState { Minutes = 61, Sum = 15_300 } }, locked: false), 0, true, true);
+    Assert.Equal(15_300, u.Spent!.Sum);
+    Assert.Null(p.Spent);
   }
 
   [Theory]

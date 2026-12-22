@@ -35,6 +35,8 @@ export const pcStateSchema = z.object({
       remainingMs: z.number().nullable(),
       /** Гость с аккаунтом: он может закончить сам (logout) — несыгранное вернётся на баланс */
       account: z.boolean().default(false),
+      /** Без лимита: сколько наиграно на этот момент (минут и сумов) — гость видит сумму на экране. null — время куплено заранее */
+      spent: z.object({ minutes: z.number().int(), sum: z.number().int() }).nullable().default(null),
     })
     .nullable(),
   /**
@@ -241,6 +243,8 @@ export type ToPc =
   | { t: 'welcome'; protocol: number; serverTime: number; state: PcState; hallId?: string }
   /** Желаемое состояние. Компьютер применяет его и отвечает ack с тем же id */
   | { t: 'state'; id: number; serverTime: number; state: PcState }
+  /** Сессия без лимита: наигранное изменилось. Ответа не ждём; старые программы ПК это сообщение не замечают */
+  | { t: 'spent'; sessionId: string; minutes: number; sum: number }
   /** Сообщение администратора на экран */
   | { t: 'message'; id: number; text: string }
   /** Перезагрузить или выключить */

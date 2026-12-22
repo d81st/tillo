@@ -40,7 +40,11 @@ test('состояние для компьютера не теряет поле�
   const p = await hall.startSession({ pcId: c, guestName: 'Бек', purchase, payment: { cash: hall.quote('Общий', purchase).amount }, operator: 'Дильшод' });
   clock.t += 5 * MIN;
   await hall.pauseSession(p.id, 'Дильшод');
-  const states = [hall.stateFor(a), hall.stateFor(b), hall.stateFor(c)];
+  // Без лимита — с наигранной суммой
+  const d = hall.addPc({ name: 'ПК 4', zone: 'Общий' }).id;
+  await hall.startSession({ pcId: d, operator: 'Дильшод' });
+  clock.t += 5 * MIN;
+  const states = [hall.stateFor(d), hall.stateFor(a), hall.stateFor(b), hall.stateFor(c)];
   hall.setService(a, true, 'Дильшод');
   states.push(hall.stateFor(a));
   assert.ok(s.id);

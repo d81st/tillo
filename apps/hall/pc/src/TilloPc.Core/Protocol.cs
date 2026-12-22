@@ -96,6 +96,15 @@ public sealed record SessionState
   public long? RemainingMs { get; init; }
   /** Гость с аккаунтом: может закончить сам — несыгранное вернётся на баланс */
   public bool Account { get; init; }
+  /** Без лимита: сколько наиграно — считает касса. null — время куплено заранее (или касса старая) */
+  public SpentState? Spent { get; init; }
+}
+
+/** Наигранное в сессии без лимита на последний ответ кассы */
+public sealed record SpentState
+{
+  public int Minutes { get; init; }
+  public long Sum { get; init; }
 }
 
 /** Ответ кассы на login, logout и topup */

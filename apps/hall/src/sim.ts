@@ -102,6 +102,9 @@ export class SimPc {
           this.apply(m.state);
           ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));
           this.sendStatus();
+        } else if (m.t === 'spent') {
+          // Как настоящая программа: сумма прошлой сессии к новому гостю не попадает
+          if (this.state?.session?.id === m.sessionId) this.state.session.spent = { minutes: m.minutes, sum: m.sum };
         } else if (m.t === 'message') {
           this.messages.push(m.text);
           ws.send(JSON.stringify({ t: 'ack', id: m.id, ok: true }));

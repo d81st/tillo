@@ -3,7 +3,7 @@ using TilloPc.Core;
 namespace TilloPc.App;
 
 /**
- * Окошко в углу во время сессии: сколько осталось, кто играет, кнопка «Закончить» у гостя с аккаунтом.
+ * Окошко в углу во время сессии: сколько осталось (без лимита — на сколько наиграно), кто играет, кнопка «Закончить» у гостя с аккаунтом.
  * За 5 минут до конца становится жёлтым, за минуту — красным.
  */
 internal sealed class TimerForm : Form
@@ -114,8 +114,11 @@ internal sealed class TimerForm : Form
     _call.Enabled = v.Call == "";
     _call.Text = v.Call switch { "wait" => "Зовём…", "coming" => "Идёт", _ => "Позвать" };
     _who.Text = v.Guest.Length > 0 ? $"{v.PcName} · {v.Guest}" : v.PcName;
-    _time.Text = v.RemainingMs is { } ms ? Theme.Clock(ms) : "Без лимита";
-    _link.Text = v.Online ? "" : "нет связи с кассой";
+    _time.Text = v.RemainingMs is { } ms ? Theme.Clock(ms) : v.Spent is { } sum ? Theme.Sum(sum.Sum) : "Без лимита";
+    // Без лимита: под суммой — сколько играет. Нет связи с кассой — сумма остаётся последней известной, об этом и пишем
+    var played = v.Spent is { } p ? $"играете {Theme.Duration(p.Minutes * 60_000L)}" : "";
+    _link.ForeColor = v.Online ? Theme.Muted : Theme.Warn;
+    _link.Text = v.Online ? played : "нет связи с кассой";
     _finish.Visible = v.Account;
     BackColor = v.Warning switch
     {

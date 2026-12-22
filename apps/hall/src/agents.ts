@@ -30,6 +30,8 @@ interface Conn {
   reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null; update?: { state: 'staged' | 'failed' | 'current'; version: string; error?: string | null } | null } | null;
   /** Когда от компьютера последний раз что-то пришло (сообщение или ответ на пинг) */
   lastSeen: number;
+  /** Наигранное без лимита, которое компьютер уже показывает: сессия, минуты, сумма */
+  spent?: string;
   /** Через что на связи (сообщает сама программа); null — старая версия программы */
   net: NetKind | null;
   /** Игры: какие из списка установлены и что компьютер нашёл сам; null — ещё не присылал (или старая версия) */
@@ -432,6 +434,18 @@ export class AgentHub implements PcLink {
       }
       c.alive = false;
       c.ws.ping();
+    }
+    this.sendSpent();
+  }
+
+  /** Гость без лимита видит, на сколько наиграл: сумма меняется раз в минуту — шлём, только когда изменилась */
+  private sendSpent(): void {
+    for (const s of this.hall.spentNow()) {
+      const c = this.conns.get(s.pcId);
+      const key = `${s.sessionId}:${s.minutes}:${s.sum}`;
+      if (!c || c.spent === key) continue;
+      c.spent = key;
+      this.send(c.ws, { t: 'spent', sessionId: s.sessionId, minutes: s.minutes, sum: s.sum });
     }
   }
 }

@@ -257,7 +257,7 @@ internal sealed class LockForm : Form
         Info("На обслуживании", "Этот компьютер сейчас не работает — выберите другой или подойдите к администратору.");
         break;
       case ScreenMode.Paused:
-        Info("Пауза", $"Время стоит{(v.RemainingMs is { } r ? $", осталось {Theme.Duration(r)}" : "")}. Продолжит администратор.");
+        Info("Пауза", $"Время стоит{(v.RemainingMs is { } r ? $", осталось {Theme.Duration(r)}" : v.Spent is { } p ? $", наиграно {Theme.Duration(p.Minutes * 60_000L)} — {Theme.Sum(p.Sum)}" : "")}. Продолжит администратор.");
         break;
       case ScreenMode.TimeUp:
         Info("Время вышло", v.Account ? "Пополните баланс и войдите снова или подойдите к администратору." : "Продлить можно у администратора.");
