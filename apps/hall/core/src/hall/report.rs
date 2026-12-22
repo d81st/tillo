@@ -126,10 +126,9 @@ impl Hall {
             let sql = "SELECT ABS(COALESCE(SUM(json_extract(data, '$.minutes')), 0)) FROM events WHERE kind = ?1 AND at >= ?2 AND at <= ?3";
             number(c, sql, (kind, shift.opened_at, until))
         };
-        let club: Option<String> = one(c, "SELECT value FROM settings WHERE key = 'clubName'", [], |r| r.get(0))?;
         Ok(ShiftReport {
             kind: if shift.status == "open" { "X" } else { "Z" },
-            club: club.unwrap_or_else(|| "Tillo".to_owned()),
+            club: super::screen::club_name(c)?,
             at: now,
             by: by.to_owned(),
             sales,

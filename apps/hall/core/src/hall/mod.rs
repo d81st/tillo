@@ -5,19 +5,24 @@
 //! - старт — два шага: [`Hall::begin_start`] отдаёт [`Starting`], его можно подтвердить или отменить, и только один раз;
 //! - компьютеры узнают о переменах после записи: список копится в [`Hall::take_changed`], отменённая запись в него не попадает.
 //!
-//! Ещё не перенесено: всё, что говорит с компьютерами (подключение, экран, звук, игры, включение по сети), — часть 5.
+//! Сеть зал не видит: кто на связи, говорят снаружи, а какие экраны изменились — [`Hall::take_changed`] и [`Hall::screens`].
 
 mod bar;
 mod bookings;
+mod games;
 mod guests;
+mod import;
 mod links;
 mod money;
+mod pairing;
 mod passwords;
 mod pcs;
 mod prices;
 mod report;
 mod rules;
+mod screen;
 mod sessions;
+mod settings;
 mod shifts;
 mod staff;
 mod wallet;
@@ -29,16 +34,23 @@ use serde_json::Value;
 
 use crate::db::Db;
 use crate::errors::Result;
+use crate::protocol::UpdateOffer;
 
 pub use bar::{Item, NewSale, Product, SaleItem, SaleView};
 pub use bookings::{BookingRules, BookingView, NewBooking};
+pub use games::{ListedGame, NewGame};
 pub use guests::{Discount, GuestCard, GuestEdit, GuestView, Listed, Named, NewGuest, Referral, SiteCredit, SiteGuest};
+pub use import::{Import, ImportAction, ImportLine};
 pub use links::{LinkBreak, LinkHistory, Worst};
 pub use money::{Part, Payment};
+pub use pairing::{Enrollment, PairCode, Paired};
+pub use pcs::AddedPc;
 pub use prices::{Block, Buy, NewPackage, SitePackage};
 pub use report::{ByMethod, BySource, Event, ShiftReport, Taken};
 pub use rules::{DiscountRules, GuestRules, ReferralRules, Tier};
+pub use screen::SpentNow;
 pub use sessions::{LoggedIn, Offline, OfflineSession, SessionView, Start, Starting, StopPreview, Ticked};
+pub use settings::{AppsControl, Switch};
 pub use shifts::{CashOut, Flow, ShiftView};
 pub use staff::{Entered, LoginKind, NewStaff, Rights, Role, SiteStaff, StaffEdit, StaffView};
 pub use wallet::{OnlineTopup, OnlineTopupView, OpView};
@@ -59,13 +71,17 @@ pub struct Hall {
     shown: HashMap<i64, i64>,
     /// Когда касса последний раз отметилась, что работает
     stamped_at: i64,
+    /// Компьютер → сессия, у которой из кассы выключили звук. Только в памяти: после перезапуска звук обычный
+    muted: HashMap<i64, String>,
+    /// Выпуск программы ПК, который раздаём
+    release: Option<UpdateOffer>,
 }
 
 impl Hall {
     pub fn new(db: Db, tz: i64) -> Result<Self> {
         // Сервер выключили посреди старта: компьютер не подтвердил — сессии не было
         db.conn().execute("UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'", [])?;
-        Ok(Self { db, tz, changed: BTreeSet::new(), shown: HashMap::new(), stamped_at: 0 })
+        Ok(Self { db, tz, changed: BTreeSet::new(), shown: HashMap::new(), stamped_at: 0, muted: HashMap::new(), release: None })
     }
 
     /// Компьютеры, у которых что-то изменилось с прошлого вызова: им пора послать новое состояние

@@ -75,6 +75,8 @@ export function describe(e: JournalEvent, pc: string): string {
       return `${pc}: снимок экрана`;
     case 'pc.blocked':
       return `${pc}: не дали запустить «${t(d.name)}»`;
+    case 'pc.clone':
+      return `${pc}: с тем же ключом пришёл другой компьютер (${t(d.machine)}) — похоже, диск скопирован; ему нужен свой код`;
     case 'pc.call':
       return `${pc}: гость зовёт администратора`;
     case 'pc.call.ack':

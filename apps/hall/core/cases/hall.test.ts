@@ -24,7 +24,7 @@ const STEPS = 450;
 const MIN = 60_000;
 
 type Step = { op: string; now: number; operator: string; [k: string]: unknown };
-type Reply = { ok?: unknown; code?: string; message?: string; broken?: string; changed?: number[] };
+type Reply = { screens?: unknown[]; ok?: unknown; code?: string; message?: string; broken?: string; changed?: number[] };
 
 const root = mkdtempSync(join(tmpdir(), 'tillo-evening-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -41,7 +41,7 @@ function random(seed: number) {
   return { rnd, int, pick: <T>(a: readonly T[]): T => a[int(0, a.length - 1)], chance: (p: number) => rnd() < p };
 }
 
-/** Случайные номера для сайта у каждого сервера свои: сверяем вид. Код подключения выдаёт пока только Node.js */
+/** Случайные номера для сайта у каждого сервера свои: сверяем вид.*/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** Номер дал сайт — он у обоих один и тот же */
 const own = (id: unknown): string => {
@@ -51,23 +51,26 @@ const own = (id: unknown): string => {
   return '*';
 };
 function same(v: unknown): unknown {
-  return JSON.parse(JSON.stringify(v ?? null), (k, x: unknown) => (k === 'extId' && x !== '*' ? own(x) : k === 'token' && x !== '*' ? (assert.match(String(x), /^[\w-]{43}$/), '*') : x));
+  return JSON.parse(JSON.stringify(v ?? null), (k, x: unknown) => (k === 'session' && x && typeof x === 'object' && 'spent' in x ? { ...x, id: '*' } : k === 'exitPin' && x ? { ...x, salt: '*', hash: '*' } : k === 'sessionId' && typeof x === 'string' && x !== '*' ? own(x) : k === 'key' && x !== '*' ? (assert.match(String(x), /^[\w-]{43}$/), '*') : k === 'extId' && x !== '*' ? own(x) : k === 'token' && x !== '*' ? (assert.match(String(x), /^[\w-]{43}$/), '*') : x));
 }
-const TABLES = ['pcs', 'tariffs', 'packages', 'sessions', 'session_blocks', 'session_segments', 'shifts', 'money', 'cash_out', 'events', 'guests', 'guest_ops', 'online_topups', 'bookings', 'bar_products', 'bar_sales', 'bar_items', 'staff', 'staff_tokens', 'link_breaks'];
+const TABLES = ['pcs', 'tariffs', 'packages', 'sessions', 'session_blocks', 'session_segments', 'shifts', 'money', 'cash_out', 'events', 'guests', 'guest_ops', 'online_topups', 'bookings', 'bar_products', 'bar_sales', 'bar_items', 'staff', 'staff_tokens', 'link_breaks', 'games', 'game_launches'];
 function rows(path: string): Record<string, unknown[]> {
   const d = new DatabaseSync(path);
   const out: Record<string, unknown[]> = {
-    settings: d.prepare(`SELECT key, value FROM settings WHERE key IN ('pricesFromSite', 'bonusTiers', 'discountRules', 'referralRules', 'guestRules', 'bookingRules', 'operatorRights', 'aliveAt') ORDER BY key`).all().map((r) => ({ ...r })),
+    settings: d.prepare(`SELECT key, value FROM settings WHERE key IN ('pricesFromSite', 'bonusTiers', 'discountRules', 'referralRules', 'guestRules', 'bookingRules', 'operatorRights', 'aliveAt', 'wifiAllowed', 'screenshots', 'cleanupAccounts', 'cleanupApps', 'exitPin', 'appsControl', 'clubName', 'enroll') ORDER BY key`).all().map((r) => ({
+      ...r,
+      ...(r.key === 'exitPin' ? { value: same({ exitPin: JSON.parse(String(r.value)) }) } : r.key === 'enroll' ? { value: { ...JSON.parse(String(r.value)), code: '*' } } : {}),
+    })),
   };
   for (const t of TABLES) {
     out[t] = d.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all().map((r) => {
       // У ПИН своя случайная соль: сверяем вид, а подходит ли он — проверяют входы после обмена базами
-      for (const [k, look] of [['pin_hash', /^s1:[\w+/]{22}==:[\w+/]{43}=$/], ['password_hash', /^s1:[\w+/]{22}==:[\w+/]{43}=$/], ['token_hash', /^[0-9a-f]{64}$/]] as const) {
+      for (const [k, look] of [['pin_hash', /^s1:[\w+/]{22}==:[\w+/]{43}=$/], ['password_hash', /^s1:[\w+/]{22}==:[\w+/]{43}=$/], ['token_hash', /^[0-9a-f]{64}$/], ['key_hash', /^[0-9a-f]{64}$/], ['pair_code_hash', /^[0-9a-f]{64}$/]] as const) {
         if (!r[k]) continue;
         assert.match(String(r[k]), look);
         r[k] = '*';
       }
-      return { ...r, ...('ext_id' in r ? { ext_id: own(r.ext_id) } : {}), ...(t === 'pcs' ? { pair_code_hash: null, pair_expires: null } : {}) };
+      return { ...r, ...('ext_id' in r ? { ext_id: own(r.ext_id) } : {}) };
     });
   }
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(), []);
@@ -83,21 +86,25 @@ class Node {
   readonly staff: Staff;
   /** Кто сейчас не на связи и с какого момента */
   private offline = new Map<number, number | null>();
-  private pushed = new Set<number>();
+  /** Что ушло на компьютеры за это действие: последнее состояние каждого */
+  private pushed = new Map<number, unknown>();
+  /** Коды и ключи, выданные за этот запуск: у каждого сервера они свои */
+  private readonly codes = new Map<number, string>();
+  private readonly keys = new Map<number, string>();
   /** Идёт старт: первое обращение к компьютеру — вопрос «сними блокировку», пока он думает, случается meanwhile */
   private asking: { pcId: number; answer: () => Promise<boolean> } | null = null;
   private online = true;
 
   constructor(path: string) {
     this.db = new Db(path);
-    this.hall = new Hall(this.db, { now: () => this.now, tzOffsetMin: 300, licenseKey: '' });
+    this.hall = new Hall(this.db, { now: () => this.now, tzOffsetMin: 300, licenseKey: '', wake: async () => 1, wakeWaitMs: 0 });
     this.staff = new Staff(this.db, () => this.now);
     this.hall.attach({
       isOnline: (pcId) => this.online && !this.offline.has(pcId),
       lostAt: (pcId) => this.offline.get(pcId) ?? null,
       drop: () => {},
-      push: (pcId) => {
-        this.pushed.add(pcId);
+      push: (pcId, state) => {
+        this.pushed.set(pcId, state);
         const a = this.asking;
         this.asking = null;
         return a ? a.answer() : Promise.resolve(true);
@@ -110,9 +117,10 @@ class Node {
   }
 
   async reply(s: Step): Promise<Reply> {
-    this.pushed = new Set();
+    this.pushed = new Map();
     const out = await this.said(() => this.run(s));
-    return { ...out, changed: [...this.pushed].sort((a, b) => a - b) };
+    const screens = [...this.pushed].sort(([a], [b]) => a - b);
+    return { ...out, screens: same(screens) as unknown[], changed: screens.map(([id]) => id) };
   }
 
   private async said(f: () => unknown): Promise<Reply> {
@@ -130,8 +138,12 @@ class Node {
     const a = s as Step & Record<string, never>;
     const { operator } = s;
     switch (s.op) {
-      case 'addPc': return h.addPc(a as never, operator).id;
-      case 'renamePc': return h.renamePc(a.id, { ...(a as never as { name: string }), zone: a.zone ?? undefined }, operator);
+      case 'addPc': {
+        const pc = h.addPc(a as never, operator);
+        this.codes.set(pc.id, pc.code);
+        return pc.id;
+      }
+      case 'renamePc': return h.renamePc(a.id, { ...(a as never as { name: string }), zone: a.zone ?? undefined, mac: a.mac ?? undefined }, operator);
       case 'service': return h.setService(a.id, a.on, operator);
       case 'removePc': return h.removePc(a.id, operator);
       case 'tariff': return h.setTariff(a as never, operator);
@@ -215,8 +227,41 @@ class Node {
         this.offline.clear();
         return { list, paused: sessions };
       }
-      // Версию программы меняет связь с компьютером — она на Rust ещё не перенесена, поэтому пишем в базу сами
-      case 'version': return void this.db.run('UPDATE pcs SET version = ? WHERE id = ?', a.version, a.id);
+      case 'claim': {
+        const code = a.kind === 'own' ? this.codes.get(a.id) : a.kind === 'hall' ? h.enrollment?.code : undefined;
+        const paired = h.claimPairCode(code ?? 'нет', a.machine, a.version);
+        if (paired) this.keys.set(paired.pcId, paired.key);
+        return paired;
+      }
+      case 'newCode': {
+        const c = h.newPairCode(a.id);
+        this.codes.set(a.id, c.code);
+        return c.expiresAt;
+      }
+      case 'enroll': return (({ code: _, ...e }) => e)(h.startEnrollment(a.zone, operator));
+      case 'stopEnroll': return h.stopEnrollment(operator);
+      case 'enrollment': return h.enrollment && (({ code: _, ...e }) => e)(h.enrollment);
+      case 'hello': {
+        const pc = h.pcByKey(this.keys.get(a.id) ?? 'нет', a.machine, a.version);
+        if (pc) h.links.back(pc.id);
+        return pc && [pc.id, pc.name];
+      }
+      case 'importPcs': return h.importPcs(a.text, { dryRun: a.dryRun, operator });
+      case 'switch': return ({ wifi: () => h.setWifiAllowed(a.on, operator), screenshots: () => h.setScreenshotsAllowed(a.on, operator), cleanupAccounts: () => h.setCleanupAccounts(a.on, operator), cleanupApps: () => h.setCleanupApps(a.on, operator) } as Record<string, () => void>)[a.what]();
+      case 'exitPin': return h.setExitPin(a.pin, operator);
+      case 'apps': return h.setAppsControl(a.rules, operator);
+      case 'clubName': return h.setClubName(a.name);
+      case 'mute': return h.setMuted(a.id, a.on, operator);
+      case 'call': return h.callAdmin(a.id);
+      case 'answerCall': return h.ackCall(a.id, operator);
+      case 'saveGame': return a.id ? h.updateGame(a.id, a.game, operator) : h.addGame(a.game, operator);
+      case 'removeGame': return h.removeGame(a.id, operator);
+      case 'launched': {
+        // Границы времени запуска у нынешней кассы проверяет связь (agents.ts)
+        const at = a.at !== null && a.at <= s.now + 60_000 && a.at >= s.now - 7 * 86_400_000 ? Math.min(a.at, s.now) : s.now;
+        return h.games.recordLaunch(a.game, a.id, at);
+      }
+      case 'spentNow': return h.spentNow();
       case 'events': return h.events(30);
       case 'shifts': return h.lastShifts(10);
       case 'closed': return h.closedSessions(20, a.shift ?? undefined);
@@ -285,6 +330,9 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
     return { cash, card, other: total - cash - card };
   };
   const logins = ['user1', ' User2 ', 'user3', 'a', 'user-4', 'юзер'];
+  const LISTS: Array<(n: number) => string> = [
+    (n) => `Название;Зона;MAC\nПК ${n};VIP;aa-bb-cc-dd-ee-ff\r\n${n + 1}\t\tAABBCCDDEE01\n`, (n) => `ПК ${n}\nПК ${n} VIP-1\n10.0.0.1 7 VIP\nстойка`, (n) => `ПК ${n};A\nпк ${n};B`, () => '\n имя \n', () => ';aa:bb:cc:dd:ee:ff\n' + 'я'.repeat(41), (n) => `ПК ${n},Общий\nПК ${n + 50},${'z'.repeat(31)}`,
+  ];
   const people = ['own', ' BOSS ', 'kassir', 'x'];
   const siteUser = () => ({ userId: int(1, 3), login: pick(people), name: pick(['С сайта', 'Другое имя']), role: pick(['admin', 'operator']), version: pick(['1', '2']) });
   const pin = () => (chance(0.8) ? '1111' : pick(['2222', '12', '12345678', '１１１１']));
@@ -310,6 +358,8 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
     const pcs = h.snapshot();
     const live = pcs.filter((p) => p.session);
     const free = pcs.filter((p) => !p.session && !p.service);
+    // Выключенный компьютер с известным адресом касса сначала включает по сети — это проверяет связь, а не зал
+    const online = (id: number) => !!pcs.find((p) => p.id === id)?.mac || !chance(0.03);
     const pcId = () => (chance(0.03) ? 777 : (pick(pcs)?.id ?? 1));
     const id = () => (live.length && !chance(0.07) ? pick(live).session!.id : int(0, 60));
     const shift = h.currentShift();
@@ -330,7 +380,7 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       const guestId = hold?.guestId && chance(0.5) ? hold.guestId : chance(0.5) ? guest() : null;
       const bookingId = hold && chance(0.6) ? hold.id : chance(0.02) ? int(1, 30) : null;
       const amount = purchase ? price(() => h.quote(pcs.find((p) => p.id === pc)?.zone ?? '', purchase, clock.t, guestId)) : chance(0.03) ? 100 : 0;
-      const step = { op: 'start', ...at, pcId: pc, guestName: pick(names), guestId, bookingId, ignoreBooking: chance(0.2), purchase, payment: split(amount, balanceOf(guestId)), online: !chance(0.03), answers: !chance(0.07) };
+      const step = { op: 'start', ...at, pcId: pc, guestName: pick(names), guestId, bookingId, ignoreBooking: chance(0.2), purchase, payment: split(amount, balanceOf(guestId)), online: online(pc), answers: !chance(0.07) };
       return { ...step, meanwhile: meanwhile() };
     };
     const kinds: Array<[number, () => Step]> = [
@@ -353,8 +403,8 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       [3, () => ({ op: 'collect', ...at, amount: pick([0, 1000, 50_000, int(1, 900_000), shift?.cashExpected ?? 5]), note: pick(names), hideMoney: chance(0.3) })],
       [3, () => ({ op: 'currentShift', ...at })],
       [2, () => ({ op: 'service', ...at, id: pcId(), on: chance(0.3) })],
-      [pcs.length < 12 ? 6 : 1, () => ({ op: 'addPc', ...at, name: pick(['ПК ' + int(1, 40), ' VIP-' + int(1, 9), ' ']), zone: pick(zones) })],
-      [1, () => ({ op: 'renamePc', ...at, id: pcId(), name: 'ПК ' + int(1, 40), zone: chance(0.5) ? pick(zones) : null })],
+      [pcs.length < 12 ? 6 : 1, () => ({ op: 'addPc', ...at, name: pick(['ПК ' + int(1, 40), ' VIP-' + int(1, 9), ' ']), zone: pick(zones), mac: pick(['', '', 'aa-bb-cc-dd-ee-0' + int(0, 9), 'AABBCCDDEEFF', 'не mac']) })],
+      [1, () => ({ op: 'renamePc', ...at, id: pcId(), name: 'ПК ' + int(1, 40), zone: chance(0.5) ? pick(zones) : null, mac: chance(0.3) ? pick(['', 'aa:bb:cc:dd:ee:ff', 'aabb']) : null })],
       [0.5, () => ({ op: 'removePc', ...at, id: pcId() })],
       [1, () => ({ op: 'tariff', ...at, ...tariff() })],
       [0.4, () => ({ op: 'removeTariff', ...at, zone: pick(['VIP', ' ', 'Нет']) })],
@@ -376,7 +426,10 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       [2, () => ({ op: 'updateOnline', ...at, id: int(1, 40), status: pick(['paid', 'paid', 'expired', 'pending']) })],
       [0.5, () => ({ op: 'online', ...at, id: int(1, 40) })],
       [0.3, () => ({ op: 'waitingOnline', ...at })],
-      [inside ? 0 : 4, () => ({ op: 'login', ...at, pcId: free.length && !chance(0.2) ? pick(free).id : pcId(), login: pick([...guests.filter((g) => g.hasPin && g.login !== 'rare').map((g) => g.login!), 'NoBody']), pin: pin(), accept: chance(0.6), online: !chance(0.03), answers: !chance(0.07), meanwhile: meanwhile() })],
+      [inside ? 0 : 4, () => {
+        const pc = free.length && !chance(0.2) ? pick(free).id : pcId();
+        return { op: 'login', ...at, pcId: pc, login: pick([...guests.filter((g) => g.hasPin && g.login !== 'rare').map((g) => g.login!), 'NoBody']), pin: pin(), accept: chance(0.6), online: online(pc), answers: !chance(0.07), meanwhile: meanwhile() };
+      }],
       [3, () => ({ op: 'logout', ...at, pcId: pick(live.filter((p) => p.session!.guestId))?.id ?? pcId() })],
       [2, () => ({ op: 'guestCard', ...at, id: guest() })],
       [1, () => ({ op: 'guests', ...at, q: pick(['', ' АЗИЗ', '901', 'user', '99890', 'нет']) })],
@@ -422,6 +475,24 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       [1, () => ({ op: 'linkHistory', ...at, days: pick([1, 7]) })],
       [1, () => ({ op: 'drops', ...at })],
       [1, () => ({ op: 'pauseOffline', ...at, offline: pcs.filter(() => chance(0.4)).map((p) => ({ pcId: p.id, since: chance(0.7) ? clock.t - int(0, 60 * MIN) : null })), ids: chance(0.3) ? [id(), id()] : null })],
+      [2, () => ({ op: 'claim', ...at, kind: pick(['own', 'own', 'hall', 'bad']), id: pcId(), machine: pick(['DESK-1 · Admin', 'DESK-2', 'я'.repeat(120), '']), version: pick(['1.0', '2.0', '']) })],
+      [0.6, () => ({ op: 'newCode', ...at, id: pcId() })],
+      [0.4, () => ({ op: 'enroll', ...at, zone: pick(zones) })],
+      [0.1, () => ({ op: 'stopEnroll', ...at })],
+      [0.4, () => ({ op: 'enrollment', ...at })],
+      [1.5, () => ({ op: 'hello', ...at, id: pcId(), machine: 'DESK-' + int(1, 3), version: pick(['1.0', '2.0', '']) })],
+      [0.5, () => ({ op: 'importPcs', ...at, text: pick(LISTS)(int(1, 40)), dryRun: chance(0.4) })],
+      [0.5, () => ({ op: 'switch', ...at, what: pick(['wifi', 'screenshots', 'cleanupAccounts', 'cleanupApps']), on: chance(0.5) })],
+      [0.1, () => ({ op: 'exitPin', ...at, pin: pick([null, '123456', '123']) })],
+      [0.4, () => ({ op: 'apps', ...at, rules: { allowOnly: chance(0.5), allowedApps: pick([[], [' C:\\Games\\ ', 'C:\\Games', 'd:\\x.exe', ' '], ['Games']]) } })],
+      [0.2, () => ({ op: 'clubName', ...at, name: pick(names) })],
+      [1.5, () => ({ op: 'mute', ...at, id: live.length && chance(0.8) ? pick(live).id : pcId(), on: chance(0.7) })],
+      [1.5, () => ({ op: 'call', ...at, id: pcId() })],
+      [1, () => ({ op: 'answerCall', ...at, id: pcId() })],
+      [0.8, () => ({ op: 'saveGame', ...at, id: chance(0.4) ? int(1, 6) : null, game: { name: pick(['CS2', 'dota', ' ', 'я'.repeat(90)]), category: pick(['', 'Шутеры']), kind: pick(['steam', 'epic', 'exe']), launch: pick(['730', '570', 'Fortnite', 'C:\\g.exe', '']), args: pick(['', ' -w ']), zones: pick([[], ['VIP', ' VIP ', ''], ['Общий']]) } })],
+      [0.3, () => ({ op: 'removeGame', ...at, id: int(1, 6) })],
+      [0.8, () => ({ op: 'launched', ...at, id: pcs[0]?.id ?? 1, game: int(1, 6), at: pick([null, clock.t - MIN, clock.t + MIN, clock.t + 2 * MIN, clock.t - 8 * 1440 * MIN]) })],
+      [1, () => ({ op: 'spentNow', ...at })],
       [0.6, () => ({ op: 'events', ...at })],
       [0.4, () => ({ op: 'shifts', ...at })],
       [0.4, () => ({ op: 'closed', ...at, shift: chance(0.5) ? int(1, 5) : null })],
@@ -555,13 +626,30 @@ describe('вечера', { concurrency: 3 }, () => {
           await act(0, 'siteStaff', { list: [{ ...boss, version: '2' }] });
           await act(0, 'loginKind', { login: 'boss' });
           await act(0, 'siteStaff', { list: [] });
-          // Связь: погас свет у всех; выключили на ночь; касса сама не работала; обновилась программа
+          // Экран компьютера: вызов, звук, список игр, ПИН выхода, запуск только из списка, общий код
+        await act(0, 'saveGame', { id: null, game: { name: 'CS2', category: 'Шутеры', kind: 'steam', launch: '730', args: '', zones: [] } });
+        await act(0, 'saveGame', { id: null, game: { name: 'VIP-игра', category: '', kind: 'exe', launch: 'C:\\vip.exe', args: '-w', zones: ['VIP'] } });
+        await act(0, 'exitPin', { pin: '123456' });
+        await act(0, 'apps', { rules: { allowOnly: true, allowedApps: ['C:\\Tools\\'] } });
+        await act(0, 'call', { id: 2 });
+        await act(0, 'answerCall', { id: 2 });
+        await act(0, 'tick');
+        await act(1, 'tick');
+        await act(0, 'start', { ...seat, pcId: 3, purchase: null, payment: {} });
+        await act(0, 'mute', { id: 3, on: true });
+        await act(7, 'call', { id: 3 });
+        await act(0, 'spentNow');
+        await act(0, 'enroll', { zone: 'VIP' });
+        await act(0, 'claim', { kind: 'hall', id: 0, machine: 'NEW-1 · Admin', version: '1' });
+        await act(0, 'claim', { kind: 'hall', id: 0, machine: 'NEW-1 · Admin', version: '1' });
+        // Связь: погас свет у всех; выключили на ночь; касса сама не работала; обновилась программа
           for (const pc of [1, 2, 3]) await act(0, 'linkLost', { id: pc, at: clock.t + pc * 1000, power: false });
           await act(0, 'drops');
           for (const pc of [1, 2, 3]) await act(1, 'linkBack', { id: pc });
           await act(5, 'linkLost', { id: 1, at: clock.t, power: false });
-          await act(5, 'version', { id: 1, version: '2.0' });
-          await act(40, 'linkBack', { id: 1 });
+          await act(5, 'newCode', { id: 1 });
+        await act(0, 'claim', { kind: 'own', id: 1, machine: 'DESK-1', version: '2.0' });
+        await act(40, 'hello', { id: 1, machine: 'DESK-1', version: '2.1' });
           await act(5, 'linkLost', { id: 1, at: clock.t, power: false });
           await act(40, 'linkBack', { id: 1 });
           await act(3, 'started', { restored: false });
@@ -618,6 +706,7 @@ test('вечера были настоящими: случилось и удач
     'start: ок', 'start: PC_BUSY', 'start: PC_OFFLINE', 'start: PC_NO_ANSWER', 'start: NO_SHIFT', 'start: NO_TARIFF', 'start: PAYMENT_MISMATCH', 'start: NOT_ON_SALE', 'start: WRONG_ZONE', 'extend: ок', 'extend: UNLIMITED',
     'start: GUEST_BUSY', 'start: GUEST_OFF', 'start: NO_BALANCE', 'login: ок', 'login: BAD_LOGIN', 'login: LOCKED', 'login: GUEST_BUSY', 'login: NO_BALANCE', 'login: RULES_REQUIRED', 'login: EXPIRED', 'login: PC_NO_ANSWER', 'logout: ок', 'logout: NOT_ACTIVE',
     'start: RESERVED', 'login: RESERVED', 'move: RESERVED', 'book: ок', 'book: BOOKED', 'book: NO_PCS', 'book: VALIDATION', 'cancelBooking: ок', 'removePc: PC_BOOKED', 'sell: ок', 'sell: OUT_OF_STOCK', 'sell: NO_BALANCE', 'sell: GUEST_OFF', 'sell: PAYMENT_MISMATCH', 'sell: NO_SHIFT',
+    'claim: ок', 'hello: ок', 'importPcs: ок', 'importPcs: VALIDATION', 'mute: ок', 'mute: NO_SESSION', 'saveGame: ок', 'saveGame: DUPLICATE', 'saveGame: VALIDATION', 'apps: ок',
     'addStaff: ок', 'addStaff: DUPLICATE', 'editStaff: LAST_ADMIN', 'editStaff: CLOUD_STAFF', 'enter: ок', 'enter: BAD_CREDENTIALS', 'enter: LOCKED', 'saveSiteStaff: ок', 'saveSiteStaff: DUPLICATE', 'pauseOffline: ок', 'report: ок',
     'addGuest: ок', 'addGuest: DUPLICATE', 'addGuest: AMBIGUOUS', 'editGuest: ок', 'editGuest: NOT_NEW_GUEST', 'topUp: ок', 'topUp: GUEST_OFF', 'topUp: TOPUP_MIN', 'topUp: CONFIRM_LARGE', 'payOut: ок', 'payOut: NO_BALANCE', 'lend: ок', 'lend: CREDIT_LIMIT', 'updateOnline: ок', 'importGuests: ок',
     'pause: ок', 'resume: ок', 'move: ок', 'move: WRONG_ZONE', 'adjust: ок', 'adjust: VALIDATION', 'stop: ок', 'stop: PAYMENT_MISMATCH', 'stop: NO_SHIFT', 'stop: NOT_ACTIVE', 'closeShift: ок', 'collect: ок', 'collect: NOT_ENOUGH_CASH', 'sitePrices: ок', 'sitePrices: VALIDATION',

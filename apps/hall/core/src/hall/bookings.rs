@@ -119,7 +119,7 @@ fn busy(c: &Connection, pc: i64, from: i64, to: i64) -> Result<Option<BookingVie
 }
 
 /// Бронь, которая держит компьютер сейчас: скоро начнётся или уже идёт, а гостя ещё ждут
-fn hold(c: &Connection, pc: i64, now: i64) -> Result<Option<BookingView>> {
+pub(super) fn hold(c: &Connection, pc: i64, now: i64) -> Result<Option<BookingView>> {
     let until = now + rules(c)?.hold_before_min * MINUTE;
     first(c, "WHERE b.pc_id = ?1 AND b.status = 'booked' AND b.from_ms <= ?2 AND b.to_ms > ?3 ORDER BY b.from_ms LIMIT 1", (pc, until, now))
 }

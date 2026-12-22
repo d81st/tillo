@@ -2,6 +2,7 @@
 //! выходе. Процесс выходит, не закрывая базу, — как при выключении света.
 #![allow(clippy::unwrap_used, reason = "инструмент проверки: упасть — это и есть ответ")]
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -10,8 +11,9 @@ use tillo_hall_core::billing::{Band, Tariff};
 use tillo_hall_core::db::Db;
 use tillo_hall_core::errors::{Error, Result};
 use tillo_hall_core::hall::{
-    BookingRules, Buy, By, DiscountRules, GuestEdit, GuestRules, Hall, LoggedIn, NewBooking, NewGuest, NewPackage, NewSale, NewStaff, Offline, OnlineTopup,
-    Part, Payment, Product, ReferralRules, Rights, SiteCredit, SiteGuest, SitePackage, SiteStaff, StaffEdit, Start, Starting, Tier,
+    AppsControl, BookingRules, Buy, By, DiscountRules, Enrollment, GuestEdit, GuestRules, Hall, LoggedIn, NewBooking, NewGame, NewGuest, NewPackage, NewSale,
+    NewStaff, Offline, OnlineTopup, Part, Payment, Product, ReferralRules, Rights, SiteCredit, SiteGuest, SitePackage, SiteStaff, StaffEdit, Start, Starting,
+    Switch, Tier,
 };
 
 #[derive(Deserialize)]
@@ -28,11 +30,14 @@ enum Op {
     AddPc {
         name: String,
         zone: String,
+        #[serde(default)]
+        mac: String,
     },
     RenamePc {
         id: i64,
         name: String,
         zone: Option<String>,
+        mac: Option<String>,
     },
     Service {
         id: i64,
@@ -279,11 +284,67 @@ enum Op {
         ids: Option<Vec<i64>>,
     },
     Events,
-    /// Версию программы на ПК меняет связь — она ещё не перенесена
-    Version {
+    /// Код этого компьютера, выданный этим же сервером; `kind`: own — свой, hall — общий, bad — неверный
+    Claim {
+        kind: String,
         id: i64,
+        machine: String,
         version: String,
     },
+    NewCode {
+        id: i64,
+    },
+    Enroll {
+        zone: String,
+    },
+    StopEnroll,
+    Enrollment,
+    /// Подключение по ключу, выданному этим же сервером
+    Hello {
+        id: i64,
+        machine: String,
+        version: String,
+    },
+    ImportPcs {
+        text: String,
+        dry_run: bool,
+    },
+    Switch {
+        what: Switch,
+        on: bool,
+    },
+    ExitPin {
+        pin: Option<String>,
+    },
+    Apps {
+        rules: AppsControl,
+    },
+    ClubName {
+        name: String,
+    },
+    Mute {
+        id: i64,
+        on: bool,
+    },
+    Call {
+        id: i64,
+    },
+    AnswerCall {
+        id: i64,
+    },
+    SaveGame {
+        id: Option<i64>,
+        game: NewGame,
+    },
+    RemoveGame {
+        id: i64,
+    },
+    Launched {
+        id: i64,
+        game: i64,
+        at: Option<i64>,
+    },
+    SpentNow,
     Shifts,
     Closed {
         shift: Option<i64>,
@@ -294,9 +355,9 @@ enum Op {
 }
 
 /// Компьютер думает — тем временем в зале что-то происходит; потом он отвечает или молчит
-fn wait(h: &mut Hall, by: By, start: Starting, answers: bool, meanwhile: Vec<Step>) -> Result<Value> {
+fn wait(h: &mut Hall, given: &mut Given, by: By, start: Starting, answers: bool, meanwhile: Vec<Step>) -> Result<Value> {
     let now = meanwhile.last().map_or(by.now, |s| s.now);
-    let inner: Vec<Value> = meanwhile.into_iter().map(|s| reply(h, s)).collect();
+    let inner: Vec<Value> = meanwhile.into_iter().map(|s| reply(h, given, s)).collect();
     let out = if answers {
         h.confirm_start(By { now, ..by }, start).map(|v| json!(v))
     } else {
@@ -306,11 +367,26 @@ fn wait(h: &mut Hall, by: By, start: Starting, answers: bool, meanwhile: Vec<Ste
     Ok(json!({ "meanwhile": inner, "started": said(out) }))
 }
 
-fn run(h: &mut Hall, step: Step) -> Result<Value> {
+/// Коды и ключи, выданные за этот запуск: у каждого сервера они свои
+#[derive(Default)]
+struct Given {
+    codes: HashMap<i64, String>,
+    keys: HashMap<i64, String>,
+}
+
+fn without_code(e: Enrollment) -> Value {
+    json!({ "until": e.until, "zone": e.zone, "added": e.added })
+}
+
+fn run(h: &mut Hall, given: &mut Given, step: Step) -> Result<Value> {
     let by = By { now: step.now, operator: &step.operator };
     Ok(match step.op {
-        Op::AddPc { name, zone } => json!(h.add_pc(by, &name, &zone)?),
-        Op::RenamePc { id, name, zone } => json!(h.rename_pc(by, id, &name, zone.as_deref())?),
+        Op::AddPc { name, zone, mac } => {
+            let pc = h.add_pc(by, &name, &zone, &mac)?;
+            given.codes.insert(pc.id, pc.pair.code);
+            json!(pc.id)
+        }
+        Op::RenamePc { id, name, zone, mac } => json!(h.rename_pc(by, id, &name, zone.as_deref(), mac.as_deref())?),
         Op::Service { id, on } => json!(h.set_service(by, id, on)?),
         Op::RemovePc { id } => json!(h.remove_pc(by, id)?),
         Op::Tariff { zone, hourly_rate, bands } => json!(h.set_tariff(by, &zone, hourly_rate, &bands)?),
@@ -325,11 +401,11 @@ fn run(h: &mut Hall, step: Step) -> Result<Value> {
         Op::CurrentShift => json!(h.current_shift()?),
         Op::Start { pc_id, guest_name, guest_id, booking_id, ignore_booking, purchase, payment, online, answers, meanwhile } => {
             let start = h.begin_start(by, &Start { pc_id, guest_name: &guest_name, guest_id, booking_id, ignore_booking, buy: purchase, payment }, online)?;
-            wait(h, by, start, answers, meanwhile)?
+            wait(h, given, by, start, answers, meanwhile)?
         }
         Op::Login { pc_id, login, pin, accept, online, answers, meanwhile } => match h.begin_login(by.now, pc_id, &login, &pin, accept, online)? {
             LoggedIn::Back(v) => json!(v),
-            LoggedIn::Starting(start) => wait(h, By { operator: "гость", ..by }, start, answers, meanwhile)?,
+            LoggedIn::Starting(start) => wait(h, given, By { operator: "гость", ..by }, start, answers, meanwhile)?,
         },
         Op::Logout { pc_id } => json!(h.logout(by.now, pc_id)?),
         Op::AddGuest { guest } => json!(h.add_guest(by, &guest)?),
@@ -389,11 +465,45 @@ fn run(h: &mut Hall, step: Step) -> Result<Value> {
             json!(d)
         }
         Op::PauseOffline { offline, ids } => json!({ "list": h.offline_sessions(by.now, &offline)?, "paused": h.pause_offline(by, &offline, ids.as_deref())? }),
-        Op::Version { id, version } => {
-            let path = std::env::args().nth(1).unwrap();
-            Db::open(Path::new(&path))?.conn().execute("UPDATE pcs SET version = ?1 WHERE id = ?2", (version, id))?;
-            Value::Null
+        Op::Claim { kind, id, machine, version } => {
+            let code = match kind.as_str() {
+                "own" => given.codes.get(&id).cloned(),
+                "hall" => h.enrollment(by.now)?.map(|e| e.code),
+                _ => None,
+            };
+            let paired = h.claim_code(by.now, &code.unwrap_or_else(|| "нет".to_owned()), &machine, &version)?;
+            if let Some(p) = &paired {
+                given.keys.insert(p.pc_id, p.key.clone());
+            }
+            json!(paired)
         }
+        Op::NewCode { id } => {
+            let c = h.new_pair_code(by.now, id)?;
+            given.codes.insert(id, c.code);
+            json!(c.expires_at)
+        }
+        Op::Enroll { zone } => without_code(h.start_enrollment(by, &zone)?),
+        Op::StopEnroll => json!(h.stop_enrollment(by)?),
+        Op::Enrollment => h.enrollment(by.now)?.map_or(Value::Null, without_code),
+        Op::Hello { id, machine, version } => {
+            let found = h.pc_by_key(given.keys.get(&id).map_or("нет", String::as_str))?;
+            if let Some((id, _)) = &found {
+                h.pc_connected(by.now, *id, &machine, &version)?;
+            }
+            json!(found)
+        }
+        Op::ImportPcs { text, dry_run } => json!(h.import_pcs(by, &text, dry_run)?),
+        Op::Switch { what, on } => json!(h.set_switch(by, what, on)?),
+        Op::ExitPin { pin } => json!(h.set_exit_pin(by, pin.as_deref())?),
+        Op::Apps { rules } => json!(h.set_apps_control(by, &rules)?),
+        Op::ClubName { name } => json!(h.set_club_name(&name)?),
+        Op::Mute { id, on } => json!(h.set_muted(by, id, on)?),
+        Op::Call { id } => json!(h.call_admin(by.now, id)?),
+        Op::AnswerCall { id } => json!(h.answer_call(by, id)?),
+        Op::SaveGame { id, game } => json!(h.save_game(by, id, &game)?),
+        Op::RemoveGame { id } => json!(h.remove_game(by, id)?),
+        Op::Launched { id, game, at } => json!(h.game_launched(by.now, id, game, at)?),
+        Op::SpentNow => json!(h.spent_now(by.now)?),
         Op::Events => json!(h.events(30)?),
         Op::Shifts => json!(h.last_shifts(10)?),
         Op::Closed { shift } => json!(h.closed_sessions(by.now, 20, shift)?),
@@ -413,17 +523,30 @@ fn said(r: Result<Value>) -> Value {
     }
 }
 
-fn reply(h: &mut Hall, step: Step) -> Value {
-    let out = run(h, step);
+fn reply(h: &mut Hall, given: &mut Given, step: Step) -> Value {
+    let out = run(h, given, step);
     said(out)
+}
+
+/// Когда закончилось действие: пока компьютер думал, время шло
+fn last_moment(op: &Op) -> i64 {
+    match op {
+        Op::Start { meanwhile, .. } | Op::Login { meanwhile, .. } => meanwhile.last().map_or(0, |s| s.now),
+        _ => 0,
+    }
 }
 
 fn main() {
     let path = std::env::args().nth(1).unwrap();
     let mut hall = Hall::new(Db::open(Path::new(&path)).unwrap(), 300).unwrap();
+    let mut given = Given::default();
     for line in std::io::stdin().lines() {
-        let mut out = reply(&mut hall, serde_json::from_str(&line.unwrap()).unwrap());
-        out["changed"] = json!(hall.take_changed());
+        let step: Step = serde_json::from_str(&line.unwrap()).unwrap();
+        let now = step.now.max(last_moment(&step.op));
+        let mut out = reply(&mut hall, &mut given, step);
+        let changed = hall.take_changed();
+        out["screens"] = json!(hall.screens(now, &changed).unwrap());
+        out["changed"] = json!(changed);
         println!("{out}");
     }
     std::process::exit(0);

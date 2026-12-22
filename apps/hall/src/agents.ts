@@ -25,6 +25,10 @@ export interface AgentHubOptions {
 interface Conn {
   ws: WebSocket;
   pcId: number;
+  /** Имя компьютера в Windows: по нему видно, что с тем же ключом пришёл другой */
+  machine: string;
+  /** Последнее отправленное состояние, которое компьютер ещё не подтвердил */
+  unconfirmed?: { id: number; at: number };
   alive: boolean;
   /** Что компьютер сообщил о себе последний раз */
   reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null; update?: { state: 'staged' | 'failed' | 'current'; version: string; error?: string | null } | null } | null;
@@ -150,6 +154,8 @@ export class AgentHub implements PcLink {
 
   push(pcId: number, state: PcState): Promise<boolean> {
     const id = ++this.seq;
+    const c = this.conns.get(pcId);
+    if (c) c.unconfirmed = { id, at: Date.now() };
     return this.request(pcId, id, { t: 'state', id, serverTime: this.hall.now(), state });
   }
 
@@ -267,11 +273,12 @@ export class AgentHub implements PcLink {
     }, this.helloTimeoutMs);
 
     let net: NetKind | null = null;
+    let machine = '';
     const welcome = (pcId: number) => {
       // Тот же компьютер подключился ещё раз (перезапуск программы) — старое соединение закрываем
       const old = this.conns.get(pcId);
       if (old && old.ws !== ws) old.ws.close(CLOSE.REPLACED, 'replaced');
-      conn = { ws, pcId, alive: true, reported: null, lastSeen: this.hall.now(), net };
+      conn = { ws, pcId, machine, alive: true, reported: null, lastSeen: this.hall.now(), net };
       this.conns.set(pcId, conn);
       this.lost.delete(pcId);
       this.powered.delete(pcId);
@@ -308,7 +315,10 @@ export class AgentHub implements PcLink {
       }
       const m = parsed.data;
       // По Wi-Fi — только если администратор разрешил (Настройки → «Сеть зала»). Код при этом не тратится
-      if ((m.t === 'pair' || m.t === 'hello') && !conn) net = m.net ?? null;
+      if ((m.t === 'pair' || m.t === 'hello') && !conn) {
+        net = m.net ?? null;
+        machine = m.machine;
+      }
       const wifiBlocked = net === 'wifi' && !this.hall.wifiAllowed;
       if (m.t === 'pair') {
         if (conn) return;
@@ -344,7 +354,7 @@ export class AgentHub implements PcLink {
       }
       if (m.t === 'hello') {
         if (conn) return;
-        const pc = this.hall.pcByKey(m.key, m.machine, m.version);
+        const pc = this.hall.pcByKey(m.key);
         if (!pc) {
           this.send(ws, { t: 'error', code: 'BAD_KEY', message: 'Компьютер отключён от кассы — подключите его заново кодом' });
           ws.close(CLOSE.REVOKED, 'bad key');
@@ -356,6 +366,15 @@ export class AgentHub implements PcLink {
           ws.close(CLOSE.REJECTED, 'wifi');
           return;
         }
+        // Диск склонировали вместе с программой: два компьютера с одним ключом показывали бы одну и ту же сессию
+        const other = this.conns.get(pc.id)?.machine;
+        if (other && m.machine && other !== m.machine) {
+          this.hall.noteClone(pc.id, m.machine);
+          this.send(ws, { t: 'error', code: 'BAD_KEY', message: `Этот ключ уже занят: «${pc.name}» сейчас на связи. Похоже, диск скопирован с него — подключите этот компьютер своим кодом` });
+          ws.close(CLOSE.REVOKED, 'clone');
+          return;
+        }
+        this.hall.pcByKey(m.key, m.machine, m.version);
         welcome(pc.id);
         return;
       }
@@ -369,6 +388,7 @@ export class AgentHub implements PcLink {
       if (m.t === 'call') this.hall.callAdmin(conn.pcId);
       else if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound, update: m.update };
       else if (m.t === 'ack') {
+        if (m.ok && conn.unconfirmed?.id === m.id) conn.unconfirmed = undefined;
         const wait = this.pending.get(m.id);
         if (wait?.pcId === conn.pcId) wait.done(m.ok);
       } else if (m.t === 'shot') {
@@ -447,6 +467,8 @@ export class AgentHub implements PcLink {
       }
       c.alive = false;
       c.ws.ping();
+      // Отказал или не ответил вовремя — экран мог остаться открытым после конца сессии: повторяем, пока не подтвердит
+      if (c.unconfirmed && Date.now() - c.unconfirmed.at > this.ackTimeoutMs) guard('agents', () => this.hall.resync(pcId));
     }
     guard('agents', () => this.sendSpent());
   }

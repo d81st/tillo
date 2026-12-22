@@ -636,6 +636,11 @@ export class Hall {
     this.log('pc.blocked', { pcId, data: { name, path } });
   }
 
+  /** За этим компьютером назвался другой с тем же ключом: диск склонировали вместе с программой */
+  noteClone(pcId: number, machine: string): void {
+    this.log('pc.clone', { pcId, data: { machine } });
+  }
+
   /** Кто и когда смотрел экран компьютера — в журнал */
   noteScreenshot(pcId: number, operator: string): void {
     this.log('pc.screenshot', { pcId, operator });
@@ -643,6 +648,7 @@ export class Hall {
 
   setClubName(name: string): void {
     this.db.run(`INSERT INTO settings (key, value) VALUES ('clubName', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, name.trim().slice(0, 60));
+    this.syncAll();
   }
 
   /* ============================== Компьютеры ============================== */
@@ -783,7 +789,7 @@ export class Hall {
   async wakePc(pcId: number, operator = ''): Promise<{ sent: boolean }> {
     const pc = this.pcRow(pcId);
     if (!pc.mac) throw new HallError('NO_MAC', `У «${pc.name}» не указан сетевой адрес (MAC): впишите его в карточке компьютера`);
-    await this.wakeFn(pc.mac);
+    if ((await this.wakeFn(pc.mac)) === 0) throw new HallError('WAKE_FAILED', 'Команда включения не ушла: у компьютера кассы нет сети');
     this.log('pc.wake', { pcId, operator, data: { mac: pc.mac } });
     return { sent: true };
   }
@@ -921,15 +927,15 @@ export class Hall {
     if (problems) throw new HallError('VALIDATION', `В списке ${problems} строк с ошибками — исправьте их или уберите`);
     this.batch(() => {
       for (const l of lines) {
-        if (l.action === 'add') this.addPc({ name: l.name, zone: l.zone, mac: l.mac });
+        if (l.action === 'add') this.addPc({ name: l.name, zone: l.zone, mac: l.mac }, opts.operator);
         else {
           const pc = this.db.get<{ id: number }>('SELECT id FROM pcs WHERE name = ? AND removed_at IS NULL', l.name)!;
           this.db.run('UPDATE pcs SET zone = ?, mac = CASE WHEN ? <> \'\' THEN ? ELSE mac END WHERE id = ?', l.zone, l.mac, l.mac, pc.id);
           void this.sync(pc.id);
         }
       }
+      this.log('pc.import', { operator: opts.operator, data: { added: out.added, updated: out.updated } });
     });
-    this.log('pc.import', { operator: opts.operator, data: { added: out.added, updated: out.updated } });
     return out;
   }
 
@@ -1293,7 +1299,12 @@ export class Hall {
       .map((s) => ({ pcId: s.pc_id, sessionId: s.ext_id, ...this.spentOf(s) }));
   }
 
-  /** Довести до компьютера текущее состояние. Не подтвердил — получит его при следующем подключении */
+  /** Компьютер не подтвердил последнее состояние — прислать ещё раз. Пока он отвечает на старт, не мешаем: решит startSession */
+  resync(pcId: number): void {
+    if (this.openSession(pcId)?.status !== 'starting') void this.sync(pcId);
+  }
+
+  /** Довести до компьютера текущее состояние. Не подтвердил — связь повторит (agents.ts) или он получит его при подключении */
   private sync(pcId: number): Promise<boolean> {
     if (this.held) {
       this.held.add(pcId);
@@ -1386,6 +1397,8 @@ export class Hall {
       cancel();
       throw err;
     }
+    // Пока компьютер отвечал, ему могло уйти состояние без этой ещё не начатой сессии (сменились цены) — и экран закрылся
+    void this.sync(pc.id);
     return this.session(id);
   }
 

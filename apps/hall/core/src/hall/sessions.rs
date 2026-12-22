@@ -47,18 +47,18 @@ pub struct SessionView {
 
 pub(super) struct Session {
     pub id: i64,
-    ext_id: String,
-    pc_id: i64,
+    pub ext_id: String,
+    pub pc_id: i64,
     pc_name: String,
     zone: String,
-    guest_name: String,
-    guest_id: Option<i64>,
+    pub guest_name: String,
+    pub guest_id: Option<i64>,
     mode: String,
     pub status: String,
     tariff: String,
     started_at: i64,
-    ends_at: Option<i64>,
-    paused_at: Option<i64>,
+    pub ends_at: Option<i64>,
+    pub paused_at: Option<i64>,
     ended_at: Option<i64>,
     planned_minutes: Option<i64>,
     paid: i64,
@@ -71,7 +71,7 @@ pub(super) struct Session {
 }
 
 impl Session {
-    fn from_row(r: &Row) -> rusqlite::Result<Self> {
+    pub(super) fn from_row(r: &Row) -> rusqlite::Result<Self> {
         Ok(Self {
             id: r.get("id")?,
             ext_id: r.get("ext_id")?,
@@ -111,7 +111,7 @@ impl Session {
     }
 
     /// Чем кончится, если завершить сейчас: на паузе игра закончилась в её начале
-    fn settle(&self, c: &Connection, now: i64, tz: i64) -> Result<Settled> {
+    pub(super) fn settle(&self, c: &Connection, now: i64, tz: i64) -> Result<Settled> {
         let until = self.paused_at.unwrap_or(now);
         let mut segments = segments(c, self.id)?;
         let played = played_minutes(&segments, until);
@@ -133,10 +133,10 @@ impl Session {
     }
 }
 
-struct Settled {
+pub(super) struct Settled {
     until: i64,
-    played: i64,
-    charge: i64,
+    pub played: i64,
+    pub charge: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -734,6 +734,7 @@ impl Hall {
     pub fn tick(&mut self, now: i64) -> Result<Ticked> {
         let mut out = Ticked::default();
         out.trouble.extend(self.alive(now).err());
+        out.trouble.extend(self.clear_coming(now).err());
         out.trouble.extend(self.tick_bookings(now).err());
         let due: Vec<i64> = all(self.read(), "SELECT id FROM sessions WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at <= ?1", [now], |r| r.get(0))?;
         for id in due {

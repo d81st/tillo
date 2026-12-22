@@ -64,6 +64,17 @@ fn tariff_row(r: &Row) -> rusqlite::Result<(String, i64, String)> {
     Ok((r.get(0)?, r.get(1)?, r.get(2)?))
 }
 
+const PACKAGES: &str = "SELECT name, zone, minutes, until_minute, price, sale_from, sale_to FROM packages WHERE active = 1";
+
+fn package_row(r: &Row) -> rusqlite::Result<NewPackage> {
+    Ok(NewPackage { name: r.get(0)?, zone: r.get(1)?, minutes: r.get(2)?, until_minute: r.get(3)?, price: r.get(4)?, sale_from: r.get(5)?, sale_to: r.get(6)? })
+}
+
+/// Пакеты в продаже
+pub(super) fn packages(c: &Connection) -> Result<Vec<NewPackage>> {
+    all(c, &format!("{PACKAGES} ORDER BY id"), [], package_row)
+}
+
 /// Тариф зоны (своего нет — общий) со скидкой гостя
 pub(super) fn tariff_for(c: &Connection, zone: &str, guest: Option<i64>) -> Result<Tariff> {
     let sql = "SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ?1";
@@ -102,19 +113,7 @@ pub(super) fn quote(c: &Connection, zone: &str, guest: Option<i64>, buy: Buy, fr
             }
         }
         Buy::Package { package_id } => {
-            let p =
-                one(c, "SELECT name, zone, minutes, until_minute, price, sale_from, sale_to FROM packages WHERE id = ?1 AND active = 1", [package_id], |r| {
-                    Ok(NewPackage {
-                        name: r.get(0)?,
-                        zone: r.get(1)?,
-                        minutes: r.get(2)?,
-                        until_minute: r.get(3)?,
-                        price: r.get(4)?,
-                        sale_from: r.get(5)?,
-                        sale_to: r.get(6)?,
-                    })
-                })?
-                .ok_or_else(|| Error::hall("NOT_FOUND", "Пакет не найден"))?;
+            let p = one(c, &format!("{PACKAGES} AND id = ?1"), [package_id], package_row)?.ok_or_else(|| Error::hall("NOT_FOUND", "Пакет не найден"))?;
             if !p.zone.is_empty() && p.zone != zone {
                 return Err(Error::hall("WRONG_ZONE", format!("Пакет «{}» — для зоны «{}»", p.name, p.zone)));
             }

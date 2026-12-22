@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 aes-gcm = "0.10"
 base64 = "0.22"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 scrypt = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }

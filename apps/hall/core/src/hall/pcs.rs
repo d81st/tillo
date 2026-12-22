@@ -1,8 +1,10 @@
-//! Компьютеры зала. Подключение (код, ключ) и включение по сети — со связью с ПК, отдельной частью.
+//! Компьютеры зала: завести, переименовать, поставить на обслуживание, убрать. Подключение — в [`super::pairing`].
 
 use rusqlite::Connection;
+use serde::Serialize;
 use serde_json::json;
 
+use super::pairing::{PairCode, new_code};
 use super::sessions::open_on;
 use super::{About, By, Hall, all, log, new_ext_id, one, run, trim};
 use super::{bookings, links};
@@ -39,22 +41,63 @@ fn free_name<'a>(c: &Connection, name: &'a str, except: i64) -> Result<&'a str> 
     }
 }
 
+/// «aa-bb-cc-dd-ee-ff», «aabbccddeeff» → «AA:BB:CC:DD:EE:FF»
+pub(super) fn normalize_mac(s: &str) -> Option<String> {
+    let mut left = trim(s).as_bytes();
+    let mut pairs = Vec::with_capacity(6);
+    while let [a, b, rest @ ..] = left {
+        if !a.is_ascii_hexdigit() || !b.is_ascii_hexdigit() {
+            return None;
+        }
+        pairs.push(format!("{}{}", char::from(a.to_ascii_uppercase()), char::from(b.to_ascii_uppercase())));
+        left = match rest {
+            [b':' | b'-', rest @ ..] if pairs.len() < 6 => rest,
+            _ => rest,
+        };
+    }
+    (left.is_empty() && pairs.len() == 6).then(|| pairs.join(":"))
+}
+
+/// Сетевой адрес из ввода: пусто — «не указан»
+fn check_mac(input: &str) -> Result<String> {
+    if trim(input).is_empty() {
+        return Ok(String::new());
+    }
+    normalize_mac(input).ok_or_else(|| Error::hall("VALIDATION", "Сетевой адрес (MAC) — 12 знаков 0–9, A–F, например AA:BB:CC:DD:EE:FF"))
+}
+
+/// Новый компьютер внутри записи
+pub(super) fn insert(c: &Connection, by: By, name: &str, zone: &str, mac: &str) -> Result<i64> {
+    let mac = check_mac(mac)?;
+    let name = free_name(c, name, 0)?;
+    run(
+        c,
+        "INSERT INTO pcs (ext_id, name, zone, sort, created_at, mac) VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort), 0) + 1 FROM pcs), ?4, ?5)",
+        (new_ext_id(), name, trim(zone), by.now, mac),
+    )?;
+    let id = c.last_insert_rowid();
+    log(c, by, "pc.add", About { pc: Some(id), session: None }, &json!({ "name": name }))?;
+    Ok(id)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AddedPc {
+    pub id: i64,
+    #[serde(flatten)]
+    pub pair: PairCode,
+}
+
 impl Hall {
-    pub fn add_pc(&mut self, by: By, name: &str, zone: &str) -> Result<i64> {
+    /// Новый компьютер и код, который вводят на нём при первом запуске программы
+    pub fn add_pc(&mut self, by: By, name: &str, zone: &str, mac: &str) -> Result<AddedPc> {
         self.write(|c| {
-            let name = free_name(c, name, 0)?;
-            run(
-                c,
-                "INSERT INTO pcs (ext_id, name, zone, sort, created_at) VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort), 0) + 1 FROM pcs), ?4)",
-                (new_ext_id(), name, trim(zone), by.now),
-            )?;
-            let id = c.last_insert_rowid();
-            log(c, by, "pc.add", About { pc: Some(id), session: None }, &json!({ "name": name }))?;
-            Ok((id, vec![]))
+            let id = insert(c, by, name, zone, mac)?;
+            Ok((AddedPc { id, pair: new_code(c, by.now, id)? }, vec![]))
         })
     }
 
-    pub fn rename_pc(&mut self, by: By, id: i64, name: &str, zone: Option<&str>) -> Result<()> {
+    /// `zone` и `mac` пусты — оставить как было
+    pub fn rename_pc(&mut self, by: By, id: i64, name: &str, zone: Option<&str>, mac: Option<&str>) -> Result<()> {
         self.write(|c| {
             let pc = pc(c, id)?;
             let name = free_name(c, name, id)?;
@@ -62,7 +105,8 @@ impl Hall {
             if zone != pc.zone && open_on(c, id)? {
                 return Err(Error::hall("PC_BUSY", "Зону меняют, когда на компьютере нет сессии"));
             }
-            run(c, "UPDATE pcs SET name = ?1, zone = ?2 WHERE id = ?3", (name, zone, id))?;
+            let mac = mac.map(check_mac).transpose()?;
+            run(c, "UPDATE pcs SET name = ?1, zone = ?2, mac = COALESCE(?3, mac) WHERE id = ?4", (name, zone, mac, id))?;
             if name != pc.name || zone != pc.zone {
                 // Другая зона — другая цена часа
                 log(c, by, "pc.rename", About { pc: Some(id), session: None }, &json!({ "was": pc.name, "name": name, "wasZone": pc.zone, "zone": zone }))?;

@@ -458,6 +458,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "base64",
+ "pbkdf2",
  "rusqlite",
  "scrypt",
  "serde",
