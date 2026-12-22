@@ -1,4 +1,4 @@
-import { audit, computeTrust, getTrustConfig, HttpError, levelOf, type ModuleKey, pool, query, withTx } from '@hub/kit';
+import { audit, changed, computeTrust, getTrustConfig, HttpError, levelOf, type ModuleKey, pool, query, withTx } from '@hub/kit';
 import type { CreditLimitsInput } from './pchall.schema.js';
 import type { CreditView } from './pchall.types.js';
 
@@ -45,6 +45,7 @@ export async function saveCredit(d: CreditLimitsInput, userId: number): Promise<
     );
     await audit(client, userId, 'pchall.credit', 'pc_credit_limits', null, null, { limits: d.limits });
   });
+  changed('pc-credit');
   return getCredit();
 }
 

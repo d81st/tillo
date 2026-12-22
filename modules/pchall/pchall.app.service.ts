@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { changed, config, createOnlineInvoice, type Db, getOnlinePayment, HttpError, normalizePhone, num, onlineConfig, query, withTx } from '@hub/kit';
+import { asSystem, changed, config, createOnlineInvoice, type Db, getOnlinePayment, HttpError, normalizePhone, num, onlineConfig, query, withBusinessContext, withTx } from '@hub/kit';
 import { hash, ONLINE_MS } from './pchall.service.js';
 import { pricesVersion } from './pchall.prices.service.js';
 import { productsHash } from './pchall.bar.service.js';
@@ -33,7 +33,7 @@ export async function claimAppCode(code: string, version: string, machine: strin
 }
 
 /** Действующее приложение по ключу; отметка «на связи» — не чаще раза в 30 секунд */
-export async function resolveApp(key: string | null | undefined): Promise<AppRef | null> {
+async function resolveApp(key: string | null | undefined): Promise<AppRef | null> {
   if (!key || key.length < 20 || key.length > 100) return null;
   const { rows } = await query<{ id: number; business_id: number; name: string; last_seen_at: Date | null }>(
     'SELECT id, business_id, name, last_seen_at FROM club_apps WHERE token_hash = $1 AND revoked_at IS NULL',
@@ -44,6 +44,20 @@ export async function resolveApp(key: string | null | undefined): Promise<AppRef
   const silent = !a.last_seen_at ? Infinity : Date.now() - a.last_seen_at.getTime();
   if (silent > 30_000) await query('UPDATE club_apps SET last_seen_at = now() WHERE id = $1', [a.id]);
   return { id: a.id, businessId: a.business_id, name: a.name, cameOnline: silent >= ONLINE_MS };
+}
+
+/** Работа от имени кассы: ключ действует, модуль включён, дальше — в контексте её бизнеса */
+export async function withApp<T>(key: string, fn: (app: AppRef) => Promise<T>): Promise<T> {
+  const app = await asSystem(() => resolveApp(key));
+  if (!app) throw new HttpError(401, 'Приложение отключено от CRM — подключите его заново кодом', 'APP_REVOKED');
+  return withBusinessContext(app.businessId, async () => {
+    // Модуль «ПК-зал» выключен — касса не обменивается с сайтом (ключ не отзывается: включат — продолжит с очереди)
+    const on = await query<{ on: boolean }>(`SELECT 'pchall' = ANY(modules) AS on FROM business_settings WHERE business_id = app_business_id()`);
+    if (!on.rows[0]?.on) throw new HttpError(403, 'Модуль «ПК-зал» выключен в настройках бизнеса на сайте', 'MODULE_OFF');
+    // Касса вернулась на связь — «на связи» в настройках и отчёты обновятся сами
+    if (app.cameOnline) changed('pc-hall', app.businessId);
+    return fn(app);
+  });
 }
 
 /* ---------- В контексте бизнеса приложения ---------- */
@@ -74,32 +88,42 @@ export async function heartbeat(app: AppRef, b: { version?: string; pcs: Array<{
   return withTx(async (client) => {
     await client.query('UPDATE club_apps SET last_seen_at = now(), app_version = COALESCE($2, app_version) WHERE id = $1', [app.id, b.version ?? null]);
     // Время статуса меняется только вместе со статусом; поменялся хоть один — экраны бизнеса узнают (тема pc-hall)
-    let moved = 0;
-    for (const p of b.pcs) {
-      const r = await client.query(
-        `UPDATE pc_hosts SET status = $3, status_at = now()
-         WHERE app_id = $1 AND ext_id = $2 AND status IS DISTINCT FROM $3`,
-        [app.id, p.extId, p.status],
-      );
-      moved += r.rowCount ?? 0;
-    }
-    if (moved) changed('pc-hall', app.businessId);
+    // Одним запросом на все компьютеры, а не по запросу на каждый: отметка идёт раз в минуту с каждой кассы (глава 42)
+    const moved = await client.query(
+      `UPDATE pc_hosts h SET status = x.status, status_at = now()
+       FROM unnest($2::text[], $3::text[]) AS x(ext_id, status)
+       WHERE h.app_id = $1 AND h.ext_id = x.ext_id AND h.status IS DISTINCT FROM x.status`,
+      [app.id, b.pcs.map((p) => p.extId), b.pcs.map((p) => p.status)],
+    );
+    if (moved.rowCount) changed('pc-hall', app.businessId);
     // Баланс «на сейчас» новее любого события: ставим его как есть. Гостя, о котором облако ещё не знает
     // (ни одного пополнения не дошло), пропускаем — он появится с первым событием
-    for (const g of b.guests ?? []) {
-      await client.query('UPDATE pc_guests SET balance = $2, balance_at = now() WHERE business_id = app_business_id() AND ext_id = $1', [g.extId, g.balance]);
+    if (b.guests?.length) {
+      await client.query(
+        `UPDATE pc_guests g SET balance = x.balance, balance_at = now()
+         FROM unnest($1::text[], $2::bigint[]) AS x(ext_id, balance)
+         WHERE g.business_id = app_business_id() AND g.ext_id = x.ext_id`,
+        [b.guests.map((g) => g.extId), b.guests.map((g) => g.balance)],
+      );
     }
     if (b.prices) await client.query('UPDATE club_apps SET reported_prices = $2 WHERE id = $1', [app.id, JSON.stringify(b.prices)]);
     return { ok: true, serverTime: new Date().toISOString() };
-  }).then(async (out) => ({
-    ...out,
+  }).then(async (out) => ({ ...out, ...(await siteNews(app)) }));
+}
+
+/**
+ * Что нового на сайте для кассы: по этим меткам она решает, что забрать (прайс, каталог бара, сотрудников, оплаты).
+ * Приходит ответом на отметку «на связи», а при постоянном подключении — сразу, как изменилось (pchall.live.device.ts).
+ */
+export async function siteNews(app: AppRef) {
+  return {
     online: await onlineConfig(),
     pricesVersion: await pricesVersion(),
     productsHash: await productsHash(),
     staffHash: await staffHash(app),
     // Оплаченные, но ещё не зачисленные онлайн-пополнения: касса спрашивает их список, только когда они есть (глава 36)
     onlineTopupsPaid: await paidOnlineTopupsCount(),
-  }));
+  };
 }
 
 /* ---------- Онлайн-пополнение баланса гостя ---------- */

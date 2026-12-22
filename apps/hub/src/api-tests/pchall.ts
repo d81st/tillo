@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { WebSocket } from 'ws';
 import { callName, lostFields, mergeShape, shapeOf, type Contract } from '@tillo/contract';
 import { base, pool, owner, admin, rpc, report, asApi, ok, setModules, nearMidnight, test, loginToken } from './kit.js';
 
@@ -13,6 +14,50 @@ import { base, pool, owner, admin, rpc, report, asApi, ok, setModules, nearMidni
 const CONTRACT_FILE = fileURLToPath(new URL('../../../../contracts/club-app.json', import.meta.url));
 const RECORD = process.env.CONTRACT_RECORD === '1';
 const contract: Contract = JSON.parse(readFileSync(CONTRACT_FILE, 'utf8'));
+
+/** Отказ в постоянном подключении: код ответа и код ошибки */
+const refused = (path: string, key?: string) =>
+  new Promise<[number, string]>((resolve, reject) => {
+    const ws = new WebSocket(base.replace(/^http/, 'ws').replace(/\/api$/, '') + path, { headers: key ? { 'X-App-Key': key } : {} });
+    ws.on('open', () => reject(new Error(`${path}: подключение открылось`)));
+    ws.on('error', () => {});
+    ws.on('unexpected-response', (_req, res) => {
+      let text = '';
+      res.on('data', (c) => (text += c)).on('end', () => resolve([res.statusCode!, JSON.parse(text).code]));
+    });
+  });
+
+/** Постоянное подключение кассы: запросы и метки «что нового» по порядку */
+async function openLive(key: string) {
+  const ws = new WebSocket(base.replace(/^http/, 'ws') + '/club-app/live', { headers: { 'X-App-Key': key } });
+  const inbox: any[] = [];
+  const answers = new Map<number, (r: { status: number; data: any }) => void>();
+  let wake: (() => void) | null = null;
+  let id = 0;
+  ws.on('message', (raw) => {
+    const m = JSON.parse(String(raw));
+    if (m.t === undefined) return answers.get(m.id)!({ status: m.status, data: m.data });
+    inbox.push(m);
+    wake?.();
+  });
+  const closed = new Promise<number>((r) => ws.on('close', (code) => r(code)));
+  await new Promise((r, no) => ws.once('open', r).once('error', no));
+  return {
+    closed,
+    call: (method: string, path: string, body?: unknown) =>
+      new Promise<{ status: number; data: any }>((r) => {
+        answers.set(++id, ({ status, data }) => r({ status, data: data?.serverTime ? { ...data, serverTime: undefined } : data }));
+        ws.send(JSON.stringify({ id, method, path, body }));
+      }),
+    news: async () => {
+      for (let i = 0; !inbox.length; i++) {
+        if (i > 50) throw new Error('касса не дождалась меток с сайта');
+        await Promise.race([new Promise<void>((r) => (wake = r)), new Promise((r) => setTimeout(r, 100))]);
+      }
+      return inbox.shift();
+    },
+  };
+}
 
 /** ПК-зал */
 export default function pchallTests() {
@@ -251,7 +296,26 @@ export default function pchallTests() {
     // Онлайн-пополнение: без подключённой онлайн-оплаты ссылки не будет; касса узнаёт об этом из heartbeat
     assert.deepEqual((await appCall('POST', '/heartbeat', {}, key)).data.online, { on: false, provider: '', title: '', test: false });
     assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', guestName: 'Азиз', amount: 20000 }, key)).data.code, 'ONLINE_OFF');
+    // Постоянное подключение (глава 42): без ключа и с чужим адресом — отказ обычным ответом; с ключом сразу приходят метки
+    assert.deepEqual(await refused('/api/club-app/live'), [401, 'APP_REVOKED']);
+    assert.deepEqual(await refused('/api/club-app/nope', key), [404, 'NOT_FOUND']);
+    await setModules(mods0.filter((m) => m !== 'pchall'));
+    assert.deepEqual(await refused('/api/club-app/live', key), [403, 'MODULE_OFF']);
+    await setModules([...mods0, 'pchall']);
+    const live = await openLive(key);
+    const first = await live.news();
+    if (RECORD) recorded['WS /live'] = shapeOf(first);
+    else assert.deepEqual(lostFields(contract['WS /live'].response!, first), [], 'метки по постоянному подключению — тоже договор с кассой');
+    seen.add('WS /live');
+    assert.deepEqual([first.t, first.online.on, first.onlineTopupsPaid], ['news', false, 0]);
+    const meta = (await appCall('POST', '/heartbeat', {}, key)).data;
+    assert.deepEqual([first.pricesVersion, first.productsHash, first.staffHash], [meta.pricesVersion, meta.productsHash, meta.staffHash], 'метки те же, что в ответе на отметку');
+    // Запросы по подключению — те же обработчики: ответ, ошибка проверки, чужой раздел
+    assert.deepEqual(await live.call('GET', '/me'), await appCall('GET', '/me', undefined, key).then((r) => ({ status: r.status, data: { ...r.data, serverTime: undefined } })));
+    assert.equal((await live.call('POST', '/online-topups', { guestExtId: 'g-1', amount: 500 })).data.code, 'VALIDATION');
+    for (const path of ['/../users', '/pair', '/live', '/me/../../users', '//users', '/%2e%2e/users']) assert.equal((await live.call('GET', path)).status, 404, path);
     await rpc(owner).payments.integrations.save({ kind: 'online', provider: 'test' });
+    assert.equal((await live.news()).online.on, true, 'включили онлайн-оплату — касса узнала сама');
     assert.deepEqual((await appCall('POST', '/heartbeat', {}, key)).data.online, { on: true, provider: 'test', title: 'Тестовая оплата', test: true });
     assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', amount: 500 }, key)).status, 400, 'онлайн — от 1 000 сум');
     assert.equal((await appCall('POST', '/online-topups', { guestExtId: 'g-1', amount: 20000 })).status, 401);
@@ -262,7 +326,10 @@ export default function pchallTests() {
     assert.deepEqual((await appCall('GET', '/online-topups', undefined, key)).data.topups, []);
     assert.equal((await appCall('POST', `/online-topups/${ot.data.id}/applied`, {}, key)).data.code, 'NOT_PAID');
     // Гость оплатил на странице банка
+    const paidAt = Date.now();
     await ok('POST', `/public/pay/test/${ot.data.payUrl.split('/pay/test/')[1]}/pay`);
+    assert.equal((await live.news()).onlineTopupsPaid, 1);
+    assert.ok(Date.now() - paidAt < 1500, 'оплату касса узнаёт сразу, а не при следующем обмене');
     assert.deepEqual((await appCall('GET', '/online-topups', undefined, key)).data.topups.map((t: any) => [t.id, t.status, t.amount, t.guestExtId, t.applied]), [[ot.data.id, 'paid', 20000, 'g-1', false]]);
     assert.equal((await appCall('GET', `/online-topups/${ot.data.id}`, undefined, key)).data.status, 'paid');
     // Кассир сайта такую оплату «не проведённой» не видит — её проводит касса зала
@@ -310,6 +377,7 @@ export default function pchallTests() {
     assert.equal((await asApi(rpc('').pchall.saveCredit({ limits: [] }))).status, 401);
     credit = await rpc(owner).pchall.saveCredit({ limits: [{ level: 'Проверенный', limit: 50000 }, { level: 'VIP', limit: 150000 }] });
     assert.deepEqual(credit.levels.map((l: any) => l.limit), [0, 0, 50000, 150000]);
+    while (!(await live.news()).credit); // лимиты поменяли — касса перечитает их сразу (до этого могли прийти метки об оплате)
     // Программа баллов доверия выключена — лимитов нет, даже если они заданы
     assert.deepEqual((await appCall('GET', '/credit', undefined, key)).data.guests, []);
     assert.equal((await saveTrust({ on: true })).status, 200);
@@ -327,6 +395,7 @@ export default function pchallTests() {
 
     // Отключили — ключ не действует; новый код — подключается заново
     await rpc(owner).pchall.apps.revoke({ id: created.id });
+    assert.equal(await live.closed, 4401, 'подключение закрылось само');
     assert.equal((await appCall('GET', '/me', undefined, key)).data.code, 'APP_REVOKED');
     const again = await rpc(owner).pchall.apps.newCode({ id: created.id });
     const key2 = (await appCall('POST', '/pair', { code: again.code })).data.key;

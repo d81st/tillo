@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { audit, HttpError, query, withTx } from '@hub/kit';
+import { audit, changed, HttpError, query, withTx } from '@hub/kit';
 import { pricesSchema, type PricesInput } from './pchall.schema.js';
 import type { PricesView, ReportedPrices } from './pchall.types.js';
 
@@ -39,6 +39,7 @@ export async function savePrices(d: PricesInput, userId: number): Promise<Prices
     );
     await audit(db, userId, 'pchall.prices', 'pc_prices', null, null, { tariffs: d.tariffs.length, packages: packages.length });
   });
+  changed('pc-prices');
   return getPrices();
 }
 

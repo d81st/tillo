@@ -1,5 +1,5 @@
 import { createHash, randomInt } from 'node:crypto';
-import { audit, type AuthUser, config, HttpError, num, pool, query } from '@hub/kit';
+import { audit, type AuthUser, changed, config, HttpError, num, pool, query } from '@hub/kit';
 import type { AppCode, ClubAppView, PcGuestView, PcHallView, PcHostView, PcSessionView, PcTopupView } from './pchall.types.js';
 
 /**
@@ -137,6 +137,8 @@ export async function newAppCode(id: number, user: AuthUser): Promise<AppCode> {
   await query('UPDATE club_apps SET token_hash = NULL, revoked_at = NULL WHERE id = $1 AND business_id = app_business_id()', [id]);
   const code = await issueCode(id);
   await audit(pool, user.id, 'pchall.app.code', 'club_app', id);
+  // Прежний ключ больше не действует — открытое подключение кассы закроется сразу
+  changed('pc-apps');
   return { id, ...code };
 }
 
@@ -154,6 +156,7 @@ export async function revokeApp(id: number, user: AuthUser) {
   );
   if (!r.rowCount) throw new HttpError(404, 'Приложение не найдено или уже отключено', 'NOT_FOUND');
   await audit(pool, user.id, 'pchall.app.revoke', 'club_app', id);
+  changed('pc-apps');
   return pcHallOverview();
 }
 

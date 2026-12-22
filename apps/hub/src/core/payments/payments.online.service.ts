@@ -215,6 +215,7 @@ export async function handleNotification(provider: string, hookToken: string, bo
 // ── Тестовый провайдер: страница «банка» ──────────────────────────────────────
 
 interface TestRow {
+  business_id: number;
   id: number;
   status: OnlineStatus;
   amount: string;
@@ -225,7 +226,7 @@ interface TestRow {
 
 async function testRow(token: string, lock = false): Promise<TestRow> {
   const { rows } = await query<TestRow>(
-    `SELECT o.id, o.status, o.amount, o.description, o.expires_at, b.name AS business
+    `SELECT o.id, o.business_id, o.status, o.amount, o.description, o.expires_at, b.name AS business
      FROM online_payments o JOIN businesses b ON b.id = o.business_id
      WHERE o.public_token = $1 AND o.provider = 'test' ${lock ? 'FOR UPDATE OF o' : ''}`,
     [token],
@@ -257,6 +258,8 @@ export async function testPaymentAction(token: string, action: 'pay' | 'decline'
       }
       if (action === 'pay') await client.query(`UPDATE online_payments SET status = 'paid', paid_at = now(), provider_data = provider_data || '{"test": true}'::jsonb WHERE id = $1`, [r.id]);
       else await client.query(`UPDATE online_payments SET status = 'cancelled', cancelled_at = now(), error = 'Гость отказался' WHERE id = $1`, [r.id]);
+      // Как у настоящих провайдеров (markPaid): касса и экраны узнают сразу
+      changed('online-payments', r.business_id);
       return testView(await testRow(token));
     }),
   );

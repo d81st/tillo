@@ -1,5 +1,7 @@
 /** Обмен с установленной кассой зала — адреса /api/club-app (подключение — src/server.ts) */
 export { clubAppRoutes } from './pchall.device.js';
+/** Он же — одним постоянным подключением (глава 42) */
+export { clubAppSocket } from './pchall.live.device.js';
 /** Часть отчёта модуля (подключение — src/modules.ts) */
 export { pchallReport } from './pchall.report.js';
 /** Чеки кассы зала — «чужая касса» для продаж сайта (подключение — src/modules.ts) */

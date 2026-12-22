@@ -22,6 +22,9 @@ export { HttpError } from './middleware/errors.js';
 // Аудит и живые данные (тему функции объявляют в meta.live; changed — для тем других разделов)
 export { audit } from './core/lib/audit.js';
 export { changed } from './core/live/index.js';
+/** Подписка на темы бизнеса — только для постоянных подключений приложений (*.device.ts, http/sockets.ts) */
+export { subscribe as subscribeLive } from './core/live/index.js';
+export type { SocketAccept } from './http/sockets.js';
 // Права сотрудника вне meta (часть ответа — только тем, у кого есть право)
 export { assertPerm, can, isManager, MONEY_PERMS, seesShiftMoney } from './middleware/auth.js';
 // Смена и время бизнеса; деньги смены считает ядро (их же берут «Отчёты» и сводка в шапке)

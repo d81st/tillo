@@ -173,6 +173,7 @@ function Linked(props: { info: Enabled; reload: () => Promise<unknown> }) {
             <Line label="Касса на сайте" value={props.info.app} />
             <Line label="Подключена" value={props.info.pairedAt ? dayClock(props.info.pairedAt) : '—'} />
             <Line label="Последний обмен" value={props.info.lastOkAt ? dayClock(props.info.lastOkAt) : 'ещё не было'} />
+            <Line label="Подключение" value={props.info.live ? 'постоянное — сайт сообщает новое сразу' : 'обычные запросы раз в 15 секунд'} />
             <Line label="Ждут отправки" value={props.info.pending} tone={props.info.pending > 0 ? 'warn' : undefined} />
             <Show when={props.info.rejected > 0}>
               <Line label="Сайт отклонил" value={props.info.rejected} tone="out" />

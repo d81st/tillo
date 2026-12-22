@@ -11,7 +11,8 @@ import { SERVER_FNS } from './server-fns.js';
 import { devicesRoutes } from './core/devices/index.js';
 import { publicPayRoutes } from './core/payments/index.js';
 import { telegramRoutes } from './core/telegram/index.js';
-import { clubAppRoutes } from '@modules/pchall/index.js';
+import { clubAppRoutes, clubAppSocket } from '@modules/pchall/index.js';
+import { mountSockets, type SocketMounts } from './http/sockets.js';
 import { closeLiveStreams, liveRoutes } from './core/live/index.js';
 import { SLOW_REQUEST_MS, callKey, recordRequest } from './core/metrics/index.js';
 
@@ -27,6 +28,9 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/telegram', telegramRoutes],
   ['/api/club-app', clubAppRoutes],
 ];
+
+/** Постоянные подключения установленных приложений (http/sockets.ts) */
+const SOCKETS: SocketMounts = [['/api/club-app/live', clubAppSocket]];
 
 /**
  * Сервер сайта на Fastify (шаг 2 перехода, docs/STACK_REVIEW.md, раздел 7).
@@ -112,6 +116,7 @@ export function createServer(opts: { log?: boolean; serverFns?: AnyRouter } = {}
     rest.all('/*', toFallback);
   });
   server.register(nativeApi(NATIVE_ROUTES, { serverFns: opts.serverFns ?? SERVER_FNS }));
+  mountSockets(server, SOCKETS);
   // Потоки живых данных не закрываются сами: без этого остановка сервера ждала бы их до таймаута
   server.addHook('preClose', (done) => {
     closeLiveStreams();

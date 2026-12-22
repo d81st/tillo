@@ -326,6 +326,8 @@ export type CloudInfo =
       app: string;
       business: string;
       pairedAt: number | null;
+      /** Постоянное подключение к сайту; нет — касса спрашивает сама */
+      live: boolean;
       /** Что сайт не принял: сессии и движения по балансу гостей */
       rejectedItems: Array<{ key: string; title: string; at: number | null; amount: number; error: string }>;
     });

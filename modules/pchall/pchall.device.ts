@@ -1,6 +1,6 @@
-import { asSystem, changed, config, type FastifyRequest, HttpError, type NativeRoutes, parseBody, parseId, query, rateLimit, requestOrigin, withBusinessContext, withDefaults } from '@hub/kit';
+import { asSystem, changed, config, type FastifyRequest, type NativeRoutes, parseBody, parseId, rateLimit, requestOrigin, withDefaults } from '@hub/kit';
 import { heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, staffLoginSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
-import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, resolveApp, syncPcs, uploadSessions, uploadShifts, uploadTopups } from './pchall.app.service.js';
+import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, syncPcs, uploadSessions, uploadShifts, uploadTopups, withApp } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
 import { appPrices } from './pchall.prices.service.js';
 import { appProducts, uploadBarSales } from './pchall.bar.service.js';
@@ -33,17 +33,7 @@ const staffLoginLimiter = rateLimit({
 });
 
 function asApp<T>(req: FastifyRequest, fn: (app: AppRef) => Promise<T>): Promise<T> {
-  return asSystem(() => resolveApp(String(req.headers['x-app-key'] ?? ''))).then((app) => {
-    if (!app) throw new HttpError(401, 'Приложение отключено от CRM — подключите его заново кодом', 'APP_REVOKED');
-    return withBusinessContext(app.businessId, async () => {
-      // Модуль «ПК-зал» выключен — касса не обменивается с сайтом (ключ не отзывается: включат — продолжит с очереди)
-      const on = await query<{ on: boolean }>(`SELECT 'pchall' = ANY(modules) AS on FROM business_settings WHERE business_id = app_business_id()`);
-      if (!on.rows[0]?.on) throw new HttpError(403, 'Модуль «ПК-зал» выключен в настройках бизнеса на сайте', 'MODULE_OFF');
-      // Касса вернулась на связь — «на связи» в настройках и отчёты обновятся сами
-      if (app.cameOnline) changed('pc-hall', app.businessId);
-      return fn(app);
-    });
-  });
+  return withApp(String(req.headers['x-app-key'] ?? ''), fn);
 }
 
 /**

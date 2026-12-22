@@ -1803,5 +1803,66 @@
         }
       ]
     }
+  },
+  "WS /live": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "t": {
+          "types": [
+            "string"
+          ]
+        },
+        "online": {
+          "types": [
+            "object"
+          ],
+          "fields": {
+            "on": {
+              "types": [
+                "boolean"
+              ]
+            },
+            "provider": {
+              "types": [
+                "string"
+              ]
+            },
+            "title": {
+              "types": [
+                "string"
+              ]
+            },
+            "test": {
+              "types": [
+                "boolean"
+              ]
+            }
+          }
+        },
+        "pricesVersion": {
+          "types": [
+            "number"
+          ]
+        },
+        "productsHash": {
+          "types": [
+            "string"
+          ]
+        },
+        "staffHash": {
+          "types": [
+            "string"
+          ]
+        },
+        "onlineTopupsPaid": {
+          "types": [
+            "number"
+          ]
+        }
+      }
+    }
   }
 }
