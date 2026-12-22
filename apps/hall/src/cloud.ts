@@ -71,12 +71,14 @@ import { isSealed, type Sealer } from './secrets.js';
 
 const DEFAULT_URL = 'https://tillo.onrender.com';
 const BATCH = 200;
-/** За один обмен — не больше стольких пачек: остальное уйдёт в следующий */
 /** Как часто касса спрашивает сайт о лимитах долга по уровням доверия */
 const CREDIT_EVERY_MS = 10 * 60_000;
 /** Список оплаченных онлайн-пополнений, когда ничего не ждём, — раз в 5 минут (на случай пропущенной отметки) */
 const TOPUPS_POLL_IDLE_MS = 5 * 60_000;
+/** За один обмен — не больше стольких пачек: остальное уйдёт в следующий */
 const MAX_BATCHES = 10;
+/** Кассир у экрана ждёт вход: молчит сайт — пускаем по сохранённому входу, а не через полминуты */
+const LOGIN_TIMEOUT_MS = 8_000;
 /**
  * Есть постоянное подключение — о новом сайт скажет сам, и отметка «на связи» нужна реже (сайт считает кассу
  * пропавшей через 2 минуты), а о заявке, которую ждёт гость, спрашиваем только для страховки
@@ -93,6 +95,9 @@ class CloudError extends Error {
     super(message);
   }
 }
+
+/** После этого продолжать обмен незачем: связи нет или касса больше не подключена. Остальное — беда одной части */
+const STOPS = new Set(['NETWORK', 'APP_REVOKED', 'NOT_LINKED', 'RELINKED']);
 
 interface UploadResult {
   accepted?: string[];
@@ -120,6 +125,10 @@ export class Cloud {
   private readonly sentBalances = new Map<string, number>();
   private force = false;
   private lastError: string | null = null;
+  /** Первая беда идущего обмена: он из-за неё не прерывается, но кассир её видит */
+  private trouble: string | null = null;
+  /** Подключили заново или отключили — запросы прежнего подключения больше никому не нужны */
+  private gone = new AbortController();
   private skew: number | null = null;
   private online: CloudStatus['online'] = null;
   /**
@@ -203,7 +212,7 @@ export class Cloud {
    */
   async staffLogin(login: string, password: string): Promise<void> {
     if (!this.staff) throw new CloudError('NO_STAFF', 'Вход логином Tillo в этой кассе выключен');
-    const u = await this.call<CloudStaff>('POST', '/staff/login', { login, password });
+    const u = await this.call<CloudStaff>('POST', '/staff/login', { login, password }, true, Math.min(this.timeoutMs, LOGIN_TIMEOUT_MS));
     this.staff.saveCloud(u, password);
     this.set('staffHash', null);
   }
@@ -237,13 +246,15 @@ export class Cloud {
 
   /* ---------- Запрос к сайту ---------- */
 
-  private async call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, withKey = true): Promise<T> {
+  private async call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, withKey = true, timeoutMs = this.timeoutMs): Promise<T> {
     const key = this.get('key');
     if (withKey && !key) throw new CloudError('NOT_LINKED', 'Касса не подключена к сайту');
-    const { status, data } = (withKey && this.live?.ready ? await this.callLive(method, path, body) : await this.callHttp(method, path, body, withKey ? key : null)) as {
+    const { status, data } = (withKey && this.live?.ready ? await this.callLive(method, path, body, timeoutMs) : await this.callHttp(method, path, body, withKey ? key : null, timeoutMs)) as {
       status: number;
       data: { error?: string; code?: string };
     };
+    // Пока ждали ответа, кассу подключили заново: ответ прежнего сайта новому подключению не указ
+    if (withKey && this.get('key') !== key) throw new CloudError('RELINKED', 'Подключение к сайту сменилось');
     if (status < 200 || status >= 300) {
       if (status === 401 && data.code === 'APP_REVOKED') {
         // Владелец отключил приложение на сайте: ключ больше не действует. Очередь остаётся в кассе
@@ -261,20 +272,22 @@ export class Cloud {
    * Через постоянное подключение. Оборвалось посреди вызова — «нет связи», а не повтор обычным запросом: дошёл ли он,
    * неизвестно (вторая ссылка на оплату гостю не нужна); очередь уйдёт следующим обменом, сайт повторы узнаёт по номеру.
    */
-  private async callLive(method: string, path: string, body: unknown): Promise<LiveAnswer> {
-    const out = await this.live!.call(method, path, body);
+  private async callLive(method: string, path: string, body: unknown, timeoutMs: number): Promise<LiveAnswer> {
+    const out = await this.live!.call(method, path, body, timeoutMs);
     if (!out) throw new CloudError('NETWORK', 'Нет связи с сайтом');
     return { status: out.status, data: out.data ?? {} };
   }
 
-  private async callHttp(method: string, path: string, body: unknown, key: string | null): Promise<LiveAnswer> {
+  private async callHttp(method: string, path: string, body: unknown, key: string | null, timeoutMs: number): Promise<LiveAnswer> {
     let res: Response;
     try {
       res = await this.fetch(`${this.url}/api/club-app${path}`, {
         method,
         headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(key ? { 'X-App-Key': key } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), this.gone.signal]),
+        // Ключ кассы — только нашему сайту, а не туда, куда он перенаправит
+        redirect: 'error',
       });
     } catch {
       throw new CloudError('NETWORK', 'Нет связи с сайтом');
@@ -315,11 +328,27 @@ export class Cloud {
       this.staff?.dropCloud();
       this.hall.releaseSitePrices();
     });
+    // Прежний обмен обрываем и дожидаемся: первый обмен нового подключения — свой, с начала
+    this.hangUp();
+    await this.busy?.catch(() => {});
     this.lastHeartbeat = 0;
+    this.lastCredit = 0;
+    this.lastLicense = 0;
+    this.lastTopupsPoll = 0;
+    this.paidOnSite = null;
+    this.online = null;
     this.sentStatuses = '';
     this.sentBalances.clear();
     this.lastError = null;
     return this.sync();
+  }
+
+  /** Оборвать всё, что идёт с прежним ключом */
+  private hangUp(): void {
+    this.gone.abort();
+    this.gone = new AbortController();
+    this.live?.drop();
+    this.news = null;
   }
 
   /** Забыть ключ на этой кассе. На сайте приложение остаётся в списке — отключить его там может владелец */
@@ -330,8 +359,7 @@ export class Cloud {
       this.staff?.dropCloud();
       this.hall.releaseSitePrices();
     });
-    this.live?.drop();
-    this.news = null;
+    this.hangUp();
     this.lastError = null;
     this.skew = null;
   }
@@ -353,29 +381,41 @@ export class Cloud {
     return this.busy;
   }
 
+  /** Часть обмена: её беда не останавливает остальные — иначе одна заявка или прайс навсегда заперли бы очередь сессий */
+  private async part(f: () => Promise<void>): Promise<void> {
+    try {
+      await f();
+    } catch (err) {
+      if (err instanceof CloudError && STOPS.has(err.code)) throw err;
+      this.trouble ??= err instanceof CloudError || err instanceof HallError ? err.message : 'Ошибка обмена с сайтом';
+      if (!(err instanceof CloudError)) console.error('[cloud]', err);
+    }
+  }
+
   private async cycle(): Promise<CloudStatus> {
     if (!this.linked) return this.status();
     // Подключаемся только при обмене по расписанию (start): разовые вызовы в проверках обходятся запросами
     if (this.timer) this.live?.keep(this.get('key')!);
     try {
+      this.trouble = null;
       const news = this.news;
       this.news = null;
       if (news) await this.applyNews(news, Date.now());
-      await this.syncPcs();
+      await this.part(() => this.syncPcs());
       // Оплаченные онлайн-пополнения — на баланс; затем пополнения на сайт, потом сессии:
       // так сайт узнаёт гостя раньше, чем его сессию с баланса
-      await this.pullOnlineTopups();
-      await this.uploadTopups();
-      await this.uploadSessions();
-      await this.uploadBarSales();
-      await this.uploadShifts();
+      await this.part(() => this.pullOnlineTopups());
+      await this.part(() => this.uploadTopups());
+      await this.part(() => this.uploadSessions());
+      await this.part(() => this.uploadBarSales());
+      await this.part(() => this.uploadShifts());
       // Статусы и балансы «на сейчас» — последними: к этому времени сайт уже знает всех гостей из событий
-      await this.heartbeat();
-      this.set('lastOkAt', String(this.hall.now()));
-      this.lastError = null;
+      await this.part(() => this.heartbeat());
+      if (!this.trouble) this.set('lastOkAt', String(this.hall.now()));
+      this.lastError = this.trouble;
     } catch (err) {
-      this.lastError = err instanceof CloudError ? err.message : 'Ошибка обмена с сайтом';
-      if (!(err instanceof CloudError)) console.error('[cloud]', err);
+      // Сюда доходит только то, после чего продолжать незачем
+      if ((err as CloudError).code !== 'RELINKED') this.lastError = (err as CloudError).message;
     }
     return this.status();
   }
@@ -422,9 +462,9 @@ export class Cloud {
     if (n.online) this.online = { on: !!n.online.on, title: n.online.title ?? '', test: !!n.online.test };
     if (typeof n.onlineTopupsPaid === 'number') this.paidOnSite = n.onlineTopupsPaid;
     if (n.credit) this.lastCredit = 0;
-    await this.pullPrices(n.pricesVersion ?? 0);
-    await this.pullProducts(n.productsHash);
-    await this.pullStaff(n.staffHash);
+    await this.part(() => this.pullPrices(n.pricesVersion ?? 0));
+    await this.part(() => this.pullProducts(n.productsHash));
+    await this.part(() => this.pullStaff(n.staffHash));
     await this.pullCredit(now);
   }
 
@@ -581,7 +621,7 @@ export class Cloud {
       await this.settle(t);
     } catch (err) {
       // Нет связи — показываем то, что знаем; оплату зачислит следующий обмен
-      if ((err as CloudError).code !== 'NETWORK') throw err;
+      if ((err as CloudError).code !== 'NETWORK') this.siteError(err);
     }
     return this.hall.onlineTopup(id);
   }
@@ -618,12 +658,20 @@ export class Cloud {
     const out = await this.call<{ topups?: SiteTopup[] }>('GET', '/online-topups');
     // Всё оплаченное забрали — до следующей отметки «на связи» ждать нечего
     if (this.paidOnSite !== null) this.paidOnSite = 0;
-    for (const t of out.topups ?? []) await this.settle(t);
+    for (const t of out.topups ?? []) await this.part(() => this.settle(t));
     // Заявки, которые ждут оплату: истёк срок — сайт скажет «expired», касса перестанет их ждать
     for (const id of this.hall.waitingOnlineTopups().slice(0, 20)) {
       const local = this.hall.onlineTopup(id);
       if (local.expiresAt !== null && local.expiresAt > this.hall.now()) continue;
-      await this.settle(await this.call<SiteTopup>('GET', `/online-topups/${id}`));
+      await this.part(async () => {
+        try {
+          await this.settle(await this.call<SiteTopup>('GET', `/online-topups/${id}`));
+        } catch (err) {
+          // Сайт такой заявки не знает (её создавал прежний бизнес) — ждать по ней нечего
+          if ((err as CloudError).status !== 404) throw err;
+          this.hall.updateOnlineTopup(id, 'expired');
+        }
+      });
     }
   }
 

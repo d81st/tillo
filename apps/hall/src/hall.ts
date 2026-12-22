@@ -1742,7 +1742,11 @@ export class Hall {
       `SELECT COALESCE(SUM(sync_error IS NULL), 0) AS pending, COALESCE(SUM(sync_error IS NOT NULL), 0) AS rejected
        FROM sessions WHERE status = 'done' AND synced_at IS NULL`,
     );
-    return { pending: r?.pending ?? 0, rejected: r?.rejected ?? 0 };
+    const z = this.db.get<{ pending: number; rejected: number }>(
+      `SELECT COALESCE(SUM(sync_error IS NULL), 0) AS pending, COALESCE(SUM(sync_error IS NOT NULL), 0) AS rejected
+       FROM shifts WHERE status = 'closed' AND synced_at IS NULL`,
+    );
+    return { pending: (r?.pending ?? 0) + (z?.pending ?? 0), rejected: (r?.rejected ?? 0) + (z?.rejected ?? 0) };
   }
 
   rejectedUploads(limit = 50): Array<{ id: number; pcName: string; endedAt: number | null; charge: number; error: string }> {
@@ -1756,7 +1760,10 @@ export class Hall {
 
   /** Отклонённые сессии снова встают в очередь — после того как причину устранили */
   retryRejected(): number {
-    return this.db.run(`UPDATE sessions SET sync_error = NULL WHERE status = 'done' AND synced_at IS NULL AND sync_error IS NOT NULL`).changes;
+    return (
+      this.db.run(`UPDATE sessions SET sync_error = NULL WHERE status = 'done' AND synced_at IS NULL AND sync_error IS NOT NULL`).changes +
+      this.db.run(`UPDATE shifts SET sync_error = NULL WHERE synced_at IS NULL AND sync_error IS NOT NULL`).changes
+    );
   }
 
   /* ============================== Гости с балансом ============================== */
@@ -2344,6 +2351,16 @@ export class Hall {
   }
 
   /** Сданные смены, которые ещё не ушли на сайт: справка для владельца (деньги уже ушли сессиями и пополнениями) */
+  /** Сданные смены, которые сайт не принял */
+  rejectedShifts(limit = 50): Array<{ id: number; closedBy: string; closedAt: number | null; cash: number; error: string }> {
+    return this.db
+      .all<{ id: number; closed_by: string | null; closed_at: number | null; cash_counted: number | null; sync_error: string }>(
+        `SELECT id, closed_by, closed_at, cash_counted, sync_error FROM shifts WHERE status = 'closed' AND synced_at IS NULL AND sync_error IS NOT NULL ORDER BY id DESC LIMIT ?`,
+        limit,
+      )
+      .map((r) => ({ id: r.id, closedBy: r.closed_by ?? '', closedAt: r.closed_at, cash: r.cash_counted ?? 0, error: r.sync_error }));
+  }
+
   shiftUploadQueue(limit: number): ShiftUpload[] {
     const rows = this.db.all<{ id: number; ext_id: string }>(
       `SELECT id, ext_id FROM shifts WHERE status = 'closed' AND synced_at IS NULL AND sync_error IS NULL ORDER BY id LIMIT ?`, limit,

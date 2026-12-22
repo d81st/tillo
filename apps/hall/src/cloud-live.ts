@@ -77,7 +77,7 @@ export class CloudLive {
   }
 
   /** Вызов через подключение. null — ответа не будет (обрыв, тишина): прошёл ли запрос, неизвестно */
-  call(method: string, path: string, body?: unknown): Promise<LiveAnswer | null> {
+  call(method: string, path: string, body?: unknown, timeoutMs = this.o.timeoutMs): Promise<LiveAnswer | null> {
     const ws = this.ws;
     if (!ws || !this.ready) return Promise.resolve(null);
     const id = ++this.nextId;
@@ -88,7 +88,7 @@ export class CloudLive {
         resolve(a);
       };
       // Сайт не ответил вовремя — подключению больше не верим, следующий вызов пойдёт обычным запросом
-      const timer = setTimeout(() => ws.terminate(), this.o.timeoutMs);
+      const timer = setTimeout(() => ws.terminate(), timeoutMs);
       this.waiting.set(id, { done: end, fail: () => end(null), timer });
       ws.send(JSON.stringify({ id, method, path, body }));
     });

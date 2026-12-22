@@ -694,6 +694,7 @@ export function createHallServer(o: HallServerOptions): Server {
   const rejected = () => [
     ...hall.rejectedUploads().map((r) => ({ key: `s${r.id}`, title: r.pcName, at: r.endedAt, amount: r.charge, error: r.error })),
     ...hall.guests.rejectedUploads().map((r) => ({ key: `g${r.id}`, title: `${r.kind === 'topup' ? 'Пополнение' : 'Выдача остатка'} · ${r.guestName}`, at: r.at, amount: r.amount, error: r.error })),
+    ...hall.rejectedShifts().map((r) => ({ key: `z${r.id}`, title: `Смена · ${r.closedBy}`, at: r.closedAt, amount: r.cash, error: r.error })),
     ...hall.bar.recent(200).filter((b) => b.syncError).map((b) => ({ key: `b${b.id}`, title: `Бар · ${b.items.map((i) => i.name).join(', ')}`.slice(0, 80), at: b.at, amount: b.total, error: b.syncError ?? '' })),
   ];
   route('GET', '/api/cloud', 'staff', () => (cloud ? { enabled: true, ...cloud.status(), rejectedItems: rejected() } : { enabled: false }));

@@ -109,7 +109,10 @@ export class License {
     const old = this.current();
     if (old && Date.parse(p.issuedAt) < Date.parse(old.p.issuedAt)) throw new HallError('LICENSE_OLD', 'Это более старая лицензия, чем уже принятая');
     const now = this.now();
-    this.save({ payload, signature, fetchedAt: now, maxSeen: Math.max(now, old?.stored.maxSeen ?? 0) });
+    // Время выдачи подписано сайтом — ему верим больше, чем часам кассы: они могли однажды уйти на годы вперёд, и касса
+    // считала бы срок вышедшим навсегда. Повтор той же лицензии «виденное» время не отматывает
+    const fresh = !old || Date.parse(p.issuedAt) > Date.parse(old.p.issuedAt);
+    this.save({ payload, signature, fetchedAt: now, maxSeen: fresh ? Date.parse(p.issuedAt) : Math.max(now, old.stored.maxSeen) });
     return this.status();
   }
 
