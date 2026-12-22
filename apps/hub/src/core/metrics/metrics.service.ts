@@ -29,7 +29,8 @@ const since = Date.now();
 const calls = new Map<string, Calls>();
 const slowSql = new Map<string, { count: number; totalMs: number; maxMs: number; lastAt: number }>();
 const poolWait = { count: 0, totalMs: 0, maxMs: 0, over50: 0 };
-const loop = monitorEventLoopDelay({ resolution: 20 });
+const LOOP_STEP_MS = 20;
+const loop = monitorEventLoopDelay({ resolution: LOOP_STEP_MS });
 loop.enable();
 
 /** Имя для замера: номера в пути — «:id», чтобы /cafe/orders/12 и /cafe/orders/13 были одной строкой */
@@ -81,6 +82,7 @@ export function recordPoolWait(ms: number): void {
 
 const pct = (sorted: number[], p: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : 0);
 const round = (n: number) => Math.round(n * 10) / 10;
+const lag = (ns: number) => round(Math.max(0, ns / 1e6 - LOOP_STEP_MS));
 
 /** Сводка для панели администратора системы */
 export function metricsSnapshot() {
@@ -100,7 +102,8 @@ export function metricsSnapshot() {
       .sort((a, b) => b.avgMs * b.count - a.avgMs * a.count),
     poolWait: { count: poolWait.count, avgMs: poolWait.count ? round(poolWait.totalMs / poolWait.count) : 0, maxMs: Math.round(poolWait.maxMs), over50: poolWait.over50 },
     // Задержка цикла событий: процессор занят — растёт; у здорового сервера — единицы мс
-    eventLoop: { p50Ms: round(loop.percentile(50) / 1e6), p99Ms: round(loop.percentile(99) / 1e6), maxMs: round(loop.max / 1e6) },
+    // Node пишет в замер весь шаг таймера (20 мс) вместе с задержкой — вычитаем шаг, остаётся сама задержка
+    eventLoop: { p50Ms: lag(loop.percentile(50)), p99Ms: lag(loop.percentile(99)), maxMs: lag(loop.max) },
     memory: { rssMb: Math.round(mem.rss / 1048576), heapMb: Math.round(mem.heapUsed / 1048576) },
   };
 }

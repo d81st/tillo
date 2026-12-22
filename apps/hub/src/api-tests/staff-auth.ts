@@ -145,6 +145,32 @@ export default function staffAuthTests() {
     await assert.rejects(rpc(owner).sales.list({ limit: -1 }), rpcFails(400, 'VALIDATION', 'limit'));
     assert.equal((await asApi(rpc(owner).customers.create({ name: 'Нуль\u0000байт' }))).status < 500, true);
   });
+  test(975, 'пароли: новые — scrypt; старый bcrypt входит и пересчитывается; проверка не держит сервер', async () => {
+    const { hashPassword, passwordMatches } = await import('../core/lib/password.js');
+    const bcrypt = (await import('bcryptjs')).default;
+    await pool.query(`INSERT INTO users (business_id, username, password_hash, full_name, role) VALUES (1, 'old_hash_user', $1, 'Старый хеш', 'operator')`, [await bcrypt.hash('old-pass-1', 4)]);
+    const hashOf = async () => (await pool.query(`SELECT password_hash FROM users WHERE username = 'old_hash_user'`)).rows[0].password_hash as string;
+    assert.equal((await authFn('login', { username: 'old_hash_user', password: 'wrong-pass' })).status, 401);
+    assert.match(await hashOf(), /^\$2/, 'неверный пароль хеш не трогает');
+    assert.equal((await authFn('login', { username: 'old_hash_user', password: 'old-pass-1' })).status, 200);
+    const fresh = await hashOf();
+    assert.match(fresh, /^scrypt\$15\$8\$1\$/, 'после входа — новый хеш');
+    assert.equal((await authFn('login', { username: 'old_hash_user', password: 'old-pass-1' })).status, 200, 'тот же пароль входит с новым хешем');
+    assert.equal(await hashOf(), fresh, 'новый хеш больше не пересчитывается');
+    // Хеш с солью: одинаковые пароли — разные хеши; чужой пароль, пустой хеш и испорченный хеш — «нет»
+    const [h1, h2] = [await hashPassword('same-pass'), await hashPassword('same-pass')];
+    assert.notEqual(h1, h2);
+    assert.equal(await passwordMatches(h1, 'same-pass'), true);
+    assert.equal(await passwordMatches(h1, 'other-pass'), false);
+    assert.equal(await passwordMatches(null, 'same-pass'), false);
+    assert.equal(await passwordMatches('scrypt$15$8$1$broken', 'same-pass'), false);
+    // Пока считается пароль, сервер отвечает остальным: таймер в 10 мс не опаздывает на время проверки (~85 мс)
+    const started = performance.now();
+    let late = 0;
+    const tick = new Promise<void>((resolve) => setTimeout(() => { late = performance.now() - started - 10; resolve(); }, 10));
+    await Promise.all([passwordMatches(h1, 'same-pass'), passwordMatches(h1, 'same-pass'), tick]);
+    assert.ok(late < 40, `основной поток ждал ${late.toFixed(0)} мс`);
+  });
   test(970, 'безопасность: неверные пароли по логину — короткая пауза, а не долгая блокировка; успех и время сбрасывают счёт', async () => {
     const { loginPauseSeconds } = await import('../core/auth/auth.service.js');
     assert.deepEqual([1, 4, 5, 6, 7, 8, 20].map(loginPauseSeconds), [0, 0, 30, 60, 120, 300, 300]);

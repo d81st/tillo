@@ -1,10 +1,9 @@
-import bcrypt from 'bcryptjs';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { loadAuthUser, type AuthUser } from '../../middleware/auth.js';
 import { accountBusinesses, isManagerRole, pickLoginMember } from '../lib/account.js';
-import { passwordMatches } from '../lib/password.js';
+import { hashPassword, needsRehash, passwordMatches } from '../lib/password.js';
 import { isoDates } from '../lib/iso.js';
 
 /** Неудачи старше этого срока забываются: опечатки утром не копятся к вечеру */
@@ -94,6 +93,10 @@ export async function verifyCredentials(username: string, password: string): Pro
     throw new HttpError(401, 'Неверный логин или пароль', 'BAD_CREDENTIALS');
   }
   await query('UPDATE users SET failed_logins = 0, locked_until = NULL, last_failed_at = NULL WHERE id = $1', [user.id]);
+  // Старый хеш (bcrypt) — пересчитать новым, пока пароль под рукой: следующий вход уже не держит сервер (глава 32)
+  if (needsRehash(user.password_hash)) {
+    await query('UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3', [await hashPassword(password), user.id, user.password_hash]);
+  }
   // Доступного бизнеса нет — вход основной записи объяснит причину (сотрудник отключён / бизнес заблокирован)
   return user.role === 'superadmin' ? user.id : ((await pickLoginMember(user.id)) ?? user.id);
 }
@@ -163,10 +166,10 @@ export async function changePassword(accountId: number, currentPassword: string,
     throw new HttpError(400, 'Новый пароль должен отличаться от текущего', 'VALIDATION', 'newPassword');
   }
   const { rows } = await query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [accountId]);
-  if (!rows[0] || !(await bcrypt.compare(currentPassword, rows[0].password_hash))) {
+  if (!rows[0] || !(await passwordMatches(rows[0].password_hash, currentPassword))) {
     throw new HttpError(400, 'Текущий пароль неверен', 'VALIDATION', 'currentPassword');
   }
-  const hash = await bcrypt.hash(newPassword, 10);
+  const hash = await hashPassword(newPassword);
   await query('UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [hash, accountId]);
   await endAccountSessions(accountId, 'password');
 }

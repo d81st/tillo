@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../lib/password.js';
 import { asSystem, pool, query } from '../../db/pool.js';
 import { isManagerRole } from '../lib/account.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -101,7 +101,7 @@ export async function createStaff(b: CreateUserInput, actor: AuthUser) {
 
   const overrides = b.role === 'owner' ? {} : normalizeOverrides(b.role, (b.permissions ?? ROLE_PRESETS[b.role]) as Permission[]);
   assertWithinOwnRights(actor, { perms: effectivePermissions(b.role, overrides), discount: b.discountLimitPct, writeoff: b.writeoffLimit });
-  const hash = await bcrypt.hash(b.password, 10);
+  const hash = await hashPassword(b.password);
   const { rows } = await query<{ id: number }>(
     `INSERT INTO users (username, password_hash, full_name, role, permissions, discount_limit_pct, writeoff_limit, is_master, commission_pct)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
@@ -208,7 +208,7 @@ export async function resetStaffPassword(id: number, newPassword: string, user: 
   if (elsewhere.rowCount) {
     throw new HttpError(400, 'Этим логином сотрудник входит и в другие бизнесы — пароль он меняет сам', 'SHARED_LOGIN');
   }
-  const hash = await bcrypt.hash(newPassword, 10);
+  const hash = await hashPassword(newPassword);
   // Основная запись может быть в другом бизнесе — системный режим; выходим на всех устройствах во всех бизнесах
   await asSystem(async () => {
     await query('UPDATE users SET password_hash = $1, failed_logins = 0, locked_until = NULL, session_epoch = session_epoch + 1 WHERE id = $2', [hash, accountId]);

@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../lib/password.js';
 import { asSystem } from '../../db/pool.js';
 import { withTx } from '../lib/db.js';
 import { auditBusiness } from '../lib/audit.js';
@@ -33,7 +33,7 @@ export async function registerBusiness(b: SignupInput): Promise<number> {
   }
   const phone = normalizePhone(b.phone);
   if (!phone) throw new HttpError(400, 'Укажите телефон', 'VALIDATION', 'phone');
-  const hash = await bcrypt.hash(b.password, 10);
+  const hash = await hashPassword(b.password);
   return asSystem(() =>
     withTx(async (client) => {
       const day = await client.query<{ n: number }>(

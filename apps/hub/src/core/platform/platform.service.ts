@@ -1,5 +1,5 @@
 import type { QueryResultRow } from 'pg';
-import bcrypt from 'bcryptjs';
+import { hashPassword } from '../lib/password.js';
 import { randomInt } from 'node:crypto';
 import { asSystem, query } from '../../db/pool.js';
 import { withTx } from '../lib/db.js';
@@ -68,7 +68,7 @@ export async function createBusiness(b: CreateBusinessInput, userId: number) {
     throw new HttpError(503, 'Роль базы данных обходит изоляцию клубов — регистрация новых клубов отключена', 'ISOLATION_OFF');
   }
   const password = tempPassword();
-  const hash = await bcrypt.hash(password, 10);
+  const hash = await hashPassword(password);
   const business = await asSystem(() =>
     withTx(async (client) => {
       const dup = await client.query('SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)', [b.ownerUsername]);
@@ -120,7 +120,7 @@ export async function setBusinessStatus(id: number, status: 'blocked' | 'active'
 /** Сброс пароля владельца: новый временный пароль, все входы аккаунта закрываются, запись в журнал клуба */
 export async function resetOwnerPassword(id: number, userId: number) {
   const password = tempPassword();
-  const hash = await bcrypt.hash(password, 10);
+  const hash = await hashPassword(password);
   const owner = await asSystem(() =>
     withTx(async (client) => {
       // Владелец может входить общим логином из другого своего бизнеса — пароль у основной записи аккаунта

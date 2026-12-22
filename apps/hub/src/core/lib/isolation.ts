@@ -1,4 +1,4 @@
-import bcrypt from 'bcryptjs';
+import { hashPassword } from './password.js';
 import { asSystem, query } from '../../db/pool.js';
 import { config } from '../../config.js';
 
@@ -36,7 +36,7 @@ export async function ensureSuperadmin(log = console.log): Promise<void> {
     await query(
       `INSERT INTO users (business_id, username, password_hash, full_name, role)
        VALUES (NULL, $1, $2, 'Администратор системы', 'superadmin')`,
-      [username, await bcrypt.hash(password, 10)],
+      [username, await hashPassword(password)],
     );
     log(`Администратор системы «${username}» создан`);
   });
