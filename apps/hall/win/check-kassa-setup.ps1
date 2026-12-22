@@ -1,7 +1,8 @@
 ﻿# Проверка установщика кассы на Windows (сборка GitHub Actions; машина временная). Стандартный PowerShell 5.1.
 # Тихая установка → касса отвечает и держит базу в C:\ProgramData\Tillo\Kassa → обновление поверх (база цела) →
 # касса упала — сторож поднимает → удаление (автозапуск и брандмауэр убраны, база осталась).
-param([Parameter(Mandatory)][string]$Setup)
+# -WithApp — установщик с окном программы «Касса Tillo» (TilloKassaApp.exe): ярлык ведёт в окно, Edge — запасной ярлык
+param([Parameter(Mandatory)][string]$Setup, [switch]$WithApp)
 $ErrorActionPreference = 'Stop'
 $Setup = (Resolve-Path $Setup).Path
 $app = Join-Path $env:ProgramFiles 'Tillo\Kassa'
@@ -38,6 +39,17 @@ if (-not (Get-NetFirewallRule -DisplayName 'Tillo Kassa' -ErrorAction SilentlyCo
 if ((Get-Service w32time).StartType -ne 'Automatic') { throw 'Синхронизация времени Windows не включена' }
 if (-not ((Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.url')) -or (Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.lnk')))) { throw 'Нет ярлыка на рабочем столе' }
 if ((Test-Path (Join-Path $app 'node')) -or (Test-Path (Join-Path $app 'app'))) { throw 'Остались файлы прежней установки (node, app)' }
+if ($WithApp) {
+  # Окно программы рядом со службой; ярлык «Касса Tillo» — на него, экран в Edge — запасной ярлык в меню «Пуск»
+  $window = Join-Path $app 'TilloKassaApp.exe'
+  if (-not (Test-Path $window)) { throw 'Нет окна программы TilloKassaApp.exe' }
+  $shell = New-Object -ComObject WScript.Shell
+  $target = $shell.CreateShortcut((Join-Path $env:PUBLIC 'Desktop\Касса Tillo.lnk')).TargetPath
+  if ($target -ne $window) { throw "Ярлык «Касса Tillo» ведёт не в окно программы: $target" }
+  $spare = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Касса Tillo (в браузере).lnk'
+  if (-not (Test-Path $spare)) { throw 'Нет запасного ярлыка «Касса Tillo (в браузере)»' }
+  Write-Host '✓ окно программы и ярлыки: «Касса Tillo» — окно, «(в браузере)» — запасной'
+}
 Until { Status } 'касса отвечает после установки'
 if ((Invoke-WebRequest "$base/" -UseBasicParsing).Content -notmatch 'id="root"') { throw 'Экран кассы не открывается' }
 if (-not (Test-Path (Join-Path $data 'hall.db'))) { throw "База не в $data" }
@@ -50,6 +62,14 @@ Invoke-RestMethod -Method Post "$base/api/setup" -Body $body -ContentType 'appli
 
 # Обновление поверх: касса останавливается, файлы меняются, касса снова работает с той же базой
 Install 'upgrade'
+if ($WithApp) {
+  # Окно запускается из установленной папки и не падает сразу (вход и экраны проверяет smoke.mjs в hall-app.yml)
+  $win = Start-Process -FilePath (Join-Path $app 'TilloKassaApp.exe') -PassThru
+  Start-Sleep -Seconds 6
+  if ($win.HasExited) { throw "Окно программы закрылось сразу (код $($win.ExitCode))" }
+  Stop-Process -Id $win.Id -Force
+  Write-Host '✓ окно программы запускается после обновления'
+}
 Until { $s = Status; $s -and $s.club -eq 'CI Kassa' -and -not $s.setup } 'после обновления касса работает с прежней базой'
 
 # Касса упала — сторож поднимает её снова (сам сторож — процесс с --watch)
@@ -68,5 +88,6 @@ if (Get-ScheduledTask -TaskName 'Tillo Kassa' -ErrorAction SilentlyContinue) { t
 if (Get-NetFirewallRule -DisplayName 'Tillo Kassa' -ErrorAction SilentlyContinue) { throw 'Правило брандмауэра осталось' }
 Until { -not (Test-Path $exe) } 'файлы программы удалены' 30
 if ((Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.url')) -or (Test-Path (Join-Path $env:PUBLIC 'Desktop\Касса Tillo.lnk'))) { throw 'Ярлык остался' }
+if ($WithApp -and (Test-Path (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Касса Tillo (в браузере).lnk'))) { throw 'Запасной ярлык остался' }
 if (-not (Test-Path (Join-Path $data 'hall.db'))) { throw 'Удаление стёрло базу кассы — она должна остаться' }
 Write-Output 'Установщик кассы: установка, автозапуск от системы, брандмауэр, часы, обновление с базой, сторож, удаление — в порядке'

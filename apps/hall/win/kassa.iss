@@ -43,15 +43,25 @@ Name: "privatenet"; Description: "Сделать сеть клуба «Част�
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-; Экран кассы — отдельным окном приложения (Edge есть в Windows 10 и 11): без вкладок и адресной строки. Нет Edge — обычный ярлык-ссылка
-Name: "{commondesktop}\Касса Tillo"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Tasks: desktopicon; Check: HasEdge
-Name: "{commonprograms}\Касса Tillo"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Check: HasEdge
+; Экран кассы. С окном программы (TilloKassaApp.exe, сборка с /DWithApp, нужен WebView2 — он есть в Windows 11 и в
+; обновлённой Windows 10) ярлык «Касса Tillo» открывает его, а экран в Edge остаётся запасным ярлыком «(в браузере)», пока
+; программу не проверят в клубе. Без окна — как раньше: Edge отдельным окном без вкладок; нет Edge — обычная ссылка
+Name: "{commondesktop}\Касса Tillo"; Filename: "{app}\TilloKassaApp.exe"; Tasks: desktopicon; Check: UseApp
+Name: "{commonprograms}\Касса Tillo"; Filename: "{app}\TilloKassaApp.exe"; Check: UseApp
+Name: "{commonprograms}\Касса Tillo (в браузере)"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Check: EdgeSpare
+Name: "{commondesktop}\Касса Tillo"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Tasks: desktopicon; Check: EdgeOnly
+Name: "{commonprograms}\Касса Tillo"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Check: EdgeOnly
 
 [INI]
-Filename: "{commondesktop}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"; Tasks: desktopicon; Check: not HasEdge
-Filename: "{commonprograms}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"; Check: not HasEdge
+Filename: "{commondesktop}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"; Tasks: desktopicon; Check: LinkOnly
+Filename: "{commonprograms}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"; Check: LinkOnly
 
 [InstallDelete]
+#ifndef WithApp
+; Сборка без окна программы ставится поверх сборки с ним: окно и запасной ярлык от прежней установки убираем
+Type: files; Name: "{app}\TilloKassaApp.exe"
+Type: files; Name: "{commonprograms}\Касса Tillo (в браузере).lnk"
+#endif
 ; Прежняя ссылка-ярлык: вместо неё теперь окно приложения
 Type: files; Name: "{commondesktop}\Касса Tillo.url"; Check: HasEdge
 Type: files; Name: "{commonprograms}\Касса Tillo.url"; Check: HasEdge
@@ -62,7 +72,8 @@ Type: files; Name: "{commonprograms}\Касса Tillo.url"
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\kassa-service.ps1"" -Install -BackupDir ""{code:BackupDir}"" {code:PrivateArg}"; StatusMsg: "Запускаем кассу…"; Flags: runhidden waituntilterminated
-Filename: "http://localhost:4780"; Description: "Открыть экран кассы"; Flags: postinstall shellexec nowait skipifsilent
+Filename: "{app}\TilloKassaApp.exe"; Description: "Открыть экран кассы"; Flags: postinstall nowait skipifsilent; Check: UseApp
+Filename: "http://localhost:4780"; Description: "Открыть экран кассы"; Flags: postinstall shellexec nowait skipifsilent; Check: not UseApp
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\kassa-service.ps1"" -Uninstall"; RunOnceId: "TilloKassaUninstall"; Flags: runhidden waituntilterminated
@@ -104,6 +115,42 @@ end;
 function HasEdge: Boolean;
 begin
   Result := FileExists(EdgePath(''));
+end;
+
+{ WebView2 (движок окна программы): ставится вместе с Edge в Windows 11 и обновлённой Windows 10 }
+function HasWebView2: Boolean;
+var
+  V: String;
+begin
+  Result :=
+    (RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V) and (V <> '') and (V <> '0.0.0.0')) or
+    (RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V) and (V <> '') and (V <> '0.0.0.0')) or
+    (RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V) and (V <> '') and (V <> '0.0.0.0'));
+end;
+
+{ Окно программы: есть в этом установщике и в Windows есть WebView2 }
+function UseApp: Boolean;
+begin
+#ifdef WithApp
+  Result := HasWebView2;
+#else
+  Result := False;
+#endif
+end;
+
+function EdgeOnly: Boolean;
+begin
+  Result := HasEdge and not UseApp;
+end;
+
+function EdgeSpare: Boolean;
+begin
+  Result := HasEdge and UseApp;
+end;
+
+function LinkOnly: Boolean;
+begin
+  Result := not HasEdge and not UseApp;
 end;
 
 function PrivateArg(Param: String): String;
