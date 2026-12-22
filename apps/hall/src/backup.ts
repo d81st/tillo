@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, dirname, join } from 'node:path';
 import type { Db } from './db.js';
@@ -33,6 +33,16 @@ function stamp(ms: number, tzOffsetMin: number): string {
 /** Где лежит отметка «при запуске поставить копию» */
 const markerOf = (dbPath: string) => `${dbPath}.restore`;
 
+/** Имя новой копии; за одну секунду их бывает несколько — тогда с номером */
+function freeName(dir: string, ms: number, tzOffsetMin: number, kind: BackupInfo['kind']): string {
+  const base = `tillo-${stamp(ms, tzOffsetMin)}-${kind}`;
+  let name = `${base}.db`;
+  for (let i = 1; existsSync(join(dir, name)); i++) name = `${base}-${i}.db`;
+  return name;
+}
+
+const vacuumInto = (path: string) => `VACUUM INTO '${path.replaceAll("'", "''")}'`;
+
 export class Backups {
   constructor(
     private readonly db: Db,
@@ -45,11 +55,10 @@ export class Backups {
   /** Копия базы прямо сейчас — целостная, даже пока касса работает */
   make(kind: BackupInfo['kind'] = 'manual'): BackupInfo {
     mkdirSync(this.dir, { recursive: true });
-    let name = `tillo-${stamp(this.now(), this.tzOffsetMin)}-${kind}.db`;
-    for (let i = 1; existsSync(join(this.dir, name)); i++) name = name.replace(/(-\d+)?\.db$/, `-${i}.db`);
+    const name = freeName(this.dir, this.now(), this.tzOffsetMin, kind);
     const tmp = join(this.dir, `${name}.part`);
     rmSync(tmp, { force: true });
-    this.db.exec(`VACUUM INTO '${tmp.replaceAll("'", "''")}'`);
+    this.db.exec(vacuumInto(tmp));
     renameSync(tmp, join(this.dir, name));
     this.prune();
     return this.info(name)!;
@@ -117,32 +126,65 @@ export class Backups {
     const all = this.list();
     const regular = all.filter((b) => b.kind !== 'before-restore').slice(KEEP);
     const before = all.filter((b) => b.kind === 'before-restore').slice(KEEP_BEFORE_RESTORE);
-    for (const b of [...regular, ...before]) rmSync(join(this.dir, b.name), { force: true });
+    for (const b of [...regular, ...before]) for (const ext of ['', '-wal']) rmSync(join(this.dir, b.name + ext), { force: true });
   }
 }
 
 /**
  * При запуске, до открытия базы: есть отметка — текущая база уходит в копию «перед восстановлением»,
  * на её место ставится выбранная копия. Возвращает имя поставленной копии или null.
+ *
+ * Свет может пропасть на любом шаге: копия сначала кладётся рядом и заменяет базу одним переименованием, а отметка
+ * снимается последней — следующий запуск просто повторит всё сначала. Ошибка (нет места на диске) — отметка снята,
+ * текущая база не тронута.
  */
 export function applyPendingRestore(dbPath: string, backupDir: string, now = Date.now(), tzOffsetMin = 300): string | null {
   const marker = markerOf(dbPath);
   if (!existsSync(marker)) return null;
-  const source = readFileSync(marker, 'utf8').trim();
-  rmSync(marker, { force: true });
-  if (!existsSync(source)) return null;
-  mkdirSync(backupDir, { recursive: true });
-  if (existsSync(dbPath)) {
-    // Текущую базу — целиком, вместе с журналом WAL: открываем и сохраняем целостную копию
+  const next = `${dbPath}.next`;
+  try {
+    const source = readFileSync(marker, 'utf8').trim();
+    if (!existsSync(source)) {
+      rmSync(marker, { force: true });
+      return null;
+    }
+    mkdirSync(dirname(dbPath), { recursive: true });
+    copyFileSync(source, next);
+    flush(next);
+    mkdirSync(backupDir, { recursive: true });
+    if (existsSync(dbPath)) saveCurrent(dbPath, join(backupDir, freeName(backupDir, now, tzOffsetMin, 'before-restore')));
+    for (const ext of ['-wal', '-shm']) rmSync(`${dbPath}${ext}`, { force: true });
+    renameSync(next, dbPath);
+    rmSync(marker, { force: true });
+    return basename(source);
+  } catch (err) {
+    rmSync(marker, { force: true });
+    rmSync(next, { force: true });
+    throw err;
+  }
+}
+
+/** Текущая база — целиком, вместе с журналом WAL. Повреждена — файлами как есть: её-то обычно и восстанавливают */
+function saveCurrent(dbPath: string, to: string): void {
+  try {
     const cur = new DatabaseSync(dbPath);
     try {
-      cur.exec(`VACUUM INTO '${join(backupDir, `tillo-${stamp(now, tzOffsetMin)}-before-restore.db`).replaceAll("'", "''")}'`);
+      cur.exec(vacuumInto(to));
     } finally {
       cur.close();
     }
+  } catch {
+    copyFileSync(dbPath, to);
+    if (existsSync(`${dbPath}-wal`)) copyFileSync(`${dbPath}-wal`, `${to}-wal`);
   }
-  for (const ext of ['', '-wal', '-shm']) rmSync(`${dbPath}${ext}`, { force: true });
-  mkdirSync(dirname(dbPath), { recursive: true });
-  copyFileSync(source, dbPath);
-  return basename(source);
+}
+
+/** Дождаться, пока файл действительно ляжет на диск */
+function flush(path: string): void {
+  const f = openSync(path, 'r+');
+  try {
+    fsyncSync(f);
+  } finally {
+    closeSync(f);
+  }
 }

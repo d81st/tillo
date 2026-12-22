@@ -2,7 +2,12 @@
 //! и правильный ответ — его. Каждая часть сверяется с ним случай в случай: `cases/record.ts` прогоняет одни и те же
 //! данные через TypeScript, проверки в `tests/` — через Rust.
 //!
-//! Перенесено: [`billing`] — деньги и время, [`protocol`] — сообщения «касса ↔ игровой ПК».
+//! Перенесено: [`billing`] — деньги и время, [`protocol`] — сообщения «касса ↔ игровой ПК», [`db`] — база,
+//! [`secrets`] — секреты в ней, [`backup`] — копии и восстановление.
 
+pub mod backup;
 pub mod billing;
+pub mod db;
+pub mod errors;
 pub mod protocol;
+pub mod secrets;

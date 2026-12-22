@@ -44,13 +44,18 @@ jobs:
       - name: Сборка экрана кассира (и проверка его типов)
         run: npm run ui:build
 
-  # Сервер зала на Rust (apps/hall/core): каждая перенесённая часть отвечает так же, как TypeScript
+  # Сервер зала на Rust (apps/hall/core): каждая перенесённая часть отвечает так же, как TypeScript. Windows — там касса и работает
   core:
-    name: Сервер зала на Rust — сверка с нынешним
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: Сервер зала на Rust — сверка с нынешним (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
+        shell: bash
         working-directory: apps/hall
     steps:
       - uses: actions/checkout@v5
@@ -59,14 +64,21 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/hall/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/hall/core
       - run: npm ci
       - name: Случаи для сверки (каждый запуск — новый набор)
         run: npm run core:cases
         env:
           SEED: ${{ github.run_number }}
+      - name: Схема базы отправлена вместе с db.ts (нет — запустить npm run core:cases и отправить schema.sql)
+        run: git diff --exit-code core/src/schema.sql
       - name: Оформление и правила кода
         run: cargo fmt --check && cargo clippy --locked --all-targets
         working-directory: apps/hall/core
-      - name: Сверка
-        run: cargo test --locked --release
+      - name: Сверка — деньги и сообщения
+        run: cargo test --locked
         working-directory: apps/hall/core
+      - name: Сверка — одна база на двух серверах
+        run: npm run core:base

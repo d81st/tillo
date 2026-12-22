@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -81,4 +81,55 @@ test('восстановление: копия проверяется, став�
   assert.deepEqual(new Hall(old).snapshot().map((p) => p.name), ['ПК 1', 'ПК 2']);
   old.close();
   db.close();
+});
+
+/** База с журналом, её копия и отметка «поставить копию» */
+function asked() {
+  const dir = tmp();
+  const dbPath = join(dir, 'hall.db');
+  const backupDir = join(dir, 'backups');
+  const db = new Db(dbPath);
+  for (let i = 0; i < 2000; i++) db.run(`INSERT INTO events (at, kind, data) VALUES (?, 'x', ?)`, i, 'y'.repeat(200));
+  const b = new Backups(db, dbPath, backupDir);
+  const copy = b.make('manual');
+  b.requestRestore(copy.name);
+  db.close();
+  const count = () => {
+    const d = new Db(dbPath);
+    const n = d.get<{ n: number }>('SELECT COUNT(*) AS n FROM events')!.n;
+    d.close();
+    return n;
+  };
+  return { dbPath, backupDir, copy, count };
+}
+
+test('восстановление, когда текущая база повреждена: копия ставится, испорченная база сохраняется файлом', () => {
+  const { dbPath, backupDir, copy, count } = asked();
+  const f = openSync(dbPath, 'r+');
+  writeSync(f, Buffer.alloc(40_960, 0xff), 0, 40_960, Math.floor(statSync(dbPath).size / 2 / 4096) * 4096);
+  closeSync(f);
+  assert.equal(applyPendingRestore(dbPath, backupDir), copy.name);
+  assert.equal(count(), 2000);
+  const d = new Db(dbPath);
+  const b = new Backups(d, dbPath, backupDir);
+  const broken = b.list().find((x) => x.kind === 'before-restore')!;
+  assert.throws(() => b.requestRestore(broken.name), (e: HallError) => e.code === 'BAD_BACKUP', 'поставить испорченную нельзя');
+  d.close();
+});
+
+test('восстановление прервалось: отметка на месте — следующий запуск доделывает; не вышло совсем — база прежняя', () => {
+  const a = asked();
+  // Свет пропал, когда журнал уже убран, а копия лежит рядом недописанной
+  writeFileSync(`${a.dbPath}.next`, 'обрывок');
+  assert.equal(applyPendingRestore(a.dbPath, a.backupDir), a.copy.name);
+  assert.equal(existsSync(`${a.dbPath}.next`), false);
+  assert.equal(a.count(), 2000);
+
+  const c = asked();
+  // Папка вместо файла: скопировать некуда (как при нехватке места)
+  mkdirSync(`${c.dbPath}.next`);
+  assert.throws(() => applyPendingRestore(c.dbPath, c.backupDir));
+  rmSync(`${c.dbPath}.next`, { recursive: true });
+  assert.equal(applyPendingRestore(c.dbPath, c.backupDir), null, 'отметка снята — касса не падает по кругу');
+  assert.equal(c.count(), 2000);
 });

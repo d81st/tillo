@@ -54,7 +54,7 @@ export class Db {
 }
 
 /** Шаги схемы по порядку: новый шаг добавляется в конец, старые не меняются */
-const STEPS: string[] = [
+export const STEPS: string[] = [
   `
   CREATE TABLE settings (
     key   TEXT PRIMARY KEY,

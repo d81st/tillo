@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import * as B from '../../src/billing.js';
 import { AgentHub } from '../../src/agents.js';
+import { STEPS } from '../../src/db.js';
 import { SHOT_MAX, fromPcSchema, type PcState } from '../../src/protocol.js';
 import { startShow } from '../../src/show.js';
 
@@ -24,6 +25,11 @@ const rnd = () => {
 };
 const int = (min: number, max: number) => min + Math.floor(rnd() * (max - min + 1));
 const pick = <T>(xs: readonly T[]): T => xs[int(0, xs.length - 1)];
+
+/* ---------- Схема базы: один источник — src/db.ts ---------- */
+
+// Этот файл в git входит: сервер на Rust собирается с ним. Новый шаг в db.ts — запустить core:cases и отправить вместе
+writeFileSync(new URL('../src/schema.sql', import.meta.url), `-- Пишет npm run core:cases из apps/hall/src/db.ts — руками не править\n${STEPS.map((s, i) => `-- >>> шаг ${i + 1}\n${s.trim()}\n`).join('')}`);
 
 /* ---------- Деньги и время ---------- */
 

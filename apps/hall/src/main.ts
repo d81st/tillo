@@ -50,7 +50,13 @@ function startKassa(): void {
   // Администратор выбрал копию базы — ставим её до открытия базы (текущая перед этим тоже сохраняется)
   // Первый запуск после установки: папки базы ещё нет
   mkdirSync(dirname(dbPath), { recursive: true });
-  const restored = applyPendingRestore(dbPath, backupDir);
+  let restored: string | null = null;
+  try {
+    restored = applyPendingRestore(dbPath, backupDir);
+  } catch (err) {
+    // Касса должна открыться в любом случае — на прежней базе
+    console.error('[backup] копия базы не поставлена, работаем на прежней:', (err as Error).message);
+  }
   if (restored) console.log(`Поставлена копия базы: ${restored}`);
   const db = new Db(dbPath);
   const hall = new Hall(db);
