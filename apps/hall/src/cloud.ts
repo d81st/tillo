@@ -538,7 +538,7 @@ export class Cloud {
   private async pullOnlineTopups(): Promise<void> {
     // Список оплаченных — только когда он может быть не пуст: касса сама ждёт оплату (гость открыл QR), сайт сказал
     // «есть оплаченные» или сайт об этом не сообщает; иначе раз в 5 минут на всякий случай. Без этого касса спрашивала
-    // каждые 15 секунд, и это было 9 из 10 её запросов к сайту в спокойное время
+    // каждые 15 секунд, и это была большая часть её запросов к сайту в спокойное время
     const waiting = this.hall.waitingOnlineTopups().length > 0;
     const due = waiting || this.paidOnSite === null || this.paidOnSite > 0 || Date.now() - this.lastTopupsPoll >= TOPUPS_POLL_IDLE_MS;
     if (!due) return;
