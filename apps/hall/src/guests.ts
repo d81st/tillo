@@ -331,11 +331,12 @@ export class Guests {
     const digits = t.replace(/\D/g, '');
     if (digits.length < 7) return null;
     // Телефон в базе может быть с кодом страны, а гостю называют без него — сверяем по концу номера
-    const row = this.db.all<GuestRow>(`${SELECT_GUEST}`).find((r) => {
+    const rows = this.db.all<GuestRow>(`${SELECT_GUEST}`).filter((r) => {
       const p = r.phone.replace(/\D/g, '');
       return p.length >= 7 && (p.endsWith(digits) || digits.endsWith(p));
     });
-    return row ? this.view(row) : null;
+    if (rows.length > 1) throw new HallError('AMBIGUOUS', `Этот номер подходит нескольким гостям (${rows.length}) — введите его целиком или назовите логин`);
+    return rows[0] ? this.view(rows[0]) : null;
   }
 
   /** Кто привёл гостя. Менять нельзя после выплаты бонусов; свой аккаунт назвать нельзя; null — убрать */
@@ -346,6 +347,10 @@ export class Guests {
       if (referrerId === id) throw new HallError('VALIDATION', 'Нельзя назвать себя');
       const r = this.row(referrerId);
       if (!r.active) throw new HallError('GUEST_OFF', 'Аккаунт пригласившего закрыт');
+      // Бонусы — за нового гостя: иначе на знакомого можно записать всех, кто ходит в клуб давно
+      if (referrerId !== g.referrer_id && this.db.get(`SELECT 1 FROM guest_ops WHERE guest_id = ? AND kind = 'topup' AND cash + card + other > 0`, id)) {
+        throw new HallError('NOT_NEW_GUEST', 'Гость уже пополнял баланс — пригласившего называют до первого пополнения');
+      }
     }
     this.db.run('UPDATE guests SET referrer_id = ? WHERE id = ?', referrerId, id);
   }

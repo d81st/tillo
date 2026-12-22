@@ -226,3 +226,29 @@ test('цены и зоны: кто, что и с какой на какую по
     ['pc.rename', { was: 'ПК 1', name: 'ПК 1', wasZone: '', zone: 'VIP' }],
   ]);
 });
+
+test('карточка гостя: ошибка в одном поле — не меняется ничего; сменить ПИН без следа в журнале нельзя', () => {
+  const e = setup();
+  assert.throws(() => e.hall.addGuest({ name: 'Новый', login: 'new', referrer: 'нет-такого' }), code('NOT_FOUND'));
+  assert.equal(e.hall.guests.list().length, 0, 'повтор не создаст второго');
+  const g = e.hall.addGuest({ name: 'Азиз', login: 'aziz', pin: '1111' }, 'Кассир');
+  assert.throws(() => e.hall.editGuest(g.id, { pin: '2222', creditLimit: 5000, referrer: 'нет-такого' }, 'Кассир'), code('NOT_FOUND'));
+  assert.equal(e.hall.guests.verify('aziz', '1111').creditLimit, 0);
+  e.hall.editGuest(g.id, { pin: '2222' }, 'Кассир');
+  assert.equal(e.hall.guests.verify('aziz', '2222').id, g.id);
+  assert.equal(e.hall.events().filter((x) => x.kind === 'guest.access').length, 1);
+});
+
+test('приведи друга: только нового гостя; номер, подходящий двоим, — не наугад', () => {
+  const e = setup();
+  e.hall.setReferralRules({ inviterBonus: 10_000, friendBonus: 5000 });
+  const inviter = e.hall.addGuest({ name: 'Приглашающий', login: 'znak', phone: '+998901234567' });
+  e.hall.addGuest({ name: 'Однофамилец', phone: '+998931234567' });
+  const old = e.hall.addGuest({ name: 'Давний' });
+  assert.throws(() => e.hall.setReferrerByText(old.id, '1234567'), code('AMBIGUOUS'));
+  e.hall.topUpGuest(old.id, { payment: { cash: 5000 } });
+  assert.throws(() => e.hall.setReferrerByText(old.id, 'znak'), code('NOT_NEW_GUEST'));
+  const fresh = e.hall.addGuest({ name: 'Новый', referrer: '901234567' });
+  e.hall.topUpGuest(fresh.id, { payment: { cash: 5000 } });
+  assert.equal(e.hall.guests.get(inviter.id).bonus, 10_000);
+});

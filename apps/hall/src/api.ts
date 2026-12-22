@@ -480,27 +480,13 @@ export function createHallServer(o: HallServerOptions): Server {
     return { tiers };
   });
   route('GET', '/api/guests', 'staff', (c) => ({ guests: hall.guestList(c.query.get('q') ?? '', 100), total: hall.can(c.staff.role, 'revenue') ? hall.guests.totalBalance() : null }));
-  route('POST', '/api/guests', 'staff', (c) => {
-    const { referrer, ...b } = S.guestNew.parse(c.body);
-    const g = hall.guests.add(b);
-    if (referrer) hall.setReferrerByText(g.id, referrer, c.staff.name);
-    hall.note('guest.add', c.staff.name, { guest: g.name });
-    return g;
-  });
+  route('POST', '/api/guests', 'staff', (c) => hall.addGuest(S.guestNew.parse(c.body), c.staff.name));
   route('GET', '/api/guests/:id', 'staff', (c) => hall.guestCard(pcId(c)));
   route('PUT', '/api/guests/:id', 'staff', (c) => {
-    const { referrer, creditLimit, ...b } = S.guestEdit.parse(c.body);
+    const b = S.guestEdit.parse(c.body);
     // Лимит долга — это доверие клуба: назначает только администратор
-    if (creditLimit !== undefined && c.staff.role !== 'admin') throw new HallError('FORBIDDEN', 'Лимит долга назначает администратор');
-    const g = hall.guests.update(pcId(c), b);
-    if (creditLimit !== undefined) {
-      hall.guests.setCreditLimit(g.id, creditLimit);
-      hall.note('guest.credit_limit', c.staff.name, { guest: g.name, limit: creditLimit });
-    }
-    if (referrer !== undefined) hall.setReferrerByText(g.id, referrer, c.staff.name);
-    // Смена ПИН и закрытие аккаунта — в журнал: баланс гостя — это деньги
-    if (b.pin !== undefined || b.active !== undefined || b.login !== undefined) hall.note('guest.access', c.staff.name, { guest: g.name, pin: b.pin !== undefined, active: g.active });
-    return g;
+    if (b.creditLimit !== undefined && c.staff.role !== 'admin') throw new HallError('FORBIDDEN', 'Лимит долга назначает администратор');
+    return hall.editGuest(pcId(c), b, c.staff.name);
   });
   route('POST', '/api/guests/:id/topup', 'staff', (c) => {
     const b = S.topup.parse(c.body);

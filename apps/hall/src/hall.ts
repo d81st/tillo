@@ -1750,6 +1750,33 @@ export class Hall {
     return next;
   }
 
+  /** Завести гостя: не нашёлся пригласивший — не заводится и гость, иначе повтор создал бы второго */
+  addGuest(p: Parameters<Guests['add']>[0] & { referrer?: string }, operator = ''): GuestView {
+    const { referrer, ...rest } = p;
+    return this.db.tx(() => {
+      const g = this.guests.add(rest);
+      if (referrer) this.setReferrerByText(g.id, referrer, operator);
+      this.log('guest.add', { operator, data: { guest: g.name } });
+      return g;
+    });
+  }
+
+  /** Правка карточки: всё или ничего, вместе с журналом — сменить ПИН без следа нельзя */
+  editGuest(id: number, p: Parameters<Guests['update']>[1] & { referrer?: string; creditLimit?: number }, operator = ''): GuestView {
+    const { referrer, creditLimit, ...rest } = p;
+    return this.db.tx(() => {
+      const g = this.guests.update(id, rest);
+      if (creditLimit !== undefined) {
+        this.guests.setCreditLimit(id, creditLimit);
+        this.log('guest.credit_limit', { operator, data: { guest: g.name, limit: creditLimit } });
+      }
+      if (referrer !== undefined) this.setReferrerByText(id, referrer, operator);
+      // Смена ПИН и закрытие аккаунта — в журнал: баланс гостя — это деньги
+      if (rest.pin !== undefined || rest.active !== undefined || rest.login !== undefined) this.log('guest.access', { operator, data: { guest: g.name, pin: rest.pin !== undefined, active: g.active } });
+      return this.guests.get(id);
+    });
+  }
+
   /** Кассир назвал, кто привёл гостя: логин или телефон; пусто — убрать */
   setReferrerByText(guestId: number, text: string, operator = ''): void {
     const t = text.trim();
