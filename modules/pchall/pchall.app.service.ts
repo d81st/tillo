@@ -353,11 +353,11 @@ export async function uploadShifts(app: AppRef, raw: unknown[]): Promise<UploadR
     for (const sh of valid) {
       const r = await client.query(
         `INSERT INTO pc_shifts (app_id, ext_id, opened_at, closed_at, opened_by, closed_by, cash_start, cash_expected, cash_counted, discrepancy,
-                                cash_net, card_net, other_net, refunds, sessions, topups, payouts, from_balance, bonuses, note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+                                cash_net, card_net, other_net, refunds, sessions, topups, payouts, from_balance, bonuses, note, collected)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
          ON CONFLICT (business_id, ext_id) DO NOTHING`,
         [app.id, sh.extId, sh.openedAt, sh.closedAt, sh.openedBy, sh.closedBy, sh.cashStart, sh.cashExpected, sh.cashCounted, sh.discrepancy,
-          sh.cashNet, sh.cardNet, sh.otherNet, sh.refunds, sh.sessions, sh.topups, sh.payouts, sh.fromBalance, sh.bonuses, sh.note],
+          sh.cashNet, sh.cardNet, sh.otherNet, sh.refunds, sh.sessions, sh.topups, sh.payouts, sh.fromBalance, sh.bonuses, sh.note, sh.collected],
       );
       (r.rowCount ? out.accepted : out.duplicates).push(sh.extId);
     }

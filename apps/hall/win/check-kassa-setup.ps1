@@ -63,6 +63,19 @@ if (-not (Test-Path (Join-Path $data 'hall.db'))) { throw "База не в $dat
 if (-not (Get-ChildItem (Join-Path $data 'backups') -Filter '*.db' -ErrorAction SilentlyContinue)) { throw 'Нет копии базы за сегодня' }
 if (-not (Select-String -Path (Join-Path $data 'kassa.log') -Pattern 'Касса' -Quiet)) { throw 'Журнал кассы пуст' }
 
+# Показ (ярлык «Касса Tillo — показ»): живой зал рядом с настоящей кассой — свой порт, настоящая касса остаётся ненастроенной
+if (-not (Test-Path (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Касса Tillo — показ.lnk'))) { throw 'Нет ярлыка «Касса Tillo — показ»' }
+$env:HALL_NO_OPEN = '1'
+$show = Start-Process -FilePath $exe -ArgumentList '--demo' -PassThru -WindowStyle Minimized
+function ShowStatus { try { Invoke-RestMethod 'http://127.0.0.1:4790/api/status' -TimeoutSec 3 } catch { $null } }
+Until { $s = ShowStatus; $s -and $s.demo } 'показ запустился рядом с кассой' 60
+$login = Invoke-RestMethod -Method Post 'http://127.0.0.1:4790/api/login' -Body '{"login":"admin","password":"admin-123"}' -ContentType 'application/json'
+$hall = Invoke-RestMethod 'http://127.0.0.1:4790/api/hall' -Headers @{ Authorization = "Bearer $($login.token)" }
+if ($hall.pcs.Count -ne 40 -or -not $hall.shift) { throw "В показе не полный зал: компьютеров $($hall.pcs.Count)" }
+if (-not (Status).setup) { throw 'Показ задел настоящую кассу' }
+Stop-Process -Id $show.Id -Force
+Write-Host '✓ показ: 40 компьютеров, смена открыта, настоящая касса не тронута'
+
 # Первая настройка — только с самого компьютера кассы
 $body = [Text.Encoding]::UTF8.GetBytes((@{ clubName = 'CI Kassa'; login = 'admin'; name = 'Admin'; password = 'admin-123' } | ConvertTo-Json -Compress))
 Invoke-RestMethod -Method Post "$base/api/setup" -Body $body -ContentType 'application/json; charset=utf-8' | Out-Null

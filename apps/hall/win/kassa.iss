@@ -51,6 +51,8 @@ Name: "{commonprograms}\Касса Tillo"; Filename: "{app}\TilloKassaApp.exe"; 
 Name: "{commonprograms}\Касса Tillo (в браузере)"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Check: EdgeSpare
 Name: "{commondesktop}\Касса Tillo"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Tasks: desktopicon; Check: EdgeOnly
 Name: "{commonprograms}\Касса Tillo"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Check: EdgeOnly
+; Показ владельцу клуба: живой зал с придуманными гостями (TilloKassa.exe --demo). Настоящую кассу не трогает: своя база в памяти, свой порт
+Name: "{commonprograms}\Касса Tillo — показ"; Filename: "{app}\TilloKassa.exe"; Parameters: "--demo"; Flags: runminimized
 
 [INI]
 Filename: "{commondesktop}\Касса Tillo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:4780"; Tasks: desktopicon; Check: LinkOnly

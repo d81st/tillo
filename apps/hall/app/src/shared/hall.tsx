@@ -30,7 +30,7 @@ interface HallState {
 
 const Ctx = createContext<HallState>();
 
-const NO_RIGHTS = { revenue: false, payout: false, free: false, fine: false, credit: false };
+const NO_RIGHTS = { revenue: false, payout: false, free: false, fine: false, credit: false, collect: false };
 
 export function useHall(): HallState {
   const v = useContext(Ctx);
@@ -39,7 +39,7 @@ export function useHall(): HallState {
 }
 
 /** Права этого сотрудника: из последнего ответа кассы, пока нет — из входа */
-export function useRights(): Accessor<{ revenue: boolean; payout: boolean; free: boolean; fine: boolean; credit: boolean }> {
+export function useRights(): Accessor<{ revenue: boolean; payout: boolean; free: boolean; fine: boolean; credit: boolean; collect: boolean }> {
   const { data, me } = useHall();
   return () => data()?.rights ?? me.rights ?? NO_RIGHTS;
 }

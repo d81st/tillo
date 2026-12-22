@@ -70,6 +70,7 @@ export default function PcHallPult(props: PultCtx) {
                           Смена до {formatDateTime(s.closedAt)} · {s.closedBy || s.openedBy}
                           <span class="block text-muted-foreground">
                             наличные {formatUZS(s.cashNet)} · карта {formatUZS(s.cardNet)} · {s.sessions} {plural(s.sessions, 'сессия', 'сессии', 'сессий')}
+                            {s.collected ? ` · забрали из кассы ${formatUZS(s.collected)}` : ''}
                           </span>
                         </span>
                         <Badge tone={s.discrepancy < 0 ? 'danger' : 'success'}>

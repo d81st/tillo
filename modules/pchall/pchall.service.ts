@@ -61,7 +61,7 @@ export async function pcHallOverview(): Promise<PcHallView> {
   ]);
   // Последние сданные смены кассы приложения: кто, сколько и сошлась ли касса
   const shifts = await query(
-    `SELECT id, opened_at, closed_at, opened_by, closed_by, cash_start, cash_expected, cash_counted, discrepancy, cash_net, card_net, other_net,
+    `SELECT id, opened_at, closed_at, opened_by, closed_by, cash_start, collected, cash_expected, cash_counted, discrepancy, cash_net, card_net, other_net,
             refunds, sessions, topups, payouts, note
      FROM pc_shifts WHERE business_id = app_business_id() ORDER BY closed_at DESC LIMIT 10`,
   );
@@ -93,6 +93,7 @@ export async function pcHallOverview(): Promise<PcHallView> {
       openedBy: r.opened_by,
       closedBy: r.closed_by,
       cashStart: num(r.cash_start),
+      collected: num(r.collected),
       cashExpected: num(r.cash_expected),
       cashCounted: num(r.cash_counted),
       discrepancy: num(r.discrepancy),

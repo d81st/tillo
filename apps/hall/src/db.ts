@@ -437,6 +437,19 @@ const STEPS: string[] = [
   CREATE INDEX idx_bookings_pc ON bookings (pc_id, from_ms) WHERE status = 'booked';
   CREATE INDEX idx_bookings_time ON bookings (from_ms);
   `,
+  `
+  -- Инкассация посреди смены: наличные забрали из кассы (владелец, банк, размен). Это не возврат и не расход выручки —
+  -- продажи смены не меняются, уменьшается только сумма, которая должна лежать в кассе
+  CREATE TABLE cash_out (
+    id        INTEGER PRIMARY KEY,
+    at        INTEGER NOT NULL,
+    shift_id  INTEGER NOT NULL REFERENCES shifts(id),
+    amount    INTEGER NOT NULL CHECK (amount > 0),
+    note      TEXT NOT NULL DEFAULT '',
+    operator  TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_cash_out_shift ON cash_out (shift_id);
+  `,
 ];
 
 function migrate(db: Db): void {

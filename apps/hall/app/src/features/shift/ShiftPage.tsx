@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { get, post } from '../../shared/api';
 import { clock, dayClock, signed, sum, toInt } from '../../shared/format';
-import { useHall } from '../../shared/hall';
+import { useHall, useRights } from '../../shared/hall';
 import type { SessionView, ShiftView } from '../../shared/types';
 import { Button, Card, cn, Confirm, Empty, Field, Input, Line, MoneyInput, Note, useAction, useToast } from '../../shared/ui';
 import { SessionList } from '../history/SessionList';
@@ -90,6 +90,7 @@ function MoneyBlock(props: { title: string; line: ShiftView['cash']; tone: strin
 
 function OpenShift(props: { shift: ShiftView }) {
   const { data, refresh } = useHall();
+  const rights = useRights();
   const toast = useToast();
   const { busy, run } = useAction();
   const [counted, setCounted] = createSignal('');
@@ -146,11 +147,18 @@ function OpenShift(props: { shift: ShiftView }) {
                   <Line label="начислено бонусов (не деньги)" value={sum(sh().bonuses)} tone="muted" />
                 </Show>
               </Show>
+              <Show when={sh().collected > 0}>
+                <Line label="Забрали из кассы" value={`−${sum(sh().collected)}`} />
+              </Show>
               <Line label="В кассе должно быть" value={sum(sh().cashExpected)} strong />
             </div>
           </Show>
         </div>
       </Card>
+
+      <Show when={rights().collect}>
+        <CollectCash shift={sh()} />
+      </Show>
 
       <Card title="Сдать смену">
         <div class="space-y-4 p-4">
@@ -200,6 +208,77 @@ function OpenShift(props: { shift: ShiftView }) {
   );
 }
 
+/** Инкассация: забрать наличные посреди смены. Выручка не меняется — меньше становится только то, что должно лежать в кассе */
+function CollectCash(props: { shift: ShiftView }) {
+  const { refresh } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [open, setOpen] = createSignal(false);
+  const [amount, setAmount] = createSignal('');
+  const [note, setNote] = createSignal('');
+  const left = () => props.shift.cashExpected - toInt(amount());
+  const tooMuch = () => !props.shift.moneyHidden && left() < 0;
+
+  const collect = () =>
+    run(async () => {
+      await post<ShiftView>('/shift/collect', { amount: toInt(amount()), note: note() });
+      toast.ok(`Из кассы забрали ${sum(toInt(amount()))}`);
+      setOpen(false);
+      setAmount('');
+      setNote('');
+      await refresh();
+    });
+
+  return (
+    <Card
+      title="Забрать из кассы"
+      action={
+        <Show when={!open()}>
+          <Button onClick={() => setOpen(true)}>Забрать наличные</Button>
+        </Show>
+      }
+    >
+      <div class="space-y-4 p-4">
+        <Show when={!open() && props.shift.collections.length === 0}>
+          <p class="text-sm text-muted">Инкассация посреди смены: передать деньги владельцу или в банк. Выручка смены не меняется.</p>
+        </Show>
+        <Show when={props.shift.collections.length > 0}>
+          <ul class="space-y-1">
+            <For each={props.shift.collections}>
+              {(c) => (
+                <li class="flex items-baseline justify-between gap-3 text-sm">
+                  <span class="min-w-0 truncate text-muted">
+                    {clock(c.at)} · {c.operator}
+                    {c.note && ` · ${c.note}`}
+                  </span>
+                  <span class="num shrink-0 font-bold">{sum(c.amount)}</span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+        <Show when={open()}>
+          <Field label="Сколько забираете">
+            <MoneyInput value={amount()} onChange={setAmount} placeholder="0" autofocus />
+          </Field>
+          <Field label="Заметка" hint="Необязательно: кому или зачем">
+            <Input value={note()} onValue={setNote} maxLength={200} />
+          </Field>
+          <Show when={!props.shift.moneyHidden && toInt(amount()) > 0}>
+            <Note tone={tooMuch() ? 'out' : undefined}>{tooMuch() ? `В кассе должно быть ${sum(props.shift.cashExpected)} — столько забрать нельзя.` : `В кассе останется ${sum(left())}.`}</Note>
+          </Show>
+          <div class="grid grid-cols-[1fr_2fr] gap-2">
+            <Button onClick={() => setOpen(false)}>Отмена</Button>
+            <Button variant="primary" busy={busy()} disabled={toInt(amount()) <= 0 || tooMuch()} onClick={() => void collect()}>
+              Забрать{toInt(amount()) > 0 ? ` ${sum(toInt(amount()))}` : ''}
+            </Button>
+          </div>
+        </Show>
+      </div>
+    </Card>
+  );
+}
+
 function ShiftSessions(props: { sessions: SessionView[] }) {
   return (
     <Card title="Завершённые за смену" action={<span class="num text-[13px] text-muted">{props.sessions.length}</span>}>
@@ -229,7 +308,7 @@ function PastShifts(props: { shifts: ShiftView[] }) {
                 <div class="mt-0.5 text-[12px] text-muted">
                   {s.openedBy}
                   {s.closedBy && s.closedBy !== s.openedBy && ` → ${s.closedBy}`} · сессий {s.sessionsStarted}
-                  {!s.moneyHidden && ` · наличными ${sum(s.cash.net)} · картой ${sum(s.card.net)}`}
+                  {!s.moneyHidden && ` · наличными ${sum(s.cash.net)} · картой ${sum(s.card.net)}${s.collected > 0 ? ` · забрали ${sum(s.collected)}` : ''}`}
                 </div>
                 <div class="mt-1 text-[12px]">
                   <Show when={!s.moneyHidden}>
@@ -238,7 +317,7 @@ function PastShifts(props: { shifts: ShiftView[] }) {
                     </Show>
                   </Show>
                   <Show when={s.note}>
-                    <span class="text-muted"> · {s.note}</span>
+                    <span class="text-muted">{s.moneyHidden ? s.note : ` · ${s.note}`}</span>
                   </Show>
                 </div>
               </li>

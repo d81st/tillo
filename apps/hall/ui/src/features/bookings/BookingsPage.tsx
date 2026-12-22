@@ -70,7 +70,7 @@ export function BookingsPage() {
         <Button size="sm" onClick={() => setDay(day - DAY)} aria-label="Предыдущий день">
           ←
         </Button>
-        <div className="min-w-44 text-center text-sm font-bold capitalize">{label}</div>
+        <div className="min-w-44 text-center text-sm font-bold first-letter:uppercase">{label}</div>
         <Button size="sm" onClick={() => setDay(day + DAY)} aria-label="Следующий день">
           →
         </Button>

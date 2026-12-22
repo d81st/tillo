@@ -104,6 +104,8 @@ export const pcShiftSchema = z.object({
   openedBy: z.string().trim().max(60).optional().default(''),
   closedBy: z.string().trim().max(60).optional().default(''),
   cashStart: money,
+  /** Забрали из кассы посреди смены (инкассация); кассы до 22.12 поле не присылают */
+  collected: money.optional().default(0),
   cashExpected: money,
   cashCounted: money,
   discrepancy: money,

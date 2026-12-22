@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { get, post } from '../../shared/api';
 import { clock, dayClock, signed, sum, toInt } from '../../shared/format';
-import { useHall } from '../../shared/hall';
+import { useHall, useRights } from '../../shared/hall';
 import type { SessionView, ShiftView } from '../../shared/types';
 import { SessionList } from '../history/SessionList';
 import { Button, Card, cn, Confirm, Empty, Field, Input, Line, MoneyInput, Note, useAction, useToast } from '../../shared/ui';
@@ -85,6 +85,7 @@ function MoneyBlock({ title, line, tone }: { title: string; line: ShiftView['cas
 
 function OpenShift({ shift }: { shift: ShiftView }) {
   const { data, refresh } = useHall();
+  const rights = useRights();
   const toast = useToast();
   const { busy, run } = useAction();
   const [counted, setCounted] = useState('');
@@ -128,6 +129,7 @@ function OpenShift({ shift }: { shift: ShiftView }) {
                 {shift.bonuses > 0 && <Line label="начислено бонусов (не деньги)" value={sum(shift.bonuses)} tone="muted" />}
               </>
             )}
+            {shift.collected > 0 && <Line label="Забрали из кассы" value={`−${sum(shift.collected)}`} />}
             <Line label="В кассе должно быть" value={sum(shift.cashExpected)} strong />
           </div>
           )}
@@ -139,6 +141,8 @@ function OpenShift({ shift }: { shift: ShiftView }) {
           )}
         </div>
       </Card>
+
+      {rights.collect && <CollectCash shift={shift} />}
 
       <Card title="Сдать смену">
         <div className="space-y-4 p-4">
@@ -175,6 +179,66 @@ function OpenShift({ shift }: { shift: ShiftView }) {
   );
 }
 
+/** Инкассация: забрать наличные посреди смены. Выручка не меняется — меньше становится только то, что должно лежать в кассе */
+function CollectCash({ shift }: { shift: ShiftView }) {
+  const { refresh } = useHall();
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const left = shift.cashExpected - toInt(amount);
+  const tooMuch = !shift.moneyHidden && left < 0;
+
+  const collect = () =>
+    run(async () => {
+      await post<ShiftView>('/shift/collect', { amount: toInt(amount), note });
+      toast.ok(`Из кассы забрали ${sum(toInt(amount))}`);
+      setOpen(false);
+      setAmount('');
+      setNote('');
+      await refresh();
+    });
+
+  return (
+    <Card title="Забрать из кассы" action={!open && <Button onClick={() => setOpen(true)}>Забрать наличные</Button>}>
+      <div className="space-y-4 p-4">
+        {!open && shift.collections.length === 0 && <p className="text-sm text-muted">Инкассация посреди смены: передать деньги владельцу или в банк. Выручка смены не меняется.</p>}
+        {shift.collections.length > 0 && (
+          <ul className="space-y-1">
+            {shift.collections.map((c) => (
+              <li key={c.at} className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate text-muted">
+                  {clock(c.at)} · {c.operator}
+                  {c.note && ` · ${c.note}`}
+                </span>
+                <span className="num shrink-0 font-bold">{sum(c.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {open && (
+          <>
+            <Field label="Сколько забираете">
+              <MoneyInput value={amount} onChange={setAmount} placeholder="0" autoFocus />
+            </Field>
+            <Field label="Заметка" hint="Необязательно: кому или зачем">
+              <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+            </Field>
+            {!shift.moneyHidden && toInt(amount) > 0 && <Note tone={tooMuch ? 'out' : undefined}>{tooMuch ? `В кассе должно быть ${sum(shift.cashExpected)} — столько забрать нельзя.` : `В кассе останется ${sum(left)}.`}</Note>}
+            <div className="grid grid-cols-[1fr_2fr] gap-2">
+              <Button onClick={() => setOpen(false)}>Отмена</Button>
+              <Button variant="primary" busy={busy} disabled={toInt(amount) <= 0 || tooMuch} onClick={() => void collect()}>
+                Забрать{toInt(amount) > 0 && ` ${sum(toInt(amount))}`}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 function ShiftSessions({ sessions }: { sessions: SessionView[] }) {
   return (
     <Card title="Завершённые за смену" action={<span className="num text-[13px] text-muted">{sessions.length}</span>}>
@@ -205,11 +269,11 @@ function PastShifts({ shifts }: { shifts: ShiftView[] }) {
               <div className="mt-0.5 text-[12px] text-muted">
                 {s.openedBy}
                 {s.closedBy && s.closedBy !== s.openedBy && ` → ${s.closedBy}`} · сессий {s.sessionsStarted}
-                {!s.moneyHidden && ` · наличными ${sum(s.cash.net)} · картой ${sum(s.card.net)}`}
+                {!s.moneyHidden && ` · наличными ${sum(s.cash.net)} · картой ${sum(s.card.net)}${s.collected > 0 ? ` · забрали ${sum(s.collected)}` : ''}`}
               </div>
               <div className="mt-1 text-[12px]">
                 {s.moneyHidden ? null : s.discrepancy ? <span className={cn('font-semibold', s.discrepancy < 0 ? 'text-out' : 'text-warn')}>Расхождение {signed(s.discrepancy)} сум</span> : <span className="text-in">Касса сошлась</span>}
-                {s.note && <span className="text-muted"> · {s.note}</span>}
+                {s.note && <span className="text-muted">{s.moneyHidden ? s.note : ` · ${s.note}`}</span>}
               </div>
             </li>
           ))}

@@ -49,6 +49,8 @@ interface PcShiftView {
   openedBy: string;
   closedBy: string;
   cashStart: number;
+  /** Забрали из кассы посреди смены (инкассация) */
+  collected: number;
   cashExpected: number;
   cashCounted: number;
   /** Пересчитано минус должно быть: меньше нуля — недостача */

@@ -17,6 +17,7 @@ import { applyPendingRestore, Backups } from './backup.js';
 import { startWatchProcess } from './watch.js';
 import { attachLog, resolveHome } from './home.js';
 import { seaUi } from './sea.js';
+import { runDemo } from './show.run.js';
 
 // Установленная касса работает без окна: база, копии и журнал — в папке --home (home.ts)
 const home = resolveHome(process.argv, process.env);
@@ -33,9 +34,12 @@ if (home.logFile) attachLog(home.logFile);
  *   HALL_BACKUP_DIR куда класть копии базы (по умолчанию папка backups рядом с базой; лучше — второй диск)
  *   --watch    сторож: касса поднимается снова после падения, закрытия и постановки копии базы
  *   --home <папка>  установленная касса: hall.db, копии (или папка из kassa.json) и журнал kassa.log — там
+ *   --demo     показ: живой зал с придуманными гостями вместо настоящей кассы (show.ts); базу и порт кассы не трогает
  *   Компьютеры зала находят кассу сами: она отвечает на поиск в сети (UDP 4791)
  */
-if (process.argv.includes('--watch')) {
+if (process.argv.includes('--demo')) {
+  void runDemo();
+} else if (process.argv.includes('--watch')) {
   void startWatchProcess().then((r) => process.exit(r === 'gave-up' ? 1 : 0));
 } else {
   startKassa();

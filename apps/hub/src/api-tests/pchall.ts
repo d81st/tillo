@@ -149,14 +149,14 @@ export default function pchallTests() {
     assert.equal((await rpc(owner).pchall.sessions({})).find((x: any) => x.extId === 'S-6')!.balance, 15000);
     assert.equal((await asApi(rpc().pchall.topups({}))).status, 403);
     // Сданная смена кассы приложения: на сайте — кто сдал, сколько должно быть и расхождение; повтор не дублирует
-    const sh = { extId: 'SH-1', openedAt: iso(300), closedAt: iso(5), openedBy: 'Дильшод', closedBy: 'Дильшод', cashStart: 100000, cashExpected: 180000, cashCounted: 175000, discrepancy: -5000, cashNet: 80000, cardNet: 20000, sessions: 7, topups: 50000, note: 'не хватает 5 000' };
+    const sh = { extId: 'SH-1', openedAt: iso(300), closedAt: iso(5), openedBy: 'Дильшод', closedBy: 'Дильшод', cashStart: 100000, collected: 30000, cashExpected: 150000, cashCounted: 145000, discrepancy: -5000, cashNet: 80000, cardNet: 20000, sessions: 7, topups: 50000, note: 'не хватает 5 000' };
     const shOut = (await appCall('POST', '/shifts', { shifts: [sh, { ...sh, extId: 'SH-2', closedAt: iso(-60) }, { extId: 'SH-3' }, sh] }, key)).data;
     assert.deepEqual(shOut.accepted, ['SH-1']);
     assert.deepEqual(shOut.duplicates, ['SH-1']);
     assert.deepEqual(shOut.rejected.map((r: any) => r.extId), ['SH-2', 'SH-3']);
     assert.match(shOut.rejected[0].error, /из будущего/);
     const withShifts = await rpc(owner).pchall.overview();
-    assert.deepEqual(withShifts.shifts.map((x: any) => [x.closedBy, x.cashExpected, x.cashCounted, x.discrepancy, x.sessions]), [['Дильшод', 180000, 175000, -5000, 7]]);
+    assert.deepEqual(withShifts.shifts.map((x: any) => [x.closedBy, x.collected, x.cashExpected, x.cashCounted, x.discrepancy, x.sessions]), [['Дильшод', 30000, 150000, 145000, -5000, 7]]);
     // Цены зала: пока прайса на сайте нет, касса ведёт их сама и сообщает сайту — владелец берёт их за основу
     assert.equal((await appCall('GET', '/prices', undefined, key)).data.code, 'NO_PRICES');
     const localPrices = { tariffs: [{ zone: '', hourlyRate: 12000, bands: [] }], packages: [{ name: '3 часа', zone: '', minutes: 180, untilMinute: null, price: 30000, saleFrom: null, saleTo: null }] };

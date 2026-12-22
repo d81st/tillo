@@ -9,6 +9,18 @@ export interface Rights {
   free: boolean;
   fine: boolean;
   credit: boolean;
+  collect: boolean;
+}
+
+/** Режим показа (TilloKassa.exe --demo): кем войти одной кнопкой. У настоящей кассы нет */
+export interface DemoInfo {
+  logins: Array<{ title: string; login: string; password: string }>;
+}
+
+export interface KassaStatus {
+  setup: boolean;
+  club: string;
+  demo?: DemoInfo;
 }
 
 export interface StaffView {
@@ -220,6 +232,9 @@ export interface ShiftView {
   cash: MoneyLine;
   card: MoneyLine;
   other: MoneyLine;
+  /** Забрали из кассы за смену (инкассация) */
+  collected: number;
+  collections: Array<{ at: number; amount: number; note: string; operator: string }>;
   cashExpected: number;
   discrepancy: number | null;
   sessionsStarted: number;
@@ -299,6 +314,8 @@ export interface HallData {
   /** Снимки экрана компьютеров включены (Настройки → Клуб) — в панели ПК есть «Экран» */
   screenshots?: boolean;
   cloud: CloudBrief | null;
+  /** Идёт показ: зал и гости придуманы */
+  demo?: boolean;
 }
 
 export interface StopPreview {

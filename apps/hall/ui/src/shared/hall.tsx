@@ -26,10 +26,10 @@ interface HallState {
 
 const Ctx = createContext<HallState | null>(null);
 
-const NO_RIGHTS = { revenue: false, payout: false, free: false, fine: false, credit: false };
+const NO_RIGHTS = { revenue: false, payout: false, free: false, fine: false, credit: false, collect: false };
 
 /** Права этого сотрудника: из последнего ответа кассы, пока нет — из входа */
-export function useRights(): { revenue: boolean; payout: boolean; free: boolean; fine: boolean; credit: boolean } {
+export function useRights(): { revenue: boolean; payout: boolean; free: boolean; fine: boolean; credit: boolean; collect: boolean } {
   const { data, me } = useHall();
   return data?.rights ?? me.rights ?? NO_RIGHTS;
 }

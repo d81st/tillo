@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { get, post } from '../../shared/api';
-import { clock, num, sum } from '../../shared/format';
+import { dayClock, num, sum } from '../../shared/format';
 import { useHall } from '../../shared/hall';
 import type { BarProduct, BarSale, GuestCard, GuestView } from '../../shared/types';
 import { Button, Card, Chip, cn, Empty, Field, Note, Select, useAction, useToast } from '../../shared/ui';
@@ -172,7 +172,7 @@ export function BarPage() {
                   <For each={sales().slice(0, 15)}>
                     {(s) => (
                       <li class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 text-[13px]">
-                        <span class="num text-muted">{clock(s.at)}</span>
+                        <span class="num text-muted">{dayClock(s.at)}</span>
                         <span class="min-w-0 flex-1 truncate">
                           {s.items.map((i) => (i.qty > 1 ? `${i.name} × ${i.qty}` : i.name)).join(', ')}
                           <Show when={s.pcName || s.guestName}>

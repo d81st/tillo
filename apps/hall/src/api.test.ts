@@ -290,10 +290,10 @@ describe('адреса кассы', () => {
 
   test('права кассира: выручка скрыта, штраф и бесплатное время — с правом, всё в журнале', async () => {
     // По умолчанию: выручки нет, выдача остатка есть, бесплатного времени и штрафов нет
-    await ok('PUT', '/api/rights', { revenue: false, payout: true, free: false, fine: false, credit: false });
-    assert.deepEqual(await ok('GET', '/api/rights', undefined, operator), { revenue: false, payout: true, free: false, fine: false, credit: false });
+    await ok('PUT', '/api/rights', { revenue: false, payout: true, free: false, fine: false, credit: false, collect: false });
+    assert.deepEqual(await ok('GET', '/api/rights', undefined, operator), { revenue: false, payout: true, free: false, fine: false, credit: false, collect: false });
     assert.equal((await call('PUT', '/api/rights', { free: true }, operator)).data.code, 'FORBIDDEN');
-    assert.deepEqual((await ok('GET', '/api/me', undefined, operator)).rights, { revenue: false, payout: true, free: false, fine: false, credit: false });
+    assert.deepEqual((await ok('GET', '/api/me', undefined, operator)).rights, { revenue: false, payout: true, free: false, fine: false, credit: false, collect: false });
     assert.equal((await ok('GET', '/api/me')).rights.fine, true, 'администратору можно всё');
     // Смена идёт; свободное ПК и сессия
     if (!(await ok('GET', '/api/hall')).shift) await ok('POST', '/api/shift/open', { cashStart: 0 });
@@ -330,6 +330,21 @@ describe('адреса кассы', () => {
     await ok('POST', `/api/guests/${g.id}/topup`, { payment: { cash: 20_000 } });
     assert.equal((await call('POST', `/api/guests/${g.id}/payout`, { amount: 5_000, method: 'cash' }, operator)).data.code, 'FORBIDDEN');
     await ok('POST', `/api/guests/${g.id}/payout`, { amount: 5_000, method: 'cash' });
+    // Инкассация: кассиру — только с правом, больше чем есть в кассе не забрать; выручка та же, в кассе меньше
+    assert.equal((await call('POST', '/api/shift/collect', { amount: 5_000 }, operator)).data.code, 'FORBIDDEN');
+    const was = (await ok('GET', '/api/hall')).shift;
+    const tooMuch = (await call('POST', '/api/shift/collect', { amount: was.cashExpected + 1 })).data;
+    assert.equal(tooMuch.code, 'NOT_ENOUGH_CASH');
+    const now = await ok('POST', '/api/shift/collect', { amount: 5_000, note: 'владельцу' });
+    assert.deepEqual([now.collected, now.cashExpected, now.cash.net], [5_000, was.cashExpected - 5_000, was.cash.net]);
+    await ok('PUT', '/api/rights', { collect: true });
+    const hidden = (await call('POST', '/api/shift/collect', { amount: 900_000_000 }, operator)).data;
+    assert.equal(hidden.code, 'NOT_ENOUGH_CASH');
+    assert.doesNotMatch(hidden.error, /\d/, 'кассиру без права на выручку сумма кассы не называется');
+    const blindShift = await ok('POST', '/api/shift/collect', { amount: 1_000 }, operator);
+    assert.deepEqual([blindShift.moneyHidden, blindShift.collected, blindShift.collections], [true, 0, []]);
+    const out = (await ok('GET', '/api/journal')).filter((e: any) => e.kind === 'shift.collect');
+    assert.deepEqual(out.map((e: any) => [e.data.amount, e.data.note]), [[1_000, ''], [5_000, 'владельцу']]);
     // Вернуть выручку кассиру
     assert.equal((await ok('PUT', '/api/rights', { revenue: true, payout: true })).revenue, true);
     assert.equal((await ok('GET', '/api/hall', undefined, operator)).shift.moneyHidden, undefined);

@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, errorText, post, setToken } from '../../shared/api';
-import type { StaffView } from '../../shared/types';
+import type { DemoInfo, StaffView } from '../../shared/types';
 import { Button, Field, Input, Note } from '../../shared/ui';
 
 /** Первая настройка кассы и вход сотрудника */
@@ -76,18 +76,17 @@ export function SetupPage({ onDone }: { onDone: (me: StaffView) => void }) {
   );
 }
 
-export function LoginPage({ club, onDone }: { club: string; onDone: (me: StaffView) => void }) {
+export function LoginPage({ club, demo, onDone }: { club: string; demo?: DemoInfo; onDone: (me: StaffView) => void }) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const enter = async (who: { login: string; password: string }) => {
     setBusy(true);
     setError(null);
     try {
-      const out = await post<LoginResult>('/login', { login, password });
+      const out = await post<LoginResult>('/login', who);
       setToken(out.token);
       onDone(out.staff);
     } catch (err) {
@@ -97,6 +96,26 @@ export function LoginPage({ club, onDone }: { club: string; onDone: (me: StaffVi
       setBusy(false);
     }
   };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void enter({ login, password });
+  };
+
+  if (demo) {
+    return (
+      <Frame title={`${club} — показ`} text="Живой зал для знакомства с кассой: компьютеры, гости и деньги придуманы. Нажимайте что угодно — после закрытия ничего не сохраняется.">
+        <div className="space-y-3">
+          {demo.logins.map((l, i) => (
+            <Button key={l.login} variant={i === 0 ? 'primary' : undefined} size="lg" className="w-full" busy={busy} onClick={() => void enter({ login: l.login, password: l.password })}>
+              {l.title}
+            </Button>
+          ))}
+          {error && <Note tone="out">{error}</Note>}
+        </div>
+      </Frame>
+    );
+  }
 
   return (
     <Frame title={club} text="Войдите логином кассы или своим логином Tillo: продажи и смена записываются на ваше имя.">

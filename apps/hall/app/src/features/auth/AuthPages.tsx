@@ -1,6 +1,6 @@
-import { createSignal, Show, type ParentProps } from 'solid-js';
+import { createSignal, For, Show, type ParentProps } from 'solid-js';
 import { ApiError, errorText, post, setToken } from '../../shared/api';
-import type { StaffView } from '../../shared/types';
+import type { DemoInfo, StaffView } from '../../shared/types';
 import { Button, Field, Input, Note } from '../../shared/ui';
 
 /** Первая настройка кассы и вход сотрудника */
@@ -78,18 +78,17 @@ export function SetupPage(props: { onDone: (me: StaffView) => void }) {
   );
 }
 
-export function LoginPage(props: { club: string; onDone: (me: StaffView) => void }) {
+export function LoginPage(props: { club: string; demo?: DemoInfo; onDone: (me: StaffView) => void }) {
   const [login, setLogin] = createSignal('');
   const [password, setPassword] = createSignal('');
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
 
-  const submit = async (e: SubmitEvent) => {
-    e.preventDefault();
+  const enter = async (who: { login: string; password: string }) => {
     setBusy(true);
     setError(null);
     try {
-      const out = await post<LoginResult>('/login', { login: login(), password: password() });
+      const out = await post<LoginResult>('/login', who);
       setToken(out.token);
       props.onDone(out.staff);
     } catch (err) {
@@ -100,7 +99,29 @@ export function LoginPage(props: { club: string; onDone: (me: StaffView) => void
     }
   };
 
-  return (
+  const submit = (e: SubmitEvent) => {
+    e.preventDefault();
+    void enter({ login: login(), password: password() });
+  };
+
+  const DemoLogin = (p: { demo: DemoInfo }) => (
+    <Frame title={`${props.club} — показ`} text="Живой зал для знакомства с кассой: компьютеры, гости и деньги придуманы. Нажимайте что угодно — после закрытия ничего не сохраняется.">
+      <div class="space-y-3">
+        <For each={p.demo.logins}>
+          {(l, i) => (
+            <Button variant={i() === 0 ? 'primary' : undefined} size="lg" class="w-full" busy={busy()} onClick={() => void enter({ login: l.login, password: l.password })}>
+              {l.title}
+            </Button>
+          )}
+        </For>
+        <Show when={error()}>
+          <Note tone="out">{error()}</Note>
+        </Show>
+      </div>
+    </Frame>
+  );
+
+  const PasswordLogin = () => (
     <Frame title={props.club} text="Войдите логином кассы или своим логином Tillo: продажи и смена записываются на ваше имя.">
       <form onSubmit={submit} class="space-y-4">
         <Field label="Логин">
@@ -117,5 +138,11 @@ export function LoginPage(props: { club: string; onDone: (me: StaffView) => void
         </Button>
       </form>
     </Frame>
+  );
+
+  return (
+    <Show when={props.demo} fallback={<PasswordLogin />}>
+      {(d) => <DemoLogin demo={d()} />}
+    </Show>
   );
 }

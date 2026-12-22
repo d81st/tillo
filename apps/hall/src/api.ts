@@ -110,7 +110,7 @@ const purchase = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('amount'), amount: z.number().int().min(1).max(1_000_000_000) }),
   z.object({ mode: z.literal('package'), packageId: z.number().int().positive() }),
 ]);
-const ALL_RIGHTS = { revenue: true, payout: true, free: true, fine: true, credit: true };
+const ALL_RIGHTS = { revenue: true, payout: true, free: true, fine: true, credit: true, collect: true };
 const minuteOfDay = z.number().int().min(0).max(1440);
 const band = z.object({ from: minuteOfDay, to: minuteOfDay, hourlyRate: money, days: z.array(z.number().int().min(0).max(6)).max(7).optional() });
 const text = (max: number) => z.string().trim().max(max);
@@ -169,7 +169,7 @@ const S = {
   bookingRules: z.object({ holdBeforeMin: z.number().int().min(0).max(240), noShowMin: z.number().int().min(0).max(240) }).partial(),
   enroll: z.object({ zone: z.string().max(40).default('') }),
   rollout: z.object({ version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?$/).nullable(), auto: z.boolean().default(false) }),
-  rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean(), credit: z.boolean() }).partial(),
+  rights: z.object({ revenue: z.boolean(), payout: z.boolean(), free: z.boolean(), fine: z.boolean(), credit: z.boolean(), collect: z.boolean() }).partial(),
   credit: z.object({ amount: z.number().int().min(1).max(100_000_000).optional() }),
   adjust: z.object({ minutes: z.number().int().min(-240).max(240), reason: text(200) }),
   payout: z.object({ amount: z.number().int().min(1).max(1_000_000_000), method: z.enum(['cash', 'card']), note: text(200).default('') }),
@@ -180,6 +180,7 @@ const S = {
     sessionId: id.optional(),
     guestId: id.optional(),
   }),
+  shiftCollect: z.object({ amount: z.number().int().min(1).max(1_000_000_000), note: text(200).default('') }),
   shiftClose: z.object({ cashCounted: money, note: text(300).default('') }),
   staffNew: z.object({ login: text(30), name: text(60), password: z.string().min(6).max(200), role: z.enum(['admin', 'operator']) }),
   staffEdit: z.object({ name: text(60).optional(), role: z.enum(['admin', 'operator']).optional(), active: z.boolean().optional(), password: z.string().min(6).max(200).optional() }),
@@ -209,6 +210,8 @@ export interface HallServerOptions {
   backups?: Backups;
   /** Перезапустить кассу (чтобы поставить копию базы); нет — администратор перезапускает сам */
   restart?: () => void;
+  /** Режим показа (show.ts): экран входа предлагает войти одной кнопкой, в шапке — «Показ». У настоящей кассы нет */
+  demo?: { logins: Array<{ title: string; login: string; password: string }> };
 }
 
 export function createHallServer(o: HallServerOptions): Server {
@@ -243,7 +246,7 @@ export function createHallServer(o: HallServerOptions): Server {
 
   /* ---------- Вход и первая настройка ---------- */
 
-  route('GET', '/api/status', 'public', () => ({ setup: staff.isEmpty(), club: hall.clubName }));
+  route('GET', '/api/status', 'public', () => ({ setup: staff.isEmpty(), club: hall.clubName, ...(o.demo ? { demo: o.demo } : {}) }));
 
   // Первый администратор кассы: только пока сотрудников нет и только с самого компьютера кассы —
   // иначе гость с игрового ПК мог бы успеть назначить администратором себя
@@ -353,6 +356,7 @@ export function createHallServer(o: HallServerOptions): Server {
     screenshots: hall.screenshotsAllowed,
     // Коротко о связи с сайтом — для значка в шапке; подробности — в /api/cloud
     cloud: cloud ? cloudBrief() : null,
+    demo: !!o.demo,
   }));
 
   route('POST', '/api/pcs/import', 'admin', (c) => {
@@ -528,6 +532,12 @@ export function createHallServer(o: HallServerOptions): Server {
 
   route('GET', '/api/shifts', 'staff', (c) => hall.lastShifts(10).map((v) => hall.shiftFor(c.staff.role, v)));
   route('POST', '/api/shift/open', 'staff', (c) => hall.shiftFor(c.staff.role, hall.openShift({ cashStart: S.shiftOpen.parse(c.body).cashStart, operator: c.staff.name })));
+  // Инкассация: администратор — всегда, кассир — по праву
+  route('POST', '/api/shift/collect', 'staff', (c) => {
+    if (!hall.can(c.staff.role, 'collect')) throw new HallError('FORBIDDEN', 'Забирать наличные из кассы может администратор');
+    const hideMoney = !hall.can(c.staff.role, 'revenue');
+    return hall.shiftFor(c.staff.role, hall.collectCash({ ...S.shiftCollect.parse(c.body), operator: c.staff.name, hideMoney }));
+  });
   route('POST', '/api/shift/close', 'staff', (c) => hall.shiftFor(c.staff.role, hall.closeShift({ ...S.shiftClose.parse(c.body), operator: c.staff.name })));
 
   /* ---------- Настройки ---------- */

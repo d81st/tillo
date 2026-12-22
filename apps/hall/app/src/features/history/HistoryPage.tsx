@@ -1,9 +1,10 @@
 import { createEffect, createSignal, For, Match, Show, Switch } from 'solid-js';
 import { get } from '../../shared/api';
-import { clock, dayClock, duration, signed, sum } from '../../shared/format';
+import { clock, dayClock, duration, sum } from '../../shared/format';
 import { useHall } from '../../shared/hall';
 import type { JournalEvent, SessionView } from '../../shared/types';
 import { Card, Empty, Segmented, useToast } from '../../shared/ui';
+import { describe } from './journal';
 import { SessionList } from './SessionList';
 
 /** История: завершённые сессии и журнал действий — кто, что и когда сделал в зале */
@@ -128,59 +129,4 @@ export function HistoryPage() {
       </Show>
     </div>
   );
-}
-
-const n = (v: unknown): number => (typeof v === 'number' ? v : 0);
-
-/** Запись журнала — словами */
-function describe(e: JournalEvent, pc: string): string {
-  const d = e.data;
-  switch (e.kind) {
-    case 'pc.add':
-      return `Добавлен компьютер ${typeof d.name === 'string' ? d.name : pc}`;
-    case 'pc.pair':
-      return `${pc}: программа подключена к кассе`;
-    case 'pc.service':
-      return d.on ? `${pc}: на обслуживании` : `${pc}: снова в работе`;
-    case 'pc.remove':
-      return `Компьютер убран из зала${pc ? ` (${pc})` : ''}`;
-    case 'session.start':
-      return d.mode === 'unlimited' ? `${pc}: старт без лимита` : `${pc}: старт на ${duration(n(d.minutes))}, ${sum(n(d.amount))}`;
-    case 'session.extend':
-      return `${pc}: продление на ${duration(n(d.minutes))}, ${sum(n(d.amount))}`;
-    case 'session.pause':
-      return `${pc}: пауза`;
-    case 'session.resume':
-      return `${pc}: продолжение`;
-    case 'session.move':
-      return `Пересадка на ${pc}`;
-    case 'session.stop':
-      return `${pc}: завершено, ${sum(n(d.charge))}${n(d.refund) > 0 ? `, возврат ${sum(n(d.refund))}` : ''}`;
-    case 'session.expire':
-      return `${pc}: время вышло`;
-    case 'guest.add':
-      return `Новый гость с балансом: ${String(d.guest ?? '')}`;
-    case 'guest.topup':
-      return `${String(d.guest ?? 'Гость')}: баланс пополнен на ${sum(n(d.amount))}${n(d.bonus) > 0 ? `, бонус ${sum(n(d.bonus))}` : ''}`;
-    case 'guest.online':
-      return `${String(d.guest ?? 'Гость')}: онлайн-пополнение ${sum(n(d.amount))}${n(d.bonus) > 0 ? `, бонус ${sum(n(d.bonus))}` : ''}`;
-    case 'guest.online.link':
-      return `${String(d.guest ?? 'Гость')}: QR на онлайн-пополнение ${sum(n(d.amount))}`;
-    case 'bonus.rules':
-      return 'Изменены правила бонуса за пополнение';
-    case 'guest.payout':
-      return `${String(d.guest ?? 'Гость')}: выдан остаток ${sum(n(d.amount))}`;
-    case 'guest.access':
-      return `${String(d.guest ?? 'Гость')}: ${d.active === false ? 'аккаунт закрыт' : d.pin ? 'изменён ПИН' : 'изменён доступ'}`;
-    case 'guest.login':
-      return `${pc}: ${String(d.guest ?? 'гость')} сел сам, по логину`;
-    case 'guest.logout':
-      return `${pc}: ${String(d.guest ?? 'гость')} закончил сам`;
-    case 'shift.open':
-      return `Смена открыта, в кассе ${sum(n(d.cashStart))}`;
-    case 'shift.close':
-      return `Смена сдана: пересчитано ${sum(n(d.cashCounted))}${n(d.discrepancy) ? `, расхождение ${signed(n(d.discrepancy))} сум` : ', касса сошлась'}`;
-    default:
-      return e.kind;
-  }
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { get, post } from '../../shared/api';
-import { clock, num, sum } from '../../shared/format';
+import { dayClock, num, sum } from '../../shared/format';
 import { useHall } from '../../shared/hall';
 import type { BarProduct, BarSale, GuestCard, GuestView } from '../../shared/types';
 import { Button, Card, Chip, Empty, Field, Note, Select, cn, useAction, useToast } from '../../shared/ui';
@@ -158,7 +158,7 @@ export function BarPage() {
             <ul className="divide-y divide-border">
               {sales.slice(0, 15).map((s) => (
                 <li key={s.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 text-[13px]">
-                  <span className="num text-muted">{clock(s.at)}</span>
+                  <span className="num text-muted">{dayClock(s.at)}</span>
                   <span className="min-w-0 flex-1 truncate">
                     {s.items.map((i) => (i.qty > 1 ? `${i.name} × ${i.qty}` : i.name)).join(', ')}
                     {(s.pcName || s.guestName) && <span className="text-muted"> · {[s.pcName, s.guestName].filter(Boolean).join(', ')}</span>}

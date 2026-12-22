@@ -67,6 +67,7 @@ export function PcsTab() {
                   <div className="text-[12px] text-muted">
                     {zoneName(pc.zone)}
                     {pc.mac ? ` · ${pc.mac}` : ''}
+                    {' · '}
                     <span className={cn(pc.online ? 'text-in' : pc.paired ? 'text-warn' : 'text-faint')}>{pc.online ? 'на связи' : pc.paired ? 'подключён, сейчас не на связи' : 'программа не подключена'}</span>
                   </div>
                 </div>

@@ -11,12 +11,12 @@ import { ShiftPage } from './features/shift/ShiftPage';
 import { get, hasToken, post, setAuthLostHandler, setToken } from './shared/api';
 import { clock, sum } from './shared/format';
 import { HallProvider, useHall } from './shared/hall';
-import type { StaffView } from './shared/types';
+import type { DemoInfo, KassaStatus, StaffView } from './shared/types';
 import { cn, ToastProvider } from './shared/ui';
 
 /** Экран кассы: первая настройка → вход → зал, смена, история, настройки */
 
-type Phase = { at: 'loading' } | { at: 'down' } | { at: 'setup' } | { at: 'login'; club: string } | { at: 'app'; me: StaffView };
+type Phase = { at: 'loading' } | { at: 'down' } | { at: 'setup' } | { at: 'login'; club: string; demo?: DemoInfo } | { at: 'app'; me: StaffView };
 export type Page = 'hall' | 'bookings' | 'bar' | 'shift' | 'guests' | 'history' | 'settings';
 
 const PAGES: Array<{ id: Page; label: string; admin?: boolean }> = [
@@ -34,7 +34,7 @@ export function App() {
 
   const boot = useCallback(async () => {
     try {
-      const status = await get<{ setup: boolean; club: string }>('/status');
+      const status = await get<KassaStatus>('/status');
       if (status.setup) return setPhase({ at: 'setup' });
       if (hasToken()) {
         try {
@@ -43,7 +43,7 @@ export function App() {
           setToken(null);
         }
       }
-      setPhase({ at: 'login', club: status.club });
+      setPhase({ at: 'login', club: status.club, demo: status.demo });
     } catch {
       setPhase({ at: 'down' });
     }
@@ -73,7 +73,7 @@ export function App() {
         </div>
       )}
       {phase.at === 'setup' && <SetupPage onDone={(me) => setPhase({ at: 'app', me })} />}
-      {phase.at === 'login' && <LoginPage club={phase.club} onDone={(me) => setPhase({ at: 'app', me })} />}
+      {phase.at === 'login' && <LoginPage club={phase.club} demo={phase.demo} onDone={(me) => setPhase({ at: 'app', me })} />}
       {phase.at === 'app' && (
         <HallProvider me={phase.me}>
           <Shell
@@ -152,6 +152,11 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
+            {data?.demo && (
+              <span title="Компьютеры, гости и деньги придуманы; ничего не сохраняется" className="flex h-10 items-center rounded-[10px] border border-dashed border-warn/40 px-3 text-[13px] font-semibold text-warn">
+                Показ
+              </span>
+            )}
             {cloudChip && (
               <button
                 type="button"
@@ -182,7 +187,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
               {shift ? (
                 <span>
                   Смена с {clock(shift.openedAt)}
-                  <span className="num ml-2 hidden text-foreground sm:inline">{sum(shift.cashExpected)}</span>
+                  {!shift.moneyHidden && <span className="num ml-2 hidden text-foreground sm:inline">{sum(shift.cashExpected)}</span>}
                 </span>
               ) : (
                 'Смена закрыта'

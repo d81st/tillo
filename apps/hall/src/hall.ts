@@ -132,9 +132,11 @@ export interface OperatorRights {
   fine: boolean;
   /** Даёт гостю в долг (постоплата) в пределах его лимита */
   credit: boolean;
+  /** Забирает наличные из кассы посреди смены (инкассация) — с записью в журнал */
+  collect: boolean;
 }
 
-export const DEFAULT_OPERATOR_RIGHTS: OperatorRights = { revenue: false, payout: true, free: false, fine: false, credit: false };
+export const DEFAULT_OPERATOR_RIGHTS: OperatorRights = { revenue: false, payout: true, free: false, fine: false, credit: false, collect: false };
 
 /** Правила гостей и экрана входа — Hall.guestRules */
 export interface GuestRules {
@@ -276,6 +278,13 @@ export function bonusOf(tiers: BonusTier[], amount: number): number {
   return tier ? Math.floor((amount * tier.percent) / 100 / ROUND_TO) * ROUND_TO : 0;
 }
 
+type CashOut = {
+  at: number;
+  amount: number;
+  note: string;
+  operator: string;
+};
+
 export interface ShiftView {
   id: number;
   status: 'open' | 'closed';
@@ -291,6 +300,9 @@ export interface ShiftView {
   card: { sales: number; refunds: number; net: number };
   other: { sales: number; refunds: number; net: number };
   /** Сколько наличных должно быть в кассе: начало смены плюс наличные продажи минус возвраты */
+  /** Забрали из кассы за смену (инкассация): всего и по одной */
+  collected: number;
+  collections: CashOut[];
   cashExpected: number;
   /** Расхождение при сдаче: пересчитано минус должно быть. null — смена ещё открыта */
   discrepancy: number | null;
@@ -315,6 +327,8 @@ export interface ShiftUpload {
   openedBy: string;
   closedBy: string;
   cashStart: number;
+  /** Забрали из кассы посреди смены: наличные на начало + приход − забрали = должно быть */
+  collected: number;
   cashExpected: number;
   cashCounted: number;
   discrepancy: number;
@@ -1816,7 +1830,7 @@ export class Hall {
   shiftFor(role: 'admin' | 'operator', v: ShiftView | null): ShiftView | null {
     if (!v || this.can(role, 'revenue')) return v;
     const zero = { sales: 0, refunds: 0, net: 0 };
-    return { ...v, cash: zero, card: zero, other: zero, cashExpected: 0, discrepancy: null, topups: 0, payouts: 0, fromBalance: 0, bonuses: 0, bar: { count: 0, total: 0 }, moneyHidden: true };
+    return { ...v, cash: zero, card: zero, other: zero, cashExpected: 0, collected: 0, collections: [], discrepancy: null, topups: 0, payouts: 0, fromBalance: 0, bonuses: 0, bar: { count: 0, total: 0 }, moneyHidden: true };
   }
 
   /** Бесплатное время (minutes > 0) или штраф (minutes < 0): сдвигает конец идущей сессии, деньги не двигает. Причина обязательна — идёт в журнал */
@@ -2116,7 +2130,9 @@ export class Hall {
       return { sales, refunds, net: sales - refunds };
     };
     const cash = of('cash');
-    const cashExpected = r.cash_start + cash.net;
+    const collections = this.db.all<CashOut>('SELECT at, amount, note, operator FROM cash_out WHERE shift_id = ? ORDER BY id', id);
+    const collected = collections.reduce((n, c) => n + c.amount, 0);
+    const cashExpected = r.cash_start + cash.net - collected;
     const opSums = this.db.all<{ kind: string; total: number; bonus: number }>('SELECT kind, COALESCE(SUM(amount), 0) AS total, COALESCE(SUM(bonus), 0) AS bonus FROM guest_ops WHERE shift_id = ? GROUP BY kind', id);
     const ops = (kind: string) => opSums.find((x) => x.kind === kind)?.total ?? 0;
     const bonuses = opSums.find((x) => x.kind === 'topup')?.bonus ?? 0;
@@ -2133,6 +2149,8 @@ export class Hall {
       cash,
       card: of('card'),
       other: of('other'),
+      collected,
+      collections,
       cashExpected,
       discrepancy: r.cash_counted === null ? null : r.cash_counted - cashExpected,
       sessionsStarted: this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM sessions WHERE shift_id = ? AND status <> 'cancelled'`, id)?.n ?? 0,
@@ -2163,6 +2181,21 @@ export class Hall {
   }
 
   /**
+   * Инкассация: забрать наличные из кассы посреди смены. Больше, чем должно лежать в кассе, забрать нельзя.
+   * hideMoney — сотруднику выручка не показывается: отказ не называет, сколько денег в кассе.
+   */
+  collectCash(i: { amount: number; note?: string; operator: string; hideMoney?: boolean }): ShiftView {
+    if (!Number.isInteger(i.amount) || i.amount < 1) throw new HallError('VALIDATION', 'Сумма — целое число больше нуля');
+    const shift = this.requireShift();
+    const { cashExpected } = this.shiftView(shift.id);
+    if (i.amount > cashExpected) throw new HallError('NOT_ENOUGH_CASH', i.hideMoney ? 'Столько наличных в кассе быть не должно — проверьте сумму' : `В кассе должно быть ${Math.max(0, cashExpected).toLocaleString('ru-RU')} сум — забрать больше нельзя`);
+    const note = (i.note ?? '').trim().slice(0, 200);
+    this.db.run('INSERT INTO cash_out (at, shift_id, amount, note, operator) VALUES (?, ?, ?, ?, ?)', this.now(), shift.id, i.amount, note, i.operator);
+    this.log('shift.collect', { operator: i.operator, data: { amount: i.amount, note } });
+    return this.shiftView(shift.id);
+  }
+
+  /**
    * Сдать смену. Идущие сессии не мешают: время куплено заранее и деньги за него уже в этой смене;
    * если гость уйдёт раньше, возврат пройдёт по кассе следующей смены.
    */
@@ -2189,6 +2222,7 @@ export class Hall {
         openedBy: v.openedBy.slice(0, 60),
         closedBy: (v.closedBy ?? '').slice(0, 60),
         cashStart: v.cashStart,
+        collected: v.collected,
         cashExpected: v.cashExpected,
         cashCounted: v.cashCounted ?? 0,
         discrepancy: v.discrepancy ?? 0,

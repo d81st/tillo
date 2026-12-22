@@ -190,6 +190,7 @@ export default function PcHallSettings() {
                     <span class="block text-muted-foreground">
                       наличные {formatUZS(sh.cashNet)} · карта {formatUZS(sh.cardNet)} · {sh.sessions} {plural(sh.sessions, 'сессия', 'сессии', 'сессий')}
                       {sh.topups ? ` · на баланс ${formatUZS(sh.topups)}` : ''}
+                      {sh.collected ? ` · забрали из кассы ${formatUZS(sh.collected)}` : ''}
                     </span>
                     <Show when={sh.note}>
                       <span class="block text-muted-foreground">«{sh.note}»</span>

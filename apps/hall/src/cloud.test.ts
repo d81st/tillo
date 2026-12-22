@@ -381,12 +381,15 @@ describe('связь с сайтом', () => {
   test('сданная смена уходит на сайт один раз: кто сдал, сколько должно быть и пересчитано', async () => {
     const before = site.shifts.size;
     await play(1, 20);
-    const shift = hall.currentShift()!;
+    // Часть наличных забрали посреди смены: на сайте должно сойтись «начало + приход − забрали = должно быть»
+    const shift = hall.collectCash({ amount: 2_000, operator: 'Дильшод' });
     const closed = hall.closeShift({ cashCounted: shift.cashExpected - 5_000, note: 'не хватает 5 000', operator: 'Дильшод' });
     await cloud.sync();
     assert.equal(site.shifts.size - before, 1);
     const sent = [...site.shifts.values()].at(-1);
     assert.equal(sent.cashExpected, closed.cashExpected);
+    assert.equal(sent.collected, 2_000);
+    assert.equal(sent.cashStart + sent.cashNet - sent.collected, sent.cashExpected);
     assert.equal(sent.cashCounted, closed.cashExpected - 5_000);
     assert.equal(sent.discrepancy, -5_000);
     assert.equal(sent.closedBy, 'Дильшод');

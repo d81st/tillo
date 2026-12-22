@@ -31,7 +31,8 @@ describe('закрытие секретов в базе', () => {
     assert.equal(fileSealer(path).open(sealed), 'секрет', 'после перезапуска — тот же ключ из файла');
     assert.equal(statSync(path).mode & 0o077, 0, 'файл ключа — права только владельцу');
     assert.equal(fileSealer(join(dir, 'b', 'kassa.secret')).open(sealed), null, 'другой ключ — не открывается');
-    assert.equal(a.open(sealed.slice(0, -2) + 'AA'), null, 'подмена — не открывается');
+    // Меняем именно на другое: шифр случайный и раз в несколько тысяч запусков сам кончается на «AA»
+    assert.equal(a.open(sealed.slice(0, -2) + (sealed.endsWith('AA') ? 'BB' : 'AA')), null, 'подмена — не открывается');
     assert.equal(a.open('старая запись'), 'старая запись', 'запись без метки — как есть');
     assert.match(readFileSync(path, 'utf8'), /^[A-Za-z0-9+/=]{44}$/);
   });

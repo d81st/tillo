@@ -676,7 +676,7 @@
     "requestExample": {
       "sales": [
         {
-          "extId": "021ce58f-d106-4020-8da0-358fc57d1be1",
+          "extId": "43dfd9f4-3a16-455a-a655-a34e0b850d4d",
           "at": "2026-11-16T11:55:00.000Z",
           "operator": "Дильшод",
           "pcName": "",
@@ -932,15 +932,15 @@
       "version": "0.1.0",
       "pcs": [
         {
-          "extId": "6a638f5f-4ca8-4f34-9539-dd98e316545b",
+          "extId": "369ee57f-2c03-42f7-b8aa-d8e9520e1866",
           "status": "free"
         },
         {
-          "extId": "ef3d5e7d-3718-44de-a198-f714dcfc6324",
+          "extId": "9c42cd41-3606-47c1-a416-5c7ef08ca600",
           "status": "free"
         },
         {
-          "extId": "f4e69854-7ddb-4ff0-bf7c-a9b748a43679",
+          "extId": "71b3dea3-1c1d-43df-8647-1bf444fd93fc",
           "status": "free"
         }
       ],
@@ -1043,7 +1043,7 @@
       }
     },
     "requestExample": {
-      "guestExtId": "d5de7033-c73d-4aa6-bd64-98ab95395707",
+      "guestExtId": "0dd2bd8c-99c5-4336-8b7c-9fcf6bbde4ca",
       "guestName": "Тимур",
       "amount": 50000
     }
@@ -1292,8 +1292,8 @@
     "requestExample": {
       "sessions": [
         {
-          "extId": "f818c8ac-07a5-4688-8d58-3f1e674a9a92",
-          "pcExtId": "6a638f5f-4ca8-4f34-9539-dd98e316545b",
+          "extId": "0007bb91-1255-4d1f-895c-63c99330aaac",
+          "pcExtId": "369ee57f-2c03-42f7-b8aa-d8e9520e1866",
           "pcName": "ПК 1",
           "startedAt": "2026-11-16T09:00:00.000Z",
           "endedAt": "2026-11-16T10:00:00.000Z",
@@ -1404,6 +1404,11 @@
                   "number"
                 ]
               },
+              "collected": {
+                "types": [
+                  "number"
+                ]
+              },
               "cashExpected": {
                 "types": [
                   "number"
@@ -1477,14 +1482,15 @@
     "requestExample": {
       "shifts": [
         {
-          "extId": "57e60a27-9b51-472f-b888-0810a676043b",
+          "extId": "15e2f570-4908-446f-9d23-959dbb508367",
           "openedAt": "2026-11-16T09:00:00.000Z",
           "closedAt": "2026-11-16T11:55:00.000Z",
           "openedBy": "Дильшод",
           "closedBy": "Дильшод",
           "cashStart": 0,
-          "cashExpected": 31000,
-          "cashCounted": 26000,
+          "collected": 2000,
+          "cashExpected": 29000,
+          "cashCounted": 24000,
           "discrepancy": -5000,
           "cashNet": 31000,
           "cardNet": 4000,
@@ -1697,9 +1703,9 @@
     "requestExample": {
       "topups": [
         {
-          "extId": "1789ac66-039e-4088-9027-d47f5d15925f",
+          "extId": "c7abb5fc-059f-4baa-b24e-3b36a4334958",
           "kind": "topup",
-          "guestExtId": "5af79393-bc43-4e74-bee7-3065a2ca4f97",
+          "guestExtId": "318937dc-96a0-421c-8299-f4c384612140",
           "guestName": "Азиз",
           "guestPhone": "+998901230001",
           "amount": 30000,
@@ -1713,9 +1719,9 @@
           "note": ""
         },
         {
-          "extId": "38f7fefb-f9b5-425f-890a-76cbe4a192d8",
+          "extId": "ebc74e8d-dcee-4d08-bc58-ff8b9627210a",
           "kind": "refund",
-          "guestExtId": "5af79393-bc43-4e74-bee7-3065a2ca4f97",
+          "guestExtId": "318937dc-96a0-421c-8299-f4c384612140",
           "guestName": "Азиз",
           "guestPhone": "+998901230001",
           "amount": 4000,
@@ -1781,17 +1787,17 @@
     "requestExample": {
       "pcs": [
         {
-          "extId": "6a638f5f-4ca8-4f34-9539-dd98e316545b",
+          "extId": "369ee57f-2c03-42f7-b8aa-d8e9520e1866",
           "name": "ПК 1",
           "zone": "Общий"
         },
         {
-          "extId": "ef3d5e7d-3718-44de-a198-f714dcfc6324",
+          "extId": "9c42cd41-3606-47c1-a416-5c7ef08ca600",
           "name": "ПК 2",
           "zone": "Общий"
         },
         {
-          "extId": "f4e69854-7ddb-4ff0-bf7c-a9b748a43679",
+          "extId": "71b3dea3-1c1d-43df-8647-1bf444fd93fc",
           "name": "ПК 3",
           "zone": "Общий"
         }
