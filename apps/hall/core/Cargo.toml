@@ -1,0 +1,21 @@
+[package]
+name = "tillo-hall-core"
+version = "0.1.0"
+description = "Сервер зала ПК-клуба на Rust — переносится по частям рядом с сервером на Node.js (учебник, глава 43)"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+# Деньги и время — целые числа: молчаливая потеря точности или знака здесь ошибка, а не стиль
+cast_possible_truncation = "deny"
+cast_precision_loss = "deny"
+cast_sign_loss = "deny"
+float_arithmetic = "deny"
+unwrap_used = "deny"

@@ -35,6 +35,9 @@
   один и тот же экран — в окне программы Tauri и с сервера зала для браузера). React в проекте нет (решение владельца 22.12) и не возвращается.
   Свои проверки: `cd apps/hall && npx tsc --noEmit && npm test && npm run ui:build`; посмотреть экран —
   `npm run playground` (живой зал на имитаторах). К сайту не подключён и на Render не собирается.
+- `apps/hall/core/` — сервер зала на Rust, переносится по частям рядом с Node.js (план — `docs/HALL_RUST_REVIEW.md`, раздел 3; учебник, глава 43).
+  Правильный ответ — нынешний TypeScript. Меняешь `billing.ts` или `protocol.ts` — меняй и Rust: `cd apps/hall && npm run core:cases &&
+  cd core && cargo fmt --check && cargo clippy --all-targets && cargo test`.
 - `apps/hall/pc/` — программа игрового ПК (C#, .NET 10). Проверки: `cd apps/hall/pc && dotnet test --project tests/TilloPc.Tests`
   (сквозная — при установленных пакетах `apps/hall/`). На Windows её собирает и запускает GitHub Actions
   (`.github/workflows/hall-pc.yml`) при каждой отправке в `apps/hall/`; результат — смотреть после отправки.
