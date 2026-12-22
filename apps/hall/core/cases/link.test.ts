@@ -108,8 +108,8 @@ interface RustKassa extends Kassa {
   pid: number;
 }
 let started = 0;
-async function rustKassa(db = join(root, `${++started}.db`)): Promise<RustKassa> {
-  const child = spawn(exe, [db, String(ACK), String(PING)], { stdio: ['pipe', 'pipe', process.env.LINK_LOG ? 'inherit' : 'ignore'] });
+async function rustKassa(db = join(root, `${++started}.db`), ping = PING): Promise<RustKassa> {
+  const child = spawn(exe, [db, String(ACK), String(ping)], { stdio: ['pipe', 'pipe', process.env.LINK_LOG ? 'inherit' : 'ignore'] });
   // Windows не отдаёт файл базы, пока программа не закрылась совсем
   closers.push(() => new Promise((r) => (child.exitCode === null ? (child.once('exit', r), child.kill()) : r(null))));
   const waiting = new Map<number, (r: Reply) => void>();
@@ -448,7 +448,8 @@ describe('связь с компьютерами: только Rust', { concurre
   });
 
   test('подбор ПИН не замораживает кассу: пока ядра считают, остальные получают ответ сразу', async () => {
-    const k = await rustKassa();
+    // Процессор занят нарочно: связь проверяем так же редко, как в настоящей кассе, иначе она оборвётся от нагрузки
+    const k = await rustKassa(undefined, 5000);
     const { sim } = await club(k);
     for (let i = 0; i < 8; i++) await k.do('addGuest', { guest: { name: `Г${i}`, login: `guest${i}`, pin: '1234' } });
     let busy = true;
