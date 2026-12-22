@@ -1,0 +1,325 @@
+{
+  "protocol": 1,
+  "about": "Обмен кассы ПК-клуба с программой на игровом компьютере (apps/hall/src/protocol.ts ↔ apps/hall/pc/src/TilloPc.Core/Protocol.cs). fromPc — сообщения программы ПК версии протокола 1 ровно так, как их пишет Protocol.cs: касса обязана их понимать, пока такие программы стоят в клубах. state — форма состояния, которое касса шлёт компьютеру (записывает apps/hall/src/protocol.contract.test.ts): поле не может пропасть или сменить тип незаметно.",
+  "fromPc": {
+    "pair": {
+      "t": "pair",
+      "code": "123456",
+      "machine": "DESKTOP-PC7",
+      "version": "1.4.0",
+      "net": "cable"
+    },
+    "pair без net (старые версии)": {
+      "t": "pair",
+      "code": "123456",
+      "machine": "DESKTOP-PC7",
+      "version": "1.0.0"
+    },
+    "hello": {
+      "t": "hello",
+      "key": "k_0123456789abcdef0123456789",
+      "machine": "DESKTOP-PC7",
+      "version": "1.4.0",
+      "net": "wifi"
+    },
+    "status (старые версии)": {
+      "t": "status",
+      "locked": true,
+      "sessionId": null
+    },
+    "status со звуком": {
+      "t": "status",
+      "locked": false,
+      "sessionId": "S-42",
+      "sound": {
+        "muted": false,
+        "volume": 60
+      }
+    },
+    "status без звука": {
+      "t": "status",
+      "locked": true,
+      "sessionId": null,
+      "sound": null
+    },
+    "status с обновлением (ошибки нет — error: null)": {
+      "t": "status",
+      "locked": true,
+      "sessionId": null,
+      "sound": {
+        "muted": true,
+        "volume": 0
+      },
+      "update": {
+        "state": "staged",
+        "version": "1.5.0",
+        "error": null
+      }
+    },
+    "status с ошибкой обновления": {
+      "t": "status",
+      "locked": true,
+      "sessionId": null,
+      "sound": null,
+      "update": {
+        "state": "failed",
+        "version": "1.5.0",
+        "error": "Подпись выпуска не сошлась"
+      }
+    },
+    "ack": {
+      "t": "ack",
+      "id": 7,
+      "ok": true
+    },
+    "ack с ошибкой": {
+      "t": "ack",
+      "id": 8,
+      "ok": false,
+      "error": "не могу"
+    },
+    "login": {
+      "t": "login",
+      "id": 3,
+      "login": "aziz",
+      "pin": "1234"
+    },
+    "login с согласием на правила": {
+      "t": "login",
+      "id": 4,
+      "login": "aziz",
+      "pin": "1234",
+      "acceptRules": true
+    },
+    "logout": {
+      "t": "logout",
+      "id": 5
+    },
+    "topup": {
+      "t": "topup",
+      "id": 6,
+      "login": "aziz",
+      "pin": "1234",
+      "amount": 20000
+    },
+    "shot": {
+      "t": "shot",
+      "id": 9,
+      "ok": true,
+      "mime": "image/jpeg",
+      "data": "/9j/4AAQSkZJRg==",
+      "width": 1280,
+      "height": 720
+    },
+    "shot не вышел": {
+      "t": "shot",
+      "id": 10,
+      "ok": false,
+      "error": "Снимки экрана выключены в кассе"
+    },
+    "games": {
+      "t": "games",
+      "installed": [
+        1,
+        3
+      ],
+      "found": [
+        {
+          "kind": "steam",
+          "launch": "730",
+          "name": "Counter-Strike 2",
+          "args": ""
+        }
+      ]
+    },
+    "launch": {
+      "t": "launch",
+      "gameId": 1,
+      "at": 1766400000000
+    },
+    "blocked": {
+      "t": "blocked",
+      "name": "cmd",
+      "path": "C:\\Windows\\System32\\cmd.exe"
+    },
+    "call": {
+      "t": "call"
+    }
+  },
+  "state": {
+    "types": [
+      "object"
+    ],
+    "fields": {
+      "allowOnly": {
+        "types": [
+          "boolean"
+        ]
+      },
+      "allowedApps": {
+        "types": [
+          "array"
+        ]
+      },
+      "call": {
+        "types": [
+          "string"
+        ]
+      },
+      "cleanup": {
+        "types": [
+          "object"
+        ],
+        "fields": {
+          "accounts": {
+            "types": [
+              "boolean"
+            ]
+          },
+          "apps": {
+            "types": [
+              "boolean"
+            ]
+          }
+        }
+      },
+      "club": {
+        "types": [
+          "string"
+        ]
+      },
+      "exitPin": {
+        "types": [
+          "null"
+        ]
+      },
+      "games": {
+        "types": [
+          "array"
+        ]
+      },
+      "locked": {
+        "types": [
+          "boolean"
+        ]
+      },
+      "loginIdleSec": {
+        "types": [
+          "number"
+        ]
+      },
+      "monitorOffMin": {
+        "types": [
+          "number"
+        ]
+      },
+      "muted": {
+        "types": [
+          "boolean"
+        ]
+      },
+      "pcName": {
+        "types": [
+          "string"
+        ]
+      },
+      "prices": {
+        "types": [
+          "array"
+        ],
+        "items": {
+          "types": [
+            "object"
+          ],
+          "fields": {
+            "price": {
+              "types": [
+                "string"
+              ]
+            },
+            "title": {
+              "types": [
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      "reservation": {
+        "types": [
+          "null"
+        ]
+      },
+      "rulesText": {
+        "types": [
+          "string"
+        ]
+      },
+      "screenshots": {
+        "types": [
+          "boolean"
+        ]
+      },
+      "service": {
+        "types": [
+          "boolean"
+        ]
+      },
+      "session": {
+        "types": [
+          "null",
+          "object"
+        ],
+        "fields": {
+          "account": {
+            "types": [
+              "boolean"
+            ]
+          },
+          "endsAt": {
+            "types": [
+              "null",
+              "number"
+            ]
+          },
+          "guest": {
+            "types": [
+              "string"
+            ]
+          },
+          "id": {
+            "types": [
+              "string"
+            ]
+          },
+          "paused": {
+            "types": [
+              "boolean"
+            ]
+          },
+          "remainingMs": {
+            "types": [
+              "null",
+              "number"
+            ]
+          }
+        }
+      },
+      "tzOffsetMin": {
+        "types": [
+          "number"
+        ]
+      },
+      "update": {
+        "types": [
+          "null"
+        ]
+      },
+      "zone": {
+        "types": [
+          "string"
+        ]
+      }
+    }
+  }
+}

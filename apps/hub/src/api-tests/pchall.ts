@@ -1,5 +1,18 @@
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { callName, lostFields, mergeShape, shapeOf, type Contract } from '@tillo/contract';
 import { base, pool, owner, admin, rpc, report, asApi, ok, setModules, nearMidnight, test } from './kit.js';
+
+/**
+ * Договор формата с установленной кассой ПК-клуба (contracts/club-app.json, учебник, глава 30): касса обновляется не вместе
+ * с сайтом, поэтому поле, которое пропало или сменило тип в ответе сайта, ломает кассы в клубах. Тест ниже записывает
+ * форму настоящих ответов (CONTRACT_RECORD=1) и в обычном прогоне сверяет с ней каждый ответ; запросы, которые касса
+ * шлёт на самом деле (записаны её тестами, apps/hall/src/cloud.test.ts), сайт должен принимать.
+ */
+const CONTRACT_FILE = fileURLToPath(new URL('../../../../contracts/club-app.json', import.meta.url));
+const RECORD = process.env.CONTRACT_RECORD === '1';
+const contract: Contract = JSON.parse(readFileSync(CONTRACT_FILE, 'utf8'));
 
 /** ПК-зал */
 export default function pchallTests() {
@@ -11,8 +24,21 @@ export default function pchallTests() {
         headers: { 'Content-Type': 'application/json', ...(key ? { 'X-App-Key': key } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-      return { status: res.status, data: (await res.json().catch(() => ({}))) as any };
+      const data = (await res.json().catch(() => ({}))) as any;
+      // Успешный ответ — по договору с кассой: запись формы или сверка с записанной
+      if (res.ok) {
+        const name = callName(method, path);
+        seen.add(name);
+        if (RECORD) recorded[name] = recorded[name] ? mergeShape(recorded[name], shapeOf(data)) : shapeOf(data);
+        else if (contract[name]?.response) {
+          const lost = lostFields(contract[name].response!, data);
+          assert.deepEqual(lost, [], `${name}: ответ сайта изменился так, что старые кассы его не поймут. Если так задумано — новая версия кассы должна выйти раньше, а договор — записан заново (CONTRACT_RECORD=1)`);
+        }
+      }
+      return { status: res.status, data };
     };
+    const seen = new Set<string>();
+    const recorded: Record<string, ReturnType<typeof shapeOf>> = {};
     // ПК-зал — модуль: пока выключен, адреса сайта для зала не работают
     const mods0 = (await pool.query('SELECT modules FROM business_settings WHERE business_id = 1')).rows[0].modules as string[];
     await setModules(mods0.filter((m) => m !== 'pchall'));
@@ -306,5 +332,22 @@ export default function pchallTests() {
     const key2 = (await appCall('POST', '/pair', { code: again.code })).data.key;
     assert.equal((await appCall('GET', '/me', undefined, key2)).status, 200);
     assert.equal((await appCall('GET', '/me', undefined, key)).status, 401, 'старый ключ так и не действует');
+
+    // Договор с кассой: записать форму ответов или проверить, что сверены все вызовы и запросы кассы принимаются
+    if (RECORD) {
+      const fresh: Contract = JSON.parse(readFileSync(CONTRACT_FILE, 'utf8'));
+      for (const [name, shape] of Object.entries(recorded)) fresh[name] = { ...fresh[name], response: shape };
+      writeFileSync(CONTRACT_FILE, JSON.stringify(Object.fromEntries(Object.entries(fresh).sort(([a], [b]) => a.localeCompare(b))), null, 2) + '\n');
+      return;
+    }
+    const unchecked = Object.keys(contract).filter((n) => contract[n].response && !seen.has(n));
+    assert.deepEqual(unchecked, [], 'эти вызовы кассы тест больше не делает — договор по ним не сверяется');
+    for (const [name, c] of Object.entries(contract)) {
+      if (!c.requestExample) continue;
+      const [method, path] = name.split(' ');
+      // Номер в пути — любой существующий не нужен: проверяем только, что запрос кассы проходит проверку формы
+      const r = await appCall(method, path.replace(':id', '1'), method === 'GET' ? undefined : c.requestExample, key2);
+      assert.notEqual(r.data?.code, 'VALIDATION', `${name}: сайт отклоняет запрос, который шлёт касса: ${JSON.stringify(r.data)}`);
+    }
   });
 }

@@ -7,11 +7,25 @@ import { Staff } from './staff.js';
 import { Cloud } from './cloud.js';
 import { Db } from './db.js';
 import { Hall, HallError } from './hall.js';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { callName, lostFields, mergeShape, shapeOf, unknownFields, type Contract } from '../../../packages/contract/src/index.js';
 
 /**
  * Связь кассы с сайтом. Сайт здесь — подставной сервер с теми же адресами и ответами, что у настоящего
  * (backend/src/industries/pchall): он умеет пропадать, терять ответы, отклонять сессии и отзывать ключ.
  */
+
+/**
+ * Договор формата с сайтом (contracts/club-app.json, учебник, глава 30): форму ответов записал тест сайта с настоящих
+ * ответов. Подставной сайт ниже сверяется с ним — касса не должна ждать поля, которого сайт не присылает, и звать
+ * адрес, которого у сайта нет. Запросы кассы записываются сюда же (CONTRACT_RECORD=1): сайт проверяет, что принимает их.
+ */
+const CONTRACT_FILE = fileURLToPath(new URL('../../../contracts/club-app.json', import.meta.url));
+const RECORD = process.env.CONTRACT_RECORD === '1';
+const contract: Contract = JSON.parse(readFileSync(CONTRACT_FILE, 'utf8'));
+const contractProblems: string[] = [];
+const sentRequests: Record<string, { shape: ReturnType<typeof shapeOf>; example: unknown }> = {};
 
 const MIN = 60_000;
 const TZ = 300;
@@ -77,11 +91,19 @@ async function fakeSite(now: () => number): Promise<Site> {
     void (async () => {
       const body = await read(req);
       if (site.down) return req.socket.destroy();
+      const path = (req.url ?? '').replace('/api/club-app', '').split('?')[0];
+      const call = callName(req.method ?? 'GET', path);
+      if (req.method !== 'GET') {
+        if (RECORD) sentRequests[call] = sentRequests[call] ? { ...sentRequests[call], shape: mergeShape(sentRequests[call].shape, shapeOf(body)) } : { shape: shapeOf(body), example: body };
+        else if (contract[call]?.request) contractProblems.push(...lostFields(contract[call].request!, body, `${call}: запрос`));
+      }
+      if (!RECORD && !contract[call]) contractProblems.push(`${call}: касса зовёт адрес, которого нет в договоре с сайтом`);
       const send = (status: number, data: unknown) => {
+        // Подставной ответ — только такой, какой присылает настоящий сайт
+        if (!RECORD && status < 300 && contract[call]?.response) contractProblems.push(...unknownFields(contract[call].response!, JSON.parse(JSON.stringify(data)), `${call}: ответ`));
         res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(data));
       };
-      const path = (req.url ?? '').replace('/api/club-app', '').split('?')[0];
       if (req.method === 'POST' && path === '/pair') {
         const key = site.codes.get(body.code);
         if (!key) return send(400, { error: 'Код не подошёл или устарел — возьмите в CRM новый', code: 'BAD_CODE' });
@@ -235,6 +257,11 @@ describe('связь с сайтом', () => {
     await cloud.stop();
     await site.close();
     db.close();
+    if (RECORD) {
+      const fresh: Contract = JSON.parse(readFileSync(CONTRACT_FILE, 'utf8'));
+      for (const [call, r] of Object.entries(sentRequests)) fresh[call] = { ...fresh[call], request: r.shape, requestExample: r.example };
+      writeFileSync(CONTRACT_FILE, JSON.stringify(Object.fromEntries(Object.entries(fresh).sort(([a], [b]) => a.localeCompare(b))), null, 2) + '\n');
+    }
   });
 
   test('адрес сайта — только https (http — лишь на этом же компьютере)', () => {
@@ -690,5 +717,9 @@ describe('связь с сайтом', () => {
     st = await cloud.sync();
     assert.deepEqual([st.linked, st.revoked, st.app, st.pending], [false, false, '', 1]);
     assert.ok(!JSON.stringify(db.all(`SELECT * FROM settings WHERE key LIKE 'cloud.%'`)).includes('key-'));
+  });
+
+  test('договор с сайтом: касса ждёт только те поля, что присылает сайт, и шлёт то, что сайт принимает', () => {
+    assert.deepEqual([...new Set(contractProblems)], []);
   });
 });

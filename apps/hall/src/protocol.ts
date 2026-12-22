@@ -139,7 +139,8 @@ const statusMsg = z.object({
   /** Сессия, которую компьютер сейчас показывает */
   sessionId: z.string().nullable().default(null),
   /** Обновление программы ПК: staged — скачано и проверено, поставится при перезагрузке; failed — не вышло (error — почему); current — стоит нужная версия */
-  update: z.object({ state: z.enum(['staged', 'failed', 'current']), version: z.string().max(20), error: z.string().max(200).optional() }).nullable().optional(),
+  // error: программа ПК (Protocol.cs) шлёт null, когда ошибки нет, — такие сообщения уже идут с компьютеров клубов
+  update: z.object({ state: z.enum(['staged', 'failed', 'current']), version: z.string().max(20), error: z.string().max(200).nullish() }).nullable().optional(),
   /** Звук на компьютере: выключен ли и громкость 0–100. null — звукового устройства нет; старые версии не присылают */
   sound: z.object({ muted: z.boolean(), volume: z.number().int().min(0).max(100) }).nullable().optional(),
 });

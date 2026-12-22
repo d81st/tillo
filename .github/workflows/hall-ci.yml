@@ -5,9 +5,10 @@ name: Касса ПК-клуба — проверки
 on:
   push:
     branches: [main]
-    paths: ['apps/hall/**', '!apps/hall/pc/**', '.github/workflows/hall-ci.yml']
+    # Договор с сайтом (contracts/) и его пакет: сайт записал новый формат — касса проверяется по нему
+    paths: ['apps/hall/**', '!apps/hall/pc/**', 'contracts/**', 'packages/contract/**', '.github/workflows/hall-ci.yml']
   pull_request:
-    paths: ['apps/hall/**']
+    paths: ['apps/hall/**', 'contracts/**', 'packages/contract/**']
   workflow_dispatch:
 
 concurrency:

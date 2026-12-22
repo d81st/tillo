@@ -1,0 +1,1796 @@
+{
+  "GET /credit": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "guests": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "level": {
+                "types": [
+                  "string"
+                ]
+              },
+              "limit": {
+                "types": [
+                  "number"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "GET /guests": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "guests": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "name": {
+                "types": [
+                  "string"
+                ]
+              },
+              "phone": {
+                "types": [
+                  "string"
+                ]
+              },
+              "balance": {
+                "types": [
+                  "number"
+                ]
+              },
+              "balanceAt": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "GET /license": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "configured": {
+          "types": [
+            "boolean"
+          ]
+        },
+        "payload": {
+          "types": [
+            "string"
+          ],
+          "optional": true
+        },
+        "signature": {
+          "types": [
+            "string"
+          ],
+          "optional": true
+        }
+      }
+    }
+  },
+  "GET /me": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "app": {
+          "types": [
+            "object"
+          ],
+          "fields": {
+            "id": {
+              "types": [
+                "number"
+              ]
+            },
+            "name": {
+              "types": [
+                "string"
+              ]
+            }
+          }
+        },
+        "business": {
+          "types": [
+            "object"
+          ],
+          "fields": {
+            "name": {
+              "types": [
+                "string"
+              ]
+            },
+            "timezone": {
+              "types": [
+                "string"
+              ]
+            }
+          }
+        },
+        "serverTime": {
+          "types": [
+            "string"
+          ]
+        }
+      }
+    }
+  },
+  "GET /online-topups": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "topups": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "id": {
+                "types": [
+                  "number"
+                ]
+              },
+              "guestExtId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "guestName": {
+                "types": [
+                  "string"
+                ]
+              },
+              "amount": {
+                "types": [
+                  "number"
+                ]
+              },
+              "status": {
+                "types": [
+                  "string"
+                ]
+              },
+              "payUrl": {
+                "types": [
+                  "string"
+                ]
+              },
+              "expiresAt": {
+                "types": [
+                  "string"
+                ]
+              },
+              "paidAt": {
+                "types": [
+                  "string"
+                ]
+              },
+              "applied": {
+                "types": [
+                  "boolean"
+                ]
+              },
+              "provider": {
+                "types": [
+                  "string"
+                ]
+              },
+              "test": {
+                "types": [
+                  "boolean"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "GET /online-topups/:id": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "amount": {
+          "types": [
+            "number"
+          ]
+        },
+        "applied": {
+          "types": [
+            "boolean"
+          ]
+        },
+        "expiresAt": {
+          "types": [
+            "string"
+          ]
+        },
+        "guestExtId": {
+          "types": [
+            "string"
+          ]
+        },
+        "guestName": {
+          "types": [
+            "string"
+          ]
+        },
+        "id": {
+          "types": [
+            "number"
+          ]
+        },
+        "paidAt": {
+          "types": [
+            "string"
+          ]
+        },
+        "payUrl": {
+          "types": [
+            "string"
+          ]
+        },
+        "provider": {
+          "types": [
+            "string"
+          ]
+        },
+        "status": {
+          "types": [
+            "string"
+          ]
+        },
+        "test": {
+          "types": [
+            "boolean"
+          ]
+        }
+      }
+    }
+  },
+  "GET /prices": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "packages": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "key": {
+                "types": [
+                  "string"
+                ]
+              },
+              "minutes": {
+                "types": [
+                  "null",
+                  "number"
+                ]
+              },
+              "name": {
+                "types": [
+                  "string"
+                ]
+              },
+              "price": {
+                "types": [
+                  "number"
+                ]
+              },
+              "saleFrom": {
+                "types": [
+                  "null",
+                  "number"
+                ]
+              },
+              "saleTo": {
+                "types": [
+                  "null",
+                  "number"
+                ]
+              },
+              "untilMinute": {
+                "types": [
+                  "null",
+                  "number"
+                ]
+              },
+              "zone": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        },
+        "tariffs": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "bands": {
+                "types": [
+                  "array"
+                ],
+                "items": {
+                  "types": [
+                    "object"
+                  ],
+                  "fields": {
+                    "days": {
+                      "types": [
+                        "array"
+                      ],
+                      "items": {
+                        "types": [
+                          "number"
+                        ]
+                      },
+                      "optional": true
+                    },
+                    "from": {
+                      "types": [
+                        "number"
+                      ]
+                    },
+                    "hourlyRate": {
+                      "types": [
+                        "number"
+                      ]
+                    },
+                    "to": {
+                      "types": [
+                        "number"
+                      ]
+                    }
+                  }
+                }
+              },
+              "hourlyRate": {
+                "types": [
+                  "number"
+                ]
+              },
+              "zone": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        },
+        "version": {
+          "types": [
+            "number"
+          ]
+        }
+      }
+    }
+  },
+  "GET /products": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "products": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "category": {
+                "types": [
+                  "string"
+                ]
+              },
+              "id": {
+                "types": [
+                  "number"
+                ]
+              },
+              "name": {
+                "types": [
+                  "string"
+                ]
+              },
+              "price": {
+                "types": [
+                  "number"
+                ]
+              },
+              "stock": {
+                "types": [
+                  "number"
+                ]
+              },
+              "trackStock": {
+                "types": [
+                  "boolean"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "GET /staff": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "staff": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "login": {
+                "types": [
+                  "string"
+                ]
+              },
+              "name": {
+                "types": [
+                  "string"
+                ]
+              },
+              "role": {
+                "types": [
+                  "string"
+                ]
+              },
+              "userId": {
+                "types": [
+                  "number"
+                ]
+              },
+              "version": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "POST /bar-sales": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "accepted": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "duplicates": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "rejected": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "error": {
+                "types": [
+                  "string"
+                ]
+              },
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "sales": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "at": {
+                "types": [
+                  "string"
+                ]
+              },
+              "operator": {
+                "types": [
+                  "string"
+                ]
+              },
+              "pcName": {
+                "types": [
+                  "string"
+                ]
+              },
+              "guestName": {
+                "types": [
+                  "string"
+                ]
+              },
+              "items": {
+                "types": [
+                  "array"
+                ],
+                "items": {
+                  "types": [
+                    "object"
+                  ],
+                  "fields": {
+                    "productId": {
+                      "types": [
+                        "number"
+                      ]
+                    },
+                    "name": {
+                      "types": [
+                        "string"
+                      ]
+                    },
+                    "price": {
+                      "types": [
+                        "number"
+                      ]
+                    },
+                    "qty": {
+                      "types": [
+                        "number"
+                      ]
+                    }
+                  }
+                }
+              },
+              "total": {
+                "types": [
+                  "number"
+                ]
+              },
+              "cash": {
+                "types": [
+                  "number"
+                ]
+              },
+              "card": {
+                "types": [
+                  "number"
+                ]
+              },
+              "other": {
+                "types": [
+                  "number"
+                ]
+              },
+              "balance": {
+                "types": [
+                  "number"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "requestExample": {
+      "sales": [
+        {
+          "extId": "021ce58f-d106-4020-8da0-358fc57d1be1",
+          "at": "2026-11-16T11:55:00.000Z",
+          "operator": "Дильшод",
+          "pcName": "",
+          "guestName": "",
+          "items": [
+            {
+              "productId": 11,
+              "name": "Кола 0,5",
+              "price": 8000,
+              "qty": 2
+            }
+          ],
+          "total": 16000,
+          "cash": 16000,
+          "card": 0,
+          "other": 0,
+          "balance": 0
+        }
+      ]
+    }
+  },
+  "POST /heartbeat": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "ok": {
+          "types": [
+            "boolean"
+          ]
+        },
+        "online": {
+          "types": [
+            "object"
+          ],
+          "fields": {
+            "on": {
+              "types": [
+                "boolean"
+              ]
+            },
+            "provider": {
+              "types": [
+                "string"
+              ]
+            },
+            "test": {
+              "types": [
+                "boolean"
+              ]
+            },
+            "title": {
+              "types": [
+                "string"
+              ]
+            }
+          }
+        },
+        "pricesVersion": {
+          "types": [
+            "number"
+          ]
+        },
+        "productsHash": {
+          "types": [
+            "string"
+          ]
+        },
+        "serverTime": {
+          "types": [
+            "string"
+          ]
+        },
+        "staffHash": {
+          "types": [
+            "string"
+          ]
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "guests": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "balance": {
+                "types": [
+                  "number"
+                ]
+              },
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        },
+        "pcs": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "status": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        },
+        "prices": {
+          "types": [
+            "object"
+          ],
+          "fields": {
+            "packages": {
+              "types": [
+                "array"
+              ],
+              "items": {
+                "types": [
+                  "object"
+                ],
+                "fields": {
+                  "minutes": {
+                    "types": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "name": {
+                    "types": [
+                      "string"
+                    ]
+                  },
+                  "price": {
+                    "types": [
+                      "number"
+                    ]
+                  },
+                  "saleFrom": {
+                    "types": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "saleTo": {
+                    "types": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "untilMinute": {
+                    "types": [
+                      "null",
+                      "number"
+                    ]
+                  },
+                  "zone": {
+                    "types": [
+                      "string"
+                    ]
+                  }
+                }
+              }
+            },
+            "tariffs": {
+              "types": [
+                "array"
+              ],
+              "items": {
+                "types": [
+                  "object"
+                ],
+                "fields": {
+                  "bands": {
+                    "types": [
+                      "array"
+                    ],
+                    "items": {
+                      "types": [
+                        "object"
+                      ],
+                      "fields": {
+                        "from": {
+                          "types": [
+                            "number"
+                          ]
+                        },
+                        "hourlyRate": {
+                          "types": [
+                            "number"
+                          ]
+                        },
+                        "to": {
+                          "types": [
+                            "number"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "hourlyRate": {
+                    "types": [
+                      "number"
+                    ]
+                  },
+                  "zone": {
+                    "types": [
+                      "string"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "optional": true
+        },
+        "version": {
+          "types": [
+            "string"
+          ],
+          "optional": true
+        }
+      }
+    },
+    "requestExample": {
+      "version": "0.1.0",
+      "pcs": [
+        {
+          "extId": "6a638f5f-4ca8-4f34-9539-dd98e316545b",
+          "status": "free"
+        },
+        {
+          "extId": "ef3d5e7d-3718-44de-a198-f714dcfc6324",
+          "status": "free"
+        },
+        {
+          "extId": "f4e69854-7ddb-4ff0-bf7c-a9b748a43679",
+          "status": "free"
+        }
+      ],
+      "guests": [],
+      "prices": {
+        "tariffs": [
+          {
+            "zone": "",
+            "hourlyRate": 12000,
+            "bands": []
+          }
+        ],
+        "packages": []
+      }
+    }
+  },
+  "POST /online-topups": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "id": {
+          "types": [
+            "number"
+          ]
+        },
+        "guestExtId": {
+          "types": [
+            "string"
+          ]
+        },
+        "guestName": {
+          "types": [
+            "string"
+          ]
+        },
+        "amount": {
+          "types": [
+            "number"
+          ]
+        },
+        "status": {
+          "types": [
+            "string"
+          ]
+        },
+        "payUrl": {
+          "types": [
+            "string"
+          ]
+        },
+        "expiresAt": {
+          "types": [
+            "string"
+          ]
+        },
+        "paidAt": {
+          "types": [
+            "null"
+          ]
+        },
+        "applied": {
+          "types": [
+            "boolean"
+          ]
+        },
+        "provider": {
+          "types": [
+            "string"
+          ]
+        },
+        "test": {
+          "types": [
+            "boolean"
+          ]
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "amount": {
+          "types": [
+            "number"
+          ]
+        },
+        "guestExtId": {
+          "types": [
+            "string"
+          ]
+        },
+        "guestName": {
+          "types": [
+            "string"
+          ]
+        }
+      }
+    },
+    "requestExample": {
+      "guestExtId": "d5de7033-c73d-4aa6-bd64-98ab95395707",
+      "guestName": "Тимур",
+      "amount": 50000
+    }
+  },
+  "POST /online-topups/:id/applied": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "ok": {
+          "types": [
+            "boolean"
+          ]
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {}
+    },
+    "requestExample": {}
+  },
+  "POST /pair": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "app": {
+          "types": [
+            "object"
+          ],
+          "fields": {
+            "businessName": {
+              "types": [
+                "string"
+              ]
+            },
+            "id": {
+              "types": [
+                "number"
+              ]
+            },
+            "name": {
+              "types": [
+                "string"
+              ]
+            }
+          }
+        },
+        "key": {
+          "types": [
+            "string"
+          ]
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "code": {
+          "types": [
+            "string"
+          ]
+        },
+        "machine": {
+          "types": [
+            "string"
+          ]
+        },
+        "version": {
+          "types": [
+            "string"
+          ]
+        }
+      }
+    },
+    "requestExample": {
+      "code": "000000",
+      "version": "0.1.0",
+      "machine": "KASSA"
+    }
+  },
+  "POST /sessions": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "accepted": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "duplicates": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "rejected": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "error": {
+                "types": [
+                  "string"
+                ]
+              },
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "sessions": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "amount": {
+                "types": [
+                  "number"
+                ]
+              },
+              "balance": {
+                "types": [
+                  "number"
+                ]
+              },
+              "balanceAfter": {
+                "types": [
+                  "number"
+                ],
+                "optional": true
+              },
+              "card": {
+                "types": [
+                  "number"
+                ]
+              },
+              "cash": {
+                "types": [
+                  "number"
+                ]
+              },
+              "customerName": {
+                "types": [
+                  "string"
+                ]
+              },
+              "customerPhone": {
+                "types": [
+                  "string"
+                ],
+                "optional": true
+              },
+              "endedAt": {
+                "types": [
+                  "string"
+                ]
+              },
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "guestExtId": {
+                "types": [
+                  "string"
+                ],
+                "optional": true
+              },
+              "minutes": {
+                "types": [
+                  "number"
+                ]
+              },
+              "operator": {
+                "types": [
+                  "string"
+                ]
+              },
+              "other": {
+                "types": [
+                  "number"
+                ]
+              },
+              "pcExtId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "pcName": {
+                "types": [
+                  "string"
+                ]
+              },
+              "startedAt": {
+                "types": [
+                  "string"
+                ]
+              },
+              "tariff": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "requestExample": {
+      "sessions": [
+        {
+          "extId": "f818c8ac-07a5-4688-8d58-3f1e674a9a92",
+          "pcExtId": "6a638f5f-4ca8-4f34-9539-dd98e316545b",
+          "pcName": "ПК 1",
+          "startedAt": "2026-11-16T09:00:00.000Z",
+          "endedAt": "2026-11-16T10:00:00.000Z",
+          "minutes": 60,
+          "amount": 12000,
+          "cash": 12000,
+          "card": 0,
+          "other": 0,
+          "customerName": "Азиз",
+          "operator": "Дильшод",
+          "tariff": "Общий",
+          "balance": 0
+        }
+      ]
+    }
+  },
+  "POST /shifts": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "accepted": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "duplicates": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "rejected": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "error": {
+                "types": [
+                  "string"
+                ]
+              },
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "shifts": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "openedAt": {
+                "types": [
+                  "string"
+                ]
+              },
+              "closedAt": {
+                "types": [
+                  "string"
+                ]
+              },
+              "openedBy": {
+                "types": [
+                  "string"
+                ]
+              },
+              "closedBy": {
+                "types": [
+                  "string"
+                ]
+              },
+              "cashStart": {
+                "types": [
+                  "number"
+                ]
+              },
+              "cashExpected": {
+                "types": [
+                  "number"
+                ]
+              },
+              "cashCounted": {
+                "types": [
+                  "number"
+                ]
+              },
+              "discrepancy": {
+                "types": [
+                  "number"
+                ]
+              },
+              "cashNet": {
+                "types": [
+                  "number"
+                ]
+              },
+              "cardNet": {
+                "types": [
+                  "number"
+                ]
+              },
+              "otherNet": {
+                "types": [
+                  "number"
+                ]
+              },
+              "refunds": {
+                "types": [
+                  "number"
+                ]
+              },
+              "sessions": {
+                "types": [
+                  "number"
+                ]
+              },
+              "topups": {
+                "types": [
+                  "number"
+                ]
+              },
+              "payouts": {
+                "types": [
+                  "number"
+                ]
+              },
+              "fromBalance": {
+                "types": [
+                  "number"
+                ]
+              },
+              "bonuses": {
+                "types": [
+                  "number"
+                ]
+              },
+              "note": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "requestExample": {
+      "shifts": [
+        {
+          "extId": "57e60a27-9b51-472f-b888-0810a676043b",
+          "openedAt": "2026-11-16T09:00:00.000Z",
+          "closedAt": "2026-11-16T11:55:00.000Z",
+          "openedBy": "Дильшод",
+          "closedBy": "Дильшод",
+          "cashStart": 0,
+          "cashExpected": 31000,
+          "cashCounted": 26000,
+          "discrepancy": -5000,
+          "cashNet": 31000,
+          "cardNet": 4000,
+          "otherNet": 0,
+          "refunds": 25000,
+          "sessions": 5,
+          "topups": 0,
+          "payouts": 0,
+          "fromBalance": 0,
+          "bonuses": 0,
+          "note": "не хватает 5 000"
+        }
+      ]
+    }
+  },
+  "POST /staff/login": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "userId": {
+          "types": [
+            "number"
+          ]
+        },
+        "login": {
+          "types": [
+            "string"
+          ]
+        },
+        "name": {
+          "types": [
+            "string"
+          ]
+        },
+        "role": {
+          "types": [
+            "string"
+          ]
+        },
+        "version": {
+          "types": [
+            "string"
+          ]
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "login": {
+          "types": [
+            "string"
+          ]
+        },
+        "password": {
+          "types": [
+            "string"
+          ]
+        }
+      }
+    },
+    "requestExample": {
+      "login": "malika",
+      "password": "wrong"
+    }
+  },
+  "POST /topups": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "accepted": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "duplicates": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "string"
+            ]
+          }
+        },
+        "rejected": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "error": {
+                "types": [
+                  "string"
+                ]
+              },
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "topups": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "amount": {
+                "types": [
+                  "number"
+                ]
+              },
+              "at": {
+                "types": [
+                  "string"
+                ]
+              },
+              "balanceAfter": {
+                "types": [
+                  "number"
+                ]
+              },
+              "bonus": {
+                "types": [
+                  "number"
+                ]
+              },
+              "card": {
+                "types": [
+                  "number"
+                ]
+              },
+              "cash": {
+                "types": [
+                  "number"
+                ]
+              },
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "guestExtId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "guestName": {
+                "types": [
+                  "string"
+                ]
+              },
+              "guestPhone": {
+                "types": [
+                  "string"
+                ]
+              },
+              "kind": {
+                "types": [
+                  "string"
+                ]
+              },
+              "note": {
+                "types": [
+                  "string"
+                ]
+              },
+              "operator": {
+                "types": [
+                  "string"
+                ]
+              },
+              "other": {
+                "types": [
+                  "number"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "requestExample": {
+      "topups": [
+        {
+          "extId": "1789ac66-039e-4088-9027-d47f5d15925f",
+          "kind": "topup",
+          "guestExtId": "5af79393-bc43-4e74-bee7-3065a2ca4f97",
+          "guestName": "Азиз",
+          "guestPhone": "+998901230001",
+          "amount": 30000,
+          "bonus": 0,
+          "cash": 20000,
+          "card": 10000,
+          "other": 0,
+          "at": "2026-11-16T12:20:00.000Z",
+          "balanceAfter": 30000,
+          "operator": "Дильшод",
+          "note": ""
+        },
+        {
+          "extId": "38f7fefb-f9b5-425f-890a-76cbe4a192d8",
+          "kind": "refund",
+          "guestExtId": "5af79393-bc43-4e74-bee7-3065a2ca4f97",
+          "guestName": "Азиз",
+          "guestPhone": "+998901230001",
+          "amount": 4000,
+          "bonus": 0,
+          "cash": 4000,
+          "card": 0,
+          "other": 0,
+          "at": "2026-11-16T12:50:00.000Z",
+          "balanceAfter": 20000,
+          "operator": "Дильшод",
+          "note": "уезжает"
+        }
+      ]
+    }
+  },
+  "PUT /pcs": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "pcs": {
+          "types": [
+            "number"
+          ]
+        }
+      }
+    },
+    "request": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "pcs": {
+          "types": [
+            "array"
+          ],
+          "items": {
+            "types": [
+              "object"
+            ],
+            "fields": {
+              "extId": {
+                "types": [
+                  "string"
+                ]
+              },
+              "name": {
+                "types": [
+                  "string"
+                ]
+              },
+              "zone": {
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "requestExample": {
+      "pcs": [
+        {
+          "extId": "6a638f5f-4ca8-4f34-9539-dd98e316545b",
+          "name": "ПК 1",
+          "zone": "Общий"
+        },
+        {
+          "extId": "ef3d5e7d-3718-44de-a198-f714dcfc6324",
+          "name": "ПК 2",
+          "zone": "Общий"
+        },
+        {
+          "extId": "f4e69854-7ddb-4ff0-bf7c-a9b748a43679",
+          "name": "ПК 3",
+          "zone": "Общий"
+        }
+      ]
+    }
+  }
+}

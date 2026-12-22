@@ -27,7 +27,7 @@ interface Conn {
   pcId: number;
   alive: boolean;
   /** Что компьютер сообщил о себе последний раз */
-  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null; update?: { state: 'staged' | 'failed' | 'current'; version: string; error?: string } | null } | null;
+  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null; update?: { state: 'staged' | 'failed' | 'current'; version: string; error?: string | null } | null } | null;
   /** Когда от компьютера последний раз что-то пришло (сообщение или ответ на пинг) */
   lastSeen: number;
   /** Через что на связи (сообщает сама программа); null — старая версия программы */

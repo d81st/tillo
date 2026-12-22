@@ -1,0 +1,24 @@
+{
+  "name": "@tillo/contract",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Договор формата обмена между программами: форма ответов и запросов без данных, проверка обеих сторон",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^20.14.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}
