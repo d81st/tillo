@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { AgentHub } from './agents.js';
-import { createHallServer, type UiSource } from './api.js';
+import { createHallServer, type HallServerOptions, type UiSource } from './api.js';
 import { Backups } from './backup.js';
 import { Cloud } from './cloud.js';
 import { Db } from './db.js';
@@ -76,7 +76,8 @@ export async function startShow(o: ShowOptions): Promise<Show> {
   if (cloud) hub.onTopup = (guestId, amount) => cloud.createOnlineTopup(guestId, amount, 'гость с компьютера');
   // Копии базы живого зала — во временной папке; восстановление здесь не перезапускает (база в памяти)
   const backups = new Backups(db, join(tmpdir(), 'tillo-playground.db'), join(tmpdir(), 'tillo-playground-backups'), now, hall.tzOffsetMin);
-  const server = createHallServer({ hall, hub, staff, cloud, ...(o.ui ? { ui: o.ui } : { uiDir: o.uiDir }), backups, ...(o.demo ? { demo: { logins: SHOW_LOGINS } } : {}) });
+  const options: HallServerOptions = { hall, hub, staff, cloud, ...(o.ui ? { ui: o.ui } : { uiDir: o.uiDir }), backups };
+  const server = createHallServer(options);
   await new Promise<void>((resolve, reject) => {
     const net = listenMux(server, o.port, hall.tls, { host: o.host }, resolve);
     net.once('error', reject);
@@ -88,6 +89,9 @@ export async function startShow(o: ShowOptions): Promise<Show> {
   /** Имитатор по номеру компьютера — чтобы «гость» мог сесть сам */
   const simOf = new Map<number, SimPc>();
   if (!o.empty) await fill();
+  // Имитаторы подключаются к уже работающему серверу, поэтому «это показ» он отвечает только теперь, когда зал заполнен:
+  // по этой метке второй щелчок по ярлыку и проверка на Windows узнают, что показ готов
+  if (o.demo) options.demo = { logins: SHOW_LOGINS };
   const timers = [
     setInterval(() => {
       for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}`);

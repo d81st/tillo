@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer, type AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { startShow, SHOW_LOGINS, type Show } from './show.js';
 
@@ -18,6 +19,29 @@ describe('показ кассы', () => {
     const status = await call('/status');
     assert.deepEqual(status.demo.logins, SHOW_LOGINS);
     for (const l of SHOW_LOGINS) assert.ok((await call('/login', undefined, { login: l.login, password: l.password })).token, l.login);
+  });
+
+  test('пока зал заполняется, касса ещё не называет себя показом', async () => {
+    const port = await new Promise<number>((resolve) => {
+      const s = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = s.address() as AddressInfo;
+        s.close(() => resolve(port));
+      });
+    });
+    const starting = startShow({ port, host: '127.0.0.1', demo: true });
+    const early: any[] = [];
+    let done = false;
+    void starting.then(() => (done = true));
+    while (!done) {
+      const s = await fetch(`http://127.0.0.1:${port}/api/status`).then((r) => r.json() as Promise<any>).catch(() => null);
+      if (s && !done) early.push(s);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const second = await starting;
+    assert.ok(early.length > 0, 'касса отвечала, пока зал заполнялся');
+    assert.ok(early.some((s) => !s.demo), 'до заполнения метки показа нет');
+    assert.ok(early.filter((s) => s.demo).length <= 1);
+    await second.stop();
   });
 
   test('заполнены зал, бар, брони, смена и прошлые смены; деньги сходятся', async () => {

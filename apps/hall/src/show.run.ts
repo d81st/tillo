@@ -18,8 +18,13 @@ export async function runDemo(): Promise<void> {
     await startShow({ port, host: '127.0.0.1', demo: true, ...(ui ? { ui } : { uiDir: join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist') }) });
   } catch (err) {
     if ((err as { code?: string }).code !== 'EADDRINUSE') throw err;
-    // Ярлык нажали второй раз: показ уже идёт — просто открываем его экран
-    if (!(await isShow(url))) {
+    // Ярлык нажали второй раз: показ уже идёт (или ещё заполняется — подождём) — просто открываем его экран
+    let ready = await isShow(url);
+    for (let i = 0; i < 15 && !ready; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      ready = await isShow(url);
+    }
+    if (!ready) {
       console.error(`Порт ${port} занят другой программой — показ не запустился.`);
       process.exit(1);
     }
