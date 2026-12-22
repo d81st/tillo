@@ -18,6 +18,7 @@ import { startWatchProcess } from './watch.js';
 import { attachLog, resolveHome } from './home.js';
 import { seaUi } from './sea.js';
 import { runDemo } from './show.run.js';
+import { guard } from './errors.js';
 
 // Установленная касса работает без окна: база, копии и журнал — в папке --home (home.ts)
 const home = resolveHome(process.argv, process.env);
@@ -93,7 +94,9 @@ function startKassa(): void {
 
   // Раз в секунду закрываются сессии, у которых вышло время
   const timer = setInterval(() => {
-    for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}, ${s.playedMinutes} мин, ${s.charge} сум`);
+    guard('tick', () => {
+      for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}, ${s.playedMinutes} мин, ${s.charge} сум`);
+    });
   }, 1000);
 
   // Один порт: с этого компьютера — открытое соединение, по сети — только шифрованное (transport.ts)

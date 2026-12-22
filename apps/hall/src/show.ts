@@ -11,6 +11,7 @@ import { Hall } from './hall.js';
 import { SimPc } from './sim.js';
 import { Staff } from './staff.js';
 import { listenMux } from './transport.js';
+import { guard } from './errors.js';
 
 /**
  * Живой зал без единого настоящего компьютера: касса на временной базе в памяти, 40 имитаторов ПК, тарифы, пакеты, бар,
@@ -94,7 +95,9 @@ export async function startShow(o: ShowOptions): Promise<Show> {
   if (o.demo) options.demo = { logins: SHOW_LOGINS };
   const timers = [
     setInterval(() => {
-      for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}`);
+      guard('tick', () => {
+        for (const s of hall.tick()) console.log(`Время вышло: ${s.pcName}`);
+      });
     }, 1000),
   ];
   if (o.demo && !o.empty) timers.push(setInterval(() => void newGuest().catch(() => {}), 45_000));

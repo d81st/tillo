@@ -432,10 +432,15 @@ function MoveForm(props: { pc: PcView; session: SessionView; onDone: () => void;
   const free = () => (data()?.pcs ?? []).filter((p) => p.zone === props.pc.zone && p.status === 'free');
   const sessionId = props.session.id;
   const from = props.pc.name;
+  /** Чужая бронь на выбранном компьютере: своя закроется сама, про чужую предупреждаем */
+  const reserved = () => {
+    const r = free().find((p) => p.id === to())?.reservation;
+    return r && !(r.guestId !== null && r.guestId === props.session.guestId) ? r : null;
+  };
 
   const submit = () =>
     run(async () => {
-      const moved = await post<SessionView>(`/sessions/${sessionId}/move`, { toPcId: to() });
+      const moved = await post<SessionView>(`/sessions/${sessionId}/move`, { toPcId: to(), ...(reserved() ? { ignoreBooking: true } : {}) });
       toast.ok(`Гость пересажен: ${from} → ${moved.pcName}`);
       await refresh();
       props.onDone();
@@ -455,12 +460,13 @@ function MoveForm(props: { pc: PcView; session: SessionView; onDone: () => void;
           </For>
         </div>
       </Show>
+      <Show when={reserved()}>{(r) => <Note tone="warn">Этот компьютер забронирован с {clock(r().from)} на «{r().guestName}». Бронь останется — гостю, который придёт, понадобится другой компьютер.</Note>}</Show>
       <div class="flex gap-2">
         <Button class="flex-1" onClick={() => props.onCancel()}>
           Назад
         </Button>
         <Button class="flex-[2]" variant="primary" disabled={to() === null} busy={busy()} onClick={() => void submit()}>
-          Пересадить
+          {reserved() ? 'Всё равно пересадить' : 'Пересадить'}
         </Button>
       </div>
     </>

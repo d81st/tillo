@@ -92,7 +92,7 @@ export class Bookings {
     if (!name) throw new HallError('VALIDATION', 'Укажите, на кого бронь');
     let pcs: Array<{ id: number; name: string }>;
     if (i.pcIds?.length) {
-      pcs = i.pcIds.map((id) => this.db.get<{ id: number; name: string }>('SELECT id, name FROM pcs WHERE id = ? AND removed_at IS NULL', id) ?? (() => { throw new HallError('NOT_FOUND', 'Компьютер не найден'); })());
+      pcs = [...new Set(i.pcIds)].map((id) => this.db.get<{ id: number; name: string }>('SELECT id, name FROM pcs WHERE id = ? AND removed_at IS NULL', id) ?? (() => { throw new HallError('NOT_FOUND', 'Компьютер не найден'); })());
       for (const p of pcs) {
         const other = this.busy(p.id, i.from, i.to);
         if (other) throw new HallError('BOOKED', `«${p.name}» уже забронирован ${hhmm(other.from_ms, this.tzOffsetMin)}–${hhmm(other.to_ms, this.tzOffsetMin)} на «${other.guest_name}»`);

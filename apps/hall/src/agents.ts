@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { WebSocketServer, type WebSocket } from 'ws';
-import { HallError } from './errors.js';
+import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import { HallError, guard } from './errors.js';
 import type { Hall, PcLink } from './hall.js';
 import { CLOSE, PROTOCOL_VERSION, SHOT_MAX, fromPcSchema, type FromPc, type NetKind, type PcState, type ToPc } from './protocol.js';
 
@@ -52,8 +52,9 @@ const POWER_WINDOW_MS = 5 * 60_000;
 export class AgentHub implements PcLink {
   private readonly wss: WebSocketServer;
   private readonly conns = new Map<number, Conn>();
-  private readonly pending = new Map<number, (ok: boolean) => void>();
-  private readonly shots = new Map<number, (m: Extract<FromPc, { t: 'shot' }>) => void>();
+  /** Чего ждём и от какого компьютера: за другого ответить нельзя */
+  private readonly pending = new Map<number, { pcId: number; done: (ok: boolean) => void }>();
+  private readonly shots = new Map<number, { pcId: number; done: (m: Extract<FromPc, { t: 'shot' }>) => void }>();
   private seq = 0;
   /** Компьютер пропал со связи: когда от него последний раз что-то приходило */
   private readonly lost = new Map<number, number>();
@@ -134,7 +135,7 @@ export class AgentHub implements PcLink {
     if (this.timer) clearInterval(this.timer);
     for (const c of this.conns.values()) c.ws.terminate();
     this.conns.clear();
-    for (const done of this.pending.values()) done(false);
+    for (const p of this.pending.values()) p.done(false);
     this.pending.clear();
     await new Promise<void>((resolve) => this.wss.close(() => resolve()));
     const server = this.server;
@@ -215,11 +216,12 @@ export class AgentHub implements PcLink {
         this.shots.delete(id);
         resolve(null);
       }, this.shotTimeoutMs);
-      this.shots.set(id, (m) => {
+      const done = (m: Extract<FromPc, { t: 'shot' }>) => {
         clearTimeout(timeout);
         this.shots.delete(id);
         resolve(m);
-      });
+      };
+      this.shots.set(id, { pcId, done });
       this.send(c.ws, { t: 'shot', id });
     });
     if (!reply) throw new HallError('SHOT_TIMEOUT', 'Компьютер не прислал снимок. Возможно, на нём старая версия программы — обновите её');
@@ -242,11 +244,12 @@ export class AgentHub implements PcLink {
         this.pending.delete(id);
         resolve(false);
       }, this.ackTimeoutMs);
-      this.pending.set(id, (ok) => {
+      const done = (ok: boolean) => {
         clearTimeout(timeout);
         this.pending.delete(id);
         resolve(ok);
-      });
+      };
+      this.pending.set(id, { pcId, done });
       this.send(c.ws, msg);
     });
   }
@@ -285,7 +288,7 @@ export class AgentHub implements PcLink {
       }
     });
 
-    ws.on('message', (raw, isBinary) => {
+    const onMessage = (raw: RawData, isBinary: boolean) => {
       // Большой пакет — только снимок экрана от компьютера, который уже назвал себя
       const size = Array.isArray(raw) ? raw.reduce((n, b) => n + b.length, 0) : (raw as Buffer | ArrayBuffer).byteLength;
       if (isBinary || (!conn && size > 16 * 1024)) {
@@ -365,8 +368,13 @@ export class AgentHub implements PcLink {
       conn.lastSeen = this.hall.now();
       if (m.t === 'call') this.hall.callAdmin(conn.pcId);
       else if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound, update: m.update };
-      else if (m.t === 'ack') this.pending.get(m.id)?.(m.ok);
-      else if (m.t === 'shot') this.shots.get(m.id)?.(m);
+      else if (m.t === 'ack') {
+        const wait = this.pending.get(m.id);
+        if (wait?.pcId === conn.pcId) wait.done(m.ok);
+      } else if (m.t === 'shot') {
+        const wait = this.shots.get(m.id);
+        if (wait?.pcId === conn.pcId) wait.done(m);
+      }
       else if (m.t === 'games') conn.games = { installed: m.installed, found: m.found, at: this.hall.now() };
       else if (m.t === 'blocked') {
         conn.blocked ??= new Map();
@@ -411,6 +419,10 @@ export class AgentHub implements PcLink {
           },
         );
       }
+    };
+    // Сбой на одном сообщении — это сбой одного компьютера: он переподключится и начнёт с чистого состояния
+    ws.on('message', (raw, isBinary) => {
+      if (!guard('agents', () => onMessage(raw, isBinary))) ws.close(1011, 'internal');
     });
 
     ws.on('close', () => {
@@ -418,7 +430,8 @@ export class AgentHub implements PcLink {
       // Соединение могли уже заменить новым от того же компьютера — его не трогаем
       if (conn && this.conns.get(conn.pcId)?.ws === ws) {
         this.conns.delete(conn.pcId);
-        this.markLost(conn);
+        const gone = conn;
+        guard('agents', () => this.markLost(gone));
       }
     });
     ws.on('error', () => ws.terminate());
@@ -428,14 +441,14 @@ export class AgentHub implements PcLink {
     for (const [pcId, c] of this.conns) {
       if (!c.alive) {
         this.conns.delete(pcId);
-        this.markLost(c);
+        guard('agents', () => this.markLost(c));
         c.ws.terminate();
         continue;
       }
       c.alive = false;
       c.ws.ping();
     }
-    this.sendSpent();
+    guard('agents', () => this.sendSpent());
   }
 
   /** Гость без лимита видит, на сколько наиграл: сумма меняется раз в минуту — шлём, только когда изменилась */

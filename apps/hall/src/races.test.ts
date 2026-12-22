@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { WebSocket } from 'ws';
+import { AgentHub } from './agents.js';
+import { Db } from './db.js';
+import { Hall, HallError, type HallOptions, type PcLink, type SessionView } from './hall.js';
+import type { PcState } from './protocol.js';
+
+/**
+ * Что успевает измениться, пока касса ждёт (учебник, глава 45): смену сдали, гость потратил баланс, компьютер забронировали,
+ * диск кончился. Связь с компьютерами подставная — ответ приходит тогда, когда решит проверка.
+ */
+
+const MIN = 60_000;
+const T0 = Date.UTC(2026, 10, 16, 7);
+const HOUR_PACK = { purchase: { mode: 'time' as const, minutes: 60 }, payment: { cash: 12_000 }, operator: 'Кассир' };
+const code = (c: string) => (e: unknown) => (e as HallError).code === c;
+const closers: Array<() => unknown> = [];
+after(async () => {
+  for (const c of closers) await c();
+});
+
+function setup(opts: HallOptions = {}) {
+  const clock = { t: T0 };
+  const db = new Db(':memory:');
+  const hall = new Hall(db, { now: () => clock.t, tzOffsetMin: 300, ...opts });
+  hall.setTariff({ hourlyRate: 12_000 });
+  hall.openShift({ cashStart: 0, operator: 'Кассир' });
+  const link: PcLink & { online: boolean; sent: Array<{ pcId: number; state: PcState }>; meanwhile: (() => unknown) | null } = {
+    online: true,
+    sent: [],
+    /** Что происходит, пока компьютер отвечает */
+    meanwhile: null,
+    isOnline: () => link.online,
+    drop: () => {},
+    push: async (pcId: number, state: PcState) => {
+      link.sent.push({ pcId, state });
+      const f = link.meanwhile;
+      link.meanwhile = null;
+      await f?.();
+      return true;
+    },
+  };
+  hall.attach(link);
+  return { clock, db, hall, link, pc: (name: string, mac?: string) => hall.addPc({ name, mac }).id };
+}
+type Env = ReturnType<typeof setup>;
+const status = (e: Env, pcId: number) => e.hall.snapshot().find((p) => p.id === pcId)?.session?.status ?? null;
+
+test('смену сдали, пока компьютер отвечал: в сданную смену деньги не попадают, сессии нет', async () => {
+  const e = setup();
+  const pc = e.pc('ПК 1');
+  e.link.meanwhile = () => e.hall.closeShift({ cashCounted: 0, operator: 'Кассир' });
+  await assert.rejects(e.hall.startSession({ pcId: pc, ...HOUR_PACK }), code('NO_SHIFT'));
+  const [closed] = e.hall.lastShifts();
+  assert.deepEqual([closed.cash.net, closed.discrepancy, closed.sessionsStarted], [0, 0, 0]);
+  assert.equal(status(e, pc), null);
+  // Сдали и сразу открыли следующую — деньги идут в неё
+  e.hall.openShift({ cashStart: 0, operator: 'Второй' });
+  e.link.meanwhile = () => {
+    e.hall.closeShift({ cashCounted: 0, operator: 'Второй' });
+    e.hall.openShift({ cashStart: 0, operator: 'Третий' });
+  };
+  await e.hall.startSession({ pcId: pc, ...HOUR_PACK });
+  assert.deepEqual(e.hall.lastShifts(2).map((s) => [s.cash.net, s.sessionsStarted]), [[12_000, 1], [0, 0]]);
+});
+
+test('сбой посреди старта: компьютер не остаётся занятым навсегда', async () => {
+  const e = setup();
+  const pc = e.pc('ПК 1');
+  e.link.meanwhile = () => {
+    throw new Error('связь');
+  };
+  await assert.rejects(e.hall.startSession({ pcId: pc, ...HOUR_PACK }), /связь/);
+  assert.equal((await e.hall.startSession({ pcId: pc, ...HOUR_PACK })).status, 'active');
+  assert.equal(e.hall.currentShift()!.cash.net, 12_000);
+});
+
+test('пока компьютер включался, его поставили на обслуживание или перевели в другую зону', async () => {
+  const e = setup({ wake: async () => {}, wakeWaitMs: 1000 });
+  const pc = e.pc('ПК 1', 'AA:BB:CC:DD:EE:01');
+  const boot = (f: () => unknown) => {
+    e.link.online = false;
+    const s = e.hall.startSession({ pcId: pc, ...HOUR_PACK });
+    f();
+    e.link.online = true;
+    return s;
+  };
+  await assert.rejects(boot(() => e.hall.setService(pc, true)), code('PC_SERVICE'));
+  e.hall.setService(pc, false);
+  e.hall.setTariff({ zone: 'VIP', hourlyRate: 20_000 });
+  await assert.rejects(boot(() => e.hall.renamePc(pc, { name: 'ПК 1', zone: 'VIP' })), code('PAYMENT_MISMATCH'), 'цена — новой зоны');
+  assert.equal(e.hall.currentShift()!.cash.net, 0);
+});
+
+test('штраф: снятые минуты не возвращаются деньгами, если гость уйдёт раньше', async () => {
+  const e = setup();
+  const s = await e.hall.startSession({ pcId: e.pc('ПК 1'), ...HOUR_PACK });
+  e.clock.t += 10 * MIN;
+  assert.equal(e.hall.previewStop(s.id).refund, 10_000);
+  await e.hall.adjustSession(s.id, { minutes: -30, reason: 'курил', operator: 'Админ' });
+  assert.deepEqual(e.hall.previewStop(s.id), { charge: 8000, refund: 4000, toPay: 0, playedMinutes: 10 });
+  // Штраф отменили бесплатным временем — и деньги снова как без него
+  await e.hall.adjustSession(s.id, { minutes: 30, reason: 'ошибся', operator: 'Админ' });
+  assert.equal(e.hall.previewStop(s.id).refund, 10_000);
+  await e.hall.adjustSession(s.id, { minutes: -30, reason: 'курил', operator: 'Админ' });
+  const done = await e.hall.stopSession(s.id, { refundTo: 'cash', operator: 'Кассир' });
+  assert.deepEqual([done.charge, done.refund, done.cash, done.playedMinutes], [8000, 4000, 8000, 10]);
+  assert.equal(e.hall.currentShift()!.cash.net, 8000);
+});
+
+test('прайс с сайта: компьютеры узнают один раз и только записанный', () => {
+  const e = setup();
+  const ids = Array.from({ length: 5 }, (_, i) => e.pc(`ПК ${i}`));
+  const pack = (n: number, name = `Пакет ${n}`) => ({ key: `k${n}`, name, zone: '', minutes: 60 * n, untilMinute: null, price: 9000 * n, saleFrom: null, saleTo: null });
+  e.link.sent = [];
+  e.hall.applySitePrices({ tariffs: [{ zone: '', hourlyRate: 15_000, bands: [] }, { zone: 'VIP', hourlyRate: 20_000, bands: [] }], packages: [pack(1), pack(2)] });
+  assert.deepEqual(e.link.sent.map((x) => x.pcId), ids);
+  assert.deepEqual(e.link.sent[0].state.prices.map((p) => p.title), ['1 час', 'Пакет 1', 'Пакет 2']);
+  e.link.sent = [];
+  assert.throws(() => e.hall.applySitePrices({ tariffs: [{ zone: '', hourlyRate: 1, bands: [] }], packages: [pack(1, '')] }), code('VALIDATION'));
+  assert.equal(e.link.sent.length, 0, 'отменённый прайс на экраны не попал');
+  assert.equal(e.hall.stateFor(ids[0]).prices[0].price, '15 000 сум');
+  e.hall.setTariff({ hourlyRate: 16_000 });
+  assert.equal(e.link.sent.length, 5, 'после ошибки обычные правки доходят');
+});
+
+test('пересадка на забронированный компьютер — только с подтверждением; своя бронь закрывается', async () => {
+  const e = setup();
+  const [a, b, c] = [e.pc('ПК 1'), e.pc('ПК 2'), e.pc('ПК 3')];
+  const guest = e.hall.guests.add({ name: 'Азиз' });
+  const time = { from: T0 + 10 * MIN, to: T0 + 120 * MIN, operator: 'Кассир' };
+  e.hall.createBooking({ pcIds: [b], guestName: 'Бек', ...time });
+  const [own] = e.hall.createBooking({ pcIds: [c], guestName: 'Азиз', guestId: guest.id, ...time });
+  const s = await e.hall.startSession({ pcId: a, guestId: guest.id, ...HOUR_PACK });
+  await assert.rejects(e.hall.moveSession(s.id, b), code('RESERVED'));
+  assert.equal((await e.hall.moveSession(s.id, b, 'Кассир', true)).pcId, b);
+  assert.equal(e.hall.bookings.nextFor(b)?.guestName, 'Бек', 'чужая бронь осталась');
+  await e.hall.moveSession(s.id, c);
+  assert.equal(e.hall.bookings.get(own.id).status, 'arrived');
+});
+
+test('бронь: компьютер, указанный дважды, бронируется один раз; компьютер с бронью не убрать', () => {
+  const e = setup();
+  const pc = e.pc('ПК 1');
+  const made = e.hall.createBooking({ pcIds: [pc, pc], from: T0 + 60 * MIN, to: T0 + 120 * MIN, guestName: 'Бек', operator: 'Кассир' });
+  assert.equal(made.length, 1);
+  assert.throws(() => e.hall.removePc(pc), code('PC_BOOKED'));
+  e.hall.cancelBooking(made[0].id);
+  e.hall.removePc(pc);
+});
+
+test('пауза всем отключившимся: одну сессию завершили по ходу — остальные всё равно на паузе', async () => {
+  const e = setup();
+  const pcs = [e.pc('ПК 1'), e.pc('ПК 2'), e.pc('ПК 3')];
+  const s: SessionView[] = [];
+  for (const pcId of pcs) s.push(await e.hall.startSession({ pcId, ...HOUR_PACK }));
+  e.link.online = false;
+  e.link.meanwhile = () => e.hall.stopSession(s[1].id, { operator: 'Кассир' });
+  assert.equal((await e.hall.pauseOffline({ operator: 'Кассир' })).paused, 2);
+  assert.deepEqual(pcs.map((id) => status(e, id)), ['paused', null, 'paused']);
+});
+
+test('диск полон: касса не падает, одна застрявшая сессия не мешает закрыть остальные', async () => {
+  const e = setup();
+  const pcs = [e.pc('ПК 1'), e.pc('ПК 2')];
+  for (const pcId of pcs) await e.hall.startSession({ pcId, ...HOUR_PACK });
+  e.db.exec(`CREATE TRIGGER stuck BEFORE UPDATE ON sessions WHEN OLD.pc_id = ${pcs[0]} BEGIN SELECT RAISE(ABORT, 'диск полон'); END`);
+  e.clock.t += 61 * MIN;
+  assert.deepEqual(e.hall.tick().map((s) => s.pcId), [pcs[1]]);
+  e.db.exec('DROP TRIGGER stuck');
+  assert.deepEqual(e.hall.tick().map((s) => s.pcId), [pcs[0]], 'место появилось — закрылась и она');
+});
+
+test('связь: за другой компьютер не ответить; сбой на сообщении отключает один компьютер, а не кассу', async () => {
+  const e = setup();
+  const hub = new AgentHub(e.hall, { ackTimeoutMs: 300, pingMs: 60_000 });
+  const url = `ws://127.0.0.1:${await hub.listen(0, '127.0.0.1')}/agent`;
+  closers.push(() => hub.close());
+  const connect = async (name: string) => {
+    const { id, code: pair } = e.hall.addPc({ name });
+    const ws = new WebSocket(url);
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ t: 'pair', code: pair }));
+    await new Promise<void>((r) => ws.on('message', (m) => JSON.parse(String(m)).t === 'welcome' && r()));
+    return { id, ws };
+  };
+  const [silent, other] = [await connect('Молчит'), await connect('Чужой')];
+  silent.ws.on('message', (m) => {
+    // Номер — настоящий, но отвечает не тот компьютер
+    const { t, id } = JSON.parse(String(m)) as { t: string; id: number };
+    if (t === 'state') other.ws.send(JSON.stringify({ t: 'ack', id, ok: true }));
+  });
+  await assert.rejects(e.hall.startSession({ pcId: silent.id, ...HOUR_PACK }), code('PC_NO_ANSWER'));
+
+  e.db.exec(`CREATE TRIGGER full BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'диск полон'); END`);
+  const closed = new Promise<number>((r) => other.ws.once('close', r));
+  other.ws.send(JSON.stringify({ t: 'call' }));
+  assert.equal(await closed, 1011);
+  // Сервер узнаёт о закрытии чуть позже самого компьютера
+  for (let i = 0; hub.isOnline(other.id) && i < 50; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([hub.isOnline(silent.id), hub.isOnline(other.id)], [true, false]);
+});

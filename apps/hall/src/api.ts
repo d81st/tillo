@@ -137,7 +137,7 @@ const S = {
   quote: z.object({ pcId: id.optional(), sessionId: id.optional(), guestId: id.optional(), purchase }),
   start: z.object({ pcId: id, guestName: text(80).default(''), guestId: id.optional(), purchase: purchase.optional(), payment, bookingId: id.optional(), ignoreBooking: z.boolean().optional() }),
   extend: z.object({ purchase, payment }),
-  move: z.object({ toPcId: id }),
+  move: z.object({ toPcId: id, ignoreBooking: z.boolean().optional() }),
   stop: z.object({ payment, refundTo: z.enum(['cash', 'card', 'other', 'balance']).optional() }),
   guestNew: z.object({ name: text(80).min(1), phone: text(30).default(''), login: text(20).nullable().default(null), pin: z.string().max(8).default(''), referrer: text(30).optional() }),
   // pin: строка — новый ПИН, null — убрать, не задан — не менять
@@ -460,7 +460,10 @@ export function createHallServer(o: HallServerOptions): Server {
   route('POST', '/api/sessions/pause-offline', 'staff', (c) => hall.pauseOffline({ ids: z.object({ ids: z.array(id).max(500).optional() }).parse(c.body ?? {}).ids, operator: c.staff.name }));
   route('POST', '/api/sessions/:id/pause', 'staff', (c) => hall.pauseSession(pcId(c), c.staff.name));
   route('POST', '/api/sessions/:id/resume', 'staff', (c) => hall.resumeSession(pcId(c), c.staff.name));
-  route('POST', '/api/sessions/:id/move', 'staff', (c) => hall.moveSession(pcId(c), S.move.parse(c.body).toPcId, c.staff.name));
+  route('POST', '/api/sessions/:id/move', 'staff', (c) => {
+    const b = S.move.parse(c.body);
+    return hall.moveSession(pcId(c), b.toPcId, c.staff.name, b.ignoreBooking);
+  });
   route('POST', '/api/sessions/:id/stop', 'staff', (c) => hall.stopSession(pcId(c), { ...S.stop.parse(c.body ?? {}), operator: c.staff.name }));
 
   /* ---------- Бар ---------- */
