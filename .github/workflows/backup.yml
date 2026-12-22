@@ -20,16 +20,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # Без секретов — предупреждение и пропуск, а не красная проверка: запуск по расписанию ложится на последний коммит
+      # main, и красный значок не давал Render выкатить сайт («Auto-Deploy: After CI Checks Pass»)
       - name: Проверка настроек
+        id: cfg
         env:
           URL: ${{ secrets.BACKUP_DATABASE_URL }}
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           if [ -z "$URL" ] || [ -z "$PASS" ]; then
-            echo "::error::Не заданы секреты BACKUP_DATABASE_URL и BACKUP_PASSPHRASE — копия не делается (docs/RESTORE.md)"
-            exit 1
+            echo "::warning::Не заданы секреты BACKUP_DATABASE_URL и BACKUP_PASSPHRASE — копия НЕ делается (docs/RESTORE.md)"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Клиент PostgreSQL 17 (как на сервере базы)
+        if: steps.cfg.outputs.ok == 'true'
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsS -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
@@ -37,6 +43,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17
       - name: Копия
+        if: steps.cfg.outputs.ok == 'true'
         env:
           PGURL: ${{ secrets.BACKUP_DATABASE_URL }}
         run: |
@@ -49,6 +56,7 @@ jobs:
           done
           echo "Объектов в копии: $(wc -l < list.txt)"
       - name: Шифрование
+        if: steps.cfg.outputs.ok == 'true'
         env:
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
@@ -56,6 +64,7 @@ jobs:
           rm -f tillo.dump list.txt
           ls -l *.enc
       - uses: actions/upload-artifact@v6
+        if: steps.cfg.outputs.ok == 'true'
         with:
           name: tillo-db-backup
           path: tillo-*.dump.enc
