@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PUBLIC_DIR } from '../paths.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
@@ -39,7 +42,7 @@ export const sharedMiddleware: readonly Middleware[] = [
   securityHeaders as unknown as Middleware,
   permissionsPolicy,
   compression() as unknown as Middleware,
-  cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now', 'X-Request-Id'] }) as unknown as Middleware,
+  cors({ origin: config.corsOrigin, credentials: true, exposedHeaders: ['ETag', 'X-Server-Now', 'X-Request-Id', 'X-Tillo-Build'] }) as unknown as Middleware,
 ];
 
 /**
@@ -51,5 +54,21 @@ export const sharedMiddleware: readonly Middleware[] = [
 export const apiHeaders: Middleware = (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Server-Now', new Date().toISOString());
+  // Номер сборки экранов, которую отдаёт сервер: вкладка со старой узнаёт о новой (учебник, глава 30)
+  const build = deskBuild();
+  if (build) res.setHeader('X-Tillo-Build', build);
   next();
 };
+
+let build: string | null | undefined;
+/** Номер собранных экранов (dist/build.txt, vite.config.ts); экраны не собраны — null */
+function deskBuild(): string | null {
+  if (build === undefined) {
+    try {
+      build = readFileSync(join(PUBLIC_DIR, 'build.txt'), 'utf8').trim() || null;
+    } catch {
+      build = null;
+    }
+  }
+  return build;
+}

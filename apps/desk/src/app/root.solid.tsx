@@ -26,6 +26,7 @@ import { session } from './session';
 import { loginPage } from './shell';
 import { Toaster, toast } from './toast.solid';
 import { Devtools } from './devtools';
+import { newBuildReady } from '../shared/update';
 
 /**
  * Корень приложения на Solid (учебник, глава 26): маршруты TanStack Router из реестра экранов (shared/screens.ts),
@@ -221,6 +222,12 @@ type LooseNavigate = (o: Record<string, unknown>) => Promise<void>;
 
 function navigate(to: string, opts?: { replace?: boolean; state?: unknown }): void {
   const u = new URL(to, window.location.href);
+  // На сервере новая сборка: переход — полной загрузкой страницы, вкладка получает новую версию (shared/update.ts)
+  if (newBuildReady() && u.pathname !== window.location.pathname && !opts?.state) {
+    if (opts?.replace) window.location.replace(u.href);
+    else window.location.assign(u.href);
+    return;
+  }
   void (router.navigate as unknown as LooseNavigate)({
     to: u.pathname,
     search: Object.fromEntries(u.searchParams),

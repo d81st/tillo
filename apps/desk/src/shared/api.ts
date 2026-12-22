@@ -6,6 +6,7 @@ import { createRpcClient } from '@tillo/rpc/client';
 import type { ServerFns } from '../../../hub/src/server-fns';
 import { setServerNow } from './clock';
 import { getDevice } from './device';
+import { noteServerBuild } from './update';
 
 /**
  * Access-токен только в памяти вкладки. В localStorage его нельзя: любой скрипт на странице
@@ -193,7 +194,10 @@ export async function rpcFetch(request: Request): Promise<Response> {
     }
     const sentAt = Date.now();
     const res = await fetch(request.url, { method: request.method, headers, body, credentials: 'same-origin', signal: request.signal });
-    if (!res.headers.get('X-From-Cache')) setServerNow(res.headers.get('X-Server-Now'), sentAt);
+    if (!res.headers.get('X-From-Cache')) {
+      setServerNow(res.headers.get('X-Server-Now'), sentAt);
+      noteServerBuild(res.headers.get('X-Tillo-Build'));
+    }
     return res;
   };
   let res: Response;
