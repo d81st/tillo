@@ -7,12 +7,12 @@ import { claimFieldId } from './form.solid';
 import { Icon } from '../../shared/icons.solid';
 
 /**
- * Простые детали shadcn на Solid — та же разметка и те же классы (components/ui/classes.ts), что у версий на React:
+ * Простые детали shadcn на Solid (классы — components/ui/classes.ts):
  * пустой список, плашка, заглушка загрузки, карточка, таблица, поле ввода.
  */
 type Div = JSX.HTMLAttributes<HTMLDivElement>;
 
-/** as — другой тег вместо div (как asChild у React: <Card asChild><section>…) */
+/** as — другой тег вместо div: <Card as="section"> */
 const slot = (name: string, base: string) => (props: Div & { as?: 'section' | 'div' | 'aside' | 'form'; onSubmit?: (e: SubmitEvent) => void }) => {
   const [local, rest] = splitProps(props, ['class', 'as']);
   return <Dynamic component={local.as ?? 'div'} data-slot={name} class={cn(base, local.class)} {...rest} />;
@@ -100,7 +100,7 @@ export function NativeSelect(props: JSX.SelectHTMLAttributes<HTMLSelectElement>)
     </div>
   );
   // Значение — после вариантов и заново при каждой их смене (варианты пришли с сервера позже): иначе браузер
-  // не находит такого варианта и показывает первый. Как управляемый <select> у React
+  // не находит такого варианта и показывает первый. Как управляемый <select>
   createRenderEffect(() => {
     options();
     const v = local.value;

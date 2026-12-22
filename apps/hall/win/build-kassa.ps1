@@ -13,8 +13,10 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 
 Push-Location $hall
 try {
-  npm --prefix ui ci
-  if ($LASTEXITCODE -ne 0) { throw 'Пакеты экрана кассы не поставились' }
+  if (-not (Test-Path 'app/node_modules')) {
+    npm --prefix app ci
+    if ($LASTEXITCODE -ne 0) { throw 'Пакеты экрана кассы не поставились' }
+  }
   npm run ui:build
   if ($LASTEXITCODE -ne 0) { throw 'Экран кассы не собрался' }
   node scripts/build-kassa-exe.mjs --out (Join-Path $stage 'TilloKassa.exe')

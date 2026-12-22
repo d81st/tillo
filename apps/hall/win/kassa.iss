@@ -44,8 +44,8 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs crea
 
 [Icons]
 ; Экран кассы. С окном программы (TilloKassaApp.exe, сборка с /DWithApp, нужен WebView2 — он есть в Windows 11 и в
-; обновлённой Windows 10) ярлык «Касса Tillo» открывает его, а экран в Edge остаётся запасным ярлыком «(в браузере)», пока
-; программу не проверят в клубе. Без окна — как раньше: Edge отдельным окном без вкладок; нет Edge — обычная ссылка
+; обновлённой Windows 10) ярлык «Касса Tillo» открывает его, а «(в браузере)» — запасной ярлык на тот же экран в Edge:
+; если окно не открывается (сломан WebView2), зал всё равно можно вести. Без окна — как раньше: Edge отдельным окном без вкладок; нет Edge — обычная ссылка
 Name: "{commondesktop}\Касса Tillo"; Filename: "{app}\TilloKassaApp.exe"; Tasks: desktopicon; Check: UseApp
 Name: "{commonprograms}\Касса Tillo"; Filename: "{app}\TilloKassaApp.exe"; Check: UseApp
 Name: "{commonprograms}\Касса Tillo (в браузере)"; Filename: "{code:EdgePath}"; Parameters: "--app=http://localhost:4780 --window-size=1440,900"; IconFilename: "{app}\TilloKassa.exe"; Check: EdgeSpare

@@ -47,7 +47,7 @@ function Lines(props: { lines: ReportLine[]; query: string }) {
   );
 }
 
-/** Части отчёта модулей: описание и включён ли модуль (как useReportScreens у React) */
+/** Части отчёта модулей: описание и включён ли модуль */
 export function createReportScreens(): Accessor<Array<{ rep: ReportScreen; on: boolean }>> {
   const { hasModule } = useAuth();
   return createMemo(() => screens().flatMap((s) => (s.report ? [{ rep: s.report, on: hasModule(s.module as ModuleKey) }] : [])));

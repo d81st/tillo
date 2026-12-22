@@ -1,4 +1,4 @@
-# Касса ПК-клуба на Node (apps/hall/): типы, тесты сервера зала, сборка экрана кассира и проверка типов программы на Tauri.
+# Касса ПК-клуба на Node (apps/hall/): типы, тесты сервера зала, сборка экрана кассира.
 # Сборки под Windows (программа ПК, установщики) — в hall-pc.yml и hall-app.yml.
 name: Касса ПК-клуба — проверки
 
@@ -34,16 +34,12 @@ jobs:
           cache: npm
           cache-dependency-path: |
             apps/hall/package-lock.json
-            apps/hall/ui/package-lock.json
             apps/hall/app/package-lock.json
       - run: npm ci
-      - run: npm ci --prefix ui
       - run: npm ci --prefix app
       - name: Проверка типов
         run: npx tsc --noEmit
       - name: Тесты
         run: npm test
-      - name: Сборка экрана кассира (браузер)
+      - name: Сборка экрана кассира (и проверка его типов)
         run: npm run ui:build
-      - name: Проверка типов программы «Касса Tillo» (Tauri + Solid)
-        run: npm run typecheck --prefix app

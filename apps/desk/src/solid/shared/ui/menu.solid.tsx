@@ -27,7 +27,7 @@ export function Menu(props: { items: MenuItem[]; label?: string }) {
         <DropdownMenuTrigger as={(p: Record<string, unknown>) => <IconButton {...p} aria-haspopup="menu" data-state={p['aria-expanded'] ? 'open' : 'closed'} icon="more" label={label()} />} />
         <DropdownMenuContent
           // Клик внутри меню не «проваливается» в строку или карточку под ним: события из портала Solid
-          // доносит до родителя-компонента, как React
+          // доносит до родителя-компонента
           onClick={(e: MouseEvent) => e.stopPropagation()}
           onCloseAutoFocus={() => {
             const run = pending;

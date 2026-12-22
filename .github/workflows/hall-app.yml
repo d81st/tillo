@@ -2,13 +2,12 @@
 # сборка программы и установщика, запуск рядом с живым залом (сервер кассы на имитаторах, порт 4780) и проход
 # по экрану через отладку WebView2. Готовые TilloKassaApp.exe, установщик и снимки — в служебной ссылке репозитория
 # refs/ci/kassa-app (git fetch origin refs/ci/kassa-app; квота артефактов GitHub бывает переполнена) и в артефакте «tillo-kassa-app».
-# Старый экран кассы (apps/hall/ui, ярлык Edge) не трогаем: он работает, пока новую программу не проверят в клубе.
 name: Касса Tillo — программа (Windows)
 
 on:
   push:
     branches: [main]
-    paths: ['apps/hall/app/**', 'apps/hall/ui/**', 'apps/hall/src/**', 'apps/hall/win/**', 'apps/hall/scripts/build-kassa-exe.mjs', '.github/workflows/hall-app.yml']
+    paths: ['apps/hall/app/**', 'apps/hall/src/**', 'apps/hall/win/**', 'apps/hall/scripts/build-kassa-exe.mjs', '.github/workflows/hall-app.yml']
   workflow_dispatch:
 
 permissions:
@@ -73,7 +72,7 @@ jobs:
           Stop-Process -Id $hall.Id -Force -ErrorAction SilentlyContinue
           exit $code
       # Касса целиком одним установщиком (глава 35): служба TilloKassa.exe и окно программы рядом; ярлык — в окно,
-      # экран в Edge — запасной ярлык, пока окно не проверят в клубе. Без окна установщик собирает hall-pc.yml, как раньше
+      # тот же экран в Edge — запасной ярлык. Без окна установщик собирает hall-pc.yml, как раньше
       - name: Общий установщик кассы — служба и окно программы
         working-directory: apps/hall/win
         run: ./build-kassa.ps1 -Version "0.1.${{ github.run_number }}" -AppExe ../app/out/TilloKassaApp.exe
@@ -98,7 +97,7 @@ jobs:
           **Как поставить — один файл.** Скачайте **Tillo-Kassa-Setup.exe** ниже и запустите на компьютере кассы: он ставит кассу целиком — службу
           (к ней подключаются игровые ПК, работает и без открытого окна) и окно программы. Ставится и на новый компьютер, и поверх прежней кассы — база сохраняется.
           Установщик без подписи, поэтому Windows покажет «Система Windows защитила ваш компьютер» — нажмите «Подробнее» → «Выполнить в любом случае».
-          Ярлык «Касса Tillo» открывает окно программы; если что-то не так — в меню «Пуск» есть запасной «Касса Tillo (в браузере)», он работает как раньше.
+          Ярлык «Касса Tillo» открывает окно программы; если что-то не так — в меню «Пуск» есть запасной «Касса Tillo (в браузере)», это тот же экран.
 
           Tillo-Kassa-App-Setup.exe — только окно программы, для компьютера, где касса уже стоит. Новая сборка ставится поверх прежней.
 

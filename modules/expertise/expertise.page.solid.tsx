@@ -217,7 +217,7 @@ export default function ExpertisePage() {
 }
 
 const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(/\s+/g, '')));
-/** Поле показывает ровно принятое (как управляемое поле React) */
+/** Поле показывает ровно принятое */
 const digits = (set: (v: string) => void) => (e: InputEvent & { currentTarget: HTMLInputElement }) => {
   const v = e.currentTarget.value.replace(/\D/g, '');
   if (e.currentTarget.value !== v) e.currentTarget.value = v;

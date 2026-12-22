@@ -12,6 +12,6 @@ test('каждое событие журнала описано словами',
     }
   }
   assert.ok(kinds.size > 40, `событий нашлось ${kinds.size}`);
-  const words = readFileSync(new URL('../ui/src/features/history/journal.ts', src), 'utf8');
+  const words = readFileSync(new URL('../app/src/features/history/journal.ts', src), 'utf8');
   assert.deepEqual([...kinds].filter((k) => !words.includes(`case '${k}':`)), []);
 });

@@ -1,6 +1,6 @@
 import type { PlanItemKind, RoomType } from '../plan.types';
 
-/** Детали плана без разметки — общие для фигур на React (редактор) и Solid (живая карта) */
+/** Детали плана без разметки — общие для редактора и живой карты */
 
 export const ROOM_LABELS: Record<RoomType, string> = {
   ps: 'PlayStation',

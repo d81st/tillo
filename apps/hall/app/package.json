@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Касса ПК-клуба — программа: окно Tauri 2 и экран кассы на SolidJS (рядом со старым экраном apps/hall/ui)",
+  "description": "Касса ПК-клуба — экран кассира на SolidJS: в окне программы (Tauri 2) и с сервера зала (браузер)",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",

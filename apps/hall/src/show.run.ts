@@ -15,7 +15,7 @@ export async function runDemo(): Promise<void> {
   console.log('Касса Tillo — показ. Готовим зал: 40 компьютеров, гости, бар и брони придуманы.');
   const ui = seaUi();
   try {
-    await startShow({ port, host: '127.0.0.1', demo: true, ...(ui ? { ui } : { uiDir: join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist') }) });
+    await startShow({ port, host: '127.0.0.1', demo: true, ...(ui ? { ui } : { uiDir: join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'dist') }) });
   } catch (err) {
     if ((err as { code?: string }).code !== 'EADDRINUSE') throw err;
     // Ярлык нажали второй раз: показ уже идёт (или ещё заполняется — подождём) — просто открываем его экран

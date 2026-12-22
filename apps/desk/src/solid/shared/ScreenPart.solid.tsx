@@ -6,7 +6,7 @@ import type { SolidPartLoader } from '../../shared/screens';
 const cache = new Map<SolidPartLoader<any>, Component<any>>();
 
 /**
- * Часть модуля внутри экрана ядра на Solid (как shared/ScreenPart.tsx у React): код грузится, когда часть показали.
+ * Часть модуля внутри экрана ядра на Solid: код грузится, когда часть показали.
  * props передаются как есть — геттеры остаются живыми, часть обновляется вместе с экраном.
  */
 export function ScreenPart<P extends object>(props: { load: SolidPartLoader<P>; props: P; fallback?: JSX.Element }) {

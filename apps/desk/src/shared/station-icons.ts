@@ -1,6 +1,6 @@
 import type { IconName } from './icon-paths';
 
-/** Значки точек (стол, приставка, бильярд, VR) — без разметки, общие для React и Solid */
+/** Значки точек (стол, приставка, бильярд, VR) — без разметки */
 export const STATION_ICONS = ['station', 'gamepad', 'billiard', 'vr'] as const;
 
 export function stationIcon(icon: string | null | undefined): IconName {

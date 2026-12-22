@@ -60,9 +60,9 @@ function startKassa(): void {
   // Выпуски программы ПК: папка updates рядом с базой (два файла от сборки: .exe и .release.json); раздаём только с верной подписью
   hall.attachUpdates(new Updates(join(dirname(dbPath), 'updates'), RELEASE_PUBLIC_KEY));
   const staff = new Staff(db);
-  // Экран кассы: из самого файла (TilloKassa.exe) или из каталога ui/dist рядом с программой
+  // Экран кассы: из самого файла (TilloKassa.exe) или из каталога app/dist рядом с программой
   const ui = seaUi();
-  const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
+  const uiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'dist');
   // Ключ кассы для сайта в базе закрыт ключом из файла рядом с базой: копия базы без файла его не раскрывает
   const cloud = new Cloud(db, hall, { url: process.env.HALL_CLOUD_URL, version: '0.1.0', machine: hostname(), sealer: fileSealer(join(dirname(dbPath), 'kassa.secret')) });
   cloud.attachStaff(staff);

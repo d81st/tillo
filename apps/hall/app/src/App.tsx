@@ -251,7 +251,7 @@ function Shell(props: { onLogout: () => void }) {
               <HistoryPage />
             </Match>
             <Match when={page() === 'settings'}>
-              {/* Новая вкладка — новые настройки (как key в старом экране) */}
+              {/* Новая вкладка — новые настройки */}
               <Show when={settingsTab()} keyed>
                 {(tab) => <SettingsPage initial={tab} />}
               </Show>

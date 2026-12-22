@@ -1,7 +1,7 @@
 import { formatTime } from '@/shared/format';
 import type { Booking } from '@/shared/types';
 
-/** Брони без разметки: время брони и состояние «ждём / опаздывает» по часам — общее для React и Solid */
+/** Брони без разметки: время брони и состояние «ждём / опаздывает» по часам */
 
 export function bookingRange(b: Pick<Booking, 'startsAt' | 'endsAt' | 'unlimited'>): string {
   return b.unlimited ? `${formatTime(b.startsAt)} · без лимита` : `${formatTime(b.startsAt)}–${formatTime(b.endsAt)}`;

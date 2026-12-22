@@ -100,7 +100,7 @@ export function Field(props: { label?: JSX.Element; error?: string; hint?: JSX.E
 }
 
 /**
- * Раскрываемый блок редких полей формы (как MoreFields у React на Radix Collapsible): кнопка с aria-expanded
+ * Раскрываемый блок редких полей формы: кнопка с aria-expanded
  * и aria-controls, закрытое содержимое не рисуется (сам блок остаётся, скрытый).
  */
 export function MoreFields(props: { label: string; summary?: string; defaultOpen?: boolean; children: JSX.Element }) {
@@ -148,14 +148,14 @@ export function MoneyInput(props: { value: number | null; onChange: (v: number |
         autocomplete="off"
         value={props.value === null ? '' : formatNumber(props.value)}
         placeholder={props.placeholder ?? '0'}
-        // Как autoFocus у React: фокус сразу при появлении (атрибут в разметку не пишется)
+        // Фокус сразу при появлении (атрибут в разметку не пишется)
         ref={(el) => props.autofocus && queueMicrotask(() => el.focus())}
         disabled={props.disabled}
         onInput={(e) => {
           const v = parseMoney(e.currentTarget.value);
           const next = v === null ? null : Math.min(v, 999_999_999);
           props.onChange(next);
-          // Поле всегда показывает число с разрядами (как у React: значение — из состояния)
+          // Поле всегда показывает число с разрядами
           const shown = next === null ? '' : formatNumber(next);
           if (e.currentTarget.value !== shown) e.currentTarget.value = shown;
         }}
@@ -258,7 +258,7 @@ export function NumberStepper(props: { value: string; onChange: (v: string) => v
             aria-label={props.label}
             onInput={(e) => {
               const v = e.currentTarget.value.replace(min() < 0 ? /[^\d-]/g : /\D/g, '').slice(0, 9);
-              // Поле показывает ровно то, что принято (как управляемое поле React)
+              // Поле показывает ровно то, что принято
               if (v !== e.currentTarget.value) e.currentTarget.value = v;
               props.onChange(v);
             }}

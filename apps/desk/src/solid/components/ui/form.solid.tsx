@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import * as c from '@/components/ui/classes';
 
 /**
- * Детали форм shadcn на Solid — та же разметка и те же классы (components/ui/classes.ts), что у версий на React:
+ * Детали форм shadcn на Solid (классы — components/ui/classes.ts):
  * метка, подпись поля, поле (обёртка), подсказка и ошибка, поле с подписью внутри рамки.
  */
 
@@ -29,7 +29,7 @@ export function Label(props: JSX.LabelHTMLAttributes<HTMLLabelElement>) {
 }
 
 /**
- * Связь поля с подписью. React-версия узнаёт поле ввода среди детей (cloneElement); на Solid поле ввода само
+ * Связь поля с подписью. Поле ввода само
  * «занимает» номер подписи (claimFieldId): тогда подпись указывает на него (for), а без поля ввода обёртка — группа
  * с aria-labelledby (переключатели, «таблетки»).
  */

@@ -13,7 +13,7 @@ type Kind = 'online' | 'fiscal';
 /**
  * Подключение провайдера: у каждого клуба свой мерчант (Click / Payme / Uzum) и своя касса.
  * Ключи уходят на сервер и хранятся зашифрованными; обратно не показываются — только «сохранён».
- * Форма создаётся заново после сохранения (как key у React) — поля берут то, что теперь на сервере.
+ * Форма создаётся заново после сохранения — поля берут то, что теперь на сервере.
  */
 function ProviderForm(props: { kind: Kind; providers: ProviderInfo[]; current: IntegrationView | null; secretsReady: boolean; onSaved: () => void }) {
   const { run, pending } = useAction();

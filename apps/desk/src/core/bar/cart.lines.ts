@@ -1,6 +1,6 @@
 import type { Product } from '../catalog/catalog.types';
 
-/** Корзина плиток товаров (id товара → количество) и её строки — общие для React и Solid */
+/** Корзина плиток товаров (id товара → количество) и её строки */
 export type Cart = Record<number, number>;
 
 export function cartLines(cart: Cart, products: Product[]) {

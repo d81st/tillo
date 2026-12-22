@@ -3,7 +3,7 @@ import type { UiSource } from './api.js';
 
 /**
  * Касса одним файлом (TilloKassa.exe, Node SEA): экран кассы лежит внутри самого файла как «ресурсы» под именами ui/<имя>.
- * Обычный запуск (node, разработка) — не SEA: экран берётся из каталога ui/dist.
+ * Обычный запуск (node, разработка) — не SEA: экран берётся из каталога app/dist.
  */
 export const runsAsSingleFile = (): boolean => {
   try {

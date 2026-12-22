@@ -126,7 +126,7 @@ export function HallPage(props: { go: (p: Page) => void }) {
           <Empty title="Таких компьютеров сейчас нет" />
         </Show>
 
-        {/* Другой компьютер — новая панель (как key в старом экране) */}
+        {/* Другой компьютер — новая панель */}
         <Show when={open()?.id} keyed>
           {(_id) => <PcPanel pc={open()!} onClose={() => setOpenId(null)} goShift={() => props.go('shift')} />}
         </Show>

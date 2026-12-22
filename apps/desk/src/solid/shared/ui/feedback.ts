@@ -38,11 +38,11 @@ export function useAction() {
   return { run, pending };
 }
 
-/** Правило поля формы: [поле, текст ошибки или пусто] (как FieldRule у React) */
+/** Правило поля формы: [поле, текст ошибки или пусто] */
 export type FieldRule = readonly [field: string, error: string | null | undefined | false];
 
 /**
- * Ошибки формы (как useFormError у React): свои проверки (rules — функция, пересчитывается на лету) и ошибка поля
+ * Ошибки формы: свои проверки (rules — функция, пересчитывается на лету) и ошибка поля
  * с сервера. Свои ошибки видны после первой попытки отправить; серверная — до следующей отправки.
  */
 export function useFormError(rules: () => readonly FieldRule[] = () => []) {

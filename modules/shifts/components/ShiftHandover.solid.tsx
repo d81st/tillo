@@ -4,7 +4,7 @@ import { Icon } from '@/solid/shared/icons.solid';
 import { noteHead, noteMeta, noteText } from '../shifts.classes';
 import type { Handover } from '../shifts.types';
 
-/** Записка от прошлой смены (как HandoverNote у React): что важно знать, принимая кассу и зал */
+/** Записка от прошлой смены: что важно знать, принимая кассу и зал */
 export function HandoverNote(props: { note: NonNullable<Handover['note']>; title?: string }) {
   return (
     <div class="rounded-[var(--radius-sm)] border border-[color-mix(in_srgb,var(--debt)_35%,transparent)] bg-[var(--debt-soft)] px-[14px] py-3">
@@ -22,7 +22,7 @@ export function HandoverNote(props: { note: NonNullable<Handover['note']>; title
 }
 
 /**
- * Чек-лист смены (как Checklist у React): галочки по пунктам, которые задал владелец. Пункты — по месту (For по строке):
+ * Чек-лист смены: галочки по пунктам, которые задал владелец. Пункты — по месту (For по строке):
  * владелец поменял список в настройках — отмеченные остаются отмеченными.
  */
 export function Checklist(props: { items: string[]; done: string[]; onChange: (v: string[]) => void; title: string }) {

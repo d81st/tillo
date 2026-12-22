@@ -1,7 +1,7 @@
 import type { OnlineConfig } from './payments.types';
 import { rpc } from '@/shared/rpc';
 
-/** Включена ли оплата по QR — без разметки, для React (payments.online.ts) и Solid */
+/** Включена ли оплата по QR — без разметки */
 
 export const OFF: OnlineConfig = { on: false, provider: '', title: '', test: false };
 let cache: { at: number; p: Promise<OnlineConfig> } | null = null;

@@ -16,7 +16,7 @@ import { startShow } from './show.js';
 const empty = process.env.PLAY_EMPTY === '1';
 const show = await startShow({
   port: Number(process.env.HALL_PORT ?? 4790),
-  uiDir: join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist'),
+  uiDir: join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'dist'),
   empty,
   outage: process.env.PLAY_OUTAGE === '1',
   cloudUrl: process.env.HALL_CLOUD_URL,

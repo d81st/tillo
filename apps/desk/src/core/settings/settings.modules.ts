@@ -3,7 +3,7 @@ import type { ConfirmFn } from '../../shared/ui/feedback.types';
 import type { ModuleKey } from '../../shared/types';
 
 /**
- * Выбор модулей — общее для React (первый вход) и Solid (Настройки → Модули): какие плитки показать и что
+ * Выбор модулей — общее для первого входа и «Настройки → Модули»: какие плитки показать и что
  * включается и выключается вместе. Разметка — в ModulesPicker.tsx и ModulesPicker.solid.tsx.
  */
 

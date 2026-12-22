@@ -1,7 +1,7 @@
 ﻿# Сторож кассы на компьютере администратора (запускать вошедшим пользователем Windows).
 # При входе в Windows касса поднимается сама. Упала или закрылась — сторож поднимает её снова.
 # Экран — ярлык «Касса Tillo» на рабочем столе: это страница http://localhost:4780, сервер живёт отдельно.
-# Нужны Node.js и один раз выполненный в папке hall: npm install и npm run ui:build.
+# Нужны Node.js и один раз выполненный в папке hall: npm install, npm run ui:install и npm run ui:build.
 
 $ErrorActionPreference = 'Stop'
 $hall = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path

@@ -4,9 +4,9 @@ import { calendarClassNames as k, calendarRoot } from '@/components/ui/classes';
 import { Icon } from '../../shared/icons.solid';
 
 /**
- * Календарь на Solid — своя замена react-day-picker 9 (у Solid такой библиотеки нет): та же разметка, роли, подписи
- * для читалки экрана и классы (calendarClassNames), поэтому выглядит так же, как календарь React-экранов.
- * Неделя с понедельника, дни соседних месяцев видны. Клавиатура как у react-day-picker: стрелки — по дням и неделям,
+ * Календарь на Solid — свой (готовой библиотеки у Solid нет): разметка, роли, подписи
+ * для читалки экрана и классы (calendarClassNames).
+ * Неделя с понедельника, дни соседних месяцев видны. Клавиатура: стрелки — по дням и неделям,
  * PageUp/PageDown — по месяцам (с Shift — по годам), Home/End — к началу и концу недели; недоступные дни пропускаются.
  */
 
@@ -44,9 +44,9 @@ export function Calendar(props: {
   /** Фокус на день сразу при появлении (выбранный, сегодня или первый доступный) */
   autofocus?: boolean;
   class?: string;
-  /** Выбор нельзя снять повторным нажатием (как required у react-day-picker) */
+  /** Выбор нельзя снять повторным нажатием */
   required?: boolean;
-  /** Месяц снаружи (как month / onMonthChange у react-day-picker): страница сама решает, какой месяц показан */
+  /** Месяц снаружи: страница сама решает, какой месяц показан */
   month?: Date;
   onMonthChange?: (d: Date) => void;
   /** Дни соседних месяцев (по умолчанию видны); false — пустые клетки, как showOutsideDays={false} */
@@ -57,7 +57,7 @@ export function Calendar(props: {
   dayLabel?: (d: Date) => string;
   /** Дополнительный класс клетки дня (как modifiersClassNames) */
   dayClass?: (d: Date) => string | false | undefined;
-  /** Дополнительные классы сетки и кнопки дня (как classNames у react-day-picker) */
+  /** Дополнительные классы сетки и кнопки дня */
   gridClass?: string;
   dayButtonClass?: string;
 }) {
@@ -118,7 +118,7 @@ export function Calendar(props: {
     if (!step) return;
     e.preventDefault();
     e.stopPropagation();
-    // Home и End — один шаг, без пропуска (как у react-day-picker): недоступный конец недели — остаёмся
+    // Home и End — один шаг, без пропуска: недоступный конец недели — остаёмся
     if (e.key === 'Home' || e.key === 'End') {
       const t = step(d);
       if (!disabled(t)) focusDay(t);
@@ -175,7 +175,7 @@ export function Calendar(props: {
                         const off = () => disabled(d);
                         const isFocused = () => same(d, focused() ?? undefined);
                         const hidden = () => outside() && props.showOutsideDays === false;
-                        // Пометки ячейки — в порядке react-day-picker: признаки дня, затем выбор
+                        // Пометки ячейки — по порядку: признаки дня, затем выбор
                         const mods = () =>
                           [isFocused() && 'rdp-focused', off() && 'rdp-disabled', hidden() && 'rdp-hidden', outside() && 'rdp-outside', isToday && 'rdp-today', isSel() && 'rdp-selected', props.dayClass?.(d)]
                             .filter(Boolean)

@@ -10,7 +10,7 @@ import { Button, Field, IconButton, MoneyInput, Segmented, Sheet, SheetActions, 
 type Row = { kind: 'one' | 'add'; group: string; name: string; priceDelta: number | null };
 
 /**
- * Варианты и добавки блюда (как DishOptionsEditor у React): «один из группы» (размер, мясо — гость выбирает ровно один)
+ * Варианты и добавки блюда: «один из группы» (размер, мясо — гость выбирает ровно один)
  * и «добавки» по желанию (сыр, соус). У каждого — прибавка к цене (можно 0). Строки — по месту: поле, в котором
  * печатают, не пересоздаётся.
  */

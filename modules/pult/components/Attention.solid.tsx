@@ -15,7 +15,7 @@ interface Ctx {
   go: (to: string) => void;
 }
 
-/** Что требует внимания прямо сейчас — от срочного к спокойному (без фреймворка, как buildAlerts у React) */
+/** Что требует внимания прямо сейчас — от срочного к спокойному */
 const TONE: Record<AlertItem['tone'], string> = { danger: 'before:bg-money-out', warning: 'before:bg-money-debt', info: 'before:bg-primary' };
 
 export function buildAlerts({ summary: sm, extra, can, hasModule, go }: Ctx): AlertItem[] {

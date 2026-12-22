@@ -1,8 +1,8 @@
 import * as s from '../../../shared/ui/styles';
 
 /**
- * Стили списков, карточек и строк — те же, что shared/ui/styles.ts. Помощники, которые там отдают свойства для React
- * (className), здесь отдают их для Solid (class).
+ * Стили списков, карточек и строк — те же, что shared/ui/styles.ts. Помощники, которые там отдают свойство
+ * className, здесь отдают class (так его называет Solid).
  */
 export * from '../../../shared/ui/styles';
 

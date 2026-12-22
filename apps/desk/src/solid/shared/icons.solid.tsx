@@ -3,7 +3,7 @@ import { ICON_PATHS, type IconName } from '../../shared/icon-paths';
 
 export type { IconName } from '../../shared/icon-paths';
 
-/** Значок из общего набора (shared/icon-paths.ts) — та же разметка, что у Icon на React. Размеры: 16 / 20 / 24 */
+/** Значок из общего набора (shared/icon-paths.ts). Размеры: 16 / 20 / 24 */
 export function Icon(props: { name: IconName; size?: 16 | 20 | 24 | 28 | 32 | 40; class?: string; title?: string }) {
   const size = () => props.size ?? 20;
   return (

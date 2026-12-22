@@ -5,7 +5,7 @@ import type { Channel } from './reports.types';
 
 /**
  * Строки кассы (одни на отчёт, смену и сдачу смены) по порядку: строки модулей и строки ядра (продажи 30, предоплата 50). Строка с модулем видна при
- * включённом модуле, без него — только если сумма не ноль (старые данные). Общее для React (useCashLines) и Solid (createCashLines)
+ * включённом модуле, без него — только если сумма не ноль (старые данные). Живая версия — createCashLines
  */
 export function cashLinesFor(hasModule: (m: ModuleKey) => boolean, t: Terms) {
   const core: CashLine[] = [

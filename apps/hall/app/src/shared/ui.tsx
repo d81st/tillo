@@ -2,7 +2,7 @@ import { createContext, createSignal, For, onCleanup, onMount, Show, splitProps,
 import { errorText } from './api';
 import { moneyInput } from './format';
 
-/** Общие детали экрана кассы: кнопки, поля, боковая панель, сообщения (те же, что у старого экрана apps/hall/ui) */
+/** Общие детали экрана кассы: кнопки, поля, боковая панель, сообщения */
 
 export const cn = (...parts: Array<string | false | null | undefined>): string => parts.filter(Boolean).join(' ');
 

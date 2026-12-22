@@ -1,4 +1,4 @@
-/** Мини-график накопленной выручки (плитка пульта, плитка отчёта): точки линии и классы — общие для React и Solid */
+/** Мини-график накопленной выручки (плитка пульта, плитка отчёта): точки линии и классы */
 export function sparkGeometry(values: number[]): { line: string; end: number[] } | null {
   if (values.length < 2) return null;
   let acc = 0;

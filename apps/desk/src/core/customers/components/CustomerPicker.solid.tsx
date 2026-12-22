@@ -142,7 +142,7 @@ export default function CustomerPicker(props: {
               value={props.value.phone}
               onInput={(e) => {
                 const v = maskPhone(e.currentTarget.value);
-                // Поле показывает ровно то, что принято (как управляемое поле React)
+                // Поле показывает ровно то, что принято
                 if (v !== e.currentTarget.value) e.currentTarget.value = v;
                 props.onChange({ ...props.value, phone: v });
               }}

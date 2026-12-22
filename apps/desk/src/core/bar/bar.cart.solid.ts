@@ -3,7 +3,7 @@ import { useAuth } from '../../solid/shared/auth';
 import { cartAdd, cartClear, cartSet, cartSnapshot, cartSync, cartView, subscribeCart, useCartOwner } from './bar.cart.store';
 
 /**
- * Общая корзина бара для Solid: та же, что у React (bar.cart.store.ts). Количество на плитке, счётчик и сумма —
+ * Общая корзина бара для Solid (хранилище — bar.cart.store.ts). Количество на плитке, счётчик и сумма —
  * производные одного снимка: положили товар — меняются только они.
  */
 export function createBarCart() {

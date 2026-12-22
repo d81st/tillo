@@ -1,6 +1,6 @@
 import { rpc } from '@/shared/rpc';
 
-/** Копии уже открытых картинок — в памяти вкладки (после перезагрузки и выхода пропадают); не больше 80 штук. Общие для React и Solid */
+/** Копии уже открытых картинок — в памяти вкладки (после перезагрузки и выхода пропадают); не больше 80 штук. */
 export const blobCache = new Map<number, Blob>();
 export async function loadBlob(id: number): Promise<Blob> {
   const hit = blobCache.get(id);

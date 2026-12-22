@@ -13,7 +13,7 @@ export const toast: ToastApi = {
 
 /**
  * Место уведомлений: на телефоне сверху, на компьютере справа внизу. Цвета и шрифт — переменными самого Sonner
- * (его стили подключаются вне слоёв), как было у версии на React.
+ * (его стили подключаются вне слоёв).
  */
 export function Toaster() {
   const desktop = createMediaQuery('(min-width: 1024px)');

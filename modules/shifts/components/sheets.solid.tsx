@@ -112,7 +112,7 @@ export function CashBlock(props: { s: ShiftSummary }) {
 }
 
 /**
- * Сдать смену (как CloseShiftSheet у React). Смена — живая: продажа или оплата на другой кассе, пока окно открыто,
+ * Сдать смену. Смена — живая: продажа или оплата на другой кассе, пока окно открыто,
  * меняют «Наличных должно быть», расхождение и список товара на баре; уже вписанные количества остаются.
  */
 export function CloseShiftSheet(props: { s: ShiftSummary; onClose: () => void; onDone: () => void }) {
@@ -285,7 +285,7 @@ export function CloseShiftSheet(props: { s: ShiftSummary; onClose: () => void; o
   );
 }
 
-/** Инкассация или внесение наличных (как CashMoveSheet у React) */
+/** Инкассация или внесение наличных */
 export function CashMoveSheet(props: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [kind, setKind] = createSignal<'withdrawal' | 'deposit'>('withdrawal');
@@ -322,7 +322,7 @@ export function CashMoveSheet(props: { onClose: () => void; onDone: () => void }
   );
 }
 
-/** Подтвердить сданную смену (как ConfirmShiftSheet у React): проверить кассу, при нужде исправить наличные */
+/** Подтвердить сданную смену: проверить кассу, при нужде исправить наличные */
 export function ConfirmShiftSheet(props: { row: ShiftListRow; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const row = () => props.row;

@@ -26,7 +26,7 @@ interface Hit {
 /**
  * Быстрый поиск по всему клубу: Ctrl+K или значок лупы в шапке.
  * Клиент, стол, сессия по номеру (#123), товар или раздел — Enter открывает.
- * Окно — Kobalte Dialog, список — командная палитра (как cmdk у версии на React): стрелки по кругу, Enter, Home/End, Esc.
+ * Окно — Kobalte Dialog, список — командная палитра: стрелки по кругу, Enter, Home/End, Esc.
  */
 export default function GlobalSearch(props: { pages: Array<{ to: string; label: string; icon: string }>; onClose: () => void }) {
   const navigate = useNavigate();
@@ -101,7 +101,7 @@ export default function GlobalSearch(props: { pages: Array<{ to: string; label: 
     }
     return out;
   });
-  // Новые результаты — выбор снова на первом (как у cmdk)
+  // Новые результаты — выбор снова на первом
   createEffect(on(hits, () => setSelected(0)));
   const groups = () => [...new Set(hits().map((h) => h.group))];
   const itemId = (h: Hit) => `${uid}-${h.key}`;

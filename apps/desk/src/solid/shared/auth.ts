@@ -2,7 +2,7 @@ import type { ModuleKey, Permission, User } from '../../shared/types';
 import { useShell } from '../shell';
 
 /**
- * Вход и права для страницы на Solid — как useAuth у React (shared/auth.tsx), но живые: user() и проверки
+ * Вход и права для страницы на Solid — живые: user() и проверки
  * читают сигнал оболочки, поэтому разметка обновляется сама, когда меняются пользователь, права или модули.
  */
 export function useAuth() {

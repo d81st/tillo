@@ -9,7 +9,7 @@ Tillo (англ. *till* — касса, узб. *tillo* — золото; ран
 Роль базы приложения — `tillo_app`. Адрес — https://tillo.onrender.com.
 Отрасль «игровой клуб» в данных — код `game_club`, это не название продукта.
 
-- **Frontend:** React 18 + Vite + TypeScript (переход на SolidJS по разделам: `*.solid.tsx`, см. `docs/ARCHITECTURE.md`), мобильный интерфейс (нижние вкладки + меню), PWA
+- **Frontend:** SolidJS + TanStack Router и Query + Vite + TypeScript (см. `docs/ARCHITECTURE.md`), мобильный интерфейс (нижние вкладки + меню), PWA
 - **Backend:** Node.js + Fastify + TypeScript
 - **База:** PostgreSQL (Supabase)
 - **Деплой:** один сервис на Render — бэкенд раздаёт собранный фронт из `apps/hub/public`

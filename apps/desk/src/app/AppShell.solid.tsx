@@ -363,7 +363,7 @@ export default function AppShell(props: { children: JSX.Element }) {
           </Suspense>
         </Show>
         <main class={appMain}>
-          {/* Каждый раздел — заново (как key у React): своя анимация появления и свой обработчик ошибок.
+          {/* Каждый раздел — заново: своя анимация появления и свой обработчик ошибок.
               Только прозрачность: сдвиг (transform) сломал бы окна и панели с position: fixed внутри раздела */}
           <Show when={location().pathname} keyed>
             <div class="animate-page motion-reduce:animate-none">

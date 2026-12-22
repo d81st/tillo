@@ -1,6 +1,6 @@
 // Касса одним файлом: TilloKassa.exe (Windows) / TilloKassa (Linux, для проверок) — Node SEA.
 //   node scripts/build-kassa-exe.mjs [--out dist/TilloKassa.exe]
-// Внутри файла: движок Node.js (тот, которым запущена сборка), касса (esbuild, сжатая) и экран кассы (apps/hall/ui/dist как ресурсы ui/<имя>).
+// Внутри файла: движок Node.js (тот, которым запущена сборка), касса (esbuild, сжатая) и экран кассы (apps/hall/app/dist как ресурсы ui/<имя>).
 // Экран должен быть собран заранее: npm run ui:build. Кроме ресурсов, внутри ничего секретного нет — ключи и база снаружи.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
@@ -12,7 +12,7 @@ const hall = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const i = process.argv.indexOf('--out');
 const out = resolve(i > 0 ? process.argv[i + 1] : join(hall, 'dist', process.platform === 'win32' ? 'TilloKassa.exe' : 'TilloKassa'));
 const work = join(hall, 'dist', 'sea');
-const uiDist = join(hall, 'ui', 'dist');
+const uiDist = join(hall, 'app', 'dist');
 rmSync(work, { recursive: true, force: true });
 mkdirSync(work, { recursive: true });
 mkdirSync(dirname(out), { recursive: true });

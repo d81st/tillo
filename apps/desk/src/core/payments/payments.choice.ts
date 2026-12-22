@@ -3,7 +3,7 @@ import type { PayMethod, Settlement } from '../../shared/types';
 import { emptyCustomer, type CustomerValue } from '../customers/customers.value';
 import type { OnlinePayment } from './payments.types';
 
-/** Выбор оплаты без разметки — общий для PaymentPicker на React и на Solid */
+/** Выбор оплаты без разметки (PaymentPicker) */
 
 export type PayMode = 'cash' | 'card' | 'online' | 'debt' | 'mixed';
 

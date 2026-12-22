@@ -12,7 +12,7 @@ import { rpc } from '@/shared/rpc';
 import { productsList } from '@/core/bar/bar.data';
 
 const digits = (v: string) => v.replace(/\D/g, '');
-/** Поле принимает только цифры: показывает ровно то, что принято (как управляемое поле React) */
+/** Поле принимает только цифры: показывает ровно то, что принято */
 const onDigits = (set: (v: string) => void) => (e: InputEvent & { currentTarget: HTMLInputElement }) => {
   const v = digits(e.currentTarget.value);
   if (v !== e.currentTarget.value) e.currentTarget.value = v;
@@ -27,7 +27,7 @@ export function NewRoom(props: { onClose: () => void; onDone: () => void }) {
   const [beds, setBeds] = createSignal('1');
   const [rate, setRate] = createSignal('');
   const [weekend, setWeekend] = createSignal('');
-  // Ошибка сервера — окно остаётся открытым с введённым (React-версия закрывала его и при ошибке)
+  // Ошибка сервера — окно остаётся открытым с введённым
   const save = () =>
     run(() => rpc.hotel.rooms.create({ name: name(), floor: floor(), beds: Number(beds()) || 1, nightlyRate: Number(rate()) || 0, weekendRate: weekend() ? Number(weekend()) : null }), { success: 'Номер добавлен' }).then(
       (r) => r && props.onDone(),

@@ -1,4 +1,4 @@
-/** Классы панелей пульта — без разметки, общие для React и Solid */
+/** Классы панелей пульта — без разметки */
 
 /** Появление блока пульта: подъём снизу, по очереди (--i — номер блока) */
 export const rise = 'animate-rise [animation-delay:calc(var(--i,0)*50ms)] motion-reduce:animate-none';

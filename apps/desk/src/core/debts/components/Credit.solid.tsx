@@ -73,7 +73,7 @@ export function CreditStats(props: { credit: CreditHistory }) {
 }
 
 /**
- * Шкала доверия по цветам (как TrustScale у React): все четыре уровня, текущий выделен.
+ * Шкала доверия по цветам: все четыре уровня, текущий выделен.
  * Под каждым — что он значит для кассира: сколько можно в долг и кто записывает.
  */
 export function TrustScale(props: { status: TrustStatus; limits: { normal: number; reliable: number } | null; personalLimit: number | null }) {

@@ -1,4 +1,4 @@
-/** Звуковой сигнал (время вышло, новое блюдо на кухне) — общий для React и Solid */
+/** Звуковой сигнал (время вышло, новое блюдо на кухне) */
 let audioCtx: AudioContext | null = null;
 
 export function beep() {

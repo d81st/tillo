@@ -1,6 +1,6 @@
 import type { TrustStatus } from '../../shared/types';
 
-/** Клиент в форме (CustomerPicker на React и Solid): из справочника (customerId) или новый — имя и телефон */
+/** Клиент в форме (CustomerPicker): из справочника (customerId) или новый — имя и телефон */
 export interface CustomerValue {
   customerId?: number;
   customerName: string;

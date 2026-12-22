@@ -7,7 +7,7 @@ import { BADGE_TONE, navLink, tabBadge, type NavItem } from './nav';
 
 export type BadgeFor = (to: string) => { n: number; tone: string } | null;
 
-/** Пункт меню открыт: «/» — только сам пульт, остальные — раздел и его подстраницы (как NavLink у react-router) */
+/** Пункт меню открыт: «/» — только сам пульт, остальные — раздел и его подстраницы */
 export function useActive(): (to: string) => boolean {
   const location = useLocation();
   return (to) => {
