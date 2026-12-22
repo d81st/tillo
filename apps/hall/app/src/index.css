@@ -142,3 +142,75 @@
     border: 2px solid var(--bg);
   }
 }
+
+/* Лента отчёта смены (X, Z): белая бумага и моноширинный шрифт — и на экране, и на печати */
+.print-sheet {
+  display: none;
+}
+.receipt {
+  background: #fff;
+  color: #000;
+  padding: 16px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.receipt > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.receipt > div > span:last-child:not(:first-child) {
+  white-space: nowrap;
+}
+.receipt > .receipt-title,
+.receipt > .receipt-center {
+  justify-content: center;
+  text-align: center;
+}
+.receipt > .receipt-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+.receipt > .receipt-head {
+  margin-top: 4px;
+  font-weight: 700;
+}
+.receipt > .receipt-strong {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.receipt > .receipt-sub {
+  padding-left: 12px;
+  font-size: 11px;
+}
+.receipt > .receipt-rule {
+  margin: 8px 0;
+  border-top: 1px dashed #000;
+}
+.receipt > .receipt-text {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+/* На печать уходит только лента: чековый принтер 58–80 мм или обычный лист */
+@media print {
+  @page {
+    margin: 3mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
+  .print-sheet {
+    display: block;
+  }
+  .print-sheet .receipt {
+    max-width: 72mm;
+    padding: 0;
+  }
+}

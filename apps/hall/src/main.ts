@@ -54,6 +54,8 @@ function startKassa(): void {
   if (restored) console.log(`Поставлена копия базы: ${restored}`);
   const db = new Db(dbPath);
   const hall = new Hall(db);
+  // Сколько касса стояла выключенной — в историю связи
+  hall.links.started(!!restored);
   const hub = new AgentHub(hall);
   // Выпуски программы ПК: папка updates рядом с базой (два файла от сборки: .exe и .release.json); раздаём только с верной подписью
   hall.attachUpdates(new Updates(join(dirname(dbPath), 'updates'), RELEASE_PUBLIC_KEY));

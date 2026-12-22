@@ -249,7 +249,7 @@ function LinkNotes(props: { pc: PcView }) {
         <Note>Подключён по Wi-Fi — связь может обрываться. Надёжнее сетевой кабель.</Note>
       </Show>
       <Show when={props.pc.drops >= MANY_DROPS}>
-        <Note tone="warn">Сегодня связь с компьютером обрывалась {props.pc.drops} раз — проверьте сетевой кабель и роутер.</Note>
+        <Note tone="warn">Сегодня связь с компьютером обрывалась {props.pc.drops} раз — проверьте сетевой кабель и роутер. Когда именно — История → «Связь».</Note>
       </Show>
     </>
   );

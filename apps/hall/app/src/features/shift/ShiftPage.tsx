@@ -2,9 +2,10 @@ import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { get, post } from '../../shared/api';
 import { clock, dayClock, signed, sum, toInt } from '../../shared/format';
 import { useHall, useRights } from '../../shared/hall';
-import type { SessionView, ShiftView } from '../../shared/types';
+import type { SessionView, ShiftReport, ShiftView } from '../../shared/types';
 import { Button, Card, cn, Confirm, Empty, Field, Input, Line, MoneyInput, Note, useAction, useToast } from '../../shared/ui';
 import { SessionList } from '../history/SessionList';
+import { ReportSheet } from './ReportSheet';
 
 /** Смена кассы: открыть, следить за деньгами, сдать с пересчётом наличных */
 
@@ -13,6 +14,9 @@ export function ShiftPage() {
   const shift = () => data()?.shift ?? null;
   const [past, setPast] = createSignal<ShiftView[]>([]);
   const [sessions, setSessions] = createSignal<SessionView[]>([]);
+  const toast = useToast();
+  const [report, setReport] = createSignal<ShiftReport | null>(null);
+  const showReport = (id: number) => void get<ShiftReport>(`/shifts/${id}/report`).then(setReport).catch(toast.error);
 
   const load = async () => {
     const [shifts, list] = await Promise.all([get<ShiftView[]>('/shifts'), get<SessionView[]>('/sessions?shift=current')]);
@@ -34,13 +38,14 @@ export function ShiftPage() {
         <Show when={shift()} fallback={<StartShift last={past()[0] ?? null} />}>
           {(s) => (
             <>
-              <OpenShift shift={s()} />
+              <OpenShift shift={s()} onReport={showReport} />
               <ShiftSessions sessions={sessions()} />
             </>
           )}
         </Show>
       </div>
-      <PastShifts shifts={past()} />
+      <PastShifts shifts={past()} onReport={showReport} />
+      <Show when={report()}>{(r) => <ReportSheet report={r()} onClose={() => setReport(null)} />}</Show>
     </div>
   );
 }
@@ -88,7 +93,7 @@ function MoneyBlock(props: { title: string; line: ShiftView['cash']; tone: strin
   );
 }
 
-function OpenShift(props: { shift: ShiftView }) {
+function OpenShift(props: { shift: ShiftView; onReport: (id: number) => void }) {
   const { data, refresh } = useHall();
   const rights = useRights();
   const toast = useToast();
@@ -97,6 +102,8 @@ function OpenShift(props: { shift: ShiftView }) {
   const [note, setNote] = createSignal('');
   const [confirm, setConfirm] = createSignal(false);
   const sh = () => props.shift;
+  // Сдача смены убирает этот блок с экрана, а отчёт нужен после неё — обработчик берём заранее
+  const onReport = props.onReport;
   const running = () => (data()?.pcs ?? []).filter((p) => p.session).length;
   const diff = () => (counted() === '' || sh().moneyHidden ? null : toInt(counted()) - sh().cashExpected);
 
@@ -108,6 +115,8 @@ function OpenShift(props: { shift: ShiftView }) {
       setNote('');
       toast.ok(done.moneyHidden ? 'Смена сдана' : done.discrepancy ? `Смена сдана, расхождение ${signed(done.discrepancy)} сум` : 'Смена сдана, касса сошлась');
       await refresh();
+      // Сдали — сразу Z-отчёт на печать (без права на выручку его не показываем)
+      if (!done.moneyHidden) onReport(done.id);
     });
 
   return (
@@ -152,6 +161,9 @@ function OpenShift(props: { shift: ShiftView }) {
               </Show>
               <Line label="В кассе должно быть" value={sum(sh().cashExpected)} strong />
             </div>
+            <Button class="w-full" onClick={() => props.onReport(sh().id)}>
+              X-отчёт — посмотреть и напечатать
+            </Button>
           </Show>
         </div>
       </Card>
@@ -289,7 +301,7 @@ function ShiftSessions(props: { sessions: SessionView[] }) {
   );
 }
 
-function PastShifts(props: { shifts: ShiftView[] }) {
+function PastShifts(props: { shifts: ShiftView[]; onReport: (id: number) => void }) {
   return (
     <Card title="Прошлые смены" class="self-start">
       <Show when={props.shifts.length > 0} fallback={<Empty title="Смен ещё не было" />}>
@@ -302,7 +314,12 @@ function PastShifts(props: { shifts: ShiftView[] }) {
                     {dayClock(s.openedAt)} — {s.closedAt ? clock(s.closedAt) : '…'}
                   </div>
                   <Show when={!s.moneyHidden}>
-                    <div class="num text-sm font-bold">{sum(s.cash.net + s.card.net + s.other.net)}</div>
+                    <div class="flex shrink-0 items-baseline gap-3">
+                      <button type="button" class="text-[12px] font-semibold text-accent hover:underline" onClick={() => props.onReport(s.id)}>
+                        Z-отчёт
+                      </button>
+                      <span class="num text-sm font-bold">{sum(s.cash.net + s.card.net + s.other.net)}</span>
+                    </div>
                   </Show>
                 </div>
                 <div class="mt-0.5 text-[12px] text-muted">

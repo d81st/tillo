@@ -196,7 +196,7 @@ function LinkNotes({ pc }: { pc: PcView }) {
   return (
     <>
       {pc.online && pc.net === 'wifi' && <Note>Подключён по Wi-Fi — связь может обрываться. Надёжнее сетевой кабель.</Note>}
-      {pc.drops >= MANY_DROPS && <Note tone="warn">Сегодня связь с компьютером обрывалась {pc.drops} раз — проверьте сетевой кабель и роутер.</Note>}
+      {pc.drops >= MANY_DROPS && <Note tone="warn">Сегодня связь с компьютером обрывалась {pc.drops} раз — проверьте сетевой кабель и роутер. Когда именно — История → «Связь».</Note>}
     </>
   );
 }

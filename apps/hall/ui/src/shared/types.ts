@@ -250,6 +250,44 @@ export interface ShiftView {
   moneyHidden?: boolean;
 }
 
+type ByMethod = { cash: number; card: number; other: number };
+
+/** Отчёт смены для печати: X — смена открыта, Z — сдана */
+export interface ShiftReport {
+  kind: 'X' | 'Z';
+  club: string;
+  at: number;
+  by: string;
+  shift: ShiftView;
+  sales: { time: ByMethod; bar: ByMethod; balance: ByMethod };
+  refunds: { time: ByMethod; bar: ByMethod; balance: ByMethod };
+  refundCount: number;
+  topupCount: number;
+  operators: Array<{ name: string; net: number }>;
+  freeMinutes: number;
+  fineMinutes: number;
+  /** Выручка всех смен этой кассы до этой включительно */
+  grandTotal: number;
+}
+
+/** Запись истории связи; компьютеры, пропавшие одновременно, — одной записью */
+export interface LinkBreak {
+  kind: 'lost' | 'power' | 'update' | 'kassa';
+  from: number;
+  to: number | null;
+  pcs: string[];
+  guests: string[];
+  /** Обрыв, а не выключенный компьютер */
+  fault: boolean;
+}
+
+export interface LinkHistory {
+  from: number;
+  items: LinkBreak[];
+  worst: Array<{ pc: string; drops: number; withGuest: number; downMs: number }>;
+  together: number;
+}
+
 /** Коротко о связи с сайтом Tillo; null — в этой кассе она выключена */
 export interface CloudBrief {
   linked: boolean;

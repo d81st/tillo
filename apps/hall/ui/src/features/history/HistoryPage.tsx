@@ -5,11 +5,12 @@ import { useHall } from '../../shared/hall';
 import type { JournalEvent, SessionView } from '../../shared/types';
 import { Card, Empty, Segmented, useToast } from '../../shared/ui';
 import { describe } from './journal';
+import { LinksTab } from './LinksTab';
 import { SessionList } from './SessionList';
 
-/** История: завершённые сессии и журнал действий — кто, что и когда сделал в зале */
+/** История: завершённые сессии и журнал действий — кто, что и когда сделал в зале, связь компьютеров */
 
-type Tab = 'sessions' | 'journal';
+type Tab = 'sessions' | 'journal' | 'links';
 
 const MODE: Record<SessionView['mode'], string> = { time: 'время', amount: 'сумма', package: 'пакет', unlimited: 'без лимита' };
 
@@ -22,7 +23,7 @@ export function HistoryPage() {
 
   useEffect(() => {
     if (tab === 'sessions') get<SessionView[]>('/sessions').then(setSessions).catch(toast.error);
-    else get<JournalEvent[]>('/journal').then(setJournal).catch(toast.error);
+    else if (tab === 'journal') get<JournalEvent[]>('/journal').then(setJournal).catch(toast.error);
   }, [tab, toast]);
 
   const pcName = (id: number | null) => data?.pcs.find((p) => p.id === id)?.name ?? (id ? `ПК №${id}` : '');
@@ -30,14 +31,17 @@ export function HistoryPage() {
   return (
     <div className="space-y-4">
       <Segmented
-        className="max-w-sm"
+        className="max-w-lg"
         value={tab}
         onChange={setTab}
         options={[
           { value: 'sessions' as Tab, label: 'Сессии' },
-          { value: 'journal' as Tab, label: 'Журнал действий' },
+          { value: 'journal' as Tab, label: 'Журнал' },
+          { value: 'links' as Tab, label: 'Связь' },
         ]}
       />
+
+      {tab === 'links' && <LinksTab />}
 
       {tab === 'sessions' && (
         <Card title="Последние завершённые сессии">

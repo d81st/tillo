@@ -345,6 +345,13 @@ describe('адреса кассы', () => {
     assert.deepEqual([blindShift.moneyHidden, blindShift.collected, blindShift.collections], [true, 0, []]);
     const out = (await ok('GET', '/api/journal')).filter((e: any) => e.kind === 'shift.collect');
     assert.deepEqual(out.map((e: any) => [e.data.amount, e.data.note]), [[1_000, ''], [5_000, 'владельцу']]);
+    // Отчёт для печати: в нём вся выручка — кассиру без права нельзя
+    assert.equal((await call('GET', `/api/shifts/${was.id}/report`, undefined, operator)).data.code, 'FORBIDDEN');
+    const x = await ok('GET', `/api/shifts/${was.id}/report`);
+    assert.deepEqual([x.kind, x.shift.collected], ['X', 6_000]);
+    assert.equal((await call('GET', '/api/shifts/9999/report')).data.code, 'NOT_FOUND');
+    // История связи видна и кассиру; непонятный период — неделя
+    assert.deepEqual(Object.keys(await ok('GET', '/api/links?days=oops', undefined, operator)).sort(), ['from', 'items', 'together', 'worst']);
     // Вернуть выручку кассиру
     assert.equal((await ok('PUT', '/api/rights', { revenue: true, payout: true })).revenue, true);
     assert.equal((await ok('GET', '/api/hall', undefined, operator)).shift.moneyHidden, undefined);

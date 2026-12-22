@@ -12,7 +12,9 @@ import { Guests, type GuestOpView, type GuestView } from './guests.js';
 import { Bar } from './bar.js';
 import { Games, type GameInput } from './games.js';
 import { createIdentity, fingerprint, identityValid, type TlsIdentity } from './cert.js';
+import { Links } from './links.js';
 import type { PcState } from './protocol.js';
+import { shiftReport, type ShiftReport } from './report.js';
 
 /**
  * Зал: компьютеры, тарифы и сессии. Здесь решается всё про время и деньги; связь с компьютерами
@@ -33,8 +35,6 @@ export interface PcLink {
   lostAt?(pcId: number): number | null;
   /** Через что компьютер на связи: кабель, Wi-Fi; null — не на связи или старая версия программы */
   netOf?(pcId: number): 'cable' | 'wifi' | 'other' | null;
-  /** Сколько раз компьютер пропадал со связи за сегодня (по часам клуба) */
-  dropsToday?(pcId: number): number;
   /** Касса не приняла компьютер, потому что он по Wi-Fi, — с прошлого удачного подключения */
   wifiRefused?(pcId: number): boolean;
 }
@@ -376,6 +376,8 @@ export class Hall {
   readonly games: Games;
   /** Бар: товары с сайта и продажи кассы */
   readonly bar: Bar;
+  /** История связи: обрывы компьютеров и перерывы в работе кассы */
+  readonly links: Links;
 
   constructor(
     private readonly db: Db,
@@ -388,6 +390,7 @@ export class Hall {
     this.guests = new Guests(db, this.now, () => ({ expireDays: this.guestRules.expireDays, rulesHash: this.rulesHash }));
     this.license = new License(db, this.now, opts.licenseKey ?? LICENSE_PUBLIC_KEY);
     this.games = new Games(db);
+    this.links = new Links(db, this.now, this.tzOffsetMin);
     this.bookings = new Bookings(db, this.now, () => this.bookingRules, this.tzOffsetMin);
     this.bar = new Bar(db, {
       now: () => this.now(),
@@ -929,6 +932,8 @@ export class Hall {
     this.db.run('UPDATE pcs SET removed_at = ?, key_hash = NULL, pair_code_hash = NULL WHERE id = ?', this.now(), pcId);
     this.log('pc.remove', { pcId, operator });
     this.link.drop(pcId);
+    // Убран из зала — ждать его возвращения больше незачем
+    this.links.back(pcId);
   }
 
   /* ============================== Тарифы и пакеты ============================== */
@@ -1522,6 +1527,7 @@ export class Hall {
   tick(): SessionView[] {
     const now = this.now();
     this.license.touch();
+    this.links.alive();
     this.clearComing();
     this.tickBookings();
     const due = this.db.all<SessionRow>(`SELECT * FROM sessions WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at <= ?`, now);
@@ -2168,6 +2174,11 @@ export class Hall {
     return s ? this.shiftView(s.id) : null;
   }
 
+  /** Отчёт смены для печати: открытая — X, сданная — Z */
+  shiftReport(id: number, by: string): ShiftReport {
+    return shiftReport(this.db, this.shiftView(id), { club: this.clubName, now: this.now(), by });
+  }
+
   lastShifts(limit = 10): ShiftView[] {
     return this.db.all<{ id: number }>('SELECT id FROM shifts ORDER BY id DESC LIMIT ?', limit).map((r) => this.shiftView(r.id));
   }
@@ -2250,7 +2261,14 @@ export class Hall {
 
   /* ============================== Карта зала ============================== */
 
+  /** Компьютер пропал со связи: в истории останется, играл ли за ним гость */
+  linkLost(pcId: number, at: number, power: boolean): void {
+    const s = this.openSession(pcId);
+    this.links.lost(pcId, at, power, s && s.status !== 'starting' ? s.guest_name : undefined);
+  }
+
   snapshot(): PcView[] {
+    const drops = this.links.dropsToday();
     const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at, version FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
     return pcs.map((pc) => {
       const s = this.openSession(pc.id);
@@ -2272,7 +2290,7 @@ export class Hall {
         status,
         session,
         net: online ? (this.link.netOf?.(pc.id) ?? null) : null,
-        drops: this.link.dropsToday?.(pc.id) ?? 0,
+        drops: drops.get(pc.id) ?? 0,
         wifiRefused: !online && (this.link.wifiRefused?.(pc.id) ?? false),
         muted: this.isMuted(pc.id, s && s.status !== 'starting' ? s : null),
       };

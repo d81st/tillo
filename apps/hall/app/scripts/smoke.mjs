@@ -60,6 +60,18 @@ for (const name of ['Брони', 'Бар', 'Смена', 'Гости', 'Ист�
   await page.waitForTimeout(1000);
   await shot(page, `${String(n++).padStart(2, '0')}-${name}`);
 }
+// Отчёт смены (X) и история связи; саму печать не нажимаем — диалог Windows остановил бы проверку
+await nav('Смена');
+await page.getByRole('button', { name: /X-отчёт/ }).click();
+await page.getByRole('dialog', { name: 'X-отчёт' }).getByText('ДОЛЖНО БЫТЬ').waitFor({ timeout: 10_000 });
+await shot(page, `${String(n++).padStart(2, '0')}-X-отчёт`);
+await page.getByRole('button', { name: 'Закрыть' }).click();
+await nav('История');
+await page.getByRole('button', { name: 'Связь' }).or(page.getByRole('tab', { name: 'Связь' })).first().click();
+await page.getByText('Где рвётся чаще').waitFor({ timeout: 10_000 });
+await shot(page, `${String(n++).padStart(2, '0')}-Связь`);
+await nav('Настройки');
+await page.waitForTimeout(800);
 for (const tab of ['Тарифы', 'Сайт Tillo', 'Клуб']) {
   await page.getByRole('tab', { name: tab, exact: true }).click();
   await page.waitForTimeout(800);

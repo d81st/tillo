@@ -156,6 +156,27 @@ export async function startShow(o: ShowOptions): Promise<Show> {
     }
   }
 
+  /** История связи: у ПК 7 плохой кабель, вчера на две минуты пропал коммутатор, под утро зал выключали */
+  function pastBreaks(ids: number[]): void {
+    const gone = (nums: number[], agoMin: number, forMs: number, ...guests: string[]) => {
+      const at = Date.now() - agoMin * MIN;
+      clock.shift = -agoMin * MIN + forMs;
+      for (const [k, n] of nums.entries()) {
+        hall.links.lost(ids[n - 1], at, false, guests[k]);
+        hall.links.back(ids[n - 1]);
+      }
+    };
+    gone([7], 3 * 1440 + 95, 50_000, 'Timur');
+    gone([7], 2 * 1440 + 130, 25_000);
+    gone([1, 2, 3, 4, 5, 6, 7, 8], 1440 + 170, 2 * MIN, 'Азиз', 'Лола', 'Rustam');
+    gone([19], 1440 + 100, 15_000, 'Лола');
+    // Сегодняшние — на карте зала: «обрывов: 3»
+    gone([7], 18, 40_000);
+    gone([7], 14, 30_000);
+    gone([7], 9, 70_000, 'Sardor');
+    clock.shift = 0;
+  }
+
   async function fill(): Promise<void> {
     hall.setClubName('Arena');
     staff.create({ login: 'admin', name: 'Шахзод', password: 'admin-123', role: 'admin' });
@@ -190,14 +211,6 @@ export async function startShow(o: ShowOptions): Promise<Show> {
         await new SimPc(`ws://127.0.0.1:${port}/agent`, { machine: `SIM-${i}`, version: 'sim', now, net: 'wifi' }).connect(sim.key!).catch(() => {});
         continue;
       }
-      // ПК 7: плохой кабель — за вечер связь обрывалась несколько раз
-      if (i === 7) {
-        for (let k = 0; k < 3; k++) {
-          sim.close();
-          await new Promise((r) => setTimeout(r, 50));
-          await sim.connect();
-        }
-      }
       if (i === 28) {
         sim.close();
         continue;
@@ -206,6 +219,7 @@ export async function startShow(o: ShowOptions): Promise<Show> {
       simOf.set(i, sim);
     }
     hall.setService(ids[26], true, 'Шахзод');
+    pastBreaks(ids);
     const weights = [9, 6, 2];
     for (let day = 0; day < 7; day++) {
       for (let g = 0; g < games.length; g++) {

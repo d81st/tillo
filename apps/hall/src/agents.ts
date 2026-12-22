@@ -44,6 +44,8 @@ const PAIR_FAILS_WINDOW_MS = 10 * 60_000;
 const PAIR_FAILS_MAX = 15;
 const PAIR_LOCK_MS = 5 * 60_000;
 const MAX_BAD_MESSAGES = 3;
+/** Windows выключается не мгновенно: ждёт программы, ставит обновления */
+const POWER_WINDOW_MS = 5 * 60_000;
 
 export class AgentHub implements PcLink {
   private readonly wss: WebSocketServer;
@@ -61,21 +63,17 @@ export class AgentHub implements PcLink {
    */
   private markLost(c: Conn): void {
     this.lost.set(c.pcId, Math.max(c.lastSeen, this.hall.now() - 15_000));
-    const day = this.clubDay();
-    const d = this.drops.get(c.pcId);
-    this.drops.set(c.pcId, { day, n: d?.day === day ? d.n + 1 : 1 });
+    const powered = this.hall.now() - (this.powered.get(c.pcId) ?? -Infinity) < POWER_WINDOW_MS;
+    this.powered.delete(c.pcId);
+    this.hall.linkLost(c.pcId, this.lost.get(c.pcId)!, powered);
   }
-  /** Обрывы связи по компьютерам — за день по часам клуба; часто отваливающийся компьютер виден на карте */
-  private readonly drops = new Map<number, { day: string; n: number }>();
+  /** Когда компьютер выключили или перезагрузили из кассы: пропажа сразу после этого — не обрыв */
+  private readonly powered = new Map<number, number>();
   /** Когда были неверные коды подключения (по всей кассе) и до какого времени приём кодов закрыт */
   private pairFails: number[] = [];
   private pairLockedUntil = 0;
   /** Не приняли по Wi-Fi (Wi-Fi в кассе выключен) — до следующего удачного подключения */
   private readonly refusedWifi = new Set<number>();
-
-  private clubDay(): string {
-    return new Date(this.hall.now() + this.hall.tzOffsetMin * 60_000).toISOString().slice(0, 10);
-  }
 
   private static readonly WIFI_OFF = 'Компьютер подключён по Wi-Fi — подключите сетевой кабель. Разрешить Wi-Fi может администратор: в кассе Настройки → «Сеть зала»';
   private server: Server | null = null;
@@ -156,11 +154,6 @@ export class AgentHub implements PcLink {
     return this.conns.get(pcId)?.net ?? null;
   }
 
-  dropsToday(pcId: number): number {
-    const d = this.drops.get(pcId);
-    return d?.day === this.clubDay() ? d.n : 0;
-  }
-
   wifiRefused(pcId: number): boolean {
     return this.refusedWifi.has(pcId);
   }
@@ -202,6 +195,7 @@ export class AgentHub implements PcLink {
   /** Перезагрузить или выключить компьютер */
   power(pcId: number, action: 'reboot' | 'shutdown'): Promise<boolean> {
     const id = ++this.seq;
+    this.powered.set(pcId, this.hall.now());
     return this.request(pcId, id, { t: 'power', id, action });
   }
 
@@ -275,6 +269,8 @@ export class AgentHub implements PcLink {
       conn = { ws, pcId, alive: true, reported: null, lastSeen: this.hall.now(), net };
       this.conns.set(pcId, conn);
       this.lost.delete(pcId);
+      this.powered.delete(pcId);
+      this.hall.links.back(pcId);
       this.refusedWifi.delete(pcId);
       clearTimeout(helloTimer);
       this.send(ws, { t: 'welcome', protocol: PROTOCOL_VERSION, serverTime: this.hall.now(), state: this.hall.stateFor(pcId), hallId: this.hall.hallId });

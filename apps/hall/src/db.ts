@@ -450,6 +450,23 @@ const STEPS: string[] = [
   );
   CREATE INDEX idx_cash_out_shift ON cash_out (shift_id);
   `,
+  `
+  -- История связи: компьютер пропал и вернулся. pc_id пуст — не работала сама касса. Имя и версия — на тот момент:
+  -- компьютер могут переименовать или убрать, а смена версии отличает обновление программы от обрыва
+  CREATE TABLE link_breaks (
+    id         INTEGER PRIMARY KEY,
+    pc_id      INTEGER REFERENCES pcs(id),
+    pc_name    TEXT NOT NULL DEFAULT '',
+    version    TEXT NOT NULL DEFAULT '',
+    kind       TEXT NOT NULL CHECK (kind IN ('lost', 'power', 'update')),
+    from_ms    INTEGER NOT NULL,
+    to_ms      INTEGER,
+    playing    INTEGER NOT NULL DEFAULT 0,
+    guest_name TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_link_breaks_from ON link_breaks (from_ms);
+  CREATE INDEX idx_link_breaks_open ON link_breaks (pc_id) WHERE to_ms IS NULL;
+  `,
 ];
 
 function migrate(db: Db): void {

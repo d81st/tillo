@@ -531,6 +531,11 @@ export function createHallServer(o: HallServerOptions): Server {
   /* ---------- Смена ---------- */
 
   route('GET', '/api/shifts', 'staff', (c) => hall.lastShifts(10).map((v) => hall.shiftFor(c.staff.role, v)));
+  // X-отчёт (смена открыта) и Z-отчёт (сдана) для печати — в них вся выручка, поэтому по тому же праву
+  route('GET', '/api/shifts/:id/report', 'staff', (c) => {
+    if (!hall.can(c.staff.role, 'revenue')) throw new HallError('FORBIDDEN', 'Отчёт смены с выручкой может снять администратор');
+    return hall.shiftReport(pcId(c), c.staff.name);
+  });
   route('POST', '/api/shift/open', 'staff', (c) => hall.shiftFor(c.staff.role, hall.openShift({ cashStart: S.shiftOpen.parse(c.body).cashStart, operator: c.staff.name })));
   // Инкассация: администратор — всегда, кассир — по праву
   route('POST', '/api/shift/collect', 'staff', (c) => {
@@ -685,6 +690,7 @@ export function createHallServer(o: HallServerOptions): Server {
   route('POST', '/api/staff', 'admin', (c) => staff.create(S.staffNew.parse(c.body)));
   route('PUT', '/api/staff/:id', 'admin', (c) => staff.update(pcId(c), S.staffEdit.parse(c.body)));
   route('GET', '/api/journal', 'staff', () => hall.events(200));
+  route('GET', '/api/links', 'staff', (c) => hall.links.history(z.coerce.number().int().min(1).max(180).catch(7).parse(c.query.get('days') ?? 7)));
 
   /* ---------- Связь с сайтом ---------- */
 

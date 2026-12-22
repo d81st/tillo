@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { get, post } from '../../shared/api';
 import { clock, dayClock, signed, sum, toInt } from '../../shared/format';
 import { useHall, useRights } from '../../shared/hall';
-import type { SessionView, ShiftView } from '../../shared/types';
+import type { SessionView, ShiftReport, ShiftView } from '../../shared/types';
 import { SessionList } from '../history/SessionList';
+import { ReportSheet } from './ReportSheet';
 import { Button, Card, cn, Confirm, Empty, Field, Input, Line, MoneyInput, Note, useAction, useToast } from '../../shared/ui';
 
 /** Смена кассы: открыть, следить за деньгами, сдать с пересчётом наличных */
@@ -13,6 +14,9 @@ export function ShiftPage() {
   const shift = data?.shift ?? null;
   const [past, setPast] = useState<ShiftView[]>([]);
   const [sessions, setSessions] = useState<SessionView[]>([]);
+  const toast = useToast();
+  const [report, setReport] = useState<ShiftReport | null>(null);
+  const showReport = (id: number) => void get<ShiftReport>(`/shifts/${id}/report`).then(setReport).catch(toast.error);
 
   const load = useCallback(async () => {
     const [shifts, list] = await Promise.all([get<ShiftView[]>('/shifts'), get<SessionView[]>('/sessions?shift=current')]);
@@ -30,10 +34,11 @@ export function ShiftPage() {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]">
       <div className="space-y-4">
-        {shift ? <OpenShift shift={shift} /> : <StartShift last={past[0] ?? null} />}
+        {shift ? <OpenShift shift={shift} onReport={showReport} /> : <StartShift last={past[0] ?? null} />}
         {shift && <ShiftSessions sessions={sessions} />}
       </div>
-      <PastShifts shifts={past} />
+      <PastShifts shifts={past} onReport={showReport} />
+      {report && <ReportSheet report={report} onClose={() => setReport(null)} />}
     </div>
   );
 }
@@ -83,7 +88,7 @@ function MoneyBlock({ title, line, tone }: { title: string; line: ShiftView['cas
   );
 }
 
-function OpenShift({ shift }: { shift: ShiftView }) {
+function OpenShift({ shift, onReport }: { shift: ShiftView; onReport: (id: number) => void }) {
   const { data, refresh } = useHall();
   const rights = useRights();
   const toast = useToast();
@@ -102,6 +107,8 @@ function OpenShift({ shift }: { shift: ShiftView }) {
       setNote('');
       toast.ok(done.moneyHidden ? 'Смена сдана' : done.discrepancy ? `Смена сдана, расхождение ${signed(done.discrepancy)} сум` : 'Смена сдана, касса сошлась');
       await refresh();
+      // Сдали — сразу Z-отчёт на печать (без права на выручку его не показываем)
+      if (!done.moneyHidden) onReport(done.id);
     });
 
   return (
@@ -132,6 +139,11 @@ function OpenShift({ shift }: { shift: ShiftView }) {
             {shift.collected > 0 && <Line label="Забрали из кассы" value={`−${sum(shift.collected)}`} />}
             <Line label="В кассе должно быть" value={sum(shift.cashExpected)} strong />
           </div>
+          )}
+          {!shift.moneyHidden && (
+            <Button className="w-full" onClick={() => onReport(shift.id)}>
+              X-отчёт — посмотреть и напечатать
+            </Button>
           )}
           {shift.moneyHidden && (
             <div className="rounded-[12px] border border-border px-4 py-2">
@@ -251,7 +263,7 @@ function ShiftSessions({ sessions }: { sessions: SessionView[] }) {
   );
 }
 
-function PastShifts({ shifts }: { shifts: ShiftView[] }) {
+function PastShifts({ shifts, onReport }: { shifts: ShiftView[]; onReport: (id: number) => void }) {
   return (
     <Card title="Прошлые смены" className="self-start">
       {shifts.length === 0 ? (
@@ -264,7 +276,14 @@ function PastShifts({ shifts }: { shifts: ShiftView[] }) {
                 <div className="text-sm font-bold">
                   {dayClock(s.openedAt)} — {s.closedAt ? clock(s.closedAt) : '…'}
                 </div>
-                {!s.moneyHidden && <div className="num text-sm font-bold">{sum(s.cash.net + s.card.net + s.other.net)}</div>}
+                {!s.moneyHidden && (
+                  <div className="flex shrink-0 items-baseline gap-3">
+                    <button type="button" className="text-[12px] font-semibold text-accent hover:underline" onClick={() => onReport(s.id)}>
+                      Z-отчёт
+                    </button>
+                    <span className="num text-sm font-bold">{sum(s.cash.net + s.card.net + s.other.net)}</span>
+                  </div>
+                )}
               </div>
               <div className="mt-0.5 text-[12px] text-muted">
                 {s.openedBy}
