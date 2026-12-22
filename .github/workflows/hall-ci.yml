@@ -87,9 +87,10 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      # Только сквозная: остальные проверки программы ПК — в hall-pc.yml, на Windows, для которой она и сделана
       - name: Настоящая программа ПК против кассы на Rust
         run: |
           (cd core && cargo build --locked --bin tillo-hall)
           exe="$PWD/core/target/debug/tillo-hall"
           [ -f "$exe.exe" ] && exe="$(cygpath -w "$exe.exe")"
-          cd pc && HALL_E2E=1 HALL_EXE="$exe" dotnet test --project tests/TilloPc.Tests
+          cd pc && HALL_E2E=1 HALL_EXE="$exe" dotnet test --project tests/TilloPc.Tests --filter-class "*HallE2eTests"
