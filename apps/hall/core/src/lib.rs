@@ -3,12 +3,13 @@
 //! данные через TypeScript, проверки в `tests/` — через Rust.
 //!
 //! Перенесено: [`billing`] — деньги и время, [`protocol`] — сообщения «касса ↔ игровой ПК», [`db`] — база,
-//! [`secrets`] — секреты в ней, [`backup`] — копии и восстановление, [`hall`] — компьютеры, цены, смены и сессии (без гостей с балансом).
+//! [`secrets`] — секреты в ней, [`backup`] — копии и восстановление, [`hall`] — всё, что решает зал, [`net`] — связь с компьютерами.
 
 pub mod backup;
 pub mod billing;
 pub mod db;
 pub mod errors;
 pub mod hall;
+pub mod net;
 pub mod protocol;
 pub mod secrets;

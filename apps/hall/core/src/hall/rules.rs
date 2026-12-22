@@ -135,6 +135,11 @@ pub(super) fn check_min_topup(c: &Connection, amount: i64) -> Result<()> {
 }
 
 impl Hall {
+    /// Хватает ли суммы до минимума клуба — до того, как просить у сайта ссылку на оплату
+    pub fn check_topup(&self, amount: i64) -> Result<()> {
+        check_min_topup(self.read(), amount)
+    }
+
     pub fn set_bonus_tiers(&mut self, by: By, tiers: &[Tier]) -> Result<Vec<Tier>> {
         self.write(|c| {
             let tiers = sorted(tiers, 5, 100).ok_or_else(|| {

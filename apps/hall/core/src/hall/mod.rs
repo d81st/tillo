@@ -44,6 +44,7 @@ pub use import::{Import, ImportAction, ImportLine};
 pub use links::{LinkBreak, LinkHistory, Worst};
 pub use money::{Part, Payment};
 pub use pairing::{Enrollment, PairCode, Paired};
+pub use passwords::{Answer, Question};
 pub use pcs::AddedPc;
 pub use prices::{Block, Buy, NewPackage, SitePackage};
 pub use report::{ByMethod, BySource, Event, ShiftReport, Taken};
@@ -82,6 +83,29 @@ impl Hall {
         // Сервер выключили посреди старта: компьютер не подтвердил — сессии не было
         db.conn().execute("UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'", [])?;
         Ok(Self { db, tz, changed: BTreeSet::new(), shown: HashMap::new(), stamped_at: 0, muted: HashMap::new(), release: None })
+    }
+
+    /// Все компьютеры зала
+    pub fn pc_ids(&self) -> Result<Vec<i64>> {
+        pcs::every(self.read())
+    }
+
+    /// Сертификат кассы, как он лежит в базе: ключ и сертификат в PEM
+    pub fn identity(&self) -> Result<Option<String>> {
+        settings::flag(self.read(), "tls")
+    }
+
+    pub fn set_identity(&mut self, value: &str) -> Result<()> {
+        self.write(|c| Ok((settings::put(c, "tls", Some(value))?, vec![])))
+    }
+
+    pub fn club_name(&self) -> Result<String> {
+        screen::club_name(self.read())
+    }
+
+    /// Экраны посчитать не удалось — вернуть их в список
+    pub fn put_back_changed(&mut self, pcs: BTreeSet<i64>) {
+        self.changed.extend(pcs);
     }
 
     /// Компьютеры, у которых что-то изменилось с прошлого вызова: им пора послать новое состояние
@@ -141,7 +165,7 @@ fn cut(s: &str, n: usize) -> String {
 }
 
 /// Номер для сайта — случайный UUID версии 4
-fn new_ext_id() -> String {
+pub(crate) fn new_ext_id() -> String {
     use aes_gcm::aead::{OsRng, rand_core::RngCore};
     let mut b = [0u8; 16];
     OsRng.fill_bytes(&mut b);

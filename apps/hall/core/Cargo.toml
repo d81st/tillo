@@ -6,14 +6,24 @@ edition = "2024"
 publish = false
 
 [dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 aes-gcm = "0.10"
 base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+hyper-util = { version = "0.1", features = ["http1", "server", "service", "tokio"] }
+if-addrs = "0.13"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 scrypt = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-std"] }
 
 # Без этого проверка одного ПИН в сборке для тестов занимает секунды, а база работает вполсилы
 [profile.dev.package.libsqlite3-sys]
@@ -37,3 +47,5 @@ cast_precision_loss = "deny"
 cast_sign_loss = "deny"
 float_arithmetic = "deny"
 unwrap_used = "deny"
+# Замок, удержанный через ожидание, остановил бы всю связь
+await_holding_lock = "deny"

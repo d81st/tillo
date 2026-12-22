@@ -1,4 +1,7 @@
 //! Пароли сотрудников и ПИН гостей: в базе — только проверочная запись, та же, что пишет сервер на Node.js.
+//!
+//! Проверка нарочно тяжёлая (десятки миллисекунд), поэтому она отделена от зала: зал задаёт [`Question`], её считает любое
+//! свободное ядро, а решает по [`Answer`] снова зал. Подделать ответ нельзя: его даёт только [`Question::check`].
 
 use aes_gcm::aead::{OsRng, rand_core::RngCore};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -20,7 +23,35 @@ pub(super) fn hash(secret: &str) -> Result<String> {
     Ok(format!("s1:{}:{}", STANDARD.encode(salt), STANDARD.encode(hash)))
 }
 
-pub(super) fn matches(stored: Option<&str>, secret: &str) -> bool {
+/// Что проверить. Кого искали и чем закрыт вход; вход заперт или такого нет — проверять нечего
+#[derive(Debug)]
+pub struct Question {
+    pub(super) who: Option<i64>,
+    pub(super) stored: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct Answer {
+    pub(super) who: Option<i64>,
+    /// Запись, к которой секрет подошёл
+    right: Option<String>,
+}
+
+impl Question {
+    /// Тяжёлый расчёт: звать там, где он никого не задержит
+    pub fn check(self, secret: &str) -> Answer {
+        Answer { who: self.who, right: self.stored.filter(|s| matches(Some(s), secret)) }
+    }
+}
+
+impl Answer {
+    /// Подошёл — и запись с тех пор не сменили
+    pub(super) fn fits(&self, stored: Option<&str>) -> bool {
+        self.right.is_some() && self.right.as_deref() == stored
+    }
+}
+
+fn matches(stored: Option<&str>, secret: &str) -> bool {
     let check = || {
         let mut p = stored?.split(':');
         let (v, salt, hash) = (p.next()?, p.next()?, p.next()?);

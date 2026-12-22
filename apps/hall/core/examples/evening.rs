@@ -403,10 +403,12 @@ fn run(h: &mut Hall, given: &mut Given, step: Step) -> Result<Value> {
             let start = h.begin_start(by, &Start { pc_id, guest_name: &guest_name, guest_id, booking_id, ignore_booking, buy: purchase, payment }, online)?;
             wait(h, given, by, start, answers, meanwhile)?
         }
-        Op::Login { pc_id, login, pin, accept, online, answers, meanwhile } => match h.begin_login(by.now, pc_id, &login, &pin, accept, online)? {
-            LoggedIn::Back(v) => json!(v),
-            LoggedIn::Starting(start) => wait(h, given, By { operator: "гость", ..by }, start, answers, meanwhile)?,
-        },
+        Op::Login { pc_id, login, pin, accept, online, answers, meanwhile } => {
+            match h.begin_login(by.now, pc_id, &h.guest_question(by.now, &login)?.check(&pin), accept, online)? {
+                LoggedIn::Back(v) => json!(v),
+                LoggedIn::Starting(start) => wait(h, given, By { operator: "гость", ..by }, start, answers, meanwhile)?,
+            }
+        }
         Op::Logout { pc_id } => json!(h.logout(by.now, pc_id)?),
         Op::AddGuest { guest } => json!(h.add_guest(by, &guest)?),
         Op::EditGuest { id, edit } => json!(h.edit_guest(by, id, &edit)?),
@@ -446,7 +448,7 @@ fn run(h: &mut Hall, given: &mut Given, step: Step) -> Result<Value> {
         Op::Sales => json!(h.sales(30)?),
         Op::AddStaff { staff } => json!(h.add_staff(by, &staff)?),
         Op::EditStaff { id, edit } => json!(h.edit_staff(by, id, &edit)?),
-        Op::Enter { login, password } => json!(h.enter(by.now, &login, &password)?),
+        Op::Enter { login, password } => json!(h.enter(by.now, &h.staff_question(by.now, &login)?.check(&password))?),
         Op::Who { token } => json!(h.who(by.now, &token)?),
         Op::Leave { token } => json!(h.leave(&token)?),
         Op::LoginKind { login } => json!(h.login_kind(&login)?),

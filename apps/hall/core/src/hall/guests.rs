@@ -4,6 +4,7 @@ use rusqlite::{Connection, Row};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
+use super::passwords::{Answer, Question};
 use super::rules::{GuestRules, Tier, discount_for, discount_rules, guest_rules, spent_by};
 use super::sessions::{SessionView, guest_session, view as session_view};
 use super::wallet::{Entry, Kind, OpView, ops, post};
@@ -333,16 +334,16 @@ fn referral(c: &Connection, g: &Guest) -> Result<Referral> {
 }
 
 /// Вход гостя: логин и ПИН. Счётчик неверных попыток записывается и при отказе, поэтому отказ — внутри `Ok`
-fn verify(c: &Connection, login: &str, pin: &str, now: i64) -> Result<Result<GuestView>> {
-    let found = by_login(c, &lower(login), now)?;
-    let Some(g) = found else {
+fn verify(c: &Connection, answer: &Answer, now: i64) -> Result<Result<GuestView>> {
+    let Some(id) = answer.who else {
         return Ok(Err(Error::hall("BAD_LOGIN", "Неверный логин или ПИН")));
     };
+    let g = row(c, id, now)?;
     let set = |failed: i64, until: Option<i64>| run(c, "UPDATE guests SET failed = ?1, locked_until = ?2 WHERE id = ?3", (failed, until, g.view.id));
     if g.locked_until.is_some_and(|t| t > now) {
         return Ok(Err(Error::hall("LOCKED", "Слишком много неверных ПИН — подождите пять минут или подойдите к администратору")));
     }
-    if !g.view.active || !passwords::matches(g.pin_hash.as_deref(), pin) {
+    if !g.view.active || !answer.fits(g.pin_hash.as_deref()) {
         if g.failed + 1 >= MAX_FAILED {
             set(0, Some(now + LOCK_MS))?
         } else {
@@ -431,9 +432,21 @@ impl Hall {
         })
     }
 
+    /// Чем закрыт вход этого гостя — чтобы проверить ПИН в стороне от зала
+    pub fn guest_question(&self, now: i64, login: &str) -> Result<Question> {
+        let g = by_login(self.read(), &lower(login), now)?;
+        let stored = g.as_ref().filter(|g| g.view.active && g.locked_until.is_none_or(|t| t <= now)).and_then(|g| g.pin_hash.clone());
+        Ok(Question { who: g.map(|g| g.view.id), stored })
+    }
+
+    /// Подошёл ли ПИН; неверные считаются, после пяти вход закрыт на пять минут
+    pub fn check_guest(&mut self, now: i64, answer: &Answer) -> Result<GuestView> {
+        self.write(|c| Ok((verify(c, answer, now)?, vec![])))?
+    }
+
     /// Проверить логин и ПИН, срок и согласие с правилами — всё, что решается до самой сессии
-    pub(super) fn admit(&mut self, now: i64, pc: i64, login: &str, pin: &str, accept_rules: bool) -> Result<GuestView> {
-        let g = self.write(|c| Ok((verify(c, login, pin, now)?, vec![])))??;
+    pub(super) fn admit(&mut self, now: i64, pc: i64, answer: &Answer, accept_rules: bool) -> Result<GuestView> {
+        let g = self.check_guest(now, answer)?;
         let rules = guest_rules(self.read())?;
         if g.expired {
             return Err(Error::hall("EXPIRED", format!("Аккаунт не использовался больше {} дн. и закрыт — подойдите к администратору", rules.expire_days)));

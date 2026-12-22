@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::passwords::{Answer, Question};
 use super::rules::{load, save};
 use super::{About, By, Hall, all, cut, log, one, passwords, run, trim};
 use crate::errors::{Error, Result};
@@ -167,14 +168,15 @@ fn forget(c: &Connection, id: i64) -> Result<()> {
 }
 
 /// Проверка пароля. Счётчик неверных записывается и при отказе, поэтому отказ — внутри `Ok`
-fn enter(c: &Connection, now: i64, login: &str, password: &str) -> Result<Result<Entered>> {
+fn enter(c: &Connection, now: i64, answer: &Answer) -> Result<Result<Entered>> {
     let bad = || Error::hall("BAD_CREDENTIALS", "Неверный логин или пароль");
-    let Some(s) = find(c, "WHERE login = ?1", [lower(login)])? else { return Ok(Err(bad())) };
+    let Some(id) = answer.who else { return Ok(Err(bad())) };
+    let s = by_id(c, id)?;
     if s.locked_until.is_some_and(|t| t > now) {
         return Ok(Err(Error::hall("LOCKED", "Слишком много неверных паролей — подождите минуту")));
     }
     let set = |failed: i64, until: Option<i64>| run(c, "UPDATE staff SET failed = ?1, locked_until = ?2 WHERE id = ?3", (failed, until, s.view.id));
-    if !s.view.active || !passwords::matches(Some(&s.password), password) {
+    if !s.view.active || !answer.fits(Some(&s.password)) {
         if s.failed + 1 >= MAX_FAILED {
             set(0, Some(now + LOCK_MS))?;
             // Пять неверных паролей подряд — возможно, подбирают
@@ -259,8 +261,15 @@ impl Hall {
         })
     }
 
-    pub fn enter(&mut self, now: i64, login: &str, password: &str) -> Result<Entered> {
-        self.write(|c| Ok((enter(c, now, login, password)?, vec![])))?
+    /// Чем закрыт вход сотрудника — чтобы проверить пароль в стороне от зала
+    pub fn staff_question(&self, now: i64, login: &str) -> Result<Question> {
+        let s = find(self.read(), "WHERE login = ?1", [lower(login)])?;
+        let stored = s.as_ref().filter(|s| s.view.active && s.locked_until.is_none_or(|t| t <= now)).map(|s| s.password.clone());
+        Ok(Question { who: s.map(|s| s.view.id), stored })
+    }
+
+    pub fn enter(&mut self, now: i64, answer: &Answer) -> Result<Entered> {
+        self.write(|c| Ok((enter(c, now, answer)?, vec![])))?
     }
 
     /// Кто вошёл с этим ключом

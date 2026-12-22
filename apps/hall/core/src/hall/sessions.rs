@@ -7,6 +7,7 @@ use serde_json::json;
 use super::bookings::{self, Comer};
 use super::guests::{GuestView, guest};
 use super::money::{Of, Part, Payment, Way, record};
+use super::passwords::Answer;
 use super::pcs::{Pc, pc};
 use super::prices::{Block, Buy, MAX_MINUTES, quote, tariff_for};
 use super::shifts::{open_shift_id, require_shift};
@@ -191,9 +192,13 @@ pub enum LoggedIn {
 }
 
 impl Starting {
-    /// Какому компьютеру отправить новое состояние
+    /// Какой компьютер должен ответить
     pub fn pc_id(&self) -> i64 {
         self.pc
+    }
+
+    pub fn pc_name(&self) -> &str {
+        &self.pc_name
     }
 }
 
@@ -475,9 +480,9 @@ impl Hall {
 
     /// Гость сам сел за компьютер: логин и ПИН. Покупается столько минут, на сколько хватает баланса (доверенному —
     /// и лимита долга); уйдёт раньше — несыгранное вернётся
-    pub fn begin_login(&mut self, now: i64, pc_id: i64, login: &str, pin: &str, accept_rules: bool, online: bool) -> Result<LoggedIn> {
+    pub fn begin_login(&mut self, now: i64, pc_id: i64, answer: &Answer, accept_rules: bool, online: bool) -> Result<LoggedIn> {
         let pc = pc(self.read(), pc_id)?;
-        let guest = self.admit(now, pc_id, login, pin, accept_rules)?;
+        let guest = self.admit(now, pc_id, answer, accept_rules)?;
         let tz = self.tz;
         self.write(|c| {
             if let Some(s) = guest_session(c, guest.id)? {
