@@ -224,7 +224,7 @@ try {
     Api POST "/api/sessions/$($u.id)/pause" @{} | Out-Null
     Start-Sleep -Seconds 2
     Shot '08c-unlimited-paused' 'Без лимита, пауза: на закрытом экране — наигранное'
-    $sum = (Api GET "/api/sessions/$($u.id)/stop-preview" $null).toPay
+    $sum = (Api GET "/api/sessions/$($u.id)/stop" $null).toPay
     Api POST "/api/sessions/$($u.id)/stop" @{ payment = @{ cash = $sum } } | Out-Null
     Start-Sleep -Seconds 2
   } catch { Fail '4b' $_ }
