@@ -5,18 +5,24 @@
 //! - старт — два шага: [`Hall::begin_start`] отдаёт [`Starting`], его можно подтвердить или отменить, и только один раз;
 //! - компьютеры узнают о переменах после записи: список копится в [`Hall::take_changed`], отменённая запись в него не попадает.
 //!
-//! Ещё не перенесено: брони, бар, сотрудники, история связи.
+//! Ещё не перенесено: всё, что говорит с компьютерами (подключение, экран, звук, игры, включение по сети), — часть 5.
 
+mod bar;
+mod bookings;
 mod guests;
+mod links;
 mod money;
+mod passwords;
 mod pcs;
 mod prices;
+mod report;
 mod rules;
 mod sessions;
 mod shifts;
+mod staff;
 mod wallet;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, Params, Row};
 use serde_json::Value;
@@ -24,12 +30,17 @@ use serde_json::Value;
 use crate::db::Db;
 use crate::errors::Result;
 
+pub use bar::{Item, NewSale, Product, SaleItem, SaleView};
+pub use bookings::{BookingRules, BookingView, NewBooking};
 pub use guests::{Discount, GuestCard, GuestEdit, GuestView, Listed, Named, NewGuest, Referral, SiteCredit, SiteGuest};
+pub use links::{LinkBreak, LinkHistory, Worst};
 pub use money::{Part, Payment};
 pub use prices::{Block, Buy, NewPackage, SitePackage};
+pub use report::{ByMethod, BySource, Event, ShiftReport, Taken};
 pub use rules::{DiscountRules, GuestRules, ReferralRules, Tier};
-pub use sessions::{LoggedIn, SessionView, Start, Starting, StopPreview, Ticked};
+pub use sessions::{LoggedIn, Offline, OfflineSession, SessionView, Start, Starting, StopPreview, Ticked};
 pub use shifts::{CashOut, Flow, ShiftView};
+pub use staff::{Entered, LoginKind, NewStaff, Rights, Role, SiteStaff, StaffEdit, StaffView};
 pub use wallet::{OnlineTopup, OnlineTopupView, OpView};
 
 /// Кто и когда: часы и сотрудник приходят снаружи, поэтому один и тот же вечер можно повторить секунда в секунду
@@ -44,13 +55,17 @@ pub struct Hall {
     /// Смещение часов клуба от UTC в минутах (Ташкент: +300)
     tz: i64,
     changed: BTreeSet<i64>,
+    /// Какая бронь сейчас на экране компьютера
+    shown: HashMap<i64, i64>,
+    /// Когда касса последний раз отметилась, что работает
+    stamped_at: i64,
 }
 
 impl Hall {
     pub fn new(db: Db, tz: i64) -> Result<Self> {
         // Сервер выключили посреди старта: компьютер не подтвердил — сессии не было
         db.conn().execute("UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'", [])?;
-        Ok(Self { db, tz, changed: BTreeSet::new() })
+        Ok(Self { db, tz, changed: BTreeSet::new(), shown: HashMap::new(), stamped_at: 0 })
     }
 
     /// Компьютеры, у которых что-то изменилось с прошлого вызова: им пора послать новое состояние

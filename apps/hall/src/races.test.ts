@@ -5,6 +5,7 @@ import { AgentHub } from './agents.js';
 import { Db } from './db.js';
 import { Hall, HallError, type HallOptions, type PcLink, type SessionView } from './hall.js';
 import type { PcState } from './protocol.js';
+import { Staff } from './staff.js';
 
 /**
  * Что успевает измениться, пока касса ждёт (учебник, глава 45): смену сдали, гость потратил баланс, компьютер забронировали,
@@ -284,4 +285,61 @@ test('вход гостя в долг: сессия не началась — д
   assert.deepEqual([e.hall.guests.get(g.id).debt, e.hall.guests.ops(g.id).length], [0, 0]);
   await e.hall.guestLogin(pc, 'aziz', '1234');
   assert.deepEqual([e.hall.guests.get(g.id).debt, e.hall.guests.get(g.id).balance], [48_000, 0]);
+});
+
+test('бронь: компьютер ещё занят чужим — гость не виноват, бронь ждёт, пока освободится', async () => {
+  const e = setup();
+  const pc = e.pc('ПК 1');
+  await e.hall.startSession({ pcId: pc, ...HOUR_PACK });
+  const book = (from: number, to: number) => e.hall.createBooking({ pcIds: [pc], from: T0 + from * MIN, to: T0 + to * MIN, guestName: 'Бек', operator: 'Кассир' })[0].id;
+  const [first, second] = [book(30, 120), book(200, 215)];
+  const at = (min: number) => {
+    e.clock.t = T0 + min * MIN;
+    e.hall.tick();
+    return e.hall.bookings.get(min < 200 ? first : second).status;
+  };
+  assert.equal(at(59), 'booked', 'сорок четыре минуты никто не пришёл — но сесть было некуда');
+  assert.equal(at(74), 'booked', 'освободился в 60-ю минуту: ждём ещё пятнадцать');
+  assert.equal(at(75), 'noshow');
+  assert.equal(at(215), 'noshow', 'никем не занят — как прежде');
+});
+
+test('закрытый аккаунт не платит с баланса и в баре', () => {
+  const e = setup();
+  e.hall.bar.applyCatalog([{ id: 1, name: 'Кола', price: 10_000, category: '', trackStock: false, stock: 0 }]);
+  const g = e.hall.addGuest({ name: 'Азиз' });
+  e.hall.topUpGuest(g.id, { payment: { cash: 50_000 } });
+  e.hall.editGuest(g.id, { active: false });
+  const sell = (payment: { balance?: number; cash?: number }) => e.hall.bar.sell({ items: [{ productId: 1, qty: 1 }], payment, guestId: g.id, operator: 'Кассир' });
+  assert.throws(() => sell({ balance: 10_000 }), code('GUEST_OFF'));
+  assert.equal(sell({ cash: 10_000 }).total, 10_000);
+});
+
+test('сотрудники: кого пустили к кассе — в журнале; без своего администратора касса не остаётся', () => {
+  const e = setup();
+  const staff = new Staff(e.db, () => e.clock.t);
+  const own = staff.create({ login: 'own', name: 'Свой', password: 'secret1', role: 'admin' });
+  staff.saveCloud({ userId: 7, login: 'boss', name: 'С сайта', role: 'admin', version: '1' }, 'secret2');
+  assert.throws(() => staff.update(own.id, { active: false }), code('LAST_ADMIN'));
+  staff.dropCloud();
+  assert.equal(staff.login('own', 'secret1').staff.role, 'admin', 'отключили сайт — свой администратор входит');
+  const second = staff.create({ login: 'two', name: 'Второй', password: 'secret3', role: 'operator' }, 'Свой');
+  staff.update(second.id, { role: 'admin', password: 'secret4' }, 'Свой');
+  for (let i = 0; i < 5; i++) assert.throws(() => staff.login('two', 'мимо'), code('BAD_CREDENTIALS'));
+  assert.deepEqual(e.hall.events().filter((x) => x.kind.startsWith('staff.')).map((x) => [x.kind, x.operator]), [['staff.locked', ''], ['staff.update', 'Свой'], ['staff.add', 'Свой'], ['staff.add', '']]);
+});
+
+test('число обрывов на карте — те же, что в истории: выключенный на ночь компьютер — не плохой кабель', () => {
+  const e = setup();
+  const pc = e.pc('ПК 1');
+  const gone = (min: number, guest?: string) => {
+    e.hall.links.lost(pc, e.clock.t, false, guest);
+    e.clock.t += min * MIN;
+    e.hall.links.back(pc);
+  };
+  gone(60);
+  gone(1);
+  gone(60, 'Азиз');
+  assert.equal(e.hall.snapshot()[0].drops, 2);
+  assert.equal(e.hall.links.history(1).worst[0].drops, 2);
 });

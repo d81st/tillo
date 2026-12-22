@@ -675,8 +675,8 @@ export function createHallServer(o: HallServerOptions): Server {
     return networkView();
   });
   route('GET', '/api/staff', 'admin', () => staff.list());
-  route('POST', '/api/staff', 'admin', (c) => staff.create(S.staffNew.parse(c.body)));
-  route('PUT', '/api/staff/:id', 'admin', (c) => staff.update(pcId(c), S.staffEdit.parse(c.body)));
+  route('POST', '/api/staff', 'admin', (c) => staff.create(S.staffNew.parse(c.body), c.staff.name));
+  route('PUT', '/api/staff/:id', 'admin', (c) => staff.update(pcId(c), S.staffEdit.parse(c.body), c.staff.name));
   route('GET', '/api/journal', 'staff', () => hall.events(200));
   route('GET', '/api/links', 'staff', (c) => hall.links.history(z.coerce.number().int().min(1).max(180).catch(7).parse(c.query.get('days') ?? 7)));
 

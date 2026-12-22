@@ -150,6 +150,7 @@ export class Bar {
     if (pay.balance) {
       if (!guestId) throw new HallError('VALIDATION', 'С баланса платит только гость с аккаунтом');
       const g = this.d.guests.get(guestId);
+      if (!g.active) throw new HallError('GUEST_OFF', `Аккаунт гостя «${g.name}» закрыт`);
       if (g.balance - g.bonus < pay.balance) throw new HallError('NO_BALANCE', `На балансе деньгами ${g.balance - g.bonus} сум — бонус тратится только на время`);
     }
     const guestName = guestId ? this.d.guests.get(guestId).name : (session?.guestName ?? '');
@@ -170,9 +171,9 @@ export class Bar {
         if (pay[m]) this.db.run(`INSERT INTO money (at, shift_id, session_id, bar_sale_id, kind, method, amount, operator) VALUES (?, ?, ?, ?, 'sale', ?, ?, ?)`, now, shiftId, null, sale.id, m, pay[m], i.operator);
       }
       if (pay.balance && guestId) this.d.guests.move(guestId, 'spend', -pay.balance, { shiftId, operator: i.operator, note: 'Бар', at: now });
+      this.d.log('bar.sale', { sessionId: i.sessionId ?? undefined, operator: i.operator, data: { total, items: lines.map((l) => `${l.p.name} × ${l.qty}`) } });
       return sale.id;
     });
-    this.d.log('bar.sale', { sessionId: i.sessionId ?? undefined, operator: i.operator, data: { total, items: lines.map((l) => `${l.p.name} × ${l.qty}`) } });
     return this.view(id);
   }
 

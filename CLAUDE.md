@@ -36,7 +36,7 @@
   Свои проверки: `cd apps/hall && npx tsc --noEmit && npm test && npm run ui:build`; посмотреть экран —
   `npm run playground` (живой зал на имитаторах). К сайту не подключён и на Render не собирается.
 - `apps/hall/core/` — сервер зала на Rust, переносится по частям рядом с Node.js (план — `docs/HALL_RUST_REVIEW.md`, раздел 3; учебник, глава 43).
-  Правильный ответ — нынешний TypeScript. Меняешь `billing.ts`, `protocol.ts`, `secrets.ts`, `backup.ts` `guests.ts` или в `hall.ts` компьютеры, цены, смены, сессии, гостей — меняй и Rust (`core/src/hall/`, сверка `core/cases/hall.test.ts`); новый шаг базы в `db.ts` —
+  Правильный ответ — нынешний TypeScript. Меняешь `billing.ts`, `protocol.ts`, `secrets.ts`, `backup.ts`, `guests.ts`, `bookings.ts`, `bar.ts`, `staff.ts`, `links.ts`, `report.ts` или `hall.ts` (кроме связи с ПК) — меняй и Rust (`core/src/hall/`, сверка `core/cases/hall.test.ts`); новый шаг базы в `db.ts` —
   отправить и `core/src/schema.sql` (его пишет `core:cases`). Проверка: `cd apps/hall && npm run core:cases && (cd core && cargo fmt --check &&
   cargo clippy --all-targets && cargo test) && npm run core:base`.
 - `apps/hall/pc/` — программа игрового ПК (C#, .NET 10). Проверки: `cd apps/hall/pc && dotnet test --project tests/TilloPc.Tests`
@@ -58,6 +58,8 @@
   всё нужное для запуска полноценного бизнеса. До этого их не делать.
 - Следующие отрасли (клиника, учебный центр, производство — по списку kodsiz.uz) записаны в
   `docs/PLATFORM_PLAN.md`, раздел 9. Отложены: сейчас улучшаем и оптимизируем то, что уже есть.
+- **Программы, которые ставятся на компьютер отдельно, для других бизнесов тоже делаем на Rust** (решение владельца 22.12, приоритет) — по образцу
+  кассы ПК-клуба: сервер на Rust с базой SQLite, экран на SolidJS в окне Tauri (`docs/PLATFORM_PLAN.md`, раздел 9).
 - Компьютеры ПК-клуба на сайт точками не возвращать: ими управляет отдельное клиентское приложение
   (программа на игровых ПК — под Windows, касса администратора — кроссплатформенная). Что и в каком порядке
   строим — `docs/PC_CLUB_APP.md`; облачная часть для него готова.

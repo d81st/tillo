@@ -160,10 +160,19 @@ export class Bookings {
     return r ? view(r) : null;
   }
 
-  /** Гость не пришёл: ждали noShowMin минут от начала — бронь снимается. Возвращает компьютеры, чьё состояние изменилось */
+  /**
+   * Гость не пришёл: ждали noShowMin минут от начала — бронь снимается. За компьютером ещё играет другой — виноват не гость:
+   * ждём, пока освободится, и столько же минут после. Время брони вышло — снимается в любом случае.
+   * Возвращает компьютеры, чьё состояние изменилось
+   */
   expireNoShows(): number[] {
-    const limit = this.now() - this.rules().noShowMin * MIN;
-    const due = this.db.all<{ id: number; pc_id: number }>(`SELECT id, pc_id FROM bookings WHERE status = 'booked' AND from_ms <= ?`, limit);
+    const now = this.now();
+    const limit = now - this.rules().noShowMin * MIN;
+    const due = this.db.all<{ id: number; pc_id: number }>(
+      `SELECT id, pc_id FROM bookings b WHERE status = 'booked' AND from_ms <= ? AND (to_ms <= ? OR NOT EXISTS (
+         SELECT 1 FROM sessions s WHERE s.pc_id = b.pc_id AND (s.status IN ('starting', 'active', 'paused') OR (s.status = 'done' AND s.ended_at > ?))))`,
+      limit, now, limit,
+    );
     for (const d of due) this.db.run(`UPDATE bookings SET status = 'noshow', closed_at = ? WHERE id = ?`, this.now(), d.id);
     return [...new Set(due.map((d) => d.pc_id))];
   }

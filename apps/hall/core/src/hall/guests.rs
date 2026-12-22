@@ -1,7 +1,5 @@
 //! Аккаунты гостей: карточка, логин и ПИН, срок, согласие с правилами, кто кого привёл. Деньги — в [`super::wallet`].
 
-use aes_gcm::aead::{OsRng, rand_core::RngCore};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::{Connection, Row};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
@@ -9,7 +7,7 @@ use serde_json::json;
 use super::rules::{GuestRules, Tier, discount_for, discount_rules, guest_rules, spent_by};
 use super::sessions::{SessionView, guest_session, view as session_view};
 use super::wallet::{Entry, Kind, OpView, ops, post};
-use super::{About, By, Hall, all, cut, log, new_ext_id, one, run, trim};
+use super::{About, By, Hall, all, cut, log, new_ext_id, one, passwords, run, trim};
 use crate::errors::{Error, Result};
 
 const MAX_FAILED: i64 = 5;
@@ -143,33 +141,6 @@ fn clean_phone(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_digit() || *c == '+').take(20).collect()
 }
 
-fn derive(pin: &str, salt: &[u8], len: usize) -> Option<Vec<u8>> {
-    let mut out = vec![0; len];
-    // Те же настройки, что у scryptSync в Node.js: N = 2^14, r = 8, p = 1
-    let params = scrypt::Params::new(14, 8, 1, 32).ok()?;
-    scrypt::scrypt(pin.as_bytes(), salt, &params, &mut out).ok()?;
-    Some(out)
-}
-
-fn hash_pin(pin: &str) -> Result<String> {
-    let mut salt = [0u8; 16];
-    OsRng.fill_bytes(&mut salt);
-    let hash = derive(pin, &salt, 32).ok_or_else(|| Error::hall("BROKEN", "ПИН не сохранился"))?;
-    Ok(format!("s1:{}:{}", STANDARD.encode(salt), STANDARD.encode(hash)))
-}
-
-fn pin_matches(stored: Option<&str>, pin: &str) -> bool {
-    let check = || {
-        let mut p = stored?.split(':');
-        let (v, salt, hash) = (p.next()?, p.next()?, p.next()?);
-        let want = STANDARD.decode(hash).ok()?;
-        let got = derive(pin, &STANDARD.decode(salt).ok()?, want.len())?;
-        // Сравнение за одно и то же время, сколько бы байтов ни совпало
-        Some(v == "s1" && !want.is_empty() && got.iter().zip(&want).fold(0, |d, (a, b)| d | (a ^ b)) == 0)
-    };
-    check().unwrap_or(false)
-}
-
 fn check_name(name: &str) -> Result<String> {
     let name = cut(trim(name), 80);
     if name.is_empty() { Err(Error::hall("VALIDATION", "Укажите имя гостя")) } else { Ok(name) }
@@ -191,7 +162,7 @@ fn check_login(c: &Connection, login: Option<&str>, except: i64) -> Result<Optio
 
 fn check_pin(pin: &str) -> Result<String> {
     if (4..=8).contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit()) {
-        hash_pin(pin)
+        passwords::hash(pin)
     } else {
         Err(Error::hall("VALIDATION", "ПИН — от 4 до 8 цифр"))
     }
@@ -371,7 +342,7 @@ fn verify(c: &Connection, login: &str, pin: &str, now: i64) -> Result<Result<Gue
     if g.locked_until.is_some_and(|t| t > now) {
         return Ok(Err(Error::hall("LOCKED", "Слишком много неверных ПИН — подождите пять минут или подойдите к администратору")));
     }
-    if !g.view.active || !pin_matches(g.pin_hash.as_deref(), pin) {
+    if !g.view.active || !passwords::matches(g.pin_hash.as_deref(), pin) {
         if g.failed + 1 >= MAX_FAILED {
             set(0, Some(now + LOCK_MS))?
         } else {

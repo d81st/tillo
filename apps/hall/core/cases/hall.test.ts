@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { after, test } from 'node:test';
+import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Db } from '../../src/db.js';
 import { Hall, HallError, type Payment, type Purchase } from '../../src/hall.js';
+import { Staff } from '../../src/staff.js';
 
 /**
  * Один и тот же вечер на двух серверах (учебник, глава 46): случайные действия кассира, верные и ошибочные. Совпасть должны
@@ -50,20 +51,21 @@ const own = (id: unknown): string => {
   return '*';
 };
 function same(v: unknown): unknown {
-  return JSON.parse(JSON.stringify(v ?? null), (k, x: unknown) => (k === 'extId' && x !== '*' ? own(x) : x));
+  return JSON.parse(JSON.stringify(v ?? null), (k, x: unknown) => (k === 'extId' && x !== '*' ? own(x) : k === 'token' && x !== '*' ? (assert.match(String(x), /^[\w-]{43}$/), '*') : x));
 }
-const TABLES = ['pcs', 'tariffs', 'packages', 'sessions', 'session_blocks', 'session_segments', 'shifts', 'money', 'cash_out', 'events', 'guests', 'guest_ops', 'online_topups'];
+const TABLES = ['pcs', 'tariffs', 'packages', 'sessions', 'session_blocks', 'session_segments', 'shifts', 'money', 'cash_out', 'events', 'guests', 'guest_ops', 'online_topups', 'bookings', 'bar_products', 'bar_sales', 'bar_items', 'staff', 'staff_tokens', 'link_breaks'];
 function rows(path: string): Record<string, unknown[]> {
   const d = new DatabaseSync(path);
   const out: Record<string, unknown[]> = {
-    settings: d.prepare(`SELECT key, value FROM settings WHERE key IN ('pricesFromSite', 'bonusTiers', 'discountRules', 'referralRules', 'guestRules') ORDER BY key`).all().map((r) => ({ ...r })),
+    settings: d.prepare(`SELECT key, value FROM settings WHERE key IN ('pricesFromSite', 'bonusTiers', 'discountRules', 'referralRules', 'guestRules', 'bookingRules', 'operatorRights', 'aliveAt') ORDER BY key`).all().map((r) => ({ ...r })),
   };
   for (const t of TABLES) {
     out[t] = d.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all().map((r) => {
       // У ПИН своя случайная соль: сверяем вид, а подходит ли он — проверяют входы после обмена базами
-      if (r.pin_hash) {
-        assert.match(String(r.pin_hash), /^s1:[\w+/]{22}==:[\w+/]{43}=$/);
-        r.pin_hash = '*';
+      for (const [k, look] of [['pin_hash', /^s1:[\w+/]{22}==:[\w+/]{43}=$/], ['password_hash', /^s1:[\w+/]{22}==:[\w+/]{43}=$/], ['token_hash', /^[0-9a-f]{64}$/]] as const) {
+        if (!r[k]) continue;
+        assert.match(String(r[k]), look);
+        r[k] = '*';
       }
       return { ...r, ...('ext_id' in r ? { ext_id: own(r.ext_id) } : {}), ...(t === 'pcs' ? { pair_code_hash: null, pair_expires: null } : {}) };
     });
@@ -78,6 +80,9 @@ class Node {
   now = 0;
   private readonly db: Db;
   readonly hall: Hall;
+  readonly staff: Staff;
+  /** Кто сейчас не на связи и с какого момента */
+  private offline = new Map<number, number | null>();
   private pushed = new Set<number>();
   /** Идёт старт: первое обращение к компьютеру — вопрос «сними блокировку», пока он думает, случается meanwhile */
   private asking: { pcId: number; answer: () => Promise<boolean> } | null = null;
@@ -86,8 +91,10 @@ class Node {
   constructor(path: string) {
     this.db = new Db(path);
     this.hall = new Hall(this.db, { now: () => this.now, tzOffsetMin: 300, licenseKey: '' });
+    this.staff = new Staff(this.db, () => this.now);
     this.hall.attach({
-      isOnline: () => this.online,
+      isOnline: (pcId) => this.online && !this.offline.has(pcId),
+      lostAt: (pcId) => this.offline.get(pcId) ?? null,
       drop: () => {},
       push: (pcId) => {
         this.pushed.add(pcId);
@@ -151,7 +158,7 @@ class Node {
           },
         };
         const started = await this.said(() =>
-          s.op === 'login' ? h.guestLogin(a.pcId, a.login, a.pin, a.accept) : h.startSession({ ...(a as object), guestId: a.guestId ?? undefined, purchase: a.purchase ?? undefined } as never),
+          s.op === 'login' ? h.guestLogin(a.pcId, a.login, a.pin, a.accept) : h.startSession({ ...(a as object), guestId: a.guestId ?? undefined, bookingId: a.bookingId ?? undefined, purchase: a.purchase ?? undefined } as never),
         );
         this.asking = null;
         this.online = true;
@@ -167,7 +174,7 @@ class Node {
       case 'move':
         this.online = a.online;
         try {
-          return await h.moveSession(a.id, a.to, operator);
+          return await h.moveSession(a.id, a.to, operator, a.ignoreBooking);
         } finally {
           this.online = true;
         }
@@ -176,6 +183,44 @@ class Node {
       case 'stop': return h.stopSession(a.id, { payment: a.payment, refundTo: a.refundTo ?? undefined, operator });
       case 'session': return h.session(a.id);
       case 'tick': return { closed: h.tick(), failed: [] };
+      case 'bookingRules': return h.setBookingRules(a.rules, operator);
+      case 'book': return h.createBooking({ ...(a.booking as object), operator } as never);
+      case 'cancelBooking': return h.cancelBooking(a.id, operator);
+      case 'bookings': return h.bookings.list(a.from, a.to);
+      case 'bookingOf': return [h.bookings.holdFor(a.id), h.bookings.nextFor(a.id)];
+      case 'catalog': return h.bar.applyCatalog(a.list);
+      case 'sell': return h.bar.sell({ ...(a.sale as object), operator } as never);
+      case 'products': return h.bar.products();
+      case 'sales': return h.bar.recent(30);
+      case 'addStaff': return this.staff.create(a.staff, operator);
+      case 'editStaff': return this.staff.update(a.id, a.edit, operator);
+      case 'enter': return this.staff.login(a.login, a.password);
+      case 'who': return this.staff.byToken(a.token);
+      case 'leave': return this.staff.logout(a.token);
+      case 'loginKind': return [this.staff.kindOf(a.login), this.staff.canLoginOffline(a.login)];
+      case 'saveSiteStaff': return this.staff.saveCloud(a.user, a.password);
+      case 'siteStaff': return this.staff.applyCloudList(a.list);
+      case 'dropSiteStaff': return this.staff.dropCloud();
+      case 'staff': return [this.staff.isEmpty(), this.staff.list()];
+      case 'rights': return h.setOperatorRights(a.rights, operator);
+      case 'linkLost': return h.linkLost(a.id, a.at, a.power);
+      case 'linkBack': return h.links.back(a.id);
+      case 'started': return h.links.started(a.restored);
+      case 'linkHistory': return h.links.history(a.days);
+      case 'drops': return [...h.links.dropsToday()].sort(([x], [y]) => x - y);
+      case 'pauseOffline': {
+        this.offline = new Map((a.offline as Array<{ pcId: number; since: number | null }>).map((o) => [o.pcId, o.since]));
+        const list = h.offlineSessions();
+        const { sessions } = await h.pauseOffline({ ids: a.ids ?? undefined, operator });
+        this.offline.clear();
+        return { list, paused: sessions };
+      }
+      // Версию программы меняет связь с компьютером — она на Rust ещё не перенесена, поэтому пишем в базу сами
+      case 'version': return void this.db.run('UPDATE pcs SET version = ? WHERE id = ?', a.version, a.id);
+      case 'events': return h.events(30);
+      case 'shifts': return h.lastShifts(10);
+      case 'closed': return h.closedSessions(20, a.shift ?? undefined);
+      case 'report': return h.shiftReport(a.id, operator);
       case 'logout': return h.guestLogout(a.pcId);
       case 'addGuest': return h.addGuest(a.guest, operator);
       case 'editGuest': return h.editGuest(a.id, a.edit, operator);
@@ -240,6 +285,8 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
     return { cash, card, other: total - cash - card };
   };
   const logins = ['user1', ' User2 ', 'user3', 'a', 'user-4', 'юзер'];
+  const people = ['own', ' BOSS ', 'kassir', 'x'];
+  const siteUser = () => ({ userId: int(1, 3), login: pick(people), name: pick(['С сайта', 'Другое имя']), role: pick(['admin', 'operator']), version: pick(['1', '2']) });
   const pin = () => (chance(0.8) ? '1111' : pick(['2222', '12', '12345678', '１１１１']));
   const phone = () => pick(['', '+998 90 123-45-67', '901234567', '+998931112233', '7'.repeat(30)]);
   const referrer = () => (chance(0.5) ? '' : pick(['user1', ' USER2', '1234567', '931112233', 'нет-такого']));
@@ -270,6 +317,7 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
     const guest = () => (guests.length && !chance(0.03) ? pick(guests).id : 555);
     const balanceOf = (g: number | null | undefined) => guests.find((x) => x.id === g)?.balance ?? 0;
     const guestIn = (session: number) => live.find((p) => p.session!.id === session)?.session!.guestId;
+    const booked = h.bookings.list(clock.t - 60 * MIN, clock.t + 600 * MIN, false);
     const meanwhile = (): Step[] => {
       // Компьютер думает — кассир не ждёт. Действия выбираются заранее, по залу до старта
       if (inside || !chance(0.25)) return [];
@@ -278,9 +326,11 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
     const start = (): Step => {
       const pc = free.length && !chance(0.08) ? pick(free).id : pcId();
       const purchase = chance(0.2) ? null : buy(h);
-      const guestId = chance(0.5) ? guest() : null;
+      const hold = booked.find((b) => b.pcId === pc);
+      const guestId = hold?.guestId && chance(0.5) ? hold.guestId : chance(0.5) ? guest() : null;
+      const bookingId = hold && chance(0.6) ? hold.id : chance(0.02) ? int(1, 30) : null;
       const amount = purchase ? price(() => h.quote(pcs.find((p) => p.id === pc)?.zone ?? '', purchase, clock.t, guestId)) : chance(0.03) ? 100 : 0;
-      const step = { op: 'start', ...at, pcId: pc, guestName: pick(names), guestId, purchase, payment: split(amount, balanceOf(guestId)), online: !chance(0.03), answers: !chance(0.07) };
+      const step = { op: 'start', ...at, pcId: pc, guestName: pick(names), guestId, bookingId, ignoreBooking: chance(0.2), purchase, payment: split(amount, balanceOf(guestId)), online: !chance(0.03), answers: !chance(0.07) };
       return { ...step, meanwhile: meanwhile() };
     };
     const kinds: Array<[number, () => Step]> = [
@@ -289,7 +339,7 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       [2, () => ({ op: 'quoteExtend', ...at, id: id(), purchase: buy(h) })],
       [6, () => ({ op: 'pause', ...at, id: id(), at: chance(0.4) ? clock.t - int(-MIN, 90 * MIN) : null })],
       [8, () => ({ op: 'resume', ...at, id: pick([id(), ...live.filter((p) => p.session!.status === 'paused').map((p) => p.session!.id)]) })],
-      [5, () => ({ op: 'move', ...at, id: id(), to: chance(0.7) && free.length ? pick(free).id : pcId(), online: !chance(0.05) })],
+      [5, () => ({ op: 'move', ...at, id: id(), to: chance(0.7) && free.length ? pick(free).id : pcId(), online: !chance(0.05), ignoreBooking: chance(0.3) })],
       [6, () => ({ op: 'adjust', ...at, id: id(), minutes: pick([5, -5, -30, 60, 0, int(-250, 250)]), reason: pick(['курил', ' сбой игры ', '  ', 'я'.repeat(200)]) })],
       [3, () => ({ op: 'previewStop', ...at, id: id() })],
       [12, () => {
@@ -336,6 +386,46 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       [0.5, () => ({ op: 'guestRules', ...at, rules: { minTopup: pick([0, 0, 1000]), confirmTopup: pick([0, 0, 100_000, 500]), expireDays: pick([0, 1, chance(0.1) ? 9999 : 0]), loginIdleSec: pick([0, 60]), monitorOffMin: 5, rulesText: pick(['', '', ' Не курить\r\n😀 ', 'я'.repeat(4001)]) } })],
       [0.5, () => ({ op: 'siteCredit', ...at, list: [{ extId: 'site-' + int(1, 5), level: 'Золотой', limit: pick([0, 50_000, 200_000_000]) }, { extId: 'site-9', level: '', limit: 5 }] })],
       [0.3, () => ({ op: 'importGuests', ...at, list: [{ extId: 'site-' + int(1, 5), name: pick(['', 'С сайта']), phone: '+998 (90) 123-45-67', balance: pick([-5, 0, 30_000]) }] })],
+      [7, () => {
+        const from = clock.t + pick([-10 * MIN, 0, 20 * MIN, int(-6 * MIN, 200 * MIN), chance(0.05) ? 31 * 1440 * MIN : MIN]);
+        const to = from + pick([10 * MIN, 15 * MIN, 60 * MIN, int(15 * MIN, 300 * MIN), chance(0.1) ? 13 * 60 * MIN : 60 * MIN]);
+        const which = chance(0.7) ? { pcIds: Array.from({ length: int(0, 3) }, pcId) } : { zone: pick(zones), count: int(0, 3) };
+        return { op: 'book', ...at, booking: { ...which, from, to, guestId: chance(0.4) ? (pick(guests)?.id ?? null) : null, guestName: pick(names), phone: phone(), note: pick(names) } };
+      }],
+      [2, () => ({ op: 'cancelBooking', ...at, id: pick(booked)?.id ?? int(1, 20) })],
+      [0.4, () => ({ op: 'bookingRules', ...at, rules: { holdBeforeMin: pick([0, 30, 60, chance(0.1) ? 241 : 5]), noShowMin: pick([0, 5, 15]) } })],
+      [1, () => ({ op: 'bookings', ...at, from: clock.t - 600 * MIN, to: clock.t + 600 * MIN })],
+      [1, () => ({ op: 'bookingOf', ...at, id: pcId() })],
+      [0.6, () => ({ op: 'catalog', ...at, list: Array.from({ length: int(0, 5) }, (_, i) => ({ id: i + 1, name: pick(['Кола', 'Вода 0,5', 'я'.repeat(90)]), price: pick([0, 5000, 7500]), category: pick(['', 'Напитки']), trackStock: chance(0.6), stock: int(-1, 30) })) })],
+      [6, () => {
+        const goods = h.bar.products();
+        const items = Array.from({ length: int(chance(0.05) ? 0 : 1, 3) }, () => ({ productId: chance(0.04) ? 99 : (pick(goods)?.id ?? 1), qty: pick([1, 1, 2, chance(0.1) ? int(0, 100) : 1]) }));
+        const total = items.reduce((sum, i) => sum + (goods.find((p) => p.id === i.productId)?.price ?? 0) * i.qty, 0);
+        const sessionId = chance(0.4) ? Math.max(1, id()) : null;
+        const guestId = chance(0.4) ? guest() : null;
+        return { op: 'sell', ...at, sale: { items, payment: split(total, balanceOf(guestId ?? (sessionId && guestIn(sessionId)))), sessionId, guestId } };
+      }],
+      [0.4, () => ({ op: 'products', ...at })],
+      [0.6, () => ({ op: 'sales', ...at })],
+      [0.5, () => ({ op: 'addStaff', ...at, staff: { login: pick(people), name: pick(['Дильшод', ' ', 'я'.repeat(70)]), password: pick(['secret', 'short', 'пароль1']), role: pick(['admin', 'operator']) } })],
+      [0.6, () => ({ op: 'editStaff', ...at, id: int(1, 5), edit: { ...(chance(0.4) ? { name: pick(['Новый', '']) } : {}), ...(chance(0.4) ? { role: pick(['admin', 'operator']) } : {}), ...(chance(0.4) ? { active: chance(0.6) } : {}), ...(chance(0.2) ? { password: pick(['secret', '12345']) } : {}) } })],
+      [1, () => ({ op: 'enter', ...at, login: pick(people), password: pick(['secret', 'secret', 'мимо']) })],
+      [0.4, () => ({ op: 'loginKind', ...at, login: pick(people) })],
+      [0.3, () => ({ op: 'saveSiteStaff', ...at, user: siteUser(), password: 'secret' })],
+      [0.3, () => ({ op: 'siteStaff', ...at, list: Array.from({ length: int(0, 3) }, siteUser) })],
+      [0.1, () => ({ op: 'dropSiteStaff', ...at })],
+      [0.4, () => ({ op: 'staff', ...at })],
+      [0.3, () => ({ op: 'rights', ...at, rights: { revenue: chance(0.5), payout: chance(0.5), free: chance(0.5), fine: chance(0.5), credit: chance(0.5), collect: chance(0.5) } })],
+      [3, () => ({ op: 'linkLost', ...at, id: pcId(), at: clock.t - int(0, 20_000), power: chance(0.2) })],
+      [3, () => ({ op: 'linkBack', ...at, id: pcId() })],
+      [0.2, () => ({ op: 'started', ...at, restored: chance(0.3) })],
+      [1, () => ({ op: 'linkHistory', ...at, days: pick([1, 7]) })],
+      [1, () => ({ op: 'drops', ...at })],
+      [1, () => ({ op: 'pauseOffline', ...at, offline: pcs.filter(() => chance(0.4)).map((p) => ({ pcId: p.id, since: chance(0.7) ? clock.t - int(0, 60 * MIN) : null })), ids: chance(0.3) ? [id(), id()] : null })],
+      [0.6, () => ({ op: 'events', ...at })],
+      [0.4, () => ({ op: 'shifts', ...at })],
+      [0.4, () => ({ op: 'closed', ...at, shift: chance(0.5) ? int(1, 5) : null })],
+      [1, () => ({ op: 'report', ...at, id: shift && chance(0.5) ? shift.id : int(1, 6) })],
     ];
     let left = r.rnd() * kinds.reduce((sum, [w]) => sum + w, 0);
     return kinds.find(([w]) => (left -= w) < 0)![1]();
@@ -344,98 +434,191 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
 
 const seen = new Map<string, number>();
 
-for (let evening = 0; evening < EVENINGS; evening++) {
-  test(`вечер ${evening + 1}: одинаковые ответы, экраны и строки базы`, async () => {
-    const r = random(SEED * 1000 + evening);
-    const clock = { t: Date.UTC(2026, 11, r.int(1, 28), r.int(0, 23), r.int(0, 59), r.int(0, 59), r.int(0, 999)) };
-    const next = cashier(r, clock);
-    let [node, rust] = [join(root, `${evening}-a.db`), join(root, `${evening}-b.db`)];
-    for (let part = 0; part < PARTS; part++) {
-      const n = new Node(node);
-      const steps: Step[] = [];
-      const want: Reply[] = [];
-      const go = async (s: Step) => {
-        steps.push(s);
-        want.push(await n.reply(s));
-      };
-      if (part === 0) {
-        // Пока цен нет — и продавать нечего
-        await go({ op: 'addPc', now: clock.t, operator: '', name: 'ПК 1', zone: 'VIP' });
-        await go({ op: 'openShift', now: clock.t, operator: 'Дильшод', cashStart: 1000 });
-        await go({ op: 'start', now: clock.t, operator: '', pcId: 1, guestName: '', purchase: null, payment: {}, online: true, answers: true, meanwhile: [] });
-        await go({ op: 'tariff', now: clock.t, operator: '', zone: '', hourlyRate: 12_000, bands: [] });
-        // Редкое — нарочно, а не по везению: каждый такой отказ случается в каждом вечере
-        const act = (min: number, op: string, more: Record<string, unknown> = {}) => go({ op, now: (clock.t += min * MIN), operator: '', ...more });
-        const login = (min: number, pin: string, more = {}) => act(min, 'login', { pcId: 1, login: 'rare', pin, accept: true, online: true, answers: true, meanwhile: [], ...more });
-        const rules = (more: Record<string, unknown>) => act(0, 'guestRules', { rules: { minTopup: 0, confirmTopup: 0, expireDays: 0, loginIdleSec: 0, monitorOffMin: 0, rulesText: '', ...more } });
-        const card = (name: string, login: string, phone: string, referrer = '') => act(0, 'addGuest', { guest: { name, phone, login, pin: login === 'rare' ? '1234' : '', referrer } });
-        await card('Редкий', 'rare', '');
-        await act(0, 'topUp', { id: 1, payment: { cash: 3000 }, note: '', confirmed: false });
-        // Пять неверных ПИН подряд: верный не пускает ещё пять минут
-        for (let i = 0; i < 5; i++) await login(0, '0000');
-        await login(4, '1234');
-        await login(1, '1234');
-        await act(1, 'logout', { pcId: 1 });
-        // Аккаунт без дела больше срока, правила клуба, минимум пополнения, компьютер промолчал
-        await rules({ expireDays: 1 });
-        await login(1450, '1234');
-        await act(0, 'renewGuest', { id: 1 });
-        await rules({ minTopup: 1000, rulesText: 'Не курить' });
-        await act(0, 'topUp', { id: 1, payment: { cash: 500 }, note: '', confirmed: false });
-        await login(1, '1234', { accept: false });
-        await login(1, '1234', { answers: false });
-        await rules({});
-        const seat = { pcId: 1, guestName: '', online: true, answers: true, meanwhile: [] };
-        await act(0, 'start', { ...seat, guestId: 1, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 } });
-        await act(0, 'start', { ...seat, guestId: 1, purchase: null, payment: {} });
-        await act(5, 'stop', { id: n.hall.snapshot()[0].session!.id, payment: { cash: 1 }, refundTo: null });
-        // Долг: занял 30 000, сыграл час, время вышло — остаток гасит долг. С денег, которыми гасится долг, бонуса нет
-        await act(0, 'previewStop', { id: n.hall.snapshot()[0].session!.id });
-        await act(0, 'stop', { id: n.hall.snapshot()[0].session!.id, payment: { cash: 1000 }, refundTo: null });
-        await act(0, 'editGuest', { id: 1, edit: { creditLimit: 30_000 } });
-        await act(0, 'lend', { id: 1, amount: null });
-        await act(0, 'start', { ...seat, guestId: 1, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 } });
-        await act(61, 'tick');
-        await act(0, 'bonusTiers', { tiers: [{ from: 10_000, percent: 10 }] });
-        await act(0, 'topUp', { id: 1, payment: { cash: 50_000 }, note: '', confirmed: false });
-        // Скидка — ровно со ступени, до которой дотратил; ещё одна — на сум дальше
-        const spent = n.hall.spentBy(1);
-        await act(0, 'discountRules', { rules: { tiers: [{ from: spent, percent: 7 }, { from: spent + 1, percent: 50 }], packages: true, since: null } });
-        await act(0, 'quote', { zone: 'VIP', guestId: 1, purchase: { mode: 'time', minutes: 90 } });
-        await act(0, 'guestCard', { id: 1 });
-        await act(0, 'payOut', { id: 1, amount: 777, method: 'card', note: '' });
-        // Конец номера — у двоих; давнего гостя на знакомого не записать; прайс с ошибкой
-        await card('Один', 'one', '+998901234567');
-        await card('Другой', 'two', '+998931234567');
-        await card('Третий', '', '', '1234567');
-        await act(0, 'editGuest', { id: 1, edit: { referrer: 'one' } });
-        await act(0, 'sitePrices', { tariffs: [{ zone: '', hourlyRate: -1, bands: [] }], packages: [] });
-      }
-      while (steps.length < STEPS) await go(next(n));
-      n.close();
-
-      const lines = execFileSync(exe, [rust], { input: steps.map((s) => JSON.stringify(s)).join('\n'), encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split('\n');
-      assert.equal(lines.length, steps.length);
-      lines.forEach((line, i) => {
-        const got = same(JSON.parse(line)) as Reply;
-        const about = `SEED=${SEED}, вечер ${evening + 1}, часть ${part + 1}, шаг ${i}: ${JSON.stringify(steps[i])}`;
-        // Поломка базы у каждого описана своими словами
-        if (want[i].broken && got.broken) got.broken = want[i].broken;
-        assert.deepEqual(got, want[i], about);
-        const started = (got.ok as { started?: Reply } | null)?.started;
-        const key = `${steps[i].op}: ${started ? (started.code ?? 'ок') : (got.code ?? (got.broken ? 'поломка' : 'ок'))}`;
-        seen.set(key, (seen.get(key) ?? 0) + 1);
-      });
-      assert.deepEqual(rows(rust), rows(node), `SEED=${SEED}, вечер ${evening + 1}, часть ${part + 1}: строки базы`);
-      [node, rust] = [rust, node];
-    }
+/** Тот же вечер на Rust. Ждём, не занимая Node.js: пока один вечер повторяется, другой уже играется */
+function replay(db: string, steps: Step[]): Promise<string[]> {
+  return new Promise((done, fail) => {
+    const child = execFile(exe, [db], { encoding: 'utf8', maxBuffer: 1 << 28 }, (err, out) => (err ? fail(err) : done(out.trim().split('\n'))));
+    child.stdin!.end(steps.map((s) => JSON.stringify(s)).join('\n'));
   });
 }
+
+describe('вечера', { concurrency: 3 }, () => {
+  for (let evening = 0; evening < EVENINGS; evening++) {
+    test(`вечер ${evening + 1}: одинаковые ответы, экраны и строки базы`, async () => {
+      const r = random(SEED * 1000 + evening);
+      const clock = { t: Date.UTC(2026, 11, r.int(1, 28), r.int(0, 23), r.int(0, 59), r.int(0, 59), r.int(0, 999)) };
+      const next = cashier(r, clock);
+      let [node, rust] = [join(root, `${evening}-a.db`), join(root, `${evening}-b.db`)];
+      for (let part = 0; part < PARTS; part++) {
+        const n = new Node(node);
+        const steps: Step[] = [];
+        const want: Reply[] = [];
+        const go = async (s: Step) => {
+          steps.push(s);
+          want.push(await n.reply(s));
+        };
+        if (part === 0) {
+          // Пока цен нет — и продавать нечего
+          await go({ op: 'addPc', now: clock.t, operator: '', name: 'ПК 1', zone: 'VIP' });
+          await go({ op: 'openShift', now: clock.t, operator: 'Дильшод', cashStart: 1000 });
+          await go({ op: 'start', now: clock.t, operator: '', pcId: 1, guestName: '', purchase: null, payment: {}, online: true, answers: true, meanwhile: [] });
+          await go({ op: 'tariff', now: clock.t, operator: '', zone: '', hourlyRate: 12_000, bands: [] });
+          // Редкое — нарочно, а не по везению: каждый такой отказ случается в каждом вечере
+          const act = (min: number, op: string, more: Record<string, unknown> = {}) => go({ op, now: (clock.t += min * MIN), operator: '', ...more });
+          const login = (min: number, pin: string, more = {}) => act(min, 'login', { pcId: 1, login: 'rare', pin, accept: true, online: true, answers: true, meanwhile: [], ...more });
+          const rules = (more: Record<string, unknown>) => act(0, 'guestRules', { rules: { minTopup: 0, confirmTopup: 0, expireDays: 0, loginIdleSec: 0, monitorOffMin: 0, rulesText: '', ...more } });
+          const card = (name: string, login: string, phone: string, referrer = '') => act(0, 'addGuest', { guest: { name, phone, login, pin: login === 'rare' || login === 'zero' ? '1234' : '', referrer } });
+          await card('Редкий', 'rare', '');
+          await act(0, 'topUp', { id: 1, payment: { cash: 3000 }, note: '', confirmed: false });
+          // Пять неверных ПИН подряд: верный не пускает ещё пять минут
+          for (let i = 0; i < 5; i++) await login(0, '0000');
+          await login(4, '1234');
+          await login(1, '1234');
+          await act(1, 'logout', { pcId: 1 });
+          // Аккаунт без дела больше срока, правила клуба, минимум пополнения, компьютер промолчал
+          await rules({ expireDays: 1 });
+          await login(1450, '1234');
+          await act(0, 'renewGuest', { id: 1 });
+          await rules({ minTopup: 1000, rulesText: 'Не курить' });
+          await act(0, 'topUp', { id: 1, payment: { cash: 500 }, note: '', confirmed: false });
+          await login(1, '1234', { accept: false });
+          await login(1, '1234', { answers: false });
+          await rules({});
+          const seat = { pcId: 1, guestName: '', online: true, answers: true, meanwhile: [] };
+          await act(0, 'start', { ...seat, guestId: 1, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 } });
+          await act(0, 'start', { ...seat, guestId: 1, purchase: null, payment: {} });
+          await act(5, 'stop', { id: n.hall.snapshot()[0].session!.id, payment: { cash: 1 }, refundTo: null });
+          // Долг: занял 30 000, сыграл час, время вышло — остаток гасит долг. С денег, которыми гасится долг, бонуса нет
+          await act(0, 'previewStop', { id: n.hall.snapshot()[0].session!.id });
+          await act(0, 'stop', { id: n.hall.snapshot()[0].session!.id, payment: { cash: 1000 }, refundTo: null });
+          await act(0, 'editGuest', { id: 1, edit: { creditLimit: 30_000 } });
+          await act(0, 'lend', { id: 1, amount: null });
+          await act(0, 'start', { ...seat, guestId: 1, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 } });
+          await act(61, 'tick');
+          await act(0, 'bonusTiers', { tiers: [{ from: 10_000, percent: 10 }] });
+          await act(0, 'topUp', { id: 1, payment: { cash: 50_000 }, note: '', confirmed: false });
+          // Скидка — ровно со ступени, до которой дотратил; ещё одна — на сум дальше
+          const spent = n.hall.spentBy(1);
+          await act(0, 'discountRules', { rules: { tiers: [{ from: spent, percent: 7 }, { from: spent + 1, percent: 50 }], packages: true, since: null } });
+          await act(0, 'quote', { zone: 'VIP', guestId: 1, purchase: { mode: 'time', minutes: 90 } });
+          await act(0, 'guestCard', { id: 1 });
+          await act(0, 'payOut', { id: 1, amount: 777, method: 'card', note: '' });
+          // Брони: чужого не посадить и не пересадить; компьютер занят другим — гость не виноват; закрытый аккаунт и бар
+          const pack = (id: number, name: string, stock: number) => ({ id, name, price: 5000, category: '', trackStock: true, stock });
+          const book = (from: number, len: number, more = {}) => act(0, 'book', { booking: { pcIds: [2], from: clock.t + from * MIN, to: clock.t + (from + len) * MIN, guestId: null, guestName: 'Бек', phone: '', note: '', ...more } });
+          const hour = { purchase: { mode: 'time', minutes: 30 }, payment: { cash: 6000 } };
+          await act(0, 'discountRules', { rules: { tiers: [], packages: false, since: null } });
+          await act(0, 'addPc', { name: 'ПК 2', zone: 'VIP' });
+          await act(0, 'addPc', { name: 'ПК 3', zone: 'VIP' });
+          await login(0, '1234', { pcId: 3 });
+          await login(0, '1234', { pcId: 1 });
+          await act(1, 'logout', { pcId: 3 });
+          await card('Пустой', 'zero', '');
+          await login(0, '1234', { login: 'zero' });
+          await book(20, 60);
+          await book(30, 60, { pcIds: [3, 2] });
+          await book(20, 60, { pcIds: [], zone: 'VIP', count: 5 });
+          await book(100, 60, { pcIds: undefined, zone: 'VIP', count: 2 });
+          await act(0, 'start', { ...seat, pcId: 2, ...hour });
+          await login(0, '1234', { pcId: 2 });
+          await act(0, 'start', { ...seat, ...hour });
+          const [moving] = n.hall.snapshot().filter((p) => p.session);
+          await act(0, 'move', { id: moving.session!.id, to: 2, online: true, ignoreBooking: false });
+          await act(0, 'move', { id: moving.session!.id, to: 2, online: true, ignoreBooking: true });
+          await act(29, 'adjust', { id: moving.session!.id, minutes: 20, reason: 'проверка' });
+          for (const min of [10, 11, 5, 9, 1]) await act(min, 'tick');
+          await act(0, 'removePc', { id: 2 });
+          await act(0, 'catalog', { list: [pack(1, 'Кола', 3), pack(2, 'Вода', 0)] });
+          await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 2 }], payment: { cash: 10_000 }, sessionId: moving.session!.id } });
+          await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 2 }], payment: { cash: 10_000 } } });
+          await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 1 }], payment: { balance: 5000 }, guestId: 1 } });
+          await act(0, 'editGuest', { id: 1, edit: { active: false } });
+          await act(0, 'catalog', { list: [pack(1, 'Кола', 20)] });
+          await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 1 }], payment: { balance: 5000 }, guestId: 1 } });
+          await act(0, 'editGuest', { id: 1, edit: { active: true } });
+          await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 8 }], payment: { balance: 40_000 }, guestId: 1 } });
+          await act(0, 'sell', { sale: { items: [{ productId: 1, qty: 1 }], payment: { cash: 1 } } });
+          await act(0, 'report', { id: 1 });
+          // Сотрудники: свой администратор — последний, даже если есть сайтовый; подбор пароля
+          const person = { login: 'own', name: 'Свой', password: 'secret', role: 'admin' };
+          const boss = { userId: 1, login: 'boss', name: 'С сайта', role: 'admin', version: '1' };
+          await act(0, 'staff');
+          await act(0, 'addStaff', { staff: person });
+          await act(0, 'addStaff', { staff: person });
+          await act(0, 'saveSiteStaff', { user: boss, password: 'secret' });
+          await act(0, 'saveSiteStaff', { user: { ...boss, login: 'own' }, password: 'secret' });
+          await act(0, 'editStaff', { id: 1, edit: { active: false } });
+          await act(0, 'editStaff', { id: 2, edit: { name: 'Нет' } });
+          for (let i = 0; i < 5; i++) await act(0, 'enter', { login: 'own', password: 'мимо' });
+          await act(0, 'enter', { login: 'own', password: 'secret' });
+          await act(1, 'enter', { login: 'own', password: 'secret' });
+          await act(0, 'siteStaff', { list: [{ ...boss, version: '2' }] });
+          await act(0, 'loginKind', { login: 'boss' });
+          await act(0, 'siteStaff', { list: [] });
+          // Связь: погас свет у всех; выключили на ночь; касса сама не работала; обновилась программа
+          for (const pc of [1, 2, 3]) await act(0, 'linkLost', { id: pc, at: clock.t + pc * 1000, power: false });
+          await act(0, 'drops');
+          for (const pc of [1, 2, 3]) await act(1, 'linkBack', { id: pc });
+          await act(5, 'linkLost', { id: 1, at: clock.t, power: false });
+          await act(5, 'version', { id: 1, version: '2.0' });
+          await act(40, 'linkBack', { id: 1 });
+          await act(5, 'linkLost', { id: 1, at: clock.t, power: false });
+          await act(40, 'linkBack', { id: 1 });
+          await act(3, 'started', { restored: false });
+          await act(0, 'linkHistory', { days: 7 });
+          await act(0, 'drops');
+          // Конец номера — у двоих; давнего гостя на знакомого не записать; прайс с ошибкой
+          await card('Один', 'one', '+998901234567');
+          await card('Другой', 'two', '+998931234567');
+          await card('Третий', '', '', '1234567');
+          await act(0, 'editGuest', { id: 1, edit: { referrer: 'one' } });
+          await act(0, 'sitePrices', { tariffs: [{ zone: '', hourlyRate: -1, bands: [] }], packages: [] });
+        }
+        while (steps.length < STEPS) await go(next(n));
+        n.close();
+
+        const lines = await replay(rust, steps);
+        assert.equal(lines.length, steps.length);
+        lines.forEach((line, i) => {
+          const got = same(JSON.parse(line)) as Reply;
+          const about = `SEED=${SEED}, вечер ${evening + 1}, часть ${part + 1}, шаг ${i}: ${JSON.stringify(steps[i])}`;
+          // Поломка базы у каждого описана своими словами
+          if (want[i].broken && got.broken) got.broken = want[i].broken;
+          assert.deepEqual(got, want[i], about);
+          const started = (got.ok as { started?: Reply } | null)?.started;
+          const key = `${steps[i].op}: ${started ? (started.code ?? 'ок') : (got.code ?? (got.broken ? 'поломка' : 'ок'))}`;
+          seen.set(key, (seen.get(key) ?? 0) + 1);
+        });
+        assert.deepEqual(rows(rust), rows(node), `SEED=${SEED}, вечер ${evening + 1}, часть ${part + 1}: строки базы`);
+        [node, rust] = [rust, node];
+      }
+    });
+  }
+});
+
+test('ключ входа сотрудника подходит на обоих серверах', async () => {
+  const db = join(root, 'staff.db');
+  const now = Date.UTC(2026, 11, 1, 12);
+  const rust = (...steps: Array<Record<string, unknown>>) =>
+    execFileSync(exe, [db], { input: steps.map((s) => JSON.stringify({ now, operator: '', ...s })).join('\n'), encoding: 'utf8' }).trim().split('\n').map((l) => JSON.parse(l).ok);
+  const [, fromRust] = rust({ op: 'addStaff', staff: { login: 'own', name: 'Свой', password: 'secret', role: 'admin' } }, { op: 'enter', login: 'own', password: 'secret' });
+  const n = new Node(db);
+  n.now = now;
+  assert.equal(n.staff.byToken(fromRust.token)?.name, 'Свой');
+  const fromNode = n.staff.login('own', 'secret').token;
+  n.staff.logout(fromRust.token);
+  n.close();
+  const HOUR = 60 * MIN;
+  const seen = rust({ op: 'who', token: fromNode }, { op: 'who', token: fromRust.token }, { op: 'who', token: fromNode, now: now + 16 * HOUR }, { op: 'leave', token: fromNode }, { op: 'who', token: fromNode });
+  assert.deepEqual(seen.map((s) => s?.name ?? null), ['Свой', null, null, null, null]);
+});
 
 test('вечера были настоящими: случилось и удачное, и каждый отказ', () => {
   const must = [
     'start: ок', 'start: PC_BUSY', 'start: PC_OFFLINE', 'start: PC_NO_ANSWER', 'start: NO_SHIFT', 'start: NO_TARIFF', 'start: PAYMENT_MISMATCH', 'start: NOT_ON_SALE', 'start: WRONG_ZONE', 'extend: ок', 'extend: UNLIMITED',
     'start: GUEST_BUSY', 'start: GUEST_OFF', 'start: NO_BALANCE', 'login: ок', 'login: BAD_LOGIN', 'login: LOCKED', 'login: GUEST_BUSY', 'login: NO_BALANCE', 'login: RULES_REQUIRED', 'login: EXPIRED', 'login: PC_NO_ANSWER', 'logout: ок', 'logout: NOT_ACTIVE',
+    'start: RESERVED', 'login: RESERVED', 'move: RESERVED', 'book: ок', 'book: BOOKED', 'book: NO_PCS', 'book: VALIDATION', 'cancelBooking: ок', 'removePc: PC_BOOKED', 'sell: ок', 'sell: OUT_OF_STOCK', 'sell: NO_BALANCE', 'sell: GUEST_OFF', 'sell: PAYMENT_MISMATCH', 'sell: NO_SHIFT',
+    'addStaff: ок', 'addStaff: DUPLICATE', 'editStaff: LAST_ADMIN', 'editStaff: CLOUD_STAFF', 'enter: ок', 'enter: BAD_CREDENTIALS', 'enter: LOCKED', 'saveSiteStaff: ок', 'saveSiteStaff: DUPLICATE', 'pauseOffline: ок', 'report: ок',
     'addGuest: ок', 'addGuest: DUPLICATE', 'addGuest: AMBIGUOUS', 'editGuest: ок', 'editGuest: NOT_NEW_GUEST', 'topUp: ок', 'topUp: GUEST_OFF', 'topUp: TOPUP_MIN', 'topUp: CONFIRM_LARGE', 'payOut: ок', 'payOut: NO_BALANCE', 'lend: ок', 'lend: CREDIT_LIMIT', 'updateOnline: ок', 'importGuests: ок',
     'pause: ок', 'resume: ок', 'move: ок', 'move: WRONG_ZONE', 'adjust: ок', 'adjust: VALIDATION', 'stop: ок', 'stop: PAYMENT_MISMATCH', 'stop: NO_SHIFT', 'stop: NOT_ACTIVE', 'closeShift: ок', 'collect: ок', 'collect: NOT_ENOUGH_CASH', 'sitePrices: ок', 'sitePrices: VALIDATION',
   ];

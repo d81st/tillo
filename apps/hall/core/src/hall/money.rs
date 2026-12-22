@@ -101,11 +101,12 @@ pub(super) enum Way {
     Refund,
 }
 
-/// За что деньги: время в сессии или баланс гостя
+/// За что деньги: время в сессии, баланс гостя или бар
 #[derive(Clone, Copy)]
 pub(super) enum Of {
     Session(i64),
     Guest(i64),
+    Bar(i64),
 }
 
 /// Сумма для человека: «12 000»
@@ -123,9 +124,10 @@ pub(super) fn grouped(n: i64, space: char) -> String {
 
 /// Движение денег в кассе смены: продажа — плюс, возврат — минус
 pub(super) fn record(c: &Connection, shift: i64, of: Of, p: &Payment, by: By, way: Way) -> Result<()> {
-    let (session, guest_op) = match of {
-        Of::Session(id) => (Some(id), None),
-        Of::Guest(id) => (None, Some(id)),
+    let (session, guest_op, bar) = match of {
+        Of::Session(id) => (Some(id), None, None),
+        Of::Guest(id) => (None, Some(id), None),
+        Of::Bar(id) => (None, None, Some(id)),
     };
     let (kind, sign) = match way {
         Way::Sale => ("sale", 1),
@@ -136,8 +138,8 @@ pub(super) fn record(c: &Connection, shift: i64, of: Of, p: &Payment, by: By, wa
         if v > 0 {
             run(
                 c,
-                "INSERT INTO money (at, shift_id, session_id, guest_op_id, kind, method, amount, operator) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                (by.now, shift, session, guest_op, kind, m.name(), sign * v, by.operator),
+                "INSERT INTO money (at, shift_id, session_id, guest_op_id, bar_sale_id, kind, method, amount, operator) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                (by.now, shift, session, guest_op, bar, kind, m.name(), sign * v, by.operator),
             )?;
         }
     }

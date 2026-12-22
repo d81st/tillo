@@ -1,9 +1,10 @@
 //! Сессии: старт, продление, пауза, пересадка, поправка минут, завершение и конец по времени.
 
 use rusqlite::{Connection, Row};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::bookings::{self, Comer};
 use super::guests::{GuestView, guest};
 use super::money::{Of, Part, Payment, Way, record};
 use super::pcs::{Pc, pc};
@@ -153,6 +154,10 @@ pub struct Start<'a> {
     pub guest_name: &'a str,
     /// Гость с аккаунтом
     pub guest_id: Option<i64>,
+    /// Пришёл по этой брони
+    pub booking_id: Option<i64>,
+    /// Кассир подтвердил: сажаем, несмотря на чужую бронь
+    pub ignore_booking: bool,
     /// Пусто — без лимита, оплата при завершении
     pub buy: Option<Buy>,
     pub payment: Payment,
@@ -172,6 +177,8 @@ pub struct Starting {
     guest: Option<GuestView>,
     /// Столько даётся в долг: долг возникает вместе с сессией, а не до неё
     lend: i64,
+    /// Своя бронь: закроется вместе со стартом
+    arriving: Option<i64>,
     /// Гость сел сам, по логину
     by_login: bool,
 }
@@ -195,6 +202,26 @@ impl Starting {
 pub struct Ticked {
     pub closed: Vec<SessionView>,
     pub failed: Vec<(i64, Error)>,
+    /// Остальные дела раз в секунду, которые не получились: отметка «касса работает», брони
+    pub trouble: Vec<Error>,
+}
+
+/// Компьютер не на связи; `since` — с какого момента (касса только что запустилась — не знает)
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offline {
+    pub pc_id: i64,
+    pub since: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineSession {
+    pub session_id: i64,
+    pub pc_id: i64,
+    pub pc_name: String,
+    pub guest_name: String,
+    pub since: Option<i64>,
 }
 
 /// Сколько минут за один вход даётся в долг
@@ -312,6 +339,7 @@ fn expire(c: &Connection, by: By, id: i64) -> Result<(SessionView, Vec<i64>)> {
 /// Первая половина старта внутри записи; `lend` — сколько дать в долг, когда компьютер ответит
 fn begin(c: &Connection, by: By, i: &Start, lend: i64, online: bool, tz: i64) -> Result<Starting> {
     let pc = free_pc(c, i.pc_id)?;
+    let arriving = bookings::check(c, &pc, Comer { booking: i.booking_id, guest: i.guest_id, anyway: i.ignore_booking }, by.now, tz)?;
     if !online {
         return Err(Error::hall("PC_OFFLINE", format!("«{}» не на связи", pc.name)));
     }
@@ -359,7 +387,7 @@ fn begin(c: &Connection, by: By, i: &Start, lend: i64, online: bool, tz: i64) ->
         ),
     )?;
     let session = c.last_insert_rowid();
-    Ok(Starting { session, pc: pc.id, at: by.now, pc_name: pc.name, buy: i.buy.zip(block), payment: i.payment, guest, lend, by_login: false })
+    Ok(Starting { session, pc: pc.id, at: by.now, pc_name: pc.name, buy: i.buy.zip(block), payment: i.payment, guest, lend, arriving, by_login: false })
 }
 
 /// Завершение внутри записи
@@ -448,7 +476,7 @@ impl Hall {
     /// Гость сам сел за компьютер: логин и ПИН. Покупается столько минут, на сколько хватает баланса (доверенному —
     /// и лимита долга); уйдёт раньше — несыгранное вернётся
     pub fn begin_login(&mut self, now: i64, pc_id: i64, login: &str, pin: &str, accept_rules: bool, online: bool) -> Result<LoggedIn> {
-        let zone = pc(self.read(), pc_id)?.zone;
+        let pc = pc(self.read(), pc_id)?;
         let guest = self.admit(now, pc_id, login, pin, accept_rules)?;
         let tz = self.tz;
         self.write(|c| {
@@ -458,7 +486,9 @@ impl Hall {
                 }
                 return Err(Error::hall("GUEST_BUSY", format!("Вы уже играете за «{}»", s.pc_name)));
             }
-            let tariff = tariff_for(c, &zone, Some(guest.id))?;
+            // Компьютер держит чужая бронь — гость садится за другой
+            bookings::check(c, &pc, Comer { guest: Some(guest.id), ..Comer::default() }, now, tz)?;
+            let tariff = tariff_for(c, &pc.zone, Some(guest.id))?;
             let lend = (tariff.price_for_minutes(now, CREDIT_SESSION_MINUTES, tz) - guest.balance).max(0).min(guest.available_credit());
             let has = guest.balance + lend;
             let mut minutes = tariff.minutes_for_amount(now, has, tz, MAX_MINUTES);
@@ -470,7 +500,8 @@ impl Hall {
                 return Err(Error::hall("NO_BALANCE", "На балансе не хватает и на минуту — пополните его у администратора"));
             }
             let payment = Payment { balance: tariff.price_for_minutes(now, minutes, tz), ..Payment::default() };
-            let start = Start { pc_id, guest_name: "", guest_id: Some(guest.id), buy: Some(Buy::Time { minutes }), payment };
+            let start =
+                Start { pc_id, guest_name: "", guest_id: Some(guest.id), booking_id: None, ignore_booking: false, buy: Some(Buy::Time { minutes }), payment };
             let s = begin(c, By { now, operator: GUEST }, &start, lend, online, tz)?;
             Ok((LoggedIn::Starting(Starting { by_login: true, ..s }), vec![pc_id]))
         })
@@ -502,7 +533,7 @@ impl Hall {
     /// Не получилось — старт отменён, компьютер снова свободен
     pub fn confirm_start(&mut self, by: By, start: Starting) -> Result<SessionView> {
         let out = self.write(|c| {
-            let Starting { session: id, pc, at, ref pc_name, ref buy, ref payment, ref guest, lend: credit, by_login } = start;
+            let Starting { session: id, pc, at, ref pc_name, ref buy, ref payment, ref guest, lend: credit, arriving, by_login } = start;
             let shift = shift_for(c, payment.drawer() > 0 || buy.is_none())?;
             let amount = buy.as_ref().map_or(0, |(_, b)| b.amount);
             run(
@@ -529,6 +560,9 @@ impl Hall {
                 json!({ "mode": buy.as_ref().map_or("unlimited", |(b, _)| b.mode()), "minutes": buy.as_ref().map(|(_, b)| b.minutes), "amount": amount });
             let about = About { pc: Some(pc), session: Some(id) };
             log(c, by, "session.start", about, &data)?;
+            if let Some(booking) = arriving {
+                bookings::arrive(c, booking, by.now)?;
+            }
             if let Some(g) = guest.as_ref().filter(|_| by_login) {
                 log(c, By { operator: "", ..by }, "guest.login", about, &json!({ "guest": g.name }))?;
             }
@@ -620,7 +654,8 @@ impl Hall {
     }
 
     /// Пересадить на другой компьютер той же зоны: время и деньги — как были
-    pub fn move_session(&mut self, by: By, id: i64, to: i64, online: bool) -> Result<SessionView> {
+    pub fn move_session(&mut self, by: By, id: i64, to: i64, online: bool, ignore_booking: bool) -> Result<SessionView> {
+        let tz = self.tz;
         self.write(|c| {
             let s = running(c, id)?;
             let to = pc(c, to)?;
@@ -631,8 +666,12 @@ impl Hall {
                 return Err(Error::hall("WRONG_ZONE", "Пересадка — в пределах одной зоны. В другую зону: завершите сессию и начните новую"));
             }
             let to = free_pc(c, to.id)?;
+            let arriving = bookings::check(c, &to, Comer { guest: s.guest_id, anyway: ignore_booking, ..Comer::default() }, by.now, tz)?;
             if !online {
                 return Err(Error::hall("PC_OFFLINE", format!("«{}» не на связи", to.name)));
+            }
+            if let Some(booking) = arriving {
+                bookings::arrive(c, booking, by.now)?;
             }
             run(c, "UPDATE sessions SET pc_id = ?1, pc_name = ?2 WHERE id = ?3", (to.id, &to.name, id))?;
             log(c, by, "session.move", About { pc: Some(to.id), session: Some(id) }, &json!({ "from": s.pc_id }))?;
@@ -690,15 +729,47 @@ impl Hall {
         })
     }
 
-    /// Раз в секунду: купленное время вышло — сессия закрывается. Каждая — своей записью: застряла одна, остальные закроются
+    /// Раз в секунду: отметиться, снять неявки по броням, закрыть сессии, у которых вышло время. Каждое — своей записью:
+    /// застряло одно, остальное идёт дальше
     pub fn tick(&mut self, now: i64) -> Result<Ticked> {
-        let due: Vec<i64> = all(self.read(), "SELECT id FROM sessions WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at <= ?1", [now], |r| r.get(0))?;
         let mut out = Ticked::default();
+        out.trouble.extend(self.alive(now).err());
+        out.trouble.extend(self.tick_bookings(now).err());
+        let due: Vec<i64> = all(self.read(), "SELECT id FROM sessions WHERE status = 'active' AND ends_at IS NOT NULL AND ends_at <= ?1", [now], |r| r.get(0))?;
         for id in due {
             match self.write(|c| expire(c, By { now, operator: "" }, id)) {
                 Ok(v) => out.closed.push(v),
                 Err(e) => out.failed.push((id, e)),
             }
+        }
+        Ok(out)
+    }
+
+    /// Идущие сессии на компьютерах, которых нет на связи, — кандидаты на паузу, когда погас свет
+    pub fn offline_sessions(&self, now: i64, offline: &[Offline]) -> Result<Vec<OfflineSession>> {
+        let sql = "SELECT id, pc_id, pc_name, guest_name FROM sessions WHERE status = 'active' AND (ends_at IS NULL OR ends_at > ?1) ORDER BY pc_name";
+        let mut list = all(self.read(), sql, [now], |r| {
+            Ok(OfflineSession { session_id: r.get(0)?, pc_id: r.get(1)?, pc_name: r.get(2)?, guest_name: r.get(3)?, since: None })
+        })?;
+        list.retain_mut(|s| offline.iter().find(|o| o.pc_id == s.pc_id).map(|o| s.since = o.since).is_some());
+        Ok(list)
+    }
+
+    /// «Пауза всем, кто пропал со связи» — с момента, когда компьютер пропал. `only` — сессии из списка, что видел кассир.
+    /// Сама касса паузу не ставит: гость мог выдернуть кабель и играть дальше
+    pub fn pause_offline(&mut self, by: By, offline: &[Offline], only: Option<&[i64]>) -> Result<Vec<SessionView>> {
+        let mut out = Vec::new();
+        for x in self.offline_sessions(by.now, offline)?.iter().filter(|x| only.is_none_or(|ids| ids.contains(&x.session_id))) {
+            let ends_at = session(self.read(), x.session_id)?.ends_at;
+            // Время вышло ещё до отключения — паузить нечего
+            if x.since.zip(ends_at).is_some_and(|(since, end)| end <= since) {
+                continue;
+            }
+            out.push(self.pause_session(by, x.session_id, x.since)?);
+        }
+        if !out.is_empty() {
+            let pcs: Vec<&str> = out.iter().map(|v| v.pc_name.as_str()).collect();
+            log(self.read(), by, "sessions.pause_offline", About::default(), &json!({ "count": out.len(), "pcs": pcs }))?;
         }
         Ok(out)
     }

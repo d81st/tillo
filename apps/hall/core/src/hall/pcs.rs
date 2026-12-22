@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::sessions::open_on;
 use super::{About, By, Hall, all, log, new_ext_id, one, run, trim};
+use super::{bookings, links};
 use crate::errors::{Error, Result};
 
 pub(super) struct Pc {
@@ -90,8 +91,13 @@ impl Hall {
             if open_on(c, id)? {
                 return Err(Error::hall("PC_BUSY", "Сначала завершите сессию на этом компьютере"));
             }
+            if let Some(b) = bookings::next(c, id, by.now)? {
+                return Err(Error::hall("PC_BOOKED", format!("На этот компьютер есть бронь на «{}» — сначала снимите её или перенесите", b.guest_name)));
+            }
             run(c, "UPDATE pcs SET removed_at = ?1, key_hash = NULL, pair_code_hash = NULL WHERE id = ?2", (by.now, id))?;
             log(c, by, "pc.remove", About { pc: Some(id), session: None }, &json!({}))?;
+            // Убран из зала — ждать его возвращения больше незачем
+            links::back(c, by.now, id)?;
             Ok(((), vec![]))
         })
     }

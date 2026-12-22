@@ -10,8 +10,8 @@ use tillo_hall_core::billing::{Band, Tariff};
 use tillo_hall_core::db::Db;
 use tillo_hall_core::errors::{Error, Result};
 use tillo_hall_core::hall::{
-    Buy, By, DiscountRules, GuestEdit, GuestRules, Hall, LoggedIn, NewGuest, NewPackage, OnlineTopup, Part, Payment, ReferralRules, SiteCredit, SiteGuest,
-    SitePackage, Start, Starting, Tier,
+    BookingRules, Buy, By, DiscountRules, GuestEdit, GuestRules, Hall, LoggedIn, NewBooking, NewGuest, NewPackage, NewSale, NewStaff, Offline, OnlineTopup,
+    Part, Payment, Product, ReferralRules, Rights, SiteCredit, SiteGuest, SitePackage, SiteStaff, StaffEdit, Start, Starting, Tier,
 };
 
 #[derive(Deserialize)]
@@ -25,51 +25,272 @@ struct Step {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 enum Op {
-    AddPc { name: String, zone: String },
-    RenamePc { id: i64, name: String, zone: Option<String> },
-    Service { id: i64, on: bool },
-    RemovePc { id: i64 },
-    Tariff { zone: String, hourly_rate: i64, bands: Vec<Band> },
-    RemoveTariff { zone: String },
-    SavePackage { id: Option<i64>, package: NewPackage },
-    RemovePackage { id: i64 },
-    SitePrices { tariffs: Vec<Tariff>, packages: Vec<SitePackage> },
-    Quote { zone: String, guest_id: Option<i64>, purchase: Buy },
-    OpenShift { cash_start: i64 },
-    Collect { amount: i64, note: String, hide_money: bool },
-    CloseShift { cash_counted: i64, note: String },
+    AddPc {
+        name: String,
+        zone: String,
+    },
+    RenamePc {
+        id: i64,
+        name: String,
+        zone: Option<String>,
+    },
+    Service {
+        id: i64,
+        on: bool,
+    },
+    RemovePc {
+        id: i64,
+    },
+    Tariff {
+        zone: String,
+        hourly_rate: i64,
+        bands: Vec<Band>,
+    },
+    RemoveTariff {
+        zone: String,
+    },
+    SavePackage {
+        id: Option<i64>,
+        package: NewPackage,
+    },
+    RemovePackage {
+        id: i64,
+    },
+    SitePrices {
+        tariffs: Vec<Tariff>,
+        packages: Vec<SitePackage>,
+    },
+    Quote {
+        zone: String,
+        guest_id: Option<i64>,
+        purchase: Buy,
+    },
+    OpenShift {
+        cash_start: i64,
+    },
+    Collect {
+        amount: i64,
+        note: String,
+        hide_money: bool,
+    },
+    CloseShift {
+        cash_counted: i64,
+        note: String,
+    },
     CurrentShift,
-    Start { pc_id: i64, guest_name: String, guest_id: Option<i64>, purchase: Option<Buy>, payment: Payment, online: bool, answers: bool, meanwhile: Vec<Step> },
-    Extend { id: i64, purchase: Buy, payment: Payment },
-    QuoteExtend { id: i64, purchase: Buy },
-    Pause { id: i64, at: Option<i64> },
-    Resume { id: i64 },
-    Move { id: i64, to: i64, online: bool },
-    Adjust { id: i64, minutes: i64, reason: String },
-    PreviewStop { id: i64 },
-    Stop { id: i64, payment: Payment, refund_to: Option<Part> },
-    Session { id: i64 },
+    Start {
+        pc_id: i64,
+        guest_name: String,
+        guest_id: Option<i64>,
+        booking_id: Option<i64>,
+        #[serde(default)]
+        ignore_booking: bool,
+        purchase: Option<Buy>,
+        payment: Payment,
+        online: bool,
+        answers: bool,
+        meanwhile: Vec<Step>,
+    },
+    Extend {
+        id: i64,
+        purchase: Buy,
+        payment: Payment,
+    },
+    QuoteExtend {
+        id: i64,
+        purchase: Buy,
+    },
+    Pause {
+        id: i64,
+        at: Option<i64>,
+    },
+    Resume {
+        id: i64,
+    },
+    Move {
+        id: i64,
+        to: i64,
+        online: bool,
+        ignore_booking: bool,
+    },
+    Adjust {
+        id: i64,
+        minutes: i64,
+        reason: String,
+    },
+    PreviewStop {
+        id: i64,
+    },
+    Stop {
+        id: i64,
+        payment: Payment,
+        refund_to: Option<Part>,
+    },
+    Session {
+        id: i64,
+    },
     Tick,
-    AddGuest { guest: NewGuest },
-    EditGuest { id: i64, edit: GuestEdit },
-    RenewGuest { id: i64 },
-    TopUp { id: i64, payment: Payment, note: String, confirmed: bool },
-    PayOut { id: i64, amount: i64, method: Part, note: String },
-    Lend { id: i64, amount: Option<i64> },
-    SaveOnline { topup: OnlineTopup },
-    UpdateOnline { id: i64, status: String },
-    Online { id: i64 },
+    AddGuest {
+        guest: NewGuest,
+    },
+    EditGuest {
+        id: i64,
+        edit: GuestEdit,
+    },
+    RenewGuest {
+        id: i64,
+    },
+    TopUp {
+        id: i64,
+        payment: Payment,
+        note: String,
+        confirmed: bool,
+    },
+    PayOut {
+        id: i64,
+        amount: i64,
+        method: Part,
+        note: String,
+    },
+    Lend {
+        id: i64,
+        amount: Option<i64>,
+    },
+    SaveOnline {
+        topup: OnlineTopup,
+    },
+    UpdateOnline {
+        id: i64,
+        status: String,
+    },
+    Online {
+        id: i64,
+    },
     WaitingOnline,
-    Login { pc_id: i64, login: String, pin: String, accept: bool, online: bool, answers: bool, meanwhile: Vec<Step> },
-    Logout { pc_id: i64 },
-    GuestCard { id: i64 },
-    Guests { q: String },
-    BonusTiers { tiers: Vec<Tier> },
-    DiscountRules { rules: DiscountRules },
-    ReferralRules { rules: ReferralRules },
-    GuestRules { rules: GuestRules },
-    SiteCredit { list: Vec<SiteCredit> },
-    ImportGuests { list: Vec<SiteGuest> },
+    Login {
+        pc_id: i64,
+        login: String,
+        pin: String,
+        accept: bool,
+        online: bool,
+        answers: bool,
+        meanwhile: Vec<Step>,
+    },
+    Logout {
+        pc_id: i64,
+    },
+    GuestCard {
+        id: i64,
+    },
+    Guests {
+        q: String,
+    },
+    BonusTiers {
+        tiers: Vec<Tier>,
+    },
+    DiscountRules {
+        rules: DiscountRules,
+    },
+    ReferralRules {
+        rules: ReferralRules,
+    },
+    GuestRules {
+        rules: GuestRules,
+    },
+    SiteCredit {
+        list: Vec<SiteCredit>,
+    },
+    ImportGuests {
+        list: Vec<SiteGuest>,
+    },
+    BookingRules {
+        rules: BookingRules,
+    },
+    Book {
+        booking: NewBooking,
+    },
+    CancelBooking {
+        id: i64,
+    },
+    Bookings {
+        from: i64,
+        to: i64,
+    },
+    BookingOf {
+        id: i64,
+    },
+    Catalog {
+        list: Vec<Product>,
+    },
+    Sell {
+        sale: NewSale,
+    },
+    Products,
+    Sales,
+    AddStaff {
+        staff: NewStaff,
+    },
+    EditStaff {
+        id: i64,
+        edit: StaffEdit,
+    },
+    Enter {
+        login: String,
+        password: String,
+    },
+    Who {
+        token: String,
+    },
+    Leave {
+        token: String,
+    },
+    LoginKind {
+        login: String,
+    },
+    SaveSiteStaff {
+        user: SiteStaff,
+        password: String,
+    },
+    SiteStaff {
+        list: Vec<SiteStaff>,
+    },
+    DropSiteStaff,
+    Staff,
+    Rights {
+        rights: Rights,
+    },
+    LinkLost {
+        id: i64,
+        at: i64,
+        power: bool,
+    },
+    LinkBack {
+        id: i64,
+    },
+    Started {
+        restored: bool,
+    },
+    LinkHistory {
+        days: i64,
+    },
+    Drops,
+    PauseOffline {
+        offline: Vec<Offline>,
+        ids: Option<Vec<i64>>,
+    },
+    Events,
+    /// Версию программы на ПК меняет связь — она ещё не перенесена
+    Version {
+        id: i64,
+        version: String,
+    },
+    Shifts,
+    Closed {
+        shift: Option<i64>,
+    },
+    Report {
+        id: i64,
+    },
 }
 
 /// Компьютер думает — тем временем в зале что-то происходит; потом он отвечает или молчит
@@ -102,8 +323,8 @@ fn run(h: &mut Hall, step: Step) -> Result<Value> {
         Op::Collect { amount, note, hide_money } => json!(h.collect_cash(by, amount, &note, hide_money)?),
         Op::CloseShift { cash_counted, note } => json!(h.close_shift(by, cash_counted, &note)?),
         Op::CurrentShift => json!(h.current_shift()?),
-        Op::Start { pc_id, guest_name, guest_id, purchase, payment, online, answers, meanwhile } => {
-            let start = h.begin_start(by, &Start { pc_id, guest_name: &guest_name, guest_id, buy: purchase, payment }, online)?;
+        Op::Start { pc_id, guest_name, guest_id, booking_id, ignore_booking, purchase, payment, online, answers, meanwhile } => {
+            let start = h.begin_start(by, &Start { pc_id, guest_name: &guest_name, guest_id, booking_id, ignore_booking, buy: purchase, payment }, online)?;
             wait(h, by, start, answers, meanwhile)?
         }
         Op::Login { pc_id, login, pin, accept, online, answers, meanwhile } => match h.begin_login(by.now, pc_id, &login, &pin, accept, online)? {
@@ -133,14 +354,53 @@ fn run(h: &mut Hall, step: Step) -> Result<Value> {
         Op::QuoteExtend { id, purchase } => json!(h.quote_extend(id, purchase, by.now)?),
         Op::Pause { id, at } => json!(h.pause_session(by, id, at)?),
         Op::Resume { id } => json!(h.resume_session(by, id)?),
-        Op::Move { id, to, online } => json!(h.move_session(by, id, to, online)?),
+        Op::Move { id, to, online, ignore_booking } => json!(h.move_session(by, id, to, online, ignore_booking)?),
         Op::Adjust { id, minutes, reason } => json!(h.adjust_session(by, id, minutes, &reason)?),
         Op::PreviewStop { id } => json!(h.preview_stop(id, by.now)?),
         Op::Stop { id, payment, refund_to } => json!(h.stop_session(by, id, &payment, refund_to)?),
         Op::Session { id } => json!(h.session(id, by.now)?),
+        Op::BookingRules { rules } => json!(h.set_booking_rules(by, rules)?),
+        Op::Book { booking } => json!(h.book(by, &booking)?),
+        Op::CancelBooking { id } => json!(h.cancel_booking(by, id)?),
+        Op::Bookings { from, to } => json!(h.bookings(from, to)?),
+        Op::BookingOf { id } => json!(h.booking_of(id, by.now)?),
+        Op::Catalog { list } => json!(h.apply_catalog(&list)?),
+        Op::Sell { sale } => json!(h.sell(by, &sale)?),
+        Op::Products => json!(h.products()?),
+        Op::Sales => json!(h.sales(30)?),
+        Op::AddStaff { staff } => json!(h.add_staff(by, &staff)?),
+        Op::EditStaff { id, edit } => json!(h.edit_staff(by, id, &edit)?),
+        Op::Enter { login, password } => json!(h.enter(by.now, &login, &password)?),
+        Op::Who { token } => json!(h.who(by.now, &token)?),
+        Op::Leave { token } => json!(h.leave(&token)?),
+        Op::LoginKind { login } => json!(h.login_kind(&login)?),
+        Op::SaveSiteStaff { user, password } => json!(h.save_site_staff(by.now, &user, &password)?),
+        Op::SiteStaff { list } => json!(h.apply_site_staff(&list)?),
+        Op::DropSiteStaff => json!(h.drop_site_staff()?),
+        Op::Staff => json!((h.no_staff()?, h.staff()?)),
+        Op::Rights { rights } => json!(h.set_rights(by, rights)?),
+        Op::LinkLost { id, at, power } => json!(h.link_lost(id, at, power)?),
+        Op::LinkBack { id } => json!(h.link_back(by.now, id)?),
+        Op::Started { restored } => json!(h.started(by.now, restored)?),
+        Op::LinkHistory { days } => json!(h.link_history(by.now, days)?),
+        Op::Drops => {
+            let mut d: Vec<_> = h.drops_today(by.now)?.into_iter().collect();
+            d.sort_unstable();
+            json!(d)
+        }
+        Op::PauseOffline { offline, ids } => json!({ "list": h.offline_sessions(by.now, &offline)?, "paused": h.pause_offline(by, &offline, ids.as_deref())? }),
+        Op::Version { id, version } => {
+            let path = std::env::args().nth(1).unwrap();
+            Db::open(Path::new(&path))?.conn().execute("UPDATE pcs SET version = ?1 WHERE id = ?2", (version, id))?;
+            Value::Null
+        }
+        Op::Events => json!(h.events(30)?),
+        Op::Shifts => json!(h.last_shifts(10)?),
+        Op::Closed { shift } => json!(h.closed_sessions(by.now, 20, shift)?),
+        Op::Report { id } => json!(h.shift_report(by.now, id, by.operator)?),
         Op::Tick => {
             let t = h.tick(by.now)?;
-            json!({ "closed": t.closed, "failed": t.failed.iter().map(|(id, _)| id).collect::<Vec<_>>() })
+            json!({ "closed": t.closed, "failed": t.failed.iter().map(|(id, _)| id).chain(t.trouble.iter().map(|_| &0)).collect::<Vec<_>>() })
         }
     })
 }

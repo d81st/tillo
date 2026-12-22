@@ -70,7 +70,7 @@ pub(super) fn require_shift(c: &Connection) -> Result<i64> {
     open_shift_id(c)?.ok_or_else(|| Error::hall("NO_SHIFT", "Сначала откройте смену"))
 }
 
-fn view(c: &Connection, id: i64) -> Result<ShiftView> {
+pub(super) fn view(c: &Connection, id: i64) -> Result<ShiftView> {
     let sums: HashMap<(String, String), i64> =
         all(c, "SELECT method, kind, SUM(amount) FROM money WHERE shift_id = ?1 GROUP BY method, kind", [id], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?
             .into_iter()

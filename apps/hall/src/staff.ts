@@ -78,36 +78,50 @@ export class Staff {
     return this.db.all<StaffRow>('SELECT * FROM staff ORDER BY active DESC, id').map(view);
   }
 
-  create(p: { login: string; name: string; password: string; role: StaffRole }): StaffView {
+  /** Кто и кого пустил к кассе — в тот же журнал, что и деньги */
+  private log(kind: string, operator: string, data: unknown): void {
+    this.db.run('INSERT INTO events (at, kind, operator, data) VALUES (?, ?, ?, ?)', this.now(), kind, operator, JSON.stringify(data));
+  }
+
+  create(p: { login: string; name: string; password: string; role: StaffRole }, operator = ''): StaffView {
     const login = p.login.trim().toLowerCase();
     if (!LOGIN_RE.test(login)) throw new HallError('VALIDATION', 'Логин — от 3 символов: латиница, цифры и _ . -');
     if (!p.name.trim()) throw new HallError('VALIDATION', 'Укажите имя сотрудника');
     if (p.password.length < 6) throw new HallError('VALIDATION', 'Пароль — минимум 6 символов');
     if (this.db.get('SELECT 1 FROM staff WHERE login = ?', login)) throw new HallError('DUPLICATE', 'Такой логин уже есть');
-    const { id } = this.db.run('INSERT INTO staff (login, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)', login, p.name.trim().slice(0, 60), hashPassword(p.password), p.role, this.now());
-    return view(this.db.get<StaffRow>('SELECT * FROM staff WHERE id = ?', id)!);
+    const name = p.name.trim().slice(0, 60);
+    return this.db.tx(() => {
+      const { id } = this.db.run('INSERT INTO staff (login, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)', login, name, hashPassword(p.password), p.role, this.now());
+      this.log('staff.add', operator, { name, login, role: p.role });
+      return view(this.db.get<StaffRow>('SELECT * FROM staff WHERE id = ?', id)!);
+    });
   }
 
   /** Имя, роль, доступ и пароль. Отключённый сотрудник и сменивший пароль выходят со всех устройств */
-  update(id: number, p: { name?: string; role?: StaffRole; active?: boolean; password?: string }): StaffView {
+  update(id: number, p: { name?: string; role?: StaffRole; active?: boolean; password?: string }, operator = ''): StaffView {
     const cur = this.db.get<StaffRow>('SELECT * FROM staff WHERE id = ?', id);
     if (!cur) throw new HallError('NOT_FOUND', 'Сотрудник не найден');
     if (cur.cloud_user_id !== null) throw new HallError('CLOUD_STAFF', 'Сотрудник с сайта Tillo: имя, роль, доступ и пароль меняются на сайте');
     const role = p.role ?? cur.role;
     const active = p.active ?? !!cur.active;
-    // Последнего администратора нельзя ни понизить, ни отключить — иначе настройки кассы некому открыть
+    // Последнего администратора нельзя ни понизить, ни отключить — иначе настройки кассы некому открыть. Администраторы с сайта
+    // не в счёт: отключат кассу от сайта или уволят их там — и в кассу не войдёт никто
     if (cur.role === 'admin' && cur.active && (role !== 'admin' || !active)) {
-      const others = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM staff WHERE role = 'admin' AND active = 1 AND id <> ?`, id)?.n ?? 0;
-      if (others === 0) throw new HallError('LAST_ADMIN', 'Это единственный администратор кассы');
+      const others = this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM staff WHERE role = 'admin' AND active = 1 AND cloud_user_id IS NULL AND id <> ?`, id)?.n ?? 0;
+      if (others === 0) throw new HallError('LAST_ADMIN', 'Это единственный администратор самой кассы — администраторы с сайта его не заменят');
     }
     if (p.password !== undefined && p.password.length < 6) throw new HallError('VALIDATION', 'Пароль — минимум 6 символов');
     if (p.name !== undefined && !p.name.trim()) throw new HallError('VALIDATION', 'Укажите имя сотрудника');
-    this.db.run(
-      'UPDATE staff SET name = ?, role = ?, active = ?, password_hash = ?, failed = 0, locked_until = NULL WHERE id = ?',
-      (p.name ?? cur.name).trim().slice(0, 60), role, active ? 1 : 0, p.password !== undefined ? hashPassword(p.password) : cur.password_hash, id,
-    );
-    if (!active || p.password !== undefined) this.db.run('DELETE FROM staff_tokens WHERE staff_id = ?', id);
-    return view(this.db.get<StaffRow>('SELECT * FROM staff WHERE id = ?', id)!);
+    const name = (p.name ?? cur.name).trim().slice(0, 60);
+    return this.db.tx(() => {
+      this.db.run(
+        'UPDATE staff SET name = ?, role = ?, active = ?, password_hash = ?, failed = 0, locked_until = NULL WHERE id = ?',
+        name, role, active ? 1 : 0, p.password !== undefined ? hashPassword(p.password) : cur.password_hash, id,
+      );
+      if (!active || p.password !== undefined) this.db.run('DELETE FROM staff_tokens WHERE staff_id = ?', id);
+      this.log('staff.update', operator, { name, was: cur.name, role, wasRole: cur.role, active, wasActive: !!cur.active, password: p.password !== undefined });
+      return view(this.db.get<StaffRow>('SELECT * FROM staff WHERE id = ?', id)!);
+    });
   }
 
   /** Вход: ключ входа отдаётся один раз, в базе остаётся его хеш */
@@ -119,6 +133,8 @@ export class Staff {
       if (r) {
         const failed = r.failed + 1;
         this.db.run('UPDATE staff SET failed = ?, locked_until = ? WHERE id = ?', failed >= MAX_FAILED ? 0 : failed, failed >= MAX_FAILED ? now + LOCK_MS : null, r.id);
+        // Пять неверных паролей подряд — возможно, подбирают
+        if (failed >= MAX_FAILED) this.log('staff.locked', '', { name: r.name, login: r.login });
       }
       throw new HallError('BAD_CREDENTIALS', 'Неверный логин или пароль');
     }
@@ -159,6 +175,11 @@ export class Staff {
    */
   saveCloud(u: CloudStaff, password: string): void {
     const login = u.login.trim().toLowerCase();
+    const hash = hashPassword(password);
+    this.db.tx(() => this.putCloud(u, login, hash));
+  }
+
+  private putCloud(u: CloudStaff, login: string, hash: string): void {
     const clash = this.db.get<StaffRow>('SELECT * FROM staff WHERE login = ? AND (cloud_user_id IS NULL OR cloud_user_id <> ?)', login, u.userId);
     if (clash?.cloud_user_id === null) throw new HallError('DUPLICATE', 'Такой логин уже есть у сотрудника кассы');
     // Логин когда-то был у другого сотрудника сайта — тот уходит из кассы
@@ -170,12 +191,12 @@ export class Staff {
     if (cur) {
       this.db.run(
         'UPDATE staff SET login = ?, name = ?, role = ?, active = 1, password_hash = ?, cloud_version = ?, failed = 0, locked_until = NULL WHERE id = ?',
-        login, u.name.slice(0, 60), u.role, hashPassword(password), u.version, cur.id,
+        login, u.name.slice(0, 60), u.role, hash, u.version, cur.id,
       );
     } else {
       this.db.run(
         'INSERT INTO staff (login, name, password_hash, role, created_at, cloud_user_id, cloud_version) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        login, u.name.slice(0, 60), hashPassword(password), u.role, this.now(), u.userId, u.version,
+        login, u.name.slice(0, 60), hash, u.role, this.now(), u.userId, u.version,
       );
     }
   }

@@ -72,11 +72,14 @@ export class Links {
     );
   }
 
-  /** Обрывы за сегодня (по часам клуба) — число на карте зала; выключения из кассы и обновления не считаются */
+  /**
+   * Обрывы за сегодня (по часам клуба) — число на карте зала. Те же, что в истории: свободный компьютер, пропавший надолго, скорее всего
+   * просто выключили
+   */
   dropsToday(): Map<number, number> {
     const tz = this.tzOffsetMin * 60_000;
     const dayStart = Math.floor((this.now() + tz) / 86_400_000) * 86_400_000 - tz;
-    const rows = this.db.all<{ pc_id: number; n: number }>(`SELECT pc_id, COUNT(*) AS n FROM link_breaks WHERE from_ms >= ? AND kind = 'lost' AND pc_id IS NOT NULL GROUP BY pc_id`, dayStart);
+    const rows = this.db.all<{ pc_id: number; n: number }>(`SELECT pc_id, COUNT(*) AS n FROM link_breaks WHERE from_ms >= ? AND kind = 'lost' AND pc_id IS NOT NULL AND (playing = 1 OR COALESCE(to_ms, ?) - from_ms < ?) GROUP BY pc_id`, dayStart, this.now(), OFF_AFTER_MS);
     return new Map(rows.map((r) => [r.pc_id, r.n]));
   }
 

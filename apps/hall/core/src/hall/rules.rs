@@ -69,12 +69,12 @@ impl GuestRules {
     }
 }
 
-fn load<T: DeserializeOwned + Default>(c: &Connection, key: &str) -> Result<T> {
+pub(super) fn load<T: DeserializeOwned + Default>(c: &Connection, key: &str) -> Result<T> {
     let raw: Option<String> = one(c, "SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))?;
     raw.map_or_else(|| Ok(T::default()), |v| serde_json::from_str(&v).map_err(|_| Error::hall("BROKEN", format!("Настройка {key} в базе испорчена"))))
 }
 
-fn save(c: &Connection, key: &str, value: &Value) -> Result<()> {
+pub(super) fn save(c: &Connection, key: &str, value: &Value) -> Result<()> {
     run(c, "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, value.to_string()))?;
     Ok(())
 }

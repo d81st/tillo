@@ -129,6 +129,21 @@ export function describe(e: JournalEvent, pc: string): string {
       return 'Изменены скидки гостям';
     case 'referral.rules':
       return 'Изменены правила «Приведи друга»';
+    case 'staff.add':
+      return `Новый сотрудник: ${t(d.name)}, ${d.role === 'admin' ? 'администратор' : 'кассир'}`;
+    case 'staff.update':
+      return `Сотрудник ${t(d.was)}: ${
+        [
+          d.was !== d.name && `теперь «${t(d.name)}»`,
+          d.role !== d.wasRole && (d.role === 'admin' ? 'стал администратором' : 'стал кассиром'),
+          d.active !== d.wasActive && (d.active ? 'доступ открыт' : 'доступ закрыт'),
+          d.password && 'сменён пароль',
+        ]
+          .filter(Boolean)
+          .join(', ') || 'без изменений'
+      }`;
+    case 'staff.locked':
+      return `Пять неверных паролей подряд: вход ${t(d.name)} закрыт на минуту`;
     case 'rights.set':
       return 'Изменены права кассира';
     case 'apps.control':
