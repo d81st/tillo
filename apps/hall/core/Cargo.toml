@@ -9,8 +9,22 @@ publish = false
 aes-gcm = "0.10"
 base64 = "0.22"
 rusqlite = { version = "0.37", features = ["bundled"] }
+scrypt = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+
+# Без этого проверка одного ПИН в сборке для тестов занимает секунды, а база работает вполсилы
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
 
 [lints.rust]
 unsafe_code = "forbid"

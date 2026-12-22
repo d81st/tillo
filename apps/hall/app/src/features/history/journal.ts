@@ -44,7 +44,7 @@ export function describe(e: JournalEvent, pc: string): string {
     case 'bonus.rules':
       return 'Изменены правила бонуса за пополнение';
     case 'guest.payout':
-      return `${String(d.guest ?? 'Гость')}: выдан остаток ${sum(n(d.amount))}`;
+      return `${String(d.guest ?? 'Гость')}: выдан остаток ${sum(n(d.amount))}${n(d.burned) > 0 ? `, сгорел бонус ${sum(n(d.burned))}` : ''}`;
     case 'guest.access':
       return `${String(d.guest ?? 'Гость')}: ${d.active === false ? 'аккаунт закрыт' : d.pin ? 'изменён ПИН' : 'изменён доступ'}`;
     case 'guest.login':

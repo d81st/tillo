@@ -74,6 +74,11 @@ pub fn round_up(amount: i64) -> i64 {
     if amount <= 0 { 0 } else { div_ceil(amount, ROUND_TO) * ROUND_TO }
 }
 
+/// `percent` процентов от суммы, вверх до 100 сум
+pub fn round_up_percent(amount: i64, percent: i64) -> i64 {
+    if amount <= 0 { 0 } else { div_ceil(amount * percent, 100 * ROUND_TO) * ROUND_TO }
+}
+
 /// Минута по часам клуба: день недели и минута суток. `tz` — смещение от UTC в минутах (Ташкент: +300)
 #[derive(Debug, Clone, Copy)]
 struct Slot {

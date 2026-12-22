@@ -300,9 +300,8 @@ export class Guests {
   lend(id: number, amount: number, d: { operator?: string; note?: string; at?: number } = {}): void {
     if (!Number.isInteger(amount) || amount <= 0) throw new HallError('VALIDATION', 'Сумма долга — целое число сумов');
     if (amount > this.availableCredit(id)) throw new HallError('CREDIT_LIMIT', 'Выше лимита долга для этого гостя');
-    const { opId } = this.move(id, 'topup', amount, { ...d, note: d.note ?? 'В долг (постоплата)' });
+    this.move(id, 'topup', amount, { ...d, note: d.note ?? 'В долг (постоплата)', quiet: true });
     this.db.run('UPDATE guests SET debt = debt + ? WHERE id = ?', amount, id);
-    this.markOpSynced(opId);
   }
 
   /**
@@ -314,9 +313,8 @@ export class Guests {
     if (g.debt <= 0) return 0;
     const pay = Math.min(g.debt, Math.max(0, g.balance - g.bonus));
     if (pay <= 0) return 0;
-    const { opId } = this.move(id, 'spend', -pay, { ...d, note: 'Погашение долга' });
+    this.move(id, 'spend', -pay, { ...d, note: 'Погашение долга', quiet: true });
     this.db.run('UPDATE guests SET debt = debt - ? WHERE id = ?', pay, id);
-    this.markOpSynced(opId);
     return pay;
   }
 
@@ -374,11 +372,6 @@ export class Guests {
     return { referrer: ref ?? null, paid: g.referral_paid_at !== null, invited: friends?.n ?? 0, paidFriends: friends?.paid ?? 0, earned };
   }
 
-  /** Сайту нечего знать о бонусах за друзей: запись помечается принятой сразу */
-  markOpSynced(opId: number): void {
-    this.db.run('UPDATE guest_ops SET synced_at = ? WHERE id = ?', this.now(), opId);
-  }
-
   /** Администратор продлил аккаунт: срок действия считается заново */
   renew(id: number): GuestView {
     this.row(id);
@@ -393,9 +386,9 @@ export class Guests {
 
   /**
    * Движение по балансу. Вызывается внутри транзакции того, кто двигает деньги: запись в журнал баланса и сам
-   * баланс меняются вместе с сессией или кассой. Возвращает номер записи и баланс после неё.
+   * баланс меняются вместе с сессией или кассой. quiet — сайту знать не нужно: долг и подарки деньгами не были. Возвращает номер записи и баланс после неё.
    */
-  move(guestId: number, kind: GuestOpKind, amount: number, d: { extId?: string; bonus?: number; cash?: number; card?: number; other?: number; shiftId?: number | null; sessionId?: number | null; operator?: string; note?: string; at?: number } = {}): { opId: number; balance: number } {
+  move(guestId: number, kind: GuestOpKind, amount: number, d: { extId?: string; bonus?: number; cash?: number; card?: number; other?: number; shiftId?: number | null; sessionId?: number | null; operator?: string; note?: string; at?: number; quiet?: boolean } = {}): { opId: number; balance: number } {
     if (!Number.isInteger(amount) || amount === 0) throw new HallError('VALIDATION', 'Сумма — целое число сумов, не ноль');
     const g = this.row(guestId);
     const balance = g.balance + amount;
@@ -406,9 +399,9 @@ export class Guests {
     if (!Number.isInteger(bonusDelta) || bonusDelta * amount < 0 || Math.abs(bonusDelta) > Math.abs(amount) || bonus < 0 || bonus > balance) throw new HallError('VALIDATION', 'Бонус посчитан неверно');
     this.db.run('UPDATE guests SET balance = ?, bonus = ? WHERE id = ?', balance, bonus, guestId);
     const { id } = this.db.run(
-      `INSERT INTO guest_ops (ext_id, guest_id, at, kind, amount, bonus, cash, card, other, balance_after, shift_id, session_id, operator, note)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      d.extId ?? randomUUID(), guestId, d.at ?? this.now(), kind, amount, bonusDelta, d.cash ?? 0, d.card ?? 0, d.other ?? 0, balance, d.shiftId ?? null, d.sessionId ?? null, d.operator ?? '', (d.note ?? '').slice(0, 200),
+      `INSERT INTO guest_ops (ext_id, guest_id, at, kind, amount, bonus, cash, card, other, balance_after, shift_id, session_id, operator, note, synced_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      d.extId ?? randomUUID(), guestId, d.at ?? this.now(), kind, amount, bonusDelta, d.cash ?? 0, d.card ?? 0, d.other ?? 0, balance, d.shiftId ?? null, d.sessionId ?? null, d.operator ?? '', (d.note ?? '').slice(0, 200), d.quiet ? (d.at ?? this.now()) : null,
     );
     return { opId: id, balance };
   }

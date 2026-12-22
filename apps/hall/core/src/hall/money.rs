@@ -3,6 +3,7 @@
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use super::guests::GuestView;
 use super::{By, run};
 use crate::errors::{Error, Result};
 
@@ -79,15 +80,18 @@ impl Payment {
         back
     }
 
-    /// Разовый гость: части не отрицательные, с баланса платить нечем
-    pub(super) fn check(&self) -> Result<()> {
+    /// Части не отрицательные; с баланса платит только гость с аккаунтом и не больше, чем есть
+    pub(super) fn check(&self, guest: Option<&GuestView>) -> Result<()> {
         if [self.cash, self.card, self.other, self.balance].iter().any(|v| *v < 0) {
             return Err(Error::hall("VALIDATION", "Оплата — целые неотрицательные суммы"));
         }
-        if self.balance > 0 {
-            return Err(Error::hall("VALIDATION", "С баланса платит только гость с аккаунтом"));
+        match guest {
+            None if self.balance > 0 => Err(Error::hall("VALIDATION", "С баланса платит только гость с аккаунтом")),
+            Some(g) if self.balance > g.balance => {
+                Err(Error::hall("NO_BALANCE", format!("На балансе {} сум — не хватает {}", g.balance, self.balance - g.balance)))
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -97,8 +101,32 @@ pub(super) enum Way {
     Refund,
 }
 
+/// За что деньги: время в сессии или баланс гостя
+#[derive(Clone, Copy)]
+pub(super) enum Of {
+    Session(i64),
+    Guest(i64),
+}
+
+/// Сумма для человека: «12 000»
+pub(super) fn grouped(n: i64, space: char) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i).is_multiple_of(3) {
+            out.push(space);
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Движение денег в кассе смены: продажа — плюс, возврат — минус
-pub(super) fn record(c: &Connection, shift: i64, session: i64, p: &Payment, by: By, way: Way) -> Result<()> {
+pub(super) fn record(c: &Connection, shift: i64, of: Of, p: &Payment, by: By, way: Way) -> Result<()> {
+    let (session, guest_op) = match of {
+        Of::Session(id) => (Some(id), None),
+        Of::Guest(id) => (None, Some(id)),
+    };
     let (kind, sign) = match way {
         Way::Sale => ("sale", 1),
         Way::Refund => ("refund", -1),
@@ -108,8 +136,8 @@ pub(super) fn record(c: &Connection, shift: i64, session: i64, p: &Payment, by: 
         if v > 0 {
             run(
                 c,
-                "INSERT INTO money (at, shift_id, session_id, kind, method, amount, operator) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                (by.now, shift, session, kind, m.name(), sign * v, by.operator),
+                "INSERT INTO money (at, shift_id, session_id, guest_op_id, kind, method, amount, operator) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                (by.now, shift, session, guest_op, kind, m.name(), sign * v, by.operator),
             )?;
         }
     }

@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::pcs::every;
+use super::rules::{discount_for, discount_rules};
 use super::{About, By, Hall, all, log, one, run, trim};
-use crate::billing::{Band, DAY_MINUTES, PackageLength, Tariff, normalize_days, on_sale};
+use crate::billing::{Band, DAY_MINUTES, PackageLength, Tariff, normalize_days, on_sale, round_up_percent};
 use crate::errors::{Error, Result};
 
 /// Сессия и пакет — не длиннее трёх суток
@@ -63,8 +64,8 @@ fn tariff_row(r: &Row) -> rusqlite::Result<(String, i64, String)> {
     Ok((r.get(0)?, r.get(1)?, r.get(2)?))
 }
 
-/// Тариф зоны; своего нет — общий (зона '')
-pub(super) fn tariff_for(c: &Connection, zone: &str) -> Result<Tariff> {
+/// Тариф зоны (своего нет — общий) со скидкой гостя
+pub(super) fn tariff_for(c: &Connection, zone: &str, guest: Option<i64>) -> Result<Tariff> {
     let sql = "SELECT zone, hourly_rate, bands FROM tariffs WHERE zone = ?1";
     let found = match one(c, sql, [zone], tariff_row)? {
         Some(t) => Some(t),
@@ -74,13 +75,16 @@ pub(super) fn tariff_for(c: &Connection, zone: &str) -> Result<Tariff> {
         return Err(Error::hall("NO_TARIFF", if zone.is_empty() { "Не задан тариф".to_owned() } else { format!("Для зоны «{zone}» не задан тариф") }));
     };
     Ok(Tariff {
-        zone, hourly_rate, bands: serde_json::from_str(&bands).map_err(|_| Error::hall("BROKEN", "Тариф в базе испорчен"))?, discount_pct: 0
+        zone,
+        hourly_rate,
+        bands: serde_json::from_str(&bands).map_err(|_| Error::hall("BROKEN", "Тариф в базе испорчен"))?,
+        discount_pct: discount_for(c, guest)?,
     })
 }
 
 /// Сколько минут и денег в покупке, если время пойдёт с момента `from`: старт — сейчас, продление — с конца купленного
-pub(super) fn quote(c: &Connection, zone: &str, buy: Buy, from: i64, now: i64, tz: i64) -> Result<Block> {
-    let tariff = tariff_for(c, zone)?;
+pub(super) fn quote(c: &Connection, zone: &str, guest: Option<i64>, buy: Buy, from: i64, now: i64, tz: i64) -> Result<Block> {
+    let tariff = tariff_for(c, zone, guest)?;
     match buy {
         Buy::Time { minutes } => {
             if !(1..=MAX_MINUTES).contains(&minutes) {
@@ -118,7 +122,10 @@ pub(super) fn quote(c: &Connection, zone: &str, buy: Buy, from: i64, now: i64, t
                 return Err(Error::hall("NOT_ON_SALE", format!("Пакет «{}» сейчас не продаётся", p.name)));
             }
             let length = p.until_minute.map_or(PackageLength::Minutes(p.minutes.unwrap_or(0)), PackageLength::Until);
-            Ok(Block { minutes: length.minutes(from, tz), amount: p.price, title: p.name })
+            // Скидка на пакеты — только если клуб так решил
+            let discount = if discount_rules(c)?.packages { discount_for(c, guest)? } else { 0 };
+            let amount = if discount > 0 { round_up_percent(p.price, 100 - discount) } else { p.price };
+            Ok(Block { minutes: length.minutes(from, tz), amount, title: p.name })
         }
     }
 }
@@ -251,7 +258,7 @@ impl Hall {
         })
     }
 
-    pub fn quote(&self, zone: &str, buy: Buy, now: i64) -> Result<Block> {
-        quote(self.read(), zone, buy, now, now, self.tz)
+    pub fn quote(&self, zone: &str, guest: Option<i64>, buy: Buy, now: i64) -> Result<Block> {
+        quote(self.read(), zone, guest, buy, now, now, self.tz)
     }
 }

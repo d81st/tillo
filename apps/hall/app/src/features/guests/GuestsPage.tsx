@@ -375,7 +375,7 @@ function GuestPanel(props: { id: number; onClose: () => void; onChanged: () => v
                       </Button>
                     </Show>
                     <Show when={rights().payout}>
-                      <Button disabled={!hasShift() || g().balance - g().bonus <= 0} onClick={() => setView('payout')}>
+                      <Button disabled={!hasShift() || g().balance - g().bonus - g().debt <= 0} onClick={() => setView('payout')}>
                         Выдать остаток
                       </Button>
                     </Show>
@@ -393,6 +393,9 @@ function GuestPanel(props: { id: number; onClose: () => void; onChanged: () => v
                                   {o.note === 'Погашение долга' ? 'Погашение долга' : o.note === 'В долг (постоплата)' ? 'В долг (постоплата)' : OP_LABEL[o.kind]}
                                   <Show when={o.kind === 'topup' && o.bonus > 0}>
                                     <span class="ml-1.5 text-[12px] font-medium text-warn">в т. ч. бонус {num(o.bonus)}</span>
+                                  </Show>
+                                  <Show when={o.kind === 'payout' && o.bonus < 0}>
+                                    <span class="ml-1.5 text-[12px] font-medium text-warn">в т. ч. сгорел бонус {num(-o.bonus)}</span>
                                   </Show>
                                 </span>
                                 <span class="block truncate text-[12px] text-muted">{[dayClock(o.at), o.note, o.operator].filter(Boolean).join(' · ')}</span>
@@ -542,7 +545,9 @@ function PayoutForm(props: { guest: GuestView; onDone: () => void; onCancel: () 
   const toast = useToast();
   const { busy, run } = useAction();
   // Бонус — подаренное время: деньгами выдаётся только то, что гость положил сам
-  const cashable = () => props.guest.balance - props.guest.bonus;
+  const cashable = () => Math.max(0, props.guest.balance - props.guest.bonus - props.guest.debt);
+  // Та же доля, что посчитает касса (burnedBonus): забирает всё — сгорает весь бонус
+  const burned = () => (cashable() > 0 ? Math.min(props.guest.bonus, Math.ceil((props.guest.bonus * Math.min(value(), cashable())) / cashable())) : 0);
   const [amount, setAmount] = createSignal(moneyInput(String(cashable())));
   const [method, setMethod] = createSignal<'cash' | 'card'>('cash');
   const value = () => toInt(amount());
@@ -561,7 +566,7 @@ function PayoutForm(props: { guest: GuestView; onDone: () => void; onCancel: () 
     <>
       <Note>
         Гость забирает деньги с баланса. Сумма уйдёт из кассы смены и запишется как возврат.
-        {props.guest.bonus > 0 && ` Бонус ${sum(props.guest.bonus)} деньгами не выдаётся — он останется на балансе.`}
+        {props.guest.bonus > 0 && ` Бонус деньгами не выдаётся и сгорает в той же доле: забрал всё — сгорел весь.`}
       </Note>
       <Field label="Сколько выдать" error={value() > cashable() ? `Выдать можно до ${sum(cashable())}` : null}>
         <MoneyInput value={amount()} onChange={setAmount} placeholder="0" />
@@ -575,7 +580,10 @@ function PayoutForm(props: { guest: GuestView; onDone: () => void; onCancel: () 
         ]}
       />
       <div class="rounded-[12px] border border-border bg-surface-2 px-4 py-2">
-        <Line label="Останется на балансе" value={sum(Math.max(0, props.guest.balance - value()))} strong />
+        <Show when={burned() > 0}>
+          <Line label="Сгорит бонуса" value={sum(burned())} tone="muted" />
+        </Show>
+        <Line label="Останется на балансе" value={sum(Math.max(0, props.guest.balance - value() - burned()))} strong />
       </div>
       <div class="flex gap-2">
         <Button class="flex-1" onClick={props.onCancel}>

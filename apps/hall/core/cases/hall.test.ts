@@ -15,7 +15,7 @@ import { Hall, HallError, type Payment, type Purchase } from '../../src/hall.js'
  * меняются базами: Node.js продолжает за Rust и наоборот. Повторить набор — SEED=… npm run core:base
  */
 
-const exe = fileURLToPath(new URL(`../target/debug/examples/evening${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+const exe = process.env.EVENING_EXE ?? fileURLToPath(new URL(`../target/debug/examples/evening${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
 const SEED = Number(process.env.SEED ?? 1);
 const EVENINGS = Number(process.env.EVENINGS ?? 6);
 const PARTS = 4;
@@ -42,17 +42,30 @@ function random(seed: number) {
 
 /** Случайные номера для сайта у каждого сервера свои: сверяем вид. Код подключения выдаёт пока только Node.js */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** Номер дал сайт — он у обоих один и тот же */
+const own = (id: unknown): string => {
+  const s = String(id);
+  if (/^(site|online)-\d+$/.test(s)) return s;
+  assert.match(s, UUID);
+  return '*';
+};
 function same(v: unknown): unknown {
-  return JSON.parse(JSON.stringify(v ?? null), (k, x: unknown) => (k === 'extId' && x !== '*' ? (assert.match(String(x), UUID), '*') : x));
+  return JSON.parse(JSON.stringify(v ?? null), (k, x: unknown) => (k === 'extId' && x !== '*' ? own(x) : x));
 }
-const TABLES = ['pcs', 'tariffs', 'packages', 'sessions', 'session_blocks', 'session_segments', 'shifts', 'money', 'cash_out', 'events'];
+const TABLES = ['pcs', 'tariffs', 'packages', 'sessions', 'session_blocks', 'session_segments', 'shifts', 'money', 'cash_out', 'events', 'guests', 'guest_ops', 'online_topups'];
 function rows(path: string): Record<string, unknown[]> {
   const d = new DatabaseSync(path);
-  const out: Record<string, unknown[]> = { site: d.prepare(`SELECT value FROM settings WHERE key = 'pricesFromSite'`).all() };
+  const out: Record<string, unknown[]> = {
+    settings: d.prepare(`SELECT key, value FROM settings WHERE key IN ('pricesFromSite', 'bonusTiers', 'discountRules', 'referralRules', 'guestRules') ORDER BY key`).all().map((r) => ({ ...r })),
+  };
   for (const t of TABLES) {
     out[t] = d.prepare(`SELECT * FROM ${t} ORDER BY rowid`).all().map((r) => {
-      if ('ext_id' in r) assert.match(String(r.ext_id), UUID);
-      return { ...r, ...('ext_id' in r ? { ext_id: '*' } : {}), ...(t === 'pcs' ? { pair_code_hash: null, pair_expires: null } : {}) };
+      // У ПИН своя случайная соль: сверяем вид, а подходит ли он — проверяют входы после обмена базами
+      if (r.pin_hash) {
+        assert.match(String(r.pin_hash), /^s1:[\w+/]{22}==:[\w+/]{43}=$/);
+        r.pin_hash = '*';
+      }
+      return { ...r, ...('ext_id' in r ? { ext_id: own(r.ext_id) } : {}), ...(t === 'pcs' ? { pair_code_hash: null, pair_expires: null } : {}) };
     });
   }
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(), []);
@@ -119,12 +132,13 @@ class Node {
       case 'savePackage': return h.savePackage({ ...(a.package as object), id: a.id ?? undefined } as never, operator);
       case 'removePackage': return h.removePackage(a.id, operator);
       case 'sitePrices': return h.applySitePrices(a as never);
-      case 'quote': return h.quote(a.zone, a.purchase);
+      case 'quote': return h.quote(a.zone, a.purchase, s.now, a.guestId);
       case 'openShift': return h.openShift(a as never);
       case 'collect': return h.collectCash(a as never);
       case 'closeShift': return h.closeShift(a as never);
       case 'currentShift': return h.currentShift();
-      case 'start': {
+      case 'start':
+      case 'login': {
         const inner: Reply[] = [];
         let asked = false;
         this.online = a.online;
@@ -136,10 +150,13 @@ class Node {
             return a.answers;
           },
         };
-        const started = await this.said(() => h.startSession({ ...(a as object), purchase: a.purchase ?? undefined } as never));
+        const started = await this.said(() =>
+          s.op === 'login' ? h.guestLogin(a.pcId, a.login, a.pin, a.accept) : h.startSession({ ...(a as object), guestId: a.guestId ?? undefined, purchase: a.purchase ?? undefined } as never),
+        );
         this.asking = null;
         this.online = true;
-        // До компьютера не дошло — это отказ самой кассы
+        // До компьютера не дошло — это отказ самой кассы; у гостя — ещё и возвращение в свою же сессию
+        if (!asked && started.ok) return started.ok;
         if (!asked) throw new HallError(started.code!, started.message!);
         return { meanwhile: inner, started: started.code === 'PC_NO_ANSWER' ? { code: started.code, message: '' } : started };
       }
@@ -159,6 +176,29 @@ class Node {
       case 'stop': return h.stopSession(a.id, { payment: a.payment, refundTo: a.refundTo ?? undefined, operator });
       case 'session': return h.session(a.id);
       case 'tick': return { closed: h.tick(), failed: [] };
+      case 'logout': return h.guestLogout(a.pcId);
+      case 'addGuest': return h.addGuest(a.guest, operator);
+      case 'editGuest': return h.editGuest(a.id, a.edit, operator);
+      case 'renewGuest': {
+        const g = h.guests.renew(a.id);
+        h.note('guest.renew', operator, { guest: g.name });
+        return g;
+      }
+      case 'topUp': return h.topUpGuest(a.id, a as never);
+      case 'payOut': return h.payOutGuest(a.id, a as never);
+      case 'lend': return h.lendToGuest(a.id, { amount: a.amount ?? undefined, operator });
+      case 'saveOnline': return h.saveOnlineTopup({ ...(a.topup as object), createdBy: operator } as never);
+      case 'updateOnline': return h.updateOnlineTopup(a.id, a.status).credited;
+      case 'online': return h.onlineTopup(a.id);
+      case 'waitingOnline': return h.waitingOnlineTopups();
+      case 'guestCard': return h.guestCard(a.id);
+      case 'guests': return h.guestList(a.q, 100);
+      case 'bonusTiers': return h.setBonusTiers(a.tiers, operator);
+      case 'discountRules': return h.setDiscountRules(a.rules, operator);
+      case 'referralRules': return h.setReferralRules(a.rules, operator);
+      case 'guestRules': return h.setGuestRules(a.rules, operator);
+      case 'siteCredit': return h.guests.applyCloudCredit(a.list);
+      case 'importGuests': return h.guests.importFromSite(a.list);
       default: throw new Error(`нет такого действия: ${s.op}`);
     }
   }
@@ -188,13 +228,26 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       () => ({ mode: 'amount', amount: pick([5000, 20_000, int(0, 90_000)]) }),
       () => ({ mode: 'package', packageId: pick([...h.listPackages().map((p) => p.id), 99]) }),
     ])();
-  const split = (total: number): Payment => {
+  const split = (total: number, balance = 0): Payment => {
+    if (balance > 0 && chance(0.7)) {
+      const b = Math.min(total, chance(0.8) ? balance : int(0, balance + 100));
+      return { cash: total - b, balance: b };
+    }
     if (chance(0.04)) return { cash: total + pick([-100, 1, 5000]) };
     if (chance(0.01)) return { cash: total, balance: 100 };
     const cash = chance(0.5) ? total : int(0, total);
     const card = chance(0.5) ? total - cash : int(0, total - cash);
     return { cash, card, other: total - cash - card };
   };
+  const logins = ['user1', ' User2 ', 'user3', 'a', 'user-4', 'юзер'];
+  const pin = () => (chance(0.8) ? '1111' : pick(['2222', '12', '12345678', '１１１１']));
+  const phone = () => pick(['', '+998 90 123-45-67', '901234567', '+998931112233', '7'.repeat(30)]);
+  const referrer = () => (chance(0.5) ? '' : pick(['user1', ' USER2', '1234567', '931112233', 'нет-такого']));
+  const tiers = (max: number) => Array.from({ length: int(0, 3) }, () => ({ from: pick([1, 10_000, 50_000, 100_000]), percent: chance(0.9) ? int(1, 30) : max }));
+  const edit = () => ({
+    ...(chance(0.3) ? { name: pick(['Новое имя', '  ']) } : {}), ...(chance(0.3) ? { phone: phone() } : {}), ...(chance(0.3) ? { login: pick([...logins, null, '']) } : {}),
+    ...(chance(0.3) ? { pin: pick([pin(), null, '']) } : {}), ...(chance(0.3) ? { active: chance(0.8) } : {}), ...(chance(0.4) ? { creditLimit: pick([0, 30_000, 100_000, -1]) } : {}), ...(chance(0.3) ? { referrer: referrer() } : {}),
+  });
   const price = (f: () => { amount: number }) => {
     try {
       return f().amount;
@@ -205,7 +258,7 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
 
   return function next(n: Node, inside = false): Step {
     const h = n.hall;
-    n.now = clock.t += pick([0, 1, 999, 15_000, MIN, int(0, 9 * MIN), chance(0.05) ? int(0, 300 * MIN) : 0]);
+    n.now = clock.t += pick([0, 1, 999, 15_000, MIN, int(0, 9 * MIN), chance(0.05) ? int(0, 300 * MIN) : 0, chance(0.01) ? 1500 * MIN : 0]);
     const at = { now: clock.t, operator: operator() };
     const pcs = h.snapshot();
     const live = pcs.filter((p) => p.session);
@@ -213,18 +266,26 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
     const pcId = () => (chance(0.03) ? 777 : (pick(pcs)?.id ?? 1));
     const id = () => (live.length && !chance(0.07) ? pick(live).session!.id : int(0, 60));
     const shift = h.currentShift();
+    const guests = h.guests.list();
+    const guest = () => (guests.length && !chance(0.03) ? pick(guests).id : 555);
+    const balanceOf = (g: number | null | undefined) => guests.find((x) => x.id === g)?.balance ?? 0;
+    const guestIn = (session: number) => live.find((p) => p.session!.id === session)?.session!.guestId;
+    const meanwhile = (): Step[] => {
+      // Компьютер думает — кассир не ждёт. Действия выбираются заранее, по залу до старта
+      if (inside || !chance(0.25)) return [];
+      return Array.from({ length: int(1, 2) }, () => (chance(0.4) ? { op: shift ? 'closeShift' : 'openShift', now: clock.t, operator: 'Сменщик', cashCounted: 0, cashStart: 0, note: '' } : next(n, true)));
+    };
     const start = (): Step => {
       const pc = free.length && !chance(0.08) ? pick(free).id : pcId();
       const purchase = chance(0.2) ? null : buy(h);
-      const amount = purchase ? price(() => h.quote(pcs.find((p) => p.id === pc)?.zone ?? '', purchase)) : chance(0.03) ? 100 : 0;
-      const step = { op: 'start', ...at, pcId: pc, guestName: pick(names), purchase, payment: split(amount), online: !chance(0.03), answers: !chance(0.07), meanwhile: [] as Step[] };
-      // Компьютер думает — кассир не ждёт. Действия выбираются заранее, по залу до старта
-      if (!inside && chance(0.25)) for (let i = int(1, 2); i > 0; i--) step.meanwhile.push(chance(0.4) ? { op: shift ? 'closeShift' : 'openShift', now: clock.t, operator: 'Сменщик', cashCounted: 0, cashStart: 0, note: '' } : next(n, true));
-      return step;
+      const guestId = chance(0.5) ? guest() : null;
+      const amount = purchase ? price(() => h.quote(pcs.find((p) => p.id === pc)?.zone ?? '', purchase, clock.t, guestId)) : chance(0.03) ? 100 : 0;
+      const step = { op: 'start', ...at, pcId: pc, guestName: pick(names), guestId, purchase, payment: split(amount, balanceOf(guestId)), online: !chance(0.03), answers: !chance(0.07) };
+      return { ...step, meanwhile: meanwhile() };
     };
     const kinds: Array<[number, () => Step]> = [
       [inside ? 0 : 26, start],
-      [8, () => { const [i, purchase] = [id(), buy(h)]; return { op: 'extend', ...at, id: i, purchase, payment: split(price(() => h.quoteExtend(i, purchase))) }; }],
+      [8, () => { const [i, purchase] = [id(), buy(h)]; return { op: 'extend', ...at, id: i, purchase, payment: split(price(() => h.quoteExtend(i, purchase)), balanceOf(guestIn(i))) }; }],
       [2, () => ({ op: 'quoteExtend', ...at, id: id(), purchase: buy(h) })],
       [6, () => ({ op: 'pause', ...at, id: id(), at: chance(0.4) ? clock.t - int(-MIN, 90 * MIN) : null })],
       [8, () => ({ op: 'resume', ...at, id: pick([id(), ...live.filter((p) => p.session!.status === 'paused').map((p) => p.session!.id)]) })],
@@ -234,7 +295,7 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       [12, () => {
         const i = id();
         const due = price(() => ({ amount: h.previewStop(i).toPay }));
-        return { op: 'stop', ...at, id: i, payment: split(due), refundTo: pick([null, null, 'cash', 'card', 'other', chance(0.1) ? 'balance' : null]) };
+        return { op: 'stop', ...at, id: i, payment: split(due, balanceOf(guestIn(i))), refundTo: pick([null, null, 'cash', 'card', 'other', chance(guestIn(i) ? 0.9 : 0.1) ? 'balance' : null]) };
       }],
       [2, () => ({ op: 'session', ...at, id: id() })],
       [12, () => ({ op: 'tick', ...at })],
@@ -250,7 +311,31 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       [1, () => ({ op: 'savePackage', ...at, id: chance(0.3) ? int(1, 9) : null, package: pack() })],
       [0.4, () => ({ op: 'removePackage', ...at, id: int(1, 9) })],
       [0.4, () => ({ op: 'sitePrices', ...at, tariffs: [{ zone: '', hourlyRate: 11_000, bands: [] }, tariff()], packages: Array.from({ length: int(0, 3) }, (_, i) => ({ key: `k${i + int(0, 1) * 3}`, ...pack() })) })],
-      [2, () => ({ op: 'quote', ...at, zone: pick(zones), purchase: buy(h) })],
+      [2, () => ({ op: 'quote', ...at, zone: pick(zones), guestId: chance(0.5) ? guest() : null, purchase: buy(h) })],
+      [guests.length < 10 ? 4 : 0.2, () => ({ op: 'addGuest', ...at, guest: { name: pick(['Азиз', ' Лола ', 'я'.repeat(90), '', 'Бек']), phone: phone(), login: chance(0.7) ? pick(logins) : null, pin: chance(0.6) ? pin() : '', referrer: referrer() } })],
+      [2, () => ({ op: 'editGuest', ...at, id: guest(), edit: edit() })],
+      [0.5, () => ({ op: 'renewGuest', ...at, id: guest() })],
+      [7, () => ({ op: 'topUp', ...at, id: guest(), payment: chance(0.05) ? { cash: 5000, balance: 5 } : split(pick([0, 1000, 20_000, 50_000, 100_000, int(1, 200_000)])), note: pick(names), confirmed: chance(0.5) })],
+      [4, () => {
+        const g = pick(guests);
+        const all = g ? g.balance - g.bonus - g.debt : 5;
+        return { op: 'payOut', ...at, id: g?.id ?? 1, amount: pick([all, all, int(1, Math.max(1, all)), 1, all + 1, 0]), method: pick(['cash', 'card', 'other']), note: pick(names) };
+      }],
+      [2, () => ({ op: 'lend', ...at, id: guest(), amount: chance(0.4) ? null : pick([0, 5000, int(1, 60_000)]) })],
+      [1.5, () => ({ op: 'saveOnline', ...at, topup: { id: int(1, 40), guestId: guest(), amount: pick([10_000, 77_777, 100_000]), payUrl: 'https://pay.example/' + int(1, 9), status: 'pending', test: chance(0.5), expiresAt: chance(0.5) ? clock.t + MIN : null } })],
+      [2, () => ({ op: 'updateOnline', ...at, id: int(1, 40), status: pick(['paid', 'paid', 'expired', 'pending']) })],
+      [0.5, () => ({ op: 'online', ...at, id: int(1, 40) })],
+      [0.3, () => ({ op: 'waitingOnline', ...at })],
+      [inside ? 0 : 4, () => ({ op: 'login', ...at, pcId: free.length && !chance(0.2) ? pick(free).id : pcId(), login: pick([...guests.filter((g) => g.hasPin && g.login !== 'rare').map((g) => g.login!), 'NoBody']), pin: pin(), accept: chance(0.6), online: !chance(0.03), answers: !chance(0.07), meanwhile: meanwhile() })],
+      [3, () => ({ op: 'logout', ...at, pcId: pick(live.filter((p) => p.session!.guestId))?.id ?? pcId() })],
+      [2, () => ({ op: 'guestCard', ...at, id: guest() })],
+      [1, () => ({ op: 'guests', ...at, q: pick(['', ' АЗИЗ', '901', 'user', '99890', 'нет']) })],
+      [0.5, () => ({ op: 'bonusTiers', ...at, tiers: tiers(120) })],
+      [0.5, () => ({ op: 'discountRules', ...at, rules: { tiers: tiers(55), packages: chance(0.5), since: chance(0.3) ? clock.t - int(0, 600 * MIN) : null } })],
+      [0.5, () => ({ op: 'referralRules', ...at, rules: { inviterBonus: pick([0, 10_000]), friendBonus: pick([0, 5000]), minTopup: pick([0, 20_000, chance(0.1) ? -1 : 0]) } })],
+      [0.5, () => ({ op: 'guestRules', ...at, rules: { minTopup: pick([0, 0, 1000]), confirmTopup: pick([0, 0, 100_000, 500]), expireDays: pick([0, 1, chance(0.1) ? 9999 : 0]), loginIdleSec: pick([0, 60]), monitorOffMin: 5, rulesText: pick(['', '', ' Не курить\r\n😀 ', 'я'.repeat(4001)]) } })],
+      [0.5, () => ({ op: 'siteCredit', ...at, list: [{ extId: 'site-' + int(1, 5), level: 'Золотой', limit: pick([0, 50_000, 200_000_000]) }, { extId: 'site-9', level: '', limit: 5 }] })],
+      [0.3, () => ({ op: 'importGuests', ...at, list: [{ extId: 'site-' + int(1, 5), name: pick(['', 'С сайта']), phone: '+998 (90) 123-45-67', balance: pick([-5, 0, 30_000]) }] })],
     ];
     let left = r.rnd() * kinds.reduce((sum, [w]) => sum + w, 0);
     return kinds.find(([w]) => (left -= w) < 0)![1]();
@@ -279,6 +364,52 @@ for (let evening = 0; evening < EVENINGS; evening++) {
         await go({ op: 'openShift', now: clock.t, operator: 'Дильшод', cashStart: 1000 });
         await go({ op: 'start', now: clock.t, operator: '', pcId: 1, guestName: '', purchase: null, payment: {}, online: true, answers: true, meanwhile: [] });
         await go({ op: 'tariff', now: clock.t, operator: '', zone: '', hourlyRate: 12_000, bands: [] });
+        // Редкое — нарочно, а не по везению: каждый такой отказ случается в каждом вечере
+        const act = (min: number, op: string, more: Record<string, unknown> = {}) => go({ op, now: (clock.t += min * MIN), operator: '', ...more });
+        const login = (min: number, pin: string, more = {}) => act(min, 'login', { pcId: 1, login: 'rare', pin, accept: true, online: true, answers: true, meanwhile: [], ...more });
+        const rules = (more: Record<string, unknown>) => act(0, 'guestRules', { rules: { minTopup: 0, confirmTopup: 0, expireDays: 0, loginIdleSec: 0, monitorOffMin: 0, rulesText: '', ...more } });
+        const card = (name: string, login: string, phone: string, referrer = '') => act(0, 'addGuest', { guest: { name, phone, login, pin: login === 'rare' ? '1234' : '', referrer } });
+        await card('Редкий', 'rare', '');
+        await act(0, 'topUp', { id: 1, payment: { cash: 3000 }, note: '', confirmed: false });
+        // Пять неверных ПИН подряд: верный не пускает ещё пять минут
+        for (let i = 0; i < 5; i++) await login(0, '0000');
+        await login(4, '1234');
+        await login(1, '1234');
+        await act(1, 'logout', { pcId: 1 });
+        // Аккаунт без дела больше срока, правила клуба, минимум пополнения, компьютер промолчал
+        await rules({ expireDays: 1 });
+        await login(1450, '1234');
+        await act(0, 'renewGuest', { id: 1 });
+        await rules({ minTopup: 1000, rulesText: 'Не курить' });
+        await act(0, 'topUp', { id: 1, payment: { cash: 500 }, note: '', confirmed: false });
+        await login(1, '1234', { accept: false });
+        await login(1, '1234', { answers: false });
+        await rules({});
+        const seat = { pcId: 1, guestName: '', online: true, answers: true, meanwhile: [] };
+        await act(0, 'start', { ...seat, guestId: 1, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 } });
+        await act(0, 'start', { ...seat, guestId: 1, purchase: null, payment: {} });
+        await act(5, 'stop', { id: n.hall.snapshot()[0].session!.id, payment: { cash: 1 }, refundTo: null });
+        // Долг: занял 30 000, сыграл час, время вышло — остаток гасит долг. С денег, которыми гасится долг, бонуса нет
+        await act(0, 'previewStop', { id: n.hall.snapshot()[0].session!.id });
+        await act(0, 'stop', { id: n.hall.snapshot()[0].session!.id, payment: { cash: 1000 }, refundTo: null });
+        await act(0, 'editGuest', { id: 1, edit: { creditLimit: 30_000 } });
+        await act(0, 'lend', { id: 1, amount: null });
+        await act(0, 'start', { ...seat, guestId: 1, purchase: { mode: 'time', minutes: 60 }, payment: { balance: 12_000 } });
+        await act(61, 'tick');
+        await act(0, 'bonusTiers', { tiers: [{ from: 10_000, percent: 10 }] });
+        await act(0, 'topUp', { id: 1, payment: { cash: 50_000 }, note: '', confirmed: false });
+        // Скидка — ровно со ступени, до которой дотратил; ещё одна — на сум дальше
+        const spent = n.hall.spentBy(1);
+        await act(0, 'discountRules', { rules: { tiers: [{ from: spent, percent: 7 }, { from: spent + 1, percent: 50 }], packages: true, since: null } });
+        await act(0, 'quote', { zone: 'VIP', guestId: 1, purchase: { mode: 'time', minutes: 90 } });
+        await act(0, 'guestCard', { id: 1 });
+        await act(0, 'payOut', { id: 1, amount: 777, method: 'card', note: '' });
+        // Конец номера — у двоих; давнего гостя на знакомого не записать; прайс с ошибкой
+        await card('Один', 'one', '+998901234567');
+        await card('Другой', 'two', '+998931234567');
+        await card('Третий', '', '', '1234567');
+        await act(0, 'editGuest', { id: 1, edit: { referrer: 'one' } });
+        await act(0, 'sitePrices', { tariffs: [{ zone: '', hourlyRate: -1, bands: [] }], packages: [] });
       }
       while (steps.length < STEPS) await go(next(n));
       n.close();
@@ -304,30 +435,10 @@ for (let evening = 0; evening < EVENINGS; evening++) {
 test('вечера были настоящими: случилось и удачное, и каждый отказ', () => {
   const must = [
     'start: ок', 'start: PC_BUSY', 'start: PC_OFFLINE', 'start: PC_NO_ANSWER', 'start: NO_SHIFT', 'start: NO_TARIFF', 'start: PAYMENT_MISMATCH', 'start: NOT_ON_SALE', 'start: WRONG_ZONE', 'extend: ок', 'extend: UNLIMITED',
+    'start: GUEST_BUSY', 'start: GUEST_OFF', 'start: NO_BALANCE', 'login: ок', 'login: BAD_LOGIN', 'login: LOCKED', 'login: GUEST_BUSY', 'login: NO_BALANCE', 'login: RULES_REQUIRED', 'login: EXPIRED', 'login: PC_NO_ANSWER', 'logout: ок', 'logout: NOT_ACTIVE',
+    'addGuest: ок', 'addGuest: DUPLICATE', 'addGuest: AMBIGUOUS', 'editGuest: ок', 'editGuest: NOT_NEW_GUEST', 'topUp: ок', 'topUp: GUEST_OFF', 'topUp: TOPUP_MIN', 'topUp: CONFIRM_LARGE', 'payOut: ок', 'payOut: NO_BALANCE', 'lend: ок', 'lend: CREDIT_LIMIT', 'updateOnline: ок', 'importGuests: ок',
     'pause: ок', 'resume: ок', 'move: ок', 'move: WRONG_ZONE', 'adjust: ок', 'adjust: VALIDATION', 'stop: ок', 'stop: PAYMENT_MISMATCH', 'stop: NO_SHIFT', 'stop: NOT_ACTIVE', 'closeShift: ок', 'collect: ок', 'collect: NOT_ENOUGH_CASH', 'sitePrices: ок', 'sitePrices: VALIDATION',
   ];
   console.log([...seen].sort().map(([k, n]) => `${k} ${n}`).join(' · '));
   if (EVENINGS >= 6) assert.deepEqual(must.filter((k) => !seen.has(k)), []);
-});
-
-test('сессия гостя с балансом: Rust её не трогает, остальные закрывает', async () => {
-  const db = join(root, 'guest.db');
-  const n = new Node(db);
-  const T = Date.UTC(2026, 11, 1, 12);
-  n.now = T;
-  n.hall.setTariff({ hourlyRate: 12_000 });
-  n.hall.openShift({ cashStart: 0, operator: 'К' });
-  const [a, b] = [n.hall.addPc({ name: 'A' }).id, n.hall.addPc({ name: 'B' }).id];
-  const guest = n.hall.guests.add({ name: 'Азиз' });
-  const hour = { purchase: { mode: 'time' as const, minutes: 60 }, payment: { cash: 12_000 } };
-  await n.hall.startSession({ pcId: a, guestId: guest.id, ...hour });
-  await n.hall.startSession({ pcId: b, ...hour });
-  n.close();
-  const steps: Step[] = [
-    { op: 'stop', now: T, operator: '', id: 1, payment: {}, refundTo: null },
-    { op: 'tick', now: T + 61 * MIN, operator: '' },
-  ];
-  const [stop, tick] = execFileSync(exe, [db], { input: steps.map((s) => JSON.stringify(s)).join('\n'), encoding: 'utf8' }).trim().split('\n').map((l) => JSON.parse(l));
-  assert.equal(stop.code, 'NOT_PORTED');
-  assert.deepEqual([tick.ok.closed.map((s: { pcName: string }) => s.pcName), tick.ok.failed], [['B'], [1]]);
 });

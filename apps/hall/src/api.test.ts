@@ -208,7 +208,7 @@ describe('адреса кассы', () => {
     const withBonus = await ok('POST', `/api/guests/${g2.id}/topup`, { payment: { card: 20_000 } }, operator);
     assert.deepEqual([withBonus.balance, withBonus.bonus], [22_000, 2_000]);
     assert.equal((await call('POST', `/api/guests/${g2.id}/payout`, { amount: 21_000, method: 'card' }, operator)).data.code, 'NO_BALANCE');
-    assert.equal((await ok('POST', `/api/guests/${g2.id}/payout`, { amount: 20_000, method: 'card' }, operator)).balance, 2_000);
+    assert.equal((await ok('POST', `/api/guests/${g2.id}/payout`, { amount: 20_000, method: 'card' }, operator)).balance, 0, 'вместе с деньгами сгорает и бонус');
     assert.equal((await ok('GET', '/api/hall', undefined, operator)).shift.bonuses, 2_000);
     await ok('PUT', '/api/bonus', { tiers: [] });
     await ok('POST', '/api/shift/close', { cashCounted: 16_000 }, operator);

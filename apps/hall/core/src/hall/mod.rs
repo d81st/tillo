@@ -5,13 +5,16 @@
 //! - старт — два шага: [`Hall::begin_start`] отдаёт [`Starting`], его можно подтвердить или отменить, и только один раз;
 //! - компьютеры узнают о переменах после записи: список копится в [`Hall::take_changed`], отменённая запись в него не попадает.
 //!
-//! Ещё не перенесено: гости с балансом, брони, бар. Сессию гостя с балансом эти функции не трогают — отвечают `NOT_PORTED`.
+//! Ещё не перенесено: брони, бар, сотрудники, история связи.
 
+mod guests;
 mod money;
 mod pcs;
 mod prices;
+mod rules;
 mod sessions;
 mod shifts;
+mod wallet;
 
 use std::collections::BTreeSet;
 
@@ -21,10 +24,13 @@ use serde_json::Value;
 use crate::db::Db;
 use crate::errors::Result;
 
+pub use guests::{Discount, GuestCard, GuestEdit, GuestView, Listed, Named, NewGuest, Referral, SiteCredit, SiteGuest};
 pub use money::{Part, Payment};
 pub use prices::{Block, Buy, NewPackage, SitePackage};
-pub use sessions::{SessionView, Start, Starting, StopPreview, Ticked};
+pub use rules::{DiscountRules, GuestRules, ReferralRules, Tier};
+pub use sessions::{LoggedIn, SessionView, Start, Starting, StopPreview, Ticked};
 pub use shifts::{CashOut, Flow, ShiftView};
+pub use wallet::{OnlineTopup, OnlineTopupView, OpView};
 
 /// Кто и когда: часы и сотрудник приходят снаружи, поэтому один и тот же вечер можно повторить секунда в секунду
 #[derive(Debug, Clone, Copy)]

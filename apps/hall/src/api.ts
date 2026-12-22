@@ -475,8 +475,7 @@ export function createHallServer(o: HallServerOptions): Server {
 
   // Правила бонуса за пополнение — деньги клуба, меняет только администратор
   route('PUT', '/api/bonus', 'admin', (c) => {
-    const tiers = hall.setBonusTiers(z.object({ tiers: z.array(z.object({ from: z.number().int().min(1).max(1_000_000_000), percent: z.number().int().min(1).max(100) })).max(5) }).parse(c.body).tiers);
-    hall.note('bonus.rules', c.staff.name, { tiers });
+    const tiers = hall.setBonusTiers(z.object({ tiers: z.array(z.object({ from: z.number().int().min(1).max(1_000_000_000), percent: z.number().int().min(1).max(100) })).max(5) }).parse(c.body).tiers, c.staff.name);
     return { tiers };
   });
   route('GET', '/api/guests', 'staff', (c) => ({ guests: hall.guestList(c.query.get('q') ?? '', 100), total: hall.can(c.staff.role, 'revenue') ? hall.guests.totalBalance() : null }));

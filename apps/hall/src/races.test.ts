@@ -252,3 +252,36 @@ test('приведи друга: только нового гостя; номе�
   e.hall.topUpGuest(fresh.id, { payment: { cash: 5000 } });
   assert.equal(e.hall.guests.get(inviter.id).bonus, 10_000);
 });
+
+test('пополнил, забрал деньги, бонус оставил — по кругу не выйдет: бонус сгорает в той же доле', () => {
+  const e = setup();
+  e.hall.setBonusTiers([{ from: 50_000, percent: 20 }]);
+  const g = e.hall.addGuest({ name: 'Хитрый' });
+  const has = () => [e.hall.guests.get(g.id).balance, e.hall.guests.get(g.id).bonus];
+  e.hall.topUpGuest(g.id, { payment: { cash: 100_000 } });
+  e.hall.payOutGuest(g.id, { amount: 50_000, method: 'cash' });
+  assert.deepEqual(has(), [60_000, 10_000], 'забрал половину — сгорела половина');
+  // Мелкими частями долю не обойти: она считается вверх
+  e.hall.payOutGuest(g.id, { amount: 1, method: 'cash' });
+  assert.deepEqual(has(), [59_998, 9999]);
+  e.hall.payOutGuest(g.id, { amount: 49_999, method: 'cash' });
+  assert.deepEqual(has(), [0, 0]);
+  const shift = e.hall.currentShift()!;
+  assert.deepEqual([shift.cash.net, shift.topups, shift.payouts, shift.bonuses], [0, 100_000, 100_000, 20_000], 'выдано — только деньги');
+  assert.deepEqual(e.hall.guests.uploadQueue().slice(1).map((u) => [u.kind, u.amount, u.cash, u.bonus, u.balanceAfter]), [['refund', 50_000, 50_000, 0, 60_000], ['refund', 1, 1, 0, 59_998], ['refund', 49_999, 49_999, 0, 0]]);
+});
+
+test('вход гостя в долг: сессия не началась — долга не было', async () => {
+  const e = setup();
+  const pc = e.pc('ПК 1');
+  const g = e.hall.addGuest({ name: 'Азиз', login: 'aziz', pin: '1234' });
+  e.hall.editGuest(g.id, { creditLimit: 100_000 });
+  e.link.meanwhile = () => {
+    assert.equal(e.hall.guests.get(g.id).debt, 0, 'пока компьютер отвечает, долга ещё нет');
+    throw new Error('связь');
+  };
+  await assert.rejects(e.hall.guestLogin(pc, 'aziz', '1234'), /связь/);
+  assert.deepEqual([e.hall.guests.get(g.id).debt, e.hall.guests.ops(g.id).length], [0, 0]);
+  await e.hall.guestLogin(pc, 'aziz', '1234');
+  assert.deepEqual([e.hall.guests.get(g.id).debt, e.hall.guests.get(g.id).balance], [48_000, 0]);
+});

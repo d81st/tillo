@@ -6,6 +6,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::json;
 
+use super::money::grouped;
 use super::{About, By, Hall, all, cut, log, new_ext_id, one, run, trim};
 use crate::errors::{Error, Result};
 
@@ -116,28 +117,15 @@ fn view(c: &Connection, id: i64) -> Result<ShiftView> {
             cash_expected,
             discrepancy: cash_counted.map(|n| n - cash_expected),
             sessions_started,
-            // Принято на баланс — только деньги; бонус сверху считается отдельно
+            // Принято и выдано — только деньги: бонус сверху считается отдельно, сгоревший при выдаче не считается
             topups: topups - bonuses,
-            payouts: -op("payout").0,
+            payouts: op("payout").1 - op("payout").0,
             from_balance: -(op("spend").0 + op("return").0),
             bonuses,
             bar,
         })
     })?
     .ok_or_else(|| Error::hall("NOT_FOUND", "Смена не найдена"))
-}
-
-/// Сумма для человека: «12 000», пробел неразрывный — как у `toLocaleString('ru-RU')`
-fn grouped(n: i64) -> String {
-    let d = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in d.chars().enumerate() {
-        if i > 0 && (d.len() - i).is_multiple_of(3) {
-            out.push('\u{a0}');
-        }
-        out.push(ch);
-    }
-    out
 }
 
 impl Hall {
@@ -174,7 +162,7 @@ impl Hall {
                     if hide_money {
                         "Столько наличных в кассе быть не должно — проверьте сумму".to_owned()
                     } else {
-                        format!("В кассе должно быть {} сум — забрать больше нельзя", grouped(expected.max(0)))
+                        format!("В кассе должно быть {} сум — забрать больше нельзя", grouped(expected.max(0), '\u{a0}'))
                     },
                 ));
             }

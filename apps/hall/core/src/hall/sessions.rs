@@ -4,10 +4,12 @@ use rusqlite::{Connection, Row};
 use serde::Serialize;
 use serde_json::json;
 
-use super::money::{Part, Payment, Way, record};
+use super::guests::{GuestView, guest};
+use super::money::{Of, Part, Payment, Way, record};
 use super::pcs::{Pc, pc};
 use super::prices::{Block, Buy, MAX_MINUTES, quote, tariff_for};
 use super::shifts::{open_shift_id, require_shift};
+use super::wallet::{Entry, Kind, lend, post, settle_debt, spend};
 use super::{About, By, Hall, all, cut, log, new_ext_id, one, run, trim};
 use crate::billing::{MINUTE, Purchase, Segment, Tariff, charge_for, played_minutes};
 use crate::errors::{Error, Result};
@@ -42,8 +44,8 @@ pub struct SessionView {
     pub by_guest: bool,
 }
 
-struct Session {
-    id: i64,
+pub(super) struct Session {
+    pub id: i64,
     ext_id: String,
     pc_id: i64,
     pc_name: String,
@@ -51,7 +53,7 @@ struct Session {
     guest_name: String,
     guest_id: Option<i64>,
     mode: String,
-    status: String,
+    pub status: String,
     tariff: String,
     started_at: i64,
     ends_at: Option<i64>,
@@ -62,6 +64,8 @@ struct Session {
     charge: Option<i64>,
     refund: i64,
     payment: Payment,
+    /// Сколько из оплаченного с баланса было бонусом
+    bonus: i64,
     operator: String,
 }
 
@@ -87,6 +91,7 @@ impl Session {
             charge: r.get("charge")?,
             refund: r.get("refund")?,
             payment: Payment { cash: r.get("cash")?, card: r.get("card")?, other: r.get("other")?, balance: r.get("balance")? },
+            bonus: r.get("bonus")?,
             operator: r.get("operator")?,
         })
     }
@@ -95,13 +100,8 @@ impl Session {
         About { pc: Some(self.pc_id), session: Some(self.id) }
     }
 
-    /// Деньги гостя с балансом двигаются вместе с балансом, а он ещё не перенесён
-    fn ported(self) -> Result<Self> {
-        if self.guest_id.is_some() {
-            Err(Error::hall("NOT_PORTED", "Сессия гостя с балансом: этой частью занимается сервер на Node.js"))
-        } else {
-            Ok(self)
-        }
+    fn guest(&self, c: &Connection, now: i64) -> Result<Option<GuestView>> {
+        self.guest_id.map(|id| guest(c, id, now)).transpose()
     }
 
     /// С какого момента пойдут добавленные минуты: с конца купленного; на паузе конец сдвинется на её длину
@@ -151,6 +151,8 @@ pub struct StopPreview {
 pub struct Start<'a> {
     pub pc_id: i64,
     pub guest_name: &'a str,
+    /// Гость с аккаунтом
+    pub guest_id: Option<i64>,
     /// Пусто — без лимита, оплата при завершении
     pub buy: Option<Buy>,
     pub payment: Payment,
@@ -164,8 +166,21 @@ pub struct Starting {
     session: i64,
     pc: i64,
     at: i64,
+    pc_name: String,
     buy: Option<(Buy, Block)>,
     payment: Payment,
+    guest: Option<GuestView>,
+    /// Столько даётся в долг: долг возникает вместе с сессией, а не до неё
+    lend: i64,
+    /// Гость сел сам, по логину
+    by_login: bool,
+}
+
+/// Гость вошёл по логину: сел и ждёт ответа компьютера или вернулся в свою же сессию (компьютер перезагружался)
+#[derive(Debug)]
+pub enum LoggedIn {
+    Starting(Starting),
+    Back(SessionView),
 }
 
 impl Starting {
@@ -181,6 +196,11 @@ pub struct Ticked {
     pub closed: Vec<SessionView>,
     pub failed: Vec<(i64, Error)>,
 }
+
+/// Сколько минут за один вход даётся в долг
+const CREDIT_SESSION_MINUTES: i64 = 240;
+/// Так подписаны сессии, которые гость начал и закончил сам
+const GUEST: &str = "гость";
 
 fn segments(c: &Connection, id: i64) -> Result<Vec<Segment>> {
     all(c, "SELECT from_ms, to_ms FROM session_segments WHERE session_id = ?1 ORDER BY id", [id], |r| Ok(Segment { from: r.get(0)?, to: r.get(1)? }))
@@ -212,13 +232,13 @@ fn free_pc(c: &Connection, id: i64) -> Result<Pc> {
     Ok(pc)
 }
 
-fn view(c: &Connection, id: i64, now: i64) -> Result<SessionView> {
+pub(super) fn view(c: &Connection, id: i64, now: i64) -> Result<SessionView> {
     let s = session(c, id)?;
     let played_minutes = played_minutes(&segments(c, id)?, s.ended_at.unwrap_or(now));
     let open = matches!(s.status.as_str(), "starting" | "active" | "paused");
     Ok(SessionView {
         remaining_ms: s.ends_at.filter(|_| open).map(|end| (end - s.paused_at.unwrap_or(now)).max(0)),
-        by_guest: s.operator == "гость",
+        by_guest: s.operator == GUEST,
         id: s.id,
         ext_id: s.ext_id,
         pc_id: s.pc_id,
@@ -239,6 +259,10 @@ fn view(c: &Connection, id: i64, now: i64) -> Result<SessionView> {
         refund: s.refund,
         payment: s.payment,
     })
+}
+
+pub(super) fn guest_session(c: &Connection, guest: i64) -> Result<Option<Session>> {
+    one(c, "SELECT * FROM sessions WHERE guest_id = ?1 AND status IN ('starting', 'active', 'paused')", [guest], Session::from_row)
 }
 
 fn mismatch(paid: i64, amount: i64) -> Error {
@@ -270,11 +294,144 @@ fn close_segment(c: &Connection, session: i64, at: i64) -> Result<()> {
 
 /// Время вышло: закрыть по времени окончания, даже если касса заметила позже
 fn expire(c: &Connection, by: By, id: i64) -> Result<(SessionView, Vec<i64>)> {
-    let s = session(c, id)?.ported()?;
+    let s = session(c, id)?;
     close_segment(c, id, s.ends_at.unwrap_or(by.now))?;
-    run(c, "UPDATE sessions SET status = 'done', ended_at = ends_at, charge = paid WHERE id = ?1", [id])?;
-    log(c, By { operator: "", ..by }, "session.expire", s.about(), &json!({}))?;
+    run(
+        c,
+        "UPDATE sessions SET status = 'done', ended_at = ends_at, charge = paid,
+         balance_after = (SELECT balance FROM guests WHERE id = sessions.guest_id) WHERE id = ?1",
+        [id],
+    )?;
+    log(c, by, "session.expire", s.about(), &json!({}))?;
+    if let Some(guest) = s.guest_id {
+        settle_debt(c, by, guest)?;
+    }
     Ok((view(c, id, by.now)?, vec![s.pc_id]))
+}
+
+/// Первая половина старта внутри записи; `lend` — сколько дать в долг, когда компьютер ответит
+fn begin(c: &Connection, by: By, i: &Start, lend: i64, online: bool, tz: i64) -> Result<Starting> {
+    let pc = free_pc(c, i.pc_id)?;
+    if !online {
+        return Err(Error::hall("PC_OFFLINE", format!("«{}» не на связи", pc.name)));
+    }
+    let guest = i.guest_id.map(|id| guest(c, id, by.now)).transpose()?;
+    if let Some(g) = &guest {
+        // Один аккаунт — одна идущая сессия
+        if !g.active {
+            return Err(Error::hall("GUEST_OFF", format!("Аккаунт гостя «{}» закрыт", g.name)));
+        }
+        if let Some(s) = guest_session(c, g.id)? {
+            return Err(Error::hall("GUEST_BUSY", format!("«{}» уже играет за «{}»", g.name, s.pc_name)));
+        }
+    }
+    i.payment.check(guest.clone().map(|g| GuestView { balance: g.balance + lend, ..g }).as_ref())?;
+    shift_for(c, i.payment.drawer() > 0 || i.buy.is_none())?;
+    let tariff = tariff_for(c, &pc.zone, i.guest_id)?;
+    let block = i.buy.map(|b| quote(c, &pc.zone, i.guest_id, b, by.now, by.now, tz)).transpose()?;
+    let paid = i.payment.total();
+    match &block {
+        Some(b) if paid != b.amount => return Err(mismatch(paid, b.amount)),
+        None if paid != 0 => return Err(Error::hall("PAYMENT_MISMATCH", "Без лимита оплата принимается при завершении")),
+        _ => {}
+    }
+    let name = match (trim(i.guest_name), &guest) {
+        ("", Some(g)) => &g.name,
+        (name, _) => name,
+    };
+    run(
+        c,
+        "INSERT INTO sessions (ext_id, pc_id, pc_name, zone, guest_name, guest_id, mode, status, tariff, started_at, ends_at, planned_minutes, operator)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'starting', ?8, ?9, ?10, ?11, ?12)",
+        (
+            new_ext_id(),
+            pc.id,
+            &pc.name,
+            &pc.zone,
+            cut(name, 80),
+            i.guest_id,
+            i.buy.map_or("unlimited", Buy::mode),
+            json!(tariff).to_string(),
+            by.now,
+            block.as_ref().map(|b| by.now + b.minutes * MINUTE),
+            block.as_ref().map(|b| b.minutes),
+            by.operator,
+        ),
+    )?;
+    let session = c.last_insert_rowid();
+    Ok(Starting { session, pc: pc.id, at: by.now, pc_name: pc.name, buy: i.buy.zip(block), payment: i.payment, guest, lend, by_login: false })
+}
+
+/// Завершение внутри записи
+fn stop(c: &Connection, by: By, id: i64, p: &Payment, refund_to: Option<Part>, tz: i64) -> Result<SessionView> {
+    let s = running(c, id)?;
+    let done = s.settle(c, by.now, tz)?;
+    let guest = s.guest(c, by.now)?;
+    let to_balance = refund_to == Some(Part::Balance);
+    if to_balance && guest.is_none() {
+        return Err(Error::hall("VALIDATION", "Вернуть на баланс можно только гостю с аккаунтом"));
+    }
+    let limited = s.ends_at.is_some();
+    let (parts, refund, back) = if limited {
+        let mut left = s.payment;
+        let refund = s.paid - done.charge;
+        let back = left.take(refund, refund_to.into_iter().chain(Part::DRAWER).chain([Part::Balance]));
+        (left, refund, back)
+    } else {
+        p.check(guest.as_ref())?;
+        if p.total() != done.charge {
+            return Err(mismatch(p.total(), done.charge));
+        }
+        (*p, 0, Payment::default())
+    };
+    // Через кассу: оплата «без лимита» и возврат деньгами. Возврат на баланс оставляет деньги в кассе
+    let (moved, way) = match (limited, to_balance) {
+        (true, true) => (Payment::default(), Way::Refund),
+        (true, false) => (back, Way::Refund),
+        (false, _) => (*p, Way::Sale),
+    };
+    let shift = shift_for(c, moved.drawer() > 0)?;
+    close_segment(c, id, done.until)?;
+    if let Some(shift) = shift {
+        record(c, shift, Of::Session(id), &moved, by, way)?;
+    }
+    if let Some(g) = &guest {
+        if limited {
+            give_back(c, by, &s, g.id, &back, to_balance, shift)?;
+        } else if parts.balance > 0 {
+            spend(c, by, g.id, id, shift, parts.balance, &s.pc_name)?;
+        }
+    }
+    let balance_after = s.guest(c, by.now)?.map(|g| g.balance);
+    run(
+        c,
+        "UPDATE sessions SET status = 'done', ended_at = ?1, paused_at = NULL, charge = ?2, refund = ?3, cash = ?4, card = ?5, other = ?6, balance = ?7,
+         balance_after = ?8 WHERE id = ?9",
+        (done.until, done.charge, refund, parts.cash, parts.card, parts.other, parts.balance, balance_after, id),
+    )?;
+    log(c, by, "session.stop", s.about(), &json!({ "charge": done.charge, "refund": refund }))?;
+    if let Some(g) = &guest {
+        settle_debt(c, by, g.id)?;
+    }
+    view(c, id, by.now)
+}
+
+/// Несыгранное — на баланс: оплаченное с баланса возвращается как было, деньги из кассы становятся пополнением
+fn give_back(c: &Connection, by: By, s: &Session, guest: i64, back: &Payment, to_balance: bool, shift: Option<i64>) -> Result<()> {
+    let entry = Entry { shift, session: Some(s.id), ..Entry::default() };
+    if back.balance > 0 {
+        // Бонус тратится первым — значит, возвращается последним
+        let bonus = back.balance - back.balance.min(s.payment.balance - s.bonus);
+        post(c, by, guest, Kind::Return, back.balance, &Entry { bonus, note: &s.pc_name, ..entry })?;
+        if bonus > 0 {
+            run(c, "UPDATE sessions SET bonus = bonus - ?1 WHERE id = ?2", (bonus, s.id))?;
+        }
+    }
+    if to_balance && back.drawer() > 0 {
+        let note = format!("Остаток сессии, {}", s.pc_name);
+        post(c, by, guest, Kind::Topup, back.drawer(), &Entry { money: Payment { balance: 0, ..*back }, note: &note, ..entry })?;
+    }
+    Ok(())
 }
 
 impl Hall {
@@ -282,39 +439,62 @@ impl Hall {
     pub fn begin_start(&mut self, by: By, i: &Start, online: bool) -> Result<Starting> {
         let tz = self.tz;
         self.write(|c| {
-            let pc = free_pc(c, i.pc_id)?;
-            if !online {
-                return Err(Error::hall("PC_OFFLINE", format!("«{}» не на связи", pc.name)));
+            let s = begin(c, by, i, 0, online, tz)?;
+            let pc = s.pc;
+            Ok((s, vec![pc]))
+        })
+    }
+
+    /// Гость сам сел за компьютер: логин и ПИН. Покупается столько минут, на сколько хватает баланса (доверенному —
+    /// и лимита долга); уйдёт раньше — несыгранное вернётся
+    pub fn begin_login(&mut self, now: i64, pc_id: i64, login: &str, pin: &str, accept_rules: bool, online: bool) -> Result<LoggedIn> {
+        let zone = pc(self.read(), pc_id)?.zone;
+        let guest = self.admit(now, pc_id, login, pin, accept_rules)?;
+        let tz = self.tz;
+        self.write(|c| {
+            if let Some(s) = guest_session(c, guest.id)? {
+                if s.pc_id == pc_id && s.status != "starting" {
+                    return Ok((LoggedIn::Back(view(c, s.id, now)?), vec![]));
+                }
+                return Err(Error::hall("GUEST_BUSY", format!("Вы уже играете за «{}»", s.pc_name)));
             }
-            i.payment.check()?;
-            shift_for(c, i.payment.drawer() > 0 || i.buy.is_none())?;
-            let tariff = tariff_for(c, &pc.zone)?;
-            let block = i.buy.map(|b| quote(c, &pc.zone, b, by.now, by.now, tz)).transpose()?;
-            let paid = i.payment.total();
-            match &block {
-                Some(b) if paid != b.amount => return Err(mismatch(paid, b.amount)),
-                None if paid != 0 => return Err(Error::hall("PAYMENT_MISMATCH", "Без лимита оплата принимается при завершении")),
-                _ => {}
+            let tariff = tariff_for(c, &zone, Some(guest.id))?;
+            let lend = (tariff.price_for_minutes(now, CREDIT_SESSION_MINUTES, tz) - guest.balance).max(0).min(guest.available_credit());
+            let has = guest.balance + lend;
+            let mut minutes = tariff.minutes_for_amount(now, has, tz, MAX_MINUTES);
+            // Цена округляется вверх до 100 сум — на последние минуты может не хватить нескольких сумов
+            while minutes > 0 && tariff.price_for_minutes(now, minutes, tz) > has {
+                minutes -= 1;
             }
-            run(
-                c,
-                "INSERT INTO sessions (ext_id, pc_id, pc_name, zone, guest_name, mode, status, tariff, started_at, ends_at, planned_minutes, operator)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'starting', ?7, ?8, ?9, ?10, ?11)",
-                (
-                    new_ext_id(),
-                    pc.id,
-                    &pc.name,
-                    &pc.zone,
-                    cut(trim(i.guest_name), 80),
-                    i.buy.map_or("unlimited", Buy::mode),
-                    json!(tariff).to_string(),
-                    by.now,
-                    block.as_ref().map(|b| by.now + b.minutes * MINUTE),
-                    block.as_ref().map(|b| b.minutes),
-                    by.operator,
-                ),
-            )?;
-            Ok((Starting { session: c.last_insert_rowid(), pc: pc.id, at: by.now, buy: i.buy.zip(block), payment: i.payment }, vec![pc.id]))
+            if minutes < 1 {
+                return Err(Error::hall("NO_BALANCE", "На балансе не хватает и на минуту — пополните его у администратора"));
+            }
+            let payment = Payment { balance: tariff.price_for_minutes(now, minutes, tz), ..Payment::default() };
+            let start = Start { pc_id, guest_name: "", guest_id: Some(guest.id), buy: Some(Buy::Time { minutes }), payment };
+            let s = begin(c, By { now, operator: GUEST }, &start, lend, online, tz)?;
+            Ok((LoggedIn::Starting(Starting { by_login: true, ..s }), vec![pc_id]))
+        })
+    }
+
+    /// Гость закончил сам: несыгранное возвращается на баланс
+    pub fn logout(&mut self, now: i64, pc_id: i64) -> Result<SessionView> {
+        let tz = self.tz;
+        self.write(|c| {
+            let s = one(c, "SELECT * FROM sessions WHERE pc_id = ?1 AND status IN ('active', 'paused')", [pc_id], Session::from_row)?;
+            let Some((s, guest)) = s.and_then(|s| s.guest_id.map(|g| (s, g))) else {
+                return Err(Error::hall("NOT_ACTIVE", "Завершить сессию может администратор"));
+            };
+            let mut payment = Payment::default();
+            if s.ends_at.is_none() {
+                // Без лимита — оплата в конце: с баланса, если хватает
+                payment.balance = s.settle(c, now, tz)?.charge;
+                if payment.balance > self::guest(c, guest, now)?.balance {
+                    return Err(Error::hall("NO_BALANCE", "На балансе не хватает — оплатите у администратора"));
+                }
+            }
+            let done = stop(c, By { now, operator: GUEST }, s.id, &payment, Some(Part::Balance), tz)?;
+            log(c, By { now, operator: "" }, "guest.logout", s.about(), &json!({ "guest": s.guest_name }))?;
+            Ok((done, vec![pc_id]))
         })
     }
 
@@ -322,7 +502,7 @@ impl Hall {
     /// Не получилось — старт отменён, компьютер снова свободен
     pub fn confirm_start(&mut self, by: By, start: Starting) -> Result<SessionView> {
         let out = self.write(|c| {
-            let Starting { session: id, pc, at, ref buy, ref payment } = start;
+            let Starting { session: id, pc, at, ref pc_name, ref buy, ref payment, ref guest, lend: credit, by_login } = start;
             let shift = shift_for(c, payment.drawer() > 0 || buy.is_none())?;
             let amount = buy.as_ref().map_or(0, |(_, b)| b.amount);
             run(
@@ -335,11 +515,23 @@ impl Hall {
                 add_block(c, id, *buy, block, payment, at)?;
             }
             if let Some(shift) = shift {
-                record(c, shift, id, payment, By { now: at, ..by }, Way::Sale)?;
+                record(c, shift, Of::Session(id), payment, By { now: at, ..by }, Way::Sale)?;
+            }
+            if let Some(g) = guest {
+                if credit > 0 {
+                    lend(c, by, at, g.id, credit, Some(pc))?;
+                }
+                if payment.balance > 0 {
+                    spend(c, By { now: at, ..by }, g.id, id, shift, payment.balance, pc_name)?;
+                }
             }
             let data =
                 json!({ "mode": buy.as_ref().map_or("unlimited", |(b, _)| b.mode()), "minutes": buy.as_ref().map(|(_, b)| b.minutes), "amount": amount });
-            log(c, by, "session.start", About { pc: Some(pc), session: Some(id) }, &data)?;
+            let about = About { pc: Some(pc), session: Some(id) };
+            log(c, by, "session.start", about, &data)?;
+            if let Some(g) = guest.as_ref().filter(|_| by_login) {
+                log(c, By { operator: "", ..by }, "guest.login", about, &json!({ "guest": g.name }))?;
+            }
             Ok((view(c, id, by.now)?, vec![]))
         });
         if out.is_err() {
@@ -360,11 +552,11 @@ impl Hall {
     pub fn extend_session(&mut self, by: By, id: i64, buy: Buy, p: &Payment) -> Result<SessionView> {
         let tz = self.tz;
         self.write(|c| {
-            let s = running(c, id)?.ported()?;
+            let s = running(c, id)?;
             let ends_at = s.ends_at.ok_or_else(unlimited)?;
-            p.check()?;
+            p.check(s.guest(c, by.now)?.as_ref())?;
             let shift = shift_for(c, p.drawer() > 0)?;
-            let b = quote(c, &s.zone, buy, s.extend_from(ends_at, by.now), by.now, tz)?;
+            let b = quote(c, &s.zone, s.guest_id, buy, s.extend_from(ends_at, by.now), by.now, tz)?;
             if p.total() != b.amount {
                 return Err(mismatch(p.total(), b.amount));
             }
@@ -379,7 +571,10 @@ impl Hall {
             )?;
             add_block(c, id, buy, &b, p, by.now)?;
             if let Some(shift) = shift {
-                record(c, shift, id, p, by, Way::Sale)?;
+                record(c, shift, Of::Session(id), p, by, Way::Sale)?;
+            }
+            if let Some(guest) = s.guest_id.filter(|_| p.balance > 0) {
+                spend(c, by, guest, id, shift, p.balance, &format!("Продление, {}", s.pc_name))?;
             }
             log(c, by, "session.extend", s.about(), &json!({ "minutes": b.minutes, "amount": b.amount }))?;
             Ok((view(c, id, by.now)?, vec![s.pc_id]))
@@ -389,8 +584,8 @@ impl Hall {
     /// Сколько минут и денег в продлении — до оплаты
     pub fn quote_extend(&self, id: i64, buy: Buy, now: i64) -> Result<Block> {
         let c = self.read();
-        let s = running(c, id)?.ported()?;
-        quote(c, &s.zone, buy, s.extend_from(s.ends_at.ok_or_else(unlimited)?, now), now, self.tz)
+        let s = running(c, id)?;
+        quote(c, &s.zone, s.guest_id, buy, s.extend_from(s.ends_at.ok_or_else(unlimited)?, now), now, self.tz)
     }
 
     /// Пауза. `at` — с какого момента: пропал свет — с потери связи, а не когда заметил кассир. Не раньше начала отрезка
@@ -476,36 +671,9 @@ impl Hall {
     pub fn stop_session(&mut self, by: By, id: i64, p: &Payment, refund_to: Option<Part>) -> Result<SessionView> {
         let tz = self.tz;
         self.write(|c| {
-            let s = running(c, id)?.ported()?;
-            let done = s.settle(c, by.now, tz)?;
-            if refund_to == Some(Part::Balance) {
-                return Err(Error::hall("VALIDATION", "Вернуть на баланс можно только гостю с аккаунтом"));
-            }
-            let limited = s.ends_at.is_some();
-            let (parts, refund, moved, way) = if limited {
-                let mut left = s.payment;
-                let refund = s.paid - done.charge;
-                let back = left.take(refund, refund_to.into_iter().chain(Part::DRAWER));
-                (left, refund, back, Way::Refund)
-            } else {
-                p.check()?;
-                if p.total() != done.charge {
-                    return Err(mismatch(p.total(), done.charge));
-                }
-                (*p, 0, *p, Way::Sale)
-            };
-            let shift = shift_for(c, moved.drawer() > 0)?;
-            close_segment(c, id, done.until)?;
-            if let Some(shift) = shift {
-                record(c, shift, id, &moved, by, way)?;
-            }
-            run(
-                c,
-                "UPDATE sessions SET status = 'done', ended_at = ?1, paused_at = NULL, charge = ?2, refund = ?3, cash = ?4, card = ?5, other = ?6, balance = ?7 WHERE id = ?8",
-                (done.until, done.charge, refund, parts.cash, parts.card, parts.other, parts.balance, id),
-            )?;
-            log(c, by, "session.stop", s.about(), &json!({ "charge": done.charge, "refund": refund }))?;
-            Ok((view(c, id, by.now)?, vec![s.pc_id]))
+            let v = stop(c, by, id, p, refund_to, tz)?;
+            let pc = v.pc_id;
+            Ok((v, vec![pc]))
         })
     }
 
