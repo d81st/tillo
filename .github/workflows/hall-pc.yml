@@ -124,4 +124,6 @@ jobs:
             apps/hall/pc/profile/
             apps/hall/win/out/Tillo-Kassa-Setup.exe
             apps/hall/pc/release/
+          # Сборка — около 70 МБ: за 90 дней по умолчанию они переполнили квоту
+          retention-days: 7
           if-no-files-found: warn

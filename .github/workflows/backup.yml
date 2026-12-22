@@ -1,5 +1,6 @@
 # Ежедневная копия базы Tillo (Supabase) с проверкой. Бесплатный тариф Supabase своих копий не делает.
-# Копия: pg_dump схемы public (все бизнесы, с защитой строк и правилами), шифруется паролем и хранится как артефакт запуска 30 дней.
+# Копия: pg_dump схемы public (все бизнесы, с защитой строк и правилами), шифруется паролем и хранится 30 дней
+# в закрытом выпуске репозитория «db-backup» (Releases): квота артефактов Actions бывает переполнена, и копия бы не сохранилась.
 # Файлы (фото дел) лежат в хранилище Supabase Storage и в эту копию не входят.
 # Нужны секреты репозитория (вносит владелец в Settings → Secrets and variables → Actions):
 #   BACKUP_DATABASE_URL — строка подключения к базе (Supabase: Connect → Session pooler, порт 5432, пользователь postgres.<проект>);
@@ -13,7 +14,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # файлы выпуска db-backup
+
+concurrency:
+  group: db-backup
 
 jobs:
   backup:
@@ -55,18 +59,35 @@ jobs:
             grep -q "TABLE public $t " list.txt || { echo "::error::В копии нет таблицы $t"; exit 1; }
           done
           echo "Объектов в копии: $(wc -l < list.txt)"
-      - name: Шифрование
+      - name: Шифрование и проверка, что копия открывается этим паролем
         if: steps.cfg.outputs.ok == 'true'
         env:
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
-          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:PASS -in tillo.dump -out "tillo-$(date -u +%Y%m%d-%H%M).dump.enc"
+          f="tillo-$(date -u +%Y%m%d-%H%M%S).dump.enc"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:PASS -in tillo.dump -out "$f"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:PASS -in "$f" | cmp - tillo.dump
           rm -f tillo.dump list.txt
-          ls -l *.enc
-      - uses: actions/upload-artifact@v6
+          ls -l "$f"
+          echo "FILE=$f" >> "$GITHUB_ENV"
+      - name: Сохранить в выпуск db-backup
         if: steps.cfg.outputs.ok == 'true'
-        with:
-          name: tillo-db-backup
-          path: tillo-*.dump.enc
-          retention-days: 30
-          if-no-files-found: error
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Репозиторий обязан быть закрытым: копия зашифрована, но выкладывать её на всеобщее обозрение нельзя
+          [ "$(gh api "repos/$GH_REPO" --jq .private)" = "true" ] || { echo "::error::Репозиторий открыт — копию в Releases не кладём"; exit 1; }
+          gh release view db-backup >/dev/null 2>&1 || gh release create db-backup --prerelease --latest=false \
+            --title "Копии базы Tillo (зашифрованы)" --notes "Ежедневные копии за 30 дней. Как восстановить — docs/RESTORE.md. Не удалять."
+          gh release upload db-backup "$FILE"
+          # Сохранилась целиком: размер в выпуске тот же
+          size=$(gh release view db-backup --json assets --jq ".assets[] | select(.name == \"$FILE\") | .size")
+          [ "$size" = "$(stat -c %s "$FILE")" ] || { echo "::error::Копия сохранилась не целиком"; exit 1; }
+          # Старше 30 дней — удалить, но семь последних остаются всегда. Удаляем только после удачной новой копии
+          old=$(date -u -d '30 days ago' +%Y%m%d)
+          gh release view db-backup --json assets --jq '.assets[].name' | grep -E '^tillo-[0-9]{8}-[0-9]{6}\.dump\.enc$' | sort -r | tail -n +8 | while read -r n; do
+            d=${n#tillo-}; d=${d%%-*}
+            if [ "$d" -lt "$old" ]; then gh release delete-asset db-backup "$n" --yes; echo "Удалена старая копия $n"; fi
+          done
+          echo "Копия $FILE сохранена ($size байт)"
