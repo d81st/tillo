@@ -17,3 +17,17 @@ export function businessDayWindow(openTime: string, closeTime: string, now: numb
   }
   return { from, to };
 }
+
+/** Доля вчерашней выручки, с которой сравнение имеет смысл: утром «+6000 %» к двум чекам ничего не говорит */
+const MIN_SHARE = 0.1;
+
+/**
+ * «К вчера на это время», в процентах. Отчёт за день — с полуночи до полуночи, поэтому и вчера берём с полуночи до
+ * этой же минуты: ночные часы клуба есть с обеих сторон. null — вчера к этому времени почти ничего не было
+ */
+export function sameTimeDelta(today: Array<{ hour: number; revenue: number }>, yesterday: Array<{ hour: number; revenue: number }>, hour: number, minute: number): number | null {
+  const total = yesterday.reduce((s, h) => s + h.revenue, 0);
+  const soFar = yesterday.reduce((s, h) => s + (h.hour < hour ? h.revenue : h.hour === hour ? (h.revenue * minute) / 60 : 0), 0);
+  if (soFar <= 0 || soFar < total * MIN_SHARE) return null;
+  return Math.round((today.reduce((s, h) => s + h.revenue, 0) / soFar - 1) * 100);
+}

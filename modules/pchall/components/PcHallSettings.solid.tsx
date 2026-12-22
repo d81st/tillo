@@ -7,17 +7,12 @@ import { createLiveQuery, createNow } from '@/solid/shared/hooks';
 import { Icon } from '@/solid/shared/icons.solid';
 import { Card, Input } from '@/solid/components/ui/parts.solid';
 import { Badge, Button, Field, Menu, Sheet, SheetActions, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
-import type { AppCode, ClubAppView as ClubApp, PcStatus } from '../pchall.types';
+import type { AppCode, ClubAppView as ClubApp } from '../pchall.types';
+import { pcHall } from '../pchall.data';
 import CreditSheet from './CreditSheet.solid';
+import PcGrid from './PcGrid.solid';
 import PricesSheet from './PricesSheet.solid';
 import { rpc } from '@/shared/rpc';
-
-const STATUS: Record<PcStatus, { label: string; dot: string }> = {
-  free: { label: 'свободен', dot: 'bg-money-in' },
-  busy: { label: 'занят', dot: 'bg-primary' },
-  service: { label: 'обслуживание', dot: 'bg-money-debt' },
-  offline: { label: 'не на связи', dot: 'bg-faint' },
-};
 
 /** Большой код: вводят в кассе зала Tillo на компьютере администратора */
 function CodeSheet(props: { code: AppCode; name: string; onClose: () => void }) {
@@ -78,7 +73,7 @@ function appLine(a: ClubApp, now: number): string {
 export default function PcHallSettings() {
   const { can } = useAuth();
   const manage = () => can('settings.manage');
-  const q = createLiveQuery({ fetch: () => rpc.pchall.overview(), topics: ['pc-hall'], pollMs: 30_000, refreshMs: 60_000 });
+  const q = createLiveQuery(pcHall);
   const { run } = useAction();
   const confirm = useConfirm();
   const now = createNow(30_000);
@@ -89,7 +84,6 @@ export default function PcHallSettings() {
   const apps = () => (q.data()?.apps ?? []).filter((a) => a.status !== 'revoked');
   const pcs = () => q.data()?.pcs ?? [];
   const online = () => apps().some((a) => a.online);
-  const count = (s: PcStatus) => pcs().filter((p) => p.status === s).length;
 
   // Касса ввела код — окно с кодом больше не нужно
   createEffect(
@@ -164,26 +158,7 @@ export default function PcHallSettings() {
       </For>
 
       <Show when={pcs().length > 0}>
-        <div class="flex flex-wrap gap-1.5 text-[13px]">
-          <Badge tone="success">свободно {count('free')}</Badge>
-          <Badge tone="info">занято {count('busy')}</Badge>
-          <Show when={count('service') > 0}>
-            <Badge tone="warning">обслуживание {count('service')}</Badge>
-          </Show>
-          <Show when={count('offline') > 0}>
-            <Badge>не на связи {count('offline')}</Badge>
-          </Show>
-        </div>
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5">
-          <For each={pcs()}>
-            {(p) => (
-              <div class="flex min-w-0 items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1.5 text-[13px]" title={[p.zone, p.specs, STATUS[p.status].label].filter(Boolean).join(' · ')}>
-                <span class={cn('size-2 flex-none rounded-full', STATUS[p.status].dot)} aria-hidden="true" />
-                <span class="truncate">{p.name}</span>
-              </div>
-            )}
-          </For>
-        </div>
+        <PcGrid pcs={pcs()} />
       </Show>
 
       <Show when={q.data() && (q.data()!.today.sessions > 0 || (q.data()!.today.topups ?? 0) !== 0)}>

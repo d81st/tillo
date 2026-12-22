@@ -128,7 +128,8 @@ async function day(k: DemoKit, c: Ctx, daysAgo: number, weekend: boolean) {
   // Расходы: закупка бара раз в несколько дней, свет и интернет, аренда в начале месяца
   if (daysAgo % 4 === 1) await k.at(daysAgo, '12:30', () => k.fn('admin', 'expenses/create', { amount: k.int(6, 12) * 100_000, category: 'purchase', paymentMethod: 'cash', comment: 'Закупка бара: напитки и снеки' }));
   if (daysAgo % 10 === 3) await k.at(daysAgo, '13:00', () => k.fn('admin', 'expenses/create', { amount: 850_000, category: 'utilities', paymentMethod: 'card', comment: 'Свет и интернет' }));
-  if (daysAgo === 27) await k.at(daysAgo, '11:30', () => k.fn('admin', 'expenses/create', { amount: 12_000_000, category: 'rent', paymentMethod: 'card', comment: 'Аренда помещения' }));
+  // Аренда — первого числа, чтобы она была в «Этом месяце»; в первых числах — ещё и в прошлом
+  if (daysAgo === k.dayOfMonth() - 1 || daysAgo === 28) await k.at(daysAgo, '11:30', () => k.fn('admin', 'expenses/create', { amount: 12_000_000, category: 'rent', paymentMethod: 'card', comment: 'Аренда помещения' }));
   await k.at(daysAgo, '23:55', () => closeShift(k));
   // Утром владелец принимает вчерашнюю смену и утверждает погашения долгов; последние два дня — ещё ждут его
   if (daysAgo >= 3) {
@@ -144,7 +145,7 @@ async function day(k: DemoKit, c: Ctx, daysAgo: number, weekend: boolean) {
 export const clubDemo: DemoScenario = {
   kind: 'game_club',
   title: 'Игровой клуб: PlayStation и бильярд',
-  businessName: 'Arena Game Club (демо)',
+  businessName: 'Arena (демо)',
   industry: 'game_club',
   modules: ['stations', 'bookings', 'bar', 'shifts', 'expenses', 'debts'],
   async build(k) {
@@ -157,7 +158,7 @@ export const clubDemo: DemoScenario = {
         c.stations.push({ id: r.id, hourlyRate: s.hourlyRate, billiard: s.icon === 'billiard' });
       }
       for (const p of PRODUCTS) {
-        const r = await k.fn<{ id: number }>('owner', 'products/save', { ...p, stockQty: 2_000, trackStock: true });
+        const r = await k.fn<{ id: number }>('owner', 'products/save', { ...p, stockQty: k.int(200, 260), trackStock: true });
         c.products.push({ id: r.id, price: p.price });
       }
       for (const [i, name] of GUESTS.entries()) {
@@ -183,5 +184,25 @@ export const clubDemo: DemoScenario = {
       });
     }
     for (const s of [c.stations[0], c.stations[2], c.stations[4]]) await playSession(k, c, s, false, Math.max(15, now - open - 5));
+    // Брони: на сегодняшний вечер (если он впереди) и на завтра
+    const midnight = Date.now() - now * 60_000;
+    const book = (day: number, hour: number, station: number, guest: number, note = '') =>
+      k.fn('cashier', 'club/bookings/save', {
+        stationId: c.stations[station].id, customerId: c.customers[guest], startsAt: new Date(Math.floor((midnight + (day * 24 + hour) * 3_600_000) / 60_000) * 60_000).toISOString(), minutes: 120, note,
+      });
+    if (now > toMinutes('10:00') && now < toMinutes('17:30')) {
+      await book(0, 19, 3, 5, 'День рождения, 6 человек');
+      await book(0, 20, 5, 8);
+    }
+    await book(1, 18, 2, 1);
+    await book(1, 19, 4, 11, 'Просили стол у окна');
+    await book(1, 21, 3, 14);
+    // Записаны в течение дня, а не все в одну минуту
+    for (const [t, where] of [['bookings', ''], ['audit_log', "AND entity = 'booking'"]] as const) {
+      await k.sql(
+        `UPDATE ${t} SET created_at = now() - make_interval(mins => x.n * $2) FROM (SELECT id, (row_number() OVER (ORDER BY id DESC))::int AS n FROM ${t} WHERE business_id = $1 ${where}) x WHERE ${t}.business_id = $1 AND ${t}.id = x.id`,
+        [Math.max(1, Math.min(23, Math.floor(now / 6)))],
+      );
+    }
   },
 };

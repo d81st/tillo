@@ -18,6 +18,8 @@ export interface DemoKit {
    * Так история месяца пишется теми же функциями, что у кассира, а не прямыми вставками в базу
    */
   at(daysAgo: number, hhmm: string, fill: () => Promise<void>): Promise<void>;
+  /** Сегодняшнее число месяца по времени бизнеса (аренда — первого числа) */
+  dayOfMonth(): number;
   /** Который сейчас час по времени бизнеса — в минутах от полуночи (сегодняшний день демо строится до «сейчас») */
   nowMinutes(): number;
   /** Случайные числа с постоянным зерном: демо одного вида каждый раз похоже */
@@ -37,4 +39,6 @@ export interface DemoScenario {
   industry: string;
   modules: readonly string[];
   build(kit: DemoKit): Promise<void>;
+  /** Раз в минуту, пока демо есть: то, что у настоящего бизнеса приходит само (касса ПК-клуба — «на связи») */
+  tick?(businessIds: number[]): Promise<void>;
 }

@@ -6,6 +6,9 @@ import { Icon } from '../../../solid/shared/icons.solid';
 import { Alert, Card, CardTitle } from '../../../solid/components/ui/parts.solid';
 import { Button, ErrorState, Sheet, SheetActions, Skeleton, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useToast } from '../../../solid/shared/ui';
 
+/** Старше — день в демо уже не сегодняшний */
+const STALE_MS = 12 * 3_600_000;
+
 interface Created {
   title: string;
   login: string;
@@ -42,7 +45,7 @@ export default function PlatformDemos() {
     <div class="flex flex-col gap-3">
       <p class="text-[13px] text-muted-foreground">
         Бизнес для показа владельцам: месяц работы — смены, сессии, бар, расходы, долги и отчёты, записанные теми же функциями, что у кассира. Войдите под логином демо и
-        показывайте как настоящий клуб. Наполнение идёт в фоне — до пары минут.
+        показывайте как настоящий клуб. Создавайте в день встречи: «сегодня» в демо — это день создания. Наполнение идёт в фоне — несколько минут.
       </p>
       <Show when={scenarios.data()} fallback={<Skeleton lines={2} />}>
         {(s) => (
@@ -72,6 +75,9 @@ export default function PlatformDemos() {
                         </span>
                         <Show when={d.building}>
                           <span class="text-[13px] text-primary">Наполняется данными… {Math.round(d.progress * 100)}%</span>
+                        </Show>
+                        <Show when={!d.building && Date.now() - Date.parse(d.createdAt) > STALE_MS}>
+                          <span class="text-[13px] text-money-debt">Устарело: «сегодня» уже пустое, а сессии идут слишком долго. Для показа создайте новое.</span>
                         </Show>
                         <Show when={d.error}>
                           <span class="text-[13px] text-money-out">Наполнение не закончено: {d.error}. Удалите и создайте заново.</span>

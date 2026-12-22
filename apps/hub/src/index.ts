@@ -6,6 +6,7 @@ import { createServer } from './server.js';
 import { ensureSuperadmin, isolationEnforced } from './core/lib/isolation.js';
 import { setupTelegram } from './core/telegram/index.js';
 import { startTelegramScheduler } from './core/telegram/index.js';
+import { startDemoTicks } from './core/demo/index.js';
 import { startFiscalWorker } from './core/payments/index.js';
 import { reportFailure } from './core/alerts/index.js';
 
@@ -63,6 +64,7 @@ async function main() {
   // Telegram-бот для клиентов: вебхук и напоминания (без TELEGRAM_BOT_TOKEN — выключен)
   await setupTelegram().catch((err) => console.error('Telegram setup failed:', err instanceof Error ? err.message : err));
   startTelegramScheduler();
+  startDemoTicks();
   // Фискальные чеки: очередь в виртуальную кассу (пока касса не подключена — пусто)
   startFiscalWorker();
 

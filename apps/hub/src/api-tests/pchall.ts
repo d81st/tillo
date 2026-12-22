@@ -350,4 +350,59 @@ export default function pchallTests() {
       assert.notEqual(r.data?.code, 'VALIDATION', `${name}: сайт отклоняет запрос, который шлёт касса: ${JSON.stringify(r.data)}`);
     }
   });
+
+  test(995, 'ПК-зал на пульте: деньги обновляются, как только касса их прислала; часы и дни сходятся с выручкой; события в ленте', { skip: nearMidnight }, async () => {
+    const root = await loginToken({ username: 'root', password: 'root-password-1' });
+    const demo = await rpc(root).platform.demo.create({ kind: 'pc_club', days: 2 });
+    for (let i = 0; i < 240 && (await rpc(root).platform.demo.list()).find((x) => x.id === demo.id)!.building; i++) await new Promise((r) => setTimeout(r, 250));
+    const boss = await loginToken({ username: demo.login, password: demo.password });
+    const app = await rpc(boss).pchall.apps.create({ name: 'Касса 2' });
+    const send = async (path: string, body: unknown, key = '') => {
+      const r = await fetch(`${base}/club-app${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App-Key': key }, body: JSON.stringify(body) });
+      const data = (await r.json()) as { key: string; accepted: string[] };
+      assert.ok(r.ok, `${path}: ${r.status}`);
+      return data;
+    };
+    const { key } = await send('/pair', { code: app.code });
+    const revenue = async () => (await rpc(boss).reports.summary()).today!.revenue;
+    const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    const before = await revenue();
+    assert.equal(await revenue(), before, 'второй запрос — из кэша');
+    // Сессия и пополнение журнал оплат сайта не трогают — раньше шапка и пульт показывали старую выручку из кэша
+    await send('/sessions', { sessions: [{ extId: 'live-1', pcName: 'ПК 1', startedAt: at(61), endedAt: at(1), minutes: 60, amount: 12_000, cash: 12_000, card: 0, other: 0, operator: 'Алишер' }] }, key);
+    assert.equal(await revenue(), before + 12_000);
+    await send('/topups', { topups: [{ extId: 'live-2', kind: 'topup', guestExtId: 'g-live', guestName: 'Лола', amount: 20_000, bonus: 0, cash: 20_000, card: 0, other: 0, at: at(1), balanceAfter: 20_000, operator: 'Алишер' }] }, key);
+    assert.equal(await revenue(), before + 32_000);
+    const kpi = (await rpc(boss).reports.full({ brief: true })).kpi;
+    assert.ok(kpi.checksCount >= 2 && kpi.avgCheck <= 100_000, `средний чек — по всем приёмам денег, а не только бару: ${kpi.avgCheck}`);
+
+    // Часы и дни — те же деньги, что итог (сравнение «к вчера на это время» считается по часам)
+    const day = (ago: number) => new Date(Date.now() + 5 * 3_600_000 - ago * 86_400_000).toISOString().slice(0, 10);
+    const yesterday = { from: day(1), to: day(1) };
+    for (const brief of [true, false]) {
+      const r = await rpc(boss).reports.full({ ...yesterday, ...(brief ? { brief: true } : {}) });
+      assert.ok(r.kpi.revenue > 0);
+      assert.equal(r.byHour.reduce((a, h) => a + h.revenue, 0), r.kpi.revenue, `по часам, ${brief ? 'пульт' : 'отчёт'}`);
+    }
+    const days = await rpc(boss).reports.full({ from: day(2), to: day(1) });
+    assert.equal(days.days.reduce((a, d) => a + Number(d.totalRevenue), 0), days.kpi.revenue, 'по дням');
+    const feed = (await rpc(boss).reports.activity({})).rows;
+    assert.ok(feed.some((x) => x.kind === 'pc_close' && x.place === 'ПК 1' && x.by === 'Алишер'));
+    assert.ok(feed.some((x) => x.kind === 'pc_topup' && x.client === 'Лола' && x.amount === 20_000));
+    // Кассиру без отчётов суммы зала в ленте не показываем
+    const cashier = await loginToken({ username: demo.staff.cashier, password: demo.password });
+    assert.equal((await rpc(cashier).reports.activity({})).rows.some((x) => String(x.kind).startsWith('pc_')), false);
+
+    // Кассы у демо нет — «на связи» её держит сервер; настоящие кассы он не трогает
+    const { demoTick } = await import('../core/demo/demo.service.js');
+    const { asSystem, query } = await import('../db/pool.js');
+    await asSystem(() => query("UPDATE club_apps SET last_seen_at = now() - interval '1 hour' WHERE token_hash IS NOT NULL"));
+    const online = async () => (await rpc(boss).pchall.overview()).apps.every((a) => a.online);
+    assert.equal(await online(), false);
+    await demoTick();
+    assert.equal(await online(), true);
+    const others = await asSystem(() => query<{ n: number }>("SELECT COUNT(*)::int AS n FROM club_apps WHERE business_id <> $1 AND last_seen_at > now() - interval '1 minute'", [demo.id]));
+    assert.equal(others.rows[0].n, 0, 'касса настоящего клуба осталась как была');
+    await rpc(root).platform.demo.remove({ id: demo.id });
+  });
 }

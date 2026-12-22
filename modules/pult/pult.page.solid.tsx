@@ -24,7 +24,7 @@ import { PultKpis } from './components/Kpis.solid';
 import { ActivityFeed, BarToday, DebtsPanel, HourlyChart, MoneyToday } from './components/panels.solid';
 import { Panel, calm, legend } from './components/parts.solid';
 import { Announcements } from './components/Team.solid';
-import { businessDayWindow } from './pult.time';
+import { businessDayWindow, sameTimeDelta } from './pult.time';
 
 type Tab = 'main' | 'alerts' | 'today';
 const none = <T,>() => Promise.resolve(null as T | null);
@@ -170,13 +170,7 @@ export default function PultPage() {
   const elapsedIdx = () => hours().indexOf(nowHour());
   const delta = () => {
     const yd = ydayByHour();
-    const idx = elapsedIdx();
-    if (!yd || idx < 0) return null;
-    const y = new Map(yd.map((h) => [h.hour, h.revenue]));
-    const frac = new Date(now()).getMinutes() / 60;
-    const ySoFar = hours().slice(0, idx).reduce((s, h) => s + (y.get(h) ?? 0), 0) + (y.get(nowHour()) ?? 0) * frac;
-    const tSoFar = todayByHour().reduce((s, h) => s + h.revenue, 0);
-    return ySoFar > 0 ? Math.round((tSoFar / ySoFar - 1) * 100) : null;
+    return yd ? sameTimeDelta(todayByHour(), yd, nowHour(), new Date(now()).getMinutes()) : null;
   };
 
   const kpis = () => (

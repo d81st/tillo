@@ -5,7 +5,6 @@ import { HttpError } from '../../middleware/errors.js';
 import { signToken } from '../../middleware/auth.js';
 import { withTx } from '../lib/db.js';
 import { insertBusiness } from '../lib/business.js';
-import { auditBusiness } from '../lib/audit.js';
 import { hashPassword } from '../lib/password.js';
 import { changed } from '../live/index.js';
 import { businessLocalNow } from '../lib/clock.js';
@@ -78,10 +77,11 @@ export async function createDemo(kind: string, userId: number, days = 30) {
         `INSERT INTO users (business_id, username, password_hash, full_name, role, discount_limit_pct) VALUES ($1, $2, $3, 'Жасур Каримов', 'owner', 100) RETURNING id`,
         [businessId, users.owner, hash],
       );
-      await auditBusiness(client, businessId, userId, 'platform.demo_create', { kind });
       return { businessId, owner: owner.rows[0].id };
     }),
   );
+  // В журнал бизнеса не пишем: его открывают на показе, и техническая строка там лишняя
+  console.log(`[demo] бизнес ${ids.businessId} (${kind}) создан администратором ${userId}`);
   const job: JobState = { kind, progress: 0, error: null, done: false };
   jobs.set(ids.businessId, job);
   void fill(ids.businessId, ids.owner, { ...users, password }, kind, job, days);
@@ -91,10 +91,12 @@ export async function createDemo(kind: string, userId: number, days = 30) {
 async function fill(businessId: number, ownerId: number, u: { admin: string; cashier: string; password: string }, kind: string, job: JobState, days: number) {
   try {
     const kit = await makeKit(businessId, { owner: ownerId }, days, (p) => (job.progress = Math.max(job.progress, Math.min(0.99, p))));
-    // Сотрудники — той же функцией, что у владельца на экране: права их роли — по умолчанию
-    const admin = await kit.fn<{ id: number }>('owner', 'users/create', { username: u.admin, password: u.password, fullName: 'Камола Юсупова', role: 'admin' });
-    const cashier = await kit.fn<{ id: number }>('owner', 'users/create', { username: u.cashier, password: u.password, fullName: 'Алишер Рахимов', role: 'operator' });
-    await kit.addMembers({ admin: admin.id, cashier: cashier.id });
+    // Сотрудники — той же функцией, что у владельца на экране: права их роли — по умолчанию. Приняты до начала истории
+    await kit.at(days + 1, '10:00', async () => {
+      const admin = await kit.fn<{ id: number }>('owner', 'users/create', { username: u.admin, password: u.password, fullName: 'Камола Юсупова', role: 'admin' });
+      const cashier = await kit.fn<{ id: number }>('owner', 'users/create', { username: u.cashier, password: u.password, fullName: 'Алишер Рахимов', role: 'operator' });
+      await kit.addMembers({ admin: admin.id, cashier: cashier.id });
+    });
     await demoScenario(kind)!.build(kit);
     job.progress = 1;
   } catch (err) {
@@ -156,10 +158,22 @@ async function makeKit(businessId: number, members: Partial<Record<DemoRole, num
       const delta = Math.min(0, target.getTime() - since.getTime());
       await shiftBusinessTime(businessId, since, delta);
     },
+    dayOfMonth: () => Number(businessLocalNow().date.slice(8)),
     nowMinutes: () => businessLocalNow().minutesOfDay,
     int: (min, max) => min + Math.floor(random() * (max - min + 1)),
     pick: (list) => list[Math.floor(random() * list.length)],
     chance: (p) => random() < p,
     progress,
   };
+}
+
+/** Раз в минуту поддерживает демо живыми (касса «на связи»). Нет ни одного демо — один лёгкий запрос */
+export async function demoTick(): Promise<void> {
+  const { rows } = await asSystem(() => query<{ id: number }>("SELECT id FROM businesses WHERE signup_source = 'demo'"));
+  if (!rows.length) return;
+  for (const s of demoScenarios()) if (s.tick) await asSystem(() => s.tick!(rows.map((r) => r.id)));
+}
+
+export function startDemoTicks(): void {
+  setInterval(() => void demoTick().catch((err) => console.error('[demo] не поддержано:', err instanceof Error ? err.message : err)), 60_000).unref();
 }
